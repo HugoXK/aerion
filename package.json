@@ -1,0 +1,1 @@
+{"name":"aerion","version":"0.9.0","private":true,"type":"module","scripts":{"build":"node scripts/build.mjs","test":"node --test","start":"node scripts/serve.mjs","mission":"node scripts/mission.mjs","airports":"node scripts/airports.mjs"},"engines":{"node":">=18"}}

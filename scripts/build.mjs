@@ -1,0 +1,4 @@
+import {cp,mkdir,rm,readFile} from 'node:fs/promises';
+await rm('dist',{recursive:true,force:true});await mkdir('dist');await cp('src','dist',{recursive:true});await cp('data','dist/data',{recursive:true});
+for(const f of ['index.html','app.mjs','core.mjs','style.css','widget.html','widget.mjs'])await readFile('dist/'+f);
+console.log('Static build complete: dist/');

@@ -1,0 +1,5 @@
+dist/
+node_modules/
+*.private.json
+.aerion/
+.DS_Store

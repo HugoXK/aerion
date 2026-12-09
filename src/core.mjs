@@ -28,7 +28,7 @@ export function parseCSV(raw){
  const head=rows.shift()?.map(x=>x.replace(/^\uFEFF/,'').trim());if(!head||new Set(head).size!==head.length||!['date','from','to'].every(k=>head.includes(k)))throw Error('CSV 必须包含 date,from,to');
  return rows.map(r=>{if(r.length!==head.length)throw Error('CSV 列数不一致');return Object.fromEntries(head.map((k,i)=>[k,r[i]]))});
 }
-export function toCSV(rows){return [fields.join(','),...rows.map(r=>fields.map(k=>'"'+String(r[k]??'').replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"').join(','))].join('\r\n')}
+export function toCSV(rows){return [fields.join(','),...rows.map(r=>fields.map(k=>'"'+String(r[k]??'').replace(/^[\s]*[=+@-]/,"'$&").replaceAll('"','""')+'"').join(','))].join('\r\n')}
 const radians=x=>x*Math.PI/180,deg=x=>x*180/Math.PI;
 function vector(a){let lat=radians(a[2]),lon=radians(a[3]);return [Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)]}
 export function distance(a,b){const x=vector(a),y=vector(b);return 6371*Math.acos(Math.min(1,Math.max(-1,x.reduce((s,v,i)=>s+v*y[i],0))))}
@@ -59,6 +59,6 @@ export function runMission(m,f,airports,now=new Date().toISOString()){
 }
 export function restore(input,airports){if(input?.version!==1||!Array.isArray(input.flights)||!Array.isArray(input.missions))throw Error('不支持的存档版本');
  const r=mergeFlights([],input.flights,airports);if(r.errors.length||r.duplicates)throw Error('存档包含无效或重复记录');
- const ids=new Set();const missions=input.missions.map(x=>{const m=mission(x);if(ids.has(m.id))throw Error('重复任务 ID');ids.add(m.id);return {...m,evidence:Array.isArray(x.evidence)?x.evidence.slice(-100).map(evidence):[],runs:Array.isArray(x.runs)?x.runs.slice(-50).filter(z=>typeof z.at==='string'&&Number.isInteger(z.progress)&&z.progress>=0&&['active','completed'].includes(z.status)).map(z=>({at:z.at,progress:z.progress,status:z.status,source:'local flight ledger'})):[],progress:Number.isInteger(x.progress)?x.progress:0,status:x.status==='completed'?'completed':'active'}});
+ const ids=new Set();const missions=input.missions.map(x=>{const m=mission(x);if(m.category==='airport'&&!airports.has(m.airport))throw Error('任务机场不存在');if(ids.has(m.id))throw Error('重复任务 ID');ids.add(m.id);return {...m,evidence:Array.isArray(x.evidence)?x.evidence.slice(-100).map(evidence):[],runs:Array.isArray(x.runs)?x.runs.slice(-50).filter(z=>typeof z.at==='string'&&Number.isInteger(z.progress)&&z.progress>=0&&['active','completed'].includes(z.status)).map(z=>({at:z.at,progress:z.progress,status:z.status,source:'local flight ledger'})):[],progress:Number.isInteger(x.progress)?x.progress:0,status:x.status==='completed'?'completed':'active'}});
  return {version:1,flights:r.flights,missions};
 }

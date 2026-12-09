@@ -1,9 +1,10 @@
 import {blank,flight,key,mergeFlights,parseCSV,toCSV,arc,stats,catalogue,publicProfile,mission,runMission,restore,addEvidence} from './core.mjs';
+import {StateStore} from './storage.mjs';
 import {carriers,aircraftFamilies,gaps,passport} from './discovery.mjs';
 const $=id=>document.getElementById(id), el=(tag,t,cls)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;return e}, svg=(tag,attrs)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));return e};
-const storage='aerion.v1';let state=blank(),editing=null,world,airports,demoMode=false,privateState=null;
+const storage='aerion.v1';let state=blank(),editing=null,world,airports,demoMode=false,privateState=null;let repository;
 const status=t=>{$('status').textContent=t};
-function persist(next){try{if(!demoMode)localStorage.setItem(storage,JSON.stringify(next));state=next;render();return true}catch(e){status('无法保存：'+e.message+'。请备份后处理浏览器储存。');return false}}
+function persist(next){try{if(next.flights!==state.flights)next={...next,missions:next.missions.map(m=>runMission(m,next.flights,airports))};state=demoMode?next:repository.save(next);render();return true}catch(e){status('无法保存：'+e.message+'。请备份后处理浏览器储存。');return false}}
 const load=async name=>{const r=await fetch('data/'+name+'.json');if(!r.ok)throw Error('数据加载失败');return r.json()};
 const options=(node,values)=>{const old=node.value;node.replaceChildren(new Option('全部',''),...values.map(v=>new Option(v,v)));if(values.includes(old))node.value=old};
 const filtered=()=>state.flights.filter(f=>(!$('year').value||f.date.startsWith($('year').value))&&(!$('carrier').value||f.airline===$('carrier').value)&&(!$('type').value||f.aircraft===$('type').value));
@@ -31,4 +32,13 @@ function wire(){['year','carrier','type','zoom','search'].forEach(id=>$(id).addE
  $('explore-form').onsubmit=e=>{e.preventDefault();try{const data=Object.fromEntries(new FormData(e.target)),rows=gaps(state.flights,airports,data.anchor.toUpperCase(),Number(data.range));$('gap-list').replaceChildren(...rows.map(r=>{const d=el('article',undefined,'collection');d.append(el('b',r.code),el('small',r.name),el('small',r.km.toLocaleString()+' km · 尚未到访'));const b=btn('新建探索任务',()=>{const m=runMission(mission({title:'研究 '+r.code+' · 扩展机场图鉴',category:'airport',airport:r.code,target:1}),state.flights,airports);if(persist({...state,missions:[...state.missions,m]}))status('已创建机场探索目标，不代表已找到航班')});d.append(b);return d}));if(!rows.length)$('gap-list').append(el('p','范围内没有未到访机场','muted'))}catch(err){status(err.message)}};
  $('mission-form').onsubmit=e=>{e.preventDefault();try{const m=runMission(mission(Object.fromEntries(new FormData(e.target))),state.flights,airports);if(persist({...state,missions:[...state.missions,m]}))e.target.reset()}catch(e){status(e.message)}};$('run').onclick=()=>{if(persist({...state,missions:state.missions.map(m=>runMission(m,state.flights,airports))}))status('所有任务已评估')};
 }
-try{const [a,w]=await Promise.all([load('airports'),load('world')]);airports=new Map(a.map(x=>[x[0],x]));world=w;try{const raw=localStorage.getItem(storage);if(raw)state=restore(JSON.parse(raw),airports)}catch(e){status('本地存档无法读取。未覆盖原文件，请通过浏览器存储工具备份。');throw e}const dl=$('airports');for(const [code,name] of a.map(x=>[x[0],x[1]])){const o=el('option');o.value=code;o.label=name;dl.append(o)}wire();render()}catch(e){status('初始化失败：'+e.message)}
+try{const [a,w]=await Promise.all([load('airports'),load('world')]);airports=new Map(a.map(x=>[x[0],x]));world=w;try{repository=new StateStore(localStorage,storage,x=>restore(x,airports));state=repository.load()||blank()}catch(e){$('recovery').hidden=false;
+$('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');
+$('restore-previous').onclick=()=>{try{repository.recover();location.reload()}catch(err){status(err.message)}};
+status('本地存档无法读取，原始数据已保留。');throw e}const dl=$('airports');for(const [code,name] of a.map(x=>[x[0],x[1]])){const o=el('option');o.value=code;o.label=name;dl.append(o)}wire();render()}catch(e){status('初始化失败：'+e.message)}
+
+window.addEventListener('storage',event=>{
+ if(event.key!==storage||!repository)return;
+ if(demoMode){status('私人档案在其他页面更新，请退出示例并刷新后继续');return}
+ status('档案已在其他页面更新。请先保留当前表单内容，再刷新页面；旧页面写入将被阻止。');
+});

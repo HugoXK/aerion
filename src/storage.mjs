@@ -5,6 +5,20 @@ export class StateStore {
     this.validate = validate;
     this.snapshot = null;
   }
+  async exclusive(action) {
+    if (!globalThis.navigator?.locks) throw Error('此浏览器不支持安全写入，请在 HTTPS 或 localhost 使用新版浏览器');
+    return navigator.locks.request(this.key + '.write', {mode:'exclusive'}, action);
+  }
+  async saveLocked(value) {
+    const expected = this.snapshot;
+    return this.exclusive(() => {
+      if (this.snapshot !== expected) throw Error('当前页面已有更新，请重试');
+      return this.save(value);
+    });
+  }
+  async recoverLocked() {
+    return this.exclusive(() => this.recover());
+  }
   load() {
     const raw = this.storage.getItem(this.key);
     const value = raw === null ? null : this.validate(JSON.parse(raw));

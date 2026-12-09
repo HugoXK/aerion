@@ -18,15 +18,28 @@ try{
  const form=page.locator('#flight-form');for(const [k,v] of Object.entries({date:'2025-01-01',from:'PVG',to:'SFO',airline:'MU',aircraft:'B789',number:'MU1',registration:'PRIVATE-TEST',note:'PRIVATE-TEST'}))await form.locator('[name='+k+']').fill(v);
  await form.getByRole('button',{name:'保存飞行'}).click();await page.waitForSelector('.record');assert.equal(await page.locator('.record').count(),1);
  await page.reload();await page.waitForSelector('.record');assert.equal(await page.locator('.record').count(),1);
- await page.getByRole('button',{name:'编辑',exact:true}).click();await form.locator('[name=aircraft]').fill('A359');await form.getByRole('button',{name:'保存飞行'}).click();assert.match(await page.locator('.record').innerText(),/A359/);
- const ex=page.locator('#explore-form');await ex.locator('[name=anchor]').fill('PVG');await ex.getByRole('button').click();await page.waitForSelector('#gap-list article');await page.locator('#gap-list article button').first().click();assert.equal(await page.locator('.mission').count(),1);const evidence=page.locator('.mission').first().locator('details').nth(1);await evidence.locator('summary').click();await evidence.locator('[name=claim]').fill('Research source');await evidence.locator('[name=url]').fill('https://example.org/public');await evidence.getByRole('button',{name:'追加证据'}).click();assert.match(await page.locator('.mission').first().innerText(),/研究证据 \(1\)/);
- const mf=page.locator('#mission-form');await mf.locator('[name=title]').fill('Collect two airports');await mf.locator('[name=target]').fill('2');await mf.getByRole('button',{name:'创建任务'}).click();assert.match(await page.locator('.mission').last().innerText(),/已达成/);
+ await page.getByRole('button',{name:'编辑',exact:true}).click();await form.locator('[name=aircraft]').fill('A359');await form.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(()=>document.querySelector('.record')?.textContent.includes('A359'));assert.match(await page.locator('.record').innerText(),/A359/);
+ const ex=page.locator('#explore-form');await ex.locator('[name=anchor]').fill('PVG');await ex.getByRole('button').click();await page.waitForSelector('#gap-list article');await page.locator('#gap-list article button').first().click();await page.waitForSelector('.mission');assert.equal(await page.locator('.mission').count(),1);const evidence=page.locator('.mission').first().locator('details').nth(1);await evidence.locator('summary').click();await evidence.locator('[name=claim]').fill('Research source');await evidence.locator('[name=url]').fill('https://example.org/public');await evidence.getByRole('button',{name:'追加证据'}).click();await page.waitForFunction(()=>document.querySelector('.mission')?.textContent.includes('研究证据 (1)'));assert.match(await page.locator('.mission').first().innerText(),/研究证据 \(1\)/);
+ const mf=page.locator('#mission-form');await mf.locator('[name=title]').fill('Collect two airports');await mf.locator('[name=target]').fill('2');await mf.getByRole('button',{name:'创建任务'}).click();await page.waitForFunction(()=>document.querySelectorAll('.mission').length===2);assert.match(await page.locator('.mission').last().innerText(),/已达成/);
  const pending=page.waitForEvent('download');await page.click('#profile');const dl=await pending;assert.equal(dl.suggestedFilename(),'profile.json');const profile=join(temp,'profile.json');await dl.saveAs(profile);const exported=await readFile(profile,'utf8');assert.ok(!exported.includes('PRIVATE-TEST')&&!exported.includes('PVG'));assert.equal(JSON.parse(exported).summary.flights,1);
  const widget=await page.context().newPage();await widget.route('**/profile.json',route=>route.fulfill({contentType:'application/json',body:exported}));await widget.goto(url+'widget.html');await widget.getByText('公开聚合统计 · Aerion').waitFor();assert.equal(await widget.locator('.metric').count(),5);
  const backupWait=page.waitForEvent('download');await page.click('#backup');const backup=await backupWait;const privatePath=join(temp,'aerion.private.json');await backup.saveAs(privatePath);
  page.once('dialog',d=>d.accept());await page.locator('#import').setInputFiles({name:'import.csv',mimeType:'text/csv',buffer:Buffer.from('date,from,to,airline,aircraft\n2025-01-05,PVG,HKG,CX,A359')});await page.getByText('新增 1 条，重复 0 条，无效 0 条。').waitFor();assert.equal(await page.locator('.record').count(),2);
- page.once('dialog',d=>d.accept());await page.locator('#flights .record').first().getByRole('button',{name:'删除'}).click();assert.equal(await page.locator('.record').count(),1);
+ page.once('dialog',d=>d.accept());await page.locator('#flights .record').first().getByRole('button',{name:'删除'}).click();await page.waitForFunction(()=>document.querySelectorAll('.record').length===1);assert.equal(await page.locator('.record').count(),1);
  page.once('dialog',d=>d.accept());await page.locator('#import').setInputFiles(privatePath);await page.getByText('备份已恢复').waitFor();assert.equal(await page.locator('.record').count(),1);
+ // Two independent tabs race to save the same snapshot; exactly one succeeds.
+ const peer=await context.newPage();await peer.goto(url);
+ const prepare=async p=>p.evaluate(async()=>{
+   const {StateStore}=await import('./storage.mjs');
+   window.raceStore=new StateStore(localStorage,'aerion.test.concurrent',x=>x);
+   window.raceStore.load();
+ });
+ await prepare(page);await prepare(peer);
+ const race=await Promise.all([page,peer].map((p,i)=>p.evaluate(async value=>{
+   try{await window.raceStore.saveLocked({value});return 'saved'}catch{return 'conflict'}
+ },i)));
+ assert.deepEqual(race.sort(),['conflict','saved']);
+ await peer.close();
  await page.setViewportSize({width:375,height:800});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);assert.deepEqual(errors,[]);
  console.log('PASS: isolated demo, CRUD, persistence, discovery, missions, public export, widget, mobile layout, zero page errors.');
 }finally{await browser?.close();server.kill();if(temp)await rm(temp,{recursive:true,force:true})}

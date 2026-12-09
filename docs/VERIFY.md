@@ -13,3 +13,5 @@
 CI compatibility: the first browser-CI run failed at Playwright installation because ubuntu-latest resolved to Ubuntu 26.04, unsupported by the pinned Playwright release. CI is pinned to Ubuntu 24.04; inspect the rerun for the final outcome. Unit tests and build passed even on the failed run.
 
 Reliability update: 14 unit/integration tests pass. Added previous-snapshot recovery, original-corrupt-data preservation, stale-tab write rejection and backup-quota failure coverage. Flight mutations recompute mission progress. Storage comparison is optimistic detection, not a transactional cross-tab lock; simultaneous writes still require an IndexedDB/Web Locks migration for full concurrency guarantees.
+
+Cross-tab reliability upgrade: browser saves and recovery now use an exclusive Web Lock plus snapshot comparison. The UI refuses writes on unsupported contexts rather than silently using unsafe concurrency. Added a data center with reload, backup download and previous-save recovery, and 20-row ledger pagination. The browser smoke test races two independent tabs and requires exactly one winner.

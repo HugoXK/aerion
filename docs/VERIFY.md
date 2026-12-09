@@ -9,3 +9,5 @@
 - Playwright pinned development-only; zero runtime npm dependencies.
 - Private GitHub repository HugoXK/aerion confirmed. Issues #1–4, draft PR #5; inspect Actions for current CI status.
 - No real flights, credentials, live flight sources or payment service included.
+
+CI compatibility: the first browser-CI run failed at Playwright installation because ubuntu-latest resolved to Ubuntu 26.04, unsupported by the pinned Playwright release. CI is pinned to Ubuntu 24.04; inspect the rerun for the final outcome. Unit tests and build passed even on the failed run.

@@ -1,0 +1,9 @@
+{
+  "source": "https://davidmegginson.github.io/ourairports-data/airports.csv",
+  "terms": "https://ourairports.com/data/",
+  "license": "Public domain",
+  "retrieved": "2026-12-10",
+  "sha256": "f936b228812bb74ade92d0e07e9d1a2ebd45ace1840d366035c032eefc961801",
+  "records": 9054,
+  "transform": "IATA code present, uppercase ASCII 3-letter, airport not closed, coordinates in range, first occurrence per code."
+}

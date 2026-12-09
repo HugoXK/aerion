@@ -7,6 +7,8 @@ export function flight(input, airports) {
  const f=Object.fromEntries(fields.map(k=>[k,text(input[k],k==='note'?500:120)]));
  f.from=f.from.toUpperCase();f.to=f.to.toUpperCase();f.airline=f.airline.toUpperCase();f.aircraft=f.aircraft.toUpperCase();
  if(!/^\d{4}-\d{2}-\d{2}$/.test(f.date)||Number.isNaN(Date.parse(f.date))||new Date(f.date).toISOString().slice(0,10)!==f.date)throw Error('日期无效');
+ if(f.airline&&!/^[A-Z0-9]{2,3}$/.test(f.airline))throw Error('航司代码应为 2–3 位字母或数字');
+ if(f.aircraft&&!/^[A-Z0-9]{2,4}$/.test(f.aircraft))throw Error('机型代码应为 2–4 位字母或数字');
  if(!airports.has(f.from)||!airports.has(f.to)||f.from===f.to)throw Error('机场代码无效或相同');
  f.id=text(input.id,100)||globalThis.crypto?.randomUUID?.()||Math.random().toString(36).slice(2)+Date.now();
  return f;
@@ -41,14 +43,22 @@ export function stats(f,airports){
 }
 export function catalogue(f,k){const map=new Map();for(const x of f)if(x[k])map.set(x[k],(map.get(x[k])||0)+1);return [...map].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0]))}
 export function publicProfile(f,airports){return {version:1,kind:'aerion-public',summary:stats(f,airports),airlines:catalogue(f,'airline'),aircraft:catalogue(f,'aircraft')}}
-export const categories=['airports','airlines','aircraft','flights'];
-export function mission(input){const title=text(input.title,100),category=input.category,target=Number(input.target);if(!title||!categories.includes(category)||!Number.isInteger(target)||target<1||target>100000)throw Error('任务要求无效');return {id:text(input.id,100)||globalThis.crypto?.randomUUID?.()||String(Math.random()),title,category,target,runs:[],status:'active'}}
+export const categories=['airports','airlines','aircraft','flights','airport'];
+export function mission(input){const title=text(input.title,100),category=input.category,target=Number(input.target);if(!title||!categories.includes(category)||!Number.isInteger(target)||target<1||target>100000)throw Error('任务要求无效');const airport=text(input.airport,3).toUpperCase();if(category==='airport'&&(!/^[A-Z]{3}$/.test(airport)||target!==1))throw Error('机场任务需要有效代码');return {airport:category==='airport'?airport:undefined,id:text(input.id,100)||globalThis.crypto?.randomUUID?.()||String(Math.random()),title,category,target,runs:[],evidence:[],status:'active'}}
+export function evidence(input){
+ const claim=text(input?.claim,500),raw=text(input?.url,1500);let url;
+ try{url=new URL(raw)}catch{throw Error('证据 URL 无效')}
+ if(!claim||url.protocol!=='https:'||url.username||url.password)throw Error('需要研究摘要和 HTTPS 公开来源');
+ const at=typeof input.at==='string'&&!Number.isNaN(Date.parse(input.at))?input.at:new Date().toISOString();
+ return {claim,url:url.href,at,status:input.status==='user-verified'?'user-verified':'pending'};
+}
+export function addEvidence(m,input){const e=evidence(input);return {...m,evidence:[...(m.evidence||[]),e].slice(-100)}}
 export function runMission(m,f,airports,now=new Date().toISOString()){
- const progress=stats(f,airports)[m.category],status=progress>=m.target?'completed':'active';
+ const progress=m.category==='airport'?Number(f.some(x=>x.from===m.airport||x.to===m.airport)):stats(f,airports)[m.category],status=progress>=m.target?'completed':'active';
  return {...m,progress,status,runs:[...(m.runs||[]),{at:now,progress,status,source:'local flight ledger'}].slice(-50)};
 }
 export function restore(input,airports){if(input?.version!==1||!Array.isArray(input.flights)||!Array.isArray(input.missions))throw Error('不支持的存档版本');
  const r=mergeFlights([],input.flights,airports);if(r.errors.length||r.duplicates)throw Error('存档包含无效或重复记录');
- const ids=new Set();const missions=input.missions.map(x=>{const m=mission(x);if(ids.has(m.id))throw Error('重复任务 ID');ids.add(m.id);return {...m,runs:Array.isArray(x.runs)?x.runs.slice(-50).filter(z=>typeof z.at==='string'&&Number.isInteger(z.progress)&&z.progress>=0&&['active','completed'].includes(z.status)).map(z=>({at:z.at,progress:z.progress,status:z.status,source:'local flight ledger'})):[],progress:Number.isInteger(x.progress)?x.progress:0,status:x.status==='completed'?'completed':'active'}});
+ const ids=new Set();const missions=input.missions.map(x=>{const m=mission(x);if(ids.has(m.id))throw Error('重复任务 ID');ids.add(m.id);return {...m,evidence:Array.isArray(x.evidence)?x.evidence.slice(-100).map(evidence):[],runs:Array.isArray(x.runs)?x.runs.slice(-50).filter(z=>typeof z.at==='string'&&Number.isInteger(z.progress)&&z.progress>=0&&['active','completed'].includes(z.status)).map(z=>({at:z.at,progress:z.progress,status:z.status,source:'local flight ledger'})):[],progress:Number.isInteger(x.progress)?x.progress:0,status:x.status==='completed'?'completed':'active'}});
  return {version:1,flights:r.flights,missions};
 }

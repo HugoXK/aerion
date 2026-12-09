@@ -1,10 +1,11 @@
-# Verification
+# Verification (2026-12-10)
 
-- Original /mnt/data/aerion-v0.1.zip not found; no original baseline diff possible.
-- Homepage source reviewed locally; live homepage text and data terms reviewed online.
-- npm install --package-lock-only --offline: pass; runtime dependencies: zero.
-- npm test: 7/7 pass (flight schema, import, CSV, Pacific arc, public confidentiality, mission lifecycle, restore).
+- Original /mnt/data/aerion-v0.1.zip not found; prior chat summary reviewed, no original source diff possible.
+- Homepage source reviewed locally; live homepage and OurAirports/Natural Earth terms consulted.
+- OurAirports raw CSV downloaded; SHA-256 recorded; transformed dataset contains 9,054 unique IATA-coded non-closed airports.
+- npm test: 11/11 pass (schema, validation, import, CSV, geodesic, public confidentiality, mission lifecycle, discovery, specific targets, evidence, worker concurrency).
 - npm run build: pass.
-- Browser headless launch in restricted shell: blocked (Chrome process aborted). See follow-up verification if available.
-- CI workflow is present; remote execution depends on actual repository access.
-- No real flights, credential, live flight sources or payment service included.
+- Chromium real browser smoke: isolated demo, flight create/edit/delete, reload persistence, discovery, mission, CSV import, JSON restore, aggregate export, widget and 375px responsive width. Initial restricted shell blocked browser launch; verified through permitted local execution.
+- Playwright pinned development-only; zero runtime npm dependencies.
+- Private GitHub repository HugoXK/aerion confirmed. Issues #1–4, draft PR #5; inspect Actions for current CI status.
+- No real flights, credentials, live flight sources or payment service included.

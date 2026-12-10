@@ -1,0 +1,37 @@
+name: Spike
+description: A time-boxed investigation that produces a decision, not a feature.
+title: "[Spike] "
+labels: ["type/adr", "status/needs-spike"]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: The decision this spike unblocks.
+    validations:
+      required: true
+  - type: textarea
+    id: options
+    attributes:
+      label: Options under test
+    validations:
+      required: true
+  - type: textarea
+    id: measurement
+    attributes:
+      label: How each option will be measured
+      description: Metrics and the scenario used to compare them.
+    validations:
+      required: true
+  - type: input
+    id: timebox
+    attributes:
+      label: Timebox
+      placeholder: "e.g. 3 days"
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Outcome
+      description: Filled in when the spike closes. Link the ADR.

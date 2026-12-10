@@ -1,0 +1,75 @@
+name: Data source
+description: Add, review, or change an open aviation dataset.
+title: "[Data] "
+labels: ["type/data"]
+body:
+  - type: input
+    id: source
+    attributes:
+      label: Source and URL
+    validations:
+      required: true
+  - type: dropdown
+    id: licence
+    attributes:
+      label: Licence
+      options:
+        - Public domain
+        - CC0
+        - Government open data (named)
+        - ODbL 1.0
+        - Other (state below)
+        - Unclear — do not ingest
+    validations:
+      required: true
+  - type: dropdown
+    id: semantics
+    attributes:
+      label: Semantics
+      options:
+        - OBSERVED
+        - SCHEDULED
+        - ANNOUNCED
+        - INFERRED
+    validations:
+      required: true
+  - type: input
+    id: anchor
+    attributes:
+      label: Coverage anchor
+      description: Which country or airport anchors this dataset (e.g. US-touching, Taiwan-touching, HKG only).
+    validations:
+      required: true
+  - type: input
+    id: freshness
+    attributes:
+      label: Latest available period and refresh cadence
+    validations:
+      required: true
+  - type: textarea
+    id: fields
+    attributes:
+      label: Fields and granularity
+    validations:
+      required: true
+  - type: textarea
+    id: quality
+    attributes:
+      label: Sample, row count, entity-resolution notes
+      description: Include a small sample, not a full download.
+    validations:
+      required: true
+  - type: textarea
+    id: redistribution
+    attributes:
+      label: Redistribution constraints
+      description: Can derived rows appear in a public snapshot? ODbL requires isolation.
+    validations:
+      required: true
+  - type: checkboxes
+    id: manifest
+    attributes:
+      label: Manifest commitment
+      options:
+        - label: A manifest with licence, anchor, semantics, checksum, and freshness will be added
+          required: true

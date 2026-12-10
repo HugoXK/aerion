@@ -1,0 +1,107 @@
+# Repository audit — evidence matrix
+
+Date: 2026-12-10
+Commit audited: `403cebe4512132a45f08235f28b95dce0179ab69`
+Branch: `codex/v0.9-foundation` (tracking `origin/codex/v0.9-foundation`)
+Remote: `https://www.github.com/HugoXK/aerion`
+
+## 0. Method and limits
+
+This audit is derived from the local checkout only. Every claim below cites a file and line range so it can be re-verified with `git show` and `sed -n`.
+
+Two things could **not** be verified in this pass and are marked `Blocked`:
+
+- Remote GitHub state (open issues, PR #5, CI run status). The shell in this environment has no outbound network. `docs/ROADMAP.md:3` and `docs/VERIFY.md:10` assert that issues #1–4 and draft PR #5 exist; that assertion is **not independently confirmed** here.
+- Live behaviour of any external data provider. See `docs/DATA_FEASIBILITY.md` for what was verified through the fetch tool instead.
+
+Terminology: `Done` = implemented and covered by a test in this repo; `Partial` = implemented with a material gap; `Missing` = absent; `Blocked` = cannot be assessed without network or credentials.
+
+## 1. Runtime facts
+
+| Fact | Evidence |
+|---|---|
+| Node `>=18`, zero runtime npm dependencies | `package.json:17-22`; only `playwright@1.58.2` devDependency |
+| Python 3 standard library only | `server/service.py:1-15` |
+| 752 lines across `src/` + `server/` | `wc -l src/*.mjs server/*.py` |
+| Browser app is hash-routed, vanilla ESM | `src/workspace.mjs:12-24` |
+| 9,054 IATA airports bundled with provenance | `data/airports.metadata.json` (`source`, `license`, `retrieved`, `sha256`, `records`, `transform`) |
+| 28 aircraft types and 26 carriers hardcoded | `src/discovery.mjs:3-7` |
+| Canonical flight schema has 9 fields | `src/core.mjs:1-3` |
+| SQLite WAL, single-row state, revision CAS | `server/service.py:65-102` |
+| 20-snapshot ring and audit table | `server/service.py:71-72,94-97` |
+| Lease-based research worker, 120s stale reclaim | `server/service.py:228-263` |
+| Tests: 14 JS + 8 Python | `test/core.test.mjs` (10), `test/storage.test.mjs` (3), `test/worker.test.mjs` (1), `server/test_service.py` (8) |
+| CI runs unit, service, build, browser, workspace, `npm audit` | `.github/workflows/ci.yml:19-25` |
+
+## 2. Capability matrix
+
+| Capability | Status | Evidence and gap |
+|---|---|---|
+| Flight CRUD with validation | Done | `src/core.mjs:5-15`; `test/core.test.mjs` |
+| CSV import with row-level error report | Partial | `src/core.mjs:22-30`, `:17-21`. Requires `date,from,to`; no field mapping, no adapter registry, no transaction across the ledger, no dry-run diff |
+| JSON backup / restore | Partial | `src/core.mjs:60-63` rejects unknown versions; `server/service.py:109-161` keeps a recovery file. No forward migration path |
+| Deduplication on import | Partial | `src/core.mjs:16` keys on `date|from|to|number|airline|aircraft`. A re-import where only `aircraft` changed creates a **new** leg instead of reconciling |
+| Great-circle distance and antimeridian split | Done | `src/core.mjs:32-39`; covered in `test/core.test.mjs` |
+| Atlas rendering | Partial | `src/index.html:9` static SVG; `src/core.mjs:35-39` projection. No clustering, no layer semantics, no list-equivalent for keyboard users, no 5k performance evidence |
+| Collection (aircraft / airline / airport) | Partial | `src/workspace.mjs:37-64`; taxonomy is the illustrative map in `src/discovery.mjs:2-7`, explicitly "not a comprehensive ICAO type-designator registry" |
+| Deterministic discovery | Partial | `src/discovery.mjs:9-14` returns unvisited airports ranked by distance. `aircraft`, `notes` are not used; `schedule`, `price` are always `unknown` (`server/service.py:245`) |
+| Annual passport | Done | `src/discovery.mjs:15`; rendered at `src/workspace.mjs` passport block |
+| Mission create / evaluate | Partial | `src/core.mjs:46-59`; deterministic counting only. No DSL, no revision, no constraint solver |
+| Persistent research job lifecycle | Partial | `server/service.py:163-263`: `queued/running/ready/selected/reviewed/failed/cancelled` with lease and retry. No checkpoint, fencing token, idempotency key, or outbox |
+| Evidence | Partial | `src/core.mjs:48-54` stores `claim` + https `url` + `status`. No `sourceKind`, `retrievedAt`, `hash`, `staleAfter`, `supersedes`, `conflictGroup` |
+| Public profile | Partial | `src/core.mjs:45` allow-list aggregate; `src/workspace.mjs:112-117`; `src/widget.mjs`. No snapshot version, revocation, or published snapshot DTO |
+| Agent output protocol | Missing | No typed `AgentResult`; the UI renders `result.steps[]` strings (`server/service.py:248-255`) |
+| Open data ingestion | Missing | No ingest script; `grep -rilE "wikidata|t100|bts|ingest"` returns nothing |
+| Coverage / capability matrix | Missing | Coverage is implicit in the candidate filter `server/service.py:240` |
+| i18n | Missing | All UI strings are inline Chinese literals, e.g. `src/workspace.mjs:10`, `src/index.html:4` |
+| Accessibility baseline | Partial | `aria-live` on `#status` (`src/index.html:8`), `aria-current` on nav (`src/workspace.mjs:17`), focus ring (`src/style.css:1`). No automated a11y gate, no map list-equivalent |
+| Dark mode | Partial | `src/style.css:6` via `prefers-color-scheme`; no manual toggle, no contrast verification |
+| Schema migration | Missing | `schema_version` table exists but only ever holds `1` (`server/service.py:68-69`) |
+| Performance budgets | Missing | No budget, no 5k-flight dataset, no 10k-row import benchmark |
+| Deployment / ops | Partial | `npm run start` only; `scripts/serve.mjs`. No container, no migrations-at-boot, no backup drill |
+| Security controls | Done (local scope) | Token auth and host check (`server/service.py:287-295`), CSP (`:282`), 5MB body cap (`:302`), path-traversal guard (`:324-326`), CSV-injection escape (`src/core.mjs:31`) |
+
+## 3. Invariants that must not regress
+
+These are real, tested guarantees. Any refactor must keep them and prove it with a test:
+
+1. **Optimistic concurrency**: a stale `revision` is rejected with `409` (`server/service.py:92-93`; `test/storage.test.mjs`, `scripts/smoke.mjs:41`).
+2. **Snapshot ring + recovery file**: the last 20 states are retained and a full recovery copy is written before restore (`server/service.py:94-95,140-143`).
+3. **No silent data loss on restore**: an imported `queued/running` job is downgraded to `cancelled` and must be retried explicitly (`server/service.py:150-151`).
+4. **Public export is an allow-list, not redaction**: `publicProfile` only emits aggregate counts (`src/core.mjs:45`); `scripts/smoke.mjs:24` asserts a private marker never appears in the export.
+5. **Honesty notices**: schedule, equipment, price are always `unknown` (`server/service.py:245,254`); the UI repeats this (`src/index.html:9,16`).
+6. **Demo isolation**: demo data never touches the user's ledger (`scripts/smoke.mjs:15-17`).
+7. **CSV injection defence**: leading `= + @ -` is neutralised (`src/core.mjs:31`).
+8. **No paid API, no telemetry** (`docs/DATA.md:13`).
+
+## 4. Structural risks
+
+| Risk | Why it matters | Evidence |
+|---|---|---|
+| Dual validation drift | JS and Python validate the same archive independently | `src/core.mjs:5-15,60-63` vs `server/service.py:29-51` |
+| No migration framework | `version` is a hard gate; a v2 archive is rejected outright | `src/core.mjs:60`, `server/service.py:30` |
+| String-built DOM | Every view rebuilds nodes by hand; no component contract, no state model | `src/workspace.mjs:71-111` |
+| Taxonomy is a literal | Family/maker relations live in a hardcoded object; no entity IDs, no version | `src/discovery.mjs:2-8` |
+| Map has no list equivalent | Keyboard and low-vision users lose the primary view | `src/index.html:9` `role="img"` only |
+| Lease without fencing | A late worker result can overwrite a newer run | `server/service.py:257-258` guards on `lease` but there is no monotonically increasing fence token |
+| Import is not transactional | Ledger merges in memory, then one save; partial application is possible if the save fails mid-flow | `src/core.mjs:17-21` + `src/app.mjs` save path |
+| Evidence is a URL | Cannot express "observed vs scheduled", staleness, or conflicting sources | `src/core.mjs:48-54` |
+| Single-file views | `workspace.mjs` mixes routing, rendering, and I/O | `src/workspace.mjs:1-134` |
+
+## 5. Reproduction commands
+
+```sh
+git rev-parse HEAD                       # 403cebe4512132a45f08235f28b95dce0179ab69
+wc -l src/*.mjs server/*.py
+npm test                                 # 14 JS tests
+npm run test:service                     # 8 Python tests
+npm run build
+node -e 'console.log(require("./data/airports.metadata.json"))'
+grep -rilE "wikidata|t100|bts|ingest" --include=*.mjs --include=*.py . | grep -v .tmp
+```
+
+## 6. Conclusion
+
+The repository is a **well-disciplined single-user prototype** with unusually good data hygiene (provenance, checksums, honesty notices) and several production-grade invariants (CAS, recovery, allow-list export). It is **not** a v1.0 product: the domain contract is too thin for real aviation semantics, there is no open-data ingestion, no schema migration, no typed agent protocol, and no a11y/i18n/performance gates.
+
+Any plan that assumes "greenfield rewrite" wastes the invariants above. Any plan that assumes "add a few features" understates the contract work by an order of magnitude. The issue backlog in `docs/plan/` is built to preserve the first and pay for the second.

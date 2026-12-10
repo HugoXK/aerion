@@ -6,3 +6,34 @@ button:disabled{opacity:.55;cursor:not-allowed}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141d1e;--surface:#1b2728;--ink:#f0f4ed;--muted:#b6c5bd;--line:#344544;--accent:#9ed7be;--soft:#21372f}button,.button{color:#172325}.secondary,.record button,.mission button{background:var(--surface);color:var(--accent)}svg#map{background:#202f32}.country{fill:#40524c;stroke:#1b2728}.route{stroke:#a3ddc2}.airport{fill:#c4e8d8;stroke:#21372f}}
 
 .evidence-form{margin-top:10px}.mission>div{flex:1;min-width:0}.mission details{margin-top:5px}.evidence-form input{max-width:100%}
+
+/* Application shell */
+.workspace-sidebar{position:fixed;inset:0 auto 0 0;width:220px;background:#182f2b;color:#e7eee9;padding:30px 22px;display:flex;flex-direction:column;z-index:5}
+.workspace-sidebar .brand{color:#fff;font-size:24px;letter-spacing:.14em}
+.sidebar-caption{font-size:12px;color:#afc4b9;margin:8px 0 35px}
+.workspace-nav{display:flex;flex-direction:column;gap:6px}
+.workspace-nav a{padding:11px 12px;border-radius:7px;color:#bfd1c7;text-decoration:none;font-size:14px}
+.workspace-nav a[aria-current=page]{background:#334e43;color:white}
+.sidebar-bottom{margin-top:auto;font:11px/1.9 ui-monospace,monospace;letter-spacing:.08em;color:#9eb9aa}
+.workspace-body{margin-left:220px}
+.workspace-header{display:flex;justify-content:space-between;gap:20px;align-items:center;margin:0 32px;padding:24px 0;border-bottom:1px solid var(--line)}
+.workspace-header h1{font:500 25px var(--serif);margin:4px 0}
+.workspace-body main{max-width:1240px;padding:28px 32px}
+.hero-card{padding:36px;background:linear-gradient(120deg,#dae9de,#f1f3e9);border:1px solid var(--line);border-radius:16px;margin-bottom:20px;color:#172c24}
+.hero-card h2{font:500 clamp(26px,3.4vw,42px)/1.25 var(--serif);margin:8px 0 16px}
+.hero-card p{max-width:660px}
+.onboarding{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:24px}
+.journey-step{padding:20px;background:var(--surface);border:1px solid var(--line);border-radius:12px}
+.journey-step h3{margin:5px 0}.journey-step p{font-size:13px;color:var(--muted)}
+.step-mark{font-size:24px;color:var(--accent)}
+.entity-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.entity-card,.research-card{padding:20px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.entity-card a{font-size:17px;font-weight:650;text-decoration:none}
+.entity-card a:hover{text-decoration:underline}
+.table-scroll{overflow-x:auto}table{width:100%;border-collapse:collapse;font-size:13px}
+th,td{padding:12px;text-align:left;border-bottom:1px solid var(--line)}
+th{background:var(--bg);white-space:nowrap}.evidence-item{padding:12px;border-left:3px solid var(--accent);background:var(--bg);margin:10px 0}
+#research-detail .muted{overflow-wrap:anywhere}
+#research-form{max-width:760px}
+@media(max-width:850px){.workspace-sidebar{position:static;width:auto;padding:15px}.workspace-sidebar .brand{font-size:18px}.sidebar-caption,.sidebar-bottom{display:none}.workspace-nav{flex-direction:row;overflow:auto;margin-top:10px;flex-wrap:nowrap}.workspace-nav a{white-space:nowrap;padding:8px}.workspace-body{margin:0}.workspace-header{margin:0 16px;flex-wrap:wrap}.workspace-body main{padding:20px 16px}.onboarding{grid-template-columns:1fr}.hero-card{padding:24px}.entity-grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important}}

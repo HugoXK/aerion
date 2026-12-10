@@ -1,0 +1,134 @@
+import {api} from './workspace-api.mjs';
+import {types,carriers} from './discovery.mjs';
+const $=id=>document.getElementById(id);
+const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
+const link=(text,href)=>{const a=node('a',text);a.href=href;return a};
+const button=(text,run)=>{const b=node('button',text,'secondary');b.type='button';b.onclick=async()=>{b.disabled=true;try{await run()}catch(e){notice(e.message)}finally{b.disabled=false}};return b};
+const notice=s=>{$('status').textContent=s};
+const download=(name,data)=>{const a=link('',URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
+const state=()=>window.aerionState?.()||{flights:[],missions:[]};
+const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',research:'探索工作台',profile:'航空主页',settings:'数据与设置',knowledge:'航空知识',detail:'图鉴详情'};
+let jobs=[],active='',routeEpoch=0,lastJob='';
+function route(){
+ const raw=location.hash.replace(/^#\/?/,'')||'overview';
+ const [name,kind,code]=raw.split('/');
+ const page=labels[name]?name:name==='add'?'ledger':name==='missions'?'research':name==='explore'?'research':'overview';
+ for(const section of document.querySelectorAll('[data-page]'))section.hidden=!section.dataset.page.split(' ').includes(page);
+ document.querySelectorAll('.workspace-nav a').forEach(a=>a.setAttribute('aria-current',a.hash==='#/'+page?'page':'false'));
+ $('page-title').textContent=labels[page];document.title=labels[page]+' · Aerion';
+ if(page==='detail')detail(kind,decodeURIComponent(code||''));
+ if(page==='overview')overview();
+ if(page==='research'){lastJob='';loadResearch()}
+ if(page==='profile')preview();
+ window.scrollTo(0,0);
+}
+function overview(){
+ const s=state(),box=$('next-action');box.replaceChildren();
+ box.append(node('p','YOUR NEXT CHAPTER','eyebrow'),node('h2',s.flights.length?'让下一次飞行有所不同。':'从第一段真实航程开始。'),
+ node('p',s.flights.length?'把想体验的机型与出发机场变成一项可持续的研究。':'录入或导入你的飞行记录，建立自己的航空图鉴。'));
+ const a=link(s.flights.length?'创建航空探索 →':'建立飞行档案 →',s.flights.length?'#/research':'#/ledger');a.className='button';box.append(a);
+ const checklist=$('onboarding');checklist.replaceChildren();
+ for(const [done,title,desc,url] of [[s.flights.length>0,'建立档案','导入 CSV 或逐次记录','#/ledger'],[jobs.length>0,'开始探索','定义出发地与体验目标','#/research'],[false,'展示航空身份','审核公开数据并导出','#/profile']]){
+ const item=node('article',undefined,'journey-step');item.append(node('span',done?'✓':'○','step-mark'),node('h3',title),node('p',desc),link('前往 →',url));checklist.append(item)}
+ const rec=$('recent-flights');rec.replaceChildren(...s.flights.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5).map(f=>{
+ const row=node('div',undefined,'record');row.append(link(f.from+' → '+f.to,'#/detail/airport/'+f.to),node('small',f.date+' · '+(f.aircraft||'机型待补充')));return row
+ }));if(!s.flights.length)rec.append(node('p','你的真实档案还没有飞行记录。','muted'));
+}
+function catalogue(){
+ const q=$('catalogue-search').value.toLowerCase(),kind=$('catalogue-kind').value;
+ let rows=kind==='airport'?[...(window.aerionAirports?.values()||[])].map(a=>[a[0],a[1],a[4]]):kind==='aircraft'?Object.entries(types).map(([k,v])=>[k,v[2],v[0]+' / '+v[1]]):Object.entries(carriers).map(([k,v])=>[k,v,'航司']);
+ rows=rows.filter(r=>r.join(' ').toLowerCase().includes(q));
+ const root=$('catalogue-results');root.replaceChildren(...rows.slice(0,60).map(([code,title,sub])=>{
+ const article=node('article',undefined,'entity-card');const n=state().flights.filter(f=>kind==='airport'?[f.from,f.to].includes(code):f[kind]===code).length;
+ article.append(node('p',sub,'eyebrow'),link(code+' · '+title,'#/detail/'+kind+'/'+encodeURIComponent(code)),node('p',n?n+' 次飞行经历':'尚未体验','muted'));return article}));
+ $('catalogue-count').textContent=rows.length+' 项 · 展示前 60 项，请搜索缩小范围';
+}
+function detail(kind,code){
+ const airport=window.aerionAirports?.get(code),type=types[code],carrier=carriers[code];
+ const root=$('entity-detail');root.replaceChildren(link('← 返回图鉴','#/collections'));
+ if(!['airport','aircraft','airline'].includes(kind)||!(kind==='airport'?airport:kind==='aircraft'?type:carrier)){root.append(node('h2','未找到该条目'));return}
+ const name=kind==='airport'?airport[1]:kind==='aircraft'?type[2]:carrier;
+ root.append(node('p',kind.toUpperCase(),'eyebrow'),node('h2',code+' · '+name));
+ if(kind==='airport')root.append(node('p',airport[4]+' · '+airport[2].toFixed(3)+', '+airport[3].toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据 ↗','https://ourairports.com/data/'));
+ if(kind==='aircraft'){
+ root.append(node('p',type[0]+' / '+type[1]),node('h3','同家族型号'));
+ const family=node('div',undefined,'tools');
+ for(const [k,v] of Object.entries(types))if(v[0]===type[0]&&v[1]===type[1])family.append(link(v[2],'#/detail/aircraft/'+k));
+ root.append(family,node('p','型号分类为人工维护目录；座位数、航程和实际执飞请核验运营方资料。','muted'));
+ }
+ const history=state().flights.filter(f=>kind==='airport'?[f.from,f.to].includes(code):f[kind]===code);
+ root.append(node('h3','我的经历 · '+history.length));
+ for(const f of history)root.append(node('p',[f.date,f.from+' → '+f.to,f.airline,f.aircraft].join(' · ')));
+ if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
+ const begin=link('带着这个兴趣开始探索 →','#/research');begin.onclick=()=>{if(kind==='airport')$('research-form').elements.origins.value=code;if(kind==='aircraft')$('research-form').elements.aircraft.value=code};root.append(begin);
+}
+const statusNames={queued:'排队中',running:'研究中',ready:'待你审核',selected:'已选候选',reviewed:'已复盘',failed:'执行失败',cancelled:'已取消'};
+async function loadResearch(){
+ const epoch=++routeEpoch;
+ try{jobs=await api('research');if(epoch!==routeEpoch)return;$('service-state').textContent='工作区已连接 · 后台任务在服务运行期间持续执行';renderJobs();overview()}
+ catch(e){$('service-state').textContent=e.message;$('research-list').replaceChildren(node('p','启动工作区服务后，可以保存研究任务、查看执行记录并继续上次研究。','muted'))}
+}
+function renderJobs(){
+ const root=$('research-list');root.replaceChildren(...jobs.map(j=>{
+ const row=node('article',undefined,'research-card');
+ row.append(node('span',statusNames[j.status]||j.status,'badge'),node('h3',j.title),node('p',j.request.origins.join(' / ')+' · '+j.request.maxKm+' km · '+new Date(j.updated).toLocaleString('zh-CN')));
+ row.append(button('打开研究',()=>{active=j.id;lastJob='';renderJob(j)}));return row}));
+ if(!jobs.length)root.append(node('p','还没有探索任务。选择出发地和体验目标，生成第一份研究底稿。'));
+ if(active){const j=jobs.find(j=>j.id===active);if(j)renderJob(j)}
+}
+async function mutate(id,body){await api('research/'+id,body);await loadResearch()}
+function renderJob(job){
+ const stamp=job.id+job.updated;if(stamp===lastJob)return;lastJob=stamp;
+ const root=$('research-detail');root.replaceChildren();root.hidden=false;
+ root.append(node('p','RESEARCH DOSSIER','eyebrow'),node('h2',job.title),node('p',statusNames[job.status]+' · 尝试 '+job.attempts+' 次'));
+ const actions=node('div',undefined,'tools');
+ if(['queued','running','failed'].includes(job.status))actions.append(button('取消任务',()=>mutate(job.id,{action:'cancel'})));
+ if(['failed','cancelled'].includes(job.status))actions.append(button('重试',()=>mutate(job.id,{action:'retry'})));
+ actions.append(button('导出研究报告',()=>download('aerion-research-'+job.id+'.json',job)));root.append(actions);
+ if(job.error)root.append(node('p','失败原因：'+job.error));
+ if(job.result){
+ root.append(node('h3','执行过程'));
+ const steps=node('ol');job.result.steps.forEach(s=>steps.append(node('li',s.tool+' — '+s.outcome)));root.append(steps);
+ root.append(node('h3','候选比较'),node('p','这些是基于机场和个人经历生成的研究候选。当前航班、票价与目标机型执飞情况尚未核实。','muted'));
+ const table=node('table'),head=node('tr');['机场','出发地','估算距离','机型 / 时刻','操作'].forEach(t=>head.append(node('th',t)));table.append(head);
+ for(const c of job.result.candidates){const tr=node('tr');const airport=node('td');airport.append(link(c.code+' · '+c.name,'#/detail/airport/'+c.code));tr.append(airport,node('td',c.origin),node('td',c.km+' km'),node('td','待核实'));const td=node('td');td.append(button(job.selected===c.code?'已选定':'选择候选',()=>mutate(job.id,{action:'select',airport:c.code})));tr.append(td);table.append(tr)}
+ const scroll=node('div',undefined,'table-scroll');scroll.append(table);root.append(scroll);
+ if(!job.result.candidates.length)root.append(node('p','当前条件下没有候选，请扩大距离或更换出发地。'));
+ root.append(node('h3','资料与待核实项'),link('OurAirports 来源 ↗',job.result.source.source),node('p','数据快照：'+job.result.source.retrieved+' · SHA-256 '+job.result.source.sha256,'muted'));
+ const unknown=node('ul');job.result.unknown.forEach(x=>unknown.append(node('li',x)));root.append(unknown);
+ }
+ root.append(node('h3','研究证据'));
+ for(const e of job.evidence||[]){const item=node('article',undefined,'evidence-item');item.append(node('p',e.claim),link('查看原文 ↗',e.url),node('small',' · 用户提供 · '+e.observed));root.append(item)}
+ const form=node('form');form.className='evidence-form';
+ for(const [name,label,type] of [['url','来源 URL','url'],['claim','核验摘要','text']]){const l=node('label',label),i=node('input');i.name=name;i.type=type;i.required=true;l.append(i);form.append(l)}
+ const submit=node('button','保存证据');form.append(submit);
+ form.onsubmit=async e=>{e.preventDefault();try{await mutate(job.id,{action:'evidence',...Object.fromEntries(new FormData(form))})}catch(err){notice(err.message)}};root.append(form);
+ if(['selected','reviewed'].includes(job.status)){
+ root.append(node('h3','飞行后复盘'),node('p','先在飞行档案中记录涉及 '+job.selected+' 的真实航程，再保存体验复盘。'),link('记录飞行 →','#/ledger'));
+ const review=node('form'),text=node('textarea');text.name='review';text.required=true;text.maxLength=2000;text.value=job.review||'';text.setAttribute('aria-label','飞行体验复盘');review.append(text,node('button','保存复盘'));
+ review.onsubmit=async e=>{e.preventDefault();try{await mutate(job.id,{action:'review',review:text.value})}catch(err){notice(err.message)}};root.append(review)
+ }
+}
+async function preview(){
+ const {publicProfile}=await import('./core.mjs');
+ if(!window.aerionAirports)return;
+ const p=publicProfile(state().flights,window.aerionAirports),box=$('profile-preview');box.replaceChildren(node('p','AVIATION PASSPORT','eyebrow'),node('h2','我是飞友'),node('p',p.summary.flights+' 次飞行 · '+p.summary.airports+' 座机场 · '+p.summary.aircraft+' 种机型'));
+ box.append(node('p',p.airlines.map(x=>x[0]).join(' · ')||'尚无航司收藏'));
+}
+function init(){
+ $('catalogue-search').oninput=catalogue;$('catalogue-kind').onchange=catalogue;
+ $('research-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target));values.origins=values.origins.toUpperCase().split(/[,，\s]+/).filter(Boolean);const j=await api('research',values);active=j.id;await loadResearch();notice('研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
+ $('workspace-backup').onclick=async()=>{try{download('aerion-workspace.private.json',await api('backup'))}catch(e){notice(e.message)}};
+ $('workspace-restore').onchange=async e=>{
+   const file=e.target.files[0];if(!file)return;
+   try{if(file.size>5*1024*1024)throw Error('备份超过 5 MB');const archive=JSON.parse(await file.text());
+   if(!confirm('将替换当前工作区全部档案和研究。继续？'))return;
+   const current=await api('state');await api('restore',{revision:current.revision,archive});location.reload()
+   }catch(err){notice(err.message)}finally{e.target.value=''}
+ };
+ catalogue();route();
+ setInterval(()=>{if(location.hash.startsWith('#/research')&&document.visibilityState==='visible')loadResearch()},2500);
+}
+window.addEventListener('hashchange',route);
+window.addEventListener('aerion-ready',init,{once:true});
+window.addEventListener('aerion-change',()=>{overview();catalogue();if(location.hash==='#/profile')preview()});

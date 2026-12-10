@@ -1,6 +1,8 @@
 # Aerion / 航空爱好者 Agent
 
-**v0.9.0 · pre-1.0 local-first reference implementation**
+**Product reconstruction in progress · Author: HugoXK**
+
+The new routed Studio and persistent research service are documented in [WORKSPACE.md](docs/WORKSPACE.md). Start with `npm run build && npm run workspace` at localhost:4174. The older static mode remains available. Browser revalidation and remote publication of this reconstruction are pending; prior CI results do not cover it.
 
 Personal flight ledger, route atlas, airline and aircraft collections, and persistent exploration missions. No API key, server database, commercial aviation data, or external runtime JavaScript required. The pinned Playwright package is development-only.
 

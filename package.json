@@ -9,12 +9,16 @@
     "start": "node scripts/serve.mjs",
     "mission": "node scripts/mission.mjs",
     "airports": "node scripts/airports.mjs",
-    "test:browser": "node scripts/smoke.mjs"
+    "test:browser": "node scripts/smoke.mjs",
+    "workspace": "python3 server/service.py",
+    "test:service": "python3 -m unittest discover -s server -p \"test_*.py\"",
+    "test:workspace": "node scripts/workspace-smoke.mjs"
   },
   "engines": {
     "node": ">=18"
   },
   "devDependencies": {
     "playwright": "1.58.2"
-  }
+  },
+  "author": "HugoXK"
 }

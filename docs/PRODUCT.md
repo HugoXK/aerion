@@ -1,5 +1,11 @@
 # Position and architecture
 
+## Brand
+
+**AERION · 飞行图鉴** — *A logbook with a horizon.* / *一本有地平线的飞行日志。*
+
+The voice is quiet, precise and a little literary. Short declarative sentences; concrete detail — airport codes, counts, dates — instead of adjectives. State the limit in the same breath as the capability. Aerion is a personal record, not a travel agency: it collects, remembers and asks; it does not sell, predict or book.
+
 ## Product thesis
 
 Airline-trip tools (Flighty, 飞常准, 航旅纵横) chiefly solve travel operations: departure and arrival, disruptions and trip convenience. Aerion is not attempting to compete on live tracking without a licensed reliable feed. It serves aviation enthusiasts after and between journeys: build a durable, user-owned history, visualize the world flown, collect aircraft and airlines, surface evidence-driven goals, and publish an intentionally small personal identity card. Repeat value comes from the personal data and missions, not proprietary flight status.

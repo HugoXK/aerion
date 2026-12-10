@@ -1,16 +1,47 @@
-# Draft issue backlog and PR plan
+# Roadmap and execution plan
 
-Live tracker: https://github.com/HugoXK/aerion/issues. Issues #1–4 were created and draft PR #5 opened. The table below breaks out acceptance areas, not individual remote issue numbers.
+This file is an index. The plan itself lives in `docs/plan/`.
 
-| Issue | Scope | Acceptance |
+| Document | Purpose |
+|---|---|
+| [`AUDIT.md`](AUDIT.md) | Evidence-based current state: Done / Partial / Missing / Blocked |
+| [`DATA_FEASIBILITY.md`](DATA_FEASIBILITY.md) | Open-source feasibility, coverage, licence policy, anchor-based limits |
+| [`plan/v1-scope.md`](plan/v1-scope.md) | What v1.0 is and is not, success metrics, kill criteria |
+| [`plan/issues/`](plan/issues/) | The 28-issue backlog, grouped by milestone, machine-filable |
+| [`plan/prs.md`](plan/prs.md) | The 17-PR stack, merge order, review gates |
+| [`plan/README.md`](plan/README.md) | Labels, milestones, DoR/DoD, filing and PR rules |
+| [`adr/`](adr/) | Durable decisions: stack, route semantics, evidence, runtime |
+
+## Milestones
+
+| Milestone | Outcome | Issues |
 |---|---|---|
-| 01 Foundation | independent repo, local-first ledger and validation | CRUD, persistence, unit tests |
-| 02 Atlas | projection, antimeridian, filters and stats | polar/long-haul test, source notice |
-| 03 Collections | carrier/type codes, counts, public profile | private fields excluded and widget validates |
-| 04 Import/export | CSV preview/dedupe and JSON full restore | invalid rows reported, no partial replacement |
-| 05 Mission | rule engine, state and CLI | repeat execution, bounded evidence |
-| 06 Quality | CI docs and verification | verified build, tests, no claims of unrun CI |
-| 07 Global data | versioned verified airport/airline/type catalogues | source and catalogue coverage, license and update checks |
-| 08 v1.0 release | test deployment, browser automation, accessibility, durable state, scheduler | security review and release checks accepted |
+| M0 Foundation | Baseline, decisions, one contract, migrations, quality gates | AER-001 … 005 |
+| M1 Deterministic core | Real ledger, import, atlas, collection, discovery | AER-010 … 015 |
+| M2 Open data | Versioned datasets, coverage matrix, route facts | AER-020 … 026 |
+| M3 Discovery agent | Mission DSL, coverage-aware planner, evidence, runtime, UI | AER-030 … 033 |
+| M4 Production | Security, i18n/a11y, performance, deploy, bench, release gate | AER-040 … 045 |
 
-Proposed PR: `codex/v0.9-foundation -> main` (draft). Include local results, limitations, and review of data rights, persistence and public privacy boundary. Release only after issue 07 and 08.
+## Historical note
+
+Earlier work created issues #1–4 and draft PR #5 against `codex/v0.9-foundation`. That state is **not re-verified** in this repository (the audit environment has no network; see `docs/AUDIT.md` §0). The new backlog supersedes the old eight-row table that previously lived in this file. Do not close the old issues until their content has been reconciled with the mapping below.
+
+| Old | New |
+|---|---|
+| 01 Foundation | AER-001, AER-004 |
+| 02 Atlas | AER-012 |
+| 03 Collections | AER-013, AER-015 |
+| 04 Import/export | AER-011 |
+| 05 Mission | AER-030, AER-033 |
+| 06 Quality | AER-005, AER-042 |
+| 07 Global data | AER-020 … 026 |
+| 08 v1.0 release | AER-040 … 045 |
+
+## Filing
+
+```sh
+node scripts/plan/file-issues.mjs --dry-run
+node scripts/plan/file-issues.mjs --apply --repo HugoXK/aerion
+```
+
+The script is idempotent on exact title and never edits or closes an issue.

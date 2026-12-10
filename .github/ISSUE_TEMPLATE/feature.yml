@@ -1,0 +1,64 @@
+name: Feature or task
+description: A scoped, verifiable unit of product or engineering work.
+title: "[Feature] "
+labels: ["type/feature"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not submit a feature without a testable acceptance section. "Implemented" without evidence is not done.
+  - type: textarea
+    id: context
+    attributes:
+      label: Context
+      description: What is true today, with file/line or command evidence.
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: Scope
+      description: What this issue changes.
+    validations:
+      required: true
+  - type: textarea
+    id: out-of-scope
+    attributes:
+      label: Out of scope
+      description: What is deliberately excluded.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: Each item must be testable.
+      value: |
+        - [ ] 
+        - [ ] 
+    validations:
+      required: true
+  - type: textarea
+    id: test-plan
+    attributes:
+      label: Test plan
+      description: Commands, fixtures, or journeys that prove the criteria.
+    validations:
+      required: true
+  - type: textarea
+    id: risks
+    attributes:
+      label: Risks and rollback
+    validations:
+      required: true
+  - type: checkboxes
+    id: ready
+    attributes:
+      label: Definition of Ready
+      options:
+        - label: Evidence is cited for the current state
+          required: true
+        - label: Dependencies are linked
+          required: true
+        - label: A rollback path exists
+          required: true

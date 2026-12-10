@@ -1,0 +1,344 @@
+"""Aerion local workspace service. Author: HugoXK. Python standard library only."""
+import argparse
+import datetime as dt
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import secrets
+import sqlite3
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse, unquote
+
+ROOT = Path(__file__).resolve().parents[1]
+AIRPORTS = {a[0]: a for a in json.loads((ROOT / "data/airports.json").read_text())}
+EMPTY = {"version": 1, "flights": [], "missions": []}
+
+class DomainError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+def now():
+    return dt.datetime.now(dt.timezone.utc).isoformat()
+
+def validate_state(value):
+    if not isinstance(value, dict) or value.get("version") != 1:
+        raise DomainError("Unsupported archive version")
+    if not isinstance(value.get("flights"), list) or not isinstance(value.get("missions"), list):
+        raise DomainError("Flights and missions must be arrays")
+    if len(value["flights"]) > 50000 or len(value["missions"]) > 2000:
+        raise DomainError("Archive exceeds workspace capacity")
+    ids = set()
+    for f in value["flights"]:
+        if not isinstance(f, dict) or not isinstance(f.get("id"), str) or not f["id"] or f["id"] in ids:
+            raise DomainError("Invalid or duplicate flight id")
+        ids.add(f["id"])
+        try:
+            if dt.date.fromisoformat(f["date"]).isoformat() != f["date"]:
+                raise ValueError()
+        except (KeyError, TypeError, ValueError):
+            raise DomainError("Invalid flight date")
+        if f.get("from") not in AIRPORTS or f.get("to") not in AIRPORTS or f["from"] == f["to"]:
+            raise DomainError("Invalid airport")
+        for k in ["airline","aircraft","number","registration","note"]:
+            if not isinstance(f.get(k, ""), str) or len(f.get(k, "")) > 500:
+                raise DomainError("Invalid flight field")
+    return value
+
+def km(a, b):
+    lat1, lon1, lat2, lon2 = map(math.radians, [a[2],a[3],b[2],b[3]])
+    h = math.sin((lat2-lat1)/2)**2+math.cos(lat1)*math.cos(lat2)*math.sin((lon2-lon1)/2)**2
+    return round(6371*2*math.asin(min(1, math.sqrt(h))))
+
+class Workspace:
+    def __init__(self, path):
+        self.path = str(path)
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
+        self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+        PRAGMA journal_mode=WAL;
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY);
+        INSERT OR IGNORE INTO schema_version VALUES(1);
+        CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL,body TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS snapshots(id INTEGER PRIMARY KEY,body TEXT NOT NULL,created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,event TEXT NOT NULL,created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS research(id TEXT PRIMARY KEY,title TEXT NOT NULL,status TEXT NOT NULL,
+          request TEXT NOT NULL,result TEXT,created TEXT NOT NULL,updated TEXT NOT NULL,
+          attempts INTEGER NOT NULL DEFAULT 0,error TEXT,lease REAL,selected TEXT,
+          review TEXT NOT NULL DEFAULT '',evidence TEXT NOT NULL DEFAULT '[]');
+        """)
+        self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
+        os.chmod(path, 0o600)
+    def close(self):
+        self.db.close()
+    def state(self):
+        with self.lock:
+            r = self.db.execute("SELECT * FROM state").fetchone()
+            return {"revision":r["revision"],"state":json.loads(r["body"])}
+    def save(self, state, revision):
+        validate_state(state)
+        with self.lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                old = self.db.execute("SELECT * FROM state").fetchone()
+                if revision != old["revision"]:
+                    raise DomainError("Workspace changed. Reload before saving.",409)
+                self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
+                self.db.execute("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT 20)")
+                self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(state),))
+                self.db.execute("INSERT INTO audit(event,created) VALUES('state.saved',?)",(now(),))
+                self.db.execute("COMMIT")
+            except Exception:
+                self.db.execute("ROLLBACK")
+                raise
+        return self.state()
+    def backup(self):
+        with self.lock:
+            research=self.list_research()
+            for item in research:
+                item["request"]=json.loads(self.db.execute("SELECT request FROM research WHERE id=?",(item["id"],)).fetchone()[0])
+            return {"format":"aerion-workspace-v1","state":self.state()["state"],"research":research,"exported":now()}
+    def restore_backup(self, archive, revision):
+        if archive.get("format") != "aerion-workspace-v1":
+            raise DomainError("Unsupported workspace backup")
+        state=validate_state(archive.get("state"))
+        research=archive.get("research")
+        if not isinstance(research,list) or len(research)>500:
+            raise DomainError("Invalid research archive")
+        identifiers=set()
+        for r in research:
+            if not isinstance(r,dict) or not isinstance(r.get("id"),str) or not r["id"] or r["id"] in identifiers:
+                raise DomainError("Invalid research identity")
+            identifiers.add(r["id"])
+            if r.get("status") not in ["queued","running","ready","selected","reviewed","failed","cancelled"]:
+                raise DomainError("Invalid research status")
+            if not isinstance(r.get("request"),dict) or not isinstance(r.get("title"),str):
+                raise DomainError("Invalid research request")
+            req=r["request"]
+            if not isinstance(req.get("origins"),list) or not req["origins"] or any(c not in AIRPORTS for c in req["origins"]):
+                raise DomainError("Invalid research origins")
+            if not isinstance(req.get("maxKm"),int) or not 100<=req["maxKm"]<=20000:
+                raise DomainError("Invalid research range")
+            if not isinstance(r.get("evidence",[]),list):
+                raise DomainError("Invalid evidence")
+            for e in r.get("evidence",[]):
+                if not isinstance(e,dict) or urlparse(str(e.get("url",""))).scheme!="https" or not isinstance(e.get("claim"),str):
+                    raise DomainError("Invalid evidence source")
+        with self.lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                old=self.db.execute("SELECT * FROM state").fetchone()
+                if old["revision"]!=revision:raise DomainError("Workspace changed before restore",409)
+                # Retain a complete recovery file before replacing either ledger or research.
+                recovery=Path(self.path).with_name("before-restore-"+str(time.time_ns())+".private.json")
+                with open(recovery,"x",encoding="utf-8") as out:json.dump(self.backup(),out,ensure_ascii=False)
+                os.chmod(recovery,0o600)
+                self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
+                self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(state),))
+                self.db.execute("DELETE FROM research")
+                for r in research:
+                    req=dict(r["request"])
+                    req.setdefault("ledger",state["flights"])
+                    # Imported pending jobs require explicit retry so they never execute implicitly.
+                    status=r["status"] if r["status"] not in ["queued","running"] else "cancelled"
+                    self.db.execute("""INSERT INTO research(id,title,status,request,result,created,updated,attempts,error,selected,review,evidence)
+                      VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
+                      (r["id"],r["title"],status,json.dumps(req),json.dumps(r.get("result")),r.get("created",now()),now(),
+                       0,None,r.get("selected"),str(r.get("review","")),json.dumps(r.get("evidence",[]))))
+                self.db.execute("INSERT INTO audit(event,created) VALUES('workspace.restored',?)",(now(),))
+                self.db.execute("COMMIT")
+            except Exception:
+                self.db.execute("ROLLBACK")
+                raise
+        return self.state()
+
+    def enqueue(self, body):
+        title = str(body.get("title","")).strip()
+        origins = body.get("origins",[])
+        if not title or len(title)>160 or not isinstance(origins,list) or not 1<=len(origins)<=5 or any(x not in AIRPORTS for x in origins):
+            raise DomainError("Provide a title and 1–5 valid departure airports")
+        try:
+            maximum=int(body.get("maxKm",5000))
+        except (TypeError,ValueError):
+            raise DomainError("Invalid distance")
+        if not 100<=maximum<=20000:
+            raise DomainError("Distance must be 100–20000 km")
+        request={"origins":origins,"maxKm":maximum,"aircraft":str(body.get("aircraft",""))[:30],
+                 "notes":str(body.get("notes",""))[:1000],"ledger":self.state()["state"]["flights"]}
+        rid=str(uuid.uuid4())
+        with self.lock:
+            self.db.execute("INSERT INTO research(id,title,status,request,created,updated) VALUES(?,?,'queued',?,?,?)",
+                            (rid,title,json.dumps(request),now(),now()))
+        return self.get(rid)
+    def get(self,rid):
+        with self.lock:
+            row=self.db.execute("SELECT * FROM research WHERE id=?",(rid,)).fetchone()
+            if row is None: raise DomainError("Research not found",404)
+            r=dict(row)
+            for k in ["request","result","evidence"]:
+                r[k]=json.loads(r[k]) if r[k] else None
+            # Captured private ledger is used by worker, never needed by the research UI.
+            r["request"].pop("ledger",None)
+            return r
+    def list_research(self):
+        with self.lock:
+            ids=[r[0] for r in self.db.execute("SELECT id FROM research ORDER BY created DESC LIMIT 500")]
+            return [self.get(x) for x in ids]
+    def action(self,rid,body):
+        with self.lock:
+            job=self.get(rid)
+            action=body.get("action")
+            if action=="cancel":
+                if job["status"] not in ["queued","running","failed"]: raise DomainError("Cannot cancel this state",409)
+                self.db.execute("UPDATE research SET status='cancelled',updated=? WHERE id=?",(now(),rid))
+            elif action=="retry":
+                if job["status"] not in ["failed","cancelled"]: raise DomainError("Only failed/cancelled research can retry",409)
+                self.db.execute("UPDATE research SET status='queued',error=NULL,lease=NULL,updated=? WHERE id=?",(now(),rid))
+            elif action=="select":
+                code=body.get("airport")
+                if job["status"] not in ["ready","selected"] or not job["result"] or code not in [x["code"] for x in job["result"]["candidates"]]:
+                    raise DomainError("Select a candidate from this report",409)
+                self.db.execute("UPDATE research SET selected=?,status='selected',updated=? WHERE id=?",(code,now(),rid))
+            elif action=="review":
+                if job["status"] not in ["selected","reviewed"]: raise DomainError("Select a candidate first",409)
+                flights=self.state()["state"]["flights"]
+                if not any(job["selected"] in [f["from"],f["to"]] for f in flights):
+                    raise DomainError("Record an actual flight involving the selected airport first",409)
+                review=str(body.get("review","")).strip()
+                if not review or len(review)>2000: raise DomainError("Provide a review (1–2000 characters)")
+                self.db.execute("UPDATE research SET review=?,status='reviewed',updated=? WHERE id=?",(review,now(),rid))
+            elif action=="evidence":
+                url=str(body.get("url",""));claim=str(body.get("claim","")).strip()
+                parsed=urlparse(url)
+                if parsed.scheme!="https" or not parsed.hostname or parsed.username or not claim or len(claim)>1500 or len(url)>2000:
+                    raise DomainError("Provide HTTPS source and a concise claim")
+                evidence=job["evidence"] or []
+                evidence.append({"url":url,"claim":claim,"observed":now(),"status":"user-supplied"})
+                self.db.execute("UPDATE research SET evidence=?,updated=? WHERE id=?",(json.dumps(evidence[-100:]),now(),rid))
+            else: raise DomainError("Unknown research action")
+        return self.get(rid)
+    def tick(self):
+        with self.lock:
+            self.db.execute("UPDATE research SET status='queued',lease=NULL WHERE status='running' AND lease<?",(time.time()-120,))
+            row=self.db.execute("SELECT * FROM research WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
+            if row is None: return False
+            lease=time.time()
+            self.db.execute("UPDATE research SET status='running',attempts=attempts+1,lease=?,updated=? WHERE id=?",(lease,now(),row["id"]))
+        try:
+            req=json.loads(row["request"])
+            visited={x[k] for x in req["ledger"] for k in ["from","to"]}
+            candidates=[]
+            for a in AIRPORTS.values():
+                if a[0] in req["origins"] or a[0] in visited or (len(a)>5 and a[5]!="large_airport"):continue
+                origin=min(req["origins"],key=lambda x:km(AIRPORTS[x],a))
+                distance=km(AIRPORTS[origin],a)
+                if distance<=req["maxKm"]:
+                    candidates.append({"code":a[0],"name":a[1],"country":a[4],"origin":origin,"km":distance,
+                                       "reason":"未到访的大型机场，位于研究距离内","aircraft":"unknown","schedule":"unknown","price":"unknown"})
+            candidates.sort(key=lambda x:(x["km"],x["code"]))
+            meta=json.loads((ROOT/"data/airports.metadata.json").read_text())
+            result={"version":1,"generated":now(),"candidates":candidates[:12],
+                    "steps":[{"tool":"ledger.read","outcome":str(len(req["ledger"]))+" flights"},
+                             {"tool":"airport.filter","outcome":str(len(candidates))+" matching airports"},
+                             {"tool":"distance.rank","outcome":"great-circle ascending"},
+                             {"tool":"evidence.check","outcome":"Airport coordinates sourced; schedules, equipment and prices unknown"}],
+                    "source":meta,"requestHash":hashlib.sha256(row["request"].encode()).hexdigest(),
+                    "unknown":["当前是否直飞","目标机型是否执飞","日期与机票价格"],
+                    "next":["核对航司或机场官方时刻信息","保存原文 URL 和核验摘要","选定候选后记录实际飞行并复盘"]}
+            with self.lock:
+                self.db.execute("UPDATE research SET status='ready',result=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
+                                (json.dumps(result),now(),row["id"],lease))
+        except Exception as e:
+            with self.lock:
+                self.db.execute("UPDATE research SET status='failed',error=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
+                                (type(e).__name__,now(),row["id"],lease))
+        return True
+
+def serve(database,port):
+    workspace=Workspace(database)
+    token=secrets.token_urlsafe(32)
+    origin="http://127.0.0.1:"+str(port)
+    stop=threading.Event()
+    def worker():
+        while not stop.wait(.5):
+            workspace.tick()
+    worker_thread=threading.Thread(target=worker,daemon=True)
+    worker_thread.start()
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self,fmt,*args): pass
+        def send(self,status,data,content_type="application/json"):
+            payload=json.dumps(data,ensure_ascii=False).encode() if content_type=="application/json" and not isinstance(data,bytes) else data
+            self.send_response(status)
+            for key,value in {"Content-Type":content_type,"Content-Length":str(len(payload)),"Cache-Control":"no-store",
+                              "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
+                              "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}.items():
+                self.send_header(key,value)
+            self.end_headers()
+            self.wfile.write(payload)
+        def route(self):
+            if self.headers.get("Host") not in ["127.0.0.1:"+str(port),"localhost:"+str(port)]:
+                raise DomainError("Invalid host",403)
+            path=urlparse(self.path).path
+            if path=="/api/session" and self.command=="GET":
+                if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
+                return self.send(200,{"token":token,"mode":"local-single-user"})
+            if path.startswith("/api/"):
+                if not secrets.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
+                    raise DomainError("Unauthorized",401)
+                if self.command!="GET" and self.headers.get("Origin") not in [None,origin,"http://localhost:"+str(port)]:
+                    raise DomainError("Invalid origin",403)
+                body={}
+                if self.command=="POST":
+                    try:
+                        n=int(self.headers.get("Content-Length","0"))
+                        if not 0<n<=5*1024*1024:raise DomainError("Request exceeds 5 MB",413)
+                        body=json.loads(self.rfile.read(n))
+                        if not isinstance(body,dict):raise ValueError()
+                    except (ValueError,TypeError):raise DomainError("Invalid JSON")
+                if path=="/api/state":
+                    return self.send(200,workspace.state() if self.command=="GET" else workspace.save(body.get("state"),body.get("revision")))
+                if path=="/api/restore" and self.command=="POST":
+                    return self.send(200,workspace.restore_backup(body.get("archive",{}),body.get("revision")))
+                if path=="/api/previous" and self.command=="GET":
+                    with workspace.lock:
+                        row=workspace.db.execute("SELECT body FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
+                        if row is None:raise DomainError("No previous snapshot",404)
+                        return self.send(200,{"state":json.loads(row[0])})
+                if path=="/api/backup" and self.command=="GET":return self.send(200,workspace.backup())
+                if path=="/api/research":
+                    return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))
+                if path.startswith("/api/research/"):
+                    rid=path.rsplit("/",1)[1]
+                    return self.send(200,workspace.get(rid) if self.command=="GET" else workspace.action(rid,body))
+                raise DomainError("Not found",404)
+            if path=="/healthz":return self.send(200,{"status":"ok","author":"HugoXK","schema":1})
+            if self.command!="GET":raise DomainError("Not found",404)
+            file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
+            if path=="/":file=ROOT/"dist/index.html"
+            if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
+            mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json"}
+            self.send(200,file.read_bytes(),mime.get(file.suffix,"application/octet-stream"))
+        def do_GET(self):
+            try:self.route()
+            except DomainError as e:self.send(e.status,{"error":str(e)})
+            except Exception:self.send(500,{"error":"Workspace operation failed"})
+        do_POST=do_GET
+    server=ThreadingHTTPServer(("127.0.0.1",port),Handler)
+    print(origin,flush=True)
+    try:server.serve_forever()
+    finally:stop.set();worker_thread.join(timeout=5);server.server_close();workspace.close()
+
+if __name__=="__main__":
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--db",default=str(ROOT/".aerion/workspace.db"))
+    parser.add_argument("--port",type=int,default=4174)
+    args=parser.parse_args()
+    serve(args.db,args.port)

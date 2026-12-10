@@ -1,0 +1,40 @@
+# Position and architecture
+
+## Brand
+
+**AERION · 飞行图鉴** — *A logbook with a horizon.* / *一本有地平线的飞行日志。*
+
+The voice is quiet, precise and a little literary. Short declarative sentences; concrete detail — airport codes, counts, dates — instead of adjectives. State the limit in the same breath as the capability. Aerion is a personal record, not a travel agency: it collects, remembers and asks; it does not sell, predict or book.
+
+## Product thesis
+
+Airline-trip tools (Flighty, 飞常准, 航旅纵横) chiefly solve travel operations: departure and arrival, disruptions and trip convenience. Aerion is not attempting to compete on live tracking without a licensed reliable feed. It serves aviation enthusiasts after and between journeys: build a durable, user-owned history, visualize the world flown, collect aircraft and airlines, surface evidence-driven goals, and publish an intentionally small personal identity card. Repeat value comes from the personal data and missions, not proprietary flight status.
+
+Visual direction: the homepage palette and typography (off-white `#f6f6f2`, pine `#24564b`, serif headings, thin borders, a 1160px content width and restrained data visualisation). The reference was read locally; no homepage files or personal travel data were copied.
+
+## Modules
+- core.mjs: pure validation, canonical schema v1, CSV parsing, merge, distance, antimeridian projection segments, statistics, mission evaluation, public-data allow-list.
+- app.mjs: browser interactions, state storage, filters, text-safe SVG/DOM rendering, explicit import confirmation.
+- widget.mjs: reads a separately published aggregate file, validates before display, no private data access.
+- mission.mjs: offline rule-based execution over explicit backup, optional interval mode, exclusive lock, atomic replacement. Evidence is reproducible and bounded; goal evaluation is deterministic, not LLM inference.
+- scripts: package-free build and local server, airport snapshot transformation.
+- data: static polygons and versioned airport snapshot.
+
+## Agent lifecycle
+Goal category + threshold (or exact airport) -> read validated ledger -> compute unique counts -> compare threshold -> persist progress/evidence/status -> review. A later run can reopen a goal after edits/deletion. User-entered HTTPS evidence can be saved with pending/user-verified claims, never falsely marked automatically verified. No agent writes flight data, purchases anything, or speaks on behalf of a user.
+
+## Privacy model
+Local-first, no telemetry and no runtime call to paid API. Storage write failures reported; malformed persisted snapshots remain untouched. JSON restore is replacement and requires confirmation. Public export is a separate whitelist, not redaction of raw ledger. No user data is bundled; demo is expressly fictional.
+
+## Upgrade path
+1. Expand curated airline and aircraft registries, source entity data and resolve aliases. Global IATA airport catalogue already bundled.
+2. IndexedDB migration and multi-tab concurrency handling, audit events and stable identity across imports.
+3. Local model or user-provided compliant inference adapter, restricted tool permissions, retry/timeout policy and evaluation datasets, managed scheduler with stale-lock recovery and checkpoints.
+4. Optional self-hosted encrypted accounts and synchronization.
+5. Expand browser CI to accessibility, cross-browser and device coverage, load tests, verified data freshness, static host deployment, actual user beta and security review before v1.0.
+
+## Competitive evidence (reviewed 2026-12-10)
+
+- [Flighty official site](https://flighty.com/): live alerts, disruption handling and passport. Aerion does not claim a data-speed advantage.
+- [FlightConnections](https://www.flightconnections.com/): network and commercial route filtering. Aerion uses open airport geometry without pretending to know scheduled connections.
+- The distinct loop is **ledger → aircraft family / annual passport → geographic collection gap → durable mission → source evidence → future ledger update**. The hypothesis should be verified with actual enthusiasts; this is not a proven market moat.

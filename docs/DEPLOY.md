@@ -6,7 +6,7 @@
 ## Independent static production
 Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. Keep private repository private. GitHub Pages availability from a private repo depends on plan and site visibility; do not assume it is free or private. No hosting deployment is claimed. Do not publish user private backups.
 
-## I am an aviation enthusiast on hugoxk.github.io
+## Embedding the public profile on hugoxk.github.io
 1. In Aerion choose **导出公开 profile.json**. Inspect contents; no date, route or registration.
 2. Place the reviewed profile.json alongside widget.html and widget.mjs on the static host. Re-publish the aggregate profile after each update.
 3. After verifying the widget URL, add the following separately to the homepage (not modified in this work):

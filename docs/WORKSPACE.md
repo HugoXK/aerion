@@ -1,6 +1,4 @@
-# Aerion Studio reconstruction
-
-Author: HugoXK.
+# Aerion Studio workspace
 
 ## Start
 Node 18+ and Python 3.11+:

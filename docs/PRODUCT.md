@@ -4,7 +4,7 @@
 
 Airline-trip tools (Flighty, 飞常准, 航旅纵横) chiefly solve travel operations: departure and arrival, disruptions and trip convenience. Aerion is not attempting to compete on live tracking without a licensed reliable feed. It serves aviation enthusiasts after and between journeys: build a durable, user-owned history, visualize the world flown, collect aircraft and airlines, surface evidence-driven goals, and publish an intentionally small personal identity card. Repeat value comes from the personal data and missions, not proprietary flight status.
 
-Design reference: local read-only review of hugoxk.github.io css/portfolio.css (off-white #f6f6f2, pine #24564b, serif headings, thin borders, 1160px content width and restrained data visualizations), plus published homepage. No changes to homepage or copy of personal travel data.
+Visual direction: the homepage palette and typography (off-white `#f6f6f2`, pine `#24564b`, serif headings, thin borders, a 1160px content width and restrained data visualisation). The reference was read locally; no homepage files or personal travel data were copied.
 
 ## Modules
 - core.mjs: pure validation, canonical schema v1, CSV parsing, merge, distance, antimeridian projection segments, statistics, mission evaluation, public-data allow-list.

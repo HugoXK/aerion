@@ -1,0 +1,45 @@
+{
+  "name": "mission-v1",
+  "expect": "accept",
+  "archive": {
+    "version": 1,
+    "flights": [],
+    "missions": [
+      {
+        "id": "m1",
+        "title": "Collect airports",
+        "category": "airports",
+        "target": 2,
+        "progress": 1,
+        "status": "active",
+        "runs": [
+          { "at": "2020-01-01T00:00:00Z", "progress": 1, "status": "active", "source": "local flight ledger" },
+          { "at": "bad", "progress": "x", "status": "active" }
+        ],
+        "evidence": [
+          { "claim": "User note", "url": "https://example.org/source", "at": "2020-01-01T00:00:00Z", "status": "pending" }
+        ]
+      }
+    ]
+  },
+  "normalized": {
+    "version": 2,
+    "flights": [],
+    "missions": [
+      {
+        "id": "m1",
+        "title": "Collect airports",
+        "category": "airports",
+        "target": 2,
+        "progress": 1,
+        "status": "active",
+        "runs": [
+          { "at": "2020-01-01T00:00:00Z", "progress": 1, "status": "active", "source": "local flight ledger" }
+        ],
+        "evidence": [
+          { "claim": "User note", "url": "https://example.org/source", "at": "2020-01-01T00:00:00Z", "status": "pending" }
+        ]
+      }
+    ]
+  }
+}

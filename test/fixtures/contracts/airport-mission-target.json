@@ -1,0 +1,12 @@
+{
+  "name": "airport-mission-target",
+  "expect": "reject",
+  "code": "invalid_field",
+  "archive": {
+    "version": 2,
+    "flights": [],
+    "missions": [
+      { "id": "m1", "title": "Airport", "category": "airport", "airport": "PVG", "target": 2 }
+    ]
+  }
+}

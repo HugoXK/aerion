@@ -1,0 +1,10 @@
+{
+  "name": "invalid-status",
+  "expect": "reject",
+  "code": "invalid_field",
+  "archive": {
+    "version": 2,
+    "flights": [{ "id": "a", "date": "2020-01-01", "status": "probably", "from": "PVG", "to": "SFO" }],
+    "missions": []
+  }
+}

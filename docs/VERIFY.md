@@ -17,3 +17,5 @@ Reliability update: 14 unit/integration tests pass. Added previous-snapshot reco
 Cross-tab reliability upgrade: browser saves and recovery now use an exclusive Web Lock plus snapshot comparison. The UI refuses writes on unsupported contexts rather than silently using unsafe concurrency. Added a data center with reload, backup download and previous-save recovery, and 20-row ledger pagination. The browser smoke test races two independent tabs and requires exactly one winner.
 
 Reconstructed Studio: local workspace browser journey and archive browser journey passed. Initial workpace browser run exposed static JSON response failure, which was fixed and retested. Remote CI must be checked for the latest commit.
+
+Contract v2 update: `npm test` passes 32/32, `npm run test:service` passes 11/11, and `npm run schema:check` reports no drift. The fixture corpus under `test/fixtures/contracts/` is run through both the JavaScript and Python validators; the 50k-flight migration is checked in both runtimes. Both local browser smoke journeys pass after the canonical field rename.

@@ -1,0 +1,6 @@
+{
+  "name": "empty-v1",
+  "expect": "accept",
+  "archive": { "version": 1, "flights": [], "missions": [] },
+  "normalized": { "version": 2, "flights": [], "missions": [] }
+}

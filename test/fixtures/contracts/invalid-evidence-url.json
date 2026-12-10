@@ -1,0 +1,18 @@
+{
+  "name": "invalid-evidence-url",
+  "expect": "reject",
+  "code": "invalid_field",
+  "archive": {
+    "version": 2,
+    "flights": [],
+    "missions": [
+      {
+        "id": "m1",
+        "title": "Collect airports",
+        "category": "airports",
+        "target": 2,
+        "evidence": [{ "claim": "Insecure", "url": "http://example.org/source" }]
+      }
+    ]
+  }
+}

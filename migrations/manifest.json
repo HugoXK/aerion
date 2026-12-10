@@ -1,0 +1,69 @@
+{
+  "version": 2,
+  "migrations": {
+    "1": {
+      "up": [
+        {
+          "op": "copy",
+          "from": "airline",
+          "to": "operatingCarrier"
+        },
+        {
+          "op": "rename",
+          "from": "airline",
+          "to": "marketingCarrier"
+        },
+        {
+          "op": "rename",
+          "from": "aircraft",
+          "to": "aircraftActual"
+        },
+        {
+          "op": "rename",
+          "from": "number",
+          "to": "flightNumber"
+        },
+        {
+          "op": "statusFromDate"
+        },
+        {
+          "op": "default",
+          "values": {
+            "revision": 1
+          }
+        }
+      ],
+      "down": [
+        {
+          "op": "rename",
+          "from": "marketingCarrier",
+          "to": "airline"
+        },
+        {
+          "op": "rename",
+          "from": "aircraftActual",
+          "to": "aircraft"
+        },
+        {
+          "op": "rename",
+          "from": "flightNumber",
+          "to": "number"
+        },
+        {
+          "op": "drop",
+          "keys": [
+            "operatingCarrier",
+            "aircraftPlanned",
+            "cabin",
+            "seat",
+            "source",
+            "status",
+            "revision",
+            "createdAt",
+            "updatedAt"
+          ]
+        }
+      ]
+    }
+  }
+}

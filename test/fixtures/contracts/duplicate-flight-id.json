@@ -1,0 +1,13 @@
+{
+  "name": "duplicate-flight-id",
+  "expect": "reject",
+  "code": "duplicate_flight_id",
+  "archive": {
+    "version": 2,
+    "flights": [
+      { "id": "same", "date": "2020-01-01", "from": "PVG", "to": "SFO", "flightNumber": "MU1" },
+      { "id": "same", "date": "2020-01-02", "from": "PVG", "to": "SFO", "flightNumber": "MU2" }
+    ],
+    "missions": []
+  }
+}

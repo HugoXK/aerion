@@ -80,7 +80,7 @@ Browser Studio ── same-origin JSON API ──► Python local service ──
 Static data: Natural Earth geometry + versioned OurAirports airport snapshot
 ```
 
-The JavaScript domain module handles flight validation, CSV interchange, spherical routes, statistics and the public-data allowlist. The Python service owns durable research state, job transitions and full-workspace backup. The research worker is deterministic and runs while the local service is running. [Workspace contract](docs/WORKSPACE.md) and [product architecture](docs/PRODUCT.md) record the current boundaries.
+The JavaScript domain module validates flights and CSV interchange, computes spherical routes, statistics and the public-data allowlist. `schema/archive.json` is the single contract source; both runtimes consume generated data and apply the same migrations. The Python service owns durable research state, job transitions and full-workspace backup. The research worker is deterministic and runs while the local service is running. [Workspace contract](docs/WORKSPACE.md) and [product architecture](docs/PRODUCT.md) record the current boundaries.
 
 ## Data and privacy
 

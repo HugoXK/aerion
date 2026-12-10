@@ -1,0 +1,6 @@
+{
+  "name": "future-version",
+  "expect": "reject",
+  "code": "unsupported_future_version",
+  "archive": { "version": 3, "flights": [], "missions": [] }
+}

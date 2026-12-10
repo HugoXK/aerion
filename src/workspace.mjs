@@ -31,7 +31,7 @@ function overview(){
  for(const [done,title,desc,url] of [[s.flights.length>0,'建立档案','导入 CSV 或逐次记录','#/ledger'],[jobs.length>0,'开始探索','定义出发地与体验目标','#/research'],[false,'展示航空身份','审核公开数据并导出','#/profile']]){
  const item=node('article',undefined,'journey-step');item.append(node('span',done?'✓':'○','step-mark'),node('h3',title),node('p',desc),link('前往 →',url));checklist.append(item)}
  const rec=$('recent-flights');rec.replaceChildren(...s.flights.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5).map(f=>{
- const row=node('div',undefined,'record');row.append(link(f.from+' → '+f.to,'#/detail/airport/'+f.to),node('small',f.date+' · '+(f.aircraft||'机型待补充')));return row
+ const row=node('div',undefined,'record');row.append(link(f.from+' → '+f.to,'#/detail/airport/'+f.to),node('small',f.date+' · '+(f.aircraftActual||'机型待补充')));return row
  }));if(!s.flights.length)rec.append(node('p','你的真实档案还没有飞行记录。','muted'));
 }
 function catalogue(){
@@ -56,9 +56,9 @@ function detail(kind,code){
  for(const [k,v] of Object.entries(types))if(v[0]===type[0]&&v[1]===type[1])family.append(link(v[2],'#/detail/aircraft/'+k));
  root.append(family,node('p','型号分类为人工维护目录；座位数、航程和实际执飞请核验运营方资料。','muted'));
  }
- const history=state().flights.filter(f=>kind==='airport'?[f.from,f.to].includes(code):f[kind]===code);
+ const history=state().flights.filter(f=>kind==='airport'?[f.from,f.to].includes(code):kind==='aircraft'?f.aircraftActual===code:f.marketingCarrier===code);
  root.append(node('h3','我的经历 · '+history.length));
- for(const f of history)root.append(node('p',[f.date,f.from+' → '+f.to,f.airline,f.aircraft].join(' · ')));
+ for(const f of history)root.append(node('p',[f.date,f.from+' → '+f.to,f.marketingCarrier,f.aircraftActual].join(' · ')));
  if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
  const begin=link('带着这个兴趣开始探索 →','#/research');begin.onclick=()=>{if(kind==='airport')$('research-form').elements.origins.value=code;if(kind==='aircraft')$('research-form').elements.aircraft.value=code};root.append(begin);
 }

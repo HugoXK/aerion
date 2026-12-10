@@ -1,43 +1,132 @@
-# Aerion / 航空爱好者 Agent
+<p align="center"><strong>AERION · 航空探索工作台</strong></p>
+<p align="center"><b>Remember every flight. Research the next one.</b><br>记录飞行经历，探索下一段值得研究的航空体验。</p>
+<p align="center"><a href="https://github.com/HugoXK/aerion/actions/workflows/ci.yml">CI</a> · <a href="docs/WORKSPACE.md">Workspace guide</a> · <a href="docs/PRODUCT.md">Architecture</a> · <a href="docs/DATA.md">Open data</a> · <a href="docs/DEPLOY.md">Deployment</a></p>
 
-**Product reconstruction in progress · Author: HugoXK**
+---
 
-The new routed Studio and persistent research service are documented in [WORKSPACE.md](docs/WORKSPACE.md). Start with `npm run build && npm run workspace` at localhost:4174. The older static mode remains available. Browser revalidation and remote publication of this reconstruction are pending; prior CI results do not cover it.
+> **Status:** Product reconstruction on the draft PR. The local flight log, atlas, catalogue, public profile and deterministic research workspace are implemented. The current branch has passed 14 JavaScript and 8 Python tests plus a static build locally. Browser tests and CI for the reconstructed workspace require fresh verification. This is **not a v1.0 release**.
 
-Personal flight ledger, route atlas, airline and aircraft collections, and persistent exploration missions. No API key, server database, commercial aviation data, or external runtime JavaScript required. The pinned Playwright package is development-only.
+Aerion is a personal aviation workspace for enthusiasts. Your flight history becomes an atlas and a collection of aircraft, airlines and airports. A research brief turns an unvisited airport into a persistent task with candidates, source notes, a selected option and a post-flight review. The product never treats an airport-distance calculation as a real airline schedule or a confirmed aircraft assignment.
+
+## Contents
+
+- [Why Aerion](#why-aerion)
+- [Product journey](#product-journey)
+- [What is implemented](#what-is-implemented)
+- [Quick start](#quick-start)
+- [Architecture](#architecture)
+- [Data and privacy](#data-and-privacy)
+- [Verification](#verification)
+- [Deployment](#deployment)
+- [Development](#development)
+- [Roadmap](#roadmap)
+- [Project layout](#project-layout)
+- [Author](#author)
+
+## Why Aerion
+
+Flight-status apps help with a trip already booked. Aerion starts with the enthusiast's long-term record: what have I flown, what interests me, and what should I research next? Its core loop is:
+
+```text
+Record a real flight → Explore the atlas and collection → Open a research brief
+→ Compare sourced candidates → Select and verify → Fly → Review the experience
+```
+
+The first candidate engine uses local airport data, personal history and estimated great-circle distance. It labels schedules, prices and operating aircraft **unknown** until evidence is supplied. See [product position and competitive context](docs/PRODUCT.md).
+
+## Product journey
+
+1. **Start a collection.** Enter a flight or import a CSV. The isolated demo uses fictional flights and does not write to the private archive.
+2. **Explore.** Browse the world map and open aircraft, airline or airport details to see related personal flights.
+3. **Create a brief.** Choose departure airports, a distance limit and a research goal. The local worker records steps and a source-stamped candidate report.
+4. **Decide with evidence.** Compare candidates, save an HTTPS source and select one to investigate. The source note is user supplied, not automatically authenticated.
+5. **Close the loop.** Record an actual flight involving the selected airport before writing a post-flight review.
+6. **Publish selectively.** Export the aggregate aviation profile for a separate homepage widget. Private notes, dates, routes and registration numbers are excluded.
+
+## What is implemented
+
+| Area | Current behavior | Boundary |
+| --- | --- | --- |
+| Flight archive | Validated CRUD, search, pagination, CSV import/export, JSON backup | No automatic airline booking import |
+| Atlas and passport | Estimated routes, filters, yearly metrics | Not an actual flown track |
+| Collection | Searchable airport, airline and aircraft entities; family grouping and personal history | Airline and aircraft labels cover a curated subset |
+| Research | SQLite queue, worker, lease recovery, candidates, evidence, selection, review | Does not verify live schedules, fares or operated aircraft |
+| Public profile | Aggregate export and standalone widget | Publication is a manual, reviewed step |
+| Reliability | Revision checks, local backup/restore, browser write lock, service snapshots and recovery copy | Local single-user service; no hosted account system |
 
 ## Quick start
 
-Node 18+ (22 recommended).
+Requires **Node 18+**, **Python 3.11+** and npm. Node 22 is recommended.
 
 ```sh
-npm ci --ignore-scripts
-npm test
+npm ci
 npm run build
-npm start
+npm run workspace
 ```
 
-Open http://127.0.0.1:4173 . The empty state is intentional. Choose **载入示例** for an isolated fictional session or enter your own; demo mode never writes to private storage and disables export. All records remain within this browser origin. Save the private JSON backup periodically. CSV is a flight-only interchange format, JSON is the full-fidelity state and mission backup.
+Open **http://127.0.0.1:4174**. The local service binds to loopback and stores the workspace in `.aerion/workspace.db`. Run `npm test` and `npm run test:service` to check the domain and service suites. See [Workspace guide](docs/WORKSPACE.md) for behavior, backup and recovery.
 
-## What ships
+A static archive-only preview remains available with `npm start` at http://127.0.0.1:4173. Persistent research requires `npm run workspace`.
 
-- Route atlas with world / regional views, year, airline and aircraft filters, antimeridian splitting and estimated great-circle distance.
-- Validated flight CRUD, aircraft family / airline collection counts, annual passport, search, CSV import preview, duplicate detection, CSV and versioned JSON export/restore.
-- Public profile: aggregated stats and collections only. Independent iframe widget, with no access to private flight storage.
-- Source-linked aviation notes and an offline airport snapshot updater.
-- Deterministic mission agent: discover unseen airports by distance, create exact-airport or count goals, evaluate against flights, retain bounded run history and manually supplied HTTPS research evidence; CLI can execute once or periodically on an explicit backup file with locking.
-- Build, tests and CI workflow; no third-party runtime dependency.
+## Architecture
 
-## Privacy and limitations
+```text
+Browser Studio ── same-origin JSON API ──► Python local service ──► SQLite
+      │                                      ├─ flight archive + revisions
+      ├─ atlas / collection                  ├─ research queue + reports
+      ├─ archive forms                       └─ snapshots + audit events
+      └─ public profile export
 
-Do not upload private backups, raw CSV, or browser storage to source control or a public host. Profile output reveals aggregate travel interests; review before publishing. The included OurAirports snapshot includes **9,054 non-closed airports with valid IATA codes**. See [data policy](docs/DATA.md) for source and update instructions. The airline and aircraft taxonomy is a curated common subset, not a comprehensive registry. The map is illustrative, not real airways or live tracking. No PNR, ticket OCR, external LLM, authentication, cross-device sync, notifications, or managed scheduled background service. The optional local CLI worker must be running on a device to evaluate periodically. Browser storage is not encrypted, can be cleared and is single-device; do not trust it as sole backup.
+Static data: Natural Earth geometry + versioned OurAirports airport snapshot
+```
 
-- [Deployment and public homepage integration](docs/DEPLOY.md)
-- [Product and architecture](docs/PRODUCT.md)
-- [Data sources and licenses](docs/DATA.md)
-- [Issue / PR and release checklist](docs/ROADMAP.md)
-- [Verification notes](docs/VERIFY.md)
+The JavaScript domain module handles flight validation, CSV interchange, spherical routes, statistics and the public-data allowlist. The Python service owns durable research state, job transitions and full-workspace backup. The research worker is deterministic and runs while the local service is running. [Workspace contract](docs/WORKSPACE.md) and [product architecture](docs/PRODUCT.md) record the current boundaries.
 
-## Browser verification
+## Data and privacy
 
-`npx playwright install chromium` then `npm run build && npm run test:browser`. On macOS a locally installed Chrome may be selected with `CHROME_PATH`. The smoke test runs on localhost port 4197 and uses only fictional fixtures.
+- **Airports:** 9,054 IATA-coded, non-closed entries derived from the [OurAirports public-domain dataset](https://ourairports.com/data/); source, retrieval date and SHA-256 are in `data/airports.metadata.json`.
+- **World geometry:** Natural Earth public-domain geometry. Routes are estimated great-circle arcs, not operational flight paths.
+- **User data:** flights, research notes and backups stay on the local device. The service has no telemetry or paid runtime API. The public profile is produced from an explicit aggregate allowlist.
+- **Backups:** workspace exports contain private flight and research information. Review and protect them before sharing.
+
+See [source and transformation details](docs/DATA.md).
+
+## Verification
+
+```sh
+npm run test:service
+npm test
+npm run build
+npm run test:browser
+npm run test:workspace
+```
+
+The browser commands require Playwright Chromium (`npx playwright install chromium`), or `CHROME_PATH` to select a local Chrome installation. The earlier static app passed its browser smoke and remote CI. The reconstructed Studio's browser and CI results must be checked independently; [verification record](docs/VERIFY.md) distinguishes completed checks from pending checks.
+
+## Deployment
+
+The workspace service is for a **single user on localhost**. Do not expose its API on a public address or behind an unauthenticated proxy. The public widget can be deployed separately from the private workspace; [deployment guide](docs/DEPLOY.md) explains the review and hosting steps. No production deployment is claimed.
+
+## Development
+
+The repository uses a private `main` branch and a draft PR for the current reconstruction. Changes to a domain invariant should include a meaningful regression check. Keep public profile export independent of raw private archives. Record the actual commands run and outstanding limits in the PR. [Issue and release plan](docs/ROADMAP.md) tracks remaining work.
+
+## Roadmap
+
+Before v1.0: verify the reconstructed browser journey and CI; complete source-backed airline and aircraft data; add reliable scheduled research with explicit operator evidence and replay; finish accessibility, security and production deployment reviews. [Detailed gaps](docs/WORKSPACE.md#still-open).
+
+## Project layout
+
+| Path | Role |
+| --- | --- |
+| `src/` | Studio pages, interaction, domain rules and public widget |
+| `server/` | Local SQLite service, research worker and service tests |
+| `data/` | Versioned open geographic data and metadata |
+| `scripts/` | Build, local preview, data update and browser smoke |
+| `test/` | JavaScript domain, storage and worker checks |
+| `docs/` | Product, data, workspace, deployment and verification records |
+| `.github/workflows/` | CI gate |
+
+## Author
+
+**[HugoXK](https://github.com/HugoXK)**. Commits use the GitHub noreply identity `87640074+HugoXK@users.noreply.github.com`.

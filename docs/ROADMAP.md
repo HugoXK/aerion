@@ -1,6 +1,6 @@
-# Draft issue backlog and PR plan
+# Issue backlog and PR plan
 
-Live tracker: https://github.com/HugoXK/aerion/issues. Issues #1–4 were created and draft PR #5 opened. The table below breaks out acceptance areas, not individual remote issue numbers.
+Live tracker: https://github.com/HugoXK/aerion/issues. Issues #1-4 track the plan; PR #5 is the v0.9 review. The table below breaks out acceptance areas, not individual remote issue numbers.
 
 | Issue | Scope | Acceptance |
 |---|---|---|
@@ -13,4 +13,4 @@ Live tracker: https://github.com/HugoXK/aerion/issues. Issues #1–4 were create
 | 07 Global data | versioned verified airport/airline/type catalogues | source and catalogue coverage, license and update checks |
 | 08 v1.0 release | test deployment, browser automation, accessibility, durable state, scheduler | security review and release checks accepted |
 
-Proposed PR: `codex/v0.9-foundation -> main` (draft). Include local results, limitations, and review of data rights, persistence and public privacy boundary. Release only after issue 07 and 08.
+Review PR: `codex/v0.9-foundation -> main`. Include local results, limitations, and review of data rights, persistence and public privacy boundary. Release only after issue 07 and 08.

@@ -4,7 +4,7 @@
 
 ---
 
-> **Status:** Product reconstruction on the draft PR. The local flight log, atlas, catalogue, public profile and deterministic research workspace are implemented. The current branch has passed 14 JavaScript and 8 Python tests plus a static build locally. Browser tests and CI for the reconstructed workspace require fresh verification. This is **not a v1.0 release**.
+> **Status:** Product reconstruction on the draft PR. The local flight log, atlas, catalogue, public profile and deterministic research workspace are implemented. The current branch has passed 14 JavaScript and 8 Python tests, a static build, and both browser journeys locally. Remote CI for the reconstructed workspace must be checked at the PR tip. This is **not a v1.0 release**.
 
 Aerion is a personal aviation workspace for enthusiasts. Your flight history becomes an atlas and a collection of aircraft, airlines and airports. A research brief turns an unvisited airport into a persistent task with candidates, source notes, a selected option and a post-flight review. The product never treats an airport-distance calculation as a real airline schedule or a confirmed aircraft assignment.
 
@@ -101,7 +101,7 @@ npm run test:browser
 npm run test:workspace
 ```
 
-The browser commands require Playwright Chromium (`npx playwright install chromium`), or `CHROME_PATH` to select a local Chrome installation. The earlier static app passed its browser smoke and remote CI. The reconstructed Studio's browser and CI results must be checked independently; [verification record](docs/VERIFY.md) distinguishes completed checks from pending checks.
+The browser commands require Playwright Chromium (`npx playwright install chromium`), or `CHROME_PATH` to select a local Chrome installation. The earlier static app passed its browser smoke and remote CI. The reconstructed Studio passed the two local browser checks; remote CI must be checked at the PR tip. [verification record](docs/VERIFY.md) distinguishes completed checks from pending checks.
 
 ## Deployment
 

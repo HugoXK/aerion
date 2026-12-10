@@ -275,7 +275,7 @@ def serve(database,port):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,fmt,*args): pass
         def send(self,status,data,content_type="application/json"):
-            payload=json.dumps(data,ensure_ascii=False).encode() if content_type=="application/json" else data
+            payload=json.dumps(data,ensure_ascii=False).encode() if content_type=="application/json" and not isinstance(data,bytes) else data
             self.send_response(status)
             for key,value in {"Content-Type":content_type,"Content-Length":str(len(payload)),"Cache-Control":"no-store",
                               "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",

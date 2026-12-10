@@ -41,7 +41,7 @@ Recovery files contain personal information; protect the .aerion directory. Pres
 - Python service tests: 8 passing, including revision conflicts, restart persistence, job cancellation/retry, lease recovery, evidence, flight-bound review and backup restore.
 - Build passes.
 - Updated browser smoke scripts exist for routed archive UI and full service journey.
-- Browser execution and remote publishing were blocked by automatic approval review usage limits during this reconstruction. They are NOT claimed as passed.
+- Both local browser smoke journeys pass after fixing static JSON delivery and updating routed-page selectors. Remote CI for the latest commit must be checked independently.
 
 ## Still open
 Live route/operator research, local-model integration, full official aircraft/airline registries, externally hosted authentication and production deployment need further work. The UI represents that boundary. This document does not declare v1.0 readiness.

@@ -6,7 +6,8 @@
 </p>
 
 <p align="center">
-  For the flights you've flown, the airports you've collected, and the next one you can't stop thinking about.
+  For the flights you've flown, the airports you've collected,<br>
+  and the next one you can't stop thinking about.
 </p>
 
 <p align="center">
@@ -26,9 +27,7 @@
 > Live schedules, fares, operating-aircraft data, a hosted account system and v1.0 hardening are **not** included.
 > This is not a v1.0 release. The runnable tree currently lives on `codex/v0.9-foundation`; `main` receives it when the PR merges.
 
-Aerion is a local-first logbook and atlas for people who collect airports the way others collect stamps. It keeps the flights you've flown, turns them into a map and a collection, and gives the next unvisited airport a place to become a plan.
-
-Aerion never presents a great-circle distance as an airline schedule, a fare or a confirmed aircraft assignment. When the evidence is missing, the product says **unknown**.
+Aerion is a local-first logbook for people who collect airports the way others collect stamps. Every flight you record joins a map, a collection and a research queue; every airport you have not reached yet gets a place to become a plan.
 
 ## Contents
 
@@ -50,14 +49,14 @@ Aerion never presents a great-circle distance as an airline schedule, a fare or 
 
 ## Why Aerion
 
-Most aviation apps start at the gate: departures, delays, gates and disruptions. Aerion starts with the shelf of your own history — the routes you've flown, the airports you've touched, the aircraft you still want to meet. It is for the part of aviation that happens before and after the trip: the collecting, the remembering, the next question.
+Most aviation apps start at the gate: departures, delays, gates and disruptions. Aerion starts with the shelf — the routes you have flown, the airports you have touched, the aircraft you still want to meet. It is for the part of aviation that happens before and after the trip.
 
 - What have I flown?
 - What have I collected, and what is still missing?
 - Which unvisited airport is worth researching next?
 - What did I learn when I finally flew it?
 
-Most products either optimise the next trip or sell a prediction. Aerion keeps a durable, user-owned record and makes the next question explicit. The value comes from the personal archive and the research loop, not from a proprietary live feed.
+The product keeps a durable, user-owned record and makes the next question explicit. Its value comes from the personal archive and the research loop, not from a proprietary live feed. A great-circle estimate is never dressed up as a schedule, a fare or a confirmed aircraft: when the evidence is missing, Aerion says **unknown**.
 
 The longer product position and competitive context live in `docs/PRODUCT.md`.
 

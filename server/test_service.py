@@ -1,7 +1,10 @@
+import json
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from service import Workspace, DomainError, EMPTY
+from schema_runtime import SchemaError, SCHEMA_VERSION
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self):
@@ -65,5 +68,42 @@ class WorkspaceTests(unittest.TestCase):
     def test_bad_input_preserves_state(self):
         with self.assertRaises(DomainError):self.ws.save({"version":1,"flights":[{}],"missions":[]},0)
         self.assertEqual(self.ws.state()["revision"],0)
+    def legacy(self,path,version,state):
+        db=sqlite3.connect(path)
+        db.executescript("""
+        CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY);
+        CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL,body TEXT NOT NULL);
+        """)
+        db.execute("INSERT INTO schema_version VALUES(?)",(version,))
+        db.execute("INSERT INTO state VALUES(1,0,?)",(json.dumps(state),))
+        db.commit();db.close()
+    def test_save_migrates_v1_archive(self):
+        saved=self.ws.save({"version":1,"missions":[],"flights":[
+            {"id":"f1","date":"2020-01-01","from":"PVG","to":"SFO","airline":"MU","aircraft":"B789","number":"MU1"}
+        ]},0)["state"]
+        self.assertEqual(saved["version"],SCHEMA_VERSION)
+        self.assertEqual(saved["flights"][0]["marketingCarrier"],"MU")
+        self.assertEqual(saved["flights"][0]["aircraftActual"],"B789")
+        self.assertEqual(saved["flights"][0]["status"],"flown")
+    def test_boot_migrates_legacy_database(self):
+        path=Path(self.temp.name)/"legacy.db"
+        self.legacy(path,1,{"version":1,"missions":[],"flights":[
+            {"id":"f1","date":"2020-01-01","from":"PVG","to":"SFO","airline":"MU","aircraft":"B789","number":"MU1"}
+        ]})
+        workspace=Workspace(path)
+        try:
+            data=workspace.state()
+            self.assertEqual(data["state"]["version"],SCHEMA_VERSION)
+            self.assertEqual(data["state"]["flights"][0]["marketingCarrier"],"MU")
+            self.assertEqual(data["revision"],1)
+            self.assertEqual(workspace.db.execute("SELECT MAX(version) FROM schema_version").fetchone()[0],SCHEMA_VERSION)
+        finally:
+            workspace.close()
+    def test_future_database_version_is_typed_error(self):
+        path=Path(self.temp.name)/"future.db"
+        self.legacy(path,SCHEMA_VERSION+1,EMPTY)
+        with self.assertRaises(SchemaError) as error:
+            Workspace(path)
+        self.assertEqual(error.exception.code,"unsupported_future_version")
 
 if __name__=="__main__":unittest.main()

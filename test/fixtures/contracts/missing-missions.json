@@ -1,0 +1,6 @@
+{
+  "name": "missing-missions",
+  "expect": "reject",
+  "code": "invalid_archive",
+  "archive": { "version": 1, "flights": [] }
+}

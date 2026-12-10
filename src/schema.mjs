@@ -1,0 +1,356 @@
+// Generic runtime for schema/archive.json. All field names, limits and
+// migration steps come from src/schema-data.mjs, which is generated from the
+// JSON source of truth. Keep logic here small and auditable.
+import spec from './schema-data.mjs';
+
+export const SCHEMA_VERSION = spec.version;
+export const LIMITS = spec.limits;
+export const CSV_FIELDS = spec.csv;
+
+export class SchemaError extends Error {
+  constructor(code, message, details = {}) {
+    super(message);
+    this.name = 'SchemaError';
+    this.code = code;
+    this.details = details;
+  }
+}
+
+const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const present = value => value !== undefined && value !== null && value !== '';
+const clone = value => JSON.parse(JSON.stringify(value));
+const utcToday = now => (now || new Date()).toISOString().slice(0, 10);
+const newId = () =>
+  globalThis.crypto?.randomUUID?.() ||
+  `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+function hasAirport(airports, code) {
+  if (!airports) return true;
+  return airports instanceof Map ? airports.has(code) : Object.prototype.hasOwnProperty.call(airports, code);
+}
+
+function fieldError(path, reason, message) {
+  return new SchemaError('invalid_field', message || `Invalid ${path}`, { path, reason });
+}
+
+function isDate(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const [year, month, day] = match.slice(1).map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return (
+    date.getUTCFullYear() === year &&
+    date.getUTCMonth() === month - 1 &&
+    date.getUTCDate() === day
+  );
+}
+
+function textValue(path, raw, rule, required) {
+  if (!present(raw)) {
+    if (required) throw fieldError(path, 'required', `${path} is required`);
+    return undefined;
+  }
+  if (typeof raw !== 'string') throw fieldError(path, 'type', `${path} must be text`);
+  const value = raw.trim();
+  if (rule.min !== undefined && value.length < rule.min) {
+    throw fieldError(path, 'min', `${path} is too short`);
+  }
+  if (rule.max !== undefined && value.length > rule.max) {
+    throw fieldError(path, 'max', `${path} is too long`);
+  }
+  return value;
+}
+
+function codeValue(path, raw, rule, required) {
+  const value = textValue(path, raw, rule, required);
+  if (value === undefined) return undefined;
+  const code = value.toUpperCase();
+  const pattern = new RegExp(`^[A-Z0-9]{${rule.min},${rule.max}}$`);
+  if (!pattern.test(code)) throw fieldError(path, 'code', `${path} must be ${rule.min}–${rule.max} letters or digits`);
+  return code;
+}
+
+function normalizeValue(name, path, rule, raw, options) {
+  const required = options.required;
+  const key = path.split('.').at(-1);
+  const airports = options.airports;
+
+  switch (rule.type) {
+    case 'text':
+      if (key === 'id' && !present(raw) && options.generateId) return newId();
+      return textValue(path, raw, rule, required);
+    case 'code':
+      return codeValue(path, raw, rule, required);
+    case 'date': {
+      const value = textValue(path, raw, rule, required);
+      if (value !== undefined && !isDate(value)) throw fieldError(path, 'date', `${path} must be a real YYYY-MM-DD date`);
+      return value;
+    }
+    case 'datetime': {
+      const value = textValue(path, raw, rule, required);
+      if (value !== undefined && Number.isNaN(Date.parse(value))) {
+        throw fieldError(path, 'datetime', `${path} must be an ISO timestamp`);
+      }
+      return value;
+    }
+    case 'url': {
+      const value = textValue(path, raw, { ...rule, max: rule.max || 2000 }, required);
+      if (value === undefined) return undefined;
+      let url;
+      try {
+        url = new URL(value);
+      } catch {
+        throw fieldError(path, 'url', `${path} must be a valid HTTPS URL`);
+      }
+      if (url.protocol !== 'https:' || url.username || url.password) {
+        throw fieldError(path, 'url', `${path} must be a public HTTPS URL without credentials`);
+      }
+      return url.href;
+    }
+    case 'airport': {
+      const value = codeValue(path, raw, { min: 3, max: 3 }, required);
+      if (value === undefined) return undefined;
+      if (!/^[A-Z]{3}$/.test(value) || !hasAirport(airports, value)) {
+        throw fieldError(path, 'airport', `${path} is not a known airport`);
+      }
+      return value;
+    }
+    case 'enum': {
+      if (!present(raw)) {
+        if (rule.default !== undefined) return rule.default;
+        if (required) throw fieldError(path, 'required', `${path} is required`);
+        return undefined;
+      }
+      if (!rule.values.includes(raw)) throw fieldError(path, 'enum', `${path} has an unsupported value`);
+      return raw;
+    }
+    case 'int': {
+      if (!present(raw)) {
+        if (rule.default !== undefined) return rule.default;
+        if (required) throw fieldError(path, 'required', `${path} is required`);
+        return undefined;
+      }
+      const value = typeof raw === 'string' && /^-?\d+$/.test(raw.trim()) ? Number(raw) : raw;
+      if (!Number.isInteger(value) || value < rule.min || value > rule.max) {
+        throw fieldError(path, 'int', `${path} is outside ${rule.min}–${rule.max}`);
+      }
+      return value;
+    }
+    case 'array': {
+      if (!Array.isArray(raw)) {
+        if (required) throw fieldError(path, 'array', `${path} must be an array`);
+        return undefined;
+      }
+      return raw;
+    }
+    case 'stringArray': {
+      if (!present(raw)) {
+        if (required) throw fieldError(path, 'required', `${path} is required`);
+        return undefined;
+      }
+      if (!Array.isArray(raw)) throw fieldError(path, 'array', `${path} must be an array`);
+      if (raw.length > rule.max) throw fieldError(path, 'array', `${path} has too many items`);
+      return raw.map((item, index) => textValue(`${path}.${index}`, item, { max: 500 }, true));
+    }
+    case 'object': {
+      if (!present(raw)) {
+        if (required) throw fieldError(path, 'required', `${path} is required`);
+        return undefined;
+      }
+      if (!object(raw)) throw fieldError(path, 'object', `${path} must be an object`);
+      return clone(raw);
+    }
+    default:
+      throw new SchemaError('invalid_schema', `Unknown field type ${rule.type}`);
+  }
+}
+
+function normalizeRecord(name, input, options = {}) {
+  if (!object(input)) throw new SchemaError('invalid_record', `${name} must be an object`);
+  const definition = spec[name];
+  if (!definition) throw new SchemaError('invalid_schema', `Unknown contract ${name}`);
+  const source = { ...input };
+  for (const [alias, canonical] of Object.entries(definition.aliases || {})) {
+    if (!present(source[canonical]) && present(source[alias])) source[canonical] = source[alias];
+  }
+  const required = new Set(definition.required);
+  const result = {};
+  for (const [key, rule] of Object.entries(definition.fields)) {
+    const value = normalizeValue(name, key, rule, source[key], { ...options, required: required.has(key) });
+    if (value !== undefined) result[key] = value;
+  }
+  if (name === 'flight') {
+    if (result.from === result.to) throw fieldError('to', 'same_airport', 'from and to must differ');
+  }
+  if (name === 'mission') {
+    if (result.category === 'airport') {
+      if (!result.airport) throw fieldError('airport', 'required', 'airport missions need an airport');
+      if (result.target !== 1) throw fieldError('target', 'airport_target', 'airport missions target exactly one airport');
+    } else {
+      delete result.airport;
+    }
+  }
+  return result;
+}
+
+export function normalizeFlight(input, airports, options = {}) {
+  return normalizeRecord('flight', input, { ...options, airports });
+}
+
+export function normalizeEvidence(input, options = {}) {
+  return normalizeRecord('evidence', input, options);
+}
+
+export function normalizeMission(input, airports, options = {}) {
+  const mission = normalizeRecord('mission', input, { ...options, airports, generateId: true });
+  if (Array.isArray(input.runs)) {
+    const runs = [];
+    for (const run of input.runs.slice(-spec.mission.fields.runs.max)) {
+      try {
+        runs.push(normalizeRecord('run', run, {}));
+      } catch {
+        // Historical runs are telemetry, not ledger facts: invalid rows are dropped.
+      }
+    }
+    mission.runs = runs;
+  } else {
+    mission.runs = [];
+  }
+  if (Array.isArray(input.evidence)) {
+    mission.evidence = input.evidence
+      .slice(-spec.mission.fields.evidence.max)
+      .map(item => normalizeEvidence(item));
+  } else {
+    mission.evidence = [];
+  }
+  return mission;
+}
+
+export function normalizeAgentResult(input) {
+  if (!object(input)) throw new SchemaError('invalid_record', 'agentResult must be an object');
+  const definition = spec.agentResult;
+  const required = new Set(definition.required);
+  const result = {};
+  for (const [key, rule] of Object.entries(definition.fields)) {
+    if (rule.type === 'array') {
+      if (!Array.isArray(input[key])) throw fieldError(key, 'array', `${key} must be an array`);
+      if (input[key].length > rule.max) throw fieldError(key, 'array', `${key} has too many items`);
+      result[key] = input[key].map(item => normalizeRecord(rule.item, item, {}));
+    } else if (rule.type === 'stringArray') {
+      result[key] = normalizeValue('agentResult', key, rule, input[key], { required: required.has(key) });
+    } else {
+      const value = normalizeValue('agentResult', key, rule, input[key], { required: required.has(key) });
+      if (value !== undefined) result[key] = value;
+    }
+  }
+  return result;
+}
+
+export function flightKey(flight) {
+  return spec.flight.identity
+    .map(key => String(flight[key] ?? '').toUpperCase())
+    .join('|');
+}
+
+function applyStep(archive, step, today) {
+  const flights = Array.isArray(archive.flights) ? archive.flights : [];
+  for (const flight of flights) {
+    if (!object(flight)) continue;
+    if (step.op === 'copy') {
+      if (!present(flight[step.to]) && present(flight[step.from])) flight[step.to] = flight[step.from];
+    } else if (step.op === 'rename') {
+      if (!present(flight[step.to]) && present(flight[step.from])) flight[step.to] = flight[step.from];
+      delete flight[step.from];
+    } else if (step.op === 'drop') {
+      for (const key of step.keys) delete flight[key];
+    } else if (step.op === 'statusFromDate') {
+      if (!present(flight.status) && isDate(flight.date)) {
+        flight.status = flight.date <= today ? 'flown' : 'scheduled';
+      }
+    } else if (step.op === 'default') {
+      for (const [key, value] of Object.entries(step.values)) {
+        if (!present(flight[key])) flight[key] = value;
+      }
+    } else {
+      throw new SchemaError('invalid_schema', `Unknown migration op ${step.op}`);
+    }
+  }
+  return archive;
+}
+
+export function migrateArchive(input, options = {}) {
+  if (!object(input)) throw new SchemaError('invalid_record', 'Archive must be an object');
+  const version = input.version;
+  if (!Number.isInteger(version) || version < 1) {
+    throw new SchemaError('invalid_version', 'Archive version must be a positive integer', { version });
+  }
+  if (version > SCHEMA_VERSION) {
+    throw new SchemaError(
+      'unsupported_future_version',
+      `Archive schema v${version} is newer than this build (v${SCHEMA_VERSION}). See docs/MIGRATIONS.md.`,
+      { version, supported: SCHEMA_VERSION },
+    );
+  }
+  const archive = clone(input);
+  const today = utcToday(options.now);
+  for (let current = version; current < SCHEMA_VERSION; current++) {
+    const migration = spec.migrations[String(current)];
+    if (!migration) {
+      throw new SchemaError('missing_migration', `No migration from v${current} to v${current + 1}`);
+    }
+    for (const step of migration.up) applyStep(archive, step, today);
+    archive.version = current + 1;
+  }
+  return archive;
+}
+
+export function downgradeArchive(input, options = {}) {
+  if (!object(input) || !Number.isInteger(input.version)) {
+    throw new SchemaError('invalid_version', 'Archive version must be a positive integer');
+  }
+  const archive = clone(input);
+  const today = utcToday(options.now);
+  for (let current = archive.version; current > 1; current--) {
+    const migration = spec.migrations[String(current - 1)];
+    if (!migration || !migration.down) {
+      throw new SchemaError('missing_migration', `No downgrade from v${current} to v${current - 1}`);
+    }
+    for (const step of migration.down) applyStep(archive, step, today);
+    archive.version = current - 1;
+  }
+  return archive;
+}
+
+export function normalizeArchive(input, airports, options = {}) {
+  if (!object(input)) throw new SchemaError('invalid_record', 'Archive must be an object');
+  const archive = migrateArchive(input, options);
+  if (!Array.isArray(archive.flights)) throw new SchemaError('invalid_archive', 'flights must be an array');
+  if (!Array.isArray(archive.missions)) throw new SchemaError('invalid_archive', 'missions must be an array');
+  if (archive.flights.length > LIMITS.flights) throw new SchemaError('archive_limit', 'Too many flights');
+  if (archive.missions.length > LIMITS.missions) throw new SchemaError('archive_limit', 'Too many missions');
+
+  const flights = [];
+  const ids = new Set();
+  const keys = new Set();
+  for (const row of archive.flights) {
+    const flight = normalizeFlight(row, airports, { generateId: false });
+    if (ids.has(flight.id)) throw new SchemaError('duplicate_flight_id', `Duplicate flight id ${flight.id}`, { id: flight.id });
+    const key = flightKey(flight);
+    if (keys.has(key)) throw new SchemaError('duplicate_flight', `Duplicate flight ${key}`, { key });
+    ids.add(flight.id);
+    keys.add(key);
+    flights.push(flight);
+  }
+
+  const missions = [];
+  const missionIds = new Set();
+  for (const row of archive.missions) {
+    const mission = normalizeMission(row, airports);
+    if (missionIds.has(mission.id)) {
+      throw new SchemaError('duplicate_mission_id', `Duplicate mission id ${mission.id}`, { id: mission.id });
+    }
+    missionIds.add(mission.id);
+    missions.push(mission);
+  }
+  return { version: SCHEMA_VERSION, flights, missions };
+}

@@ -1,0 +1,13 @@
+{
+  "name": "duplicate-flight-identity",
+  "expect": "reject",
+  "code": "duplicate_flight",
+  "archive": {
+    "version": 2,
+    "flights": [
+      { "id": "a", "date": "2020-01-01", "from": "PVG", "to": "SFO", "marketingCarrier": "MU", "flightNumber": "MU1", "aircraftActual": "B789" },
+      { "id": "b", "date": "2020-01-01", "from": "PVG", "to": "SFO", "marketingCarrier": "MU", "flightNumber": "MU1", "aircraftActual": "B789" }
+    ],
+    "missions": []
+  }
+}

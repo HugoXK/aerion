@@ -1,0 +1,38 @@
+{
+  "name": "valid-v2",
+  "expect": "accept",
+  "archive": {
+    "version": 2,
+    "flights": [
+      {
+        "id": "a",
+        "date": "2020-01-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "SFO",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU1",
+        "aircraftActual": "B789",
+        "revision": 1
+      }
+    ],
+    "missions": []
+  },
+  "normalized": {
+    "version": 2,
+    "flights": [
+      {
+        "id": "a",
+        "date": "2020-01-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "SFO",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU1",
+        "aircraftActual": "B789",
+        "revision": 1
+      }
+    ],
+    "missions": []
+  }
+}

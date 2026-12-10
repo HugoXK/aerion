@@ -7,7 +7,8 @@ Airline-trip tools (Flighty, 飞常准, 航旅纵横) chiefly solve travel opera
 Design reference: local read-only review of hugoxk.github.io css/portfolio.css (off-white #f6f6f2, pine #24564b, serif headings, thin borders, 1160px content width and restrained data visualizations), plus published homepage. No changes to homepage or copy of personal travel data.
 
 ## Modules
-- core.mjs: pure validation, canonical schema v1, CSV parsing, merge, distance, antimeridian projection segments, statistics, mission evaluation, public-data allow-list.
+- core.mjs: pure validation facade over `schema.mjs`, canonical schema v2, CSV parsing, merge, distance, antimeridian projection segments, statistics, mission evaluation, public-data allow-list.
+- schema.mjs / schema-data.mjs: generic runtime for `schema/archive.json`, generated validators and forward migrations shared with `server/schema_runtime.py`.
 - app.mjs: browser interactions, state storage, filters, text-safe SVG/DOM rendering, explicit import confirmation.
 - widget.mjs: reads a separately published aggregate file, validates before display, no private data access.
 - mission.mjs: offline rule-based execution over explicit backup, optional interval mode, exclusive lock, atomic replacement. Evidence is reproducible and bounded; goal evaluation is deterministic, not LLM inference.

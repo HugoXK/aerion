@@ -1,0 +1,41 @@
+{
+  "name": "alias-fields-v1",
+  "expect": "accept",
+  "archive": {
+    "version": 1,
+    "flights": [
+      {
+        "id": "f1",
+        "date": "2020-01-01",
+        "from": "pvg",
+        "to": "SFO",
+        "airline": "MU",
+        "aircraft": "B789",
+        "number": "MU1",
+        "registration": "private",
+        "note": "secret"
+      }
+    ],
+    "missions": []
+  },
+  "normalized": {
+    "version": 2,
+    "flights": [
+      {
+        "id": "f1",
+        "date": "2020-01-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "SFO",
+        "marketingCarrier": "MU",
+        "operatingCarrier": "MU",
+        "flightNumber": "MU1",
+        "aircraftActual": "B789",
+        "registration": "private",
+        "note": "secret",
+        "revision": 1
+      }
+    ],
+    "missions": []
+  }
+}

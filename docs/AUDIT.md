@@ -26,12 +26,12 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 | Browser app is hash-routed, vanilla ESM | `src/workspace.mjs:12-24` |
 | 9,054 IATA airports bundled with provenance | `data/airports.metadata.json` (`source`, `license`, `retrieved`, `sha256`, `records`, `transform`) |
 | 28 aircraft types and 26 carriers hardcoded | `src/discovery.mjs:3-7` |
-| Canonical flight schema has 9 fields | `src/core.mjs:1-3` |
-| SQLite WAL, single-row state, revision CAS | `server/service.py:65-102` |
-| 20-snapshot ring and audit table | `server/service.py:71-72,94-97` |
-| Lease-based research worker, 120s stale reclaim | `server/service.py:228-263` |
-| Tests: 14 JS + 8 Python | `test/core.test.mjs` (10), `test/storage.test.mjs` (3), `test/worker.test.mjs` (1), `server/test_service.py` (8) |
-| CI runs unit, service, build, browser, workspace, `npm audit` | `.github/workflows/ci.yml:19-25` |
+| Canonical flight schema is defined once in `schema/archive.json` (v2) | `schema/archive.json`; generated `src/schema-data.mjs`, `server/schema_data.py` |
+| SQLite WAL, single-row state, revision CAS | `server/service.py` |
+| 20-snapshot ring and audit table | `server/service.py` |
+| Lease-based research worker, 120s stale reclaim | `server/service.py` |
+| Tests: 32 JS + 11 Python | `test/core.test.mjs`, `test/contracts.test.mjs`, `test/storage.test.mjs`, `test/worker.test.mjs`, `server/test_service.py` |
+| CI runs schema drift, unit, service, build, browser, workspace, `npm audit` | `.github/workflows/ci.yml` |
 
 ## 2. Capability matrix
 
@@ -39,8 +39,8 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 |---|---|---|
 | Flight CRUD with validation | Done | `src/core.mjs:5-15`; `test/core.test.mjs` |
 | CSV import with row-level error report | Partial | `src/core.mjs:22-30`, `:17-21`. Requires `date,from,to`; no field mapping, no adapter registry, no transaction across the ledger, no dry-run diff |
-| JSON backup / restore | Partial | `src/core.mjs:60-63` rejects unknown versions; `server/service.py:109-161` keeps a recovery file. No forward migration path |
-| Deduplication on import | Partial | `src/core.mjs:16` keys on `date|from|to|number|airline|aircraft`. A re-import where only `aircraft` changed creates a **new** leg instead of reconciling |
+| JSON backup / restore | Done (v1 → v2) | `src/core.mjs` delegates to `src/schema.mjs`; unknown versions raise a typed error; `server/service.py` keeps a recovery file and migrates at boot |
+| Deduplication on import | Partial | Identity is declared in `schema/archive.json` (`date|from|to|flightNumber|marketingCarrier|aircraftActual`). A re-import where only `aircraftActual` changed still creates a new leg instead of reconciling; AER-010 owns reconciliation |
 | Great-circle distance and antimeridian split | Done | `src/core.mjs:32-39`; covered in `test/core.test.mjs` |
 | Atlas rendering | Partial | `src/index.html:9` static SVG; `src/core.mjs:35-39` projection. No clustering, no layer semantics, no list-equivalent for keyboard users, no 5k performance evidence |
 | Collection (aircraft / airline / airport) | Partial | `src/workspace.mjs:37-64`; taxonomy is the illustrative map in `src/discovery.mjs:2-7`, explicitly "not a comprehensive ICAO type-designator registry" |
@@ -56,7 +56,7 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 | i18n | Missing | All UI strings are inline Chinese literals, e.g. `src/workspace.mjs:10`, `src/index.html:4` |
 | Accessibility baseline | Partial | `aria-live` on `#status` (`src/index.html:8`), `aria-current` on nav (`src/workspace.mjs:17`), focus ring (`src/style.css:1`). No automated a11y gate, no map list-equivalent |
 | Dark mode | Partial | `src/style.css:6` via `prefers-color-scheme`; no manual toggle, no contrast verification |
-| Schema migration | Missing | `schema_version` table exists but only ever holds `1` (`server/service.py:68-69`) |
+| Schema migration | Done (v1 → v2) | `schema/archive.json`, generated `src/schema-data.mjs` / `server/schema_data.py`, boot migration in `server/service.py`; future versions fail with `unsupported_future_version` |
 | Performance budgets | Missing | No budget, no 5k-flight dataset, no 10k-row import benchmark |
 | Deployment / ops | Partial | `npm run start` only; `scripts/serve.mjs`. No container, no migrations-at-boot, no backup drill |
 | Security controls | Done (local scope) | Token auth and host check (`server/service.py:287-295`), CSP (`:282`), 5MB body cap (`:302`), path-traversal guard (`:324-326`), CSV-injection escape (`src/core.mjs:31`) |
@@ -78,8 +78,8 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 
 | Risk | Why it matters | Evidence |
 |---|---|---|
-| Dual validation drift | JS and Python validate the same archive independently | `src/core.mjs:5-15,60-63` vs `server/service.py:29-51` |
-| No migration framework | `version` is a hard gate; a v2 archive is rejected outright | `src/core.mjs:60`, `server/service.py:30` |
+| Generated-code drift (resolved) | JS and Python consume generated data from one schema; CI fails if generated files drift | `schema/archive.json`, `npm run schema:check` |
+| Migration coverage is shallow (resolved for v1 → v2) | Only one forward migration exists; later field additions still need their own fixtures | `test/contracts.test.mjs`, `test/fixtures/contracts/` |
 | String-built DOM | Every view rebuilds nodes by hand; no component contract, no state model | `src/workspace.mjs:71-111` |
 | Taxonomy is a literal | Family/maker relations live in a hardcoded object; no entity IDs, no version | `src/discovery.mjs:2-8` |
 | Map has no list equivalent | Keyboard and low-vision users lose the primary view | `src/index.html:9` `role="img"` only |
@@ -93,8 +93,9 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 ```sh
 git rev-parse HEAD                       # 403cebe4512132a45f08235f28b95dce0179ab69
 wc -l src/*.mjs server/*.py
-npm test                                 # 14 JS tests
-npm run test:service                     # 8 Python tests
+npm test                                 # 32 JS tests
+npm run test:service                     # 11 Python tests
+npm run schema:check                     # generated validator drift gate
 npm run build
 node -e 'console.log(require("./data/airports.metadata.json"))'
 grep -rilE "wikidata|t100|bts|ingest" --include=*.mjs --include=*.py . | grep -v .tmp
@@ -102,6 +103,6 @@ grep -rilE "wikidata|t100|bts|ingest" --include=*.mjs --include=*.py . | grep -v
 
 ## 6. Conclusion
 
-The repository is a **well-disciplined single-user prototype** with unusually good data hygiene (provenance, checksums, honesty notices) and several production-grade invariants (CAS, recovery, allow-list export). It is **not** a v1.0 product: the domain contract is too thin for real aviation semantics, there is no open-data ingestion, no schema migration, no typed agent protocol, and no a11y/i18n/performance gates.
+The repository is a **well-disciplined single-user prototype** with unusually good data hygiene (provenance, checksums, honesty notices) and several production-grade invariants (CAS, recovery, allow-list export). It now has a single generated contract and a v1 → v2 migration, but it is **not** a v1.0 product: the domain contract is still too thin for real aviation semantics, there is no open-data ingestion, no typed agent protocol, and no a11y/i18n/performance gates.
 
 Any plan that assumes "greenfield rewrite" wastes the invariants above. Any plan that assumes "add a few features" understates the contract work by an order of magnitude. The issue backlog in `docs/plan/` is built to preserve the first and pay for the second.

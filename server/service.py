@@ -13,10 +13,11 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote
+from schema_runtime import SCHEMA_VERSION, SchemaError, normalize_archive
 
 ROOT = Path(__file__).resolve().parents[1]
 AIRPORTS = {a[0]: a for a in json.loads((ROOT / "data/airports.json").read_text())}
-EMPTY = {"version": 1, "flights": [], "missions": []}
+EMPTY = {"version": SCHEMA_VERSION, "flights": [], "missions": []}
 
 class DomainError(Exception):
     def __init__(self, message, status=400):
@@ -27,28 +28,10 @@ def now():
     return dt.datetime.now(dt.timezone.utc).isoformat()
 
 def validate_state(value):
-    if not isinstance(value, dict) or value.get("version") != 1:
-        raise DomainError("Unsupported archive version")
-    if not isinstance(value.get("flights"), list) or not isinstance(value.get("missions"), list):
-        raise DomainError("Flights and missions must be arrays")
-    if len(value["flights"]) > 50000 or len(value["missions"]) > 2000:
-        raise DomainError("Archive exceeds workspace capacity")
-    ids = set()
-    for f in value["flights"]:
-        if not isinstance(f, dict) or not isinstance(f.get("id"), str) or not f["id"] or f["id"] in ids:
-            raise DomainError("Invalid or duplicate flight id")
-        ids.add(f["id"])
-        try:
-            if dt.date.fromisoformat(f["date"]).isoformat() != f["date"]:
-                raise ValueError()
-        except (KeyError, TypeError, ValueError):
-            raise DomainError("Invalid flight date")
-        if f.get("from") not in AIRPORTS or f.get("to") not in AIRPORTS or f["from"] == f["to"]:
-            raise DomainError("Invalid airport")
-        for k in ["airline","aircraft","number","registration","note"]:
-            if not isinstance(f.get(k, ""), str) or len(f.get(k, "")) > 500:
-                raise DomainError("Invalid flight field")
-    return value
+    try:
+        return normalize_archive(value, AIRPORTS)
+    except SchemaError as error:
+        raise DomainError(str(error), 400) from error
 
 def km(a, b):
     lat1, lon1, lat2, lon2 = map(math.radians, [a[2],a[3],b[2],b[3]])
@@ -66,7 +49,6 @@ class Workspace:
         PRAGMA journal_mode=WAL;
         PRAGMA foreign_keys=ON;
         CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY);
-        INSERT OR IGNORE INTO schema_version VALUES(1);
         CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL,body TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS snapshots(id INTEGER PRIMARY KEY,body TEXT NOT NULL,created TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,event TEXT NOT NULL,created TEXT NOT NULL);
@@ -75,8 +57,41 @@ class Workspace:
           attempts INTEGER NOT NULL DEFAULT 0,error TEXT,lease REAL,selected TEXT,
           review TEXT NOT NULL DEFAULT '',evidence TEXT NOT NULL DEFAULT '[]');
         """)
+        try:
+            self._boot_migrate()
+        except Exception:
+            self.db.close()
+            raise
         self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
         os.chmod(path, 0o600)
+    def _schema_version(self):
+        row = self.db.execute("SELECT MAX(version) FROM schema_version").fetchone()
+        return row[0] or 0
+    def _set_schema_version(self, version):
+        self.db.execute("DELETE FROM schema_version")
+        self.db.execute("INSERT INTO schema_version VALUES(?)",(version,))
+    def _boot_migrate(self):
+        stored = self._schema_version()
+        if stored == 0:
+            self._set_schema_version(SCHEMA_VERSION)
+            return
+        if stored > SCHEMA_VERSION:
+            raise SchemaError("unsupported_future_version",
+                "Database schema v%d is newer than this build (v%d). See docs/MIGRATIONS.md." % (stored, SCHEMA_VERSION),
+                {"version": stored, "supported": SCHEMA_VERSION})
+        if stored < SCHEMA_VERSION:
+            row = self.db.execute("SELECT body FROM state WHERE id=1").fetchone()
+            body = json.loads(row["body"]) if row else EMPTY
+            migrated = normalize_archive(body, AIRPORTS)
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(migrated),))
+                self._set_schema_version(SCHEMA_VERSION)
+                self.db.execute("INSERT INTO audit(event,created) VALUES('schema.migrated',?)",(now(),))
+                self.db.execute("COMMIT")
+            except Exception:
+                self.db.execute("ROLLBACK")
+                raise
     def close(self):
         self.db.close()
     def state(self):
@@ -84,7 +99,7 @@ class Workspace:
             r = self.db.execute("SELECT * FROM state").fetchone()
             return {"revision":r["revision"],"state":json.loads(r["body"])}
     def save(self, state, revision):
-        validate_state(state)
+        state = validate_state(state)
         with self.lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
@@ -319,7 +334,7 @@ def serve(database,port):
                     rid=path.rsplit("/",1)[1]
                     return self.send(200,workspace.get(rid) if self.command=="GET" else workspace.action(rid,body))
                 raise DomainError("Not found",404)
-            if path=="/healthz":return self.send(200,{"status":"ok","author":"HugoXK","schema":1})
+            if path=="/healthz":return self.send(200,{"status":"ok","author":"HugoXK","schema":SCHEMA_VERSION})
             if self.command!="GET":raise DomainError("Not found",404)
             file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
             if path=="/":file=ROOT/"dist/index.html"

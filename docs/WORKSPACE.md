@@ -32,6 +32,8 @@ A post-flight review requires an actual ledger flight involving the selected air
 ## Persistence and recovery
 SQLite in .aerion/workspace.db; WAL, revision compare-and-swap, previous ledger snapshots and an audit of state saves/restores. Browser and CLI files are separate; use explicit JSON import to move the older browser archive into the service. Nothing is uploaded to third parties.
 
+`schema/archive.json` is the single contract source. `npm run schema:build` generates the JavaScript and Python validators plus `migrations/manifest.json`; `npm run schema:check` fails CI if they drift. The boot path reads the authoritative `schema_version` row, runs pending migrations, and rejects a database from a newer build with a typed `unsupported_future_version` error instead of guessing. Archive files follow the same rule: v1 files load, migrate to v2, and future versions fail with a link to `docs/MIGRATIONS.md` and `migrations/README.md`.
+
 Workspace export preserves research inputs, reports, evidence and ledger. Restore validates its basic structure in advance, creates a complete private recovery copy beside the DB, then replaces the workspace in a transaction. Imported queued/running tasks become cancelled and require manual retry.
 
 Recovery files contain personal information; protect the .aerion directory. Preserve a whole workspace backup rather than copying an active WAL database file.

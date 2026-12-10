@@ -1,0 +1,12 @@
+{
+  "name": "invalid-airport",
+  "expect": "reject",
+  "code": "invalid_field",
+  "archive": {
+    "version": 2,
+    "flights": [
+      { "id": "a", "date": "2020-01-01", "from": "ZZZZ", "to": "SFO" }
+    ],
+    "missions": []
+  }
+}

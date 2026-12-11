@@ -11,13 +11,15 @@
     "aircraftPlanned",
     "aircraftActual",
     "cabin",
+    "seat",
     "registration",
     "note",
     "status"
   ],
   "flight": {
     "required": ["id", "date", "from", "to"],
-    "identity": ["date", "from", "to", "flightNumber", "marketingCarrier", "aircraftActual"],
+    "identity": ["date", "from", "to", "marketingCarrier", "flightNumber"],
+    "identityFallback": ["date", "from", "to"],
     "aliases": {
       "airline": "marketingCarrier",
       "aircraft": "aircraftActual",
@@ -42,10 +44,26 @@
       "registration": { "type": "text", "max": 20, "private": true },
       "seat": { "type": "text", "max": 8, "private": true },
       "note": { "type": "text", "max": 500, "private": true },
-      "source": { "type": "text", "max": 200 },
+      "source": { "type": "source" },
+      "mergeLog": { "type": "array", "item": "merge", "max": 50 },
       "revision": { "type": "int", "min": 1, "max": 1000000, "default": 1 },
       "createdAt": { "type": "datetime" },
       "updatedAt": { "type": "datetime" }
+    }
+  },
+  "source": {
+    "required": ["kind"],
+    "fields": {
+      "kind": { "type": "enum", "values": ["user", "import", "evidence"] },
+      "ref": { "type": "text", "max": 200 }
+    }
+  },
+  "merge": {
+    "required": ["at", "kind", "changed"],
+    "fields": {
+      "at": { "type": "datetime" },
+      "kind": { "type": "enum", "values": ["user", "import", "evidence", "reconcile"] },
+      "changed": { "type": "stringArray", "max": 30 }
     }
   },
   "mission": {
@@ -126,6 +144,34 @@
       "outcome": { "type": "text", "min": 1, "max": 500 }
     }
   },
+  "audit": {
+    "required": ["at", "kind"],
+    "fields": {
+      "at": { "type": "datetime" },
+      "kind": {
+        "type": "enum",
+        "values": [
+          "ledger.add",
+          "ledger.update",
+          "ledger.delete",
+          "ledger.import",
+          "mission.add",
+          "mission.update",
+          "mission.delete"
+        ]
+      },
+      "ref": { "type": "text", "max": 200 }
+    }
+  },
+  "archive": {
+    "required": ["version", "flights", "missions"],
+    "fields": {
+      "version": { "type": "int", "min": 1, "max": 1000000 },
+      "flights": { "type": "array" },
+      "missions": { "type": "array" },
+      "audit": { "type": "array", "item": "audit", "max": 1000 }
+    }
+  },
   "migrations": {
     "1": {
       "up": [
@@ -134,6 +180,7 @@
         { "op": "rename", "from": "aircraft", "to": "aircraftActual" },
         { "op": "rename", "from": "number", "to": "flightNumber" },
         { "op": "statusFromDate" },
+        { "op": "source", "kind": "import", "ref": "migration:v1->v2" },
         { "op": "default", "values": { "revision": 1 } }
       ],
       "down": [
@@ -148,6 +195,7 @@
             "cabin",
             "seat",
             "source",
+            "mergeLog",
             "status",
             "revision",
             "createdAt",

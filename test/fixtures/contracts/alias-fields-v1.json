@@ -33,9 +33,14 @@
         "aircraftActual": "B789",
         "registration": "private",
         "note": "secret",
-        "revision": 1
+        "revision": 1,
+        "source": {
+          "kind": "import",
+          "ref": "migration:v1->v2"
+        }
       }
     ],
-    "missions": []
+    "missions": [],
+    "audit": []
   }
 }

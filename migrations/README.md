@@ -32,4 +32,9 @@ carrier, the observed aircraft and the flight number explicitly, and adds
 - `status` is derived from the date only for migration: a past record becomes
   `flown`, a future record becomes `scheduled`. The original ledger could not
   express cancellations or diversions; later edits can correct the value.
-- `revision` starts at `1`.
+- `revision` starts at `1`, and migrated rows get
+  `source: {kind: "import", ref: "migration:v1->v2"}` so the provenance is
+  explicit rather than pretending the user entered them.
+- v2 also adds `aircraftPlanned`, `cabin`, `seat`, per-flight `mergeLog` and a
+  bounded archive-level `audit` list. New saves append audit entries; historical
+  rows without those fields remain valid.

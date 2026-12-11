@@ -17,6 +17,7 @@ SCHEMA = json.loads(r'''{
     "aircraftPlanned",
     "aircraftActual",
     "cabin",
+    "seat",
     "registration",
     "note",
     "status"
@@ -32,9 +33,13 @@ SCHEMA = json.loads(r'''{
       "date",
       "from",
       "to",
-      "flightNumber",
       "marketingCarrier",
-      "aircraftActual"
+      "flightNumber"
+    ],
+    "identityFallback": [
+      "date",
+      "from",
+      "to"
     ],
     "aliases": {
       "airline": "marketingCarrier",
@@ -117,8 +122,12 @@ SCHEMA = json.loads(r'''{
         "private": true
       },
       "source": {
-        "type": "text",
-        "max": 200
+        "type": "source"
+      },
+      "mergeLog": {
+        "type": "array",
+        "item": "merge",
+        "max": 50
       },
       "revision": {
         "type": "int",
@@ -131,6 +140,50 @@ SCHEMA = json.loads(r'''{
       },
       "updatedAt": {
         "type": "datetime"
+      }
+    }
+  },
+  "source": {
+    "required": [
+      "kind"
+    ],
+    "fields": {
+      "kind": {
+        "type": "enum",
+        "values": [
+          "user",
+          "import",
+          "evidence"
+        ]
+      },
+      "ref": {
+        "type": "text",
+        "max": 200
+      }
+    }
+  },
+  "merge": {
+    "required": [
+      "at",
+      "kind",
+      "changed"
+    ],
+    "fields": {
+      "at": {
+        "type": "datetime"
+      },
+      "kind": {
+        "type": "enum",
+        "values": [
+          "user",
+          "import",
+          "evidence",
+          "reconcile"
+        ]
+      },
+      "changed": {
+        "type": "stringArray",
+        "max": 30
       }
     }
   },
@@ -367,6 +420,58 @@ SCHEMA = json.loads(r'''{
       }
     }
   },
+  "audit": {
+    "required": [
+      "at",
+      "kind"
+    ],
+    "fields": {
+      "at": {
+        "type": "datetime"
+      },
+      "kind": {
+        "type": "enum",
+        "values": [
+          "ledger.add",
+          "ledger.update",
+          "ledger.delete",
+          "ledger.import",
+          "mission.add",
+          "mission.update",
+          "mission.delete"
+        ]
+      },
+      "ref": {
+        "type": "text",
+        "max": 200
+      }
+    }
+  },
+  "archive": {
+    "required": [
+      "version",
+      "flights",
+      "missions"
+    ],
+    "fields": {
+      "version": {
+        "type": "int",
+        "min": 1,
+        "max": 1000000
+      },
+      "flights": {
+        "type": "array"
+      },
+      "missions": {
+        "type": "array"
+      },
+      "audit": {
+        "type": "array",
+        "item": "audit",
+        "max": 1000
+      }
+    }
+  },
   "migrations": {
     "1": {
       "up": [
@@ -392,6 +497,11 @@ SCHEMA = json.loads(r'''{
         },
         {
           "op": "statusFromDate"
+        },
+        {
+          "op": "source",
+          "kind": "import",
+          "ref": "migration:v1->v2"
         },
         {
           "op": "default",
@@ -424,6 +534,7 @@ SCHEMA = json.loads(r'''{
             "cabin",
             "seat",
             "source",
+            "mergeLog",
             "status",
             "revision",
             "createdAt",

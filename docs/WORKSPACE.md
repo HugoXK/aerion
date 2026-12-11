@@ -16,7 +16,7 @@ The static-only build remains available via npm start; it provides flight archiv
 ## Product surfaces
 - Overview: next action, initial journey, recent flights and annual passport.
 - Atlas: personal estimated routes and filters.
-- Ledger: validated flight CRUD, CSV/JSON exchange and pagination.
+- Ledger: validated flight CRUD, status (`flown` / `scheduled` / `cancelled` / `diverted` / `unknown`), marketing vs operating carrier, planned vs actual aircraft, optional cabin and seat, CSV/JSON exchange and pagination. Planned and cancelled legs never count as flown in statistics, gaps, passport or the public profile; their map routes are dashed.
 - Catalogue: searchable airports, airlines and aircraft; entity details and personal history.
 - Research: a persistent brief, queued execution, evidence-based limitations, candidate comparison, selection, source notes and post-flight review.
 - Profile: aggregate preview and portable public output.
@@ -34,16 +34,20 @@ SQLite in .aerion/workspace.db; WAL, revision compare-and-swap, previous ledger 
 
 `schema/archive.json` is the single contract source. `npm run schema:build` generates the JavaScript and Python validators plus `migrations/manifest.json`; `npm run schema:check` fails CI if they drift. The boot path reads the authoritative `schema_version` row, runs pending migrations, and rejects a database from a newer build with a typed `unsupported_future_version` error instead of guessing. Archive files follow the same rule: v1 files load, migrate to v2, and future versions fail with a link to `docs/MIGRATIONS.md` and `migrations/README.md`.
 
+Ledger reconciliation is deterministic. Identity is `(date, from, to, marketingCarrier, flightNumber)` when a flight number exists, otherwise `(date, from, to)`. Re-importing a corrected aircraft updates the existing leg (bumping `revision` and appending `mergeLog`) instead of adding a duplicate. A later user edit outranks a later import for the same leg, imports never erase a known status with the `unknown` default, and `registration`, `seat` and `note` stay private. Every save appends bounded `audit` entries (`ledger.add/update/delete/import`, `mission.add/update/delete`).
+
 Workspace export preserves research inputs, reports, evidence and ledger. Restore validates its basic structure in advance, creates a complete private recovery copy beside the DB, then replaces the workspace in a transaction. Imported queued/running tasks become cancelled and require manual retry.
 
 Recovery files contain personal information; protect the .aerion directory. Preserve a whole workspace backup rather than copying an active WAL database file.
 
 ## Verification
-- Node domain/storage/worker tests: 14 passing.
-- Python service tests: 8 passing, including revision conflicts, restart persistence, job cancellation/retry, lease recovery, evidence, flight-bound review and backup restore.
-- Build passes.
-- Updated browser smoke scripts exist for routed archive UI and full service journey.
-- Both local browser smoke journeys pass after fixing static JSON delivery and updating routed-page selectors. Remote CI for the latest commit must be checked independently.
+- Node domain/storage/worker tests: 44 passing, including the reconciliation matrix, status semantics and private-export checks.
+- Python service tests: 11 passing, including revision conflicts, restart persistence, job cancellation/retry, lease recovery, evidence, flight-bound review and backup restore.
+- Build passes and `npm run schema:check` reports no drift.
+- Browser smoke covers isolated demo, flight CRUD with status badges and cabin/seat, reload persistence, discovery, missions, CSV import, JSON restore, aggregate export, widget and 375px responsive width.
+- Workspace smoke covers onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, authentication and mobile layout.
+
+Both local browser smoke journeys pass. Remote CI for the latest commit must be checked independently.
 
 ## Still open
 Live route/operator research, local-model integration, full official aircraft/airline registries, externally hosted authentication and production deployment need further work. The UI represents that boundary. This document does not declare v1.0 readiness.

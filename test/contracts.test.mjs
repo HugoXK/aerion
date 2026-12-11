@@ -105,10 +105,12 @@ test('v2 can downgrade to v1 and migrate back', () => {
         operatingCarrier: 'MU',
         flightNumber: 'MU1',
         aircraftActual: 'B789',
+        source: { kind: 'import', ref: 'migration:v1->v2' },
         revision: 1,
       },
     ],
     missions: [],
+    audit: [],
   };
   const old = downgradeArchive(archive);
   assert.equal(old.version, 1);

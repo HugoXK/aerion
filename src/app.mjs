@@ -87,7 +87,7 @@ function wire(){
 try{const [a,w]=await Promise.all([load('airports'),load('world')]);airports=new Map(a.map(x=>[x[0],x]));world=w;try{let server=false;try{const r=await fetch('/healthz');server=r.ok&&(r.headers.get('content-type')||'').includes('application/json')}catch{}repository=server?new ServerStore(x=>restore(x,airports)):new StateStore(localStorage,storage,x=>restore(x,airports));state=await repository.load()||blank();window.aerionService=server;window.aerionState=()=>state;window.aerionAirports=airports}catch(e){$('recovery').hidden=false;
 $('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');
 $('restore-previous').onclick=async()=>{try{await repository.recoverLocked();location.reload()}catch(err){status(err.message)}};
-status('本地存档无法读取，原始数据已保留。');throw e}const dl=$('airports');for(const [code,name] of a.map(x=>[x[0],x[1]])){const o=el('option');o.value=code;o.label=name;dl.append(o)}wire();render();window.dispatchEvent(new Event('aerion-ready'))}catch(e){status('初始化失败：'+e.message)}
+status('本地存档无法读取，原始数据已保留。');throw e}const dl=$('airports');const fillAirports=()=>{if(dl.childElementCount)return;for(const [code,row] of airports){const o=el('option');o.value=code;o.label=row[1];dl.append(o)}};for(const input of document.querySelectorAll('input[list=airports]')){input.addEventListener('focus',fillAirports);input.addEventListener('input',fillAirports)}wire();render();window.dispatchEvent(new Event('aerion-ready'))}catch(e){status('初始化失败：'+e.message)}
 
 window.addEventListener('storage',event=>{
  if(event.key!==storage||!repository)return;

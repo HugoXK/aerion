@@ -5,6 +5,8 @@
   "type": "module",
   "scripts": {
     "build": "node scripts/build.mjs",
+    "tokens:build": "node scripts/build-tokens.mjs",
+    "tokens:check": "node scripts/build-tokens.mjs --check",
     "schema:build": "node scripts/build-schema.mjs",
     "schema:check": "node scripts/build-schema.mjs --check",
     "taxonomy:build": "node scripts/build-taxonomy.mjs",
@@ -21,6 +23,10 @@
     "data:coverage": "node scripts/data.mjs coverage",
     "data:diff": "node scripts/data.mjs diff",
     "test:browser": "node scripts/smoke.mjs",
+    "test:a11y": "node scripts/a11y.mjs",
+    "test:visual": "node scripts/visual.mjs --self-test",
+    "test:perf": "node scripts/perf.mjs",
+    "test:design": "npm run tokens:check && npm run test:visual && npm run test:a11y && npm run test:perf",
     "workspace": "python3 server/service.py",
     "test:service": "python3 -m unittest discover -s server -p \"test_*.py\"",
     "test:workspace": "node scripts/workspace-smoke.mjs"

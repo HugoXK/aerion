@@ -19,10 +19,14 @@ jobs:
       - run: npm run schema:check
       - run: npm run taxonomy:check
       - run: npm run data:check
+      - run: npm run tokens:check
       - run: npm run test:service
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
+      - run: npm run test:a11y
+      - run: npm run test:visual
+      - run: npm run test:perf
       - run: npm run test:browser
       - run: npm run test:workspace
       - run: npm audit --omit=dev

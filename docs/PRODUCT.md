@@ -17,6 +17,7 @@ Design reference: local read-only review of hugoxk.github.io css/portfolio.css (
 - widget.mjs: reads a separately published aggregate file, validates before display, no private data access.
 - mission.mjs: offline rule-based execution over explicit backup, optional interval mode, exclusive lock, atomic replacement. Evidence is reproducible and bounded; goal evaluation is deterministic, not LLM inference.
 - scripts/data.mjs, scripts/airports.mjs, scripts/lib/*: source-manifest verifier, freshness/attribution generators, OurAirports diff and removal guard, and the manifest-derived coverage parser shared by the registry and the service.
+- design/tokens.json, design/components.json: single sources for the token system and the component contract. `scripts/build-tokens.mjs` generates `src/tokens.css`; `src/gallery.mjs` renders the gallery from the contract. `scripts/a11y.mjs`, `scripts/visual.mjs` and `scripts/perf.mjs` are the CI quality gates.
 - scripts: package-free build and local server, airport snapshot transformation.
 - data: static polygons, versioned airport snapshot and per-source manifests.
 

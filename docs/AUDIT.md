@@ -38,9 +38,9 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 | Capability | Status | Evidence and gap |
 |---|---|---|
 | Flight CRUD with validation | Done | `src/core.mjs:5-15`; `test/core.test.mjs` |
-| CSV import with row-level error report | Partial | `src/core.mjs:22-30`, `:17-21`. Requires `date,from,to`; no field mapping, no adapter registry, no transaction across the ledger, no dry-run diff |
+| CSV import with row-level error report | Partial | `src/core.mjs` parse path requires `date,from,to`; import now reconciles by flight identity and reports added/updated/duplicates/invalid. Adapter registry, dry-run diff and transactional apply remain AER-011 |
 | JSON backup / restore | Done (v1 → v2) | `src/core.mjs` delegates to `src/schema.mjs`; unknown versions raise a typed error; `server/service.py` keeps a recovery file and migrates at boot |
-| Deduplication on import | Partial | Identity is declared in `schema/archive.json` (`date|from|to|flightNumber|marketingCarrier|aircraftActual`). A re-import where only `aircraftActual` changed still creates a new leg instead of reconciling; AER-010 owns reconciliation |
+| Deduplication on import | Done | Identity is `(date, from, to, marketingCarrier, flightNumber)` with a `(date, from, to)` fallback (`schema/archive.json`). `mergeFlight` reconciles a corrected aircraft into the same leg, bumps `revision`, appends `mergeLog`, preserves later user edits and never erases a known status with the `unknown` default |
 | Great-circle distance and antimeridian split | Done | `src/core.mjs:32-39`; covered in `test/core.test.mjs` |
 | Atlas rendering | Partial | `src/index.html:9` static SVG; `src/core.mjs:35-39` projection. No clustering, no layer semantics, no list-equivalent for keyboard users, no 5k performance evidence |
 | Collection (aircraft / airline / airport) | Partial | `src/workspace.mjs:37-64`; taxonomy is the illustrative map in `src/discovery.mjs:2-7`, explicitly "not a comprehensive ICAO type-designator registry" |
@@ -73,6 +73,7 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 6. **Demo isolation**: demo data never touches the user's ledger (`scripts/smoke.mjs:15-17`).
 7. **CSV injection defence**: leading `= + @ -` is neutralised (`src/core.mjs:31`).
 8. **No paid API, no telemetry** (`docs/DATA.md:13`).
+9. **Planned legs are not flown**: `scheduled` and `cancelled` rows stay in the ledger but are excluded from statistics, discovery gaps, passport and the public profile; their map routes are dashed (`src/core.mjs`, `src/discovery.mjs`; `test/ledger-v2.test.mjs`).
 
 ## 4. Structural risks
 

@@ -30,9 +30,13 @@
         "marketingCarrier": "MU",
         "flightNumber": "MU1",
         "aircraftActual": "B789",
-        "revision": 1
+        "revision": 1,
+        "source": {
+          "kind": "user"
+        }
       }
     ],
-    "missions": []
+    "missions": [],
+    "audit": []
   }
 }

@@ -160,6 +160,11 @@ function normalizeValue(name, path, rule, raw, options) {
       if (!object(raw)) throw fieldError(path, 'object', `${path} must be an object`);
       return clone(raw);
     }
+    case 'source': {
+      if (!present(raw)) return undefined;
+      if (typeof raw === 'string') return { kind: 'import', ref: raw.slice(0, 200) };
+      return normalizeRecord('source', raw);
+    }
     default:
       throw new SchemaError('invalid_schema', `Unknown field type ${rule.type}`);
   }
@@ -194,7 +199,32 @@ function normalizeRecord(name, input, options = {}) {
 }
 
 export function normalizeFlight(input, airports, options = {}) {
-  return normalizeRecord('flight', input, { ...options, airports });
+  const flight = normalizeRecord('flight', input, { ...options, airports });
+  if (!flight.source) flight.source = { kind: 'user' };
+  if (Array.isArray(input.mergeLog)) {
+    flight.mergeLog = [];
+    for (const item of input.mergeLog.slice(-spec.flight.fields.mergeLog.max)) {
+      try {
+        flight.mergeLog.push(normalizeRecord('merge', item));
+      } catch {
+        // Merge telemetry is not a ledger fact; malformed entries are dropped.
+      }
+    }
+    if (!flight.mergeLog.length) delete flight.mergeLog;
+  } else {
+    delete flight.mergeLog;
+  }
+  if (options.generateId) {
+    const at = options.now || new Date().toISOString();
+    if (!flight.createdAt) flight.createdAt = at;
+    if (!flight.updatedAt) flight.updatedAt = at;
+  }
+  return flight;
+}
+
+export function normalizeSource(input) {
+  const value = normalizeValue('source', 'source', { type: 'source' }, input, { required: true });
+  return value;
 }
 
 export function normalizeEvidence(input, options = {}) {
@@ -247,9 +277,8 @@ export function normalizeAgentResult(input) {
 }
 
 export function flightKey(flight) {
-  return spec.flight.identity
-    .map(key => String(flight[key] ?? '').toUpperCase())
-    .join('|');
+  const keys = present(flight.flightNumber) ? spec.flight.identity : spec.flight.identityFallback;
+  return keys.map(key => String(flight[key] ?? '').toUpperCase()).join('|');
 }
 
 function applyStep(archive, step, today) {
@@ -266,6 +295,10 @@ function applyStep(archive, step, today) {
     } else if (step.op === 'statusFromDate') {
       if (!present(flight.status) && isDate(flight.date)) {
         flight.status = flight.date <= today ? 'flown' : 'scheduled';
+      }
+    } else if (step.op === 'source') {
+      if (!present(flight.source)) {
+        flight.source = { kind: step.kind, ...(step.ref ? { ref: step.ref } : {}) };
       }
     } else if (step.op === 'default') {
       for (const [key, value] of Object.entries(step.values)) {
@@ -352,5 +385,121 @@ export function normalizeArchive(input, airports, options = {}) {
     missionIds.add(mission.id);
     missions.push(mission);
   }
-  return { version: SCHEMA_VERSION, flights, missions };
+
+  const audit = [];
+  if (Array.isArray(archive.audit)) {
+    for (const entry of archive.audit.slice(-spec.archive.fields.audit.max)) {
+      try {
+        audit.push(normalizeRecord('audit', entry));
+      } catch {
+        // Keep the ledger usable if a historical audit row is malformed.
+      }
+    }
+  }
+  return { version: SCHEMA_VERSION, flights, missions, audit };
+}
+
+const META_FIELDS = new Set(['revision', 'updatedAt', 'mergeLog', 'source']);
+
+function contentOf(flight) {
+  const copy = { ...flight };
+  for (const key of META_FIELDS) delete copy[key];
+  return JSON.stringify(copy);
+}
+
+function changedFields(before, after) {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
+  const changed = [];
+  for (const key of keys) {
+    if (META_FIELDS.has(key) || key === 'id' || key === 'createdAt') continue;
+    if (JSON.stringify(before[key]) !== JSON.stringify(after[key])) changed.push(key);
+  }
+  return changed;
+}
+
+export function mergeFlight(existing, incoming, options = {}) {
+  if (contentOf(existing) === contentOf(incoming)) {
+    return { flight: existing, changed: false, identical: true };
+  }
+  const now = options.now || new Date().toISOString();
+  const incomingKind = options.kind || incoming.source?.kind || 'import';
+  const existingKind = existing.source?.kind || 'user';
+  const merged = { ...existing };
+  const changed = [];
+  for (const [key, value] of Object.entries(incoming)) {
+    if (META_FIELDS.has(key) || key === 'id' || key === 'createdAt') continue;
+    if (!present(value)) continue;
+    if (JSON.stringify(merged[key]) === JSON.stringify(value)) continue;
+    // An import that omits status normalises to "unknown": never let that erase
+    // a known flown/cancelled/diverted state.
+    if (key === 'status' && value === 'unknown' && present(merged.status)) continue;
+    if (!present(merged[key]) || incomingKind === 'user' || existingKind !== 'user') {
+      merged[key] = value;
+      changed.push(key);
+    }
+  }
+  if (incomingKind === 'user') merged.source = incoming.source;
+  else merged.source = existing.source || incoming.source;
+  if (!changed.length) return { flight: existing, changed: false, identical: true };
+  merged.revision = Number(existing.revision || 1) + 1;
+  merged.updatedAt = now;
+  merged.mergeLog = [...(existing.mergeLog || []), { at: now, kind: incomingKind, changed }].slice(-50);
+  return { flight: merged, changed: true, identical: false };
+}
+
+export function applyUserEdit(existing, incoming, airports, options = {}) {
+  const next = normalizeFlight(incoming, airports, { generateId: false });
+  const now = options.now || new Date().toISOString();
+  const changed = changedFields(existing, next);
+  const edited = {
+    ...next,
+    id: existing.id,
+    revision: Number(existing.revision || 1) + 1,
+    updatedAt: now,
+    source: { kind: 'user' },
+    mergeLog: [...(existing.mergeLog || []), { at: now, kind: 'user', changed }].slice(-50),
+  };
+  if (existing.createdAt) edited.createdAt = existing.createdAt;
+  return edited;
+}
+
+export function reconcileFlights(existing, rows, airports, options = {}) {
+  const now = options.now || new Date().toISOString();
+  const flights = existing.map(flight => normalizeFlight(flight, airports, { generateId: false }));
+  const index = new Map(flights.map((flight, position) => [flightKey(flight), position]));
+  const ids = new Set(flights.map(flight => flight.id));
+  const errors = [];
+  let added = 0, updated = 0, duplicates = 0;
+
+  rows.forEach((row, position) => {
+    try {
+      const source = options.source ? { source: options.source } : {};
+      const incoming = normalizeFlight({ ...source, ...row }, airports, { generateId: true, now });
+      const key = flightKey(incoming);
+      const at = index.get(key);
+      if (at === undefined) {
+        const duplicateId = ids.has(incoming.id);
+        if (duplicateId) throw new SchemaError('duplicate_flight_id', `Duplicate flight id ${incoming.id}`, { id: incoming.id });
+        ids.add(incoming.id);
+        index.set(key, flights.length);
+        flights.push(incoming);
+        added++;
+        return;
+      }
+      if (incoming.id !== flights[at].id && ids.has(incoming.id)) {
+        throw new SchemaError('duplicate_flight_id', `Duplicate flight id ${incoming.id}`, { id: incoming.id });
+      }
+      const result = mergeFlight(flights[at], incoming, { now, kind: options.source?.kind });
+      flights[at] = result.flight;
+      if (result.changed) updated++;
+      else duplicates++;
+    } catch (error) {
+      errors.push({ row: position + 1, error: error.message });
+    }
+  });
+  return { flights, added, updated, duplicates, errors };
+}
+
+export function auditEntry(kind, ref, now = new Date().toISOString()) {
+  return { at: now, kind, ...(ref ? { ref } : {}) };
 }

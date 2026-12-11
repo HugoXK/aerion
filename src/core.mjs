@@ -1,33 +1,17 @@
-import { CSV_FIELDS, SCHEMA_VERSION, flightKey, normalizeArchive, normalizeEvidence, normalizeFlight, normalizeMission } from './schema.mjs';
+import { CSV_FIELDS, SCHEMA_VERSION, applyUserEdit, auditEntry, flightKey, normalizeArchive, normalizeEvidence, normalizeFlight, normalizeMission, reconcileFlights } from './schema.mjs';
 
 export const VERSION = SCHEMA_VERSION;
 export const fields = CSV_FIELDS;
-export const blank = () => ({ version: VERSION, flights: [], missions: [] });
+export const blank = () => ({ version: VERSION, flights: [], missions: [], audit: [] });
 const text = (v, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export function flight(input, airports) {
   return normalizeFlight(input, airports, { generateId: true });
 }
 export const key = flightKey;
-export function mergeFlights(old, rows, airports) {
-  const seen = new Set(old.map(key)), ids = new Set(old.map(x => x.id)), accepted = [], errors = [];
-  let duplicates = 0;
-  rows.forEach((r, i) => {
-    try {
-      const f = flight(r, airports);
-      if (seen.has(key(f))) {
-        duplicates++;
-        return;
-      }
-      if (ids.has(f.id)) throw Error('重复 ID');
-      seen.add(key(f));
-      ids.add(f.id);
-      accepted.push(f);
-    } catch (e) {
-      errors.push({ row: i + 1, error: e.message });
-    }
-  });
-  return { flights: [...old, ...accepted], added: accepted.length, duplicates, errors };
+export function mergeFlights(old, rows, airports, options = {}) {
+  return reconcileFlights(old, rows, airports, options);
 }
+export { applyUserEdit, auditEntry };
 export function parseCSV(raw) {
   const rows = [];
   let row = [], v = '', quoted = false, closed = false;
@@ -105,28 +89,33 @@ export function arc(a, b, n = 64) {
   }
   return segments;
 }
-export function stats(f, airports) {
-  const unique = k => new Set(f.map(x => x[k]).filter(Boolean)).size;
+export const stats = (f, airports) => {
+  const rows = f.filter(isFlown);
+  const unique = k => new Set(rows.map(x => x[k]).filter(Boolean)).size;
   return {
-    flights: f.length,
-    airports: new Set(f.flatMap(x => [x.from, x.to])).size,
+    flights: rows.length,
+    airports: new Set(rows.flatMap(x => [x.from, x.to])).size,
     airlines: unique('marketingCarrier'),
     aircraft: unique('aircraftActual'),
-    km: Math.round(f.reduce((s, x) => s + distance(airports.get(x.from), airports.get(x.to)), 0)),
+    km: Math.round(rows.reduce((s, x) => s + distance(airports.get(x.from), airports.get(x.to)), 0)),
   };
-}
-export function catalogue(f, k) {
+};
+export const catalogue = (f, k) => {
   const map = new Map();
   for (const x of f) if (x[k]) map.set(x[k], (map.get(x[k]) || 0) + 1);
   return [...map].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-}
+};
+// Only explicit planned or cancelled legs are excluded. Diverted still flew;
+// unknown is kept so v1 imports without a status remain visible.
+export const isFlown = f => f.status !== 'scheduled' && f.status !== 'cancelled';
 export function publicProfile(f, airports) {
+  const flown = f.filter(isFlown);
   return {
     version: 1,
     kind: 'aerion-public',
-    summary: stats(f, airports),
-    airlines: catalogue(f, 'marketingCarrier'),
-    aircraft: catalogue(f, 'aircraftActual'),
+    summary: stats(flown, airports),
+    airlines: catalogue(flown, 'marketingCarrier'),
+    aircraft: catalogue(flown, 'aircraftActual'),
   };
 }
 export const categories = ['airports', 'airlines', 'aircraft', 'flights', 'airport'];

@@ -7,8 +7,8 @@ Airline-trip tools (Flighty, 飞常准, 航旅纵横) chiefly solve travel opera
 Design reference: local read-only review of hugoxk.github.io css/portfolio.css (off-white #f6f6f2, pine #24564b, serif headings, thin borders, 1160px content width and restrained data visualizations), plus published homepage. No changes to homepage or copy of personal travel data.
 
 ## Modules
-- core.mjs: pure validation facade over `schema.mjs`, canonical schema v2, CSV parsing, merge, distance, antimeridian projection segments, statistics, mission evaluation, public-data allow-list.
-- schema.mjs / schema-data.mjs: generic runtime for `schema/archive.json`, generated validators and forward migrations shared with `server/schema_runtime.py`.
+- core.mjs: pure validation facade over `schema.mjs`, canonical schema v2, CSV parsing, identity-aware reconciliation (`mergeFlights`), distance, antimeridian projection segments, statistics, mission evaluation, public-data allow-list.
+- schema.mjs / schema-data.mjs: generic runtime for `schema/archive.json`, generated validators and forward migrations shared with `server/schema_runtime.py`, plus merge/audit primitives (`mergeFlight`, `applyUserEdit`, `auditEntry`).
 - app.mjs: browser interactions, state storage, filters, text-safe SVG/DOM rendering, explicit import confirmation.
 - widget.mjs: reads a separately published aggregate file, validates before display, no private data access.
 - mission.mjs: offline rule-based execution over explicit backup, optional interval mode, exclusive lock, atomic replacement. Evidence is reproducible and bounded; goal evaluation is deterministic, not LLM inference.
@@ -17,6 +17,9 @@ Design reference: local read-only review of hugoxk.github.io css/portfolio.css (
 
 ## Agent lifecycle
 Goal category + threshold (or exact airport) -> read validated ledger -> compute unique counts -> compare threshold -> persist progress/evidence/status -> review. A later run can reopen a goal after edits/deletion. User-entered HTTPS evidence can be saved with pending/user-verified claims, never falsely marked automatically verified. No agent writes flight data, purchases anything, or speaks on behalf of a user.
+
+## Ledger semantics
+A flight records `status` (`flown` / `scheduled` / `cancelled` / `diverted` / `unknown`), marketing and operating carriers separately, planned and actual aircraft, optional cabin/seat, a `source`, a monotonically increasing `revision`, and a bounded `mergeLog`. Identity is `(date, from, to, marketingCarrier, flightNumber)`; without a flight number it falls back to `(date, from, to)`. Correcting the aircraft on re-import updates the same leg instead of duplicating it. Scheduled and cancelled legs remain visible in the ledger but are excluded from flown statistics, gaps, passport and the public profile; their map routes use a dashed style. `registration`, `seat` and `note` are private and never enter the aggregate export.
 
 ## Privacy model
 Local-first, no telemetry and no runtime call to paid API. Storage write failures reported; malformed persisted snapshots remain untouched. JSON restore is replacement and requires confirmation. Public export is a separate whitelist, not redaction of raw ledger. No user data is bundled; demo is expressly fictional.

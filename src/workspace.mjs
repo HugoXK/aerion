@@ -1,5 +1,6 @@
 import {api} from './workspace-api.mjs';
 import {types,carriers} from './discovery.mjs';
+import {isFlown} from './core.mjs';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const link=(text,href)=>{const a=node('a',text);a.href=href;return a};
@@ -7,6 +8,8 @@ const button=(text,run)=>{const b=node('button',text,'secondary');b.type='button
 const notice=s=>{$('status').textContent=s};
 const download=(name,data)=>{const a=link('',URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 const state=()=>window.aerionState?.()||{flights:[],missions:[]};
+const flightStatus={flown:'已飞',scheduled:'计划',cancelled:'取消',diverted:'备降',unknown:'待确认'};
+const flightBadge=s=>node('span',flightStatus[s]||flightStatus.unknown,'status status-'+(flightStatus[s]?s:'unknown'));
 const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',research:'探索工作台',profile:'航空主页',settings:'数据与设置',knowledge:'航空知识',detail:'图鉴详情'};
 let jobs=[],active='',routeEpoch=0,lastJob='';
 function route(){
@@ -31,7 +34,7 @@ function overview(){
  for(const [done,title,desc,url] of [[s.flights.length>0,'建立档案','导入 CSV 或逐次记录','#/ledger'],[jobs.length>0,'开始探索','定义出发地与体验目标','#/research'],[false,'展示航空身份','审核公开数据并导出','#/profile']]){
  const item=node('article',undefined,'journey-step');item.append(node('span',done?'✓':'○','step-mark'),node('h3',title),node('p',desc),link('前往 →',url));checklist.append(item)}
  const rec=$('recent-flights');rec.replaceChildren(...s.flights.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5).map(f=>{
- const row=node('div',undefined,'record');row.append(link(f.from+' → '+f.to,'#/detail/airport/'+f.to),node('small',f.date+' · '+(f.aircraftActual||'机型待补充')));return row
+ const row=node('div',undefined,'record');const meta=node('small');meta.append(f.date+' · ',flightBadge(f.status),' · '+(f.aircraftActual||'机型待补充'));row.append(link(f.from+' → '+f.to,'#/detail/airport/'+f.to),meta);return row
  }));if(!s.flights.length)rec.append(node('p','你的真实档案还没有飞行记录。','muted'));
 }
 function catalogue(){
@@ -39,7 +42,7 @@ function catalogue(){
  let rows=kind==='airport'?[...(window.aerionAirports?.values()||[])].map(a=>[a[0],a[1],a[4]]):kind==='aircraft'?Object.entries(types).map(([k,v])=>[k,v[2],v[0]+' / '+v[1]]):Object.entries(carriers).map(([k,v])=>[k,v,'航司']);
  rows=rows.filter(r=>r.join(' ').toLowerCase().includes(q));
  const root=$('catalogue-results');root.replaceChildren(...rows.slice(0,60).map(([code,title,sub])=>{
- const article=node('article',undefined,'entity-card');const n=state().flights.filter(f=>kind==='airport'?[f.from,f.to].includes(code):f[kind]===code).length;
+ const article=node('article',undefined,'entity-card');const n=state().flights.filter(isFlown).filter(f=>kind==='airport'?[f.from,f.to].includes(code):f[kind]===code).length;
  article.append(node('p',sub,'eyebrow'),link(code+' · '+title,'#/detail/'+kind+'/'+encodeURIComponent(code)),node('p',n?n+' 次飞行经历':'尚未体验','muted'));return article}));
  $('catalogue-count').textContent=rows.length+' 项 · 展示前 60 项，请搜索缩小范围';
 }
@@ -58,7 +61,7 @@ function detail(kind,code){
  }
  const history=state().flights.filter(f=>kind==='airport'?[f.from,f.to].includes(code):kind==='aircraft'?f.aircraftActual===code:f.marketingCarrier===code);
  root.append(node('h3','我的经历 · '+history.length));
- for(const f of history)root.append(node('p',[f.date,f.from+' → '+f.to,f.marketingCarrier,f.aircraftActual].join(' · ')));
+ for(const f of history){const line=node('p');line.append(f.date+' · '+f.from+' → '+f.to+' ',flightBadge(f.status));const extra=[f.marketingCarrier,f.aircraftActual].filter(Boolean).join(' · ');if(extra)line.append(' · '+extra);root.append(line)}
  if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
  const begin=link('带着这个兴趣开始探索 →','#/research');begin.onclick=()=>{if(kind==='airport')$('research-form').elements.origins.value=code;if(kind==='aircraft')$('research-form').elements.aircraft.value=code};root.append(begin);
 }

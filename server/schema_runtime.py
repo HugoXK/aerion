@@ -171,6 +171,12 @@ def _normalize_value(path, rule, raw, required, airports=None, generate_id=False
         if not _object(raw):
             raise _field_error(path, "object", path + " must be an object")
         return copy.deepcopy(raw)
+    if kind == "source":
+        if not _present(raw):
+            return None
+        if isinstance(raw, str):
+            return {"kind": "import", "ref": raw[:200]}
+        return _normalize_record("source", raw)
     raise SchemaError("invalid_schema", "Unknown field type " + kind)
 
 
@@ -203,8 +209,34 @@ def _normalize_record(name, value, airports=None, generate_id=False):
     return result
 
 
-def normalize_flight(value, airports=None, generate_id=False):
-    return _normalize_record("flight", value, airports, generate_id)
+def normalize_flight(value, airports=None, generate_id=False, now=None):
+    flight = _normalize_record("flight", value, airports, generate_id)
+    if not flight.get("source"):
+        flight["source"] = {"kind": "user"}
+    raw_log = value.get("mergeLog")
+    if isinstance(raw_log, list):
+        limit = SCHEMA["flight"]["fields"]["mergeLog"]["max"]
+        entries = []
+        for item in raw_log[-limit:]:
+            try:
+                entries.append(_normalize_record("merge", item))
+            except SchemaError:
+                continue
+        if entries:
+            flight["mergeLog"] = entries
+        else:
+            flight.pop("mergeLog", None)
+    else:
+        flight.pop("mergeLog", None)
+    if generate_id:
+        at = (now or dt.datetime.now(dt.timezone.utc)).isoformat()
+        flight.setdefault("createdAt", at)
+        flight.setdefault("updatedAt", at)
+    return flight
+
+
+def normalize_source(value):
+    return _normalize_value("source", {"type": "source"}, value, True)
 
 
 def normalize_evidence(value):
@@ -254,7 +286,8 @@ def normalize_agent_result(value):
 
 
 def flight_key(flight):
-    return "|".join(str(flight.get(key) or "").upper() for key in SCHEMA["flight"]["identity"])
+    keys = SCHEMA["flight"]["identity"] if _present(flight.get("flightNumber")) else SCHEMA["flight"]["identityFallback"]
+    return "|".join(str(flight.get(key) or "").upper() for key in keys)
 
 
 def _apply_step(archive, step, today):
@@ -275,6 +308,9 @@ def _apply_step(archive, step, today):
         elif step["op"] == "statusFromDate":
             if not _present(flight.get("status")) and _is_date(flight.get("date")):
                 flight["status"] = "flown" if flight["date"] <= today else "scheduled"
+        elif step["op"] == "source":
+            if not _present(flight.get("source")):
+                flight["source"] = {"kind": step["kind"], **({"ref": step["ref"]} if step.get("ref") else {})}
         elif step["op"] == "default":
             for key, default in step["values"].items():
                 if not _present(flight.get(key)):
@@ -364,4 +400,13 @@ def normalize_archive(value, airports=None, now=None):
             raise SchemaError("duplicate_mission_id", "Duplicate mission id " + mission["id"], {"id": mission["id"]})
         mission_ids.add(mission["id"])
         missions.append(mission)
-    return {"version": SCHEMA_VERSION, "flights": flights, "missions": missions}
+    audit = []
+    raw_audit = archive.get("audit")
+    if isinstance(raw_audit, list):
+        limit = SCHEMA["archive"]["fields"]["audit"]["max"]
+        for entry in raw_audit[-limit:]:
+            try:
+                audit.append(_normalize_record("audit", entry))
+            except SchemaError:
+                continue
+    return {"version": SCHEMA_VERSION, "flights": flights, "missions": missions, "audit": audit}

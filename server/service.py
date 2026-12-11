@@ -16,8 +16,55 @@ from urllib.parse import urlparse, unquote
 from schema_runtime import SCHEMA_VERSION, SchemaError, normalize_archive
 
 ROOT = Path(__file__).resolve().parents[1]
-AIRPORTS = {a[0]: a for a in json.loads((ROOT / "data/airports.json").read_text())}
+DATA_SOURCES = ROOT / "data/sources"
+CAPABILITIES = ("entities", "observed", "scheduled", "price")
+
+def _load_airports():
+    rows = json.loads((ROOT / "data/airports.json").read_text())
+    retired = ROOT / "data/airports.retired.json"
+    if retired.is_file():
+        active = {row[0] for row in rows}
+        for entry in json.loads(retired.read_text()):
+            row = entry if isinstance(entry, list) else entry.get("row")
+            if row and row[0] not in active:
+                rows.append(row)
+    return {row[0]: row for row in rows}
+
+AIRPORTS = _load_airports()
 EMPTY = {"version": SCHEMA_VERSION, "flights": [], "missions": []}
+
+def build_coverage(directory=None, generated_at=None):
+    """Region x capability matrix derived only from source manifests."""
+    directory = Path(directory) if directory is not None else DATA_SOURCES
+    regions = {}
+    for path in sorted(directory.glob("*.json")):
+        manifest = json.loads(path.read_text())
+        for entry in manifest.get("coverage") or []:
+            region = entry.get("region")
+            if not region:
+                continue
+            bucket = regions.setdefault(region, {"region": region, "cells": {}})
+            for item in entry.get("capabilities") or []:
+                capability = item if isinstance(item, str) else item.get("capability")
+                status = "covered" if isinstance(item, str) else item.get("status")
+                if status not in ("covered", "unknown"):
+                    continue
+                bucket["cells"][capability] = {
+                    "status": status,
+                    "datasetId": manifest.get("id"),
+                    "datasetVersion": manifest.get("version"),
+                    "contentSha256": manifest.get("contentSha256"),
+                    "updatedAt": manifest.get("lastSuccessAt"),
+                    "count": manifest.get("rowCount"),
+                }
+    if not regions:
+        regions["global"] = {"region": "global", "cells": {}}
+    ordered = sorted(regions.values(), key=lambda region: region["region"])
+    for region in ordered:
+        for capability in CAPABILITIES:
+            region["cells"].setdefault(capability, {"status": "not_covered"})
+    stamp = generated_at or dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
+    return {"capabilities": list(CAPABILITIES), "regions": ordered, "generatedAt": stamp}
 
 class DomainError(Exception):
     def __init__(self, message, status=400):
@@ -328,6 +375,7 @@ def serve(database,port):
                         if row is None:raise DomainError("No previous snapshot",404)
                         return self.send(200,{"state":json.loads(row[0])})
                 if path=="/api/backup" and self.command=="GET":return self.send(200,workspace.backup())
+                if path=="/api/coverage" and self.command=="GET":return self.send(200,build_coverage())
                 if path=="/api/research":
                     return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))
                 if path.startswith("/api/research/"):
@@ -339,7 +387,7 @@ def serve(database,port):
             file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
             if path=="/":file=ROOT/"dist/index.html"
             if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
-            mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json"}
+            mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".md":"text/markdown; charset=utf-8"}
             self.send(200,file.read_bytes(),mime.get(file.suffix,"application/octet-stream"))
         def do_GET(self):
             try:self.route()

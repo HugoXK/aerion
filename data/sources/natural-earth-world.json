@@ -1,0 +1,25 @@
+{
+  "id": "natural-earth-world",
+  "version": "2026.12.10",
+  "sourceUrl": "https://www.naturalearthdata.com/",
+  "licence": "Public domain",
+  "licenceUrl": "https://www.naturalearthdata.com/about/terms-of-use/",
+  "attribution": "Natural Earth, public domain",
+  "granularity": "country polygons",
+  "anchor": "country geometry",
+  "semantics": "Simplified country polygons for the map background only. Not a survey, boundary authority or navigation source.",
+  "latestAvailable": "2026-12-10",
+  "retrievedAt": "2026-12-10",
+  "lastSuccessAt": "2026-12-10T00:00:00.000Z",
+  "refreshCadence": "annual",
+  "contentSha256": "00ae564d293d6eddccf7d4304b001fde37baebe0147a10b6a15f2ab9a6040cfe",
+  "rowCount": 180,
+  "parseFailureRate": 0,
+  "redistribution": "allowed",
+  "path": "data/world.json",
+  "adapter": "static asset",
+  "coverage": [],
+  "notices": [
+    "Polygons are simplified for display and are not an authoritative boundary source."
+  ]
+}

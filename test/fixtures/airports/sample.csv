@@ -1,0 +1,8 @@
+iata_code,name,latitude_deg,longitude_deg,iso_country,type,icao_code,municipality
+PVG,Shanghai Pudong International Airport,31.1443,121.8083,CN,large_airport,ZSPD,Shanghai
+SFO,San Francisco International Airport,37.6188,-122.375,US,large_airport,KSFO,San Francisco
+ZZ1,Invalid IATA Code,0,0,CN,large_airport,,Nowhere
+BAD,Bad Coordinates,999,0,US,small_airport,,Bad
+CLOSED,Closed Airport,10,10,US,closed,KCLS,Closed
+PVG,Duplicate Pudong,31.1,121.8,CN,large_airport,ZSPD,Shanghai
+,Missing IATA,10,10,US,small_airport,KXXX,Somewhere

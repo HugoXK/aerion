@@ -10,7 +10,7 @@ const download=(name,data)=>{const a=link('',URL.createObjectURL(new Blob([JSON.
 const state=()=>window.aerionState?.()||{flights:[],missions:[]};
 const flightStatus={flown:'已飞',scheduled:'计划',cancelled:'取消',diverted:'备降',unknown:'待确认'};
 const flightBadge=s=>node('span',flightStatus[s]||flightStatus.unknown,'status status-'+(flightStatus[s]?s:'unknown'));
-const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',research:'探索工作台',profile:'航空主页',settings:'数据与设置',knowledge:'航空知识',detail:'图鉴详情'};
+const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',settings:'数据与设置',knowledge:'航空知识',detail:'图鉴详情'};
 let jobs=[],active='',routeEpoch=0,lastJob='';
 function route(){
  const raw=location.hash.replace(/^#\/?/,'')||'overview';
@@ -22,8 +22,36 @@ function route(){
  if(page==='detail')detail(kind,decodeURIComponent(code||''));
  if(page==='overview')overview();
  if(page==='research'){lastJob='';loadResearch()}
+ if(page==='coverage')loadCoverage();
  if(page==='profile')preview();
  window.scrollTo(0,0);
+}
+const capabilityLabels={entities:'机场/实体',observed:'观测航班',scheduled:'计划航班',price:'票价'};
+const coverageLabels={covered:'可用',unknown:'待确认',not_covered:'不覆盖'};
+async function loadCoverage(){
+ const status=$('coverage-status'),head=$('coverage-head'),body=$('coverage-body');
+ status.textContent='正在读取数据覆盖…';
+ try{
+  const data=await api('coverage');
+  const first=node('th','区域');first.scope='col';head.replaceChildren(first);
+  for(const capability of data.capabilities){const th=node('th',capabilityLabels[capability]||capability);th.scope='col';head.append(th)}
+  const rows=[],datasets=new Set();
+  for(const region of data.regions){
+   const tr=node('tr'),th=node('th',region.region);th.scope='row';tr.append(th);
+   for(const capability of data.capabilities){
+    const cell=region.cells[capability]||{status:'not_covered'};
+    if(cell.datasetId)datasets.add(cell.datasetId);
+    const td=node('td');td.dataset.status=cell.status;td.tabIndex=0;
+    td.append(node('strong',coverageLabels[cell.status]||coverageLabels.not_covered));
+    if(cell.datasetId){const meta=[cell.datasetId,cell.datasetVersion,cell.count!=null?cell.count+' 条':''].filter(Boolean).join(' · ');td.append(node('small',meta))}
+    td.setAttribute('aria-label',region.region+' '+capabilityLabels[capability]+'：'+(coverageLabels[cell.status]||coverageLabels.not_covered));
+    tr.append(td);
+   }
+   rows.push(tr);
+  }
+  body.replaceChildren(...rows);
+  status.textContent='生成于 '+data.generatedAt+' · '+datasets.size+' 个数据集支撑当前矩阵';
+ }catch(error){body.replaceChildren();status.textContent='数据覆盖不可用：'+error.message}
 }
 function overview(){
  const s=state(),box=$('next-action');box.replaceChildren();

@@ -1,0 +1,26 @@
+{
+  "id": "aerion-taxonomy",
+  "version": "2026.12.1",
+  "sourceUrl": "https://github.com/HugoXK/aerion/blob/main/data/taxonomy.json",
+  "licence": "CC0-1.0",
+  "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Aerion taxonomy, CC0-1.0",
+  "granularity": "entity taxonomy",
+  "anchor": "aircraft ICAO code and airline IATA code",
+  "semantics": "In-service civil passenger aircraft variants and active scheduled passenger airlines. Exclusions are stored in the dataset with reasons.",
+  "latestAvailable": "2026-12-10",
+  "retrievedAt": "2026-12-10",
+  "lastSuccessAt": "2026-12-10T00:00:00.000Z",
+  "refreshCadence": "quarterly",
+  "contentSha256": "6e308dbfa47394b805146d4ef8be210bb564e13c5eabe3a0723146c53b0fc008",
+  "rowCount": 61,
+  "parseFailureRate": 0,
+  "redistribution": "allowed",
+  "path": "data/taxonomy.json",
+  "adapter": "scripts/build-taxonomy.mjs",
+  "coverage": [],
+  "notices": [
+    "The denominator is the in-scope passenger fleet, not every type ever built.",
+    "Excluded variants are listed with a reason and never counted as missing."
+  ]
+}

@@ -44,6 +44,14 @@ try{
  const current=await (await fetch('http://127.0.0.1:4198/api/state',{headers:{Authorization:'Bearer '+token}})).json();
  assert.equal(current.state.flights.length,0);
  await page.goto('http://127.0.0.1:4198/#/overview');
+ await page.goto('http://127.0.0.1:4198/#/coverage');
+ await page.locator('#coverage-table tbody tr').first().waitFor();
+ assert.equal(await page.getByRole('heading',{name:'数据覆盖矩阵'}).count(),1);
+ assert.equal(await page.locator('#coverage-table tbody tr').count(),1);
+ assert.equal(await page.locator('#coverage-table tbody td').count(),4);
+ assert.ok(await page.locator('#coverage-table td[data-status=covered]').count()>=1);
+ assert.ok(await page.locator('#coverage-table td[data-status=not_covered]').count()>=1);
+ assert.match(await page.locator('#coverage-status').innerText(),/数据集/);
  await page.goto('http://127.0.0.1:4198/#/profile');
  await page.locator('#profile-preview .metric').first().waitFor();
  assert.equal(await page.locator('#profile-preview .metric').count(),5);
@@ -52,5 +60,5 @@ try{
  await page.setViewportSize({width:375,height:800});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
  assert.deepEqual(errors,[]);
- console.log('PASS workspace: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, authentication, mobile.');
+ console.log('PASS workspace: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, authentication, mobile.');
 }finally{await browser?.close();server.kill();await rm(temp,{recursive:true,force:true})}

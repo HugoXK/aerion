@@ -1,0 +1,10 @@
+{
+  "name": "aircraft-variants",
+  "endpoint": "https://qlever.dev/api/wikidata",
+  "queryPath": "data/entities/query/aircraft-variants.rq",
+  "querySha256": "6b4e444559884833abea482574cbb504e17c14f5753f378db31b1e40f445b777",
+  "fetchedAt": "2026-12-11T09:03:43.094Z",
+  "rows": 238,
+  "bytes": 153277,
+  "sha256": "c36fd5d9871a3c2f16cfe88a8ed6d02ce60387550051f65367e8b953e71ef516"
+}

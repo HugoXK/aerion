@@ -1,0 +1,11 @@
+# Pinned Wikidata airport alias extract (QLever Wikidata index, CC0).
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?item ?alias ?lang WHERE {
+  ?item wdt:P238 ?iata .
+  ?item wdt:P239 ?icao .
+  ?item skos:altLabel ?alias .
+  BIND(lang(?alias) AS ?lang)
+  FILTER(?lang = "en" || STRSTARTS(?lang, "zh"))
+}
+ORDER BY ?item ?lang ?alias

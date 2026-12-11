@@ -66,6 +66,35 @@ def build_coverage(directory=None, generated_at=None):
     stamp = generated_at or dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
     return {"capabilities": list(CAPABILITIES), "regions": ordered, "generatedAt": stamp}
 
+def build_entities_summary(crosswalk_path=None):
+    """Read-only summary of the pinned Wikidata entity pack and crosswalk."""
+    index = json.loads((ROOT / "data/entities/index.json").read_text())
+    crosswalk_path = crosswalk_path or (ROOT / "data/crosswalk/equipment.json")
+    if crosswalk_path.is_file():
+        crosswalk = json.loads(crosswalk_path.read_text())
+        summary = crosswalk.get("summary")
+        rows = [
+            {key: row.get(key) for key in ("icao8643", "iataType", "name", "status", "wikidata", "matchedOn", "candidates", "familyCandidates", "reason")}
+            for row in crosswalk.get("rows", [])
+        ]
+    else:
+        summary = None
+        rows = []
+    return {
+        "version": index.get("version"),
+        "source": index.get("source"),
+        "sourceUrl": index.get("sourceUrl"),
+        "licence": index.get("licence"),
+        "licenceUrl": index.get("licenceUrl"),
+        "attribution": index.get("attribution"),
+        "retrievedAt": index.get("retrievedAt"),
+        "counts": index.get("counts"),
+        "labelCoverage": index.get("labelCoverage"),
+        "aliasCoverage": index.get("aliasCoverage"),
+        "summary": summary,
+        "rows": rows,
+    }
+
 class DomainError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
@@ -376,6 +405,9 @@ def serve(database,port):
                         return self.send(200,{"state":json.loads(row[0])})
                 if path=="/api/backup" and self.command=="GET":return self.send(200,workspace.backup())
                 if path=="/api/coverage" and self.command=="GET":return self.send(200,build_coverage())
+                if path=="/api/entities" and self.command=="GET":
+                    if not (ROOT/"data/entities/index.json").is_file():raise DomainError("Entity pack not built",404)
+                    return self.send(200,build_entities_summary())
                 if path=="/api/research":
                     return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))
                 if path.startswith("/api/research/"):

@@ -1,0 +1,10 @@
+{
+  "name": "aircraft-variant-aliases",
+  "endpoint": "https://qlever.dev/api/wikidata",
+  "queryPath": "data/entities/query/aircraft-variant-aliases.rq",
+  "querySha256": "f07966a0c76695bf5c639f7dd0293a01408162b0564d8556116424ba152ed40d",
+  "fetchedAt": "2026-12-11T09:03:51.865Z",
+  "rows": 160,
+  "bytes": 100505,
+  "sha256": "7cacb826dee06c4f3d065320e18de9c9def4ed2c945be63ad9d85d56688bd913"
+}

@@ -26,7 +26,7 @@ function route(){
  if(page==='profile')preview();
  window.scrollTo(0,0);
 }
-const capabilityLabels={entities:'机场/实体',observed:'观测航班',scheduled:'计划航班',price:'票价'};
+const capabilityLabels={entities:'实体身份',observed:'观测航班',scheduled:'计划航班',price:'票价'};
 const coverageLabels={covered:'可用',unknown:'待确认',not_covered:'不覆盖'};
 async function loadCoverage(){
  const status=$('coverage-status'),head=$('coverage-head'),body=$('coverage-body');
@@ -52,6 +52,56 @@ async function loadCoverage(){
   body.replaceChildren(...rows);
   status.textContent='生成于 '+data.generatedAt+' · '+datasets.size+' 个数据集支撑当前矩阵';
  }catch(error){body.replaceChildren();status.textContent='数据覆盖不可用：'+error.message}
+ await loadEntities();
+}
+const ENTITY_COLUMNS=5;
+const entityStatus={mapped:'已映射',ambiguous:'有歧义',unmapped:'未映射'};
+const entityTier={name:'名称',alias:'别名',designator:'短代码'};
+function entityMessage(text){const tr=node('tr'),td=node('td',text,'muted');td.colSpan=ENTITY_COLUMNS;tr.append(td);return tr}
+function qidLink(id){const a=link(id+' ↗','https://www.wikidata.org/wiki/'+id);a.target='_blank';a.rel='noreferrer noopener';return a}
+function qidList(ids){const wrap=node('span');(ids||[]).forEach((id,index)=>{if(index)wrap.append('、');wrap.append(qidLink(id))});return wrap}
+function entityReason(row){
+ if(row.status==='mapped'&&row.matchedOn)return (entityTier[row.matchedOn.kind]||row.matchedOn.kind)+'「'+row.matchedOn.value+'」';
+ if(String(row.reason||'').startsWith('multiple_'))return '多个候选：'+((row.candidates||[]).join('、')||'未记录');
+ if(row.reason==='family_only')return row.familyCandidates?.length?'仅匹配到上级家族：'+row.familyCandidates.join('、'):'仅匹配到上级家族';
+ return '没有匹配';
+}
+async function loadEntities(){
+ const status=$('entity-status'),summary=$('entity-summary'),coverage=$('entity-coverage'),source=$('entity-source'),body=$('entity-crosswalk-body');
+ if(!status)return;
+ status.textContent='正在读取实体包…';
+ body.setAttribute('aria-busy','true');
+ summary.replaceChildren();coverage.textContent='';source.textContent='';body.replaceChildren(entityMessage('正在读取实体包…'));
+ try{
+  const data=await api('entities');
+  const counts=data.counts||{},summaryData=data.summary||{};
+  const metric=(label,value)=>{const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',String(value)));return d};
+  summary.replaceChildren(
+   metric('实体总数',(counts.total||0).toLocaleString()),
+   metric('航司实体',(counts.airlines||0).toLocaleString()),
+   metric('机型实体',(counts.aircraft||0).toLocaleString()),
+   metric('机场实体',(counts.airports||0).toLocaleString()),
+   metric('机型对照',(summaryData.mapped||0)+' / '+(summaryData.variants||0)+'（'+(summaryData.coverage||0)+'%）')
+  );
+  const labels=data.labelCoverage||{},aliases=data.aliasCoverage||{},total=counts.total||0;
+  if(total)coverage.textContent='双语标签：英文 '+(labels.en||0)+' / '+total+' · 中文 '+(labels.zh||0)+' / '+total+' · 额外别名：英文 '+(aliases.en||0)+' · 中文 '+(aliases.zh||0);
+  if(data.version)source.textContent='来源：'+(data.attribution||'Wikidata')+' · 抓取于 '+(data.retrievedAt||'未知');
+  const rows=(data.rows||[]).map(row=>{
+   const tr=node('tr');
+   const code=node('th',row.icao8643);code.scope='row';
+   const state=node('td');state.dataset.status=row.status;state.append(node('strong',entityStatus[row.status]||row.status));
+   const reason=node('td',entityReason(row));
+   if(String(row.reason||'').startsWith('multiple_')&&row.candidates?.length)reason.replaceChildren('多个候选：',qidList(row.candidates));
+   if(row.reason==='family_only'&&row.familyCandidates?.length)reason.replaceChildren('仅匹配到上级家族：',qidList(row.familyCandidates));
+   const identity=node('td');identity.append(row.wikidata?qidLink(row.wikidata):'—');
+   tr.append(code,node('td',row.name),state,reason,identity);
+   return tr;
+  });
+  body.replaceChildren(...(rows.length?rows:[entityMessage('当前实体包没有机型对照数据。')]));
+  status.textContent=`实体包 ${data.version||'未知版本'} · 抓取于 ${data.retrievedAt||'未知'} · ${summaryData.mapped||0} 个机型有唯一身份，${summaryData.ambiguous||0} 个有歧义，${summaryData.unmapped||0} 个未映射`;
+ }catch(error){
+  summary.replaceChildren();coverage.textContent='';source.textContent='';body.replaceChildren(entityMessage('实体数据不可用。'));status.textContent='实体包不可用：'+error.message;
+ }finally{body.setAttribute('aria-busy','false')}
 }
 function overview(){
  const s=state(),box=$('next-action');box.replaceChildren();

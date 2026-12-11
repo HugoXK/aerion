@@ -32,8 +32,8 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 | SQLite WAL, single-row state, revision CAS | `server/service.py` |
 | 20-snapshot ring and audit table | `server/service.py` |
 | Lease-based research worker, 120s stale reclaim | `server/service.py` |
-| Tests: 83 JS + 12 Python | `test/*.test.mjs`, `server/test_service.py` |
-| CI runs schema drift, taxonomy drift, data registry checks, unit, service, build, browser, workspace, `npm audit` | `.github/workflows/ci.yml`, `.github/workflows/data-freshness.yml` |
+| Tests: 120 JS + 14 Python | `test/*.test.mjs`, `server/test_service.py` |
+| CI runs schema drift, taxonomy drift, data registry and entity-pack checks, unit, service, build, browser, workspace, `npm audit` | `.github/workflows/ci.yml`, `.github/workflows/data-freshness.yml` |
 
 ## 2. Capability matrix
 
@@ -54,7 +54,7 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 | Public profile | Done (local scope) | `src/profile.mjs` builds the `ProfileSnapshot` DTO; `src/profile-schema.mjs` holds the declarative allow-list, SHA-256 content signature and strict validator; preview and publish consume the same DTO. Publish is frozen, revocation stamps `revokedAt`, and `src/widget.mjs` refuses revoked or tampered snapshots |
 | Widget | Done (local scope) | `src/widget.mjs` validates the DTO before rendering; `scripts/smoke.mjs` covers publish, revoked rejection and the five aggregate metrics |
 | Agent output protocol | Missing | No typed `AgentResult`; the UI renders `result.steps[]` strings (`server/service.py:248-255`) |
-| Open data ingestion | Partial | `data/sources/*.json` manifests, checksum verifier, generated `ATTRIBUTION.md`, weekly freshness report, OurAirports diff with a 10% removal guard and ledger-referenced retention. BTS / Wikidata adapters are still missing |
+| Open data ingestion | Partial | `data/sources/*.json` manifests, checksum verifier, generated `ATTRIBUTION.md`, weekly freshness report, OurAirports diff with a 10% removal guard and ledger-referenced retention. The pinned Wikidata entity pack and equipment crosswalk ship in PR-11; the BTS T-100 adapter is AER-025 |
 | Coverage / capability matrix | Done (local scope) | `GET /api/coverage` builds a region × {entities, observed, scheduled, price} matrix from manifests; `#/coverage` renders a keyboard-readable table with `covered` / `unknown` / `not_covered` and no third state. Planner consumption is AER-031 |
 | i18n | Missing | All UI strings are inline Chinese literals, e.g. `src/workspace.mjs:10`, `src/index.html:4` |
 | Accessibility baseline | Partial | `aria-live` on `#status` (`src/index.html:8`), `aria-current` on nav (`src/workspace.mjs:17`), focus ring (`src/style.css:1`). No automated a11y gate, no map list-equivalent |
@@ -101,8 +101,8 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 ```sh
 git rev-parse HEAD                       # 403cebe4512132a45f08235f28b95dce0179ab69
 wc -l src/*.mjs server/*.py
-npm test                                 # 83 JS tests
-npm run test:service                     # 12 Python tests
+npm test                                 # 120 JS tests
+npm run test:service                     # 14 Python tests
 npm run schema:check                     # generated validator drift gate
 npm run taxonomy:check                   # generated taxonomy drift gate
 npm run data:check                       # manifest checksums + generated attribution

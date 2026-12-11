@@ -1,0 +1,5029 @@
+{
+  "kind": "aircraft",
+  "count": 176,
+  "entities": [
+    {
+      "id": "Q1048361",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Embraer R-99",
+        "zh": "R-99系列"
+      },
+      "aliases": {
+        "en": [
+          "Embraer R-99",
+          "EMB-145",
+          "R-99",
+          "R-99A"
+        ],
+        "zh": [
+          "R-99系列",
+          "EMB-145 AEW&C",
+          "巴西航空工业R-99B"
+        ]
+      }
+    },
+    {
+      "id": "Q1049547",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Phenom 100",
+        "zh": "巴西航空工业飞鸿100"
+      },
+      "aliases": {
+        "en": [
+          "Phenom 100",
+          "E50P",
+          "EMB-500",
+          "EMB500",
+          "Embraer EMB-500",
+          "Embraer Phenom 100"
+        ],
+        "zh": [
+          "巴西航空工业飞鸿100"
+        ]
+      }
+    },
+    {
+      "id": "Q106340166",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 737 MAX 8",
+        "zh": "波音737 MAX 8"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 737 MAX 8",
+          "737 MAX 8",
+          "737-8",
+          "B38M",
+          "B737-8",
+          "Boeing 737-8",
+          "Boeing 737-8 MAX"
+        ],
+        "zh": [
+          "波音737 MAX 8"
+        ]
+      },
+      "family": {
+        "id": "Q139289",
+        "label": "Boeing 737 MAX"
+      }
+    },
+    {
+      "id": "Q106340888",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing RC-135U Combat Sent",
+        "zh": "RC-135U偵察機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing RC-135U Combat Sent",
+          "Combat Sent",
+          "RC-135U Combat Sent"
+        ],
+        "zh": [
+          "RC-135U偵察機"
+        ]
+      }
+    },
+    {
+      "id": "Q107015269",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "F-15EX Eagle II",
+        "zh": "F-15EX鷹II式戰鬥機"
+      },
+      "aliases": {
+        "en": [
+          "F-15EX Eagle II",
+          "Boeing F-15EX Eagle II",
+          "Boeing F-15X Eagle",
+          "F-15EX",
+          "F-15X Eagle"
+        ],
+        "zh": [
+          "F-15EX鷹II式戰鬥機"
+        ]
+      }
+    },
+    {
+      "id": "Q109297703",
+      "kind": "aircraft",
+      "classes": [
+        "aircraft"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Embraer next-generation turboprop",
+        "zh": "巴西航空工業新一代渦槳"
+      },
+      "aliases": {
+        "en": [
+          "Embraer next-generation turboprop"
+        ],
+        "zh": [
+          "巴西航空工業新一代渦槳",
+          "新一代渦槳"
+        ]
+      }
+    },
+    {
+      "id": "Q109423211",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Embraer ERJ family",
+        "zh": "巴西航空工業ERJ系列"
+      },
+      "aliases": {
+        "en": [
+          "Embraer ERJ family",
+          "ERJ",
+          "Embraer ERJ"
+        ],
+        "zh": [
+          "巴西航空工業ERJ系列"
+        ]
+      }
+    },
+    {
+      "id": "Q1136025",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Mitsubishi F-15J",
+        "zh": "F-15J战斗机"
+      },
+      "aliases": {
+        "en": [
+          "Mitsubishi F-15J",
+          "Eagle J",
+          "Eagle J/DJ",
+          "F-15J/DJ",
+          "Mitsubishi Eagle J",
+          "Mitsubishi Eagle J/DJ",
+          "Mitsubishi F-15J/DJ"
+        ],
+        "zh": [
+          "F-15J战斗机"
+        ]
+      }
+    },
+    {
+      "id": "Q1163407",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Embraer EMB 120 Brasilia",
+        "zh": "EMB-120"
+      },
+      "aliases": {
+        "en": [
+          "Embraer EMB 120 Brasilia",
+          "Brasilia",
+          "EMB-120",
+          "EMB120"
+        ],
+        "zh": [
+          "EMB-120"
+        ]
+      }
+    },
+    {
+      "id": "Q1193752",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas T-45 Goshawk",
+        "zh": "T-45蒼鷹教練機"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas T-45 Goshawk",
+          "BAe T-45 Goshawk",
+          "Boeing T-45",
+          "Goshawk",
+          "Goshawk Trainer",
+          "McDonnell Douglas T-45",
+          "T-45",
+          "T45",
+          "Trainer Type 45"
+        ],
+        "zh": [
+          "T-45蒼鷹教練機"
+        ]
+      }
+    },
+    {
+      "id": "Q119439748",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing X-66A Sustainable Flight Demonstrator",
+        "zh": "波音 X-66"
+      },
+      "aliases": {
+        "en": [
+          "Boeing X-66A Sustainable Flight Demonstrator",
+          "Boeing X-66 Sustainable Flight Demonstrator",
+          "SFD",
+          "Sustainable Flight Demonstrator",
+          "X-66",
+          "X-66A"
+        ],
+        "zh": [
+          "波音 X-66"
+        ]
+      }
+    },
+    {
+      "id": "Q12061543",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "Douglas A-4G Skyhawk",
+        "zh": "A-4G天鷹式攻擊機"
+      },
+      "aliases": {
+        "en": [
+          "Douglas A-4G Skyhawk",
+          "A-4G Skyhawk",
+          "A4G",
+          "Attack Design 4 Series G",
+          "Douglas Skyhawk G",
+          "McDonnell Douglas A-4G",
+          "McDonnell Douglas A-4G Skyhawk",
+          "McDonnell Douglas Skyhawk G",
+          "Skyhawk G"
+        ],
+        "zh": [
+          "A-4G天鷹式攻擊機"
+        ]
+      }
+    },
+    {
+      "id": "Q121308009",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus CC-330 Husky",
+        "zh": "CC-330哈士奇"
+      },
+      "aliases": {
+        "en": [
+          "Airbus CC-330 Husky",
+          "CC-330",
+          "CC-330 Husky"
+        ],
+        "zh": [
+          "CC-330哈士奇",
+          "空中巴士CC-330"
+        ]
+      }
+    },
+    {
+      "id": "Q12257149",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Eurocopter AS332 Super Puma",
+        "zh": "AS332超极美洲狮直升机"
+      },
+      "aliases": {
+        "en": [
+          "Eurocopter AS332 Super Puma",
+          "AS 332",
+          "Aerospatiale AS 332",
+          "Aerospatiale AS332 Super Puma",
+          "Aerospatiale SA.332 Super Puma",
+          "Airbus H215",
+          "Airbus Helicopters AS332",
+          "Airbus Helicopters H215",
+          "Eurocopter AS332",
+          "H 215 SuperPuma",
+          "H215 Super Puma",
+          "Super Puma"
+        ],
+        "zh": [
+          "AS332超极美洲狮直升机"
+        ]
+      }
+    },
+    {
+      "id": "Q124528212",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas DC-10 Twin",
+        "zh": "麥道DC-10雙發動機型"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas DC-10 Twin"
+        ],
+        "zh": [
+          "麥道DC-10雙發動機型"
+        ]
+      }
+    },
+    {
+      "id": "Q12476717",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 737-800",
+        "zh": "波音 737-800"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 737-800",
+          "737-800",
+          "738",
+          "B737-800",
+          "B738"
+        ],
+        "zh": [
+          "波音 737-800",
+          "波音738,737-800,B737-800,B738,738"
+        ]
+      },
+      "family": {
+        "id": "Q1084919",
+        "label": "Boeing 737 Next Generation"
+      }
+    },
+    {
+      "id": "Q126888260",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "MH-139A Grey Wolf",
+        "zh": "MH-139灰狼直升機"
+      },
+      "aliases": {
+        "en": [
+          "MH-139A Grey Wolf"
+        ],
+        "zh": [
+          "MH-139灰狼直升機"
+        ]
+      }
+    },
+    {
+      "id": "Q132516",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing RC-135",
+        "zh": "RC-135偵察機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing RC-135",
+          "Boeing 739",
+          "Boeing Model 739",
+          "Model 739",
+          "RC-135",
+          "RC135"
+        ],
+        "zh": [
+          "RC-135偵察機",
+          "RC-135U偵察機",
+          "RC-135侦察机"
+        ]
+      }
+    },
+    {
+      "id": "Q1335137",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Embraer EMB-110 Bandeirante",
+        "zh": "EMB-110"
+      },
+      "aliases": {
+        "en": [
+          "Embraer EMB-110 Bandeirante",
+          "Bandeirante",
+          "EMB 110",
+          "EMB 110 Bandeirante",
+          "EMB110",
+          "Embraer 110",
+          "Embraer Bandeirante",
+          "Embraer EMB 110"
+        ],
+        "zh": [
+          "EMB-110"
+        ]
+      }
+    },
+    {
+      "id": "Q1335151",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "EMB 121 Xingu",
+        "zh": "EMB-121"
+      },
+      "aliases": {
+        "en": [
+          "EMB 121 Xingu",
+          "EMB-121",
+          "EMB121",
+          "Embraer EMB 121",
+          "Embraer EMB-121 Xingu",
+          "U-9",
+          "U9",
+          "Xingu"
+        ],
+        "zh": [
+          "EMB-121"
+        ]
+      }
+    },
+    {
+      "id": "Q1335176",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Embraer EMB-135BJ Legacy 600",
+        "zh": "莱格赛600"
+      },
+      "aliases": {
+        "en": [
+          "Embraer EMB-135BJ Legacy 600",
+          "EMB-135BJ",
+          "EMB135BJ",
+          "Embraer Legacy 600"
+        ],
+        "zh": [
+          "莱格赛600"
+        ]
+      }
+    },
+    {
+      "id": "Q1351048",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "Harrier II",
+        "zh": "海鷂II式攻擊機"
+      },
+      "aliases": {
+        "en": [
+          "Harrier II",
+          "BAE Harrier II",
+          "British Aerospace Harrier II",
+          "Harrier 2"
+        ],
+        "zh": [
+          "海鷂II式攻擊機",
+          "英国宇航海鹞II式攻击机",
+          "英国宇航鹞II战斗机",
+          "英國航太獵鷹II式",
+          "英國航太獵鷹II式戰鬥攻擊機GR5, GR7和GR9",
+          "英國航太獵鷹II式戰鬥攻擊機GR9",
+          "鷂II式戰鬥機",
+          "鹞II式战斗攻击机"
+        ]
+      }
+    },
+    {
+      "id": "Q135846",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "X-51 Waverider",
+        "zh": "X-51乘波者試驗機"
+      },
+      "aliases": {
+        "en": [
+          "X-51 Waverider",
+          "Boeing X-51 Waverider",
+          "Waverider UAV",
+          "X51"
+        ],
+        "zh": [
+          "X-51乘波者試驗機",
+          "波音 X-51A"
+        ]
+      }
+    },
+    {
+      "id": "Q139289",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 737 MAX",
+        "zh": "波音737MAX"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 737 MAX",
+          "737 MAX",
+          "737MAX",
+          "B737 MAX",
+          "B737MAX"
+        ],
+        "zh": [
+          "波音737MAX"
+        ]
+      }
+    },
+    {
+      "id": "Q14849020",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A340-200",
+        "zh": "空中客车A340-200"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A340-200",
+          "A340-200",
+          "A342"
+        ],
+        "zh": [
+          "空中客车A340-200"
+        ]
+      },
+      "family": {
+        "id": "Q6481",
+        "label": "Airbus A340"
+      }
+    },
+    {
+      "id": "Q14905856",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A340-600",
+        "zh": "空中客车A340-600"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A340-600",
+          "A340-600",
+          "A346"
+        ],
+        "zh": [
+          "空中客车A340-600"
+        ]
+      }
+    },
+    {
+      "id": "Q15111575",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": null,
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 787-9",
+        "zh": "波音787-9"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 787-9",
+          "787-9"
+        ],
+        "zh": [
+          "波音787-9"
+        ]
+      },
+      "family": {
+        "id": "Q6428",
+        "label": "Boeing 787 Dreamliner"
+      }
+    },
+    {
+      "id": "Q151432",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas F-4 Phantom II",
+        "zh": "F-4幽靈II戰鬥機"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas F-4 Phantom II",
+          "F-110 Spectre",
+          "McDonnell Aircraft F-4",
+          "McDonnell Aircraft F4H",
+          "McDonnell Aircraft Phantom II",
+          "Phantom"
+        ],
+        "zh": [
+          "F-4幽靈II戰鬥機",
+          "F-110",
+          "F-4G",
+          "F-4幽靈II",
+          "F-4幽靈式战鬥机",
+          "F-4幽靈戰鬥機",
+          "F-4戰鬥機",
+          "F-4鬼怪II战斗机",
+          "F-4鬼怪战斗机",
+          "F4战斗机",
+          "幽灵战斗机",
+          "幽靈式戰鬥機"
+        ]
+      }
+    },
+    {
+      "id": "Q15146",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "X-20 Dyna-Soar",
+        "zh": "X-20試驗機"
+      },
+      "aliases": {
+        "en": [
+          "X-20 Dyna-Soar",
+          "Boeing X-20 Dyna-Soar",
+          "Dyna-Soar",
+          "DynaSoar",
+          "X20"
+        ],
+        "zh": [
+          "X-20試驗機"
+        ]
+      }
+    },
+    {
+      "id": "Q15266066",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Embraer E-Jet E2 family",
+        "zh": "巴西航空工業E2系列"
+      },
+      "aliases": {
+        "en": [
+          "Embraer E-Jet E2 family"
+        ],
+        "zh": [
+          "巴西航空工業E2系列"
+        ]
+      }
+    },
+    {
+      "id": "Q15623378",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 737-900",
+        "zh": "波音737-900"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 737-900",
+          "737-900",
+          "B-737-900",
+          "B737-900",
+          "B739"
+        ],
+        "zh": [
+          "波音737-900"
+        ]
+      },
+      "family": {
+        "id": "Q1084919",
+        "label": "Boeing 737 Next Generation"
+      }
+    },
+    {
+      "id": "Q15623987",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 767-200",
+        "zh": "波音767-200"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 767-200",
+          "767-200",
+          "B762",
+          "B767-200"
+        ],
+        "zh": [
+          "波音767-200"
+        ]
+      }
+    },
+    {
+      "id": "Q15624002",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 767-300F",
+        "zh": "波音767-300F"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 767-300F",
+          "767-300F",
+          "767-300F(ER)",
+          "B767-300F",
+          "B767-300F(ER)",
+          "Boeing 767-300F(ER)"
+        ],
+        "zh": [
+          "波音767-300F"
+        ]
+      }
+    },
+    {
+      "id": "Q15629262",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A320-214",
+        "zh": "空中客车A320-214"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A320-214",
+          "A320-214"
+        ],
+        "zh": [
+          "空中客车A320-214"
+        ]
+      }
+    },
+    {
+      "id": "Q15630486",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A320-232",
+        "zh": "空中客车A320-232"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A320-232",
+          "A320-232"
+        ],
+        "zh": [
+          "空中客车A320-232"
+        ]
+      }
+    },
+    {
+      "id": "Q15630758",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 747-400F",
+        "zh": "波音747-400F"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 747-400F",
+          "747-400F",
+          "B747-400F"
+        ],
+        "zh": [
+          "波音747-400F"
+        ]
+      }
+    },
+    {
+      "id": "Q15635088",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas MD-82",
+        "zh": "麦道MD-82"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas MD-82",
+          "DC-9-82",
+          "MD-82",
+          "MD82",
+          "McDonnell Douglas DC-9-82"
+        ],
+        "zh": [
+          "麦道MD-82",
+          "MD-82",
+          "麦道-82"
+        ]
+      }
+    },
+    {
+      "id": "Q162116",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Lynx",
+        "zh": "山貓式直升機"
+      },
+      "aliases": {
+        "en": [
+          "Lynx",
+          "AgustaWestland Lynx",
+          "Lynx helicopter",
+          "Sea Lynx",
+          "Westland Lynx"
+        ],
+        "zh": [
+          "山貓式直升機",
+          "偉斯特蘭 野貓",
+          "山貓",
+          "山貓型直昇機",
+          "山貓直升機",
+          "山貓直昇機",
+          "超級山貓",
+          "韋斯特蘭山貓直升機"
+        ]
+      }
+    },
+    {
+      "id": "Q169438",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Fouga CM.170 Magister",
+        "zh": "富加教师"
+      },
+      "aliases": {
+        "en": [
+          "Fouga CM.170 Magister",
+          "Aerospatiale CM.170",
+          "Aerospatiale Magister",
+          "CM 170 Magister",
+          "CM.170",
+          "Fouga CM.170",
+          "Fouga Magister",
+          "Magister",
+          "Magister aircraft",
+          "Potez CM.170",
+          "Sud CM.170"
+        ],
+        "zh": [
+          "富加教师"
+        ]
+      }
+    },
+    {
+      "id": "Q170151",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing X-48",
+        "zh": "X-48試驗機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing X-48"
+        ],
+        "zh": [
+          "X-48試驗機"
+        ]
+      }
+    },
+    {
+      "id": "Q171468",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "Hughes AH-64 Apache",
+        "zh": "AH-64阿帕契直升机"
+      },
+      "aliases": {
+        "en": [
+          "Hughes AH-64 Apache",
+          "Apache",
+          "Apache helicopter",
+          "Boeing Apache",
+          "McDonnell Douglas AH-64 Apache"
+        ],
+        "zh": [
+          "AH-64阿帕契直升机",
+          "AH-64",
+          "AH-64阿帕奇",
+          "AH-64阿帕契",
+          "阿帕奇直升机"
+        ]
+      },
+      "shortNames": [
+        "Apache"
+      ]
+    },
+    {
+      "id": "Q17452796",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 777X",
+        "zh": "波音777X"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 777X",
+          "B777-8",
+          "B777-9",
+          "B777-9X",
+          "B777X",
+          "Boeing 777-8",
+          "Boeing 777-9",
+          "Boeing 777-9X",
+          "Boeing 777-X"
+        ],
+        "zh": [
+          "波音777X"
+        ]
+      }
+    },
+    {
+      "id": "Q174534",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing B-52 Stratofortress",
+        "zh": "B-52同溫層堡壘轟炸機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing B-52 Stratofortress",
+          "B-52 Stratofortress",
+          "B52",
+          "BUFF",
+          "Boeing 464-67",
+          "Boeing Model 464-67",
+          "Boeing Stratofortress",
+          "Stratofortress"
+        ],
+        "zh": [
+          "B-52同溫層堡壘轟炸機",
+          "B-52",
+          "B-52同温层堡垒",
+          "B-52战略轰炸机",
+          "B-52轰炸机",
+          "波音B-52"
+        ]
+      }
+    },
+    {
+      "id": "Q177035",
+      "kind": "aircraft",
+      "classes": [
+        "aircraft"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing XB-15",
+        "zh": "道格拉斯 XB-15"
+      },
+      "aliases": {
+        "en": [
+          "Boeing XB-15",
+          "Boeing 294",
+          "Boeing Model 294",
+          "XB15"
+        ],
+        "zh": [
+          "道格拉斯 XB-15",
+          "波音XB-15"
+        ]
+      }
+    },
+    {
+      "id": "Q1784324",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A318",
+        "zh": "空中客车A318"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A318",
+          "A318"
+        ],
+        "zh": [
+          "空中客车A318",
+          "A318"
+        ]
+      }
+    },
+    {
+      "id": "Q181251",
+      "kind": "aircraft",
+      "classes": [
+        "family",
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Aérospatiale Alouette III",
+        "zh": "云雀III型直升机"
+      },
+      "aliases": {
+        "en": [
+          "Aérospatiale Alouette III",
+          "Alouette 3",
+          "Sud Alouette III",
+          "Sud Aviation Alouette III"
+        ],
+        "zh": [
+          "云雀III型直升机"
+        ]
+      }
+    },
+    {
+      "id": "Q182093",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas MD-12",
+        "zh": "麥道MD-12"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas MD-12"
+        ],
+        "zh": [
+          "麥道MD-12",
+          "MD-12"
+        ]
+      }
+    },
+    {
+      "id": "Q184870",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing B-29 Superfortress",
+        "zh": "B-29超級堡壘轟炸機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing B-29 Superfortress",
+          "B-29 Superfortress",
+          "B29 Superfortress",
+          "Boeing Washington",
+          "F-13 Superfortress",
+          "FB-29J Superfortress",
+          "RB-29 Superfortress",
+          "Superfortress"
+        ],
+        "zh": [
+          "B-29超級堡壘轟炸機",
+          "B-29",
+          "B-29超级堡垒",
+          "B-29轟炸機"
+        ]
+      }
+    },
+    {
+      "id": "Q185000",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing B-17 Flying Fortress",
+        "zh": "B-17轟炸機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing B-17 Flying Fortress",
+          "B-17",
+          "Boeing Flying Fortress",
+          "Bomber Design 17",
+          "Flying Fortress"
+        ],
+        "zh": [
+          "B-17轟炸機",
+          "B-17",
+          "B-17 Flying Fortress",
+          "B-17空中堡壘",
+          "B-17飛行堡壘",
+          "Boeing B-17 Flying Fortress",
+          "Do-200"
+        ]
+      }
+    },
+    {
+      "id": "Q19381",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q655224",
+        "label": "British Aircraft Corporation"
+      },
+      "names": {
+        "en": "English Electric Lightning",
+        "zh": "閃電戰鬥機"
+      },
+      "aliases": {
+        "en": [
+          "English Electric Lightning",
+          "BAC Lightning",
+          "Lightning",
+          "Lightning aircraft"
+        ],
+        "zh": [
+          "閃電戰鬥機"
+        ]
+      }
+    },
+    {
+      "id": "Q1957486",
+      "kind": "aircraft",
+      "classes": [
+        "aircraft"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "YF-22",
+        "zh": "YF-22"
+      },
+      "aliases": {
+        "en": [
+          "YF-22",
+          "Lockheed YF-22",
+          "YF22"
+        ],
+        "zh": [
+          "YF-22"
+        ]
+      }
+    },
+    {
+      "id": "Q1997511",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Nord 262",
+        "zh": "法国宇航N 262"
+      },
+      "aliases": {
+        "en": [
+          "Nord 262",
+          "262",
+          "Aerospatiale N 262",
+          "N 262",
+          "Nord Aviation 262",
+          "Nord Fregate"
+        ],
+        "zh": [
+          "法国宇航N 262",
+          "法國宇航N262型客機"
+        ]
+      }
+    },
+    {
+      "id": "Q207400",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas MD-80/MD-90 family",
+        "zh": "麥道MD-80"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas MD-80/MD-90 family",
+          "DC-9 Series 80",
+          "DC-9 Super 80",
+          "DC-9-80",
+          "Douglas MD-80",
+          "MD80",
+          "McDonnell Douglas DC-9 Series 80",
+          "McDonnell Douglas DC-9 Super 80",
+          "McDonnell Douglas DC-9-80",
+          "McDonnell Douglas MD-80"
+        ],
+        "zh": [
+          "麥道MD-80",
+          "MD-80",
+          "MD-81",
+          "MD-82",
+          "MD-83",
+          "MD-87",
+          "MD-88",
+          "MD-90",
+          "麥道-80",
+          "麥道MD-87",
+          "麥道MD-90",
+          "麥道MD-90-30",
+          "麦道-80",
+          "麦道-81",
+          "麦道-82",
+          "麦道82",
+          "麦道MD—82"
+        ]
+      }
+    },
+    {
+      "id": "Q208075",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas DC-10",
+        "zh": "麥道DC-10"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas DC-10",
+          "DC10",
+          "Douglas DC-10",
+          "McDonnell Douglas/Boeing DC-10"
+        ],
+        "zh": [
+          "麥道DC-10",
+          "DC-10",
+          "KC-10",
+          "道格拉斯 DC-10",
+          "道格拉斯DC-10",
+          "麦道DC-10型客机"
+        ]
+      }
+    },
+    {
+      "id": "Q209613",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing CH-47 Chinook",
+        "zh": "CH-47直升機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing CH-47 Chinook",
+          "Boeing Vertol CH-47 Chinook",
+          "Chinook",
+          "Chinook helicopter",
+          "ETM-1",
+          "H-47",
+          "HC-1",
+          "Vertol 114"
+        ],
+        "zh": [
+          "CH-47直升機",
+          "CH-47",
+          "CH-47支奴干",
+          "CH-47支奴干直升机",
+          "CH-47支奴干运输直升机",
+          "波音234",
+          "波音Chinook"
+        ]
+      }
+    },
+    {
+      "id": "Q211369",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "Boeing C-17 Globemaster III",
+        "zh": "C-17運輸機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing C-17 Globemaster III",
+          "C 17",
+          "C17",
+          "Globemaster 3",
+          "Globemaster III",
+          "McDonnell Douglas C-17"
+        ],
+        "zh": [
+          "C-17運輸機",
+          "C-17"
+        ]
+      }
+    },
+    {
+      "id": "Q217935",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Bell/Boeing V-22 Osprey",
+        "zh": "V-22魚鷹式傾轉旋翼機"
+      },
+      "aliases": {
+        "en": [
+          "Bell/Boeing V-22 Osprey",
+          "Bell Boeing Osprey",
+          "Osprey",
+          "V-22",
+          "V22 Osprey"
+        ],
+        "zh": [
+          "V-22魚鷹式傾轉旋翼機",
+          "MV-22",
+          "V-22",
+          "V-22魚鷹",
+          "V-22魚鷹式傾斜旋翼機",
+          "V-22鱼鹰式倾斜旋翼机",
+          "V-22鶚式傾斜旋翼機",
+          "鱼鹰式"
+        ]
+      }
+    },
+    {
+      "id": "Q21814460",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A330-700L BelugaXL",
+        "zh": "大白鯨XL"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A330-700L BelugaXL",
+          "A330-700L",
+          "A330-743L",
+          "Airbus A330-743L",
+          "Airbus BelugaXL",
+          "BelugaXL"
+        ],
+        "zh": [
+          "大白鯨XL"
+        ]
+      }
+    },
+    {
+      "id": "Q218636",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Rockwell B-1 Lancer",
+        "zh": "B-1槍騎兵轟炸機"
+      },
+      "aliases": {
+        "en": [
+          "Rockwell B-1 Lancer",
+          "B-1",
+          "B-1 Lancer",
+          "Bone",
+          "Lancer",
+          "The Bone"
+        ],
+        "zh": [
+          "B-1槍騎兵轟炸機",
+          "B-1",
+          "B-1A",
+          "B-1槍騎兵战略轰炸机",
+          "B-1轟炸機",
+          "Rockwell Lancer"
+        ]
+      }
+    },
+    {
+      "id": "Q218645",
+      "kind": "aircraft",
+      "classes": [
+        "family",
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "WC-135 Constant Phoenix",
+        "zh": "WC-135核侦察机"
+      },
+      "aliases": {
+        "en": [
+          "WC-135 Constant Phoenix",
+          "Boeing WC-135 Constant Phoenix",
+          "WC135"
+        ],
+        "zh": [
+          "WC-135核侦察机",
+          "WC-135不死凤凰气象机"
+        ]
+      }
+    },
+    {
+      "id": "Q221414",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "Douglas DC-9",
+        "zh": "麦道DC-9"
+      },
+      "aliases": {
+        "en": [
+          "Douglas DC-9",
+          "DC9",
+          "MDD DC-9"
+        ],
+        "zh": [
+          "麦道DC-9",
+          "道格拉斯DC-9",
+          "麦克唐纳-道格拉斯DC-9"
+        ]
+      }
+    },
+    {
+      "id": "Q223237",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q655224",
+        "label": "British Aircraft Corporation"
+      },
+      "names": {
+        "en": "SEPECAT Jaguar",
+        "zh": "美洲豹攻擊機"
+      },
+      "aliases": {
+        "en": [
+          "SEPECAT Jaguar",
+          "Jaguar aircraft",
+          "Jaguar attack aircraft"
+        ],
+        "zh": [
+          "美洲豹攻擊機",
+          "美洲豹战斗机"
+        ]
+      }
+    },
+    {
+      "id": "Q223315",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "Douglas DC-8",
+        "zh": "道格拉斯DC-8"
+      },
+      "aliases": {
+        "en": [
+          "Douglas DC-8",
+          "DC-8 aircraft",
+          "DC8"
+        ],
+        "zh": [
+          "道格拉斯DC-8",
+          "DC-8",
+          "麦道DC-8"
+        ]
+      }
+    },
+    {
+      "id": "Q223318",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "Boeing F/A-18 Super Hornet",
+        "zh": "F/A-18E/F超級大黃蜂式打擊戰鬥機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing F/A-18 Super Hornet",
+          "Boeing F/A-18E/F",
+          "F/A-18 Super Hornet",
+          "F/A-18E/F",
+          "F/A-18E/F Super Hornet",
+          "Rhino",
+          "Super Hornet"
+        ],
+        "zh": [
+          "F/A-18E/F超級大黃蜂式打擊戰鬥機",
+          "F/A-18E/F",
+          "超級大黃蜂"
+        ]
+      }
+    },
+    {
+      "id": "Q24525636",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "MQ-25 Stingray",
+        "zh": "MQ-25黄貂鱼"
+      },
+      "aliases": {
+        "en": [
+          "MQ-25 Stingray",
+          "Boeing MQ-25 Stingray",
+          "MQ 25",
+          "MQ25",
+          "Stingray"
+        ],
+        "zh": [
+          "MQ-25黄貂鱼",
+          "MQ25黄貂鱼"
+        ]
+      }
+    },
+    {
+      "id": "Q2558622",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "B & W Seaplane",
+        "zh": "波音1型"
+      },
+      "aliases": {
+        "en": [
+          "B & W Seaplane",
+          "Boeing 1",
+          "Boeing Model 1",
+          "Model 1"
+        ],
+        "zh": [
+          "波音1型"
+        ]
+      }
+    },
+    {
+      "id": "Q2696111",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing YB-9",
+        "zh": "波音YB-9"
+      },
+      "aliases": {
+        "en": [
+          "Boeing YB-9",
+          "B-9 aircraft",
+          "B9",
+          "B9 aircraft",
+          "Boeing B-9",
+          "Bomber Design 9"
+        ],
+        "zh": [
+          "波音YB-9"
+        ]
+      }
+    },
+    {
+      "id": "Q28054048",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing–Saab T-7 Red Hawk",
+        "zh": "T-7紅鷹教練機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing–Saab T-7 Red Hawk",
+          "Boeing T-7",
+          "Boeing T-7 Red Hawk",
+          "Red Hawk",
+          "T-7",
+          "T7 Red Hawk"
+        ],
+        "zh": [
+          "T-7紅鷹教練機"
+        ]
+      }
+    },
+    {
+      "id": "Q28457226",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 797",
+        "zh": "波音NMA"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 797",
+          "Boeing New Midsize Airplane"
+        ],
+        "zh": [
+          "波音NMA"
+        ]
+      }
+    },
+    {
+      "id": "Q2908482",
+      "kind": "aircraft",
+      "classes": [
+        "aircraft"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "B-54",
+        "zh": "B-54轟炸機"
+      },
+      "aliases": {
+        "en": [
+          "B-54",
+          "Boeing B-54"
+        ],
+        "zh": [
+          "B-54轟炸機"
+        ]
+      }
+    },
+    {
+      "id": "Q2908485",
+      "kind": "aircraft",
+      "classes": [
+        "aircraft"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "XB-56",
+        "zh": "XB-56轟炸機"
+      },
+      "aliases": {
+        "en": [
+          "XB-56",
+          "Boeing XB-56",
+          "Boeing YB-47C",
+          "RB-56A",
+          "XB56"
+        ],
+        "zh": [
+          "XB-56轟炸機"
+        ]
+      }
+    },
+    {
+      "id": "Q2908500",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing C-32",
+        "zh": "波音C-32"
+      },
+      "aliases": {
+        "en": [
+          "Boeing C-32",
+          "C-32"
+        ],
+        "zh": [
+          "波音C-32"
+        ]
+      }
+    },
+    {
+      "id": "Q2908510",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "L-15 Scout",
+        "zh": "L-15 偵察兵"
+      },
+      "aliases": {
+        "en": [
+          "L-15 Scout",
+          "Boeing L-15 Scout",
+          "Boeing XL-15 Scout",
+          "Boeing YL-15 Scout",
+          "Scout aircraft",
+          "XL-15 Scout",
+          "YL-15 Scout"
+        ],
+        "zh": [
+          "L-15 偵察兵"
+        ]
+      }
+    },
+    {
+      "id": "Q2908532",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing Model 2",
+        "zh": "波音2型"
+      },
+      "aliases": {
+        "en": [
+          "Boeing Model 2",
+          "2",
+          "Boeing 2 family",
+          "Boeing C",
+          "Boeing Model 2 family",
+          "Model 2 family",
+          "Model C"
+        ],
+        "zh": [
+          "波音2型"
+        ]
+      }
+    },
+    {
+      "id": "Q2908533",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing New Large Airplane",
+        "zh": "波音新型大型飛機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing New Large Airplane",
+          "Boeing NLA"
+        ],
+        "zh": [
+          "波音新型大型飛機",
+          "波音NLA"
+        ]
+      }
+    },
+    {
+      "id": "Q2908555",
+      "kind": "aircraft",
+      "classes": [
+        "aircraft"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "XP-4",
+        "zh": "XP-4戰鬥機"
+      },
+      "aliases": {
+        "en": [
+          "XP-4",
+          "Boeing XP-4",
+          "XP4"
+        ],
+        "zh": [
+          "XP-4戰鬥機"
+        ]
+      }
+    },
+    {
+      "id": "Q29251",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas F-15 Eagle",
+        "zh": "F-15鷹式戰鬥機"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas F-15 Eagle",
+          "Boeing F-15",
+          "Eagle",
+          "F-15 Eagle",
+          "McDonnell Douglas Eagle"
+        ],
+        "zh": [
+          "F-15鷹式戰鬥機",
+          "F-15",
+          "F-15C",
+          "F-15型战斗机",
+          "F-15战斗机",
+          "F-15鷲式戰鬥機",
+          "F-15鷹式",
+          "F15",
+          "F15战斗机",
+          "鹰式战斗机"
+        ]
+      }
+    },
+    {
+      "id": "Q295466",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "AMX",
+        "zh": "AMX攻擊機"
+      },
+      "aliases": {
+        "en": [
+          "AMX",
+          "A-1",
+          "A-11 Ghibli",
+          "A1",
+          "A11",
+          "AMX International AMX",
+          "AMX aircraft",
+          "Aeritalia AMX",
+          "Aeritalia/Aermacchi/EMBRAER AMX",
+          "Aeritalia/Aermacchi/Embraer AM-X",
+          "Aeritalia/Macchi/EMBRAER AMX",
+          "Aermacchi MB-340",
+          "EMBRAER AMX",
+          "EMBRAER/Alenia AMX",
+          "Ghibli",
+          "MB-340"
+        ],
+        "zh": [
+          "AMX攻擊機"
+        ]
+      }
+    },
+    {
+      "id": "Q3025279",
+      "kind": "aircraft",
+      "classes": [
+        "family",
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "MD-94X",
+        "zh": "麥道MD-94X"
+      },
+      "aliases": {
+        "en": [
+          "MD-94X",
+          "McDonnell Douglas MD-94X"
+        ],
+        "zh": [
+          "麥道MD-94X"
+        ]
+      }
+    },
+    {
+      "id": "Q30914140",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A321neo",
+        "zh": "空中客车A321neo"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A321neo",
+          "A21N",
+          "A321neo"
+        ],
+        "zh": [
+          "空中客车A321neo"
+        ]
+      },
+      "family": {
+        "id": "Q6488",
+        "label": "Airbus A320neo family"
+      }
+    },
+    {
+      "id": "Q31189801",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q8793",
+        "label": "Boeing Commercial Airplanes"
+      },
+      "names": {
+        "en": "Boeing 777-300ER",
+        "zh": "波音777-300ER"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 777-300ER",
+          "777-300ER"
+        ],
+        "zh": [
+          "波音777-300ER"
+        ]
+      },
+      "family": {
+        "id": "Q6425",
+        "label": "Boeing 777"
+      }
+    },
+    {
+      "id": "Q31189822",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q8793",
+        "label": "Boeing Commercial Airplanes"
+      },
+      "names": {
+        "en": "Boeing 777-200",
+        "zh": "波音777-200"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 777-200",
+          "777-200"
+        ],
+        "zh": [
+          "波音777-200"
+        ]
+      },
+      "family": {
+        "id": "Q6425",
+        "label": "Boeing 777"
+      }
+    },
+    {
+      "id": "Q316815",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Alouette II",
+        "zh": "云雀II型直升机"
+      },
+      "aliases": {
+        "en": [
+          "Alouette II",
+          "Aerospatiale Alouette II",
+          "Sud Alouette II",
+          "Sud Aviation Alouette II"
+        ],
+        "zh": [
+          "云雀II型直升机",
+          "法国宇航云雀II型",
+          "法国宇航云雀II型直升机"
+        ]
+      }
+    },
+    {
+      "id": "Q3274060",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A340-500",
+        "zh": "空中客车A340-500"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A340-500",
+          "A340-500",
+          "A345"
+        ],
+        "zh": [
+          "空中客车A340-500"
+        ]
+      }
+    },
+    {
+      "id": "Q3278675",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A321",
+        "zh": "空中客车A321"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A321",
+          "A321"
+        ],
+        "zh": [
+          "空中客车A321",
+          "A321",
+          "空中客车A321-200",
+          "空中巴士A321-214"
+        ]
+      },
+      "family": {
+        "id": "Q6475",
+        "label": "Airbus A320 family"
+      }
+    },
+    {
+      "id": "Q3317803",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A319",
+        "zh": "空中客车A319"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A319",
+          "A319"
+        ],
+        "zh": [
+          "空中客车A319",
+          "A319",
+          "空中客车A319-100"
+        ]
+      },
+      "family": {
+        "id": "Q18380285",
+        "label": "narrow-body jet airliner with 2 engines"
+      }
+    },
+    {
+      "id": "Q334759",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "Douglas A-4 Skyhawk",
+        "zh": "A-4天鷹式攻擊機"
+      },
+      "aliases": {
+        "en": [
+          "Douglas A-4 Skyhawk",
+          "\"Skyhawk\"",
+          "A-4",
+          "A-4 Skyhawk",
+          "A4",
+          "A4D",
+          "A4D Skyhawk",
+          "Attack Design 4",
+          "Douglas A-4",
+          "Douglas A4D",
+          "Douglas A4D Skyhawk",
+          "Douglas Attack Design 4",
+          "Douglas Skyhawk",
+          "McDonnell Douglas A-4",
+          "McDonnell Douglas A-4 Skyhawk"
+        ],
+        "zh": [
+          "A-4天鷹式攻擊機",
+          "A-4",
+          "A-4攻擊機",
+          "A4D",
+          "天鷹式攻擊機"
+        ]
+      }
+    },
+    {
+      "id": "Q3495319",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "E-Jet",
+        "zh": "Embraer-170系列"
+      },
+      "aliases": {
+        "en": [
+          "E-Jet",
+          "Embraer E-Jet family",
+          "Embraer E-Jets"
+        ],
+        "zh": [
+          "Embraer-170系列",
+          "ERJ-170系列",
+          "ERJ-190",
+          "ERJ-195",
+          "ERJ190",
+          "Erj-170",
+          "Erj-175",
+          "巴西航太190"
+        ]
+      }
+    },
+    {
+      "id": "Q3518197",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A340-300",
+        "zh": "空中客车A340-300"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A340-300",
+          "A340-300",
+          "A343"
+        ],
+        "zh": [
+          "空中客车A340-300"
+        ]
+      }
+    },
+    {
+      "id": "Q3686766",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "C-9",
+        "zh": "C-9 天空卡车2"
+      },
+      "aliases": {
+        "en": [
+          "C-9",
+          "C-9 Nightingale",
+          "C-9B Skytrain II",
+          "C9",
+          "Douglas C-9"
+        ],
+        "zh": [
+          "C-9 天空卡车2",
+          "C-9天空卡车II运输机"
+        ]
+      }
+    },
+    {
+      "id": "Q39668",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Eurocopter AS350 Écureuil",
+        "zh": "松鼠一型直升機"
+      },
+      "aliases": {
+        "en": [
+          "Eurocopter AS350 Écureuil",
+          "AStar",
+          "Airbus Helicopters AS350",
+          "Airbus Helicopters H125",
+          "Aérospatiale AS 350",
+          "Aérospatiale AS350 Écureuil",
+          "Aérospatiale Ecureuil",
+          "Ecureuil",
+          "Eurocopter AS350",
+          "Eurocopter AS350 Écureuil (Squirrel)",
+          "H125",
+          "Squirrel HT.1"
+        ],
+        "zh": [
+          "松鼠一型直升機",
+          "AS350",
+          "Eurocopter AS350"
+        ]
+      }
+    },
+    {
+      "id": "Q425677",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "X-36試驗機",
+        "zh": "X-36試驗機"
+      },
+      "aliases": {
+        "en": [
+          "X-36試驗機",
+          "X-36",
+          "高機動性試驗機"
+        ],
+        "zh": [
+          "X-36試驗機"
+        ]
+      }
+    },
+    {
+      "id": "Q426074",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q55525588",
+        "label": "Airbus Canada"
+      },
+      "names": {
+        "en": "Airbus A220",
+        "zh": "空中巴士A220"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A220",
+          "Bombardier CS100",
+          "Bombardier CS300"
+        ],
+        "zh": [
+          "空中巴士A220"
+        ]
+      },
+      "family": {
+        "id": "Q18380285",
+        "label": "narrow-body jet airliner with 2 engines"
+      }
+    },
+    {
+      "id": "Q429894",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q1115363",
+        "label": "Comac"
+      },
+      "names": {
+        "en": "Comac C919",
+        "zh": "C919"
+      },
+      "aliases": {
+        "en": [
+          "Comac C919",
+          "C919"
+        ],
+        "zh": [
+          "C919"
+        ]
+      },
+      "family": {
+        "id": "Q210932",
+        "label": "airliner"
+      }
+    },
+    {
+      "id": "Q46397",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas F/A-18 Hornet",
+        "zh": "F/A-18黃蜂式戰鬥攻擊機"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas F/A-18 Hornet",
+          "Boeing F/A-18",
+          "F-18",
+          "F/A-18",
+          "F/A-18 Hornet",
+          "Hornet",
+          "McDonnell Douglas F/A-18"
+        ],
+        "zh": [
+          "F/A-18黃蜂式戰鬥攻擊機"
+        ]
+      }
+    },
+    {
+      "id": "Q467649",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "B-47 Stratojet",
+        "zh": "B-47轟炸機"
+      },
+      "aliases": {
+        "en": [
+          "B-47 Stratojet",
+          "Boeing B-47 Stratojet"
+        ],
+        "zh": [
+          "B-47轟炸機"
+        ]
+      }
+    },
+    {
+      "id": "Q499066",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 747 Supertanker",
+        "zh": "747超級滅火機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 747 Supertanker",
+          "Evergreen 747 Supertanker",
+          "Supertanker"
+        ],
+        "zh": [
+          "747超級滅火機"
+        ]
+      }
+    },
+    {
+      "id": "Q499179",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "E-4 Advanced Airborne Command Post",
+        "zh": "波音E-4B"
+      },
+      "aliases": {
+        "en": [
+          "E-4 Advanced Airborne Command Post",
+          "AACP",
+          "Boeing E-4 Advanced Airborne Command Post",
+          "Doomsday Planes",
+          "E4 AACP",
+          "NEACP",
+          "National Emergency Airborne Command Post",
+          "Nightwatch"
+        ],
+        "zh": [
+          "波音E-4B",
+          "E-4B",
+          "E-4B空中指揮機"
+        ]
+      }
+    },
+    {
+      "id": "Q499738",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "KC-46 Pegasus",
+        "zh": "波音KC-46"
+      },
+      "aliases": {
+        "en": [
+          "KC-46 Pegasus",
+          "Boeing KC-46 Pegasus",
+          "Boeing Pegasus",
+          "KC46",
+          "Megasus",
+          "Pegasus",
+          "Tanker Transport 46"
+        ],
+        "zh": [
+          "波音KC-46",
+          "KC-46空中加油機"
+        ]
+      }
+    },
+    {
+      "id": "Q573409",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "XF8B-1",
+        "zh": "波音 XF8B"
+      },
+      "aliases": {
+        "en": [
+          "XF8B-1",
+          "Boeing 400",
+          "Boeing Experimental Fighter Type 8 Series 1",
+          "Boeing F8B",
+          "Boeing Model 400",
+          "Boeing XF8B",
+          "Boeing XF8B-1",
+          "F8B (Boeing)",
+          "Model 400 (Boeing)",
+          "XF8B1 (Boeing)"
+        ],
+        "zh": [
+          "波音 XF8B"
+        ]
+      }
+    },
+    {
+      "id": "Q57439868",
+      "kind": "aircraft",
+      "classes": [
+        "family",
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 787-8",
+        "zh": "波音787-8"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 787-8",
+          "787-8",
+          "B787-8",
+          "B788"
+        ],
+        "zh": [
+          "波音787-8",
+          "B788"
+        ]
+      },
+      "family": {
+        "id": "Q6428",
+        "label": "Boeing 787 Dreamliner"
+      }
+    },
+    {
+      "id": "Q57440517",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": null,
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 787-10",
+        "zh": "波音 787-10"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 787-10",
+          "787-10"
+        ],
+        "zh": [
+          "波音 787-10"
+        ]
+      },
+      "family": {
+        "id": "Q6428",
+        "label": "Boeing 787 Dreamliner"
+      }
+    },
+    {
+      "id": "Q578959",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing B-50 Superfortress",
+        "zh": "B-50超级堡垒轰炸机"
+      },
+      "aliases": {
+        "en": [
+          "Boeing B-50 Superfortress",
+          "B-50 Superfortress",
+          "XB-44"
+        ],
+        "zh": [
+          "B-50超级堡垒轰炸机"
+        ]
+      }
+    },
+    {
+      "id": "Q5830",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A380",
+        "zh": "空中客车A380"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A380",
+          "A380neo",
+          "A380plus"
+        ],
+        "zh": [
+          "空中客车A380",
+          "空中巴士A380",
+          "空客A380"
+        ]
+      },
+      "family": {
+        "id": "Q19394992",
+        "label": "wide-body quadjet"
+      }
+    },
+    {
+      "id": "Q58487052",
+      "kind": "aircraft",
+      "classes": [
+        "family",
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Embraer Praetor",
+        "zh": "莱格赛450/500 领航500/600"
+      },
+      "aliases": {
+        "en": [
+          "Embraer Praetor",
+          "Embraer Legacy 450/500 and Praetor 500/600"
+        ],
+        "zh": [
+          "莱格赛450/500 领航500/600",
+          "莱格赛450/500和领航500/600",
+          "莱格赛500",
+          "领航600"
+        ]
+      }
+    },
+    {
+      "id": "Q585162",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas KC-10 Extender",
+        "zh": "KC-10加油机"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas KC-10 Extender",
+          "Extender",
+          "KC-10 Extender",
+          "KC10",
+          "McDonnell Douglas Extender"
+        ],
+        "zh": [
+          "KC-10加油机"
+        ]
+      }
+    },
+    {
+      "id": "Q586146",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing C-97 Stratofreighter",
+        "zh": "波音C-97"
+      },
+      "aliases": {
+        "en": [
+          "Boeing C-97 Stratofreighter",
+          "C-97 Stratofreighter",
+          "C97",
+          "Stratofreighter"
+        ],
+        "zh": [
+          "波音C-97"
+        ]
+      }
+    },
+    {
+      "id": "Q604916",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing E-6 Mercury",
+        "zh": "E-6通信中继机"
+      },
+      "aliases": {
+        "en": [
+          "Boeing E-6 Mercury",
+          "Boeing E-6 Hermes",
+          "E-6 Hermes",
+          "E-6 Mercury",
+          "E6 Mercury",
+          "Hermes",
+          "Hermes airborne command post",
+          "Mercury airborne command post"
+        ],
+        "zh": [
+          "E-6通信中继机",
+          "E-6指挥机",
+          "E-6水星",
+          "E-6通信机"
+        ]
+      }
+    },
+    {
+      "id": "Q605336",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing C-135 Stratolifter",
+        "zh": "波音C-135运输机"
+      },
+      "aliases": {
+        "en": [
+          "Boeing C-135 Stratolifter",
+          "Boeing 717"
+        ],
+        "zh": [
+          "波音C-135运输机"
+        ]
+      }
+    },
+    {
+      "id": "Q605955",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "C-137 Stratoliner",
+        "zh": "C-137同温层运输机"
+      },
+      "aliases": {
+        "en": [
+          "C-137 Stratoliner",
+          "Boeing C-137 Stratoliner",
+          "Boeing C-18",
+          "Boeing EC-18",
+          "Boeing T-49",
+          "Boeing VC-137",
+          "C-18",
+          "EC-18",
+          "Stratoliner",
+          "VC-137"
+        ],
+        "zh": [
+          "C-137同温层运输机",
+          "C-137同温层客机"
+        ]
+      }
+    },
+    {
+      "id": "Q62161",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas MD-11",
+        "zh": "麥道MD-11"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas MD-11",
+          "MD-11"
+        ],
+        "zh": [
+          "麥道MD-11",
+          "MD-11",
+          "MD11",
+          "McDonnell Douglas MD-11",
+          "麥道11",
+          "麦道MD-11"
+        ]
+      },
+      "family": {
+        "id": "Q2125613",
+        "label": "land-based aircraft"
+      }
+    },
+    {
+      "id": "Q62274649",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A330-300",
+        "zh": "空中客车A330-300"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A330-300",
+          "A330-300",
+          "A333"
+        ],
+        "zh": [
+          "空中客车A330-300"
+        ]
+      },
+      "family": {
+        "id": "Q6478",
+        "label": "Airbus A330"
+      }
+    },
+    {
+      "id": "Q635687",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas AV-8B Harrier II",
+        "zh": "AV-8攻擊機"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas AV-8B Harrier II",
+          "AV-8B",
+          "AV-8B Harrier II",
+          "AV8B",
+          "Boeing AV-8B Harrier II",
+          "Boeing Harrier II",
+          "Harrier II",
+          "McDonnell Douglas Harrier II"
+        ],
+        "zh": [
+          "AV-8攻擊機",
+          "AV-8",
+          "AV-8B",
+          "AV-8B鹞II",
+          "AV-8海鷂II式攻擊機",
+          "BAE Sea Harrier",
+          "海獵鷹",
+          "海鹞",
+          "獵鷹式",
+          "獵鷹式攻擊機",
+          "鷂式攻擊機"
+        ]
+      }
+    },
+    {
+      "id": "Q6387",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 737",
+        "zh": "波音737"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 737",
+          "737",
+          "B-737",
+          "B737"
+        ],
+        "zh": [
+          "波音737"
+        ]
+      }
+    },
+    {
+      "id": "Q6401",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 717",
+        "zh": "波音717"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 717",
+          "717",
+          "B-717",
+          "B717",
+          "Boeing 717-200",
+          "MD-95",
+          "MD95",
+          "McDonnell Douglas MD-95"
+        ],
+        "zh": [
+          "波音717"
+        ]
+      }
+    },
+    {
+      "id": "Q6409",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 727",
+        "zh": "波音727"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 727",
+          "727",
+          "B-727",
+          "B727"
+        ],
+        "zh": [
+          "波音727"
+        ]
+      }
+    },
+    {
+      "id": "Q6437",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A300",
+        "zh": "空中客车A300"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A300",
+          "A300"
+        ],
+        "zh": [
+          "空中客车A300",
+          "A300"
+        ]
+      }
+    },
+    {
+      "id": "Q644818",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "NC-135",
+        "zh": "波音NC-135"
+      },
+      "aliases": {
+        "en": [
+          "NC-135",
+          "Airborne Laser Laboratory",
+          "Boeing NC-135",
+          "Boeing NKC-135",
+          "NKC-135"
+        ],
+        "zh": [
+          "波音NC-135"
+        ]
+      }
+    },
+    {
+      "id": "Q645248",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "EC-135",
+        "zh": "波音EC-135"
+      },
+      "aliases": {
+        "en": [
+          "EC-135",
+          "Boeing EC-135",
+          "EC135"
+        ],
+        "zh": [
+          "波音EC-135"
+        ]
+      }
+    },
+    {
+      "id": "Q645289",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "VC-25",
+        "zh": "VC-25"
+      },
+      "aliases": {
+        "en": [
+          "VC-25",
+          "Boeing VC-25",
+          "VC25"
+        ],
+        "zh": [
+          "VC-25"
+        ]
+      }
+    },
+    {
+      "id": "Q6471",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A310",
+        "zh": "空中客车A310"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A310",
+          "A300B10",
+          "A310"
+        ],
+        "zh": [
+          "空中客车A310",
+          "A310"
+        ]
+      }
+    },
+    {
+      "id": "Q6475",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A320 family",
+        "zh": "空中客车A320系列"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A320 family",
+          "Airbus A318/319/320/321/ACJ"
+        ],
+        "zh": [
+          "空中客车A320系列",
+          "A320",
+          "A320系列"
+        ]
+      }
+    },
+    {
+      "id": "Q6478",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A330",
+        "zh": "空中巴士A330"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A330",
+          "A330",
+          "A330ceo"
+        ],
+        "zh": [
+          "空中巴士A330",
+          "A330"
+        ]
+      }
+    },
+    {
+      "id": "Q6481",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A340",
+        "zh": "空中客车A340"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A340",
+          "A340",
+          "Airbus 340"
+        ],
+        "zh": [
+          "空中客车A340",
+          "A340"
+        ]
+      }
+    },
+    {
+      "id": "Q6484",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A350",
+        "zh": "空中客车A350"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A350",
+          "A350"
+        ],
+        "zh": [
+          "空中客车A350",
+          "A350",
+          "空中巴士A350"
+        ]
+      }
+    },
+    {
+      "id": "Q6486",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A300-600ST Beluga",
+        "zh": "空中客车A300-600ST"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A300-600ST Beluga",
+          "A300 Beluga",
+          "A300-600ST",
+          "A300-608ST",
+          "A300F4-608ST",
+          "Airbus A300F4-600ST",
+          "Airbus A300F4-608ST",
+          "Airbus Beluga",
+          "Beluga",
+          "Super Transporter"
+        ],
+        "zh": [
+          "空中客车A300-600ST",
+          "A300-600ST",
+          "空中巴士A300-600ST",
+          "空中巴士Beluga"
+        ]
+      }
+    },
+    {
+      "id": "Q6488",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A320neo family",
+        "zh": "空中客车A320neo"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A320neo family",
+          "A320neo"
+        ],
+        "zh": [
+          "空中客车A320neo",
+          "空中巴士A320neo"
+        ]
+      },
+      "family": {
+        "id": "Q6475",
+        "label": "Airbus A320 family"
+      }
+    },
+    {
+      "id": "Q6490",
+      "kind": "aircraft",
+      "classes": [
+        "family",
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A310 MRTT",
+        "zh": "空中巴士A310 MRTT"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A310 MRTT"
+        ],
+        "zh": [
+          "空中巴士A310 MRTT"
+        ]
+      }
+    },
+    {
+      "id": "Q6491",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "CC-150 Polaris",
+        "zh": "空中客车CC-150北极星"
+      },
+      "aliases": {
+        "en": [
+          "CC-150 Polaris",
+          "Airbus CC-150 Polaris",
+          "CC150",
+          "Polaris"
+        ],
+        "zh": [
+          "空中客车CC-150北极星"
+        ]
+      }
+    },
+    {
+      "id": "Q6502",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "EADS/Northrop Grumman KC-45",
+        "zh": "KC-45空中加油機"
+      },
+      "aliases": {
+        "en": [
+          "EADS/Northrop Grumman KC-45"
+        ],
+        "zh": [
+          "KC-45空中加油機",
+          "欧洲宇航防务集团/诺思罗普·格鲁曼KC-45"
+        ]
+      }
+    },
+    {
+      "id": "Q6504",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q655224",
+        "label": "British Aircraft Corporation"
+      },
+      "names": {
+        "en": "BAC One-Eleven",
+        "zh": "BAC 1-11"
+      },
+      "aliases": {
+        "en": [
+          "BAC One-Eleven",
+          "111 aircraft",
+          "BAC 1-11",
+          "BAC-111",
+          "British Aircraft Corporation One-Eleven",
+          "One-Eleven",
+          "Rombac One-Eleven"
+        ],
+        "zh": [
+          "BAC 1-11"
+        ]
+      }
+    },
+    {
+      "id": "Q6505",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q655224",
+        "label": "British Aircraft Corporation"
+      },
+      "names": {
+        "en": "Concorde",
+        "zh": "协和式客机"
+      },
+      "aliases": {
+        "en": [
+          "Concorde",
+          "Aerospatiale-BAC Concorde",
+          "Aerospatiale/BAe Concorde",
+          "Sud-BAC Concorde"
+        ],
+        "zh": [
+          "协和式客机"
+        ]
+      },
+      "family": {
+        "id": "Q1239346",
+        "label": "supersonic transport"
+      }
+    },
+    {
+      "id": "Q650938",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas A-12 Avenger II",
+        "zh": "A-12復仇者II式攻擊機"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas A-12 Avenger II",
+          "A-12 Avenger II",
+          "Advanced Tactical Aircraft",
+          "Avenger II"
+        ],
+        "zh": [
+          "A-12復仇者II式攻擊機"
+        ]
+      }
+    },
+    {
+      "id": "Q65280198",
+      "kind": "aircraft",
+      "classes": [
+        "family",
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A350-1000",
+        "zh": "空中客车A350-1000"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A350-1000",
+          "35K",
+          "A350-1000",
+          "A350-1041",
+          "A35K"
+        ],
+        "zh": [
+          "空中客车A350-1000"
+        ]
+      },
+      "family": {
+        "id": "Q6484",
+        "label": "Airbus A350"
+      },
+      "shortNames": [
+        "A35K"
+      ]
+    },
+    {
+      "id": "Q68189256",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A330-200",
+        "zh": "空中客车A330-200"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A330-200",
+          "A330-200",
+          "A332"
+        ],
+        "zh": [
+          "空中客车A330-200"
+        ]
+      },
+      "family": {
+        "id": "Q6478",
+        "label": "Airbus A330"
+      }
+    },
+    {
+      "id": "Q721694",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "X-46",
+        "zh": "X-46無人機"
+      },
+      "aliases": {
+        "en": [
+          "X-46",
+          "Boeing X-46"
+        ],
+        "zh": [
+          "X-46無人機"
+        ]
+      }
+    },
+    {
+      "id": "Q721721",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing X-32",
+        "zh": "X-32實驗機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing X-32",
+          "X32"
+        ],
+        "zh": [
+          "X-32實驗機",
+          "波音 X-32"
+        ]
+      }
+    },
+    {
+      "id": "Q729331",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 247",
+        "zh": "波音247"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 247",
+          "B-247",
+          "B247",
+          "Boeing 247-D",
+          "Model 247"
+        ],
+        "zh": [
+          "波音247"
+        ]
+      }
+    },
+    {
+      "id": "Q753147",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "SN 601 Corvette",
+        "zh": "法國宇航克爾維特"
+      },
+      "aliases": {
+        "en": [
+          "SN 601 Corvette",
+          "Aerospatiale Corvette",
+          "Aerospatiale SN 601 Corvette",
+          "Corvette",
+          "Corvette 601",
+          "Corvette aircraft",
+          "SN601 Corvette"
+        ],
+        "zh": [
+          "法國宇航克爾維特"
+        ]
+      }
+    },
+    {
+      "id": "Q753527",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "Northrop YF-23",
+        "zh": "YF-23戰鬥機"
+      },
+      "aliases": {
+        "en": [
+          "Northrop YF-23",
+          "Northrop/McDonnell Douglas YF-23"
+        ],
+        "zh": [
+          "YF-23戰鬥機",
+          "YF-23",
+          "YF-23黑寡婦二式戰鬥機"
+        ]
+      }
+    },
+    {
+      "id": "Q770263",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 7x7 series",
+        "zh": "波音7X7系列"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 7x7 series",
+          "7x7 series"
+        ],
+        "zh": [
+          "波音7X7系列"
+        ]
+      }
+    },
+    {
+      "id": "Q794571",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Aérospatiale SA 315B Lama",
+        "zh": "SA 3125B喇嘛直升機"
+      },
+      "aliases": {
+        "en": [
+          "Aérospatiale SA 315B Lama",
+          "AS-31",
+          "Aerospatiale Lama",
+          "Gaviao",
+          "HAL Cheetah",
+          "HAL SA.315B",
+          "HB 315B",
+          "Helibras HB 315B Gaviao",
+          "Hindustan SA.315B",
+          "Lama",
+          "SA315B",
+          "SE.3150",
+          "SNCASE SE.3150",
+          "Sud Aviation SA 315B Lama",
+          "Sud SE.3150"
+        ],
+        "zh": [
+          "SA 3125B喇嘛直升機",
+          "SA 315B喇嘛直升機"
+        ]
+      }
+    },
+    {
+      "id": "Q794582",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "SA 321 Super Frelon",
+        "zh": "超級黃蜂式直升機"
+      },
+      "aliases": {
+        "en": [
+          "SA 321 Super Frelon",
+          "Aerospatiale SA 321 Super Frelon",
+          "Aerospatiale Super Frelon",
+          "Aérospatiale SA 321",
+          "SA321",
+          "Sud Aviation",
+          "Super Frelon"
+        ],
+        "zh": [
+          "超級黃蜂式直升機"
+        ]
+      }
+    },
+    {
+      "id": "Q794586",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Aérospatiale SA 330 Puma",
+        "zh": "SA330美洲狮直升机"
+      },
+      "aliases": {
+        "en": [
+          "Aérospatiale SA 330 Puma",
+          "Aerospatiale Puma",
+          "Aerospatiale SA 330",
+          "Aerospatiale/Westland SA.330 Puma",
+          "Eurocopter Puma",
+          "Eurocopter SA 330",
+          "Puma",
+          "SA330",
+          "Sud Aviation SA 330 Puma",
+          "Sud SA 330"
+        ],
+        "zh": [
+          "SA330美洲狮直升机"
+        ]
+      },
+      "shortNames": [
+        "Puma"
+      ]
+    },
+    {
+      "id": "Q794595",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Gazeller",
+        "zh": "瞪羚直升機"
+      },
+      "aliases": {
+        "en": [
+          "Gazeller",
+          "Aerospatiale Gazelle",
+          "Gazelle helicopter",
+          "SA 341 Gazelle",
+          "SA 342 Gazelle",
+          "Sud Aviation Gazelle",
+          "Sud Gazelle",
+          "Westland Gazelle"
+        ],
+        "zh": [
+          "瞪羚直升機",
+          "SA341"
+        ]
+      }
+    },
+    {
+      "id": "Q795376",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q655224",
+        "label": "British Aircraft Corporation"
+      },
+      "names": {
+        "en": "BAC TSR-2",
+        "zh": "TSR-2轟炸機"
+      },
+      "aliases": {
+        "en": [
+          "BAC TSR-2",
+          "TSR2",
+          "Tactical Strike Reconnaissance 2"
+        ],
+        "zh": [
+          "TSR-2轟炸機",
+          "TSR-2"
+        ]
+      }
+    },
+    {
+      "id": "Q815664",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Bell Boeing Quad TiltRotor",
+        "zh": "貝爾波音四旋翼傾轉旋翼"
+      },
+      "aliases": {
+        "en": [
+          "Bell Boeing Quad TiltRotor",
+          "Bell Boeing QTR",
+          "QTR",
+          "Quad TiltRotor",
+          "V-44"
+        ],
+        "zh": [
+          "貝爾波音四旋翼傾轉旋翼"
+        ]
+      }
+    },
+    {
+      "id": "Q829092",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing KC-135 Stratotanker",
+        "zh": "KC-135 Stratotanker"
+      },
+      "aliases": {
+        "en": [
+          "Boeing KC-135 Stratotanker",
+          "Boeing KC-135"
+        ],
+        "zh": [
+          "KC-135 Stratotanker",
+          "1991年KC-135空中加油機事件"
+        ]
+      }
+    },
+    {
+      "id": "Q833233",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "Bird of Prey",
+        "zh": "基隆拿地區公車局"
+      },
+      "aliases": {
+        "en": [
+          "Bird of Prey",
+          "Boeing Bird of Prey",
+          "McDonnell Douglas Bird of Prey"
+        ],
+        "zh": [
+          "基隆拿地區公車局",
+          "波音猛禽"
+        ]
+      }
+    },
+    {
+      "id": "Q836296",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "NASA X-43",
+        "zh": "X-43A試驗機"
+      },
+      "aliases": {
+        "en": [
+          "NASA X-43",
+          "HXRV",
+          "Hyper-X Research Vehicle",
+          "X-43",
+          "X-43A"
+        ],
+        "zh": [
+          "X-43A試驗機"
+        ]
+      }
+    },
+    {
+      "id": "Q842608",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Embraer EMB 312 Tucano",
+        "zh": "巴西航空工業EMB 312大嘴鳥式教練機"
+      },
+      "aliases": {
+        "en": [
+          "Embraer EMB 312 Tucano",
+          "EMB 312",
+          "EMB 312 Tucano",
+          "Embraer EMB-312",
+          "Embraer Tucano",
+          "Tucano"
+        ],
+        "zh": [
+          "巴西航空工業EMB 312大嘴鳥式教練機",
+          "巴西航空工業EMB-312教練機"
+        ]
+      }
+    },
+    {
+      "id": "Q844500",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas F-15E Strike Eagle",
+        "zh": "F-15E打擊鷹式戰鬥轟炸機"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas F-15E Strike Eagle",
+          "Boeing F-15E Strike Eagle",
+          "F-15 Strike Eagle",
+          "F15E",
+          "McDonnell Douglas Strike Eagle",
+          "Strike Eagle"
+        ],
+        "zh": [
+          "F-15E打擊鷹式戰鬥轟炸機",
+          "F-15E",
+          "F-15K"
+        ]
+      }
+    },
+    {
+      "id": "Q862615",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "McDonnell Douglas MD-90",
+        "zh": "麦道MD-90"
+      },
+      "aliases": {
+        "en": [
+          "McDonnell Douglas MD-90",
+          "MD90"
+        ],
+        "zh": [
+          "麦道MD-90"
+        ]
+      }
+    },
+    {
+      "id": "Q8791",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q8793",
+        "label": "Boeing Commercial Airplanes"
+      },
+      "names": {
+        "en": "Boeing 747-8",
+        "zh": "波音747-8"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 747-8",
+          "747-8"
+        ],
+        "zh": [
+          "波音747-8"
+        ]
+      },
+      "family": {
+        "id": "Q179",
+        "label": "Boeing 747"
+      }
+    },
+    {
+      "id": "Q889373",
+      "kind": "aircraft",
+      "classes": [
+        "family",
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing E-7 Wedgetail",
+        "zh": "E-737空中預警機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing E-7 Wedgetail",
+          "737 AEW&C",
+          "AEW&C",
+          "E-7",
+          "E-7 Wedgetail"
+        ],
+        "zh": [
+          "E-737空中預警機",
+          "波音737 AEW&C型"
+        ]
+      }
+    },
+    {
+      "id": "Q889408",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "C-40 Clipper",
+        "zh": "波音C-40剪刀"
+      },
+      "aliases": {
+        "en": [
+          "C-40 Clipper",
+          "Boeing C-40 Clipper",
+          "Clipper"
+        ],
+        "zh": [
+          "波音C-40剪刀",
+          "波音C-40",
+          "波音C-40A飛剪機"
+        ]
+      }
+    },
+    {
+      "id": "Q890163",
+      "kind": "aircraft",
+      "classes": [
+        "aircraft"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 367-80",
+        "zh": "波音367-80"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 367-80",
+          "367-80",
+          "707 prototype",
+          "B367-80",
+          "Boeing Dash 80",
+          "Dash 80"
+        ],
+        "zh": [
+          "波音367-80"
+        ]
+      }
+    },
+    {
+      "id": "Q890166",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 314 Clipper",
+        "zh": "波音314"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 314 Clipper",
+          "314 Clipper",
+          "Boeing Clipper",
+          "Boeing Model 314",
+          "Clipper"
+        ],
+        "zh": [
+          "波音314"
+        ]
+      }
+    },
+    {
+      "id": "Q890171",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "AH-6 Little Bird",
+        "zh": "波音AH-6直升機"
+      },
+      "aliases": {
+        "en": [
+          "AH-6 Little Bird",
+          "McDonnell Douglas AH-6 Little Bird"
+        ],
+        "zh": [
+          "波音AH-6直升機",
+          "AH-6直昇機"
+        ]
+      }
+    },
+    {
+      "id": "Q890178",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 307",
+        "zh": "波音307平流層客機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 307",
+          "B-307",
+          "B307",
+          "Boeing 307 Stratoliner",
+          "Boeing Stratoliner",
+          "Model 307 Stratoliner"
+        ],
+        "zh": [
+          "波音307平流層客機",
+          "Boeing 307"
+        ]
+      }
+    },
+    {
+      "id": "Q890185",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing EA-18G Growler",
+        "zh": "EA-18G 咆哮者"
+      },
+      "aliases": {
+        "en": [
+          "Boeing EA-18G Growler",
+          "Boeing EA-18G",
+          "EA-18G",
+          "EA-18G Growler",
+          "EA18G",
+          "Growler"
+        ],
+        "zh": [
+          "EA-18G 咆哮者"
+        ]
+      }
+    },
+    {
+      "id": "Q890191",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Monomail",
+        "zh": "波音單翼信使"
+      },
+      "aliases": {
+        "en": [
+          "Monomail",
+          "Boeing Model 200 Monomail",
+          "Boeing Monomail"
+        ],
+        "zh": [
+          "波音單翼信使",
+          "波音200和221"
+        ]
+      }
+    },
+    {
+      "id": "Q890192",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing Model 40",
+        "zh": "波音40"
+      },
+      "aliases": {
+        "en": [
+          "Boeing Model 40",
+          "B40",
+          "Boeing 40",
+          "Model 40"
+        ],
+        "zh": [
+          "波音40"
+        ]
+      }
+    },
+    {
+      "id": "Q890198",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing 80",
+        "zh": "波音80"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 80",
+          "B80",
+          "Boeing Model 80",
+          "Model 80"
+        ],
+        "zh": [
+          "波音80"
+        ]
+      }
+    },
+    {
+      "id": "Q890199",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Model 15",
+        "zh": "PW-9殲擊機"
+      },
+      "aliases": {
+        "en": [
+          "Model 15",
+          "Boeing 15",
+          "Boeing Model 15"
+        ],
+        "zh": [
+          "PW-9殲擊機"
+        ]
+      }
+    },
+    {
+      "id": "Q890203",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "P-12/F4B",
+        "zh": "P12戰鬥機"
+      },
+      "aliases": {
+        "en": [
+          "P-12/F4B",
+          "Boeing P-12/F4B",
+          "F4B",
+          "P-12",
+          "P-12C"
+        ],
+        "zh": [
+          "P12戰鬥機",
+          "波音F4B-4",
+          "波音P-12戰鬥機"
+        ]
+      }
+    },
+    {
+      "id": "Q890209",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing P-26 Peashooter",
+        "zh": "P-26戰鬥機"
+      },
+      "aliases": {
+        "en": [
+          "Boeing P-26 Peashooter",
+          "P-26 Peashooter",
+          "P26",
+          "Peashooter"
+        ],
+        "zh": [
+          "P-26戰鬥機"
+        ]
+      }
+    },
+    {
+      "id": "Q890224",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "X-50 Dragonfly",
+        "zh": "波音X-50"
+      },
+      "aliases": {
+        "en": [
+          "X-50 Dragonfly",
+          "Boeing X-50 Dragonfly",
+          "Dragonfly UAV"
+        ],
+        "zh": [
+          "波音X-50"
+        ]
+      }
+    },
+    {
+      "id": "Q890225",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q201815",
+        "label": "McDonnell Douglas"
+      },
+      "names": {
+        "en": "X-53 Active Aeroelastic Wing",
+        "zh": "X-53主動氣動彈性機翼"
+      },
+      "aliases": {
+        "en": [
+          "X-53 Active Aeroelastic Wing",
+          "Active Aeroelastic Wing",
+          "Boeing X-53 Active Aeroelastic Wing",
+          "McDonnell Douglas X-53",
+          "X-53",
+          "X53"
+        ],
+        "zh": [
+          "X-53主動氣動彈性機翼"
+        ]
+      }
+    },
+    {
+      "id": "Q906937",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q8793",
+        "label": "Boeing Commercial Airplanes"
+      },
+      "names": {
+        "en": "Boeing 747-400",
+        "zh": "波音747-400"
+      },
+      "aliases": {
+        "en": [
+          "Boeing 747-400",
+          "747-400"
+        ],
+        "zh": [
+          "波音747-400"
+        ]
+      },
+      "family": {
+        "id": "Q179",
+        "label": "Boeing 747"
+      }
+    },
+    {
+      "id": "Q92162002",
+      "kind": "aircraft",
+      "classes": [
+        "family",
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus A350-900",
+        "zh": "空中客车A350-900"
+      },
+      "aliases": {
+        "en": [
+          "Airbus A350-900",
+          "A350-900",
+          "A350-941",
+          "A359"
+        ],
+        "zh": [
+          "空中客车A350-900"
+        ]
+      },
+      "family": {
+        "id": "Q6484",
+        "label": "Airbus A350"
+      },
+      "shortNames": [
+        "A359"
+      ]
+    },
+    {
+      "id": "Q940317",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q67",
+        "label": "Airbus Commercial Aircraft"
+      },
+      "names": {
+        "en": "Airbus Zephyr",
+        "zh": "西风号无人机"
+      },
+      "aliases": {
+        "en": [
+          "Airbus Zephyr",
+          "Qinetiq Zephyr",
+          "Zephyr"
+        ],
+        "zh": [
+          "西风号无人机",
+          "和風無人機",
+          "和风无人机",
+          "泽弗",
+          "西风号"
+        ]
+      }
+    },
+    {
+      "id": "Q949427",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Embraer EMB 314 Super Tucano",
+        "zh": "EMB-314超級巨嘴鳥螺旋漿攻擊機"
+      },
+      "aliases": {
+        "en": [
+          "Embraer EMB 314 Super Tucano",
+          "A-29",
+          "A29",
+          "ALX",
+          "EMB 314 Super Tucano",
+          "EMB-314",
+          "Super Tucano"
+        ],
+        "zh": [
+          "EMB-314超級巨嘴鳥螺旋漿攻擊機"
+        ]
+      }
+    },
+    {
+      "id": "Q952417",
+      "kind": "aircraft",
+      "classes": [
+        "model"
+      ],
+      "manufacturer": {
+        "id": "Q105557",
+        "label": "Embraer"
+      },
+      "names": {
+        "en": "Phenom 300",
+        "zh": "飛鴻300"
+      },
+      "aliases": {
+        "en": [
+          "Phenom 300",
+          "EMB-505",
+          "EMB505",
+          "Embraer EMB-505",
+          "Embraer EMB-505 Phenom 300",
+          "Embraer Phenom 300"
+        ],
+        "zh": [
+          "飛鴻300",
+          "飞鸿300"
+        ]
+      }
+    },
+    {
+      "id": "Q968277",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q66",
+        "label": "Boeing"
+      },
+      "names": {
+        "en": "Boeing T-43",
+        "zh": "波音T-43"
+      },
+      "aliases": {
+        "en": [
+          "Boeing T-43",
+          "CT-43",
+          "Flying Classroom",
+          "Gator",
+          "T-43",
+          "T-43 aircraft",
+          "T43"
+        ],
+        "zh": [
+          "波音T-43",
+          "T-43 山貓"
+        ]
+      }
+    },
+    {
+      "id": "Q972242",
+      "kind": "aircraft",
+      "classes": [
+        "family"
+      ],
+      "manufacturer": {
+        "id": "Q650639",
+        "label": "Aérospatiale"
+      },
+      "names": {
+        "en": "Aérospatiale H-65 Dolphin",
+        "zh": "HH-65海豚式直昇機"
+      },
+      "aliases": {
+        "en": [
+          "Aérospatiale H-65 Dolphin",
+          "Aerospatiale HH-65",
+          "Aerospatiale SA 366G1",
+          "Airbus HH-65",
+          "Aérospatiale Dolphin",
+          "Dolphin",
+          "Eurocopter HH-65",
+          "Eurocopter MH-65 Dolphin",
+          "H-65 Dolphin",
+          "HH-65 Dolphin",
+          "HH65",
+          "MH65 Dolphin",
+          "SA 366G1",
+          "SA366G1"
+        ],
+        "zh": [
+          "HH-65海豚式直昇機",
+          "HH-65C Dolphin直升機",
+          "HH-65海豚直升机",
+          "歐直MH-65海豚直升機"
+        ]
+      }
+    }
+  ]
+}

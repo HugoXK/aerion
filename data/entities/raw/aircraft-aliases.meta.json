@@ -1,0 +1,10 @@
+{
+  "name": "aircraft-aliases",
+  "endpoint": "https://qlever.dev/api/wikidata",
+  "queryPath": "data/entities/query/aircraft-aliases.rq",
+  "querySha256": "2403a6d927f74e970fe15899df3b29b98a6addf42f49a2139fb4cea7003031bd",
+  "fetchedAt": "2026-12-11T03:52:15.245Z",
+  "rows": 2558,
+  "bytes": 461249,
+  "sha256": "fa9c757d1a4736cd6038055b4c90f14a05e4a593adee641cf85705c89f1ad6bd"
+}

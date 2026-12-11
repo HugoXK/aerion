@@ -1,0 +1,10 @@
+{
+  "name": "aircraft",
+  "endpoint": "https://qlever.dev/api/wikidata",
+  "queryPath": "data/entities/query/aircraft.rq",
+  "querySha256": "fd3d071bc5e6628c51f2b22c6390f07ec7b3dd4f6e893b236978c257092e6b23",
+  "fetchedAt": "2026-12-11T03:52:15.248Z",
+  "rows": 414,
+  "bytes": 160211,
+  "sha256": "cf0af9cefbae42fcaf6e973869b16e34e59ed6ecb73e720673bec14f8ef5150b"
+}

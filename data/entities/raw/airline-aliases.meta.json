@@ -1,0 +1,10 @@
+{
+  "name": "airline-aliases",
+  "endpoint": "https://qlever.dev/api/wikidata",
+  "queryPath": "data/entities/query/airline-aliases.rq",
+  "querySha256": "10c3f5bbc0a6e0c3e2e362557f7e0727256100ed132f0d999c047c0cd3bd2197",
+  "fetchedAt": "2026-12-11T03:52:15.249Z",
+  "rows": 3968,
+  "bytes": 722624,
+  "sha256": "458182cda963c693bc06e0834648fa73cee6a698cba6a4fd6bccf56011930eff"
+}

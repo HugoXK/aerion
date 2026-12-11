@@ -1,0 +1,118 @@
+# Pinned Wikidata aircraft identity query for the Aerion taxonomy (CC0).
+# Exact English labels for every in-scope variant. This second query exists
+# because many specific models have no P176 manufacturer claim, so the broad
+# manufacturer query cannot see them. Every candidate label is explicit;
+# nothing is matched by fuzzy text search. Aliases live in a separate query
+# because QLever times out on the label/alias UNION at this scale.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?item ?class ?short ?maker ?makerLabel ?parent ?parentLabel ?label ?match ?zh WHERE {
+  VALUES ?match {
+    "737 MAX 8"@en
+    "737 MAX 9"@en
+    "737-800"@en
+    "737-900"@en
+    "747-100"@en
+    "747-400"@en
+    "747-8"@en
+    "767-300"@en
+    "777-200"@en
+    "777-300ER"@en
+    "787-10"@en
+    "787-8"@en
+    "787-9"@en
+    "A220-100"@en
+    "A220-300"@en
+    "A319"@en
+    "A320"@en
+    "A320neo"@en
+    "A321"@en
+    "A321neo"@en
+    "A330-200"@en
+    "A330-300"@en
+    "A330-900"@en
+    "A340-200"@en
+    "A350-1000"@en
+    "A350-900"@en
+    "A380-800"@en
+    "Aérospatiale Concorde"@en
+    "Aérospatiale/BAC Concorde"@en
+    "Airbus A220-100"@en
+    "Airbus A220-300"@en
+    "Airbus A319"@en
+    "Airbus A320"@en
+    "Airbus A320neo"@en
+    "Airbus A321"@en
+    "Airbus A321neo"@en
+    "Airbus A330-200"@en
+    "Airbus A330-300"@en
+    "Airbus A330-900"@en
+    "Airbus A330neo"@en
+    "Airbus A340-200"@en
+    "Airbus A350-1000"@en
+    "Airbus A350-900"@en
+    "Airbus A380"@en
+    "Airbus A380-800"@en
+    "BAC Concorde"@en
+    "Boeing 737 MAX 8"@en
+    "Boeing 737 MAX 9"@en
+    "Boeing 737-8"@en
+    "Boeing 737-800"@en
+    "Boeing 737-9"@en
+    "Boeing 737-900"@en
+    "Boeing 747-100"@en
+    "Boeing 747-400"@en
+    "Boeing 747-8"@en
+    "Boeing 747-8 Intercontinental"@en
+    "Boeing 767-300"@en
+    "Boeing 777-200"@en
+    "Boeing 777-300 ER"@en
+    "Boeing 777-300ER"@en
+    "Boeing 787-10"@en
+    "Boeing 787-10 Dreamliner"@en
+    "Boeing 787-8"@en
+    "Boeing 787-9"@en
+    "Bombardier CS100"@en
+    "Bombardier CS300"@en
+    "Bombardier CSeries CS100"@en
+    "Bombardier CSeries CS300"@en
+    "British Aircraft Corporation Concorde"@en
+    "C919"@en
+    "Comac C919"@en
+    "COMAC C919"@en
+    "Concorde"@en
+    "E190"@en
+    "E190-E2"@en
+    "E195"@en
+    "E195-E2"@en
+    "Embraer 190"@en
+    "Embraer 190-E2"@en
+    "Embraer 195"@en
+    "Embraer 195-E2"@en
+    "Embraer E190"@en
+    "Embraer E190-E2"@en
+    "Embraer E195"@en
+    "Embraer E195-E2"@en
+    "McDonnell Douglas MD-11"@en
+    "MD-11"@en
+  }
+  ?item rdfs:label ?match .
+  ?item rdfs:label ?label . FILTER(lang(?label) = "en")
+  ?item wdt:P31/wdt:P279* ?class .
+  VALUES ?class { wd:Q15056995 wd:Q15056993 wd:Q11436 }
+  OPTIONAL { ?item wdt:P1813 ?short . }
+  OPTIONAL {
+    ?item wdt:P176 ?maker .
+    ?maker rdfs:label ?makerLabel .
+    FILTER(lang(?makerLabel) = "en")
+  }
+  OPTIONAL {
+    ?item wdt:P279 ?parent .
+    ?parent rdfs:label ?parentLabel .
+    FILTER(lang(?parentLabel) = "en")
+  }
+  OPTIONAL { ?item rdfs:label ?zh . FILTER(lang(?zh) IN ("zh","zh-hans","zh-hant","zh-cn","zh-tw","zh-hk","zh-mo","zh-sg","zh-my")) }
+}
+ORDER BY ?item

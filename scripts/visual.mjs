@@ -105,7 +105,10 @@ async function snapshot(page, name) {
       });
       if (!node) continue;
       const style = getComputedStyle(node);
-      styles[selector] = Object.fromEntries(properties.map(property => [property, style[property]]));
+      const values = Object.fromEntries(properties.map(property => [property, style[property]]));
+      // Chromium reports the initial `medium` outline width (3px) on some platforms and 0px on others; only the ring that is actually painted is meaningful.
+      if (values.outlineStyle === 'none') values.outlineWidth = 'none';
+      styles[selector] = values;
     }
     return { tokens, styles };
   }, { selectors: SELECTORS, properties: PROPERTIES, tokenNames: TOKEN_NAMES });

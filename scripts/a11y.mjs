@@ -192,6 +192,7 @@ try {
             const node = document.activeElement;
             if (!node || node === document.body || node.closest('svg')) return null;
             const style = getComputedStyle(node);
+            const ring = style.outlineStyle !== 'none' ? parseFloat(style.outlineWidth) || 0 : 0;
             const id = node.id ? `#${node.id}` : '';
             const field = node.getAttribute('name') ? `[name=${node.getAttribute('name')}]` : '';
             const type = node.getAttribute('type') ? `[type=${node.getAttribute('type')}]` : '';
@@ -199,7 +200,7 @@ try {
               tag: node.tagName.toLowerCase(),
               label: `${id}${field}${type}` || 'unnamed',
               name: (node.getAttribute('aria-label') || node.textContent || '').trim().slice(0, 40),
-              outline: parseFloat(style.outlineWidth) || 0,
+              outline: ring,
               outlineRaw: `${style.outlineStyle} ${style.outlineWidth}`,
               focusVisible: node.matches(':focus-visible'),
               shadow: style.boxShadow && style.boxShadow !== 'none'

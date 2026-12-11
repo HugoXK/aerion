@@ -16,6 +16,8 @@ try{
  await page.goto('http://127.0.0.1:4198/');
  await page.getByRole('heading',{name:'从第一段真实航程开始。'}).waitFor();
  await page.goto('http://127.0.0.1:4198/#/collections');
+ await page.locator('#catalogue-summary').getByText(/分类版本/).waitFor();
+ assert.match(await page.locator('#catalogue-summary').innerText(),/\d{4}\.\d+\.\d+/);
  await page.locator('#catalogue-search').fill('A359');
  await page.locator('#catalogue-results').getByRole('link').first().click();
  await page.getByRole('heading',{name:'A359 · A350-900'}).waitFor();
@@ -23,7 +25,7 @@ try{
  const form=page.locator('#research-form');
  await form.locator('[name=title]').fill('我的宽体机探索');
  await form.locator('[name=origins]').fill('PVG HGH');
- await form.locator('[name=aircraft]').fill('A350');
+ await form.locator('[name=notes]').fill('偏好靠窗，机型与时刻待人工核验。');
  await form.getByRole('button').click();
  await page.locator('#research-detail table').waitFor({timeout:15000});
  assert.ok(await page.locator('#research-detail table tr').count()>1);

@@ -186,7 +186,7 @@ class Workspace:
             raise DomainError("Invalid distance")
         if not 100<=maximum<=20000:
             raise DomainError("Distance must be 100–20000 km")
-        request={"origins":origins,"maxKm":maximum,"aircraft":str(body.get("aircraft",""))[:30],
+        request={"origins":origins,"maxKm":maximum,
                  "notes":str(body.get("notes",""))[:1000],"ledger":self.state()["state"]["flights"]}
         rid=str(uuid.uuid4())
         with self.lock:

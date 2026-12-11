@@ -17,13 +17,13 @@ The static-only build remains available via npm start; it provides flight archiv
 - Overview: next action, initial journey, recent flights and annual passport.
 - Atlas: personal estimated routes and filters.
 - Ledger: validated flight CRUD, status (`flown` / `scheduled` / `cancelled` / `diverted` / `unknown`), marketing vs operating carrier, planned vs actual aircraft, optional cabin and seat, CSV/JSON exchange and pagination. CSV import is preview-first: detect the adapter, adjust column mapping, inspect added/updated/duplicate/invalid counts, then apply once. A downloadable report cites the source SHA-256 and a five-row sample; one click rolls back to the pre-import snapshot. Planned and cancelled legs never count as flown in statistics, gaps, passport or the public profile; their map routes are dashed.
-- Catalogue: searchable airports, airlines and aircraft; entity details and personal history.
+- Catalogue: searchable airports, airlines and aircraft; entity details and personal history. Aircraft and airline views show completion against a versioned denominator, the four states (`flown` / `missing` / `unknown` / `excluded`), exclusion reasons, and unknown codes from older ledgers.
 - Research: a persistent brief, queued execution, evidence-based limitations, candidate comparison, selection, source notes and post-flight review.
 - Profile: aggregate preview and portable public output.
 - Settings: private backup, restore and workspace recovery.
 
 ## Research semantics
-The shipped executor is deterministic. It reads a captured flight ledger, filters unvisited large airports, ranks by spherical distance and writes a source-stamped report. Requested aircraft and preference text are preserved in the brief but are not automatically matched to actual operating flights. Aircraft, schedules and prices remain unknown. Research evidence is user supplied, not an automatically verified assertion.
+The shipped executor is deterministic. It reads a captured flight ledger, filters unvisited large airports, ranks by spherical distance and writes a source-stamped report. Preference text is preserved in the brief and shown with the report, but it is not used to infer aircraft, schedules or availability; the form no longer asks for a target aircraft because the local executor cannot match it. Aircraft, schedules and prices remain unknown. Research evidence is user supplied, not an automatically verified assertion.
 
 State transitions: queued -> running -> ready -> selected -> reviewed. queued/running/failed can be cancelled; failed/cancelled can retry. Expired leases return to the queue. A completed calculation can write only under its original lease, preventing a cancelled or replaced job from publishing stale results.
 
@@ -38,15 +38,17 @@ Ledger reconciliation is deterministic. Identity is `(date, from, to, marketingC
 
 CSV import is a two-step operation. `previewImport` detects `aerion-v2`, `aerion-v1`, `openflights` or `generic-profile`, resolves aliases (including Chinese headers) or accepts an explicit mapping, and returns the planned counts with row/column/reason errors. Nothing is written until the user applies the preview; apply is a single locked save, so a failed save leaves the previous archive byte-identical. The report records the adapters, mapping, counts, warnings, invalid rows and the source SHA-256. Rollback reuses the previous state snapshot.
 
+Collection insights are deterministic and denominator-bound. `data/taxonomy.json` is the single taxonomy dataset (version, scope, exclusions, variants, airlines); `npm run taxonomy:build` generates `src/taxonomy-data.mjs` and `npm run taxonomy:check` fails CI on drift. `src/discovery.mjs` derives completion per family and overall, airport gaps, firsts, the annual passport and rarity. `excluded` entities carry a user-visible reason; unknown flown codes are listed rather than hidden. Rarity below the configured minimum sample is `insufficient_sample`, never a "rare" claim. The same ledger and taxonomy produce byte-identical output.
+
 Workspace export preserves research inputs, reports, evidence and ledger. Restore validates its basic structure in advance, creates a complete private recovery copy beside the DB, then replaces the workspace in a transaction. Imported queued/running tasks become cancelled and require manual retry.
 
 Recovery files contain personal information; protect the .aerion directory. Preserve a whole workspace backup rather than copying an active WAL database file.
 
 ## Verification
-- Node domain/storage/worker tests: 55 passing, including the reconciliation matrix, status semantics, private-export checks, adapter detection, explicit mapping, import dry-run/apply parity, forced save failure, duplicate ids and a 10k-row preview budget.
+- Node domain/storage/worker tests: 66 passing, including the reconciliation matrix, status semantics, private-export checks, adapter detection, explicit mapping, import dry-run/apply parity, forced save failure, duplicate ids, taxonomy arithmetic, excluded/unknown states, rarity boundaries, determinism and a 10k-row preview budget.
 - Python service tests: 11 passing, including revision conflicts, restart persistence, job cancellation/retry, lease recovery, evidence, flight-bound review and backup restore.
-- Build passes and `npm run schema:check` reports no drift.
-- Browser smoke covers isolated demo, flight CRUD with status badges and cabin/seat, reload persistence, discovery, missions, preview-first CSV import with explicit mapping, report download, rollback, JSON restore, aggregate export, widget and 375px responsive width.
+- Build passes, `npm run schema:check` reports no schema drift and `npm run taxonomy:check` reports no taxonomy drift.
+- Browser smoke covers isolated demo, flight CRUD with status badges and cabin/seat, reload persistence, discovery, missions, preview-first CSV import with explicit mapping, report download, rollback, JSON restore, aggregate export, widget, taxonomy version/completion, `insufficient_sample` and 375px responsive width.
 - Workspace smoke covers onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, authentication and mobile layout.
 
 Both local browser smoke journeys pass. Remote CI for the latest commit must be checked independently.

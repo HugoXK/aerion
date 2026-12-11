@@ -15,7 +15,7 @@ class WorkspaceTests(unittest.TestCase):
         self.ws.close()
         self.temp.cleanup()
     def create(self):
-        return self.ws.enqueue({"title":"Explore new airports","origins":["PVG"],"maxKm":2000,"aircraft":"A350"})
+        return self.ws.enqueue({"title":"Explore new airports","origins":["PVG"],"maxKm":2000,"notes":"Window seat preferred"})
     def test_persistence_and_conflict(self):
         self.ws.save(EMPTY,0)
         with self.assertRaises(DomainError) as error:self.ws.save(EMPTY,0)

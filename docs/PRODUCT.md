@@ -11,6 +11,8 @@ Design reference: local read-only review of hugoxk.github.io css/portfolio.css (
 - schema.mjs / schema-data.mjs: generic runtime for `schema/archive.json`, generated validators and forward migrations shared with `server/schema_runtime.py`, plus merge/audit primitives (`mergeFlight`, `applyUserEdit`, `auditEntry`).
 - app.mjs: browser interactions, state storage, filters, preview-first import with explicit mapping, text-safe SVG/DOM rendering.
 - import.mjs: adapter registry (`aerion-v2`, `aerion-v1`, `openflights`, `generic-profile`), alias/Chinese header resolution, explicit mapping, dry-run planning, apply and downloadable import reports.
+- taxonomy.mjs / taxonomy-data.mjs: versioned aircraft and airline dataset (`data/taxonomy.json`), entity lookups and the four-state resolver; generated file checked by `npm run taxonomy:check`.
+- discovery.mjs: deterministic completion, family rollup, gap, first, passport and rarity functions, each stamped with `taxonomyVersion` and an explicit denominator.
 - widget.mjs: reads a separately published aggregate file, validates before display, no private data access.
 - mission.mjs: offline rule-based execution over explicit backup, optional interval mode, exclusive lock, atomic replacement. Evidence is reproducible and bounded; goal evaluation is deterministic, not LLM inference.
 - scripts: package-free build and local server, airport snapshot transformation.
@@ -24,6 +26,9 @@ A flight records `status` (`flown` / `scheduled` / `cancelled` / `diverted` / `u
 
 ## Import semantics
 CSV import never writes before showing a dry-run. The adapter registry recognizes Aerion v1/v2, OpenFlights-style and generic profile headers; aliases include Chinese column names, and unresolved headers can be mapped explicitly in the UI without code changes. The preview reports added, updated, duplicate and invalid counts, with the row, column and reason for every rejection. Apply is a single locked save: a failed save leaves the previous archive untouched. A report containing the source SHA-256, mapping and a five-row sample can be downloaded, and one click restores the pre-import snapshot. Re-importing the same file adds zero rows.
+
+## Collection semantics
+Completion is computed only against the stated denominator in `data/taxonomy.json`: in-service civil passenger variants and active scheduled passenger airlines. Every entity has one of four states. `flown` means the ledger records it; `missing` means it belongs to the denominator but is not recorded; `unknown` means a ledger code is outside the current taxonomy version; `excluded` means it is intentionally out of scope and always carries a reason. Excluded entities never appear as missing, and unknown codes are listed rather than dropped. The taxonomy version is visible in the catalogue, passport and exports. Rarity requires an explicit minimum sample; below it the result is `insufficient_sample`, never a global rarity claim.
 
 ## Privacy model
 Local-first, no telemetry and no runtime call to paid API. Storage write failures reported; malformed persisted snapshots remain untouched. JSON restore is replacement and requires confirmation. Public export is a separate whitelist, not redaction of raw ledger. No user data is bundled; demo is expressly fictional.

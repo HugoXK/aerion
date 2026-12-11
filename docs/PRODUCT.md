@@ -10,6 +10,7 @@ Design reference: local read-only review of hugoxk.github.io css/portfolio.css (
 - core.mjs: pure validation facade over `schema.mjs`, canonical schema v2, CSV parsing, identity-aware reconciliation (`mergeFlights`), distance, antimeridian projection segments, statistics, mission evaluation, public-data allow-list.
 - schema.mjs / schema-data.mjs: generic runtime for `schema/archive.json`, generated validators and forward migrations shared with `server/schema_runtime.py`, plus merge/audit primitives (`mergeFlight`, `applyUserEdit`, `auditEntry`).
 - app.mjs: browser interactions, state storage, filters, preview-first import with explicit mapping, text-safe SVG/DOM rendering.
+- atlas.mjs: pure atlas projection, layer and status mapping, antimeridian-safe path building, camera zoom/pan/restore, route aggregation and airport clustering. `app.mjs` only renders its output; the 5k-leg budget and keyboard/list equivalence are tested in `test/atlas.test.mjs`.
 - import.mjs: adapter registry (`aerion-v2`, `aerion-v1`, `openflights`, `generic-profile`), alias/Chinese header resolution, explicit mapping, dry-run planning, apply and downloadable import reports.
 - taxonomy.mjs / taxonomy-data.mjs: versioned aircraft and airline dataset (`data/taxonomy.json`), entity lookups and the four-state resolver; generated file checked by `npm run taxonomy:check`.
 - discovery.mjs: deterministic completion, family rollup, gap, first, passport and rarity functions, each stamped with `taxonomyVersion` and an explicit denominator.

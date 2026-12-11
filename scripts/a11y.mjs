@@ -192,14 +192,22 @@ try {
             const node = document.activeElement;
             if (!node || node === document.body || node.closest('svg')) return null;
             const style = getComputedStyle(node);
+            const id = node.id ? `#${node.id}` : '';
+            const field = node.getAttribute('name') ? `[name=${node.getAttribute('name')}]` : '';
+            const type = node.getAttribute('type') ? `[type=${node.getAttribute('type')}]` : '';
             return {
               tag: node.tagName.toLowerCase(),
+              label: `${id}${field}${type}` || 'unnamed',
               name: (node.getAttribute('aria-label') || node.textContent || '').trim().slice(0, 40),
               outline: parseFloat(style.outlineWidth) || 0,
+              outlineRaw: `${style.outlineStyle} ${style.outlineWidth}`,
+              focusVisible: node.matches(':focus-visible'),
               shadow: style.boxShadow && style.boxShadow !== 'none'
             };
           });
-          if (focus && focus.outline < 2 && !focus.shadow) fail(scope, `focus/${focus.tag}: ${focus.name || 'unnamed'} has no visible focus ring`);
+          if (focus && focus.outline < 2 && !focus.shadow) {
+            fail(scope, `focus/${focus.tag}${focus.label === 'unnamed' ? '' : focus.label}: ${focus.name || 'unnamed'} has no visible focus ring (${focus.outlineRaw}, :focus-visible=${focus.focusVisible})`);
+          }
         }
       }
     }

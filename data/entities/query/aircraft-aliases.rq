@@ -1,0 +1,12 @@
+# Pinned Wikidata aircraft alias extract (QLever Wikidata index, CC0).
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?item ?alias ?lang WHERE {
+  VALUES ?maker { wd:Q67 wd:Q66 wd:Q105557 wd:Q1212660 wd:Q201815 wd:Q650639 wd:Q655224 }
+  ?item wdt:P176 ?maker .
+  ?item skos:altLabel ?alias .
+  BIND(lang(?alias) AS ?lang)
+  FILTER(?lang = "en" || STRSTARTS(?lang, "zh"))
+}
+ORDER BY ?item ?lang ?alias

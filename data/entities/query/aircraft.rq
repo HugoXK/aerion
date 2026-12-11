@@ -1,0 +1,21 @@
+# Pinned Wikidata aircraft extract (QLever Wikidata index, CC0).
+# Scope is the six manufacturers that build the in-service passenger fleet in
+# data/taxonomy.json. Families and models are both kept: the crosswalk decides
+# which one a raw equipment string refers to, never this query.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item ?class ?short ?maker ?makerLabel ?en ?zh WHERE {
+  VALUES ?maker { wd:Q67 wd:Q66 wd:Q105557 wd:Q1212660 wd:Q201815 wd:Q650639 wd:Q655224 }
+  ?item wdt:P176 ?maker .
+  ?item wdt:P31 ?class .
+  VALUES ?root { wd:Q15056995 wd:Q15056993 }
+  ?class wdt:P279* ?root .
+  OPTIONAL { ?item wdt:P1813 ?short . }
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en")
+  OPTIONAL { ?item rdfs:label ?zh . FILTER(STRSTARTS(lang(?zh), "zh")) }
+  ?maker rdfs:label ?makerLabel .
+  FILTER(lang(?makerLabel) = "en")
+}
+ORDER BY ?item ?class ?short ?maker

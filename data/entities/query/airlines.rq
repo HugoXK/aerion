@@ -1,0 +1,22 @@
+# Pinned Wikidata airline extract (QLever Wikidata index, CC0).
+# One row per IATA designator, optional ICAO designator, country, English and
+# Chinese labels. Historical and current airlines are kept so that old ledger
+# rows still resolve; the resolution report is what marks them.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item ?iata ?icao ?country ?countryLabel ?en ?zh WHERE {
+  ?item wdt:P229 ?iata .
+  ?item wdt:P31 ?class .
+  ?class wdt:P279* wd:Q46970 .
+  OPTIONAL { ?item wdt:P230 ?icao . }
+  OPTIONAL {
+    ?item wdt:P17 ?country .
+    ?country rdfs:label ?countryLabel .
+    FILTER(lang(?countryLabel) = "en")
+  }
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en")
+  OPTIONAL { ?item rdfs:label ?zh . FILTER(STRSTARTS(lang(?zh), "zh")) }
+}
+ORDER BY ?iata ?item ?icao ?country

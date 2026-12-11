@@ -1,0 +1,881 @@
+{
+  "version": "2026.12.11",
+  "taxonomyVersion": "2026.12.1",
+  "source": "wikidata-entities",
+  "rows": [
+    {
+      "aerionVariantId": "aircraft:A20N",
+      "icao8643": "A20N",
+      "iataType": "32N",
+      "name": "A320neo",
+      "manufacturer": "Airbus",
+      "family": "A320neo",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [
+        "Q6488"
+      ],
+      "reason": "family_only",
+      "aliases": [
+        "32N",
+        "A20N",
+        "A320neo"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A21N",
+      "icao8643": "A21N",
+      "iataType": "32Q",
+      "name": "A321neo",
+      "manufacturer": "Airbus",
+      "family": "A320neo",
+      "status": "mapped",
+      "wikidata": "Q30914140",
+      "matchedOn": {
+        "key": "airbus a321neo",
+        "kind": "name",
+        "value": "Airbus A321neo"
+      },
+      "candidates": [
+        "Q30914140"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "32Q",
+        "A21N",
+        "A321neo",
+        "Airbus A321neo",
+        "Airbus Commercial Aircraft Airbus A321neo",
+        "空中客车A321neo"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A319",
+      "icao8643": "A319",
+      "iataType": "319",
+      "name": "A319",
+      "manufacturer": "Airbus",
+      "family": "A320",
+      "status": "mapped",
+      "wikidata": "Q3317803",
+      "matchedOn": {
+        "key": "airbus a319",
+        "kind": "name",
+        "value": "Airbus A319"
+      },
+      "candidates": [
+        "Q3317803"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "319",
+        "A319",
+        "Airbus A319",
+        "Airbus Commercial Aircraft Airbus A319",
+        "空中客车A319",
+        "空中客车A319-100"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A320",
+      "icao8643": "A320",
+      "iataType": "320",
+      "name": "A320",
+      "manufacturer": "Airbus",
+      "family": "A320",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [
+        "Q6475"
+      ],
+      "reason": "family_only",
+      "aliases": [
+        "320",
+        "A320"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A321",
+      "icao8643": "A321",
+      "iataType": "321",
+      "name": "A321",
+      "manufacturer": "Airbus",
+      "family": "A320",
+      "status": "mapped",
+      "wikidata": "Q3278675",
+      "matchedOn": {
+        "key": "airbus a321",
+        "kind": "name",
+        "value": "Airbus A321"
+      },
+      "candidates": [
+        "Q3278675"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "321",
+        "A321",
+        "Airbus A321",
+        "Airbus Commercial Aircraft Airbus A321",
+        "空中客车A321",
+        "空中客车A321-200",
+        "空中巴士A321-214"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A332",
+      "icao8643": "A332",
+      "iataType": "332",
+      "name": "A330-200",
+      "manufacturer": "Airbus",
+      "family": "A330",
+      "status": "mapped",
+      "wikidata": "Q68189256",
+      "matchedOn": {
+        "key": "airbus a330 200",
+        "kind": "name",
+        "value": "Airbus A330-200"
+      },
+      "candidates": [
+        "Q68189256"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "332",
+        "A330-200",
+        "A332",
+        "Airbus A330-200",
+        "Airbus Commercial Aircraft Airbus A330-200",
+        "空中客车A330-200"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A333",
+      "icao8643": "A333",
+      "iataType": "333",
+      "name": "A330-300",
+      "manufacturer": "Airbus",
+      "family": "A330",
+      "status": "mapped",
+      "wikidata": "Q62274649",
+      "matchedOn": {
+        "key": "airbus a330 300",
+        "kind": "name",
+        "value": "Airbus A330-300"
+      },
+      "candidates": [
+        "Q62274649"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "333",
+        "A330-300",
+        "A333",
+        "Airbus A330-300",
+        "Airbus Commercial Aircraft Airbus A330-300",
+        "空中客车A330-300"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A339",
+      "icao8643": "A339",
+      "iataType": "339",
+      "name": "A330-900",
+      "manufacturer": "Airbus",
+      "family": "A330neo",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [],
+      "reason": "no_match",
+      "aliases": [
+        "339",
+        "A330-900",
+        "A339"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A342",
+      "icao8643": "A342",
+      "iataType": "342",
+      "name": "A340-200",
+      "manufacturer": "Airbus",
+      "family": "A340",
+      "status": "mapped",
+      "wikidata": "Q14849020",
+      "matchedOn": {
+        "key": "airbus a340 200",
+        "kind": "name",
+        "value": "Airbus A340-200"
+      },
+      "candidates": [
+        "Q14849020"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "342",
+        "A340-200",
+        "A342",
+        "Airbus A340-200",
+        "Airbus Commercial Aircraft Airbus A340-200",
+        "空中客车A340-200"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A359",
+      "icao8643": "A359",
+      "iataType": "359",
+      "name": "A350-900",
+      "manufacturer": "Airbus",
+      "family": "A350",
+      "status": "mapped",
+      "wikidata": "Q92162002",
+      "matchedOn": {
+        "key": "airbus a350 900",
+        "kind": "name",
+        "value": "Airbus A350-900"
+      },
+      "candidates": [
+        "Q92162002"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "359",
+        "A350-900",
+        "A350-941",
+        "A359",
+        "Airbus A350-900",
+        "Airbus Commercial Aircraft Airbus A350-900",
+        "空中客车A350-900"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A35K",
+      "icao8643": "A35K",
+      "iataType": "351",
+      "name": "A350-1000",
+      "manufacturer": "Airbus",
+      "family": "A350",
+      "status": "mapped",
+      "wikidata": "Q65280198",
+      "matchedOn": {
+        "key": "airbus a350 1000",
+        "kind": "name",
+        "value": "Airbus A350-1000"
+      },
+      "candidates": [
+        "Q65280198"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "351",
+        "35K",
+        "A350-1000",
+        "A350-1041",
+        "A35K",
+        "Airbus A350-1000",
+        "Airbus Commercial Aircraft Airbus A350-1000",
+        "空中客车A350-1000"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:A388",
+      "icao8643": "A388",
+      "iataType": "388",
+      "name": "A380-800",
+      "manufacturer": "Airbus",
+      "family": "A380",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [
+        "Q5830"
+      ],
+      "reason": "family_only",
+      "aliases": [
+        "388",
+        "A380-800",
+        "A388"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B38M",
+      "icao8643": "B38M",
+      "iataType": "7M8",
+      "name": "737 MAX 8",
+      "manufacturer": "Boeing",
+      "family": "737 MAX",
+      "status": "mapped",
+      "wikidata": "Q106340166",
+      "matchedOn": {
+        "key": "boeing 737 max 8",
+        "kind": "name",
+        "value": "Boeing 737 MAX 8"
+      },
+      "candidates": [
+        "Q106340166"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "737 MAX 8",
+        "737-8",
+        "7M8",
+        "B38M",
+        "B737-8",
+        "Boeing 737 MAX 8",
+        "Boeing 737-8",
+        "Boeing 737-8 MAX",
+        "Boeing Boeing 737 MAX 8",
+        "波音737 MAX 8"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B39M",
+      "icao8643": "B39M",
+      "iataType": "7M9",
+      "name": "737 MAX 9",
+      "manufacturer": "Boeing",
+      "family": "737 MAX",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [
+        "Q139289"
+      ],
+      "reason": "family_only",
+      "aliases": [
+        "737 MAX 9",
+        "7M9",
+        "B39M"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B738",
+      "icao8643": "B738",
+      "iataType": "738",
+      "name": "737-800",
+      "manufacturer": "Boeing",
+      "family": "737 NG",
+      "status": "mapped",
+      "wikidata": "Q12476717",
+      "matchedOn": {
+        "key": "boeing 737 800",
+        "kind": "name",
+        "value": "Boeing 737-800"
+      },
+      "candidates": [
+        "Q12476717"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "737-800",
+        "738",
+        "B737-800",
+        "B738",
+        "Boeing 737-800",
+        "Boeing Boeing 737-800",
+        "波音 737-800",
+        "波音738,737-800,B737-800,B738,738"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B739",
+      "icao8643": "B739",
+      "iataType": "739",
+      "name": "737-900",
+      "manufacturer": "Boeing",
+      "family": "737 NG",
+      "status": "mapped",
+      "wikidata": "Q15623378",
+      "matchedOn": {
+        "key": "boeing 737 900",
+        "kind": "name",
+        "value": "Boeing 737-900"
+      },
+      "candidates": [
+        "Q15623378"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "737-900",
+        "739",
+        "B-737-900",
+        "B737-900",
+        "B739",
+        "Boeing 737-900",
+        "Boeing Boeing 737-900",
+        "波音737-900"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B741",
+      "icao8643": "B741",
+      "iataType": "741",
+      "name": "747-100",
+      "manufacturer": "Boeing",
+      "family": "747",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [
+        "Q179"
+      ],
+      "reason": "family_only",
+      "aliases": [
+        "741",
+        "747-100",
+        "B741"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B744",
+      "icao8643": "B744",
+      "iataType": "744",
+      "name": "747-400",
+      "manufacturer": "Boeing",
+      "family": "747",
+      "status": "mapped",
+      "wikidata": "Q906937",
+      "matchedOn": {
+        "key": "boeing 747 400",
+        "kind": "name",
+        "value": "Boeing 747-400"
+      },
+      "candidates": [
+        "Q906937"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "744",
+        "747-400",
+        "B744",
+        "Boeing 747-400",
+        "Boeing Commercial Airplanes Boeing 747-400",
+        "波音747-400"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B748",
+      "icao8643": "B748",
+      "iataType": "748",
+      "name": "747-8",
+      "manufacturer": "Boeing",
+      "family": "747",
+      "status": "mapped",
+      "wikidata": "Q8791",
+      "matchedOn": {
+        "key": "boeing 747 8",
+        "kind": "name",
+        "value": "Boeing 747-8"
+      },
+      "candidates": [
+        "Q8791"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "747-8",
+        "748",
+        "B748",
+        "Boeing 747-8",
+        "Boeing Commercial Airplanes Boeing 747-8",
+        "波音747-8"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B763",
+      "icao8643": "B763",
+      "iataType": "763",
+      "name": "767-300",
+      "manufacturer": "Boeing",
+      "family": "767",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [],
+      "reason": "no_match",
+      "aliases": [
+        "763",
+        "767-300",
+        "B763"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B772",
+      "icao8643": "B772",
+      "iataType": "772",
+      "name": "777-200",
+      "manufacturer": "Boeing",
+      "family": "777",
+      "status": "mapped",
+      "wikidata": "Q31189822",
+      "matchedOn": {
+        "key": "boeing 777 200",
+        "kind": "name",
+        "value": "Boeing 777-200"
+      },
+      "candidates": [
+        "Q31189822"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "772",
+        "777-200",
+        "B772",
+        "Boeing 777-200",
+        "Boeing Commercial Airplanes Boeing 777-200",
+        "波音777-200"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B77W",
+      "icao8643": "B77W",
+      "iataType": "77W",
+      "name": "777-300ER",
+      "manufacturer": "Boeing",
+      "family": "777",
+      "status": "mapped",
+      "wikidata": "Q31189801",
+      "matchedOn": {
+        "key": "boeing 777 300er",
+        "kind": "name",
+        "value": "Boeing 777-300ER"
+      },
+      "candidates": [
+        "Q31189801"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "777-300ER",
+        "77W",
+        "B77W",
+        "Boeing 777-300ER",
+        "Boeing Commercial Airplanes Boeing 777-300ER",
+        "波音777-300ER"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B788",
+      "icao8643": "B788",
+      "iataType": "788",
+      "name": "787-8",
+      "manufacturer": "Boeing",
+      "family": "787",
+      "status": "mapped",
+      "wikidata": "Q57439868",
+      "matchedOn": {
+        "key": "boeing 787 8",
+        "kind": "name",
+        "value": "Boeing 787-8"
+      },
+      "candidates": [
+        "Q57439868"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "787-8",
+        "788",
+        "B787-8",
+        "B788",
+        "Boeing 787-8",
+        "Boeing Boeing 787-8",
+        "波音787-8"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B789",
+      "icao8643": "B789",
+      "iataType": "789",
+      "name": "787-9",
+      "manufacturer": "Boeing",
+      "family": "787",
+      "status": "mapped",
+      "wikidata": "Q15111575",
+      "matchedOn": {
+        "key": "boeing 787 9",
+        "kind": "name",
+        "value": "Boeing 787-9"
+      },
+      "candidates": [
+        "Q15111575"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "787-9",
+        "789",
+        "B789",
+        "Boeing 787-9",
+        "Boeing Boeing 787-9",
+        "波音787-9"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:B78X",
+      "icao8643": "B78X",
+      "iataType": "78X",
+      "name": "787-10",
+      "manufacturer": "Boeing",
+      "family": "787",
+      "status": "mapped",
+      "wikidata": "Q57440517",
+      "matchedOn": {
+        "key": "boeing 787 10",
+        "kind": "name",
+        "value": "Boeing 787-10"
+      },
+      "candidates": [
+        "Q57440517"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "787-10",
+        "78X",
+        "B78X",
+        "Boeing 787-10",
+        "Boeing Boeing 787-10",
+        "波音 787-10"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:BCS1",
+      "icao8643": "BCS1",
+      "iataType": "221",
+      "name": "A220-100",
+      "manufacturer": "Airbus",
+      "family": "A220",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [
+        "Q426074"
+      ],
+      "reason": "family_only",
+      "aliases": [
+        "221",
+        "A220-100",
+        "BCS1"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:BCS3",
+      "icao8643": "BCS3",
+      "iataType": "223",
+      "name": "A220-300",
+      "manufacturer": "Airbus",
+      "family": "A220",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [
+        "Q426074"
+      ],
+      "reason": "family_only",
+      "aliases": [
+        "223",
+        "A220-300",
+        "BCS3"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:C919",
+      "icao8643": "C919",
+      "iataType": "919",
+      "name": "C919",
+      "manufacturer": "COMAC",
+      "family": "C919",
+      "status": "mapped",
+      "wikidata": "Q429894",
+      "matchedOn": {
+        "key": "c919",
+        "kind": "name",
+        "value": "C919"
+      },
+      "candidates": [
+        "Q429894"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "919",
+        "C919",
+        "Comac C919",
+        "Comac Comac C919"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:CONC",
+      "icao8643": "CONC",
+      "iataType": "CON",
+      "name": "Concorde",
+      "manufacturer": "Aérospatiale/BAC",
+      "family": "Concorde",
+      "status": "mapped",
+      "wikidata": "Q6505",
+      "matchedOn": {
+        "key": "concorde",
+        "kind": "name",
+        "value": "Concorde"
+      },
+      "candidates": [
+        "Q6505"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "Aerospatiale-BAC Concorde",
+        "Aerospatiale/BAe Concorde",
+        "British Aircraft Corporation Concorde",
+        "CON",
+        "CONC",
+        "Concorde",
+        "Sud-BAC Concorde",
+        "协和式客机"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:E190",
+      "icao8643": "E190",
+      "iataType": "E90",
+      "name": "E190",
+      "manufacturer": "Embraer",
+      "family": "E-Jet",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [
+        "Q3495319"
+      ],
+      "reason": "family_only",
+      "aliases": [
+        "E190",
+        "E90"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:E195",
+      "icao8643": "E195",
+      "iataType": "E95",
+      "name": "E195",
+      "manufacturer": "Embraer",
+      "family": "E-Jet",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [
+        "Q3495319"
+      ],
+      "reason": "family_only",
+      "aliases": [
+        "E195",
+        "E95"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:E290",
+      "icao8643": "E290",
+      "iataType": "290",
+      "name": "E190-E2",
+      "manufacturer": "Embraer",
+      "family": "E2",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [],
+      "reason": "no_match",
+      "aliases": [
+        "290",
+        "E190-E2",
+        "E290"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:E295",
+      "icao8643": "E295",
+      "iataType": "295",
+      "name": "E195-E2",
+      "manufacturer": "Embraer",
+      "family": "E2",
+      "status": "unmapped",
+      "wikidata": null,
+      "matchedOn": null,
+      "candidates": [],
+      "familyCandidates": [],
+      "reason": "no_match",
+      "aliases": [
+        "295",
+        "E195-E2",
+        "E295"
+      ]
+    },
+    {
+      "aerionVariantId": "aircraft:MD11",
+      "icao8643": "MD11",
+      "iataType": "M11",
+      "name": "MD-11",
+      "manufacturer": "McDonnell Douglas",
+      "family": "MD-11",
+      "status": "mapped",
+      "wikidata": "Q62161",
+      "matchedOn": {
+        "key": "mcdonnell douglas md 11",
+        "kind": "name",
+        "value": "McDonnell Douglas MD-11"
+      },
+      "candidates": [
+        "Q62161"
+      ],
+      "familyCandidates": [],
+      "reason": null,
+      "aliases": [
+        "M11",
+        "MD-11",
+        "MD11",
+        "McDonnell Douglas MD-11",
+        "McDonnell Douglas McDonnell Douglas MD-11",
+        "麥道11",
+        "麥道MD-11",
+        "麦道MD-11"
+      ]
+    }
+  ],
+  "summary": {
+    "variants": 34,
+    "mapped": 21,
+    "ambiguous": 0,
+    "unmapped": 13,
+    "familyOnly": 9,
+    "noMatch": 4,
+    "coverage": 61.8
+  }
+}

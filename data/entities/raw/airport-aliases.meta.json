@@ -1,0 +1,10 @@
+{
+  "name": "airport-aliases",
+  "endpoint": "https://qlever.dev/api/wikidata",
+  "queryPath": "data/entities/query/airport-aliases.rq",
+  "querySha256": "24ca45b269768fa5e22357e858b43ac3bb8d74d9d76bbbf5293f3e96fb0d2e2f",
+  "fetchedAt": "2026-12-11T03:52:15.257Z",
+  "rows": 26706,
+  "bytes": 4746165,
+  "sha256": "5617d3d7fae955c9d2d0638ad039511806de34c5b0d8a821f9c73d3d5002229b"
+}

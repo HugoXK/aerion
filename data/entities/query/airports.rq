@@ -1,0 +1,21 @@
+# Pinned Wikidata airport extract (QLever Wikidata index, CC0).
+# Only airports with both an IATA and an ICAO code are kept. The pack is an
+# identity and alias reference, not an airport operational dataset.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item ?iata ?icao ?country ?countryLabel ?en ?zh WHERE {
+  ?item wdt:P238 ?iata .
+  ?item wdt:P239 ?icao .
+  ?item wdt:P31 ?class .
+  ?class wdt:P279* wd:Q1248784 .
+  OPTIONAL {
+    ?item wdt:P17 ?country .
+    ?country rdfs:label ?countryLabel .
+    FILTER(lang(?countryLabel) = "en")
+  }
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en")
+  OPTIONAL { ?item rdfs:label ?zh . FILTER(STRSTARTS(lang(?zh), "zh")) }
+}
+ORDER BY ?iata ?item ?icao

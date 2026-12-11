@@ -1,0 +1,10 @@
+{
+  "name": "airlines",
+  "endpoint": "https://qlever.dev/api/wikidata",
+  "queryPath": "data/entities/query/airlines.rq",
+  "querySha256": "ab5d6290c311c0b20c9b30d8908a190ad2b1282ebdcec5ae15a4bba548093533",
+  "fetchedAt": "2026-12-11T03:52:15.251Z",
+  "rows": 2861,
+  "bytes": 1127290,
+  "sha256": "b068164f8aeca9eb75088fafb12271b00c75d108f4a6cca869945b347cf7efda"
+}

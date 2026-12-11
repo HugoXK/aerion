@@ -1,0 +1,12 @@
+# Pinned Wikidata airline alias extract (QLever Wikidata index, CC0).
+# Aliases are only kept in the two languages Aerion supports. The canonical
+# labels come from airlines.rq; this query adds alternative names.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?item ?alias ?lang WHERE {
+  ?item wdt:P229 ?iata .
+  ?item skos:altLabel ?alias .
+  BIND(lang(?alias) AS ?lang)
+  FILTER(?lang = "en" || STRSTARTS(?lang, "zh"))
+}
+ORDER BY ?item ?lang ?alias

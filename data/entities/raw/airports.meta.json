@@ -1,0 +1,10 @@
+{
+  "name": "airports",
+  "endpoint": "https://qlever.dev/api/wikidata",
+  "queryPath": "data/entities/query/airports.rq",
+  "querySha256": "1e4ca298fb071fc92b723f8020f1635d06f2c95701c1783dd28ab8d4e2c4e305",
+  "fetchedAt": "2026-12-11T03:52:15.261Z",
+  "rows": 8550,
+  "bytes": 3549613,
+  "sha256": "f576bd62021f11a470fd5786fa4825b256a02ab8a964f0afe8cea545a4eb25f2"
+}

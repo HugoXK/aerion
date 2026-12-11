@@ -3,7 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_coverage
+from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary
 from schema_runtime import SchemaError, SCHEMA_VERSION
 
 class WorkspaceTests(unittest.TestCase):
@@ -122,6 +122,25 @@ class WorkspaceTests(unittest.TestCase):
             without = build_coverage(directory, "2026-12-31T00:00:00.000Z")
             global_region = next(region for region in without["regions"] if region["region"] == "global")
             self.assertEqual(global_region["cells"]["entities"], {"status": "not_covered"})
+
+    def test_entities_summary_keeps_ambiguous_and_unmapped_rows(self):
+        summary=build_entities_summary()
+        self.assertGreater(summary["counts"]["total"],1000)
+        self.assertEqual(summary["labelCoverage"]["zh"],summary["counts"]["total"])
+        self.assertEqual(summary["source"],"wikidata-entities")
+        self.assertEqual(summary["licence"],"CC0-1.0")
+        self.assertTrue(summary["attribution"])
+        self.assertEqual(summary["summary"]["variants"],34)
+        self.assertEqual(len(summary["rows"]),34)
+        for row in summary["rows"]:
+            self.assertEqual(set(row),{"icao8643","iataType","name","status","wikidata","matchedOn","candidates","familyCandidates","reason"})
+            self.assertIn(row["status"],("mapped","ambiguous","unmapped"))
+            if row["status"]!="mapped":self.assertIsNone(row["wikidata"])
+
+    def test_entities_summary_tolerates_a_missing_crosswalk(self):
+        summary=build_entities_summary(crosswalk_path=Path(self.temp.name)/"missing-crosswalk.json")
+        self.assertIsNone(summary["summary"])
+        self.assertEqual(summary["rows"],[])
 
     def test_future_database_version_is_typed_error(self):
         path=Path(self.temp.name)/"future.db"

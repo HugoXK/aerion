@@ -1,0 +1,26 @@
+{
+  "id": "equipment-crosswalk",
+  "version": "2026.12.11",
+  "sourceUrl": "https://github.com/HugoXK/aerion",
+  "licence": "CC0-1.0",
+  "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Aerion equipment crosswalk, derived from the Aerion taxonomy and Wikidata, CC0-1.0",
+  "granularity": "aircraft variant mappings",
+  "anchor": "ICAO 8643 type designator, IATA type code and Aerion variant id",
+  "semantics": "Derived crosswalk between Aerion taxonomy variants and Wikidata aircraft identities. Ambiguous, family-only and unmapped rows stay explicit; no row is silently coerced.",
+  "latestAvailable": "2026-12-11",
+  "retrievedAt": "2026-12-11",
+  "lastSuccessAt": "2026-12-11T09:03:51.865Z",
+  "refreshCadence": "weekly",
+  "contentSha256": "f3fe50968a54192aa2389644c0bf5f3b39d720e181d0d88d4569db6bf3028f3f",
+  "rowCount": 34,
+  "parseFailureRate": 0,
+  "redistribution": "allowed",
+  "path": "data/crosswalk/equipment.json",
+  "adapter": "scripts/wikidata.mjs",
+  "coverage": [],
+  "notices": [
+    "The crosswalk is generated from the pinned taxonomy and entity pack; run npm run entities:build after either changes.",
+    "Ambiguous and unmapped rows are published as-is and block a verified equipment claim."
+  ]
+}

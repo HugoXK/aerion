@@ -14,6 +14,9 @@ button:disabled{opacity:.55;cursor:not-allowed}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141d1e;--surface:#1b2728;--ink:#f0f4ed;--muted:#b6c5bd;--line:#344544;--accent:#9ed7be;--soft:#21372f}button,.button{color:#172325}.secondary,.record button,.mission button{background:var(--surface);color:var(--accent)}svg#map{background:#202f32}.country{fill:#40524c;stroke:#1b2728}.route{stroke:#a3ddc2}.airport{fill:#c4e8d8;stroke:#21372f}}
 
 .evidence-form{margin-top:10px}.mission>div{flex:1;min-width:0}.mission details{margin-top:5px}.evidence-form input{max-width:100%}
+.import-panel{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.import-panel h3{margin:0 0 6px}.import-panel summary{cursor:pointer;font-weight:650;font-size:13px;margin:8px 0}
+#import-mapping{margin:8px 0}.import-panel ul{margin:6px 0;padding-left:20px}
 
 /* Application shell */
 .workspace-sidebar{position:fixed;inset:0 auto 0 0;width:220px;background:#182f2b;color:#e7eee9;padding:30px 22px;display:flex;flex-direction:column;z-index:5}

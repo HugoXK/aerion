@@ -1,0 +1,136 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { blank, flight, parseTable } from '../src/core.mjs';
+import { applyImport, detectAdapter, importReport, previewImport, resolveMapping } from '../src/import.mjs';
+
+const airports = new Map(JSON.parse(readFileSync('data/airports.json')).map(row => [row[0], row]));
+const existingRow = { id: 'existing', date: '2025-01-01', from: 'PVG', to: 'SFO', airline: 'MU', aircraft: 'B789', number: 'MU1', status: 'flown' };
+const csv = lines => lines.join('\r\n');
+
+test('parseTable handles BOM, CRLF and quoted commas', () => {
+  const table = parseTable('\uFEFFDate,From,To,Note\r\n2025-01-01,PVG,SFO,"a,b"\r\n');
+  assert.deepEqual(table.headers, ['Date', 'From', 'To', 'Note']);
+  assert.deepEqual(table.rows, [{ Date: '2025-01-01', From: 'PVG', To: 'SFO', Note: 'a,b' }]);
+});
+
+test('adapter detection covers v2, v1, OpenFlights and generic profiles', () => {
+  assert.equal(detectAdapter(['date', 'from', 'to', 'marketingCarrier', 'flightNumber']).id, 'aerion-v2');
+  assert.equal(detectAdapter(['date', 'from', 'to', 'airline', 'aircraft', 'number']).id, 'aerion-v1');
+  assert.equal(detectAdapter(['Date', 'Flight', 'From', 'To', 'Airline']).id, 'openflights');
+  assert.equal(detectAdapter(['date', 'from', 'to', 'carrier']).id, 'generic-profile');
+  assert.equal(detectAdapter(['whatever', 'else']), null);
+});
+
+test('Chinese and aliased headers resolve without code changes', () => {
+  const mapping = resolveMapping(['日期', '出发', '到达', '航司', '航班号', '机型', '舱位', '座位', '备注']);
+  assert.deepEqual(mapping, {
+    date: '日期',
+    from: '出发',
+    to: '到达',
+    marketingCarrier: '航司',
+    flightNumber: '航班号',
+    aircraftActual: '机型',
+    cabin: '舱位',
+    seat: '座位',
+    note: '备注',
+  });
+});
+
+test('explicit mapping imports arbitrary headers', () => {
+  const table = parseTable(csv(['Day,Departure,Arrival,AirlineCode,FlightNo,Equipment', '2025-02-02,PVG,SFO,MU,MU2,A359']));
+  const override = { date: 'Day', from: 'Departure', to: 'Arrival', marketingCarrier: 'AirlineCode', flightNumber: 'FlightNo', aircraftActual: 'Equipment' };
+  const preview = previewImport([], table, airports, { mapping: resolveMapping(table.headers, override), source: 'custom.csv' });
+  assert.equal(preview.added, 1);
+  assert.equal(preview.invalid.length, 0);
+  assert.equal(preview.missing.length, 0);
+  assert.equal(preview.flights[0].marketingCarrier, 'MU');
+  assert.equal(preview.flights[0].aircraftActual, 'A359');
+});
+
+test('dry-run counts equal applied counts and invalid rows cite column and reason', () => {
+  const existing = [flight(existingRow, airports)];
+  const before = JSON.stringify(existing);
+  const table = parseTable(csv([
+    'date,from,to,airline,aircraft,number,status',
+    '2025-03-03,PVG,HKG,CX,A359,CX1,flown',
+    '2025-01-01,PVG,SFO,MU,B789,MU1,flown',
+    '2025-04-04,PVG,ZZZZ,MU,A320,MU3,flown',
+    '2025-05-05,PVG,SIN,SQ,A359,SQ1,teleported',
+  ]));
+  const preview = previewImport(existing, table, airports, { source: 'mixed.csv' });
+  assert.equal(preview.total, 4);
+  assert.equal(preview.added, 1);
+  assert.equal(preview.duplicates, 1);
+  assert.equal(preview.invalid.length, 2);
+  assert.equal(preview.accepted, preview.added + preview.updated + preview.duplicates);
+  assert.equal(preview.invalid[0].row, 3);
+  assert.equal(preview.invalid[0].column, 'to');
+  assert.equal(preview.invalid[1].column, 'status');
+  const applied = applyImport({ ...blank(), flights: existing }, preview);
+  assert.equal(applied.flights.length, existing.length + preview.added);
+  assert.equal(JSON.stringify(existing), before);
+});
+
+test('importing the same file twice adds zero rows and reports duplicates', () => {
+  const table = parseTable(csv(['date,from,to,airline,aircraft,number', '2025-03-03,PVG,HKG,CX,A359,CX1']));
+  const first = previewImport([], table, airports, { source: 'same.csv' });
+  const ledger = applyImport(blank(), first);
+  const second = previewImport(ledger.flights, table, airports, { source: 'same.csv' });
+  assert.equal(first.added, 1);
+  assert.equal(second.added, 0);
+  assert.equal(second.duplicates, 1);
+  assert.equal(applyImport(ledger, second).flights.length, 1);
+});
+
+test('a forced save failure leaves the archive untouched', async () => {
+  const state = { ...blank(), flights: [flight(existingRow, airports)] };
+  const before = JSON.stringify(state);
+  const table = parseTable(csv(['date,from,to,airline,aircraft,number', '2025-03-03,PVG,HKG,CX,A359,CX1']));
+  const preview = previewImport(state.flights, table, airports, { source: 'transaction.csv' });
+  const repository = { async saveLocked() { throw Error('disk full'); } };
+  await assert.rejects(() => repository.saveLocked(applyImport(state, preview)), /disk full/);
+  assert.equal(JSON.stringify(state), before);
+  assert.equal(state.flights.length, 1);
+});
+
+test('missing required mapping disables apply and is explained', () => {
+  const table = parseTable(csv(['Departure,Arrival', 'PVG,SFO']));
+  const preview = previewImport([], table, airports, { mapping: resolveMapping(table.headers) });
+  assert.deepEqual(preview.missing, ['date']);
+  assert.ok(preview.warnings.some(w => w.includes('date')));
+  assert.equal(preview.added, 0);
+});
+
+test('report cites the source hash and keeps a bounded sample', () => {
+  const table = parseTable(csv(['date,from,to,airline,aircraft,number', '2025-03-03,PVG,HKG,CX,A359,CX1']));
+  const preview = previewImport([], table, airports, { source: 'report.csv' });
+  const report = importReport(preview, { sha256: 'a'.repeat(64), at: '2026-01-01T00:00:00.000Z' });
+  assert.equal(report.kind, 'aerion-import-report');
+  assert.equal(report.source, 'report.csv');
+  assert.equal(report.sha256, 'a'.repeat(64));
+  assert.equal(report.counts.added, 1);
+  assert.equal(report.sample.length, 1);
+});
+
+test('duplicate ids are reported, not silently dropped', () => {
+  const table = parseTable(csv(['id,date,from,to,number', 'same,2025-01-01,PVG,SFO,MU1', 'same,2025-01-02,PVG,HKG,MU2']));
+  const preview = previewImport([], table, airports, { source: 'ids.csv' });
+  assert.equal(preview.added, 1);
+  assert.equal(preview.invalid.length, 1);
+  assert.equal(preview.invalid[0].row, 2);
+  assert.equal(preview.invalid[0].column, 'id');
+  assert.match(preview.invalid[0].error, /Duplicate flight id/);
+});
+
+test('10k rows parse and preview within the provisional budget', () => {
+  const lines = ['date,from,to,airline,aircraft,number'];
+  for (let i = 0; i < 10000; i++) lines.push(`2025-06-${String((i % 28) + 1).padStart(2, '0')},PVG,SFO,MU,B789,BU${i}`);
+  const start = performance.now();
+  const table = parseTable(csv(lines));
+  const preview = previewImport([], table, airports, { source: '10k.csv' });
+  const elapsed = performance.now() - start;
+  assert.equal(preview.added, 10000);
+  assert.equal(preview.invalid.length, 0);
+  assert.ok(elapsed < 5000, `10k import preview took ${elapsed.toFixed(0)}ms (provisional budget 5000ms)`);
+});

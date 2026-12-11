@@ -1,0 +1,179 @@
+// Import adapters and dry-run planning. The UI must preview first; applying is
+// a single call to the existing locked save, so a failed save leaves the
+// previous archive untouched.
+import { mergeFlights } from './core.mjs';
+
+const FIELDS = [
+  'date',
+  'from',
+  'to',
+  'marketingCarrier',
+  'operatingCarrier',
+  'flightNumber',
+  'aircraftActual',
+  'aircraftPlanned',
+  'cabin',
+  'seat',
+  'registration',
+  'note',
+  'status',
+  'id',
+];
+export const IMPORT_FIELDS = FIELDS;
+export const REQUIRED_FIELDS = ['date', 'from', 'to'];
+
+const ALIASES = {
+  date: ['date', 'day', 'flightdate', 'departuredate', 'departure_date', '日期'],
+  from: ['from', 'origin', 'fromairport', 'originairport', 'departure', '出发', '出发机场'],
+  to: ['to', 'destination', 'toairport', 'destinationairport', 'arrival', '到达', '到达机场'],
+  marketingCarrier: ['marketingcarrier', 'marketingairline', 'airline', 'carrier', 'carriercode', '航司', '航空公司'],
+  operatingCarrier: ['operatingcarrier', 'operatingairline', 'operator', '实际承运', '承运'],
+  flightNumber: ['flightnumber', 'flightno', 'flight', 'number', '航班', '航班号'],
+  aircraftActual: ['aircraftactual', 'aircraft', 'aircrafttype', 'equipment', 'actual', '机型'],
+  aircraftPlanned: ['aircraftplanned', 'plannedaircraft', 'plannedequipment', '计划机型'],
+  cabin: ['cabin', 'cabinclass', 'class', '舱位'],
+  seat: ['seat', 'seatnumber', '座位'],
+  registration: ['registration', 'reg', 'tail', 'tailnumber', '注册号'],
+  note: ['note', 'notes', 'remark', 'remarks', '备注'],
+  status: ['status', '状态'],
+  id: ['id', 'uuid'],
+};
+
+const normalize = value => String(value ?? '').replace(/^\uFEFF/, '').trim().toLowerCase().replace(/[\s_.-]+/g, '');
+
+const ADAPTERS = [
+  {
+    id: 'aerion-v2',
+    version: 2,
+    detect(headers) {
+      const set = new Set(headers.map(normalize));
+      return ['marketingcarrier', 'operatingcarrier', 'aircraftactual', 'flightnumber', 'aircraftplanned'].some(key => set.has(key));
+    },
+  },
+  {
+    id: 'aerion-v1',
+    version: 1,
+    detect(headers) {
+      const set = new Set(headers.map(normalize));
+      return set.has('airline') && (set.has('aircraft') || set.has('number'));
+    },
+  },
+  {
+    id: 'openflights',
+    version: 1,
+    detect(headers) {
+      const set = new Set(headers.map(normalize));
+      return set.has('flight') && set.has('from') && set.has('to');
+    },
+  },
+  {
+    id: 'generic-profile',
+    version: 1,
+    detect(headers) {
+      const set = new Set(headers.map(normalize));
+      return set.has('date') && set.has('from') && set.has('to');
+    },
+  },
+];
+
+export function detectAdapter(headers) {
+  return ADAPTERS.find(adapter => adapter.detect(headers)) || null;
+}
+
+export function resolveMapping(headers, override = {}) {
+  const byNormalized = new Map(headers.map(header => [normalize(header), header]));
+  const mapping = {};
+  for (const field of FIELDS) {
+    const chosen = override[field];
+    if (chosen) {
+      const header = byNormalized.get(normalize(chosen));
+      if (header !== undefined) {
+        mapping[field] = header;
+        continue;
+      }
+    }
+    for (const alias of ALIASES[field] || []) {
+      const header = byNormalized.get(normalize(alias));
+      if (header !== undefined) {
+        mapping[field] = header;
+        break;
+      }
+    }
+  }
+  return mapping;
+}
+
+function mapRow(row, mapping) {
+  const mapped = {};
+  for (const field of FIELDS) {
+    const header = mapping[field];
+    if (header !== undefined && row[header] !== undefined) mapped[field] = row[header];
+  }
+  return mapped;
+}
+
+export function previewImport(existing, table, airports, options = {}) {
+  const headers = table.headers || [];
+  const adapter = options.adapter !== undefined ? options.adapter : detectAdapter(headers);
+  const mapping = options.mapping || resolveMapping(headers);
+  const missing = REQUIRED_FIELDS.filter(field => !mapping[field]);
+  const mapped = (table.rows || []).map(row => mapRow(row, mapping));
+  const source = options.source || 'import.csv';
+  const result = mergeFlights(existing, mapped, airports, {
+    source: { kind: 'import', ref: source },
+    now: options.now,
+  });
+  const warnings = [];
+  if (missing.length) warnings.push('需要映射必填列：' + missing.join(', '));
+  for (const header of headers) {
+    if (!Object.values(mapping).includes(header)) warnings.push('未映射列：' + header);
+  }
+  const outcomes = result.results || [];
+  return {
+    adapter: adapter?.id || 'custom',
+    adapterVersion: adapter?.version || 0,
+    mapping,
+    missing,
+    warnings,
+    total: mapped.length,
+    accepted: result.added + result.updated + result.duplicates,
+    added: result.added,
+    updated: result.updated,
+    conflicts: result.updated,
+    duplicates: result.duplicates,
+    invalid: result.errors,
+    outcomes,
+    samples: mapped.slice(0, 5),
+    flights: result.flights,
+    source,
+  };
+}
+
+export function applyImport(state, preview) {
+  return { ...state, flights: preview.flights };
+}
+
+export function importReport(preview, meta = {}) {
+  return {
+    kind: 'aerion-import-report',
+    version: 1,
+    at: meta.at || new Date().toISOString(),
+    source: meta.source || preview.source,
+    sha256: meta.sha256 || null,
+    adapter: preview.adapter,
+    adapterVersion: preview.adapterVersion,
+    mapping: preview.mapping,
+    counts: {
+      total: preview.total,
+      accepted: preview.accepted,
+      added: preview.added,
+      updated: preview.updated,
+      conflicts: preview.conflicts,
+      duplicates: preview.duplicates,
+      invalid: preview.invalid.length,
+    },
+    warnings: preview.warnings,
+    invalid: preview.invalid,
+    sample: preview.samples || preview.outcomes.slice(0, 5),
+  };
+}

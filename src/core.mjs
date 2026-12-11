@@ -12,7 +12,7 @@ export function mergeFlights(old, rows, airports, options = {}) {
   return reconcileFlights(old, rows, airports, options);
 }
 export { applyUserEdit, auditEntry };
-export function parseCSV(raw) {
+export function parseTable(raw) {
   const rows = [];
   let row = [], v = '', quoted = false, closed = false;
   for (let i = 0; i < raw.length; i++) {
@@ -44,11 +44,19 @@ export function parseCSV(raw) {
   row.push(v);
   if (row.some(Boolean)) rows.push(row);
   const head = rows.shift()?.map(x => x.replace(/^\uFEFF/, '').trim());
-  if (!head || new Set(head).size !== head.length || !['date', 'from', 'to'].every(k => head.includes(k))) throw Error('CSV 必须包含 date,from,to');
-  return rows.map(r => {
-    if (r.length !== head.length) throw Error('CSV 列数不一致');
-    return Object.fromEntries(head.map((k, i) => [k, r[i]]));
-  });
+  if (!head || new Set(head).size !== head.length) throw Error('CSV 表头为空或重复');
+  return {
+    headers: head,
+    rows: rows.map(r => {
+      if (r.length !== head.length) throw Error('CSV 列数不一致');
+      return Object.fromEntries(head.map((k, i) => [k, r[i]]));
+    }),
+  };
+}
+export function parseCSV(raw) {
+  const table = parseTable(raw);
+  if (!['date', 'from', 'to'].every(k => table.headers.includes(k))) throw Error('CSV 必须包含 date,from,to');
+  return table.rows;
 }
 export function toCSV(rows) {
   return [

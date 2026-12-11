@@ -16,7 +16,7 @@ The static-only build remains available via npm start; it provides flight archiv
 ## Product surfaces
 - Overview: next action, initial journey, recent flights and annual passport.
 - Atlas: personal estimated routes and filters.
-- Ledger: validated flight CRUD, status (`flown` / `scheduled` / `cancelled` / `diverted` / `unknown`), marketing vs operating carrier, planned vs actual aircraft, optional cabin and seat, CSV/JSON exchange and pagination. Planned and cancelled legs never count as flown in statistics, gaps, passport or the public profile; their map routes are dashed.
+- Ledger: validated flight CRUD, status (`flown` / `scheduled` / `cancelled` / `diverted` / `unknown`), marketing vs operating carrier, planned vs actual aircraft, optional cabin and seat, CSV/JSON exchange and pagination. CSV import is preview-first: detect the adapter, adjust column mapping, inspect added/updated/duplicate/invalid counts, then apply once. A downloadable report cites the source SHA-256 and a five-row sample; one click rolls back to the pre-import snapshot. Planned and cancelled legs never count as flown in statistics, gaps, passport or the public profile; their map routes are dashed.
 - Catalogue: searchable airports, airlines and aircraft; entity details and personal history.
 - Research: a persistent brief, queued execution, evidence-based limitations, candidate comparison, selection, source notes and post-flight review.
 - Profile: aggregate preview and portable public output.
@@ -36,15 +36,17 @@ SQLite in .aerion/workspace.db; WAL, revision compare-and-swap, previous ledger 
 
 Ledger reconciliation is deterministic. Identity is `(date, from, to, marketingCarrier, flightNumber)` when a flight number exists, otherwise `(date, from, to)`. Re-importing a corrected aircraft updates the existing leg (bumping `revision` and appending `mergeLog`) instead of adding a duplicate. A later user edit outranks a later import for the same leg, imports never erase a known status with the `unknown` default, and `registration`, `seat` and `note` stay private. Every save appends bounded `audit` entries (`ledger.add/update/delete/import`, `mission.add/update/delete`).
 
+CSV import is a two-step operation. `previewImport` detects `aerion-v2`, `aerion-v1`, `openflights` or `generic-profile`, resolves aliases (including Chinese headers) or accepts an explicit mapping, and returns the planned counts with row/column/reason errors. Nothing is written until the user applies the preview; apply is a single locked save, so a failed save leaves the previous archive byte-identical. The report records the adapters, mapping, counts, warnings, invalid rows and the source SHA-256. Rollback reuses the previous state snapshot.
+
 Workspace export preserves research inputs, reports, evidence and ledger. Restore validates its basic structure in advance, creates a complete private recovery copy beside the DB, then replaces the workspace in a transaction. Imported queued/running tasks become cancelled and require manual retry.
 
 Recovery files contain personal information; protect the .aerion directory. Preserve a whole workspace backup rather than copying an active WAL database file.
 
 ## Verification
-- Node domain/storage/worker tests: 44 passing, including the reconciliation matrix, status semantics and private-export checks.
+- Node domain/storage/worker tests: 55 passing, including the reconciliation matrix, status semantics, private-export checks, adapter detection, explicit mapping, import dry-run/apply parity, forced save failure, duplicate ids and a 10k-row preview budget.
 - Python service tests: 11 passing, including revision conflicts, restart persistence, job cancellation/retry, lease recovery, evidence, flight-bound review and backup restore.
 - Build passes and `npm run schema:check` reports no drift.
-- Browser smoke covers isolated demo, flight CRUD with status badges and cabin/seat, reload persistence, discovery, missions, CSV import, JSON restore, aggregate export, widget and 375px responsive width.
+- Browser smoke covers isolated demo, flight CRUD with status badges and cabin/seat, reload persistence, discovery, missions, preview-first CSV import with explicit mapping, report download, rollback, JSON restore, aggregate export, widget and 375px responsive width.
 - Workspace smoke covers onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, authentication and mobile layout.
 
 Both local browser smoke journeys pass. Remote CI for the latest commit must be checked independently.

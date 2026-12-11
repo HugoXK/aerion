@@ -469,6 +469,7 @@ export function reconcileFlights(existing, rows, airports, options = {}) {
   const index = new Map(flights.map((flight, position) => [flightKey(flight), position]));
   const ids = new Set(flights.map(flight => flight.id));
   const errors = [];
+  const results = [];
   let added = 0, updated = 0, duplicates = 0;
 
   rows.forEach((row, position) => {
@@ -484,6 +485,7 @@ export function reconcileFlights(existing, rows, airports, options = {}) {
         index.set(key, flights.length);
         flights.push(incoming);
         added++;
+        results.push({ row: position + 1, outcome: 'added', id: incoming.id, key });
         return;
       }
       if (incoming.id !== flights[at].id && ids.has(incoming.id)) {
@@ -493,11 +495,19 @@ export function reconcileFlights(existing, rows, airports, options = {}) {
       flights[at] = result.flight;
       if (result.changed) updated++;
       else duplicates++;
+      results.push({
+        row: position + 1,
+        outcome: result.changed ? 'updated' : 'duplicate',
+        id: flights[at].id,
+        key,
+      });
     } catch (error) {
-      errors.push({ row: position + 1, error: error.message });
+      const column = error.details?.path || (error.details?.id ? 'id' : error.details?.key || '');
+      errors.push({ row: position + 1, error: error.message, column, code: error.code });
+      results.push({ row: position + 1, outcome: 'invalid', column, code: error.code, error: error.message });
     }
   });
-  return { flights, added, updated, duplicates, errors };
+  return { flights, added, updated, duplicates, errors, results };
 }
 
 export function auditEntry(kind, ref, now = new Date().toISOString()) {

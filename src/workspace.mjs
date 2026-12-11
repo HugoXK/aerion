@@ -1,5 +1,5 @@
 import {api} from './workspace-api.mjs';
-import {types,carriers} from './discovery.mjs';
+import {types,carriers,collection,airlineCollection,TAXONOMY_VERSION} from './discovery.mjs';
 import {isFlown} from './core.mjs';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
@@ -41,6 +41,8 @@ function catalogue(){
  const q=$('catalogue-search').value.toLowerCase(),kind=$('catalogue-kind').value;
  let rows=kind==='airport'?[...(window.aerionAirports?.values()||[])].map(a=>[a[0],a[1],a[4]]):kind==='aircraft'?Object.entries(types).map(([k,v])=>[k,v[2],v[0]+' / '+v[1]]):Object.entries(carriers).map(([k,v])=>[k,v,'航司']);
  rows=rows.filter(r=>r.join(' ').toLowerCase().includes(q));
+ const memory=state().flights,variantView=collection(memory),airlineView=airlineCollection(memory);
+ $('catalogue-summary').textContent='分类版本 '+TAXONOMY_VERSION+' · 机型 '+variantView.completion.flown+' / '+variantView.completion.denominator+'（'+variantView.completion.percent+'%）· 航司 '+airlineView.completion.flown+' / '+airlineView.completion.denominator+'（'+airlineView.completion.percent+'%）';
  const root=$('catalogue-results');root.replaceChildren(...rows.slice(0,60).map(([code,title,sub])=>{
  const article=node('article',undefined,'entity-card');const n=state().flights.filter(isFlown).filter(f=>kind==='airport'?[f.from,f.to].includes(code):f[kind]===code).length;
  article.append(node('p',sub,'eyebrow'),link(code+' · '+title,'#/detail/'+kind+'/'+encodeURIComponent(code)),node('p',n?n+' 次飞行经历':'尚未体验','muted'));return article}));
@@ -54,10 +56,16 @@ function detail(kind,code){
  root.append(node('p',kind.toUpperCase(),'eyebrow'),node('h2',code+' · '+name));
  if(kind==='airport')root.append(node('p',airport[4]+' · '+airport[2].toFixed(3)+', '+airport[3].toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据 ↗','https://ourairports.com/data/'));
  if(kind==='aircraft'){
+ const stateRow=collection(state().flights).states.find(s=>s.code===code);
  root.append(node('p',type[0]+' / '+type[1]),node('h3','同家族型号'));
+ if(stateRow)root.append(node('p','分类状态：'+(stateRow.state==='flown'?'已体验':stateRow.state==='missing'?'未体验':'未知')+(stateRow.reason?' · '+stateRow.reason:'')+' · 分类版本 '+TAXONOMY_VERSION,'muted'));
  const family=node('div',undefined,'tools');
  for(const [k,v] of Object.entries(types))if(v[0]===type[0]&&v[1]===type[1])family.append(link(v[2],'#/detail/aircraft/'+k));
  root.append(family,node('p','型号分类为人工维护目录；座位数、航程和实际执飞请核验运营方资料。','muted'));
+ }
+ if(kind==='airline'){
+ const stateRow=airlineCollection(state().flights).states.find(s=>s.code===code);
+ if(stateRow)root.append(node('p','分类状态：'+(stateRow.state==='flown'?'已记录':stateRow.state==='missing'?'尚未记录':'未知')+(stateRow.reason?' · '+stateRow.reason:'')+' · 分类版本 '+TAXONOMY_VERSION,'muted'));
  }
  const history=state().flights.filter(f=>kind==='airport'?[f.from,f.to].includes(code):kind==='aircraft'?f.aircraftActual===code:f.marketingCarrier===code);
  root.append(node('h3','我的经历 · '+history.length));
@@ -84,6 +92,7 @@ function renderJob(job){
  const stamp=job.id+job.updated;if(stamp===lastJob)return;lastJob=stamp;
  const root=$('research-detail');root.replaceChildren();root.hidden=false;
  root.append(node('p','RESEARCH DOSSIER','eyebrow'),node('h2',job.title),node('p',statusNames[job.status]+' · 尝试 '+job.attempts+' 次'));
+ if(job.request?.notes)root.append(node('p','研究约束：'+job.request.notes,'muted'));
  const actions=node('div',undefined,'tools');
  if(['queued','running','failed'].includes(job.status))actions.append(button('取消任务',()=>mutate(job.id,{action:'cancel'})));
  if(['failed','cancelled'].includes(job.status))actions.append(button('重试',()=>mutate(job.id,{action:'retry'})));

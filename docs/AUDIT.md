@@ -25,12 +25,12 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 | 752 lines across `src/` + `server/` | `wc -l src/*.mjs server/*.py` |
 | Browser app is hash-routed, vanilla ESM | `src/workspace.mjs:12-24` |
 | 9,054 IATA airports bundled with provenance | `data/airports.metadata.json` (`source`, `license`, `retrieved`, `sha256`, `records`, `transform`) |
-| 28 aircraft types and 26 carriers hardcoded | `src/discovery.mjs:3-7` |
+| Versioned taxonomy dataset (34 aircraft variants, 27 airlines) | `data/taxonomy.json` → generated `src/taxonomy-data.mjs`; `npm run taxonomy:check` fails on drift |
 | Canonical flight schema is defined once in `schema/archive.json` (v2) | `schema/archive.json`; generated `src/schema-data.mjs`, `server/schema_data.py` |
 | SQLite WAL, single-row state, revision CAS | `server/service.py` |
 | 20-snapshot ring and audit table | `server/service.py` |
 | Lease-based research worker, 120s stale reclaim | `server/service.py` |
-| Tests: 32 JS + 11 Python | `test/core.test.mjs`, `test/contracts.test.mjs`, `test/storage.test.mjs`, `test/worker.test.mjs`, `server/test_service.py` |
+| Tests: 66 JS + 11 Python | `test/*.test.mjs`, `server/test_service.py` |
 | CI runs schema drift, unit, service, build, browser, workspace, `npm audit` | `.github/workflows/ci.yml` |
 
 ## 2. Capability matrix
@@ -43,9 +43,9 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 | Deduplication on import | Done | Identity is `(date, from, to, marketingCarrier, flightNumber)` with a `(date, from, to)` fallback (`schema/archive.json`). `mergeFlight` reconciles a corrected aircraft into the same leg, bumps `revision`, appends `mergeLog`, preserves later user edits and never erases a known status with the `unknown` default |
 | Great-circle distance and antimeridian split | Done | `src/core.mjs:32-39`; covered in `test/core.test.mjs` |
 | Atlas rendering | Partial | `src/index.html:9` static SVG; `src/core.mjs:35-39` projection. No clustering, no layer semantics, no list-equivalent for keyboard users, no 5k performance evidence |
-| Collection (aircraft / airline / airport) | Partial | `src/workspace.mjs:37-64`; taxonomy is the illustrative map in `src/discovery.mjs:2-7`, explicitly "not a comprehensive ICAO type-designator registry" |
-| Deterministic discovery | Partial | `src/discovery.mjs:9-14` returns unvisited airports ranked by distance. `aircraft`, `notes` are not used; `schedule`, `price` are always `unknown` (`server/service.py:245`) |
-| Annual passport | Done | `src/discovery.mjs:15`; rendered at `src/workspace.mjs` passport block |
+| Collection (aircraft / airline / airport) | Done (local scope) | `data/taxonomy.json` + `src/taxonomy.mjs`; `src/discovery.mjs` computes completion, families, gaps, firsts and rarity against the stated denominator. Four states (`flown` / `missing` / `unknown` / `excluded`); excluded entities carry a reason; unknown flown codes are listed, not dropped |
+| Deterministic discovery | Done (local scope) | `src/discovery.mjs`: gaps, firsts, completion, passport and rarity are pure functions stamped with `taxonomyVersion`. Rarity below the minimum sample is `insufficient_sample`. Variant/carrier reachability still needs M2 route data, so gaps name airports only and state that reason |
+| Annual passport | Done | `src/discovery.mjs`; per-year flights, km, countries, new types and longest leg; byte-identical for the same ledger and taxonomy |
 | Mission create / evaluate | Partial | `src/core.mjs:46-59`; deterministic counting only. No DSL, no revision, no constraint solver |
 | Persistent research job lifecycle | Partial | `server/service.py:163-263`: `queued/running/ready/selected/reviewed/failed/cancelled` with lease and retry. No checkpoint, fencing token, idempotency key, or outbox |
 | Evidence | Partial | `src/core.mjs:48-54` stores `claim` + https `url` + `status`. No `sourceKind`, `retrievedAt`, `hash`, `staleAfter`, `supersedes`, `conflictGroup` |
@@ -75,6 +75,7 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 8. **No paid API, no telemetry** (`docs/DATA.md:13`).
 9. **Planned legs are not flown**: `scheduled` and `cancelled` rows stay in the ledger but are excluded from statistics, discovery gaps, passport and the public profile; their map routes are dashed (`src/core.mjs`, `src/discovery.mjs`; `test/ledger-v2.test.mjs`).
 10. **Imports are preview-first and single-save**: nothing writes until `applyImport`; a failed save leaves the previous archive byte-identical, and rollback restores the prior snapshot (`src/import.mjs`, `src/app.mjs`; `test/import.test.mjs`, `scripts/smoke.mjs`).
+11. **Taxonomy completion is denominator-bound**: counts come from `data/taxonomy.json`, excluded entities carry a reason and never appear as missing, unknown flown codes are listed, and rarity below the minimum sample is `insufficient_sample` (`src/taxonomy.mjs`, `src/discovery.mjs`; `test/discovery.test.mjs`).
 
 ## 4. Structural risks
 
@@ -83,10 +84,10 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 | Generated-code drift (resolved) | JS and Python consume generated data from one schema; CI fails if generated files drift | `schema/archive.json`, `npm run schema:check` |
 | Migration coverage is shallow (resolved for v1 → v2) | Only one forward migration exists; later field additions still need their own fixtures | `test/contracts.test.mjs`, `test/fixtures/contracts/` |
 | String-built DOM | Every view rebuilds nodes by hand; no component contract, no state model | `src/workspace.mjs:71-111` |
-| Taxonomy is a literal | Family/maker relations live in a hardcoded object; no entity IDs, no version | `src/discovery.mjs:2-8` |
+| Taxonomy is a literal (resolved) | Variants and airlines now come from a versioned dataset; completion has a denominator and `taxonomy:check` gates drift | `data/taxonomy.json`, `npm run taxonomy:check` |
 | Map has no list equivalent | Keyboard and low-vision users lose the primary view | `src/index.html:9` `role="img"` only |
 | Lease without fencing | A late worker result can overwrite a newer run | `server/service.py:257-258` guards on `lease` but there is no monotonically increasing fence token |
-| Import is not transactional | Ledger merges in memory, then one save; partial application is possible if the save fails mid-flow | `src/core.mjs:17-21` + `src/app.mjs` save path |
+| Import is not transactional (resolved) | Import now previews in memory and applies with one locked save; a failed save leaves the archive unchanged and rollback restores the prior snapshot | `src/import.mjs`, `src/app.mjs`; `test/import.test.mjs` |
 | Evidence is a URL | Cannot express "observed vs scheduled", staleness, or conflicting sources | `src/core.mjs:48-54` |
 | Single-file views | `workspace.mjs` mixes routing, rendering, and I/O | `src/workspace.mjs:1-134` |
 
@@ -95,9 +96,10 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 ```sh
 git rev-parse HEAD                       # 403cebe4512132a45f08235f28b95dce0179ab69
 wc -l src/*.mjs server/*.py
-npm test                                 # 32 JS tests
+npm test                                 # 66 JS tests
 npm run test:service                     # 11 Python tests
 npm run schema:check                     # generated validator drift gate
+npm run taxonomy:check                   # generated taxonomy drift gate
 npm run build
 node -e 'console.log(require("./data/airports.metadata.json"))'
 grep -rilE "wikidata|t100|bts|ingest" --include=*.mjs --include=*.py . | grep -v .tmp

@@ -1,0 +1,670 @@
+// Generated from data/taxonomy.json. Do not edit by hand.
+// Run npm run taxonomy:build after changing the source dataset.
+export default {
+  "version": "2026.12.1",
+  "scope": "在役民用客机型号（按 ICAO 代码去重）与在营定期客运航司",
+  "exclusions": [
+    "已退役或仅货运/军用的机型不进入完成度分母，单独标记为 excluded",
+    "航司目录只覆盖在营定期客运航司，不声称全球完整"
+  ],
+  "variants": [
+    {
+      "id": "aircraft:A319",
+      "code": "A319",
+      "iata": "319",
+      "manufacturer": "Airbus",
+      "family": "A320",
+      "name": "A319",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:A320",
+      "code": "A320",
+      "iata": "320",
+      "manufacturer": "Airbus",
+      "family": "A320",
+      "name": "A320",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:A321",
+      "code": "A321",
+      "iata": "321",
+      "manufacturer": "Airbus",
+      "family": "A320",
+      "name": "A321",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:A20N",
+      "code": "A20N",
+      "iata": "32N",
+      "manufacturer": "Airbus",
+      "family": "A320neo",
+      "name": "A320neo",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:A21N",
+      "code": "A21N",
+      "iata": "32Q",
+      "manufacturer": "Airbus",
+      "family": "A320neo",
+      "name": "A321neo",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:A332",
+      "code": "A332",
+      "iata": "332",
+      "manufacturer": "Airbus",
+      "family": "A330",
+      "name": "A330-200",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:A333",
+      "code": "A333",
+      "iata": "333",
+      "manufacturer": "Airbus",
+      "family": "A330",
+      "name": "A330-300",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:A339",
+      "code": "A339",
+      "iata": "339",
+      "manufacturer": "Airbus",
+      "family": "A330neo",
+      "name": "A330-900",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:A359",
+      "code": "A359",
+      "iata": "359",
+      "manufacturer": "Airbus",
+      "family": "A350",
+      "name": "A350-900",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:A35K",
+      "code": "A35K",
+      "iata": "351",
+      "manufacturer": "Airbus",
+      "family": "A350",
+      "name": "A350-1000",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:A388",
+      "code": "A388",
+      "iata": "388",
+      "manufacturer": "Airbus",
+      "family": "A380",
+      "name": "A380-800",
+      "engines": 4,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:BCS1",
+      "code": "BCS1",
+      "iata": "221",
+      "manufacturer": "Airbus",
+      "family": "A220",
+      "name": "A220-100",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:BCS3",
+      "code": "BCS3",
+      "iata": "223",
+      "manufacturer": "Airbus",
+      "family": "A220",
+      "name": "A220-300",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B738",
+      "code": "B738",
+      "iata": "738",
+      "manufacturer": "Boeing",
+      "family": "737 NG",
+      "name": "737-800",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B739",
+      "code": "B739",
+      "iata": "739",
+      "manufacturer": "Boeing",
+      "family": "737 NG",
+      "name": "737-900",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B38M",
+      "code": "B38M",
+      "iata": "7M8",
+      "manufacturer": "Boeing",
+      "family": "737 MAX",
+      "name": "737 MAX 8",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B39M",
+      "code": "B39M",
+      "iata": "7M9",
+      "manufacturer": "Boeing",
+      "family": "737 MAX",
+      "name": "737 MAX 9",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B744",
+      "code": "B744",
+      "iata": "744",
+      "manufacturer": "Boeing",
+      "family": "747",
+      "name": "747-400",
+      "engines": 4,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B748",
+      "code": "B748",
+      "iata": "748",
+      "manufacturer": "Boeing",
+      "family": "747",
+      "name": "747-8",
+      "engines": 4,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B763",
+      "code": "B763",
+      "iata": "763",
+      "manufacturer": "Boeing",
+      "family": "767",
+      "name": "767-300",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B772",
+      "code": "B772",
+      "iata": "772",
+      "manufacturer": "Boeing",
+      "family": "777",
+      "name": "777-200",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B77W",
+      "code": "B77W",
+      "iata": "77W",
+      "manufacturer": "Boeing",
+      "family": "777",
+      "name": "777-300ER",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B788",
+      "code": "B788",
+      "iata": "788",
+      "manufacturer": "Boeing",
+      "family": "787",
+      "name": "787-8",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B789",
+      "code": "B789",
+      "iata": "789",
+      "manufacturer": "Boeing",
+      "family": "787",
+      "name": "787-9",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:B78X",
+      "code": "B78X",
+      "iata": "78X",
+      "manufacturer": "Boeing",
+      "family": "787",
+      "name": "787-10",
+      "engines": 2,
+      "widebody": true,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:C919",
+      "code": "C919",
+      "iata": "919",
+      "manufacturer": "COMAC",
+      "family": "C919",
+      "name": "C919",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:E190",
+      "code": "E190",
+      "iata": "E90",
+      "manufacturer": "Embraer",
+      "family": "E-Jet",
+      "name": "E190",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:E195",
+      "code": "E195",
+      "iata": "E95",
+      "manufacturer": "Embraer",
+      "family": "E-Jet",
+      "name": "E195",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:E290",
+      "code": "E290",
+      "iata": "290",
+      "manufacturer": "Embraer",
+      "family": "E2",
+      "name": "E190-E2",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:E295",
+      "code": "E295",
+      "iata": "295",
+      "manufacturer": "Embraer",
+      "family": "E2",
+      "name": "E195-E2",
+      "engines": 2,
+      "widebody": false,
+      "inService": true,
+      "included": true
+    },
+    {
+      "id": "aircraft:CONC",
+      "code": "CONC",
+      "iata": "CON",
+      "manufacturer": "Aérospatiale/BAC",
+      "family": "Concorde",
+      "name": "Concorde",
+      "engines": 4,
+      "widebody": false,
+      "inService": false,
+      "included": false,
+      "excludedReason": "已退出民用客运服务"
+    },
+    {
+      "id": "aircraft:B741",
+      "code": "B741",
+      "iata": "741",
+      "manufacturer": "Boeing",
+      "family": "747",
+      "name": "747-100",
+      "engines": 4,
+      "widebody": true,
+      "inService": false,
+      "included": false,
+      "excludedReason": "已退出主流民用客运服务"
+    },
+    {
+      "id": "aircraft:A342",
+      "code": "A342",
+      "iata": "342",
+      "manufacturer": "Airbus",
+      "family": "A340",
+      "name": "A340-200",
+      "engines": 4,
+      "widebody": true,
+      "inService": false,
+      "included": false,
+      "excludedReason": "已退出主流民用客运服务"
+    },
+    {
+      "id": "aircraft:MD11",
+      "code": "MD11",
+      "iata": "M11",
+      "manufacturer": "McDonnell Douglas",
+      "family": "MD-11",
+      "name": "MD-11",
+      "engines": 3,
+      "widebody": true,
+      "inService": false,
+      "included": false,
+      "excludedReason": "当前主要作为货运机型运行"
+    }
+  ],
+  "airlines": [
+    {
+      "id": "airline:CA",
+      "iata": "CA",
+      "icao": "CCA",
+      "name": "Air China",
+      "country": "China",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:MU",
+      "iata": "MU",
+      "icao": "CES",
+      "name": "China Eastern",
+      "country": "China",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:CZ",
+      "iata": "CZ",
+      "icao": "CSN",
+      "name": "China Southern",
+      "country": "China",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:HU",
+      "iata": "HU",
+      "icao": "CHH",
+      "name": "Hainan Airlines",
+      "country": "China",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:MF",
+      "iata": "MF",
+      "icao": "CXA",
+      "name": "XiamenAir",
+      "country": "China",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:ZH",
+      "iata": "ZH",
+      "icao": "CSZ",
+      "name": "Shenzhen Airlines",
+      "country": "China",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:CX",
+      "iata": "CX",
+      "icao": "CPA",
+      "name": "Cathay Pacific",
+      "country": "Hong Kong SAR",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:SQ",
+      "iata": "SQ",
+      "icao": "SIA",
+      "name": "Singapore Airlines",
+      "country": "Singapore",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:NH",
+      "iata": "NH",
+      "icao": "ANA",
+      "name": "ANA",
+      "country": "Japan",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:JL",
+      "iata": "JL",
+      "icao": "JAL",
+      "name": "Japan Airlines",
+      "country": "Japan",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:KE",
+      "iata": "KE",
+      "icao": "KAL",
+      "name": "Korean Air",
+      "country": "South Korea",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:BR",
+      "iata": "BR",
+      "icao": "EVA",
+      "name": "EVA Air",
+      "country": "Taiwan",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:UA",
+      "iata": "UA",
+      "icao": "UAL",
+      "name": "United Airlines",
+      "country": "United States",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:AA",
+      "iata": "AA",
+      "icao": "AAL",
+      "name": "American Airlines",
+      "country": "United States",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:DL",
+      "iata": "DL",
+      "icao": "DAL",
+      "name": "Delta Air Lines",
+      "country": "United States",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:AS",
+      "iata": "AS",
+      "icao": "ASA",
+      "name": "Alaska Airlines",
+      "country": "United States",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:AC",
+      "iata": "AC",
+      "icao": "ACA",
+      "name": "Air Canada",
+      "country": "Canada",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:BA",
+      "iata": "BA",
+      "icao": "BAW",
+      "name": "British Airways",
+      "country": "United Kingdom",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:LH",
+      "iata": "LH",
+      "icao": "DLH",
+      "name": "Lufthansa",
+      "country": "Germany",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:AF",
+      "iata": "AF",
+      "icao": "AFR",
+      "name": "Air France",
+      "country": "France",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:KL",
+      "iata": "KL",
+      "icao": "KLM",
+      "name": "KLM",
+      "country": "Netherlands",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:EK",
+      "iata": "EK",
+      "icao": "UAE",
+      "name": "Emirates",
+      "country": "United Arab Emirates",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:QR",
+      "iata": "QR",
+      "icao": "QTR",
+      "name": "Qatar Airways",
+      "country": "Qatar",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:TK",
+      "iata": "TK",
+      "icao": "THY",
+      "name": "Turkish Airlines",
+      "country": "Türkiye",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:QF",
+      "iata": "QF",
+      "icao": "QFA",
+      "name": "Qantas",
+      "country": "Australia",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:NZ",
+      "iata": "NZ",
+      "icao": "ANZ",
+      "name": "Air New Zealand",
+      "country": "New Zealand",
+      "active": true,
+      "included": true
+    },
+    {
+      "id": "airline:PA",
+      "iata": "PA",
+      "icao": "PAA",
+      "name": "Pan American World Airways",
+      "country": "United States",
+      "active": false,
+      "included": false,
+      "excludedReason": "已停止运营"
+    }
+  ]
+};

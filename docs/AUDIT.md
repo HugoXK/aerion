@@ -38,7 +38,7 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 | Capability | Status | Evidence and gap |
 |---|---|---|
 | Flight CRUD with validation | Done | `src/core.mjs:5-15`; `test/core.test.mjs` |
-| CSV import with row-level error report | Partial | `src/core.mjs` parse path requires `date,from,to`; import now reconciles by flight identity and reports added/updated/duplicates/invalid. Adapter registry, dry-run diff and transactional apply remain AER-011 |
+| CSV import with row-level error report | Done | `src/import.mjs` adapter registry, alias/Chinese header resolution, explicit mapping, preview dry-run, single-save apply, downloadable report with source SHA-256 and rollback; `test/import.test.mjs` covers parity, duplicate ids, forced save failure and a 10k-row budget |
 | JSON backup / restore | Done (v1 → v2) | `src/core.mjs` delegates to `src/schema.mjs`; unknown versions raise a typed error; `server/service.py` keeps a recovery file and migrates at boot |
 | Deduplication on import | Done | Identity is `(date, from, to, marketingCarrier, flightNumber)` with a `(date, from, to)` fallback (`schema/archive.json`). `mergeFlight` reconciles a corrected aircraft into the same leg, bumps `revision`, appends `mergeLog`, preserves later user edits and never erases a known status with the `unknown` default |
 | Great-circle distance and antimeridian split | Done | `src/core.mjs:32-39`; covered in `test/core.test.mjs` |
@@ -57,7 +57,7 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 | Accessibility baseline | Partial | `aria-live` on `#status` (`src/index.html:8`), `aria-current` on nav (`src/workspace.mjs:17`), focus ring (`src/style.css:1`). No automated a11y gate, no map list-equivalent |
 | Dark mode | Partial | `src/style.css:6` via `prefers-color-scheme`; no manual toggle, no contrast verification |
 | Schema migration | Done (v1 → v2) | `schema/archive.json`, generated `src/schema-data.mjs` / `server/schema_data.py`, boot migration in `server/service.py`; future versions fail with `unsupported_future_version` |
-| Performance budgets | Missing | No budget, no 5k-flight dataset, no 10k-row import benchmark |
+| Performance budgets | Partial | 10k-row import preview is asserted under a provisional 5s budget (`test/import.test.mjs`). No 5k-flight map benchmark, bundle budget or memory profile yet |
 | Deployment / ops | Partial | `npm run start` only; `scripts/serve.mjs`. No container, no migrations-at-boot, no backup drill |
 | Security controls | Done (local scope) | Token auth and host check (`server/service.py:287-295`), CSP (`:282`), 5MB body cap (`:302`), path-traversal guard (`:324-326`), CSV-injection escape (`src/core.mjs:31`) |
 
@@ -74,6 +74,7 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 7. **CSV injection defence**: leading `= + @ -` is neutralised (`src/core.mjs:31`).
 8. **No paid API, no telemetry** (`docs/DATA.md:13`).
 9. **Planned legs are not flown**: `scheduled` and `cancelled` rows stay in the ledger but are excluded from statistics, discovery gaps, passport and the public profile; their map routes are dashed (`src/core.mjs`, `src/discovery.mjs`; `test/ledger-v2.test.mjs`).
+10. **Imports are preview-first and single-save**: nothing writes until `applyImport`; a failed save leaves the previous archive byte-identical, and rollback restores the prior snapshot (`src/import.mjs`, `src/app.mjs`; `test/import.test.mjs`, `scripts/smoke.mjs`).
 
 ## 4. Structural risks
 

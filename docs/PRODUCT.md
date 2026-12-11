@@ -9,7 +9,8 @@ Design reference: local read-only review of hugoxk.github.io css/portfolio.css (
 ## Modules
 - core.mjs: pure validation facade over `schema.mjs`, canonical schema v2, CSV parsing, identity-aware reconciliation (`mergeFlights`), distance, antimeridian projection segments, statistics, mission evaluation, public-data allow-list.
 - schema.mjs / schema-data.mjs: generic runtime for `schema/archive.json`, generated validators and forward migrations shared with `server/schema_runtime.py`, plus merge/audit primitives (`mergeFlight`, `applyUserEdit`, `auditEntry`).
-- app.mjs: browser interactions, state storage, filters, text-safe SVG/DOM rendering, explicit import confirmation.
+- app.mjs: browser interactions, state storage, filters, preview-first import with explicit mapping, text-safe SVG/DOM rendering.
+- import.mjs: adapter registry (`aerion-v2`, `aerion-v1`, `openflights`, `generic-profile`), alias/Chinese header resolution, explicit mapping, dry-run planning, apply and downloadable import reports.
 - widget.mjs: reads a separately published aggregate file, validates before display, no private data access.
 - mission.mjs: offline rule-based execution over explicit backup, optional interval mode, exclusive lock, atomic replacement. Evidence is reproducible and bounded; goal evaluation is deterministic, not LLM inference.
 - scripts: package-free build and local server, airport snapshot transformation.
@@ -20,6 +21,9 @@ Goal category + threshold (or exact airport) -> read validated ledger -> compute
 
 ## Ledger semantics
 A flight records `status` (`flown` / `scheduled` / `cancelled` / `diverted` / `unknown`), marketing and operating carriers separately, planned and actual aircraft, optional cabin/seat, a `source`, a monotonically increasing `revision`, and a bounded `mergeLog`. Identity is `(date, from, to, marketingCarrier, flightNumber)`; without a flight number it falls back to `(date, from, to)`. Correcting the aircraft on re-import updates the same leg instead of duplicating it. Scheduled and cancelled legs remain visible in the ledger but are excluded from flown statistics, gaps, passport and the public profile; their map routes use a dashed style. `registration`, `seat` and `note` are private and never enter the aggregate export.
+
+## Import semantics
+CSV import never writes before showing a dry-run. The adapter registry recognizes Aerion v1/v2, OpenFlights-style and generic profile headers; aliases include Chinese column names, and unresolved headers can be mapped explicitly in the UI without code changes. The preview reports added, updated, duplicate and invalid counts, with the row, column and reason for every rejection. Apply is a single locked save: a failed save leaves the previous archive untouched. A report containing the source SHA-256, mapping and a five-row sample can be downloaded, and one click restores the pre-import snapshot. Re-importing the same file adds zero rows.
 
 ## Privacy model
 Local-first, no telemetry and no runtime call to paid API. Storage write failures reported; malformed persisted snapshots remain untouched. JSON restore is replacement and requires confirmation. Public export is a separate whitelist, not redaction of raw ledger. No user data is bundled; demo is expressly fictional.

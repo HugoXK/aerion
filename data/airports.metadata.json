@@ -4,6 +4,10 @@
   "license": "Public domain",
   "retrieved": "2026-12-10",
   "sha256": "f936b228812bb74ade92d0e07e9d1a2ebd45ace1840d366035c032eefc961801",
+  "upstreamSha256": "f936b228812bb74ade92d0e07e9d1a2ebd45ace1840d366035c032eefc961801",
+  "datasetId": "ourairports",
+  "datasetVersion": "2026.12.10",
+  "contentSha256": "b3313c718e0e3ab06a4191cc7d3fb4bb4948f5470f63a62b2711257681d6b691",
   "records": 9054,
-  "transform": "IATA code present, uppercase ASCII 3-letter, airport not closed, coordinates in range, first occurrence per code."
+  "transform": "IATA code present, uppercase ASCII 3-letter, airport not closed, coordinates in range, first occurrence per code; ICAO and municipality retained where available."
 }

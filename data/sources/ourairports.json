@@ -1,0 +1,27 @@
+{
+  "id": "ourairports",
+  "version": "2026.12.10",
+  "sourceUrl": "https://davidmegginson.github.io/ourairports-data/airports.csv",
+  "licence": "Public domain",
+  "licenceUrl": "https://ourairports.com/data/",
+  "attribution": "OurAirports, public domain",
+  "granularity": "airport snapshot",
+  "anchor": "airport IATA code",
+  "semantics": "IATA-coded, non-closed airports from a single OurAirports snapshot. Coordinates are not a navigation source.",
+  "latestAvailable": "2026-12-10",
+  "retrievedAt": "2026-12-10",
+  "lastSuccessAt": "2026-12-10T00:00:00.000Z",
+  "refreshCadence": "weekly",
+  "contentSha256": "b3313c718e0e3ab06a4191cc7d3fb4bb4948f5470f63a62b2711257681d6b691",
+  "rowCount": 9054,
+  "parseFailureRate": 0,
+  "redistribution": "allowed",
+  "path": "data/airports.json",
+  "adapter": "scripts/airports.mjs",
+  "coverage": [{ "region": "global", "capabilities": ["entities"] }],
+  "notices": [
+    "Only IATA-coded, non-closed airports are present.",
+    "Small and private aerodromes are out of scope.",
+    "Not for navigation or operational use."
+  ]
+}

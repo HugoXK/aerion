@@ -18,6 +18,7 @@ The static-only build remains available via npm start; it provides flight archiv
 - Atlas: personal estimated routes and filters.
 - Ledger: validated flight CRUD, status (`flown` / `scheduled` / `cancelled` / `diverted` / `unknown`), marketing vs operating carrier, planned vs actual aircraft, optional cabin and seat, CSV/JSON exchange and pagination. CSV import is preview-first: detect the adapter, adjust column mapping, inspect added/updated/duplicate/invalid counts, then apply once. A downloadable report cites the source SHA-256 and a five-row sample; one click rolls back to the pre-import snapshot. Planned and cancelled legs never count as flown in statistics, gaps, passport or the public profile; their map routes are dashed.
 - Catalogue: searchable airports, airlines and aircraft; entity details and personal history. Aircraft and airline views show completion against a versioned denominator, the four states (`flown` / `missing` / `unknown` / `excluded`), exclusion reasons, and unknown codes from older ledgers.
+- Coverage: a region × capability table derived from `data/sources/*.json`. Every cell is `covered`, `unknown` or `not_covered`; the legend and table caption state that coverage is not a live probe. `not_covered` means no dataset exists, while `unknown` means a dataset exists but the capability is unconfirmed.
 - Research: a persistent brief, queued execution, evidence-based limitations, candidate comparison, selection, source notes and post-flight review.
 - Profile: a `ProfileSnapshot` DTO with `snapshotVersion`, `generatedAt`, `taxonomyVersion`, aggregate counts, a SHA-256 content signature and `revokedAt`. Preview and publish render/serialise the same object; published files are immutable, extra or private fields are rejected, and a revocation file makes the widget refuse the old link.
 - Settings: private backup, restore and workspace recovery.
@@ -40,16 +41,23 @@ CSV import is a two-step operation. `previewImport` detects `aerion-v2`, `aerion
 
 Collection insights are deterministic and denominator-bound. `data/taxonomy.json` is the single taxonomy dataset (version, scope, exclusions, variants, airlines); `npm run taxonomy:build` generates `src/taxonomy-data.mjs` and `npm run taxonomy:check` fails CI on drift. `src/discovery.mjs` derives completion per family and overall, airport gaps, firsts, the annual passport and rarity. `excluded` entities carry a user-visible reason; unknown flown codes are listed rather than hidden. Rarity below the configured minimum sample is `insufficient_sample`, never a "rare" claim. The same ledger and taxonomy produce byte-identical output.
 
+## Open data registry
+Every bundled dataset is described by a manifest in `data/sources/<id>.json`: source URL, licence and licence URL, attribution, granularity, anchor, semantics, latest availability, retrieval time, SHA-256, row count, parse-failure rate, last success, refresh cadence and redistribution. `npm run data:verify` validates the manifests and checks every checksum; `npm run data:check` also fails if `ATTRIBUTION.md` is stale, and `npm run data:attribution` regenerates it. `npm run data:report` prints age and a stale flag per source; `.github/workflows/data-freshness.yml` runs the same check weekly and fails on a stale dataset or a parse-failure rate above 5%.
+
+Airport updates go through `npm run airports -- /path/to/airports.csv`. The adapter keeps ICAO and municipality when present, reports added/removed/changed rows and coverage by type/country, and refuses a removal above 10% unless `--allow-large-removal` is passed. A removed code still referenced by the ledger is written to `data/airports.retired.json` and remains loadable by the service; `npm run airports:restore` merges it back after review. Re-running the same CSV is a no-op. Do not forward-fill missing fields or invent airport data.
+
+`GET /api/coverage` derives the same matrix the `#/coverage` page shows; it reads manifests at request time, so adding or deleting a dataset flips its cells without code changes. Each covered/unknown cell carries `datasetId`, `datasetVersion`, `contentSha256`, `updatedAt` and the manifest row count. The matrix is not a claim that a route, schedule or fare exists.
+
 Workspace export preserves research inputs, reports, evidence and ledger. Restore validates its basic structure in advance, creates a complete private recovery copy beside the DB, then replaces the workspace in a transaction. Imported queued/running tasks become cancelled and require manual retry.
 
 Recovery files contain personal information; protect the .aerion directory. Preserve a whole workspace backup rather than copying an active WAL database file.
 
 ## Verification
-- Node domain/storage/worker tests: 73 passing, including the reconciliation matrix, status semantics, private-export checks, adapter detection, explicit mapping, import dry-run/apply parity, forced save failure, duplicate ids, taxonomy arithmetic, excluded/unknown states, rarity boundaries, determinism, snapshot allow-list/signature/revocation and a 10k-row preview budget.
-- Python service tests: 11 passing, including revision conflicts, restart persistence, job cancellation/retry, lease recovery, evidence, flight-bound review and backup restore.
-- Build passes, `npm run schema:check` reports no schema drift and `npm run taxonomy:check` reports no taxonomy drift.
+- Node domain/storage/worker tests: 83 passing, including the reconciliation matrix, status semantics, private-export checks, adapter detection, explicit mapping, import dry-run/apply parity, forced save failure, duplicate ids, taxonomy arithmetic, excluded/unknown states, rarity boundaries, determinism, snapshot allow-list/signature/revocation, manifest validation/checksum failure, freshness, coverage cells, airport parser/diff/removal guard and a 10k-row preview budget.
+- Python service tests: 12 passing, including revision conflicts, restart persistence, job cancellation/retry, lease recovery, evidence, flight-bound review, backup restore and the manifest-derived coverage matrix.
+- Build passes, `npm run schema:check`, `npm run taxonomy:check`, `npm run data:check` and `npm run data:report` pass locally.
 - Browser smoke covers isolated demo, flight CRUD with status badges and cabin/seat, reload persistence, discovery, missions, preview-first CSV import with explicit mapping, report download, rollback, JSON restore, aggregate publish, widget rendering, revocation refusal, taxonomy version/completion, `insufficient_sample` and 375px responsive width.
-- Workspace smoke covers onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, authentication and mobile layout.
+- Workspace smoke covers onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, the coverage matrix, authentication and mobile layout.
 
 Both local browser smoke journeys pass. Remote CI for the latest commit must be checked independently.
 

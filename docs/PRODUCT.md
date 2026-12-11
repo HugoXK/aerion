@@ -16,8 +16,9 @@ Design reference: local read-only review of hugoxk.github.io css/portfolio.css (
 - profile.mjs / profile-schema.mjs: `ProfileSnapshot` builder, declarative allow-list, SHA-256 content signature, strict validator, publish freeze and revocation. `profile-schema.mjs` has no domain imports so the widget can validate without loading the ledger.
 - widget.mjs: reads a separately published aggregate file, validates before display, no private data access.
 - mission.mjs: offline rule-based execution over explicit backup, optional interval mode, exclusive lock, atomic replacement. Evidence is reproducible and bounded; goal evaluation is deterministic, not LLM inference.
+- scripts/data.mjs, scripts/airports.mjs, scripts/lib/*: source-manifest verifier, freshness/attribution generators, OurAirports diff and removal guard, and the manifest-derived coverage parser shared by the registry and the service.
 - scripts: package-free build and local server, airport snapshot transformation.
-- data: static polygons and versioned airport snapshot.
+- data: static polygons, versioned airport snapshot and per-source manifests.
 
 ## Agent lifecycle
 Goal category + threshold (or exact airport) -> read validated ledger -> compute unique counts -> compare threshold -> persist progress/evidence/status -> review. A later run can reopen a goal after edits/deletion. User-entered HTTPS evidence can be saved with pending/user-verified claims, never falsely marked automatically verified. No agent writes flight data, purchases anything, or speaks on behalf of a user.
@@ -30,6 +31,9 @@ CSV import never writes before showing a dry-run. The adapter registry recognize
 
 ## Collection semantics
 Completion is computed only against the stated denominator in `data/taxonomy.json`: in-service civil passenger variants and active scheduled passenger airlines. Every entity has one of four states. `flown` means the ledger records it; `missing` means it belongs to the denominator but is not recorded; `unknown` means a ledger code is outside the current taxonomy version; `excluded` means it is intentionally out of scope and always carries a reason. Excluded entities never appear as missing, and unknown codes are listed rather than dropped. The taxonomy version is visible in the catalogue, passport and exports. Rarity requires an explicit minimum sample; below it the result is `insufficient_sample`, never a global rarity claim.
+
+## Coverage semantics
+Coverage is a first-class, manifest-derived surface. Each bundled dataset declares its region and capabilities in `data/sources/<id>.json`; `GET /api/coverage` fills a region × {entities, observed, scheduled, price} matrix. A cell is exactly one of `covered` (a dataset backs it), `unknown` (the dataset exists but the capability is unconfirmed) or `not_covered` (no dataset). There is no silent fourth state and no inference from an unrelated dataset. Removing a manifest flips its cells to `not_covered` without code changes. The UI renders the same matrix as a table with an explicit legend, so `unknown` and `not_covered` are visibly different. The coverage surface never claims that a route, schedule or fare is available.
 
 ## Public snapshot
 The public profile is a DTO, not a view over the ledger. `SNAPSHOT_FIELDS` in `src/profile-schema.mjs` is the single allow-list: `snapshotVersion`, `kind`, `generatedAt`, `taxonomyVersion`, `aggregates`, `airlines`, `aircraft`, `revokedAt` and `signature`. Anything else is rejected. The signature is a synchronous SHA-256 content hash over the canonical allow-listed payload, so preview, publish and widget can verify the same bytes in Node and the browser. Publishing freezes the object; revoking stamps `revokedAt` and re-signs, and the widget refuses a revoked snapshot with a clear message. A shape change must bump `SNAPSHOT_VERSION`; old versions are rejected rather than coerced.

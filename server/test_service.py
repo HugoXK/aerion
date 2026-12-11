@@ -3,7 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY
+from service import Workspace, DomainError, EMPTY, build_coverage
 from schema_runtime import SchemaError, SCHEMA_VERSION
 
 class WorkspaceTests(unittest.TestCase):
@@ -99,6 +99,30 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(workspace.db.execute("SELECT MAX(version) FROM schema_version").fetchone()[0],SCHEMA_VERSION)
         finally:
             workspace.close()
+    def test_coverage_matrix_from_manifests(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def write(name, payload): (Path(directory) / name).write_text(json.dumps(payload))
+            write("a.json", {"id": "entities", "version": "1", "contentSha256": "a" * 64,
+                             "lastSuccessAt": "2026-12-10T00:00:00.000Z",
+                             "coverage": [{"region": "global", "capabilities": ["entities"]}]})
+            write("b.json", {"id": "routes", "version": "2", "contentSha256": "b" * 64,
+                             "lastSuccessAt": "2026-12-10T00:00:00.000Z",
+                             "coverage": [{"region": "asia", "capabilities": [
+                                 {"capability": "observed", "status": "covered"},
+                                 {"capability": "scheduled", "status": "unknown"}]},
+                                 {"region": "global", "capabilities": [
+                                 {"capability": "observed", "status": "unknown"}]}]})
+            full = build_coverage(directory, "2026-12-31T00:00:00.000Z")
+            self.assertEqual(full["capabilities"], ["entities", "observed", "scheduled", "price"])
+            asia = next(region for region in full["regions"] if region["region"] == "asia")
+            self.assertEqual(asia["cells"]["observed"]["status"], "covered")
+            self.assertEqual(asia["cells"]["scheduled"]["status"], "unknown")
+            self.assertEqual(asia["cells"]["price"], {"status": "not_covered"})
+            (Path(directory) / "a.json").unlink()
+            without = build_coverage(directory, "2026-12-31T00:00:00.000Z")
+            global_region = next(region for region in without["regions"] if region["region"] == "global")
+            self.assertEqual(global_region["cells"]["entities"], {"status": "not_covered"})
+
     def test_future_database_version_is_typed_error(self):
         path=Path(self.temp.name)/"future.db"
         self.legacy(path,SCHEMA_VERSION+1,EMPTY)

@@ -122,10 +122,16 @@ function renderJob(job){
  }
 }
 async function preview(){
- const {publicProfile}=await import('./core.mjs');
+ const {buildSnapshot}=await import('./profile.mjs');
+ const {snapshotView}=await import('./profile-schema.mjs');
  if(!window.aerionAirports)return;
- const p=publicProfile(state().flights,window.aerionAirports),box=$('profile-preview');box.replaceChildren(node('p','AVIATION PASSPORT','eyebrow'),node('h2','我是飞友'),node('p',p.summary.flights+' 次飞行 · '+p.summary.airports+' 座机场 · '+p.summary.aircraft+' 种机型'));
- box.append(node('p',p.airlines.map(x=>x[0]).join(' · ')||'尚无航司收藏'));
+ const dto=buildSnapshot(state().flights,window.aerionAirports),view=snapshotView(dto),box=$('profile-preview');
+ box.replaceChildren(node('p','AVIATION PASSPORT','eyebrow'),node('h2',view.heading));
+ const metrics=node('div',undefined,'metrics');
+ for(const item of view.summary){const d=node('div',undefined,'metric');d.append(node('span',item.label),node('strong',item.value.toLocaleString()));metrics.append(d)}
+ box.append(metrics);
+ for(const collection of view.collections){const cards=node('div',undefined,'cards');for(const row of collection.rows)cards.append(node('div',row.code+' · '+row.count,'collection'));if(!collection.rows.length)cards.append(node('p','尚无记录','muted'));box.append(node('p',collection.label,'eyebrow'),cards)}
+ box.append(node('p',view.footer,'muted'));
 }
 function init(){
  $('catalogue-search').oninput=catalogue;$('catalogue-kind').onchange=catalogue;

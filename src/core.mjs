@@ -116,16 +116,6 @@ export const catalogue = (f, k) => {
 // Only explicit planned or cancelled legs are excluded. Diverted still flew;
 // unknown is kept so v1 imports without a status remain visible.
 export const isFlown = f => f.status !== 'scheduled' && f.status !== 'cancelled';
-export function publicProfile(f, airports) {
-  const flown = f.filter(isFlown);
-  return {
-    version: 1,
-    kind: 'aerion-public',
-    summary: stats(flown, airports),
-    airlines: catalogue(flown, 'marketingCarrier'),
-    aircraft: catalogue(flown, 'aircraftActual'),
-  };
-}
 export const categories = ['airports', 'airlines', 'aircraft', 'flights', 'airport'];
 export function mission(input) {
   return normalizeMission(input, input?.airports);

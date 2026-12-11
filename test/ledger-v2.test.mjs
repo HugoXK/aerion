@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { applyUserEdit, blank, flight, mergeFlights, parseCSV, publicProfile, restore, stats, toCSV } from '../src/core.mjs';
+import { applyUserEdit, blank, flight, mergeFlights, parseCSV, restore, stats, toCSV } from '../src/core.mjs';
+import { buildSnapshot } from '../src/profile.mjs';
 import { auditEntry, flightKey, normalizeArchive } from '../src/schema.mjs';
 import { gaps, passport } from '../src/discovery.mjs';
 
@@ -122,7 +123,7 @@ test('CSV export and re-import preserves recorded public and private fields', ()
 test('private fields never reach the public profile', () => {
   const markers = ['PVT-REG', 'PVT-SEAT', 'PVT-NOTE'];
   const row = flight({ ...base, registration: markers[0], seat: markers[1], note: markers[2] }, airports);
-  const exported = JSON.stringify(publicProfile([row], airports));
+  const exported = JSON.stringify(buildSnapshot([row], airports, { now: '2026-01-01T00:00:00.000Z' }));
   for (const marker of markers) assert.ok(!exported.includes(marker), marker);
   for (const marker of ['PVG', 'SFO', 'MU1']) assert.ok(!exported.includes(marker), marker);
 });
@@ -134,7 +135,7 @@ test('planned and cancelled legs never count as flown', () => {
   const s = stats([flown, planned, cancelled], airports);
   assert.equal(s.flights, 1);
   assert.equal(s.airlines, 1);
-  assert.equal(publicProfile([flown, planned, cancelled], airports).summary.flights, 1);
+  assert.equal(buildSnapshot([flown, planned, cancelled], airports, { now: '2026-01-01T00:00:00.000Z' }).aggregates.flights, 1);
   assert.equal(passport([flown, planned, cancelled], airports).length, 1);
   const suggestions = gaps([flown, planned], airports, 'PVG', 20000, 1000);
   assert.ok(suggestions.some(row => row.code === 'HKG'), 'a planned leg must not mark an airport visited');

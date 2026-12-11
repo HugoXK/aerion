@@ -49,7 +49,8 @@ Terminology: `Done` = implemented and covered by a test in this repo; `Partial` 
 | Mission create / evaluate | Partial | `src/core.mjs:46-59`; deterministic counting only. No DSL, no revision, no constraint solver |
 | Persistent research job lifecycle | Partial | `server/service.py:163-263`: `queued/running/ready/selected/reviewed/failed/cancelled` with lease and retry. No checkpoint, fencing token, idempotency key, or outbox |
 | Evidence | Partial | `src/core.mjs:48-54` stores `claim` + https `url` + `status`. No `sourceKind`, `retrievedAt`, `hash`, `staleAfter`, `supersedes`, `conflictGroup` |
-| Public profile | Partial | `src/core.mjs:45` allow-list aggregate; `src/workspace.mjs:112-117`; `src/widget.mjs`. No snapshot version, revocation, or published snapshot DTO |
+| Public profile | Done (local scope) | `src/profile.mjs` builds the `ProfileSnapshot` DTO; `src/profile-schema.mjs` holds the declarative allow-list, SHA-256 content signature and strict validator; preview and publish consume the same DTO. Publish is frozen, revocation stamps `revokedAt`, and `src/widget.mjs` refuses revoked or tampered snapshots |
+| Widget | Done (local scope) | `src/widget.mjs` validates the DTO before rendering; `scripts/smoke.mjs` covers publish, revoked rejection and the five aggregate metrics |
 | Agent output protocol | Missing | No typed `AgentResult`; the UI renders `result.steps[]` strings (`server/service.py:248-255`) |
 | Open data ingestion | Missing | No ingest script; `grep -rilE "wikidata|t100|bts|ingest"` returns nothing |
 | Coverage / capability matrix | Missing | Coverage is implicit in the candidate filter `server/service.py:240` |
@@ -68,7 +69,7 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 1. **Optimistic concurrency**: a stale `revision` is rejected with `409` (`server/service.py:92-93`; `test/storage.test.mjs`, `scripts/smoke.mjs:41`).
 2. **Snapshot ring + recovery file**: the last 20 states are retained and a full recovery copy is written before restore (`server/service.py:94-95,140-143`).
 3. **No silent data loss on restore**: an imported `queued/running` job is downgraded to `cancelled` and must be retried explicitly (`server/service.py:150-151`).
-4. **Public export is an allow-list, not redaction**: `publicProfile` only emits aggregate counts (`src/core.mjs:45`); `scripts/smoke.mjs:24` asserts a private marker never appears in the export.
+4. **Public export is an allow-list, not redaction**: `buildSnapshot` copies only the fields declared in `SNAPSHOT_FIELDS` (`src/profile-schema.mjs`); `test/profile.test.mjs` fuzzes private markers and `scripts/smoke.mjs` asserts they never appear in `profile.json` or the widget. Extra fields, tampering, old versions and revoked snapshots are rejected.
 5. **Honesty notices**: schedule, equipment, price are always `unknown` (`server/service.py:245,254`); the UI repeats this (`src/index.html:9,16`).
 6. **Demo isolation**: demo data never touches the user's ledger (`scripts/smoke.mjs:15-17`).
 7. **CSV injection defence**: leading `= + @ -` is neutralised (`src/core.mjs:31`).
@@ -76,6 +77,7 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 9. **Planned legs are not flown**: `scheduled` and `cancelled` rows stay in the ledger but are excluded from statistics, discovery gaps, passport and the public profile; their map routes are dashed (`src/core.mjs`, `src/discovery.mjs`; `test/ledger-v2.test.mjs`).
 10. **Imports are preview-first and single-save**: nothing writes until `applyImport`; a failed save leaves the previous archive byte-identical, and rollback restores the prior snapshot (`src/import.mjs`, `src/app.mjs`; `test/import.test.mjs`, `scripts/smoke.mjs`).
 11. **Taxonomy completion is denominator-bound**: counts come from `data/taxonomy.json`, excluded entities carry a reason and never appear as missing, unknown flown codes are listed, and rarity below the minimum sample is `insufficient_sample` (`src/taxonomy.mjs`, `src/discovery.mjs`; `test/discovery.test.mjs`).
+12. **Public snapshots are allow-listed, signed and revocable**: only `SNAPSHOT_FIELDS` are serialised; the signature is a SHA-256 content hash; preview and publish use the same DTO; revoked, tampered, old-version and extra-field payloads are refused by the widget (`src/profile.mjs`, `src/profile-schema.mjs`, `src/widget.mjs`; `test/profile.test.mjs`, `scripts/smoke.mjs`).
 
 ## 4. Structural risks
 
@@ -96,7 +98,7 @@ These are real, tested guarantees. Any refactor must keep them and prove it with
 ```sh
 git rev-parse HEAD                       # 403cebe4512132a45f08235f28b95dce0179ab69
 wc -l src/*.mjs server/*.py
-npm test                                 # 66 JS tests
+npm test                                 # 73 JS tests
 npm run test:service                     # 11 Python tests
 npm run schema:check                     # generated validator drift gate
 npm run taxonomy:check                   # generated taxonomy drift gate

@@ -1,5 +1,34 @@
-const el=(tag,t,cls)=>{const e=document.createElement(tag);e.textContent=t;if(cls)e.className=cls;return e};
-try{const res=await fetch('profile.json',{cache:'no-cache'});if(!res.ok)throw Error('未发布公开档案');const p=await res.json();if(p.kind!=='aerion-public'||p.version!==1)throw Error('格式不支持');
-for(const [k,label] of Object.entries({flights:'飞行',airports:'机场',airlines:'航司',aircraft:'机型',km:'估算 KM'})){const n=p.summary?.[k];if(!Number.isSafeInteger(n)||n<0)throw Error('格式无效');const d=el('div','','metric');d.append(el('span',label),el('strong',n.toLocaleString()));document.getElementById('summary').append(d)}
-for(const [k,label] of [['airlines','航司'],['aircraft','机型']]){const rows=p[k];if(!Array.isArray(rows)||rows.some(x=>!Array.isArray(x)||typeof x[0]!=='string'||!Number.isSafeInteger(x[1])||x[1]<1))throw Error('图鉴格式无效');const d=el('div','','cards');for(const [code,n] of rows){d.append(el('div',code+' · '+n,'collection'))}document.getElementById('collections').append(el('h3',label),d)}document.getElementById('message').textContent='公开聚合统计 · Aerion';
-}catch(e){document.getElementById('summary').replaceChildren();document.getElementById('collections').replaceChildren();document.getElementById('message').textContent=e.message}
+import { snapshotView, validateSnapshot } from './profile-schema.mjs';
+
+const el = (tag, text, cls) => {
+  const node = document.createElement(tag);
+  node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+};
+const summary = document.getElementById('summary');
+const collections = document.getElementById('collections');
+const message = document.getElementById('message');
+
+try {
+  const response = await fetch('profile.json', { cache: 'no-cache' });
+  if (!response.ok) throw new Error('未发布公开档案');
+  const dto = validateSnapshot(await response.json());
+  const view = snapshotView(dto);
+  for (const item of view.summary) {
+    const card = el('div', '', 'metric');
+    card.append(el('span', item.label), el('strong', item.value.toLocaleString()));
+    summary.append(card);
+  }
+  for (const collection of view.collections) {
+    const cards = el('div', '', 'cards');
+    for (const row of collection.rows) cards.append(el('div', `${row.code} · ${row.count}`, 'collection'));
+    collections.append(el('h3', collection.label), cards);
+  }
+  message.textContent = '公开聚合统计 · Aerion';
+} catch (error) {
+  summary.replaceChildren();
+  collections.replaceChildren();
+  message.textContent = error.code === 'revoked_snapshot' ? error.message : `公开档案不可用：${error.message}`;
+  message.dataset.error = error.code || 'invalid_snapshot';
+}

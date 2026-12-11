@@ -11,21 +11,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HugoXK/aerion/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/badge/CI-passing-brightgreen"></a>
-  <a href="https://github.com/HugoXK/aerion/pull/5"><img alt="PR #5" src="https://img.shields.io/badge/PR-%235%20in%20review-2f6f5e"></a>
+  <a href="https://github.com/HugoXK/aerion/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/HugoXK/aerion/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A518-339933?logo=node.js&logoColor=white">
   <img alt="Python" src="https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?logo=python&logoColor=white">
-  <img alt="Status" src="https://img.shields.io/badge/status-v0.9%20preview-orange">
+  <img alt="Status" src="https://img.shields.io/badge/status-v1.0%20foundation-2f6f5e">
 </p>
 
 <p align="center"><a href="README.md">English</a> | 中文</p>
 
 ---
 
-> **状态：** `v0.9.0` 基础版本，私有预览，正在 [PR #5](https://github.com/HugoXK/aerion/pull/5) 中评审。
-> 飞行记录、地图册、收藏、持久化研究工作台和公开档案已经实现，PR 最新提交的 CI 为绿色。
-> 实时班表、票价、实际执飞机型、托管账号体系和 v1.0 加固**尚未包含**。
-> 这不是 v1.0 发布。可运行的代码目前在 `codex/v0.9-foundation` 分支，PR 合并后进入 `main`。
+> **状态：** v1.0 基础版本已在 `main`（PR-01…PR-10 已合入，最新 CI 为绿色）。
+> 飞行记录、地图册、收藏、持久化研究工作台、签名公开档案和开放数据覆盖矩阵已经实现。
+> 实时班表、票价、实际执飞机型和托管账号体系**尚未包含**；PR-11…PR-17 正在进行。
+> 这不是 v1.0 正式发布。
 
 Aerion 是写给航空爱好者的本地优先飞行日志。别人收藏邮票，我们收藏机场。每记录一段航程，它就加入地图、收藏夹和研究队列；每一个还没抵达的机场，也因此有了成为计划的位置。
 
@@ -241,7 +240,7 @@ Aerion 是**单用户 localhost 服务**。不要把 API 暴露在公网地址�
 
 ## 参与贡献
 
-Aerion 目前是私有预览。较大的改动请先开 issue，写清问题、范围和验收标准。改动应小、可验证：
+Aerion 目前是公开预览。较大的改动请先开 issue，写清问题、范围和验收标准。改动应小、可验证：
 
 - 领域不变量需要回归测试。
 - 没有来源片段和通过的检查，不得把结论标成 `verified`。
@@ -251,7 +250,7 @@ Aerion 目前是私有预览。较大的改动请先开 issue，写清问题、�
 
 ## 许可证
 
-Aerion 目前是私有项目。在添加 `LICENSE` 文件之前，不授予再分发许可。
+本仓库已公开，但在添加 `LICENSE` 文件之前，不授予再分发许可。
 
 ## 作者
 

@@ -11,21 +11,20 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/HugoXK/aerion/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/badge/CI-passing-brightgreen"></a>
-  <a href="https://github.com/HugoXK/aerion/pull/5"><img alt="PR #5" src="https://img.shields.io/badge/PR-%235%20in%20review-2f6f5e"></a>
+  <a href="https://github.com/HugoXK/aerion/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/HugoXK/aerion/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A518-339933?logo=node.js&logoColor=white">
   <img alt="Python" src="https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?logo=python&logoColor=white">
-  <img alt="Status" src="https://img.shields.io/badge/status-v0.9%20preview-orange">
+  <img alt="Status" src="https://img.shields.io/badge/status-v1.0%20foundation-2f6f5e">
 </p>
 
 <p align="center">English | <a href="README.zh.md">中文</a></p>
 
 ---
 
-> **Status:** `v0.9.0` foundation, private preview, reviewed in [PR #5](https://github.com/HugoXK/aerion/pull/5).
-> The flight ledger, atlas, catalogue, persistent research workspace and public profile are implemented; CI is green at the PR tip.
-> Live schedules, fares, operating-aircraft data, a hosted account system and v1.0 hardening are **not** included.
-> This is not a v1.0 release. The runnable tree currently lives on `codex/v0.9-foundation`; `main` receives it when the PR merges.
+> **Status:** v1.0 foundation on `main` (PR-01…PR-10 merged, CI green at the tip).
+> The flight ledger, atlas, catalogue, persistent research workspace, signed public profile and open-data coverage matrix are implemented.
+> Live schedules, fares, operating-aircraft data and a hosted account system are **not** included; PR-11…PR-17 are in progress.
+> This is not a v1.0 release.
 
 Aerion is a local-first logbook for people who collect airports the way others collect stamps. Every flight you record joins a map, a collection and a research queue; every airport you have not reached yet gets a place to become a plan.
 
@@ -241,7 +240,7 @@ The roadmap is a sequence of gates, not a promise of dates. A stage ships only w
 
 ## Contributing
 
-Aerion is a private preview. Before a large change, open an issue with the problem, the scope and the acceptance criteria. Keep changes small and evidence-based:
+Aerion is a public preview. Before a large change, open an issue with the problem, the scope and the acceptance criteria. Keep changes small and evidence-based:
 
 - Add a regression check for a domain invariant.
 - Never mark a claim `verified` without a source span and a passing check.
@@ -251,7 +250,7 @@ Aerion is a private preview. Before a large change, open an issue with the probl
 
 ## License
 
-Aerion is currently a private project. No license is granted for redistribution until a `LICENSE` file is added.
+This repository is public, but no license is granted for redistribution until a `LICENSE` file is added.
 
 ## Author
 

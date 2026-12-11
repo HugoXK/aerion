@@ -4,7 +4,7 @@
 `npm ci --ignore-scripts && npm test && npm run build && npm start`. Open localhost:4173. The included server is for local verification, not hardened internet hosting.
 
 ## Independent static production
-Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. Keep private repository private. GitHub Pages availability from a private repo depends on plan and site visibility; do not assume it is free or private. No hosting deployment is claimed. Do not publish user private backups.
+Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. The source repository is public; never publish a workspace backup or `.private.json` file. GitHub Pages can serve `dist/` from a public repository; a private repository would need a paid plan. No hosting deployment is claimed.
 
 ## I am an aviation enthusiast on hugoxk.github.io
 1. In Aerion choose **发布公开 profile.json**. The downloaded snapshot contains only aggregate counts, airline/aircraft code counts, the taxonomy version, a generation time and a content signature; no date, route, flight number, seat, registration or note.

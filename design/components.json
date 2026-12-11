@@ -1,0 +1,278 @@
+{
+  "version": "1.0.0",
+  "note": "Component contract. The gallery renders every entry in default, loading, empty and error states. Props are descriptive contracts, not a framework API.",
+  "components": [
+    {
+      "id": "brand",
+      "name": "Brand",
+      "props": "label, href, caption?",
+      "variants": ["sidebar", "standalone"],
+      "a11y": "Link has a visible name; the mark is decorative text, not an image without alt.",
+      "empty": "Aerion"
+    },
+    {
+      "id": "sidebar-nav",
+      "name": "Sidebar navigation",
+      "props": "items[{href, label, current}], collapsed?",
+      "variants": ["expanded", "mobile-row"],
+      "a11y": "nav landmark; aria-current=\"page\" on the active item; order follows the page list; each target is at least 24px tall.",
+      "empty": "暂无可用页面"
+    },
+    {
+      "id": "page-header",
+      "name": "Page header",
+      "props": "eyebrow, title, actions",
+      "variants": ["default", "with-actions"],
+      "a11y": "One h1 per page; actions are labelled buttons or links.",
+      "empty": "未命名页面"
+    },
+    {
+      "id": "button-primary",
+      "name": "Primary button",
+      "props": "label, type, disabled, busy",
+      "variants": ["default", "busy", "disabled"],
+      "a11y": "Native button; busy sets aria-busy and keeps the accessible name; disabled is not used for loading.",
+      "empty": "保存"
+    },
+    {
+      "id": "button-secondary",
+      "name": "Secondary button",
+      "props": "label, type, disabled",
+      "variants": ["default", "disabled"],
+      "a11y": "Same contract as the primary button with a quieter surface; never the only action in a destructive flow.",
+      "empty": "取消"
+    },
+    {
+      "id": "badge",
+      "name": "Badge",
+      "props": "label, tone?",
+      "variants": ["neutral", "accent"],
+      "a11y": "Text carries the meaning; colour is supplementary. Not used as an interactive control.",
+      "empty": "无标签"
+    },
+    {
+      "id": "eyebrow",
+      "name": "Eyebrow label",
+      "props": "text",
+      "variants": ["default"],
+      "a11y": "Short uppercase-style label; it is not a heading and must not replace the section heading.",
+      "empty": "未分类"
+    },
+    {
+      "id": "metric",
+      "name": "Metric tile",
+      "props": "label, value, unit?",
+      "variants": ["default", "large"],
+      "a11y": "Label is read before value; the value uses tabular numerals and exposes its unit in text.",
+      "empty": "暂无统计"
+    },
+    {
+      "id": "panel",
+      "name": "Panel",
+      "props": "heading, body, footer?",
+      "variants": ["default", "flat"],
+      "a11y": "Uses a real heading; a panel is not a landmark by itself.",
+      "empty": "暂无内容"
+    },
+    {
+      "id": "hero-card",
+      "name": "Hero card",
+      "props": "eyebrow, title, body, actions",
+      "variants": ["default"],
+      "a11y": "Heading level follows the page; gradient never carries information; text contrast is checked in both themes.",
+      "empty": "开始记录你的第一段飞行"
+    },
+    {
+      "id": "onboarding-step",
+      "name": "Onboarding step",
+      "props": "index, title, body, href",
+      "variants": ["default", "complete"],
+      "a11y": "Ordered content; the step number is text, not an image; the link name describes the destination.",
+      "empty": "暂无下一步"
+    },
+    {
+      "id": "filters",
+      "name": "Filter bar",
+      "props": "fields[], value, onChange",
+      "variants": ["inline", "stacked"],
+      "a11y": "Every control has a visible label; groups wrap without hiding controls; the reset action is explicit.",
+      "empty": "无可用筛选项"
+    },
+    {
+      "id": "text-input",
+      "name": "Text input",
+      "props": "label, name, value, required, error",
+      "variants": ["default", "required", "error"],
+      "a11y": "Label is associated; errors use aria-describedby; placeholder is never the only label.",
+      "empty": "未填写"
+    },
+    {
+      "id": "select",
+      "name": "Select",
+      "props": "label, name, options[], value",
+      "variants": ["default", "disabled"],
+      "a11y": "Native select; label is associated; disabled options are not the only signal of unavailable data.",
+      "empty": "无可选项"
+    },
+    {
+      "id": "textarea",
+      "name": "Textarea",
+      "props": "label, name, rows, value",
+      "variants": ["default", "overflow"],
+      "a11y": "Label is associated; long content wraps; focus ring is visible.",
+      "empty": "未填写"
+    },
+    {
+      "id": "checkbox",
+      "name": "Checkbox",
+      "props": "label, checked, disabled",
+      "variants": ["checked", "unchecked", "disabled"],
+      "a11y": "Native checkbox with a wrapping label; the checked state is not conveyed by colour alone.",
+      "empty": "未选择"
+    },
+    {
+      "id": "status-flown",
+      "name": "Status · flown",
+      "props": "status",
+      "variants": ["badge", "inline"],
+      "a11y": "The label says 已飞; solid border is a second cue; the colour pair passes 4.5:1 in both themes.",
+      "empty": "无状态"
+    },
+    {
+      "id": "status-scheduled",
+      "name": "Status · scheduled",
+      "props": "status",
+      "variants": ["badge", "inline"],
+      "a11y": "The label says 计划; dashed border and the schedule label are the non-colour cues.",
+      "empty": "无状态"
+    },
+    {
+      "id": "status-cancelled",
+      "name": "Status · cancelled",
+      "props": "status",
+      "variants": ["badge", "inline"],
+      "a11y": "The label says 取消; the text is never replaced by a red dot.",
+      "empty": "无状态"
+    },
+    {
+      "id": "status-diverted",
+      "name": "Status · diverted",
+      "props": "status",
+      "variants": ["badge", "inline"],
+      "a11y": "The label says 备降; colour is supplementary and remains legible in greyscale.",
+      "empty": "无状态"
+    },
+    {
+      "id": "status-unknown",
+      "name": "Status · unknown",
+      "props": "status",
+      "variants": ["badge", "inline"],
+      "a11y": "The label says 待确认; dotted border marks the missing evidence rather than inventing a result.",
+      "empty": "无状态"
+    },
+    {
+      "id": "record-row",
+      "name": "Flight record row",
+      "props": "flight, onEdit, onDelete",
+      "variants": ["default", "private-fields"],
+      "a11y": "Route and date are read in order; edit and delete have distinct names; delete asks for confirmation.",
+      "empty": "暂无飞行记录"
+    },
+    {
+      "id": "mission-card",
+      "name": "Mission card",
+      "props": "mission, onRun, onCancel",
+      "variants": ["active", "ready", "failed"],
+      "a11y": "Progress uses native progress with a text value; status is text; evidence sections use details/summary.",
+      "empty": "暂无任务"
+    },
+    {
+      "id": "progress",
+      "name": "Progress",
+      "props": "value, max, label",
+      "variants": ["determinate", "complete"],
+      "a11y": "Native progress with a visible label; the numeric value is also written in text.",
+      "empty": "未开始"
+    },
+    {
+      "id": "entity-card",
+      "name": "Entity card",
+      "props": "name, code, href, state",
+      "variants": ["flown", "missing", "unknown", "excluded"],
+      "a11y": "State is written as text, not colour alone; the card links to a detail page with a descriptive name.",
+      "empty": "未收录"
+    },
+    {
+      "id": "collection-tile",
+      "name": "Collection tile",
+      "props": "count, label, detail",
+      "variants": ["default"],
+      "a11y": "Count and label are in one reading order; the detail is supplementary text.",
+      "empty": "0"
+    },
+    {
+      "id": "table",
+      "name": "Data table",
+      "props": "caption, columns[], rows[]",
+      "variants": ["default", "scroll"],
+      "a11y": "Caption states the purpose; header cells use scope=\"col\"; the scroll container is keyboard reachable.",
+      "empty": "暂无数据"
+    },
+    {
+      "id": "coverage-cell",
+      "name": "Coverage cell",
+      "props": "status, datasetId?, version?, count?",
+      "variants": ["covered", "unknown", "not_covered"],
+      "a11y": "The status is written in Chinese and English; dataset provenance is secondary text; no cell implies live availability.",
+      "empty": "不覆盖"
+    },
+    {
+      "id": "evidence-item",
+      "name": "Evidence item",
+      "props": "claim, url, state",
+      "variants": ["user-verified", "pending"],
+      "a11y": "Claim is text; the URL is a real link with a readable name; state is not colour-only.",
+      "empty": "暂无证据"
+    },
+    {
+      "id": "empty-state",
+      "name": "Empty state",
+      "props": "message, action?",
+      "variants": ["default", "action"],
+      "a11y": "Explains what is missing and what to do next; it is not announced as an error.",
+      "empty": "暂无内容"
+    },
+    {
+      "id": "import-panel",
+      "name": "Import panel",
+      "props": "detected, mapping, counts, onApply",
+      "variants": ["preview", "applied", "rolled-back"],
+      "a11y": "Counts are text; details/summary exposes the mapping; apply is disabled until a preview exists.",
+      "empty": "尚未选择文件"
+    },
+    {
+      "id": "map-legend",
+      "name": "Map legend",
+      "props": "layers[]",
+      "variants": ["full", "compact"],
+      "a11y": "Each layer has a line pattern and a text label; the legend is repeated next to the map, not colour-only.",
+      "empty": "无图层"
+    },
+    {
+      "id": "pagination",
+      "name": "Pagination",
+      "props": "page, pages, total, onPage",
+      "variants": ["default", "single-page"],
+      "a11y": "Buttons have names; the current page and total are text; it is not a live region on every render.",
+      "empty": "0 条"
+    },
+    {
+      "id": "footer",
+      "name": "Footer",
+      "props": "text, links[]",
+      "variants": ["default"],
+      "a11y": "Low-emphasis text still passes contrast; no critical action lives only in the footer.",
+      "empty": "AERION"
+    }
+  ]
+}

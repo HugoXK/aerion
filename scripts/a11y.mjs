@@ -1,0 +1,219 @@
+import { readFile } from 'node:fs/promises';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+const tokens = JSON.parse(await readFile('design/tokens.json', 'utf8'));
+const PORT = process.env.A11Y_PORT || '4199';
+const url = `http://127.0.0.1:${PORT}/`;
+const PAGES = [
+  ['overview', ''],
+  ['atlas', '#/atlas'],
+  ['ledger', '#/ledger'],
+  ['collections', '#/collections'],
+  ['coverage', '#/coverage'],
+  ['gallery', 'gallery.html']
+];
+const VIEWPORTS = [390, 768, 1024, 1440];
+const THEMES = ['light', 'dark'];
+
+function flatten(paths, source) {
+  const out = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value && typeof value === 'object') {
+      for (const [inner, raw] of Object.entries(value)) out[`${paths}.${key}.${inner}`] = raw;
+    } else {
+      out[`${paths}.${key}`] = value;
+    }
+  }
+  return out;
+}
+
+function resolved(theme) {
+  const base = {
+    ...flatten('color', tokens.color),
+    ...flatten('status', tokens.status),
+    ...flatten('map', tokens.map),
+    ...flatten('viz', tokens.viz)
+  };
+  if (theme === 'light') return base;
+  return {
+    ...base,
+    ...flatten('color', tokens.colorDark),
+    ...flatten('status', tokens.statusDark),
+    ...flatten('map', tokens.mapDark),
+    ...flatten('viz', tokens.vizDark)
+  };
+}
+
+function hex(value) {
+  const text = String(value).trim();
+  if (/^#[0-9a-f]{6}$/i.test(text)) return text;
+  if (/^#[0-9a-f]{3}$/i.test(text)) return `#${text[1]}${text[1]}${text[2]}${text[2]}${text[3]}${text[3]}`;
+  throw new Error(`contrast check expects a hex token, got ${value}`);
+}
+
+function luminance(value) {
+  const [r, g, b] = hex(value).slice(1).match(/../g).map(part => parseInt(part, 16) / 255);
+  const channel = raw => raw <= 0.03928 ? raw / 12.92 : ((raw + 0.055) / 1.055) ** 2.4;
+  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
+}
+
+function ratio(a, b) {
+  const x = luminance(a), y = luminance(b);
+  return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+const violations = [];
+function fail(scope, message) {
+  violations.push(`${scope}: ${message}`);
+}
+
+for (const theme of THEMES) {
+  const values = resolved(theme);
+  for (const [foreground, background] of tokens.contrast.text) {
+    const value = ratio(values[foreground], values[background]);
+    if (value < 4.5) fail(`contrast/${theme}`, `${foreground} on ${background} is ${value.toFixed(2)}:1 (needs 4.5)`);
+  }
+  for (const [foreground, background] of tokens.contrast.graphics) {
+    const value = ratio(values[foreground], values[background]);
+    if (value < 3) fail(`contrast/${theme}`, `${foreground} on ${background} is ${value.toFixed(2)}:1 (needs 3 for graphics)`);
+  }
+}
+
+const server = spawn(process.execPath, ['scripts/serve.mjs'], {
+  env: { ...process.env, PORT },
+  stdio: 'ignore'
+});
+let browser;
+try {
+  for (let i = 0; i < 40; i++) {
+    try { if ((await fetch(url)).ok) break; } catch {}
+    await delay(100);
+  }
+  browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
+  for (const width of VIEWPORTS) {
+    const context = await browser.newContext({ viewport: { width, height: 900 } });
+    const page = await context.newPage();
+    for (const theme of THEMES) {
+      await page.emulateMedia({ colorScheme: theme });
+      for (const [name, suffix] of PAGES) {
+        const scope = `${name}@${width}/${theme}`;
+        await page.goto(url + suffix, { waitUntil: 'load' });
+        const ready = {
+          overview: '#metrics .metric',
+          atlas: '#atlas',
+          ledger: '#ledger',
+          collections: '#collection-summary',
+          coverage: '#coverage',
+          gallery: '#gallery-count'
+        };
+        await page.locator(ready[name]).first().waitFor({ state: 'visible' });
+        if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
+        await page.waitForTimeout(60);
+        const result = await page.evaluate(() => {
+          const issues = [];
+          const visible = node => {
+            if (!node || !node.getBoundingClientRect) return false;
+            const style = getComputedStyle(node);
+            const rect = node.getBoundingClientRect();
+            return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+          };
+          const name = node => (node.getAttribute('aria-label') || node.getAttribute('title') || node.textContent || '').trim();
+          const report = (rule, detail) => issues.push(`${rule}: ${detail}`);
+
+          if (!document.documentElement.lang) report('html-lang', 'document has no lang');
+          if (!document.querySelector('main')) report('landmark', 'no main landmark');
+
+          const headings = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(visible);
+          const h1 = headings.filter(node => node.tagName === 'H1');
+          if (h1.length !== 1) report('heading-one', `expected one visible h1, found ${h1.length}`);
+          let previous = 0;
+          for (const node of headings) {
+            const level = Number(node.tagName[1]);
+            if (previous && level > previous + 1) report('heading-order', `${node.tagName} follows H${previous}: ${node.textContent.trim().slice(0, 40)}`);
+            previous = level;
+          }
+
+          const seen = new Map();
+          for (const node of document.querySelectorAll('[id]')) {
+            if (!node.id) continue;
+            if (seen.has(node.id)) report('duplicate-id', `${node.id} on <${node.tagName.toLowerCase()}> and <${seen.get(node.id).tagName.toLowerCase()}>`);
+            else seen.set(node.id, node);
+          }
+
+          for (const node of document.querySelectorAll('[aria-labelledby],[aria-describedby],[aria-controls]')) {
+            for (const attribute of ['aria-labelledby', 'aria-describedby', 'aria-controls']) {
+              for (const id of (node.getAttribute(attribute) || '').split(/\s+/).filter(Boolean)) {
+                if (!document.getElementById(id)) report('aria-reference', `${attribute}="${id}" does not resolve`);
+              }
+            }
+          }
+
+          for (const node of document.querySelectorAll('input,select,textarea')) {
+            if (node.type === 'hidden') continue;
+            if (!visible(node)) continue;
+            const labelled = node.labels?.length || node.getAttribute('aria-label') || node.getAttribute('aria-labelledby') || node.getAttribute('title');
+            if (!labelled) report('form-label', '<' + node.tagName.toLowerCase() + ' name="' + (node.name || '') + '"> has no label');
+          }
+
+          for (const node of document.querySelectorAll('button,[role=button],a[href],summary')) {
+            if (!visible(node)) continue;
+            if (!name(node)) report('control-name', `<${node.tagName.toLowerCase()}> has no accessible name`);
+          }
+
+          for (const node of document.querySelectorAll('img')) {
+            if (!node.hasAttribute('alt')) report('image-alt', node.getAttribute('src') || 'image without alt');
+          }
+
+          for (const node of document.querySelectorAll('[role=img]')) {
+            if (!node.getAttribute('aria-label') && !node.getAttribute('aria-labelledby')) report('image-role-name', 'role="img" without a name');
+          }
+
+          for (const node of document.querySelectorAll('button,select,textarea,summary,input:not([type=checkbox]):not([type=radio])')) {
+            if (!visible(node) || node.disabled) continue;
+            const rect = node.getBoundingClientRect();
+            if (rect.width < 24 || rect.height < 24) report('target-size', `<${node.tagName.toLowerCase()}> is ${Math.round(rect.width)}×${Math.round(rect.height)}`);
+          }
+          for (const node of document.querySelectorAll('input[type=checkbox],input[type=radio]')) {
+            if (!visible(node)) continue;
+            const target = node.closest('label') || node.labels?.[0] || node;
+            const rect = target.getBoundingClientRect();
+            if (rect.width < 24 || rect.height < 24) report('target-size', `checkbox target is ${Math.round(rect.width)}×${Math.round(rect.height)}`);
+          }
+          return issues;
+        });
+        for (const issue of result) fail(scope, issue);
+
+        const tabs = width >= 768 ? 40 : 24;
+        for (let i = 0; i < tabs; i++) {
+          await page.keyboard.press('Tab');
+          const focus = await page.evaluate(() => {
+            const node = document.activeElement;
+            if (!node || node === document.body || node.closest('svg')) return null;
+            const style = getComputedStyle(node);
+            return {
+              tag: node.tagName.toLowerCase(),
+              name: (node.getAttribute('aria-label') || node.textContent || '').trim().slice(0, 40),
+              outline: parseFloat(style.outlineWidth) || 0,
+              shadow: style.boxShadow && style.boxShadow !== 'none'
+            };
+          });
+          if (focus && focus.outline < 2 && !focus.shadow) fail(scope, `focus/${focus.tag}: ${focus.name || 'unnamed'} has no visible focus ring`);
+        }
+      }
+    }
+    await context.close();
+  }
+} finally {
+  await browser?.close();
+  server.kill();
+}
+
+if (violations.length) {
+  console.error(`a11y: FAIL (${violations.length})`);
+  for (const violation of violations.slice(0, 80)) console.error(`  - ${violation}`);
+  if (violations.length > 80) console.error(`  … ${violations.length - 80} more`);
+  process.exit(1);
+}
+console.log(`a11y: PASS (${PAGES.length} pages × ${VIEWPORTS.length} viewports × ${THEMES.length} themes, token contrast and keyboard focus)`);

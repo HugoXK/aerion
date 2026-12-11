@@ -1,0 +1,305 @@
+const $ = id => document.getElementById(id);
+const el = (tag, text, cls) => {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (cls) node.className = cls;
+  return node;
+};
+const link = (text, href, cls) => {
+  const node = el('a', text, cls);
+  node.href = href;
+  return node;
+};
+const button = (text, cls = 'secondary') => {
+  const node = el('button', text, cls);
+  node.type = 'button';
+  return node;
+};
+
+const status = (id, label) => el('span', label, `status status-${id}`);
+const field = (label, control) => {
+  const wrapper = el('label', label);
+  wrapper.append(control);
+  return wrapper;
+};
+const select = options => {
+  const node = el('select');
+  for (const [value, text] of options) {
+    const option = el('option', text);
+    option.value = value;
+    node.append(option);
+  }
+  return node;
+};
+
+export const RENDERERS = {
+  brand: () => {
+    const node = el('a', '✳ AERION ', 'brand');
+    node.href = '#/overview';
+    node.append(el('small', 'STUDIO'));
+    return node;
+  },
+  'sidebar-nav': () => {
+    const nav = el('nav', undefined, 'workspace-nav');
+    nav.setAttribute('aria-label', '演示导航');
+    for (const [label, current] of [['◈ 飞行桌面', false], ['◎ 航空地图', true], ['↗ 飞行档案', false]]) {
+      const a = link(label, '#/gallery');
+      if (current) a.setAttribute('aria-current', 'page');
+      nav.append(a);
+    }
+    return nav;
+  },
+  'page-header': () => {
+    const node = el('div', undefined, 'section-head');
+    const copy = el('div');
+    copy.append(el('p', '02 / LOGBOOK', 'eyebrow'), el('h3', '飞行档案'));
+    node.append(copy, button('＋ 记录飞行', 'button'));
+    return node;
+  },
+  'button-primary': () => button('保存飞行', ''),
+  'button-secondary': () => button('取消'),
+  badge: () => el('span', '大圆估算', 'badge'),
+  eyebrow: () => el('p', '01 / ATLAS', 'eyebrow'),
+  metric: () => {
+    const node = el('div', undefined, 'metric');
+    node.append(el('span', '飞行次数'), el('strong', '128'));
+    return node;
+  },
+  panel: () => {
+    const node = el('div', undefined, 'panel');
+    node.append(el('h3', '面板标题'), el('p', '面板承载一段独立内容，标题使用真实标题元素。', 'muted'));
+    return node;
+  },
+  'hero-card': () => {
+    const node = el('div', undefined, 'hero-card');
+    node.append(el('p', 'NEXT ACTION', 'eyebrow'), el('h3', '记录下一次飞行'), el('p', '从最近的一段航程开始，或导入已有档案。'), button('记录飞行', ''));
+    return node;
+  },
+  'onboarding-step': () => {
+    const node = el('div', undefined, 'journey-step');
+    node.append(el('span', '1', 'step-mark'), el('h3', '建立档案'), el('p', '先记录一段真实飞行。', 'muted'), link('前往档案 →', '#/ledger'));
+    return node;
+  },
+  filters: () => {
+    const node = el('div', undefined, 'filters');
+    node.append(field('年份', select([['', '全部'], ['2025', '2025']])), field('航司', select([['', '全部'], ['MU', 'MU']])), field('视角', select([['world', '世界'], ['asia', '东亚']])));
+    return node;
+  },
+  'text-input': () => field('出发机场', Object.assign(el('input'), { placeholder: 'PVG', maxLength: 3 })),
+  select: () => field('状态', select([['flown', '已飞'], ['scheduled', '计划']])),
+  textarea: () => field('私人备注', Object.assign(el('textarea'), { rows: 2, placeholder: '仅保存在本地' })),
+  checkbox: () => {
+    const label = el('label');
+    const input = el('input');
+    input.type = 'checkbox';
+    input.checked = true;
+    label.append(input, el('span', '已飞（实线）'));
+    return label;
+  },
+  'status-flown': () => status('flown', '已飞'),
+  'status-scheduled': () => status('scheduled', '计划'),
+  'status-cancelled': () => status('cancelled', '取消'),
+  'status-diverted': () => status('diverted', '备降'),
+  'status-unknown': () => status('unknown', '待确认'),
+  'record-row': () => {
+    const node = el('div', undefined, 'record');
+    const copy = el('div');
+    copy.append(el('strong', 'PVG → SFO'), el('br'), el('small', '2025-01-01 · '), status('flown', '已飞'), el('small', ' · MU589 · B789'));
+    const tools = el('div');
+    tools.append(button('编辑'), button('删除'));
+    node.append(copy, tools);
+    return node;
+  },
+  'mission-card': () => {
+    const node = el('div', undefined, 'mission');
+    const copy = el('div');
+    copy.append(el('strong', '去过 30 座机场'), el('p', '已达成 12 / 30', 'muted'));
+    const progress = el('progress');
+    progress.value = 12;
+    progress.max = 30;
+    copy.append(progress, el('small', '上次运行 2026-12-10', 'muted'));
+    node.append(copy, button('运行'));
+    return node;
+  },
+  progress: () => {
+    const label = el('label', '任务进度 2 / 4');
+    const progress = el('progress');
+    progress.value = 2;
+    progress.max = 4;
+    label.append(progress);
+    return label;
+  },
+  'entity-card': () => {
+    const node = el('div', undefined, 'entity-card');
+    node.append(link('Boeing 787-9', '#/detail/aircraft/B789'), el('small', '已飞 · 3 次'), el('p', '宽体双通道，远程航线常见。', 'muted'));
+    return node;
+  },
+  'collection-tile': () => {
+    const node = el('div', undefined, 'collection');
+    node.append(el('b', '12'), el('span', '航空公司'), el('small', '27 家在役', 'muted'));
+    return node;
+  },
+  table: () => {
+    const scroll = el('div', undefined, 'table-scroll');
+    const table = el('table');
+    table.append(el('caption', '当前筛选下的航线'));
+    const head = el('tr');
+    for (const text of ['航线', '状态', '次数']) {
+      const th = el('th', text);
+      th.scope = 'col';
+      head.append(th);
+    }
+    const thead = el('thead');
+    thead.append(head);
+    const body = el('tbody');
+    for (const [route, state, label, count] of [['PVG → SFO', 'flown', '已飞', '3'], ['PVG → HND', 'scheduled', '计划', '1']]) {
+      const row = el('tr');
+      row.append(el('td', route), el('td'), el('td', count));
+      row.children[1].append(status(state, label));
+      body.append(row);
+    }
+    table.append(thead, body);
+    scroll.append(table);
+    return scroll;
+  },
+  'coverage-cell': () => {
+    const cell = el('td');
+    cell.dataset.status = 'covered';
+    cell.append(el('strong', '可用 · covered'), el('small', 'ourairports · 2026.12.10 · 9,054 行'));
+    return cell;
+  },
+  'evidence-item': () => {
+    const node = el('div', undefined, 'evidence-item');
+    node.append(el('strong', '航空公司公告'), el('p', '来源为用户提供，尚未自动核验。'), link('查看来源 ↗', 'https://example.org/'));
+    return node;
+  },
+  'empty-state': () => {
+    const node = el('div', undefined, 'empty-state');
+    node.append(el('p', '还没有飞行记录。添加一段航程，或载入示例。'), button('记录飞行', ''));
+    return node;
+  },
+  'import-panel': () => {
+    const node = el('div', undefined, 'import-panel');
+    node.append(el('h3', '导入预览'), el('p', '检测到 aerion-v2 · 共 1 行', 'muted'));
+    const details = el('details');
+    details.append(el('summary', '调整列映射'), el('p', '日期 → Day · 出发 → Departure', 'muted'));
+    node.append(details, button('应用导入', ''), button('取消'));
+    return node;
+  },
+  'map-legend': () => {
+    const legend = el('fieldset', undefined, 'layers');
+    legend.append(el('legend', '图层：线型与标签同时表达状态'));
+    for (const text of ['已飞（实线）', '计划（虚线）', '取消 / 历史（点线）']) {
+      const label = el('label');
+      const input = el('input');
+      input.type = 'checkbox';
+      input.checked = true;
+      label.append(input, el('span', text));
+      legend.append(label);
+    }
+    return legend;
+  },
+  pagination: () => {
+    const node = el('div', undefined, 'tools');
+    node.append(button('上一页'), el('span', '1 / 3 页 · 42 条'), button('下一页'));
+    return node;
+  },
+  footer: () => el('footer', 'AERION / 私人航空档案 · 无实时航班监控')
+};
+
+export const COMPONENT_IDS = Object.freeze(Object.keys(RENDERERS));
+
+function skeleton() {
+  const node = el('span', undefined, 'skeleton');
+  node.setAttribute('aria-hidden', 'true');
+  return node;
+}
+
+function stateView(component, state) {
+  const sample = RENDERERS[component.id]();
+  if (state === 'loading') {
+    const holder = el('div', undefined, 'is-loading');
+    holder.setAttribute('aria-busy', 'true');
+    holder.append(skeleton(), sample);
+    return holder;
+  }
+  if (state === 'empty') {
+    const node = el('p', component.empty || '暂无内容', 'empty-state');
+    return node;
+  }
+  if (state === 'error') {
+    const holder = el('div', undefined, 'state-error');
+    holder.setAttribute('role', 'alert');
+    holder.append(el('strong', '加载失败'), el('p', '失败不会被当成空数据；请重试。'), button('重试'));
+    return holder;
+  }
+  return sample;
+}
+
+function componentCard(component) {
+  const card = el('article', undefined, 'gallery-card');
+  card.id = `component-${component.id}`;
+  card.dataset.component = component.id;
+  const head = el('header');
+  head.append(el('p', 'COMPONENT', 'eyebrow'), el('h2', component.name), el('code', component.id));
+  const contract = el('dl', undefined, 'contract');
+  for (const [term, value] of [['Props', component.props], ['Variants', component.variants.join(' · ')], ['A11y', component.a11y]]) {
+    contract.append(el('dt', term), el('dd', value));
+  }
+  const grid = el('div', undefined, 'gallery-states');
+  for (const [state, label] of [['default', '默认'], ['loading', '加载'], ['empty', '空'], ['error', '错误']]) {
+    const cell = el('div', undefined, 'gallery-state');
+    const preview = el('div', undefined, 'state-preview');
+    preview.dataset.state = state;
+    preview.append(stateView(component, state));
+    cell.append(el('p', label, 'state-label'), preview);
+    grid.append(cell);
+  }
+  card.append(head, contract, grid);
+  return card;
+}
+
+function tokenSwatches(tokens) {
+  const root = $('token-swatches');
+  const groups = [
+    ['界面色', tokens.color, tokens.colorDark],
+    ['状态色', Object.fromEntries(Object.entries(tokens.status).map(([state, def]) => [`status-${state}`, def.fg])), Object.fromEntries(Object.entries(tokens.statusDark).map(([state, def]) => [`status-${state}`, def.fg]))],
+    ['地图色', tokens.map, tokens.mapDark],
+    ['数据可视化', tokens.viz, tokens.vizDark]
+  ];
+  for (const [title, light, dark] of groups) {
+    const section = el('section', undefined, 'token-group');
+    section.append(el('h3', title));
+    const row = el('div', undefined, 'swatches');
+    for (const [name, value] of Object.entries(light)) {
+      const swatch = el('div', undefined, 'swatch');
+      const chip = el('span', undefined, 'swatch-chip');
+      chip.style.background = value;
+      chip.style.color = dark[name] || value;
+      swatch.append(chip, el('code', name), el('small', value));
+      row.append(swatch);
+    }
+    section.append(row);
+    root.append(section);
+  }
+}
+
+async function init() {
+  const [tokens, contract] = await Promise.all([
+    fetch('design/tokens.json').then(response => response.json()),
+    fetch('design/components.json').then(response => response.json())
+  ]);
+  tokenSwatches(tokens);
+  const grid = $('gallery-grid');
+  grid.replaceChildren(...contract.components.map(componentCard));
+  $('gallery-count').textContent = `${contract.components.length} 个组件 · ${tokens.version} · 每个组件渲染默认、加载、空和错误四种状态。`;
+  const missing = contract.components.filter(component => !RENDERERS[component.id]);
+  if (missing.length) throw new Error(`Gallery is missing renderers for: ${missing.map(item => item.id).join(', ')}`);
+}
+
+if (typeof document !== 'undefined') {
+  init().catch(error => {
+    const status = $('gallery-count');
+    if (status) status.textContent = `画廊加载失败：${error.message}`;
+  });
+}

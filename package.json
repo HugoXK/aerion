@@ -3,6 +3,7 @@
   "version": "0.9.0",
   "private": true,
   "type": "module",
+  "description": "A logbook with a horizon. A local-first aviation atlas for enthusiasts.",
   "scripts": {
     "build": "node scripts/build.mjs",
     "tokens:build": "node scripts/build-tokens.mjs",

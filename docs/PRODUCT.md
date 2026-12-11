@@ -1,10 +1,16 @@
 # Position and architecture
 
+## Brand
+
+**AERION · 飞行图鉴** — *A logbook with a horizon.* / *一本有地平线的飞行日志。*
+
+The voice is quiet, precise and a little literary. Short declarative sentences; concrete detail — airport codes, counts, dates — instead of adjectives. State the limit in the same breath as the capability. Aerion is a personal record, not a travel agency: it collects, remembers and asks; it does not sell, predict or book.
+
 ## Product thesis
 
 Airline-trip tools (Flighty, 飞常准, 航旅纵横) chiefly solve travel operations: departure and arrival, disruptions and trip convenience. Aerion is not attempting to compete on live tracking without a licensed reliable feed. It serves aviation enthusiasts after and between journeys: build a durable, user-owned history, visualize the world flown, collect aircraft and airlines, surface evidence-driven goals, and publish an intentionally small personal identity card. Repeat value comes from the personal data and missions, not proprietary flight status.
 
-Design reference: local read-only review of hugoxk.github.io css/portfolio.css (off-white #f6f6f2, pine #24564b, serif headings, thin borders, 1160px content width and restrained data visualizations), plus published homepage. No changes to homepage or copy of personal travel data.
+Visual direction: the homepage palette and typography (off-white `#f6f6f2`, pine `#24564b`, serif headings, thin borders, a 1160px content width and restrained data visualisation). The reference was read locally; no homepage files or personal travel data were copied.
 
 ## Modules
 - core.mjs: pure validation facade over `schema.mjs`, canonical schema v2, CSV parsing, identity-aware reconciliation (`mergeFlights`), distance, antimeridian projection segments, statistics, mission evaluation, public-data allow-list.

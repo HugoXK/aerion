@@ -63,7 +63,19 @@ function compare(actual, expected) {
   const differences = [];
   const keys = new Set([...Object.keys(actual), ...Object.keys(expected)]);
   for (const key of [...keys].sort()) {
-    if (JSON.stringify(actual[key]) !== JSON.stringify(expected[key])) differences.push(key);
+    const before = expected[key];
+    const after = actual[key];
+    if (JSON.stringify(after) === JSON.stringify(before)) continue;
+    if (before && after && typeof before === 'object' && typeof after === 'object') {
+      const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])]
+        .filter(property => JSON.stringify(before[property]) !== JSON.stringify(after[property]));
+      const sample = changed.slice(0, 4)
+        .map(property => `${property}: ${JSON.stringify(before[property])} -> ${JSON.stringify(after[property])}`);
+      if (changed.length > sample.length) sample.push(`+${changed.length - sample.length} properties`);
+      differences.push(`${key} (${sample.join('; ')})`);
+    } else {
+      differences.push(`${key}: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
+    }
   }
   return differences;
 }

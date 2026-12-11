@@ -13,6 +13,7 @@ Design reference: local read-only review of hugoxk.github.io css/portfolio.css (
 - import.mjs: adapter registry (`aerion-v2`, `aerion-v1`, `openflights`, `generic-profile`), alias/Chinese header resolution, explicit mapping, dry-run planning, apply and downloadable import reports.
 - taxonomy.mjs / taxonomy-data.mjs: versioned aircraft and airline dataset (`data/taxonomy.json`), entity lookups and the four-state resolver; generated file checked by `npm run taxonomy:check`.
 - discovery.mjs: deterministic completion, family rollup, gap, first, passport and rarity functions, each stamped with `taxonomyVersion` and an explicit denominator.
+- profile.mjs / profile-schema.mjs: `ProfileSnapshot` builder, declarative allow-list, SHA-256 content signature, strict validator, publish freeze and revocation. `profile-schema.mjs` has no domain imports so the widget can validate without loading the ledger.
 - widget.mjs: reads a separately published aggregate file, validates before display, no private data access.
 - mission.mjs: offline rule-based execution over explicit backup, optional interval mode, exclusive lock, atomic replacement. Evidence is reproducible and bounded; goal evaluation is deterministic, not LLM inference.
 - scripts: package-free build and local server, airport snapshot transformation.
@@ -29,6 +30,9 @@ CSV import never writes before showing a dry-run. The adapter registry recognize
 
 ## Collection semantics
 Completion is computed only against the stated denominator in `data/taxonomy.json`: in-service civil passenger variants and active scheduled passenger airlines. Every entity has one of four states. `flown` means the ledger records it; `missing` means it belongs to the denominator but is not recorded; `unknown` means a ledger code is outside the current taxonomy version; `excluded` means it is intentionally out of scope and always carries a reason. Excluded entities never appear as missing, and unknown codes are listed rather than dropped. The taxonomy version is visible in the catalogue, passport and exports. Rarity requires an explicit minimum sample; below it the result is `insufficient_sample`, never a global rarity claim.
+
+## Public snapshot
+The public profile is a DTO, not a view over the ledger. `SNAPSHOT_FIELDS` in `src/profile-schema.mjs` is the single allow-list: `snapshotVersion`, `kind`, `generatedAt`, `taxonomyVersion`, `aggregates`, `airlines`, `aircraft`, `revokedAt` and `signature`. Anything else is rejected. The signature is a synchronous SHA-256 content hash over the canonical allow-listed payload, so preview, publish and widget can verify the same bytes in Node and the browser. Publishing freezes the object; revoking stamps `revokedAt` and re-signs, and the widget refuses a revoked snapshot with a clear message. A shape change must bump `SNAPSHOT_VERSION`; old versions are rejected rather than coerced.
 
 ## Privacy model
 Local-first, no telemetry and no runtime call to paid API. Storage write failures reported; malformed persisted snapshots remain untouched. JSON restore is replacement and requires confirmation. Public export is a separate whitelist, not redaction of raw ledger. No user data is bundled; demo is expressly fictional.

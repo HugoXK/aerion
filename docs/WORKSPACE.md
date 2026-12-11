@@ -19,7 +19,7 @@ The static-only build remains available via npm start; it provides flight archiv
 - Ledger: validated flight CRUD, status (`flown` / `scheduled` / `cancelled` / `diverted` / `unknown`), marketing vs operating carrier, planned vs actual aircraft, optional cabin and seat, CSV/JSON exchange and pagination. CSV import is preview-first: detect the adapter, adjust column mapping, inspect added/updated/duplicate/invalid counts, then apply once. A downloadable report cites the source SHA-256 and a five-row sample; one click rolls back to the pre-import snapshot. Planned and cancelled legs never count as flown in statistics, gaps, passport or the public profile; their map routes are dashed.
 - Catalogue: searchable airports, airlines and aircraft; entity details and personal history. Aircraft and airline views show completion against a versioned denominator, the four states (`flown` / `missing` / `unknown` / `excluded`), exclusion reasons, and unknown codes from older ledgers.
 - Research: a persistent brief, queued execution, evidence-based limitations, candidate comparison, selection, source notes and post-flight review.
-- Profile: aggregate preview and portable public output.
+- Profile: a `ProfileSnapshot` DTO with `snapshotVersion`, `generatedAt`, `taxonomyVersion`, aggregate counts, a SHA-256 content signature and `revokedAt`. Preview and publish render/serialise the same object; published files are immutable, extra or private fields are rejected, and a revocation file makes the widget refuse the old link.
 - Settings: private backup, restore and workspace recovery.
 
 ## Research semantics
@@ -45,10 +45,10 @@ Workspace export preserves research inputs, reports, evidence and ledger. Restor
 Recovery files contain personal information; protect the .aerion directory. Preserve a whole workspace backup rather than copying an active WAL database file.
 
 ## Verification
-- Node domain/storage/worker tests: 66 passing, including the reconciliation matrix, status semantics, private-export checks, adapter detection, explicit mapping, import dry-run/apply parity, forced save failure, duplicate ids, taxonomy arithmetic, excluded/unknown states, rarity boundaries, determinism and a 10k-row preview budget.
+- Node domain/storage/worker tests: 73 passing, including the reconciliation matrix, status semantics, private-export checks, adapter detection, explicit mapping, import dry-run/apply parity, forced save failure, duplicate ids, taxonomy arithmetic, excluded/unknown states, rarity boundaries, determinism, snapshot allow-list/signature/revocation and a 10k-row preview budget.
 - Python service tests: 11 passing, including revision conflicts, restart persistence, job cancellation/retry, lease recovery, evidence, flight-bound review and backup restore.
 - Build passes, `npm run schema:check` reports no schema drift and `npm run taxonomy:check` reports no taxonomy drift.
-- Browser smoke covers isolated demo, flight CRUD with status badges and cabin/seat, reload persistence, discovery, missions, preview-first CSV import with explicit mapping, report download, rollback, JSON restore, aggregate export, widget, taxonomy version/completion, `insufficient_sample` and 375px responsive width.
+- Browser smoke covers isolated demo, flight CRUD with status badges and cabin/seat, reload persistence, discovery, missions, preview-first CSV import with explicit mapping, report download, rollback, JSON restore, aggregate publish, widget rendering, revocation refusal, taxonomy version/completion, `insufficient_sample` and 375px responsive width.
 - Workspace smoke covers onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, authentication and mobile layout.
 
 Both local browser smoke journeys pass. Remote CI for the latest commit must be checked independently.

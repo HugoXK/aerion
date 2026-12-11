@@ -148,7 +148,7 @@ Each adapter produces the same envelope so the pipeline and the UI never branch 
 | ODbL 1.0 (OpenFlights, adsb.lol) | **Isolate.** Store in a separate database file. Do **not** ship ODbL-derived rows inside the public profile snapshot. If ever exposed publicly, publish the derived database under ODbL with attribution |
 | Unclear / no licence | **Do not ingest.** Record in `docs/DATA_FEASIBILITY.md` as blocked |
 
-`publicProfile` must be built from CC0/public-domain/own-data aggregates only. This is an architectural boundary, not a documentation note.
+`buildSnapshot` must be built from CC0/public-domain/own-data aggregates only. This is an architectural boundary, not a documentation note.
 
 ## 8. Feasibility verdicts
 

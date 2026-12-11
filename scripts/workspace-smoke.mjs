@@ -44,6 +44,10 @@ try{
  const current=await (await fetch('http://127.0.0.1:4198/api/state',{headers:{Authorization:'Bearer '+token}})).json();
  assert.equal(current.state.flights.length,0);
  await page.goto('http://127.0.0.1:4198/#/overview');
+ await page.goto('http://127.0.0.1:4198/#/profile');
+ await page.locator('#profile-preview .metric').first().waitFor();
+ assert.equal(await page.locator('#profile-preview .metric').count(),5);
+ assert.match(await page.locator('#profile-preview').innerText(),/分类版本/);
  if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW,fullPage:true});
  await page.setViewportSize({width:375,height:800});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);

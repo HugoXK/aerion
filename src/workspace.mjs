@@ -147,6 +147,17 @@ function renderObservationMetrics(outcome,groupBy){
  const range=series.length?'数据集 '+series.length+' 个月的载运率区间 '+percent(Math.min(...series.map(item=>item.loadFactor)))+' – '+percent(Math.max(...series.map(item=>item.loadFactor)))+'。':'';
  note.textContent='基于筛选后的 '+numberText(totals.observations)+' 条观测：载运率 = 旅客 / 座位；每班座位 = 座位 / 执行班次；份额 = 该组执行班次 / 筛选总班次。'+truncation+range+'指标是历史报告值，不是预订量、票价或当前班表。';
 }
+function renderObservationCoverage(outcome){
+ const el=$('observation-coverage');
+ if(outcome?.error){el.textContent='跨月覆盖暂不可用：'+outcome.error;return}
+ const data=outcome?.value;
+ if(!data){el.textContent='跨月覆盖：未设置筛选，当前可选全部 '+numberText((observationMonths||[]).length)+' 个观测月份。';return}
+ const covered=data.coveredMonths||[],missing=data.missingMonths||[];
+ if(!covered.length){el.textContent='跨月覆盖：当前筛选在 '+numberText(data.totalMonths)+' 个观测月份中没有匹配行。';return}
+ const range=data.earliestMonth===data.latestMonth?data.earliestMonth:data.earliestMonth+' 至 '+data.latestMonth;
+ const gaps=missing.length?'缺失 '+missing.length+' 个月：'+missing.join('、')+'。':'覆盖全部 '+data.totalMonths+' 个月。';
+ el.textContent='跨月覆盖：该组合出现在 '+data.totalMonths+' 个月中的 '+covered.length+' 个月（'+range+'）。'+gaps+'缺失月份表示数据集没有匹配行，不代表航线未运营。'+(data.passengerFilter?.enabled?'已按客运资格过滤。':'');
+}
 async function loadObservations(){
  const status=$('observation-status'),summary=$('observation-summary'),body=$('observation-body'),note=$('observation-note'),source=$('observation-source'),picker=$('observation-month');
  if(!status)return;
@@ -173,12 +184,16 @@ async function loadObservations(){
   status.textContent='正在读取 '+month+' 的观测数据…';
   const groupBy=$('observation-group').value||'carrier';
   const metricParams=new URLSearchParams(params);metricParams.set('groupBy',groupBy);metricParams.set('limit','10');
-  const [data,metricOutcome]=await Promise.all([
+  const coverageParams=new URLSearchParams(params);coverageParams.delete('month');coverageParams.delete('limit');
+  const hasFilter=$('observation-carrier').value.trim()||$('observation-origin').value.trim()||$('observation-destination').value.trim()||$('observation-variant').value.trim()||$('observation-class').value||$('observation-passenger').checked;
+  const [data,metricOutcome,coverageOutcome]=await Promise.all([
    api('observations?'+params.toString()),
    api('observations/metrics?'+metricParams.toString()).then(value=>({value})).catch(error=>({error:error.message})),
+   hasFilter?api('observations/coverage?'+coverageParams.toString()).then(value=>({value})).catch(error=>({error:error.message})):Promise.resolve({value:null}),
   ]);
   if(epoch!==observationEpoch)return;
   renderObservationMetrics(metricOutcome,groupBy);
+  renderObservationCoverage(coverageOutcome);
   const totals=data.totals||{};
   const eligibility=totals.eligibility||{};
   const metric=(label,value)=>{const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',String(value)));return d};
@@ -216,7 +231,7 @@ async function loadObservations(){
   status.textContent='观测月份 '+month+' · '+numberText(totals.carriers)+' 家承运人 · '+numberText(totals.routes)+' 条航段 · 其中 '+numberText(totals.unknown)+' 条机型未识别';
  }catch(error){
   if(epoch!==observationEpoch)return;
-  summary.replaceChildren();body.replaceChildren(observationRow('观测数据不可用。'));$('observation-metrics-body').replaceChildren(observationMetricsRow('观测数据不可用。'));$('observation-metrics-note').textContent='';note.textContent='';source.textContent='';status.textContent='观测数据不可用：'+error.message;
+  summary.replaceChildren();body.replaceChildren(observationRow('观测数据不可用。'));$('observation-metrics-body').replaceChildren(observationMetricsRow('观测数据不可用。'));$('observation-metrics-note').textContent='';$('observation-coverage').textContent='';note.textContent='';source.textContent='';status.textContent='观测数据不可用：'+error.message;
  }finally{if(epoch===observationEpoch)body.setAttribute('aria-busy','false')}
 }
 function overview(){

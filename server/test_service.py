@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary, build_observation_metrics, build_observations, build_observations_months
+from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary, build_observation_coverage, build_observation_metrics, build_observations, build_observations_months
 from schema_runtime import SchemaError, SCHEMA_VERSION
 from mission import MissionError, compile_mission
 
@@ -399,6 +399,50 @@ class WorkspaceTests(unittest.TestCase):
             build_observation_metrics("2026-99")
         self.assertEqual(error.exception.status,400)
         self.assertEqual(build_observation_metrics(latest,limit=999)["limit"],50)
+
+    def test_observation_coverage_index_reconciles_and_names_gaps(self):
+        months=build_observations_months()
+        all_months=[item["month"] for item in months["months"]]
+        coverage=build_observation_coverage()
+        self.assertEqual(coverage["coveredMonths"],all_months)
+        self.assertEqual(coverage["missingMonths"],[])
+        self.assertEqual(coverage["totalMonths"],len(all_months))
+        self.assertEqual(coverage["earliestMonth"],all_months[0])
+        self.assertEqual(coverage["latestMonth"],all_months[-1])
+        self.assertEqual(sum(item["candidates"] for item in coverage["months"]),months["totals"]["rows"])
+        absent=build_observation_coverage(origin="ZZZ")
+        self.assertEqual(absent["coveredMonths"],[])
+        self.assertEqual(absent["missingMonths"],all_months)
+        self.assertIsNone(absent["earliestMonth"])
+        self.assertIsNone(absent["latestMonth"])
+
+    def test_observation_coverage_reconciles_with_the_month_query(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        sample=build_observations(latest,limit=1)["rows"][0]
+        coverage=build_observation_coverage(carrier=sample["carrier"],origin=sample["origin"],destination=sample["destination"])
+        self.assertIn(latest,coverage["coveredMonths"])
+        entry=next(item for item in coverage["months"] if item["month"]==latest)
+        rows=build_observations(latest,carrier=sample["carrier"],origin=sample["origin"],destination=sample["destination"])
+        self.assertEqual(entry["candidates"],rows["totals"]["candidates"])
+        self.assertEqual(entry["observations"],rows["totals"]["observations"])
+        self.assertEqual(entry["departuresPerformed"],rows["totals"]["departuresPerformed"])
+        self.assertEqual(entry["seats"],rows["totals"]["seats"])
+        self.assertEqual(entry["passengers"],rows["totals"]["passengers"])
+        passenger=build_observation_coverage(carrier=sample["carrier"],origin=sample["origin"],destination=sample["destination"],passenger=True)
+        passenger_entry=next(item for item in passenger["months"] if item["month"]==latest)
+        filtered=build_observations(latest,carrier=sample["carrier"],origin=sample["origin"],destination=sample["destination"],passenger=True)
+        self.assertEqual(passenger_entry["observations"],filtered["totals"]["observations"])
+        self.assertEqual(passenger_entry["excluded"],filtered["totals"]["excluded"])
+        self.assertEqual(passenger["passengerFilter"]["excluded"],sum(item["excluded"] for item in passenger["months"]))
+
+    def test_observation_coverage_validates_filters(self):
+        for parameter,value in (("carrier","A"),("origin","ANCX"),("destination","1"),("service_class","X"),("variant","A-1")):
+            with self.assertRaises(DomainError) as error:
+                build_observation_coverage(**{parameter:value})
+            self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_observation_coverage(passenger="maybe")
+        self.assertEqual(error.exception.status,400)
 
     def test_observation_month_is_required_and_must_be_covered(self):
         with self.assertRaises(DomainError) as error: build_observations("")

@@ -112,6 +112,7 @@ try{
  assert.equal(await page.locator('#coverage-table tbody td').count(),coverageRows*4);
  assert.ok(await page.locator('#coverage-table td[data-status=covered]').count()>=1);
  assert.ok(await page.locator('#coverage-table td[data-status=not_covered]').count()>=1);
+ await page.waitForFunction(()=>document.getElementById('coverage-status').textContent.includes('数据集'));
  assert.match(await page.locator('#coverage-status').innerText(),/数据集/);
  await page.locator('#observation-table tbody tr').first().waitFor();
  assert.equal(await page.getByRole('heading',{name:'观测航班 · 国际航段'}).count(),1);
@@ -132,6 +133,7 @@ try{
  await page.waitForFunction(()=>document.getElementById('observation-metrics-key').textContent==='机型');
  assert.match(await page.locator('#observation-metrics-key').innerText(),/机型/);
  assert.ok(await page.locator('#observation-metrics-body tr').count()>=1);
+ assert.match(await page.locator('#observation-coverage').innerText(),/未设置筛选/);
  assert.match(await page.locator('#observation-source').innerText(),/Bureau of Transportation Statistics/);
  const observationResponse=fragment=>page.waitForResponse(response=>response.url().includes('/api/observations?')&&response.url().includes(fragment));
  await page.locator('#observation-variant').fill('UNKNOWN');
@@ -148,9 +150,12 @@ try{
  assert.match(await page.locator('#observation-note').innerText(),/已排除/);
  await page.locator('#observation-passenger').uncheck();
  await page.locator('#observation-carrier').fill('02Q');
- await Promise.all([observationResponse('carrier=02Q'),page.locator('#observation-apply').click()]);
+ const coverageResponse=page.waitForResponse(r=>r.url().includes('/api/observations/coverage?')&&r.url().includes('carrier=02Q'));
+ await Promise.all([observationResponse('carrier=02Q'),coverageResponse,page.locator('#observation-apply').click()]);
  assert.ok(await page.locator('#observation-table tbody tr').count()>=1);
  assert.match(await page.locator('#observation-status').innerText(),/1 家承运人/);
+ await page.locator('#observation-coverage').getByText(/跨月覆盖/).waitFor();
+ assert.match(await page.locator('#observation-coverage').innerText(),/不代表航线未运营/);
  await page.locator('#observation-carrier').fill('ZZZ');
  await Promise.all([observationResponse('carrier=ZZZ'),page.locator('#observation-apply').click()]);
  await page.locator('#observation-body').getByText('没有观测航段').waitFor();

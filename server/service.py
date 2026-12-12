@@ -16,6 +16,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 from schema_runtime import SCHEMA_VERSION, SchemaError, normalize_archive
+from agent_result import AgentResultError, build_agent_result
 from mission import (
     MissionError,
     annotate_claims,
@@ -830,6 +831,12 @@ class Workspace:
                 candidate["constraints"]=constraint_checks(mission,candidate)
                 candidate["verdict"]=candidate_verdict(mission,candidate["constraints"])
                 candidate["claims"]=annotate_claims(build_claims(mission,candidate,evidence["dataset"],generated),evidence["dataset"],generated)
+                seen=candidate.get("observed") or {}
+                candidate["selectable"]=candidate["verdict"]["verdict"]=="eligible"
+                candidate["evidenceBadge"]=(
+                    {"status":"target_observed","label":"目标机型/航司历史观测"} if seen.get("targetSegments")
+                    else {"status":"route_observed","label":"航段历史观测"} if seen.get("segments")
+                    else {"status":"not_covered","label":"未覆盖"})
             candidates.sort(key=lambda x:(0 if (x.get("verdict") or {}).get("verdict")=="eligible"
                                           else 1 if (x.get("verdict") or {}).get("verdict")=="needs_verification"
                                           else 2,
@@ -868,13 +875,24 @@ class Workspace:
                 next_steps.insert(0,"当前出发地不在 BTS 观测覆盖内；亚洲航段需要另行核验官方来源")
             if plan["status"]!="planned":
                 next_steps.insert(0,"研究计划未完全覆盖："+("；".join(plan["reasons"]) or plan["status"]))
-            result={"version":3,"generated":generated,"candidates":top,
+            status="ready"
+            if plan["status"]=="no_covered_path":
+                status="no_covered_path"
+            elif plan["status"]=="budget_exhausted":
+                status="budget_exhausted"
+            brief={"title":row["title"],"origins":list(origins),"maxKm":maximum,
+                   "targetVariant":variant,"targetAirline":airline,"cabin":cabin,
+                   "notes":req.get("notes", "")}
+            agent=build_agent_result(mission,row["id"],status,brief,top,claims,plan,coverage,
+                                     steps,AIRPORTS,mission.get("unresolvedEntities") or [],unknown,observed)
+            result={"version":4,"generated":generated,"candidates":top,
                     "targets":{"variant":variant,"airline":airline,"cabin":cabin},
                     "mission":{"missionId":mission["missionId"],"revision":mission["revision"],
                                "kind":mission["goal"]["kind"],
                                "completion":mission["goal"]["completion"],
                                "entityIds":mission["goal"]["entityIds"],
                                "unresolvedEntities":mission.get("unresolvedEntities",[])},
+                    "agentResult":agent,
                     "plan":plan,
                     "policy":policy,
                     "coverage":coverage,
@@ -884,11 +902,6 @@ class Workspace:
                     "source":meta,"requestHash":hashlib.sha256(row["request"].encode()).hexdigest(),
                     "unknown":unknown,
                     "next":next_steps}
-            status="ready"
-            if plan["status"]=="no_covered_path":
-                status="no_covered_path"
-            elif plan["status"]=="budget_exhausted":
-                status="budget_exhausted"
             with self.lock:
                 self.db.execute("UPDATE research SET status=?,result=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
                                 (status,json.dumps(result),now(),row["id"],lease))

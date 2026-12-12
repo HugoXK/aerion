@@ -88,6 +88,29 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn("source_verified",verdicts)
         self.assertNotIn("inferred",verdicts)
         self.assertTrue(all("verification" in claim for claim in result["claims"]))
+    def test_agent_result_is_the_render_contract(self):
+        from agent_result import AgentResultError, validate_agent_result
+        job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
+                             "targetVariant":"B78X","targetAirline":"BA"})
+        self.ws.tick();job=self.ws.get(job["id"])
+        agent=job["result"]["agentResult"]
+        self.assertIs(validate_agent_result(agent),agent)
+        self.assertEqual(agent["missionId"],job["result"]["mission"]["missionId"])
+        self.assertEqual(agent["runId"],job["id"])
+        self.assertEqual(agent["executionStatus"]["state"],job["status"])
+        self.assertEqual(agent["mapLayers"][0]["id"],"research-candidates")
+        self.assertTrue(agent["mapLayers"][0]["points"])
+        self.assertTrue(all(point["semantics"]=="inferred" for point in agent["mapLayers"][0]["points"]))
+        for candidate in agent["candidates"]:
+            self.assertEqual(candidate["selectable"],candidate["verdict"]["verdict"]=="eligible")
+            if candidate["verdict"]["verdict"]!="eligible":
+                self.assertFalse(candidate["selectable"])
+        self.assertTrue(all(check["candidateCode"] for check in agent["constraintChecks"]))
+        self.assertTrue(agent["unresolvedQuestions"])
+        broken=json.loads(json.dumps(agent));broken["candidates"][0]["selectable"]=not broken["candidates"][0]["selectable"]
+        with self.assertRaises(AgentResultError):
+            validate_agent_result(broken)
+
     def test_candidate_ranking_prefers_target_evidence(self):
         job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
                              "targetVariant":"B78X","targetAirline":"BA"})

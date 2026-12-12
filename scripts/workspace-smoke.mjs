@@ -115,11 +115,23 @@ try{
  assert.match(await page.locator('#coverage-status').innerText(),/数据集/);
  await page.locator('#observation-table tbody tr').first().waitFor();
  assert.equal(await page.getByRole('heading',{name:'观测航班 · 国际航段'}).count(),1);
- assert.equal(await page.locator('#observation-table tbody td').count(),(await page.locator('#observation-table tbody tr').count())*10);
+ const observationShape=await page.evaluate(()=>{const rows=[...document.querySelectorAll('#observation-table tbody tr')];return {rows:rows.length,cells:rows.reduce((count,row)=>count+row.cells.length,0)}});
+ assert.equal(observationShape.cells,observationShape.rows*10);
  assert.match(await page.locator('#observation-status').innerText(),/\d{4}-\d{2}/);
  assert.match(await page.locator('#observation-status').innerText(),/承运人/);
  const observationSummary=await page.locator('#observation-summary').innerText();
  assert.match(observationSummary,/观测航段/);assert.match(observationSummary,/载运率/);assert.match(observationSummary,/机型识别/);
+ await page.locator('#observation-metrics-body tr').first().waitFor();
+ assert.ok(await page.locator('#observation-metrics-body tr').count()>=1);
+ assert.match(await page.locator('#observation-metrics-note').innerText(),/载运率/);
+ assert.match(await page.locator('#observation-metrics-note').innerText(),/载运率区间/);
+ await Promise.all([
+  page.waitForResponse(r=>r.url().includes('/api/observations/metrics?')&&r.url().includes('groupBy=aircraft')),
+  page.locator('#observation-group').selectOption('aircraft'),
+ ]);
+ await page.waitForFunction(()=>document.getElementById('observation-metrics-key').textContent==='机型');
+ assert.match(await page.locator('#observation-metrics-key').innerText(),/机型/);
+ assert.ok(await page.locator('#observation-metrics-body tr').count()>=1);
  assert.match(await page.locator('#observation-source').innerText(),/Bureau of Transportation Statistics/);
  const observationResponse=fragment=>page.waitForResponse(response=>response.url().includes('/api/observations?')&&response.url().includes(fragment));
  await page.locator('#observation-variant').fill('UNKNOWN');
@@ -128,9 +140,10 @@ try{
  await page.locator('#observation-variant').fill('');
  await page.locator('#observation-passenger').check();
  await Promise.all([observationResponse('passenger=true'),page.locator('#observation-apply').click()]);
- const eligibleRows=await page.locator('#observation-table tbody tr').count();
- assert.ok(eligibleRows>=1);
- assert.equal(await page.locator('#observation-table tbody td[data-status=eligible] strong').count(),eligibleRows);
+ await page.locator('#observation-note').getByText(/已排除/).waitFor();
+ const eligibilityShape=await page.evaluate(()=>{const rows=[...document.querySelectorAll('#observation-table tbody tr')];return {rows:rows.length,eligible:rows.filter(row=>row.querySelector('td[data-status=eligible]')).length}});
+ assert.ok(eligibilityShape.rows>=1);
+ assert.equal(eligibilityShape.eligible,eligibilityShape.rows);
  assert.match(await page.locator('#observation-note').innerText(),/客运资格/);
  assert.match(await page.locator('#observation-note').innerText(),/已排除/);
  await page.locator('#observation-passenger').uncheck();

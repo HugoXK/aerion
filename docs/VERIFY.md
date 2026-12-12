@@ -15,13 +15,15 @@ Node 22.23.2, Python 3.9.13 and Chromium 1248 unless noted.
 | `npm run test:visual` | 56 snapshots + mutation self-test pass |
 | `npm run test:browser` | pass, zero page errors, 375 px width |
 | `npm run test:workspace` | pass (runtime, evidence, coverage, auth, mobile) |
-| `npm run test:perf` | 363.0 KB raw → 102.9 KB gzip, FCP 164 ms, atlas 5k 63 ms, 825 DOM, 26.3 MB heap |
+| `npm run test:perf` | 363.1 KB raw → 103.1 KB gzip, FCP 80 ms, atlas 5k 60 ms, 825 DOM, 40.1 MB heap |
 | `npm run secrets:check` | 242 tracked files, no credential patterns |
 | Data and release checks | `data:check`, `observations:check`, `entities:check`, `bench:check`, `agent:eval:check`, `plan:eval:check`, `test:bench`, `drill:restore`, `npm audit` pass |
 
 Screenshots (not committed): `.tmp/ui-before/`, `.tmp/ui-after-final/` and
 `.tmp/ui-demo/` — 10 pages × desktop-light, mobile-light, desktop-dark, plus the
-explicit demo dataset. The brand sheet is `.tmp/brand/preview.png`.
+explicit demo dataset. Brand evidence: `.tmp/brand/rail-light.png`,
+`rail-dark.png`, `gallery-brand.png`, `widget.png` and `mobile.png`; the
+committed social card is `brand/social.png`.
 
 Known limits: the Docker image build is verified by the CI `container` job, not
 locally (no daemon); the two-reviewer evidence admission and the production

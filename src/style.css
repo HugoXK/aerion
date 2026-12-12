@@ -102,18 +102,11 @@ summary:focus-visible { outline: var(--focus-width) solid var(--color-focus); ou
   line-height: 1;
 }
 .brand:hover { color: var(--color-sidebar-ink); }
-.brand-mark {
-  display: inline-grid;
-  place-items: center;
-  width: 30px;
-  height: 30px;
+.brand-logo {
+  display: block;
+  width: 104px;
+  height: auto;
   flex: none;
-  border: 1px solid var(--color-sidebar-active);
-  border-radius: var(--radius-sm);
-  background: var(--color-sidebar-active);
-  color: var(--color-accent);
-  font-size: 14px;
-  letter-spacing: 0;
 }
 .brand-name { display: inline-block; }
 .brand small {
@@ -288,7 +281,7 @@ summary:focus-visible { outline: var(--focus-width) solid var(--color-focus); ou
   border-bottom: 1px solid var(--color-line);
 }
 .top .brand { color: var(--color-ink); }
-.top .brand .brand-mark { background: var(--color-accent); border-color: var(--color-accent); color: var(--color-on-accent); }
+.top .brand .brand-logo { width: 124px; }
 .top .brand small { color: var(--color-muted); }
 .top nav { display: flex; gap: 8px; flex-wrap: wrap; }
 .top nav a {
@@ -1049,6 +1042,13 @@ svg#map:focus-visible { outline: var(--focus-width) solid var(--color-focus); ou
 .knowledge article p { font-size: var(--text-sm-size); color: var(--color-muted); }
 .knowledge article a { font-size: var(--text-sm-size); font-weight: 650; }
 
+.passport-logo {
+  display: block;
+  width: 128px;
+  height: auto;
+  margin-bottom: 18px;
+}
+
 .passport {
   max-width: 900px;
   margin: 30px auto;
@@ -1148,7 +1148,7 @@ footer {
     overflow: visible;
   }
   .workspace-sidebar .brand { padding-left: 2px; font-size: 15px; }
-  .brand-mark { width: 26px; height: 26px; }
+  .brand-logo { width: 92px; }
   .sidebar-caption, .sidebar-bottom, .nav-label { display: none; }
   .workspace-nav {
     flex-direction: row;

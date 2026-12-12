@@ -1,0 +1,14 @@
+Aerion
+Copyright 2026 HugoXK
+
+This product includes software developed by HugoXK
+(https://github.com/HugoXK/aerion).
+
+The wordmark outlines in design/wordmark.json are derived from Instrument Serif,
+Copyright 2022 The Instrument Serif Project Authors
+(https://github.com/Instrument/instrument-serif), licensed under the SIL Open
+Font License, Version 1.1. The licence text is in brand/OFL.txt. No font file is
+shipped or loaded at runtime.
+
+Bundled data is covered by the licence declared in each source manifest under
+data/sources/; see ATTRIBUTION.md for the generated attribution record.

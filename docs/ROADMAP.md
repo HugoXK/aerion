@@ -1,38 +1,123 @@
-# Roadmap and execution plan
+# Roadmap
 
-This file is an index. The plan itself lives in `docs/plan/`.
+Aerion ships in gates, not dates. A gate closes only when its acceptance
+criteria and verification record are complete; a missed gate does not move the
+next one.
+
+## 1. Where we are
+
+| Release | Scope | State |
+| --- | --- | --- |
+| v0.9 | Local-first foundation: ledger, atlas, catalogue, research, profile | Shipped |
+| v1.0 | Contracts, data registry, observed pack, `AgentResult`, container, bench | Shipped |
+| **v1.1 beta** | Observed intelligence, coverage console, passport v2, Horizon shell, durable runtime, optional loopback draft, Horizon v2 interface | **Current** (`v1.1.0-beta.1`) |
+| v1.1 stable | Two-reviewer evidence admission, production review | Blocked on [#4](https://github.com/HugoXK/aerion/issues/4) |
+
+The local product is complete enough to use. What it lacks is reach: no
+accounts, no sync, no way for a friend to open your map without installing
+anything. That is the next chapter.
+
+## 2. Horizons
+
+### H1 · Make it usable (planned)
+
+**Outcome.** A person can sign up, bring a logbook in, and see it on a second
+device in under ten minutes.
+
+| Workstream | Deliverable | Gate |
+| --- | --- | --- |
+| Identity | Email magic link, OIDC, passkeys, sessions, workspace roles | Auth suite + session rotation tests |
+| Tenancy | Postgres + RLS, `workspace_id` everywhere, isolation tests | Negative cross-tenant test in CI |
+| Sync | Append-only operation log, conflict merge, tombstones, audit | Two-device replay test with forced conflicts |
+| Onboarding | CSV/Flighty import, 60-second first run, sample archive | Activation funnel measured, not asserted |
+| Client | Installable PWA, offline queue, mobile layout | Lighthouse + offline browser test |
+| Operations | Single-region deploy, backups, PITR, SLOs, status page | Restore drill in the hosted environment |
+
+**Explicitly not in H1:** live flight data, booking, direct messages, public
+leaderboards.
+
+### H2 · Make it social (planned)
+
+**Outcome.** A passport is worth opening, and a logbook is better when a friend
+can see it.
+
+| Workstream | Deliverable | Gate |
+| --- | --- | --- |
+| Passport v3 | Handle, avatar, month-level aggregates, custom domain | Snapshot contract + revocation tests |
+| Circle | Follows, shared logbooks, “flight twins”, trip reports | Opt-in both sides; no ledger access |
+| Sharing | Share cards, embeddable passport, Open Graph images | Card renders without JS |
+| Safety | Block, report, moderation queue, content policy, age gate | Abuse-case review before launch |
+| Trust | Privacy dashboard, export, real deletion, transparency report | Deletion drill within 30 days |
+
+**Explicitly not in H2:** DMs, public follower counts as a ranking signal,
+location tracking, automatic posting.
+
+### H3 · Make it intelligent (planned)
+
+**Outcome.** Research answers “what is plausible next?” with citations, and the
+archive covers more of the world.
+
+| Workstream | Deliverable | Gate |
+| --- | --- | --- |
+| Data | More open packs (EU/APAC where licences allow), fresher months | Manifest + coverage matrix updated |
+| Research | Cited agent, evidence verifier, budgeted runs | Golden corpus + abstention tests |
+| Personal model | Optional BYO local model for drafting only | No model output can become evidence |
+| Analysis | Year in review, rarity with sample floor, route comparisons | Denominator visible on every number |
+
+## 3. Sequencing
+
+```text
+v1.1 beta ──► H1 identity + tenancy + sync ──► H2 passport + Circle ──► H3 data + research
+                    │                                  │
+                    └──── local node remains free ─────┘
+```
+
+H1 and H2 are sequential because sharing a private archive requires tenancy,
+deletion and moderation to exist first. H3 can overlap H2 once the data licences
+are settled.
+
+## 4. Success and kill criteria
+
+**H1 succeeds** when 40% of sign-ups record ten flights in the first session,
+30% record a new flight within a week of it happening, and two-device sync has a
+conflict rate below 1% with no data loss in the replay suite.
+
+**H2 succeeds** when 25% of active workspaces have at least one follow edge and
+fewer than 2% of published passports are revoked. **H2 is killed** if the
+moderation load per thousand active users exceeds the support capacity for two
+consecutive months, or if the passport cannot be made safe without hiding the
+map that makes it worth sharing.
+
+**H3 is killed** if an open-data pack cannot be licensed for hosted use, or if
+research cannot state an honest “unknown” for more than 20% of briefs without
+losing usefulness.
+
+## 5. Documents
 
 | Document | Purpose |
-|---|---|
-| [`AUDIT.md`](AUDIT.md) | Evidence-based current state: Done / Partial / Missing / Blocked |
-| [`DATA_FEASIBILITY.md`](DATA_FEASIBILITY.md) | Open-source feasibility, coverage, licence policy, anchor-based limits |
-| [`plan/v1-scope.md`](plan/v1-scope.md) | What v1.0 is and is not, success metrics, kill criteria |
-| [`plan/issues/`](plan/issues/) | The 28-issue backlog, grouped by milestone, machine-filable |
-| [`plan/prs.md`](plan/prs.md) | The 17-PR stack, merge order, review gates |
-| [`plan/release-report.md`](plan/release-report.md) | Release gate, evidence, data inventory and known limitations for `v1.1.0-beta.1` |
-| [`plan/README.md`](plan/README.md) | Labels, milestones, DoR/DoD, filing and PR rules |
-| [`adr/`](adr/) | Durable decisions: stack, route semantics, evidence, runtime, frontend view layer |
-| [`DESIGN.md`](DESIGN.md) | Design language: principles, state encoding, type/space/motion/focus rules |
+| --- | --- |
+| [`AUDIT.md`](AUDIT.md) | Current capability matrix with evidence |
+| [`PRODUCT.md`](PRODUCT.md) | Position, audience, model, metrics, risks |
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | Shipped topology and target multi-tenant design |
+| [`BRAND.md`](BRAND.md) | Identity, logo system, voice, naming, governance |
+| [`DESIGN.md`](DESIGN.md) | Interface language: states, type, space, motion |
+| [`DATA.md`](DATA.md) | Sources, licences, transformations, freshness |
+| [`DATA_FEASIBILITY.md`](DATA_FEASIBILITY.md) | What open data can and cannot support |
+| [`WORKSPACE.md`](WORKSPACE.md) | Local workspace, research runtime and recovery |
+| [`DEPLOY.md`](DEPLOY.md) | Local and widget deployment; no hosted claim |
+| [`VERIFY.md`](VERIFY.md) | Checks that ran and checks still open |
+| [`plan/prs.md`](plan/prs.md) | PR stack, merge order and review gates |
+| [`plan/release-report.md`](plan/release-report.md) | Release gate evidence for the beta |
+| [`adr/`](adr/) | Durable decisions: stack, routes, evidence, runtime, view layer |
 
-## Milestones
+## 6. Historical note
 
-| Milestone | Outcome | Issues |
-|---|---|---|
-| M0 Foundation | Baseline, decisions, one contract, migrations, quality gates | AER-001 … 005 |
-| M1 Deterministic core | Real ledger, import, atlas, collection, discovery | AER-010 … 015 |
-| M2 Open data | Versioned datasets, coverage matrix, route facts | AER-020 … 026 |
-| M3 Discovery agent | Mission DSL, coverage-aware planner, evidence, runtime, UI | AER-030 … 033 |
-| M4 Production | Security, i18n/a11y, performance, deploy, bench, release gate | AER-040 … 045 |
-| R1 v1.1 beta | Observed intelligence, temporal verdicts, adaptive research, design language, experience shell, coverage console, public profile v2 | PR-18 … PR-37; report in [`plan/release-report.md`](plan/release-report.md) |
-
-R0 (`fix/product-integrity`) is an integrity pass after M2 data work, not a new milestone; it changes no data pack and adds no dependency. See [`plan/prs.md`](plan/prs.md) §6.
-
-## Historical note
-
-Earlier work created issues #1–4 and draft PR #5 against `codex/v0.9-foundation`. That state is **not re-verified** in this repository (the audit environment has no network; see `docs/AUDIT.md` §0). The new backlog supersedes the old eight-row table that previously lived in this file. Do not close the old issues until their content has been reconciled with the mapping below.
+Issues #1–4 and draft PR #5 belong to the pre-audit foundation. They are kept
+for traceability and are superseded by the plan in `docs/plan/`. Do not close
+them until their content has been reconciled.
 
 | Old | New |
-|---|---|
+| --- | --- |
 | 01 Foundation | AER-001, AER-004 |
 | 02 Atlas | AER-012 |
 | 03 Collections | AER-013, AER-015 |
@@ -41,12 +126,3 @@ Earlier work created issues #1–4 and draft PR #5 against `codex/v0.9-foundatio
 | 06 Quality | AER-005, AER-042 |
 | 07 Global data | AER-020 … 026 |
 | 08 v1.0 release | AER-040 … 045 |
-
-## Filing
-
-```sh
-node scripts/plan/file-issues.mjs --dry-run
-node scripts/plan/file-issues.mjs --apply --repo HugoXK/aerion
-```
-
-The script is idempotent on exact title and never edits or closes an issue.

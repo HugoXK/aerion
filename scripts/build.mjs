@@ -3,6 +3,7 @@ await rm('dist', {recursive: true, force: true});
 await mkdir('dist/data', {recursive: true});
 await cp('src', 'dist', {recursive: true});
 await cp('design', 'dist/design', {recursive: true});
+await cp('brand', 'dist/brand', {recursive: true});
 await cp('ATTRIBUTION.md', 'dist/ATTRIBUTION.md');
 // The browser only fetches these two snapshots. Copying all of data/ would ship
 // the pinned SPARQL cache and every source manifest as public static assets.

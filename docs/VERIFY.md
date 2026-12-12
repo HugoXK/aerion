@@ -1,4 +1,37 @@
-# Verification (2026-12-10)
+# Verification
+
+## Current release — 2026-12-12
+
+`v1.1.0-beta.1`, `main` after PR #36. The following ran locally on macOS with
+Node 22.23.2, Python 3.9.13 and Chromium 1248 unless noted.
+
+| Check | Result |
+| --- | --- |
+| `npm run tokens:check` | `src/tokens.css matches 2.0.0` |
+| `npm run brand:check` | 8 assets match the generator and tokens |
+| `npm test` | 181 / 181 pass |
+| `npm run test:service` | 141 / 141 pass |
+| `npm run test:a11y` | 9 pages × 4 viewports × 2 themes pass |
+| `npm run test:visual` | 56 snapshots + mutation self-test pass |
+| `npm run test:browser` | pass, zero page errors, 375 px width |
+| `npm run test:workspace` | pass (runtime, evidence, coverage, auth, mobile) |
+| `npm run test:perf` | 363.0 KB raw → 102.9 KB gzip, FCP 164 ms, atlas 5k 63 ms, 825 DOM, 26.3 MB heap |
+| `npm run secrets:check` | 242 tracked files, no credential patterns |
+| Data and release checks | `data:check`, `observations:check`, `entities:check`, `bench:check`, `agent:eval:check`, `plan:eval:check`, `test:bench`, `drill:restore`, `npm audit` pass |
+
+Screenshots (not committed): `.tmp/ui-before/`, `.tmp/ui-after-final/` and
+`.tmp/ui-demo/` — 10 pages × desktop-light, mobile-light, desktop-dark, plus the
+explicit demo dataset. The brand sheet is `.tmp/brand/preview.png`.
+
+Known limits: the Docker image build is verified by the CI `container` job, not
+locally (no daemon); the two-reviewer evidence admission and the production
+security review (#4) remain open; the hosted multi-tenant service does not exist.
+
+## Historical log
+
+The entries below are the running record from the v0.9 foundation to the beta.
+They are kept verbatim for traceability.
+
 
 - Original /mnt/data/aerion-v0.1.zip not found; prior chat summary reviewed, no original source diff possible.
 - Homepage source reviewed locally; live homepage and OurAirports/Natural Earth terms consulted.

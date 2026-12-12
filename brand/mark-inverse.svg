@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Aerion mark">
+  <path d="M9.5 51 L25.5 13" stroke="#f4f0e4" stroke-width="5.4" stroke-linecap="square" fill="none"/>
+  <path d="M25.5 13 C31.5 21 37.5 36 41.5 42 L54.5 42" stroke="#f4f0e4" stroke-width="5.4" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
+  <rect x="16.5" y="33.5" width="17" height="2.6" fill="#f4f0e4"/>
+  <circle cx="42" cy="42" r="4" fill="#b23a12"/>
+</svg>

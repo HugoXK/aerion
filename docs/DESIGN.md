@@ -6,6 +6,9 @@ The machine-readable contract is `design/language.json`; values live in
 gallery (`gallery.html`) renders the language, the tokens and every component
 in default, loading, empty and error states.
 
+Identity — the mark, the wordmark, clear space, naming and voice — lives in
+[`BRAND.md`](BRAND.md). This document governs the interface that surrounds it.
+
 ## Principles
 
 | Principle | Rule |

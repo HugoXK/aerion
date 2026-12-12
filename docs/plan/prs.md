@@ -1,6 +1,6 @@
 # PR plan
 
-17 focused PRs. Each is single-concern and independently reviewable. Data adapters are isolated so that licence review cannot block unrelated code.
+17 focused PRs. Each is single-concern and independently reviewable. Data adapters are isolated so that licence review cannot block unrelated code. The M0–M4 stack below is the v1.0 plan; the post-v1.1 work is appended in §7.
 
 If review capacity is constrained, batch `10 + 11` and `12 + 13`; do not batch anything in M0, because the contracts gate everything after them.
 
@@ -188,3 +188,63 @@ After PR-12, a review found several integrity gaps that did not justify a rewrit
 - **Non-goals:** new live tracking, paid data, LLM inference, schema version bump, or a visual redesign.
 - **Evidence:** `npm test` 132/132, `npm run test:service` 22/22, both browser journeys, `test:design`, `data:check`, `observations:verify/check`, `entities:verify/check`, `schema:check`, `taxonomy:check`, `tokens:check` and `build`.
 - **Rollback:** revert the merge commit; the database schema adds only an unused-on-revert `profile` table, and no committed data pack changes.
+
+## 7. Post-v1.1 stack (R2)
+
+R1 shipped PR-18…PR-41. The next stack is single-concern and numbered from
+PR-39; the first three are already merged and are listed for traceability.
+
+| PR | Branch | Scope | State |
+| --- | --- | --- | --- |
+| PR-39 | `feat/durable-runtime` | Fence, checkpoint/resume, idempotency, events, approvals, bounded retry, interval schedule | Merged (#34) |
+| PR-40 | `feat/local-model-draft` | Optional loopback Mission DSL draft; strict URL and schema checks; deterministic fallback | Merged (#35) |
+| PR-41 | `feat/ui-redesign` | Horizon v2: tokens `2.0.0`, full interface, gallery, widget, baseline | Merged (#36) |
+| PR-42 | `feat/brand-identity` | Identity, generated brand assets, product and architecture rewrite, licence | This PR |
+| PR-43 | `feat/identity-tenancy` | Accounts, sessions, workspaces, Postgres + RLS, audit, deletion | Planned |
+| PR-44 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Planned |
+| PR-45 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Planned |
+| PR-46 | `feat/billing` | Plans, quotas, invoices, BYO model key | Planned |
+
+### PR-42 · `feat/brand-identity`
+
+- **Changes:** `design/wordmark.json`, `scripts/brand.mjs`, generated `brand/`,
+  `docs/BRAND.md`, rewritten `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`,
+  `docs/ROADMAP.md`, `docs/AUDIT.md`, both READMEs, licence and trademark.
+- **Evidence:** `npm run brand:check`, `npm run tokens:check`, `npm test`,
+  `npm run test:design`, `npm run build`, real browser screenshots of the new
+  rail brand, and `npm run secrets:check`.
+- **Review focus:** no capability claim that the beta does not ship; the
+  multi-tenant design is marked planned; the brand assets are generated, not
+  hand-edited; the licence change is explicit.
+- **Rollback:** revert the merge commit. The old README and product docs return;
+  no runtime or storage change is involved.
+
+### PR-43 · `feat/identity-tenancy`
+
+- **Changes:** OIDC + magic link + passkeys, sessions, `workspaces` and roles,
+  Postgres schema with `workspace_id`, RLS policies, audit events, deletion job.
+- **Evidence:** negative cross-tenant reads, session rotation, role matrix,
+  deletion drill, migration from a local SQLite export.
+- **Review focus:** isolation is enforced twice (application and database);
+  tokens are opaque; no ledger field bypasses the workspace scope.
+- **Rollback:** feature flag to local-only; the local node is unaffected.
+
+### PR-44 · `feat/sync`
+
+- **Changes:** append-only `flight_events`, device ids, workspace epoch,
+  field-level merge with audit, tombstones, conflict UI, local-node tokens.
+- **Evidence:** two-device replay, forced field conflicts, offline queue, full
+  export after a conflict.
+- **Review focus:** no silent loss; a losing value stays in the audit log; a
+  research run never syncs while running.
+- **Rollback:** disable sync; local writes continue.
+
+### PR-45 · `feat/circle`
+
+- **Changes:** passport v3 (handle, avatar, months), follows, blocks, reports,
+  shared logbooks, flight twins, trip reports, moderation queue.
+- **Evidence:** opt-in on both sides, revoked passport rejection, abuse corpus,
+  no-ledger-access test.
+- **Review focus:** private by default; no DMs; comparison never becomes a
+  public leaderboard.
+- **Rollback:** hide the social surfaces; passports stay readable.

@@ -1,5 +1,9 @@
 # Deployment
 
+Aerion has no hosted or multi-tenant deployment. The shipped service is for one
+person on one machine. The hosted architecture is specified in
+[`ARCHITECTURE.md`](ARCHITECTURE.md) and is not available.
+
 ## Container (recommended for a long-running local workspace)
 
 `Dockerfile` builds the static bundle with a pinned Node runtime and serves it
@@ -45,7 +49,7 @@ Publish **dist/** only to a static host that supports HTTPS and JavaScript modul
 
 ## I am an aviation enthusiast on hugoxk.github.io
 1. In Aerion choose **导出公开档案 JSON**. The downloaded snapshot contains only aggregate counts, collection coverage, airline/aircraft code counts, the taxonomy version, a generation time and a content signature; no date, route, flight number, seat, registration or note. In the local workspace service, **发布到本地服务** instead stores the same snapshot and serves it at `/profile.json`; both paths produce the same signed bytes.
-2. Place the reviewed profile.json alongside widget.html, widget.mjs, profile-schema.mjs, i18n.mjs, style.css and tokens.css on the static host. Re-publish after each update. The widget validates the snapshot version, allow-list and signature before rendering. A contract version 3 snapshot is required; a version 2 file is refused and must be republished from the current build.
+2. Place the reviewed profile.json alongside widget.html, widget.mjs, profile-schema.mjs, i18n.mjs, style.css, tokens.css and brand/logo.svg + brand/favicon.svg on the static host. Re-publish after each update. The widget validates the snapshot version, allow-list and signature before rendering. A contract version 3 snapshot is required; a version 2 file is refused and must be republished from the current build.
 3. To withdraw a published identity, choose **撤销发布** and replace the hosted profile.json with the newly downloaded revoked file (or publish the revoked snapshot through the local service). The widget then refuses the snapshot with the revocation time. Revocation is local: the old file remains readable if it is still hosted, so overwrite or remove it on the static host.
 4. After verifying the widget URL, add the following separately to the homepage (not modified in this work):
 
@@ -57,7 +61,7 @@ Publish **dist/** only to a static host that supports HTTPS and JavaScript modul
         style="border:0;border-radius:14px"></iframe>
 ```
 
-Use a separate origin to isolate browser storage; configure frame-ancestors on the widget to permit the homepage. Production should set security headers independently of the development server. Keep the private app separate from the widget's public deployment if desired; publish only widget.html, widget.mjs, profile-schema.mjs, i18n.mjs, style.css, tokens.css and approved profile.json.
+Use a separate origin to isolate browser storage; configure frame-ancestors on the widget to permit the homepage. Production should set security headers independently of the development server. Keep the private app separate from the widget's public deployment if desired; publish only widget.html, widget.mjs, profile-schema.mjs, i18n.mjs, style.css, tokens.css, brand/logo.svg, brand/favicon.svg and approved profile.json.
 
 ## Optional local model drafting
 The workspace can ask a local OpenAI-compatible endpoint to turn a free-text brief into a Mission DSL draft. It is off by default and never used for evidence, claims or narrative.

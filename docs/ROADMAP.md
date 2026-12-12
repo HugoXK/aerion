@@ -11,6 +11,7 @@ This file is an index. The plan itself lives in `docs/plan/`.
 | [`plan/prs.md`](plan/prs.md) | The 17-PR stack, merge order, review gates |
 | [`plan/README.md`](plan/README.md) | Labels, milestones, DoR/DoD, filing and PR rules |
 | [`adr/`](adr/) | Durable decisions: stack, route semantics, evidence, runtime, frontend view layer |
+| [`DESIGN.md`](DESIGN.md) | Design language: principles, state encoding, type/space/motion/focus rules |
 
 ## Milestones
 

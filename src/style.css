@@ -44,6 +44,8 @@ svg#map:focus-visible{outline:var(--focus-width) solid var(--color-focus);outlin
 .evidence-route_observed{color:var(--status-diverted-fg);border-color:var(--status-diverted-border);background:var(--status-diverted-bg)}
 .evidence-not_covered{color:var(--status-unknown-fg);border-color:var(--status-unknown-border);background:var(--status-unknown-bg);border-style:dotted}
 .semantics-observed{color:var(--status-flown-fg);border-color:var(--status-flown-border);background:var(--status-flown-bg)}
+.semantics-scheduled{color:var(--status-scheduled-fg);border:1px dashed var(--status-scheduled-border);background:var(--status-scheduled-bg)}
+.semantics-announced{color:var(--status-diverted-fg);border:1px dotted var(--status-diverted-border);background:var(--status-diverted-bg)}
 .semantics-inferred,.semantics-unknown{color:var(--status-unknown-fg);border-color:var(--status-unknown-border);background:var(--status-unknown-bg);border-style:dotted}
 .agent-tabs{display:flex;gap:6px;flex-wrap:wrap;margin:14px 0;border-bottom:1px solid var(--color-line);padding-bottom:10px}
 .agent-tabs button{padding:6px 11px}

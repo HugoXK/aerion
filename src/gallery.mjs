@@ -284,12 +284,93 @@ function tokenSwatches(tokens) {
   }
 }
 
+function tokenVar(path, suffix = '') {
+  return `--${path.replaceAll('.', '-')}${suffix}`;
+}
+
+function languagePanel(language) {
+  const root = $('language-grid');
+  if (!root) return;
+  const principles = el('div', undefined, 'language-principles');
+  for (const item of language.principles) {
+    const card = el('article', undefined, 'language-card');
+    card.append(el('strong', item.title), el('p', item.rule, 'muted'));
+    principles.append(card);
+  }
+  root.append(el('h3', '原则'), principles);
+
+  const states = el('div', undefined, 'language-states');
+  for (const item of language.states) {
+    const row = el('article', undefined, 'language-state');
+    const badge = el('span', item.label, `status status-${item.id}`);
+    badge.dataset.pattern = item.pattern;
+    row.append(badge, el('code', item.token), el('p', item.meaning, 'muted'));
+    states.append(row);
+  }
+  root.append(el('h3', '个人航班状态'), states);
+
+  const semantics = el('div', undefined, 'language-states');
+  for (const item of language.semantics) {
+    const row = el('article', undefined, 'language-state');
+    row.append(el('span', item.label, `status semantics-${item.id}`), el('code', item.id), el('p', item.meaning, 'muted'));
+    semantics.append(row);
+  }
+  root.append(el('h3', '数据语义'), semantics);
+
+  const type = el('div', undefined, 'language-type');
+  for (const item of language.typography) {
+    const row = el('div', undefined, 'language-type-row');
+    const sample = el('span', 'Aa 128', 'language-type-sample');
+    sample.style.fontSize = `var(${tokenVar(item.token, '-size')})`;
+    sample.style.lineHeight = `var(${tokenVar(item.token, '-line')})`;
+    row.append(el('code', item.role), sample, el('p', item.use, 'muted'));
+    type.append(row);
+  }
+  root.append(el('h3', '字体角色'), type);
+
+  const scales = el('div', undefined, 'language-scales');
+  const scale = (title, tokens, render) => {
+    const block = el('div');
+    block.append(el('h4', title));
+    for (const path of tokens) block.append(render(path));
+    scales.append(block);
+  };
+  scale('间距', language.spacing.tokens, path => {
+    const row = el('div', undefined, 'language-scale-row');
+    const bar = el('span', undefined, 'language-space');
+    bar.style.width = `var(${tokenVar(path)})`;
+    row.append(el('code', path), bar);
+    return row;
+  });
+  scale('圆角', language.radius.tokens, path => {
+    const row = el('div', undefined, 'language-scale-row');
+    const chip = el('span', 'Aa', 'language-radius');
+    chip.style.borderRadius = `var(${tokenVar(path)})`;
+    row.append(el('code', path), chip);
+    return row;
+  });
+  scale('高程', language.elevation.tokens, path => {
+    const row = el('div', undefined, 'language-scale-row');
+    const chip = el('span', 'Aa', 'language-elevation');
+    chip.style.boxShadow = `var(${tokenVar(path)})`;
+    row.append(el('code', path), chip);
+    return row;
+  });
+  root.append(el('h3', '尺度'), scales);
+
+  const rules = el('ul', undefined, 'language-rules');
+  for (const rule of language.rules) rules.append(el('li', rule));
+  root.append(el('h3', '硬性规则'), rules);
+}
+
 async function init() {
-  const [tokens, contract] = await Promise.all([
+  const [tokens, contract, language] = await Promise.all([
     fetch('design/tokens.json').then(response => response.json()),
-    fetch('design/components.json').then(response => response.json())
+    fetch('design/components.json').then(response => response.json()),
+    fetch('design/language.json').then(response => response.json())
   ]);
   tokenSwatches(tokens);
+  languagePanel(language);
   const grid = $('gallery-grid');
   grid.replaceChildren(...contract.components.map(componentCard));
   $('gallery-count').textContent = `${contract.components.length} 个组件 · ${tokens.version} · 每个组件渲染默认、加载、空和错误四种状态。`;

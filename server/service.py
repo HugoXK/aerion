@@ -17,6 +17,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 from schema_runtime import SCHEMA_VERSION, SchemaError, normalize_archive
 from agent_result import AgentResultError, build_agent_result
+from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from mission import (
     MissionError,
     annotate_claims,
@@ -754,8 +755,11 @@ class Workspace:
                 self.db.execute("UPDATE research SET review=?,status='reviewed',updated=? WHERE id=?",(review,now(),rid))
             elif action=="evidence":
                 url=str(body.get("url",""));claim=str(body.get("claim","")).strip()
-                parsed=urlparse(url)
-                if parsed.scheme!="https" or not parsed.hostname or parsed.username or not claim or len(claim)>1500 or len(url)>2000:
+                try:
+                    url=validate_https_url(url)
+                except UnsafeURLError as error:
+                    raise DomainError("Unsafe source URL: "+str(error),400)
+                if not claim or len(claim)>1500 or len(url)>2000:
                     raise DomainError("Provide HTTPS source and a concise claim")
                 evidence=job["evidence"] or []
                 evidence.append({"url":url,"claim":claim,"observed":now(),"status":"user-supplied"})
@@ -933,6 +937,7 @@ class Workspace:
 def serve(database,port):
     workspace=Workspace(database)
     token=secrets.token_urlsafe(32)
+    limiter=RateLimiter()
     origin="http://127.0.0.1:"+str(port)
     stop=threading.Event()
     def worker():
@@ -956,6 +961,8 @@ def serve(database,port):
                 raise DomainError("Invalid host",403)
             path=urlparse(self.path).path
             query=parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            if path.startswith("/api/") and not limiter.allow(self.client_address[0]):
+                raise DomainError("Too many requests",429)
             if path=="/api/session" and self.command=="GET":
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
                 return self.send(200,{"token":token,"mode":"local-single-user"})

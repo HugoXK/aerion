@@ -56,6 +56,8 @@ svg#map:focus-visible{outline:var(--focus-width) solid var(--color-focus);outlin
 .layer-list{padding-left:20px}.layer-list li{margin:4px 0}
 
 button:disabled{opacity:.55;cursor:not-allowed}
+.skip-link{position:fixed;left:12px;top:-60px;z-index:20;background:var(--color-accent);color:var(--color-on-accent);padding:10px 14px;border-radius:8px;text-decoration:none;font-weight:700}
+.skip-link:focus{top:12px}
 
 .evidence-form{margin-top:10px}.mission>div{flex:1;min-width:0}.mission details{margin-top:5px}.evidence-form input{max-width:100%}
 .import-panel{border-top:1px solid var(--color-line);margin-top:12px;padding-top:12px}

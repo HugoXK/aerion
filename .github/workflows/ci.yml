@@ -24,6 +24,7 @@ jobs:
       - run: npm run entities:verify
       - run: npm run entities:check
       - run: npm run tokens:check
+      - run: npm run secrets:check
       - run: npm run test:service
       - run: npm test
       - run: npm run build

@@ -15,6 +15,15 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:4198/');
  await page.getByRole('heading',{name:'从第一段真实航程开始。'}).waitFor();
+ const themeToggle=page.locator('#theme-toggle');
+ await themeToggle.click();
+ await themeToggle.click();
+ const themeAfter=await page.evaluate(()=>document.documentElement.dataset.theme);
+ assert.equal(themeAfter,'dark');
+ await page.reload();
+ await page.getByRole('heading',{name:'从第一段真实航程开始。'}).waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),themeAfter);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('aerion.theme')!==null),true);
  await page.goto('http://127.0.0.1:4198/#/collections');
  await page.locator('#catalogue-summary').getByText(/分类版本/).waitFor();
  assert.match(await page.locator('#catalogue-summary').innerText(),/\d{4}\.\d+\.\d+/);
@@ -25,7 +34,7 @@ try{
  const form=page.locator('#research-form');
  await form.locator('[name=title]').fill('我的宽体机探索');
  await form.locator('[name=origins]').fill('PVG HGH');
- await form.locator('[name=notes]').fill('偏好靠窗，机型与时刻待人工核验。');
+ await form.locator('[name=notes]').fill('偏好靠窗，机型与时刻待人工核验。<img src=x onerror="window.__xss=1">');
  await form.locator('[name=targetVariant]').fill('B78X');
  await form.locator('[name=targetAirline]').fill('BA');
  await form.getByRole('button').click();
@@ -46,6 +55,11 @@ try{
  assert.match(evidencePanelText,/不是当前班表/);
  assert.match(evidencePanelText,/客运资格过滤/);
  assert.match(evidencePanelText,/证据声明/);
+ await page.locator('#research-detail').getByRole('tab',{name:'计划'}).click();
+ const planPanelText=await page.locator('#research-detail .agent-panel[data-tab=plan]').innerText();
+ assert.match(planPanelText,/<img src=x onerror=/);
+ assert.equal(await page.locator('#research-detail img').count(),0);
+ assert.equal(await page.evaluate(()=>window.__xss),undefined);
  await page.locator('#research-detail').getByRole('tab',{name:'约束'}).click();
  await page.getByRole('heading',{name:'约束检查'}).waitFor();
  assert.ok(await page.locator('#research-detail').getByText('未知',{exact:true}).count()>=1);

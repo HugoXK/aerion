@@ -1,72 +1,172 @@
-# Position and architecture
+# Product position
 
-## Brand
+Status: `v1.1.0-beta.1`. The product described here runs locally today; the
+multi-tenant and social layers are the next horizon and are marked as planned
+wherever they appear. Architecture details live in
+[`ARCHITECTURE.md`](ARCHITECTURE.md); identity rules in [`BRAND.md`](BRAND.md).
 
-**AERION · 飞行图鉴** — *A logbook with a horizon.* / *一本有地平线的飞行日志。*
+## 1. The problem
 
-The voice is quiet, precise and a little literary. Short declarative sentences; concrete detail — airport codes, counts, dates — instead of adjectives. State the limit in the same breath as the capability. Aerion is a personal record, not a travel agency: it collects, remembers and asks; it does not sell, predict or book.
+Commercial flying produces a strange asymmetry. The industry records every leg
+in enormous detail, while the passenger keeps a handful of boarding passes and a
+memory. Existing software addresses the trip, not the traveller:
 
-## Product thesis
+- **Trackers** (Flighty, Flightradar24, 飞常准, 航旅纵横) answer “where is the
+  aircraft now?”. Once the aircraft parks, the value ends.
+- **Spreadsheets and notebooks** answer “what did I fly?” but never compare,
+  never visualise and never survive a lost file gracefully.
+- **Social travel apps** (Polarsteps, Wanderlog) tell the story of a holiday,
+  not the structure of an aviation life: airports, variants, carriers, cabins,
+  first visits, gaps.
+- **Pilot networks** (Hangar, Flyout) are built for people who fly the aircraft,
+  not for the much larger group that flies in them.
 
-Airline-trip tools (Flighty, 飞常准, 航旅纵横) chiefly solve travel operations: departure and arrival, disruptions and trip convenience. Aerion is not attempting to compete on live tracking without a licensed reliable feed. It serves aviation enthusiasts after and between journeys: build a durable, user-owned history, visualize the world flown, collect aircraft and airlines, surface evidence-driven goals, and publish an intentionally small personal identity card. Repeat value comes from the personal data and missions, not proprietary flight status.
+The result: enthusiasts keep private lists, compare them in group chats, and
+lose the record when a device changes. There is no durable, evidence-first,
+social place for the passenger's side of aviation.
 
-Visual direction: the homepage palette and typography (off-white `#f6f6f2`, pine `#24564b`, serif headings, thin borders, a 1160px content width and restrained data visualisation). The reference was read locally; no homepage files or personal travel data were copied.
+## 2. The thesis
 
-## Modules
-- core.mjs: pure validation facade over `schema.mjs`, canonical schema v2, CSV parsing, identity-aware reconciliation (`mergeFlights`), distance, antimeridian projection segments, statistics, mission evaluation, public-data allow-list, and shared entity helpers (`isConfirmed`, `airlineCodesOf`, `aircraftOf`, `equipmentChanged`, `matchesEntity`) so the catalogue, atlas and detail views use one definition.
-- schema.mjs / schema-data.mjs: generic runtime for `schema/archive.json`, generated validators and forward migrations shared with `server/schema_runtime.py`, plus merge/audit primitives (`mergeFlight`, `applyUserEdit`, `auditEntry`).
-- app.mjs: browser interactions, state storage, filters, preview-first import with explicit mapping, text-safe SVG/DOM rendering.
-- atlas.mjs: pure atlas projection, layer and status mapping, antimeridian-safe path building, camera zoom/pan/restore, route aggregation and airport clustering. `app.mjs` only renders its output; the 5k-leg budget and keyboard/list equivalence are tested in `test/atlas.test.mjs`.
-- import.mjs: adapter registry (`aerion-v2`, `aerion-v1`, `openflights`, `generic-profile`), alias/Chinese header resolution, explicit mapping, dry-run planning, apply and downloadable import reports.
-- taxonomy.mjs / taxonomy-data.mjs: versioned aircraft and airline dataset (`data/taxonomy.json`), entity lookups and the four-state resolver; generated file checked by `npm run taxonomy:check`.
-- discovery.mjs: deterministic completion, family rollup, gap, first, passport and rarity functions, each stamped with `taxonomyVersion` and an explicit denominator.
-- profile.mjs / profile-schema.mjs: `ProfileSnapshot` builder, declarative allow-list, SHA-256 content signature, strict validator, publish freeze and revocation. Contract version 3 adds `coverage` (airlines, aircraft variants and families seen against taxonomy denominators) so the public page can show breadth without exposing a route or date. `profile-schema.mjs` has no domain imports so the widget can validate without loading the ledger.
-- widget.mjs: reads a separately published aggregate file, validates before display, no private data access.
-- mission.mjs: offline rule-based execution over explicit backup, optional interval mode, exclusive lock, atomic replacement. Evidence is reproducible and bounded; goal evaluation is deterministic, not LLM inference.
-- scripts/data.mjs, scripts/airports.mjs, scripts/lib/*: source-manifest verifier, freshness/attribution generators, OurAirports diff and removal guard, and the manifest-derived coverage parser shared by the registry and the service.
-- scripts/wikidata.mjs, scripts/lib/entities.mjs: pinned Wikidata query runner, cached entity-pack builder, deterministic alias/identity output and the three-state equipment crosswalk (`mapped` / `ambiguous` / `unmapped`) used by later observed-route adapters. Family aggregates are never published as specific identities; they produce `family_only` with an explicit family QID. `data/entities/*` and `data/crosswalk/equipment.json` are generated; `npm run entities:check` prevents drift.
-- scripts/observations.mjs, scripts/lib/observations.mjs: the BTS T-100 International Segment adapter. `observations:fetch` is the only network command; it caches the decompressed CSV with request metadata, refuses an unreviewed upstream revision, and `observations:build` writes deterministic monthly partitions. `observations:verify` checks every part hash, row shape, geography and count; `observations:check` validates the curated BTS-to-ICAO crosswalk against the current taxonomy. The pack is `OBSERVED`: a past month's executed segments, never a schedule.
-- design/tokens.json, design/components.json: single sources for the token system and the component contract. `scripts/build-tokens.mjs` generates `src/tokens.css`; `src/gallery.mjs` renders the gallery from the contract. `scripts/a11y.mjs`, `scripts/visual.mjs` and `scripts/perf.mjs` are the CI quality gates.
-- scripts: package-free build and local server, airport snapshot transformation.
-- data: static polygons, versioned airport snapshot, pinned Wikidata entity packs, the equipment crosswalk and per-source manifests.
+**A flight is an identity event, not a transaction.**
 
-## Agent lifecycle
-Goal category + threshold (or exact airport) -> read validated ledger -> compute unique counts -> compare threshold -> persist progress/evidence/status -> review. A later run can reopen a goal after edits/deletion. User-entered HTTPS evidence can be saved with pending/user-verified claims, never falsely marked automatically verified. No agent writes flight data, purchases anything, or speaks on behalf of a user.
+People who care about aviation remember the aircraft type, the registration, the
+first airport, the airline they finally flew. That memory is the raw material
+for a collection, a map and a story. Aerion turns it into a record that is:
 
-## Research targets and observed evidence
-A research brief can name a target aircraft, airline and cabin. The deterministic executor matches the aircraft and airline against the committed BTS T-100 month pack and attaches directional evidence to each candidate: origin → candidate airport, carrier, variant, month, performed departures, seats and passengers. The dossier states the pack scope (segments with a U.S. endpoint), the selected months and the historical semantics on every view. A target outside that coverage gets an explicit “未覆盖” result, never an extrapolated route. Cabin stays a personal target because the pack carries no cabin product. A post-flight review only succeeds when the ledger contains a confirmed leg, dated on or after the job was created, touching the selected airport, and matching the target aircraft and airline when set. This is the product’s core honesty loop: collect a real experience, then update the archive.
+1. **Durable** — owned by the user, exportable, versioned and restorable.
+2. **Honest** — every observed value carries a source and a month; unknown is a
+   visible state, never a zero.
+3. **Comparable** — airports, variants, carriers and families share one
+   denominator, so two logbooks can be compared without inventing a score.
+4. **Shareable** — a passport and a trip report that a friend can open without
+   installing anything.
 
-## Ledger semantics
-A flight records `status` (`flown` / `scheduled` / `cancelled` / `diverted` / `unknown`), marketing and operating carriers separately, planned and actual aircraft, optional cabin/seat, a `source`, a monotonically increasing `revision`, and a bounded `mergeLog`. Status is never inferred from the date behind the user's back: editing the date only offers a default until the status control is touched. `flown` and `diverted` are “confirmed”; `unknown` remains visible and counts toward the archive but is shown as “待确认” and cannot confirm a research target. Airline experience counts both marketing and operating carriers, and the aircraft experienced is the actual type; a planned type is kept as booking context and a mismatch is labelled, not overwritten. Identity is `(date, from, to, marketingCarrier, flightNumber)`; without a flight number it falls back to `(date, from, to)`. Correcting the aircraft on re-import updates the same leg instead of duplicating it. Scheduled and cancelled legs remain visible in the ledger but are excluded from flown statistics, gaps, passport and the public profile; their map routes use a dashed style. `registration`, `seat` and `note` are private and never enter the aggregate export.
+The loop is closed: record a real flight → explore the atlas and collection →
+research the next airport → fly it → write the review → record the real flight.
 
-## Import semantics
-CSV import never writes before showing a dry-run. The adapter registry recognizes Aerion v1/v2, OpenFlights-style and generic profile headers; aliases include Chinese column names, and unresolved headers can be mapped explicitly in the UI without code changes. The preview reports added, updated, duplicate and invalid counts, with the row, column and reason for every rejection. Apply is a single locked save: a failed save leaves the previous archive untouched. A report containing the source SHA-256, mapping and a five-row sample can be downloaded, and one click restores the pre-import snapshot. Re-importing the same file adds zero rows.
+## 3. Surfaces
 
-## Collection semantics
-Completion is computed only against the stated denominator in `data/taxonomy.json`: in-service civil passenger variants and active scheduled passenger airlines. Every entity has one of four states. `flown` means the ledger records it; `missing` means it belongs to the denominator but is not recorded; `unknown` means a ledger code is outside the current taxonomy version; `excluded` means it is intentionally out of scope and always carries a reason. Excluded entities never appear as missing, and unknown codes are listed rather than dropped. Across the catalogue, a card separates confirmed legs from legs still marked `unknown`, so importing an archive without statuses does not silently claim the experience. Airline counts and states include both marketing and operating carriers. The taxonomy version is visible in the catalogue, passport and exports. Rarity requires an explicit minimum sample; below it the result is `insufficient_sample`, never a global rarity claim.
+| Surface | Job | State |
+| --- | --- | --- |
+| Journal | Validated CRUD, status semantics, year-grouped journey, CSV import/export | Shipped |
+| Atlas | Great-circle routes, personal layers, observed-network overlay | Shipped |
+| Catalogue | Aircraft, airlines and families with four states and explicit gaps | Shipped |
+| Research | Briefs, deterministic candidates, observed evidence, review gate | Shipped |
+| Coverage | Region × capability matrix derived from source manifests | Shipped |
+| Passport | Signed, revocable public profile with aggregates only | Shipped (local publish) |
+| Accounts and sync | Hosted identity, multi-device sync, sharing scopes | Planned |
+| Circle | Follows, shared logbooks, trip reports, flight twins | Planned |
 
-## Coverage semantics
-Coverage is a first-class, manifest-derived surface. Each bundled dataset declares its region and capabilities in `data/sources/<id>.json`; `GET /api/coverage` fills a region × {entities, observed, scheduled, price} matrix. A cell is exactly one of `covered` (a dataset backs it), `unknown` (the dataset exists but the capability is unconfirmed) or `not_covered` (no dataset). There is no silent fourth state and no inference from an unrelated dataset. Removing a manifest flips its cells to `not_covered` without code changes. The UI renders the same matrix as a table with an explicit legend, so `unknown` and `not_covered` are visibly different, and adds summary metrics, a per-capability meter and a dataset ledger with version, row count, last-success timestamp and licence. The coverage surface never claims that a route, schedule or fare is available, and the declared-coverage ratio is not presented as data completeness.
+## 4. Who it is for
 
-The BTS T-100 pack backs exactly the `observed` cell for the United States. `GET /api/observations/months` lists the 12 committed months; `GET /api/observations?month=YYYY-MM` returns a filtered, bounded page plus totals over the whole filtered set. The page shows the month on every row, labels the data as observed, preserves unknown equipment as `unknown_equipment` with the raw BTS code and description, and never turns a past segment into a current schedule or bookable flight.
+| Segment | Size signal | Job to be done | Why Aerion |
+| --- | --- | --- | --- |
+| **Collectors** | Thousands of logged legs; spreadsheets, Flighty, JetItUp | “Show me what I have and what is missing.” | One denominator, four states, gaps and rarity with a sample floor |
+| **Enthusiasts** | 10–100 legs a year; aviation media, registration spotting | “Keep the detail that airlines discard.” | Aircraft, carrier, cabin, registration, notes, first visits |
+| **Storytellers** | Write trip reports on blogs, Zhihu, Reddit | “Make the report belong to the flight.” | Review gate tied to a confirmed leg; shareable card |
+| **Planners** | Choose the next trip by route or aircraft | “Find a plausible next airport, not a fare.” | Observed evidence, coverage boundaries, explicit unknown |
+| **Friends** | Follow one enthusiast | “Show me their map.” | Public passport that needs no account |
 
-## Public snapshot
-The public profile is a DTO, not a view over the ledger. `SNAPSHOT_FIELDS` in `src/profile-schema.mjs` is the single allow-list: `snapshotVersion`, `kind`, `generatedAt`, `taxonomyVersion`, `aggregates`, `coverage`, `airlines`, `aircraft`, `revokedAt` and `signature`. Anything else is rejected. `coverage` is an object of `{seen, total}` entries for `airlines`, `aircraft` and `families`; the validator rejects a missing key, a non-integer, or `seen > total`. The signature is a synchronous SHA-256 content hash over the canonical allow-listed payload, so preview, publish and widget can verify the same bytes in Node and the browser. Publishing freezes the object; revoking stamps `revokedAt` and re-signs, and the widget refuses a revoked snapshot with a clear message. A shape change must bump `SNAPSHOT_VERSION`; old versions are rejected rather than coerced.
+The first two segments create content; the last two consume it. The social layer
+exists to turn a private utility into a network without turning the archive into
+a feed.
 
-Two publishing paths are deliberately distinct. “导出 JSON” always works, including in the static build, and leaves hosting to the user. “发布到本地服务” writes the same snapshot into SQLite and serves it at `GET /profile.json`; `POST /api/profile/publish` re-validates everything and a revoke is another signed publish. Nothing is republished automatically when the ledger changes.
+## 5. Competitive frame
 
-## Privacy model
-Local-first, no telemetry and no runtime call to paid API. Storage write failures reported; malformed persisted snapshots remain untouched. JSON restore is replacement and requires confirmation. Public export is a separate whitelist, not redaction of raw ledger. No user data is bundled; demo is expressly fictional.
+| Product | Strength | What we do not copy | What we take |
+| --- | --- | --- | --- |
+| Flighty | Live status, disruption UX, passport | Paid live feed; no collection depth | Clarity about data provenance |
+| Flightradar24 | Global aircraft tracking | Hardware/feed economics | Map craft |
+| 航旅纵横 / 飞常准 | Itinerary, airport services, Chinese market | Transactional travel utility | Local-market fluency |
+| FlightConnections | Route network exploration | Commercial route data | Network thinking |
+| Polarsteps | Journey storytelling and sharing | Holiday-first structure | Warmth of a shared map |
+| Strava / Letterboxd | Identity through recorded activity/taste | Feed pressure, streaks, public ranking | Profile and comparison |
+| Hangar / Flyout | Pilot social network | GA-only audience | Community norms |
+| Spreadsheets | Total control | Setup cost, no visualisation | Ownership and export |
 
-## Upgrade path
-1. Expand curated airline and aircraft registries, source entity data and resolve aliases. Global IATA airport catalogue already bundled.
-2. IndexedDB migration and multi-tab concurrency handling, audit events and stable identity across imports.
-3. Local model or user-provided compliant inference adapter, restricted tool permissions, retry/timeout policy and evaluation datasets, managed scheduler with stale-lock recovery and checkpoints.
-4. Optional self-hosted encrypted accounts and synchronization.
-5. Promote `v1.1.0-beta.1` to a stable release only after two independent reviewers complete the evidence precision and inter-annotator agreement admission, the production security review closes issue #4, and cross-browser/device and load tests are recorded. The beta already gates accessibility, visual, performance, data freshness, container readiness and restore drills in CI; see `docs/plan/release-report.md`.
+Aerion's defensible position is the **combination**: evidence-first personal
+archive + aviation-specific collection model + a social layer that is optional.
+Any one of those is copyable; the data model and the honesty rules are not
+cheap to replicate.
 
-## Competitive evidence (reviewed 2026-12-10)
+## 6. Business model
 
-- [Flighty official site](https://flighty.com/): live alerts, disruption handling and passport. Aerion does not claim a data-speed advantage.
-- [FlightConnections](https://www.flightconnections.com/): network and commercial route filtering. Aerion uses open airport geometry without pretending to know scheduled connections.
-- The distinct loop is **ledger → aircraft family / annual passport → geographic collection gap → durable mission → source evidence → future ledger update**. The hypothesis should be verified with actual enthusiasts; this is not a proven market moat.
+Open core, hosted service.
+
+| Layer | Licence | Revenue |
+| --- | --- | --- |
+| Aerion Local (single-user node) | Apache-2.0 | Free forever |
+| Aerion Cloud (hosted, multi-tenant) | Proprietary service | Subscription |
+| Data packs | Public domain / ODbL / CC-BY as declared per source | Free |
+| Brand | Trademark | Not licensed for forks |
+
+Planned tiers, deliberately simple:
+
+- **Free** — personal logbook, atlas, passport, 10 research runs per month.
+- **Pro** — unlimited research, advanced coverage reports, custom passport
+  domain, API tokens, longer history exports.
+- **Crew** — a shared workspace for a club or a group of friends, with roles and
+  a shared map.
+- **Supporter** — optional, no extra feature; funds open-data work.
+
+No advertising, no data resale, no paywalled export. The local node remains a
+complete product; the cloud sells convenience, sync and social reach.
+
+## 7. Multi-tenant model
+
+The current service is deliberately single-user: it binds to loopback, stores one
+SQLite file and has no accounts. The hosted product changes the deployment, not
+the domain:
+
+- **Workspace is the tenant.** A personal workspace by default; a crew workspace
+  is shared. Every row carries `workspace_id`; Postgres row-level security is the
+  second line of defence behind application scoping.
+- **The local node stays.** It is the offline edge, the export path and the
+  open-source guarantee. It syncs an append-only operation log to the cloud;
+  conflicts resolve per field with an audit trail, never by silently dropping a
+  leg.
+- **Private by default.** Flights, dates and registrations are private. A
+  passport exposes aggregates and a handle; a trip report is opt-in per flight.
+- **Social is a layer, not the product.** Following someone never grants access
+  to their ledger. There are no direct messages in the first release, which
+  removes the main harassment surface.
+- **Deletion is real.** Per-workspace encryption keys are destroyed on deletion,
+  backups expire within 30 days, and the export endpoint always works.
+
+## 8. Success metrics
+
+| Stage | Metric | Target |
+| --- | --- | --- |
+| Activation | First 10 flights recorded in the first session | ≥ 40% of sign-ups |
+| Habit | A flight recorded within 7 days of a new observed flight | ≥ 30% |
+| Depth | Median airports per active workspace after 90 days | ≥ 12 |
+| Social | Active workspaces with ≥ 1 follower or followee | ≥ 25% |
+| Trust | Public passports revoked after publishing | < 2% |
+| Quality | p95 API latency, error rate, restore success | 300 ms, < 1%, 100% |
+
+Vanity metrics (page views, follower counts, time in feed) are not targets.
+
+## 9. Non-goals
+
+- Live flight status, fares, availability or booking.
+- Predicting delays or recommending purchases.
+- Selling, ranking or inferring a person's travel from third-party data.
+- Replacing airline apps for check-in or disruption handling.
+- A public leaderboard of people; comparison is a tool, not a sport.
+
+## 10. Risks
+
+| Risk | Response |
+| --- | --- |
+| “Another logbook nobody fills in.” | Import from CSV/Flighty exports, a 60-second first-run, and a passport worth sharing |
+| Social layer invites abuse. | No DMs, block/report, private by default, moderation queue |
+| Data licences block a feature. | Manifests and the coverage matrix make the boundary explicit |
+| Cloud cost outruns revenue. | Local node remains free; quotas on research runs; BYO model key |
+| Brand looks like an airline. | No livery pastiche, no plane/globe glyph, one signal colour |
+| Single-founder bus factor. | Apache-2.0 core, documented contracts, generated artefacts, CI gates |
+
+## 11. Evidence
+
+The current capability matrix, test counts and known limitations are recorded in
+[`AUDIT.md`](AUDIT.md) and [`VERIFY.md`](VERIFY.md). Market observations above
+are hypotheses to test with real enthusiasts, not proven facts.

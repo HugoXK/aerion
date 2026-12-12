@@ -49,6 +49,33 @@ not a promise of hosted availability.
   draft control only when a loopback endpoint is configured; the deterministic
   create and research paths are unchanged when it is absent.
 
+### Interface
+
+- **Horizon v2 (PR-41).** The whole interface is replaced by a printed-atlas
+  language: warm paper, a permanent ink rail, one vermilion signal, editorial
+  serif headings, mono facts and hairline structure. Radii are 2–12 px; the
+  design tokens move to `2.0.0` with new `line-strong`, `accent-soft`, `hero-*`
+  and `grid` roles. The gap, pattern and contrast rules are unchanged, and no
+  route, id or form name moves.
+
+### Brand and documentation
+
+- **Brand system v1.0.0 (PR-42).** A route that lands on a horizon is drawn as
+  the letter A; the vermilion landing dot becomes the full stop after the
+  wordmark. `design/wordmark.json` holds the outlined Instrument Serif
+  wordmark (SIL OFL 1.1), and `scripts/brand.mjs` generates the logo, symbol,
+  app icon, favicon and social card from the tokens. `npm run brand:check`
+  fails on drift.
+- **Position rewritten for a hosted, social product.** `docs/PRODUCT.md` now
+  states the audience, the competitive frame, the open-core model and the
+  multi-tenant and social design; `docs/ARCHITECTURE.md` separates the shipped
+  single-user topology from the planned cloud topology; `docs/BRAND.md`
+  documents identity, voice, naming and governance.
+- **Licence and trademark.** The code is Apache-2.0, documentation is CC BY
+  4.0, data keeps its per-source licence, and the name and marks are governed
+  by `TRADEMARK.md`. `README.md` and `README.zh.md` are rewritten around the
+  released capabilities and the next horizon.
+
 ## [1.1.0-beta.1] — 2026-12-12
 
 The first tagged beta. It completes the untagged v1.0 foundation work and the

@@ -1,8 +1,10 @@
 # Repository audit
 
-Date: 2026-12-12 · Release: `v1.1.0-beta.1` · `main` after PR-42
-(`00481564`) and the social-card binary repair (#38). This audit supersedes the
-2026-12-10 pass, which described the pre-PR-12 foundation. Every row cites the artefact that proves it.
+Date: 2026-12-12 · Release: `v1.1.0-beta.1` · PR-43 review
+(`feat/annual-review`) on top of `main` (`3a0ea4a`), after PR-42 and the
+social-card binary repair (#38). This audit supersedes the 2026-12-10 pass,
+which described the pre-PR-12 foundation. Every row cites the artefact that
+proves it.
 
 ## 1. Method
 
@@ -26,7 +28,7 @@ a stated gap; `Planned` means it is specified but absent.
 | SQLite WAL, revision CAS, 20-snapshot ring, audit log | `server/service.py` |
 | Durable research runs: fence, checkpoint, idempotency key, bounded retry | `docs/adr/0004-durable-mission-runtime.md`; `server/test_research_runtime.py` |
 | Optional loopback Mission DSL draft, disabled by default | `server/local_model.py`; `server/test_local_model.py` |
-| Tests: 181 JS, 141 Python | `npm test`, `npm run test:service` |
+| Tests: 196 JS, 141 Python | `npm test`, `npm run test:service` |
 | Quality gates: a11y, visual, browser, workspace, perf, secrets | `scripts/a11y.mjs`, `scripts/visual.mjs`, `scripts/smoke.mjs`, `scripts/workspace-smoke.mjs`, `scripts/perf.mjs`, `scripts/secrets.mjs` |
 | Brand assets generated and checked | `scripts/brand.mjs`; `npm run brand:check` |
 
@@ -47,12 +49,13 @@ a stated gap; `Planned` means it is specified but absent.
 | Research runtime | Done | Fence, checkpoint, resume, retry, cancel, terminal `budget_exhausted` |
 | Local-model draft | Done, opt-in | Loopback only, strict URL/shape checks, no ledger access |
 | Public passport and widget | Done (local publish) | Allow-list, SHA-256 signature, revoke; `src/widget.mjs` |
-| Experience shell and a11y gate | Done | 9 pages × 4 viewports × 2 themes; `npm run test:a11y` |
-| Visual regression | Done | 56 snapshots + mutation self-test; `npm run test:visual` |
+| Annual review and share cards | Done (local sharing) | Confirmed-only totals; token-only SVG; opt-in airport codes; `test/annual.test.mjs` |
+| Experience shell and a11y gate | Done | 10 pages × 4 viewports × 2 themes; `npm run test:a11y` |
+| Visual regression | Done | 64 snapshots + mutation self-test; `npm run test:visual` |
 | Performance budget | Done | `npm run test:perf` (bundle, FCP, atlas, DOM, heap) |
 | Accounts, sessions, tenancy | Planned | [`ARCHITECTURE.md`](ARCHITECTURE.md) §2 |
 | Multi-device sync | Planned | Operation log design; no code |
-| Social graph, reports, moderation | Planned | [`PRODUCT.md`](PRODUCT.md) §7 |
+| Social graph, reports, moderation | Planned | [`PRODUCT.md`](PRODUCT.md) §7; sharing is local-only in PR-43 |
 | Live schedules, fares, booking | Not a goal | Requires licensed data; explicitly out of scope |
 | Interface localisation | Partial | zh-CN copy only; locale-safe formatting is done |
 | Broader open-data coverage | Partial | U.S.-touching T-100 only; coverage matrix states it |

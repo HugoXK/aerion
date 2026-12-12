@@ -14,6 +14,7 @@ const PAGES = [
   ['collections', '#/collections'],
   ['coverage', '#/coverage'],
   ['profile', '#/profile'],
+  ['annual', '#/annual'],
   ['gallery', 'gallery.html']
 ];
 const VIEWPORTS = [390, 768, 1024, 1440];
@@ -94,6 +95,7 @@ async function snapshot(page, name) {
     collections: '#collection-summary',
     coverage: '#coverage',
     profile: '#profile',
+    annual: '#annual-metrics .metric',
     gallery: '#gallery-count'
   };
   await page.locator(ready[name]).first().waitFor({ state: 'visible' });

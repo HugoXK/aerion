@@ -2,20 +2,21 @@
 
 ## Current release — 2026-12-12
 
-`v1.1.0-beta.1`, `main` after PR #36. The following ran locally on macOS with
-Node 22.23.2, Python 3.9.13 and Chromium 1248 unless noted.
+`v1.1.0-beta.1`, PR-43 branch (`feat/annual-review`) on top of `main` at
+`3a0ea4a`. The following ran locally on macOS with Node 22.23.2, Python 3.9.13
+and Chromium 1248 unless noted.
 
 | Check | Result |
 | --- | --- |
 | `npm run tokens:check` | `src/tokens.css matches 2.0.0` |
 | `npm run brand:check` | 8 assets match the generator and tokens |
-| `npm test` | 181 / 181 pass |
+| `npm test` | 196 / 196 pass |
 | `npm run test:service` | 141 / 141 pass |
-| `npm run test:a11y` | 9 pages × 4 viewports × 2 themes pass |
-| `npm run test:visual` | 56 snapshots + mutation self-test pass |
-| `npm run test:browser` | pass, zero page errors, 375 px width |
+| `npm run test:a11y` | 10 pages × 4 viewports × 2 themes pass |
+| `npm run test:visual` | 64 snapshots + mutation self-test pass |
+| `npm run test:browser` | pass, zero page errors, mobile layout |
 | `npm run test:workspace` | pass (runtime, evidence, coverage, auth, mobile) |
-| `npm run test:perf` | 363.1 KB raw → 103.1 KB gzip, FCP 80 ms, atlas 5k 60 ms, 825 DOM, 40.1 MB heap |
+| `npm run test:perf` | 389.1 KB raw → 110.7 KB gzip, FCP 156 ms, atlas 5k 65 ms, 920 DOM, 29.8 MB heap |
 | `npm run secrets:check` | 242 tracked files, no credential patterns |
 | Data and release checks | `data:check`, `observations:check`, `entities:check`, `bench:check`, `agent:eval:check`, `plan:eval:check`, `test:bench`, `drill:restore`, `npm audit` pass |
 
@@ -23,11 +24,17 @@ Screenshots (not committed): `.tmp/ui-before/`, `.tmp/ui-after-final/` and
 `.tmp/ui-demo/` — 10 pages × desktop-light, mobile-light, desktop-dark, plus the
 explicit demo dataset. Brand evidence: `.tmp/brand/rail-light.png`,
 `rail-dark.png`, `gallery-brand.png`, `widget.png` and `mobile.png`; the
-committed social card is `brand/social.png`.
+committed social card is `brand/social.png`. Annual review evidence:
+`.tmp/brand/annual-light.png`, `annual-dark.png`, `annual-mobile.png`,
+`annual-2025.png`, `annual-2025.svg` and `flight-share.png`.
 
-Known limits: the Docker image build is verified by the CI `container` job, not
-locally (no daemon); the two-reviewer evidence admission and the production
-security review (#4) remain open; the hosted multi-tenant service does not exist.
+Known limits: sharing is local-only in this release — the owner downloads the
+card, nothing is uploaded or indexed, and there is no hosted link or Open Graph
+endpoint. The browser rasterises SVG to PNG, so PNG export needs
+`canvas.toDataURL`; SVG export does not. The Docker image build is verified by
+the CI `container` job, not locally (no daemon); the two-reviewer evidence
+admission and the production security review (#4) remain open; the hosted
+multi-tenant service does not exist.
 
 ## Historical log
 
@@ -124,3 +131,5 @@ Release `v1.1.0-beta.1` (PR-38 `release/v1.1-beta`): the first tagged beta close
 Durable research runtime (PR-39 `feat/durable-runtime`): the research worker now implements the ADR-0004 fencing, checkpoint, idempotency, approval and retry contract instead of a lease-only loop. Each run gets a monotonically increasing fence and a `research_runs` row; result, checkpoint and retry writes require the same fence, `run_id` and `status='running'`, so a cancelled, expired or zombie run is recorded as `discarded` and cannot overwrite the current result. Cancelling or retrying increments the fence immediately. The evidence stage checkpoints `{stage, plan, coverage, candidates, adaptive, windows, windowIndex, evidence, terminal, toolCalls}`; a resumed run uses the stored evidence instead of re-querying the same window and skips the candidate stage. `server/research_runtime.py` allow-lists every tool, records a SHA-256 idempotency key per call, enforces the wall-clock and tool-call budgets, refuses an unregistered tool, and requires an approved `research_approvals` row for a `write` or `external` tool. `timeout`, `internal` and `lease_expired` retry within `maxAttempts` (1–5, default 3) using 5/20/80/300-second backoff; tool-budget exhaustion is terminal `budget_exhausted`, while mission errors and missing approvals are terminal `failed` with a typed `failure_kind`. `mission.schedule` (60–86400 seconds) runs immediately and then sets `next_run_at = now + interval`; selecting a candidate or saving a review pauses the schedule, and backup restore disables it. The dossier adds execution cadence and retry fields, next/last run, pause/resume, run history, a bounded event timeline and approval records; `GET /api/research/:id/events` returns the same event list. Verification: `npm run test:service` 132/132 (14 scheduler/runtime tests: schedule re-run, pause on selection, enable/disable, timeout visibility, bounded retry with backoff, expired-lease recovery without a duplicate write, cancel fencing, checkpoint stage skip, terminal-evidence resume without a repeated match, backup restore, additive old-schema upgrade, unknown tool, approval gate, hard budget/deadline, idempotency keys), `npm test` 173/173, `npm run test:workspace` PASS after driving the cadence form and asserting the runtime timeline and pause state, `test:browser` PASS, `test:a11y` PASS (9 pages × 4 viewports × 2 themes), `test:visual` PASS (56 snapshots plus self-test), `test:perf` PASS (334.6 KB raw → 98.2 KB gzip, 807 DOM nodes), `test:bench` 17/17, `bench:check` 48 cases, `agent:eval:check` holds (determinism 1.000, mission success 1.000), `drill:restore` ok, schema/data/observations/entities/taxonomy/tokens/secrets checks PASS, `npm audit --omit=dev` 0 vulnerabilities, `docker compose config --quiet` OK and `npm run build` PASS. Screenshots: `.tmp/pr-39-runtime.png` (run history and event timeline expanded) and `.tmp/pr-39-paused.png` (schedule paused, re-enable offered) (not committed). Docker image build remains delegated to CI because the local daemon is unavailable.
 
 Local model drafting (PR-40 `feat/local-model-draft`): `POST /api/research/draft` compiles a brief into Mission DSL fields through an optional loopback OpenAI-compatible endpoint. The adapter is off by default: with no `AERION_LOCAL_MODEL_URL`, `GET /api/session` reports `localModel.enabled=false`, the draft control stays hidden, and the deterministic create/research path is unchanged. When enabled, the URL must be `http` on `127.0.0.1` or `::1` (or `localhost`, rewritten to `127.0.0.1`), end in `/v1` or `/v1/chat/completions`, and carry no credentials, query or fragment; redirects, proxies, non-loopback hosts and arbitrary paths are refused. The request contains only user-authored fields (`title`, `origins`, `destination`, `maxKm`, `targetVariant`, `targetAirline`, `cabin`, `notes`, `category`, `text`); the ledger, profile, flight numbers, dates, registrations and row notes are never serialized. The model response must be a strict JSON object with an allow-listed key set; extra keys, invalid codes, oversized bodies, HTTP errors, timeouts and unknown entities fall back to the deterministic compiler with a typed reason. Explicit origins, distance, target aircraft, airline and cabin always win; model values for those fields are reported as `ignored`. A draft never creates a research row, calls a tool, or returns evidence/claims. UI: `src/index.html` adds a hidden draft control, `src/workspace.mjs` fills only blank fields and states that evidence still comes from the deterministic executor, and `src/workspace-api.mjs` caches the session capability. Verification: `npm run test:service` 141/141 (9 new tests: loopback-only configuration, `localhost` normalization, disabled default, strict draft schema, explicit-scope preservation, private-ledger exclusion, malformed/oversized/redirect/timeout fallback, unresolved entity, and a draft that never writes a research row), `npm run plan:eval:check` 8/8 scripted cases at 1.000 for plan validity, scope preservation, refusal accuracy, unknown preservation, evidence provenance and determinism, `npm test` 173/173, `npm run test:workspace` PASS with a real browser driving a fake loopback endpoint (the draft button fills `B78X` / `BA` / `J`, the note says evidence remains deterministic, and the captured request omits `ledger`/`flights`), `test:browser` PASS, `test:a11y` PASS (9 pages × 4 viewports × 2 themes), `test:visual` PASS (56 snapshots plus self-test), `test:perf` PASS (337.2 KB raw → 99.1 KB gzip, 810 DOM nodes), `test:bench` 17/17, `agent:eval:check` holds, schema/data/observations/entities/taxonomy/tokens/secrets checks PASS, `npm audit --omit=dev` 0 vulnerabilities, `docker compose config --quiet` OK, `drill:restore` ok and `npm run build` PASS. Screenshot: `.tmp/pr-40-draft.png` (not committed). This is a drafting boundary, not a model-backed research agent: the adapter is not evaluated against a live model, and no weights or runtime are bundled.
+
+Annual review and share cards (PR-43 `feat/annual-review`): `src/annual.mjs` derives one year from the local ledger with the four-state boundary explicit. Only `flown` and `diverted` legs enter the headline totals; `scheduled`, `cancelled` and `unknown` legs are counted separately and never fill a metric. Firsts are compared with earlier years, a confirmed leg without an actual aircraft counts toward legs and distance but not aircraft types, partial dates are excluded rather than assigned to a year, and an equal-distance tie is broken by the earlier date. `src/share-card.mjs` renders a self-contained 1200×630 SVG for the year or one confirmed flight from design tokens and the outlined wordmark: airport codes are opt-in on the annual card, a flight card omits the full date, registration, seat and note, and the browser rasterises the same SVG to PNG without a server or font request. Evidence: `npm test` passes 196/196 including 15 annual contract tests, `test:a11y` passes 10 pages × 4 viewports × 2 themes, `test:visual` passes 64 snapshots with its mutation self-test, `test:browser` and `test:workspace` pass, `test:perf` reports 110.7 KB gzip / 920 DOM nodes / 29.8 MB heap, and the data, schema, taxonomy, token, brand and secret checks pass. Screenshots and cards: `.tmp/brand/annual-light.png`, `annual-dark.png`, `annual-mobile.png`, `annual-2025.png`, `annual-2025.svg` and `flight-share.png` (not committed).

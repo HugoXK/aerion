@@ -21,6 +21,7 @@
 <a href="#/collections">▦ 航空图鉴</a>
 <a href="#/research">✧ 探索</a>
 <a href="#/profile">▣ 航空主页</a>
+<a href="#/annual">◷ 年度回顾</a>
 </nav>
 <nav class="workspace-nav workspace-nav-secondary" aria-label="辅助导航">
 <p class="nav-label" aria-hidden="true">SYSTEM</p>
@@ -358,6 +359,34 @@
 <h3>机队稀有度</h3>
 <p id="rarity-note" class="muted"></p>
 <div id="rarity" class="cards"></div>
+</section>
+
+<section class="panel" id="annual" data-page="annual">
+<div class="section-head">
+<div><p class="eyebrow">03D / ANNUAL REVIEW</p><h2>年度飞行回顾</h2></div>
+<span class="badge">仅统计已飞与备降</span>
+</div>
+<p class="muted">年度卡片只使用本地档案中的已飞与备降航段。计划、取消和待确认航段单独计数，不进入主要数字；距离是大圆估算，不是实际航迹。</p>
+<div class="filters">
+<label>年份<select id="annual-year"></select></label>
+<label class="check"><input type="checkbox" id="annual-include-airports"> 分享卡包含机场代码</label>
+</div>
+<div class="tools annual-actions">
+<button type="button" id="annual-download-svg" class="secondary">下载年度卡 SVG</button>
+<button type="button" id="annual-download-png" class="secondary">下载年度卡 PNG</button>
+</div>
+<p id="annual-status" class="muted" role="status" aria-live="polite"></p>
+<div id="annual-metrics" class="metrics" role="group" aria-label="年度指标"></div>
+<div class="annual-grid annual-firsts">
+<section><h3>这一年第一次</h3><div id="annual-firsts" class="cards"></div></section>
+<section><h3>月度分布</h3><div id="annual-months" class="annual-months" role="img"></div></section>
+</div>
+<div class="annual-grid annual-lists">
+<section><h3>常飞机场</h3><div id="annual-airports" class="cards"></div></section>
+<section><h3>常飞航司</h3><div id="annual-airlines" class="cards"></div></section>
+<section><h3>常飞机型</h3><div id="annual-aircraft" class="cards"></div></section>
+</div>
+<p id="annual-notes" class="muted"></p>
 </section>
 
 <section class="panel" id="missions" data-page="research">

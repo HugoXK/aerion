@@ -37,6 +37,8 @@ build in `dist/` is a complete archive-only application.
 | `src/import.mjs` | Adapter registry (`aerion-v2`, `aerion-v1`, `openflights`, `generic-profile`), alias resolution, dry-run planning, apply, report |
 | `src/taxonomy*.mjs` | Versioned aircraft and airline dataset, lookups, four-state resolver |
 | `src/discovery.mjs` | Completion, family rollup, gaps, firsts, passport, rarity with `taxonomyVersion` |
+| `src/annual.mjs` | Deterministic annual review; confirmed-only totals, explicit pending counts, firsts against prior years, month and distance arithmetic |
+| `src/share-card.mjs` | Self-contained 1200×630 SVG for a year or one confirmed flight; token-only colours, outlined wordmark, opt-in airport detail |
 | `src/profile.mjs`, `src/profile-schema.mjs` | `ProfileSnapshot` builder, allow-list, SHA-256 signature, strict validator, publish and revoke |
 | `src/widget.mjs` | Validates a separately published aggregate; no private access |
 | `src/mission.mjs` | Offline deterministic mission execution, interval mode, lock, atomic replace |

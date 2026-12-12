@@ -13,6 +13,7 @@ const PAGES = [
   ['collections', '#/collections'],
   ['coverage', '#/coverage'],
   ['profile', '#/profile'],
+  ['annual', '#/annual'],
   ['research', '#/research'],
   ['settings', '#/settings'],
   ['gallery', 'gallery.html']
@@ -110,6 +111,7 @@ try {
           collections: '#collection-summary',
           coverage: '#coverage',
           profile: '#profile',
+          annual: '#annual-metrics .metric',
           research: '#research-form',
           settings: '#data-center',
           gallery: '#gallery-count'

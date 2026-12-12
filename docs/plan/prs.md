@@ -200,10 +200,17 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-40 | `feat/local-model-draft` | Optional loopback Mission DSL draft; strict URL and schema checks; deterministic fallback | Merged (#35) |
 | PR-41 | `feat/ui-redesign` | Horizon v2: tokens `2.0.0`, full interface, gallery, widget, baseline | Merged (#36) |
 | PR-42 | `feat/brand-identity` | Identity, generated brand assets, product and architecture rewrite, licence | Merged (#37) |
-| PR-43 | `feat/identity-tenancy` | Accounts, sessions, workspaces, Postgres + RLS, audit, deletion | Planned |
-| PR-44 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Planned |
-| PR-45 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Planned |
-| PR-46 | `feat/billing` | Plans, quotas, invoices, BYO model key | Planned |
+| PR-43 | `feat/annual-review` | Deterministic annual review, self-contained share cards, opt-in airport detail | In review |
+| PR-44 | `feat/identity-tenancy` | Accounts, sessions, workspaces, Postgres + RLS, audit, deletion | Planned |
+| PR-45 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Planned |
+| PR-46 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Planned |
+| PR-47 | `feat/billing` | Plans, quotas, invoices, BYO model key | Planned |
+
+PR-43 was inserted as the first reviewable slice of the H2 sharing work. It
+does not claim the hosted social surface; it makes the existing local ledger
+worth sharing and keeps the four-state boundary explicit. The planned identity,
+sync, circle and billing stack therefore shifts by one number but keeps its
+scope and order.
 
 ### PR-42 · `feat/brand-identity`
 
@@ -222,7 +229,23 @@ the first upload passed its bytes through a UTF-8 string.
 - **Rollback:** revert the merge commit. The old README and product docs return;
   no runtime or storage change is involved.
 
-### PR-43 · `feat/identity-tenancy`
+### PR-43 · `feat/annual-review`
+
+- **Changes:** `src/annual.mjs`, `src/share-card.mjs`, the annual review page,
+  the share-card action in the ledger, the visual/a11y page matrices and the
+  annual contract tests.
+- **Evidence:** `npm test` (194 passing), `npm run test:design`,
+  `npm run test:browser`, `npm run test:workspace`, real browser screenshots of
+  the light, dark and 390 px annual pages, and the generated annual and flight
+  share cards.
+- **Review focus:** scheduled, cancelled and unknown legs never enter the
+  headline totals; airport codes are opt-in on the annual card; a flight card
+  omits the full date, registration, seat and note; the SVG is self-contained
+  and uses only design tokens.
+- **Rollback:** revert the merge commit. The new page and cards disappear; the
+  ledger, storage and service are unchanged.
+
+### PR-44 · `feat/identity-tenancy`
 
 - **Changes:** OIDC + magic link + passkeys, sessions, `workspaces` and roles,
   Postgres schema with `workspace_id`, RLS policies, audit events, deletion job.
@@ -232,7 +255,7 @@ the first upload passed its bytes through a UTF-8 string.
   tokens are opaque; no ledger field bypasses the workspace scope.
 - **Rollback:** feature flag to local-only; the local node is unaffected.
 
-### PR-44 · `feat/sync`
+### PR-45 · `feat/sync`
 
 - **Changes:** append-only `flight_events`, device ids, workspace epoch,
   field-level merge with audit, tombstones, conflict UI, local-node tokens.
@@ -242,7 +265,7 @@ the first upload passed its bytes through a UTF-8 string.
   research run never syncs while running.
 - **Rollback:** disable sync; local writes continue.
 
-### PR-45 · `feat/circle`
+### PR-46 · `feat/circle`
 
 - **Changes:** passport v3 (handle, avatar, months), follows, blocks, reports,
   shared logbooks, flight twins, trip reports, moderation queue.
@@ -251,3 +274,11 @@ the first upload passed its bytes through a UTF-8 string.
 - **Review focus:** private by default; no DMs; comparison never becomes a
   public leaderboard.
 - **Rollback:** hide the social surfaces; passports stay readable.
+
+### PR-47 · `feat/billing`
+
+- **Changes:** plans, quotas, invoices and a bring-your-own model key.
+- **Evidence:** quota enforcement, invoice reconciliation and a key-rotation drill.
+- **Review focus:** no paid model or flight API is required for the local core;
+  billing never gates the local ledger.
+- **Rollback:** disable billing; the local product is unaffected.

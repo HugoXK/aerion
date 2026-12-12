@@ -58,6 +58,21 @@ not a promise of hosted availability.
   and `grid` roles. The gap, pattern and contrast rules are unchanged, and no
   route, id or form name moves.
 
+### Annual review and sharing
+
+- **Deterministic annual review (PR-43).** A new page derives one year from the
+  local ledger. Only `flown` and `diverted` legs enter the headline totals;
+  `scheduled`, `cancelled` and `unknown` legs are counted separately and never
+  fill a number. It reports distance, reach, firsts against earlier years, the
+  monthly distribution and the most-flown airports, airlines and aircraft, all
+  bound to the taxonomy version. An empty year says so instead of guessing.
+- **Self-contained share cards (PR-43).** `src/share-card.mjs` renders a
+  1200×630 SVG for a year or one confirmed flight from design tokens and the
+  outlined wordmark. The annual card hides airport codes until the user opts
+  in; a flight card omits the full date, registration, seat and note. The
+  browser rasterises the same SVG to PNG without a server or a font request,
+  and the ledger action reuses the same contract.
+
 ### Brand and documentation
 
 - **Brand system v1.0.0 (PR-42).** A route that lands on a horizon is drawn as

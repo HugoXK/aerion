@@ -70,6 +70,53 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(observed["originsObserved"])
         self.assertIn("US-touching",observed["scope"])
         self.assertIn("observation.match",[step["tool"] for step in job["result"]["steps"]])
+    def test_research_result_exposes_mission_plan_and_claims(self):
+        job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
+                             "targetVariant":"B78X","targetAirline":"BA"})
+        self.ws.tick();job=self.ws.get(job["id"])
+        self.assertEqual(job["status"],"ready")
+        result=job["result"]
+        self.assertEqual(result["mission"]["kind"],"missing_aircraft_variant")
+        self.assertEqual(result["plan"]["status"],"planned")
+        self.assertEqual(result["policy"]["maxToolCalls"],24)
+        self.assertEqual(result["observed"]["eligibility"]["passengerOnly"],True)
+        self.assertTrue(all("constraints" in candidate and "claims" in candidate for candidate in result["candidates"]))
+        self.assertTrue(all("verdict" in candidate for candidate in result["candidates"]))
+        self.assertNotIn("eligible",{candidate["verdict"]["verdict"] for candidate in result["candidates"] if not candidate.get("observed")})
+        verdicts={claim["verdict"] for claim in result["claims"]}
+        self.assertTrue(verdicts)
+        self.assertNotIn("source_verified",verdicts)
+        self.assertNotIn("inferred",verdicts)
+        self.assertTrue(all("verification" in claim for claim in result["claims"]))
+    def test_candidate_ranking_prefers_target_evidence(self):
+        job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
+                             "targetVariant":"B78X","targetAirline":"BA"})
+        self.ws.tick();job=self.ws.get(job["id"])
+        first=job["result"]["candidates"][0]
+        self.assertEqual(first["verdict"]["verdict"],"eligible")
+        self.assertTrue(first["observed"]["targetSegments"])
+    def test_visited_ignores_scheduled_cancelled_and_unknown_legs(self):
+        job=self.ws.enqueue({"title":"Short hops","origins":["JFK"],"maxKm":320})
+        self.ws.db.execute("UPDATE research SET request=? WHERE id=?",(json.dumps({
+            "origins":["JFK"],"maxKm":320,"notes":"","targets":{"variant":None,"airline":None,"cabin":None},
+            "ledger":[{"from":"JFK","to":"BOS","status":"scheduled"},
+                      {"from":"JFK","to":"BWI","status":"unknown"},
+                      {"from":"JFK","to":"PHL","status":"flown"}],
+        }),job["id"]))
+        self.ws.tick();job=self.ws.get(job["id"])
+        codes={candidate["code"] for candidate in job["result"]["candidates"]}
+        self.assertIn("BOS",codes)
+        self.assertIn("BWI",codes)
+        self.assertNotIn("PHL",codes)
+    def test_observation_evidence_records_passenger_exclusions(self):
+        from service import observation_evidence
+        evidence=observation_evidence(variant="B78X",airline="BA",origins=["JFK"],
+                                       candidates=["LHR"],months_limit=6)
+        self.assertTrue(evidence["available"])
+        eligibility=evidence["eligibility"]
+        self.assertGreater(eligibility["counts"]["ineligible"],0)
+        self.assertTrue(eligibility["excludedReasons"])
+        self.assertIn("first-class",eligibility["note"])
     def test_coverage_gap_is_explicit_for_asia_origins(self):
         job=self.ws.enqueue({"title":"Shanghai research","origins":["PVG"],"maxKm":2000,"targetVariant":"B78X"})
         self.ws.tick();job=self.ws.get(job["id"])

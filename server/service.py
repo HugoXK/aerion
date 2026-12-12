@@ -16,6 +16,19 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 from schema_runtime import SCHEMA_VERSION, SchemaError, normalize_archive
+from mission import (
+    MissionError,
+    annotate_claims,
+    build_claims,
+    candidate_verdict,
+    compile_mission,
+    confirmed_visited,
+    constraint_checks,
+    constraint_value,
+    eligibility,
+    plan_mission,
+    validate_mission,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_SOURCES = ROOT / "data/sources"
@@ -336,7 +349,7 @@ def build_observations(month, carrier="", origin="", destination="", variant="",
 
 EVIDENCE_MONTHS = 6
 
-def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20):
+def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
     """Aggregate observed segments for a research target.
 
     The pack is US-touching only, so this is deliberately a bounded evidence
@@ -352,20 +365,38 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
     index = _observation_index()
     entries = index["months"][-max(1, int(months_limit)):]
     columns = index["columns"]
-    routes, candidates_evidence, origin_departures = {}, {}, {}
+    routes, target_destinations, origin_departures = {}, {}, {}
     origin_set = {code for code in (origins or []) if code}
     candidate_set = {code for code in (candidates or []) if code}
+    eligibility_counts = {"eligible": 0, "needs_verification": 0, "ineligible": 0}
+    exclusion_reasons = {}
+    excluded_samples = []
     for entry in entries:
         part = _observation_part(entry, columns)
         for row in part["rows"]:
             carrier, from_code, from_country, to_code, to_country, type_code, config, klass, dep_sched, dep_perf, seats, pax, miles, variant_id = row
+            verdict = eligibility(klass, seats)
+            relevant = (from_code in origin_set or to_code in candidate_set
+                        or from_code in candidate_set or to_code in origin_set)
+            if relevant:
+                eligibility_counts[verdict["verdict"]] = eligibility_counts.get(verdict["verdict"], 0) + 1
+            if passenger_only and verdict["verdict"] != "eligible":
+                if relevant:
+                    for reason in verdict["reasons"]:
+                        exclusion_reasons[reason] = exclusion_reasons.get(reason, 0) + 1
+                    if len(excluded_samples) < 20:
+                        excluded_samples.append({"carrier": carrier, "origin": from_code,
+                                                 "destination": to_code, "serviceClass": klass,
+                                                 "seats": seats, "verdict": verdict["verdict"],
+                                                 "reasons": verdict["reasons"]})
+                continue
             if from_code in origin_set:
                 origin_departures[from_code] = origin_departures.get(from_code, 0) + dep_perf
             target_match = (not variant or variant_id == variant) and (not airline or carrier == airline)
-            if target_match and from_code in origin_set and to_code in candidate_set:
-                bucket = candidates_evidence.setdefault(to_code, {"segments": 0, "departuresPerformed": 0,
-                                                                   "targetSegments": 0, "targetDepartures": 0,
-                                                                   "carriers": [], "months": [], "variants": []})
+            if target_match and from_code in origin_set and (variant or airline):
+                bucket = target_destinations.setdefault(to_code, {"segments": 0, "departuresPerformed": 0,
+                                                                  "targetSegments": 0, "targetDepartures": 0,
+                                                                  "carriers": [], "months": [], "variants": []})
                 bucket["segments"] += 1
                 bucket["departuresPerformed"] += dep_perf
                 bucket["targetSegments"] += 1
@@ -388,7 +419,9 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
             route["seats"] += seats
             route["passengers"] += pax
     ordered = sorted(routes.values(), key=lambda row: (-len(row["months"]), -row["departuresPerformed"], row["carrier"], row["origin"]))
-    for bucket in candidates_evidence.values():
+    candidates_evidence = {code: bucket for code, bucket in target_destinations.items()
+                           if not candidate_set or code in candidate_set}
+    for bucket in target_destinations.values():
         bucket["carriers"] = sorted(bucket["carriers"])[:12]
         bucket["months"] = sorted(bucket["months"])
         bucket["variants"] = sorted(bucket["variants"])[:20]
@@ -399,8 +432,16 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
         "routes": ordered[:max(1, int(limit))],
         "matchedRoutes": len(routes),
         "candidateEvidence": candidates_evidence,
+        "targetDestinations": target_destinations,
         "originsObserved": bool(origin_set) and all(origin_departures.get(code) for code in origin_set),
         "scope": "Only segments with a U.S. endpoint are observed; other origins and destinations stay uncovered.",
+        "eligibility": {
+            "passengerOnly": bool(passenger_only),
+            "counts": eligibility_counts,
+            "excludedReasons": exclusion_reasons,
+            "excludedSamples": excluded_samples,
+            "note": "serviceClass F is a statistical category, not a first-class cabin; all-cargo and non-scheduled rows are excluded from passenger candidates.",
+        },
     }
 
 class Workspace:
@@ -571,6 +612,18 @@ class Workspace:
         request={"origins":origins,"maxKm":maximum,
                  "notes":str(body.get("notes",""))[:1000],"ledger":self.state()["state"]["flights"],
                  "targets":{"variant":variant or None,"airline":airline or None,"cabin":cabin or None}}
+        try:
+            request["mission"]=compile_mission({
+                "title":title,"origins":origins,"maxKm":maximum,
+                "notes":str(body.get("notes",""))[:1000],
+                "targetVariant":variant or None,"targetAirline":airline or None,
+                "cabin":cabin or None,
+                "destination":body.get("destination") or body.get("destinations"),
+                "category":body.get("category"),"text":body.get("text"),
+                "researchPolicy":body.get("researchPolicy"),
+            },airports=AIRPORTS)
+        except MissionError as error:
+            raise DomainError(str(error),400) from error
         rid=str(uuid.uuid4())
         with self.lock:
             self.db.execute("INSERT INTO research(id,title,status,request,created,updated) VALUES(?,?,'queued',?,?,?)",
@@ -673,7 +726,7 @@ class Workspace:
                 if job["status"] not in ["queued","running","failed"]: raise DomainError("Cannot cancel this state",409)
                 self.db.execute("UPDATE research SET status='cancelled',updated=? WHERE id=?",(now(),rid))
             elif action=="retry":
-                if job["status"] not in ["failed","cancelled"]: raise DomainError("Only failed/cancelled research can retry",409)
+                if job["status"] not in ["failed","cancelled","no_covered_path","budget_exhausted"]: raise DomainError("Only failed, cancelled or uncovered research can retry",409)
                 self.db.execute("UPDATE research SET status='queued',error=NULL,lease=NULL,updated=? WHERE id=?",(now(),rid))
             elif action=="select":
                 code=body.get("airport")
@@ -717,24 +770,30 @@ class Workspace:
             self.db.execute("UPDATE research SET status='running',attempts=attempts+1,lease=?,updated=? WHERE id=?",(lease,now(),row["id"]))
         try:
             req=json.loads(row["request"])
-            visited={x[k] for x in req["ledger"] for k in ["from","to"]}
+            mission=self._mission_for(row["title"],req)
+            visited=confirmed_visited(req.get("ledger"))
+            coverage=build_coverage()
+            plan=plan_mission(mission,coverage,AIRPORTS)
+            policy=mission.get("researchPolicy") or {}
+            origins=constraint_value(mission,"origin") or req.get("origins") or []
+            maximum=constraint_value(mission,"distance") or req.get("maxKm",5000)
+            targets=req.get("targets") or {}
+            variant=targets.get("variant")
+            airline=targets.get("airline")
+            cabin=targets.get("cabin")
             candidates=[]
             for a in AIRPORTS.values():
-                if a[0] in req["origins"] or a[0] in visited or (len(a)>5 and a[5]!="large_airport"):continue
-                origin=min(req["origins"],key=lambda x:km(AIRPORTS[x],a))
+                if a[0] in origins or a[0] in visited or (len(a)>5 and a[5]!="large_airport"):continue
+                origin=min(origins,key=lambda x:km(AIRPORTS[x],a))
                 distance=km(AIRPORTS[origin],a)
-                if distance<=req["maxKm"]:
+                if distance<=maximum:
                     candidates.append({"code":a[0],"name":a[1],"country":a[4],"origin":origin,"km":distance,
                                        "reason":"未到访的大型机场，位于研究距离内","aircraft":"unknown","schedule":"unknown","price":"unknown"})
-            candidates.sort(key=lambda x:(x["km"],x["code"]))
             meta=json.loads((ROOT/"data/airports.metadata.json").read_text())
-            targets=req.get("targets") or {}
-            variant=targets.get("variant"); airline=targets.get("airline"); cabin=targets.get("cabin")
-            evidence=observation_evidence(variant=variant, airline=airline, origins=req["origins"],
+            evidence=observation_evidence(variant=variant, airline=airline, origins=origins,
                                           candidates=[c["code"] for c in candidates[:60]])
-            for candidate in candidates:
-                bucket=evidence["candidateEvidence"].get(candidate["code"])
-                if bucket and bucket["segments"]:
+            def attach(candidate,bucket):
+                if bucket and bucket.get("segments"):
                     candidate["observed"]={"segments":bucket["segments"],
                                            "departuresPerformed":bucket["departuresPerformed"],
                                            "targetSegments":bucket["targetSegments"],
@@ -742,6 +801,43 @@ class Workspace:
                                            "months":bucket["months"][-3:],
                                            "carriers":bucket["carriers"][:6],
                                            "variants":bucket["variants"][:6]}
+            for candidate in candidates:
+                attach(candidate,evidence["candidateEvidence"].get(candidate["code"]))
+            # Observed target routes can point at airports beyond the nearest
+            # distance band. They are real candidates and must not be dropped
+            # just because they are farther than the 60 closest airports.
+            by_code={candidate["code"]:candidate for candidate in candidates}
+            for code,bucket in (evidence.get("targetDestinations") or {}).items():
+                if code in origins or code in visited:continue
+                airport=AIRPORTS.get(code)
+                if airport is None:continue
+                origin=min(origins,key=lambda x:km(AIRPORTS[x],airport))
+                distance=km(AIRPORTS[origin],airport)
+                if distance>maximum:continue
+                candidate=by_code.get(code)
+                if candidate is None:
+                    candidate={"code":code,"name":airport[1],"country":airport[4],"origin":origin,"km":distance,
+                               "reason":"目标机型 / 航司在历史观测中出现过的机场",
+                               "aircraft":"unknown","schedule":"unknown","price":"unknown"}
+                    by_code[code]=candidate
+                    candidates.append(candidate)
+                attach(candidate,bucket)
+            candidates.sort(key=lambda x:(0 if (x.get("observed") or {}).get("targetSegments")
+                                          else 1 if x.get("observed") else 2,
+                                          x["km"],x["code"]))
+            generated=now()
+            for candidate in candidates[:40]:
+                candidate["constraints"]=constraint_checks(mission,candidate)
+                candidate["verdict"]=candidate_verdict(mission,candidate["constraints"])
+                candidate["claims"]=annotate_claims(build_claims(mission,candidate,evidence["dataset"],generated),evidence["dataset"],generated)
+            candidates.sort(key=lambda x:(0 if (x.get("verdict") or {}).get("verdict")=="eligible"
+                                          else 1 if (x.get("verdict") or {}).get("verdict")=="needs_verification"
+                                          else 2,
+                                          0 if (x.get("observed") or {}).get("targetSegments")
+                                          else 1 if x.get("observed") else 2,
+                                          x["km"],x["code"]))
+            top=candidates[:12]
+            claims=[claim for candidate in top for claim in candidate.get("claims",[])]
             observed={"available":evidence["available"],
                       "datasetId":evidence["dataset"]["id"],
                       "semantics":evidence["dataset"]["semantics"],
@@ -750,6 +846,7 @@ class Workspace:
                       "routes":evidence["routes"],
                       "matchedRoutes":evidence.get("matchedRoutes",0),
                       "originsObserved":evidence["originsObserved"],
+                      "eligibility":evidence.get("eligibility"),
                       "note":evidence.get("scope","")}
             if not evidence["available"]:
                 observed["reason"]="observation_pack_missing"
@@ -758,29 +855,67 @@ class Workspace:
                 unknown.append("目标机型当前是否执飞；观测月份只代表过去运营")
             if airline:
                 unknown.append("目标航司当前是否仍执飞该航段")
-            steps=[{"tool":"ledger.read","outcome":str(len(req["ledger"]))+" flights"},
+            if cabin:
+                unknown.append("观测数据不含舱位产品，无法确认 "+cabin+" 舱可用")
+            steps=[{"tool":"ledger.read","outcome":str(len(req.get("ledger") or []))+" flights, "+str(len(visited))+" confirmed airports"},
+                   {"tool":"mission.plan","outcome":plan["status"]+" · "+str(len(plan["steps"]))+" planned step(s)"},
                    {"tool":"airport.filter","outcome":str(len(candidates))+" matching airports"},
-                   {"tool":"distance.rank","outcome":"great-circle ascending"},
+                   {"tool":"distance.rank","outcome":"evidence-weighted, then great-circle ascending"},
                    {"tool":"observation.match","outcome":("%d observed route(s) for the target" % evidence.get("matchedRoutes",0)) if evidence["available"] else "observation pack unavailable"},
                    {"tool":"evidence.check","outcome":"Airport coordinates sourced; schedules, equipment and prices unknown"}]
             next_steps=["核对航司或机场官方时刻信息","保存原文 URL 和核验摘要","选定候选后记录实际飞行并复盘"]
             if not observed["originsObserved"]:
                 next_steps.insert(0,"当前出发地不在 BTS 观测覆盖内；亚洲航段需要另行核验官方来源")
-            result={"version":2,"generated":now(),"candidates":candidates[:12],
+            if plan["status"]!="planned":
+                next_steps.insert(0,"研究计划未完全覆盖："+("；".join(plan["reasons"]) or plan["status"]))
+            result={"version":3,"generated":generated,"candidates":top,
                     "targets":{"variant":variant,"airline":airline,"cabin":cabin},
+                    "mission":{"missionId":mission["missionId"],"revision":mission["revision"],
+                               "kind":mission["goal"]["kind"],
+                               "completion":mission["goal"]["completion"],
+                               "entityIds":mission["goal"]["entityIds"],
+                               "unresolvedEntities":mission.get("unresolvedEntities",[])},
+                    "plan":plan,
+                    "policy":policy,
+                    "coverage":coverage,
+                    "claims":claims,
                     "observed":observed,
                     "steps":steps,
                     "source":meta,"requestHash":hashlib.sha256(row["request"].encode()).hexdigest(),
                     "unknown":unknown,
                     "next":next_steps}
+            status="ready"
+            if plan["status"]=="no_covered_path":
+                status="no_covered_path"
+            elif plan["status"]=="budget_exhausted":
+                status="budget_exhausted"
             with self.lock:
-                self.db.execute("UPDATE research SET status='ready',result=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
-                                (json.dumps(result),now(),row["id"],lease))
+                self.db.execute("UPDATE research SET status=?,result=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
+                                (status,json.dumps(result),now(),row["id"],lease))
+        except MissionError as e:
+            with self.lock:
+                self.db.execute("UPDATE research SET status='failed',error=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
+                                (e.code,now(),row["id"],lease))
         except Exception as e:
             with self.lock:
                 self.db.execute("UPDATE research SET status='failed',error=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
                                 (type(e).__name__,now(),row["id"],lease))
         return True
+
+    def _mission_for(self, title, request):
+        mission=request.get("mission")
+        if mission:
+            try:
+                return validate_mission(mission)
+            except MissionError:
+                pass
+        targets=request.get("targets") or {}
+        return compile_mission({
+            "title":title,"origins":request.get("origins") or [],
+            "maxKm":request.get("maxKm",5000),"notes":request.get("notes",""),
+            "targetVariant":targets.get("variant"),"targetAirline":targets.get("airline"),
+            "cabin":targets.get("cabin"),
+        },airports=AIRPORTS)
 
 def serve(database,port):
     workspace=Workspace(database)

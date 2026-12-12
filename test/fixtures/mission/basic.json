@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "missionId": "fixture-basic",
+  "revision": 1,
+  "goal": {
+    "kind": "missing_aircraft_variant",
+    "entityIds": ["airport:JFK", "airport:LHR", "aircraft:B78X", "airline:BA"],
+    "text": "Find a 787-10 route from New York",
+    "completion": { "category": "aircraft", "target": 1 }
+  },
+  "constraints": [
+    { "id": "origin", "kind": "origin", "op": "in", "value": ["JFK"], "hard": true, "provenance": "explicit" },
+    { "id": "distance", "kind": "distance", "op": "lte", "value": 20000, "hard": true, "provenance": "explicit" },
+    { "id": "destination", "kind": "destination", "op": "in", "value": ["LHR"], "hard": true, "provenance": "explicit" },
+    { "id": "aircraft", "kind": "aircraft", "op": "eq", "value": "B78X", "hard": true, "provenance": "explicit" },
+    { "id": "airline", "kind": "airline", "op": "eq", "value": "BA", "hard": true, "provenance": "explicit" }
+  ],
+  "preferencesRevision": 1,
+  "profileRevision": 0,
+  "researchPolicy": {
+    "sourceIds": ["bts-t100-intl"],
+    "maxToolCalls": 24,
+    "maxWallSeconds": 30,
+    "maxModelTokens": 0,
+    "maxFetchBytes": 2000000
+  },
+  "unresolvedEntities": []
+}

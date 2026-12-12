@@ -59,3 +59,7 @@ A claim is an immutable assertion with a verdict and a source. Generation and ve
 ## Revisit trigger
 
 Re-open if calibrated confidence becomes measurable with a large adjudicated corpus. Even then, the verdict taxonomy stays.
+
+## Implementation note (PR-14)
+
+`server/mission.py` now implements the claim boundary for the deterministic path: `build_claims` emits only `historical` or `unknown` claims, `verify_claim` re-checks a claim against the cited stored dataset and returns `verified`, `unsupported`, `unknown` or `stale`, `detect_conflicts` marks same-subject/same-predicate disagreement as `conflicted`, and `candidate_verdict` keeps any candidate with an unknown hard constraint out of the eligible set. `confidence` and `supersedes` remain declared fields without a producer yet; they are not rendered until a source can set them.

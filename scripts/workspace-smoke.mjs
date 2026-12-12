@@ -38,6 +38,11 @@ try{
  assert.match(dossier,/不是当前班表/);
  assert.match(dossier,/未覆盖/);
  assert.match(dossier,/舱位只能由你的档案确认/);
+ assert.match(dossier,/研究计划/);
+ assert.match(dossier,/计划状态：可执行/);
+ assert.match(dossier,/客运资格过滤/);
+ assert.match(dossier,/证据核验：/);
+ assert.match(dossier,/资格：/);
  await page.locator('#research-detail').getByRole('button',{name:'选择候选'}).first().click();
  await page.waitForFunction(()=>document.querySelector('#research-detail')?.textContent.includes('已选候选'));
  const evidence=page.locator('#research-detail .evidence-form');

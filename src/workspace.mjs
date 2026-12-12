@@ -256,7 +256,7 @@ function detail(kind,code){
  };
  root.append(begin);
 }
-const statusNames={queued:'排队中',running:'研究中',ready:'待你审核',selected:'已选候选',reviewed:'已复盘',failed:'执行失败',cancelled:'已取消'};
+const statusNames={queued:'排队中',running:'研究中',ready:'待你审核',selected:'已选候选',reviewed:'已复盘',failed:'执行失败',cancelled:'已取消',no_covered_path:'无覆盖路径',budget_exhausted:'预算耗尽'};
 async function loadResearch(){
  const epoch=++routeEpoch;
  try{jobs=await api('research');if(epoch!==routeEpoch)return;$('service-state').textContent='工作区已连接 · 后台任务在服务运行期间持续执行';renderJobs();overview()}
@@ -278,6 +278,12 @@ function renderObserved(observed,targets){
  root.append(node('p','来源：BTS T-100 国际航段（美国运输统计局，公有领域）· 语义 OBSERVED · 月份 '+(observed.months.join('、')||'无')+'。观测是承运人报告的历史执行记录，不是当前班表、可订座位或机型承诺。','muted'));
  if(!observed.available){root.append(node('p','观测数据集尚未构建，本任务只提供机场距离候选。','muted'));return}
  if(!observed.originsObserved)root.append(node('p','当前出发地不在观测覆盖内（BTS 只覆盖至少一端在美国的航段）；下列证据只来自美国航段，不能外推到其他出发地。','muted'));
+ if(observed.eligibility){
+  const counts=observed.eligibility.counts||{},reasons=observed.eligibility.excludedReasons||{};
+  root.append(node('p','客运资格过滤：合格 '+numberText(counts.eligible||0)+' 行，待核实 '+numberText(counts.needs_verification||0)+' 行，不合格 '+numberText(counts.ineligible||0)+' 行。'+((observed.eligibility.note)||''),'muted'));
+  const entries=Object.entries(reasons);
+  if(entries.length){const list=node('ul');entries.forEach(([reason,count])=>list.append(node('li',reason+'：'+numberText(count)+' 行')));root.append(node('p','排除原因（全货、零座位与非定期不计入默认候选）：','muted'),list)}
+ }
  if(!observed.routes.length){root.append(node('p','在已覆盖的月份里没有匹配到目标机型 / 航司的观测航段。','muted'));return}
  const table=node('table'),head=node('tr');['承运人','航段','机型','观测月份','执行班次','座位','旅客'].forEach(t=>head.append(node('th',t)));table.append(head);
  for(const r of observed.routes){const tr=node('tr');tr.append(node('td',r.carrier),node('td',r.origin+' → '+r.destination),node('td',r.variantId||'未知机型'),node('td',r.months.join('、')),node('td',numberText(r.departuresPerformed)),node('td',numberText(r.seats)),node('td',numberText(r.passengers)));table.append(tr)}
@@ -298,18 +304,45 @@ function renderJob(job){
  }
  if(job.request?.notes)root.append(node('p','研究约束：'+job.request.notes,'muted'));
  const actions=node('div',undefined,'tools');
- if(['queued','running','failed'].includes(job.status))actions.append(button('取消任务',()=>mutate(job.id,{action:'cancel'})));
- if(['failed','cancelled'].includes(job.status))actions.append(button('重试',()=>mutate(job.id,{action:'retry'})));
+ if(['queued','running','failed','no_covered_path','budget_exhausted'].includes(job.status))actions.append(button('取消任务',()=>mutate(job.id,{action:'cancel'})));
+ if(['failed','cancelled','no_covered_path','budget_exhausted'].includes(job.status))actions.append(button('重试',()=>mutate(job.id,{action:'retry'})));
  actions.append(button('导出研究报告',()=>download('aerion-research-'+job.id+'.json',job)));root.append(actions);
  if(job.error)root.append(node('p','失败原因：'+job.error));
  if(job.result){
+ if(job.result.plan){
+  const plan=job.result.plan;
+  root.append(node('h3','研究计划'));
+  const planLabels={planned:'可执行',no_covered_path:'无覆盖路径',budget_exhausted:'预算耗尽'};
+  root.append(node('p','计划状态：'+(planLabels[plan.status]||plan.status)+' · 工具预算 '+((job.result.policy||{}).maxToolCalls||'—')+' 次 · 数据覆盖 '+((plan.coverage||[]).join('、')||'无'),'muted'));
+  if(plan.reasons?.length)root.append(node('p','未满足条件：'+plan.reasons.join('；'),'muted'));
+  const planned=node('ol');plan.steps.forEach(s=>planned.append(node('li',s.tool+' — '+s.reason)));root.append(planned);
+ }
+ if(job.result.coverage){
+  const caps=job.result.coverage.capabilities||[],regions=job.result.coverage.regions||[],covered=new Set();
+  regions.forEach(r=>caps.forEach(c=>{if(r.cells?.[c]?.status==='covered')covered.add(c)}));
+  root.append(node('p','数据覆盖：'+caps.map(c=>capabilityLabels[c]+'（'+(covered.has(c)?'可用':'不覆盖')+'）').join(' · '),'muted'));
+ }
  root.append(node('h3','执行过程'));
  const steps=node('ol');job.result.steps.forEach(s=>steps.append(node('li',s.tool+' — '+s.outcome)));root.append(steps);
  root.append(node('h3','候选比较'),node('p','这些是基于机场和个人经历生成的研究候选。当前航班、票价与舱位产品仍未核实；观测证据只代表承运人报告过的历史月份。','muted'));
- const table=node('table'),head=node('tr');['机场','出发地','估算距离','观测证据','操作'].forEach(t=>head.append(node('th',t)));table.append(head);
- for(const c of job.result.candidates){const tr=node('tr');const airport=node('td');airport.append(link(c.code+' · '+c.name,'#/detail/airport/'+c.code));const observed=node('td');if(c.observed){observed.append(node('strong',c.observed.targetSegments?('目标匹配 '+c.observed.targetSegments+' 段'):(c.observed.segments+' 段观测')));observed.append(node('small',c.observed.months.join('、')+(c.observed.carriers.length?' · '+c.observed.carriers.slice(0,3).join('、'):'')))}else observed.append(node('span','未覆盖','muted'));tr.append(airport,node('td',c.origin),node('td',c.km+' km'),observed);const td=node('td');td.append(button(job.selected===c.code?'已选定':'选择候选',()=>mutate(job.id,{action:'select',airport:c.code})));tr.append(td);table.append(tr)}
+ const table=node('table'),head=node('tr');['机场','出发地','估算距离','观测证据 / 约束','操作'].forEach(t=>head.append(node('th',t)));table.append(head);
+ for(const c of job.result.candidates){
+  const tr=node('tr'),airport=node('td');
+  airport.append(link(c.code+' · '+c.name,'#/detail/airport/'+c.code));
+  const cell=node('td');
+  if(c.observed){cell.append(node('strong',c.observed.targetSegments?('目标匹配 '+c.observed.targetSegments+' 段'):(c.observed.segments+' 段观测')));cell.append(node('small',c.observed.months.join('、')+(c.observed.carriers.length?' · '+c.observed.carriers.slice(0,3).join('、'):'')))}
+  else cell.append(node('span','未覆盖','muted'));
+  if(c.constraints){const violated=c.constraints.filter(x=>x.status==='violated'),unknown=c.constraints.filter(x=>x.status==='unknown');cell.append(node('small',[violated.length?'违反 '+violated.map(x=>x.kind).join('/'):'',unknown.length?'待核实 '+unknown.map(x=>x.kind).join('/'):'条件满足'].filter(Boolean).join(' · ')))}
+  if(c.verdict)cell.append(node('small','资格：'+({eligible:'合格',needs_verification:'待核实',ineligible:'不合格'}[c.verdict.verdict]||c.verdict.verdict)))
+  tr.append(airport,node('td',c.origin),node('td',c.km+' km'),cell);
+  const td=node('td');td.append(button(job.selected===c.code?'已选定':'选择候选',()=>mutate(job.id,{action:'select',airport:c.code})));tr.append(td);table.append(tr);
+ }
  const scroll=node('div',undefined,'table-scroll');scroll.append(table);root.append(scroll);
  if(!job.result.candidates.length)root.append(node('p','当前条件下没有候选，请扩大距离或更换出发地。'));
+ if(job.result.claims?.length){
+  const verified=job.result.claims.filter(c=>c.verification?.status==='verified').length;
+  root.append(node('p','证据核验：'+verified+' / '+job.result.claims.length+' 条声明由已存数据支持；其余标记为待核实、冲突或过期，系统不会把未知写成事实。','muted'));
+ }
  if(job.result.observed){
   const observed=job.result.observed;
   root.append(node('p','观测证据范围：'+observed.scope+'（月份 '+(observed.months.join('、')||'无')+'）。每行“观测证据”只表示该候选机场与出发地之间存在历史观测航段，不代表当前有航班。','muted'));

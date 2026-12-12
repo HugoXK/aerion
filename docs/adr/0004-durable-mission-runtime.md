@@ -53,3 +53,7 @@ On boot: any `running` run whose lease has expired becomes `expired`, then is re
 ## Revisit trigger
 
 Re-open if multi-user hosted execution becomes a goal. The fencing and checkpoint concepts carry over; the queue implementation may change.
+
+## Implementation note (PR-14)
+
+The current `research` table implements the user-visible run states `queued → running → ready | selected | reviewed | failed | cancelled | no_covered_path | budget_exhausted`. A lease and a guarded write (`status='running' AND lease=?`) prevent a replaced run from publishing; expired leases are re-queued. Checkpoint/resume, a monotonically increasing fence token, per-tool idempotency keys and a transactional outbox are **not** implemented yet and remain in the hardening scope (PR-16). PR-14 adds the typed mission, planner and evidence contracts; it does not claim the full durability model in this ADR.

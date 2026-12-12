@@ -49,7 +49,9 @@ const SELECTORS = [
   '.swatch-chip',
   '.language-card',
   '.language-state',
-  '.language-type-sample'
+  '.language-type-sample',
+  '.workspace-context',
+  '.context-status'
 ];
 const PROPERTIES = [
   'color', 'backgroundColor', 'backgroundImage', 'borderColor', 'borderStyle', 'borderWidth',

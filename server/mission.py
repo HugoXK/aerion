@@ -444,6 +444,19 @@ def _covered_capabilities(coverage):
     return covered
 
 
+def adaptive_evidence_windows(total_months, recent_months=6):
+    """Bounded evidence windows for an adaptive research pass.
+
+    Start with the recent window. If it contains no target evidence, widen once
+    to the whole pack. Never produce an unbounded or per-row retry loop.
+    """
+    total = max(1, int(total_months))
+    recent = max(1, min(int(recent_months), total))
+    windows = [recent]
+    if total > recent:
+        windows.append(total)
+    return windows
+
 def plan_mission(mission, coverage, airports=None):
     """Select only tools whose data coverage requirements are met."""
     capabilities = _covered_capabilities(coverage)

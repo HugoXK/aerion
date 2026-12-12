@@ -21,9 +21,9 @@
 
 ---
 
-> **Status:** v1.0 foundation on `main` (PR-01…PR-10 merged, CI green at the tip).
-> The flight ledger, atlas, catalogue, persistent research workspace, signed public profile and open-data coverage matrix are implemented.
-> Live schedules, fares, operating-aircraft data and a hosted account system are **not** included; PR-11…PR-17 are in progress.
+> **Status:** v1.0 foundation on `main` (PR-01…PR-12 merged, CI green at the tip).
+> The flight ledger, atlas, catalogue, persistent research workspace, signed public profile, open-data coverage matrix and the BTS T-100 observed-segment pack are implemented.
+> Live schedules, fares, current operating aircraft and a hosted account system are **not** included; PR-13…PR-17 are in progress.
 > This is not a v1.0 release.
 
 Aerion is a local-first logbook for people who collect airports the way others collect stamps. Every flight you record joins a map, a collection and a research queue; every airport you have not reached yet gets a place to become a plan.
@@ -159,7 +159,7 @@ Browser Studio ── same-origin JSON API ──► Python local service ──
       ├─ archive forms                       └─ snapshots + audit events
       └─ public profile export
 
-Static data: Natural Earth geometry + versioned OurAirports airport snapshot
+Static data: Natural Earth geometry + versioned OurAirports snapshot + BTS T-100 observations
 ```
 
 | Layer | Responsibility |
@@ -177,6 +177,7 @@ The JavaScript domain module is independent of the UI. The Python service owns d
 ## Data and privacy
 
 - **Airports:** 9,054 unique IATA-coded, non-closed entries derived from the [OurAirports public-domain dataset](https://ourairports.com/data/). Source URL, retrieval date and SHA-256 are recorded in `data/airports.metadata.json`.
+- **Observed routes:** 110,494 route-month segments from the U.S. Bureau of Transportation Statistics T-100 International Segment (public domain), covering 2025-10 … 2026-09. These are executed operations reported for past months, not schedules or current flights. Only segments with a U.S. endpoint are published; unknown BTS aircraft codes stay explicit.
 - **World geometry:** Natural Earth public-domain geometry. Routes are estimated great-circle arcs, not operational flight paths.
 - **Flight ledger:** User-entered or user-owned CSV. Never sent to an external service.
 - **Research:** Briefs, candidates, source notes and reviews stay in the local SQLite workspace.

@@ -1,0 +1,1364 @@
+{
+  "format": "aerion-bts-aircraft-crosswalk-v1",
+  "datasetId": "bts-t100-intl",
+  "version": "2026.12.12",
+  "semantics": "Curated interpretation of the pinned BTS aircraft type descriptions as ICAO 8643 designators. A code is mapped only when the description identifies exactly one designator; bundles stay ambiguous with candidate designators, and generic or waivered labels stay unclassified. `catalogue` marks designators that are included in the pinned Aerion taxonomy.",
+  "lookup": {
+    "path": "data/observations/lookup/index.json",
+    "sha256": "ddbe461c55f4120ce356dddbe9230fd03c37d2cf174d5474700e25a4050e6d86"
+  },
+  "taxonomy": {
+    "version": "2026.12.1",
+    "sha256": "6e308dbfa47394b805146d4ef8be210bb564e13c5eabe3a0723146c53b0fc008"
+  },
+  "counts": {
+    "total": 129,
+    "mapped": 98,
+    "ambiguous": 15,
+    "unclassified": 16,
+    "catalogue": 31
+  },
+  "rows": [
+    {
+      "code": "040",
+      "description": "De Havilland DHC2 Beaver",
+      "status": "mapped",
+      "icao8643": "DHC2",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "042",
+      "description": "De Havilland DHC3 Otter",
+      "status": "mapped",
+      "icao8643": "DHC3",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "091",
+      "description": "Float/Amphib Turbine",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "generic_label",
+      "note": null
+    },
+    {
+      "code": "110",
+      "description": "Beechcraft Beech 18 C-185 (Federal Express has waiver to report all its small aircraft under code 110, regardless of actual aircraft type)",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "waiver",
+      "note": null
+    },
+    {
+      "code": "125",
+      "description": "Cessna C-402/402A/402B",
+      "status": "mapped",
+      "icao8643": "C402",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "131",
+      "description": "Pilatus Britten-Norman BN2/A Islander",
+      "status": "mapped",
+      "icao8643": "BN2P",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": "The BN-2 Islander appears as both a piston and turbine aircraft in BTS data; BN2P is the published designator for the Islander."
+    },
+    {
+      "code": "190",
+      "description": "Piper PA-23-250 (Aztec/Apache)",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": null
+    },
+    {
+      "code": "194",
+      "description": "Piper PA-31 (Navajo)/T-1020",
+      "status": "mapped",
+      "icao8643": "PA31",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "201",
+      "description": "Pilatus Britten-Norman BN2A Trislander",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": "The Trislander is not consistently assigned an ICAO designator in BTS reporting."
+    },
+    {
+      "code": "335",
+      "description": "Airbus Industrie A350-1000",
+      "status": "mapped",
+      "icao8643": "A35K",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "339",
+      "description": "Airbus Industrie A330-900",
+      "status": "mapped",
+      "icao8643": "A339",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "343",
+      "description": "Airbus Industrie A330-223/234",
+      "status": "mapped",
+      "icao8643": "A332",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "359",
+      "description": "Airbus Industrie A350-900",
+      "status": "mapped",
+      "icao8643": "A359",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "410",
+      "description": "Rockwell Turbo-Commander 680-W/690",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": null
+    },
+    {
+      "code": "415",
+      "description": "Cessna C208B/Grand Caravan",
+      "status": "mapped",
+      "icao8643": "C208",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "416",
+      "description": "Cessna 208 Caravan",
+      "status": "mapped",
+      "icao8643": "C208",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "430",
+      "description": "Convair CV-580",
+      "status": "mapped",
+      "icao8643": "CVLT",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "441",
+      "description": "Aerospatiale/Aeritalia ATR-42",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "AT43",
+        "AT45",
+        "AT46"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS does not distinguish ATR 42-300/500/600 variants."
+    },
+    {
+      "code": "442",
+      "description": "Aerospatiale/Aeritalia ATR-72",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "AT72",
+        "AT75",
+        "AT76"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS does not distinguish ATR 72-200/500/600 variants."
+    },
+    {
+      "code": "470",
+      "description": "Gulfstream I",
+      "status": "mapped",
+      "icao8643": "G159",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": "The Gulfstream I is the G-159."
+    },
+    {
+      "code": "479",
+      "description": "Pilatus PC-12",
+      "status": "mapped",
+      "icao8643": "PC12",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "482",
+      "description": "De Havilland DHC8-400 Dash-8",
+      "status": "mapped",
+      "icao8643": "DH8D",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "485",
+      "description": "De Havilland Twin Otter DHC-6",
+      "status": "mapped",
+      "icao8643": "DHC6",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "489",
+      "description": "Shorts 360",
+      "status": "mapped",
+      "icao8643": "SH36",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "501",
+      "description": "Gulfstream Aerospace G500C",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": null
+    },
+    {
+      "code": "507",
+      "description": "Antonov 12",
+      "status": "mapped",
+      "icao8643": "AN12",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "515",
+      "description": "Bomardier Challenger 350",
+      "status": "mapped",
+      "icao8643": "CL35",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "530",
+      "description": "Bombardier CRJ550",
+      "status": "mapped",
+      "icao8643": "CRJ7",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": "The CRJ-550 is a CRJ-700 variant on the same type certificate."
+    },
+    {
+      "code": "556",
+      "description": "Lockheed L100-30/L-382E",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": "The civil Hercules is reported under several Lockheed model numbers."
+    },
+    {
+      "code": "608",
+      "description": "Boeing 717-200",
+      "status": "mapped",
+      "icao8643": "B712",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "609",
+      "description": "Bombardier BD-100-1A10 Challenger 300",
+      "status": "mapped",
+      "icao8643": "CL30",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "612",
+      "description": "Boeing 737-700/700LR/Max 7",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "B737",
+        "B37M"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the 737-700 with the 737 MAX 7."
+    },
+    {
+      "code": "614",
+      "description": "Boeing 737-800",
+      "status": "mapped",
+      "icao8643": "B738",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "615",
+      "description": "Boeing 737-5/600LR",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "B735",
+        "B736"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the 737-500 with the 737-600."
+    },
+    {
+      "code": "617",
+      "description": "Boeing 737-400",
+      "status": "mapped",
+      "icao8643": "B734",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "619",
+      "description": "Boeing 737-300",
+      "status": "mapped",
+      "icao8643": "B733",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "620",
+      "description": "Boeing 737-100/200",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "B731",
+        "B732"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the 737-100 with the 737-200."
+    },
+    {
+      "code": "622",
+      "description": "Boeing 757-200",
+      "status": "mapped",
+      "icao8643": "B752",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "623",
+      "description": "Boeing 757-300",
+      "status": "mapped",
+      "icao8643": "B753",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "624",
+      "description": "Boeing 767-400/ER",
+      "status": "mapped",
+      "icao8643": "B764",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "625",
+      "description": "Boeing 767-200/ER/EM",
+      "status": "mapped",
+      "icao8643": "B762",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "626",
+      "description": "Boeing 767-300/300ER",
+      "status": "mapped",
+      "icao8643": "B763",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "627",
+      "description": "Boeing 777-200ER/200LR/233LR",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "B772",
+        "B77L"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the 777-200ER with the longer-range 777-200LR."
+    },
+    {
+      "code": "629",
+      "description": "Canadair RJ-200ER /RJ-440",
+      "status": "mapped",
+      "icao8643": "CRJ2",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "631",
+      "description": "Canadair RJ-700",
+      "status": "mapped",
+      "icao8643": "CRJ7",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "634",
+      "description": "Boeing 737-900",
+      "status": "mapped",
+      "icao8643": "B739",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "635",
+      "description": "McDonnell Douglas DC-9-15F",
+      "status": "mapped",
+      "icao8643": "DC91",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "636",
+      "description": "Cessna Citation II/ Bravo",
+      "status": "mapped",
+      "icao8643": "C550",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "637",
+      "description": "Boeing 777-300/300ER/333ER",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "B773",
+        "B77W"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the 777-300 with the 777-300ER."
+    },
+    {
+      "code": "638",
+      "description": "Canadair CRJ 900",
+      "status": "mapped",
+      "icao8643": "CRJ9",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "639",
+      "description": "Cessna Citationjet/CJ1/CJ2/CJ3",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "C25A",
+        "C25B",
+        "C25C"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the CitationJet family."
+    },
+    {
+      "code": "641",
+      "description": "Gulfstream Aerospace G-III/G-IV",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "GLF3",
+        "GLF4"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the Gulfstream III and IV."
+    },
+    {
+      "code": "646",
+      "description": "Cessna Citation X Model 650/550B/550XL",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "C650",
+        "C55B",
+        "C560"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "The BTS label spans the Citation III/VI/VII and Citation Bravo/Encore families."
+    },
+    {
+      "code": "647",
+      "description": "Cessna Citation X Model CE750 X",
+      "status": "mapped",
+      "icao8643": "C750",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "648",
+      "description": "Gulfstream G200",
+      "status": "mapped",
+      "icao8643": "GALX",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "651",
+      "description": "Gulfstream G150",
+      "status": "mapped",
+      "icao8643": "G150",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "652",
+      "description": "Canadair CL-600 Challenger",
+      "status": "mapped",
+      "icao8643": "CL60",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "653",
+      "description": "Cessna CE-680 Citation Sovereign",
+      "status": "mapped",
+      "icao8643": "C680",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "655",
+      "description": "McDonnell Douglas DC9 Super 80/MD81/82/83/88",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "MD81",
+        "MD82",
+        "MD83",
+        "MD88"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the DC-9 Super 80 and MD-80 variants."
+    },
+    {
+      "code": "657",
+      "description": "Bombardier CRJ 705",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "CRJ7",
+        "CRJ9"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the CRJ-705 with the CRJ-700 and CRJ-900 families."
+    },
+    {
+      "code": "658",
+      "description": "Bombardier BD-700 Global Express",
+      "status": "mapped",
+      "icao8643": "GLEX",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "659",
+      "description": "Bombardier (Gates) Learjet 60",
+      "status": "mapped",
+      "icao8643": "LJ60",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "665",
+      "description": "Hawker Siddeley 125",
+      "status": "mapped",
+      "icao8643": "HS25",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "666",
+      "description": "Lear 55",
+      "status": "mapped",
+      "icao8643": "LJ55",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "667",
+      "description": "Gulfstream III/V/ G-V Exec/ G-5/550",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "GLF3",
+        "GLF5"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the Gulfstream III and V."
+    },
+    {
+      "code": "669",
+      "description": "Bombardier Challenger 604/605",
+      "status": "mapped",
+      "icao8643": "CL60",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "671",
+      "description": "Gulfstream G450",
+      "status": "mapped",
+      "icao8643": "GLF4",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "673",
+      "description": "Embraer ERJ-175",
+      "status": "mapped",
+      "icao8643": "E175",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "674",
+      "description": "Embraer-135",
+      "status": "mapped",
+      "icao8643": "E135",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "675",
+      "description": "Embraer-145",
+      "status": "mapped",
+      "icao8643": "E145",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "677",
+      "description": "Embraer-Emb-170",
+      "status": "mapped",
+      "icao8643": "E170",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "678",
+      "description": "Embraer 190",
+      "status": "mapped",
+      "icao8643": "E190",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "682",
+      "description": "Dassault Falcon 2000EX/2000lxs",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": null
+    },
+    {
+      "code": "683",
+      "description": "Boeing B777-F",
+      "status": "mapped",
+      "icao8643": "B77L",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": "The 777F shares the B77L type designator with the 777-200LR."
+    },
+    {
+      "code": "684",
+      "description": "Raytheon Beechcraft Hawker 800XP",
+      "status": "mapped",
+      "icao8643": "H25B",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "685",
+      "description": "Cessna 510 Mustang/560XL Citation Excel",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "C510",
+        "C56X"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the Citation Mustang and Citation Excel."
+    },
+    {
+      "code": "686",
+      "description": "Learjet45",
+      "status": "mapped",
+      "icao8643": "LJ45",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "687",
+      "description": "Airbus Industrie A330-300/333",
+      "status": "mapped",
+      "icao8643": "A333",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "688",
+      "description": "Bombardier Global 5000",
+      "status": "mapped",
+      "icao8643": "GL5T",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": "The Global 5000 and Global 5000 GVFD share the GL5T type designator."
+    },
+    {
+      "code": "691",
+      "description": "Airbus Industrie A300-600/R/CF/RCF",
+      "status": "mapped",
+      "icao8643": "A306",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "694",
+      "description": "Airbus Industrie A320-100/200",
+      "status": "mapped",
+      "icao8643": "A320",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "696",
+      "description": "Airbus Industrie A330-200",
+      "status": "mapped",
+      "icao8643": "A332",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "698",
+      "description": "Airbus Industrie A319",
+      "status": "mapped",
+      "icao8643": "A319",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "699",
+      "description": "Airbus Industrie A321Neoxlr",
+      "status": "mapped",
+      "icao8643": "A21N",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "715",
+      "description": "Boeing 727-200/231A",
+      "status": "mapped",
+      "icao8643": "B722",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "721",
+      "description": "Airbus Industrie A321-200n",
+      "status": "mapped",
+      "icao8643": "A21N",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "722",
+      "description": "Airbus Industrie A320-200n",
+      "status": "mapped",
+      "icao8643": "A20N",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "723",
+      "description": "A200-100 BD-500-1A10",
+      "status": "mapped",
+      "icao8643": "BCS1",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "724",
+      "description": "A220-300 BD-500-1A11",
+      "status": "mapped",
+      "icao8643": "BCS3",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "725",
+      "description": "Dassault Falcon 8x",
+      "status": "mapped",
+      "icao8643": "FA8X",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "740",
+      "description": "McDonnell Douglas MD-11",
+      "status": "mapped",
+      "icao8643": "MD11",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": "The MD-11 is outside the in-service passenger catalogue but its designator is unambiguous."
+    },
+    {
+      "code": "745",
+      "description": "Embraer Legacy 500",
+      "status": "mapped",
+      "icao8643": "E545",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": "The Legacy 500 is the EMB-545."
+    },
+    {
+      "code": "748",
+      "description": "Embraer EMB195",
+      "status": "mapped",
+      "icao8643": "E195",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "749",
+      "description": "Gulfstream Aerospace G500",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": null
+    },
+    {
+      "code": "750",
+      "description": "Gulfstream G650",
+      "status": "mapped",
+      "icao8643": "GLF6",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "751",
+      "description": "Bombardier Global 7500 BD-7500",
+      "status": "mapped",
+      "icao8643": "GL7T",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "752",
+      "description": "Gulfstream Aerospace Gulfstream G280",
+      "status": "mapped",
+      "icao8643": "G280",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "753",
+      "description": "Gulfstream Aerospace Gulfstream G600",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": null
+    },
+    {
+      "code": "754",
+      "description": "Embraer Praetor 600",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": null
+    },
+    {
+      "code": "755",
+      "description": "Embraer Legacy 600",
+      "status": "mapped",
+      "icao8643": "E135",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "770",
+      "description": "Dassault Falcon 900/900EX",
+      "status": "mapped",
+      "icao8643": "F900",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": "BTS bundles the Falcon 900 and 900EX."
+    },
+    {
+      "code": "774",
+      "description": "Dassault Falcon 2000",
+      "status": "mapped",
+      "icao8643": "F2TH",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "775",
+      "description": "Dassault Falcon 7X",
+      "status": "mapped",
+      "icao8643": "FA7X",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "776",
+      "description": "Dassault Falcon Aviation 6x",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": null
+    },
+    {
+      "code": "778",
+      "description": "Gulfstream G700",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": null
+    },
+    {
+      "code": "788",
+      "description": "Bombardier Global 6000/Global Xrs",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the Global Express XRS and Global 6000, which carry different designators."
+    },
+    {
+      "code": "817",
+      "description": "Boeing 747-200/300",
+      "status": "ambiguous",
+      "icao8643": null,
+      "candidates": [
+        "B742",
+        "B743"
+      ],
+      "catalogue": null,
+      "reason": "bundle",
+      "note": "BTS bundles the 747-200 and 747-300."
+    },
+    {
+      "code": "818",
+      "description": "Boeing 747C",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "generic_label",
+      "note": null
+    },
+    {
+      "code": "819",
+      "description": "Boeing 747-400",
+      "status": "mapped",
+      "icao8643": "B744",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "820",
+      "description": "Boeing 747-400F",
+      "status": "mapped",
+      "icao8643": "B744",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": "Freighters share the type designator of their passenger counterpart."
+    },
+    {
+      "code": "821",
+      "description": "Boeing B747-8",
+      "status": "mapped",
+      "icao8643": "B748",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "824",
+      "description": "Airbus A330-900neo",
+      "status": "mapped",
+      "icao8643": "A339",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "833",
+      "description": "Embraer Legacy 650",
+      "status": "mapped",
+      "icao8643": "E35L",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": "The Legacy 650 is an EMB-135BJ variant."
+    },
+    {
+      "code": "836",
+      "description": "Airbus 350-1000",
+      "status": "mapped",
+      "icao8643": "A35K",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "837",
+      "description": "Boeing 787-10 Dreamliner",
+      "status": "mapped",
+      "icao8643": "B78X",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "838",
+      "description": "Boeing B737 Max 800",
+      "status": "mapped",
+      "icao8643": "B38M",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "839",
+      "description": "Boeing B737 Max 900",
+      "status": "mapped",
+      "icao8643": "B39M",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "871",
+      "description": "Airbus Industrie A340-300",
+      "status": "mapped",
+      "icao8643": "A343",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "874",
+      "description": "Airbus Industrie A340-600",
+      "status": "mapped",
+      "icao8643": "A346",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "877",
+      "description": "Ilyushin 76/TD",
+      "status": "mapped",
+      "icao8643": "IL76",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "880",
+      "description": "Antonov 124",
+      "status": "mapped",
+      "icao8643": "A124",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "882",
+      "description": "Airbus Industrie A380-800",
+      "status": "mapped",
+      "icao8643": "A388",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "887",
+      "description": "B787-800 Dreamliner",
+      "status": "mapped",
+      "icao8643": "B788",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "888",
+      "description": "Boeing 737-900ER",
+      "status": "mapped",
+      "icao8643": "B739",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "889",
+      "description": "B787-900 Dreamliner",
+      "status": "mapped",
+      "icao8643": "B789",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "892",
+      "description": "Pilatus PC-24",
+      "status": "mapped",
+      "icao8643": "PC24",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    },
+    {
+      "code": "894",
+      "description": "Boeing 737 Max 8-200",
+      "status": "mapped",
+      "icao8643": "B38M",
+      "candidates": [],
+      "catalogue": true,
+      "reason": null,
+      "note": "The 737-8-200 is a MAX 8 variant on the same type certificate."
+    },
+    {
+      "code": "897",
+      "description": "Gulfstream G700",
+      "status": "unclassified",
+      "icao8643": null,
+      "candidates": [],
+      "catalogue": null,
+      "reason": "unclear_description",
+      "note": null
+    },
+    {
+      "code": "898",
+      "description": "Bombardier Challenger 3500",
+      "status": "mapped",
+      "icao8643": "CL35",
+      "candidates": [],
+      "catalogue": false,
+      "reason": null,
+      "note": null
+    }
+  ]
+}

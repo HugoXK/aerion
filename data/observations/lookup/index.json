@@ -1,0 +1,29 @@
+{
+  "format": "aerion-bts-lookup-v1",
+  "datasetId": "bts-t100-intl",
+  "retrievedAt": "2026-12-11",
+  "source": "https://transtats.bts.gov/",
+  "rows": [
+    {
+      "name": "aircraft-types",
+      "path": "data/observations/lookup/aircraft-types.csv",
+      "sha256": "4fdb4909c671582f0267a730b7a486cab218d2405076d95c344e4d4b2f77d4c4",
+      "bytes": 14177,
+      "sourceUrl": "https://transtats.bts.gov/Download_Lookup.asp?Y11x72=Y_NVePeNSg_glcR"
+    },
+    {
+      "name": "aircraft-config",
+      "path": "data/observations/lookup/aircraft-config.csv",
+      "sha256": "c7dce259005536459b7f9886da5daf2d46143c0688322f54b807c3f7c54c0c4f",
+      "bytes": 267,
+      "sourceUrl": "https://transtats.bts.gov/Download_Lookup.asp?Y11x72=Y_NVePeNSg_Pbasvt"
+    },
+    {
+      "name": "service-class",
+      "path": "data/observations/lookup/service-class.csv",
+      "sha256": "4408e0f43144d0aa490d0e00f5b8e95b45551c87de4a34aee6b2c7dd69b411ff",
+      "bytes": 744,
+      "sourceUrl": "https://transtats.bts.gov/Download_Lookup.asp?Y11x72=Y_fReiVPR_PYNff"
+    }
+  ]
+}

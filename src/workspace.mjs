@@ -52,7 +52,7 @@ async function loadCoverage(){
   body.replaceChildren(...rows);
   status.textContent='生成于 '+data.generatedAt+' · '+datasets.size+' 个数据集支撑当前矩阵';
  }catch(error){body.replaceChildren();status.textContent='数据覆盖不可用：'+error.message}
- await loadEntities();
+ await Promise.all([loadEntities(),loadObservations()]);
 }
 const ENTITY_COLUMNS=5;
 const entityStatus={mapped:'已映射',ambiguous:'有歧义',unmapped:'未映射'};
@@ -102,6 +102,65 @@ async function loadEntities(){
  }catch(error){
   summary.replaceChildren();coverage.textContent='';source.textContent='';body.replaceChildren(entityMessage('实体数据不可用。'));status.textContent='实体包不可用：'+error.message;
  }finally{body.setAttribute('aria-busy','false')}
+}
+let observationMonths=null,observationEpoch=0;
+const observedColumns=9;
+function observationRow(text){const tr=node('tr'),td=node('td',text,'muted');td.colSpan=observedColumns;tr.append(td);return tr}
+const percent=value=>value==null?'—':(value*100).toFixed(1)+'%';
+const numberText=value=>Number(value||0).toLocaleString('zh-CN');
+async function loadObservations(){
+ const status=$('observation-status'),summary=$('observation-summary'),body=$('observation-body'),note=$('observation-note'),source=$('observation-source'),picker=$('observation-month');
+ if(!status)return;
+ const epoch=++observationEpoch;
+ status.textContent='正在读取观测数据…';
+ body.setAttribute('aria-busy','true');
+ try{
+  if(!observationMonths){
+   const meta=await api('observations/months');
+   if(epoch!==observationEpoch)return;
+   observationMonths=meta.months||[];
+   if(!observationMonths.length)throw Error('观测数据集尚未构建');
+   picker.replaceChildren(...observationMonths.slice().reverse().map(entry=>{const option=node('option',entry.month+' · '+numberText(entry.rows)+' 条');option.value=entry.month;return option}));
+   picker.value=observationMonths.at(-1).month;
+  }
+  const month=picker.value||observationMonths.at(-1)?.month;
+  if(!month)throw Error('没有可用的观测月份');
+  const params=new URLSearchParams({month,limit:'100'});
+  for(const [name,id] of [['carrier','observation-carrier'],['origin','observation-origin'],['destination','observation-destination'],['variant','observation-variant'],['class','observation-class']]){
+   const value=$(id).value.trim().toUpperCase();
+   if(value)params.set(name,value);
+  }
+  status.textContent='正在读取 '+month+' 的观测数据…';
+  const data=await api('observations?'+params.toString());
+  if(epoch!==observationEpoch)return;
+  const totals=data.totals||{};
+  const metric=(label,value)=>{const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',String(value)));return d};
+  summary.replaceChildren(
+   metric('观测航段',numberText(totals.observations)),
+   metric('执行班次',numberText(totals.departuresPerformed)),
+   metric('旅客',numberText(totals.passengers)),
+   metric('载运率',percent(totals.loadFactor)),
+   metric('机型识别',percent(totals.equipmentRate))
+  );
+  const rows=(data.rows||[]).map(row=>{
+   const tr=node('tr');
+   tr.append(node('td','观测于 '+row.observedMonth));
+   const carrier=node('td');carrier.append(node('strong',row.carrier),node('small',row.carrierName||'名称未记录'));tr.append(carrier);
+   const route=node('td');route.append(node('strong',row.origin+' → '+row.destination),node('small',row.originCountry+' → '+row.destinationCountry));tr.append(route);
+   const aircraft=node('td');
+   if(row.variantId)aircraft.append(node('strong',row.variantId),node('small',row.typeDescription||('BTS '+row.typeCode)));
+   else aircraft.append(node('strong','机型未知','muted'),node('small','BTS '+row.typeCode+' · '+(row.typeDescription||'无描述')));
+   tr.append(aircraft,node('td',numberText(row.departuresPerformed)),node('td',numberText(row.seats)),node('td',numberText(row.passengers)),node('td',row.seats?percent(row.passengers/row.seats):'—'),node('td',numberText(row.distanceKm)+' km'));
+   return tr;
+  });
+  body.replaceChildren(...(rows.length?rows:[observationRow('该筛选条件下没有观测航段。')]));
+  note.textContent=data.truncated?'筛选命中 '+numberText(totals.observations)+' 条，仅展示前 '+numberText(rows.length)+' 条；请收窄筛选条件。':'筛选命中 '+numberText(totals.observations)+' 条观测航段。观测是过去月份的执行记录，不是当前航班计划。';
+  source.textContent='来源：'+(data.dataset?.source?.name||'BTS T-100')+' · '+(data.dataset?.source?.licence||'公有领域')+' · 数据集 '+(data.dataset?.id||'bts-t100-intl')+' 版本 '+(data.dataset?.version||month)+' · 观测月份 '+month+' · 月份文件 SHA-256 '+(data.dataset?.monthSha256||'').slice(0,12)+'… · 机型代码经版本化 crosswalk 解释，未识别时保留原始代码与描述。';
+  status.textContent='观测月份 '+month+' · '+numberText(totals.carriers)+' 家承运人 · '+numberText(totals.routes)+' 条航段 · 其中 '+numberText(totals.unknown)+' 条机型未识别';
+ }catch(error){
+  if(epoch!==observationEpoch)return;
+  summary.replaceChildren();body.replaceChildren(observationRow('观测数据不可用。'));note.textContent='';source.textContent='';status.textContent='观测数据不可用：'+error.message;
+ }finally{if(epoch===observationEpoch)body.setAttribute('aria-busy','false')}
 }
 function overview(){
  const s=state(),box=$('next-action');box.replaceChildren();
@@ -213,6 +272,12 @@ async function preview(){
 }
 function init(){
  $('catalogue-search').oninput=catalogue;$('catalogue-kind').onchange=catalogue;
+ $('observation-apply').onclick=loadObservations;
+ $('observation-month').onchange=loadObservations;
+ $('observation-class').onchange=loadObservations;
+ for(const id of ['observation-carrier','observation-origin','observation-destination','observation-variant']){
+  $(id).addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();loadObservations()}});
+ }
  $('research-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target));values.origins=values.origins.toUpperCase().split(/[,，\s]+/).filter(Boolean);const j=await api('research',values);active=j.id;await loadResearch();notice('研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
  $('workspace-backup').onclick=async()=>{try{download('aerion-workspace.private.json',await api('backup'))}catch(e){notice(e.message)}};
  $('workspace-restore').onchange=async e=>{

@@ -5,6 +5,8 @@ import hashlib
 import json
 import math
 import os
+import re
+from collections import OrderedDict
 from pathlib import Path
 import secrets
 import sqlite3
@@ -12,7 +14,7 @@ import threading
 import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlparse, unquote
+from urllib.parse import urlparse, unquote, parse_qs
 from schema_runtime import SCHEMA_VERSION, SchemaError, normalize_archive
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,6 +115,224 @@ def km(a, b):
     lat1, lon1, lat2, lon2 = map(math.radians, [a[2],a[3],b[2],b[3]])
     h = math.sin((lat2-lat1)/2)**2+math.cos(lat1)*math.cos(lat2)*math.sin((lon2-lon1)/2)**2
     return round(6371*2*math.asin(min(1, math.sqrt(h))))
+
+OBSERVATION_DIR = ROOT / "data/observations/bts-t100-intl"
+OBSERVATION_INDEX = OBSERVATION_DIR / "index.json"
+OBSERVATION_MANIFEST = DATA_SOURCES / "bts-t100-intl.json"
+_MONTH_PATTERN = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
+_CARRIER_PATTERN = re.compile(r"^[A-Z0-9]{2,3}$")
+_AIRPORT_PATTERN = re.compile(r"^[A-Z0-9]{3}$")
+_VARIANT_PATTERN = re.compile(r"^[A-Z0-9]{3,4}$")
+_SERVICE_CLASSES = frozenset({"A", "C", "E", "F", "G", "H", "K", "L", "N", "P", "Q", "R", "V", "Z"})
+_OBSERVATION_CACHE = OrderedDict()
+_OBSERVATION_CACHE_LIMIT = 4
+_OBSERVATION_LOCK = threading.Lock()
+
+def observations_available():
+    return OBSERVATION_INDEX.is_file()
+
+def _observation_index():
+    try:
+        index = json.loads(OBSERVATION_INDEX.read_text())
+    except (OSError, ValueError) as error:
+        raise DomainError("Observation pack is not readable", 503) from error
+    if not isinstance(index, dict):
+        raise DomainError("Observation pack has an unexpected contract", 503)
+    months = index.get("months")
+    if index.get("datasetId") != "bts-t100-intl" or index.get("semantics") != "observed":
+        raise DomainError("Observation pack has an unexpected contract", 503)
+    if not isinstance(months, list) or not months:
+        raise DomainError("Observation pack has no months", 503)
+    if any(not isinstance(entry, dict) or not _MONTH_PATTERN.match(str(entry.get("month", ""))) for entry in months):
+        raise DomainError("Observation pack has an invalid month index", 503)
+    return index
+
+def _observation_manifest():
+    try:
+        return json.loads(OBSERVATION_MANIFEST.read_text())
+    except (OSError, ValueError):
+        return {}
+
+def _observation_part(entry, columns):
+    """Load one month part, cached by path and mtime. Parts are immutable, and
+    the cache is bounded so browsing every month cannot retain the whole pack."""
+    path = ROOT / entry["path"]
+    try:
+        stamp = (path.stat().st_mtime_ns, path.stat().st_size)
+    except OSError as error:
+        raise DomainError("Observation month is missing", 503) from error
+    with _OBSERVATION_LOCK:
+        cached = _OBSERVATION_CACHE.get(entry["month"])
+        if cached and cached[0] == stamp:
+            _OBSERVATION_CACHE.move_to_end(entry["month"])
+            return cached[1]
+    try:
+        part = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        raise DomainError("Observation month is not readable", 503) from error
+    if not isinstance(part, dict) or part.get("month") != entry["month"] or part.get("columns") != columns:
+        raise DomainError("Observation month has an unexpected shape", 503)
+    rows = part.get("rows")
+    if not isinstance(rows, list) or any(not isinstance(row, list) or len(row) != len(columns) for row in rows):
+        raise DomainError("Observation month has an unexpected shape", 503)
+    with _OBSERVATION_LOCK:
+        _OBSERVATION_CACHE[entry["month"]] = (stamp, part)
+        _OBSERVATION_CACHE.move_to_end(entry["month"])
+        while len(_OBSERVATION_CACHE) > _OBSERVATION_CACHE_LIMIT:
+            _OBSERVATION_CACHE.popitem(last=False)
+    return part
+
+def _yes(value):
+    return str(value or "").strip().upper()
+
+def _month_value(value):
+    text = str(value or "").strip()
+    if not _MONTH_PATTERN.match(text):
+        raise DomainError("month must be YYYY-MM", 400)
+    return text
+
+def build_observations_months():
+    """Available observed months plus the dataset contract. No rows."""
+    index = _observation_index()
+    manifest = _observation_manifest()
+    months = [
+        {
+            "month": entry["month"],
+            "rows": entry["rows"],
+            "counts": entry.get("counts"),
+            "excluded": entry.get("excluded"),
+            "upstream": entry.get("upstream"),
+            "contentSha256": entry.get("sha256"),
+        }
+        for entry in index.get("months", [])
+    ]
+    return {
+        "dataset": {
+            "id": index.get("datasetId"),
+            "version": index.get("version"),
+            "semantics": index.get("semantics"),
+            "contentSha256": manifest.get("contentSha256"),
+            "source": index.get("source"),
+            "columns": index.get("columns"),
+            "lookups": index.get("lookups"),
+            "crosswalk": index.get("crosswalk"),
+        },
+        "totals": index.get("totals"),
+        "months": months,
+    }
+
+def build_observations(month, carrier="", origin="", destination="", variant="", service_class="", limit=200):
+    """Filtered observed segments for one month. The month is mandatory: an
+    observation without its month would look like a current schedule."""
+    wanted = _month_value(month)
+    index = _observation_index()
+    entry = next((item for item in index.get("months", []) if item["month"] == wanted), None)
+    if entry is None:
+        raise DomainError("Observation month is not covered", 404)
+    part = _observation_part(entry, index.get("columns") or [])
+    carriers = part.get("carriers") or {}
+    types = part.get("types") or {}
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        raise DomainError("limit must be an integer", 400) from None
+    limit = max(1, min(limit, 500))
+    carrier, origin, destination = _yes(carrier), _yes(origin), _yes(destination)
+    variant, service_class = _yes(variant), _yes(service_class)
+    if carrier and not _CARRIER_PATTERN.match(carrier):
+        raise DomainError("carrier must be a 2-3 character code", 400)
+    for name, value in (("origin", origin), ("destination", destination)):
+        if value and not _AIRPORT_PATTERN.match(value):
+            raise DomainError(f"{name} must be a three-character airport code", 400)
+    if variant and variant != "UNKNOWN" and not _VARIANT_PATTERN.match(variant):
+        raise DomainError("variant must be an ICAO designator or UNKNOWN", 400)
+    if service_class and service_class not in _SERVICE_CLASSES:
+        raise DomainError("class must be a reported BTS service class", 400)
+    rows = []
+    totals = {"matched": 0, "departuresPerformed": 0, "seats": 0, "passengers": 0, "mapped": 0, "unknown": 0}
+    carriers_seen, routes_seen = set(), set()
+    for raw in part["rows"]:
+        carrier_code, from_code, from_country, to_code, to_country, type_code, config, klass, dep_sched, dep_perf, seats, pax, miles, variant_id = raw
+        if carrier and carrier_code != carrier:
+            continue
+        if origin and from_code != origin:
+            continue
+        if destination and to_code != destination:
+            continue
+        if service_class and klass != service_class:
+            continue
+        if variant == "UNKNOWN" and variant_id:
+            continue
+        if variant and variant != "UNKNOWN" and variant_id != variant:
+            continue
+        totals["matched"] += 1
+        totals["departuresPerformed"] += dep_perf
+        totals["seats"] += seats
+        totals["passengers"] += pax
+        if variant_id:
+            totals["mapped"] += 1
+        else:
+            totals["unknown"] += 1
+        carriers_seen.add(carrier_code)
+        routes_seen.add((from_code, to_code))
+        if len(rows) < limit:
+            rows.append({
+                "observedMonth": wanted,
+                "carrier": carrier_code,
+                "carrierName": carriers.get(carrier_code, ""),
+                "origin": from_code,
+                "originCountry": from_country,
+                "destination": to_code,
+                "destinationCountry": to_country,
+                "typeCode": type_code,
+                "typeDescription": types.get(type_code, ""),
+                "aircraftConfig": config,
+                "serviceClass": klass,
+                "departuresScheduled": dep_sched,
+                "departuresPerformed": dep_perf,
+                "seats": seats,
+                "passengers": pax,
+                "distanceMiles": miles,
+                "distanceKm": round(miles * 1.609344),
+                "variantId": variant_id,
+                "equipmentStatus": "mapped" if variant_id else "unknown_equipment",
+            })
+    matched = totals["matched"]
+    response_totals = {
+        "observations": matched,
+        "carriers": len(carriers_seen),
+        "routes": len(routes_seen),
+        "departuresPerformed": totals["departuresPerformed"],
+        "seats": totals["seats"],
+        "passengers": totals["passengers"],
+        "loadFactor": (totals["passengers"] / totals["seats"]) if totals["seats"] else None,
+        "mapped": totals["mapped"],
+        "unknown": totals["unknown"],
+        "equipmentRate": (totals["mapped"] / matched) if matched else None,
+    }
+    manifest = _observation_manifest()
+    return {
+        "dataset": {
+            "id": index.get("datasetId"),
+            "version": index.get("version"),
+            "month": wanted,
+            "semantics": index.get("semantics"),
+            "contentSha256": manifest.get("contentSha256"),
+            "monthSha256": entry.get("sha256"),
+            "source": index.get("source"),
+        },
+        "filters": {
+            "carrier": carrier or None,
+            "origin": origin or None,
+            "destination": destination or None,
+            "variant": variant or None,
+            "class": service_class or None,
+        },
+        "totals": response_totals,
+        "rows": rows,
+        "truncated": matched > len(rows),
+        "limit": limit,
+    }
 
 class Workspace:
     def __init__(self, path):
@@ -378,6 +598,7 @@ def serve(database,port):
             if self.headers.get("Host") not in ["127.0.0.1:"+str(port),"localhost:"+str(port)]:
                 raise DomainError("Invalid host",403)
             path=urlparse(self.path).path
+            query=parse_qs(urlparse(self.path).query, keep_blank_values=True)
             if path=="/api/session" and self.command=="GET":
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
                 return self.send(200,{"token":token,"mode":"local-single-user"})
@@ -405,6 +626,16 @@ def serve(database,port):
                         return self.send(200,{"state":json.loads(row[0])})
                 if path=="/api/backup" and self.command=="GET":return self.send(200,workspace.backup())
                 if path=="/api/coverage" and self.command=="GET":return self.send(200,build_coverage())
+                if path=="/api/observations/months" and self.command=="GET":
+                    if not observations_available():raise DomainError("Observation pack not built",404)
+                    return self.send(200,build_observations_months())
+                if path=="/api/observations" and self.command=="GET":
+                    if not observations_available():raise DomainError("Observation pack not built",404)
+                    pick=lambda name: query.get(name,[""])[0]
+                    return self.send(200,build_observations(
+                        pick("month"), carrier=pick("carrier"), origin=pick("origin"),
+                        destination=pick("destination"), variant=pick("variant"),
+                        service_class=pick("class"), limit=pick("limit") or 200))
                 if path=="/api/entities" and self.command=="GET":
                     if not (ROOT/"data/entities/index.json").is_file():raise DomainError("Entity pack not built",404)
                     return self.send(200,build_entities_summary())

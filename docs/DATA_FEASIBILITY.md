@@ -1,7 +1,7 @@
 # Open data feasibility and coverage
 
-Date: 2026-12-10
-Status: **feasibility assessment**, not a production integration. Nothing here is ingested yet.
+Date: 2026-12-10 (T-100 status updated 2026-12-12)
+Status: **feasibility assessment with one implemented source**: the BTS T-100 observed pack (AER-025). Other rows remain pre-ingestion.
 
 ## 0. Verification legend
 
@@ -21,7 +21,7 @@ Status: **feasibility assessment**, not a production integration. Nothing here i
 | Natural Earth | Public domain | Country polygons | Global (geometry) | Bundled | **V** (`docs/DATA.md:5`) |
 | Wikidata | CC0 (structured data) | Entity graph, aliases, relations | Global (entities) | Live | **V** (scope known; query not run here) |
 | OpenFlights routes | ODbL 1.0 + DbCL | Airline–airport pairs, equipment codes | Global (historical) | **Frozen June 2014** | **V** (`openflights.org/data`) |
-| BTS T-100 International Segment | US Government open data | Carrier, origin, destination, aircraft type/config, departures performed, seats, passengers, class, distance, month | **US-touching only** | **August 2026**, monthly, 43 fields, 2,736,874 records | **V** (transtats table page) |
+| BTS T-100 International Segment | US Government open data | Carrier, origin, destination, aircraft type/config, departures performed, seats, passengers, class, distance, month | **US-touching only** | **September 2026**, monthly, 16 requested fields; 12 months ingested | **V** (transtats table page and committed pack) |
 | BTS T-100 Segment (all carriers, D/I) | US Government open data | Same as above plus domestic | US | August 2026 | **V** (transtats table page) |
 | BTS On-Time Performance | US Government open data | Flight-level, tail number, actual times | US domestic reporting carriers | Monthly | **S** |
 | Taiwan CAA «國際及兩岸定期班表» (data.gov.tw 9973) | OGDL v1 | Airline, flight number, codeshare, airports, schedule start/end, weekday, aircraft type | **Taiwan-touching only** | Monthly | **V** (dataset page, all fields listed) |
@@ -157,7 +157,7 @@ Each adapter produces the same envelope so the pipeline and the UI never branch 
 | OurAirports | Ready | None; already used |
 | Natural Earth | Ready | None |
 | Wikidata | Ready for a spike | Need to measure entity resolution rate against `src/discovery.mjs` codes |
-| BTS T-100 | Ready for a spike | Need the download flow and the BTS aircraft-type code crosswalk |
+| BTS T-100 | Implemented (AER-025) | None for US-touching observed segments; the 129-code crosswalk resolves 86.8% of observations and leaves the rest explicit `unknown_equipment` |
 | Taiwan CAA 9973 | Ready for a spike | File is served from `caa.gov.tw`; portal metadata says 2023 while cadence says monthly — must read the file's own date |
 | HKIA | Needs a spike | Licence and rate limits for automated retrieval |
 | Incheon / KAC | Needs a key | Requires a `data.go.kr` service key; do not assume the 100k/day tier |
@@ -167,7 +167,7 @@ Each adapter produces the same envelope so the pipeline and the UI never branch 
 
 ## 9. Open questions to close before M2 sign-off
 
-1. BTS aircraft-type codes → ICAO Doc 8643 → Aerion variant: what is the measured resolution rate?
+1. BTS aircraft-type codes → ICAO Doc 8643 → Aerion variant: **closed for the 12 committed months** — 98 of 129 observed BTS codes map to one ICAO designator (86.8% of observations), 15 stay ambiguous, 16 stay unclassified, and 14,611 observations remain `unknown_equipment`; a new code fails `observations:check` until it is reviewed.
 2. Does the Taiwan file's internal date match the portal's "monthly" cadence?
 3. What is the actual entity-resolution rate for Wikidata airline/aircraft labels in Chinese?
 4. Which regions does the target user actually fly, and therefore which fans matter most?

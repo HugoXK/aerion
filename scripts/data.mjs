@@ -60,6 +60,16 @@ export function validateManifest(manifest) {
   return errors;
 }
 
+// A dataset file is a JSON array, an object with a `rows` array, or a
+// partitioned index whose `totals.rows` is the record count. Manifests always
+// describe the aggregate, so the index and every partition are checked together.
+function recordCount(parsed) {
+  if (Array.isArray(parsed)) return parsed.length;
+  if (parsed && Array.isArray(parsed.rows)) return parsed.rows.length;
+  if (parsed && parsed.totals && Number.isSafeInteger(parsed.totals.rows)) return parsed.totals.rows;
+  return null;
+}
+
 export async function verifySources(directory = SOURCES) {
   const manifests = await loadManifests(directory);
   const errors = [];
@@ -79,7 +89,8 @@ export async function verifySources(directory = SOURCES) {
     if (digest !== manifest.contentSha256) errors.push(`${manifest.id}: checksum mismatch (manifest ${manifest.contentSha256.slice(0, 12)}…, file ${digest.slice(0, 12)}…)`);
     try {
       const parsed = JSON.parse(buffer.toString('utf8'));
-      if (Array.isArray(parsed) && parsed.length !== manifest.rowCount) errors.push(`${manifest.id}: rowCount ${manifest.rowCount} does not match ${parsed.length} rows`);
+      const count = recordCount(parsed);
+      if (count !== null && count !== manifest.rowCount) errors.push(`${manifest.id}: rowCount ${manifest.rowCount} does not match ${count} rows`);
     } catch {
       errors.push(`${manifest.id}: dataset is not valid JSON`);
     }

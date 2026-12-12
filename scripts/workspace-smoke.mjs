@@ -120,6 +120,16 @@ try{
  assert.match(await page.locator('#observation-status').innerText(),/承运人/);
  const observationSummary=await page.locator('#observation-summary').innerText();
  assert.match(observationSummary,/观测航段/);assert.match(observationSummary,/载运率/);assert.match(observationSummary,/机型识别/);
+ await page.locator('#observation-metrics-body tr').first().waitFor();
+ assert.ok(await page.locator('#observation-metrics-body tr').count()>=1);
+ assert.match(await page.locator('#observation-metrics-note').innerText(),/载运率/);
+ assert.match(await page.locator('#observation-metrics-note').innerText(),/载运率区间/);
+ await Promise.all([
+  page.waitForResponse(r=>r.url().includes('/api/observations/metrics?')&&r.url().includes('groupBy=aircraft')),
+  page.locator('#observation-group').selectOption('aircraft'),
+ ]);
+ assert.match(await page.locator('#observation-metrics-key').innerText(),/机型/);
+ assert.ok(await page.locator('#observation-metrics-body tr').count()>=1);
  assert.match(await page.locator('#observation-source').innerText(),/Bureau of Transportation Statistics/);
  const observationResponse=fragment=>page.waitForResponse(response=>response.url().includes('/api/observations?')&&response.url().includes(fragment));
  await page.locator('#observation-variant').fill('UNKNOWN');

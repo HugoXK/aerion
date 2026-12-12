@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary, build_observations, build_observations_months
+from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary, build_observation_metrics, build_observations, build_observations_months
 from schema_runtime import SchemaError, SCHEMA_VERSION
 from mission import MissionError, compile_mission
 
@@ -338,6 +338,67 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaises(DomainError) as error:
             build_observations(latest,passenger="maybe")
         self.assertEqual(error.exception.status,400)
+
+    def test_observation_metrics_reconcile_with_observations(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        rows=build_observations(latest,limit=1)
+        metrics=build_observation_metrics(latest)
+        for key in ("candidates","observations","departuresPerformed","seats","passengers","mapped","unknown"):
+            self.assertEqual(metrics["totals"][key],rows["totals"][key],key)
+        self.assertEqual(metrics["totals"]["eligibility"],rows["totals"]["eligibility"])
+        totals=metrics["totals"]
+        self.assertAlmostEqual(totals["loadFactor"],totals["passengers"]/totals["seats"])
+        self.assertAlmostEqual(totals["seatsPerDeparture"],totals["seats"]/totals["departuresPerformed"])
+        self.assertAlmostEqual(totals["passengersPerDeparture"],totals["passengers"]/totals["departuresPerformed"])
+        self.assertEqual(metrics["groupBy"],"carrier")
+        self.assertEqual(metrics["groupCount"],totals["carriers"])
+        groups=metrics["groups"]
+        self.assertEqual(len(groups),10)
+        self.assertGreaterEqual(groups[0]["departuresPerformed"],groups[-1]["departuresPerformed"])
+        self.assertAlmostEqual(groups[0]["loadFactor"],groups[0]["passengers"]/groups[0]["seats"])
+        self.assertAlmostEqual(groups[0]["departuresShare"],groups[0]["departuresPerformed"]/totals["departuresPerformed"])
+        self.assertEqual(metrics["dataset"]["month"],latest)
+        self.assertEqual(metrics["dataset"]["semantics"],"observed")
+        self.assertEqual(len(metrics["series"]),len(build_observations_months()["months"]))
+        self.assertTrue(all(item["month"] for item in metrics["series"]))
+        self.assertIn("not a booking or revenue measure",metrics["definitions"]["loadFactor"])
+
+    def test_observation_metrics_group_by_route_and_aircraft(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        sample=build_observations(latest,limit=1)["rows"][0]
+        route=build_observation_metrics(latest,origin=sample["origin"],destination=sample["destination"],group_by="route")
+        self.assertEqual(len(route["groups"]),1)
+        self.assertEqual(route["groups"][0]["key"],sample["origin"]+"-"+sample["destination"])
+        self.assertEqual(route["groups"][0]["observations"],route["totals"]["observations"])
+        unknown=build_observation_metrics(latest,variant="UNKNOWN",group_by="aircraft")
+        self.assertEqual([item["key"] for item in unknown["groups"]],["UNKNOWN"])
+        self.assertTrue(all(item["equipmentRate"]==0 for item in unknown["groups"]))
+        self.assertEqual(unknown["totals"]["mapped"],0)
+
+    def test_observation_metrics_passenger_filter_keeps_candidate_totals(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        metrics=build_observation_metrics(latest,passenger=True)
+        totals=metrics["totals"]
+        self.assertTrue(metrics["filters"]["passenger"])
+        self.assertEqual(totals["observations"],totals["eligibility"]["eligible"])
+        self.assertEqual(totals["excluded"],totals["candidates"]-totals["observations"])
+        self.assertGreater(totals["excluded"],0)
+
+    def test_observation_metrics_reject_bad_parameters(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        with self.assertRaises(DomainError) as error:
+            build_observation_metrics(latest,group_by="airline")
+        self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_observation_metrics(latest,limit="many")
+        self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_observation_metrics(latest,passenger="maybe")
+        self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_observation_metrics("2026-99")
+        self.assertEqual(error.exception.status,400)
+        self.assertEqual(build_observation_metrics(latest,limit=999)["limit"],50)
 
     def test_observation_month_is_required_and_must_be_covered(self):
         with self.assertRaises(DomainError) as error: build_observations("")

@@ -124,10 +124,29 @@ async function loadEntities(){
  }finally{body.setAttribute('aria-busy','false')}
 }
 let observationMonths=null,observationEpoch=0;
-const observedColumns=9;
+const observedColumns=10;
 function observationRow(text){const tr=node('tr'),td=node('td',text,'muted');td.colSpan=observedColumns;tr.append(td);return tr}
 const percent=value=>value==null?'—':(value*100).toFixed(1)+'%';
 const numberText=value=>Number(value||0).toLocaleString('zh-CN');
+function observationMetricsRow(text){const tr=node('tr'),td=node('td',text,'muted');td.colSpan=9;tr.append(td);return tr}
+function renderObservationMetrics(outcome,groupBy){
+ const body=$('observation-metrics-body'),note=$('observation-metrics-note');
+ $('observation-metrics-key').textContent={carrier:'承运人',route:'航段',aircraft:'机型'}[groupBy]||'分组';
+ if(!outcome||outcome.error){body.replaceChildren(observationMetricsRow('指标暂不可用：'+(outcome?.error||'未知错误')));note.textContent='';return}
+ const metrics=outcome.value||{},totals=metrics.totals||{},groups=metrics.groups||[];
+ body.replaceChildren(...(groups.length?groups.map(group=>{
+  const tr=node('tr');
+  const label=node('td');label.append(node('strong',group.label||group.key));
+  if(group.label&&group.label!==group.key)label.append(node('small',group.key));
+  if(group.originCountry&&group.destinationCountry)label.append(node('small',group.originCountry+' → '+group.destinationCountry));
+  tr.append(label,node('td',numberText(group.observations)),node('td',numberText(group.departuresPerformed)),node('td',numberText(group.seats)),node('td',numberText(group.passengers)),node('td',percent(group.loadFactor)),node('td',group.seatsPerDeparture==null?'—':numberText(Math.round(group.seatsPerDeparture))),node('td',group.passengersPerDeparture==null?'—':numberText(Math.round(group.passengersPerDeparture))),node('td',percent(group.departuresShare)));
+  return tr;
+ }):[observationMetricsRow('该筛选条件下没有可聚合的观测航段。')]));
+ const truncation=metrics.truncatedGroups?'仅展示前 '+groups.length+' 个分组（共 '+numberText(metrics.groupCount)+' 个）。':'';
+ const series=(metrics.series||[]).filter(item=>item.loadFactor!=null);
+ const range=series.length?'数据集 '+series.length+' 个月的载运率区间 '+percent(Math.min(...series.map(item=>item.loadFactor)))+' – '+percent(Math.max(...series.map(item=>item.loadFactor)))+'。':'';
+ note.textContent='基于筛选后的 '+numberText(totals.observations)+' 条观测：载运率 = 旅客 / 座位；每班座位 = 座位 / 执行班次；份额 = 该组执行班次 / 筛选总班次。'+truncation+range+'指标是历史报告值，不是预订量、票价或当前班表。';
+}
 async function loadObservations(){
  const status=$('observation-status'),summary=$('observation-summary'),body=$('observation-body'),note=$('observation-note'),source=$('observation-source'),picker=$('observation-month');
  if(!status)return;
@@ -152,8 +171,14 @@ async function loadObservations(){
   }
   if($('observation-passenger').checked)params.set('passenger','true');
   status.textContent='正在读取 '+month+' 的观测数据…';
-  const data=await api('observations?'+params.toString());
+  const groupBy=$('observation-group').value||'carrier';
+  const metricParams=new URLSearchParams(params);metricParams.set('groupBy',groupBy);metricParams.set('limit','10');
+  const [data,metricOutcome]=await Promise.all([
+   api('observations?'+params.toString()),
+   api('observations/metrics?'+metricParams.toString()).then(value=>({value})).catch(error=>({error:error.message})),
+  ]);
   if(epoch!==observationEpoch)return;
+  renderObservationMetrics(metricOutcome,groupBy);
   const totals=data.totals||{};
   const eligibility=totals.eligibility||{};
   const metric=(label,value)=>{const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',String(value)));return d};
@@ -191,7 +216,7 @@ async function loadObservations(){
   status.textContent='观测月份 '+month+' · '+numberText(totals.carriers)+' 家承运人 · '+numberText(totals.routes)+' 条航段 · 其中 '+numberText(totals.unknown)+' 条机型未识别';
  }catch(error){
   if(epoch!==observationEpoch)return;
-  summary.replaceChildren();body.replaceChildren(observationRow('观测数据不可用。'));note.textContent='';source.textContent='';status.textContent='观测数据不可用：'+error.message;
+  summary.replaceChildren();body.replaceChildren(observationRow('观测数据不可用。'));$('observation-metrics-body').replaceChildren(observationMetricsRow('观测数据不可用。'));$('observation-metrics-note').textContent='';note.textContent='';source.textContent='';status.textContent='观测数据不可用：'+error.message;
  }finally{if(epoch===observationEpoch)body.setAttribute('aria-busy','false')}
 }
 function overview(){
@@ -509,6 +534,7 @@ function init(){
  $('observation-apply').onclick=loadObservations;
  $('observation-month').onchange=loadObservations;
  $('observation-class').onchange=loadObservations;
+ $('observation-group').onchange=loadObservations;
  for(const id of ['observation-carrier','observation-origin','observation-destination','observation-variant']){
   $(id).addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();loadObservations()}});
  }

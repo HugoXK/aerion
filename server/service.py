@@ -244,28 +244,25 @@ def build_observations_months():
         "months": months,
     }
 
-def build_observations(month, carrier="", origin="", destination="", variant="", service_class="", limit=200, passenger=False):
-    """Filtered observed segments for one month. The month is mandatory: an
-    observation without its month would look like a current schedule.
+def _parse_passenger(passenger):
+    if isinstance(passenger, str):
+        flag = passenger.strip().lower()
+        if flag in ("1", "true", "yes", "on"):
+            return True
+        if flag in ("", "0", "false", "no", "off"):
+            return False
+        raise DomainError("passenger must be true or false", 400)
+    return bool(passenger)
 
-    Every row carries an explicit eligibility verdict. Cargo classes and rows
-    with no seats are ineligible; non-scheduled and unknown classes stay
-    needs_verification. `passenger=True` returns only eligible rows but still
-    reports how many were excluded and why.
-    """
+def _observation_selection(month, carrier="", origin="", destination="", variant="", service_class=""):
+    """Validate the filter set once and return every matching row with its
+    eligibility verdict. Row caps belong to the caller, not to selection."""
     wanted = _month_value(month)
     index = _observation_index()
     entry = next((item for item in index.get("months", []) if item["month"] == wanted), None)
     if entry is None:
         raise DomainError("Observation month is not covered", 404)
     part = _observation_part(entry, index.get("columns") or [])
-    carriers = part.get("carriers") or {}
-    types = part.get("types") or {}
-    try:
-        limit = int(limit)
-    except (TypeError, ValueError):
-        raise DomainError("limit must be an integer", 400) from None
-    limit = max(1, min(limit, 500))
     carrier, origin, destination = _yes(carrier), _yes(origin), _yes(destination)
     variant, service_class = _yes(variant), _yes(service_class)
     if carrier and not _CARRIER_PATTERN.match(carrier):
@@ -277,22 +274,7 @@ def build_observations(month, carrier="", origin="", destination="", variant="",
         raise DomainError("variant must be an ICAO designator or UNKNOWN", 400)
     if service_class and service_class not in _SERVICE_CLASSES:
         raise DomainError("class must be a reported BTS service class", 400)
-    if isinstance(passenger, str):
-        flag = passenger.strip().lower()
-        if flag in ("1", "true", "yes", "on"):
-            passenger = True
-        elif flag in ("", "0", "false", "no", "off"):
-            passenger = False
-        else:
-            raise DomainError("passenger must be true or false", 400)
-    passenger = bool(passenger)
-    rows = []
-    candidates = 0
-    totals = {"matched": 0, "departuresPerformed": 0, "seats": 0, "passengers": 0, "mapped": 0, "unknown": 0}
-    eligibility_counts = {"eligible": 0, "needs_verification": 0, "ineligible": 0}
-    excluded_counts = {"needs_verification": 0, "ineligible": 0}
-    excluded = 0
-    carriers_seen, routes_seen = set(), set()
+    selected = []
     for raw in part["rows"]:
         carrier_code, from_code, from_country, to_code, to_country, type_code, config, klass, dep_sched, dep_perf, seats, pax, miles, variant_id = raw
         if carrier and carrier_code != carrier:
@@ -307,7 +289,39 @@ def build_observations(month, carrier="", origin="", destination="", variant="",
             continue
         if variant and variant != "UNKNOWN" and variant_id != variant:
             continue
-        row_eligibility = eligibility(klass, seats)
+        selected.append((raw, eligibility(klass, seats)))
+    return wanted, index, entry, part, selected
+
+def build_observations(month, carrier="", origin="", destination="", variant="", service_class="", limit=200, passenger=False):
+    """Filtered observed segments for one month. The month is mandatory: an
+    observation without its month would look like a current schedule.
+
+    Every row carries an explicit eligibility verdict. Cargo classes and rows
+    with no seats are ineligible; non-scheduled and unknown classes stay
+    needs_verification. `passenger=True` returns only eligible rows but still
+    reports how many were excluded and why.
+    """
+    wanted, index, entry, part, selected = _observation_selection(
+        month, carrier, origin, destination, variant, service_class)
+    carriers = part.get("carriers") or {}
+    types = part.get("types") or {}
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        raise DomainError("limit must be an integer", 400) from None
+    limit = max(1, min(limit, 500))
+    passenger = _parse_passenger(passenger)
+    carrier, origin, destination = _yes(carrier), _yes(origin), _yes(destination)
+    variant, service_class = _yes(variant), _yes(service_class)
+    rows = []
+    candidates = 0
+    totals = {"matched": 0, "departuresPerformed": 0, "seats": 0, "passengers": 0, "mapped": 0, "unknown": 0}
+    eligibility_counts = {"eligible": 0, "needs_verification": 0, "ineligible": 0}
+    excluded_counts = {"needs_verification": 0, "ineligible": 0}
+    excluded = 0
+    carriers_seen, routes_seen = set(), set()
+    for raw, row_eligibility in selected:
+        carrier_code, from_code, from_country, to_code, to_country, type_code, config, klass, dep_sched, dep_perf, seats, pax, miles, variant_id = raw
         candidates += 1
         eligibility_counts[row_eligibility["verdict"]] += 1
         if passenger and row_eligibility["verdict"] != "eligible":
@@ -393,6 +407,145 @@ def build_observations(month, carrier="", origin="", destination="", variant="",
         "totals": response_totals,
         "rows": rows,
         "truncated": matched > len(rows),
+        "limit": limit,
+    }
+
+def _ratio(numerator, denominator):
+    return (numerator / denominator) if denominator else None
+
+def build_observation_metrics(month, carrier="", origin="", destination="", variant="", service_class="", passenger=False, group_by="carrier", limit=10):
+    """Deterministic aggregates over one observed month.
+
+    Every metric is a ratio of reported counts. Seats are capacity reported for
+    performed departures, not tickets sold; the response labels both the
+    denominator and the scope so a load factor cannot be read as revenue or as a
+    current schedule.
+    """
+    wanted, index, entry, part, selected = _observation_selection(
+        month, carrier, origin, destination, variant, service_class)
+    carriers = part.get("carriers") or {}
+    group_by = str(group_by or "carrier").strip().lower()
+    if group_by not in ("carrier", "route", "aircraft"):
+        raise DomainError("group_by must be carrier, route or aircraft", 400)
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError):
+        raise DomainError("limit must be an integer", 400) from None
+    limit = max(1, min(limit, 50))
+    passenger = _parse_passenger(passenger)
+    carrier, origin, destination = _yes(carrier), _yes(origin), _yes(destination)
+    variant, service_class = _yes(variant), _yes(service_class)
+    totals = {"observations": 0, "departuresPerformed": 0, "seats": 0, "passengers": 0,
+              "mapped": 0, "unknown": 0}
+    eligibility_counts = {"eligible": 0, "needs_verification": 0, "ineligible": 0}
+    excluded = 0
+    carriers_seen, routes_seen = set(), set()
+    buckets = {}
+    for raw, row_eligibility in selected:
+        carrier_code, from_code, from_country, to_code, to_country, type_code, config, klass, dep_sched, dep_perf, seats, pax, miles, variant_id = raw
+        eligibility_counts[row_eligibility["verdict"]] += 1
+        if passenger and row_eligibility["verdict"] != "eligible":
+            excluded += 1
+            continue
+        if group_by == "carrier":
+            key, label = carrier_code, carriers.get(carrier_code, "")
+        elif group_by == "route":
+            key, label = from_code + "-" + to_code, from_code + " → " + to_code
+        else:
+            key, label = (variant_id or "UNKNOWN"), (variant_id or "UNKNOWN")
+        bucket = buckets.setdefault(key, {
+            "key": key, "label": label, "observations": 0,
+            "departuresPerformed": 0, "seats": 0, "passengers": 0,
+            "mapped": 0, "unknown": 0,
+            "originCountry": from_country if group_by == "route" else None,
+            "destinationCountry": to_country if group_by == "route" else None,
+        })
+        bucket["observations"] += 1
+        bucket["departuresPerformed"] += dep_perf
+        bucket["seats"] += seats
+        bucket["passengers"] += pax
+        bucket["mapped" if variant_id else "unknown"] += 1
+        totals["observations"] += 1
+        totals["departuresPerformed"] += dep_perf
+        totals["seats"] += seats
+        totals["passengers"] += pax
+        totals["mapped" if variant_id else "unknown"] += 1
+        carriers_seen.add(carrier_code)
+        routes_seen.add((from_code, to_code))
+    observed = totals["observations"]
+    for bucket in buckets.values():
+        bucket["loadFactor"] = _ratio(bucket["passengers"], bucket["seats"])
+        bucket["seatsPerDeparture"] = _ratio(bucket["seats"], bucket["departuresPerformed"])
+        bucket["passengersPerDeparture"] = _ratio(bucket["passengers"], bucket["departuresPerformed"])
+        bucket["departuresShare"] = _ratio(bucket["departuresPerformed"], totals["departuresPerformed"])
+        bucket["equipmentRate"] = _ratio(bucket["mapped"], bucket["observations"])
+    groups = sorted(buckets.values(), key=lambda item: (-item["departuresPerformed"], item["key"]))[:limit]
+    series = []
+    for item in index.get("months", []):
+        counts = item.get("counts") or {}
+        series.append({
+            "month": item["month"],
+            "rows": item.get("rows"),
+            "departuresPerformed": counts.get("departuresPerformed"),
+            "seats": counts.get("seats"),
+            "passengers": counts.get("passengers"),
+            "loadFactor": _ratio(counts.get("passengers") or 0, counts.get("seats") or 0),
+        })
+    manifest = _observation_manifest()
+    return {
+        "dataset": {
+            "id": index.get("datasetId"),
+            "version": index.get("version"),
+            "month": wanted,
+            "semantics": index.get("semantics"),
+            "contentSha256": manifest.get("contentSha256"),
+            "monthSha256": entry.get("sha256"),
+            "source": index.get("source"),
+        },
+        "filters": {
+            "carrier": carrier or None,
+            "origin": origin or None,
+            "destination": destination or None,
+            "variant": variant or None,
+            "class": service_class or None,
+            "passenger": passenger,
+        },
+        "groupBy": group_by,
+        "totals": {
+            "candidates": len(selected),
+            "observations": observed,
+            "carriers": len(carriers_seen),
+            "routes": len(routes_seen),
+            "departuresPerformed": totals["departuresPerformed"],
+            "seats": totals["seats"],
+            "passengers": totals["passengers"],
+            "loadFactor": _ratio(totals["passengers"], totals["seats"]),
+            "seatsPerDeparture": _ratio(totals["seats"], totals["departuresPerformed"]),
+            "passengersPerDeparture": _ratio(totals["passengers"], totals["departuresPerformed"]),
+            "mapped": totals["mapped"],
+            "unknown": totals["unknown"],
+            "equipmentRate": _ratio(totals["mapped"], observed),
+            "eligibility": eligibility_counts,
+            "excluded": excluded,
+        },
+        "groups": groups,
+        "groupCount": len(buckets),
+        "series": series,
+        "definitions": {
+            "loadFactor": "reported passengers / reported seats for performed departures; not a booking or revenue measure",
+            "seatsPerDeparture": "reported seats / performed departures",
+            "passengersPerDeparture": "reported passengers / performed departures",
+            "departuresShare": "group performed departures / filtered performed departures",
+            "equipmentRate": "rows with a mapped ICAO designator / rows in the group",
+            "eligible": "scheduled passenger service with reported seats",
+            "series": "dataset-level monthly totals from the pinned pack; filters do not apply to the series",
+        },
+        "notes": [
+            "Observed rows describe a past month, not a current schedule.",
+            "A load factor is not a fare, a yield or a booking curve.",
+            "Groups are ordered by performed departures, then key.",
+        ],
+        "truncatedGroups": len(buckets) > len(groups),
         "limit": limit,
     }
 
@@ -1119,6 +1272,14 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                 if path=="/api/observations/months" and self.command=="GET":
                     if not observations_available():raise DomainError("Observation pack not built",404)
                     return self.send(200,build_observations_months())
+                if path=="/api/observations/metrics" and self.command=="GET":
+                    if not observations_available():raise DomainError("Observation pack not built",404)
+                    pick=lambda name: query.get(name,[""])[0]
+                    return self.send(200,build_observation_metrics(
+                        pick("month"), carrier=pick("carrier"), origin=pick("origin"),
+                        destination=pick("destination"), variant=pick("variant"),
+                        service_class=pick("class"), passenger=pick("passenger"),
+                        group_by=pick("groupBy") or "carrier", limit=pick("limit") or 10))
                 if path=="/api/observations" and self.command=="GET":
                     if not observations_available():raise DomainError("Observation pack not built",404)
                     pick=lambda name: query.get(name,[""])[0]

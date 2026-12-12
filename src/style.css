@@ -167,3 +167,25 @@ button,.button,input,select,textarea,.record,.mission,.entity-card{transition:ba
 .journey-empty{background:var(--color-bg);border:1px dashed var(--color-line);border-radius:var(--radius-lg);padding:18px}
 .journey-empty p{margin:4px 0 12px;font-size:var(--text-sm-size)}
 @media(max-width:650px){.journey-record{grid-template-columns:1fr;padding-left:14px}.journey-details{grid-column:1}.journey-actions{justify-content:flex-start}}
+
+/* Coverage console */
+.capability-coverage{display:grid;gap:10px;margin:8px 0 18px}
+.capability-row{display:grid;gap:4px}
+.capability-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}
+.capability-head small{font-family:var(--font-mono);font-size:var(--text-xs-size);color:var(--color-muted)}
+.coverage-meter{display:flex;height:8px;border-radius:var(--radius-xs);overflow:hidden;background:var(--color-soft);border:1px solid var(--color-line)}
+.coverage-meter span{display:block;height:100%}
+.coverage-meter-covered{background:var(--status-flown-border)}
+.coverage-meter-unknown{background:var(--status-scheduled-border)}
+.coverage-meter-notCovered{background:var(--color-line)}
+.capability-row p{margin:0;font-size:var(--text-xs-size)}
+#coverage-summary{margin:10px 0 4px}
+#coverage-gaps{margin:0 0 10px}
+@media(forced-colors:active){
+ .coverage-meter{forced-color-adjust:none;border-color:CanvasText;background:Canvas}
+ .coverage-meter-covered{background:LinkText}
+ .coverage-meter-unknown{background:GrayText}
+ .coverage-meter-notCovered{background:Canvas}
+}
+@media(min-width:751px){#coverage-summary{grid-template-columns:repeat(6,1fr)}}
+@media(max-width:750px){#coverage-summary{grid-template-columns:repeat(2,1fr)}}

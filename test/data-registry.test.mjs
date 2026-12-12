@@ -153,6 +153,42 @@ test('coverage has one code per cell and flips to not_covered when a dataset is 
   assert.equal(withoutEntities.regions.find(region => region.region === 'global').cells.entities.status, 'not_covered');
 });
 
+test('coverage reports a summary, per-capability totals and the full dataset ledger', () => {
+  const reference = { ...baseManifest, id: 'reference-ds', version: '1', coverage: [] };
+  const entities = { ...baseManifest, id: 'entities-ds', version: '2', coverage: [{ region: 'global', capabilities: ['entities'] }] };
+  const routes = {
+    ...baseManifest,
+    id: 'route-ds',
+    version: '3',
+    coverage: [{
+      region: 'asia',
+      capabilities: [
+        { capability: 'observed', status: 'covered' },
+        { capability: 'scheduled', status: 'unknown' },
+      ],
+    }],
+  };
+  const report = buildCoverage([routes, reference, entities], '2026-12-31T00:00:00.000Z');
+  assert.deepEqual(report.summary, { regions: 2, capabilities: 4, cells: 8, covered: 2, unknown: 1, notCovered: 5, datasets: 3 });
+  assert.deepEqual(report.capabilityCoverage, [
+    { capability: 'entities', covered: 1, unknown: 0, notCovered: 1 },
+    { capability: 'observed', covered: 1, unknown: 0, notCovered: 1 },
+    { capability: 'scheduled', covered: 0, unknown: 1, notCovered: 1 },
+    { capability: 'price', covered: 0, unknown: 0, notCovered: 2 },
+  ]);
+  assert.deepEqual(report.datasets.map(dataset => dataset.id), ['entities-ds', 'reference-ds', 'route-ds']);
+  const referenceRow = report.datasets.find(dataset => dataset.id === 'reference-ds');
+  assert.deepEqual(referenceRow.coverage, []);
+  assert.equal(referenceRow.licence, baseManifest.licence);
+  assert.deepEqual(report.datasets.find(dataset => dataset.id === 'route-ds').coverage, [{
+    region: 'asia',
+    capabilities: [
+      { capability: 'observed', status: 'covered' },
+      { capability: 'scheduled', status: 'unknown' },
+    ],
+  }]);
+});
+
 test('the airport parser keeps ICAO and municipality and drops invalid rows', async () => {
   const rows = parseAirportsCsv(fixtured('sample.csv'), { minRows: 1 });
   const expected = JSON.parse(await readFile(fixtured('sample.expected.json'), 'utf8'));

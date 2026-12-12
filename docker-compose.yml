@@ -4,7 +4,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    image: aerion:local
+    image: aerion:1.1.0-beta.1
     restart: unless-stopped
     ports:
       - "127.0.0.1:4174:4174"

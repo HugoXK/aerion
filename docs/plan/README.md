@@ -12,6 +12,7 @@ How Aerion turns the plan in this directory into shipped, verifiable work.
 | `../AUDIT.md` | Evidence-based current state |
 | `../DATA_FEASIBILITY.md` | Source feasibility, coverage, licence policy |
 | `../adr/*.md` | Durable decisions |
+| `release-report.md` | Release gate, commands, data inventory and known limitations for the tagged beta |
 
 ## 2. Labels
 
@@ -25,7 +26,7 @@ How Aerion turns the plan in this directory into shipped, verifiable work.
 
 ## 3. Milestones
 
-`M0 Foundation`, `M1 Deterministic core`, `M2 Open data`, `M3 Agent`, `M4 Production`.
+`M0 Foundation`, `M1 Deterministic core`, `M2 Open data`, `M3 Agent`, `M4 Production`, `R1 v1.1 beta`.
 
 ## 4. Definition of Ready (DoR)
 

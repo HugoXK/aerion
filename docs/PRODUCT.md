@@ -63,7 +63,7 @@ Local-first, no telemetry and no runtime call to paid API. Storage write failure
 2. IndexedDB migration and multi-tab concurrency handling, audit events and stable identity across imports.
 3. Local model or user-provided compliant inference adapter, restricted tool permissions, retry/timeout policy and evaluation datasets, managed scheduler with stale-lock recovery and checkpoints.
 4. Optional self-hosted encrypted accounts and synchronization.
-5. Expand browser CI to accessibility, cross-browser and device coverage, load tests, verified data freshness, static host deployment, actual user beta and security review before v1.0.
+5. Promote `v1.1.0-beta.1` to a stable release only after two independent reviewers complete the evidence precision and inter-annotator agreement admission, the production security review closes issue #4, and cross-browser/device and load tests are recorded. The beta already gates accessibility, visual, performance, data freshness, container readiness and restore drills in CI; see `docs/plan/release-report.md`.
 
 ## Competitive evidence (reviewed 2026-12-10)
 

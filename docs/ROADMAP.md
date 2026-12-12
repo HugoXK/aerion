@@ -9,6 +9,7 @@ This file is an index. The plan itself lives in `docs/plan/`.
 | [`plan/v1-scope.md`](plan/v1-scope.md) | What v1.0 is and is not, success metrics, kill criteria |
 | [`plan/issues/`](plan/issues/) | The 28-issue backlog, grouped by milestone, machine-filable |
 | [`plan/prs.md`](plan/prs.md) | The 17-PR stack, merge order, review gates |
+| [`plan/release-report.md`](plan/release-report.md) | Release gate, evidence, data inventory and known limitations for `v1.1.0-beta.1` |
 | [`plan/README.md`](plan/README.md) | Labels, milestones, DoR/DoD, filing and PR rules |
 | [`adr/`](adr/) | Durable decisions: stack, route semantics, evidence, runtime, frontend view layer |
 | [`DESIGN.md`](DESIGN.md) | Design language: principles, state encoding, type/space/motion/focus rules |
@@ -22,6 +23,7 @@ This file is an index. The plan itself lives in `docs/plan/`.
 | M2 Open data | Versioned datasets, coverage matrix, route facts | AER-020 … 026 |
 | M3 Discovery agent | Mission DSL, coverage-aware planner, evidence, runtime, UI | AER-030 … 033 |
 | M4 Production | Security, i18n/a11y, performance, deploy, bench, release gate | AER-040 … 045 |
+| R1 v1.1 beta | Observed intelligence, temporal verdicts, adaptive research, design language, experience shell, coverage console, public profile v2 | PR-18 … PR-37; report in [`plan/release-report.md`](plan/release-report.md) |
 
 R0 (`fix/product-integrity`) is an integrity pass after M2 data work, not a new milestone; it changes no data pack and adds no dependency. See [`plan/prs.md`](plan/prs.md) §6.
 

@@ -1,0 +1,448 @@
+{
+  "format": "aerion-observations-v1",
+  "datasetId": "bts-t100-intl",
+  "version": "2026-09",
+  "semantics": "observed",
+  "source": {
+    "name": "U.S. Bureau of Transportation Statistics, T-100 International Segment",
+    "url": "https://transtats.bts.gov/DL_SelectFields.aspx?QO_fu146_anzr=Nv4+Pn44vr45&gnoyr_VQ=FJE",
+    "licence": "Public domain (U.S. Government work)",
+    "licenceUrl": "https://www.bts.gov/",
+    "attribution": "U.S. Department of Transportation, Bureau of Transportation Statistics, T-100 International Segment (public domain)"
+  },
+  "columns": [
+    "carrier",
+    "origin",
+    "originCountry",
+    "destination",
+    "destinationCountry",
+    "typeCode",
+    "config",
+    "serviceClass",
+    "departuresScheduled",
+    "departuresPerformed",
+    "seats",
+    "passengers",
+    "distanceMiles",
+    "variantId"
+  ],
+  "retrievedAt": "2026-12-12",
+  "lastSuccessAt": "2026-12-12T01:01:28.286Z",
+  "lookups": {
+    "path": "data/observations/lookup/index.json",
+    "sha256": "ddbe461c55f4120ce356dddbe9230fd03c37d2cf174d5474700e25a4050e6d86"
+  },
+  "crosswalk": {
+    "path": "data/crosswalk/bts-aircraft-types.json",
+    "sha256": "8e4f3758abcaca7c0ee185b9abb938dc4ace8c5b5cb0cb51fb3ff01259715976",
+    "taxonomyVersion": "2026.12.1",
+    "taxonomySha256": "6e308dbfa47394b805146d4ef8be210bb564e13c5eabe3a0723146c53b0fc008"
+  },
+  "months": [
+    {
+      "month": "2025-10",
+      "path": "data/observations/bts-t100-intl/2025-10.json",
+      "rows": 9146,
+      "sha256": "1edeeb947ac53f98c8a9b5e6133690d415a82c6a3cc4320492f27b69d8af370a",
+      "upstream": {
+        "csvSha256": "a748ae2885b738107e595dc547578be454d1396497e3babbbb03004cd1efabae",
+        "rows": 9161,
+        "fetchedAt": "2026-12-11T10:13:02.965Z"
+      },
+      "counts": {
+        "rows": 9146,
+        "carriers": 208,
+        "routes": 3880,
+        "airports": 600,
+        "types": 106,
+        "departuresScheduled": 73526,
+        "departuresPerformed": 144295,
+        "seats": 25601085,
+        "passengers": 20659782,
+        "scheduled": 7454,
+        "nonScheduled": 1692,
+        "mapped": 7926,
+        "unknown": 1220,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 15,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2025-11",
+      "path": "data/observations/bts-t100-intl/2025-11.json",
+      "rows": 9095,
+      "sha256": "fa9489448829667a1208b9d73f8f1a56c225d0df8b9ad9e296d9343dbac8354d",
+      "upstream": {
+        "csvSha256": "1f7f03f921d7b567b6bc11c3748df9ca9e56b486e09a12bce7225a8c6bc3f691",
+        "rows": 9101,
+        "fetchedAt": "2026-12-11T10:13:31.123Z"
+      },
+      "counts": {
+        "rows": 9095,
+        "carriers": 212,
+        "routes": 3967,
+        "airports": 583,
+        "types": 103,
+        "departuresScheduled": 74899,
+        "departuresPerformed": 140743,
+        "seats": 24182295,
+        "passengers": 18981128,
+        "scheduled": 7323,
+        "nonScheduled": 1772,
+        "mapped": 7876,
+        "unknown": 1219,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 6,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2025-12",
+      "path": "data/observations/bts-t100-intl/2025-12.json",
+      "rows": 9718,
+      "sha256": "a430446fa3202e57c8ce111faeb336a78c49e503598f4da114e871ef492bbe3a",
+      "upstream": {
+        "csvSha256": "0bfcf7d5da5cb12e10eaf96b9baf660c5e167c94a69d8388b63d0aa07b27cf44",
+        "rows": 9724,
+        "fetchedAt": "2026-12-11T10:13:54.628Z"
+      },
+      "counts": {
+        "rows": 9718,
+        "carriers": 213,
+        "routes": 4001,
+        "airports": 556,
+        "types": 101,
+        "departuresScheduled": 86741,
+        "departuresPerformed": 159260,
+        "seats": 27571691,
+        "passengers": 22194205,
+        "scheduled": 8042,
+        "nonScheduled": 1676,
+        "mapped": 8518,
+        "unknown": 1200,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 6,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2026-01",
+      "path": "data/observations/bts-t100-intl/2026-01.json",
+      "rows": 9771,
+      "sha256": "dfde63e8094138bcfd29aab99893a10179f53c05e94d35efc274dd9c88f730e8",
+      "upstream": {
+        "csvSha256": "119d087fad0607a06094b383e62d71a978bdd17080cfa0c78fcb239102d22112",
+        "rows": 9786,
+        "fetchedAt": "2026-12-11T10:14:10.873Z"
+      },
+      "counts": {
+        "rows": 9771,
+        "carriers": 201,
+        "routes": 4010,
+        "airports": 580,
+        "types": 102,
+        "departuresScheduled": 82391,
+        "departuresPerformed": 147684,
+        "seats": 25474083,
+        "passengers": 20441092,
+        "scheduled": 8120,
+        "nonScheduled": 1651,
+        "mapped": 8589,
+        "unknown": 1182,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 15,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2026-02",
+      "path": "data/observations/bts-t100-intl/2026-02.json",
+      "rows": 8850,
+      "sha256": "bfd1b7b6708ea51954639bf0349827276b33b6cf736bebdf07ba4225541e5436",
+      "upstream": {
+        "csvSha256": "28083bcce608f6bfafd188cc30a1239278ab3b2b41778840c9fa6588791c6f85",
+        "rows": 8859,
+        "fetchedAt": "2026-12-11T10:14:33.632Z"
+      },
+      "counts": {
+        "rows": 8850,
+        "carriers": 200,
+        "routes": 3854,
+        "airports": 559,
+        "types": 102,
+        "departuresScheduled": 73275,
+        "departuresPerformed": 130581,
+        "seats": 22279421,
+        "passengers": 17426369,
+        "scheduled": 7341,
+        "nonScheduled": 1509,
+        "mapped": 7754,
+        "unknown": 1096,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 9,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2026-03",
+      "path": "data/observations/bts-t100-intl/2026-03.json",
+      "rows": 9687,
+      "sha256": "3e7f562f4afd3d07057db114b23c4f2ef5d616ab2cbc164c4112e68976bf9d3a",
+      "upstream": {
+        "csvSha256": "f1031704a51e1c4412b5c7a5734e53a03a340bbc5c4495d8947f3447f48df2cd",
+        "rows": 9695,
+        "fetchedAt": "2026-12-11T10:14:50.974Z"
+      },
+      "counts": {
+        "rows": 9687,
+        "carriers": 204,
+        "routes": 4088,
+        "airports": 581,
+        "types": 104,
+        "departuresScheduled": 85429,
+        "departuresPerformed": 150511,
+        "seats": 25674827,
+        "passengers": 20718868,
+        "scheduled": 7921,
+        "nonScheduled": 1766,
+        "mapped": 8413,
+        "unknown": 1274,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 8,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2026-04",
+      "path": "data/observations/bts-t100-intl/2026-04.json",
+      "rows": 9323,
+      "sha256": "9232c65f0db27fb083d61fc687cadb5ce8cfd34a560847f820493ed287239c27",
+      "upstream": {
+        "csvSha256": "e4a90b4c80ff6c0157f9df928b8f68625809d1c3e29ce75764dc48efceaeacfa",
+        "rows": 9327,
+        "fetchedAt": "2026-12-11T10:15:12.750Z"
+      },
+      "counts": {
+        "rows": 9323,
+        "carriers": 202,
+        "routes": 3982,
+        "airports": 566,
+        "types": 99,
+        "departuresScheduled": 79758,
+        "departuresPerformed": 146872,
+        "seats": 25531803,
+        "passengers": 20485282,
+        "scheduled": 7813,
+        "nonScheduled": 1510,
+        "mapped": 8133,
+        "unknown": 1190,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 4,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2026-05",
+      "path": "data/observations/bts-t100-intl/2026-05.json",
+      "rows": 9067,
+      "sha256": "12808b37aadad59e08868f3cd9b4ba0b6054b10fda2b356697a4126514a47bde",
+      "upstream": {
+        "csvSha256": "3676ef10d1fea50b94b0329364f9f3e9aa13bf3303890c4f7d640fa63cd90d52",
+        "rows": 9072,
+        "fetchedAt": "2026-12-12T01:00:02.434Z"
+      },
+      "counts": {
+        "rows": 9067,
+        "carriers": 197,
+        "routes": 3943,
+        "airports": 565,
+        "types": 97,
+        "departuresScheduled": 80855,
+        "departuresPerformed": 150375,
+        "seats": 26486822,
+        "passengers": 21550089,
+        "scheduled": 7546,
+        "nonScheduled": 1521,
+        "mapped": 7828,
+        "unknown": 1239,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 5,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2026-06",
+      "path": "data/observations/bts-t100-intl/2026-06.json",
+      "rows": 9115,
+      "sha256": "132a216e1afeaf847a3e6ee510cf80702571a135b464b03c74337fd7aebfce53",
+      "upstream": {
+        "csvSha256": "0a008856b712b3f5bf0e516be850dfff669e542c8ffce57f562d68c6033b7f67",
+        "rows": 9133,
+        "fetchedAt": "2026-12-12T01:00:14.693Z"
+      },
+      "counts": {
+        "rows": 9115,
+        "carriers": 207,
+        "routes": 4226,
+        "airports": 649,
+        "types": 97,
+        "departuresScheduled": 85772,
+        "departuresPerformed": 154587,
+        "seats": 27416810,
+        "passengers": 22976744,
+        "scheduled": 7326,
+        "nonScheduled": 1789,
+        "mapped": 7855,
+        "unknown": 1260,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 18,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2026-07",
+      "path": "data/observations/bts-t100-intl/2026-07.json",
+      "rows": 9133,
+      "sha256": "9dfd3aeec62389c2d28f1e97991e8d9a3e9ac73697ef8b2648958c9ecc05d0b9",
+      "upstream": {
+        "csvSha256": "1f7847ba4e5cedce482817a6e789ed3eda3052aa0e276aab986a6db4463712c4",
+        "rows": 9158,
+        "fetchedAt": "2026-12-12T01:00:29.530Z"
+      },
+      "counts": {
+        "rows": 9133,
+        "carriers": 206,
+        "routes": 4283,
+        "airports": 650,
+        "types": 99,
+        "departuresScheduled": 89613,
+        "departuresPerformed": 161562,
+        "seats": 28720121,
+        "passengers": 24604388,
+        "scheduled": 7418,
+        "nonScheduled": 1715,
+        "mapped": 7848,
+        "unknown": 1285,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 25,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2026-08",
+      "path": "data/observations/bts-t100-intl/2026-08.json",
+      "rows": 9134,
+      "sha256": "48b9ffe60b2919c7df21c2b0f3de2b40a2bf51e643694cb6d3dfcfa1240a203a",
+      "upstream": {
+        "csvSha256": "ffe92e09b8c9ea321bd04e51e425e1163c3c15f2c084ad836b2d87dea710a238",
+        "rows": 9137,
+        "fetchedAt": "2026-12-12T01:00:57.210Z"
+      },
+      "counts": {
+        "rows": 9134,
+        "carriers": 196,
+        "routes": 4124,
+        "airports": 640,
+        "types": 95,
+        "departuresScheduled": 81379,
+        "departuresPerformed": 168732,
+        "seats": 27661547,
+        "passengers": 23213500,
+        "scheduled": 7409,
+        "nonScheduled": 1725,
+        "mapped": 7862,
+        "unknown": 1272,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 3,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    },
+    {
+      "month": "2026-09",
+      "path": "data/observations/bts-t100-intl/2026-09.json",
+      "rows": 8455,
+      "sha256": "20d78e37a2c6716a954b1995dbfc751976b68af55b134a615074a00ff63947d0",
+      "upstream": {
+        "csvSha256": "049c38b1124eed4c8050fc4a32e334767944f3d4ce3ee0ef30ef001d360c66c0",
+        "rows": 8462,
+        "fetchedAt": "2026-12-12T01:01:28.286Z"
+      },
+      "counts": {
+        "rows": 8455,
+        "carriers": 192,
+        "routes": 3840,
+        "airports": 622,
+        "types": 90,
+        "departuresScheduled": 68495,
+        "departuresPerformed": 135455,
+        "seats": 24109726,
+        "passengers": 19491449,
+        "scheduled": 6908,
+        "nonScheduled": 1547,
+        "mapped": 7281,
+        "unknown": 1174,
+        "parseFailureRate": 0
+      },
+      "excluded": {
+        "foreignToForeign": 0,
+        "zeroDepartures": 7,
+        "otherMonth": 0,
+        "invalid": 0
+      }
+    }
+  ],
+  "totals": {
+    "months": 12,
+    "rows": 110494,
+    "departuresPerformed": 1790657,
+    "seats": 310710231,
+    "passengers": 252742896,
+    "mapped": 95883,
+    "unknown": 14611
+  }
+}

@@ -3,7 +3,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary
+from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary, build_observations, build_observations_months
 from schema_runtime import SchemaError, SCHEMA_VERSION
 
 class WorkspaceTests(unittest.TestCase):
@@ -141,6 +141,53 @@ class WorkspaceTests(unittest.TestCase):
         summary=build_entities_summary(crosswalk_path=Path(self.temp.name)/"missing-crosswalk.json")
         self.assertIsNone(summary["summary"])
         self.assertEqual(summary["rows"],[])
+
+    def test_observation_months_and_rows_keep_the_month(self):
+        months=build_observations_months()
+        self.assertEqual(months["dataset"]["id"],"bts-t100-intl")
+        self.assertEqual(months["dataset"]["semantics"],"observed")
+        self.assertGreaterEqual(len(months["months"]),12)
+        self.assertEqual(months["totals"]["rows"],sum(entry["rows"] for entry in months["months"]))
+        latest=months["months"][-1]["month"]
+        data=build_observations(latest,limit=50)
+        self.assertEqual(data["dataset"]["month"],latest)
+        self.assertEqual(len(data["rows"]),50)
+        self.assertTrue(data["truncated"])
+        self.assertEqual(data["totals"]["observations"],months["months"][-1]["rows"])
+        self.assertEqual(data["totals"]["mapped"]+data["totals"]["unknown"],data["totals"]["observations"])
+        for row in data["rows"]:
+            self.assertEqual(row["observedMonth"],latest)
+            self.assertGreater(row["departuresPerformed"],0)
+            self.assertTrue(row["originCountry"]=="US" or row["destinationCountry"]=="US")
+            self.assertEqual(row["equipmentStatus"],"mapped" if row["variantId"] else "unknown_equipment")
+            self.assertEqual(row["distanceKm"],round(row["distanceMiles"]*1.609344))
+        self.assertAlmostEqual(data["totals"]["loadFactor"],data["totals"]["passengers"]/data["totals"]["seats"])
+
+    def test_observation_filters_and_unknown_equipment_are_explicit(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        unknown=build_observations(latest,variant="UNKNOWN",limit=10)
+        self.assertGreater(unknown["totals"]["observations"],0)
+        self.assertEqual(unknown["totals"]["mapped"],0)
+        self.assertTrue(all(row["variantId"] is None for row in unknown["rows"]))
+        self.assertTrue(all(row["equipmentStatus"]=="unknown_equipment" for row in unknown["rows"]))
+        filtered=build_observations(latest,origin="ANC",service_class="L",limit=10)
+        self.assertTrue(all(row["origin"]=="ANC" and row["serviceClass"]=="L" for row in filtered["rows"]))
+        self.assertEqual(filtered["filters"]["origin"],"ANC")
+        self.assertEqual(filtered["filters"]["class"],"L")
+
+    def test_observation_month_is_required_and_must_be_covered(self):
+        with self.assertRaises(DomainError) as error: build_observations("")
+        self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error: build_observations("2026-13")
+        self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error: build_observations("2020-01")
+        self.assertEqual(error.exception.status,404)
+        with self.assertRaises(DomainError) as error: build_observations(build_observations_months()["months"][-1]["month"],variant="TOOLONG")
+        self.assertEqual(error.exception.status,400)
+        latest=build_observations_months()["months"][-1]["month"]
+        for parameter,value in (("carrier","A"),("origin","ANCX"),("destination","1"),("service_class","X"),("variant","A-1")):
+            with self.assertRaises(DomainError) as error: build_observations(latest,**{parameter:value})
+            self.assertEqual(error.exception.status,400)
 
     def test_future_database_version_is_typed_error(self):
         path=Path(self.temp.name)/"future.db"

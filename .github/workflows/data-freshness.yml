@@ -17,6 +17,8 @@ jobs:
         with:
           python-version: '3.11'
       - run: npm run data:verify
+      - run: npm run observations:verify
+      - run: npm run observations:check
       - run: npm run entities:verify
       - run: npm run entities:check
       - run: npm run data:report -- --check

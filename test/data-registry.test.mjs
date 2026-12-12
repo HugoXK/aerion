@@ -190,6 +190,32 @@ test('a removed code referenced by the ledger is flagged, guarded and recoverabl
   assert.deepEqual(restored, rows);
 });
 
+test('a partitioned dataset is counted from totals.rows', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'aerion-partition-'));
+  try {
+    const body = JSON.stringify({ months: [{ month: '2026-09', rows: 2 }], totals: { rows: 2 } });
+    const datasetPath = join(directory, 'sample.index');
+    await writeFile(datasetPath, body);
+    const manifest = {
+      ...baseManifest,
+      id: 'sample-partition',
+      path: datasetPath,
+      contentSha256: sha256(body),
+      rowCount: 2,
+      coverage: [],
+    };
+    await writeFile(join(directory, 'sample.json'), JSON.stringify(manifest));
+    const ok = await verifySources(directory);
+    assert.deepEqual(ok.errors, []);
+    const wrong = { ...manifest, rowCount: 3 };
+    await writeFile(join(directory, 'sample.json'), JSON.stringify(wrong));
+    const failed = await verifySources(directory);
+    assert.ok(failed.errors.some(error => error.includes('rowCount 3 does not match 2 rows')), failed.errors.join('\n'));
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test('a large removal without ledger references still needs an explicit flag', async () => {
   const rows = parseAirportsCsv(fixtured('sample.csv'), { minRows: 1 });
   const plan = planAirportsUpdate(rows, rows.slice(0, 1));

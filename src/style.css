@@ -81,3 +81,7 @@ th{background:var(--color-bg);white-space:nowrap}.evidence-item{padding:12px;bor
 button,.button,summary,input,select,textarea{min-height:var(--size-target)}
 button,.button,input,select,textarea,.record,.mission,.entity-card{transition:background-color var(--motion-fast) var(--ease-standard),border-color var(--motion-fast) var(--ease-standard),filter var(--motion-fast) var(--ease-standard)}
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition-duration:1ms!important;animation-duration:1ms!important}}
+#observation-filters input{width:9rem}
+#observation-filters label{display:flex;align-items:center;gap:7px}
+#observation-table td small{display:block;color:var(--color-muted);font-size:11px}
+.table-scroll:focus-visible{outline:var(--focus-width) solid var(--color-focus);outline-offset:var(--focus-offset)}

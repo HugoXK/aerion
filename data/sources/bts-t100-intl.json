@@ -1,0 +1,35 @@
+{
+  "id": "bts-t100-intl",
+  "version": "2026-09",
+  "sourceUrl": "https://transtats.bts.gov/DL_SelectFields.aspx?QO_fu146_anzr=Nv4+Pn44vr45&gnoyr_VQ=FJE",
+  "licence": "Public domain (U.S. Government work)",
+  "licenceUrl": "https://www.bts.gov/",
+  "attribution": "U.S. Department of Transportation, Bureau of Transportation Statistics, T-100 International Segment (public domain)",
+  "granularity": "route-month segment",
+  "anchor": "observed segment: month + carrier + origin + destination + reported aircraft type",
+  "semantics": "Departures performed on international segments with at least one endpoint in the United States, as reported by the operating carrier to BTS. An observation describes a past month; it is not a schedule, a current service or a bookable flight.",
+  "latestAvailable": "2026-09-01",
+  "retrievedAt": "2026-12-12",
+  "lastSuccessAt": "2026-12-12T01:01:28.286Z",
+  "contentSha256": "13d816962645c49cec4362ad39a95461cf648b7ff4e80bced4abd8febd537af2",
+  "rowCount": 110494,
+  "parseFailureRate": 0,
+  "refreshCadence": "monthly",
+  "redistribution": "allowed",
+  "path": "data/observations/bts-t100-intl/index.json",
+  "adapter": "scripts/observations.mjs",
+  "coverage": [
+    {
+      "region": "United States",
+      "capabilities": [
+        "observed"
+      ]
+    }
+  ],
+  "notices": [
+    "Only international segments with a U.S. endpoint are published by BTS; foreign-to-foreign segments are absent by construction and are also rejected by the adapter.",
+    "Rows with zero departures performed are reported segments without operations and are excluded from the observation pack.",
+    "Aircraft type codes are BTS codes. They resolve to an ICAO 8643 designator only through the curated crosswalk; unmapped codes stay unknown_equipment.",
+    "Months are immutable once built. A later upstream revision is rejected until it is reviewed and rebuilt explicitly."
+  ]
+}

@@ -8,7 +8,7 @@ await cp('ATTRIBUTION.md', 'dist/ATTRIBUTION.md');
 // the pinned SPARQL cache and every source manifest as public static assets.
 const runtimeData = ['airports.json', 'airports.metadata.json', 'world.json'];
 for (const file of runtimeData) await cp(`data/${file}`, `dist/data/${file}`);
-for (const file of ['index.html', 'app.mjs', 'core.mjs', 'schema.mjs', 'schema-data.mjs', 'import.mjs', 'profile.mjs', 'profile-schema.mjs', 'taxonomy.mjs', 'taxonomy-data.mjs', 'atlas.mjs', 'style.css', 'tokens.css', 'gallery.html', 'gallery.mjs', 'gallery.css', 'widget.html', 'widget.mjs', 'discovery.mjs', 'storage.mjs', 'data/airports.json', 'data/airports.metadata.json', 'data/world.json', 'design/tokens.json', 'design/components.json', 'ATTRIBUTION.md']) await readFile(`dist/${file}`);
+for (const file of ['index.html', 'app.mjs', 'core.mjs', 'schema.mjs', 'schema-data.mjs', 'import.mjs', 'profile.mjs', 'profile-schema.mjs', 'taxonomy.mjs', 'taxonomy-data.mjs', 'atlas.mjs', 'i18n.mjs', 'style.css', 'tokens.css', 'gallery.html', 'gallery.mjs', 'gallery.css', 'widget.html', 'widget.mjs', 'discovery.mjs', 'storage.mjs', 'data/airports.json', 'data/airports.metadata.json', 'data/world.json', 'design/tokens.json', 'design/components.json', 'ATTRIBUTION.md']) await readFile(`dist/${file}`);
 const unexpected = (await readdir('dist/data')).filter(name => !runtimeData.includes(name));
 if (unexpected.length) throw new Error(`runtime bundle contains unsupported data assets: ${unexpected.join(', ')}`);
 console.log('Static build complete: dist/');

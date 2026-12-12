@@ -2,6 +2,7 @@ import {api} from './workspace-api.mjs';
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {types,carriers,collection,airlineCollection,TAXONOMY_VERSION} from './discovery.mjs';
 import {isFlown,isConfirmed,matchesEntity,equipmentChanged,airlineCodesOf} from './core.mjs';
+import {formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const link=(text,href)=>{const a=node('a',text);a.href=href;return a};
@@ -69,7 +70,7 @@ async function loadContext(){
   root.dataset.state='ready';
   observation.textContent='观测 '+data.latestMonth+' · '+(temporalLabels[row.verdict]||row.verdict);
   const lag=data.sourceLag?data.sourceLag.months:null;
-  updated.textContent='源检索滞后 '+(lag==null?'未知':lag+' 个月')+' · 状态更新 '+new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
+  updated.textContent='源检索滞后 '+(lag==null?'未知':lag+' 个月')+' · 状态更新 '+formatClock(new Date());
  }catch(error){
   root.dataset.state='unknown';
   observation.textContent='观测状态未知';
@@ -128,10 +129,10 @@ async function loadEntities(){
   const counts=data.counts||{},summaryData=data.summary||{};
   const metric=(label,value)=>{const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',String(value)));return d};
   summary.replaceChildren(
-   metric('实体总数',(counts.total||0).toLocaleString()),
-   metric('航司实体',(counts.airlines||0).toLocaleString()),
-   metric('机型实体',(counts.aircraft||0).toLocaleString()),
-   metric('机场实体',(counts.airports||0).toLocaleString()),
+   metric('实体总数',formatNumber(counts.total||0)),
+   metric('航司实体',formatNumber(counts.airlines||0)),
+   metric('机型实体',formatNumber(counts.aircraft||0)),
+   metric('机场实体',formatNumber(counts.airports||0)),
    metric('机型对照',(summaryData.mapped||0)+' / '+(summaryData.variants||0)+'（'+(summaryData.coverage||0)+'%）')
   );
   const labels=data.labelCoverage||{},aliases=data.aliasCoverage||{},total=counts.total||0;
@@ -157,8 +158,8 @@ async function loadEntities(){
 let observationMonths=null,observationEpoch=0;
 const observedColumns=10;
 function observationRow(text){const tr=node('tr'),td=node('td',text,'muted');td.colSpan=observedColumns;tr.append(td);return tr}
-const percent=value=>value==null?'—':(value*100).toFixed(1)+'%';
-const numberText=value=>Number(value||0).toLocaleString('zh-CN');
+const percent=value=>value==null?'—':formatPercent(value);
+const numberText=value=>formatNumber(value||0);
 function observationMetricsRow(text){const tr=node('tr'),td=node('td',text,'muted');td.colSpan=9;tr.append(td);return tr}
 function renderObservationMetrics(outcome,groupBy){
  const body=$('observation-metrics-body'),note=$('observation-metrics-note');
@@ -620,7 +621,7 @@ async function loadResearch(){
 function renderJobs(){
  const root=$('research-list');root.replaceChildren(...jobs.map(j=>{
  const row=node('article',undefined,'research-card');
- row.append(node('span',statusNames[j.status]||j.status,'badge'),node('h3',j.title),node('p',j.request.origins.join(' / ')+' · '+j.request.maxKm+' km · '+new Date(j.updated).toLocaleString('zh-CN')));
+ row.append(node('span',statusNames[j.status]||j.status,'badge'),node('h3',j.title),node('p',j.request.origins.join(' / ')+' · '+j.request.maxKm+' km · '+formatDateTime(j.updated)));
  row.append(button('打开研究',()=>{active=j.id;lastJob='';renderJob(j)}));return row}));
  if(!jobs.length)root.append(node('p','还没有探索任务。选择出发地和体验目标，生成第一份研究底稿。'));
  if(active){const j=jobs.find(j=>j.id===active);if(j)renderJob(j)}
@@ -838,7 +839,7 @@ async function preview(){
  const dto=buildSnapshot(state().flights,window.aerionAirports),view=snapshotView(dto),box=$('profile-preview');
  box.replaceChildren(node('p','AVIATION PASSPORT','eyebrow'),node('h2',view.heading));
  const metrics=node('div',undefined,'metrics');
- for(const item of view.summary){const d=node('div',undefined,'metric');d.append(node('span',item.label),node('strong',item.value.toLocaleString()));metrics.append(d)}
+ for(const item of view.summary){const d=node('div',undefined,'metric');d.append(node('span',item.label),node('strong',formatNumber(item.value)));metrics.append(d)}
  box.append(metrics);
  for(const collection of view.collections){const cards=node('div',undefined,'cards');for(const row of collection.rows)cards.append(node('div',row.code+' · '+row.count,'collection'));if(!collection.rows.length)cards.append(node('p','尚无记录','muted'));box.append(node('p',collection.label,'eyebrow'),cards)}
  box.append(node('p',view.footer,'muted'));

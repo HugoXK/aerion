@@ -87,8 +87,9 @@ fixed in `design/tokens.json`; sizes are not chosen per page.
 ## Verification
 
 `npm run tokens:check` prevents token drift. `npm run test:visual` snapshots 48
-pages and runs a mutation self-test; `npm run test:a11y` checks six pages across
-four viewports and two themes for token contrast and keyboard focus; `npm run
+pages and runs a mutation self-test; `npm run test:a11y` checks eight pages across
+four viewports and two themes for token contrast, keyboard focus, landmarks, live
+regions, target size, skip-link resolution and forced-colour support; `npm run
 test:perf` enforces the bundle and DOM budget. `test/design-language.test.mjs`
 checks that every state, semantic, typography role and scale in the language
 resolves to a real token, that labels and patterns match, and that this document

@@ -300,6 +300,45 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(filtered["filters"]["origin"],"ANC")
         self.assertEqual(filtered["filters"]["class"],"L")
 
+    def test_observation_rows_carry_explicit_passenger_eligibility(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        data=build_observations(latest,limit=50)
+        totals=data["totals"]
+        self.assertEqual(sum(totals["eligibility"].values()),totals["candidates"])
+        self.assertEqual(totals["candidates"],totals["observations"])
+        for row in data["rows"]:
+            verdict=row["eligibility"]
+            self.assertIn(verdict["verdict"],("eligible","needs_verification","ineligible"))
+            self.assertEqual(verdict["serviceClass"],row["serviceClass"])
+            self.assertEqual(set(verdict),{"verdict","scheduled","passengerCapable","serviceClass","reasons"})
+            self.assertIsInstance(verdict["reasons"],list)
+            if row["serviceClass"] in ("G","P") or row["seats"]<=0:
+                self.assertEqual(verdict["verdict"],"ineligible")
+            if verdict["verdict"]=="eligible":
+                self.assertTrue(verdict["scheduled"] and verdict["passengerCapable"])
+
+    def test_passenger_filter_excludes_non_candidates_and_reports_why(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        data=build_observations(latest,passenger="true",limit=50)
+        totals=data["totals"]
+        self.assertTrue(data["passengerFilter"]["enabled"])
+        self.assertTrue(all(row["eligibility"]["verdict"]=="eligible" for row in data["rows"]))
+        self.assertEqual(totals["observations"],totals["eligibility"]["eligible"])
+        self.assertEqual(totals["excluded"],totals["candidates"]-totals["observations"])
+        self.assertEqual(totals["excluded"],
+                         sum(totals["excludedReasons"].values()))
+        self.assertEqual(data["passengerFilter"]["excluded"],totals["excluded"])
+        cargo=build_observations(latest,service_class="G",passenger=True,limit=50)
+        self.assertEqual(cargo["rows"],[])
+        self.assertGreater(cargo["totals"]["excluded"],0)
+        self.assertEqual(cargo["totals"]["eligibility"]["eligible"],0)
+
+    def test_passenger_flag_rejects_ambiguous_values(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        with self.assertRaises(DomainError) as error:
+            build_observations(latest,passenger="maybe")
+        self.assertEqual(error.exception.status,400)
+
     def test_observation_month_is_required_and_must_be_covered(self):
         with self.assertRaises(DomainError) as error: build_observations("")
         self.assertEqual(error.exception.status,400)

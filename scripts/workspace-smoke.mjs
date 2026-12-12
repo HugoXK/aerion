@@ -115,7 +115,7 @@ try{
  assert.match(await page.locator('#coverage-status').innerText(),/数据集/);
  await page.locator('#observation-table tbody tr').first().waitFor();
  assert.equal(await page.getByRole('heading',{name:'观测航班 · 国际航段'}).count(),1);
- assert.equal(await page.locator('#observation-table tbody td').count(),(await page.locator('#observation-table tbody tr').count())*9);
+ assert.equal(await page.locator('#observation-table tbody td').count(),(await page.locator('#observation-table tbody tr').count())*10);
  assert.match(await page.locator('#observation-status').innerText(),/\d{4}-\d{2}/);
  assert.match(await page.locator('#observation-status').innerText(),/承运人/);
  const observationSummary=await page.locator('#observation-summary').innerText();
@@ -126,6 +126,14 @@ try{
  await Promise.all([observationResponse('variant=UNKNOWN'),page.locator('#observation-apply').click()]);
  assert.ok(await page.locator('#observation-table tbody tr').filter({hasText:'机型未知'}).count()>=1);
  await page.locator('#observation-variant').fill('');
+ await page.locator('#observation-passenger').check();
+ await Promise.all([observationResponse('passenger=true'),page.locator('#observation-apply').click()]);
+ const eligibleRows=await page.locator('#observation-table tbody tr').count();
+ assert.ok(eligibleRows>=1);
+ assert.equal(await page.locator('#observation-table tbody td[data-status=eligible] strong').count(),eligibleRows);
+ assert.match(await page.locator('#observation-note').innerText(),/客运资格/);
+ assert.match(await page.locator('#observation-note').innerText(),/已排除/);
+ await page.locator('#observation-passenger').uncheck();
  await page.locator('#observation-carrier').fill('02Q');
  await Promise.all([observationResponse('carrier=02Q'),page.locator('#observation-apply').click()]);
  assert.ok(await page.locator('#observation-table tbody tr').count()>=1);

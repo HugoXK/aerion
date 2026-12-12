@@ -23,6 +23,12 @@ const airportIndex=()=>new Map([...(window.aerionAirports?.values()||[])].map(a=
 const typeIndex=()=>new Map(Object.entries(types).map(([code,v])=>[code,v[0]+' '+v[1]+' '+v[2]]));
 const carrierIndex=()=>new Map(Object.entries(carriers));
 const flightStatus={flown:'已飞',scheduled:'计划',cancelled:'取消',diverted:'备降',unknown:'待确认'};
+const ELEGIBILITY_REASONS={
+ 'reported as all-cargo service':'全货运服务',
+ 'no seats reported':'未报告座位数',
+ 'non-scheduled service is not a default passenger candidate':'非定期服务，不是默认客运候选',
+ 'scheduled service with reported seats':'定期服务且报告了座位数',
+ 'service class is not in the scheduled passenger vocabulary':'服务类别不在定期客运词表中'};
 const flightBadge=s=>node('span',flightStatus[s]||flightStatus.unknown,'status status-'+(flightStatus[s]?s:'unknown'));
 const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',settings:'数据与设置',knowledge:'航空知识',detail:'图鉴详情'};
 let jobs=[],active='',routeEpoch=0,lastJob='';
@@ -144,13 +150,17 @@ async function loadObservations(){
    const value=$(id).value.trim().toUpperCase();
    if(value)params.set(name,value);
   }
+  if($('observation-passenger').checked)params.set('passenger','true');
   status.textContent='正在读取 '+month+' 的观测数据…';
   const data=await api('observations?'+params.toString());
   if(epoch!==observationEpoch)return;
   const totals=data.totals||{};
+  const eligibility=totals.eligibility||{};
   const metric=(label,value)=>{const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',String(value)));return d};
   summary.replaceChildren(
    metric('观测航段',numberText(totals.observations)),
+   metric('合格客运',numberText(eligibility.eligible||0)),
+   metric('待核实',numberText(eligibility.needs_verification||0)),
    metric('执行班次',numberText(totals.departuresPerformed)),
    metric('旅客',numberText(totals.passengers)),
    metric('载运率',percent(totals.loadFactor)),
@@ -164,11 +174,19 @@ async function loadObservations(){
    const aircraft=node('td');
    if(row.variantId)aircraft.append(node('strong',row.variantId),node('small',row.typeDescription||('BTS '+row.typeCode)));
    else aircraft.append(node('strong','机型未知','muted'),node('small','BTS '+row.typeCode+' · '+(row.typeDescription||'无描述')));
-   tr.append(aircraft,node('td',numberText(row.departuresPerformed)),node('td',numberText(row.seats)),node('td',numberText(row.passengers)),node('td',row.seats?percent(row.passengers/row.seats):'—'),node('td',numberText(row.distanceKm)+' km'));
+   const verdict=row.eligibility?.verdict||'needs_verification';
+   const eligibilityCell=node('td');
+   const verdictLabel=node('strong',{eligible:'合格',needs_verification:'待核实',ineligible:'不合格'}[verdict]||verdict);
+   eligibilityCell.dataset.status=verdict;
+   eligibilityCell.append(verdictLabel);
+   if(row.eligibility?.reasons?.length)eligibilityCell.append(node('small',row.eligibility.reasons.map(reason=>ELEGIBILITY_REASONS[reason]||reason).join('；')));
+   tr.append(aircraft,eligibilityCell,node('td',numberText(row.departuresPerformed)),node('td',numberText(row.seats)),node('td',numberText(row.passengers)),node('td',row.seats?percent(row.passengers/row.seats):'—'),node('td',numberText(row.distanceKm)+' km'));
    return tr;
   });
   body.replaceChildren(...(rows.length?rows:[observationRow('该筛选条件下没有观测航段。')]));
-  note.textContent=data.truncated?'筛选命中 '+numberText(totals.observations)+' 条，仅展示前 '+numberText(rows.length)+' 条；请收窄筛选条件。':'筛选命中 '+numberText(totals.observations)+' 条观测航段。观测是过去月份的执行记录，不是当前航班计划。';
+  const eligibilitySummary='客运资格：候选 '+numberText(totals.candidates??totals.observations)+' 条中合格 '+numberText(eligibility.eligible||0)+' 条、待核实 '+numberText(eligibility.needs_verification||0)+' 条、不合格 '+numberText(eligibility.ineligible||0)+' 条。';
+  const filterSummary=data.passengerFilter?.enabled?'已排除 '+numberText(data.passengerFilter.excluded||0)+' 条非合格行。':'';
+  note.textContent=(data.truncated?'筛选命中 '+numberText(totals.observations)+' 条，仅展示前 '+numberText(rows.length)+' 条；请收窄筛选条件。':'筛选命中 '+numberText(totals.observations)+' 条观测航段。')+eligibilitySummary+filterSummary+'观测是过去月份的执行记录，不是当前航班计划。';
   source.textContent='来源：'+(data.dataset?.source?.name||'BTS T-100')+' · '+(data.dataset?.source?.licence||'公有领域')+' · 数据集 '+(data.dataset?.id||'bts-t100-intl')+' 版本 '+(data.dataset?.version||month)+' · 观测月份 '+month+' · 月份文件 SHA-256 '+(data.dataset?.monthSha256||'').slice(0,12)+'… · 机型代码经版本化 crosswalk 解释，未识别时保留原始代码与描述。';
   status.textContent='观测月份 '+month+' · '+numberText(totals.carriers)+' 家承运人 · '+numberText(totals.routes)+' 条航段 · 其中 '+numberText(totals.unknown)+' 条机型未识别';
  }catch(error){

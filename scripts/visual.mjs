@@ -98,7 +98,10 @@ async function snapshot(page, name) {
   };
   await page.locator(ready[name]).first().waitFor({ state: 'visible' });
   if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
-  await page.waitForTimeout(80);
+  // Route changes set aria-current after load, so a link can still be inside a
+  // colour transition here. Wait past the slowest token transition and measure
+  // settled styles instead of a mid-animation frame.
+  await page.waitForTimeout(300);
   return page.evaluate(({ selectors, properties, tokenNames }) => {
     const root = getComputedStyle(document.documentElement);
     const tokens = {};

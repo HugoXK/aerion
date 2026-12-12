@@ -1,10 +1,10 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aerion · 设计系统画廊</title><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="gallery.css"></head>
-<body><a class="skip-link" href="#gallery-main">跳到主要内容</a><header class="top"><a class="brand" href="index.html">✳ AERION <small>DESIGN</small></a><nav aria-label="画廊导航"><a href="index.html">← 返回应用</a><a href="gallery.html" aria-current="page">组件画廊</a></nav></header>
+<body><a class="skip-link" href="#gallery-main">跳到主要内容</a><header class="top"><a class="brand" href="index.html"><span class="brand-mark" aria-hidden="true">✳</span><span class="brand-name">AERION</span> <small>DESIGN</small></a><nav aria-label="画廊导航"><a href="index.html">← 返回应用</a><a href="gallery.html" aria-current="page">组件画廊</a></nav></header>
 <main id="gallery-main">
-<section class="intro"><div><p class="eyebrow">DESIGN SYSTEM / v1</p><h1>设计系统画廊</h1><p>设计令牌由 <code>design/tokens.json</code> 单一生成，组件契约来自 <code>design/components.json</code>。每个组件同时展示默认、加载、空与错误状态；颜色永远不是唯一编码。</p></div></section>
+<section class="intro"><div><p class="eyebrow">DESIGN SYSTEM / v2</p><h1>设计系统画廊</h1><p>设计令牌由 <code>design/tokens.json</code> 单一生成，组件契约来自 <code>design/components.json</code>。每个组件同时展示默认、加载、空与错误状态；颜色永远不是唯一编码。</p></div></section>
 <section class="panel" aria-labelledby="language-title"><h2 id="language-title">设计语言</h2><p class="muted">状态的文字、边框样式与语义来自 <code>design/language.json</code>；颜色只是补充。</p><div id="language-grid" class="language-grid"></div></section>
 <section class="panel" aria-labelledby="tokens-title"><h2 id="tokens-title">设计令牌</h2><p class="muted">亮色与暗色值来自同一份令牌；对比度由 <code>npm run test:a11y</code> 校验。</p><div id="token-swatches"></div></section>
 <section aria-labelledby="components-title"><div class="section-head"><div><p class="eyebrow">COMPONENT CONTRACT</p><h2 id="components-title">组件与状态</h2></div><p id="gallery-count" class="muted" role="status" aria-live="polite">正在加载组件契约…</p></div><div id="gallery-grid" class="gallery-grid"></div></section>
-<footer>AERION / 设计系统 v1 · 静态画廊，无外部依赖</footer>
+<footer>AERION / 设计系统 v2 · 静态画廊，无外部依赖</footer>
 </main><script type="module" src="gallery.mjs"></script></body></html>

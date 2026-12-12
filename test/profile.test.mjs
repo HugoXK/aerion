@@ -31,7 +31,24 @@ test('the allow-list is one declarative object and output contains only those fi
   assert.equal(dto.snapshotVersion, SNAPSHOT_VERSION);
   assert.equal(dto.kind, 'aerion-public');
   assert.equal(dto.revokedAt, null);
+  assert.deepEqual(Object.keys(dto.coverage), ['airlines', 'aircraft', 'families']);
   assert.match(dto.signature, /^[0-9a-f]{64}$/);
+});
+
+test('coverage reports breadth against the versioned taxonomy denominators', () => {
+  const dto = build([flight(base, airports)]);
+  assert.deepEqual(dto.coverage, {
+    airlines: { seen: 1, total: 26 },
+    aircraft: { seen: 1, total: 30 },
+    families: { seen: 1, total: 16 },
+  });
+  const view = snapshotView(dto);
+  assert.deepEqual(view.coverage.map(item => item.key), ['airlines', 'aircraft', 'families']);
+  assert.equal(view.coverage[0].percent, 1 / 26);
+  assert.ok(view.notes.every(note => !note.includes('PVG') && !note.includes('B789')));
+  const scheduled = flight({ ...base, number: 'MU2', date: '2030-01-01', status: 'scheduled' }, airports);
+  const planned = build([scheduled]);
+  assert.deepEqual(planned.coverage, { airlines: { seen: 0, total: 26 }, aircraft: { seen: 0, total: 30 }, families: { seen: 0, total: 16 } });
 });
 
 test('preview and publish serialise the same bytes for the same DTO', () => {
@@ -72,6 +89,15 @@ test('tampering, unexpected fields and old versions are rejected', () => {
   const leaked = JSON.parse(serializeSnapshot(dto));
   leaked.seat = '32A';
   assert.throws(() => validateSnapshot(leaked), error => error.code === 'unexpected_field');
+  const impossible = JSON.parse(serializeSnapshot(dto));
+  impossible.coverage.aircraft = { seen: 31, total: 30 };
+  assert.throws(() => validateSnapshot(impossible), error => error.code === 'invalid_snapshot');
+  const badShape = JSON.parse(serializeSnapshot(dto));
+  badShape.coverage.aircraft = { seen: 1 };
+  assert.throws(() => validateSnapshot(badShape), error => error.code === 'invalid_snapshot');
+  const changed = JSON.parse(serializeSnapshot(dto));
+  changed.coverage.aircraft.seen = 0;
+  assert.throws(() => validateSnapshot(changed), error => error.code === 'signature_mismatch');
   const old = { kind: 'aerion-public', version: 1, summary: { flights: 1 } };
   assert.throws(() => validateSnapshot(old), error => error.code === 'unsupported_snapshot_version');
 });

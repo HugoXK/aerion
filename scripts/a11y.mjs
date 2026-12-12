@@ -12,6 +12,7 @@ const PAGES = [
   ['ledger', '#/ledger'],
   ['collections', '#/collections'],
   ['coverage', '#/coverage'],
+  ['profile', '#/profile'],
   ['research', '#/research'],
   ['settings', '#/settings'],
   ['gallery', 'gallery.html']
@@ -108,6 +109,7 @@ try {
           ledger: '#ledger',
           collections: '#collection-summary',
           coverage: '#coverage',
+          profile: '#profile',
           research: '#research-form',
           settings: '#data-center',
           gallery: '#gallery-count'

@@ -189,3 +189,17 @@ button,.button,input,select,textarea,.record,.mission,.entity-card{transition:ba
 }
 @media(min-width:751px){#coverage-summary{grid-template-columns:repeat(6,1fr)}}
 @media(max-width:750px){#coverage-summary{grid-template-columns:repeat(2,1fr)}}
+
+/* Public profile v2 */
+.passport{max-width:860px;margin:24px auto}
+.passport h1{font:500 clamp(2rem,5vw,3.2rem)/1.15 var(--font-serif);margin:6px 0 8px;letter-spacing:-.02em}
+.profile-coverage{margin:18px 0}
+.profile-coverage h2,.profile-collection h2{font:500 1.2rem var(--font-serif);margin:0 0 10px}
+.coverage-row{display:grid;gap:4px;margin-bottom:12px}
+.coverage-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.coverage-head small{font-family:var(--font-mono);font-size:var(--text-xs-size);color:var(--color-muted)}
+.coverage-row p{margin:0;font-size:var(--text-xs-size)}
+.profile-collection{margin:18px 0}
+.profile-collection h2{margin-bottom:8px}
+
+@media(max-width:750px){.passport .metrics .metric:last-child:nth-child(odd){grid-column:span 2}}

@@ -1,6 +1,6 @@
 # ADR-0001 · Frontend and runtime stack
 
-Status: **proposed** — blocked on the AER-003 spike.
+Status: **superseded by [ADR-0005](0005-frontend-view-layer.md)** — the spike ran and the measured decision is recorded there.
 Date: 2026-12-10
 
 ## Context

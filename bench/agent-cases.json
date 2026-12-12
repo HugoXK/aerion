@@ -1,0 +1,178 @@
+{
+  "format": "aerion-agent-eval-v1",
+  "dataset": {
+    "id": "bts-t100-intl",
+    "month": "2026-09",
+    "recentMonths": 6,
+    "months": 12
+  },
+  "observed": {
+    "recentTargetDepartures": 150,
+    "olderTargetDepartures": 47
+  },
+  "cases": [
+    {
+      "id": "AE-01",
+      "bucket": "recent_target",
+      "brief": {
+        "title": "Recent wide-body target",
+        "origins": [
+          "JFK"
+        ],
+        "maxKm": 20000,
+        "targetVariant": "B78X",
+        "targetAirline": "BA"
+      },
+      "expect": {
+        "accepted": true,
+        "adaptive": "recent",
+        "stop": "target_evidence",
+        "targetEvidence": true,
+        "originsObserved": true,
+        "attempts": [
+          6
+        ]
+      }
+    },
+    {
+      "id": "AE-02",
+      "bucket": "older_target",
+      "brief": {
+        "title": "Older 747 target",
+        "origins": [
+          "JFK"
+        ],
+        "maxKm": 20000,
+        "targetVariant": "B744"
+      },
+      "expect": {
+        "accepted": true,
+        "adaptive": "widened",
+        "stop": "target_evidence",
+        "targetEvidence": true,
+        "originsObserved": true,
+        "attempts": [
+          6,
+          12
+        ],
+        "firstAttemptEmpty": true
+      }
+    },
+    {
+      "id": "AE-03",
+      "bucket": "no_target_evidence",
+      "brief": {
+        "title": "Unknown variant",
+        "origins": [
+          "JFK"
+        ],
+        "maxKm": 20000,
+        "targetVariant": "ZZZZ"
+      },
+      "expect": {
+        "accepted": true,
+        "adaptive": "widened",
+        "stop": "no_target_evidence",
+        "targetEvidence": false,
+        "originsObserved": true,
+        "attempts": [
+          6,
+          12
+        ]
+      }
+    },
+    {
+      "id": "AE-04",
+      "bucket": "outside_coverage",
+      "brief": {
+        "title": "Origin outside the pack",
+        "origins": [
+          "WLG"
+        ],
+        "maxKm": 20000,
+        "targetVariant": "ZZZZ"
+      },
+      "expect": {
+        "accepted": true,
+        "adaptive": "widened",
+        "stop": "no_target_evidence",
+        "targetEvidence": false,
+        "originsObserved": false,
+        "attempts": [
+          6,
+          12
+        ]
+      }
+    },
+    {
+      "id": "AE-05",
+      "bucket": "no_target",
+      "brief": {
+        "title": "No target set",
+        "origins": [
+          "JFK"
+        ],
+        "maxKm": 2000
+      },
+      "expect": {
+        "accepted": true,
+        "adaptive": "disabled",
+        "stop": "no_target",
+        "targetEvidence": false,
+        "originsObserved": true,
+        "attempts": [
+          6
+        ]
+      }
+    },
+    {
+      "id": "AE-06",
+      "bucket": "invalid_origin",
+      "brief": {
+        "title": "Unknown airport",
+        "origins": [
+          "ZZZ"
+        ],
+        "maxKm": 2000
+      },
+      "expect": {
+        "accepted": false,
+        "status": 400
+      }
+    },
+    {
+      "id": "AE-07",
+      "bucket": "invalid_cabin",
+      "brief": {
+        "title": "Unknown cabin",
+        "origins": [
+          "JFK"
+        ],
+        "maxKm": 2000,
+        "cabin": "X"
+      },
+      "expect": {
+        "accepted": false,
+        "status": 400
+      }
+    },
+    {
+      "id": "AE-08",
+      "bucket": "invalid_policy",
+      "brief": {
+        "title": "Zero tool budget",
+        "origins": [
+          "JFK"
+        ],
+        "maxKm": 2000,
+        "researchPolicy": {
+          "maxToolCalls": 0
+        }
+      },
+      "expect": {
+        "accepted": false,
+        "status": 400
+      }
+    }
+  ]
+}

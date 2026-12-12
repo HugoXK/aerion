@@ -26,6 +26,7 @@ jobs:
       - run: npm run tokens:check
       - run: npm run secrets:check
       - run: npm run bench:check
+      - run: npm run agent:eval:check
       - run: npm run test:bench
       - run: npm run test:service
       - run: npm run drill:restore

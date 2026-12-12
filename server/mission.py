@@ -627,9 +627,9 @@ def build_claims(mission, candidate, dataset, generated_at):
             "verdict": "historical",
             "source": {"kind": "open_dataset", "id": dataset_id},
             "retrievedAt": generated_at,
-            "observedAt": (observed.get("months") or [None])[-1],
-            "validFrom": (observed.get("months") or [None])[0],
-            "validTo": (observed.get("months") or [None])[-1],
+            "observedAt": observed.get("lastMonth") or (observed.get("months") or [None])[-1],
+            "validFrom": observed.get("firstMonth") or (observed.get("months") or [None])[0],
+            "validTo": observed.get("lastMonth") or (observed.get("months") or [None])[-1],
         })
     claims.append({
         "id": f"schedule:{candidate['code']}:current",

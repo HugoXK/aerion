@@ -36,10 +36,13 @@ try{
  assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/可用座英里/);
  assert.ok(await page.locator('#entity-detail .observed-block').first().locator('table').count()>=2);
  await page.goto('http://127.0.0.1:4198/#/detail/airport/JFK');
- await page.locator('#entity-detail .observed-block .metric').first().waitFor();
- assert.match(await page.locator('#entity-detail .observed-block').innerText(),/观测航段/);
- assert.match(await page.locator('#entity-detail .observed-block').innerText(),/覆盖 \d+ \/ 12/);
- assert.match(await page.locator('#entity-detail .observed-block').innerText(),/不是当前班表/);
+ await page.locator('#entity-detail .observed-block').first().getByRole('heading',{name:'机场情报 · 承运人与对端'}).waitFor();
+ await page.locator('#entity-detail .observed-block').first().getByText('可用座英里',{exact:true}).waitFor();
+ assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/承运人/);
+ assert.ok(await page.locator('#entity-detail .observed-block').first().locator('table').count()>=2);
+ assert.match(await page.locator('#entity-detail .observed-block').nth(1).innerText(),/观测航段/);
+ assert.match(await page.locator('#entity-detail .observed-block').nth(1).innerText(),/覆盖 \d+ \/ 12/);
+ assert.match(await page.locator('#entity-detail .observed-block').nth(1).innerText(),/不是当前班表/);
  await page.goto('http://127.0.0.1:4198/#/detail/airline/UA');
  await page.locator('#entity-detail .observed-block').first().getByRole('heading',{name:'航司情报 · 网络与机型'}).waitFor();
  await page.locator('#entity-detail .observed-block').first().getByText('可用座英里',{exact:true}).waitFor();

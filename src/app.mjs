@@ -1,4 +1,5 @@
-import {arc,blank,flight,key,mergeFlights,parseTable,toCSV,stats,mission,runMission,restore,addEvidence,applyUserEdit,auditEntry,isFlown,airlineCodesOf,equipmentChanged} from './core.mjs';
+import {arc,blank,flight,key,mergeFlights,parseTable,toCSV,stats,mission,runMission,restore,addEvidence,applyUserEdit,auditEntry,isFlown,airlineCodesOf,equipmentChanged,distance} from './core.mjs';
+import {formatNumber} from './i18n.mjs';
 import {pathForSegments,buildAtlas,LAYERS,PRESETS,zoomCamera,panCamera,normalizeCamera,cameraViewBox,project} from './atlas.mjs';
 import {buildSnapshot,publishSnapshot,revokeSnapshot} from './profile.mjs';
 import {serializeSnapshot,snapshotView} from './profile-schema.mjs';
@@ -184,8 +185,79 @@ function zoomAtlas(factor){camera=zoomCamera(camera,factor);$('zoom').value='';a
 function panAtlas(dx,dy){camera=panCamera(camera,dx,dy);$('zoom').value='';applyCamera()}
 
 function btn(label,action){const b=el('button',label);b.type='button';b.addEventListener('click',action);return b}
+const cabinNames={F:'头等',J:'公务',W:'超级经济',Y:'经济'};
+const sourceNames={user:'手动记录',import:'导入',evidence:'证据补充'};
+function journeyFields(r){
+ const rows=[];
+ const flight=[r.marketingCarrier,r.flightNumber].filter(Boolean).join(' ');
+ rows.push(['航班',flight||'未记录']);
+ if(r.operatingCarrier&&r.operatingCarrier!==r.marketingCarrier)rows.push(['实际承运',r.operatingCarrier]);
+ rows.push(['机型',equipmentChanged(r)?'计划 '+r.aircraftPlanned+' → 实际 '+r.aircraftActual:(r.aircraftActual||r.aircraftPlanned||'未记录')]);
+ rows.push(['舱位',r.cabin?cabinNames[r.cabin]+' '+r.cabin:'未记录']);
+ if(r.registration)rows.push(['注册号',r.registration]);
+ if(r.seat)rows.push(['座位',r.seat]);
+ const km=distance(airports.get(r.from),airports.get(r.to));
+ rows.push(['估算距离',Number.isFinite(km)?formatNumber(Math.round(km))+' km':'未知']);
+ const source=r.source?{kind:r.source.kind,ref:r.source.ref}:null;
+ rows.push(['来源',source?(sourceNames[source.kind]||source.kind)+(source.ref?' · '+source.ref:''):'未知']);
+ if(r.note)rows.push(['备注',r.note]);
+ return rows;
+}
+function journeyRecord(r){
+ const item=el('li',undefined,'record journey-record');
+ const time=el('time',r.date,'journey-date');time.dateTime=r.date;
+ const body=el('div',undefined,'journey-body');
+ const meta=el('small',undefined,'journey-meta');const rest=[r.flightNumber,r.marketingCarrier&&r.operatingCarrier&&r.marketingCarrier!==r.operatingCarrier?r.marketingCarrier+' / 承运 '+r.operatingCarrier:r.marketingCarrier,equipmentChanged(r)?'计划 '+r.aircraftPlanned+' → 实际 '+r.aircraftActual:r.aircraftActual].filter(Boolean).join(' · ');meta.textContent=rest||'航班与机型未记录';
+ body.append(el('strong',r.from+' → '+r.to),statusBadge(r.status),meta);
+ const details=el('details',undefined,'journey-details');
+ const summary=el('summary','详情');
+ summary.setAttribute('aria-label','查看 '+r.date+' '+r.from+' 至 '+r.to+' 的详情');
+ details.append(summary);
+ const list=el('dl',undefined,'journey-fields');
+ for(const [term,value] of journeyFields(r))list.append(el('dt',term),el('dd',value));
+ details.append(list);
+ const actions=el('div',undefined,'journey-actions');
+ actions.append(btn('编辑',()=>edit(r)),btn('删除',async()=>{if(confirm('删除这条飞行？'))await persist({...state,flights:state.flights.filter(x=>x.id!==r.id)})}));
+ item.append(time,body,actions,details);
+ return item;
+}
+function journeySummary(rows){
+ const totals=stats(rows,airports);
+ const flown=rows.filter(x=>x.status==='flown').length;
+ const scheduled=rows.filter(x=>x.status==='scheduled').length;
+ return '共 '+formatNumber(rows.length)+' 段记录 · 已飞 '+formatNumber(flown)+' · 计划 '+formatNumber(scheduled)+' · 已飞估算 '+formatNumber(totals.km)+' km';
+}
+function renderJourney(records){
+ const pageCount=Math.max(1,Math.ceil(records.length/pageSize));
+ pageNumber=Math.min(pageNumber,pageCount);
+ const start=(pageNumber-1)*pageSize,page=records.slice(start,start+pageSize);
+ const summary=$('ledger-summary');
+ if(summary)summary.textContent=records.length?journeySummary(records):'尚无飞行记录；添加一段真实航程后这里会按年份展开。';
+ const nodes=[],groups=new Map();
+ for(const r of page){const year=(r.date||'').slice(0,4)||'日期未知';if(!groups.has(year))groups.set(year,[]);groups.get(year).push(r)}
+ for(const [year,rows] of groups){
+  const section=el('section',undefined,'journey-year'),head=el('h3',year,'journey-year-title'),totals=stats(rows,airports);
+  head.append(el('small',formatNumber(rows.length)+' 段 · 已飞 '+formatNumber(totals.flights),'journey-year-meta'));
+  const list=el('ol',undefined,'journey-list');
+  for(const r of rows)list.append(journeyRecord(r));
+  section.append(head,list);nodes.push(section);
+ }
+ if(!records.length){
+  const empty=el('div',undefined,'journey-empty');
+  empty.append(el('strong','还没有飞行记录'),el('p','添加一段真实航程，或先载入示例看清流程。示例不会写入私人档案。','muted'));
+  const actions=el('div',undefined,'tools');
+  actions.append(btn('记录第一段飞行',()=>{location.hash='#/add'}),btn('载入示例',()=>$('demo').click()));
+  empty.append(actions);nodes.push(empty);
+ }
+ $('flights').replaceChildren(...nodes);
+ const first=btn('上一页',()=>{pageNumber=Math.max(1,pageNumber-1);render()});
+ const next=btn('下一页',()=>{pageNumber=Math.min(pageCount,pageNumber+1);render()});
+ first.disabled=pageNumber<=1;next.disabled=pageNumber>=pageCount;
+ $('pagination').replaceChildren(first,el('span',records.length?'第 '+formatNumber(start+1)+'–'+formatNumber(start+page.length)+' 条，共 '+formatNumber(records.length)+' 条 · 第 '+pageNumber+' / '+pageCount+' 页':'无记录'),next);
+}
 function render(){$('data-health').textContent=demoMode?'当前为示例模式':(window.aerionService?'工作区数据库 · ':'此浏览器 · ')+state.flights.length+' 条飞行 · '+state.missions.length+' 个任务 · '+(localStorage.getItem(storage+'.previous')?'已保留上一份备份':'尚无历史备份');options($('year'),[...new Set(state.flights.map(f=>f.date.slice(0,4)))].sort().reverse());options($('carrier'),[...new Set(state.flights.flatMap(airlineCodesOf))].sort());options($('type'),[...new Set(state.flights.map(f=>f.aircraftActual).filter(Boolean))].sort());const f=filtered(),s=stats(f,airports);$('metrics').replaceChildren(...Object.entries(s).map(([k,v])=>{const d=el('div',undefined,'metric');d.append(el('span',({flights:'飞行次数',airports:'到访机场',airlines:'航司',aircraft:'机型',km:'估算距离 / KM'})[k]),el('strong',v.toLocaleString()));return d}));drawAtlas(f);
- const q=$('search').value.toLowerCase();const records=f.filter(x=>Object.values(x).join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));pageNumber=Math.min(pageNumber,Math.max(1,Math.ceil(records.length/pageSize)));$('pagination').replaceChildren(btn('上一页',()=>{pageNumber=Math.max(1,pageNumber-1);render()}),el('span',pageNumber+' / '+Math.max(1,Math.ceil(records.length/pageSize))+' 页 · '+records.length+' 条'),btn('下一页',()=>{pageNumber=Math.min(Math.max(1,Math.ceil(records.length/pageSize)),pageNumber+1);render()}));$('flights').replaceChildren(...records.slice((pageNumber-1)*pageSize,pageNumber*pageSize).map(r=>{const d=el('div',undefined,'record'),t=el('div');t.append(el('strong',r.from+' → '+r.to),el('br'));const meta=el('small');meta.append(r.date+' · ',statusBadge(r.status));const rest=[r.flightNumber,r.marketingCarrier&&r.operatingCarrier&&r.marketingCarrier!==r.operatingCarrier?r.marketingCarrier+' / 承运 '+r.operatingCarrier:r.marketingCarrier,equipmentChanged(r)?'计划 '+r.aircraftPlanned+' → 实际 '+r.aircraftActual:r.aircraftActual].filter(Boolean).join(' · ');if(rest)meta.append(' · '+rest);t.append(meta);const actions=el('div');actions.append(btn('编辑',()=>edit(r)),btn('删除',async()=>{if(confirm('删除这条飞行？'))await persist({...state,flights:state.flights.filter(x=>x.id!==r.id)})}));d.append(t,actions);return d}));if(!records.length)$('flights').append(el('p','暂无飞行记录。添加一段航程，或载入示例。','muted'));
+ const q=$('search').value.toLowerCase();const records=f.filter(x=>Object.values(x).join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));renderJourney(records);
+
  const airlineCards=$('airlines');const airlineCounts=new Map();for(const x of f.filter(isFlown))for(const code of airlineCodesOf(x))airlineCounts.set(code,(airlineCounts.get(code)||0)+1);airlineCards.replaceChildren(...[...airlineCounts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([code,n])=>{const d=el('div',undefined,'collection');d.append(el('b',code),el('small',(carriers[code]||'未归类')+' · '+n+' 次'));return d}));if(!airlineCards.children.length)airlineCards.append(el('p','尚未收藏','muted'));
  $('aircraft').replaceChildren(...aircraftFamilies(f).map(([family,rows])=>{const group=el('section');group.append(el('h3',family));const cards=el('div',undefined,'cards');for(const x of rows){const d=el('div',undefined,'collection');d.append(el('b',x.code),el('small',x.model+' · '+x.n+' 次'));cards.append(d)}group.append(cards);return group}));const variantView=collection(state.flights);if(variantView.unknown.length){const group=el('section');group.append(el('h3','未归类机型'));const cards=el('div',undefined,'cards');for(const code of variantView.unknown){const d=el('div',undefined,'collection');d.append(el('b',code),el('small','不在当前分类版本 '+TAXONOMY_VERSION+' 中','muted'));cards.append(d)}group.append(cards);$('aircraft').append(group)}if(variantView.excluded.length){const group=el('section');group.append(el('h3','不计入完成度'));for(const x of variantView.excluded){const d=el('p',x.code+' · '+x.name+' — '+x.reason,'muted');group.append(d)}$('aircraft').append(group)}if(!$('aircraft').children.length)$('aircraft').append(el('p','尚未收藏','muted'));
  const airlineView=airlineCollection(state.flights);$('collection-summary').textContent='分类版本 '+TAXONOMY_VERSION+' · 机型 '+variantView.completion.flown+' / '+variantView.completion.denominator+'（'+variantView.completion.percent+'%）· 航司 '+airlineView.completion.flown+' / '+airlineView.completion.denominator+'（'+airlineView.completion.percent+'%）· 分母只含在役客运型号与在营定期客运航司';

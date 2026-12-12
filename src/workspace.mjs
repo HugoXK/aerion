@@ -555,6 +555,32 @@ function init(){
  }
  $('research-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target));values.origins=values.origins.split(/[,，\s]+/).filter(Boolean).map(token=>matchCode(token,airportIndex(),'机场',{strict:true}));if(values.targetVariant)values.targetVariant=matchCode(values.targetVariant,typeIndex(),'机型',{max:4});if(values.targetAirline)values.targetAirline=matchCode(values.targetAirline,carrierIndex(),'航司',{max:3});const j=await api('research',values);active=j.id;await loadResearch();notice('研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
  $('workspace-backup').onclick=async()=>{try{download('aerion-workspace.private.json',await api('backup'))}catch(e){notice(e.message)}};
+ const resolveIdentity=async()=>{
+  const kind=$('identity-kind').value,code=$('identity-code').value.trim(),status=$('identity-status'),result=$('identity-result');
+  result.replaceChildren();status.textContent='';
+  if(!code){status.textContent='请输入代码或名称。';return}
+  status.textContent='正在查询…';
+  try{
+   const data=await api('identity?kind='+encodeURIComponent(kind)+'&code='+encodeURIComponent(code));
+   status.textContent={resolved:'已匹配规范实体（'+data.matchedOn+'）。',ambiguous:'存在多个同名实体，请从候选中选择。',unmapped:'实体包中没有匹配项，未做推断。'}[data.status]||data.status;
+   const card=node('article',undefined,'entity-card');
+   if(data.status==='resolved'){
+    const e=data.entity;card.append(node('p',e.kind+' · '+data.canonicalId,'eyebrow'),node('h3',(e.names?.zh||e.names?.en||data.query)+' · '+(e.iata||e.icao||data.canonicalId)));
+    const codes=[e.iata?'IATA '+e.iata:'',e.icao?'ICAO '+e.icao:''].filter(Boolean).join(' · ');
+    if(codes)card.append(node('p',codes));
+    card.append(link('Wikidata ↗',e.wikidata));
+   }else if(data.status==='ambiguous'){
+    const list=node('ul');for(const c of data.candidates)list.append(node('li',(c.label||c.id)+' · '+[c.iata,c.icao].filter(Boolean).join(' / ')+' · '+c.id));
+    card.append(node('p',data.reason,'eyebrow'),list);
+   }else{
+    card.append(node('p',data.reason,'eyebrow'),node('p',data.note||'未匹配。数据集不包含该实体时保持 unmapped。'));
+   }
+   card.append(node('p','来源 '+data.source.dataset+' · '+data.source.version+' · '+data.source.licence,'muted'));
+   result.append(card);
+  }catch(error){status.textContent='核对失败：'+error.message}
+ };
+ $('identity-resolve').onclick=resolveIdentity;
+ $('identity-code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();resolveIdentity()}};
  $('workspace-restore').onchange=async e=>{
    const file=e.target.files[0];if(!file)return;
    try{if(file.size>5*1024*1024)throw Error('备份超过 5 MB');const archive=JSON.parse(await file.text());

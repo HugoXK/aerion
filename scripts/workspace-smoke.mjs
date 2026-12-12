@@ -178,6 +178,24 @@ try{
  assert.equal(await wikidataLink.getAttribute('target'),'_blank');
  assert.equal(await wikidataLink.getAttribute('rel'),'noreferrer noopener');
  assert.equal(await page.locator('#entity-crosswalk tbody tr').first().locator('td').count(),4);
+ await page.goto('http://127.0.0.1:4198/#/settings');
+ await page.locator('#identity-kind').selectOption('airline');
+ await page.locator('#identity-code').fill('BUC');
+ await Promise.all([
+  page.waitForResponse(r=>r.url().includes('/api/identity?')&&r.url().includes('code=BUC')),
+  page.locator('#identity-resolve').click(),
+ ]);
+ await page.waitForFunction(()=>document.getElementById('identity-status').textContent.includes('已匹配'));
+ assert.match(await page.locator('#identity-result').innerText(),/保加利亞包機航空/);
+ assert.match(await page.locator('#identity-result').innerText(),/Q1003679/);
+ assert.match(await page.locator('#identity-result').innerText(),/CC0-1.0/);
+ await page.locator('#identity-code').fill('02Q');
+ await Promise.all([
+  page.waitForResponse(r=>r.url().includes('/api/identity?')&&r.url().includes('code=02Q')),
+  page.locator('#identity-resolve').click(),
+ ]);
+ await page.waitForFunction(()=>document.getElementById('identity-status').textContent.includes('没有匹配'));
+ assert.match(await page.locator('#identity-result').innerText(),/BTS DOT carrier codes/);
  await page.goto('http://127.0.0.1:4198/#/profile');
  await page.locator('#profile-preview .metric').first().waitFor();
  assert.equal(await page.locator('#profile-preview .metric').count(),5);

@@ -12,6 +12,8 @@ const PAGES = [
   ['ledger', '#/ledger'],
   ['collections', '#/collections'],
   ['coverage', '#/coverage'],
+  ['research', '#/research'],
+  ['settings', '#/settings'],
   ['gallery', 'gallery.html']
 ];
 const VIEWPORTS = [390, 768, 1024, 1440];
@@ -106,6 +108,8 @@ try {
           ledger: '#ledger',
           collections: '#collection-summary',
           coverage: '#coverage',
+          research: '#research-form',
+          settings: '#data-center',
           gallery: '#gallery-count'
         };
         await page.locator(ready[name]).first().waitFor({ state: 'visible' });
@@ -122,8 +126,18 @@ try {
           const name = node => (node.getAttribute('aria-label') || node.getAttribute('title') || node.textContent || '').trim();
           const report = (rule, detail) => issues.push(`${rule}: ${detail}`);
 
-          if (!document.documentElement.lang) report('html-lang', 'document has no lang');
-          if (!document.querySelector('main')) report('landmark', 'no main landmark');
+          if (document.documentElement.lang !== 'zh-CN') report('html-lang', `expected lang="zh-CN", found "${document.documentElement.lang}"`);
+          if (document.querySelectorAll('main').length !== 1) report('landmark', `expected one main landmark, found ${document.querySelectorAll('main').length}`);
+          if (!document.querySelector('[aria-live]')) report('live-region', 'no aria-live region for status updates');
+          for (const nav of document.querySelectorAll('nav')) {
+            if (!nav.getAttribute('aria-label') && !nav.getAttribute('aria-labelledby')) report('nav-name', 'nav without an accessible name');
+          }
+          for (const node of document.querySelectorAll('[tabindex]')) {
+            if (Number(node.getAttribute('tabindex')) > 0) report('tabindex', `<${node.tagName.toLowerCase()}> has a positive tabindex`);
+          }
+          const skip = document.querySelector('.skip-link');
+          if (!skip) report('skip-link', 'no skip link');
+          else if (!document.querySelector(skip.getAttribute('href'))) report('skip-link', `skip link target ${skip.getAttribute('href')} does not resolve`);
 
           const headings = [...document.querySelectorAll('h1,h2,h3,h4,h5,h6')].filter(visible);
           const h1 = headings.filter(node => node.tagName === 'H1');

@@ -126,3 +126,18 @@ button,.button,input,select,textarea,.record,.mission,.entity-card{transition:ba
 .table-scroll:focus-visible{outline:var(--focus-width) solid var(--color-focus);outline-offset:var(--focus-offset)}
 
 .observed-block{border-top:1px solid var(--color-line);margin-top:20px;padding-top:16px}.observed-block .metrics{margin-top:12px}
+
+/* Forced-colour and high-contrast modes keep the non-Colour encodings. */
+@media(forced-colors:active){
+ button,.button,summary,input,select,textarea{border-color:ButtonText}
+ .status,.badge,.semantics-observed,.semantics-scheduled,.semantics-announced,.semantics-inferred,.semantics-unknown{border:1px solid CanvasText}
+ td[data-status]{border:1px solid CanvasText}
+ .workspace-context{border-left-color:CanvasText;border-bottom-color:CanvasText}
+ .route,.route-hit,.airport,.country{stroke:CanvasText}
+ .route[data-status=cancelled],.route[data-status=historical]{stroke:GrayText}
+ :focus-visible{outline-color:Highlight}
+}
+@media(prefers-contrast:more){
+ .muted,.sidebar-caption,.workspace-context{color:var(--color-ink)}
+ .workspace-context{border-bottom-color:var(--color-ink)}
+}

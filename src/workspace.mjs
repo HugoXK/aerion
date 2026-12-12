@@ -301,7 +301,48 @@ function catalogue(){
  return article}));
  $('catalogue-count').textContent=rows.length+' 项 · 展示前 60 项，请搜索缩小范围';
 }
+async function loadDetailObserved(kind,code,root,epoch){
+ root.append(node('h3','观测档案 · BTS T-100'),node('p','正在读取已报告的观测数据…','muted'));
+ try{
+  const data=await api('domain?kind='+encodeURIComponent(kind)+'&code='+encodeURIComponent(code));
+  if(epoch!==detailEpoch)return;
+  root.replaceChildren(node('h3','观测档案 · BTS T-100'));
+  const month=data.monthObservation;
+  if(!month){
+   root.append(node('p','该代码在最近观测月 '+data.month+' 没有匹配行。覆盖月份 '+data.coveredMonths.length+' / '+data.totalMonths+'。缺失月份只是数据集缺口，不代表没有运营。','muted'));
+   return;
+  }
+  const identity=data.identity;
+  const identityText=identity?({resolved:'身份已匹配 '+identity.canonicalId,ambiguous:'身份存在多个候选',unmapped:'身份未匹配（unmapped）'}[identity.status]||identity.status):'身份未查询';
+  const metrics=node('div',undefined,'metrics');
+  for(const [label,value] of [['观测航段',numberText(month.observations)],['执行班次',numberText(month.departuresPerformed)],['座位',numberText(month.seats)],['旅客',numberText(month.passengers)],['载运率',percent(month.loadFactor)]]){
+   const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',value));metrics.append(d);
+  }
+  root.append(metrics);
+  const span=data.earliestMonth===data.latestMonth?data.earliestMonth:data.earliestMonth+' 至 '+data.latestMonth;
+  root.append(node('p',data.month+' · '+identityText+' · 覆盖 '+data.coveredMonths.length+' / '+data.totalMonths+' 个观测月（'+span+'）。观测值不是当前班表、票价或可订状态。','muted'));
+  if(data.groups.rows.length){
+   const byLabel=data.groups.by==='route'?'航线':data.groups.by==='carrier'?'承运人':'对端机场';
+   const table=node('table'),caption=node('caption','按'+byLabel+'汇总 · 仅展示前 '+data.groups.rows.length+' 项（共 '+numberText(data.groups.total)+' 项）');
+   const head=node('tr');for(const label of ['对象','观测','执行班次','载运率','份额']){const th=node('th',label);th.scope='col';head.append(th)}
+   const thead=node('thead');thead.append(head);
+   const body=node('tbody');
+   for(const group of data.groups.rows){
+    const tr=node('tr');
+    tr.append(node('td',group.label),node('td',numberText(group.observations)),node('td',numberText(group.departuresPerformed)),node('td',percent(group.loadFactor)),node('td',percent(group.share)));
+    body.append(tr);
+   }
+   table.append(caption,thead,body);
+   const scroll=node('div',undefined,'table-scroll');scroll.append(table);root.append(scroll);
+  }
+ }catch(error){
+  if(epoch!==detailEpoch)return;
+  root.replaceChildren(node('h3','观测档案 · BTS T-100'),node('p','观测数据不可用：'+error.message,'muted'));
+ }
+}
+let detailEpoch=0;
 function detail(kind,code){
+ const epoch=++detailEpoch;
  const airport=window.aerionAirports?.get(code),type=types[code],carrier=carriers[code];
  const root=$('entity-detail');root.replaceChildren(link('← 返回图鉴','#/collections'));
  if(!['airport','aircraft','airline'].includes(kind)||!(kind==='airport'?airport:kind==='aircraft'?type:carrier)){root.append(node('h2','未找到该条目'));return}
@@ -333,6 +374,9 @@ function detail(kind,code){
   root.append(line);
  }
  if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
+ const observed=node('section',undefined,'observed-block');
+ root.append(observed);
+ loadDetailObserved(kind,code,observed,epoch);
  const begin=link('带着这个兴趣开始探索 →','#/research');
  begin.onclick=()=>{
   const form=$('research-form');if(!form)return;

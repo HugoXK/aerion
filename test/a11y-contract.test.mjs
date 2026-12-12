@@ -7,9 +7,10 @@ const gallery = await readFile('src/gallery.html', 'utf8');
 const css = await readFile('src/style.css', 'utf8');
 
 test('the accessibility audit covers the full workspace, not only the landing pages', () => {
-  for (const page of ['overview', 'atlas', 'ledger', 'collections', 'coverage', 'research', 'settings', 'gallery']) {
+  for (const page of ['overview', 'atlas', 'ledger', 'collections', 'coverage', 'profile', 'research', 'settings', 'gallery']) {
     assert.match(audit, new RegExp(`\\['${page}', `), `audit must visit ${page}`);
   }
+  assert.match(audit, /profile: '#profile'/);
   assert.match(audit, /research: '#research-form'/);
   assert.match(audit, /settings: '#data-center'/);
 });

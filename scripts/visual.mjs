@@ -13,6 +13,7 @@ const PAGES = [
   ['ledger', '#/ledger'],
   ['collections', '#/collections'],
   ['coverage', '#/coverage'],
+  ['profile', '#/profile'],
   ['gallery', 'gallery.html']
 ];
 const VIEWPORTS = [390, 768, 1024, 1440];
@@ -92,6 +93,7 @@ async function snapshot(page, name) {
     ledger: '#ledger',
     collections: '#collection-summary',
     coverage: '#coverage',
+    profile: '#profile',
     gallery: '#gallery-count'
   };
   await page.locator(ready[name]).first().waitFor({ state: 'visible' });

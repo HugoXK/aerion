@@ -931,14 +931,16 @@ class WorkspaceTests(unittest.TestCase):
     def test_public_profile_publish_and_revoke_roundtrip(self):
         # Signatures come from src/profile-schema.mjs sealSnapshot; the Python
         # service must accept exactly the same canonical bytes.
-        snapshot={"snapshotVersion":2,"kind":"aerion-public","generatedAt":"2026-12-12T00:00:00.000Z",
+        snapshot={"snapshotVersion":3,"kind":"aerion-public","generatedAt":"2026-12-12T00:00:00.000Z",
                   "taxonomyVersion":"2026.12.1","aggregates":{"flights":1,"airports":2,"airlines":1,"aircraft":1,"km":100},
+                  "coverage":{"airlines":{"seen":1,"total":2},"aircraft":{"seen":1,"total":3},"families":{"seen":1,"total":2}},
                   "airlines":[["MU",1]],"aircraft":[["B789",1]],"revokedAt":None,
-                  "signature":"62a6cc5e0ea6c9e837246f3cbc1b7f04ec4d6d91e44b1d5530803bb6a53ceb7e"}
+                  "signature":"176cd62bd2242db2c453ec49b8bcb95c50f884162b57bc631970e317ef60d4b2"}
         self.assertEqual(self.ws.profile_state(),{"published":False})
         with self.assertRaises(DomainError):self.ws.profile_snapshot()
         with self.assertRaises(DomainError):self.ws.publish_profile(dict(snapshot,flights=[]))
         with self.assertRaises(DomainError):self.ws.publish_profile(dict(snapshot,signature="short"))
+        with self.assertRaises(DomainError):self.ws.publish_profile(dict(snapshot,coverage={"airlines":{"seen":2,"total":1},"aircraft":{"seen":1,"total":3},"families":{"seen":1,"total":2}}))
         tampered=dict(snapshot,aggregates=dict(snapshot["aggregates"],flights=2))
         with self.assertRaises(DomainError):self.ws.publish_profile(tampered)
         published=self.ws.publish_profile(snapshot)
@@ -946,7 +948,7 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(self.ws.profile_state()["published"])
         self.assertEqual(self.ws.profile_snapshot(),snapshot)
         revoked=dict(snapshot,revokedAt="2026-12-13T00:00:00.000Z",
-                     signature="6074b5b6617dfd02b396e88140dc76c29f713b40073debdd7274b19c41f0057d")
+                     signature="ed8c3595f289c879df646897c69d84da258e289b9b1e17b879ad46e72ee5a8f0")
         self.ws.publish_profile(revoked)
         self.assertEqual(self.ws.profile_state()["revokedAt"],"2026-12-13T00:00:00.000Z")
         self.assertEqual(self.ws.profile_snapshot()["revokedAt"],"2026-12-13T00:00:00.000Z")

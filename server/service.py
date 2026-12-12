@@ -2072,14 +2072,14 @@ class Workspace:
     def _public_snapshot_body(self, snapshot):
         if not isinstance(snapshot, dict):
             raise DomainError("Invalid public snapshot")
-        allowed = {"snapshotVersion", "kind", "generatedAt", "taxonomyVersion", "aggregates", "airlines", "aircraft", "revokedAt", "signature"}
+        allowed = {"snapshotVersion", "kind", "generatedAt", "taxonomyVersion", "aggregates", "coverage", "airlines", "aircraft", "revokedAt", "signature"}
         if set(snapshot) != allowed:
             raise DomainError("Public snapshot fields must exactly match the allow-list")
         if not isinstance(snapshot.get("generatedAt"), str) or not snapshot["generatedAt"]:
             raise DomainError("Public snapshot needs a generation time")
         if snapshot.get("revokedAt") is not None and not isinstance(snapshot["revokedAt"], str):
             raise DomainError("Invalid public snapshot revocation time")
-        if snapshot.get("snapshotVersion") != 2 or snapshot.get("kind") != "aerion-public":
+        if snapshot.get("snapshotVersion") != 3 or snapshot.get("kind") != "aerion-public":
             raise DomainError("Invalid public snapshot version or kind")
         if not isinstance(snapshot.get("taxonomyVersion"), str) or not snapshot["taxonomyVersion"]:
             raise DomainError("Public snapshot needs a taxonomy version")
@@ -2089,6 +2089,15 @@ class Workspace:
         for value in aggregates.values():
             if not isinstance(value, int) or isinstance(value, bool) or value < 0:
                 raise DomainError("Invalid public snapshot aggregates")
+        coverage = snapshot.get("coverage")
+        if not isinstance(coverage, dict) or set(coverage) != {"airlines", "aircraft", "families"}:
+            raise DomainError("Invalid public snapshot coverage")
+        for entry in coverage.values():
+            if (not isinstance(entry, dict) or set(entry) != {"seen", "total"}
+                    or not isinstance(entry["seen"], int) or isinstance(entry["seen"], bool) or entry["seen"] < 0
+                    or not isinstance(entry["total"], int) or isinstance(entry["total"], bool) or entry["total"] < 0
+                    or entry["seen"] > entry["total"]):
+                raise DomainError("Invalid public snapshot coverage")
         for field in ("airlines", "aircraft"):
             pairs = snapshot.get(field)
             if not isinstance(pairs, list):
@@ -2115,6 +2124,8 @@ class Workspace:
             "generatedAt": snapshot["generatedAt"],
             "taxonomyVersion": snapshot["taxonomyVersion"],
             "aggregates": {key: snapshot["aggregates"][key] for key in ("flights", "airports", "airlines", "aircraft", "km")},
+            "coverage": {key: {"seen": int(snapshot["coverage"][key]["seen"]), "total": int(snapshot["coverage"][key]["total"])}
+                         for key in ("airlines", "aircraft", "families")},
             "airlines": [[str(pair[0]), int(pair[1])] for pair in snapshot["airlines"]],
             "aircraft": [[str(pair[0]), int(pair[1])] for pair in snapshot["aircraft"]],
             "revokedAt": snapshot.get("revokedAt") or None,

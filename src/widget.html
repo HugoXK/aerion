@@ -1,1 +1,27 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Aerion · 我是飞友</title><link rel="stylesheet" href="style.css"></head><body><main><section class="panel"><p class="eyebrow">AERION / AVIATION PROFILE</p><h2>我是飞友</h2><div id="summary" class="metrics"></div><div id="collections"></div><p id="message" class="muted">正在读取公开资料…</p></section></main><script type="module" src="widget.mjs"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aerion · 我是飞友</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip-link" href="#profile-main">跳到主要内容</a>
+<main id="profile-main">
+<section class="panel passport" aria-labelledby="profile-title">
+<p class="eyebrow">AERION / AVIATION PROFILE</p>
+<h1 id="profile-title">我是飞友</h1>
+<p class="muted">公开聚合统计，只来自已飞航段。</p>
+<div id="summary" class="metrics" aria-label="累计统计"></div>
+<div id="coverage"></div>
+<div id="collections"></div>
+<p id="message" class="muted" role="status" aria-live="polite">正在读取公开资料…</p>
+<p id="notes" class="muted"></p>
+<p id="footer" class="muted"></p>
+</section>
+</main>
+<noscript><p class="panel">公开档案需要 JavaScript 才能校验签名并渲染；签名校验失败时不会显示任何统计。</p></noscript>
+<script type="module" src="widget.mjs"></script>
+</body>
+</html>

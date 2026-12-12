@@ -5,8 +5,10 @@
 // here, and anything else is rejected. A structural change to this object must
 // bump SNAPSHOT_VERSION.
 
-export const SNAPSHOT_VERSION = 2;
+export const SNAPSHOT_VERSION = 3;
 export const SNAPSHOT_KIND = 'aerion-public';
+
+export const COVERAGE_FIELDS = Object.freeze(['airlines', 'aircraft', 'families']);
 
 export const SNAPSHOT_FIELDS = Object.freeze({
   snapshotVersion: 'integer',
@@ -14,6 +16,7 @@ export const SNAPSHOT_FIELDS = Object.freeze({
   generatedAt: 'iso-date',
   taxonomyVersion: 'string',
   aggregates: Object.freeze(['flights', 'airports', 'airlines', 'aircraft', 'km']),
+  coverage: 'coverage',
   airlines: 'pairs',
   aircraft: 'pairs',
   revokedAt: 'iso-date|null',
@@ -112,6 +115,10 @@ export function canonicalSnapshot(dto) {
     if (field === 'signature') continue;
     const rule = SNAPSHOT_FIELDS[field];
     if (rule === 'pairs') out[field] = (dto[field] || []).map(pair => [String(pair[0]), Number(pair[1])]);
+    else if (rule === 'coverage') out[field] = Object.fromEntries(COVERAGE_FIELDS.map(key => [key, {
+      seen: Number(dto[field]?.[key]?.seen ?? 0),
+      total: Number(dto[field]?.[key]?.total ?? 0),
+    }]));
     else if (Array.isArray(rule)) out[field] = Object.fromEntries(rule.map(key => [key, Number(dto[field]?.[key] ?? 0)]));
     else if (field === 'revokedAt') out[field] = dto.revokedAt ?? null;
     else out[field] = dto[field];
@@ -165,6 +172,17 @@ export function validateSnapshot(input) {
   for (const field of Object.keys(input.aggregates)) {
     if (!AGGREGATE_FIELDS.includes(field)) fail('unexpected_field', `公开快照聚合包含未授权字段：${field}`);
   }
+  if (!input.coverage || typeof input.coverage !== 'object' || Array.isArray(input.coverage)) fail('invalid_snapshot', '公开快照缺少收藏覆盖统计');
+  for (const key of Object.keys(input.coverage)) {
+    if (!COVERAGE_FIELDS.includes(key)) fail('unexpected_field', `公开快照覆盖统计包含未授权字段：${key}`);
+  }
+  for (const field of COVERAGE_FIELDS) {
+    const entry = input.coverage[field];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) fail('invalid_snapshot', `公开快照覆盖统计 ${field} 无效`);
+    if (!Number.isSafeInteger(entry.seen) || entry.seen < 0 || !Number.isSafeInteger(entry.total) || entry.total < 0 || entry.seen > entry.total) {
+      fail('invalid_snapshot', `公开快照覆盖统计 ${field} 的计数无效`);
+    }
+  }
   requirePairs(input.airlines, 'airlines');
   requirePairs(input.aircraft, 'aircraft');
   if (input.revokedAt !== null) requireIso(input.revokedAt, 'revokedAt');
@@ -177,13 +195,26 @@ export function validateSnapshot(input) {
 // The single presentation model used by preview, publish and widget.
 export function snapshotView(dto) {
   const labels = { flights: '飞行', airports: '机场', airlines: '航司', aircraft: '机型', km: '估算 KM' };
+  const coverageLabels = { airlines: '航司覆盖', aircraft: '机型覆盖', families: '家族覆盖' };
   return {
     heading: '我是飞友',
     summary: AGGREGATE_FIELDS.map(field => ({ key: field, label: labels[field], value: dto.aggregates[field] })),
+    coverage: COVERAGE_FIELDS.map(field => ({
+      key: field,
+      label: coverageLabels[field],
+      seen: dto.coverage[field].seen,
+      total: dto.coverage[field].total,
+      percent: dto.coverage[field].total ? dto.coverage[field].seen / dto.coverage[field].total : 0,
+    })),
     collections: [
       { key: 'airlines', label: '航司', rows: dto.airlines.map(([code, count]) => ({ code, count })) },
       { key: 'aircraft', label: '机型', rows: dto.aircraft.map(([code, count]) => ({ code, count })) },
     ],
+    notes: [
+      '公开档案只包含累计统计与计数，不含日期、航线、航班号、注册号或备注。',
+      '所有数字只来自已飞航段；计划、取消和待确认不会计入。',
+    ],
+    generatedAt: dto.generatedAt,
     footer: `分类版本 ${dto.taxonomyVersion} · 生成于 ${dto.generatedAt}`,
   };
 }

@@ -148,7 +148,7 @@ test('the visual baseline is present for every page, viewport and theme', async 
   await access('test/fixtures/design/visual-baseline.json');
   const baseline = JSON.parse(await readFile('test/fixtures/design/visual-baseline.json', 'utf8'));
   for (const theme of ['light', 'dark']) assert.ok(baseline.tokens?.[theme]?.['--color-bg'], `missing ${theme} tokens`);
-  for (const page of ['overview', 'atlas', 'ledger', 'collections', 'coverage', 'gallery']) {
+  for (const page of ['overview', 'atlas', 'ledger', 'collections', 'coverage', 'profile', 'gallery']) {
     for (const width of [390, 768, 1024, 1440]) {
       for (const theme of ['light', 'dark']) {
         assert.ok(baseline.pages?.[`${page}@${width}/${theme}`], `missing ${page}@${width}/${theme}`);

@@ -334,6 +334,75 @@ def build_observations(month, carrier="", origin="", destination="", variant="",
         "limit": limit,
     }
 
+EVIDENCE_MONTHS = 6
+
+def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20):
+    """Aggregate observed segments for a research target.
+
+    The pack is US-touching only, so this is deliberately a bounded evidence
+    lookup rather than a route planner. Candidate evidence is directional
+    (research origin -> candidate airport) and target evidence keeps the
+    carrier, variant and month it came from. Nothing here becomes a current
+    schedule, a fare or a bookable seat.
+    """
+    dataset = {"id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments"}
+    if not observations_available():
+        return {"available": False, "dataset": dataset, "months": [], "routes": [], "candidateEvidence": {},
+                "originsObserved": False, "reason": "observation_pack_missing"}
+    index = _observation_index()
+    entries = index["months"][-max(1, int(months_limit)):]
+    columns = index["columns"]
+    routes, candidates_evidence, origin_departures = {}, {}, {}
+    origin_set = {code for code in (origins or []) if code}
+    candidate_set = {code for code in (candidates or []) if code}
+    for entry in entries:
+        part = _observation_part(entry, columns)
+        for row in part["rows"]:
+            carrier, from_code, from_country, to_code, to_country, type_code, config, klass, dep_sched, dep_perf, seats, pax, miles, variant_id = row
+            if from_code in origin_set:
+                origin_departures[from_code] = origin_departures.get(from_code, 0) + dep_perf
+            target_match = (not variant or variant_id == variant) and (not airline or carrier == airline)
+            if target_match and from_code in origin_set and to_code in candidate_set:
+                bucket = candidates_evidence.setdefault(to_code, {"segments": 0, "departuresPerformed": 0,
+                                                                   "targetSegments": 0, "targetDepartures": 0,
+                                                                   "carriers": [], "months": [], "variants": []})
+                bucket["segments"] += 1
+                bucket["departuresPerformed"] += dep_perf
+                bucket["targetSegments"] += 1
+                bucket["targetDepartures"] += dep_perf
+                for key, value in (("carriers", carrier), ("months", entry["month"]), ("variants", variant_id or "UNKNOWN")):
+                    if value not in bucket[key]:
+                        bucket[key].append(value)
+            if not target_match or not (variant or airline):
+                continue
+            key = (carrier, from_code, to_code, variant_id)
+            route = routes.get(key)
+            if route is None:
+                route = {"carrier": carrier, "origin": from_code, "destination": to_code,
+                         "variantId": variant_id or None, "months": [], "departuresPerformed": 0,
+                         "seats": 0, "passengers": 0}
+                routes[key] = route
+            if entry["month"] not in route["months"]:
+                route["months"].append(entry["month"])
+            route["departuresPerformed"] += dep_perf
+            route["seats"] += seats
+            route["passengers"] += pax
+    ordered = sorted(routes.values(), key=lambda row: (-len(row["months"]), -row["departuresPerformed"], row["carrier"], row["origin"]))
+    for bucket in candidates_evidence.values():
+        bucket["carriers"] = sorted(bucket["carriers"])[:12]
+        bucket["months"] = sorted(bucket["months"])
+        bucket["variants"] = sorted(bucket["variants"])[:20]
+    return {
+        "available": True,
+        "dataset": dataset,
+        "months": [entry["month"] for entry in entries],
+        "routes": ordered[:max(1, int(limit))],
+        "matchedRoutes": len(routes),
+        "candidateEvidence": candidates_evidence,
+        "originsObserved": bool(origin_set) and all(origin_departures.get(code) for code in origin_set),
+        "scope": "Only segments with a U.S. endpoint are observed; other origins and destinations stay uncovered.",
+    }
+
 class Workspace:
     def __init__(self, path):
         self.path = str(path)
@@ -352,6 +421,7 @@ class Workspace:
           request TEXT NOT NULL,result TEXT,created TEXT NOT NULL,updated TEXT NOT NULL,
           attempts INTEGER NOT NULL DEFAULT 0,error TEXT,lease REAL,selected TEXT,
           review TEXT NOT NULL DEFAULT '',evidence TEXT NOT NULL DEFAULT '[]');
+        CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL);
         """)
         try:
             self._boot_migrate()
@@ -438,6 +508,13 @@ class Workspace:
                 raise DomainError("Invalid research origins")
             if not isinstance(req.get("maxKm"),int) or not 100<=req["maxKm"]<=20000:
                 raise DomainError("Invalid research range")
+            targets=req.get("targets")
+            if targets is not None:
+                if not isinstance(targets,dict):raise DomainError("Invalid research targets")
+                for key in ("variant","airline","cabin"):
+                    value=targets.get(key)
+                    if value is not None and (not isinstance(value,str) or len(value)>16):
+                        raise DomainError("Invalid research targets")
             if not isinstance(r.get("evidence",[]),list):
                 raise DomainError("Invalid evidence")
             for e in r.get("evidence",[]):
@@ -482,8 +559,18 @@ class Workspace:
             raise DomainError("Invalid distance")
         if not 100<=maximum<=20000:
             raise DomainError("Distance must be 100–20000 km")
+        variant = _yes(body.get("targetVariant"))
+        airline = _yes(body.get("targetAirline"))
+        cabin = _yes(body.get("cabin"))
+        if variant and not _VARIANT_PATTERN.match(variant):
+            raise DomainError("targetVariant must be an ICAO aircraft designator")
+        if airline and not _CARRIER_PATTERN.match(airline):
+            raise DomainError("targetAirline must be a 2-3 character airline code")
+        if cabin and cabin not in ("F", "J", "W", "Y"):
+            raise DomainError("cabin must be F, J, W or Y")
         request={"origins":origins,"maxKm":maximum,
-                 "notes":str(body.get("notes",""))[:1000],"ledger":self.state()["state"]["flights"]}
+                 "notes":str(body.get("notes",""))[:1000],"ledger":self.state()["state"]["flights"],
+                 "targets":{"variant":variant or None,"airline":airline or None,"cabin":cabin or None}}
         rid=str(uuid.uuid4())
         with self.lock:
             self.db.execute("INSERT INTO research(id,title,status,request,created,updated) VALUES(?,?,'queued',?,?,?)",
@@ -503,6 +590,81 @@ class Workspace:
         with self.lock:
             ids=[r[0] for r in self.db.execute("SELECT id FROM research ORDER BY created DESC LIMIT 500")]
             return [self.get(x) for x in ids]
+    def _public_snapshot_body(self, snapshot):
+        if not isinstance(snapshot, dict):
+            raise DomainError("Invalid public snapshot")
+        allowed = {"snapshotVersion", "kind", "generatedAt", "taxonomyVersion", "aggregates", "airlines", "aircraft", "revokedAt", "signature"}
+        if set(snapshot) != allowed:
+            raise DomainError("Public snapshot fields must exactly match the allow-list")
+        if not isinstance(snapshot.get("generatedAt"), str) or not snapshot["generatedAt"]:
+            raise DomainError("Public snapshot needs a generation time")
+        if snapshot.get("revokedAt") is not None and not isinstance(snapshot["revokedAt"], str):
+            raise DomainError("Invalid public snapshot revocation time")
+        if snapshot.get("snapshotVersion") != 2 or snapshot.get("kind") != "aerion-public":
+            raise DomainError("Invalid public snapshot version or kind")
+        if not isinstance(snapshot.get("taxonomyVersion"), str) or not snapshot["taxonomyVersion"]:
+            raise DomainError("Public snapshot needs a taxonomy version")
+        aggregates = snapshot.get("aggregates")
+        if not isinstance(aggregates, dict) or set(aggregates) != {"flights", "airports", "airlines", "aircraft", "km"}:
+            raise DomainError("Invalid public snapshot aggregates")
+        for value in aggregates.values():
+            if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+                raise DomainError("Invalid public snapshot aggregates")
+        for field in ("airlines", "aircraft"):
+            pairs = snapshot.get(field)
+            if not isinstance(pairs, list):
+                raise DomainError("Invalid public snapshot collections")
+            for pair in pairs:
+                if (not isinstance(pair, list) or len(pair) != 2
+                        or not isinstance(pair[0], str) or not pair[0]
+                        or not isinstance(pair[1], int) or isinstance(pair[1], bool) or pair[1] < 1):
+                    raise DomainError("Invalid public snapshot collections")
+        signature = snapshot.get("signature")
+        if not isinstance(signature, str) or not re.fullmatch(r"[0-9a-f]{64}", signature):
+            raise DomainError("Public snapshot needs a content signature")
+        if self._snapshot_signature(snapshot) != signature:
+            raise DomainError("Public snapshot signature does not match its content")
+        body = json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
+        if len(body.encode()) > 64 * 1024:
+            raise DomainError("Public snapshot exceeds 64 KB", 413)
+        return body
+    @staticmethod
+    def _snapshot_signature(snapshot):
+        canonical = {
+            "snapshotVersion": snapshot["snapshotVersion"],
+            "kind": snapshot["kind"],
+            "generatedAt": snapshot["generatedAt"],
+            "taxonomyVersion": snapshot["taxonomyVersion"],
+            "aggregates": {key: snapshot["aggregates"][key] for key in ("flights", "airports", "airlines", "aircraft", "km")},
+            "airlines": [[str(pair[0]), int(pair[1])] for pair in snapshot["airlines"]],
+            "aircraft": [[str(pair[0]), int(pair[1])] for pair in snapshot["aircraft"]],
+            "revokedAt": snapshot.get("revokedAt") or None,
+        }
+        payload = json.dumps(canonical, ensure_ascii=False, separators=(",", ":"))
+        return hashlib.sha256(payload.encode()).hexdigest()
+    def publish_profile(self, snapshot):
+        body = self._public_snapshot_body(snapshot)
+        stamp = now()
+        with self.lock:
+            self.db.execute("INSERT INTO profile(id,body,created,updated) VALUES(1,?,?,?) "
+                            "ON CONFLICT(id) DO UPDATE SET body=excluded.body,updated=excluded.updated",
+                            (body, stamp, stamp))
+            self.db.execute("INSERT INTO audit(event,created) VALUES('profile.published',?)", (stamp,))
+        return {"publishedAt": stamp, "signature": snapshot["signature"], "revokedAt": snapshot.get("revokedAt")}
+    def profile_snapshot(self):
+        with self.lock:
+            row = self.db.execute("SELECT body FROM profile WHERE id=1").fetchone()
+        if row is None:
+            raise DomainError("Public profile has not been published", 404)
+        return json.loads(row["body"])
+    def profile_state(self):
+        with self.lock:
+            row = self.db.execute("SELECT body,created,updated FROM profile WHERE id=1").fetchone()
+        if row is None:
+            return {"published": False}
+        body = json.loads(row["body"])
+        return {"published": True, "publishedAt": row["created"], "updatedAt": row["updated"],
+                "revokedAt": body.get("revokedAt"), "signature": body.get("signature")}
     def action(self,rid,body):
         with self.lock:
             job=self.get(rid)
@@ -521,8 +683,18 @@ class Workspace:
             elif action=="review":
                 if job["status"] not in ["selected","reviewed"]: raise DomainError("Select a candidate first",409)
                 flights=self.state()["state"]["flights"]
-                if not any(job["selected"] in [f["from"],f["to"]] for f in flights):
-                    raise DomainError("Record an actual flight involving the selected airport first",409)
+                created=str(job.get("created",""))[:10]
+                targets=job["request"].get("targets") or {}
+                matching=[f for f in flights
+                          if job["selected"] in (f.get("from"),f.get("to"))
+                          and f.get("status") in ("flown","diverted")
+                          and str(f.get("date",""))>=created]
+                if not matching:
+                    raise DomainError("Record a flown or diverted leg involving the selected airport on or after this research was created",409)
+                if targets.get("variant") and not any(f.get("aircraftActual")==targets["variant"] for f in matching):
+                    raise DomainError("The recorded leg does not confirm the target aircraft; record the actual aircraft first",409)
+                if targets.get("airline") and not any(targets["airline"] in (f.get("marketingCarrier"),f.get("operatingCarrier")) for f in matching):
+                    raise DomainError("The recorded leg does not include the target airline",409)
                 review=str(body.get("review","")).strip()
                 if not review or len(review)>2000: raise DomainError("Provide a review (1–2000 characters)")
                 self.db.execute("UPDATE research SET review=?,status='reviewed',updated=? WHERE id=?",(review,now(),rid))
@@ -556,14 +728,51 @@ class Workspace:
                                        "reason":"未到访的大型机场，位于研究距离内","aircraft":"unknown","schedule":"unknown","price":"unknown"})
             candidates.sort(key=lambda x:(x["km"],x["code"]))
             meta=json.loads((ROOT/"data/airports.metadata.json").read_text())
-            result={"version":1,"generated":now(),"candidates":candidates[:12],
-                    "steps":[{"tool":"ledger.read","outcome":str(len(req["ledger"]))+" flights"},
-                             {"tool":"airport.filter","outcome":str(len(candidates))+" matching airports"},
-                             {"tool":"distance.rank","outcome":"great-circle ascending"},
-                             {"tool":"evidence.check","outcome":"Airport coordinates sourced; schedules, equipment and prices unknown"}],
+            targets=req.get("targets") or {}
+            variant=targets.get("variant"); airline=targets.get("airline"); cabin=targets.get("cabin")
+            evidence=observation_evidence(variant=variant, airline=airline, origins=req["origins"],
+                                          candidates=[c["code"] for c in candidates[:60]])
+            for candidate in candidates:
+                bucket=evidence["candidateEvidence"].get(candidate["code"])
+                if bucket and bucket["segments"]:
+                    candidate["observed"]={"segments":bucket["segments"],
+                                           "departuresPerformed":bucket["departuresPerformed"],
+                                           "targetSegments":bucket["targetSegments"],
+                                           "targetDepartures":bucket["targetDepartures"],
+                                           "months":bucket["months"][-3:],
+                                           "carriers":bucket["carriers"][:6],
+                                           "variants":bucket["variants"][:6]}
+            observed={"available":evidence["available"],
+                      "datasetId":evidence["dataset"]["id"],
+                      "semantics":evidence["dataset"]["semantics"],
+                      "scope":evidence["dataset"]["scope"],
+                      "months":evidence["months"],
+                      "routes":evidence["routes"],
+                      "matchedRoutes":evidence.get("matchedRoutes",0),
+                      "originsObserved":evidence["originsObserved"],
+                      "note":evidence.get("scope","")}
+            if not evidence["available"]:
+                observed["reason"]="observation_pack_missing"
+            unknown=["当前是否直飞","日期、余票与机票价格","舱位产品与座位配置"]
+            if variant:
+                unknown.append("目标机型当前是否执飞；观测月份只代表过去运营")
+            if airline:
+                unknown.append("目标航司当前是否仍执飞该航段")
+            steps=[{"tool":"ledger.read","outcome":str(len(req["ledger"]))+" flights"},
+                   {"tool":"airport.filter","outcome":str(len(candidates))+" matching airports"},
+                   {"tool":"distance.rank","outcome":"great-circle ascending"},
+                   {"tool":"observation.match","outcome":("%d observed route(s) for the target" % evidence.get("matchedRoutes",0)) if evidence["available"] else "observation pack unavailable"},
+                   {"tool":"evidence.check","outcome":"Airport coordinates sourced; schedules, equipment and prices unknown"}]
+            next_steps=["核对航司或机场官方时刻信息","保存原文 URL 和核验摘要","选定候选后记录实际飞行并复盘"]
+            if not observed["originsObserved"]:
+                next_steps.insert(0,"当前出发地不在 BTS 观测覆盖内；亚洲航段需要另行核验官方来源")
+            result={"version":2,"generated":now(),"candidates":candidates[:12],
+                    "targets":{"variant":variant,"airline":airline,"cabin":cabin},
+                    "observed":observed,
+                    "steps":steps,
                     "source":meta,"requestHash":hashlib.sha256(row["request"].encode()).hexdigest(),
-                    "unknown":["当前是否直飞","目标机型是否执飞","日期与机票价格"],
-                    "next":["核对航司或机场官方时刻信息","保存原文 URL 和核验摘要","选定候选后记录实际飞行并复盘"]}
+                    "unknown":unknown,
+                    "next":next_steps}
             with self.lock:
                 self.db.execute("UPDATE research SET status='ready',result=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
                                 (json.dumps(result),now(),row["id"],lease))
@@ -626,6 +835,9 @@ def serve(database,port):
                         return self.send(200,{"state":json.loads(row[0])})
                 if path=="/api/backup" and self.command=="GET":return self.send(200,workspace.backup())
                 if path=="/api/coverage" and self.command=="GET":return self.send(200,build_coverage())
+                if path=="/api/profile" and self.command=="GET":return self.send(200,workspace.profile_state())
+                if path=="/api/profile/snapshot" and self.command=="GET":return self.send(200,workspace.profile_snapshot())
+                if path=="/api/profile/publish" and self.command=="POST":return self.send(200,workspace.publish_profile(body.get("snapshot")))
                 if path=="/api/observations/months" and self.command=="GET":
                     if not observations_available():raise DomainError("Observation pack not built",404)
                     return self.send(200,build_observations_months())
@@ -645,6 +857,7 @@ def serve(database,port):
                     rid=path.rsplit("/",1)[1]
                     return self.send(200,workspace.get(rid) if self.command=="GET" else workspace.action(rid,body))
                 raise DomainError("Not found",404)
+            if path=="/profile.json" and self.command=="GET":return self.send(200,workspace.profile_snapshot())
             if path=="/healthz":return self.send(200,{"status":"ok","author":"HugoXK","schema":SCHEMA_VERSION})
             if self.command!="GET":raise DomainError("Not found",404)
             file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()

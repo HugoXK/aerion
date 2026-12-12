@@ -1,6 +1,6 @@
 import {api} from './workspace-api.mjs';
 import {types,carriers,collection,airlineCollection,TAXONOMY_VERSION} from './discovery.mjs';
-import {isFlown} from './core.mjs';
+import {isFlown,isConfirmed,matchesEntity,equipmentChanged,airlineCodesOf} from './core.mjs';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const link=(text,href)=>{const a=node('a',text);a.href=href;return a};
@@ -8,6 +8,19 @@ const button=(text,run)=>{const b=node('button',text,'secondary');b.type='button
 const notice=s=>{$('status').textContent=s};
 const download=(name,data)=>{const a=link('',URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 const state=()=>window.aerionState?.()||{flights:[],missions:[]};
+function matchCode(raw,map,label,{strict=false,max=0}={}){
+ const value=String(raw||'').trim();if(!value)return '';
+ const upper=value.toUpperCase();if(map.has(upper))return upper;
+ const needle=value.toLowerCase(),hits=[...map.keys()].filter(code=>String(map.get(code)).toLowerCase().includes(needle));
+ if(hits.length===1)return hits[0];
+ if(hits.length>1)throw Error(label+'“'+value+'”匹配到多个代码：'+hits.slice(0,6).join('、')+'。请填写代码。');
+ if(strict)throw Error('未找到'+label+'“'+value+'”，请填写代码或更完整的名称。');
+ if(max&&upper.length>max)throw Error(label+'“'+value+'”不在当前分类中，请填写代码或从列表选择。');
+ return upper;
+}
+const airportIndex=()=>new Map([...(window.aerionAirports?.values()||[])].map(a=>[a[0],a[1]]));
+const typeIndex=()=>new Map(Object.entries(types).map(([code,v])=>[code,v[0]+' '+v[1]+' '+v[2]]));
+const carrierIndex=()=>new Map(Object.entries(carriers));
 const flightStatus={flown:'已飞',scheduled:'计划',cancelled:'取消',diverted:'备降',unknown:'待确认'};
 const flightBadge=s=>node('span',flightStatus[s]||flightStatus.unknown,'status status-'+(flightStatus[s]?s:'unknown'));
 const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',settings:'数据与设置',knowledge:'航空知识',detail:'图鉴详情'};
@@ -174,15 +187,32 @@ function overview(){
  const row=node('div',undefined,'record');const meta=node('small');meta.append(f.date+' · ',flightBadge(f.status),' · '+(f.aircraftActual||'机型待补充'));row.append(link(f.from+' → '+f.to,'#/detail/airport/'+f.to),meta);return row
  }));if(!s.flights.length)rec.append(node('p','你的真实档案还没有飞行记录。','muted'));
 }
+function collectionStates(kind){
+ const memory=state().flights;
+ if(kind==='aircraft')return collection(memory).states;
+ if(kind==='airline')return airlineCollection(memory).states;
+ return null;
+}
+function experienceFor(kind,code,states){
+ const rows=state().flights.filter(f=>isFlown(f)&&matchesEntity(f,kind,code));
+ const confirmed=rows.filter(isConfirmed).length,pending=rows.length-confirmed;
+ const stateRow=states?.find(s=>s.code===code);
+ if(stateRow&&stateRow.state==='excluded')return {text:'不计入完成度 · '+stateRow.reason,badge:'excluded'};
+ if(!rows.length)return {text:'尚未体验',badge:stateRow?stateRow.state:'missing'};
+ const base=confirmed?confirmed+' 次飞行经历':rows.length+' 段待确认经历';
+ return {text:pending&&confirmed?base+' · '+pending+' 段待确认':base,badge:confirmed?'flown':'unknown'};
+}
 function catalogue(){
  const q=$('catalogue-search').value.toLowerCase(),kind=$('catalogue-kind').value;
  let rows=kind==='airport'?[...(window.aerionAirports?.values()||[])].map(a=>[a[0],a[1],a[4]]):kind==='aircraft'?Object.entries(types).map(([k,v])=>[k,v[2],v[0]+' / '+v[1]]):Object.entries(carriers).map(([k,v])=>[k,v,'航司']);
  rows=rows.filter(r=>r.join(' ').toLowerCase().includes(q));
- const memory=state().flights,variantView=collection(memory),airlineView=airlineCollection(memory);
+ const memory=state().flights,variantView=collection(memory),airlineView=airlineCollection(memory),states=collectionStates(kind);
  $('catalogue-summary').textContent='分类版本 '+TAXONOMY_VERSION+' · 机型 '+variantView.completion.flown+' / '+variantView.completion.denominator+'（'+variantView.completion.percent+'%）· 航司 '+airlineView.completion.flown+' / '+airlineView.completion.denominator+'（'+airlineView.completion.percent+'%）';
  const root=$('catalogue-results');root.replaceChildren(...rows.slice(0,60).map(([code,title,sub])=>{
- const article=node('article',undefined,'entity-card');const n=state().flights.filter(isFlown).filter(f=>kind==='airport'?[f.from,f.to].includes(code):f[kind]===code).length;
- article.append(node('p',sub,'eyebrow'),link(code+' · '+title,'#/detail/'+kind+'/'+encodeURIComponent(code)),node('p',n?n+' 次飞行经历':'尚未体验','muted'));return article}));
+ const article=node('article',undefined,'entity-card');const experience=experienceFor(kind,code,states);
+ article.append(node('p',sub,'eyebrow'),link(code+' · '+title,'#/detail/'+kind+'/'+encodeURIComponent(code)),node('p',experience.text,'muted'));
+ if(experience.badge&&experience.badge!=='missing')article.append(node('span',experience.badge==='flown'?'已体验':experience.badge==='unknown'?'待确认':'不在分母',experience.badge==='flown'?'badge':'status status-'+experience.badge));
+ return article}));
  $('catalogue-count').textContent=rows.length+' 项 · 展示前 60 项，请搜索缩小范围';
 }
 function detail(kind,code){
@@ -204,11 +234,27 @@ function detail(kind,code){
  const stateRow=airlineCollection(state().flights).states.find(s=>s.code===code);
  if(stateRow)root.append(node('p','分类状态：'+(stateRow.state==='flown'?'已记录':stateRow.state==='missing'?'尚未记录':'未知')+(stateRow.reason?' · '+stateRow.reason:'')+' · 分类版本 '+TAXONOMY_VERSION,'muted'));
  }
- const history=state().flights.filter(f=>kind==='airport'?[f.from,f.to].includes(code):kind==='aircraft'?f.aircraftActual===code:f.marketingCarrier===code);
+ const history=state().flights.filter(f=>matchesEntity(f,kind,code)).sort((a,b)=>b.date.localeCompare(a.date));
  root.append(node('h3','我的经历 · '+history.length));
- for(const f of history){const line=node('p');line.append(f.date+' · '+f.from+' → '+f.to+' ',flightBadge(f.status));const extra=[f.marketingCarrier,f.aircraftActual].filter(Boolean).join(' · ');if(extra)line.append(' · '+extra);root.append(line)}
+ for(const f of history){
+  const line=node('p');line.append(f.date+' · '+f.from+' → '+f.to+' ',flightBadge(f.status));
+  const legs=[];
+  if(kind==='airline'){if(f.marketingCarrier)legs.push('营销 '+f.marketingCarrier);if(f.operatingCarrier&&f.operatingCarrier!==f.marketingCarrier)legs.push('实际承运 '+f.operatingCarrier)}
+  if(f.aircraftActual)legs.push('实际 '+f.aircraftActual);
+  if(equipmentChanged(f))legs.push('计划 '+f.aircraftPlanned+' → 实际 '+f.aircraftActual);
+  if(f.cabin)legs.push('舱位 '+f.cabin);
+  if(legs.length)line.append(' · '+legs.join(' · '));
+  root.append(line);
+ }
  if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
- const begin=link('带着这个兴趣开始探索 →','#/research');begin.onclick=()=>{if(kind==='airport')$('research-form').elements.origins.value=code;if(kind==='aircraft')$('research-form').elements.aircraft.value=code};root.append(begin);
+ const begin=link('带着这个兴趣开始探索 →','#/research');
+ begin.onclick=()=>{
+  const form=$('research-form');if(!form)return;
+  if(kind==='airport')form.elements.origins.value=code;
+  if(kind==='aircraft'&&form.elements.targetVariant){form.elements.targetVariant.value=code;if(form.elements.title)form.elements.title.value='研究 '+code+' 的可体验航段'}
+  if(kind==='airline'&&form.elements.targetAirline){form.elements.targetAirline.value=code;if(form.elements.title)form.elements.title.value='研究 '+code+' 的可体验航段'}
+ };
+ root.append(begin);
 }
 const statusNames={queued:'排队中',running:'研究中',ready:'待你审核',selected:'已选候选',reviewed:'已复盘',failed:'执行失败',cancelled:'已取消'};
 async function loadResearch(){
@@ -225,10 +271,31 @@ function renderJobs(){
  if(active){const j=jobs.find(j=>j.id===active);if(j)renderJob(j)}
 }
 async function mutate(id,body){await api('research/'+id,body);await loadResearch()}
+function renderObserved(observed,targets){
+ if(!targets.variant&&!targets.airline)return;
+ const root=$('research-detail');
+ root.append(node('h3','目标运营证据 · 观测'));
+ root.append(node('p','来源：BTS T-100 国际航段（美国运输统计局，公有领域）· 语义 OBSERVED · 月份 '+(observed.months.join('、')||'无')+'。观测是承运人报告的历史执行记录，不是当前班表、可订座位或机型承诺。','muted'));
+ if(!observed.available){root.append(node('p','观测数据集尚未构建，本任务只提供机场距离候选。','muted'));return}
+ if(!observed.originsObserved)root.append(node('p','当前出发地不在观测覆盖内（BTS 只覆盖至少一端在美国的航段）；下列证据只来自美国航段，不能外推到其他出发地。','muted'));
+ if(!observed.routes.length){root.append(node('p','在已覆盖的月份里没有匹配到目标机型 / 航司的观测航段。','muted'));return}
+ const table=node('table'),head=node('tr');['承运人','航段','机型','观测月份','执行班次','座位','旅客'].forEach(t=>head.append(node('th',t)));table.append(head);
+ for(const r of observed.routes){const tr=node('tr');tr.append(node('td',r.carrier),node('td',r.origin+' → '+r.destination),node('td',r.variantId||'未知机型'),node('td',r.months.join('、')),node('td',numberText(r.departuresPerformed)),node('td',numberText(r.seats)),node('td',numberText(r.passengers)));table.append(tr)}
+ const scroll=node('div',undefined,'table-scroll');scroll.append(table);root.append(scroll);
+ root.append(node('p','共 '+observed.matchedRoutes+' 条匹配航段，展示前 '+observed.routes.length+' 条。未识别机型保持原始代码语义，不做推断。','muted'));
+}
 function renderJob(job){
  const stamp=job.id+job.updated;if(stamp===lastJob)return;lastJob=stamp;
  const root=$('research-detail');root.replaceChildren();root.hidden=false;
  root.append(node('p','RESEARCH DOSSIER','eyebrow'),node('h2',job.title),node('p',statusNames[job.status]+' · 尝试 '+job.attempts+' 次'));
+ const targets=job.request?.targets||{};
+ if(targets.variant||targets.airline||targets.cabin){
+  const parts=[];
+  if(targets.variant)parts.push('机型 '+targets.variant);
+  if(targets.airline)parts.push('航司 '+targets.airline);
+  if(targets.cabin)parts.push('舱位 '+targets.cabin);
+  root.append(node('p','体验目标：'+parts.join(' · ')+'（舱位只能由你的档案确认，观测数据不含客舱产品）','muted'));
+ }
  if(job.request?.notes)root.append(node('p','研究约束：'+job.request.notes,'muted'));
  const actions=node('div',undefined,'tools');
  if(['queued','running','failed'].includes(job.status))actions.append(button('取消任务',()=>mutate(job.id,{action:'cancel'})));
@@ -238,11 +305,17 @@ function renderJob(job){
  if(job.result){
  root.append(node('h3','执行过程'));
  const steps=node('ol');job.result.steps.forEach(s=>steps.append(node('li',s.tool+' — '+s.outcome)));root.append(steps);
- root.append(node('h3','候选比较'),node('p','这些是基于机场和个人经历生成的研究候选。当前航班、票价与目标机型执飞情况尚未核实。','muted'));
- const table=node('table'),head=node('tr');['机场','出发地','估算距离','机型 / 时刻','操作'].forEach(t=>head.append(node('th',t)));table.append(head);
- for(const c of job.result.candidates){const tr=node('tr');const airport=node('td');airport.append(link(c.code+' · '+c.name,'#/detail/airport/'+c.code));tr.append(airport,node('td',c.origin),node('td',c.km+' km'),node('td','待核实'));const td=node('td');td.append(button(job.selected===c.code?'已选定':'选择候选',()=>mutate(job.id,{action:'select',airport:c.code})));tr.append(td);table.append(tr)}
+ root.append(node('h3','候选比较'),node('p','这些是基于机场和个人经历生成的研究候选。当前航班、票价与舱位产品仍未核实；观测证据只代表承运人报告过的历史月份。','muted'));
+ const table=node('table'),head=node('tr');['机场','出发地','估算距离','观测证据','操作'].forEach(t=>head.append(node('th',t)));table.append(head);
+ for(const c of job.result.candidates){const tr=node('tr');const airport=node('td');airport.append(link(c.code+' · '+c.name,'#/detail/airport/'+c.code));const observed=node('td');if(c.observed){observed.append(node('strong',c.observed.targetSegments?('目标匹配 '+c.observed.targetSegments+' 段'):(c.observed.segments+' 段观测')));observed.append(node('small',c.observed.months.join('、')+(c.observed.carriers.length?' · '+c.observed.carriers.slice(0,3).join('、'):'')))}else observed.append(node('span','未覆盖','muted'));tr.append(airport,node('td',c.origin),node('td',c.km+' km'),observed);const td=node('td');td.append(button(job.selected===c.code?'已选定':'选择候选',()=>mutate(job.id,{action:'select',airport:c.code})));tr.append(td);table.append(tr)}
  const scroll=node('div',undefined,'table-scroll');scroll.append(table);root.append(scroll);
  if(!job.result.candidates.length)root.append(node('p','当前条件下没有候选，请扩大距离或更换出发地。'));
+ if(job.result.observed){
+  const observed=job.result.observed;
+  root.append(node('p','观测证据范围：'+observed.scope+'（月份 '+(observed.months.join('、')||'无')+'）。每行“观测证据”只表示该候选机场与出发地之间存在历史观测航段，不代表当前有航班。','muted'));
+  if(observed.available)renderObserved(observed,targets);
+  else root.append(node('p','观测数据集尚未构建，本任务只提供机场距离候选。','muted'));
+ }
  root.append(node('h3','资料与待核实项'),link('OurAirports 来源 ↗',job.result.source.source),node('p','数据快照：'+job.result.source.retrieved+' · SHA-256 '+job.result.source.sha256,'muted'));
  const unknown=node('ul');job.result.unknown.forEach(x=>unknown.append(node('li',x)));root.append(unknown);
  }
@@ -253,7 +326,10 @@ function renderJob(job){
  const submit=node('button','保存证据');form.append(submit);
  form.onsubmit=async e=>{e.preventDefault();try{await mutate(job.id,{action:'evidence',...Object.fromEntries(new FormData(form))})}catch(err){notice(err.message)}};root.append(form);
  if(['selected','reviewed'].includes(job.status)){
- root.append(node('h3','飞行后复盘'),node('p','先在飞行档案中记录涉及 '+job.selected+' 的真实航程，再保存体验复盘。'),link('记录飞行 →','#/ledger'));
+ const conditions=['日期不早于任务创建（'+(job.created||'').slice(0,10)+'）','状态为已飞或备降','涉及 '+job.selected];
+ if(targets.variant)conditions.push('实际机型为 '+targets.variant);
+ if(targets.airline)conditions.push('营销或实际承运航司为 '+targets.airline);
+ root.append(node('h3','飞行后复盘'),node('p','复盘条件：档案中存在一段'+conditions.join('、')+'的真实航程。缺少实际机型或航司时，系统会拒绝复盘，而不是猜测。','muted'),link('记录飞行 →','#/ledger'));
  const review=node('form'),text=node('textarea');text.name='review';text.required=true;text.maxLength=2000;text.value=job.review||'';text.setAttribute('aria-label','飞行体验复盘');review.append(text,node('button','保存复盘'));
  review.onsubmit=async e=>{e.preventDefault();try{await mutate(job.id,{action:'review',review:text.value})}catch(err){notice(err.message)}};root.append(review)
  }
@@ -269,6 +345,8 @@ async function preview(){
  box.append(metrics);
  for(const collection of view.collections){const cards=node('div',undefined,'cards');for(const row of collection.rows)cards.append(node('div',row.code+' · '+row.count,'collection'));if(!collection.rows.length)cards.append(node('p','尚无记录','muted'));box.append(node('p',collection.label,'eyebrow'),cards)}
  box.append(node('p',view.footer,'muted'));
+ if(window.aerionService){try{const published=await api('profile');$('publish-state').textContent=published.published?('本地服务发布：'+(published.revokedAt?'已撤销 · '+published.revokedAt:'生效中')+' · 更新于 '+published.updatedAt+' · 签名 '+String(published.signature||'').slice(0,12)+'…'):'本地服务尚未发布公开档案；导出 JSON 后需要自行托管。'}catch{$('publish-state').textContent=''}}
+ else $('publish-state').textContent='当前为静态浏览器模式：只会导出 JSON 文件，托管位置由你决定。';
 }
 function init(){
  $('catalogue-search').oninput=catalogue;$('catalogue-kind').onchange=catalogue;
@@ -278,7 +356,7 @@ function init(){
  for(const id of ['observation-carrier','observation-origin','observation-destination','observation-variant']){
   $(id).addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();loadObservations()}});
  }
- $('research-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target));values.origins=values.origins.toUpperCase().split(/[,，\s]+/).filter(Boolean);const j=await api('research',values);active=j.id;await loadResearch();notice('研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
+ $('research-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target));values.origins=values.origins.split(/[,，\s]+/).filter(Boolean).map(token=>matchCode(token,airportIndex(),'机场',{strict:true}));if(values.targetVariant)values.targetVariant=matchCode(values.targetVariant,typeIndex(),'机型',{max:4});if(values.targetAirline)values.targetAirline=matchCode(values.targetAirline,carrierIndex(),'航司',{max:3});const j=await api('research',values);active=j.id;await loadResearch();notice('研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
  $('workspace-backup').onclick=async()=>{try{download('aerion-workspace.private.json',await api('backup'))}catch(e){notice(e.message)}};
  $('workspace-restore').onchange=async e=>{
    const file=e.target.files[0];if(!file)return;

@@ -125,6 +125,7 @@ export function previewImport(existing, table, airports, options = {}) {
   });
   const warnings = [];
   if (missing.length) warnings.push('需要映射必填列：' + missing.join(', '));
+  if (!mapping.status) warnings.push('未映射“状态”列：导入记录会标记为待确认，不会自动算作已完成经历');
   for (const header of headers) {
     if (!Object.values(mapping).includes(header)) warnings.push('未映射列：' + header);
   }

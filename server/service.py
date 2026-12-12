@@ -28,6 +28,7 @@ from oplog import emit
 from readiness import Readiness
 from mission import (
     MissionError,
+    adaptive_evidence_windows,
     annotate_claims,
     build_claims,
     candidate_verdict,
@@ -2168,8 +2169,33 @@ class Workspace:
                     candidates.append({"code":a[0],"name":a[1],"country":a[4],"origin":origin,"km":distance,
                                        "reason":"未到访的大型机场，位于研究距离内","aircraft":"unknown","schedule":"unknown","price":"unknown"})
             meta=json.loads((ROOT/"data/airports.metadata.json").read_text())
-            evidence=observation_evidence(variant=variant, airline=airline, origins=origins,
-                                          candidates=[c["code"] for c in candidates[:60]])
+            adaptive={"enabled": bool(variant or airline), "widened": False, "attempts": [],
+                      "stop": "no_target"}
+            if adaptive["enabled"] and observations_available():
+                total_months=len(_observation_index().get("months",[]))
+                windows=adaptive_evidence_windows(total_months)
+            else:
+                windows=[EVIDENCE_MONTHS]
+            evidence=None
+            for window_index,window in enumerate(windows):
+                evidence=observation_evidence(variant=variant, airline=airline, origins=origins,
+                                              candidates=[c["code"] for c in candidates[:60]],
+                                              months_limit=window)
+                adaptive["attempts"].append({"months":window,
+                                             "targetDestinations":len(evidence.get("targetDestinations") or {}),
+                                             "matchedRoutes":evidence.get("matchedRoutes",0)})
+                if not adaptive["enabled"]:
+                    adaptive["stop"]="no_target"
+                    break
+                if not evidence.get("available"):
+                    adaptive["stop"]="observation_unavailable"
+                    break
+                if evidence.get("targetDestinations"):
+                    adaptive["stop"]="target_evidence"
+                    break
+                if window_index==len(windows)-1:
+                    adaptive["stop"]="no_target_evidence"
+            adaptive["widened"]=len(adaptive["attempts"])>1
             def attach(candidate,bucket):
                 if bucket and bucket.get("segments"):
                     candidate["observed"]={"segments":bucket["segments"],
@@ -2231,6 +2257,7 @@ class Workspace:
                       "matchedRoutes":evidence.get("matchedRoutes",0),
                       "originsObserved":evidence["originsObserved"],
                       "eligibility":evidence.get("eligibility"),
+                      "adaptive":adaptive,
                       "note":evidence.get("scope","")}
             if not evidence["available"]:
                 observed["reason"]="observation_pack_missing"
@@ -2245,8 +2272,11 @@ class Workspace:
                    {"tool":"mission.plan","outcome":plan["status"]+" · "+str(len(plan["steps"]))+" planned step(s)"},
                    {"tool":"airport.filter","outcome":str(len(candidates))+" matching airports"},
                    {"tool":"distance.rank","outcome":"evidence-weighted, then great-circle ascending"},
-                   {"tool":"observation.match","outcome":("%d observed route(s) for the target" % evidence.get("matchedRoutes",0)) if evidence["available"] else "observation pack unavailable"},
-                   {"tool":"evidence.check","outcome":"Airport coordinates sourced; schedules, equipment and prices unknown"}]
+                   {"tool":"observation.match","outcome":("%d observed route(s) for the target" % evidence.get("matchedRoutes",0)) if evidence["available"] else "observation pack unavailable"}]
+            if adaptive["enabled"]:
+                steps.append({"tool":"observation.adapt","outcome":"widened to %d months; %s" % (
+                    adaptive["attempts"][-1]["months"],adaptive["stop"]) if adaptive["widened"] else "recent window hit; no widening"})
+            steps.append({"tool":"evidence.check","outcome":"Airport coordinates sourced; schedules, equipment and prices unknown"})
             next_steps=["核对航司或机场官方时刻信息","保存原文 URL 和核验摘要","选定候选后记录实际飞行并复盘"]
             if not observed["originsObserved"]:
                 next_steps.insert(0,"当前出发地不在 BTS 观测覆盖内；亚洲航段需要另行核验官方来源")

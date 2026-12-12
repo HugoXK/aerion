@@ -601,6 +601,11 @@ function renderObserved(observed,targets,root=$('research-detail')){
  root.append(node('p','来源：BTS T-100 国际航段（美国运输统计局，公有领域）· 语义 OBSERVED · 月份 '+(observed.months.join('、')||'无')+'。观测是承运人报告的历史执行记录，不是当前班表、可订座位或机型承诺。','muted'));
  if(!observed.available){root.append(node('p','观测数据集尚未构建，本任务只提供机场距离候选。','muted'));return}
  if(!observed.originsObserved)root.append(node('p','当前出发地不在观测覆盖内（BTS 只覆盖至少一端在美国的航段）；下列证据只来自美国航段，不能外推到其他出发地。','muted'));
+ if(observed.adaptive&&observed.adaptive.enabled){
+  const adaptive=observed.adaptive,attempts=adaptive.attempts||[],last=attempts[attempts.length-1]||{};
+  const adaptiveLabels={target_evidence:adaptive.widened?'扩展窗口后命中目标证据':'近期窗口已命中目标证据',no_target_evidence:'扩大到全部月份后仍无目标证据',observation_unavailable:'观测数据集不可用',no_target:'未设置目标机型或航司'};
+  root.append(node('p','自适应证据窗口：'+(adaptive.widened?'近期窗口无目标证据，已扩展到 '+numberText(last.months||0)+' 个月':'在 '+numberText(last.months||0)+' 个月窗口内完成检索')+'；停止原因：'+(adaptiveLabels[adaptive.stop]||adaptive.stop)+'。最多重试一次，不会无限扩大或逐行重试。','muted'));
+ }
  if(observed.eligibility){
   const counts=observed.eligibility.counts||{},reasons=observed.eligibility.excludedReasons||{};
   root.append(node('p','客运资格过滤：合格 '+numberText(counts.eligible||0)+' 行，待核实 '+numberText(counts.needs_verification||0)+' 行，不合格 '+numberText(counts.ineligible||0)+' 行。'+((observed.eligibility.note)||''),'muted'));
@@ -691,7 +696,7 @@ function renderAgentResult(job,agent){
  evidencePanel.append(node('h3','证据声明'),node('p','共 '+agent.claims.length+' 条声明，'+verified+' 条由已存数据支持。其余为待核实、冲突或过期；系统不会把未知写成事实。','muted'));
  if(agent.claims.length){
   const claimTable=node('table'),claimHead=node('tr');['主体','谓词','值','声明状态','核验','核验说明'].forEach(text=>claimHead.append(node('th',text)));claimTable.append(claimHead);
-  for(const claim of agent.claims){const tr=node('tr');tr.id='claim-'+claim.id;tr.append(node('td',claim.subject.kind+' · '+claim.subject.id),node('td',claim.predicate),node('td',claimValue(claim.value)),node('td',node('span',claim.verdict,'status claim-'+claim.verdict)),node('td',node('span',claim.verification.status,'status verify-'+claim.verification.status)),node('td',claim.verification.reason||'—'));claimTable.append(tr)}
+  for(const claim of agent.claims){const tr=node('tr');tr.id='claim-'+claim.id;const verdictCell=node('td');verdictCell.append(node('span',claim.verdict,'status claim-'+claim.verdict));const verifyCell=node('td');verifyCell.append(node('span',claim.verification.status,'status verify-'+claim.verification.status));tr.append(node('td',claim.subject.kind+' · '+claim.subject.id),node('td',claim.predicate),node('td',claimValue(claim.value)),verdictCell,verifyCell,node('td',claim.verification.reason||'—'));claimTable.append(tr)}
   const claimScroll=node('div',undefined,'table-scroll');claimScroll.append(claimTable);evidencePanel.append(claimScroll);
  }else evidencePanel.append(node('p','这次运行没有可核验的声明。','muted'));
  renderObserved(agent.observations,{variant:agent.brief.targetVariant,airline:agent.brief.targetAirline},evidencePanel);

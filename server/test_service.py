@@ -71,6 +71,49 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(observed["originsObserved"])
         self.assertIn("US-touching",observed["scope"])
         self.assertIn("observation.match",[step["tool"] for step in job["result"]["steps"]])
+    def test_adaptive_research_keeps_the_recent_window_when_it_hits(self):
+        job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
+                             "targetVariant":"B78X","targetAirline":"BA"})
+        self.ws.tick();job=self.ws.get(job["id"])
+        adaptive=job["result"]["observed"]["adaptive"]
+        self.assertTrue(adaptive["enabled"])
+        self.assertFalse(adaptive["widened"])
+        self.assertEqual(adaptive["stop"],"target_evidence")
+        self.assertEqual(len(adaptive["attempts"]),1)
+        self.assertEqual(adaptive["attempts"][0]["months"],6)
+        self.assertGreater(adaptive["attempts"][0]["targetDestinations"],0)
+        self.assertIn("observation.adapt",[step["tool"] for step in job["result"]["steps"]])
+        self.assertIn("recent window hit",next(step["outcome"] for step in job["result"]["steps"] if step["tool"]=="observation.adapt"))
+
+    def test_adaptive_research_widens_once_for_older_only_evidence(self):
+        job=self.ws.enqueue({"title":"Older 747 evidence","origins":["JFK"],"maxKm":20000,
+                             "targetVariant":"B744"})
+        self.ws.tick();job=self.ws.get(job["id"])
+        adaptive=job["result"]["observed"]["adaptive"]
+        self.assertTrue(adaptive["enabled"])
+        self.assertTrue(adaptive["widened"])
+        self.assertEqual(adaptive["stop"],"target_evidence")
+        self.assertEqual([attempt["months"] for attempt in adaptive["attempts"]],[6,12])
+        self.assertEqual(adaptive["attempts"][0]["targetDestinations"],0)
+        self.assertGreater(adaptive["attempts"][1]["targetDestinations"],0)
+        self.assertTrue(job["result"]["observed"]["routes"])
+        self.assertIn("widened to 12 months",next(step["outcome"] for step in job["result"]["steps"] if step["tool"]=="observation.adapt"))
+
+    def test_adaptive_research_stops_after_one_widening(self):
+        job=self.ws.enqueue({"title":"No such aircraft","origins":["JFK"],"maxKm":20000,
+                             "targetVariant":"ZZZZ"})
+        self.ws.tick();job=self.ws.get(job["id"])
+        adaptive=job["result"]["observed"]["adaptive"]
+        self.assertTrue(adaptive["widened"])
+        self.assertEqual(adaptive["stop"],"no_target_evidence")
+        self.assertEqual(len(adaptive["attempts"]),2)
+        self.assertEqual({attempt["targetDestinations"] for attempt in adaptive["attempts"]},{0})
+        self.assertEqual(job["result"]["observed"]["routes"],[])
+        plain=self.ws.enqueue({"title":"No target","origins":["JFK"],"maxKm":20000})
+        self.ws.tick();plain=self.ws.get(plain["id"])
+        self.assertFalse(plain["result"]["observed"]["adaptive"]["enabled"])
+        self.assertEqual(plain["result"]["observed"]["adaptive"]["stop"],"no_target")
+
     def test_research_result_exposes_mission_plan_and_claims(self):
         job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
                              "targetVariant":"B78X","targetAirline":"BA"})

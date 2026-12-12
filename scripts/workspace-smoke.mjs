@@ -80,7 +80,13 @@ try{
  const evidencePanelText=await page.locator('#research-detail .agent-panel[data-tab=evidence]').innerText();
  assert.match(evidencePanelText,/不是当前班表/);
  assert.match(evidencePanelText,/客运资格过滤/);
+ assert.match(evidencePanelText,/自适应证据窗口/);
+ assert.match(evidencePanelText,/已扩展到 12 个月/);
+ assert.match(evidencePanelText,/仍无目标证据/);
  assert.match(evidencePanelText,/证据声明/);
+ assert.ok(!evidencePanelText.includes('[object HTMLSpanElement]'));
+ assert.equal(await page.locator('#research-detail .status.claim-unknown').first().innerText(),'unknown');
+ assert.ok(await page.locator('#research-detail .status.verify-unknown').count()>=1);
  await page.locator('#research-detail').getByRole('tab',{name:'计划'}).click();
  const planPanelText=await page.locator('#research-detail .agent-panel[data-tab=plan]').innerText();
  assert.match(planPanelText,/<img src=x onerror=/);

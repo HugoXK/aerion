@@ -224,6 +224,18 @@ def validate_agent_result(value):
                 errors.append("observations.months[%d] must be YYYY-MM" % index)
         if observations.get("eligibility") is not None and not _is_object(observations.get("eligibility")):
             errors.append("observations.eligibility must be an object or null")
+        adaptive = observations.get("adaptive")
+        if adaptive is not None:
+            if not _is_object(adaptive):
+                errors.append("observations.adaptive must be an object or null")
+            else:
+                for field in ("enabled", "widened"):
+                    if not isinstance(adaptive.get(field), bool):
+                        errors.append("observations.adaptive.%s must be a boolean" % field)
+                _text(errors, adaptive, "stop", "observations.adaptive")
+                for index, attempt in enumerate(_list(errors, adaptive, "attempts", "observations.adaptive")):
+                    if not _is_object(attempt) or not isinstance(attempt.get("months"), int):
+                        errors.append("observations.adaptive.attempts[%d].months must be an integer" % index)
         for index, route in enumerate(_list(errors, observations, "routes", "observations")):
             where = "observations.routes[%d]" % index
             if not _is_object(route):
@@ -264,6 +276,7 @@ def build_agent_result(mission, run_id, state, brief, candidates, claims, plan, 
         "months": list(raw.get("months") or []),
         "originsObserved": bool(raw.get("originsObserved")),
         "eligibility": raw.get("eligibility"),
+        "adaptive": raw.get("adaptive"),
         "routes": list(raw.get("routes") or []),
     }
     constraint_checks = []

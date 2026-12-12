@@ -1,5 +1,6 @@
 """Aerion local workspace service. Author: HugoXK. Python standard library only."""
 import argparse
+import contextlib
 import datetime as dt
 import hashlib
 import json
@@ -13,11 +14,18 @@ import sqlite3
 import threading
 import time
 import uuid
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 from schema_runtime import SCHEMA_VERSION, SchemaError, normalize_archive
 from agent_result import AgentResultError, build_agent_result
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
+from oplog import emit
+from readiness import Readiness
 from mission import (
     MissionError,
     annotate_claims,
@@ -447,10 +455,13 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
     }
 
 class Workspace:
-    def __init__(self, path):
+    def __init__(self, path, readiness=None, migrate=True):
         self.path = str(path)
-        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        if self.path != ":memory:":
+            Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
+        self.readiness = readiness
+        self.migrations_applied = 0
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -467,40 +478,101 @@ class Workspace:
         CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL);
         """)
         try:
-            self._boot_migrate()
+            if migrate:
+                self.migrate()
         except Exception:
             self.db.close()
             raise
         self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
-        os.chmod(path, 0o600)
+        if self.path != ":memory:":
+            os.chmod(path, 0o600)
     def _schema_version(self):
         row = self.db.execute("SELECT MAX(version) FROM schema_version").fetchone()
         return row[0] or 0
     def _set_schema_version(self, version):
         self.db.execute("DELETE FROM schema_version")
         self.db.execute("INSERT INTO schema_version VALUES(?)",(version,))
-    def _boot_migrate(self):
-        stored = self._schema_version()
-        if stored == 0:
-            self._set_schema_version(SCHEMA_VERSION)
+    @contextlib.contextmanager
+    def _migration_lock(self):
+        """Serialise migrations across processes sharing one database file.
+
+        SQLite already serialises writes, but the read version → migrate →
+        write sequence must also be exclusive or two containers can both try
+        to apply the same upgrade. The lock file stays in place: unlinking it
+        would let a second process lock a new inode while the first holds the
+        old one.
+        """
+        if self.path == ":memory:" or fcntl is None:
+            yield
             return
-        if stored > SCHEMA_VERSION:
-            raise SchemaError("unsupported_future_version",
-                "Database schema v%d is newer than this build (v%d). See docs/MIGRATIONS.md." % (stored, SCHEMA_VERSION),
-                {"version": stored, "supported": SCHEMA_VERSION})
-        if stored < SCHEMA_VERSION:
-            row = self.db.execute("SELECT body FROM state WHERE id=1").fetchone()
-            body = json.loads(row["body"]) if row else EMPTY
-            migrated = normalize_archive(body, AIRPORTS)
-            self.db.execute("BEGIN IMMEDIATE")
+        lock_path = Path(self.path).with_name(Path(self.path).name + ".migration.lock")
+        handle = open(lock_path, "a+")
+        try:
+            os.chmod(lock_path, 0o600)
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            yield
+        finally:
             try:
-                self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(migrated),))
-                self._set_schema_version(SCHEMA_VERSION)
-                self.db.execute("INSERT INTO audit(event,created) VALUES('schema.migrated',?)",(now(),))
-                self.db.execute("COMMIT")
-            except Exception:
-                self.db.execute("ROLLBACK")
-                raise
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+            finally:
+                handle.close()
+    def _pre_migration_backup(self, stored):
+        """Copy the database before changing it so a failed upgrade is recoverable."""
+        if self.path == ":memory:":
+            return None
+        stamp = dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        name = Path(self.path).name
+        target = Path(self.path).with_name(f"{name}.pre-migration-v{stored}-{stamp}.db")
+        with sqlite3.connect(target) as destination:
+            self.db.backup(destination)
+        os.chmod(target, 0o600)
+        emit("migration.backup", schema=stored)
+        return target
+    def migrate(self):
+        """Apply pending schema migrations once and publish readiness."""
+        stored = self._schema_version()
+        if self.readiness is not None:
+            self.readiness.migrate(SCHEMA_VERSION)
+        try:
+            if stored > SCHEMA_VERSION:
+                raise SchemaError("unsupported_future_version",
+                    "Database schema v%d is newer than this build (v%d). See docs/MIGRATIONS.md." % (stored, SCHEMA_VERSION),
+                    {"version": stored, "supported": SCHEMA_VERSION})
+            with self._migration_lock():
+                stored = self._schema_version()
+                if stored > SCHEMA_VERSION:
+                    raise SchemaError("unsupported_future_version",
+                        "Database schema v%d is newer than this build (v%d). See docs/MIGRATIONS.md." % (stored, SCHEMA_VERSION),
+                        {"version": stored, "supported": SCHEMA_VERSION})
+                if stored < SCHEMA_VERSION:
+                    if stored:
+                        self._pre_migration_backup(stored)
+                    if stored == 0:
+                        self._set_schema_version(SCHEMA_VERSION)
+                    else:
+                        row = self.db.execute("SELECT body FROM state WHERE id=1").fetchone()
+                        body = json.loads(row["body"]) if row else EMPTY
+                        migrated = normalize_archive(body, AIRPORTS)
+                        self.db.execute("BEGIN IMMEDIATE")
+                        try:
+                            self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(migrated),))
+                            self._set_schema_version(SCHEMA_VERSION)
+                            self.db.execute("INSERT INTO audit(event,created) VALUES('schema.migrated',?)",(now(),))
+                            self.db.execute("COMMIT")
+                        except Exception:
+                            self.db.execute("ROLLBACK")
+                            raise
+                    if stored:
+                        self.migrations_applied = 1
+                        emit("migration.applied", schema=SCHEMA_VERSION, migrations=1)
+        except Exception as error:
+            if self.readiness is not None:
+                self.readiness.fail(type(error).__name__)
+            emit("migration.failed", code=type(error).__name__)
+            raise
+        if self.readiness is not None:
+            self.readiness.mark_ready(SCHEMA_VERSION, self.migrations_applied)
+        return self.migrations_applied
     def close(self):
         self.db.close()
     def state(self):
@@ -934,17 +1006,20 @@ class Workspace:
             "cabin":targets.get("cabin"),
         },airports=AIRPORTS)
 
-def serve(database,port):
-    workspace=Workspace(database)
+def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
+    log=log or emit
+    readiness=Readiness()
+    workspace=Workspace(database,readiness=readiness,migrate=False)
     token=secrets.token_urlsafe(32)
     limiter=RateLimiter()
-    origin="http://127.0.0.1:"+str(port)
+    trusted_hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
+    trusted_hosts.update(allowed_hosts or ())
+    origins={"http://127.0.0.1:"+str(port),"http://localhost:"+str(port)}
     stop=threading.Event()
+    failure={"exit":1}
     def worker():
         while not stop.wait(.5):
             workspace.tick()
-    worker_thread=threading.Thread(target=worker,daemon=True)
-    worker_thread.start()
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,fmt,*args): pass
         def send(self,status,data,content_type="application/json"):
@@ -957,10 +1032,19 @@ def serve(database,port):
             self.end_headers()
             self.wfile.write(payload)
         def route(self):
-            if self.headers.get("Host") not in ["127.0.0.1:"+str(port),"localhost:"+str(port)]:
+            if self.headers.get("Host") not in trusted_hosts:
                 raise DomainError("Invalid host",403)
             path=urlparse(self.path).path
             query=parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            if path=="/healthz":
+                return self.send(200,{"status":"ok","author":"HugoXK","schema":SCHEMA_VERSION})
+            if path=="/readyz":
+                status,body=readiness.probe()
+                return self.send(status,body)
+            if path.startswith("/api/") and not readiness.is_ready:
+                status,body=readiness.probe()
+                body["error"]="workspace is still starting"
+                return self.send(503,body)
             if path.startswith("/api/") and not limiter.allow(self.client_address[0]):
                 raise DomainError("Too many requests",429)
             if path=="/api/session" and self.command=="GET":
@@ -969,7 +1053,7 @@ def serve(database,port):
             if path.startswith("/api/"):
                 if not secrets.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
                     raise DomainError("Unauthorized",401)
-                if self.command!="GET" and self.headers.get("Origin") not in [None,origin,"http://localhost:"+str(port)]:
+                if self.command!="GET" and self.headers.get("Origin") not in [None,*origins]:
                     raise DomainError("Invalid origin",403)
                 body={}
                 if self.command=="POST":
@@ -1013,7 +1097,6 @@ def serve(database,port):
                     return self.send(200,workspace.get(rid) if self.command=="GET" else workspace.action(rid,body))
                 raise DomainError("Not found",404)
             if path=="/profile.json" and self.command=="GET":return self.send(200,workspace.profile_snapshot())
-            if path=="/healthz":return self.send(200,{"status":"ok","author":"HugoXK","schema":SCHEMA_VERSION})
             if self.command!="GET":raise DomainError("Not found",404)
             file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
             if path=="/":file=ROOT/"dist/index.html"
@@ -1022,17 +1105,50 @@ def serve(database,port):
             self.send(200,file.read_bytes(),mime.get(file.suffix,"application/octet-stream"))
         def do_GET(self):
             try:self.route()
-            except DomainError as e:self.send(e.status,{"error":str(e)})
-            except Exception:self.send(500,{"error":"Workspace operation failed"})
+            except DomainError as e:
+                log("request.error", status=e.status, method=self.command)
+                self.send(e.status,{"error":str(e)})
+            except Exception:
+                log("request.error", status=500, method=self.command)
+                self.send(500,{"error":"Workspace operation failed"})
         do_POST=do_GET
-    server=ThreadingHTTPServer(("127.0.0.1",port),Handler)
-    print(origin,flush=True)
+    server=ThreadingHTTPServer((host,port),Handler)
+    threads=[]
+    def boot():
+        try:
+            workspace.migrate()
+        except Exception as error:
+            failure["exit"]=1
+            log("boot.failed", code=type(error).__name__)
+            stop.set()
+            server.shutdown()
+            return
+        failure["exit"]=0
+        log("boot.ready", schema=SCHEMA_VERSION, migrations=workspace.migrations_applied,
+            port=port, host=host)
+        thread=threading.Thread(target=worker,daemon=True)
+        threads.append(thread)
+        thread.start()
+    migration_thread=threading.Thread(target=boot,daemon=True)
+    migration_thread.start()
+    log("boot.listening", port=port, host=host)
     try:server.serve_forever()
-    finally:stop.set();worker_thread.join(timeout=5);server.server_close();workspace.close()
+    finally:
+        stop.set()
+        server.server_close()
+        migration_thread.join(timeout=5)
+        for thread in threads: thread.join(timeout=5)
+        workspace.close()
+        log("boot.stopped", status=failure["exit"])
+    return failure["exit"]
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser()
     parser.add_argument("--db",default=str(ROOT/".aerion/workspace.db"))
     parser.add_argument("--port",type=int,default=4174)
+    parser.add_argument("--host",default="127.0.0.1")
+    parser.add_argument("--allow-host",action="append",default=[],
+                        help="extra Host header value accepted by the local API")
     args=parser.parse_args()
-    serve(args.db,args.port)
+    import sys
+    sys.exit(serve(args.db,args.port,args.host,args.allow_host))

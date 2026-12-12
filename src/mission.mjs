@@ -53,7 +53,7 @@ export class MissionError extends Error {
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const text = (value, max = 2000) => (typeof value === 'string' ? value.trim().slice(0, max) : '');
-const upper = (value, max = 16) => text(value, max).toUpperCase();
+const upper = (value, max = 16) => text(value, 2000).toUpperCase();
 const integer = (value, min, max, label) => {
   const number = Number(value);
   if (!Number.isInteger(number) || number < min || number > max) {

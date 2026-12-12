@@ -6,6 +6,7 @@ import unittest
 from pathlib import Path
 from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary, build_observations, build_observations_months
 from schema_runtime import SchemaError, SCHEMA_VERSION
+from mission import MissionError, compile_mission
 
 class WorkspaceTests(unittest.TestCase):
     def setUp(self):
@@ -335,6 +336,14 @@ class WorkspaceTests(unittest.TestCase):
         self.ws.publish_profile(revoked)
         self.assertEqual(self.ws.profile_state()["revokedAt"],"2026-12-13T00:00:00.000Z")
         self.assertEqual(self.ws.profile_snapshot()["revokedAt"],"2026-12-13T00:00:00.000Z")
+
+    def test_mission_codes_are_not_silently_truncated(self):
+        with self.assertRaises(MissionError) as error:
+            compile_mission({"title":"Long variant","origins":["JFK"],"targetVariant":"boeing"})
+        self.assertEqual(error.exception.code,"invalid_aircraft")
+        with self.assertRaises(MissionError) as error:
+            compile_mission({"title":"Long airline","origins":["JFK"],"targetAirline":"british"})
+        self.assertEqual(error.exception.code,"invalid_airline")
 
     def test_future_database_version_is_typed_error(self):
         path=Path(self.temp.name)/"future.db"

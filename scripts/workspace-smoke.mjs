@@ -9,7 +9,7 @@ const temp=await mkdtemp(join(tmpdir(),'aerion-workspace-'));
 const server=spawn('python3',['server/service.py','--port','4198','--db',join(temp,'workspace.db')],{stdio:'inherit'});
 let browser;
 try{
- for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:4198/healthz')).ok)break}catch{}await delay(100)}
+ for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:4198/readyz')).ok)break}catch{}await delay(100)}
  browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));

@@ -167,6 +167,9 @@ class WorkspaceTests(unittest.TestCase):
     def test_evidence_and_export(self):
         job=self.create()
         with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"evidence","url":"javascript:x","claim":"bad"})
+        with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"evidence","url":"https://127.0.0.1/source","claim":"private"})
+        with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"evidence","url":"https://169.254.169.254/latest/meta-data","claim":"metadata"})
+        with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"evidence","url":"https://localhost/source","claim":"loopback"})
         updated=self.ws.action(job["id"],{"action":"evidence","url":"https://example.com/source","claim":"User note"})
         self.assertEqual(updated["evidence"][0]["status"],"user-supplied")
         self.assertEqual(self.ws.backup()["format"],"aerion-workspace-v1")

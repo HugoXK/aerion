@@ -40,7 +40,8 @@
     "test:design": "npm run tokens:check && npm run test:visual && npm run test:a11y && npm run test:perf",
     "workspace": "python3 server/service.py",
     "test:service": "python3 -m unittest discover -s server -p \"test_*.py\"",
-    "test:workspace": "node scripts/workspace-smoke.mjs"
+    "test:workspace": "node scripts/workspace-smoke.mjs",
+    "secrets:check": "node scripts/secrets.mjs"
   },
   "engines": {
     "node": ">=18"

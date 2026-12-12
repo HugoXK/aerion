@@ -59,10 +59,14 @@ export function render(tokens) {
 ${block(flatten(tokens))}
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme]) {
     color-scheme: dark;
 ${block(flattenDark(tokens))}
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+${block(flattenDark(tokens))}
 }
 @media (prefers-reduced-motion: reduce) {
   :root {

@@ -22,6 +22,8 @@ This file is an index. The plan itself lives in `docs/plan/`.
 | M3 Discovery agent | Mission DSL, coverage-aware planner, evidence, runtime, UI | AER-030 … 033 |
 | M4 Production | Security, i18n/a11y, performance, deploy, bench, release gate | AER-040 … 045 |
 
+R0 (`fix/product-integrity`) is an integrity pass after M2 data work, not a new milestone; it changes no data pack and adds no dependency. See [`plan/prs.md`](plan/prs.md) §6.
+
 ## Historical note
 
 Earlier work created issues #1–4 and draft PR #5 against `codex/v0.9-foundation`. That state is **not re-verified** in this repository (the audit environment has no network; see `docs/AUDIT.md` §0). The new backlog supersedes the old eight-row table that previously lived in this file. Do not close the old issues until their content has been reconciled with the mapping below.

@@ -1,3 +1,4 @@
+import datetime
 import json
 import sqlite3
 import tempfile
@@ -36,13 +37,63 @@ class WorkspaceTests(unittest.TestCase):
         self.assertFalse(self.ws.tick())
         self.ws.action(job["id"],{"action":"retry"});self.ws.tick()
         with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"retry"})
-    def test_selection_review_requires_actual_flight(self):
+    def test_selection_review_requires_confirmed_flight_after_creation(self):
         job=self.create();self.ws.tick();job=self.ws.get(job["id"])
         code=job["result"]["candidates"][0]["code"]
         self.ws.action(job["id"],{"action":"select","airport":code})
         with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"review","review":"Great"})
-        self.ws.save({"version":1,"missions":[],"flights":[{"id":"f1","date":"2026-01-01","from":"PVG","to":code}]},0)
+        today=datetime.date.today().isoformat()
+        old=self.ws.state()
+        self.ws.save({"version":1,"missions":[],"flights":[{"id":"f1","date":"2020-01-01","from":"PVG","to":code,"status":"flown"}]},old["revision"])
+        with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"review","review":"Too early"})
+        old=self.ws.state()
+        self.ws.save({"version":1,"missions":[],"flights":[{"id":"f1","date":today,"from":"PVG","to":code,"status":"scheduled"}]},old["revision"])
+        with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"review","review":"Not flown"})
+        old=self.ws.state()
+        self.ws.save({"version":1,"missions":[],"flights":[{"id":"f1","date":today,"from":"PVG","to":code,"status":"flown"}]},old["revision"])
         self.assertEqual(self.ws.action(job["id"],{"action":"review","review":"Great"})["status"],"reviewed")
+    def test_targets_are_validated_and_stored(self):
+        for payload in ({"targetVariant":"b!"},{"targetAirline":"TOOLONG"},{"cabin":"X"}):
+            with self.assertRaises(DomainError):
+                self.ws.enqueue({"title":"Bad target","origins":["PVG"],"maxKm":2000,**payload})
+        job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
+                             "targetVariant":"B78X","targetAirline":"BA","cabin":"J"})
+        self.assertEqual(job["request"]["targets"],{"variant":"B78X","airline":"BA","cabin":"J"})
+    def test_observation_evidence_targets_a_variant(self):
+        job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
+                             "targetVariant":"B78X","targetAirline":"BA"})
+        self.ws.tick();job=self.ws.get(job["id"])
+        observed=job["result"]["observed"]
+        self.assertTrue(observed["available"])
+        self.assertTrue(observed["routes"])
+        self.assertTrue(all(row["variantId"]=="B78X" and row["carrier"]=="BA" for row in observed["routes"]))
+        self.assertTrue(observed["originsObserved"])
+        self.assertIn("US-touching",observed["scope"])
+        self.assertIn("observation.match",[step["tool"] for step in job["result"]["steps"]])
+    def test_coverage_gap_is_explicit_for_asia_origins(self):
+        job=self.ws.enqueue({"title":"Shanghai research","origins":["PVG"],"maxKm":2000,"targetVariant":"B78X"})
+        self.ws.tick();job=self.ws.get(job["id"])
+        # PVG appears as an observed departure point only towards the U.S.;
+        # short-haul Asian candidates have no directional evidence at all.
+        self.assertTrue(job["result"]["observed"]["originsObserved"])
+        self.assertTrue(job["result"]["candidates"])
+        self.assertFalse(any("observed" in candidate for candidate in job["result"]["candidates"]))
+    def test_review_requires_target_aircraft_and_airline(self):
+        job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
+                             "targetVariant":"B78X","targetAirline":"BA"})
+        self.ws.tick();job=self.ws.get(job["id"])
+        code=job["result"]["candidates"][0]["code"]
+        self.ws.action(job["id"],{"action":"select","airport":code})
+        today=datetime.date.today().isoformat()
+        old=self.ws.state()
+        self.ws.save({"version":1,"missions":[],"flights":[{"id":"f1","date":today,"from":"JFK","to":code,"status":"flown"}]},old["revision"])
+        with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"review","review":"Aircraft unknown"})
+        old=self.ws.state()
+        self.ws.save({"version":1,"missions":[],"flights":[{"id":"f1","date":today,"from":"JFK","to":code,"status":"flown","aircraftActual":"B78X","marketingCarrier":"AA"}]},old["revision"])
+        with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"review","review":"Wrong airline"})
+        old=self.ws.state()
+        self.ws.save({"version":1,"missions":[],"flights":[{"id":"f1","date":today,"from":"JFK","to":code,"status":"flown","aircraftActual":"B78X","marketingCarrier":"BA"}]},old["revision"])
+        self.assertEqual(self.ws.action(job["id"],{"action":"review","review":"Confirmed"})["status"],"reviewed")
     def test_evidence_and_export(self):
         job=self.create()
         with self.assertRaises(DomainError):self.ws.action(job["id"],{"action":"evidence","url":"javascript:x","claim":"bad"})
@@ -188,6 +239,29 @@ class WorkspaceTests(unittest.TestCase):
         for parameter,value in (("carrier","A"),("origin","ANCX"),("destination","1"),("service_class","X"),("variant","A-1")):
             with self.assertRaises(DomainError) as error: build_observations(latest,**{parameter:value})
             self.assertEqual(error.exception.status,400)
+
+    def test_public_profile_publish_and_revoke_roundtrip(self):
+        # Signatures come from src/profile-schema.mjs sealSnapshot; the Python
+        # service must accept exactly the same canonical bytes.
+        snapshot={"snapshotVersion":2,"kind":"aerion-public","generatedAt":"2026-12-12T00:00:00.000Z",
+                  "taxonomyVersion":"2026.12.1","aggregates":{"flights":1,"airports":2,"airlines":1,"aircraft":1,"km":100},
+                  "airlines":[["MU",1]],"aircraft":[["B789",1]],"revokedAt":None,
+                  "signature":"62a6cc5e0ea6c9e837246f3cbc1b7f04ec4d6d91e44b1d5530803bb6a53ceb7e"}
+        self.assertEqual(self.ws.profile_state(),{"published":False})
+        with self.assertRaises(DomainError):self.ws.profile_snapshot()
+        with self.assertRaises(DomainError):self.ws.publish_profile(dict(snapshot,flights=[]))
+        with self.assertRaises(DomainError):self.ws.publish_profile(dict(snapshot,signature="short"))
+        tampered=dict(snapshot,aggregates=dict(snapshot["aggregates"],flights=2))
+        with self.assertRaises(DomainError):self.ws.publish_profile(tampered)
+        published=self.ws.publish_profile(snapshot)
+        self.assertEqual(published["signature"],snapshot["signature"])
+        self.assertTrue(self.ws.profile_state()["published"])
+        self.assertEqual(self.ws.profile_snapshot(),snapshot)
+        revoked=dict(snapshot,revokedAt="2026-12-13T00:00:00.000Z",
+                     signature="6074b5b6617dfd02b396e88140dc76c29f713b40073debdd7274b19c41f0057d")
+        self.ws.publish_profile(revoked)
+        self.assertEqual(self.ws.profile_state()["revokedAt"],"2026-12-13T00:00:00.000Z")
+        self.assertEqual(self.ws.profile_snapshot()["revokedAt"],"2026-12-13T00:00:00.000Z")
 
     def test_future_database_version_is_typed_error(self):
         path=Path(self.temp.name)/"future.db"

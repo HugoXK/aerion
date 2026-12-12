@@ -24,7 +24,12 @@ try{
  await page.reload();await page.waitForFunction(w=>Math.abs(Number(document.querySelector('#map').getAttribute('viewBox').split(' ')[2])-w)<0.5,zoomWidth);
  await page.locator('#atlas-layers input[value=flown]').uncheck();await page.waitForFunction(()=>document.querySelectorAll('#map .route-hit').length===0);assert.match(await page.locator('#atlas-rows').innerText(),/没有航线/);await page.locator('#atlas-layers input[value=flown]').check();await page.waitForFunction(()=>document.querySelectorAll('#map .route-hit').length===1);
  await page.goto(url+'#/ledger');await page.waitForSelector('#flights .record');
- await page.getByRole('button',{name:'编辑',exact:true}).click();await form.locator('[name=aircraft]').fill('A359');await form.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(()=>document.querySelector('#flights .record')?.textContent.includes('A359'));assert.match(await page.locator('#flights .record').innerText(),/A359/);
+ await page.getByRole('button',{name:'编辑',exact:true}).click();await form.locator('[name=aircraft]').fill('A359');await form.locator('[name=aircraftPlanned]').fill('B789');
+ await page.locator('#equipment-note').getByText(/设备更换/).waitFor();assert.match(await page.locator('#equipment-note').innerText(),/计划 B789，实际 A359/);
+ await form.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(()=>document.querySelector('#flights .record')?.textContent.includes('A359'));assert.match(await page.locator('#flights .record').innerText(),/计划 B789 → 实际 A359/);
+ await page.goto(url+'#/collections');await page.locator('#catalogue-search').fill('A359');await page.waitForFunction(()=>document.querySelector('#catalogue-results .entity-card')?.textContent.includes('飞行经历'));
+ const flown=await page.locator('#catalogue-results .entity-card').first().innerText();assert.match(flown,/1 次飞行经历/);assert.match(flown,/已体验/);assert.doesNotMatch(flown,/尚未体验/);
+ await page.goto(url+'#/ledger');await page.waitForSelector('#flights .record');
  for(const [k,v] of Object.entries({date:'2030-01-01',from:'PVG',to:'HND',airline:'NH',aircraft:'B789',number:'NH1',status:'scheduled'}))await (k==='status'?form.locator('[name='+k+']').selectOption(v):form.locator('[name='+k+']').fill(v));
  await form.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===2);assert.equal(await page.locator('#flights .status-scheduled').innerText(),'计划');
  page.once('dialog',d=>d.accept());await page.locator('#flights .record:has(.status-scheduled)').getByRole('button',{name:'删除'}).click();await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===1);

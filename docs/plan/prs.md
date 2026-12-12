@@ -179,3 +179,12 @@ Every PR must pass:
 - Creating the remote issues: an operator action via `scripts/plan/file-issues.mjs`.
 - Proactive monitoring, local model gateway, ADS-B bulk, 3D globe: v1.1+.
 - Any change to `.github/workflows/` beyond adding jobs inside the existing file, and only with maintainer approval.
+
+## 6. Product reset R0
+
+After PR-12, a review found several integrity gaps that did not justify a rewrite. R0 (`fix/product-integrity`) is a single deep-polish PR with no new data source and no new dependency.
+
+- **Scope:** one shared definition of confirmed flight, airline experience and equipment change; catalogue reads real fields and separates confirmed from pending; ledger keeps planned/actual aircraft and does not silently infer status; research targets are stored and matched against committed BTS observations; review is evidence-gated by confirmed status, date, airport, aircraft and airline; public profile gains a real local publish/revoke endpoint; navigation collapses to five primary destinations plus four utilities.
+- **Non-goals:** new live tracking, paid data, LLM inference, schema version bump, or a visual redesign.
+- **Evidence:** `npm test` 132/132, `npm run test:service` 22/22, both browser journeys, `test:design`, `data:check`, `observations:verify/check`, `entities:verify/check`, `schema:check`, `taxonomy:check`, `tokens:check` and `build`.
+- **Rollback:** revert the merge commit; the database schema adds only an unused-on-revert `profile` table, and no committed data pack changes.

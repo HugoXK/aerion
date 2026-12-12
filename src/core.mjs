@@ -116,6 +116,23 @@ export const catalogue = (f, k) => {
 // Only explicit planned or cancelled legs are excluded. Diverted still flew;
 // unknown is kept so v1 imports without a status remain visible.
 export const isFlown = f => f.status !== 'scheduled' && f.status !== 'cancelled';
+// A confirmed leg is one the ledger can prove was operated. Unknown stays
+// visible everywhere but is never presented as a completed experience.
+export const isConfirmed = f => f.status === 'flown' || f.status === 'diverted';
+// The airline actually experienced is the marketing brand plus the operator.
+export const airlineCodesOf = f => [...new Set([f.marketingCarrier, f.operatingCarrier].filter(Boolean))];
+// The aircraft experienced is the one that actually flew; a planned type alone
+// is a booking intention, not an experience.
+export const aircraftOf = f => f.aircraftActual || '';
+export const equipmentChanged = f =>
+  Boolean(f.aircraftPlanned && f.aircraftActual && f.aircraftPlanned !== f.aircraftActual);
+// One shared matcher so the catalogue, the map and the detail page can never
+// disagree about whether a leg belongs to an entity.
+export function matchesEntity(f, kind, code) {
+  if (kind === 'airport') return f.from === code || f.to === code;
+  if (kind === 'aircraft') return f.aircraftActual === code;
+  return airlineCodesOf(f).includes(code);
+}
 export const categories = ['airports', 'airlines', 'aircraft', 'flights', 'airport'];
 export function mission(input) {
   return normalizeMission(input, input?.airports);

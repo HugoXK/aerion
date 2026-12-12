@@ -1,6 +1,6 @@
 // Deterministic collection insights. Every result names its taxonomy version
 // and denominator; nothing here calls a network or an LLM.
-import { distance, catalogue, isFlown } from './core.mjs';
+import { distance, catalogue, isFlown, airlineCodesOf } from './core.mjs';
 import {
   TAXONOMY_VERSION,
   TAXONOMY_SCOPE,
@@ -19,7 +19,7 @@ export { types, carriers, TAXONOMY_VERSION, TAXONOMY_SCOPE, TAXONOMY_EXCLUSIONS 
 
 const flownRows = f => f.filter(isFlown);
 const flownVariantCodes = rows => new Set(rows.map(row => row.aircraftActual).filter(Boolean));
-const flownAirlineCodes = rows => new Set(rows.map(row => row.marketingCarrier).filter(Boolean));
+const flownAirlineCodes = rows => new Set(rows.flatMap(airlineCodesOf));
 const pct = (count, denominator) => (denominator ? Math.round((count / denominator) * 1000) / 10 : 0);
 
 // Aircraft variants: `excluded` never counts as `missing`; unknown flown codes

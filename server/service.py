@@ -254,6 +254,38 @@ def _parse_passenger(passenger):
         raise DomainError("passenger must be true or false", 400)
     return bool(passenger)
 
+def _normalise_observation_filters(carrier="", origin="", destination="", variant="", service_class=""):
+    filters = {
+        "carrier": _yes(carrier), "origin": _yes(origin), "destination": _yes(destination),
+        "variant": _yes(variant), "class": _yes(service_class),
+    }
+    if filters["carrier"] and not _CARRIER_PATTERN.match(filters["carrier"]):
+        raise DomainError("carrier must be a 2-3 character code", 400)
+    for name in ("origin", "destination"):
+        if filters[name] and not _AIRPORT_PATTERN.match(filters[name]):
+            raise DomainError(f"{name} must be a three-character airport code", 400)
+    if filters["variant"] and filters["variant"] != "UNKNOWN" and not _VARIANT_PATTERN.match(filters["variant"]):
+        raise DomainError("variant must be an ICAO designator or UNKNOWN", 400)
+    if filters["class"] and filters["class"] not in _SERVICE_CLASSES:
+        raise DomainError("class must be a reported BTS service class", 400)
+    return filters
+
+def _observation_matches(raw, filters):
+    carrier_code, from_code, from_country, to_code, to_country, type_code, config, klass, dep_sched, dep_perf, seats, pax, miles, variant_id = raw
+    if filters["carrier"] and carrier_code != filters["carrier"]:
+        return False
+    if filters["origin"] and from_code != filters["origin"]:
+        return False
+    if filters["destination"] and to_code != filters["destination"]:
+        return False
+    if filters["class"] and klass != filters["class"]:
+        return False
+    if filters["variant"] == "UNKNOWN" and variant_id:
+        return False
+    if filters["variant"] and filters["variant"] != "UNKNOWN" and variant_id != filters["variant"]:
+        return False
+    return True
+
 def _observation_selection(month, carrier="", origin="", destination="", variant="", service_class=""):
     """Validate the filter set once and return every matching row with its
     eligibility verdict. Row caps belong to the caller, not to selection."""
@@ -263,33 +295,12 @@ def _observation_selection(month, carrier="", origin="", destination="", variant
     if entry is None:
         raise DomainError("Observation month is not covered", 404)
     part = _observation_part(entry, index.get("columns") or [])
-    carrier, origin, destination = _yes(carrier), _yes(origin), _yes(destination)
-    variant, service_class = _yes(variant), _yes(service_class)
-    if carrier and not _CARRIER_PATTERN.match(carrier):
-        raise DomainError("carrier must be a 2-3 character code", 400)
-    for name, value in (("origin", origin), ("destination", destination)):
-        if value and not _AIRPORT_PATTERN.match(value):
-            raise DomainError(f"{name} must be a three-character airport code", 400)
-    if variant and variant != "UNKNOWN" and not _VARIANT_PATTERN.match(variant):
-        raise DomainError("variant must be an ICAO designator or UNKNOWN", 400)
-    if service_class and service_class not in _SERVICE_CLASSES:
-        raise DomainError("class must be a reported BTS service class", 400)
+    filters = _normalise_observation_filters(carrier, origin, destination, variant, service_class)
     selected = []
     for raw in part["rows"]:
-        carrier_code, from_code, from_country, to_code, to_country, type_code, config, klass, dep_sched, dep_perf, seats, pax, miles, variant_id = raw
-        if carrier and carrier_code != carrier:
+        if not _observation_matches(raw, filters):
             continue
-        if origin and from_code != origin:
-            continue
-        if destination and to_code != destination:
-            continue
-        if service_class and klass != service_class:
-            continue
-        if variant == "UNKNOWN" and variant_id:
-            continue
-        if variant and variant != "UNKNOWN" and variant_id != variant:
-            continue
-        selected.append((raw, eligibility(klass, seats)))
+        selected.append((raw, eligibility(raw[7], raw[10])))
     return wanted, index, entry, part, selected
 
 def build_observations(month, carrier="", origin="", destination="", variant="", service_class="", limit=200, passenger=False):
@@ -548,6 +559,107 @@ def build_observation_metrics(month, carrier="", origin="", destination="", vari
         "truncatedGroups": len(buckets) > len(groups),
         "limit": limit,
     }
+
+_OBSERVATION_COVERAGE_CACHE = OrderedDict()
+_OBSERVATION_COVERAGE_LIMIT = 32
+_OBSERVATION_COVERAGE_LOCK = threading.Lock()
+
+def build_observation_coverage(carrier="", origin="", destination="", variant="", service_class="", passenger=False):
+    """Cross-month coverage for one filter set.
+
+    The observation query is month-bound by design. This index answers the
+    complementary question: in which pinned months does this carrier, route,
+    aircraft or class actually appear, and which months are explicit gaps? A
+    missing month means the pack has no matching row, not that the route did not
+    operate.
+    """
+    filters = _normalise_observation_filters(carrier, origin, destination, variant, service_class)
+    passenger = _parse_passenger(passenger)
+    index = _observation_index()
+    try:
+        stamp = (OBSERVATION_INDEX.stat().st_mtime_ns, OBSERVATION_INDEX.stat().st_size)
+    except OSError as error:
+        raise DomainError("Observation pack is not readable", 503) from error
+    key = (stamp, tuple(filters.values()), passenger)
+    with _OBSERVATION_COVERAGE_LOCK:
+        cached = _OBSERVATION_COVERAGE_CACHE.get(key)
+        if cached:
+            _OBSERVATION_COVERAGE_CACHE.move_to_end(key)
+            return cached
+    months = []
+    total_excluded = 0
+    for entry in index.get("months", []):
+        part = _observation_part(entry, index.get("columns") or [])
+        candidates = 0
+        observations = 0
+        eligible = 0
+        excluded = 0
+        departures = seats = passengers = 0
+        for raw in part["rows"]:
+            if not _observation_matches(raw, filters):
+                continue
+            candidates += 1
+            verdict = eligibility(raw[7], raw[10])
+            if verdict["verdict"] == "eligible":
+                eligible += 1
+            if passenger and verdict["verdict"] != "eligible":
+                excluded += 1
+                continue
+            observations += 1
+            departures += raw[9]
+            seats += raw[10]
+            passengers += raw[11]
+        if not candidates:
+            continue
+        total_excluded += excluded
+        months.append({
+            "month": entry["month"],
+            "candidates": candidates,
+            "observations": observations,
+            "eligible": eligible,
+            "excluded": excluded,
+            "departuresPerformed": departures,
+            "seats": seats,
+            "passengers": passengers,
+            "loadFactor": _ratio(passengers, seats),
+        })
+    covered = [item["month"] for item in months]
+    all_months = [item["month"] for item in index.get("months", [])]
+    manifest = _observation_manifest()
+    result = {
+        "dataset": {
+            "id": index.get("datasetId"),
+            "version": index.get("version"),
+            "semantics": index.get("semantics"),
+            "contentSha256": manifest.get("contentSha256"),
+            "source": index.get("source"),
+        },
+        "filters": {
+            "carrier": filters["carrier"] or None,
+            "origin": filters["origin"] or None,
+            "destination": filters["destination"] or None,
+            "variant": filters["variant"] or None,
+            "class": filters["class"] or None,
+            "passenger": passenger,
+        },
+        "months": months,
+        "coveredMonths": covered,
+        "missingMonths": [month for month in all_months if month not in covered],
+        "totalMonths": len(all_months),
+        "earliestMonth": covered[0] if covered else None,
+        "latestMonth": covered[-1] if covered else None,
+        "passengerFilter": {"enabled": passenger, "excluded": total_excluded},
+        "notes": [
+            "A missing month means the pinned pack has no matching row, not that the route did not operate.",
+            "Coverage does not imply a current schedule or bookable service.",
+        ],
+    }
+    with _OBSERVATION_COVERAGE_LOCK:
+        _OBSERVATION_COVERAGE_CACHE[key] = result
+        _OBSERVATION_COVERAGE_CACHE.move_to_end(key)
+        while len(_OBSERVATION_COVERAGE_CACHE) > _OBSERVATION_COVERAGE_LIMIT:
+            _OBSERVATION_COVERAGE_CACHE.popitem(last=False)
+    return result
 
 EVIDENCE_MONTHS = 6
 
@@ -1272,6 +1384,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                 if path=="/api/observations/months" and self.command=="GET":
                     if not observations_available():raise DomainError("Observation pack not built",404)
                     return self.send(200,build_observations_months())
+                if path=="/api/observations/coverage" and self.command=="GET":
+                    if not observations_available():raise DomainError("Observation pack not built",404)
+                    pick=lambda name: query.get(name,[""])[0]
+                    return self.send(200,build_observation_coverage(
+                        carrier=pick("carrier"), origin=pick("origin"),
+                        destination=pick("destination"), variant=pick("variant"),
+                        service_class=pick("class"), passenger=pick("passenger")))
                 if path=="/api/observations/metrics" and self.command=="GET":
                     if not observations_available():raise DomainError("Observation pack not built",404)
                     pick=lambda name: query.get(name,[""])[0]

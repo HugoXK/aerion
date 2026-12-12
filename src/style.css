@@ -10,6 +10,8 @@ svg#map:focus-visible{outline:var(--focus-width) solid var(--color-focus);outlin
 .route.selected{stroke:var(--map-route-selected);stroke-width:3;stroke-opacity:1}
 .route-hit{fill:none;stroke:transparent;stroke-width:14;vector-effect:non-scaling-stroke;cursor:pointer;pointer-events:stroke}
 .route-hit:focus{stroke:var(--color-focus-strong);stroke-opacity:.35}
+.observed-route{fill:none;stroke:var(--map-route);stroke-width:1.3;stroke-opacity:.46;stroke-dasharray:3 4;vector-effect:non-scaling-stroke;pointer-events:none}
+.observed-route:hover{stroke-opacity:.6}
 .airport-cluster{fill:var(--map-airport);stroke:var(--map-airport-stroke);stroke-width:1.4;cursor:pointer}
 .airport-cluster-label{fill:var(--map-cluster-label);font:700 8px/1 var(--font-mono);text-anchor:middle;pointer-events:none}
 .layers{border:1px solid var(--color-line);border-radius:var(--radius-lg);padding:10px 12px;margin:10px 0;display:flex;gap:14px;flex-wrap:wrap}

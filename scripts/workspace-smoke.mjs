@@ -49,6 +49,13 @@ try{
  assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/可用座英里/);
  assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/机场/);
  assert.ok(await page.locator('#entity-detail .observed-block').first().locator('table').count()>=2);
+ await page.goto('http://127.0.0.1:4198/#/atlas');
+ await page.locator('#atlas-observed-toggle').check();
+ await page.locator('#atlas-observed-summary').getByText(/条观测行/).waitFor({timeout:20000});
+ assert.match(await page.locator('#atlas-observed-summary').innerText(),/双向合并/);
+ assert.ok(await page.locator('#atlas-observed-table tbody tr').count()>0);
+ assert.ok(await page.locator('#map .observed-route').count()>0);
+ assert.match(await page.locator('#atlas-observed-caption').innerText(),/双向合并/);
  await page.goto('http://127.0.0.1:4198/#/research');
  const form=page.locator('#research-form');
  await form.locator('[name=title]').fill('我的宽体机探索');

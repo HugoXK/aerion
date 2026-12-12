@@ -14,17 +14,17 @@
   <a href="https://github.com/HugoXK/aerion/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/HugoXK/aerion/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A518-339933?logo=node.js&logoColor=white">
   <img alt="Python" src="https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?logo=python&logoColor=white">
-  <img alt="Status" src="https://img.shields.io/badge/status-v1.0%20foundation-2f6f5e">
+  <img alt="Status" src="https://img.shields.io/badge/status-v1.1%20beta-2f6f5e">
 </p>
 
 <p align="center">English | <a href="README.zh.md">中文</a></p>
 
 ---
 
-> **Status:** v1.0 foundation on `main` (PR-01…PR-12 merged, CI green at the tip).
-> The flight ledger, atlas, catalogue, persistent research workspace, signed public profile, open-data coverage matrix and the BTS T-100 observed-segment pack are implemented.
-> Live schedules, fares, current operating aircraft and a hosted account system are **not** included; PR-13…PR-17 are in progress.
-> This is not a v1.0 release.
+> **Status:** `v1.1.0-beta.1` on `main` (tagged release; PR-13…PR-37 merged, CI green at the tip).
+> The flight journal, atlas, catalogue, persistent research workspace, pinned observed intelligence, coverage console, signed public profile and experience shell are implemented.
+> Live schedules, fares, current operating aircraft, a hosted account system and a model-backed agent are **not** included.
+> This is a beta, not a stable v1.1 release; the open gates and known limitations are in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/plan/release-report.md`](docs/plan/release-report.md).
 
 Aerion is a local-first logbook for people who collect airports the way others collect stamps. Every flight you record joins a map, a collection and a research queue; every airport you have not reached yet gets a place to become a plan.
 
@@ -96,19 +96,22 @@ The loop is deliberately closed: a post-flight review is refused until an actual
 
 ## Feature status
 
-| Surface | Available in v0.9 | Boundary |
+| Surface | Available in v1.1 beta | Boundary |
 | --- | --- | --- |
-| Flight archive | Validated CRUD, search, pagination, CSV import/export, JSON backup/restore | No automatic airline or booking import |
-| Atlas and passport | Estimated great-circle routes, filters, annual metrics | Not an actual flown track or navigation data |
-| Collection | Searchable airports, airlines and aircraft with family grouping and personal history | Airline and aircraft labels cover a curated subset |
-| Research | SQLite queue, deterministic worker, lease recovery, candidates, evidence, selection, review | Does not verify live schedules, fares or operated aircraft |
-| Public profile | Aggregate allowlist, standalone widget | Publication is a manual, reviewed step |
-| Reliability | Revision checks, snapshots, browser write lock, workspace backup/restore | Local single-user service; no hosted accounts |
+| Flight journal | Validated CRUD, status semantics, year-grouped journey timeline, search, pagination, CSV import/export, JSON backup/restore | No automatic airline or booking import |
+| Atlas and passport | Estimated great-circle routes, personal layers, filters, annual metrics, a separate observed-network overlay | Not an actual flown track or navigation data |
+| Collection and catalogue | 30 included variants, 26 included airlines and 16 families; four states, gaps, exclusions and an observed archive per entity | Curated taxonomy, not a global registry |
+| Observed intelligence | 12 pinned T-100 months, passenger eligibility, typed domain and aircraft/airline/airport reports, explicit temporal verdicts | Historical reports, U.S.-touching, not a schedule, fare or booking |
+| Research | SQLite queue, deterministic bounded executor, adaptive evidence window, typed `AgentResult` v1, evidence-gated review | Does not verify live schedules, fares or operated aircraft |
+| Coverage console | Summary metrics, per-capability meters, uncovered-capability list and dataset ledger over the coverage matrix | Declared coverage is not data completeness |
+| Public profile | Contract version 3 allow-list, collection coverage, SHA-256 signature, revocation and a standalone widget | Publication is a manual, reviewed step |
+| Experience and access | Persistent source/time band, locale-safe formatting, nine-page a11y gate, light and dark themes | Interface copy is zh-CN only |
+| Reliability | Revision checks, snapshots, browser write lock, workspace backup/restore, container and restore drill | Local single-user service; no hosted accounts |
 | Agent | Deterministic rule-based worker | No LLM, durable scheduler or external actions yet (#3) |
 
 ## Quick start
 
-Requires **Node 18+** (22 recommended), **Python 3.11+** and npm. From a checkout of `codex/v0.9-foundation` (PR #5), or of `main` after the PR merges:
+Requires **Node 18+** (22 recommended), **Python 3.11+** and npm. From a checkout of `main`:
 
 ```sh
 npm ci
@@ -221,9 +224,10 @@ The public widget can be deployed separately from the private workspace. Publish
 | Stage | Goal | Tracker |
 | --- | --- | --- |
 | v0.9 | Local-first foundation: ledger, atlas, catalogue, research, profile | [PR #5](https://github.com/HugoXK/aerion/pull/5) |
-| v0.10 | Versioned airline and aircraft catalogues with provenance and aliases | [#2](https://github.com/HugoXK/aerion/issues/2) |
-| v0.11 | Durable scheduler and bounded local inference | [#3](https://github.com/HugoXK/aerion/issues/3) |
-| v1.0 | Security, accessibility, durability and production review | [#4](https://github.com/HugoXK/aerion/issues/4) |
+| v1.0 | Untagged foundation: contracts, data registry, observed pack, AgentResult, container and bench (PR-01…PR-17) | — |
+| **v1.1 beta** | **`v1.1.0-beta.1`**: observed intelligence, coverage console, public profile v2, experience shell | [Release notes](CHANGELOG.md) |
+| v1.1 stable | Open: two-reviewer evidence admission and production review | [#4](https://github.com/HugoXK/aerion/issues/4) |
+| Next | Full catalogues; durable scheduler and bounded local inference | [#2](https://github.com/HugoXK/aerion/issues/2), [#3](https://github.com/HugoXK/aerion/issues/3) |
 
 The roadmap is a sequence of gates, not a promise of dates. A stage ships only when its acceptance criteria and verification record are complete.
 

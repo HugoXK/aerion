@@ -18,6 +18,7 @@ FROM python:3.12.8-slim-bookworm AS runtime
 LABEL org.opencontainers.image.title="Aerion" \
       org.opencontainers.image.description="Local-first aviation experience intelligence" \
       org.opencontainers.image.authors="HugoXK" \
+      org.opencontainers.image.version="1.1.0-beta.1" \
       org.opencontainers.image.source="https://github.com/HugoXK/aerion"
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

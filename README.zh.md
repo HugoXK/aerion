@@ -14,17 +14,17 @@
   <a href="https://github.com/HugoXK/aerion/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/HugoXK/aerion/actions/workflows/ci.yml/badge.svg?branch=main"></a>
   <img alt="Node" src="https://img.shields.io/badge/node-%E2%89%A518-339933?logo=node.js&logoColor=white">
   <img alt="Python" src="https://img.shields.io/badge/python-%E2%89%A53.11-3776AB?logo=python&logoColor=white">
-  <img alt="Status" src="https://img.shields.io/badge/status-v1.0%20foundation-2f6f5e">
+  <img alt="Status" src="https://img.shields.io/badge/status-v1.1%20beta-2f6f5e">
 </p>
 
 <p align="center"><a href="README.md">English</a> | 中文</p>
 
 ---
 
-> **状态：** v1.0 基础版本已在 `main`（PR-01…PR-12 已合入，最新 CI 为绿色）。
-> 飞行记录、地图册、收藏、持久化研究工作台、签名公开档案、开放数据覆盖矩阵和 BTS T-100 观测航段数据集已经实现。
-> 实时班表、票价、当前实际执飞机型和托管账号体系**尚未包含**；PR-13…PR-17 正在进行。
-> 这不是 v1.0 正式发布。
+> **状态：** `v1.1.0-beta.1` 已在 `main` 发布（PR-13…PR-37 已合入，最新 CI 为绿色）。
+> 飞行日志、地图册、收藏、持久化研究工作区、固定观测数据智能、覆盖台、签名公开档案与体验外壳均已实现。
+> 实时班表、票价、当前实际执飞机型、托管账号体系和模型驱动的智能体**尚未包含**。
+> 这是 beta，不是 v1.1 稳定版；未通过的发布门槛与已知限制见 [`CHANGELOG.md`](CHANGELOG.md) 和 [`docs/plan/release-report.md`](docs/plan/release-report.md)。
 
 Aerion 是写给航空爱好者的本地优先飞行日志。别人收藏邮票，我们收藏机场。每记录一段航程，它就加入地图、收藏夹和研究队列；每一个还没抵达的机场，也因此有了成为计划的位置。
 
@@ -96,19 +96,22 @@ Aerion 是写给航空爱好者的本地优先飞行日志。别人收藏邮票�
 
 ## 功能状态
 
-| 模块 | v0.9 已具备 | 边界 |
+| 模块 | v1.1 beta 已具备 | 边界 |
 | --- | --- | --- |
-| 飞行档案 | 校验后的增删改查、搜索、分页、CSV 导入导出、JSON 备份恢复 | 不自动导入航司订单 |
-| 地图册与护照 | 估算的大圆航线、筛选、年度统计 | 不是实际航迹或导航数据 |
-| 收藏 | 机场、航司、机型搜索，系列分组与个人历史 | 航司/机型标签只覆盖精选子集 |
-| 研究 | SQLite 队列、确定性 worker、租约恢复、候选、证据、选择、复盘 | 不校验实时班表、票价或实际执飞 |
-| 公开档案 | 聚合白名单、独立 widget | 发布是人工审核步骤 |
-| 可靠性 | 版本校验、快照、浏览器写锁、工作区备份恢复 | 本地单用户服务，无托管账号 |
+| 飞行日志 | 校验后的增删改查、状态语义、按年份分组的旅程时间线、搜索、分页、CSV 导入导出、JSON 备份恢复 | 不自动导入航司订单 |
+| 地图册与护照 | 估算的大圆航线、个人图层、筛选、年度统计，以及独立的观测网络叠加层 | 不是实际航迹或导航数据 |
+| 收藏与目录 | 30 个计入分母的机型、26 家航司、16 个系列；四态、缺口、排除原因与每个实体的观测档案 | 精选分类目录，不声称全球完整 |
+| 观测智能 | 12 个固定 T-100 月份、客运资格、类型化领域查询与机型/航司/机场报告、显式时间判定 | 历史报告，覆盖美国端点，不是班表、票价或订座 |
+| 研究 | SQLite 队列、确定性有界执行器、自适应证据窗口、类型化 `AgentResult` v1、证据门槛复盘 | 不校验实时班表、票价或实际执飞 |
+| 覆盖台 | 摘要指标、按能力计量条、无覆盖能力清单与数据集账本 | 声明覆盖率不是数据完整度 |
+| 公开档案 | 契约版本 3 白名单、收藏覆盖、SHA-256 签名、撤销与独立 widget | 发布是人工审核步骤 |
+| 体验与无障碍 | 持久化来源/时间上下文栏、显式 locale 格式化、九页无障碍门禁、明暗主题 | 界面文案仍只有 zh-CN |
+| 可靠性 | 版本校验、快照、浏览器写锁、工作区备份恢复、容器与恢复演练 | 本地单用户服务，无托管账号 |
 | 智能体 | 确定性规则 worker | 尚无 LLM、持久调度器或外部动作（#3） |
 
 ## 快速开始
 
-需要 **Node 18+**（推荐 22）、**Python 3.11+** 和 npm。请从 `codex/v0.9-foundation` 分支（PR #5）检出，或在 PR 合并后从 `main` 检出：
+需要 **Node 18+**（推荐 22）、**Python 3.11+** 和 npm。请从 `main` 检出：
 
 ```sh
 npm ci
@@ -221,9 +224,10 @@ Aerion 是**单用户 localhost 服务**。不要把 API 暴露在公网地址�
 | 阶段 | 目标 | 跟踪 |
 | --- | --- | --- |
 | v0.9 | 本地优先基础：记录、地图册、收藏、研究、公开档案 | [PR #5](https://github.com/HugoXK/aerion/pull/5) |
-| v0.10 | 带来源与别名的航司/机型目录 | [#2](https://github.com/HugoXK/aerion/issues/2) |
-| v0.11 | 持久调度器与有边界的本地推理 | [#3](https://github.com/HugoXK/aerion/issues/3) |
-| v1.0 | 安全、无障碍、持久性与生产评审 | [#4](https://github.com/HugoXK/aerion/issues/4) |
+| v1.0 | 未打标签的基础版本：契约、数据注册表、观测包、AgentResult、容器与评测（PR-01…PR-17） | — |
+| **v1.1 beta** | **`v1.1.0-beta.1`**：观测智能、覆盖台、公开档案 v2、体验外壳 | [发布说明](CHANGELOG.md) |
+| v1.1 稳定版 | 未完成：双人证据准入与生产评审 | [#4](https://github.com/HugoXK/aerion/issues/4) |
+| 后续 | 完整目录；持久调度器与有界本地推理 | [#2](https://github.com/HugoXK/aerion/issues/2)、[#3](https://github.com/HugoXK/aerion/issues/3) |
 
 路线图是一组门槛，不是日期承诺。每个阶段只有在验收标准和验证记录都完成后才算发布。
 

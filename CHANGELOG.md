@@ -1,0 +1,99 @@
+# Changelog
+
+All notable changes to Aerion are recorded here. The project is a local-first,
+single-user product; a version number is a statement about verified behaviour,
+not a promise of hosted availability.
+
+## [1.1.0-beta.1] — 2026-12-12
+
+The first tagged beta. It completes the untagged v1.0 foundation work and the
+v1.1 experience-intelligence programme. There was no earlier public release, so
+this entry covers the whole product.
+
+### Added
+
+- **Observed intelligence.** The BTS T-100 International Segment pack is pinned
+  for 12 months (`2025-10` … `2026-09`, 110,494 rows) with per-month SHA-256
+  manifests. Passenger eligibility is explicit (`eligible` / `needs_verification`
+  / `ineligible`); cargo and zero-seat rows can never support a passenger claim.
+- **Typed domain queries.** `GET /api/domain` answers airport, airline and
+  aircraft questions for one month with candidates, eligible rows, a 12-month
+  series and counterpart groups. Unmapped codes keep their observed rows.
+- **Intelligence reports.** Aircraft (ASM, passenger miles, stage length,
+  operator and route exposure, family comparison), airline (capacity, fleet mix,
+  routes) and airport (both directions counted once, carriers, destinations and
+  type mix) reports, each with a named denominator.
+- **Observed atlas overlay.** Reported routes for one month, directions merged,
+  drawn as a great-circle schematic and kept separate from personal layers.
+- **Temporal verdicts.** `current` / `recent` / `historical` / `unknown` are
+  relative to an explicit reference month, defaulting to the newest pinned month.
+  Source retrieval lag and observation age are reported separately.
+- **Adaptive research.** A bounded evidence window checks the six newest months
+  first and widens once to the whole pack only when no target evidence exists;
+  attempts and a typed stop reason are recorded.
+- **Agent evaluation.** Eight frozen briefs score the trajectory (adaptive
+  contract, unknown preservation, claim grounding, budget discipline and
+  determinism). A `fabricator` baseline must lose on unknown preservation and
+  grounding, so the metric is falsifiable.
+- **Design language.** `design/language.json` and `docs/DESIGN.md` define
+  principles, personal states, reported semantics, typography and scales; the
+  gallery renders them and the tests resolve every reference to a real token.
+- **Experience shell.** One persistent context band names `本地服务` or
+  `静态档案`, the latest observed month with its temporal verdict, source lag and
+  refresh time. `unknown` is its own dotted state, not an empty label.
+- **Logbook journey.** The ledger is grouped by year as a timeline with a live
+  summary and a detail panel; missing fields read `未记录` or `未知`.
+- **Coverage console.** Summary metrics, per-capability meters, the list of
+  capabilities with no covered region, and a dataset ledger over the coverage
+  matrix. The ratio is labelled as declared coverage, not data completeness.
+- **Public profile v2.** Snapshot contract version 3 adds taxonomy-scoped
+  coverage for airlines, aircraft variants and manufacturer families. The
+  workspace preview and the standalone widget render one `snapshotView` with
+  coverage meters, privacy notes, a generation time and a short signature.
+
+### Changed
+
+- Public profile snapshots move from contract version 2 to 3. This is a breaking
+  change: a snapshot published by an older build is refused as an unsupported
+  version and must be republished once after upgrading.
+- The accessibility matrix grows to nine pages and the visual baseline to 56
+  snapshots, covering the profile page at four viewports in both themes.
+- User-facing numbers, percentages and timestamps pass through
+  `src/i18n.mjs` with an explicit locale instead of reading the host default.
+- Documentation now separates feature status from design contracts and records
+  each release's evidence and known limitations.
+
+### Fixed
+
+- Product integrity: public export, evidence semantics and claim ranges were
+  re-derived from raw observation rows rather than from planner output.
+- `AgentResult` v1 is the only rendering contract; the legacy `steps[]` path no
+  longer drives any view.
+- Local API hardening: host and origin checks, CSP, body limits, path-traversal
+  guards, SSRF and DNS-rebinding checks, redirect revalidation and rate limiting.
+- CI gold cases are frozen from the pinned pack, so a planner bug cannot become
+  a gold label.
+
+### Security
+
+- Bearer-token authentication, loopback-only defaults, strict public-snapshot
+  allow-list with a SHA-256 content signature and revocation, no telemetry and
+  no paid API. `npm audit --omit=dev`, `secrets:check` and the container log scan
+  run in CI.
+
+### Known limitations
+
+- Not a live flight tracker. The product has no schedules, fares, seat
+  availability, current operating aircraft or bookings.
+- The observed pack is U.S.-touching T-100 data. Foreign-to-foreign routes remain
+  explicitly `unknown`; the pack cannot speak for them.
+- No hosted accounts, multi-tenancy or public deployment is claimed. The service
+  is single-user and loopback-only.
+- No LLM-backed agent. The shipped executor is deterministic and rule-based.
+- Human evidence precision and inter-annotator agreement for AviationBench still
+  need two independent reviewers; that admission gate is open and is not
+  represented as passed.
+- The widget UI is zh-CN only. Formatting is locale-safe, but there is no locale
+  switch.
+
+[1.1.0-beta.1]: https://github.com/HugoXK/aerion/releases/tag/v1.1.0-beta.1

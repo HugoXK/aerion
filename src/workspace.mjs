@@ -385,6 +385,51 @@ async function loadAircraftIntelligence(code,root,epoch){
   root.replaceChildren(node('h3','机型情报 · 观测与家族'),node('p','机型情报暂不可用：'+error.message,'muted'));
  }
 }
+async function loadAirlineIntelligence(code,root,epoch){
+ root.append(node('h3','航司情报 · 网络与机型'),node('p','正在读取航司观测…','muted'));
+ try{
+  const data=await api('intelligence/airline?code='+encodeURIComponent(code));
+  if(epoch!==detailEpoch)return;
+  root.replaceChildren(node('h3','航司情报 · 网络与机型'));
+  const summary=data.summary;
+  if(!summary.observations){
+   root.append(node('p',data.month+' 没有该承运人的匹配观测行。缺失月份只是数据集缺口，不代表没有运营。','muted'));
+   return;
+  }
+  const metrics=node('div',undefined,'metrics');
+  for(const [label,value] of [['可用座英里',compactNumber(summary.availableSeatMiles)],['旅客英里',compactNumber(summary.passengerMiles)],['平均航段',numberText(Math.round(summary.averageStageMiles))+' mi'],['机场',numberText(data.airports.total)],['机型',numberText(data.types.total)]]){
+   const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',value));metrics.append(d);
+  }
+  root.append(metrics);
+  const identity=data.identity,identityText=identity?({resolved:'身份已匹配 '+identity.canonicalId,ambiguous:'身份存在多个候选',unmapped:'身份未匹配（unmapped）'}[identity.status]||identity.status):'身份未查询';
+  root.append(node('p',data.month+' · '+identityText+' · 覆盖 '+data.coveredMonths.length+' / '+data.totalMonths+' 个观测月。承运人代码为 BTS 报告代码，观测值不是当前航线网络、班表或票价。','muted'));
+  const tables=node('div',undefined,'two');
+  const typeTable=node('table'),typeCaption=node('caption','机型 · 按执行班次排序');
+  const typeHead=node('tr');for(const label of ['机型','观测','执行班次','载运率','份额']){const th=node('th',label);th.scope='col';typeHead.append(th)}
+  const typeThead=node('thead');typeThead.append(typeHead);
+  const typeBody=node('tbody');
+  for(const item of data.types.rows.slice(0,6)){
+   const tr=node('tr');tr.append(node('td',item.label||item.key),node('td',numberText(item.observations)),node('td',numberText(item.departuresPerformed)),node('td',percent(item.loadFactor)),node('td',percent(item.share)));typeBody.append(tr);
+  }
+  typeTable.append(typeCaption,typeThead,typeBody);
+  const routeTable=node('table'),routeCaption=node('caption','航线 · 按执行班次排序');
+  const routeHead=node('tr');for(const label of ['航线','执行班次','载运率','份额']){const th=node('th',label);th.scope='col';routeHead.append(th)}
+  const routeThead=node('thead');routeThead.append(routeHead);
+  const routeBody=node('tbody');
+  for(const item of data.routes.rows.slice(0,6)){
+   const tr=node('tr');tr.append(node('td',item.label),node('td',numberText(item.departuresPerformed)),node('td',percent(item.loadFactor)),node('td',percent(item.share)));routeBody.append(tr);
+  }
+  routeTable.append(routeCaption,routeThead,routeBody);
+  const typeScroll=node('div',undefined,'table-scroll');typeScroll.append(typeTable);
+  const routeScroll=node('div',undefined,'table-scroll');routeScroll.append(routeTable);
+  tables.append(typeScroll,routeScroll);
+  root.append(tables);
+  root.append(node('p','未映射的 BTS 机型保留原始代码，不并入邻近型号；航司身份与观测代码属于不同代码空间。','muted'));
+ }catch(error){
+  if(epoch!==detailEpoch)return;
+  root.replaceChildren(node('h3','航司情报 · 网络与机型'),node('p','航司情报暂不可用：'+error.message,'muted'));
+ }
+}
 const compactNumber=value=>value==null?'—':new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1}).format(value);
 let detailEpoch=0;
 function detail(kind,code){
@@ -409,6 +454,9 @@ function detail(kind,code){
  if(kind==='airline'){
  const stateRow=airlineCollection(state().flights).states.find(s=>s.code===code);
  if(stateRow)root.append(node('p','分类状态：'+(stateRow.state==='flown'?'已记录':stateRow.state==='missing'?'尚未记录':'未知')+(stateRow.reason?' · '+stateRow.reason:'')+' · 分类版本 '+TAXONOMY_VERSION,'muted'));
+ const intel=node('section',undefined,'observed-block');
+ root.append(intel);
+ loadAirlineIntelligence(code,intel,epoch);
  }
  const history=state().flights.filter(f=>matchesEntity(f,kind,code)).sort((a,b)=>b.date.localeCompare(a.date));
  root.append(node('h3','我的经历 · '+history.length));

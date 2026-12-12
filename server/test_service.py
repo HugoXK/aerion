@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_aircraft_intelligence, build_coverage, build_domain, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observations, build_observations_months
+from service import Workspace, DomainError, EMPTY, build_aircraft_intelligence, build_airline_intelligence, build_coverage, build_domain, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observations, build_observations_months
 from schema_runtime import SchemaError, SCHEMA_VERSION
 from mission import MissionError, compile_mission
 
@@ -457,6 +457,48 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(error.exception.status,400)
         with self.assertRaises(DomainError) as error:
             build_aircraft_intelligence("A21N",month="1999-01")
+        self.assertEqual(error.exception.status,404)
+
+    def test_airline_intelligence_reconciles_with_the_domain_query(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        report=build_airline_intelligence("UA")
+        self.assertEqual(report["format"],"aerion-airline-intelligence-v1")
+        self.assertEqual(report["month"],latest)
+        domain=build_domain("airline","UA")
+        summary=report["summary"]
+        self.assertEqual(summary["observations"],domain["monthObservation"]["observations"])
+        self.assertEqual(summary["departuresPerformed"],domain["monthObservation"]["departuresPerformed"])
+        self.assertEqual(summary["seats"],domain["monthObservation"]["seats"])
+        self.assertEqual(summary["passengers"],domain["monthObservation"]["passengers"])
+        self.assertEqual(report["identity"]["status"],"ambiguous")
+        self.assertGreater(summary["availableSeatMiles"],summary["passengerMiles"])
+
+    def test_airline_intelligence_groups_reconcile_and_keep_raw_codes(self):
+        report=build_airline_intelligence("UA")
+        summary=report["summary"]
+        type_observations=sum(item["observations"] for item in report["types"]["rows"])
+        self.assertLessEqual(type_observations,summary["observations"])
+        self.assertTrue(any(item["key"].isdigit() for item in report["types"]["rows"]))
+        self.assertEqual(report["routes"]["total"],build_domain("airline","UA")["groups"]["total"])
+        self.assertEqual(report["airports"]["rows"][0]["key"],"EWR")
+        self.assertEqual(round(sum(item["share"] for item in report["routes"]["rows"]),6),round(sum(item["departuresPerformed"] for item in report["routes"]["rows"])/summary["departuresPerformed"],6))
+        self.assertGreater(report["airports"]["rows"][0]["departuresPerformed"],0)
+
+    def test_airline_intelligence_handles_absent_and_invalid_codes(self):
+        absent=build_airline_intelligence("ZZ")
+        self.assertEqual(absent["summary"]["observations"],0)
+        self.assertEqual(absent["types"]["total"],0)
+        self.assertEqual(absent["coveredMonths"],[])
+        self.assertIsNone(absent["earliestMonth"])
+        for code in ("","   ","A"*21):
+            with self.assertRaises(DomainError) as error:
+                build_airline_intelligence(code)
+            self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_airline_intelligence("UA",month="2026-13")
+        self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_airline_intelligence("UA",month="1999-01")
         self.assertEqual(error.exception.status,404)
 
     def test_observation_months_and_rows_keep_the_month(self):

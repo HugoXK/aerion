@@ -1163,6 +1163,132 @@ def build_aircraft_intelligence(code, month=None):
             _DOMAIN_CACHE.popitem(last=False)
     return result
 
+def build_airline_intelligence(code, month=None):
+    """Airline-level observed network, fleet mix and capacity for one month.
+
+    The carrier code is the BTS reporting code. It may also exist in the
+    Wikidata pack, but identity is attached only as context: the numbers come
+    from the pinned observation rows, not from an airline profile.
+    """
+    code = str(code or "").strip().upper()
+    if not code:
+        raise DomainError("code is required", 400)
+    if len(code) > 20:
+        raise DomainError("code is too long", 400)
+    index = _observation_index()
+    entries = index.get("months", [])
+    if month is None or str(month).strip() == "":
+        if not entries:
+            raise DomainError("Observation pack is empty", 404)
+        wanted = entries[-1]["month"]
+    else:
+        wanted = _month_value(month)
+    if not any(entry["month"] == wanted for entry in entries):
+        raise DomainError("Observation month is not covered", 404)
+    try:
+        stamp = (OBSERVATION_INDEX.stat().st_mtime_ns, OBSERVATION_INDEX.stat().st_size)
+    except OSError as error:
+        raise DomainError("Observation pack is not readable", 503) from error
+    key = (stamp, "airline-intel", code, wanted)
+    with _DOMAIN_LOCK:
+        cached = _DOMAIN_CACHE.get(key)
+        if cached:
+            _DOMAIN_CACHE.move_to_end(key)
+            return cached
+
+    summary = _empty_aircraft_bucket(code, code)
+    types = {}
+    routes = {}
+    airports = {}
+    series = []
+    covered = []
+    for entry in entries:
+        part = _observation_part(entry, index.get("columns") or [])
+        month_obs = month_dep = month_seats = month_pax = 0
+        for raw in part["rows"]:
+            if raw[0] != code:
+                continue
+            if entry["month"] == wanted:
+                summary["observations"] += 1
+                summary["departuresPerformed"] += raw[9]
+                summary["seats"] += raw[10]
+                summary["passengers"] += raw[11]
+                summary["seatMiles"] += raw[10] * raw[12]
+                summary["passengerMiles"] += raw[11] * raw[12]
+                summary["milesDepartures"] += raw[12] * raw[9]
+                type_key = raw[13] or raw[5]
+                type_label = (part.get("types") or {}).get(raw[5]) or raw[5]
+                type_bucket = types.setdefault(type_key, _empty_aircraft_bucket(type_key, type_label))
+                type_bucket["observations"] += 1
+                type_bucket["departuresPerformed"] += raw[9]
+                type_bucket["seats"] += raw[10]
+                type_bucket["passengers"] += raw[11]
+                route_key = raw[1] + "-" + raw[3]
+                route_bucket = routes.setdefault(route_key, _empty_aircraft_bucket(route_key, raw[1] + " → " + raw[3]))
+                route_bucket["observations"] += 1
+                route_bucket["departuresPerformed"] += raw[9]
+                route_bucket["seats"] += raw[10]
+                route_bucket["passengers"] += raw[11]
+                for airport in (raw[1], raw[3]):
+                    airport_bucket = airports.setdefault(airport, _empty_aircraft_bucket(airport, airport))
+                    airport_bucket["departuresPerformed"] += raw[9]
+            month_obs += 1
+            month_dep += raw[9]
+            month_seats += raw[10]
+            month_pax += raw[11]
+        if month_obs:
+            series.append({"month": entry["month"], "observations": month_obs, "departuresPerformed": month_dep, "seats": month_seats, "passengers": month_pax, "loadFactor": _ratio(month_pax, month_seats)})
+            covered.append(entry["month"])
+
+    summary = _finish_aircraft_bucket(summary)
+    type_rows = [_finish_aircraft_bucket(item, summary["departuresPerformed"]) for item in types.values()]
+    type_rows.sort(key=lambda item: (-item["departuresPerformed"], item["key"]))
+    route_rows = [_finish_aircraft_bucket(item, summary["departuresPerformed"]) for item in routes.values()]
+    route_rows.sort(key=lambda item: (-item["departuresPerformed"], item["key"]))
+    airport_rows = [_finish_aircraft_bucket(item) for item in airports.values()]
+    airport_rows.sort(key=lambda item: (-item["departuresPerformed"], item["key"]))
+    all_months = [entry["month"] for entry in entries]
+    manifest = _observation_manifest()
+    try:
+        identity = build_identity_resolution("airline", code)
+    except DomainError:
+        identity = None
+    result = {
+        "format": "aerion-airline-intelligence-v1",
+        "code": code,
+        "month": wanted,
+        "dataset": {
+            "id": index.get("datasetId"),
+            "version": index.get("version"),
+            "semantics": index.get("semantics"),
+            "contentSha256": manifest.get("contentSha256"),
+            "source": index.get("source"),
+        },
+        "identity": identity,
+        "summary": summary,
+        "types": {"total": len(type_rows), "rows": type_rows[:10], "truncated": len(type_rows) > 10},
+        "routes": {"total": len(route_rows), "rows": route_rows[:10], "truncated": len(route_rows) > 10},
+        "airports": {"total": len(airport_rows), "rows": airport_rows[:10], "truncated": len(airport_rows) > 10},
+        "series": series,
+        "coveredMonths": covered,
+        "missingMonths": [month for month in all_months if month not in covered],
+        "totalMonths": len(all_months),
+        "earliestMonth": covered[0] if covered else None,
+        "latestMonth": covered[-1] if covered else None,
+        "notes": [
+            "The carrier is the BTS reporting code; identity is context and may be absent.",
+            "Aircraft types use the equipment crosswalk; unmapped rows stay under their raw BTS code.",
+            "A month without a matching row is a pack gap, not proof that the airline did not operate.",
+            "Counts are historical reports, not a current network, schedule or fare.",
+        ],
+    }
+    with _DOMAIN_LOCK:
+        _DOMAIN_CACHE[key] = result
+        _DOMAIN_CACHE.move_to_end(key)
+        while len(_DOMAIN_CACHE) > _DOMAIN_CACHE_LIMIT:
+            _DOMAIN_CACHE.popitem(last=False)
+    return result
+
 EVIDENCE_MONTHS = 6
 
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
@@ -1926,6 +2052,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                     if not observations_available():raise DomainError("Observation pack not built",404)
                     pick=lambda name: query.get(name,[""])[0]
                     return self.send(200,build_aircraft_intelligence(
+                        pick("code"), month=pick("month")))
+                if path=="/api/intelligence/airline" and self.command=="GET":
+                    if not observations_available():raise DomainError("Observation pack not built",404)
+                    pick=lambda name: query.get(name,[""])[0]
+                    return self.send(200,build_airline_intelligence(
                         pick("code"), month=pick("month")))
                 if path=="/api/research":
                     return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))

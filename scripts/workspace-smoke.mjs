@@ -40,6 +40,12 @@ try{
  assert.match(await page.locator('#entity-detail .observed-block').innerText(),/观测航段/);
  assert.match(await page.locator('#entity-detail .observed-block').innerText(),/覆盖 \d+ \/ 12/);
  assert.match(await page.locator('#entity-detail .observed-block').innerText(),/不是当前班表/);
+ await page.goto('http://127.0.0.1:4198/#/detail/airline/UA');
+ await page.locator('#entity-detail .observed-block').first().getByRole('heading',{name:'航司情报 · 网络与机型'}).waitFor();
+ await page.locator('#entity-detail .observed-block').first().getByText('可用座英里',{exact:true}).waitFor();
+ assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/可用座英里/);
+ assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/机场/);
+ assert.ok(await page.locator('#entity-detail .observed-block').first().locator('table').count()>=2);
  await page.goto('http://127.0.0.1:4198/#/research');
  const form=page.locator('#research-form');
  await form.locator('[name=title]').fill('我的宽体机探索');

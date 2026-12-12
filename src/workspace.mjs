@@ -430,6 +430,51 @@ async function loadAirlineIntelligence(code,root,epoch){
   root.replaceChildren(node('h3','航司情报 · 网络与机型'),node('p','航司情报暂不可用：'+error.message,'muted'));
  }
 }
+async function loadAirportIntelligence(code,root,epoch){
+ root.append(node('h3','机场情报 · 承运人与对端'),node('p','正在读取机场观测…','muted'));
+ try{
+  const data=await api('intelligence/airport?code='+encodeURIComponent(code));
+  if(epoch!==detailEpoch)return;
+  root.replaceChildren(node('h3','机场情报 · 承运人与对端'));
+  const summary=data.summary;
+  if(!summary.observations){
+   root.append(node('p',data.month+' 没有该机场的匹配观测行。缺失月份只是数据集缺口，不代表没有国际航线。','muted'));
+   return;
+  }
+  const metrics=node('div',undefined,'metrics');
+  for(const [label,value] of [['可用座英里',compactNumber(summary.availableSeatMiles)],['旅客英里',compactNumber(summary.passengerMiles)],['平均航段',numberText(Math.round(summary.averageStageMiles))+' mi'],['承运人',numberText(data.carriers.total)],['航线',numberText(data.routes.total)]]){
+   const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',value));metrics.append(d);
+  }
+  root.append(metrics);
+  const identity=data.identity,identityText=identity?({resolved:'身份已匹配 '+identity.canonicalId,ambiguous:'身份存在多个候选',unmapped:'身份未匹配（unmapped）'}[identity.status]||identity.status):'身份未查询';
+  root.append(node('p',data.month+' · '+identityText+' · 覆盖 '+data.coveredMonths.length+' / '+data.totalMonths+' 个观测月。双向航段各计一次，观测值不是当前班表、航站楼或票价。','muted'));
+  const tables=node('div',undefined,'two');
+  const carrierTable=node('table'),carrierCaption=node('caption','承运人 · 按执行班次排序');
+  const carrierHead=node('tr');for(const label of ['承运人','观测','执行班次','载运率','份额']){const th=node('th',label);th.scope='col';carrierHead.append(th)}
+  const carrierThead=node('thead');carrierThead.append(carrierHead);
+  const carrierBody=node('tbody');
+  for(const item of data.carriers.rows.slice(0,6)){
+   const tr=node('tr');tr.append(node('td',item.label),node('td',numberText(item.observations)),node('td',numberText(item.departuresPerformed)),node('td',percent(item.loadFactor)),node('td',percent(item.share)));carrierBody.append(tr);
+  }
+  carrierTable.append(carrierCaption,carrierThead,carrierBody);
+  const destinationTable=node('table'),destinationCaption=node('caption','对端机场 · 按执行班次排序');
+  const destinationHead=node('tr');for(const label of ['对端机场','观测','执行班次','载运率','份额']){const th=node('th',label);th.scope='col';destinationHead.append(th)}
+  const destinationThead=node('thead');destinationThead.append(destinationHead);
+  const destinationBody=node('tbody');
+  for(const item of data.destinations.rows.slice(0,6)){
+   const tr=node('tr');tr.append(node('td',item.label),node('td',numberText(item.observations)),node('td',numberText(item.departuresPerformed)),node('td',percent(item.loadFactor)),node('td',percent(item.share)));destinationBody.append(tr);
+  }
+  destinationTable.append(destinationCaption,destinationThead,destinationBody);
+  const carrierScroll=node('div',undefined,'table-scroll');carrierScroll.append(carrierTable);
+  const destinationScroll=node('div',undefined,'table-scroll');destinationScroll.append(destinationTable);
+  tables.append(carrierScroll,destinationScroll);
+  root.append(tables);
+  root.append(node('p','机场统计按航段去重，每条航段只计一次；承运人与机场代码属于观测代码空间，身份匹配只作为上下文。','muted'));
+ }catch(error){
+  if(epoch!==detailEpoch)return;
+  root.replaceChildren(node('h3','机场情报 · 承运人与对端'),node('p','机场情报暂不可用：'+error.message,'muted'));
+ }
+}
 const compactNumber=value=>value==null?'—':new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1}).format(value);
 let detailEpoch=0;
 function detail(kind,code){
@@ -439,7 +484,11 @@ function detail(kind,code){
  if(!['airport','aircraft','airline'].includes(kind)||!(kind==='airport'?airport:kind==='aircraft'?type:carrier)){root.append(node('h2','未找到该条目'));return}
  const name=kind==='airport'?airport[1]:kind==='aircraft'?type[2]:carrier;
  root.append(node('p',kind.toUpperCase(),'eyebrow'),node('h2',code+' · '+name));
- if(kind==='airport')root.append(node('p',airport[4]+' · '+airport[2].toFixed(3)+', '+airport[3].toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据 ↗','https://ourairports.com/data/'));
+ if(kind==='airport'){root.append(node('p',airport[4]+' · '+airport[2].toFixed(3)+', '+airport[3].toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据 ↗','https://ourairports.com/data/'));
+ const intel=node('section',undefined,'observed-block');
+ root.append(intel);
+ loadAirportIntelligence(code,intel,epoch);
+ }
  if(kind==='aircraft'){
  const stateRow=collection(state().flights).states.find(s=>s.code===code);
  root.append(node('p',type[0]+' / '+type[1]),node('h3','同家族型号'));

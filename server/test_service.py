@@ -114,6 +114,25 @@ class WorkspaceTests(unittest.TestCase):
         self.assertFalse(plain["result"]["observed"]["adaptive"]["enabled"])
         self.assertEqual(plain["result"]["observed"]["adaptive"]["stop"],"no_target")
 
+    def test_observed_claims_span_every_summed_month(self):
+        job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
+                             "targetVariant":"B78X","targetAirline":"BA"})
+        self.ws.tick();job=self.ws.get(job["id"])
+        buckets={candidate["code"]:candidate["observed"]
+                 for candidate in job["result"]["candidates"]
+                 if (candidate.get("observed") or {}).get("targetSegments")}
+        claims=[claim for claim in job["result"]["claims"] if claim["verdict"]=="historical"]
+        self.assertTrue(claims)
+        for claim in claims:
+            bucket=buckets[claim["subject"]["id"]]
+            self.assertEqual(claim["value"],bucket["targetDepartures"])
+            self.assertEqual(claim["validFrom"],bucket["firstMonth"])
+            self.assertEqual(claim["validTo"],bucket["lastMonth"])
+            self.assertEqual(claim["observedAt"],bucket["lastMonth"])
+            self.assertEqual(bucket["months"],bucket["months"][-3:])
+            self.assertLessEqual(bucket["firstMonth"],min(bucket["months"]))
+            self.assertLessEqual(claim["validFrom"],claim["validTo"])
+
     def test_research_result_exposes_mission_plan_and_claims(self):
         job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,
                              "targetVariant":"B78X","targetAirline":"BA"})

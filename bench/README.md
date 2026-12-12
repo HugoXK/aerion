@@ -104,6 +104,38 @@ Until two reviewers have labelled the sample, `bench/runner.py` reports
 precision or inter-annotator agreement. This is a known limitation of v1, not a
 number to invent.
 
+## Agent trajectory evaluation
+
+`bench/agent_eval.py` scores the run behind an answer, not just the answer. It
+executes eight frozen briefs through `Workspace` and checks:
+
+- `adaptiveContract`: recent-window hit, one-step widening, typed stop reason
+  and origin coverage match the frozen expectation;
+- `unknownPreservation`: every `current_schedule` claim stays `unknown`, and
+  aircraft/schedule/price stay `unknown` on every candidate;
+- `claimGrounding`: each historical claim is verified, cites a pinned source,
+  stays inside the pack months, and its value equals the departure count
+  recomputed from raw rows for its stated range;
+- `trajectoryIntegrity`: step order, no duplicate or unknown step, adaptive
+  present exactly when enabled, target lookup present when a target is set;
+- `budgetDiscipline`: executed steps stay within `maxToolCalls`;
+- `determinism`: two identical briefs produce the same normalised result.
+
+A `fabricator` baseline rewrites unknown schedule claims into observed facts.
+The shipped executor must score 1.0 mission success with zero fabrication while
+the fabricator preserves no unknown and fails grounding; otherwise the decision
+reads `revisit the unknown-preserving executor` and `--check` fails.
+
+```sh
+python3 bench/build_agent_cases.py --check
+python3 bench/agent_eval.py
+python3 bench/agent_eval.py --check --json --out bench/agent-result.json
+```
+
+`npm run agent:eval`, `npm run agent:eval:check` and the shared
+`npm run test:bench` cover the same code. Human adjudication of sampled claims
+remains pending two reviewers.
+
 ## Decision point: C vs D
 
 The runner prints a decision every time:

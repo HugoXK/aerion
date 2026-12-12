@@ -2202,6 +2202,8 @@ class Workspace:
                                            "departuresPerformed":bucket["departuresPerformed"],
                                            "targetSegments":bucket["targetSegments"],
                                            "targetDepartures":bucket["targetDepartures"],
+                                           "firstMonth":bucket["months"][0],
+                                           "lastMonth":bucket["months"][-1],
                                            "months":bucket["months"][-3:],
                                            "carriers":bucket["carriers"][:6],
                                            "variants":bucket["variants"][:6]}

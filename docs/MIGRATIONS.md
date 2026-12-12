@@ -18,6 +18,34 @@ The SQLite `schema_version` row is authoritative. Boot runs pending migrations
 once and records `schema.migrated` in the audit table. A database written by a
 newer build is rejected before it can be modified.
 
+## Boot, lock and readiness
+
+The service binds its socket first, then runs migrations in a boot thread:
+
+1. `/healthz` answers 200 as soon as the process is listening.
+2. `/readyz` answers 503 with `stage: migrating` until the schema is current and
+   the database is writable. API routes return the same 503 body.
+3. The upgrade path is serialised with an exclusive lock on
+   `<database>.migration.lock` (mode 0600), so two containers cannot apply the
+   same migration concurrently.
+4. Before an existing database is changed, a private copy is written next to
+   it as `<database>.pre-migration-v<from>-<timestamp>.db` with mode 0600.
+5. A failed migration sets `stage: failed`, logs a typed code without any user
+   data and stops the process with a non-zero exit; the service never serves a
+   half-migrated database.
+6. A successful upgrade increments `state.revision` once, records
+   `schema.migrated`, and sets `migrationsApplied` in `/readyz`.
+
+Operational logs are JSON lines with an allow-listed field set (`event`,
+`status`, `stage`, `route`, `schema`, ...). Ledger rows, research text, notes and
+tokens are never logged. Telemetry is off by default.
+
+`npm run drill:restore` writes a backup, restores it into a clean database and
+checks integrity, revision, ledger rows, research rows, the 0600 mode and the
+pre-restore recovery file. The container job in CI runs the same drill inside
+the published image.
+
+
 ## Changing the contract
 
 1. Edit `schema/archive.json`.

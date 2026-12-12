@@ -66,7 +66,9 @@ def _text(value, maximum=2000):
 
 
 def _upper(value, maximum=16):
-    return _text(value, maximum).upper()
+    # Do not truncate explicit codes: "boeing" must fail the ICAO check, not
+    # silently become "BOEI" and look like a real designator.
+    return _text(value, 2000).upper()
 
 
 def _integer(value, low, high, label):

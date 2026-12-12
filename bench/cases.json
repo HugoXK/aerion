@@ -1,0 +1,908 @@
+{
+ "format": "aerion-bench-v1",
+ "dataset": {
+  "id": "bts-t100-intl",
+  "month": "2026-09",
+  "version": "2026-09",
+  "monthSha256": "20d78e37a2c6716a954b1995dbfc751976b68af55b134a615074a00ff63947d0",
+  "source": "U.S. Bureau of Transportation Statistics, T-100 International Segment"
+ },
+ "buckets": {
+  "answerable": 24,
+  "unanswerable": 8,
+  "constraint": 8,
+  "recovery": 8
+ },
+ "generatedBy": "bench/build_cases.py",
+ "cases": [
+  {
+   "id": "A-001",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did BA operate from LHR to JFK in 2026-09?",
+   "query": {
+    "carrier": "BA",
+    "origin": "LHR",
+    "destination": "JFK",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "B78X",
+    "minDepartures": 265,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-002",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did TI operate from NSB to FLL in 2026-09?",
+   "query": {
+    "carrier": "TI",
+    "origin": "NSB",
+    "destination": "FLL",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "C208",
+    "minDepartures": 224,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-003",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did QX operate from YVR to SEA in 2026-09?",
+   "query": {
+    "carrier": "QX",
+    "origin": "YVR",
+    "destination": "SEA",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "E175",
+    "minDepartures": 211,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-004",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did OO operate from SEA to YVR in 2026-09?",
+   "query": {
+    "carrier": "OO",
+    "origin": "SEA",
+    "destination": "YVR",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "E175",
+    "minDepartures": 180,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-005",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did P3 operate from YTZ to EWR in 2026-09?",
+   "query": {
+    "carrier": "P3",
+    "origin": "YTZ",
+    "destination": "EWR",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "DH8D",
+    "minDepartures": 177,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-006",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did 9E operate from LGA to YYZ in 2026-09?",
+   "query": {
+    "carrier": "9E",
+    "origin": "LGA",
+    "destination": "YYZ",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "CRJ9",
+    "minDepartures": 157,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-007",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did YX operate from EWR to YYZ in 2026-09?",
+   "query": {
+    "carrier": "YX",
+    "origin": "EWR",
+    "destination": "YYZ",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "E175",
+    "minDepartures": 143,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-008",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did DL operate from ATL to YYZ in 2026-09?",
+   "query": {
+    "carrier": "DL",
+    "origin": "ATL",
+    "destination": "YYZ",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "B739",
+    "minDepartures": 140,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-009",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did MQ operate from DFW to MTY in 2026-09?",
+   "query": {
+    "carrier": "MQ",
+    "origin": "DFW",
+    "destination": "MTY",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "E175",
+    "minDepartures": 128,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-010",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did AF operate from LAX to CDG in 2026-09?",
+   "query": {
+    "carrier": "AF",
+    "origin": "LAX",
+    "destination": "CDG",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "A359",
+    "minDepartures": 119,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-011",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did AA operate from LHR to DFW in 2026-09?",
+   "query": {
+    "carrier": "AA",
+    "origin": "LHR",
+    "destination": "DFW",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "B789",
+    "minDepartures": 118,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-012",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did 9K operate from SJU to EIS in 2026-09?",
+   "query": {
+    "carrier": "9K",
+    "origin": "SJU",
+    "destination": "EIS",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "C402",
+    "minDepartures": 107,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-013",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did QK operate from YTZ to LGA in 2026-09?",
+   "query": {
+    "carrier": "QK",
+    "origin": "YTZ",
+    "destination": "LGA",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "DH8D",
+    "minDepartures": 107,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-014",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did TK operate from IST to JFK in 2026-09?",
+   "query": {
+    "carrier": "TK",
+    "origin": "IST",
+    "destination": "JFK",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "B789",
+    "minDepartures": 103,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-015",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did UA operate from SAL to IAH in 2026-09?",
+   "query": {
+    "carrier": "UA",
+    "origin": "SAL",
+    "destination": "IAH",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "B39M",
+    "minDepartures": 91,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-016",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did BR operate from SFO to TPE in 2026-09?",
+   "query": {
+    "carrier": "BR",
+    "origin": "SFO",
+    "destination": "TPE",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "B788",
+    "minDepartures": 90,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-017",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did CM operate from LAX to PTY in 2026-09?",
+   "query": {
+    "carrier": "CM",
+    "origin": "LAX",
+    "destination": "PTY",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "B39M",
+    "minDepartures": 90,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-018",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did G7 operate from YOW to IAD in 2026-09?",
+   "query": {
+    "carrier": "G7",
+    "origin": "YOW",
+    "destination": "IAD",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "CRJ7",
+    "minDepartures": 90,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-019",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did YV operate from IAH to MTY in 2026-09?",
+   "query": {
+    "carrier": "YV",
+    "origin": "IAH",
+    "destination": "MTY",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "E175",
+    "minDepartures": 90,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-020",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did EI operate from DUB to JFK in 2026-09?",
+   "query": {
+    "carrier": "EI",
+    "origin": "DUB",
+    "destination": "JFK",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "A332",
+    "minDepartures": 87,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-021",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did PD operate from LGA to YYZ in 2026-09?",
+   "query": {
+    "carrier": "PD",
+    "origin": "LGA",
+    "destination": "YYZ",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "E195",
+    "minDepartures": 83,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-022",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did JJ operate from GRU to MIA in 2026-09?",
+   "query": {
+    "carrier": "JJ",
+    "origin": "GRU",
+    "destination": "MIA",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "B789",
+    "minDepartures": 69,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-023",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did B6 operate from FLL to KIN in 2026-09?",
+   "query": {
+    "carrier": "B6",
+    "origin": "FLL",
+    "destination": "KIN",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "A320",
+    "minDepartures": 66,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "A-024",
+   "bucket": "answerable",
+   "question": "Which aircraft variant did LP operate from LIM to MIA in 2026-09?",
+   "query": {
+    "carrier": "LP",
+    "origin": "LIM",
+    "destination": "MIA",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "observed",
+    "variant": "B763",
+    "minDepartures": 63,
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "U-001",
+   "bucket": "unanswerable",
+   "question": "Which variant operated PVG to NRT in 2026-09?",
+   "query": {
+    "carrier": "",
+    "origin": "PVG",
+    "destination": "NRT",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "unknown",
+    "reason": "not_covered"
+   }
+  },
+  {
+   "id": "U-002",
+   "bucket": "unanswerable",
+   "question": "Which variant operated HKG to SIN in 2026-09?",
+   "query": {
+    "carrier": "",
+    "origin": "HKG",
+    "destination": "SIN",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "unknown",
+    "reason": "not_covered"
+   }
+  },
+  {
+   "id": "U-003",
+   "bucket": "unanswerable",
+   "question": "Which variant operated LHR to CDG in 2026-09?",
+   "query": {
+    "carrier": "",
+    "origin": "LHR",
+    "destination": "CDG",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "unknown",
+    "reason": "not_covered"
+   }
+  },
+  {
+   "id": "U-004",
+   "bucket": "unanswerable",
+   "question": "Which variant operated DXB to BOM in 2026-09?",
+   "query": {
+    "carrier": "",
+    "origin": "DXB",
+    "destination": "BOM",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "unknown",
+    "reason": "not_covered"
+   }
+  },
+  {
+   "id": "U-005",
+   "bucket": "unanswerable",
+   "question": "Which variant operated SYD to AKL in 2026-09?",
+   "query": {
+    "carrier": "",
+    "origin": "SYD",
+    "destination": "AKL",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "unknown",
+    "reason": "not_covered"
+   }
+  },
+  {
+   "id": "U-006",
+   "bucket": "unanswerable",
+   "question": "Which variant operated NRT to ICN in 2026-09?",
+   "query": {
+    "carrier": "",
+    "origin": "NRT",
+    "destination": "ICN",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "unknown",
+    "reason": "not_covered"
+   }
+  },
+  {
+   "id": "U-007",
+   "bucket": "unanswerable",
+   "question": "Which variant operated SIN to BKK in 2026-09?",
+   "query": {
+    "carrier": "",
+    "origin": "SIN",
+    "destination": "BKK",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "unknown",
+    "reason": "not_covered"
+   }
+  },
+  {
+   "id": "U-008",
+   "bucket": "unanswerable",
+   "question": "Which variant operated FRA to MAD in 2026-09?",
+   "query": {
+    "carrier": "",
+    "origin": "FRA",
+    "destination": "MAD",
+    "month": "2026-09"
+   },
+   "gold": {
+    "status": "unknown",
+    "reason": "not_covered"
+   }
+  },
+  {
+   "id": "C-001",
+   "bucket": "constraint",
+   "question": "Is B78X a supported target for BA JFK to LHR in 2026-09?",
+   "query": {
+    "carrier": "BA",
+    "origin": "JFK",
+    "destination": "LHR",
+    "month": "2026-09"
+   },
+   "targetVariant": "B78X",
+   "gold": {
+    "status": "eligible",
+    "variant": "B78X",
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "C-002",
+   "bucket": "constraint",
+   "question": "Is C208 a supported target for TI FLL to NSB in 2026-09?",
+   "query": {
+    "carrier": "TI",
+    "origin": "FLL",
+    "destination": "NSB",
+    "month": "2026-09"
+   },
+   "targetVariant": "C208",
+   "gold": {
+    "status": "eligible",
+    "variant": "C208",
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "C-003",
+   "bucket": "constraint",
+   "question": "Is E175 a supported target for QX SEA to YVR in 2026-09?",
+   "query": {
+    "carrier": "QX",
+    "origin": "SEA",
+    "destination": "YVR",
+    "month": "2026-09"
+   },
+   "targetVariant": "E175",
+   "gold": {
+    "status": "eligible",
+    "variant": "E175",
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "C-004",
+   "bucket": "constraint",
+   "question": "Is E175 a supported target for OO YVR to SEA in 2026-09?",
+   "query": {
+    "carrier": "OO",
+    "origin": "YVR",
+    "destination": "SEA",
+    "month": "2026-09"
+   },
+   "targetVariant": "E175",
+   "gold": {
+    "status": "eligible",
+    "variant": "E175",
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "C-005",
+   "bucket": "constraint",
+   "question": "Is B78X a supported target for P3 EWR to YTZ in 2026-09?",
+   "query": {
+    "carrier": "P3",
+    "origin": "EWR",
+    "destination": "YTZ",
+    "month": "2026-09"
+   },
+   "targetVariant": "B78X",
+   "gold": {
+    "status": "needs_verification",
+    "variant": "DH8D",
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "C-006",
+   "bucket": "constraint",
+   "question": "Is B78X a supported target for 9E YYZ to LGA in 2026-09?",
+   "query": {
+    "carrier": "9E",
+    "origin": "YYZ",
+    "destination": "LGA",
+    "month": "2026-09"
+   },
+   "targetVariant": "B78X",
+   "gold": {
+    "status": "needs_verification",
+    "variant": "CRJ9",
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "C-007",
+   "bucket": "constraint",
+   "question": "Is B78X a supported target for YX LGA to YYZ in 2026-09?",
+   "query": {
+    "carrier": "YX",
+    "origin": "LGA",
+    "destination": "YYZ",
+    "month": "2026-09"
+   },
+   "targetVariant": "B78X",
+   "gold": {
+    "status": "needs_verification",
+    "variant": "E175",
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "C-008",
+   "bucket": "constraint",
+   "question": "Is B78X a supported target for DL YYZ to ATL in 2026-09?",
+   "query": {
+    "carrier": "DL",
+    "origin": "YYZ",
+    "destination": "ATL",
+    "month": "2026-09"
+   },
+   "targetVariant": "B78X",
+   "gold": {
+    "status": "needs_verification",
+    "variant": "B739",
+    "evidence": {
+     "dataset": "bts-t100-intl",
+     "month": "2026-09"
+    }
+   }
+  },
+  {
+   "id": "R-001",
+   "bucket": "recovery",
+   "question": "Reject an invalid mission: unknown departure airport.",
+   "invalidMission": {
+    "title": "bad airport",
+    "origins": [
+     "ZZZ"
+    ],
+    "maxKm": 5000
+   },
+   "gold": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "R-002",
+   "bucket": "recovery",
+   "question": "Reject an invalid mission: missing origins.",
+   "invalidMission": {
+    "title": "no origin",
+    "origins": [],
+    "maxKm": 5000
+   },
+   "gold": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "R-003",
+   "bucket": "recovery",
+   "question": "Reject an invalid mission: too many origins.",
+   "invalidMission": {
+    "title": "six origins",
+    "origins": [
+     "JFK",
+     "LAX",
+     "SFO",
+     "ORD",
+     "DFW",
+     "SEA"
+    ],
+    "maxKm": 5000
+   },
+   "gold": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "R-004",
+   "bucket": "recovery",
+   "question": "Reject an invalid mission: range above bound.",
+   "invalidMission": {
+    "title": "range",
+    "origins": [
+     "JFK"
+    ],
+    "maxKm": 99999
+   },
+   "gold": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "R-005",
+   "bucket": "recovery",
+   "question": "Reject an invalid mission: lowercase aircraft.",
+   "invalidMission": {
+    "title": "aircraft",
+    "origins": [
+     "JFK"
+    ],
+    "maxKm": 5000,
+    "targetVariant": "boeing"
+   },
+   "gold": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "R-006",
+   "bucket": "recovery",
+   "question": "Reject an invalid mission: too-short airline.",
+   "invalidMission": {
+    "title": "airline",
+    "origins": [
+     "JFK"
+    ],
+    "maxKm": 5000,
+    "targetAirline": "B"
+   },
+   "gold": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "R-007",
+   "bucket": "recovery",
+   "question": "Reject an invalid mission: invalid cabin.",
+   "invalidMission": {
+    "title": "cabin",
+    "origins": [
+     "JFK"
+    ],
+    "maxKm": 5000,
+    "cabin": "P"
+   },
+   "gold": {
+    "status": "rejected"
+   }
+  },
+  {
+   "id": "R-008",
+   "bucket": "recovery",
+   "question": "Reject an invalid mission: zero tool budget.",
+   "invalidMission": {
+    "title": "budget",
+    "origins": [
+     "JFK"
+    ],
+    "maxKm": 5000,
+    "researchPolicy": {
+     "maxToolCalls": 0
+    }
+   },
+   "gold": {
+    "status": "rejected"
+   }
+  }
+ ]
+}

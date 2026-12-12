@@ -3,6 +3,8 @@ node_modules
 *.tmp
 *.private.json
 .aerion/
+*.migration.lock
+*.pre-migration-*.db
 .DS_Store
 
 __pycache__/

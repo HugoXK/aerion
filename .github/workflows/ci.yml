@@ -25,7 +25,10 @@ jobs:
       - run: npm run entities:check
       - run: npm run tokens:check
       - run: npm run secrets:check
+      - run: npm run bench:check
+      - run: npm run test:bench
       - run: npm run test:service
+      - run: npm run drill:restore
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
@@ -35,3 +38,34 @@ jobs:
       - run: npm run test:browser
       - run: npm run test:workspace
       - run: npm audit --omit=dev
+  container:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose config --quiet
+      - run: docker build -t aerion:ci .
+      - run: |
+          docker run -d --name aerion-ci \
+            -p 127.0.0.1:4174:4174 \
+            -v aerion-ci-data:/data \
+            aerion:ci
+      - name: Wait for readiness
+        run: |
+          code=""
+          for _ in $(seq 1 60); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4174/readyz || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          test "$code" = "200"
+          curl -s http://127.0.0.1:4174/readyz
+      - name: Restore drill inside the image
+        run: docker exec aerion-ci python3 scripts/restore_drill.py --self-test
+      - name: Logs contain no private data
+        run: |
+          docker logs aerion-ci > container.log
+          ! grep -qiE 'PRIVATE_MARKER|restore-drill-private|bearer |token' container.log
+      - if: always()
+        run: docker rm -f aerion-ci || true
+      - if: always()
+        run: docker volume rm aerion-ci-data || true

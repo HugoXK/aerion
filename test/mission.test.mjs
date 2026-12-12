@@ -75,6 +75,8 @@ test('compileMission rejects missing and invalid input', () => {
   assert.throws(() => compileMission({title: 'No origin'}), error => error.code === 'missing_origin');
   assert.throws(() => compileMission({title: 'Bad cabin', origins: ['JFK'], cabin: 'X'}), error => error.code === 'invalid_cabin');
   assert.throws(() => compileMission({title: 'Bad variant', origins: ['JFK'], targetVariant: 'B!78'}), error => error.code === 'invalid_aircraft');
+  assert.throws(() => compileMission({title: 'Long variant', origins: ['JFK'], targetVariant: 'boeing'}), error => error.code === 'invalid_aircraft');
+  assert.throws(() => compileMission({title: 'Long airline', origins: ['JFK'], targetAirline: 'british'}), error => error.code === 'invalid_airline');
   assert.throws(() => compileMission({title: 'Too far', origins: ['JFK'], maxKm: 99999}), error => error.code === 'invalid_value');
 });
 

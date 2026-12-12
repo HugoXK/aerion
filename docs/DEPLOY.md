@@ -1,5 +1,40 @@
 # Deployment
 
+## Container (recommended for a long-running local workspace)
+
+`Dockerfile` builds the static bundle with a pinned Node runtime and serves it
+from a stdlib-only Python image as UID 10001. `docker-compose.yml` publishes the
+service only on `127.0.0.1:4174`, keeps `/data` in a named volume, runs with a
+read-only root filesystem, drops all capabilities and probes `/readyz`.
+
+```sh
+docker compose up --build -d
+curl -fsS http://127.0.0.1:4174/readyz
+docker compose exec aerion python3 scripts/restore_drill.py --self-test
+```
+
+The database lives in the `aerion-data` volume at `/data/workspace.db`. Back it
+up with `GET /api/backup` (bearer token from `/api/session`) or by copying the
+volume; both are private files. `docker compose config --quiet` and the
+container job in CI build the image, wait for readiness, run the restore drill
+and scan the logs for private markers.
+
+If you publish a different host port, pass the matching `Host` value with
+`--allow-host` (for example `--allow-host localhost:8080`); the API rejects any
+Host header it was not explicitly configured to accept.
+
+### Upgrade and downgrade
+
+- Pull/rebuild the image and restart. Pending schema migrations run at boot and
+  are serialised with a lock; a private pre-migration database copy is written
+  first.
+- `/readyz` stays 503 until the migration finishes. A failed migration stops the
+  process instead of serving a partial schema.
+- Downgrading to an image with an older schema is refused with
+  `unsupported_future_version`. Restore the matching pre-migration backup or the
+  previous image and its `/data` volume; never point an older build at a newer
+  database.
+
 ## Local
 `npm ci --ignore-scripts && npm test && npm run build && npm start`. Open localhost:4173. The included server is for local verification, not hardened internet hosting.
 

@@ -41,7 +41,11 @@
     "workspace": "python3 server/service.py",
     "test:service": "python3 -m unittest discover -s server -p \"test_*.py\"",
     "test:workspace": "node scripts/workspace-smoke.mjs",
-    "secrets:check": "node scripts/secrets.mjs"
+    "secrets:check": "node scripts/secrets.mjs",
+    "drill:restore": "python3 scripts/restore_drill.py --self-test",
+    "bench": "python3 bench/runner.py",
+    "bench:check": "python3 bench/build_cases.py --check && python3 bench/runner.py --check",
+    "test:bench": "python3 -m unittest discover -s bench -p \"test_*.py\""
   },
   "engines": {
     "node": ">=18"

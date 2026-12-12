@@ -115,6 +115,9 @@ th{background:var(--color-bg);white-space:nowrap}.evidence-item{padding:12px;bor
 #entity-crosswalk tbody td.muted{text-align:center;padding:20px}
 #coverage-table td:focus{outline:2px solid var(--color-accent);outline-offset:-2px}
 #research-detail .muted{overflow-wrap:anywhere}
+.event-list{list-style:none;padding:0;margin:8px 0}
+.event-list li{padding:7px 0;border-top:1px solid var(--color-line);font-size:13px}
+.event-list li:first-child{border-top:0}
 #research-form{max-width:760px}
 @media(max-width:850px){.workspace-context{margin:0 16px}.context-status span+span::before{content:none}.workspace-sidebar{position:static;width:auto;padding:15px}.workspace-sidebar .brand{font-size:18px}.sidebar-caption,.sidebar-bottom{display:none}.workspace-nav{flex-direction:row;overflow:auto;margin-top:10px;flex-wrap:nowrap}.workspace-nav-secondary{margin:0;padding:0;border:0}.workspace-nav a{white-space:nowrap;padding:8px}.workspace-body{margin:0}.workspace-header{margin:0 16px;flex-wrap:wrap}.workspace-body main{padding:20px 16px}.onboarding{grid-template-columns:1fr}.hero-card{padding:24px}.entity-grid{grid-template-columns:repeat(auto-fill,minmax(180px,1fr))}}
 button,.button,summary,input,select,textarea{min-height:var(--size-target)}

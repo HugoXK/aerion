@@ -4,6 +4,38 @@ All notable changes to Aerion are recorded here. The project is a local-first,
 single-user product; a version number is a statement about verified behaviour,
 not a promise of hosted availability.
 
+## [Unreleased]
+
+### Added
+
+- **Durable research runtime (PR-39).** Every research execution now gets a
+  fence token, a `research_runs` row and a checkpoint at the evidence stage. A
+  cancelled, expired or replaced run cannot publish over the current result;
+  a late write is recorded as `discarded`. Retries are bounded by
+  `maxAttempts` (1–5) with 5/20/80/300-second backoff and a typed
+  `failure_kind` (`timeout`, `internal`, `lease_expired`, `mission`,
+  `approval`, `tool_budget`).
+- **Bounded tool registry and approval gate.** `server/research_runtime.py`
+  allow-lists every tool, records a SHA-256 idempotency key per call, enforces
+  the wall-clock and tool-call budgets, and refuses a `write`/`external` tool
+  without an approved `research_approvals` record.
+- **Scheduled briefs.** `mission.schedule` (`intervalSeconds` 60–86400) runs a
+  brief immediately and then on its interval. Selecting a candidate or saving a
+  post-flight review pauses the schedule; the dossier shows the next run,
+  pauses/re-enables it and exposes run history, events and approvals.
+- **Runtime observability.** `GET /api/research/:id/events` and the dossier
+  timeline expose run starts, tool calls, retries, discards and schedule
+  changes. Events are bounded to the newest 200 per brief.
+
+### Changed
+
+- Research responses add `schedule`, `nextRunAt`, `lastRunAt`, `finishedAt`,
+  `failureKind`, `maxAttempts`, `checkpointStage`, `runCount`, `runs`,
+  `events` and `approvals`; existing fields are unchanged.
+- The add-flight/research form exposes an execution cadence and a retry limit.
+  Imported backups continue to require an explicit retry and never restore an
+  active schedule.
+
 ## [1.1.0-beta.1] — 2026-12-12
 
 The first tagged beta. It completes the untagged v1.0 foundation work and the

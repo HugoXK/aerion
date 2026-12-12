@@ -40,6 +40,16 @@ from mission import (
     plan_mission,
     validate_mission,
 )
+from research_runtime import (
+    ApprovalRequired,
+    Deadline,
+    ResearchTimeout,
+    RuntimeErrorBase,
+    ToolBudgetExhausted,
+    ToolNotAllowed,
+    ToolRegistry,
+    retry_delay,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 DATA_SOURCES = ROOT / "data/sources"
@@ -1826,9 +1836,27 @@ class Workspace:
         CREATE TABLE IF NOT EXISTS research(id TEXT PRIMARY KEY,title TEXT NOT NULL,status TEXT NOT NULL,
           request TEXT NOT NULL,result TEXT,created TEXT NOT NULL,updated TEXT NOT NULL,
           attempts INTEGER NOT NULL DEFAULT 0,error TEXT,lease REAL,selected TEXT,
-          review TEXT NOT NULL DEFAULT '',evidence TEXT NOT NULL DEFAULT '[]');
+          review TEXT NOT NULL DEFAULT '',evidence TEXT NOT NULL DEFAULT '[]',
+          schedule_interval INTEGER,schedule_enabled INTEGER NOT NULL DEFAULT 0,next_run_at REAL,
+          max_attempts INTEGER NOT NULL DEFAULT 3,fence INTEGER NOT NULL DEFAULT 0,
+          failure_kind TEXT,cancel_requested INTEGER NOT NULL DEFAULT 0,checkpoint TEXT,
+          last_run_at TEXT,finished_at TEXT,run_id TEXT);
+        CREATE TABLE IF NOT EXISTS research_runs(id TEXT PRIMARY KEY,research_id TEXT NOT NULL,
+          fence INTEGER NOT NULL,trigger TEXT NOT NULL,status TEXT NOT NULL,started TEXT NOT NULL,
+          finished TEXT,attempt INTEGER NOT NULL,checkpoint TEXT,error TEXT,failure_kind TEXT,
+          tool_calls INTEGER NOT NULL DEFAULT 0);
+        CREATE INDEX IF NOT EXISTS research_runs_research ON research_runs(research_id,started);
+        CREATE TABLE IF NOT EXISTS research_events(id INTEGER PRIMARY KEY AUTOINCREMENT,
+          research_id TEXT NOT NULL,run_id TEXT,seq INTEGER NOT NULL,at TEXT NOT NULL,
+          kind TEXT NOT NULL,payload TEXT NOT NULL DEFAULT '{}');
+        CREATE INDEX IF NOT EXISTS research_events_research ON research_events(research_id,seq);
+        CREATE TABLE IF NOT EXISTS research_approvals(id TEXT PRIMARY KEY,research_id TEXT NOT NULL,
+          run_id TEXT,action TEXT NOT NULL,scope TEXT NOT NULL,approved INTEGER NOT NULL,
+          note TEXT NOT NULL DEFAULT '',created TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS research_approvals_research ON research_approvals(research_id,created);
         CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL);
         """)
+        self._ensure_research_schema()
         try:
             if migrate:
                 self.migrate()
@@ -1838,6 +1866,30 @@ class Workspace:
         self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
         if self.path != ":memory:":
             os.chmod(path, 0o600)
+    RESEARCH_COLUMNS = (
+        ("schedule_interval", "INTEGER"),
+        ("schedule_enabled", "INTEGER NOT NULL DEFAULT 0"),
+        ("next_run_at", "REAL"),
+        ("max_attempts", "INTEGER NOT NULL DEFAULT 3"),
+        ("fence", "INTEGER NOT NULL DEFAULT 0"),
+        ("failure_kind", "TEXT"),
+        ("cancel_requested", "INTEGER NOT NULL DEFAULT 0"),
+        ("checkpoint", "TEXT"),
+        ("last_run_at", "TEXT"),
+        ("finished_at", "TEXT"),
+        ("run_id", "TEXT"),
+    )
+    def _ensure_research_schema(self):
+        """Add runtime columns to an existing database without a schema bump.
+
+        These columns describe execution, not the ledger contract, so they are
+        additive and idempotent. Existing rows keep their status and result.
+        """
+        with self.lock:
+            present = {row["name"] for row in self.db.execute("PRAGMA table_info(research)")}
+            for name, ddl in self.RESEARCH_COLUMNS:
+                if name not in present:
+                    self.db.execute("ALTER TABLE research ADD COLUMN %s %s" % (name, ddl))
     def _schema_version(self):
         row = self.db.execute("SELECT MAX(version) FROM schema_version").fetchone()
         return row[0] or 0
@@ -1882,6 +1934,7 @@ class Workspace:
         return target
     def migrate(self):
         """Apply pending schema migrations once and publish readiness."""
+        self._ensure_research_schema()
         stored = self._schema_version()
         if self.readiness is not None:
             self.readiness.migrate(SCHEMA_VERSION)
@@ -2015,7 +2068,131 @@ class Workspace:
                 raise
         return self.state()
 
-    def enqueue(self, body):
+    @staticmethod
+    def _iso(epoch):
+        if epoch is None:
+            return None
+        return dt.datetime.fromtimestamp(float(epoch), dt.timezone.utc).isoformat()
+
+    def _append_event(self, research_id, kind, payload=None, run_id=None, at=None):
+        """Append one bounded event. The newest 200 events per brief are kept."""
+        stamp = at or now()
+        body = json.dumps(payload or {}, ensure_ascii=False, sort_keys=True)
+        with self.lock:
+            row = self.db.execute("SELECT COALESCE(MAX(seq),0)+1 FROM research_events WHERE research_id=?",
+                                  (research_id,)).fetchone()
+            seq = int(row[0])
+            self.db.execute("INSERT INTO research_events(research_id,run_id,seq,at,kind,payload) VALUES(?,?,?,?,?,?)",
+                            (research_id, run_id, seq, stamp, kind, body))
+            self.db.execute("DELETE FROM research_events WHERE research_id=? AND id NOT IN "
+                            "(SELECT id FROM research_events WHERE research_id=? ORDER BY id DESC LIMIT 200)",
+                            (research_id, research_id))
+        return seq
+
+    def _events(self, research_id, limit=50):
+        rows = self.db.execute("SELECT * FROM research_events WHERE research_id=? ORDER BY seq DESC LIMIT ?",
+                               (research_id, max(1, int(limit)))).fetchall()
+        return [{"seq": row["seq"], "at": row["at"], "kind": row["kind"], "runId": row["run_id"],
+                 "payload": json.loads(row["payload"])} for row in reversed(rows)]
+
+    def _runs(self, research_id, limit=20):
+        rows = self.db.execute("SELECT * FROM research_runs WHERE research_id=? ORDER BY started DESC LIMIT ?",
+                               (research_id, max(1, int(limit)))).fetchall()
+        return [{"id": row["id"], "researchId": row["research_id"], "fence": row["fence"],
+                 "trigger": row["trigger"], "status": row["status"], "started": row["started"],
+                 "finished": row["finished"], "attempt": row["attempt"], "error": row["error"],
+                 "failureKind": row["failure_kind"], "toolCalls": row["tool_calls"],
+                 "checkpointStage": (json.loads(row["checkpoint"]).get("stage")
+                                     if row["checkpoint"] else None)} for row in rows]
+
+    def _approvals(self, research_id, limit=20):
+        rows = self.db.execute("SELECT * FROM research_approvals WHERE research_id=? ORDER BY created DESC LIMIT ?",
+                               (research_id, max(1, int(limit)))).fetchall()
+        return [{"id": row["id"], "action": row["action"], "scope": row["scope"],
+                 "approved": bool(row["approved"]), "note": row["note"],
+                 "created": row["created"], "runId": row["run_id"]} for row in rows]
+
+    def _checkpoint(self, research_id, run_id, fence, checkpoint):
+        with self.lock:
+            self.db.execute("UPDATE research SET checkpoint=?,updated=? WHERE id=? AND fence=? AND status='running'",
+                            (json.dumps(checkpoint, ensure_ascii=False), now(), research_id, fence))
+            self.db.execute("UPDATE research_runs SET checkpoint=? WHERE id=?",
+                            (json.dumps(checkpoint, ensure_ascii=False), run_id))
+
+    def _finish_run(self, research_id, run_id, fence, status, result=None, error=None,
+                    failure_kind=None, now_epoch=None, finished=None):
+        """Write a result only if this run still owns the fence."""
+        stamp = finished or now()
+        epoch = time.time() if now_epoch is None else now_epoch
+        result_status = {"ready", "selected", "reviewed", "no_covered_path", "budget_exhausted"}
+        with self.lock:
+            row = self.db.execute("SELECT * FROM research WHERE id=?", (research_id,)).fetchone()
+            if row is None:
+                return False
+            owns = row["fence"] == fence and row["status"] == "running" and row["run_id"] == run_id
+            if not owns:
+                self.db.execute("UPDATE research_runs SET status='discarded',finished=?,error=? WHERE id=?",
+                                (stamp, "fence mismatch: a newer run owns the brief", run_id))
+                self._append_event(research_id, "run.discarded",
+                                   {"reason": "fence", "runId": run_id}, run_id, stamp)
+                return False
+            if status in result_status and result is not None:
+                interval = row["schedule_interval"] if row["schedule_enabled"] else None
+                next_run = (epoch + interval) if interval else None
+                self.db.execute("UPDATE research SET status=?,result=?,error=NULL,failure_kind=NULL,"
+                                "lease=NULL,run_id=?,checkpoint=NULL,last_run_at=?,finished_at=?,updated=? "
+                                "WHERE id=? AND fence=? AND status='running'",
+                                (status, json.dumps(result), run_id, stamp, stamp, stamp, research_id, fence))
+                self.db.execute("UPDATE research SET next_run_at=? WHERE id=?",
+                                (next_run, research_id))
+                outcome = {"status": status, "nextRunAt": self._iso(next_run)}
+            else:
+                self.db.execute("UPDATE research SET status=?,error=?,failure_kind=?,lease=NULL,"
+                                "finished_at=?,updated=? WHERE id=? AND fence=? AND status='running'",
+                                (status, error, failure_kind, stamp, stamp, research_id, fence))
+                outcome = {"status": status, "error": error, "failureKind": failure_kind}
+            self.db.execute("UPDATE research_runs SET status=?,finished=?,error=?,failure_kind=? WHERE id=?",
+                            (status, stamp, error, failure_kind, run_id))
+        self._append_event(research_id, "run." + ("completed" if status in result_status else "failed"),
+                           outcome, run_id, stamp)
+        return True
+
+    def _retry_or_fail(self, research_id, run_id, fence, error, failure_kind, retryable,
+                       now_epoch=None, retry_in=None):
+        stamp = now()
+        epoch = time.time() if now_epoch is None else now_epoch
+        with self.lock:
+            row = self.db.execute("SELECT * FROM research WHERE id=?", (research_id,)).fetchone()
+            if row is None or row["fence"] != fence or row["status"] != "running":
+                self.db.execute("UPDATE research_runs SET status='discarded',finished=?,error=? WHERE id=?",
+                                (stamp, "fence mismatch after failure", run_id))
+                return False
+            attempts = int(row["attempts"] or 0)
+            maximum = int(row["max_attempts"] or 3)
+            can_retry = bool(retryable) and attempts < maximum and not row["cancel_requested"]
+            if can_retry:
+                delay = retry_delay(attempts) if retry_in is None else max(0, int(retry_in))
+                next_run = epoch + delay
+                self.db.execute("UPDATE research SET status='queued',lease=NULL,error=?,failure_kind=?,"
+                                "next_run_at=?,updated=? WHERE id=? AND fence=? AND status='running'",
+                                (error, failure_kind, next_run, stamp, research_id, fence))
+                self.db.execute("UPDATE research_runs SET status='retry_wait',finished=?,error=?,failure_kind=? WHERE id=?",
+                                (stamp, error, failure_kind, run_id))
+                outcome = {"error": error, "failureKind": failure_kind, "attempts": attempts,
+                           "maxAttempts": maximum, "retryInSeconds": delay}
+            else:
+                self.db.execute("UPDATE research SET status='failed',lease=NULL,error=?,failure_kind=?,"
+                                "next_run_at=NULL,finished_at=?,updated=? WHERE id=? AND fence=? AND status='running'",
+                                (error, failure_kind, stamp, stamp, research_id, fence))
+                self.db.execute("UPDATE research_runs SET status='failed',finished=?,error=?,failure_kind=? WHERE id=?",
+                                (stamp, error, failure_kind, run_id))
+                outcome = {"error": error, "failureKind": failure_kind, "attempts": attempts,
+                           "maxAttempts": maximum, "retryInSeconds": None}
+        self._append_event(research_id, "run.retry" if can_retry else "run.failed",
+                           outcome, run_id, stamp)
+        return can_retry
+
+    def enqueue(self, body, now_epoch=None):
         title = str(body.get("title","")).strip()
         origins = body.get("origins",[])
         if not title or len(title)>160 or not isinstance(origins,list) or not 1<=len(origins)<=5 or any(x not in AIRPORTS for x in origins):
@@ -2047,28 +2224,72 @@ class Workspace:
                 "destination":body.get("destination") or body.get("destinations"),
                 "category":body.get("category"),"text":body.get("text"),
                 "researchPolicy":body.get("researchPolicy"),
+                "schedule":body.get("schedule"),
             },airports=AIRPORTS)
         except MissionError as error:
             raise DomainError(str(error),400) from error
+        try:
+            max_attempts=int(body.get("maxAttempts",3))
+        except (TypeError,ValueError):
+            raise DomainError("maxAttempts must be an integer between 1 and 5")
+        if not 1<=max_attempts<=5:
+            raise DomainError("maxAttempts must be an integer between 1 and 5")
+        schedule=request["mission"].get("schedule") or {}
+        enabled=bool(schedule.get("enabled"))
+        interval=int(schedule["intervalSeconds"]) if enabled else None
+        epoch=time.time() if now_epoch is None else float(now_epoch)
         rid=str(uuid.uuid4())
         with self.lock:
-            self.db.execute("INSERT INTO research(id,title,status,request,created,updated) VALUES(?,?,'queued',?,?,?)",
-                            (rid,title,json.dumps(request),now(),now()))
+            self.db.execute("INSERT INTO research(id,title,status,request,created,updated,"
+                            "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
+                            "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
+                            (rid,title,json.dumps(request),now(),now(),interval,1 if enabled else 0,
+                             epoch if enabled else epoch,max_attempts))
+        self._append_event(rid,"research.enqueued",
+                           {"trigger":"schedule" if enabled else "manual","intervalSeconds":interval})
         return self.get(rid)
-    def get(self,rid):
+    def get(self,rid,history=True):
         with self.lock:
             row=self.db.execute("SELECT * FROM research WHERE id=?",(rid,)).fetchone()
             if row is None: raise DomainError("Research not found",404)
             r=dict(row)
+            checkpoint=r.pop("checkpoint",None)
             for k in ["request","result","evidence"]:
                 r[k]=json.loads(r[k]) if r[k] else None
             # Captured private ledger is used by worker, never needed by the research UI.
             r["request"].pop("ledger",None)
+            r["failureKind"]=r.get("failure_kind")
+            r["maxAttempts"]=r.get("max_attempts") or 3
+            r["nextRunAt"]=self._iso(r.get("next_run_at"))
+            r["lastRunAt"]=r.get("last_run_at")
+            r["finishedAt"]=r.get("finished_at")
+            r["schedule"]={"enabled":bool(r.get("schedule_enabled")),
+                           "intervalSeconds":r.get("schedule_interval"),
+                           "nextRunAt":r["nextRunAt"],
+                           "timezone":((r["request"] or {}).get("mission") or {}).get("schedule",{}).get("timezone","UTC")}
+            stage=None
+            if checkpoint:
+                try: stage=json.loads(checkpoint).get("stage")
+                except (TypeError,ValueError): stage=None
+            r["checkpointStage"]=stage
+            if history:
+                r["runCount"]=self.db.execute("SELECT COUNT(*) FROM research_runs WHERE research_id=?",
+                                              (rid,)).fetchone()[0]
+                r["runs"]=self._runs(rid)
+                r["events"]=self._events(rid)
+                r["approvals"]=self._approvals(rid)
             return r
     def list_research(self):
         with self.lock:
             ids=[r[0] for r in self.db.execute("SELECT id FROM research ORDER BY created DESC LIMIT 500")]
-            return [self.get(x) for x in ids]
+            return [self.get(x,history=False) for x in ids]
+    def events(self,rid,limit=50):
+        with self.lock:
+            if self.db.execute("SELECT 1 FROM research WHERE id=?",(rid,)).fetchone() is None:
+                raise DomainError("Research not found",404)
+            try: count=max(1,min(200,int(limit)))
+            except (TypeError,ValueError): raise DomainError("limit must be an integer")
+            return self._events(rid,count)
     def _public_snapshot_body(self, snapshot):
         if not isinstance(snapshot, dict):
             raise DomainError("Invalid public snapshot")
@@ -2157,19 +2378,32 @@ class Workspace:
                 "revokedAt": body.get("revokedAt"), "signature": body.get("signature")}
     def action(self,rid,body):
         with self.lock:
-            job=self.get(rid)
+            job=self.get(rid,history=False)
             action=body.get("action")
+            stamp=now()
             if action=="cancel":
                 if job["status"] not in ["queued","running","failed"]: raise DomainError("Cannot cancel this state",409)
-                self.db.execute("UPDATE research SET status='cancelled',updated=? WHERE id=?",(now(),rid))
+                self.db.execute("UPDATE research SET status='cancelled',updated=?,schedule_enabled=0,"
+                                "next_run_at=NULL,cancel_requested=1,fence=fence+1,lease=NULL WHERE id=?",(stamp,rid))
+                if job.get("run_id"):
+                    self.db.execute("UPDATE research_runs SET status='cancelled',finished=?,error=? "
+                                    "WHERE id=? AND status IN ('running','retry_wait')",
+                                    (stamp,"cancelled by the user",job["run_id"]))
+                self._append_event(rid,"research.cancelled",{"from":job["status"]})
             elif action=="retry":
                 if job["status"] not in ["failed","cancelled","no_covered_path","budget_exhausted"]: raise DomainError("Only failed, cancelled or uncovered research can retry",409)
-                self.db.execute("UPDATE research SET status='queued',error=NULL,lease=NULL,updated=? WHERE id=?",(now(),rid))
+                self.db.execute("UPDATE research SET status='queued',error=NULL,failure_kind=NULL,lease=NULL,"
+                                "attempts=0,checkpoint=NULL,cancel_requested=0,fence=fence+1,run_id=NULL,"
+                                "next_run_at=?,updated=? WHERE id=?",(time.time(),stamp,rid))
+                self._append_event(rid,"research.retried",{"previousStatus":job["status"]})
             elif action=="select":
                 code=body.get("airport")
                 if job["status"] not in ["ready","selected"] or not job["result"] or code not in [x["code"] for x in job["result"]["candidates"]]:
                     raise DomainError("Select a candidate from this report",409)
-                self.db.execute("UPDATE research SET selected=?,status='selected',updated=? WHERE id=?",(code,now(),rid))
+                self.db.execute("UPDATE research SET selected=?,status='selected',updated=?,"
+                                "schedule_enabled=0,next_run_at=NULL WHERE id=?",(code,stamp,rid))
+                if job["schedule"]["enabled"]:
+                    self._append_event(rid,"schedule.paused",{"reason":"candidate selected"})
             elif action=="review":
                 if job["status"] not in ["selected","reviewed"]: raise DomainError("Select a candidate first",409)
                 flights=self.state()["state"]["flights"]
@@ -2187,7 +2421,10 @@ class Workspace:
                     raise DomainError("The recorded leg does not include the target airline",409)
                 review=str(body.get("review","")).strip()
                 if not review or len(review)>2000: raise DomainError("Provide a review (1–2000 characters)")
-                self.db.execute("UPDATE research SET review=?,status='reviewed',updated=? WHERE id=?",(review,now(),rid))
+                self.db.execute("UPDATE research SET review=?,status='reviewed',updated=?,"
+                                "schedule_enabled=0,next_run_at=NULL WHERE id=?",(review,stamp,rid))
+                if job["schedule"]["enabled"]:
+                    self._append_event(rid,"schedule.paused",{"reason":"post-flight review recorded"})
             elif action=="evidence":
                 url=str(body.get("url",""));claim=str(body.get("claim","")).strip()
                 try:
@@ -2197,192 +2434,395 @@ class Workspace:
                 if not claim or len(claim)>1500 or len(url)>2000:
                     raise DomainError("Provide HTTPS source and a concise claim")
                 evidence=job["evidence"] or []
-                evidence.append({"url":url,"claim":claim,"observed":now(),"status":"user-supplied"})
-                self.db.execute("UPDATE research SET evidence=?,updated=? WHERE id=?",(json.dumps(evidence[-100:]),now(),rid))
+                evidence.append({"url":url,"claim":claim,"observed":stamp,"status":"user-supplied"})
+                self.db.execute("UPDATE research SET evidence=?,updated=? WHERE id=?",(json.dumps(evidence[-100:]),stamp,rid))
+            elif action=="schedule":
+                enabled=bool(body.get("enabled"))
+                interval=body.get("intervalSeconds",job["schedule"].get("intervalSeconds") or 86400)
+                try:
+                    interval=int(interval)
+                except (TypeError,ValueError):
+                    raise DomainError("intervalSeconds must be an integer between 60 and 86400")
+                if not 60<=interval<=86400:
+                    raise DomainError("intervalSeconds must be an integer between 60 and 86400")
+                if enabled:
+                    if job["status"] in ["running","selected","reviewed"]:
+                        raise DomainError("Pause or finish the current state before scheduling",409)
+                    next_run=time.time()+interval if job["status"]=="ready" else time.time()
+                    status="ready" if job["status"]=="ready" else "queued"
+                    attempts=job["attempts"] if job["status"]=="ready" else 0
+                    self.db.execute("UPDATE research SET schedule_interval=?,schedule_enabled=1,"
+                                    "status=?,attempts=?,error=NULL,failure_kind=NULL,next_run_at=?,updated=? WHERE id=?",
+                                    (interval,status,attempts,next_run,stamp,rid))
+                    self._append_event(rid,"schedule.enabled",{"intervalSeconds":interval,"nextRunAt":self._iso(next_run)})
+                else:
+                    self.db.execute("UPDATE research SET schedule_enabled=0,next_run_at=NULL,updated=? WHERE id=?",
+                                    (stamp,rid))
+                    self._append_event(rid,"schedule.disabled",{})
             else: raise DomainError("Unknown research action")
         return self.get(rid)
-    def tick(self):
+    def tick(self, now_epoch=None, clock=time.monotonic):
+        epoch = time.time() if now_epoch is None else float(now_epoch)
+        stamp = now()
         with self.lock:
-            self.db.execute("UPDATE research SET status='queued',lease=NULL WHERE status='running' AND lease<?",(time.time()-120,))
-            row=self.db.execute("SELECT * FROM research WHERE status='queued' ORDER BY created LIMIT 1").fetchone()
-            if row is None: return False
-            lease=time.time()
-            self.db.execute("UPDATE research SET status='running',attempts=attempts+1,lease=?,updated=? WHERE id=?",(lease,now(),row["id"]))
+            # Recover runs whose process died before writing a result. The old
+            # fence is kept, so a late worker still cannot publish.
+            stale = self.db.execute("SELECT * FROM research WHERE status='running' AND lease<?",
+                                    (epoch - 120,)).fetchall()
+            for old in stale:
+                self._append_event(old["id"], "run.expired",
+                                   {"lease": old["lease"], "runId": old["run_id"]}, old["run_id"], stamp)
+                self._retry_or_fail(old["id"], old["run_id"], old["fence"],
+                                    "lease expired before the run produced a result",
+                                    "lease_expired", True, epoch, retry_in=0)
+            row = self.db.execute(
+                "SELECT * FROM research WHERE "
+                "(status='queued' AND (next_run_at IS NULL OR next_run_at<=?)) OR "
+                "(status IN ('ready','no_covered_path','budget_exhausted') AND schedule_enabled=1 "
+                "AND next_run_at IS NOT NULL AND next_run_at<=?) "
+                "ORDER BY COALESCE(next_run_at,0),created LIMIT 1", (epoch, epoch)).fetchone()
+            if row is None:
+                return False
+            previous_status = row["status"]
+            fence = int(row["fence"] or 0) + 1
+            run_id = str(uuid.uuid4())
+            # A scheduled brief starts a fresh attempt cycle; a queued retry
+            # keeps its attempt count and checkpoint.
+            attempts = 0 if previous_status == "ready" else int(row["attempts"] or 0)
+            checkpoint = None
+            if previous_status == "queued" and row["checkpoint"]:
+                try:
+                    checkpoint = json.loads(row["checkpoint"])
+                except (TypeError, ValueError):
+                    checkpoint = None
+            updated = self.db.execute(
+                "UPDATE research SET status='running',attempts=?,lease=?,fence=?,run_id=?,"
+                "cancel_requested=0,checkpoint=?,updated=? WHERE id=? AND fence=? AND status=?",
+                (attempts + 1, epoch, fence, run_id,
+                 json.dumps(checkpoint, ensure_ascii=False) if checkpoint else None,
+                 stamp, row["id"], row["fence"], previous_status))
+            if updated.rowcount != 1:
+                return False
+            trigger = "schedule" if row["schedule_enabled"] else "manual"
+            attempt = attempts + 1
+            self.db.execute("INSERT INTO research_runs(id,research_id,fence,trigger,status,started,attempt,checkpoint) "
+                            "VALUES(?,?,?,?,?,?,?,?)",
+                            (run_id, row["id"], fence, trigger, "running", stamp, attempt,
+                             json.dumps(checkpoint, ensure_ascii=False) if checkpoint else None))
+            self.db.execute("DELETE FROM research_runs WHERE research_id=? AND id NOT IN "
+                            "(SELECT id FROM research_runs WHERE research_id=? ORDER BY started DESC, id DESC LIMIT 100)",
+                            (row["id"], row["id"]))
+            self._append_event(row["id"], "run.started",
+                               {"trigger": trigger, "attempt": attempt, "maxAttempts": row["max_attempts"],
+                                "resumed": bool(checkpoint),
+                                "stage": (checkpoint or {}).get("stage")},
+                               run_id, stamp)
+
+        registry = None
         try:
-            req=json.loads(row["request"])
-            mission=self._mission_for(row["title"],req)
-            visited=confirmed_visited(req.get("ledger"))
-            coverage=build_coverage()
-            plan=plan_mission(mission,coverage,AIRPORTS)
-            policy=mission.get("researchPolicy") or {}
-            origins=constraint_value(mission,"origin") or req.get("origins") or []
-            maximum=constraint_value(mission,"distance") or req.get("maxKm",5000)
-            targets=req.get("targets") or {}
-            variant=targets.get("variant")
-            airline=targets.get("airline")
-            cabin=targets.get("cabin")
-            candidates=[]
-            for a in AIRPORTS.values():
-                if a[0] in origins or a[0] in visited or (len(a)>5 and a[5]!="large_airport"):continue
-                origin=min(origins,key=lambda x:km(AIRPORTS[x],a))
-                distance=km(AIRPORTS[origin],a)
-                if distance<=maximum:
-                    candidates.append({"code":a[0],"name":a[1],"country":a[4],"origin":origin,"km":distance,
-                                       "reason":"未到访的大型机场，位于研究距离内","aircraft":"unknown","schedule":"unknown","price":"unknown"})
-            meta=json.loads((ROOT/"data/airports.metadata.json").read_text())
-            adaptive={"enabled": bool(variant or airline), "widened": False, "attempts": [],
-                      "stop": "no_target"}
-            if adaptive["enabled"] and observations_available():
-                total_months=len(_observation_index().get("months",[]))
-                windows=adaptive_evidence_windows(total_months)
+            req = json.loads(row["request"])
+            mission = self._mission_for(row["title"], req)
+            policy = mission.get("researchPolicy") or {}
+            deadline = Deadline(policy.get("maxWallSeconds", 30), clock)
+            approvals = self._approvals(row["id"], limit=20)
+            def record_tool(record):
+                payload = {key: record.get(key) for key in
+                           ("tool", "kind", "ok", "durationMs", "outcome", "reused", "error") if key in record}
+                self._append_event(row["id"], "tool", payload, run_id)
+            registry = ToolRegistry(mission, deadline, approvals=approvals, clock=clock, on_call=record_tool)
+            resume = checkpoint or {}
+            resume_stage = resume.get("stage")
+            has_context = resume_stage in ("candidates", "evidence")
+            if resume.get("toolCalls"):
+                registry.seed(resume["toolCalls"])
+
+            visited = confirmed_visited(req.get("ledger"))
+            if not has_context:
+                registry.invoke("ledger.read", lambda: visited,
+                                outcome="%d flights, %d confirmed airports" % (len(req.get("ledger") or []), len(visited)))
+                coverage = registry.invoke("coverage.read", build_coverage,
+                                           outcome="read the manifest-derived capability matrix")
+                def compile_and_plan():
+                    return plan_mission(mission, coverage, AIRPORTS)
+                planned = compile_and_plan()
+                registry.invoke("mission.plan", lambda: planned,
+                                outcome="planned %d tool step(s)" % len(planned["steps"]))
+                plan = planned
             else:
-                windows=[EVIDENCE_MONTHS]
-            evidence=None
-            for window_index,window in enumerate(windows):
-                evidence=observation_evidence(variant=variant, airline=airline, origins=origins,
-                                              candidates=[c["code"] for c in candidates[:60]],
-                                              months_limit=window)
-                adaptive["attempts"].append({"months":window,
-                                             "targetDestinations":len(evidence.get("targetDestinations") or {}),
-                                             "matchedRoutes":evidence.get("matchedRoutes",0)})
+                coverage = resume.get("coverage") or build_coverage()
+                plan = resume.get("plan") or plan_mission(mission, coverage, AIRPORTS)
+            origins = constraint_value(mission, "origin") or req.get("origins") or []
+            maximum = constraint_value(mission, "distance") or req.get("maxKm", 5000)
+            targets = req.get("targets") or {}
+            variant = targets.get("variant")
+            airline = targets.get("airline")
+            cabin = targets.get("cabin")
+            if not has_context:
+                registry.invoke("entity.resolve", lambda: (origins, targets),
+                                outcome="%d origin(s), %d target(s)" % (len(origins), len([x for x in targets.values() if x])))
+
+            seeded = resume.get("candidates")
+            if seeded:
+                candidates = []
+                for item in seeded:
+                    airport = AIRPORTS.get(item.get("code"))
+                    if airport is None:
+                        continue
+                    candidates.append({"code": airport[0], "name": airport[1], "country": airport[4],
+                                       "origin": item.get("origin"), "km": item.get("km"),
+                                       "reason": "未到访的大型机场，位于研究距离内",
+                                       "aircraft": "unknown", "schedule": "unknown", "price": "unknown"})
+            else:
+                def filter_airports():
+                    result = []
+                    for a in AIRPORTS.values():
+                        if a[0] in origins or a[0] in visited or (len(a) > 5 and a[5] != "large_airport"):
+                            continue
+                        origin = min(origins, key=lambda x: km(AIRPORTS[x], a))
+                        distance = km(AIRPORTS[origin], a)
+                        if distance <= maximum:
+                            result.append({"code": a[0], "name": a[1], "country": a[4], "origin": origin,
+                                           "km": distance,
+                                           "reason": "未到访的大型机场，位于研究距离内",
+                                           "aircraft": "unknown", "schedule": "unknown", "price": "unknown"})
+                    return result
+                candidates = registry.invoke("airport.filter", filter_airports,
+                                             outcome="filtered large, unvisited airports within %d km" % maximum)
+                registry.invoke("distance.rank", lambda: candidates,
+                                outcome="evidence-weighted, then great-circle ascending")
+            meta = json.loads((ROOT / "data/airports.metadata.json").read_text())
+            adaptive = resume.get("adaptive") or {"enabled": bool(variant or airline), "widened": False,
+                                                  "attempts": [], "stop": "no_target"}
+            seed_candidates = [{"code": c["code"], "origin": c["origin"], "km": c["km"]} for c in candidates]
+            resumed_evidence = resume.get("evidence") if resume_stage == "evidence" else None
+            resumed_windows = resume.get("windows") if resume_stage == "evidence" else None
+            resumed_index = int(resume.get("windowIndex", -1)) if resume_stage == "evidence" else -1
+            resumed_terminal = bool(resume.get("terminal")) if resume_stage == "evidence" else False
+            if resumed_evidence is not None and resumed_windows:
+                windows = [int(x) for x in resumed_windows]
+                start_index = resumed_index + 1
+            elif resumed_windows:
+                windows = [int(x) for x in resumed_windows]
+                start_index = 0
+            elif adaptive["enabled"] and observations_available():
+                total_months = len(_observation_index().get("months", []))
+                windows = adaptive_evidence_windows(total_months)
+                start_index = 0
+            else:
+                windows = [EVIDENCE_MONTHS]
+                start_index = 0
+            evidence = resumed_evidence
+
+            def record_adaptive_stop(window):
                 if not adaptive["enabled"]:
-                    adaptive["stop"]="no_target"
-                    break
-                if not evidence.get("available"):
-                    adaptive["stop"]="observation_unavailable"
-                    break
-                if evidence.get("targetDestinations"):
-                    adaptive["stop"]="target_evidence"
-                    break
-                if window_index==len(windows)-1:
-                    adaptive["stop"]="no_target_evidence"
-            adaptive["widened"]=len(adaptive["attempts"])>1
-            def attach(candidate,bucket):
+                    return
+                if len(adaptive["attempts"]) > 1:
+                    adaptive["widened"] = True
+                outcome = ("widened to %d months; %s" % (window, adaptive["stop"])
+                           if adaptive["widened"] else "recent window hit; no widening")
+                registry.invoke("observation.adapt", lambda: adaptive, outcome=outcome)
+
+            if resumed_terminal:
+                record_adaptive_stop(int(resume.get("window") or windows[-1]))
+            else:
+                for window_index, window in enumerate(windows):
+                    if window_index < start_index:
+                        continue
+                    evidence = registry.invoke(
+                        "observation.match",
+                        lambda w=window: observation_evidence(
+                            variant=variant, airline=airline, origins=origins,
+                            candidates=[c["code"] for c in candidates[:60]], months_limit=w),
+                        outcome="observed window %d month(s)" % window)
+                    adaptive["attempts"].append({"months": window,
+                                                 "targetDestinations": len(evidence.get("targetDestinations") or {}),
+                                                 "matchedRoutes": evidence.get("matchedRoutes", 0)})
+                    stop_now = False
+                    if not adaptive["enabled"]:
+                        adaptive["stop"] = "no_target"
+                        stop_now = True
+                    elif not evidence.get("available"):
+                        adaptive["stop"] = "observation_unavailable"
+                        stop_now = True
+                    elif evidence.get("targetDestinations"):
+                        adaptive["stop"] = "target_evidence"
+                        stop_now = True
+                    elif window_index == len(windows) - 1:
+                        adaptive["stop"] = "no_target_evidence"
+                        stop_now = True
+                    self._checkpoint(row["id"], run_id, fence,
+                                     {"stage": "evidence", "plan": plan, "coverage": coverage,
+                                      "candidates": seed_candidates, "adaptive": adaptive,
+                                      "windows": windows, "windowIndex": window_index,
+                                      "window": window, "evidence": evidence, "terminal": stop_now,
+                                      "toolCalls": registry.calls})
+                    deadline.check("observation.adapt")
+                    if stop_now:
+                        record_adaptive_stop(window)
+                        break
+            if evidence is None:
+                evidence = observation_evidence(variant=variant, airline=airline, origins=origins,
+                                                candidates=[c["code"] for c in candidates[:60]],
+                                                months_limit=EVIDENCE_MONTHS)
+            adaptive["widened"] = len(adaptive["attempts"]) > 1
+
+            def attach(candidate, bucket):
                 if bucket and bucket.get("segments"):
-                    candidate["observed"]={"segments":bucket["segments"],
-                                           "departuresPerformed":bucket["departuresPerformed"],
-                                           "targetSegments":bucket["targetSegments"],
-                                           "targetDepartures":bucket["targetDepartures"],
-                                           "firstMonth":bucket["months"][0],
-                                           "lastMonth":bucket["months"][-1],
-                                           "months":bucket["months"][-3:],
-                                           "carriers":bucket["carriers"][:6],
-                                           "variants":bucket["variants"][:6]}
+                    candidate["observed"] = {"segments": bucket["segments"],
+                                             "departuresPerformed": bucket["departuresPerformed"],
+                                             "targetSegments": bucket["targetSegments"],
+                                             "targetDepartures": bucket["targetDepartures"],
+                                             "firstMonth": bucket["months"][0],
+                                             "lastMonth": bucket["months"][-1],
+                                             "months": bucket["months"][-3:],
+                                             "carriers": bucket["carriers"][:6],
+                                             "variants": bucket["variants"][:6]}
             for candidate in candidates:
-                attach(candidate,evidence["candidateEvidence"].get(candidate["code"]))
+                attach(candidate, evidence["candidateEvidence"].get(candidate["code"]))
             # Observed target routes can point at airports beyond the nearest
             # distance band. They are real candidates and must not be dropped
             # just because they are farther than the 60 closest airports.
-            by_code={candidate["code"]:candidate for candidate in candidates}
-            for code,bucket in (evidence.get("targetDestinations") or {}).items():
-                if code in origins or code in visited:continue
-                airport=AIRPORTS.get(code)
-                if airport is None:continue
-                origin=min(origins,key=lambda x:km(AIRPORTS[x],airport))
-                distance=km(AIRPORTS[origin],airport)
-                if distance>maximum:continue
-                candidate=by_code.get(code)
+            by_code = {candidate["code"]: candidate for candidate in candidates}
+            for code, bucket in (evidence.get("targetDestinations") or {}).items():
+                if code in origins or code in visited:
+                    continue
+                airport = AIRPORTS.get(code)
+                if airport is None:
+                    continue
+                origin = min(origins, key=lambda x: km(AIRPORTS[x], airport))
+                distance = km(AIRPORTS[origin], airport)
+                if distance > maximum:
+                    continue
+                candidate = by_code.get(code)
                 if candidate is None:
-                    candidate={"code":code,"name":airport[1],"country":airport[4],"origin":origin,"km":distance,
-                               "reason":"目标机型 / 航司在历史观测中出现过的机场",
-                               "aircraft":"unknown","schedule":"unknown","price":"unknown"}
-                    by_code[code]=candidate
+                    candidate = {"code": code, "name": airport[1], "country": airport[4], "origin": origin,
+                                 "km": distance, "reason": "目标机型 / 航司在历史观测中出现过的机场",
+                                 "aircraft": "unknown", "schedule": "unknown", "price": "unknown"}
+                    by_code[code] = candidate
                     candidates.append(candidate)
-                attach(candidate,bucket)
-            candidates.sort(key=lambda x:(0 if (x.get("observed") or {}).get("targetSegments")
-                                          else 1 if x.get("observed") else 2,
-                                          x["km"],x["code"]))
-            generated=now()
-            for candidate in candidates[:40]:
-                candidate["constraints"]=constraint_checks(mission,candidate)
-                candidate["verdict"]=candidate_verdict(mission,candidate["constraints"])
-                candidate["claims"]=annotate_claims(build_claims(mission,candidate,evidence["dataset"],generated),evidence["dataset"],generated)
-                seen=candidate.get("observed") or {}
-                candidate["selectable"]=candidate["verdict"]["verdict"]=="eligible"
-                candidate["evidenceBadge"]=(
-                    {"status":"target_observed","label":"目标机型/航司历史观测"} if seen.get("targetSegments")
-                    else {"status":"route_observed","label":"航段历史观测"} if seen.get("segments")
-                    else {"status":"not_covered","label":"未覆盖"})
-            candidates.sort(key=lambda x:(0 if (x.get("verdict") or {}).get("verdict")=="eligible"
-                                          else 1 if (x.get("verdict") or {}).get("verdict")=="needs_verification"
-                                          else 2,
-                                          0 if (x.get("observed") or {}).get("targetSegments")
-                                          else 1 if x.get("observed") else 2,
-                                          x["km"],x["code"]))
-            top=candidates[:12]
-            claims=[claim for candidate in top for claim in candidate.get("claims",[])]
-            observed={"available":evidence["available"],
-                      "datasetId":evidence["dataset"]["id"],
-                      "semantics":evidence["dataset"]["semantics"],
-                      "scope":evidence["dataset"]["scope"],
-                      "months":evidence["months"],
-                      "routes":evidence["routes"],
-                      "matchedRoutes":evidence.get("matchedRoutes",0),
-                      "originsObserved":evidence["originsObserved"],
-                      "eligibility":evidence.get("eligibility"),
-                      "adaptive":adaptive,
-                      "note":evidence.get("scope","")}
+                attach(candidate, bucket)
+            candidates.sort(key=lambda x: (0 if (x.get("observed") or {}).get("targetSegments")
+                                           else 1 if x.get("observed") else 2,
+                                           x["km"], x["code"]))
+            generated = now()
+            def rank_candidates():
+                for candidate in candidates[:40]:
+                    candidate["constraints"] = constraint_checks(mission, candidate)
+                    candidate["verdict"] = candidate_verdict(mission, candidate["constraints"])
+                    candidate["claims"] = annotate_claims(
+                        build_claims(mission, candidate, evidence["dataset"], generated),
+                        evidence["dataset"], generated)
+                    seen = candidate.get("observed") or {}
+                    candidate["selectable"] = candidate["verdict"]["verdict"] == "eligible"
+                    candidate["evidenceBadge"] = (
+                        {"status": "target_observed", "label": "目标机型/航司历史观测"} if seen.get("targetSegments")
+                        else {"status": "route_observed", "label": "航段历史观测"} if seen.get("segments")
+                        else {"status": "not_covered", "label": "未覆盖"})
+                candidates.sort(key=lambda x: (0 if (x.get("verdict") or {}).get("verdict") == "eligible"
+                                               else 1 if (x.get("verdict") or {}).get("verdict") == "needs_verification"
+                                               else 2,
+                                               0 if (x.get("observed") or {}).get("targetSegments")
+                                               else 1 if x.get("observed") else 2,
+                                               x["km"], x["code"]))
+                return candidates[:12]
+            top = registry.invoke("candidate.rank", rank_candidates,
+                                  outcome="ranked %d candidate(s); the report keeps 12" % len(candidates))
+            claims = [claim for candidate in top for claim in candidate.get("claims", [])]
+            verified = sum(1 for claim in claims if (claim.get("verification") or {}).get("status") == "verified")
+            registry.invoke("evidence.verify", lambda: verified,
+                            outcome="%d of %d claims verified against the stored dataset" % (verified, len(claims)))
+            observed = {"available": evidence["available"],
+                        "datasetId": evidence["dataset"]["id"],
+                        "semantics": evidence["dataset"]["semantics"],
+                        "scope": evidence["dataset"]["scope"],
+                        "months": evidence["months"],
+                        "routes": evidence["routes"],
+                        "matchedRoutes": evidence.get("matchedRoutes", 0),
+                        "originsObserved": evidence["originsObserved"],
+                        "eligibility": evidence.get("eligibility"),
+                        "adaptive": adaptive,
+                        "note": evidence.get("scope", "")}
             if not evidence["available"]:
-                observed["reason"]="observation_pack_missing"
-            unknown=["当前是否直飞","日期、余票与机票价格","舱位产品与座位配置"]
+                observed["reason"] = "observation_pack_missing"
+            unknown = ["当前是否直飞", "日期、余票与机票价格", "舱位产品与座位配置"]
             if variant:
                 unknown.append("目标机型当前是否执飞；观测月份只代表过去运营")
             if airline:
                 unknown.append("目标航司当前是否仍执飞该航段")
             if cabin:
-                unknown.append("观测数据不含舱位产品，无法确认 "+cabin+" 舱可用")
-            steps=[{"tool":"ledger.read","outcome":str(len(req.get("ledger") or []))+" flights, "+str(len(visited))+" confirmed airports"},
-                   {"tool":"mission.plan","outcome":plan["status"]+" · "+str(len(plan["steps"]))+" planned step(s)"},
-                   {"tool":"airport.filter","outcome":str(len(candidates))+" matching airports"},
-                   {"tool":"distance.rank","outcome":"evidence-weighted, then great-circle ascending"},
-                   {"tool":"observation.match","outcome":("%d observed route(s) for the target" % evidence.get("matchedRoutes",0)) if evidence["available"] else "observation pack unavailable"}]
+                unknown.append("观测数据不含舱位产品，无法确认 " + cabin + " 舱可用")
+            steps = [{"tool": "ledger.read",
+                      "outcome": str(len(req.get("ledger") or [])) + " flights, " + str(len(visited)) + " confirmed airports"},
+                     {"tool": "mission.plan",
+                      "outcome": plan["status"] + " · " + str(len(plan["steps"])) + " planned step(s)"},
+                     {"tool": "airport.filter", "outcome": str(len(candidates)) + " matching airports"},
+                     {"tool": "distance.rank", "outcome": "evidence-weighted, then great-circle ascending"},
+                     {"tool": "observation.match",
+                      "outcome": ("%d observed route(s) for the target" % evidence.get("matchedRoutes", 0))
+                      if evidence["available"] else "observation pack unavailable"}]
             if adaptive["enabled"]:
-                steps.append({"tool":"observation.adapt","outcome":"widened to %d months; %s" % (
-                    adaptive["attempts"][-1]["months"],adaptive["stop"]) if adaptive["widened"] else "recent window hit; no widening"})
-            steps.append({"tool":"evidence.check","outcome":"Airport coordinates sourced; schedules, equipment and prices unknown"})
-            next_steps=["核对航司或机场官方时刻信息","保存原文 URL 和核验摘要","选定候选后记录实际飞行并复盘"]
+                steps.append({"tool": "observation.adapt", "outcome": "widened to %d months; %s" % (
+                    adaptive["attempts"][-1]["months"], adaptive["stop"]) if adaptive["widened"]
+                    else "recent window hit; no widening"})
+            steps.append({"tool": "evidence.check",
+                          "outcome": "Airport coordinates sourced; schedules, equipment and prices unknown"})
+            next_steps = ["核对航司或机场官方时刻信息", "保存原文 URL 和核验摘要", "选定候选后记录实际飞行并复盘"]
             if not observed["originsObserved"]:
-                next_steps.insert(0,"当前出发地不在 BTS 观测覆盖内；亚洲航段需要另行核验官方来源")
-            if plan["status"]!="planned":
-                next_steps.insert(0,"研究计划未完全覆盖："+("；".join(plan["reasons"]) or plan["status"]))
-            status="ready"
-            if plan["status"]=="no_covered_path":
-                status="no_covered_path"
-            elif plan["status"]=="budget_exhausted":
-                status="budget_exhausted"
-            brief={"title":row["title"],"origins":list(origins),"maxKm":maximum,
-                   "targetVariant":variant,"targetAirline":airline,"cabin":cabin,
-                   "notes":req.get("notes", "")}
-            agent=build_agent_result(mission,row["id"],status,brief,top,claims,plan,coverage,
-                                     steps,AIRPORTS,mission.get("unresolvedEntities") or [],unknown,observed)
-            result={"version":4,"generated":generated,"candidates":top,
-                    "targets":{"variant":variant,"airline":airline,"cabin":cabin},
-                    "mission":{"missionId":mission["missionId"],"revision":mission["revision"],
-                               "kind":mission["goal"]["kind"],
-                               "completion":mission["goal"]["completion"],
-                               "entityIds":mission["goal"]["entityIds"],
-                               "unresolvedEntities":mission.get("unresolvedEntities",[])},
-                    "agentResult":agent,
-                    "plan":plan,
-                    "policy":policy,
-                    "coverage":coverage,
-                    "claims":claims,
-                    "observed":observed,
-                    "steps":steps,
-                    "source":meta,"requestHash":hashlib.sha256(row["request"].encode()).hexdigest(),
-                    "unknown":unknown,
-                    "next":next_steps}
+                next_steps.insert(0, "当前出发地不在 BTS 观测覆盖内；亚洲航段需要另行核验官方来源")
+            if plan["status"] != "planned":
+                next_steps.insert(0, "研究计划未完全覆盖：" + ("；".join(plan["reasons"]) or plan["status"]))
+            status = "ready"
+            if plan["status"] == "no_covered_path":
+                status = "no_covered_path"
+            elif plan["status"] == "budget_exhausted":
+                status = "budget_exhausted"
+            brief = {"title": row["title"], "origins": list(origins), "maxKm": maximum,
+                     "targetVariant": variant, "targetAirline": airline, "cabin": cabin,
+                     "notes": req.get("notes", "")}
+            agent = build_agent_result(mission, row["id"], status, brief, top, claims, plan, coverage,
+                                       steps, AIRPORTS, mission.get("unresolvedEntities") or [], unknown, observed)
+            result = {"version": 5, "generated": generated, "candidates": top,
+                      "targets": {"variant": variant, "airline": airline, "cabin": cabin},
+                      "mission": {"missionId": mission["missionId"], "revision": mission["revision"],
+                                  "kind": mission["goal"]["kind"],
+                                  "completion": mission["goal"]["completion"],
+                                  "entityIds": mission["goal"]["entityIds"],
+                                  "unresolvedEntities": mission.get("unresolvedEntities", [])},
+                      "agentResult": agent,
+                      "plan": plan,
+                      "policy": policy,
+                      "coverage": coverage,
+                      "claims": claims,
+                      "observed": observed,
+                      "steps": steps,
+                      "run": {"runId": run_id, "attempt": attempt, "trigger": trigger,
+                              "toolCalls": registry.executed,
+                              "checkpointStage": "report"},
+                      "source": meta, "requestHash": hashlib.sha256(row["request"].encode()).hexdigest(),
+                      "unknown": unknown,
+                      "next": next_steps}
+            self._finish_run(row["id"], run_id, fence, status, result=result, now_epoch=epoch)
             with self.lock:
-                self.db.execute("UPDATE research SET status=?,result=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
-                                (status,json.dumps(result),now(),row["id"],lease))
-        except MissionError as e:
+                self.db.execute("UPDATE research_runs SET tool_calls=? WHERE id=?", (registry.executed, run_id))
+        except ToolBudgetExhausted as error:
+            self._finish_run(row["id"], run_id, fence, "budget_exhausted", error=str(error),
+                             failure_kind="tool_budget", now_epoch=epoch)
             with self.lock:
-                self.db.execute("UPDATE research SET status='failed',error=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
-                                (e.code,now(),row["id"],lease))
-        except Exception as e:
+                self.db.execute("UPDATE research_runs SET tool_calls=? WHERE id=?",
+                                (registry.executed if registry else 0, run_id))
+        except (ApprovalRequired, ToolNotAllowed) as error:
+            self._finish_run(row["id"], run_id, fence, "failed", error=error.code,
+                             failure_kind="approval", now_epoch=epoch)
+        except ResearchTimeout as error:
+            self._retry_or_fail(row["id"], run_id, fence, str(error), "timeout", True, epoch)
             with self.lock:
-                self.db.execute("UPDATE research SET status='failed',error=?,lease=NULL,updated=? WHERE id=? AND status='running' AND lease=?",
-                                (type(e).__name__,now(),row["id"],lease))
+                self.db.execute("UPDATE research_runs SET tool_calls=? WHERE id=?",
+                                (registry.executed if registry else 0, run_id))
+        except MissionError as error:
+            self._finish_run(row["id"], run_id, fence, "failed", error=error.code,
+                             failure_kind="mission", now_epoch=epoch)
+        except Exception as error:  # pragma: no cover - defensive
+            self._retry_or_fail(row["id"], run_id, fence, type(error).__name__, "internal", True, epoch)
         return True
 
     def _mission_for(self, title, request):
@@ -2538,7 +2978,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                 if path=="/api/research":
                     return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))
                 if path.startswith("/api/research/"):
-                    rid=path.rsplit("/",1)[1]
+                    parts=path.strip("/").split("/")
+                    rid=parts[2]
+                    if len(parts)==4 and parts[3]=="events":
+                        if self.command!="GET":raise DomainError("Not found",404)
+                        limit=query.get("limit",["50"])[0]
+                        return self.send(200,{"researchId":rid,"events":workspace.events(rid,limit)})
+                    if len(parts)!=3:raise DomainError("Not found",404)
                     return self.send(200,workspace.get(rid) if self.command=="GET" else workspace.action(rid,body))
                 raise DomainError("Not found",404)
             if path=="/profile.json" and self.command=="GET":return self.send(200,workspace.profile_snapshot())

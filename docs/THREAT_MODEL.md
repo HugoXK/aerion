@@ -14,7 +14,7 @@
 | 资产 | 位置 | 泄露影响 |
 |---|---|---|
 | 飞行档案与备注 | SQLite `state`/`snapshots` | 个人行程与偏好泄露 |
-| 研究报告、候选、证据 | SQLite `research` | 未公开行程意图泄露 |
+| 研究报告、候选、证据 | SQLite `research`、`research_runs`、`research_events`、`research_approvals` | 未公开行程意图泄露；运行轨迹与审批记录泄露 |
 | 公开主页快照 | SQLite `public_profile` | 主动发布，仍受允许列表限制 |
 | 本地 API token | 进程内存 | 可读写本地工作区 |
 | 依赖与构建产物 | `node_modules`、`dist` | 供应链与静态资源篡改 |
@@ -39,6 +39,10 @@
 | 仓库中的凭据 | `npm run secrets:check` 扫描受版本控制文件 | `scripts/secrets.mjs`、CI |
 | API 被本地循环或误用打满 | 进程内固定窗口限流（240 次/分钟/IP），超限返回 429 | `server/test_net_guard.py` |
 | Prompt injection：未来抓取内容进入模型 | 抓取内容只作为数据，不能扩大工具/权限；不自动执行其中指令。当前不抓取外部内容 | 设计约束，新增抓取器时补测试 |
+| 研究运行时越权调用工具 | `server/research_runtime.py` 使用 allow-list；未注册工具直接拒绝；`write`/`external` 工具必须存在已批准的 `research_approvals` 记录，否则 fail closed | `server/test_scheduler.py` 的未知工具、写入/外部工具审批与预算测试 |
+| 旧运行覆盖新结果（僵尸 worker） | 每次运行递增 `fence`，结果、检查点与重试写入同时校验 `fence`、`run_id` 与 `status='running'`；迟到写入记为 `discarded` | `server/test_scheduler.py` 的 fence、取消与过期租约测试 |
+| 重试风暴或无限执行 | 每份简报有 `maxAttempts`（1–5）与工具调用预算；退避固定为 5/20/80/300 秒；超时为类型化失败 | `server/test_scheduler.py` 的超时与有界重试测试 |
+| 周期任务覆盖已复核证据 | 选定候选或保存复盘会自动暂停调度；恢复备份时禁用调度并把 queued/running 导入为 cancelled | `server/test_scheduler.py` 的调度暂停与备份恢复测试 |
 | 路径穿越 | 静态文件解析后必须 `is_relative_to(dist)`；查询参数不拼接路径 | `server/test_service.py` |
 
 ## 证据 URL 政策

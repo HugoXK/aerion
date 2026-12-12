@@ -21,8 +21,9 @@ in default, loading, empty and error states.
 The palette is paper, ink and one signal colour. `color.bg` is warm paper,
 `color.surface` is the slightly lighter page, `color.ink` is near-black text
 and `color.accent` is vermilion. `color.sidebar-*` forms the permanent ink rail
-in both themes; the rail is the only dark region in light mode. `color.hero-*`
-is the dark hero field, `color.grid` draws the faint graph-paper field, and
+in both themes; the rail is the only permanent dark navigation region, while
+`color.hero-*` is a deliberate dark field reserved for the hero and the public
+passport. `color.grid` draws the faint graph-paper field, and
 `color.line` / `color.line-strong` carry every rule and border.
 
 The dark theme inverts paper and ink while keeping the same roles, so a

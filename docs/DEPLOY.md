@@ -59,5 +59,17 @@ Publish **dist/** only to a static host that supports HTTPS and JavaScript modul
 
 Use a separate origin to isolate browser storage; configure frame-ancestors on the widget to permit the homepage. Production should set security headers independently of the development server. Keep the private app separate from the widget's public deployment if desired; publish only widget.html, widget.mjs, profile-schema.mjs, i18n.mjs, style.css, tokens.css and approved profile.json.
 
+## Optional local model drafting
+The workspace can ask a local OpenAI-compatible endpoint to turn a free-text brief into a Mission DSL draft. It is off by default and never used for evidence, claims or narrative.
+
+```sh
+export AERION_LOCAL_MODEL_URL=http://127.0.0.1:11434/v1/chat/completions
+export AERION_LOCAL_MODEL_NAME=qwen-local
+export AERION_LOCAL_MODEL_TIMEOUT=5
+npm run workspace
+```
+
+The URL must use `http` and loopback (`127.0.0.1` or `::1`); `localhost` is rewritten to `127.0.0.1`. Credentials, queries, fragments, redirects, arbitrary paths and non-loopback hosts are refused. `GET /api/session` reports whether the adapter is enabled, and the draft control stays hidden when it is not. Only fields the user typed are sent; the ledger, profile, flight numbers, dates, registrations and row notes are never part of the request. The model response must match a strict JSON schema and still pass `compile_mission`; any error falls back to the deterministic compiler with a typed reason. The repository bundles no weights and downloads no runtime. If the service runs in the container, the model must be reachable on the container's loopback; publishing a host endpoint is not supported by the default Compose file.
+
 ## Long-lived mission worker
 Export private JSON, store locally with restricted permissions, run `npm run mission -- /absolute/path/to/state.private.json`. Writes via restricted temporary file + rename with an exclusive lock. For a persistent process run `npm run mission -- /absolute/path/to/state.private.json --interval 3600` (seconds 60–86400; Ctrl-C to stop). After a crash a stale .lock file must be inspected and removed only when the original process is confirmed absent. A local scheduler can also invoke the one-shot command; set working directory to repository root. Import the resulting file into Aerion after backing up existing state. No continuous service or scheduler is installed by default, and browser and CLI do not automatically synchronize.

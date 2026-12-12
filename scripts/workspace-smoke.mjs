@@ -1,12 +1,23 @@
 import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
+import {createServer} from 'node:http';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
+const modelRequests=[];
+const modelServer=createServer((request,response)=>{
+ let body='';request.on('data',chunk=>{body+=chunk});request.on('end',()=>{
+  modelRequests.push({url:request.url,body});
+  const content=JSON.stringify({category:'aircraft',targetVariant:'B78X',targetAirline:'BA',cabin:'J',text:'寻找宽体机商务舱体验',unknowns:['当前班表','票价'],confidence:0.8});
+  const payload=JSON.stringify({choices:[{message:{content}}]});
+  response.writeHead(200,{'Content-Type':'application/json','Content-Length':Buffer.byteLength(payload)});response.end(payload);
+ });
+});
+await new Promise(resolve=>modelServer.listen(0,'127.0.0.1',resolve));
 const temp=await mkdtemp(join(tmpdir(),'aerion-workspace-'));
-const server=spawn('python3',['server/service.py','--port','4198','--db',join(temp,'workspace.db')],{stdio:'inherit'});
+const server=spawn('python3',['server/service.py','--port','4198','--db',join(temp,'workspace.db')],{stdio:'inherit',env:{...process.env,AERION_LOCAL_MODEL_URL:`http://127.0.0.1:${modelServer.address().port}/v1/chat/completions`,AERION_LOCAL_MODEL_NAME:'smoke-local'}});
 let browser;
 try{
  for(let i=0;i<60;i++){try{if((await fetch('http://127.0.0.1:4198/readyz')).ok)break}catch{}await delay(100)}
@@ -67,10 +78,23 @@ try{
  const form=page.locator('#research-form');
  await form.locator('[name=title]').fill('我的宽体机探索');
  await form.locator('[name=origins]').fill('PVG HGH');
+ await form.locator('[name=maxKm]').fill('20000');
+ await page.locator('#draft-assist').waitFor();
+ await page.locator('#draft-model').click();
+ await page.waitForFunction(()=>/已填入/.test(document.querySelector('#draft-note')?.textContent||''),null,{timeout:15000});
+ assert.match(await page.locator('#draft-note').innerText(),/证据仍由确定性执行器生成/);
+ assert.equal(await form.locator('[name=targetVariant]').inputValue(),'B78X');
+ assert.equal(await form.locator('[name=targetAirline]').inputValue(),'BA');
+ assert.equal(await form.locator('[name=cabin]').inputValue(),'J');
+ assert.equal(modelRequests.length,1);
+ assert.match(modelRequests[0].body,/smoke-local/);
+ assert.equal(modelRequests[0].body.includes('ledger'),false);
+ assert.equal(modelRequests[0].body.includes('flights'),false);
+ if(process.env.PREVIEW_DRAFT)await page.screenshot({path:process.env.PREVIEW_DRAFT,fullPage:true});
  await form.locator('[name=notes]').fill('偏好靠窗，机型与时刻待人工核验。<img src=x onerror="window.__xss=1">');
  await form.locator('[name=targetVariant]').fill('B78X');
  await form.locator('[name=targetAirline]').fill('BA');
- await form.getByRole('button').click();
+ await form.getByRole('button',{name:'创建研究任务'}).click();
  await page.locator('#research-detail .agent-panel[data-tab=candidates] table').first().waitFor({timeout:15000});
  const firstTable=page.locator('#research-detail .agent-panel[data-tab=candidates] table').first();
  assert.ok(await firstTable.locator('tr').count()>1);
@@ -112,7 +136,9 @@ try{
  await form.locator('[name=title]').fill('从 JFK 寻找 787-10');
  await form.locator('[name=origins]').fill('JFK');
  await form.locator('[name=maxKm]').fill('20000');
- await form.getByRole('button').click();
+ for(const name of ['targetVariant','targetAirline'])await form.locator(`[name=${name}]`).fill('');
+ await form.locator('[name=cabin]').selectOption('');
+ await form.getByRole('button',{name:'创建研究任务'}).click();
  await page.waitForFunction(()=>[...document.querySelectorAll('#research-detail button')].some(button=>button.textContent.includes('选择候选')&&!button.disabled),null,{timeout:15000});
  await page.locator('#research-detail button:not([disabled])').filter({hasText:'选择候选'}).first().click();
  await page.waitForFunction(()=>document.querySelector('#research-detail')?.textContent.includes('已选候选'));
@@ -292,7 +318,7 @@ try{
  await form.locator('[name=maxKm]').fill('20000');
  await form.locator('[name=targetVariant]').fill('B78X');
  await form.locator('[name=scheduleInterval]').selectOption('21600');
- await form.getByRole('button').click();
+ await form.getByRole('button',{name:'创建研究任务'}).click();
  await page.waitForFunction(()=>/周期研究 · 每 6 小时/.test(document.querySelector('#research-detail')?.textContent||''),null,{timeout:15000});
  await page.waitForFunction(()=>/运行历史/.test(document.querySelector('#research-detail')?.textContent||''),null,{timeout:15000});
  assert.match(await page.locator('#research-detail').innerText(),/周期研究 · 每 6 小时 · 下次运行/);
@@ -311,4 +337,4 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
  assert.deepEqual(errors,[]);
  console.log('PASS workspace: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, BTS observations, scheduled runtime history and pause, authentication, mobile.');
-}finally{await browser?.close();server.kill();await rm(temp,{recursive:true,force:true})}
+}finally{await browser?.close();server.kill();modelServer.close();await rm(temp,{recursive:true,force:true})}

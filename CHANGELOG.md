@@ -26,6 +26,16 @@ not a promise of hosted availability.
 - **Runtime observability.** `GET /api/research/:id/events` and the dossier
   timeline expose run starts, tool calls, retries, discards and schedule
   changes. Events are bounded to the newest 200 per brief.
+- **Optional local model drafting (PR-40).** `POST /api/research/draft` asks a
+  loopback OpenAI-compatible endpoint to turn a free-text brief into Mission
+  DSL fields. The adapter is off by default, sends only user-authored fields
+  (never the ledger), accepts a strict JSON schema, and falls back to the
+  deterministic compiler on any error. It fills only blank fields: explicit
+  origins, distance, aircraft, airline and cabin always win. A draft never
+  creates a research row, calls a tool, generates evidence or publishes.
+- **Offline draft evaluation.** `npm run plan:eval:check` runs eight scripted
+  cases for plan validity, scope preservation, refusal accuracy, unknown
+  preservation, evidence provenance and determinism without a network.
 
 ### Changed
 
@@ -35,6 +45,9 @@ not a promise of hosted availability.
 - The add-flight/research form exposes an execution cadence and a retry limit.
   Imported backups continue to require an explicit retry and never restore an
   active schedule.
+- `GET /api/session` reports the local-model status. The research form shows a
+  draft control only when a loopback endpoint is configured; the deterministic
+  create and research paths are unchanged when it is absent.
 
 ## [1.1.0-beta.1] — 2026-12-12
 

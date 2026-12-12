@@ -1,4 +1,4 @@
-import {api} from './workspace-api.mjs';
+import {api,serviceInfo} from './workspace-api.mjs';
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {types,carriers,collection,airlineCollection,TAXONOMY_VERSION} from './discovery.mjs';
 import {isFlown,isConfirmed,matchesEntity,equipmentChanged,airlineCodesOf} from './core.mjs';
@@ -945,8 +945,47 @@ async function preview(){
  if(window.aerionService){try{const published=await api('profile');$('publish-state').textContent=published.published?('本地服务发布：'+(published.revokedAt?'已撤销 · '+published.revokedAt:'生效中')+' · 更新于 '+published.updatedAt+' · 签名 '+String(published.signature||'').slice(0,12)+'…'):'本地服务尚未发布公开档案；导出 JSON 后需要自行托管。'}catch{$('publish-state').textContent=''}}
  else $('publish-state').textContent='当前为静态浏览器模式：只会导出 JSON 文件，托管位置由你决定。';
 }
+const draftReasons={disabled:'未配置本地模型',config:'端点必须是 loopback HTTP',timeout:'请求超时',unreachable:'本地端点不可达',http:'本地端点返回错误',redirect:'拒绝重定向',too_large:'响应超出预算',invalid_response:'响应不是合法 JSON',invalid_draft:'草案未通过校验',unresolved_entity:'草案包含未知实体'};
+function briefValues(form){
+ const values=Object.fromEntries(new FormData(form));
+ values.origins=values.origins.split(/[,，\s]+/).filter(Boolean).map(token=>matchCode(token,airportIndex(),'机场',{strict:true}));
+ if(values.targetVariant)values.targetVariant=matchCode(values.targetVariant,typeIndex(),'机型',{max:4});
+ if(values.targetAirline)values.targetAirline=matchCode(values.targetAirline,carrierIndex(),'航司',{max:3});
+ values.maxAttempts=Number(values.maxAttempts)||3;
+ values.maxKm=Number(values.maxKm)||5000;
+ const interval=Number(values.scheduleInterval);delete values.scheduleInterval;
+ if(interval)values.schedule={intervalSeconds:interval,timezone:'UTC',enabled:true};
+ return {values,interval};
+}
+function initDraftAssist(){
+ const box=$('draft-assist');if(!box)return;
+ serviceInfo().then(info=>{
+  if(!info.localModel?.enabled)return;
+  box.hidden=false;
+  const note=$('draft-note'),button=$('draft-model');
+  button.onclick=async()=>{
+   const form=$('research-form');button.disabled=true;note.textContent='正在向本地模型请求任务草案…';
+   try{
+    const {values}=briefValues(form);
+    const data=await api('research/draft',values),draft=data.draft||{},filled=[];
+    for(const [key,label,value] of [['targetVariant','目标机型',draft.targetVariant],['targetAirline','目标航司',draft.targetAirline],['cabin','目标舱位',draft.cabin]]){
+     if(value&&!form.elements[key].value){form.elements[key].value=value;filled.push(label+' '+value)}
+    }
+    if(draft.text&&!form.elements.notes.value){form.elements.notes.value=draft.text;filled.push('描述')}
+    if(data.source==='model'){
+     const unknown=data.unknowns?.length?' 未确定：'+data.unknowns.join('、')+'。':'';
+     note.textContent=(filled.length?'已填入 '+filled.join('、')+'。':'模型没有补充新字段。')+'请核对后创建；证据仍由确定性执行器生成。'+unknown;
+    }else{
+     note.textContent='本地模型未返回可用草案（'+(draftReasons[data.reason]||data.reason||'不可用')+'），已保留确定性草稿。';
+    }
+   }catch(error){note.textContent=error.message}
+   finally{button.disabled=false}
+  };
+ }).catch(()=>{});
+}
 function init(){
  loadContext();
+ initDraftAssist();
  $('catalogue-search').oninput=catalogue;$('catalogue-kind').onchange=catalogue;
  $('context-refresh').onclick=loadContext;
  $('temporal-apply').onclick=loadTemporal;
@@ -959,7 +998,7 @@ function init(){
  for(const id of ['observation-carrier','observation-origin','observation-destination','observation-variant']){
   $(id).addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();loadObservations()}});
  }
- $('research-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target));values.origins=values.origins.split(/[,，\s]+/).filter(Boolean).map(token=>matchCode(token,airportIndex(),'机场',{strict:true}));if(values.targetVariant)values.targetVariant=matchCode(values.targetVariant,typeIndex(),'机型',{max:4});if(values.targetAirline)values.targetAirline=matchCode(values.targetAirline,carrierIndex(),'航司',{max:3});values.maxAttempts=Number(values.maxAttempts)||3;const interval=Number(values.scheduleInterval);delete values.scheduleInterval;if(interval)values.schedule={intervalSeconds:interval,timezone:'UTC',enabled:true};const j=await api('research',values);active=j.id;await loadResearch();notice(interval?'周期研究已排队；完成后按节奏再次运行':'研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
+ $('research-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button[type=submit]')||e.target.querySelector('button');b.disabled=true;try{const {values:formValues,interval}=briefValues(e.target),values=formValues;const j=await api('research',values);active=j.id;await loadResearch();notice(interval?'周期研究已排队；完成后按节奏再次运行':'研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
  $('workspace-backup').onclick=async()=>{try{download('aerion-workspace.private.json',await api('backup'))}catch(e){notice(e.message)}};
  const resolveIdentity=async()=>{
   const kind=$('identity-kind').value,code=$('identity-code').value.trim(),status=$('identity-status'),result=$('identity-result');

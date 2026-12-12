@@ -6,7 +6,7 @@
 
 - Aerion 是**单用户、仅回环地址**的本地服务。默认监听 `127.0.0.1`，不提供多租户、公网部署或账号体系。
 - `/api/session` 发放一个进程级 Bearer token；所有本地 API 请求都校验该 token。多浏览器窗口共享同一份工作区，这是产品设计，不是跨会话隔离。
-- 外部输入包括：飞行档案 JSON、CSV 导入、研究简报、证据 URL/摘要、公开主页快照、观测查询参数。
+- 外部输入包括：飞行档案 JSON、CSV 导入、研究简报、证据 URL/摘要、公开主页快照、观测查询参数、可选的本地模型端点配置与其返回的 JSON。
 - 不在范围内：多租户鉴权、公网托管、浏览器扩展、第三方嵌入。
 
 ## 资产
@@ -24,7 +24,8 @@
 1. **浏览器 → 本地 API**：Host、Origin、Bearer token、`Sec-Fetch-Site` 校验。
 2. **本地 API → 文件系统**：`dist` 路径必须落在构建目录内；数据库路径由启动参数决定。
 3. **服务 → 外部 URL**：当前**不在请求时抓取**任何证据 URL；只校验并存储。未来若增加抓取器，必须复用 `server/net_guard.py` 的逐跳校验。
-4. **模型/Agent 输出 → UI**：只接受 `AgentResult` v1；UI 只用文本节点渲染，不解析 prose。
+4. **本地模型端点 → 服务**：只在显式配置时启用，仅允许回环 HTTP；请求不带飞行档案，返回的草案必须通过严格 JSON allow-list 与 Mission DSL 校验。
+5. **模型/Agent 输出 → UI**：研究结果只接受 `AgentResult` v1；UI 只用文本节点渲染，不解析 prose。模型只能填充任务草案字段，不能写入证据或叙述。
 
 ## 威胁与缓解
 
@@ -39,6 +40,11 @@
 | 仓库中的凭据 | `npm run secrets:check` 扫描受版本控制文件 | `scripts/secrets.mjs`、CI |
 | API 被本地循环或误用打满 | 进程内固定窗口限流（240 次/分钟/IP），超限返回 429 | `server/test_net_guard.py` |
 | Prompt injection：未来抓取内容进入模型 | 抓取内容只作为数据，不能扩大工具/权限；不自动执行其中指令。当前不抓取外部内容 | 设计约束，新增抓取器时补测试 |
+| 私有飞行档案发送给本地模型 | `server/local_model.py` 只序列化用户填写的 title/origins/destination/maxKm/targetVariant/targetAirline/cabin/notes/category/text；ledger、profile、航班号、日期、注册号与备注永不进入请求 | `server/test_local_model.py` 的私有账本排除测试 |
+| 本地模型端点被配置成公网或重定向到公网 | 端点必须是 `http` + `127.0.0.1`/`::1`（`localhost` 归一化为数字回环）；拒绝凭据、查询、片段、非 `/v1` 路径；禁用代理与重定向；超时与响应字节上限 | `server/test_local_model.py` 的端点校验、重定向、超时与超限测试 |
+| 模型输出越权添加证据、声明或工具 | 只接受固定键集合的 JSON；额外键、非法代码、超长响应与未知实体全部拒绝；草案必须通过 `compile_mission`；任何失败回退确定性编译器 | `server/test_local_model.py`、`bench/plan_eval.py` |
+| 模型改写用户已设定的范围 | 显式 origin/distance/aircraft/airline/cabin 优先，模型值只记录为 ignored；草案不创建研究、不调用工具、不发布 | `server/test_local_model.py` 的显式范围测试、`bench/plan_eval.py` 的 scopePreservation |
+| 模型不可用导致研究不可用 | 适配器默认关闭；未配置时控件隐藏且确定性流程不变；超时/HTTP/非法响应只回退草案，不阻塞研究执行 | `server/test_local_model.py` 的 disabled/fallback 测试、`scripts/workspace-smoke.mjs` |
 | 研究运行时越权调用工具 | `server/research_runtime.py` 使用 allow-list；未注册工具直接拒绝；`write`/`external` 工具必须存在已批准的 `research_approvals` 记录，否则 fail closed | `server/test_scheduler.py` 的未知工具、写入/外部工具审批与预算测试 |
 | 旧运行覆盖新结果（僵尸 worker） | 每次运行递增 `fence`，结果、检查点与重试写入同时校验 `fence`、`run_id` 与 `status='running'`；迟到写入记为 `discarded` | `server/test_scheduler.py` 的 fence、取消与过期租约测试 |
 | 重试风暴或无限执行 | 每份简报有 `maxAttempts`（1–5）与工具调用预算；退避固定为 5/20/80/300 秒；超时为类型化失败 | `server/test_scheduler.py` 的超时与有界重试测试 |

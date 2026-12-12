@@ -26,6 +26,7 @@ from agent_result import AgentResultError, build_agent_result
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
 from readiness import Readiness
+from local_model import LocalModel, LocalModelError
 from mission import (
     MissionError,
     adaptive_evidence_windows,
@@ -2192,7 +2193,7 @@ class Workspace:
                            outcome, run_id, stamp)
         return can_retry
 
-    def enqueue(self, body, now_epoch=None):
+    def _brief(self, body):
         title = str(body.get("title","")).strip()
         origins = body.get("origins",[])
         if not title or len(title)>160 or not isinstance(origins,list) or not 1<=len(origins)<=5 or any(x not in AIRPORTS for x in origins):
@@ -2212,13 +2213,10 @@ class Workspace:
             raise DomainError("targetAirline must be a 2-3 character airline code")
         if cabin and cabin not in ("F", "J", "W", "Y"):
             raise DomainError("cabin must be F, J, W or Y")
-        request={"origins":origins,"maxKm":maximum,
-                 "notes":str(body.get("notes",""))[:1000],"ledger":self.state()["state"]["flights"],
-                 "targets":{"variant":variant or None,"airline":airline or None,"cabin":cabin or None}}
+        notes = str(body.get("notes",""))[:1000]
         try:
-            request["mission"]=compile_mission({
-                "title":title,"origins":origins,"maxKm":maximum,
-                "notes":str(body.get("notes",""))[:1000],
+            mission = compile_mission({
+                "title":title,"origins":origins,"maxKm":maximum,"notes":notes,
                 "targetVariant":variant or None,"targetAirline":airline or None,
                 "cabin":cabin or None,
                 "destination":body.get("destination") or body.get("destinations"),
@@ -2228,6 +2226,79 @@ class Workspace:
             },airports=AIRPORTS)
         except MissionError as error:
             raise DomainError(str(error),400) from error
+        return {"title":title,"origins":origins,"maxKm":maximum,"notes":notes,
+                "variant":variant or None,"airline":airline or None,
+                "cabin":cabin or None,"mission":mission}
+    @staticmethod
+    def _draft_view(mission):
+        constraints = {}
+        for item in mission.get("constraints") or []:
+            constraints.setdefault(item["kind"], item["value"])
+        return {
+            "origins": constraints.get("origin") or [],
+            "destination": constraints.get("destination") or [],
+            "maxKm": constraints.get("distance"),
+            "targetVariant": constraints.get("aircraft") or "",
+            "targetAirline": constraints.get("airline") or "",
+            "cabin": constraints.get("cabin") or "",
+            "category": (mission.get("goal") or {}).get("completion", {}).get("category") or "",
+            "target": (mission.get("goal") or {}).get("completion", {}).get("target") or 1,
+            "text": (mission.get("goal") or {}).get("text") or "",
+            "unresolvedEntities": mission.get("unresolvedEntities") or [],
+        }
+    def draft(self, body, model=None):
+        """Compile a Mission DSL draft. Never executes research or returns evidence."""
+        base = self._brief(body)
+        mission = base["mission"]
+        status = model.status() if model is not None else {}
+        result = {"source": "deterministic", "draft": self._draft_view(mission),
+                  "model": None, "reason": None, "ignored": [], "unknowns": []}
+        if model is None or not model.enabled:
+            result["reason"] = status.get("reason") or ("disabled" if not status.get("configured") else "unavailable")
+            return result
+        try:
+            proposal = model.draft(body)
+        except LocalModelError as error:
+            result["reason"] = error.code
+            return result
+        fields = proposal.get("fields") or {}
+        explicit = {item["kind"] for item in mission.get("constraints") or []}
+        merged = dict(body)
+        ignored = []
+        for kind, key in (("origin", "origins"), ("destination", "destination"),
+                          ("distance", "maxKm"), ("aircraft", "targetVariant"),
+                          ("airline", "targetAirline"), ("cabin", "cabin")):
+            if kind in explicit:
+                if key in fields:
+                    ignored.append(key)
+                continue
+            if key in fields:
+                merged[key] = fields[key]
+        for key in ("category", "text"):
+            if key in fields:
+                merged[key] = fields[key]
+        if "target" in fields and not body.get("target"):
+            merged["target"] = fields["target"]
+        try:
+            refined = self._brief(merged)
+        except DomainError:
+            result["reason"] = "invalid_draft"
+            result["ignored"] = ignored
+            return result
+        if (refined["mission"].get("unresolvedEntities") or []) != (mission.get("unresolvedEntities") or []):
+            result["reason"] = "unresolved_entity"
+            result["ignored"] = ignored
+            return result
+        return {"source": "model", "draft": self._draft_view(refined["mission"]),
+                "model": proposal.get("model"), "reason": None,
+                "ignored": ignored, "unknowns": proposal.get("unknowns") or []}
+    def enqueue(self, body, now_epoch=None):
+        base = self._brief(body)
+        title = base["title"]
+        request={"origins":base["origins"],"maxKm":base["maxKm"],
+                 "notes":base["notes"],"ledger":self.state()["state"]["flights"],
+                 "targets":{"variant":base["variant"],"airline":base["airline"],"cabin":base["cabin"]},
+                 "mission":base["mission"]}
         try:
             max_attempts=int(body.get("maxAttempts",3))
         except (TypeError,ValueError):
@@ -2844,6 +2915,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
     log=log or emit
     readiness=Readiness()
     workspace=Workspace(database,readiness=readiness,migrate=False)
+    local_model=LocalModel.from_env()
     token=secrets.token_urlsafe(32)
     limiter=RateLimiter()
     trusted_hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
@@ -2883,7 +2955,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                 raise DomainError("Too many requests",429)
             if path=="/api/session" and self.command=="GET":
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
-                return self.send(200,{"token":token,"mode":"local-single-user"})
+                return self.send(200,{"token":token,"mode":"local-single-user",
+                                      "localModel":local_model.status()})
             if path.startswith("/api/"):
                 if not secrets.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
                     raise DomainError("Unauthorized",401)
@@ -2977,6 +3050,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                         month=pick("month"), as_of=pick("as_of")))
                 if path=="/api/research":
                     return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))
+                if path=="/api/research/draft":
+                    if self.command!="POST":raise DomainError("Not found",404)
+                    return self.send(200,workspace.draft(body,local_model))
                 if path.startswith("/api/research/"):
                     parts=path.strip("/").split("/")
                     rid=parts[2]

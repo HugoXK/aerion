@@ -23,7 +23,7 @@
 
 > **Status:** `v1.1.0-beta.1` on `main` (tagged release; PR-13…PR-37 merged, CI green at the tip).
 > The flight journal, atlas, catalogue, persistent research workspace, pinned observed intelligence, coverage console, signed public profile and experience shell are implemented.
-> Live schedules, fares, current operating aircraft, a hosted account system and a model-backed agent are **not** included.
+> Live schedules, fares, current operating aircraft, a hosted account system and a model-backed research agent are **not** included. An optional loopback model may draft Mission DSL fields, but it cannot produce evidence or narrative.
 > This is a beta, not a stable v1.1 release; the open gates and known limitations are in [`CHANGELOG.md`](CHANGELOG.md) and [`docs/plan/release-report.md`](docs/plan/release-report.md).
 
 Aerion is a local-first logbook for people who collect airports the way others collect stamps. Every flight you record joins a map, a collection and a research queue; every airport you have not reached yet gets a place to become a plan.

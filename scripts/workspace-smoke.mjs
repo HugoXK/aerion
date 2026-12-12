@@ -15,6 +15,13 @@ try{
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:4198/');
  await page.getByRole('heading',{name:'从第一段真实航程开始。'}).waitFor();
+ await page.locator('#workspace-context[data-state=ready]').waitFor();
+ assert.equal(await page.locator('#context-mode').innerText(),'本地服务');
+ assert.match(await page.locator('#context-observation').innerText(),/观测 2026-09 · 当前包最新/);
+ assert.match(await page.locator('#context-updated').innerText(),/源检索滞后 \d+ 个月 · 状态更新 \d{2}:\d{2}/);
+ await page.locator('#context-refresh').click();
+ await page.locator('#workspace-context[data-state=ready]').waitFor();
+ assert.match(await page.locator('#context-updated').innerText(),/状态更新/);
  const themeToggle=page.locator('#theme-toggle');
  await themeToggle.click();
  await themeToggle.click();
@@ -137,6 +144,7 @@ try{
  assert.equal(current.state.flights.length,0);
  await page.goto('http://127.0.0.1:4198/#/overview');
  await page.goto('http://127.0.0.1:4198/#/coverage');
+ assert.equal(await page.locator('#workspace-context').isVisible(),true);
  await page.locator('#coverage-table tbody tr').first().waitFor();
  assert.equal(await page.getByRole('heading',{name:'数据覆盖矩阵'}).count(),1);
  const coverageRows=await page.locator('#coverage-table tbody tr').count();

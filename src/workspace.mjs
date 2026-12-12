@@ -46,6 +46,37 @@ function route(){
  if(page==='profile')preview();
  window.scrollTo(0,0);
 }
+async function loadContext(){
+ const root=$('workspace-context');if(!root)return;
+ const mode=$('context-mode'),observation=$('context-observation'),updated=$('context-updated'),refresh=$('context-refresh');
+ root.dataset.state='loading';
+ if(refresh)refresh.disabled=true;
+ mode.textContent='正在读取工作区…';observation.textContent='';updated.textContent='';
+ if(!window.aerionService){
+  root.dataset.state='static';
+  mode.textContent='静态档案';
+  observation.textContent='无服务端观测数据';
+  updated.textContent='研究、覆盖与时间判定需要本地工作区服务';
+  if(refresh)refresh.disabled=false;
+  return;
+ }
+ mode.textContent='本地服务';
+ try{
+  const data=await api('temporal');
+  const months=Array.isArray(data.months)?data.months:[];
+  const row=data.selected||months[months.length-1];
+  if(!data.latestMonth||!row)throw Error('时间判定未返回观测月');
+  root.dataset.state='ready';
+  observation.textContent='观测 '+data.latestMonth+' · '+(temporalLabels[row.verdict]||row.verdict);
+  const lag=data.sourceLag?data.sourceLag.months:null;
+  updated.textContent='源检索滞后 '+(lag==null?'未知':lag+' 个月')+' · 状态更新 '+new Date().toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit'});
+ }catch(error){
+  root.dataset.state='unknown';
+  observation.textContent='观测状态未知';
+  updated.textContent=error.message;
+ }
+ if(refresh)refresh.disabled=false;
+}
 const capabilityLabels={entities:'实体身份',observed:'观测航班',scheduled:'计划航班',price:'票价'};
 const coverageLabels={covered:'可用',unknown:'待确认',not_covered:'不覆盖'};
 async function loadCoverage(){
@@ -815,7 +846,9 @@ async function preview(){
  else $('publish-state').textContent='当前为静态浏览器模式：只会导出 JSON 文件，托管位置由你决定。';
 }
 function init(){
+ loadContext();
  $('catalogue-search').oninput=catalogue;$('catalogue-kind').onchange=catalogue;
+ $('context-refresh').onclick=loadContext;
  $('temporal-apply').onclick=loadTemporal;
  $('temporal-month').onchange=loadTemporal;
  $('temporal-asof').onchange=loadTemporal;
@@ -866,6 +899,7 @@ function init(){
  catalogue();route();
  setInterval(()=>{if(location.hash.startsWith('#/research')&&document.visibilityState==='visible')loadResearch()},2500);
 }
+loadContext();
 window.addEventListener('hashchange',route);
 window.addEventListener('aerion-ready',init,{once:true});
 window.addEventListener('aerion-change',()=>{overview();catalogue();if(location.hash==='#/profile')preview()});

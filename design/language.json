@@ -1,0 +1,45 @@
+{
+  "version": "1.1.0",
+  "description": "The Aerion design language. Tokens stay in design/tokens.json; this file names their meaning and rules so a value cannot drift away from its purpose.",
+  "principles": [
+    {"id": "observed", "title": "Observed before asserted", "rule": "A number or route is shown only with its source, month and semantics."},
+    {"id": "unknown", "title": "Unknown is a state", "rule": "Unknown is never rendered as empty, zero or an error, and never filled with a guess."},
+    {"id": "encoding", "title": "Text and pattern carry meaning", "rule": "Colour is supplementary; every state also has a label and a border pattern."},
+    {"id": "density", "title": "Density follows the task", "rule": "Daily browsing is comfortable; comparison tables may tighten spacing but never below the target size."},
+    {"id": "motion", "title": "Motion is optional", "rule": "Transitions respect prefers-reduced-motion and never carry information alone."}
+  ],
+  "states": [
+    {"id": "flown", "token": "status.flown", "meaning": "A completed personal flight", "label": "已飞", "pattern": "solid"},
+    {"id": "scheduled", "token": "status.scheduled", "meaning": "A future or planned leg", "label": "计划", "pattern": "dashed"},
+    {"id": "cancelled", "token": "status.cancelled", "meaning": "A cancelled or removed leg", "label": "取消", "pattern": "solid"},
+    {"id": "diverted", "token": "status.diverted", "meaning": "A leg that landed elsewhere", "label": "备降", "pattern": "solid"},
+    {"id": "unknown", "token": "status.unknown", "meaning": "Status not confirmed", "label": "待确认", "pattern": "dotted"}
+  ],
+  "semantics": [
+    {"id": "observed", "label": "OBSERVED", "meaning": "A reported historical row from a pinned dataset"},
+    {"id": "scheduled", "label": "SCHEDULED", "meaning": "A published future plan, not a report of execution"},
+    {"id": "announced", "label": "ANNOUNCED", "meaning": "A public intention that is not yet scheduled"},
+    {"id": "inferred", "label": "INFERRED", "meaning": "Derived by the product and awaiting evidence"},
+    {"id": "unknown", "label": "UNKNOWN", "meaning": "No trustworthy source answers the question"}
+  ],
+  "typography": [
+    {"role": "display", "token": "text.display", "use": "Page title"},
+    {"role": "title", "token": "text.2xl", "use": "Panel title"},
+    {"role": "body", "token": "text.base", "use": "Body copy"},
+    {"role": "meta", "token": "text.sm", "use": "Captions and table notes"},
+    {"role": "code", "token": "text.xs", "use": "Codes, ids and status labels"}
+  ],
+  "spacing": {"unit": 2, "tokens": ["space.1", "space.2", "space.3", "space.4", "space.5", "space.6", "space.7", "space.8", "space.9", "space.10", "space.11", "space.12"]},
+  "radius": {"tokens": ["radius.xs", "radius.sm", "radius.md", "radius.lg", "radius.xl", "radius.hero", "radius.pill"]},
+  "elevation": {"tokens": ["elevation.0", "elevation.1", "elevation.2"], "rule": "Elevation separates floating surfaces; it never substitutes for a border in a dense table."},
+  "motion": {"tokens": ["motion.fast", "motion.base", "motion.slow"], "easing": "motion.easing", "rule": "Use fast for state feedback, base for panels and slow only for map camera changes."},
+  "focus": {"width": "focus.width", "offset": "focus.offset", "rule": "Every interactive element keeps a visible focus ring in both themes."},
+  "targets": {"size": "size.target", "rule": "Interactive targets are at least 24px; primary actions aim for 32px."},
+  "rules": [
+    "Never encode a state with colour alone.",
+    "Never render unknown as an empty list or zero.",
+    "Never show a percentage without naming its denominator.",
+    "Always show the source, month and semantics next to an observed value.",
+    "Prefer a direct label over an icon-only control."
+  ]
+}

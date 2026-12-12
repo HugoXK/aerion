@@ -46,7 +46,10 @@ const SELECTORS = [
   '.gallery-card',
   '.gallery-state',
   '.state-error',
-  '.swatch-chip'
+  '.swatch-chip',
+  '.language-card',
+  '.language-state',
+  '.language-type-sample'
 ];
 const PROPERTIES = [
   'color', 'backgroundColor', 'backgroundImage', 'borderColor', 'borderStyle', 'borderWidth',

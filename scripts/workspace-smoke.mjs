@@ -146,7 +146,7 @@ try{
  await page.goto('http://127.0.0.1:4198/#/coverage');
  assert.equal(await page.locator('#workspace-context').isVisible(),true);
  await page.locator('#coverage-table tbody tr').first().waitFor();
- assert.equal(await page.getByRole('heading',{name:'数据覆盖矩阵'}).count(),1);
+ assert.equal(await page.getByRole('heading',{name:'数据覆盖台'}).count(),1);
  const coverageRows=await page.locator('#coverage-table tbody tr').count();
  assert.ok(coverageRows>=1);
  assert.equal(await page.locator('#coverage-table tbody td').count(),coverageRows*4);
@@ -154,6 +154,14 @@ try{
  assert.ok(await page.locator('#coverage-table td[data-status=not_covered]').count()>=1);
  await page.waitForFunction(()=>document.getElementById('coverage-status').textContent.includes('数据集'));
  assert.match(await page.locator('#coverage-status').innerText(),/数据集/);
+ assert.match(await page.locator('#coverage-status').innerText(),/可用/);
+ assert.equal(await page.locator('#coverage-summary .metric').count(),6);
+ assert.match(await page.locator('#coverage-summary').innerText(),/数据集/);
+ assert.match(await page.locator('#coverage-gaps').innerText(),/票价/);
+ assert.equal(await page.locator('#capability-coverage .capability-row').count(),4);
+ assert.equal(await page.locator('#capability-coverage .capability-row').nth(3).locator('.coverage-meter').count(),1);
+ assert.ok(await page.locator('#dataset-ledger tbody tr').count()>=6);
+ assert.match(await page.locator('#dataset-ledger tbody').innerText(),/无能力声明/);
  await page.locator('#temporal-table tbody tr').first().waitFor();
  await page.waitForFunction(()=>document.getElementById('temporal-status').textContent.includes('引用 2026-09'));
  assert.match(await page.locator('#temporal-status').innerText(),/引用 2026-09/);

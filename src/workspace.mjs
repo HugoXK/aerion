@@ -81,8 +81,9 @@ async function loadContext(){
 const capabilityLabels={entities:'实体身份',observed:'观测航班',scheduled:'计划航班',price:'票价'};
 const coverageLabels={covered:'可用',unknown:'待确认',not_covered:'不覆盖'};
 async function loadCoverage(){
- const status=$('coverage-status'),head=$('coverage-head'),body=$('coverage-body');
+ const status=$('coverage-status'),head=$('coverage-head'),body=$('coverage-body'),summary=$('coverage-summary'),gaps=$('coverage-gaps'),capabilities=$('capability-coverage'),ledger=$('dataset-ledger-body');
  status.textContent='正在读取数据覆盖…';
+ summary.replaceChildren();gaps.textContent='';capabilities.replaceChildren();ledger.replaceChildren();
  try{
   const data=await api('coverage');
   const first=node('th','区域');first.scope='col';head.replaceChildren(first);
@@ -95,15 +96,55 @@ async function loadCoverage(){
     if(cell.datasetId)datasets.add(cell.datasetId);
     const td=node('td');td.dataset.status=cell.status;td.tabIndex=0;
     td.append(node('strong',coverageLabels[cell.status]||coverageLabels.not_covered));
-    if(cell.datasetId){const meta=[cell.datasetId,cell.datasetVersion,cell.count!=null?cell.count+' 条':''].filter(Boolean).join(' · ');td.append(node('small',meta))}
-    td.setAttribute('aria-label',region.region+' '+capabilityLabels[capability]+'：'+(coverageLabels[cell.status]||coverageLabels.not_covered));
+    if(cell.datasetId){const meta=[cell.datasetId,cell.datasetVersion,cell.count!=null?numberText(cell.count)+' 条':''].filter(Boolean).join(' · ');td.append(node('small',meta))}
+    td.setAttribute('aria-label',region.region+' '+capabilityLabels[capability]+'：'+(coverageLabels[cell.status]||coverageLabels.not_covered)+(cell.datasetId?'，数据集 '+cell.datasetId:''));
     tr.append(td);
    }
    rows.push(tr);
   }
   body.replaceChildren(...rows);
-  status.textContent='生成于 '+data.generatedAt+' · '+datasets.size+' 个数据集支撑当前矩阵';
- }catch(error){body.replaceChildren();status.textContent='数据覆盖不可用：'+error.message}
+  const totals=data.summary||{};
+  const metric=(label,value)=>{const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',value));return d};
+  summary.replaceChildren(
+   metric('数据集',numberText(totals.datasets||datasets.size)),
+   metric('区域 × 能力',numberText(totals.regions||data.regions.length)+' × '+numberText(totals.capabilities||data.capabilities.length)),
+   metric('可用格',numberText(totals.covered||0)),
+   metric('待确认格',numberText(totals.unknown||0)),
+   metric('不覆盖格',numberText(totals.notCovered||0)),
+   metric('声明可用占比',totals.cells?percent(totals.covered/totals.cells):'—')
+  );
+  const empty=(data.capabilityCoverage||[]).filter(row=>!row.covered).map(row=>capabilityLabels[row.capability]||row.capability);
+  gaps.textContent=empty.length?'没有任何区域声明可用的能力：'+empty.join('、')+'。空白不会被推断为可用。':'每个能力都至少有一个区域声明可用。';
+  if(data.capabilityCoverage?.length){
+   capabilities.replaceChildren(...data.capabilityCoverage.map(row=>{
+    const total=row.covered+row.unknown+row.notCovered,wrap=node('div',undefined,'capability-row');
+    const head=node('div',undefined,'capability-head');
+    head.append(node('strong',capabilityLabels[row.capability]||row.capability),node('small',numberText(row.covered)+' / '+numberText(total)+' 区域可用'));
+    const meter=node('div',undefined,'coverage-meter');meter.setAttribute('aria-hidden','true');
+    for(const [state,value] of [['covered',row.covered],['unknown',row.unknown],['notCovered',row.notCovered]]){
+     const part=node('span',undefined,'coverage-meter-'+state);
+     part.style.width=total?((value/total)*100)+'%':'0%';
+     meter.append(part);
+    }
+    const counts=node('p','可用 '+numberText(row.covered)+' · 待确认 '+numberText(row.unknown)+' · 不覆盖 '+numberText(row.notCovered),'muted');
+    wrap.append(head,meter,counts);return wrap;
+   }));
+  }
+  const manifestRows=(data.datasets||[]).map(dataset=>{
+   const tr=node('tr'),name=node('th');
+   name.scope='row';
+   if(dataset.sourceUrl){const a=link(dataset.id+' ↗',dataset.sourceUrl);a.target='_blank';a.rel='noreferrer noopener';name.append(a)}
+   else name.append(node('span',dataset.id||'未知数据集'));
+   const declared=(dataset.coverage||[]).length?(dataset.coverage||[]).map(entry=>entry.region+' · '+((entry.capabilities||[]).map(item=>(capabilityLabels[item.capability]||item.capability)+(item.status==='unknown'?'（待确认）':'')).join('、')||'无能力')).join('；'):'无能力声明';
+   tr.append(name,node('td',dataset.version||'—'),node('td',declared),node('td',dataset.rowCount==null?'—':numberText(dataset.rowCount)),node('td',dataset.updatedAt?formatDateTime(dataset.updatedAt):'—'),node('td',dataset.licence||'—'));
+   return tr;
+  });
+  if(!manifestRows.length){const tr=node('tr'),td=node('td','当前没有本地数据集清单。','muted');td.colSpan=6;tr.append(td);manifestRows.push(tr)}
+  ledger.replaceChildren(...manifestRows);
+  status.textContent='生成于 '+formatDateTime(data.generatedAt)+' · '+numberText(datasets.size)+' 个数据集支撑当前矩阵 · 可用 '+numberText(totals.covered||0)+' / '+numberText(totals.cells||0)+' 格';
+ }catch(error){
+  body.replaceChildren();summary.replaceChildren();gaps.textContent='';capabilities.replaceChildren();ledger.replaceChildren();status.textContent='数据覆盖不可用：'+error.message;
+ }
  await Promise.all([loadEntities(),loadObservations(),loadTemporal()]);
 }
 const ENTITY_COLUMNS=5;

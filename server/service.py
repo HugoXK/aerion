@@ -63,16 +63,20 @@ def build_coverage(directory=None, generated_at=None):
     """Region x capability matrix derived only from source manifests."""
     directory = Path(directory) if directory is not None else DATA_SOURCES
     regions = {}
+    datasets = []
     for path in sorted(directory.glob("*.json")):
         manifest = json.loads(path.read_text())
+        declared = []
         for entry in manifest.get("coverage") or []:
             region = entry.get("region")
             if not region:
                 continue
             bucket = regions.setdefault(region, {"region": region, "cells": {}})
+            capabilities = []
             for item in entry.get("capabilities") or []:
                 capability = item if isinstance(item, str) else item.get("capability")
                 status = "covered" if isinstance(item, str) else item.get("status")
+                capabilities.append({"capability": capability, "status": status})
                 if status not in ("covered", "unknown"):
                     continue
                 bucket["cells"][capability] = {
@@ -83,14 +87,60 @@ def build_coverage(directory=None, generated_at=None):
                     "updatedAt": manifest.get("lastSuccessAt"),
                     "count": manifest.get("rowCount"),
                 }
+            declared.append({"region": region, "capabilities": capabilities})
+        datasets.append({
+            "id": manifest.get("id"),
+            "version": manifest.get("version"),
+            "rowCount": manifest.get("rowCount"),
+            "updatedAt": manifest.get("lastSuccessAt"),
+            "contentSha256": manifest.get("contentSha256"),
+            "licence": manifest.get("licence"),
+            "attribution": manifest.get("attribution"),
+            "sourceUrl": manifest.get("sourceUrl"),
+            "refreshCadence": manifest.get("refreshCadence"),
+            "coverage": declared,
+        })
     if not regions:
         regions["global"] = {"region": "global", "cells": {}}
     ordered = sorted(regions.values(), key=lambda region: region["region"])
     for region in ordered:
         for capability in CAPABILITIES:
             region["cells"].setdefault(capability, {"status": "not_covered"})
+    datasets.sort(key=lambda item: item["id"] or "")
+    summary = {
+        "regions": len(ordered),
+        "capabilities": len(CAPABILITIES),
+        "cells": len(ordered) * len(CAPABILITIES),
+        "covered": 0,
+        "unknown": 0,
+        "notCovered": 0,
+        "datasets": len(datasets),
+    }
+    capability_coverage = [
+        {"capability": capability, "covered": 0, "unknown": 0, "notCovered": 0}
+        for capability in CAPABILITIES
+    ]
+    for region in ordered:
+        for entry in capability_coverage:
+            status = region["cells"][entry["capability"]]["status"]
+            if status == "covered":
+                entry["covered"] += 1
+                summary["covered"] += 1
+            elif status == "unknown":
+                entry["unknown"] += 1
+                summary["unknown"] += 1
+            else:
+                entry["notCovered"] += 1
+                summary["notCovered"] += 1
     stamp = generated_at or dt.datetime.now(dt.timezone.utc).isoformat().replace("+00:00", "Z")
-    return {"capabilities": list(CAPABILITIES), "regions": ordered, "generatedAt": stamp}
+    return {
+        "capabilities": list(CAPABILITIES),
+        "regions": ordered,
+        "generatedAt": stamp,
+        "summary": summary,
+        "capabilityCoverage": capability_coverage,
+        "datasets": datasets,
+    }
 
 def build_entities_summary(crosswalk_path=None):
     """Read-only summary of the pinned Wikidata entity pack and crosswalk."""

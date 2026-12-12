@@ -310,6 +310,37 @@ class WorkspaceTests(unittest.TestCase):
             global_region = next(region for region in without["regions"] if region["region"] == "global")
             self.assertEqual(global_region["cells"]["entities"], {"status": "not_covered"})
 
+    def test_coverage_console_reports_summary_and_dataset_ledger(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def write(name, payload): (Path(directory) / name).write_text(json.dumps(payload))
+            write("a.json", {"id": "reference", "version": "1", "licence": "CC0-1.0",
+                             "sourceUrl": "https://example.com", "refreshCadence": "weekly",
+                             "rowCount": 2, "coverage": []})
+            write("b.json", {"id": "entities", "version": "2", "licence": "CC0-1.0",
+                             "sourceUrl": "https://example.com/e", "refreshCadence": "weekly",
+                             "rowCount": 10, "coverage": [{"region": "global", "capabilities": ["entities"]}]})
+            write("c.json", {"id": "routes", "version": "3", "licence": "Public domain",
+                             "sourceUrl": "https://example.com/r", "refreshCadence": "monthly",
+                             "rowCount": 20, "coverage": [{"region": "asia", "capabilities": [
+                                 {"capability": "observed", "status": "covered"},
+                                 {"capability": "scheduled", "status": "unknown"}]}]})
+            report = build_coverage(directory, "2026-12-31T00:00:00.000Z")
+            self.assertEqual(report["summary"], {"regions": 2, "capabilities": 4, "cells": 8,
+                                                 "covered": 2, "unknown": 1, "notCovered": 5,
+                                                 "datasets": 3})
+            self.assertEqual([row["capability"] for row in report["capabilityCoverage"]],
+                             ["entities", "observed", "scheduled", "price"])
+            self.assertEqual(next(row for row in report["capabilityCoverage"] if row["capability"] == "scheduled"),
+                             {"capability": "scheduled", "covered": 0, "unknown": 1, "notCovered": 1})
+            self.assertEqual([row["id"] for row in report["datasets"]], ["entities", "reference", "routes"])
+            reference = next(row for row in report["datasets"] if row["id"] == "reference")
+            self.assertEqual(reference["coverage"], [])
+            self.assertEqual(reference["licence"], "CC0-1.0")
+            routes = next(row for row in report["datasets"] if row["id"] == "routes")
+            self.assertEqual(routes["coverage"], [{"region": "asia", "capabilities": [
+                {"capability": "observed", "status": "covered"},
+                {"capability": "scheduled", "status": "unknown"}]}])
+
     def test_entities_summary_keeps_ambiguous_and_unmapped_rows(self):
         summary=build_entities_summary()
         self.assertGreater(summary["counts"]["total"],1000)

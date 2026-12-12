@@ -140,6 +140,21 @@ try{
  assert.ok(await page.locator('#coverage-table td[data-status=not_covered]').count()>=1);
  await page.waitForFunction(()=>document.getElementById('coverage-status').textContent.includes('数据集'));
  assert.match(await page.locator('#coverage-status').innerText(),/数据集/);
+ await page.locator('#temporal-table tbody tr').first().waitFor();
+ await page.waitForFunction(()=>document.getElementById('temporal-status').textContent.includes('引用 2026-09'));
+ assert.match(await page.locator('#temporal-status').innerText(),/引用 2026-09/);
+ assert.match(await page.locator('#temporal-table tbody tr').first().innerText(),/当前包最新/);
+ assert.equal(await page.locator('#temporal-summary .metric').count(),4);
+ await page.locator('#temporal-asof').selectOption('2025-10');
+ await page.waitForFunction(()=>document.getElementById('temporal-caption').textContent.includes('2025-10'));
+ assert.match(await page.locator('#temporal-table tbody tr').first().innerText(),/未知/);
+ assert.match(await page.locator('#temporal-table tbody tr').first().innerText(),/-11 个月/);
+ await page.locator('#temporal-asof').selectOption('2026-09');
+ await page.waitForFunction(()=>document.getElementById('temporal-caption').textContent.includes('2026-09'));
+ assert.match(await page.locator('#temporal-table tbody tr').nth(4).innerText(),/历史/);
+ await page.locator('#temporal-asof').selectOption('');
+ await page.locator('#temporal-table tbody tr').first().waitFor();
+ assert.match(await page.locator('#temporal-table tbody tr').first().innerText(),/当前包最新/);
  await page.locator('#domain-kind').selectOption('airline');
  await page.locator('#domain-code').fill('UA');
  await Promise.all([

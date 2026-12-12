@@ -1554,6 +1554,110 @@ def build_observed_atlas(month=None, limit=40):
             _DOMAIN_CACHE.popitem(last=False)
     return result
 
+TEMPORAL_RECENT_MONTHS = 3
+
+def _month_ordinal(value):
+    year, month = str(value).split("-")
+    return int(year) * 12 + int(month) - 1
+
+def _month_gap(reference, month):
+    return _month_ordinal(reference) - _month_ordinal(month)
+
+def _temporal_verdict(age):
+    if age is None:
+        return "unknown", "No usable reference month."
+    if age < 0:
+        return "unknown", "The observation month is after the reference month."
+    if age == 0:
+        return "current", "Newest month in this pinned pack; current means current in the pack, not a live feed."
+    if age <= TEMPORAL_RECENT_MONTHS:
+        return "recent", f"{age} month{'s' if age != 1 else ''} behind the reference month."
+    return "historical", f"{age} months behind the reference month; use as history."
+
+def build_temporal_verdicts(month=None, as_of=None):
+    """Explicit temporal verdicts for the pinned observation months.
+
+    The verdict is relative to a reference month, not to the wall clock. This
+    keeps the answer deterministic and prevents the newest month in an old pack
+    from silently reading as live. `unknown` stays available for a reference
+    that precedes an observation or a month outside the pack.
+    """
+    index = _observation_index()
+    entries = index.get("months", [])
+    if not entries:
+        raise DomainError("Observation pack is empty", 404)
+    covered = [entry["month"] for entry in entries]
+    latest = covered[-1]
+    earliest = covered[0]
+    if as_of is None or str(as_of).strip() == "":
+        reference, reference_source = latest, "pack_latest"
+    else:
+        reference, reference_source = _month_value(as_of), "explicit"
+    manifest = _observation_manifest()
+    rows = []
+    for entry in entries:
+        age = _month_gap(reference, entry["month"])
+        verdict, reason = _temporal_verdict(age)
+        rows.append({
+            "month": entry["month"],
+            "ageMonths": age,
+            "verdict": verdict,
+            "reason": reason,
+            "observations": entry.get("rows"),
+        })
+    selected = None
+    if month is not None and str(month).strip() != "":
+        wanted = _month_value(month)
+        if wanted not in covered:
+            raise DomainError("Observation month is not covered", 404)
+        selected = next(row for row in rows if row["month"] == wanted)
+    latest_available = manifest.get("latestAvailable")
+    retrieved_at = manifest.get("retrievedAt")
+    lag_months = None
+    if isinstance(latest_available, str) and isinstance(retrieved_at, str) and len(latest_available) >= 7 and len(retrieved_at) >= 7:
+        try:
+            lag_months = _month_gap(retrieved_at[:7], latest_available[:7])
+        except ValueError:
+            lag_months = None
+    if lag_months is None:
+        lag_status, lag_reason = "unknown", "No usable retrieval or availability date."
+    elif lag_months < 0:
+        lag_status, lag_reason = "inconsistent", "Retrieval precedes the latest available month."
+    elif lag_months == 0:
+        lag_status, lag_reason = "on_time", "Retrieved in the latest available month."
+    else:
+        lag_status, lag_reason = "delayed", f"Retrieved {lag_months} month{'s' if lag_months != 1 else ''} after the latest available month."
+    return {
+        "format": "aerion-temporal-verdict-v1",
+        "reference": {"month": reference, "source": reference_source},
+        "thresholds": {"current": 0, "recent": TEMPORAL_RECENT_MONTHS},
+        "dataset": {
+            "id": index.get("datasetId"),
+            "version": index.get("version"),
+            "semantics": index.get("semantics"),
+            "contentSha256": manifest.get("contentSha256"),
+            "source": index.get("source"),
+        },
+        "latestMonth": latest,
+        "earliestMonth": earliest,
+        "totalMonths": len(covered),
+        "selected": selected,
+        "months": rows,
+        "sourceLag": {
+            "latestAvailable": latest_available,
+            "retrievedAt": retrieved_at,
+            "months": lag_months,
+            "status": lag_status,
+            "reason": lag_reason,
+        },
+        "notes": [
+            "Verdicts are relative to the stated reference month, not the wall clock.",
+            "current means the newest month in this pinned pack, not a live feed.",
+            "historical is a bounded past month, not a claim that a route stopped operating.",
+            "Source lag describes when the pack was retrieved, not the age of a single observation.",
+        ],
+    }
+
 EVIDENCE_MONTHS = 6
 
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
@@ -2333,6 +2437,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                     pick=lambda name: query.get(name,[""])[0]
                     return self.send(200,build_observed_atlas(
                         month=pick("month"), limit=pick("limit") or 40))
+                if path=="/api/temporal" and self.command=="GET":
+                    if not observations_available():raise DomainError("Observation pack not built",404)
+                    pick=lambda name: query.get(name,[""])[0]
+                    return self.send(200,build_temporal_verdicts(
+                        month=pick("month"), as_of=pick("as_of")))
                 if path=="/api/research":
                     return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))
                 if path.startswith("/api/research/"):

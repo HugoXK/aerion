@@ -120,6 +120,138 @@ def build_entities_summary(crosswalk_path=None):
         "rows": rows,
     }
 
+ENTITY_PACK_FILES = {"airline": "airlines", "airport": "airports", "aircraft": "aircraft"}
+_IDENTITY_CACHE = OrderedDict()
+_IDENTITY_CACHE_LIMIT = 3
+_IDENTITY_LOCK = threading.Lock()
+
+def _identity_meta():
+    try:
+        return json.loads((ROOT / "data/entities/index.json").read_text())
+    except (OSError, ValueError) as error:
+        raise DomainError("Entity pack is not readable", 503) from error
+
+def _identity_index(kind):
+    """Load one entity pack and index it by stable id, IATA, ICAO and name
+    alias. Alias keys are case-folded; explicit code keys are upper-cased."""
+    filename = ENTITY_PACK_FILES[kind]
+    path = ROOT / f"data/entities/{filename}.json"
+    try:
+        stamp = (path.stat().st_mtime_ns, path.stat().st_size)
+    except OSError as error:
+        raise DomainError("Entity pack is not built", 404) from error
+    with _IDENTITY_LOCK:
+        cached = _IDENTITY_CACHE.get(kind)
+        if cached and cached[0] == stamp:
+            _IDENTITY_CACHE.move_to_end(kind)
+            return cached[1]
+    try:
+        pack = json.loads(path.read_text())
+    except (OSError, ValueError) as error:
+        raise DomainError("Entity pack is not readable", 503) from error
+    if not isinstance(pack, dict) or pack.get("kind") != kind or not isinstance(pack.get("entities"), list):
+        raise DomainError("Entity pack has an unexpected contract", 503)
+    index = {"id": {}, "icao": {}, "iata": {}, "alias": {}, "entities": {}}
+    for entity in pack["entities"]:
+        if not isinstance(entity, dict) or not entity.get("id"):
+            raise DomainError("Entity pack has an unexpected contract", 503)
+        entity_id = entity["id"]
+        index["entities"][entity_id] = entity
+        index["id"].setdefault(entity_id.upper(), set()).add(entity_id)
+        for field in ("icao", "iata"):
+            value = str(entity.get(field) or "").strip().upper()
+            if value:
+                index[field].setdefault(value, set()).add(entity_id)
+        names = entity.get("names") or {}
+        aliases = entity.get("aliases") or {}
+        for token in {names.get("en", ""), names.get("zh", ""),
+                      *(aliases.get("en") or []), *(aliases.get("zh") or [])}:
+            token = str(token or "").strip().casefold()
+            if token:
+                index["alias"].setdefault(token, set()).add(entity_id)
+    with _IDENTITY_LOCK:
+        _IDENTITY_CACHE[kind] = (stamp, index)
+        _IDENTITY_CACHE.move_to_end(kind)
+        while len(_IDENTITY_CACHE) > _IDENTITY_CACHE_LIMIT:
+            _IDENTITY_CACHE.popitem(last=False)
+    return index
+
+def _identity_candidate(entity):
+    return {
+        "id": entity.get("id"),
+        "label": (entity.get("names") or {}).get("en") or "",
+        "iata": entity.get("iata"),
+        "icao": entity.get("icao"),
+    }
+
+def build_identity_resolution(kind, code):
+    """Resolve a code or exact name to one canonical entity.
+
+    Resolution is ordered: stable id, ICAO, IATA, then an exact case-folded
+    name/alias. Multiple matches are returned as `ambiguous` with candidates;
+    no confidence score is invented and a miss stays `unmapped`.
+    """
+    kind = str(kind or "").strip().lower()
+    if kind not in ENTITY_PACK_FILES:
+        raise DomainError("kind must be airline, airport or aircraft", 400)
+    code = str(code or "").strip()
+    if not code:
+        raise DomainError("code is required", 400)
+    if len(code) > 100:
+        raise DomainError("code is too long", 400)
+    index = _identity_index(kind)
+    target = code.upper()
+    folded = code.casefold()
+    matched_on = None
+    entity_ids = []
+    for name, key in (("id", target), ("icao", target), ("iata", target), ("alias", folded)):
+        entity_ids = sorted(index[name].get(key, ()))
+        if entity_ids:
+            matched_on = name
+            break
+    meta = _identity_meta()
+    source = {
+        "dataset": "wikidata-entities",
+        "version": meta.get("version"),
+        "licence": meta.get("licence"),
+        "attribution": meta.get("attribution"),
+        "retrievedAt": meta.get("retrievedAt"),
+    }
+    if not entity_ids:
+        note = ""
+        if kind == "airline" and re.match(r"^[A-Z0-9]{2,3}$", target):
+            note = "BTS DOT carrier codes are not ICAO or IATA designators; no match is inferred."
+        return {
+            "format": "aerion-identity-v1", "kind": kind, "query": code,
+            "status": "unmapped", "matchedOn": None, "canonicalId": None,
+            "entity": None, "candidates": [], "reason": "not_in_entity_pack",
+            "note": note, "source": source,
+        }
+    candidates = [_identity_candidate(index["entities"][entity_id]) for entity_id in entity_ids]
+    if len(entity_ids) > 1:
+        return {
+            "format": "aerion-identity-v1", "kind": kind, "query": code,
+            "status": "ambiguous", "matchedOn": matched_on, "canonicalId": None,
+            "entity": None, "candidates": candidates[:20],
+            "reason": "multiple_canonical_entities",
+            "note": "Several entities share this exact token; pick one by stable id.",
+            "source": source,
+        }
+    entity = index["entities"][entity_ids[0]]
+    return {
+        "format": "aerion-identity-v1", "kind": kind, "query": code,
+        "status": "resolved", "matchedOn": matched_on,
+        "canonicalId": entity["id"],
+        "entity": {
+            "id": entity.get("id"), "kind": entity.get("kind"),
+            "iata": entity.get("iata"), "icao": entity.get("icao"),
+            "names": entity.get("names") or {}, "aliases": entity.get("aliases") or {},
+            "classes": entity.get("classes") or [], "manufacturer": entity.get("manufacturer"),
+            "wikidata": "https://www.wikidata.org/wiki/" + str(entity.get("id")),
+        },
+        "candidates": [], "reason": None, "note": "", "source": source,
+    }
+
 class DomainError(Exception):
     def __init__(self, message, status=400):
         super().__init__(message)
@@ -1410,6 +1542,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                 if path=="/api/entities" and self.command=="GET":
                     if not (ROOT/"data/entities/index.json").is_file():raise DomainError("Entity pack not built",404)
                     return self.send(200,build_entities_summary())
+                if path=="/api/identity" and self.command=="GET":
+                    if not (ROOT/"data/entities/index.json").is_file():raise DomainError("Entity pack not built",404)
+                    return self.send(200,build_identity_resolution(
+                        query.get("kind",[""])[0], query.get("code",[""])[0]))
                 if path=="/api/research":
                     return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))
                 if path.startswith("/api/research/"):

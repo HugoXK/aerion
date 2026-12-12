@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary, build_observation_coverage, build_observation_metrics, build_observations, build_observations_months
+from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observations, build_observations_months
 from schema_runtime import SchemaError, SCHEMA_VERSION
 from mission import MissionError, compile_mission
 
@@ -266,6 +266,50 @@ class WorkspaceTests(unittest.TestCase):
         summary=build_entities_summary(crosswalk_path=Path(self.temp.name)/"missing-crosswalk.json")
         self.assertIsNone(summary["summary"])
         self.assertEqual(summary["rows"],[])
+
+    def test_identity_resolution_prefers_codes_and_reports_the_match(self):
+        airline=build_identity_resolution("airline","BUC")
+        self.assertEqual(airline["status"],"resolved")
+        self.assertEqual(airline["canonicalId"],"Q1003679")
+        self.assertEqual(airline["matchedOn"],"icao")
+        self.assertEqual(airline["entity"]["names"]["en"],"European Air Charter")
+        self.assertEqual(airline["entity"]["wikidata"],"https://www.wikidata.org/wiki/Q1003679")
+        self.assertEqual(build_identity_resolution("airline","buc")["canonicalId"],"Q1003679")
+        self.assertEqual(build_identity_resolution("airline","european air charter")["canonicalId"],"Q1003679")
+        airport=build_identity_resolution("airport","JGS")
+        self.assertEqual(airport["canonicalId"],"Q1000018")
+        self.assertEqual(airport["matchedOn"],"iata")
+
+    def test_identity_resolution_is_kind_scoped_and_keeps_ambiguity(self):
+        self.assertNotEqual(build_identity_resolution("airline","BUC")["canonicalId"],
+                            build_identity_resolution("airport","BUC")["canonicalId"])
+        ambiguous=build_identity_resolution("airline","avianca")
+        self.assertEqual(ambiguous["status"],"ambiguous")
+        self.assertIsNone(ambiguous["canonicalId"])
+        self.assertGreater(len(ambiguous["candidates"]),1)
+        self.assertEqual(ambiguous["reason"],"multiple_canonical_entities")
+        for candidate in ambiguous["candidates"]:
+            self.assertTrue(candidate["id"].startswith("Q"))
+
+    def test_identity_resolution_never_invents_a_bts_code_match(self):
+        unmapped=build_identity_resolution("airline","02Q")
+        self.assertEqual(unmapped["status"],"unmapped")
+        self.assertIsNone(unmapped["canonicalId"])
+        self.assertEqual(unmapped["candidates"],[])
+        self.assertIn("BTS DOT carrier codes",unmapped["note"])
+        plain=build_identity_resolution("airline","ZZZZ")
+        self.assertEqual(plain["status"],"unmapped")
+        self.assertEqual(plain["note"],"")
+
+    def test_identity_resolution_validates_input(self):
+        for kind in ("carrier","","AIRLINEX"):
+            with self.assertRaises(DomainError) as error:
+                build_identity_resolution(kind,"BUC")
+            self.assertEqual(error.exception.status,400)
+        for code in ("","   " ,"A"*101):
+            with self.assertRaises(DomainError) as error:
+                build_identity_resolution("airline",code)
+            self.assertEqual(error.exception.status,400)
 
     def test_observation_months_and_rows_keep_the_month(self):
         months=build_observations_months()

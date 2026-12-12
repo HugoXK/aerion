@@ -71,8 +71,8 @@ try{
  await form.locator('[name=targetVariant]').fill('B78X');
  await form.locator('[name=targetAirline]').fill('BA');
  await form.getByRole('button').click();
- await page.locator('#research-detail table').first().waitFor({timeout:15000});
- const firstTable=page.locator('#research-detail table').first();
+ await page.locator('#research-detail .agent-panel[data-tab=candidates] table').first().waitFor({timeout:15000});
+ const firstTable=page.locator('#research-detail .agent-panel[data-tab=candidates] table').first();
  assert.ok(await firstTable.locator('tr').count()>1);
  assert.match(await page.locator('#research-detail').innerText(),/AGENT RESULT · v1/);
  assert.match(await page.locator('#research-detail').innerText(),/计划：可执行/);
@@ -124,19 +124,19 @@ try{
  await page.reload();
  await page.locator('#research-list .research-card').first().getByRole('button').click();
  await page.locator('.evidence-item').waitFor();
- await page.route('**/api/research',async route=>{
+ await page.route('**/api/research**',async route=>{
   const response=await route.fetch();
   const data=await response.json();
-  const job=data.find(item=>item.result?.agentResult?.candidates?.length);
-  job.result.agentResult.candidates[0].selectable=!job.result.agentResult.candidates[0].selectable;
+  const job=Array.isArray(data)?data.find(item=>item.result?.agentResult?.candidates?.length):data;
+  if(job?.result?.agentResult?.candidates?.length)job.result.agentResult.candidates[0].selectable=!job.result.agentResult.candidates[0].selectable;
   await route.fulfill({response,json:data});
  });
  await page.reload();
  await page.locator('#research-list .research-card').first().getByRole('button').click();
  await page.locator('.agent-error').waitFor();
  assert.match(await page.locator('.agent-error').innerText(),/结果契约校验失败/);
- assert.equal(await page.locator('#research-detail table').count(),0);
- await page.unroute('**/api/research');
+ assert.equal(await page.locator('#research-detail .agent-panel table').count(),0);
+ await page.unroute('**/api/research**');
  await page.reload();
  const token=(await (await fetch('http://127.0.0.1:4198/api/session')).json()).token;
  const unauthorized=await fetch('http://127.0.0.1:4198/api/state');assert.equal(unauthorized.status,401);
@@ -286,9 +286,29 @@ try{
  await page.waitForFunction(()=>document.querySelector('#publish-state')?.textContent.includes('已撤销本地服务发布'));
  const revoked=await (await fetch('http://127.0.0.1:4198/profile.json')).json();
  assert.match(revoked.revokedAt,/^\d{4}-\d{2}-\d{2}T/);
+ await page.goto('http://127.0.0.1:4198/#/research');
+ await form.locator('[name=title]').fill('周期性宽体机观察');
+ await form.locator('[name=origins]').fill('JFK');
+ await form.locator('[name=maxKm]').fill('20000');
+ await form.locator('[name=targetVariant]').fill('B78X');
+ await form.locator('[name=scheduleInterval]').selectOption('21600');
+ await form.getByRole('button').click();
+ await page.waitForFunction(()=>/周期研究 · 每 6 小时/.test(document.querySelector('#research-detail')?.textContent||''),null,{timeout:15000});
+ await page.waitForFunction(()=>/运行历史/.test(document.querySelector('#research-detail')?.textContent||''),null,{timeout:15000});
+ assert.match(await page.locator('#research-detail').innerText(),/周期研究 · 每 6 小时 · 下次运行/);
+ assert.match(await page.locator('#research-detail').innerText(),/运行历史/);
+ assert.match(await page.locator('#research-detail').innerText(),/执行事件/);
+ if(process.env.PREVIEW_SCHEDULE){
+  await page.locator('#research-detail details summary').nth(0).click();
+  await page.locator('#research-detail details summary').nth(1).click();
+  await page.screenshot({path:process.env.PREVIEW_SCHEDULE,fullPage:true});
+ }
+ await page.locator('#research-detail').getByRole('button',{name:'暂停周期'}).click();
+ await page.waitForFunction(()=>/周期研究 · 未启用/.test(document.querySelector('#research-detail')?.textContent||''));
+ assert.equal(await page.locator('#research-detail').getByRole('button',{name:/启用周期研究/}).count(),1);
  if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW,fullPage:true});
  await page.setViewportSize({width:375,height:800});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
  assert.deepEqual(errors,[]);
- console.log('PASS workspace: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, BTS observations, authentication, mobile.');
+ console.log('PASS workspace: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, BTS observations, scheduled runtime history and pause, authentication, mobile.');
 }finally{await browser?.close();server.kill();await rm(temp,{recursive:true,force:true})}

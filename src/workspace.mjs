@@ -654,16 +654,73 @@ function detail(kind,code){
  root.append(begin);
 }
 const statusNames={queued:'排队中',running:'研究中',ready:'待你审核',selected:'已选候选',reviewed:'已复盘',failed:'执行失败',cancelled:'已取消',no_covered_path:'无覆盖路径',budget_exhausted:'预算耗尽'};
+const runStatusNames={running:'运行中',ready:'已完成',failed:'失败',retry_wait:'等待重试',discarded:'已丢弃',cancelled:'已取消',budget_exhausted:'预算耗尽',no_covered_path:'无覆盖路径'};
+const triggerNames={manual:'手动',schedule:'周期'};
+const failureLabels={timeout:'执行超时',lease_expired:'租约过期',internal:'内部错误',mission:'任务定义错误',approval:'缺少审批',tool_budget:'工具预算耗尽'};
+const eventNames={'run.started':'运行开始',tool:'工具调用','run.completed':'运行完成','run.failed':'运行失败','run.retry':'等待重试','run.expired':'租约过期','run.discarded':'迟到写入被拒绝','research.enqueued':'任务入队','research.cancelled':'任务取消','research.retried':'手动重试','schedule.enabled':'启用周期','schedule.disabled':'暂停周期','schedule.paused':'自动暂停'};
+function intervalText(seconds){
+ if(seconds===21600)return '每 6 小时';
+ if(seconds===43200)return '每 12 小时';
+ if(seconds===86400)return '每天';
+ return seconds?'每 '+formatNumber(seconds)+' 秒':'';
+}
+function eventText(event){
+ const data=event.payload||{};
+ if(event.kind==='tool')return (data.tool||'工具')+(data.ok===false?' 失败：'+(data.error||'')+(data.outcome?' · '+data.outcome:''):' · '+(data.outcome||'完成'));
+ if(event.kind==='run.started')return (triggerNames[data.trigger]||data.trigger||'运行')+' · 第 '+numberText(data.attempt||1)+' 次'+(data.resumed?' · 从检查点恢复':'');
+ if(event.kind==='run.retry')return (failureLabels[data.failureKind]||data.failureKind||'失败')+' · '+numberText(data.retryInSeconds||0)+' 秒后重试';
+ if(event.kind==='run.completed')return data.nextRunAt?'下次运行 '+formatDateTime(data.nextRunAt):'已完成';
+ if(event.kind==='run.failed')return (failureLabels[data.failureKind]||data.failureKind||'失败')+' · '+(data.error||'');
+ if(event.kind==='run.expired')return '旧运行已过期，租约可由新运行接管';
+ if(event.kind==='run.discarded')return 'fence 已递增，旧写入被拒绝';
+ if(event.kind.startsWith('schedule.'))return data.intervalSeconds?intervalText(data.intervalSeconds):(data.reason||'');
+ return Object.keys(data).length?JSON.stringify(data):'—';
+}
+function renderRuntime(job,root){
+ const schedule=job.schedule||{};
+ const scheduleLine=node('p',['周期研究',schedule.enabled?intervalText(schedule.intervalSeconds):'未启用',schedule.nextRunAt?'下次运行 '+formatDateTime(schedule.nextRunAt):'',job.lastRunAt?'上次完成 '+formatDateTime(job.lastRunAt):''].filter(Boolean).join(' · '),'muted');
+ root.append(scheduleLine);
+ if(schedule.enabled)root.append(button('暂停周期',()=>mutate(job.id,{action:'schedule',enabled:false})));
+ else if(['ready','failed','no_covered_path','budget_exhausted','cancelled'].includes(job.status)){
+  const interval=schedule.intervalSeconds||86400;
+  root.append(button('启用周期研究（' + intervalText(interval) + '）',()=>mutate(job.id,{action:'schedule',enabled:true,intervalSeconds:interval})));
+ }
+ if(job.failureKind)root.append(node('p','失败类型：'+(failureLabels[job.failureKind]||job.failureKind)+(job.maxAttempts?' · 尝试 '+job.attempts+' / '+job.maxAttempts:''),'muted'));
+ if(job.runs?.length){
+  const details=node('details'),summary=node('summary','运行历史 · '+numberText(job.runCount||job.runs.length)+' 次');
+  const table=node('table'),head=node('tr');['运行','触发','尝试','状态','开始','工具','说明'].forEach(text=>head.append(node('th',text)));table.append(head);
+  for(const run of job.runs){const tr=node('tr');tr.append(node('td',run.id.slice(0,8)),node('td',triggerNames[run.trigger]||run.trigger),node('td',numberText(run.attempt)),node('td',runStatusNames[run.status]||run.status),node('td',formatDateTime(run.started)),node('td',numberText(run.toolCalls)),node('td',[run.failureKind?failureLabels[run.failureKind]||run.failureKind:'',run.error||'',run.checkpointStage?'检查点 '+run.checkpointStage:''].filter(Boolean).join(' · ')||'—'));table.append(tr)}
+  const scroll=node('div',undefined,'table-scroll');scroll.append(table);details.append(summary,scroll);root.append(details);
+ }
+ if(job.events?.length){
+  const details=node('details'),summary=node('summary','执行事件 · 最近 '+numberText(Math.min(job.events.length,20))+' 条');
+  const list=node('ol',undefined,'event-list');
+  for(const event of job.events.slice(-20)){const item=node('li');item.append(node('span',eventNames[event.kind]||event.kind,'badge'),' ',node('span',formatDateTime(event.at),'muted'),' ',eventText(event));list.append(item)}
+  details.append(summary,list);root.append(details);
+ }
+ if(job.approvals?.length){
+  const details=node('details'),summary=node('summary','审批记录 · '+numberText(job.approvals.length)+' 条');
+  const list=node('ul');for(const approval of job.approvals){list.append(node('li',(approval.approved?'已批准':'已拒绝')+' · '+approval.action+' · '+(approval.note||'无备注')+' · '+formatDateTime(approval.created)))}details.append(summary,list);root.append(details);
+ }
+}
 async function loadResearch(){
  const epoch=++routeEpoch;
- try{jobs=await api('research');if(epoch!==routeEpoch)return;$('service-state').textContent='工作区已连接 · 后台任务在服务运行期间持续执行';renderJobs();overview()}
+ try{
+  jobs=await api('research');if(epoch!==routeEpoch)return;
+  if(active&&jobs.some(j=>j.id===active)){
+   const detail=await api('research/'+active);if(epoch!==routeEpoch)return;
+   jobs=jobs.map(j=>j.id===active?detail:j);
+  }
+  $('service-state').textContent='工作区已连接 · 后台任务在服务运行期间持续执行';renderJobs();overview()
+ }
  catch(e){$('service-state').textContent=e.message;$('research-list').replaceChildren(node('p','启动工作区服务后，可以保存研究任务、查看执行记录并继续上次研究。','muted'))}
 }
 function renderJobs(){
  const root=$('research-list');root.replaceChildren(...jobs.map(j=>{
  const row=node('article',undefined,'research-card');
  row.append(node('span',statusNames[j.status]||j.status,'badge'),node('h3',j.title),node('p',j.request.origins.join(' / ')+' · '+j.request.maxKm+' km · '+formatDateTime(j.updated)));
- row.append(button('打开研究',()=>{active=j.id;lastJob='';renderJob(j)}));return row}));
+ if(j.schedule?.enabled)row.append(node('span',['周期',intervalText(j.schedule.intervalSeconds),j.schedule.nextRunAt?'下次 '+formatDateTime(j.schedule.nextRunAt):''].filter(Boolean).join(' · '),'badge'));
+ row.append(button('打开研究',async()=>{active=j.id;lastJob='';renderJob(await api('research/'+j.id))}));return row}));
  if(!jobs.length)root.append(node('p','还没有探索任务。选择出发地和体验目标，生成第一份研究底稿。'));
  if(active){const j=jobs.find(j=>j.id===active);if(j)renderJob(j)}
 }
@@ -807,7 +864,8 @@ function renderJob(job){
  if(['queued','running','failed','no_covered_path','budget_exhausted'].includes(job.status))actions.append(button('取消任务',()=>mutate(job.id,{action:'cancel'})));
  if(['failed','cancelled','no_covered_path','budget_exhausted'].includes(job.status))actions.append(button('重试',()=>mutate(job.id,{action:'retry'})));
  actions.append(button('导出研究报告',()=>download('aerion-research-'+job.id+'.json',job)));root.append(actions);
- if(job.error)root.append(node('p','失败原因：'+job.error));
+ if(job.error)root.append(node('p','失败原因：'+(failureLabels[job.failureKind]?failureLabels[job.failureKind]+' · ':'')+job.error));
+ renderRuntime(job,root);
  if(job.result){
  const agent=job.result.agentResult;
  if(agent){
@@ -901,7 +959,7 @@ function init(){
  for(const id of ['observation-carrier','observation-origin','observation-destination','observation-variant']){
   $(id).addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();loadObservations()}});
  }
- $('research-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target));values.origins=values.origins.split(/[,，\s]+/).filter(Boolean).map(token=>matchCode(token,airportIndex(),'机场',{strict:true}));if(values.targetVariant)values.targetVariant=matchCode(values.targetVariant,typeIndex(),'机型',{max:4});if(values.targetAirline)values.targetAirline=matchCode(values.targetAirline,carrierIndex(),'航司',{max:3});const j=await api('research',values);active=j.id;await loadResearch();notice('研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
+ $('research-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target));values.origins=values.origins.split(/[,，\s]+/).filter(Boolean).map(token=>matchCode(token,airportIndex(),'机场',{strict:true}));if(values.targetVariant)values.targetVariant=matchCode(values.targetVariant,typeIndex(),'机型',{max:4});if(values.targetAirline)values.targetAirline=matchCode(values.targetAirline,carrierIndex(),'航司',{max:3});values.maxAttempts=Number(values.maxAttempts)||3;const interval=Number(values.scheduleInterval);delete values.scheduleInterval;if(interval)values.schedule={intervalSeconds:interval,timezone:'UTC',enabled:true};const j=await api('research',values);active=j.id;await loadResearch();notice(interval?'周期研究已排队；完成后按节奏再次运行':'研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
  $('workspace-backup').onclick=async()=>{try{download('aerion-workspace.private.json',await api('backup'))}catch(e){notice(e.message)}};
  const resolveIdentity=async()=>{
   const kind=$('identity-kind').value,code=$('identity-code').value.trim(),status=$('identity-status'),result=$('identity-result');

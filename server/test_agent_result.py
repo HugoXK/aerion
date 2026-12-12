@@ -1,0 +1,89 @@
+import copy
+import json
+import unittest
+from pathlib import Path
+
+from agent_result import AGENT_RESULT_VERSION, AgentResultError, build_agent_result, validate_agent_result
+
+ROOT = Path(__file__).resolve().parents[1]
+GOLDEN = json.loads((ROOT / "test/fixtures/agent-result/golden.json").read_text())
+
+
+class AgentResultContractTests(unittest.TestCase):
+    def test_golden_result_is_canonical_on_the_python_side(self):
+        self.assertEqual(GOLDEN["schemaVersion"], AGENT_RESULT_VERSION)
+        result = copy.deepcopy(GOLDEN)
+        self.assertIs(validate_agent_result(result), result)
+
+    def test_deleting_steps_does_not_affect_the_contract(self):
+        result = copy.deepcopy(GOLDEN)
+        result.pop("steps", None)
+        self.assertIs(validate_agent_result(result), result)
+
+    def test_unknown_hard_constraint_is_never_selectable(self):
+        result = copy.deepcopy(GOLDEN)
+        candidate = result["candidates"][1]
+        self.assertEqual(candidate["verdict"]["verdict"], "needs_verification")
+        self.assertFalse(candidate["selectable"])
+        candidate["selectable"] = True
+        with self.assertRaises(AgentResultError) as caught:
+            validate_agent_result(result)
+        self.assertTrue(any("selectable" in error for error in caught.exception.errors))
+
+    def test_malformed_claim_is_rejected_as_a_whole(self):
+        result = copy.deepcopy(GOLDEN)
+        result["claims"][0]["verification"] = None
+        with self.assertRaises(AgentResultError) as caught:
+            validate_agent_result(result)
+        self.assertTrue(any(".verification" in error for error in caught.exception.errors))
+
+    def test_map_layer_semantics_and_coordinates_are_required(self):
+        result = copy.deepcopy(GOLDEN)
+        result["mapLayers"][0]["points"][0]["semantics"] = "probably"
+        with self.assertRaises(AgentResultError):
+            validate_agent_result(result)
+        result = copy.deepcopy(GOLDEN)
+        result["mapLayers"][0]["points"][0].pop("lat")
+        with self.assertRaises(AgentResultError):
+            validate_agent_result(result)
+
+    def test_invalid_execution_status_is_rejected(self):
+        result = copy.deepcopy(GOLDEN)
+        result["executionStatus"]["state"] = "thinking"
+        with self.assertRaises(AgentResultError):
+            validate_agent_result(result)
+        result = copy.deepcopy(GOLDEN)
+        result["executionStatus"]["toolCalls"] = -1
+        with self.assertRaises(AgentResultError):
+            validate_agent_result(result)
+
+    def test_builder_derives_layers_and_selectability(self):
+        mission = {"missionId": "m1", "revision": 2}
+        brief = {"title": "t", "origins": ["JFK"], "maxKm": 20000}
+        candidates = [
+            {"code": "LHR", "name": "Heathrow", "origin": "JFK", "km": 5540,
+             "observed": {"targetSegments": 2}, "constraints": [
+                 {"id": "origin", "kind": "origin", "hard": True, "status": "satisfied"}],
+             "verdict": {"verdict": "eligible", "reasons": ["ok"]}, "claims": []},
+            {"code": "CDG", "name": "Charles de Gaulle", "origin": "JFK", "km": 5837,
+             "observed": None, "constraints": [
+                 {"id": "aircraft", "kind": "aircraft", "hard": True, "status": "unknown"}],
+             "verdict": {"verdict": "needs_verification", "reasons": ["unknown"]}, "claims": []},
+        ]
+        airports = {"LHR": ["LHR", "Heathrow", 51.47, -0.45, "GB", "large_airport"],
+                    "CDG": ["CDG", "Charles de Gaulle", 49.0, 2.54, "FR", "large_airport"]}
+        plan = {"status": "planned", "reasons": []}
+        coverage = {"regions": [{"cells": {"observed": {"status": "covered"}}}]}
+        result = build_agent_result(mission, "r1", "ready", brief, candidates, [],
+                                    plan, coverage, [{"tool": "x", "outcome": "ok"}], airports,
+                                    unresolved_entities=["ZZZ"], unknown=["票价"])
+        self.assertEqual(result["mapLayers"][0]["id"], "research-candidates")
+        self.assertEqual([point["id"] for point in result["mapLayers"][0]["points"]], ["LHR", "CDG"])
+        self.assertEqual(result["executionStatus"]["coverage"], ["observed"])
+        self.assertEqual([action["kind"] for action in result["suggestedActions"]],
+                         ["select", "research", "edit"])
+        self.assertEqual(len(result["unresolvedQuestions"]), 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

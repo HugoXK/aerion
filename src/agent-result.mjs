@@ -1,0 +1,194 @@
+// AgentResult v1 contract.
+//
+// The workspace renders only from this object. Prose is never parsed: every
+// candidate, constraint, claim, map layer and suggested action is a typed
+// field. Validation is deliberately strict so a malformed result becomes an
+// explicit error state instead of a partially rendered page.
+
+export const AGENT_RESULT_VERSION = 1;
+export const VERDICTS = ['eligible', 'needs_verification', 'ineligible'];
+export const CHECK_STATUSES = ['satisfied', 'violated', 'unknown'];
+export const CLAIM_VERDICTS = ['user_confirmed', 'source_verified', 'historical', 'inferred',
+  'unsupported', 'stale', 'conflicted', 'unknown'];
+export const SEMANTICS = ['observed', 'scheduled', 'announced', 'inferred', 'unknown'];
+export const ACTION_KINDS = ['select', 'exclude', 'research', 'edit'];
+export const EXECUTION_STATES = ['queued', 'running', 'ready', 'selected', 'reviewed', 'failed',
+  'cancelled', 'no_covered_path', 'budget_exhausted'];
+
+export class AgentResultError extends Error {
+  constructor(errors) {
+    super('invalid AgentResult: ' + errors.join('; '));
+    this.name = 'AgentResultError';
+    this.errors = errors;
+  }
+}
+
+const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+const finite = value => typeof value === 'number' && Number.isFinite(value);
+
+export function validateAgentResult(value) {
+  const errors = [];
+  const fail = message => errors.push(message);
+  const text = (object, field, where) => {
+    if (typeof object[field] !== 'string' || !object[field]) fail(where + '.' + field + ' must be a non-empty string');
+  };
+  const list = (object, field, where) => {
+    if (!Array.isArray(object[field])) {
+      fail(where + '.' + field + ' must be an array');
+      return [];
+    }
+    return object[field];
+  };
+  if (!isObject(value)) throw new AgentResultError(['result must be an object']);
+  if (value.schemaVersion !== AGENT_RESULT_VERSION) fail('schemaVersion must be ' + AGENT_RESULT_VERSION);
+  text(value, 'missionId', 'result');
+  text(value, 'runId', 'result');
+  if (!Number.isInteger(value.missionRevision) || value.missionRevision < 1) fail('missionRevision must be a positive integer');
+  text(value, 'summary', 'result');
+
+  const brief = value.brief;
+  if (!isObject(brief)) fail('brief must be an object');
+  else {
+    text(brief, 'title', 'brief');
+    list(brief, 'origins', 'brief').forEach((origin, index) => {
+      if (typeof origin !== 'string' || !origin) fail('brief.origins[' + index + '] must be a non-empty string');
+    });
+    if (!finite(brief.maxKm) || brief.maxKm <= 0) fail('brief.maxKm must be a positive number');
+  }
+
+  for (const [index, candidate] of list(value, 'candidates', 'result').entries()) {
+    const where = 'candidates[' + index + ']';
+    if (!isObject(candidate)) { fail(where + ' must be an object'); continue; }
+    text(candidate, 'code', where);
+    text(candidate, 'name', where);
+    text(candidate, 'origin', where);
+    if (!finite(candidate.km) || candidate.km < 0) fail(where + '.km must be a non-negative number');
+    const verdict = candidate.verdict;
+    if (!isObject(verdict) || !VERDICTS.includes(verdict.verdict)) fail(where + '.verdict.verdict is invalid');
+    else if (!Array.isArray(verdict.reasons)) fail(where + '.verdict.reasons must be an array');
+    if (typeof candidate.selectable !== 'boolean') fail(where + '.selectable must be a boolean');
+    else if (verdict && VERDICTS.includes(verdict.verdict) && candidate.selectable !== (verdict.verdict === 'eligible')) {
+      fail(where + '.selectable must be true exactly when the verdict is eligible');
+    }
+    for (const [i, check] of list(candidate, 'constraints', where).entries()) {
+      const at = where + '.constraints[' + i + ']';
+      if (!isObject(check)) { fail(at + ' must be an object'); continue; }
+      text(check, 'id', at); text(check, 'kind', at);
+      if (!CHECK_STATUSES.includes(check.status)) fail(at + '.status is invalid');
+      if (typeof check.hard !== 'boolean') fail(at + '.hard must be a boolean');
+    }
+    const badge = candidate.evidenceBadge;
+    if (!isObject(badge) || typeof badge.status !== 'string' || typeof badge.label !== 'string') {
+      fail(where + '.evidenceBadge must carry status and label strings');
+    }
+    list(candidate, 'claims', where).forEach((claim, i) => {
+      if (!isObject(claim) || typeof claim.id !== 'string' || !claim.id) fail(where + '.claims[' + i + '] must carry an id');
+    });
+  }
+
+  for (const [index, claim] of list(value, 'claims', 'result').entries()) {
+    const where = 'claims[' + index + ']';
+    if (!isObject(claim)) { fail(where + ' must be an object'); continue; }
+    text(claim, 'id', where);
+    if (!CLAIM_VERDICTS.includes(claim.verdict)) fail(where + '.verdict is invalid');
+    if (!isObject(claim.subject) || typeof claim.subject.kind !== 'string' || typeof claim.subject.id !== 'string') {
+      fail(where + '.subject must carry kind and id');
+    }
+    text(claim, 'predicate', where);
+    if (!isObject(claim.verification) || typeof claim.verification.status !== 'string') {
+      fail(where + '.verification must carry a status');
+    }
+  }
+
+  for (const [index, check] of list(value, 'constraintChecks', 'result').entries()) {
+    const where = 'constraintChecks[' + index + ']';
+    if (!isObject(check)) { fail(where + ' must be an object'); continue; }
+    text(check, 'candidateCode', where);
+    text(check, 'kind', where);
+    if (!CHECK_STATUSES.includes(check.status)) fail(where + '.status is invalid');
+  }
+
+  for (const [index, layer] of list(value, 'mapLayers', 'result').entries()) {
+    const where = 'mapLayers[' + index + ']';
+    if (!isObject(layer)) { fail(where + ' must be an object'); continue; }
+    text(layer, 'id', where); text(layer, 'label', where);
+    if (!SEMANTICS.includes(layer.semantics)) fail(where + '.semantics is invalid');
+    for (const [i, point] of list(layer, 'points', where).entries()) {
+      const at = where + '.points[' + i + ']';
+      if (!isObject(point)) { fail(at + ' must be an object'); continue; }
+      text(point, 'id', at); text(point, 'label', at);
+      if (!finite(point.lat) || !finite(point.lon)) fail(at + ' must carry finite coordinates');
+      if (!SEMANTICS.includes(point.semantics)) fail(at + '.semantics is invalid');
+    }
+  }
+
+  for (const [index, action] of list(value, 'suggestedActions', 'result').entries()) {
+    const where = 'suggestedActions[' + index + ']';
+    if (!isObject(action)) { fail(where + ' must be an object'); continue; }
+    text(action, 'id', where); text(action, 'label', where);
+    if (!ACTION_KINDS.includes(action.kind)) fail(where + '.kind is invalid');
+  }
+
+  for (const [index, question] of list(value, 'unresolvedQuestions', 'result').entries()) {
+    const where = 'unresolvedQuestions[' + index + ']';
+    if (!isObject(question)) { fail(where + ' must be an object'); continue; }
+    text(question, 'id', where); text(question, 'question', where);
+  }
+
+  const status = value.executionStatus;
+  if (!isObject(status)) fail('executionStatus must be an object');
+  else {
+    if (!EXECUTION_STATES.includes(status.state)) fail('executionStatus.state is invalid');
+    text(status, 'planStatus', 'executionStatus');
+    if (!Number.isInteger(status.toolCalls) || status.toolCalls < 0) fail('executionStatus.toolCalls must be a non-negative integer');
+    list(status, 'coverage', 'executionStatus').forEach((capability, index) => {
+      if (typeof capability !== 'string') fail('executionStatus.coverage[' + index + '] must be a string');
+    });
+    for (const [index, tool] of list(status, 'toolResults', 'executionStatus').entries()) {
+      const where = 'executionStatus.toolResults[' + index + ']';
+      if (!isObject(tool)) { fail(where + ' must be an object'); continue; }
+      text(tool, 'tool', where); text(tool, 'outcome', where);
+    }
+    const plan = status.plan;
+    if (!isObject(plan)) fail('executionStatus.plan must be an object');
+    else {
+      text(plan, 'status', 'executionStatus.plan');
+      for (const [index, step] of list(plan, 'steps', 'executionStatus.plan').entries()) {
+        const where = 'executionStatus.plan.steps[' + index + ']';
+        if (!isObject(step)) { fail(where + ' must be an object'); continue; }
+        text(step, 'tool', where); text(step, 'reason', where);
+      }
+      list(plan, 'reasons', 'executionStatus.plan').forEach((reason, index) => {
+        if (typeof reason !== 'string') fail('executionStatus.plan.reasons[' + index + '] must be a string');
+      });
+    }
+  }
+
+  const observations = value.observations;
+  if (!isObject(observations)) fail('observations must be an object');
+  else {
+    if (typeof observations.available !== 'boolean') fail('observations.available must be a boolean');
+    text(observations, 'datasetId', 'observations');
+    text(observations, 'scope', 'observations');
+    if (!SEMANTICS.includes(observations.semantics)) fail('observations.semantics is invalid');
+    if (typeof observations.originsObserved !== 'boolean') fail('observations.originsObserved must be a boolean');
+    for (const [index, month] of list(observations, 'months', 'observations').entries()) {
+      if (typeof month !== 'string' || !/^\d{4}-\d{2}$/.test(month)) fail('observations.months[' + index + '] must be YYYY-MM');
+    }
+    if (observations.eligibility !== null && !isObject(observations.eligibility)) {
+      fail('observations.eligibility must be an object or null');
+    }
+    for (const [index, route] of list(observations, 'routes', 'observations').entries()) {
+      const where = 'observations.routes[' + index + ']';
+      if (!isObject(route)) { fail(where + ' must be an object'); continue; }
+      text(route, 'carrier', where); text(route, 'origin', where); text(route, 'destination', where);
+    }
+  }
+
+  if (errors.length) throw new AgentResultError(errors);
+  return value;
+}
+
+export function selectableFor(verdict) {
+  return verdict === 'eligible';
+}

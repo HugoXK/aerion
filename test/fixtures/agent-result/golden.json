@@ -1,0 +1,153 @@
+{
+  "schemaVersion": 1,
+  "missionId": "msn_01j9zk4t7m8q2v3w5x6y7z8a9b",
+  "missionRevision": 1,
+  "runId": "rsr_01j9zk5a1b2c3d4e5f6g7h8j9k",
+  "brief": {
+    "title": "从 JFK 寻找 787-10 的可体验航段",
+    "origins": ["JFK"],
+    "maxKm": 20000,
+    "targetVariant": "B78X",
+    "targetAirline": "BA",
+    "cabin": null,
+    "notes": "只纳入有历史客运证据的航段"
+  },
+  "candidates": [
+    {
+      "code": "LHR",
+      "name": "London Heathrow Airport",
+      "country": "GB",
+      "origin": "JFK",
+      "km": 5540,
+      "reason": "目标机型 / 航司在历史观测中出现过的机场",
+      "observed": {
+        "segments": 6,
+        "departuresPerformed": 540,
+        "targetSegments": 6,
+        "targetDepartures": 540,
+        "months": ["2026-04", "2026-05", "2026-06"],
+        "carriers": ["BA"],
+        "variants": ["B78X"]
+      },
+      "constraints": [
+        {"id": "origin", "kind": "origin", "hard": true, "status": "satisfied", "reason": "JFK is a stated origin"},
+        {"id": "distance", "kind": "distance", "hard": true, "status": "satisfied", "reason": "5540 km is inside 20000 km"},
+        {"id": "aircraft", "kind": "aircraft", "hard": true, "status": "satisfied", "reason": "B78X appears in stored observations"},
+        {"id": "airline", "kind": "airline", "hard": true, "status": "satisfied", "reason": "BA appears in stored observations"}
+      ],
+      "verdict": {
+        "verdict": "eligible",
+        "reasons": ["all hard constraints are supported by stored evidence"]
+      },
+      "claims": [
+        {
+          "id": "claim:lhr:observed-target-departures",
+          "subject": {"kind": "route", "id": "JFK-LHR"},
+          "predicate": "observed_target_departures",
+          "value": 540,
+          "verdict": "historical",
+          "source": {"kind": "open_dataset", "id": "bts-t100-intl"},
+          "verification": {"claimId": "claim:lhr:observed-target-departures", "supported": true, "status": "verified", "reason": "stored dataset rows support the claim"}
+        }
+      ],
+      "evidenceBadge": {"status": "target_observed", "label": "目标机型/航司历史观测"},
+      "selectable": true
+    },
+    {
+      "code": "CDG",
+      "name": "Paris Charles de Gaulle Airport",
+      "country": "FR",
+      "origin": "JFK",
+      "km": 5837,
+      "reason": "未到访的大型机场，位于研究距离内",
+      "observed": null,
+      "constraints": [
+        {"id": "origin", "kind": "origin", "hard": true, "status": "satisfied", "reason": "JFK is a stated origin"},
+        {"id": "distance", "kind": "distance", "hard": true, "status": "satisfied", "reason": "5837 km is inside 20000 km"},
+        {"id": "aircraft", "kind": "aircraft", "hard": true, "status": "unknown", "reason": "no stored observation of B78X on this route"},
+        {"id": "airline", "kind": "airline", "hard": true, "status": "unknown", "reason": "no stored observation of BA on this route"}
+      ],
+      "verdict": {
+        "verdict": "needs_verification",
+        "reasons": ["aircraft is unknown: no stored observation of B78X on this route"]
+      },
+      "claims": [],
+      "evidenceBadge": {"status": "not_covered", "label": "未覆盖"},
+      "selectable": false
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim:lhr:observed-target-departures",
+      "subject": {"kind": "route", "id": "JFK-LHR"},
+      "predicate": "observed_target_departures",
+      "value": 540,
+      "verdict": "historical",
+      "source": {"kind": "open_dataset", "id": "bts-t100-intl"},
+      "verification": {"claimId": "claim:lhr:observed-target-departures", "supported": true, "status": "verified", "reason": "stored dataset rows support the claim"}
+    }
+  ],
+  "constraintChecks": [
+    {"candidateCode": "LHR", "id": "origin", "kind": "origin", "hard": true, "status": "satisfied"},
+    {"candidateCode": "CDG", "id": "aircraft", "kind": "aircraft", "hard": true, "status": "unknown"}
+  ],
+  "mapLayers": [
+    {
+      "id": "research-candidates",
+      "label": "研究候选",
+      "kind": "point",
+      "semantics": "inferred",
+      "points": [
+        {"id": "LHR", "label": "London Heathrow Airport", "lat": 51.470748, "lon": -0.459909, "semantics": "inferred", "verdict": "eligible"},
+        {"id": "CDG", "label": "Paris Charles de Gaulle Airport", "lat": 49.0097, "lon": 2.5479, "semantics": "inferred", "verdict": "needs_verification"}
+      ],
+      "emptyReason": null
+    }
+  ],
+  "suggestedActions": [
+    {"id": "select:LHR", "kind": "select", "candidateId": "LHR", "label": "选定 LHR"},
+    {"id": "research:CDG", "kind": "research", "candidateId": "CDG", "label": "核实 CDG 的机型与航司证据"},
+    {"id": "edit:brief", "kind": "edit", "label": "调整研究条件"}
+  ],
+  "unresolvedQuestions": [
+    {"id": "unknown:0", "question": "当前是否直飞"},
+    {"id": "unknown:1", "question": "日期、余票与机票价格"}
+  ],
+  "observations": {
+    "available": true,
+    "datasetId": "bts-t100-intl",
+    "semantics": "observed",
+    "scope": "US-touching international segments",
+    "months": ["2026-04", "2026-05", "2026-06"],
+    "originsObserved": true,
+    "eligibility": {
+      "counts": {"eligible": 120, "needs_verification": 4, "ineligible": 6},
+      "note": "F is a statistical service class, not a first-class cabin."
+    },
+    "routes": [
+      {"carrier": "BA", "origin": "JFK", "destination": "LHR", "variantId": "B78X", "months": ["2026-04", "2026-05", "2026-06"], "departuresPerformed": 540, "seats": 145800, "passengers": 128000}
+    ]
+  },
+  "executionStatus": {
+    "state": "ready",
+    "planStatus": "planned",
+    "toolCalls": 6,
+    "coverage": ["entities", "observed"],
+    "plan": {
+      "status": "planned",
+      "steps": [
+        {"tool": "coverage.read", "reason": "observed coverage is available for the stated origin"},
+        {"tool": "route.observed", "reason": "match the target carrier and variant against stored rows"},
+        {"tool": "evidence.verify", "reason": "re-check every claim against the stored dataset"}
+      ],
+      "reasons": []
+    },
+    "toolResults": [
+      {"tool": "ledger.read", "outcome": "12 flights, 9 confirmed airports"},
+      {"tool": "mission.plan", "outcome": "planned · 3 planned step(s)"},
+      {"tool": "observation.match", "outcome": "6 observed route(s) for the target"},
+      {"tool": "evidence.check", "outcome": "1 claim verified against the stored dataset"}
+    ]
+  },
+  "summary": "已评估 2 个候选；1 个合格，1 个待核实。历史观测不等于当前班表。"
+}

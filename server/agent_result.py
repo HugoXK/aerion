@@ -1,0 +1,345 @@
+"""AgentResult v1: the single typed contract between the runtime and the UI.
+
+The workspace never parses prose from a run. Everything it shows comes from
+this object, and an invalid object is rejected as a whole instead of being
+rendered partially.
+"""
+
+import re
+
+AGENT_RESULT_VERSION = 1
+VERDICTS = ("eligible", "needs_verification", "ineligible")
+CHECK_STATUSES = ("satisfied", "violated", "unknown")
+CLAIM_VERDICTS = ("user_confirmed", "source_verified", "historical", "inferred",
+                  "unsupported", "stale", "conflicted", "unknown")
+SEMANTICS = ("observed", "scheduled", "announced", "inferred", "unknown")
+ACTION_KINDS = ("select", "exclude", "research", "edit")
+EXECUTION_STATES = ("queued", "running", "ready", "selected", "reviewed", "failed",
+                    "cancelled", "no_covered_path", "budget_exhausted")
+
+
+class AgentResultError(ValueError):
+    def __init__(self, errors):
+        self.errors = list(errors)
+        super().__init__("invalid AgentResult: " + "; ".join(self.errors))
+
+
+def _is_object(value):
+    return isinstance(value, dict)
+
+
+def _text(errors, value, field, where):
+    if not isinstance(value.get(field), str) or not value.get(field):
+        errors.append("%s.%s must be a non-empty string" % (where, field))
+
+
+def _list(errors, value, field, where):
+    item = value.get(field)
+    if not isinstance(item, list):
+        errors.append("%s.%s must be an array" % (where, field))
+        return []
+    return item
+
+
+def _finite(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def validate_agent_result(value):
+    errors = []
+    if not _is_object(value):
+        raise AgentResultError(["result must be an object"])
+    if value.get("schemaVersion") != AGENT_RESULT_VERSION:
+        errors.append("schemaVersion must be %d" % AGENT_RESULT_VERSION)
+    for field in ("missionId", "runId", "summary"):
+        _text(errors, value, field, "result")
+    if not isinstance(value.get("missionRevision"), int) or isinstance(value.get("missionRevision"), bool) \
+            or value["missionRevision"] < 1:
+        errors.append("missionRevision must be a positive integer")
+
+    brief = value.get("brief")
+    if not _is_object(brief):
+        errors.append("brief must be an object")
+    else:
+        _text(errors, brief, "title", "brief")
+        for index, origin in enumerate(_list(errors, brief, "origins", "brief")):
+            if not isinstance(origin, str) or not origin:
+                errors.append("brief.origins[%d] must be a non-empty string" % index)
+        if not _finite(brief.get("maxKm")) or brief["maxKm"] <= 0:
+            errors.append("brief.maxKm must be a positive number")
+
+    for index, candidate in enumerate(_list(errors, value, "candidates", "result")):
+        where = "candidates[%d]" % index
+        if not _is_object(candidate):
+            errors.append(where + " must be an object")
+            continue
+        for field in ("code", "name", "origin"):
+            _text(errors, candidate, field, where)
+        if not _finite(candidate.get("km")) or candidate["km"] < 0:
+            errors.append(where + ".km must be a non-negative number")
+        verdict = candidate.get("verdict")
+        if not _is_object(verdict) or verdict.get("verdict") not in VERDICTS:
+            errors.append(where + ".verdict.verdict is invalid")
+        elif not isinstance(verdict.get("reasons"), list):
+            errors.append(where + ".verdict.reasons must be an array")
+        if not isinstance(candidate.get("selectable"), bool):
+            errors.append(where + ".selectable must be a boolean")
+        elif _is_object(verdict) and verdict.get("verdict") in VERDICTS \
+                and candidate["selectable"] != (verdict["verdict"] == "eligible"):
+            errors.append(where + ".selectable must be true exactly when the verdict is eligible")
+        for i, check in enumerate(_list(errors, candidate, "constraints", where)):
+            at = where + ".constraints[%d]" % i
+            if not _is_object(check):
+                errors.append(at + " must be an object")
+                continue
+            for field in ("id", "kind"):
+                _text(errors, check, field, at)
+            if check.get("status") not in CHECK_STATUSES:
+                errors.append(at + ".status is invalid")
+            if not isinstance(check.get("hard"), bool):
+                errors.append(at + ".hard must be a boolean")
+        badge = candidate.get("evidenceBadge")
+        if not _is_object(badge) or not isinstance(badge.get("status"), str) \
+                or not isinstance(badge.get("label"), str):
+            errors.append(where + ".evidenceBadge must carry status and label strings")
+        for i, claim in enumerate(_list(errors, candidate, "claims", where)):
+            if not _is_object(claim) or not isinstance(claim.get("id"), str) or not claim.get("id"):
+                errors.append(where + ".claims[%d] must carry an id" % i)
+
+    for index, claim in enumerate(_list(errors, value, "claims", "result")):
+        where = "claims[%d]" % index
+        if not _is_object(claim):
+            errors.append(where + " must be an object")
+            continue
+        _text(errors, claim, "id", where)
+        if claim.get("verdict") not in CLAIM_VERDICTS:
+            errors.append(where + ".verdict is invalid")
+        subject = claim.get("subject")
+        if not _is_object(subject) or not isinstance(subject.get("kind"), str) \
+                or not isinstance(subject.get("id"), str):
+            errors.append(where + ".subject must carry kind and id")
+        _text(errors, claim, "predicate", where)
+        if not _is_object(claim.get("verification")) or not isinstance(claim["verification"].get("status"), str):
+            errors.append(where + ".verification must carry a status")
+
+    for index, check in enumerate(_list(errors, value, "constraintChecks", "result")):
+        where = "constraintChecks[%d]" % index
+        if not _is_object(check):
+            errors.append(where + " must be an object")
+            continue
+        for field in ("candidateCode", "kind"):
+            _text(errors, check, field, where)
+        if check.get("status") not in CHECK_STATUSES:
+            errors.append(where + ".status is invalid")
+
+    for index, layer in enumerate(_list(errors, value, "mapLayers", "result")):
+        where = "mapLayers[%d]" % index
+        if not _is_object(layer):
+            errors.append(where + " must be an object")
+            continue
+        for field in ("id", "label"):
+            _text(errors, layer, field, where)
+        if layer.get("semantics") not in SEMANTICS:
+            errors.append(where + ".semantics is invalid")
+        for i, point in enumerate(_list(errors, layer, "points", where)):
+            at = where + ".points[%d]" % i
+            if not _is_object(point):
+                errors.append(at + " must be an object")
+                continue
+            for field in ("id", "label"):
+                _text(errors, point, field, at)
+            if not _finite(point.get("lat")) or not _finite(point.get("lon")):
+                errors.append(at + " must carry finite coordinates")
+            if point.get("semantics") not in SEMANTICS:
+                errors.append(at + ".semantics is invalid")
+
+    for index, action in enumerate(_list(errors, value, "suggestedActions", "result")):
+        where = "suggestedActions[%d]" % index
+        if not _is_object(action):
+            errors.append(where + " must be an object")
+            continue
+        for field in ("id", "label"):
+            _text(errors, action, field, where)
+        if action.get("kind") not in ACTION_KINDS:
+            errors.append(where + ".kind is invalid")
+
+    for index, question in enumerate(_list(errors, value, "unresolvedQuestions", "result")):
+        where = "unresolvedQuestions[%d]" % index
+        if not _is_object(question):
+            errors.append(where + " must be an object")
+            continue
+        for field in ("id", "question"):
+            _text(errors, question, field, where)
+
+    status = value.get("executionStatus")
+    if not _is_object(status):
+        errors.append("executionStatus must be an object")
+    else:
+        if status.get("state") not in EXECUTION_STATES:
+            errors.append("executionStatus.state is invalid")
+        _text(errors, status, "planStatus", "executionStatus")
+        if not isinstance(status.get("toolCalls"), int) or isinstance(status.get("toolCalls"), bool) \
+                or status["toolCalls"] < 0:
+            errors.append("executionStatus.toolCalls must be a non-negative integer")
+        for index, capability in enumerate(_list(errors, status, "coverage", "executionStatus")):
+            if not isinstance(capability, str):
+                errors.append("executionStatus.coverage[%d] must be a string" % index)
+        for index, tool in enumerate(_list(errors, status, "toolResults", "executionStatus")):
+            where = "executionStatus.toolResults[%d]" % index
+            if not _is_object(tool):
+                errors.append(where + " must be an object")
+                continue
+            for field in ("tool", "outcome"):
+                _text(errors, tool, field, where)
+        plan = status.get("plan")
+        if not _is_object(plan):
+            errors.append("executionStatus.plan must be an object")
+        else:
+            _text(errors, plan, "status", "executionStatus.plan")
+            for index, step in enumerate(_list(errors, plan, "steps", "executionStatus.plan")):
+                where = "executionStatus.plan.steps[%d]" % index
+                if not _is_object(step):
+                    errors.append(where + " must be an object")
+                    continue
+                for field in ("tool", "reason"):
+                    _text(errors, step, field, where)
+            for index, reason in enumerate(_list(errors, plan, "reasons", "executionStatus.plan")):
+                if not isinstance(reason, str):
+                    errors.append("executionStatus.plan.reasons[%d] must be a string" % index)
+
+    observations = value.get("observations")
+    if not _is_object(observations):
+        errors.append("observations must be an object")
+    else:
+        if not isinstance(observations.get("available"), bool):
+            errors.append("observations.available must be a boolean")
+        for field in ("datasetId", "scope"):
+            _text(errors, observations, field, "observations")
+        if observations.get("semantics") not in SEMANTICS:
+            errors.append("observations.semantics is invalid")
+        if not isinstance(observations.get("originsObserved"), bool):
+            errors.append("observations.originsObserved must be a boolean")
+        for index, month in enumerate(_list(errors, observations, "months", "observations")):
+            if not isinstance(month, str) or not re.match(r"^\d{4}-\d{2}$", month):
+                errors.append("observations.months[%d] must be YYYY-MM" % index)
+        if observations.get("eligibility") is not None and not _is_object(observations.get("eligibility")):
+            errors.append("observations.eligibility must be an object or null")
+        for index, route in enumerate(_list(errors, observations, "routes", "observations")):
+            where = "observations.routes[%d]" % index
+            if not _is_object(route):
+                errors.append(where + " must be an object")
+                continue
+            for field in ("carrier", "origin", "destination"):
+                _text(errors, route, field, where)
+
+    if errors:
+        raise AgentResultError(errors)
+    return value
+
+
+def _claim_id(prefix, code, predicate):
+    slug = re.sub(r"[^a-z0-9]+", "-", str(code).lower()).strip("-") or "candidate"
+    return "%s:%s:%s" % (prefix, slug, predicate)
+
+
+def _badge(candidate):
+    observed = candidate.get("observed") or {}
+    if observed.get("targetSegments"):
+        return {"status": "target_observed", "label": "目标机型/航司历史观测"}
+    if observed.get("segments"):
+        return {"status": "route_observed", "label": "航段历史观测"}
+    return {"status": "not_covered", "label": "未覆盖"}
+
+
+def build_agent_result(mission, run_id, state, brief, candidates, claims, plan, coverage,
+                       steps, airports, unresolved_entities=None, unknown=None, observations=None):
+    """Build and validate the object the workspace is allowed to render."""
+    unknown = list(unknown or [])
+    raw = observations or {}
+    observations = {
+        "available": bool(raw.get("available")),
+        "datasetId": raw.get("datasetId") or (raw.get("dataset") or {}).get("id") or "none",
+        "semantics": raw.get("semantics") or (raw.get("dataset") or {}).get("semantics") or "unknown",
+        "scope": raw.get("scope") or (raw.get("dataset") or {}).get("scope") or "no observation scope loaded",
+        "months": list(raw.get("months") or []),
+        "originsObserved": bool(raw.get("originsObserved")),
+        "eligibility": raw.get("eligibility"),
+        "routes": list(raw.get("routes") or []),
+    }
+    constraint_checks = []
+    for candidate in candidates:
+        candidate.setdefault("claims", [])
+        candidate["selectable"] = (candidate.get("verdict") or {}).get("verdict") == "eligible"
+        candidate["evidenceBadge"] = _badge(candidate)
+        for check in candidate.get("constraints") or []:
+            constraint_checks.append(dict(check, candidateCode=candidate["code"]))
+    points = []
+    for candidate in candidates:
+        airport = airports.get(candidate["code"])
+        if not airport:
+            continue
+        points.append({"id": candidate["code"], "label": candidate["name"],
+                       "lat": airport[2], "lon": airport[3], "semantics": "inferred",
+                       "verdict": (candidate.get("verdict") or {}).get("verdict", "unknown")})
+    map_layers = [{
+        "id": "research-candidates",
+        "label": "研究候选",
+        "kind": "point",
+        "semantics": "inferred",
+        "points": points,
+        "emptyReason": "当前条件下没有候选" if not points else None,
+    }]
+    suggested = []
+    for candidate in candidates[:6]:
+        verdict = (candidate.get("verdict") or {}).get("verdict")
+        if verdict == "eligible":
+            suggested.append({"id": "select:" + candidate["code"], "kind": "select",
+                              "candidateId": candidate["code"],
+                              "label": "选定 " + candidate["code"]})
+        elif verdict == "needs_verification":
+            suggested.append({"id": "research:" + candidate["code"], "kind": "research",
+                              "candidateId": candidate["code"],
+                              "label": "核实 " + candidate["code"] + " 的机型与航司证据"})
+    suggested.append({"id": "edit:brief", "kind": "edit", "label": "调整研究条件"})
+    questions = []
+    for index, entity in enumerate(unresolved_entities or []):
+        questions.append({"id": "entity:%d" % index, "entityId": entity,
+                          "question": "无法解析实体“%s”；请补充机场、航司或机型代码" % entity})
+    for index, text in enumerate(unknown):
+        questions.append({"id": "unknown:%d" % index, "question": text})
+    for index, reason in enumerate(plan.get("reasons") or []):
+        questions.append({"id": "plan:%d" % index, "question": "研究计划未覆盖：" + str(reason)})
+    covered = sorted({capability for region in (coverage or {}).get("regions", [])
+                      for capability, cell in (region.get("cells") or {}).items()
+                      if cell.get("status") == "covered"})
+    result = {
+        "schemaVersion": AGENT_RESULT_VERSION,
+        "missionId": mission["missionId"],
+        "missionRevision": mission["revision"],
+        "runId": run_id,
+        "brief": brief,
+        "candidates": candidates,
+        "claims": claims,
+        "constraintChecks": constraint_checks,
+        "mapLayers": map_layers,
+        "suggestedActions": suggested,
+        "unresolvedQuestions": questions,
+        "observations": observations,
+        "executionStatus": {
+            "state": state,
+            "planStatus": plan.get("status", "unknown"),
+            "toolCalls": len(steps),
+            "coverage": covered,
+            "plan": {"status": plan.get("status", "unknown"),
+                     "steps": [{"tool": step.get("tool", ""), "reason": step.get("reason", "")}
+                               for step in plan.get("steps") or []],
+                     "reasons": list(plan.get("reasons") or [])},
+            "toolResults": [{"tool": step.get("tool", ""), "outcome": step.get("outcome", "")}
+                            for step in steps],
+        },
+        "summary": "已评估 %d 个候选；%d 个合格，%d 个待核实。历史观测不等于当前班表。" % (
+            len(candidates),
+            sum(1 for candidate in candidates if (candidate.get("verdict") or {}).get("verdict") == "eligible"),
+            sum(1 for candidate in candidates if (candidate.get("verdict") or {}).get("verdict") == "needs_verification")),
+    }
+    return validate_agent_result(result)

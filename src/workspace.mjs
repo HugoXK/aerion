@@ -1,4 +1,5 @@
 import {api} from './workspace-api.mjs';
+import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {types,carriers,collection,airlineCollection,TAXONOMY_VERSION} from './discovery.mjs';
 import {isFlown,isConfirmed,matchesEntity,equipmentChanged,airlineCodesOf} from './core.mjs';
 const $=id=>document.getElementById(id);
@@ -271,9 +272,8 @@ function renderJobs(){
  if(active){const j=jobs.find(j=>j.id===active);if(j)renderJob(j)}
 }
 async function mutate(id,body){await api('research/'+id,body);await loadResearch()}
-function renderObserved(observed,targets){
+function renderObserved(observed,targets,root=$('research-detail')){
  if(!targets.variant&&!targets.airline)return;
- const root=$('research-detail');
  root.append(node('h3','目标运营证据 · 观测'));
  root.append(node('p','来源：BTS T-100 国际航段（美国运输统计局，公有领域）· 语义 OBSERVED · 月份 '+(observed.months.join('、')||'无')+'。观测是承运人报告的历史执行记录，不是当前班表、可订座位或机型承诺。','muted'));
  if(!observed.available){root.append(node('p','观测数据集尚未构建，本任务只提供机场距离候选。','muted'));return}
@@ -288,7 +288,106 @@ function renderObserved(observed,targets){
  const table=node('table'),head=node('tr');['承运人','航段','机型','观测月份','执行班次','座位','旅客'].forEach(t=>head.append(node('th',t)));table.append(head);
  for(const r of observed.routes){const tr=node('tr');tr.append(node('td',r.carrier),node('td',r.origin+' → '+r.destination),node('td',r.variantId||'未知机型'),node('td',r.months.join('、')),node('td',numberText(r.departuresPerformed)),node('td',numberText(r.seats)),node('td',numberText(r.passengers)));table.append(tr)}
  const scroll=node('div',undefined,'table-scroll');scroll.append(table);root.append(scroll);
- root.append(node('p','共 '+observed.matchedRoutes+' 条匹配航段，展示前 '+observed.routes.length+' 条。未识别机型保持原始代码语义，不做推断。','muted'));
+ root.append(node('p','共 '+(observed.matchedRoutes??observed.routes.length)+' 条匹配航段，展示前 '+observed.routes.length+' 条。未识别机型保持原始代码语义，不做推断。','muted'));
+}
+const verdictLabels={eligible:'合格',needs_verification:'待核实',ineligible:'不合格'};
+const checkLabels={satisfied:'满足',violated:'违反',unknown:'未知'};
+const semanticsLabels={observed:'OBSERVED',scheduled:'SCHEDULED',announced:'ANNOUNCED',inferred:'INFERRED',unknown:'UNKNOWN'};
+const planLabels={planned:'可执行',no_covered_path:'无覆盖路径',budget_exhausted:'预算耗尽'};
+function statusBadge(status,labels){return node('span',labels[status]||status,'status check-'+status)}
+function evidenceBadge(badge){const value=badge?.status||'not_covered';return node('span',badge?.label||'未覆盖','status evidence-'+value)}
+function claimValue(value){return typeof value==='object'&&value!==null?JSON.stringify(value):String(value??'—')}
+function renderAgentResult(job,agent){
+ const root=$('research-detail');
+ const exec=agent.executionStatus;
+ root.append(node('p','AGENT RESULT · v'+agent.schemaVersion,'eyebrow'),node('p',agent.summary));
+ root.append(node('p','状态：'+(statusNames[exec.state]||exec.state)+' · 计划：'+(planLabels[exec.planStatus]||exec.planStatus)+' · 工具调用 '+exec.toolCalls+' 次 · 已覆盖 '+((exec.coverage||[]).map(c=>capabilityLabels[c]||c).join('、')||'无'),'muted'));
+ const tabs=[['plan','计划'],['candidates','候选'],['constraints','约束'],['evidence','证据'],['unresolved','未决'],['layers','地图图层']];
+ const panels=new Map(),buttons=new Map();
+ const select=key=>{
+  panels.forEach((panel,name)=>{panel.hidden=name!==key});
+  buttons.forEach((button,name)=>{button.setAttribute('aria-selected',name===key?'true':'false');button.className=name===key?'':'secondary'});
+ };
+ const bar=node('div',undefined,'agent-tabs');bar.setAttribute('role','tablist');bar.setAttribute('aria-label','研究结果视图');
+ for(const [key,label] of tabs){const button=node('button',label,'secondary');button.type='button';button.setAttribute('role','tab');button.onclick=()=>select(key);buttons.set(key,button);bar.append(button)}
+ const body=node('div',undefined,'agent-body');
+ for(const [key] of tabs){const panel=node('section',undefined,'agent-panel');panel.dataset.tab=key;panels.set(key,panel);body.append(panel)}
+ root.append(bar,body);
+
+ const planPanel=panels.get('plan');
+ const briefList=node('dl',undefined,'agent-facts');
+ for(const [label,value] of [['出发地',agent.brief.origins.join(' / ')],['距离上限',agent.brief.maxKm+' km'],['目标机型',agent.brief.targetVariant||'不限'],['目标航司',agent.brief.targetAirline||'不限'],['目标舱位',agent.brief.cabin||'不限'],['研究约束',agent.brief.notes||'无']]){
+  briefList.append(node('dt',label),node('dd',value));
+ }
+ planPanel.append(node('h3','研究简报'),briefList,node('h3','计划步骤'));
+ const planSteps=node('ol');for(const step of exec.plan.steps){planSteps.append(node('li',step.tool+' — '+step.reason))}planPanel.append(planSteps);
+ if(exec.plan.reasons.length)planPanel.append(node('p','未满足条件：'+exec.plan.reasons.join('；'),'muted'));
+ planPanel.append(node('h3','工具调用结果'));
+ const results=node('ol');for(const item of exec.toolResults){results.append(node('li',item.tool+' — '+item.outcome))}planPanel.append(results);
+
+ const candidatesPanel=panels.get('candidates');
+ candidatesPanel.append(node('h3','候选比较'),node('p','候选来自机场与已存观测。当前航班、票价与舱位产品仍未核实；舱位只能由你的档案确认。','muted'));
+ const table=node('table'),head=node('tr');['机场','出发地','估算距离','证据','约束','资格','操作'].forEach(text=>head.append(node('th',text)));table.append(head);
+ for(const candidate of agent.candidates){
+  const tr=node('tr'),airport=node('td');airport.append(link(candidate.code+' · '+candidate.name,'#/detail/airport/'+candidate.code),node('small',candidate.reason));
+  const evidence=node('td');evidence.append(evidenceBadge(candidate.evidenceBadge));
+  if(candidate.observed){evidence.append(node('small',(candidate.observed.targetSegments?'目标匹配 '+candidate.observed.targetSegments+' 段':'观测 '+candidate.observed.segments+' 段')+(candidate.observed.months?.length?' · '+candidate.observed.months.join('、'):'')))}
+  else evidence.append(node('small','没有已存观测','muted'));
+  const evidenceLinks=node('div',undefined,'claim-links');
+  for(const claim of candidate.claims||[]){const jump=node('button','证据','secondary');jump.type='button';jump.onclick=()=>{select('evidence');document.getElementById('claim-'+claim.id)?.scrollIntoView({block:'center'})};evidenceLinks.append(jump)}
+  if(evidenceLinks.childElementCount)evidence.append(evidenceLinks);
+  const constraintCell=node('td');
+  for(const check of candidate.constraints||[]){const row=node('div',undefined,'check-row');row.append(statusBadge(check.status,checkLabels),node('span',check.kind));constraintCell.append(row)}
+  const verdictCell=node('td');verdictCell.append(node('span',verdictLabels[candidate.verdict.verdict]||candidate.verdict.verdict,'status verdict-'+candidate.verdict.verdict));
+  if(candidate.verdict.reasons?.length)verdictCell.append(node('small',candidate.verdict.reasons.join('；')));
+  const action=node('td');const pick=button(job.selected===candidate.code?'已选定':'选择候选',()=>mutate(job.id,{action:'select',airport:candidate.code}));
+  pick.disabled=!candidate.selectable||!['ready','selected'].includes(exec.state);
+  if(!candidate.selectable)pick.title=candidate.verdict.verdict==='needs_verification'?'存在未知硬约束，补齐证据后才能选定':'硬约束不满足';
+  action.append(pick);
+  tr.append(airport,node('td',candidate.origin),node('td',candidate.km+' km'),evidence,constraintCell,verdictCell,action);table.append(tr);
+ }
+ const scroll=node('div',undefined,'table-scroll');scroll.append(table);candidatesPanel.append(scroll);
+ if(!agent.candidates.length)candidatesPanel.append(node('p','当前条件下没有候选，请扩大距离或更换出发地。','muted'));
+ candidatesPanel.append(node('h3','建议操作'));
+ const actionBar=node('div',undefined,'tools');
+ for(const suggestion of agent.suggestedActions){
+  const run=()=>{if(suggestion.kind==='select')mutate(job.id,{action:'select',airport:suggestion.candidateId});else if(suggestion.kind==='research'){select('candidates');notice('先补齐该候选的机型与航司证据，再决定是否选定')}else if(suggestion.kind==='edit'){$('research-form')?.elements.title?.focus()}else notice('该候选已从默认候选中排除')};
+  actionBar.append(button(suggestion.label,run));
+ }
+ candidatesPanel.append(actionBar);
+
+ const constraintsPanel=panels.get('constraints');
+ constraintsPanel.append(node('h3','约束检查'),node('p','unknown 与 violated 是不同状态：未知表示缺少证据，违反表示已有证据不支持该候选。','muted'));
+ const byCandidate=new Map();for(const check of agent.constraintChecks){if(!byCandidate.has(check.candidateCode))byCandidate.set(check.candidateCode,[]);byCandidate.get(check.candidateCode).push(check)}
+ const constraintTable=node('table'),constraintHead=node('tr');['候选','约束','状态','硬约束','说明'].forEach(text=>constraintHead.append(node('th',text)));constraintTable.append(constraintHead);
+ for(const [code,checks] of byCandidate){for(const check of checks){const tr=node('tr');tr.append(node('td',code),node('td',check.kind),node('td',statusBadge(check.status,checkLabels)),node('td',check.hard?'是':'否'),node('td',check.reason||'—'));constraintTable.append(tr)}}
+ const constraintScroll=node('div',undefined,'table-scroll');constraintScroll.append(constraintTable);constraintsPanel.append(constraintScroll);
+
+ const evidencePanel=panels.get('evidence');
+ const verified=agent.claims.filter(claim=>claim.verification?.status==='verified').length;
+ evidencePanel.append(node('h3','证据声明'),node('p','共 '+agent.claims.length+' 条声明，'+verified+' 条由已存数据支持。其余为待核实、冲突或过期；系统不会把未知写成事实。','muted'));
+ if(agent.claims.length){
+  const claimTable=node('table'),claimHead=node('tr');['主体','谓词','值','声明状态','核验','核验说明'].forEach(text=>claimHead.append(node('th',text)));claimTable.append(claimHead);
+  for(const claim of agent.claims){const tr=node('tr');tr.id='claim-'+claim.id;tr.append(node('td',claim.subject.kind+' · '+claim.subject.id),node('td',claim.predicate),node('td',claimValue(claim.value)),node('td',node('span',claim.verdict,'status claim-'+claim.verdict)),node('td',node('span',claim.verification.status,'status verify-'+claim.verification.status)),node('td',claim.verification.reason||'—'));claimTable.append(tr)}
+  const claimScroll=node('div',undefined,'table-scroll');claimScroll.append(claimTable);evidencePanel.append(claimScroll);
+ }else evidencePanel.append(node('p','这次运行没有可核验的声明。','muted'));
+ renderObserved(agent.observations,{variant:agent.brief.targetVariant,airline:agent.brief.targetAirline},evidencePanel);
+
+ const unresolvedPanel=panels.get('unresolved');
+ unresolvedPanel.append(node('h3','未决问题'),node('p','这些问题没有可信来源回答，保持 Unknown，不用推测填补。','muted'));
+ if(agent.unresolvedQuestions.length){const list=node('ul');for(const question of agent.unresolvedQuestions){const item=node('li',question.question);if(question.entityId)item.append(' ',node('code',question.entityId));list.append(item)}unresolvedPanel.append(list)}
+ else unresolvedPanel.append(node('p','没有未解决实体或问题。','muted'));
+
+ const layersPanel=panels.get('layers');
+ layersPanel.append(node('h3','地图图层'),node('p','图层与下方列表来自同一份 mapLayers，不使用渲染端硬编码规则。','muted'));
+ for(const layer of agent.mapLayers){
+  layersPanel.append(node('h4',layer.label+' · '+(semanticsLabels[layer.semantics]||layer.semantics)));
+  if(!layer.points.length){layersPanel.append(node('p',layer.emptyReason||'该图层没有点','muted'));continue}
+  const layerList=node('ul',undefined,'layer-list');
+  for(const point of layer.points){const item=node('li');item.append(node('strong',point.id),' ',point.label,' ',node('span',semanticsLabels[point.semantics]||point.semantics,'status semantics-'+point.semantics),' ',node('span',verdictLabels[point.verdict]||point.verdict,'status verdict-'+point.verdict));layerList.append(item)}
+  layersPanel.append(layerList);
+ }
+ select('candidates');
 }
 function renderJob(job){
  const stamp=job.id+job.updated;if(stamp===lastJob)return;lastJob=stamp;
@@ -309,6 +408,11 @@ function renderJob(job){
  actions.append(button('导出研究报告',()=>download('aerion-research-'+job.id+'.json',job)));root.append(actions);
  if(job.error)root.append(node('p','失败原因：'+job.error));
  if(job.result){
+ const agent=job.result.agentResult;
+ if(agent){
+  try{renderAgentResult(job,validateAgentResult(agent))}
+  catch(error){const panel=node('div',undefined,'agent-error');panel.append(node('h3','结果契约校验失败'),node('p','这次运行的结果不符合 AgentResult v1，已整体拒绝渲染，避免展示半截错误信息。','muted'));const list=node('ul');(error.errors||[error.message]).slice(0,12).forEach(message=>list.append(node('li',message)));panel.append(list);root.append(panel);if(!(error instanceof AgentResultError))throw error}
+ } else {
  if(job.result.plan){
   const plan=job.result.plan;
   root.append(node('h3','研究计划'));
@@ -351,6 +455,7 @@ function renderJob(job){
  }
  root.append(node('h3','资料与待核实项'),link('OurAirports 来源 ↗',job.result.source.source),node('p','数据快照：'+job.result.source.retrieved+' · SHA-256 '+job.result.source.sha256,'muted'));
  const unknown=node('ul');job.result.unknown.forEach(x=>unknown.append(node('li',x)));root.append(unknown);
+ }
  }
  root.append(node('h3','研究证据'));
  for(const e of job.evidence||[]){const item=node('article',undefined,'evidence-item');item.append(node('p',e.claim),link('查看原文 ↗',e.url),node('small',' · 用户提供 · '+e.observed));root.append(item)}

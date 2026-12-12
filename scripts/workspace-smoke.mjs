@@ -30,6 +30,13 @@ try{
  await page.locator('#catalogue-search').fill('A359');
  await page.locator('#catalogue-results').getByRole('link').first().click();
  await page.getByRole('heading',{name:'A359 · A350-900'}).waitFor();
+ await page.locator('#entity-detail .observed-block .metric').first().waitFor();
+ assert.match(await page.locator('#entity-detail .observed-block').innerText(),/观测档案/);
+ await page.goto('http://127.0.0.1:4198/#/detail/airport/JFK');
+ await page.locator('#entity-detail .observed-block .metric').first().waitFor();
+ assert.match(await page.locator('#entity-detail .observed-block').innerText(),/观测航段/);
+ assert.match(await page.locator('#entity-detail .observed-block').innerText(),/覆盖 \d+ \/ 12/);
+ assert.match(await page.locator('#entity-detail .observed-block').innerText(),/不是当前班表/);
  await page.goto('http://127.0.0.1:4198/#/research');
  const form=page.locator('#research-form');
  await form.locator('[name=title]').fill('我的宽体机探索');

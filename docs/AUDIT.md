@@ -1,8 +1,8 @@
 # Repository audit
 
-Date: 2026-12-12 · Release: `v1.1.0-beta.1` · `main` after PR #36
-(`44852b0`). This audit supersedes the 2026-12-10 pass, which described the
-pre-PR-12 foundation. Every row cites the artefact that proves it.
+Date: 2026-12-12 · Release: `v1.1.0-beta.1` · `main` after PR-42
+(`00481564`) and the social-card binary repair (#38). This audit supersedes the
+2026-12-10 pass, which described the pre-PR-12 foundation. Every row cites the artefact that proves it.
 
 ## 1. Method
 

@@ -199,13 +199,16 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-39 | `feat/durable-runtime` | Fence, checkpoint/resume, idempotency, events, approvals, bounded retry, interval schedule | Merged (#34) |
 | PR-40 | `feat/local-model-draft` | Optional loopback Mission DSL draft; strict URL and schema checks; deterministic fallback | Merged (#35) |
 | PR-41 | `feat/ui-redesign` | Horizon v2: tokens `2.0.0`, full interface, gallery, widget, baseline | Merged (#36) |
-| PR-42 | `feat/brand-identity` | Identity, generated brand assets, product and architecture rewrite, licence | This PR |
+| PR-42 | `feat/brand-identity` | Identity, generated brand assets, product and architecture rewrite, licence | Merged (#37) |
 | PR-43 | `feat/identity-tenancy` | Accounts, sessions, workspaces, Postgres + RLS, audit, deletion | Planned |
 | PR-44 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Planned |
 | PR-45 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Planned |
 | PR-46 | `feat/billing` | Plans, quotas, invoices, BYO model key | Planned |
 
 ### PR-42 · `feat/brand-identity`
+
+Merged as #37. A binary-only follow-up (#38) restored `brand/social.png` after
+the first upload passed its bytes through a UTF-8 string.
 
 - **Changes:** `design/wordmark.json`, `scripts/brand.mjs`, generated `brand/`,
   `docs/BRAND.md`, rewritten `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`,

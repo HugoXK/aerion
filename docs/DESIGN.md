@@ -1,9 +1,10 @@
 # Aerion design language
 
-Version 1.1.0. The machine-readable contract is `design/language.json`; values
-live in `design/tokens.json`; component states live in
-`design/components.json`. The gallery (`gallery.html`) renders the language,
-the tokens and every component in default, loading, empty and error states.
+Version 2.0.0 — **Aerion Horizon**, a printed atlas beside an ink-dark spine.
+The machine-readable contract is `design/language.json`; values live in
+`design/tokens.json`; component states live in `design/components.json`. The
+gallery (`gallery.html`) renders the language, the tokens and every component
+in default, loading, empty and error states.
 
 ## Principles
 
@@ -14,6 +15,23 @@ the tokens and every component in default, loading, empty and error states.
 | Text and pattern carry meaning | Colour is supplementary; every state also has a label and a border pattern. |
 | Density follows the task | Daily browsing is comfortable; comparison tables may tighten spacing but never below the target size. |
 | Motion is optional | Transitions respect `prefers-reduced-motion` and never carry information alone. |
+
+## Colour and surface
+
+The palette is paper, ink and one signal colour. `color.bg` is warm paper,
+`color.surface` is the slightly lighter page, `color.ink` is near-black text
+and `color.accent` is vermilion. `color.sidebar-*` forms the permanent ink rail
+in both themes; the rail is the only dark region in light mode. `color.hero-*`
+is the dark hero field, `color.grid` draws the faint graph-paper field, and
+`color.line` / `color.line-strong` carry every rule and border.
+
+The dark theme inverts paper and ink while keeping the same roles, so a
+component never needs a theme-specific rule. Every foreground/background pair
+used for text or graphics is listed in `design/tokens.json` under `contrast`
+and enforced by `npm run test:a11y`; a new colour without a pair fails the
+audit. Page CSS may only reference the generated variables — a raw colour in
+`src/style.css` or `src/gallery.css` is rejected by
+`test/design-system.test.mjs`.
 
 ## Personal flight states
 
@@ -53,16 +71,20 @@ it is not an empty list, not zero and not an error.
 | Meta | `text.sm` | Captions and table notes |
 | Code | `text.xs` | Codes, ids and status labels |
 
-Serif is reserved for display and metric values; body and interface text use
-the system sans stack; codes and status labels use the mono stack. The scale is
-fixed in `design/tokens.json`; sizes are not chosen per page.
+Serif carries display, panel titles, metric values and entity/journey headings;
+body and interface text use the system sans stack; codes, months, counts and
+status labels use the mono stack. The scale is fixed in `design/tokens.json`;
+sizes are not chosen per page. No webfont is downloaded, so the serif resolves
+to the platform CJK serif when one is present.
 
 ## Space, radius, elevation
 
 - Spacing is a 2px unit scale (`space.1` … `space.12`). Gaps use the scale; a
   one-off value must be justified by an optical adjustment, not habit.
 - Radius runs from `radius.xs` (status badges) to `radius.hero` (hero card),
-  with `radius.pill` for the space bar in the gallery.
+  with `radius.pill` for the space bar in the gallery. The Horizon system keeps
+  radii tight (2–12px) so the page reads as a ruled atlas rather than a card
+  wall.
 - Elevation has three levels. It separates floating surfaces and never
   substitutes for a border in a dense table.
 

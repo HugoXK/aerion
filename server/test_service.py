@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_coverage, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observations, build_observations_months
+from service import Workspace, DomainError, EMPTY, build_coverage, build_domain, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observations, build_observations_months
 from schema_runtime import SchemaError, SCHEMA_VERSION
 from mission import MissionError, compile_mission
 
@@ -310,6 +310,90 @@ class WorkspaceTests(unittest.TestCase):
             with self.assertRaises(DomainError) as error:
                 build_identity_resolution("airline",code)
             self.assertEqual(error.exception.status,400)
+
+    def test_domain_airline_reconciles_with_observation_filters(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        domain=build_domain("airline","UA")
+        self.assertEqual(domain["format"],"aerion-domain-v1")
+        self.assertEqual(domain["month"],latest)
+        self.assertEqual(domain["kind"],"airline")
+        self.assertEqual(domain["groups"]["by"],"route")
+        rows=build_observations(latest,carrier="UA")
+        month=domain["monthObservation"]
+        self.assertEqual(month["candidates"],rows["totals"]["candidates"])
+        self.assertEqual(month["observations"],rows["totals"]["observations"])
+        self.assertEqual(month["departuresPerformed"],rows["totals"]["departuresPerformed"])
+        self.assertEqual(month["seats"],rows["totals"]["seats"])
+        self.assertEqual(month["passengers"],rows["totals"]["passengers"])
+        self.assertEqual(month["groups"],rows["totals"]["routes"])
+        self.assertEqual(domain["groups"]["total"],rows["totals"]["routes"])
+        self.assertTrue(domain["groups"]["truncated"])
+        self.assertEqual(len(domain["groups"]["rows"]),20)
+        for group in domain["groups"]["rows"]:
+            self.assertIn("-",group["key"])
+            self.assertGreaterEqual(group["share"],0)
+            self.assertLessEqual(group["share"],1)
+        self.assertLessEqual(sum(group["observations"] for group in domain["groups"]["rows"]),month["observations"])
+
+    def test_domain_airport_counts_both_directions(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        domain=build_domain("airport","JFK")
+        origin=build_observations(latest,origin="JFK")
+        destination=build_observations(latest,destination="JFK")
+        month=domain["monthObservation"]
+        self.assertEqual(month["observations"],origin["totals"]["observations"]+destination["totals"]["observations"])
+        self.assertEqual(month["departuresPerformed"],origin["totals"]["departuresPerformed"]+destination["totals"]["departuresPerformed"])
+        self.assertEqual(domain["groups"]["by"],"counterpart")
+        self.assertGreater(domain["groups"]["total"],0)
+        self.assertLessEqual(sum(group["observations"] for group in domain["groups"]["rows"]),month["observations"])
+        self.assertIn(latest,domain["coveredMonths"])
+
+    def test_domain_aircraft_matches_mapped_variants_and_raw_codes(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        sample=build_observations(latest,limit=1)["rows"][0]
+        mapped=build_domain("aircraft",sample["variantId"])
+        rows=build_observations(latest,variant=sample["variantId"])
+        self.assertEqual(mapped["groups"]["by"],"carrier")
+        self.assertEqual(mapped["monthObservation"]["observations"],rows["totals"]["observations"])
+        self.assertEqual(mapped["monthObservation"]["departuresPerformed"],rows["totals"]["departuresPerformed"])
+        unknown=[row for row in build_observations(latest,limit=500)["rows"] if not row["variantId"]]
+        self.assertTrue(unknown)
+        raw=build_domain("aircraft",unknown[0]["typeCode"])
+        self.assertGreater(raw["monthObservation"]["observations"],0)
+        self.assertEqual(raw["groups"]["by"],"carrier")
+
+    def test_domain_keeps_gaps_and_passenger_exclusion_explicit(self):
+        domain=build_domain("airline","UA",passenger=True)
+        month=domain["monthObservation"]
+        self.assertGreater(month["candidates"],month["observations"])
+        self.assertEqual(month["excluded"],month["candidates"]-month["observations"])
+        self.assertEqual(month["excluded"],month["candidates"]-month["eligible"])
+        self.assertEqual(domain["coveredMonths"],[entry["month"] for entry in domain["series"]])
+        self.assertEqual(domain["missingMonths"],[month for month in build_observations_months()["months"] if month["month"] not in domain["coveredMonths"]])
+        absent=build_domain("airport","ZZZ")
+        self.assertIsNone(absent["monthObservation"])
+        self.assertEqual(absent["coveredMonths"],[])
+        self.assertIsNone(absent["earliestMonth"])
+        self.assertIsNone(absent["latestMonth"])
+
+    def test_domain_validates_input(self):
+        for kind in ("carrier","","airportx"):
+            with self.assertRaises(DomainError) as error:
+                build_domain(kind,"JFK")
+            self.assertEqual(error.exception.status,400)
+        for code in ("","   ","A"*101):
+            with self.assertRaises(DomainError) as error:
+                build_domain("airport",code)
+            self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_domain("airport","JFK",month="2026-13")
+        self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_domain("airport","JFK",month="1999-01")
+        self.assertEqual(error.exception.status,404)
+        with self.assertRaises(DomainError) as error:
+            build_domain("airport","JFK",passenger="maybe")
+        self.assertEqual(error.exception.status,400)
 
     def test_observation_months_and_rows_keep_the_month(self):
         months=build_observations_months()

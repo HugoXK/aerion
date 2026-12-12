@@ -793,6 +793,174 @@ def build_observation_coverage(carrier="", origin="", destination="", variant=""
             _OBSERVATION_COVERAGE_CACHE.popitem(last=False)
     return result
 
+DOMAIN_KINDS = {"airport": "airport", "airline": "airline", "aircraft": "aircraft"}
+_DOMAIN_CACHE = OrderedDict()
+_DOMAIN_CACHE_LIMIT = 16
+_DOMAIN_LOCK = threading.Lock()
+
+def _domain_match(raw, kind, code):
+    carrier_code, from_code, from_country, to_code, to_country, type_code, config, klass, dep_sched, dep_perf, seats, pax, miles, variant_id = raw
+    if kind == "airport":
+        return from_code == code or to_code == code
+    if kind == "airline":
+        return carrier_code == code
+    # Aircraft accepts a mapped ICAO type or, for unmapped equipment, the raw
+    # BTS reporting code. The two spaces are never mixed for one row.
+    return variant_id == code or (not variant_id and type_code == code)
+
+def _domain_counterpart(raw, kind, code):
+    carrier_code, from_code, from_code_country, to_code, to_code_country, type_code, config, klass, dep_sched, dep_perf, seats, pax, miles, variant_id = raw
+    if kind == "airport":
+        if from_code == code and to_code == code:
+            return from_code, from_code
+        return (to_code, to_code) if from_code == code else (from_code, from_code)
+    if kind == "airline":
+        return (from_code + "-" + to_code, from_code + " → " + to_code)
+    return (carrier_code, carrier_code)
+
+def build_domain(kind, code, month=None, passenger=False):
+    """Typed, read-only view of one airport, airline or aircraft over the
+    committed observation pack.
+
+    The answer is deliberately narrower than a flight search: it reports what
+    the pinned dataset observed, which months contain a matching row and which
+    are explicit gaps. Identity resolution is attached when the code happens to
+    resolve, but an unmapped code does not make the observation disappear.
+    """
+    kind = str(kind or "").strip().lower()
+    if kind not in DOMAIN_KINDS:
+        raise DomainError("kind must be airport, airline or aircraft", 400)
+    code = str(code or "").strip()
+    if not code:
+        raise DomainError("code is required", 400)
+    if len(code) > 100:
+        raise DomainError("code is too long", 400)
+    passenger = _parse_passenger(passenger)
+    index = _observation_index()
+    if month is None or str(month).strip() == "":
+        entries = index.get("months", [])
+        if not entries:
+            raise DomainError("Observation pack is empty", 404)
+        wanted = entries[-1]["month"]
+    else:
+        wanted = _month_value(month)
+    target = next((entry for entry in index.get("months", []) if entry["month"] == wanted), None)
+    if target is None:
+        raise DomainError("Observation month is not covered", 404)
+    try:
+        stamp = (OBSERVATION_INDEX.stat().st_mtime_ns, OBSERVATION_INDEX.stat().st_size)
+    except OSError as error:
+        raise DomainError("Observation pack is not readable", 503) from error
+    key = (stamp, kind, code.upper(), wanted, passenger)
+    with _DOMAIN_LOCK:
+        cached = _DOMAIN_CACHE.get(key)
+        if cached:
+            _DOMAIN_CACHE.move_to_end(key)
+            return cached
+
+    series = []
+    month_summary = None
+    month_groups = OrderedDict()
+    covered = []
+    for entry in index.get("months", []):
+        part = _observation_part(entry, index.get("columns") or [])
+        candidates = eligible = excluded = 0
+        observations = departures = seats = passengers = 0
+        groups = OrderedDict()
+        for raw in part["rows"]:
+            if not _domain_match(raw, kind, code):
+                continue
+            candidates += 1
+            verdict = eligibility(raw[7], raw[10])
+            if verdict["verdict"] == "eligible":
+                eligible += 1
+            if passenger and verdict["verdict"] != "eligible":
+                excluded += 1
+                continue
+            observations += 1
+            departures += raw[9]
+            seats += raw[10]
+            passengers += raw[11]
+            group_key, group_label = _domain_counterpart(raw, kind, code)
+            bucket = groups.setdefault(group_key, {"key": group_key, "label": group_label, "observations": 0, "departuresPerformed": 0, "seats": 0, "passengers": 0})
+            bucket["observations"] += 1
+            bucket["departuresPerformed"] += raw[9]
+            bucket["seats"] += raw[10]
+            bucket["passengers"] += raw[11]
+        if not candidates:
+            continue
+        covered.append(entry["month"])
+        row = {
+            "month": entry["month"],
+            "candidates": candidates,
+            "observations": observations,
+            "eligible": eligible,
+            "excluded": excluded,
+            "departuresPerformed": departures,
+            "seats": seats,
+            "passengers": passengers,
+            "loadFactor": _ratio(passengers, seats),
+            "groups": len(groups),
+        }
+        series.append(row)
+        if entry["month"] == wanted:
+            month_summary = row
+            month_groups = groups
+
+    groups = sorted(
+        month_groups.values(),
+        key=lambda item: (-item["departuresPerformed"], item["key"]),
+    )
+    total_departures = month_summary["departuresPerformed"] if month_summary else 0
+    for group in groups:
+        group["loadFactor"] = _ratio(group["passengers"], group["seats"])
+        group["share"] = _ratio(group["departuresPerformed"], total_departures)
+    all_months = [entry["month"] for entry in index.get("months", [])]
+    manifest = _observation_manifest()
+    try:
+        identity = build_identity_resolution(kind, code)
+    except DomainError:
+        identity = None
+    result = {
+        "format": "aerion-domain-v1",
+        "kind": kind,
+        "code": code,
+        "month": wanted,
+        "dataset": {
+            "id": index.get("datasetId"),
+            "version": index.get("version"),
+            "semantics": index.get("semantics"),
+            "contentSha256": manifest.get("contentSha256"),
+            "source": index.get("source"),
+        },
+        "identity": identity,
+        "monthObservation": month_summary,
+        "groups": {
+            "by": "counterpart" if kind == "airport" else "route" if kind == "airline" else "carrier",
+            "total": len(groups),
+            "rows": groups[:20],
+            "truncated": len(groups) > 20,
+        },
+        "series": series,
+        "coveredMonths": covered,
+        "missingMonths": [month for month in all_months if month not in covered],
+        "totalMonths": len(all_months),
+        "earliestMonth": covered[0] if covered else None,
+        "latestMonth": covered[-1] if covered else None,
+        "notes": [
+            "Counts describe the pinned BTS T-100 month, not a current schedule or bookable service.",
+            "The pack covers international segments with a US endpoint; a missing month is a pack gap, not proof of no operation.",
+            "Load factor is reported passengers divided by reported seats for performed departures.",
+            "An unmapped identity is a pack/code-space gap and does not invalidate the observed rows.",
+        ],
+    }
+    with _DOMAIN_LOCK:
+        _DOMAIN_CACHE[key] = result
+        _DOMAIN_CACHE.move_to_end(key)
+        while len(_DOMAIN_CACHE) > _DOMAIN_CACHE_LIMIT:
+            _DOMAIN_CACHE.popitem(last=False)
+    return result
+
 EVIDENCE_MONTHS = 6
 
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
@@ -1546,6 +1714,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                     if not (ROOT/"data/entities/index.json").is_file():raise DomainError("Entity pack not built",404)
                     return self.send(200,build_identity_resolution(
                         query.get("kind",[""])[0], query.get("code",[""])[0]))
+                if path=="/api/domain" and self.command=="GET":
+                    if not observations_available():raise DomainError("Observation pack not built",404)
+                    pick=lambda name: query.get(name,[""])[0]
+                    return self.send(200,build_domain(
+                        pick("kind"), pick("code"), month=pick("month"),
+                        passenger=pick("passenger")))
                 if path=="/api/research":
                     return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))
                 if path.startswith("/api/research/"):

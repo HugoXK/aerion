@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_aircraft_intelligence, build_airline_intelligence, build_airport_intelligence, build_coverage, build_domain, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observed_atlas, build_observations, build_observations_months
+from service import Workspace, DomainError, EMPTY, build_aircraft_intelligence, build_airline_intelligence, build_airport_intelligence, build_coverage, build_domain, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observed_atlas, build_temporal_verdicts, build_observations, build_observations_months
 from schema_runtime import SchemaError, SCHEMA_VERSION
 from mission import MissionError, compile_mission
 
@@ -594,6 +594,54 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(error.exception.status,400)
         with self.assertRaises(DomainError) as error:
             build_observed_atlas(month="1999-01")
+        self.assertEqual(error.exception.status,404)
+
+    def test_temporal_verdicts_classify_relative_to_pack_latest(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        report=build_temporal_verdicts()
+        self.assertEqual(report["format"],"aerion-temporal-verdict-v1")
+        self.assertEqual(report["reference"],{"month":latest,"source":"pack_latest"})
+        self.assertEqual(report["latestMonth"],latest)
+        self.assertEqual(report["totalMonths"],len(report["months"]))
+        self.assertIsNone(report["selected"])
+        rows=report["months"]
+        self.assertEqual(rows[-1]["month"],latest)
+        self.assertEqual(rows[-1]["ageMonths"],0)
+        self.assertEqual(rows[-1]["verdict"],"current")
+        self.assertEqual(rows[-2]["ageMonths"],1)
+        self.assertEqual(rows[-2]["verdict"],"recent")
+        self.assertEqual(rows[-5]["ageMonths"],4)
+        self.assertEqual(rows[-5]["verdict"],"historical")
+        self.assertTrue(all(row["ageMonths"]>=0 for row in rows))
+        self.assertEqual(report["sourceLag"]["months"],3)
+        self.assertEqual(report["sourceLag"]["status"],"delayed")
+        self.assertIn("after the latest available month",report["sourceLag"]["reason"])
+
+    def test_temporal_verdicts_respect_an_explicit_reference(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        earliest=build_observations_months()["months"][0]["month"]
+        future=build_temporal_verdicts(as_of="2027-01")
+        self.assertEqual(future["reference"],{"month":"2027-01","source":"explicit"})
+        by_month={row["month"]:row for row in future["months"]}
+        self.assertEqual(by_month[latest]["ageMonths"],4)
+        self.assertEqual(by_month[latest]["verdict"],"historical")
+        early=build_temporal_verdicts(as_of=earliest)
+        self.assertEqual({row["month"]:row for row in early["months"]}[earliest]["verdict"],"current")
+        selected=build_temporal_verdicts(month=latest,as_of=latest)
+        self.assertEqual(selected["selected"]["month"],latest)
+        self.assertEqual(selected["selected"]["verdict"],"current")
+        self.assertEqual(selected["selected"]["observations"],build_observations(latest,limit=1)["totals"]["observations"])
+
+    def test_temporal_verdicts_validate_input(self):
+        for value in ("2026-13","2026-1","x"):
+            with self.assertRaises(DomainError) as error:
+                build_temporal_verdicts(as_of=value)
+            self.assertEqual(error.exception.status,400)
+            with self.assertRaises(DomainError) as error:
+                build_temporal_verdicts(month=value)
+            self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_temporal_verdicts(month="1999-01")
         self.assertEqual(error.exception.status,404)
 
     def test_observation_months_and_rows_keep_the_month(self):

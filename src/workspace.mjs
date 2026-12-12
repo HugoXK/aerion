@@ -72,7 +72,7 @@ async function loadCoverage(){
   body.replaceChildren(...rows);
   status.textContent='生成于 '+data.generatedAt+' · '+datasets.size+' 个数据集支撑当前矩阵';
  }catch(error){body.replaceChildren();status.textContent='数据覆盖不可用：'+error.message}
- await Promise.all([loadEntities(),loadObservations()]);
+ await Promise.all([loadEntities(),loadObservations(),loadTemporal()]);
 }
 const ENTITY_COLUMNS=5;
 const entityStatus={mapped:'已映射',ambiguous:'有歧义',unmapped:'未映射'};
@@ -184,6 +184,54 @@ async function loadDomain(){
   }
   table.hidden=!data.groups.rows.length;
  }catch(error){status.textContent='查询失败：'+error.message}
+}
+const temporalLabels={current:'当前包最新',recent:'近期',historical:'历史',unknown:'未知'};
+const temporalLagLabels={on_time:'按时',delayed:'滞后',inconsistent:'日期不一致',unknown:'未知'};
+function fillTemporalPicker(select,months,placeholder){
+ const previous=select.value;
+ select.replaceChildren(new Option(placeholder,''),...months.slice().reverse().map(month=>new Option(month,month)));
+ if(months.includes(previous))select.value=previous;
+}
+function temporalReason(row){
+ if(row.verdict==='current')return '本固定包的最新月；current 不代表实时。';
+ if(row.verdict==='recent')return row.ageMonths+' 个月前，仍在近期窗口内。';
+ if(row.verdict==='historical')return row.ageMonths+' 个月前，按历史值使用。';
+ if(row.ageMonths<0)return '引用月早于该观测月，无法判定。';
+ return '该月不在数据包内。';
+}
+async function loadTemporal(){
+ const status=$('temporal-status');if(!status)return;
+ const params=new URLSearchParams();
+ for(const [name,id] of [['month','temporal-month'],['as_of','temporal-asof']]){const value=$(id).value;if(value)params.set(name,value)}
+ status.textContent='正在读取时间判定…';
+ const body=$('temporal-body');
+ try{
+  const data=await api('temporal'+(params.toString()?'?'+params.toString():''));
+  const months=data.months.map(row=>row.month);
+  fillTemporalPicker($('temporal-month'),months,'全部月份');
+  fillTemporalPicker($('temporal-asof'),months,'数据集最新');
+  if(data.selected)$('temporal-month').value=data.selected.month;
+  $('temporal-asof').value=data.reference.source==='explicit'?data.reference.month:'';
+  const summary=$('temporal-summary');summary.replaceChildren();
+  for(const [label,value] of [['最新观测月',data.latestMonth],['引用月份',data.reference.month+(data.reference.source==='pack_latest'?' · 包内最新':' · 指定')],['覆盖月份',data.totalMonths+' 个月'],['源检索滞后',(data.sourceLag.months==null?'未知':data.sourceLag.months+' 个月')+' · '+(temporalLagLabels[data.sourceLag.status]||data.sourceLag.status)]]){
+   const metric=node('div',undefined,'metric');metric.append(node('span',label),node('strong',value));summary.append(metric);
+  }
+  $('temporal-caption').textContent='观测月相对 '+data.reference.month+' 的时间判定；current 是包内最新，不是实时。';
+  const rows=[];
+  for(const row of [...data.months].reverse()){
+   const tr=node('tr');
+   if(data.selected&&data.selected.month===row.month)tr.dataset.selected='true';
+   const verdict=node('td');verdict.dataset.status=row.verdict;verdict.append(node('strong',temporalLabels[row.verdict]||row.verdict));
+   tr.append(node('td',row.month),node('td',row.ageMonths+' 个月'),verdict,node('td',numberText(row.observations)),node('td',temporalReason(row)));
+   rows.push(tr);
+  }
+  body.replaceChildren(...rows);
+  const selectedText=data.selected?' · 已选 '+data.selected.month+'（'+(temporalLabels[data.selected.verdict]||data.selected.verdict)+'）':'';
+  status.textContent='引用 '+data.reference.month+'（'+(data.reference.source==='pack_latest'?'数据集最新':'指定')+'）'+selectedText+' · 源检索滞后 '+(data.sourceLag.months==null?'未知':data.sourceLag.months+' 个月')+'。';
+ }catch(error){
+  $('temporal-summary').replaceChildren();body.replaceChildren();
+  status.textContent='时间判定不可用：'+error.message;
+ }
 }
 async function loadObservations(){
  const status=$('observation-status'),summary=$('observation-summary'),body=$('observation-body'),note=$('observation-note'),source=$('observation-source'),picker=$('observation-month');
@@ -763,6 +811,9 @@ async function preview(){
 }
 function init(){
  $('catalogue-search').oninput=catalogue;$('catalogue-kind').onchange=catalogue;
+ $('temporal-apply').onclick=loadTemporal;
+ $('temporal-month').onchange=loadTemporal;
+ $('temporal-asof').onchange=loadTemporal;
  $('observation-apply').onclick=loadObservations;
  $('observation-month').onchange=loadObservations;
  $('observation-class').onchange=loadObservations;

@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_aircraft_intelligence, build_airline_intelligence, build_airport_intelligence, build_coverage, build_domain, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observations, build_observations_months
+from service import Workspace, DomainError, EMPTY, build_aircraft_intelligence, build_airline_intelligence, build_airport_intelligence, build_coverage, build_domain, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observed_atlas, build_observations, build_observations_months
 from schema_runtime import SchemaError, SCHEMA_VERSION
 from mission import MissionError, compile_mission
 
@@ -544,6 +544,56 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(error.exception.status,400)
         with self.assertRaises(DomainError) as error:
             build_airport_intelligence("JFK",month="1999-01")
+        self.assertEqual(error.exception.status,404)
+
+    def test_observed_atlas_reconciles_and_merges_directions(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        atlas=build_observed_atlas()
+        totals=build_observations(latest,limit=1)["totals"]
+        self.assertEqual(atlas["format"],"aerion-observed-atlas-v1")
+        self.assertEqual(atlas["month"],latest)
+        self.assertEqual(atlas["summary"]["observations"],totals["observations"])
+        self.assertEqual(atlas["summary"]["departuresPerformed"],totals["departuresPerformed"])
+        self.assertEqual(atlas["summary"]["seats"],totals["seats"])
+        self.assertEqual(atlas["summary"]["passengers"],totals["passengers"])
+        self.assertEqual(round(atlas["summary"]["loadFactor"],6),round(totals["loadFactor"],6))
+        self.assertLess(atlas["summary"]["routes"],totals["routes"])
+        outbound=build_observations(latest,origin="JFK",destination="LHR",limit=1)["totals"]["observations"]
+        inbound=build_observations(latest,origin="LHR",destination="JFK",limit=1)["totals"]["observations"]
+        self.assertGreater(outbound,0)
+        self.assertGreater(inbound,0)
+        row=next(item for item in build_observed_atlas(limit=100)["routes"] if item["key"]=="JFK-LHR")
+        self.assertEqual(row["from"],"JFK")
+        self.assertEqual(row["to"],"LHR")
+        self.assertEqual(row["observations"],outbound+inbound)
+        self.assertTrue(row["mapped"])
+        self.assertGreater(row["km"],4000)
+
+    def test_observed_atlas_limits_and_coordinates(self):
+        atlas=build_observed_atlas(limit=5)
+        self.assertEqual(len(atlas["routes"]),5)
+        self.assertEqual(atlas["returned"],5)
+        self.assertEqual(atlas["summary"]["mappedRoutes"]+atlas["summary"]["unmappedRoutes"],atlas["summary"]["routes"])
+        departures=[item["departuresPerformed"] for item in atlas["routes"]]
+        self.assertEqual(departures,sorted(departures,reverse=True))
+        for item in atlas["routes"]:
+            if item["mapped"]:
+                self.assertEqual(len(item["fromPoint"]),2)
+                self.assertTrue(-180<=item["fromPoint"][0]<=180)
+                self.assertTrue(-90<=item["fromPoint"][1]<=90)
+            else:
+                self.assertIsNone(item["fromPoint"])
+
+    def test_observed_atlas_validates_input(self):
+        for limit in (0,-1,"x"):
+            with self.assertRaises(DomainError) as error:
+                build_observed_atlas(limit=limit)
+            self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_observed_atlas(month="2026-13")
+        self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_observed_atlas(month="1999-01")
         self.assertEqual(error.exception.status,404)
 
     def test_observation_months_and_rows_keep_the_month(self):

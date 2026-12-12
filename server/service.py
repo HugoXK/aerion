@@ -1428,6 +1428,132 @@ def build_airport_intelligence(code, month=None):
             _DOMAIN_CACHE.popitem(last=False)
     return result
 
+def build_observed_atlas(month=None, limit=40):
+    """Observed route network for the atlas, one month, both directions merged.
+
+    The atlas draws great-circle arcs between reported endpoints. They are a
+    schematic of where capacity was reported, not flown tracks, and every
+    count is a historical report rather than a current schedule.
+    """
+    index = _observation_index()
+    entries = index.get("months", [])
+    if month is None or str(month).strip() == "":
+        if not entries:
+            raise DomainError("Observation pack is empty", 404)
+        wanted = entries[-1]["month"]
+    else:
+        wanted = _month_value(month)
+    if not any(entry["month"] == wanted for entry in entries):
+        raise DomainError("Observation month is not covered", 404)
+    try:
+        limit = int(limit)
+    except (TypeError, ValueError) as error:
+        raise DomainError("limit must be an integer", 400) from error
+    if limit < 1:
+        raise DomainError("limit must be positive", 400)
+    limit = min(limit, 100)
+    try:
+        stamp = (OBSERVATION_INDEX.stat().st_mtime_ns, OBSERVATION_INDEX.stat().st_size)
+    except OSError as error:
+        raise DomainError("Observation pack is not readable", 503) from error
+    key = (stamp, "atlas", wanted, limit)
+    with _DOMAIN_LOCK:
+        cached = _DOMAIN_CACHE.get(key)
+        if cached:
+            _DOMAIN_CACHE.move_to_end(key)
+            return cached
+
+    routes = {}
+    summary = {"routes": 0, "mappedRoutes": 0, "unmappedRoutes": 0, "observations": 0,
+               "departuresPerformed": 0, "seats": 0, "passengers": 0}
+    for entry in entries:
+        if entry["month"] != wanted:
+            continue
+        part = _observation_part(entry, index.get("columns") or [])
+        for raw in part["rows"]:
+            codes = sorted((raw[1], raw[3]))
+            route_key = codes[0] + "-" + codes[1]
+            bucket = routes.setdefault(route_key, {
+                "key": route_key,
+                "from": codes[0],
+                "to": codes[1],
+                "observations": 0,
+                "departuresPerformed": 0,
+                "seats": 0,
+                "passengers": 0,
+                "milesDepartures": 0,
+            })
+            bucket["observations"] += 1
+            bucket["departuresPerformed"] += raw[9]
+            bucket["seats"] += raw[10]
+            bucket["passengers"] += raw[11]
+            bucket["milesDepartures"] += raw[12] * raw[9]
+            summary["observations"] += 1
+            summary["departuresPerformed"] += raw[9]
+            summary["seats"] += raw[10]
+            summary["passengers"] += raw[11]
+
+    rows = []
+    for bucket in routes.values():
+        origin = AIRPORTS.get(bucket["from"])
+        destination = AIRPORTS.get(bucket["to"])
+        mapped = origin is not None and destination is not None
+        if mapped:
+            summary["mappedRoutes"] += 1
+        else:
+            summary["unmappedRoutes"] += 1
+        departures = bucket["departuresPerformed"]
+        average_miles = _ratio(bucket["milesDepartures"], departures)
+        rows.append({
+            "key": bucket["key"],
+            "from": bucket["from"],
+            "to": bucket["to"],
+            "fromName": origin[1] if origin else None,
+            "toName": destination[1] if destination else None,
+            "fromPoint": [origin[3], origin[2]] if origin else None,
+            "toPoint": [destination[3], destination[2]] if destination else None,
+            "mapped": mapped,
+            "observations": bucket["observations"],
+            "departuresPerformed": departures,
+            "seats": bucket["seats"],
+            "passengers": bucket["passengers"],
+            "loadFactor": _ratio(bucket["passengers"], bucket["seats"]),
+            "averageMiles": average_miles,
+            "km": round(average_miles * 1.609344, 1) if average_miles is not None else None,
+        })
+    summary["routes"] = len(rows)
+    summary["loadFactor"] = _ratio(summary["passengers"], summary["seats"])
+    rows.sort(key=lambda item: (-item["departuresPerformed"], item["key"]))
+    manifest = _observation_manifest()
+    result = {
+        "format": "aerion-observed-atlas-v1",
+        "month": wanted,
+        "dataset": {
+            "id": index.get("datasetId"),
+            "version": index.get("version"),
+            "semantics": index.get("semantics"),
+            "contentSha256": manifest.get("contentSha256"),
+            "source": index.get("source"),
+        },
+        "limit": limit,
+        "summary": summary,
+        "returned": len(rows[:limit]),
+        "routes": rows[:limit],
+        "notes": [
+            "Both directions are merged; one observation row contributes to one route.",
+            "Arcs are great-circle schematics between reported endpoints, not flown tracks.",
+            "Airports without a local coordinate record are listed but not drawn.",
+            "Counts are historical reports, not a current schedule, fare or bookable state.",
+            "Load factor uses reported passengers over reported seats; a pure cargo row therefore reads 0%.",
+        ],
+    }
+    with _DOMAIN_LOCK:
+        _DOMAIN_CACHE[key] = result
+        _DOMAIN_CACHE.move_to_end(key)
+        while len(_DOMAIN_CACHE) > _DOMAIN_CACHE_LIMIT:
+            _DOMAIN_CACHE.popitem(last=False)
+    return result
+
 EVIDENCE_MONTHS = 6
 
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
@@ -2202,6 +2328,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                     pick=lambda name: query.get(name,[""])[0]
                     return self.send(200,build_airport_intelligence(
                         pick("code"), month=pick("month")))
+                if path=="/api/intelligence/atlas" and self.command=="GET":
+                    if not observations_available():raise DomainError("Observation pack not built",404)
+                    pick=lambda name: query.get(name,[""])[0]
+                    return self.send(200,build_observed_atlas(
+                        month=pick("month"), limit=pick("limit") or 40))
                 if path=="/api/research":
                     return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))
                 if path.startswith("/api/research/"):

@@ -1,5 +1,5 @@
-import {blank,flight,key,mergeFlights,parseTable,toCSV,stats,mission,runMission,restore,addEvidence,applyUserEdit,auditEntry,isFlown,airlineCodesOf,equipmentChanged} from './core.mjs';
-import {buildAtlas,LAYERS,PRESETS,zoomCamera,panCamera,normalizeCamera,cameraViewBox,project} from './atlas.mjs';
+import {arc,blank,flight,key,mergeFlights,parseTable,toCSV,stats,mission,runMission,restore,addEvidence,applyUserEdit,auditEntry,isFlown,airlineCodesOf,equipmentChanged} from './core.mjs';
+import {pathForSegments,buildAtlas,LAYERS,PRESETS,zoomCamera,panCamera,normalizeCamera,cameraViewBox,project} from './atlas.mjs';
 import {buildSnapshot,publishSnapshot,revokeSnapshot} from './profile.mjs';
 import {serializeSnapshot,snapshotView} from './profile-schema.mjs';
 import {detectAdapter,resolveMapping,previewImport,applyImport,importReport,IMPORT_FIELDS,REQUIRED_FIELDS} from './import.mjs';
@@ -37,7 +37,7 @@ const load=async name=>{const r=await fetch('data/'+name+'.json');if(!r.ok)throw
 const options=(node,values)=>{const old=node.value;node.replaceChildren(new Option('全部',''),...values.map(v=>new Option(v,v)));if(values.includes(old))node.value=old};
 const filtered=()=>state.flights.filter(f=>(!$('year').value||f.date.startsWith($('year').value))&&(!$('carrier').value||airlineCodesOf(f).includes($('carrier').value))&&(!$('type').value||f.aircraftActual===$('type').value));
 const atlasStorage='aerion.atlas.v1';
-let camera={...PRESETS.world},selectedRoute=null,atlasPage=1,countryPathD='';
+let camera={...PRESETS.world},selectedRoute=null,atlasPage=1,countryPathD='',observedAtlas=null,observedMonths=null;
 const atlasPageSize=100,layerById=new Map(LAYERS.map(layer=>[layer.id,layer]));
 function worldPathData(){
  if(countryPathD)return countryPathD;
@@ -65,6 +65,7 @@ function drawAtlas(rows,focusRoute=null){
  atlasPage=Math.min(atlasPage,Math.max(1,Math.ceil(view.routes.length/atlasPageSize)));
  const m=$('map');m.setAttribute('viewBox',view.viewBox);m.replaceChildren();
  m.append(svg('path',{d:worldPathData(),class:'country','fill-rule':'evenodd'}));
+ drawObservedNetwork(m);
  for(const group of view.pathGroups)m.append(svg('path',{d:group.d,class:'route route-'+group.layer,'data-layer':group.layer}));
  if(view.selected)m.append(svg('path',{d:view.selected.d,class:'route selected'}));
  for(const route of view.routes){
@@ -86,7 +87,7 @@ function drawAtlas(rows,focusRoute=null){
    title.textContent=cluster.codes[0]+' · '+airport[1];dot.append(title);m.append(dot);
   }
  }
- $('map-status').textContent=view.routes.length+' 条航线 · '+view.airports+' 座机场 · '+view.clusters.length+' 个点位';
+ $('map-status').textContent=view.routes.length+' 条航线 · '+view.airports+' 座机场 · '+view.clusters.length+' 个点位'+(observedAtlas&&$('atlas-observed-toggle').checked?' · 观测网 '+observedAtlas.routes.length+' 条':'');
  $('atlas-notice').textContent=view.notice;
  $('atlas-count').textContent=view.routes.length+' 条航线 · '+view.flights+' 段记录 · '+view.airports+' 座机场；列表与地图使用同一筛选与图层。';
  renderAtlasRows(view);renderAtlasDetail(view);saveAtlasPrefs();
@@ -112,6 +113,60 @@ function renderAtlasDetail(view){
  root.replaceChildren(el('p',route.from+' → '+route.to,'eyebrow'),el('h3',routeStatusText(route)+' · '+route.flights.length+' 段记录'),el('p',Math.round(route.km).toLocaleString()+' km 大圆估算 · 图层：'+(layer?layer.label+'（'+layer.marker+'）':route.layer),'muted'));
  const list=el('ul');for(const f of route.flights.slice(0,8))list.append(el('li',f.date+' · '+(f.marketingCarrier||'航司未知')+' '+(f.flightNumber||'')+' · '+(f.aircraftActual||'机型未知')+' · '+statusText(f.status)));if(route.flights.length>8)list.append(el('li','…另有 '+(route.flights.length-8)+' 段记录','muted'));
  root.append(list,el('p','这些是私人档案记录；大圆距离不是实飞轨迹，也不证明航线当前可订。机场坐标来源：OurAirports。','muted'),link('查看 '+route.to+' 机场资料 →','#/detail/airport/'+route.to));
+}
+function drawObservedNetwork(root){
+ if(!observedAtlas||!$('atlas-observed-toggle')?.checked)return;
+ for(const route of observedAtlas.routes){
+  if(!route.mapped)continue;
+  const d=pathForSegments(arc([null,null,route.fromPoint[1],route.fromPoint[0]],[null,null,route.toPoint[1],route.toPoint[0]],48));
+  if(!d)continue;
+  const path=svg('path',{d,class:'observed-route'});
+  const title=svg('title',{});
+  title.textContent=route.from+' → '+route.to+' · '+route.observations+' 条观测 · '+route.departuresPerformed+' 班次 · 历史报告';
+  path.append(title);root.append(path);
+ }
+}
+async function loadObservedAtlas(){
+ const toggle=$('atlas-observed-toggle'),select=$('atlas-observed-month');
+ if(!toggle.checked){
+  observedAtlas=null;$('atlas-observed-table').hidden=true;$('atlas-observed-metrics').replaceChildren();
+  $('atlas-observed-summary').textContent='观测网络已隐藏。打开开关后读取最近观测月。';drawAtlas(filtered());return;
+ }
+ try{
+  if(!observedMonths){
+   const data=await api('observations/months');
+   observedMonths=(data.months||[]).map(entry=>entry.month).reverse();
+   select.replaceChildren(...observedMonths.map(month=>new Option(month,month)));
+   select.value=observedMonths[0];
+  }
+  const month=select.value||observedMonths?.[0];
+  if(!month){$('atlas-observed-summary').textContent='没有可用的观测月份。';return}
+  $('atlas-observed-summary').textContent='正在读取 '+month+' 观测网络…';
+  const data=await api('intelligence/atlas?limit=60&month='+encodeURIComponent(month));
+  observedAtlas=data;renderObservedPanel(data);drawAtlas(filtered());
+ }catch(error){
+  observedAtlas=null;$('atlas-observed-table').hidden=true;$('atlas-observed-metrics').replaceChildren();
+  $('atlas-observed-summary').textContent='观测网络暂不可用：'+error.message;drawAtlas(filtered());
+ }
+}
+function renderObservedPanel(data){
+ const summary=data.summary,percent=value=>value==null?'—':(value*100).toFixed(1)+'%';
+ $('atlas-observed-summary').textContent=data.month+' · '+summary.observations.toLocaleString()+' 条观测行 · '+summary.routes.toLocaleString()+' 条双向合并航线 · '+summary.mappedRoutes.toLocaleString()+' 条可绘制 · 载运率 '+percent(summary.loadFactor)+'。历史报告，不是个人飞行或当前班表。';
+ const metrics=$('atlas-observed-metrics');metrics.replaceChildren();
+ for(const [label,value] of [['观测航段',summary.observations.toLocaleString()],['执行班次',summary.departuresPerformed.toLocaleString()],['座位',summary.seats.toLocaleString()],['旅客',summary.passengers.toLocaleString()],['载运率',percent(summary.loadFactor)]]){
+  const metric=el('div',undefined,'metric');metric.append(el('span',label),el('strong',value));metrics.append(metric);
+ }
+ $('atlas-observed-caption').textContent=data.month+' 双向合并的观测航线，按执行班次排序（返回前 '+data.routes.length+' 条，共 '+summary.routes.toLocaleString()+' 条）。';
+ $('atlas-observed-table').hidden=false;
+ const body=$('atlas-observed-body');body.replaceChildren();
+ for(const route of data.routes.slice(0,20)){
+  const tr=el('tr');
+  const name=el('td',route.from+' → '+route.to);
+  const action=el('td');action.append(link('机场详情 →','#/detail/airport/'+route.to));
+  tr.append(name,el('td',route.observations.toLocaleString()),el('td',route.departuresPerformed.toLocaleString()),el('td',percent(route.loadFactor)),el('td',route.km==null?'—':Math.round(route.km).toLocaleString()),action);
+  body.append(tr);
+ }
+ if(!data.routes.length){const tr=el('tr'),td=el('td','该月没有可返回的观测航线。','muted');td.colSpan=6;tr.append(td);body.append(tr)}
 }
 function selectAtlasRoute(id){
  selectedRoute=id;drawAtlas(filtered(),id);
@@ -216,7 +271,7 @@ function wire(){
  $('refresh-state').onclick=async()=>{if(saving)return;if(!confirm('载入最新档案将清空尚未保存的表单，继续？'))return;try{state=await repository.load()||blank();resetEdit();render();status('已载入最新档案')}catch(e){status(e.message)}};
  $('backup-previous').onclick=async()=>{let raw;try{raw=window.aerionService?JSON.stringify((await api('previous')).state):localStorage.getItem(storage+'.previous')}catch(e){status(e.message);return}if(raw)download('aerion-previous.private.json',raw);else status('尚无历史备份')};
  $('undo-state').onclick=async()=>{if(saving)return;if(!confirm('恢复上一次保存？当前档案会保留在恢复原始数据中。'))return;try{state=await repository.recoverLocked();resetEdit();render();status('已恢复上一份存档')}catch(e){status(e.message)}};
-['year','carrier','type','search'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',()=>{atlasPage=1;selectedRoute=null;render()}));$('zoom').onchange=()=>{camera={...(PRESETS[$('zoom').value]||PRESETS.world)};atlasPage=1;selectedRoute=null;drawAtlas(filtered())};$('atlas-layers').onchange=()=>{selectedRoute=null;atlasPage=1;drawAtlas(filtered())};$('map-in').onclick=()=>zoomAtlas(.6);$('map-out').onclick=()=>zoomAtlas(1.6);$('map-reset').onclick=()=>{camera={...PRESETS.world};$('zoom').value='world';selectedRoute=null;atlasPage=1;drawAtlas(filtered())};$('map').addEventListener('keydown',event=>{const step=camera.w/8;if(event.key==='+'||event.key==='=')zoomAtlas(.6);else if(event.key==='-'||event.key==='_')zoomAtlas(1.6);else if(event.key==='ArrowLeft')panAtlas(-step,0);else if(event.key==='ArrowRight')panAtlas(step,0);else if(event.key==='ArrowUp')panAtlas(0,-step/2);else if(event.key==='ArrowDown')panAtlas(0,step/2);else return;event.preventDefault()});restoreAtlasPrefs();$('flight-form').onsubmit=async e=>{e.preventDefault();try{const raw=normalizeFlightInput(Object.fromEntries(new FormData(e.target))),input={...raw,id:editing};if(!input.status)input.status=input.date<=todayISO()?'flown':'scheduled';const f=flight(input,airports),old=state.flights.filter(x=>x.id!==editing);if(old.some(x=>key(x)===key(f)))throw Error('重复飞行');let saved=f;if(editing){const previous=state.flights.find(x=>x.id===editing);if(previous)saved=applyUserEdit(previous,f,airports)}if(await persist({...state,flights:[...old,saved]})){resetEdit();status('飞行已保存')}}catch(e){status(e.message)}};$('cancel-edit').onclick=resetEdit;
+['year','carrier','type','search'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',()=>{atlasPage=1;selectedRoute=null;render()}));$('zoom').onchange=()=>{camera={...(PRESETS[$('zoom').value]||PRESETS.world)};atlasPage=1;selectedRoute=null;drawAtlas(filtered())};$('atlas-layers').onchange=()=>{selectedRoute=null;atlasPage=1;drawAtlas(filtered())};$('atlas-observed-toggle').onchange=loadObservedAtlas;$('atlas-observed-month').onchange=()=>{if($('atlas-observed-toggle').checked)loadObservedAtlas()};$('map-in').onclick=()=>zoomAtlas(.6);$('map-out').onclick=()=>zoomAtlas(1.6);$('map-reset').onclick=()=>{camera={...PRESETS.world};$('zoom').value='world';selectedRoute=null;atlasPage=1;drawAtlas(filtered())};$('map').addEventListener('keydown',event=>{const step=camera.w/8;if(event.key==='+'||event.key==='=')zoomAtlas(.6);else if(event.key==='-'||event.key==='_')zoomAtlas(1.6);else if(event.key==='ArrowLeft')panAtlas(-step,0);else if(event.key==='ArrowRight')panAtlas(step,0);else if(event.key==='ArrowUp')panAtlas(0,-step/2);else if(event.key==='ArrowDown')panAtlas(0,step/2);else return;event.preventDefault()});restoreAtlasPrefs();$('flight-form').onsubmit=async e=>{e.preventDefault();try{const raw=normalizeFlightInput(Object.fromEntries(new FormData(e.target))),input={...raw,id:editing};if(!input.status)input.status=input.date<=todayISO()?'flown':'scheduled';const f=flight(input,airports),old=state.flights.filter(x=>x.id!==editing);if(old.some(x=>key(x)===key(f)))throw Error('重复飞行');let saved=f;if(editing){const previous=state.flights.find(x=>x.id===editing);if(previous)saved=applyUserEdit(previous,f,airports)}if(await persist({...state,flights:[...old,saved]})){resetEdit();status('飞行已保存')}}catch(e){status(e.message)}};$('cancel-edit').onclick=resetEdit;
  $('flight-form').elements.date.addEventListener('input',syncStatusFromDate);$('flight-form').elements.date.addEventListener('change',syncStatusFromDate);$('flight-form').elements.status.addEventListener('change',()=>{statusManual=true});for(const name of ['aircraft','aircraftPlanned'])$('flight-form').elements[name].addEventListener('input',equipmentNote);
  $('demo').onclick=async()=>{resetEdit();resetImport();if(demoMode){demoMode=false;state=privateState;privateState=null;$('demo').textContent='载入示例';for(const id of ['profile','publish-profile','revoke-profile','backup','csv','import','refresh-state','undo-state','backup-previous'])$(id).disabled=false;render();status('已返回私人档案，示例未写入储存');return}privateState=state;demoMode=true;state=blank();$('demo').textContent='退出示例';for(const id of ['profile','publish-profile','revoke-profile','backup','csv','import','refresh-state','undo-state','backup-previous'])$(id).disabled=true;const rows=[['2024-12-01','SFO','PVG','UA','B77W','UA857'],['2025-03-01','PVG','SZX','MU','A320','MU0001'],['2025-05-01','SZX','SIN','SQ','B789','SQ0001'],['2025-07-01','SIN','HND','NH','B789','NH0001']].map(([date,from,to,airline,aircraft,number])=>({date,from,to,airline,aircraft,number,status:'flown',note:'虚构示例行程'}));const r=mergeFlights(state.flights,rows,airports);await persist({...state,flights:r.flights});status('示例模式 · '+r.added+' 条虚构记录，未写入私人档案；退出示例后恢复真实档案。')};
  $('backup').onclick=()=>download('aerion.private.json',JSON.stringify(state,null,2));$('csv').onclick=()=>download('aerion-flights.csv',toCSV(state.flights),'text/csv;charset=utf-8');$('profile').onclick=publishCurrentProfile;$('publish-profile').onclick=()=>publishProfileToService().catch(e=>status(e.message));$('revoke-profile').onclick=revokeCurrentProfile;

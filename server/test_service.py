@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_coverage, build_domain, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observations, build_observations_months
+from service import Workspace, DomainError, EMPTY, build_aircraft_intelligence, build_coverage, build_domain, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observations, build_observations_months
 from schema_runtime import SchemaError, SCHEMA_VERSION
 from mission import MissionError, compile_mission
 
@@ -394,6 +394,70 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaises(DomainError) as error:
             build_domain("airport","JFK",passenger="maybe")
         self.assertEqual(error.exception.status,400)
+
+    def test_aircraft_intelligence_reconciles_and_keeps_ratios(self):
+        latest=build_observations_months()["months"][-1]["month"]
+        report=build_aircraft_intelligence("A21N")
+        self.assertEqual(report["format"],"aerion-aircraft-intelligence-v1")
+        self.assertEqual(report["month"],latest)
+        self.assertEqual(report["taxonomy"]["variant"]["name"],"A321neo")
+        self.assertEqual(report["taxonomy"]["family"],"A320neo")
+        domain=build_domain("aircraft","A21N")
+        summary=report["summary"]
+        self.assertEqual(summary["observations"],domain["monthObservation"]["observations"])
+        self.assertEqual(summary["departuresPerformed"],domain["monthObservation"]["departuresPerformed"])
+        self.assertEqual(summary["seats"],domain["monthObservation"]["seats"])
+        self.assertEqual(summary["passengers"],domain["monthObservation"]["passengers"])
+        self.assertGreater(summary["availableSeatMiles"],summary["passengerMiles"])
+        self.assertGreater(summary["averageStageMiles"],0)
+
+    def test_aircraft_intelligence_groups_reconcile_with_the_summary(self):
+        report=build_aircraft_intelligence("A21N")
+        summary=report["summary"]
+        for name in ("operators","routes"):
+            rows=report[name]["rows"]
+            self.assertGreater(report[name]["total"],0)
+            self.assertLessEqual(sum(item["observations"] for item in rows),summary["observations"])
+            self.assertLessEqual(sum(item["departuresPerformed"] for item in rows),summary["departuresPerformed"])
+            for item in rows:
+                self.assertEqual(round(item["share"],6),round(item["departuresPerformed"]/summary["departuresPerformed"],6))
+        self.assertEqual(report["operators"]["rows"][0]["key"],"B6")
+
+    def test_aircraft_intelligence_family_comparison_is_month_bound(self):
+        report=build_aircraft_intelligence("A21N")
+        family=report["family"]
+        self.assertEqual(family["total"],2)
+        self.assertEqual(family["observed"],2)
+        rows={item["key"]:item for item in family["rows"]}
+        self.assertEqual(set(rows),{"A20N","A21N"})
+        self.assertGreater(rows["A20N"]["observations"],0)
+        self.assertEqual(rows["A21N"]["observations"],report["summary"]["observations"])
+        self.assertEqual(round(sum(item["share"] for item in family["rows"]),6),1.0)
+        self.assertEqual(family["departuresPerformed"],sum(item["departuresPerformed"] for item in family["rows"]))
+        self.assertGreater(family["departuresPerformed"],report["summary"]["departuresPerformed"])
+
+    def test_aircraft_intelligence_reports_unknown_equipment_without_attribution(self):
+        report=build_aircraft_intelligence("A21N")
+        self.assertGreater(report["unknownEquipment"]["observations"],0)
+        self.assertNotIn("685",{item["key"] for item in report["operators"]["rows"]})
+        absent=build_aircraft_intelligence("A321")
+        self.assertEqual(absent["summary"]["observations"],0)
+        self.assertEqual(absent["operators"]["total"],0)
+        self.assertIsNone(absent["earliestMonth"])
+        self.assertEqual(absent["coveredMonths"],[])
+        self.assertGreaterEqual(absent["family"]["observed"],1)
+
+    def test_aircraft_intelligence_validates_input(self):
+        for code in ("","   ","A"*21):
+            with self.assertRaises(DomainError) as error:
+                build_aircraft_intelligence(code)
+            self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_aircraft_intelligence("A21N",month="2026-13")
+        self.assertEqual(error.exception.status,400)
+        with self.assertRaises(DomainError) as error:
+            build_aircraft_intelligence("A21N",month="1999-01")
+        self.assertEqual(error.exception.status,404)
 
     def test_observation_months_and_rows_keep_the_month(self):
         months=build_observations_months()

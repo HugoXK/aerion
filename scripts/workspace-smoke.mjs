@@ -31,7 +31,10 @@ try{
  await page.locator('#catalogue-results').getByRole('link').first().click();
  await page.getByRole('heading',{name:'A359 · A350-900'}).waitFor();
  await page.locator('#entity-detail .observed-block .metric').first().waitFor();
- assert.match(await page.locator('#entity-detail .observed-block').innerText(),/观测档案/);
+ assert.match(await page.locator('#entity-detail .observed-block').nth(1).innerText(),/观测档案/);
+ assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/机型情报/);
+ assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/可用座英里/);
+ assert.ok(await page.locator('#entity-detail .observed-block').first().locator('table').count()>=2);
  await page.goto('http://127.0.0.1:4198/#/detail/airport/JFK');
  await page.locator('#entity-detail .observed-block .metric').first().waitFor();
  assert.match(await page.locator('#entity-detail .observed-block').innerText(),/观测航段/);

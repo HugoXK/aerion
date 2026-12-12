@@ -340,6 +340,52 @@ async function loadDetailObserved(kind,code,root,epoch){
   root.replaceChildren(node('h3','观测档案 · BTS T-100'),node('p','观测数据不可用：'+error.message,'muted'));
  }
 }
+async function loadAircraftIntelligence(code,root,epoch){
+ root.append(node('h3','机型情报 · 观测与家族'),node('p','正在读取机型观测…','muted'));
+ try{
+  const data=await api('intelligence/aircraft?code='+encodeURIComponent(code));
+  if(epoch!==detailEpoch)return;
+  root.replaceChildren(node('h3','机型情报 · 观测与家族'));
+  const summary=data.summary;
+  if(!summary.observations){
+   root.append(node('p',data.month+' 没有该机型的匹配观测行。家族中仍有其他型号被观测到。','muted'));
+  }else{
+   const metrics=node('div',undefined,'metrics');
+   for(const [label,value] of [['可用座英里',compactNumber(summary.availableSeatMiles)],['旅客英里',compactNumber(summary.passengerMiles)],['平均航段',numberText(Math.round(summary.averageStageMiles))+' mi'],['运营人',numberText(data.operators.total)],['航线',numberText(data.routes.total)]]){
+    const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',value));metrics.append(d);
+   }
+   root.append(metrics);
+  }
+  const variant=data.taxonomy?.variant;
+  root.append(node('p',(variant?data.code+' · '+variant.name+' · '+variant.manufacturer+' 家族 '+variant.family:data.code)+' · '+data.month+' · 覆盖 '+data.coveredMonths.length+' / '+data.totalMonths+' 个观测月。可用座英里按报告座位 × 航段英里计算，是历史报告值。','muted'));
+  const tables=node('div',undefined,'two');
+  const operatorTable=node('table'),operatorCaption=node('caption','运营人 · 按执行班次排序');
+  const operatorHead=node('tr');for(const label of ['运营人','观测','执行班次','载运率','份额']){const th=node('th',label);th.scope='col';operatorHead.append(th)}
+  const operatorThead=node('thead');operatorThead.append(operatorHead);
+  const operatorBody=node('tbody');
+  for(const item of data.operators.rows.slice(0,6)){
+   const tr=node('tr');tr.append(node('td',item.label),node('td',numberText(item.observations)),node('td',numberText(item.departuresPerformed)),node('td',percent(item.loadFactor)),node('td',percent(item.share)));operatorBody.append(tr);
+  }
+  operatorTable.append(operatorCaption,operatorThead,operatorBody);
+  const familyTable=node('table'),familyCaption=node('caption','同家族型号 · 本月观测');
+  const familyHead=node('tr');for(const label of ['型号','观测','执行班次','载运率','份额']){const th=node('th',label);th.scope='col';familyHead.append(th)}
+  const familyThead=node('thead');familyThead.append(familyHead);
+  const familyBody=node('tbody');
+  for(const item of data.family.rows){
+   const tr=node('tr');tr.append(node('td',item.key),node('td',numberText(item.observations)),node('td',numberText(item.departuresPerformed)),node('td',percent(item.loadFactor)),node('td',percent(item.share)));familyBody.append(tr);
+  }
+  familyTable.append(familyCaption,familyThead,familyBody);
+  const operatorScroll=node('div',undefined,'table-scroll');operatorScroll.append(operatorTable);
+  const familyScroll=node('div',undefined,'table-scroll');familyScroll.append(familyTable);
+  tables.append(operatorScroll,familyScroll);
+  root.append(tables);
+  root.append(node('p','未映射的 BTS 机型行不归入任何型号；缺失月份只是数据集缺口。机型目录是维护中的图鉴，不是实时机队登记。','muted'));
+ }catch(error){
+  if(epoch!==detailEpoch)return;
+  root.replaceChildren(node('h3','机型情报 · 观测与家族'),node('p','机型情报暂不可用：'+error.message,'muted'));
+ }
+}
+const compactNumber=value=>value==null?'—':new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1}).format(value);
 let detailEpoch=0;
 function detail(kind,code){
  const epoch=++detailEpoch;
@@ -356,6 +402,9 @@ function detail(kind,code){
  const family=node('div',undefined,'tools');
  for(const [k,v] of Object.entries(types))if(v[0]===type[0]&&v[1]===type[1])family.append(link(v[2],'#/detail/aircraft/'+k));
  root.append(family,node('p','型号分类为人工维护目录；座位数、航程和实际执飞请核验运营方资料。','muted'));
+ const intel=node('section',undefined,'observed-block');
+ root.append(intel);
+ loadAircraftIntelligence(code,intel,epoch);
  }
  if(kind==='airline'){
  const stateRow=airlineCollection(state().flights).states.find(s=>s.code===code);

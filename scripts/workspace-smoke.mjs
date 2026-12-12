@@ -114,6 +114,19 @@ try{
  assert.ok(await page.locator('#coverage-table td[data-status=not_covered]').count()>=1);
  await page.waitForFunction(()=>document.getElementById('coverage-status').textContent.includes('数据集'));
  assert.match(await page.locator('#coverage-status').innerText(),/数据集/);
+ await page.locator('#domain-kind').selectOption('airline');
+ await page.locator('#domain-code').fill('UA');
+ await Promise.all([
+  page.waitForResponse(r=>r.url().includes('/api/domain?')&&r.url().includes('code=UA')),
+  page.locator('#domain-resolve').click(),
+ ]);
+ await page.waitForFunction(()=>document.getElementById('domain-status').textContent.includes('覆盖'));
+ assert.match(await page.locator('#domain-status').innerText(),/\d{4}-\d{2}/);
+ assert.match(await page.locator('#domain-status').innerText(),/unmapped|已匹配|候选/);
+ assert.equal(await page.locator('#domain-body tr').count(),20);
+ assert.match(await page.locator('#domain-caption').innerText(),/航线/);
+ assert.match(await page.locator('#domain-summary').innerText(),/载运率/);
+ assert.match(await page.locator('#domain-summary').innerText(),/历史报告值|不是当前班表/);
  await page.locator('#observation-table tbody tr').first().waitFor();
  assert.equal(await page.getByRole('heading',{name:'观测航班 · 国际航段'}).count(),1);
  const observationShape=await page.evaluate(()=>{const rows=[...document.querySelectorAll('#observation-table tbody tr')];return {rows:rows.length,cells:rows.reduce((count,row)=>count+row.cells.length,0)}});

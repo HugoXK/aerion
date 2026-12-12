@@ -158,6 +158,33 @@ function renderObservationCoverage(outcome){
  const gaps=missing.length?'缺失 '+missing.length+' 个月：'+missing.join('、')+'。':'覆盖全部 '+data.totalMonths+' 个月。';
  el.textContent='跨月覆盖：该组合出现在 '+data.totalMonths+' 个月中的 '+covered.length+' 个月（'+range+'）。'+gaps+'缺失月份表示数据集没有匹配行，不代表航线未运营。'+(data.passengerFilter?.enabled?'已按客运资格过滤。':'');
 }
+async function loadDomain(){
+ const status=$('domain-status'),summary=$('domain-summary'),table=$('domain-table'),body=$('domain-body'),caption=$('domain-caption');
+ const kind=$('domain-kind').value,code=$('domain-code').value.trim().toUpperCase();
+ if(!code){status.textContent='请输入代码。';return}
+ status.textContent='正在查询…';summary.replaceChildren();body.replaceChildren();table.hidden=true;
+ try{
+  const data=await api('domain?kind='+encodeURIComponent(kind)+'&code='+encodeURIComponent(code));
+  const o=data.monthObservation,identity=data.identity;
+  const identityText=identity?({resolved:'已匹配 '+identity.canonicalId,ambiguous:'身份存在多个候选',unmapped:'身份未匹配（unmapped）'}[identity.status]||identity.status):'身份未查询';
+  status.textContent=data.month+' · '+identityText+' · 覆盖 '+data.coveredMonths.length+' / '+data.totalMonths+' 个观测月';
+  const metrics=node('div',undefined,'metrics');
+  for(const [label,value] of [['观测航段',o?numberText(o.observations):'0'],['候选行',o?numberText(o.candidates):'0'],['执行班次',o?numberText(o.departuresPerformed):'0'],['座位',o?numberText(o.seats):'0'],['旅客',o?numberText(o.passengers):'0'],['载运率',o?percent(o.loadFactor):'—']]){
+   const d=node('div',undefined,'metric');d.append(node('span',label),node('strong',value));metrics.append(d);
+  }
+  summary.append(metrics);
+  const span=data.earliestMonth&&data.latestMonth?(data.earliestMonth===data.latestMonth?data.earliestMonth:data.earliestMonth+' 至 '+data.latestMonth):'无';
+  summary.append(node('p','覆盖月份 '+data.coveredMonths.length+' / '+data.totalMonths+'（'+span+'）。身份：'+identityText+'。观测值不是当前班表或可订状态。','muted'));
+  const byLabel=data.groups.by==='route'?'航线':data.groups.by==='carrier'?'承运人':'对端机场';
+  caption.textContent='按'+byLabel+'汇总 · 仅展示前 '+data.groups.rows.length+' 项（共 '+numberText(data.groups.total)+' 项）· 指标为历史报告值';
+  for(const group of data.groups.rows){
+   const tr=node('tr');
+   tr.append(node('td',group.label),node('td',numberText(group.observations)),node('td',numberText(group.departuresPerformed)),node('td',numberText(group.seats)),node('td',numberText(group.passengers)),node('td',percent(group.loadFactor)),node('td',percent(group.share)));
+   body.append(tr);
+  }
+  table.hidden=!data.groups.rows.length;
+ }catch(error){status.textContent='查询失败：'+error.message}
+}
 async function loadObservations(){
  const status=$('observation-status'),summary=$('observation-summary'),body=$('observation-body'),note=$('observation-note'),source=$('observation-source'),picker=$('observation-month');
  if(!status)return;
@@ -581,6 +608,8 @@ function init(){
  };
  $('identity-resolve').onclick=resolveIdentity;
  $('identity-code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();resolveIdentity()}};
+ $('domain-resolve').onclick=loadDomain;
+ $('domain-code').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();loadDomain()}};
  $('workspace-restore').onchange=async e=>{
    const file=e.target.files[0];if(!file)return;
    try{if(file.size>5*1024*1024)throw Error('备份超过 5 MB');const archive=JSON.parse(await file.text());

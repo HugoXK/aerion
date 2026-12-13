@@ -120,6 +120,37 @@ Operational notes:
 - In a multi-workspace node, `/passport.json` needs `?workspace=<id>` unless the
   node has exactly one active workspace.
 
+### Billing and model key (local)
+
+Billing is local accounting. There is no payment processor, no hosted plan and no
+network call; an optional owner-set budget caps only new research briefs.
+
+1. Open `#/billing` to read the month's research-brief and model-draft usage.
+2. Set a budget if you want one (`0–10000` new briefs per month); leave it empty
+   or choose **关闭上限** to restore the unlimited local default.
+3. Choose a month and **签发结算单** to write one immutable zero-charge
+   `aerion-statement-v1` document. **下载** exports the JSON; **对账** re-checks
+   the content hash, line quantities and totals.
+4. If the loopback model gateway requires a Bearer key, enter it under
+   **本地模型 key** and save. The key is written to `<db-stem>.model.key` beside
+   the workspace database with mode `0600`.
+
+Operational notes:
+
+- `<db-stem>.model.key` is outside SQLite and outside `GET /api/backup`. A
+  directory backup should include it only if you intend the restored node to
+  keep using the same gateway credential; otherwise restore the node without it
+  and rotate.
+- The key is returned only as a `sha256:` fingerprint. Rotation atomically
+  replaces the file; revocation deletes it, and deleting a workspace removes its
+  key file with its database. A gateway `401`/`403` falls back to the
+  deterministic compiler, so research still works.
+- Statements contain usage and a content hash, never flights, notes or the key.
+  The current month is `open`; an earlier month is `closed`. Reconciliation
+  reports later usage on an open statement without rewriting it.
+- The optional budget is not a plan and not a charge. The hosted Free / Pro /
+  Crew / Supporter catalogue is a read-only preview; no price or payment exists.
+
 ## Independent static production
 Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. The source repository is public; never publish a workspace backup or `.private.json` file. GitHub Pages can serve `dist/` from a public repository; a private repository would need a paid plan. No hosting deployment is claimed.
 

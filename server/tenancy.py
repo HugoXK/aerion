@@ -571,7 +571,7 @@ class Registry:
     def workspace_path(self, workspace_id):
         return self._workspace(workspace_id)["path"]
 
-    def delete_workspace(self, actor, workspace_id, confirm, export):
+    def delete_workspace(self, actor, workspace_id, confirm, export, cleanup=None):
         """Export, then delete one workspace. Never removes the last workspace."""
         with self.lock, self._tx():
             actor_member = self.db.execute(
@@ -607,6 +607,8 @@ class Registry:
                 target.unlink()
             except FileNotFoundError:
                 pass
+        if cleanup is not None:
+            cleanup(workspace["path"])
         return {"deleted": workspace_id, "export": str(path)}
 
     # ------------------------------------------------------------ audit + open

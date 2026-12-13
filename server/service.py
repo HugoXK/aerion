@@ -44,6 +44,7 @@ from mission import (
 from tenancy import Registry, TenancyError, SESSION_TTL, require as require_role
 from sync import SyncError, SyncStore
 from circle import CircleError, CircleStore
+from billing import BillingError, BillingStore
 from research_runtime import (
     ApprovalRequired,
     Deadline,
@@ -1891,6 +1892,9 @@ class Workspace:
         self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
         self.sync=SyncStore(self.db)
         self.circle=CircleStore(self.db, validate_snapshot=self._public_snapshot_body)
+        key_path = (None if self.path == ":memory:" else
+                    Path(self.path).with_name(Path(self.path).stem + ".model.key"))
+        self.billing=BillingStore(self.db, key_path=key_path)
         with self.lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
@@ -2210,6 +2214,45 @@ class Workspace:
     def circle_twins(self):
         with self.lock:
             return {"twins":self.circle.twins(self.state()["state"])}
+    # ------------------------------------------------------------- billing
+    def billing_status(self):
+        with self.lock:
+            return self.billing.status()
+    def billing_budget(self):
+        with self.lock:
+            return self.billing.budget_state()
+    def billing_set_budget(self,value):
+        with self.lock:
+            result=self.billing.set_budget(value)
+            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.budget.updated',?)",(now(),))
+            return result
+    def billing_issue_statement(self,month=None):
+        with self.lock:
+            result=self.billing.issue(month)
+            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.statement.issued',?)",(now(),))
+            return result
+    def billing_statements(self):
+        with self.lock:
+            return {"statements":self.billing.statements()}
+    def billing_statement(self,month):
+        with self.lock:
+            return self.billing.statement(month)
+    def billing_reconcile(self,month):
+        with self.lock:
+            return self.billing.reconcile(month)
+    def billing_key_status(self):
+        with self.lock:
+            return self.billing.key_status()
+    def billing_set_key(self,value):
+        with self.lock:
+            result=self.billing.set_model_key(value)
+            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.key.set',?)",(now(),))
+            return result
+    def billing_revoke_key(self):
+        with self.lock:
+            result=self.billing.revoke_model_key()
+            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.key.revoked',?)",(now(),))
+            return result
     def backup(self):
         with self.lock:
             research=self.list_research()
@@ -2466,7 +2509,7 @@ class Workspace:
             result["reason"] = status.get("reason") or ("disabled" if not status.get("configured") else "unavailable")
             return result
         try:
-            proposal = model.draft(body)
+            proposal = model.draft(body, key=self.billing.model_key())
         except LocalModelError as error:
             result["reason"] = error.code
             return result
@@ -2498,6 +2541,8 @@ class Workspace:
             result["reason"] = "unresolved_entity"
             result["ignored"] = ignored
             return result
+        with self.lock:
+            self.billing.record_model_draft(proposal.get("model"))
         return {"source": "model", "draft": self._draft_view(refined["mission"]),
                 "model": proposal.get("model"), "reason": None,
                 "ignored": ignored, "unknowns": proposal.get("unknowns") or []}
@@ -2520,6 +2565,7 @@ class Workspace:
         epoch=time.time() if now_epoch is None else float(now_epoch)
         rid=str(uuid.uuid4())
         with self.lock:
+            self.billing.assert_brief_allowed()
             self.db.execute("INSERT INTO research(id,title,status,request,created,updated,"
                             "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
                             "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
@@ -3151,6 +3197,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         with open(target,"x",encoding="utf-8") as out:json.dump(archive,out,ensure_ascii=False)
         os.chmod(target,0o600)
         return target
+    def cleanup_workspace(path):
+        key=Path(path).with_name(Path(path).stem+".model.key")
+        try:key.unlink()
+        except FileNotFoundError:pass
     stop=threading.Event()
     failure={"exit":1}
     def worker():
@@ -3338,7 +3388,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 same=principal["workspace"]["id"]==ident
                 if len(parts)==4 and parts[3]=="delete" and self.command=="POST":
                     body=self.read_body()
-                    result=registry.delete_workspace(principal,ident,body.get("confirm"),export_workspace)
+                    result=registry.delete_workspace(principal,ident,body.get("confirm"),export_workspace,cleanup_workspace)
                     return self.send(200,{"deleted":ident,"export":Path(result["export"]).name})
                 if not same:raise DomainError("Switch to that workspace first",403)
                 require_role(principal,"viewer")
@@ -3493,6 +3543,41 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     raise DomainError("Not found",404)
                 if path=="/api/circle/twins" and self.command=="GET":
                     return self.send(200,active.circle_twins())
+                if path=="/api/billing/status" and self.command=="GET":
+                    payload=active.billing_status()
+                    if registry is not None and principal["role"]!="owner":
+                        payload["key"]={"configured":None,"fingerprint":None,"updated":None,
+                                        "storage":"restricted"}
+                    return self.send(200,payload)
+                if path=="/api/billing/plans" and self.command=="GET":
+                    return self.send(200,{"plans":active.billing_status()["plans"],
+                                          "plan":"local","charged":False})
+                if path=="/api/billing/budget":
+                    if registry is not None and self.command=="POST":
+                        require_role(principal,"owner")
+                    if self.command=="GET":
+                        return self.send(200,active.billing_budget())
+                    return self.send(200,active.billing_set_budget(body.get("researchBriefsPerMonth")))
+                if path=="/api/billing/statements":
+                    if self.command=="GET":
+                        return self.send(200,active.billing_statements())
+                    if registry is not None:require_role(principal,"editor")
+                    return self.send(200,active.billing_issue_statement(body.get("month")))
+                if path.startswith("/api/billing/statements/"):
+                    parts=[part for part in path.strip("/").split("/") if part]
+                    if len(parts)==4 and self.command=="GET":
+                        return self.send(200,active.billing_statement(parts[3]))
+                    if len(parts)==5 and parts[4]=="reconcile" and self.command=="GET":
+                        return self.send(200,active.billing_reconcile(parts[3]))
+                    raise DomainError("Not found",404)
+                if path=="/api/billing/key":
+                    if registry is not None:require_role(principal,"owner")
+                    if self.command=="GET":
+                        return self.send(200,active.billing_key_status())
+                    return self.send(200,active.billing_set_key(body.get("key")))
+                if path=="/api/billing/key/revoke" and self.command=="POST":
+                    if registry is not None:require_role(principal,"owner")
+                    return self.send(200,active.billing_revoke_key())
                 if path=="/api/state":
                     return self.send(200,active.state() if self.command=="GET" else active.save(body.get("state"),body.get("revision")))
                 if path=="/api/restore" and self.command=="POST":
@@ -3632,6 +3717,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             except CircleError as e:
                 log("request.error", status=e.status, method=self.command)
                 self.send(e.status,{"error":str(e)})
+            except BillingError as e:
+                log("request.error", status=e.status, method=self.command, code=e.code)
+                self.send(e.status,{"error":str(e),"code":e.code})
             except Exception:
                 log("request.error", status=500, method=self.command)
                 self.send(500,{"error":"Workspace operation failed"})

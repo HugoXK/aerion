@@ -204,7 +204,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-44 | `feat/identity-tenancy` | Local workspaces, sessions, roles, invites, audit, export-then-delete | Merged (#41) |
 | PR-45 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Merged (#42) |
 | PR-46 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Merged (#43) |
-| PR-47 | `feat/billing` | Plans, quotas, invoices, BYO model key | Planned |
+| PR-47 | `feat/billing` | Local usage, optional budget, zero-charge statements, loopback model key | In review |
 
 PR-43 was inserted as the first reviewable slice of the H2 sharing work. It
 does not claim the hosted social surface; it makes the existing local ledger
@@ -321,8 +321,19 @@ the first upload passed its bytes through a UTF-8 string.
 
 ### PR-47 · `feat/billing`
 
-- **Changes:** plans, quotas, invoices and a bring-your-own model key.
-- **Evidence:** quota enforcement, invoice reconciliation and a key-rotation drill.
+- **Changes:** local usage accounting, a read-only hosted plan catalogue,
+  an optional owner-set budget on new research briefs, immutable zero-charge
+  monthly statements with reconciliation, and a bring-your-own loopback model
+  key stored in a `0600` file.
+- **Evidence:** budget enforcement, statement reconciliation and a key-rotation
+  drill; `server/test_billing.py` (19), keyed/401 local-model tests,
+  `npm run test:billing` against a real service and Chromium, viewer route
+  restrictions in `npm run test:tenancy`.
 - **Review focus:** no paid model or flight API is required for the local core;
-  billing never gates the local ledger.
-- **Rollback:** disable billing; the local product is unaffected.
+  billing never gates the local ledger; amounts stay null and no price is
+  invented; the key never enters SQLite, backups, logs or API responses.
+- **Deliberately local:** no payment processor, currency, tax invoice, plan
+  purchase, hosted enforcement or egress. The budget caps only new briefs and
+  is off by default.
+- **Rollback:** revert the merge commit; the billing tables and `<db-stem>.model.key` are
+  unused, and the default single-user ledger and research flow are unchanged.

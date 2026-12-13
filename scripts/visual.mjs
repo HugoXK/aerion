@@ -18,6 +18,7 @@ const PAGES = [
   ['knowledge', '#/knowledge'],
   ['research', '#/research'],
   ['circle', '#/circle'],
+  ['billing', '#/billing'],
   ['settings', '#/settings'],
   ['gallery', 'gallery.html']
 ];
@@ -108,6 +109,7 @@ async function snapshot(page, name) {
     knowledge: '#knowledge',
     research: '#research-form',
     circle: '#circle-passport',
+    billing: '#billing-overview',
     settings: '#data-center',
     gallery: '#gallery-count'
   };

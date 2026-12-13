@@ -239,7 +239,7 @@ class LocalModel:
             "reason": self.config_error,
         }
 
-    def _request(self, brief):
+    def _request(self, brief, key=None):
         payload = {
             "model": self.model_name,
             "messages": [
@@ -251,9 +251,11 @@ class LocalModel:
             "stream": False,
         }
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        headers = {"Content-Type": "application/json", "Accept": "application/json"}
+        if key:
+            headers["Authorization"] = "Bearer " + key
         request = urllib.request.Request(
-            self.endpoint, data=body, method="POST",
-            headers={"Content-Type": "application/json", "Accept": "application/json"})
+            self.endpoint, data=body, method="POST", headers=headers)
         try:
             with self.opener.open(request, timeout=self.timeout) as response:
                 if response.status != 200:
@@ -265,6 +267,9 @@ class LocalModel:
         except LocalModelError:
             raise
         except urllib.error.HTTPError as error:
+            if error.code in (401, 403):
+                raise LocalModelError("unauthorized",
+                                      "The local model rejected the configured key")
             raise LocalModelError("http", "The local model returned HTTP %s" % error.code)
         except (socket.timeout, TimeoutError):
             raise LocalModelError("timeout", "The local model timed out", retryable=True)
@@ -300,11 +305,11 @@ class LocalModel:
             raise LocalModelError("invalid_response", "The model content is not JSON")
         return normalize_draft(draft)
 
-    def draft(self, brief):
+    def draft(self, brief, key=None):
         if not self.enabled:
             raise LocalModelError("disabled",
                                   self.config_error or "No local model endpoint is configured")
-        draft = self._request(brief)
+        draft = self._request(brief, key=key)
         return {"fields": draft,
                 "unknowns": draft.get("unknowns", []),
                 "model": self.model_name,

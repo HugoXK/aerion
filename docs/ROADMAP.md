@@ -36,6 +36,7 @@ device in under ten minutes.
 | Tenancy | Postgres + RLS, `workspace_id` everywhere, isolation tests | Negative cross-tenant test in CI |
 | Local identity (done) | Workspace databases, opaque sessions, one-time invites, roles, audit, export-then-delete | `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
 | Local sync (done) | Bundles, field-level LWW, tombstones, conflict restore, read-only pairing tokens | `server/test_sync.py`, `scripts/sync-smoke.mjs` |
+| Local usage (done) | Monthly research/model usage, optional new-brief budget, zero-charge statements with reconciliation, loopback model key rotation | `server/test_billing.py`, `scripts/billing-smoke.mjs` |
 | Sync | Hosted replication, vector ordering, PWA background sync, encrypted transport | Two-device replay test with forced conflicts |
 | Onboarding | CSV/Flighty import, 60-second first run, sample archive | Activation funnel measured, not asserted |
 | Client | Installable PWA, offline queue, mobile layout | Lighthouse + offline browser test |
@@ -43,6 +44,12 @@ device in under ten minutes.
 
 **Explicitly not in H1:** live flight data, booking, direct messages, public
 leaderboards.
+
+**Local slice shipped (PR-47).** Usage accounting, an optional owner-set budget
+and zero-charge monthly statements are verifiable on one machine, with an
+optional loopback model key stored in a `0600` file. Still open in H1: hosted
+accounts, payment, plan enforcement, invoices with tax/currency, PWA and the
+hosted deployment itself.
 
 ### H2 · Make it social (planned)
 

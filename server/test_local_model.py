@@ -14,6 +14,7 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         length = int(self.headers.get("Content-Length", "0"))
         raw = self.rfile.read(length)
+        self.server.headers.append(dict(self.headers))
         try:
             self.server.requests.append(json.loads(raw.decode("utf-8")))
         except ValueError:
@@ -49,6 +50,7 @@ class FakeEndpoint:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
         self.server.config = config
         self.server.requests = []
+        self.server.headers = []
         self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
 
     def __enter__(self):
@@ -214,6 +216,21 @@ class DraftContractTests(unittest.TestCase):
             with self.assertRaises(LocalModelError) as error:
                 model.draft({"title": "Target", "origins": ["JFK"]})
             self.assertEqual(error.exception.code, "too_large")
+
+
+    def test_model_key_is_sent_as_bearer_and_a_rejection_is_typed(self):
+        draft = {"category": "route", "origins": ["JFK"], "maxKm": 1000,
+                 "text": "Keyed draft", "unknowns": [], "confidence": 0.5}
+        with FakeEndpoint(draft=draft) as endpoint:
+            model = LocalModel(endpoint.url)
+            model.draft({"title": "Keyed", "origins": ["JFK"]}, key="local-key-0123456789")
+            self.assertEqual(endpoint.server.headers[-1].get("Authorization"),
+                             "Bearer local-key-0123456789")
+        with FakeEndpoint(status=401) as endpoint:
+            model = LocalModel(endpoint.url)
+            with self.assertRaises(LocalModelError) as error:
+                model.draft({"title": "Keyed", "origins": ["JFK"]}, key="wrong-key-0123456789")
+            self.assertEqual(error.exception.code, "unauthorized")
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@
 - Aerion 默认是**单用户、仅回环地址**的本地服务：监听 `127.0.0.1`，`/api/session` 发放一个进程级 Bearer token，所有 `/api/*` 请求校验该 token。
 - 可选启用**本机身份层**（`--tenancy` 或 `AERION_TENANCY=1`）。此时控制库保存工作区、成员、会话、邀请与审计；每个工作区是独立 SQLite 文件。浏览器用 HttpOnly `SameSite=Strict` cookie，CLI/脚本可用 Bearer token。
 - 本机身份层是**共享同一操作系统账号时的协作/工作流边界**，不是对抗操作系统用户的沙箱。能读取仓库目录的人可以直接打开 SQLite 文件；这不是本层试图防御的威胁。托管版 OIDC、passkey、Postgres + RLS 仍未实现。
-- 外部输入包括：飞行档案 JSON、CSV 导入、**同步包 JSON**、**圈子护照/关注/共享包 JSON**、研究简报、证据 URL/摘要、公开主页快照、观测查询参数、可选的本地模型端点配置与其返回的 JSON，以及身份层的姓名/邮箱/工作区名/邀请令牌。
+- 外部输入包括：飞行档案 JSON、CSV 导入、**同步包 JSON**、**圈子护照/关注/共享包 JSON**、研究简报、证据 URL/摘要、公开主页快照、观测查询参数、可选的本地模型端点配置/访问 key 与其返回的 JSON，以及身份层的姓名/邮箱/工作区名/邀请令牌。
 - 不在范围内：公网托管、浏览器扩展、第三方嵌入、对恶意本机管理员的数据保密。
 
 ## 资产
@@ -25,6 +25,7 @@
 | 圈子护照与共享包 | SQLite `circle_*` 表、`/passport.json`、用户导出的 JSON | 主动公开的聚合、用户名、头像与逐段勾选的航段；不包含私人字段 |
 | 圈子关注/屏蔽/举报 | SQLite `circle_follows`/`circle_blocks`/`circle_reports` | 社交关系、被屏蔽对象与本机审核记录 |
 | 圈子签名 | 文档内 SHA-256 内容哈希 | 只证明完整性/撤销，不证明真实身份 |
+| 本地模型访问 key | `<db-parent>/<db-stem>.model.key`（`0600`） | 可代表本机向回环模型网关鉴权；不进入 SQLite、备份、日志或 API 响应 |
 | 身份控制库 | `<db>.control.db` | 成员邮箱、角色、会话与审计元数据泄露 |
 | 工作区导出 | `<db-parent>/exports/*.private.json`（`0600`） | 与完整备份同级的私密数据 |
 | 依赖与构建产物 | `node_modules`、`dist` | 供应链与静态资源篡改 |
@@ -38,8 +39,9 @@
 5. **同步包/配对令牌 → 工作区**：合并只接受 `aerion-sync-v1`、校验 epoch、操作 id、设备 id、字段名与字段值上限；配对令牌只能读取 `GET /api/sync/changes`，不能读写档案。
 6. **圈子文档 → 工作区**：护照、关注和共享包分别只接受 `aerion-passport-v3`、`aerion-follow-v1`、`aerion-logbook-v1`；校验固定格式、签名、允许列表、尺寸/数量上限、收件人与撤销状态。共享包导入只写 `circle_*`，永不修改 `state`。
 7. **公网/局域网 → `/passport.json`**：只返回用户已发布且未撤销的护照文档；未发布返回 `404`；多工作区节点必须显式指定 `?workspace=`。该端点是主动公开面，不能返回档案、备注或成员信息。
-8. **本地模型端点 → 服务**：只在显式配置时启用，仅允许回环 HTTP；请求不带飞行档案，返回的草案必须通过严格 JSON allow-list 与 Mission DSL 校验。
-9. **模型/Agent 输出 → UI**：研究结果只接受 `AgentResult` v1；UI 只用文本节点渲染，不解析 prose。模型只能填充任务草案字段，不能写入证据或叙述。
+8. **服务 → 回环模型网关**：只允许 `http` + `127.0.0.1`/`::1`，禁用代理与重定向；访问 key 只从数据库旁的 `0600` 文件读取，作为 Bearer 头发送，绝不回显、写库、写日志或进入备份。轮换后旧 key 立即不再使用。
+9. **本地模型端点 → 服务**：只在显式配置时启用，仅允许回环 HTTP；请求不带飞行档案，返回的草案必须通过严格 JSON allow-list 与 Mission DSL 校验。
+10. **模型/Agent 输出 → UI**：研究结果只接受 `AgentResult` v1；UI 只用文本节点渲染，不解析 prose。模型只能填充任务草案字段，不能写入证据或叙述。
 
 ## 威胁与缓解
 
@@ -83,6 +85,9 @@
 | 模型输出越权添加证据、声明或工具 | 只接受固定键集合的 JSON；额外键、非法代码、超长响应与未知实体全部拒绝；草案必须通过 `compile_mission`；任何失败回退确定性编译器 | `server/test_local_model.py`、`bench/plan_eval.py` |
 | 模型改写用户已设定的范围 | 显式 origin/distance/aircraft/airline/cabin 优先，模型值只记录为 ignored；草案不创建研究、不调用工具、不发布 | `server/test_local_model.py` 的显式范围测试、`bench/plan_eval.py` 的 scopePreservation |
 | 模型不可用导致研究不可用 | 适配器默认关闭；未配置时控件隐藏且确定性流程不变；超时/HTTP/非法响应只回退草案，不阻塞研究执行 | `server/test_local_model.py` 的 disabled/fallback 测试、`scripts/workspace-smoke.mjs` |
+| 本地模型 key 泄露或轮换后旧 key 仍可用 | key 只存于工作区旁 `0600` 文件，API 只返回指纹；发送仅限回环 Bearer 头；轮换原子替换文件，撤销删除文件；401/403 回退确定性草案 | `server/test_billing.py` 的权限、轮换、撤销与无回显测试、`server/test_local_model.py` 的 Bearer/401 测试 |
+| 结算单被改写或把用量伪装成收费 | 每月只签发一次，正文含 SHA-256 内容哈希、用量快照与固定行项目；`charge` 必须为 `none` 且金额为空；对账同时校验哈希、数量与总额，篡改即失败 | `server/test_billing.py` 的不可变、篡改与对账测试、`scripts/billing-smoke.mjs` |
+| 预算把本机档案锁死 | 默认关闭；只拦截“新建研究任务”，已有研究、周期运行、档案、地图与护照不受影响；owner 才能修改 | `server/test_billing.py` 的 0/上限/关闭测试、`scripts/tenancy-smoke.mjs` |
 | 研究运行时越权调用工具 | `server/research_runtime.py` 使用 allow-list；未注册工具直接拒绝；`write`/`external` 工具必须存在已批准的 `research_approvals` 记录，否则 fail closed | `server/test_scheduler.py` 的未知工具、写入/外部工具审批与预算测试 |
 | 旧运行覆盖新结果（僵尸 worker） | 每次运行递增 `fence`，结果、检查点与重试写入同时校验 `fence`、`run_id` 与 `status='running'`；迟到写入记为 `discarded` | `server/test_scheduler.py` 的 fence、取消与过期租约测试 |
 | 重试风暴或无限执行 | 每份简报有 `maxAttempts`（1–5）与工具调用预算；退避固定为 5/20/80/300 秒；超时为类型化失败 | `server/test_scheduler.py` 的超时与有界重试测试 |

@@ -203,7 +203,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-43 | `feat/annual-review` | Annual review, share cards, chart-table shell and page grammar | Merged (#40) |
 | PR-44 | `feat/identity-tenancy` | Local workspaces, sessions, roles, invites, audit, export-then-delete | Merged (#41) |
 | PR-45 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Merged (#42) |
-| PR-46 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | In review |
+| PR-46 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Merged (#43) |
 | PR-47 | `feat/billing` | Plans, quotas, invoices, BYO model key | Planned |
 
 PR-43 was inserted as the first reviewable slice of the H2 sharing work. It
@@ -315,6 +315,7 @@ the first upload passed its bytes through a UTF-8 string.
 - **Deliberately local:** no server account, discovery, background replication,
   follower ranking, DM or push. The passport signature is a content hash, not
   proof of human identity; the trust boundary is the out-of-band exchange.
+- **Status:** merged as #43.
 - **Rollback:** revert the merge commit; the Circle tables and files are unused
   and the default single-user ledger is unchanged.
 

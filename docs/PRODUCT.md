@@ -112,15 +112,25 @@ Planned tiers, deliberately simple:
 No advertising, no data resale, no paywalled export. The local node remains a
 complete product; the cloud sells convenience, sync and social reach.
 
-The local slice of billing (PR-47) is accounting, not payment. `#/billing`
-reports the month's new research briefs and successful local-model drafts,
-offers an optional owner-set budget on new briefs (off by default), and issues
-one immutable zero-charge `aerion-statement-v1` per month with a content hash
-and a reconciliation check. The plan catalogue above is a read-only preview:
-no price is invented, no hosted plan can be bought or switched, and no billing
-state gates the ledger. An owner may also store a loopback model key in a
-`0600` file beside the database; it is never returned by the API and never
-enters a backup.
+Cloud billing is tenant-scoped accounting with provider-neutral subscriptions,
+not a payment integration. A cloud workspace starts on **Free**, whose natural
+month allows 10 new research briefs; the quota is checked before a brief is
+inserted and fails with `409 plan_quota_exhausted`. Pro, Crew and Supporter are
+listed with their entitlements but cannot be activated while no payment provider
+is connected (`409 payment_provider_unavailable`), and no price is invented.
+An owner may add a narrower self-cap, which only tightens the plan quota.
+
+`#/billing` shows the subscription period, seats, plan allowance, actual usage
+and monthly invoices. An invoice is issued once per month, records the plan
+snapshot, usage quantities and a SHA-256 content hash, and carries
+`charge: none`, a null amount, `pricing: unpublished` and
+`collection: not_collected`. Reconciliation verifies the hash, quantities and
+totals, and reports later usage on an open invoice without rewriting it. A
+self-hosted node uses the `self_hosted` plan: free, unlimited and not a cloud
+tenant. The provider adapter is an interface only; no checkout, webhook, tax,
+currency or automatic collection exists yet. An owner may also store a loopback
+model key in a `0600` file beside the workspace database; it is never returned by
+the API and never enters a backup.
 
 ## 7. Multi-tenant model
 

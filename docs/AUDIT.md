@@ -29,7 +29,7 @@ a stated gap; `Planned` means it is specified but absent.
 | Optional loopback Mission DSL draft, disabled by default | `server/local_model.py`; `server/test_local_model.py` |
 | Local identity: control DB, per-workspace SQLite, opaque sessions, invites, roles, audit | `server/tenancy.py`, `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
 | Circle: signed passport v3, two-sided follows, allow-listed shares, twins, moderation queue | `server/circle.py`, `server/test_circle.py`, `scripts/circle-smoke.mjs` |
-| Tests: 196 JS, 211 Python | `npm test`, `npm run test:service` |
+| Tests: 196 JS, 215 Python | `npm test`, `npm run test:service` |
 | Quality gates: a11y, visual, browser, workspace, tenancy, sync, circle, billing, perf, secrets | `scripts/a11y.mjs`, `scripts/visual.mjs`, `scripts/smoke.mjs`, `scripts/workspace-smoke.mjs`, `scripts/tenancy-smoke.mjs`, `scripts/sync-smoke.mjs`, `scripts/circle-smoke.mjs`, `scripts/billing-smoke.mjs`, `scripts/perf.mjs`, `scripts/secrets.mjs` |
 | Brand assets generated and checked | `scripts/brand.mjs`; `npm run brand:check` |
 
@@ -59,7 +59,7 @@ a stated gap; `Planned` means it is specified but absent.
 | Hosted accounts, OIDC, passkeys, Postgres + RLS | Planned | [`ARCHITECTURE.md`](ARCHITECTURE.md) §2 |
 | Multi-device sync | Done (local JSON bundles) | `server/sync.py`; field-level LWW, tombstones, conflict restore; `npm run test:sync` |
 | Passports, follows, shared logbooks, twins, reports, moderation | Done (local JSON exchange) | `server/circle.py`; no ledger access, opt-in both sides; `npm run test:circle`; hosted discovery and transparency report remain planned |
-| Local usage, budget, statements and model key | Done (local accounting) | `server/billing.py`; zero-charge statements, optional new-brief cap, `0600` key; `npm run test:billing`; hosted payment and plan enforcement remain planned |
+| Cloud subscriptions, quotas, invoices and model key | Done (provider-neutral) | `server/billing.py`; free-plan quota enforcement, owner self-cap, unpriced invoices, `0600` key; `npm run test:billing`; payment provider, checkout and tax remain planned |
 | Live schedules, fares, booking | Not a goal | Requires licensed data; explicitly out of scope |
 | Interface localisation | Partial | zh-CN copy only; locale-safe formatting is done |
 | Broader open-data coverage | Partial | U.S.-touching T-100 only; coverage matrix states it |
@@ -97,10 +97,11 @@ These must not regress. Each has a check.
   not that a handle belongs to a person; trust comes from the out-of-band
   exchange. There is no discovery service, follower ranking, DM, push
   notification or transparency report.
-- Billing is local usage accounting, not payment. Statements carry no price,
-  currency or amount; the optional budget caps only new research briefs; the
-  loopback model key is a `0600` file that never enters SQLite, backups, logs or
-  API responses.
+- Billing is cloud tenant accounting, not payment. A cloud workspace starts on
+  Free with a 10-brief monthly quota; paid plans are refused while the provider
+  adapter is disconnected; invoices carry no price, currency or amount; the
+  optional self-cap only tightens the plan quota; the loopback model key is a
+  `0600` file that never enters SQLite, backups, logs or API responses.
 
 ## 6. Next audit
 

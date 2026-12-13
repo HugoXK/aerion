@@ -116,16 +116,20 @@ try {
   response = await call('/api/state', {token: viewer, body: {revision: 1, state: clubState.state}});
   assert.equal(response.status, 403, 'viewers cannot write');
   assert.match(response.data.error, /viewer/);
-  assert.equal((await call('/api/billing/status', {token: viewer})).status, 200, 'viewers can read usage');
+  const viewerBilling = await call('/api/billing/status', {token: viewer});
+  assert.equal(viewerBilling.status, 200, 'viewers can read the tenant subscription');
+  assert.equal(viewerBilling.data.plan, 'free', 'a tenancy workspace is a cloud free tenant');
+  assert.equal((await call('/api/billing/subscription', {token: viewer,
+    body: {plan: 'free'}})).status, 403, 'only owners can change the tenant plan');
   assert.equal((await call('/api/billing/budget', {token: viewer, body: {researchBriefsPerMonth: 1}})).status, 403,
-    'only owners can set the research budget');
+    'only owners can set the research self-cap');
   assert.equal((await call('/api/billing/key', {token: viewer})).status, 403,
     'only owners can read the model-key status');
   assert.equal((await call('/api/billing/key', {token: viewer, body: {key: 'viewer-key-0123456789'}})).status, 403,
     'only owners can rotate the model key');
   const billingMonth = new Date().toISOString().slice(0, 7);
-  assert.equal((await call('/api/billing/statements', {token: viewer, body: {month: billingMonth}})).status, 403,
-    'viewers cannot issue statements');
+  assert.equal((await call('/api/billing/invoices', {token: viewer, body: {month: billingMonth}})).status, 403,
+    'viewers cannot issue invoices');
 
   const viewerWorkspaces = (await call('/api/workspaces', {token: viewer})).data.workspaces;
   assert.deepEqual(viewerWorkspaces.map(row => row.id), [club.id], 'a viewer only sees workspaces they belong to');
@@ -145,10 +149,18 @@ try {
   response = await call('/api/session/accept', {body: {token: response.data.token}});
   assert.equal(response.data.role, 'editor');
   const editorSession = response.data.token;
-  assert.equal((await call('/api/billing/statements', {token: editorSession,
-    body: {month: billingMonth}})).status, 200, 'editors can issue a local statement');
+  assert.equal((await call('/api/billing/invoices', {token: editorSession,
+    body: {month: billingMonth}})).status, 200, 'editors can issue a tenant invoice');
   assert.equal((await call('/api/billing/budget', {token: editorSession,
-    body: {researchBriefsPerMonth: 3}})).status, 403, 'editors cannot change the owner budget');
+    body: {researchBriefsPerMonth: 3}})).status, 403, 'editors cannot change the owner self-cap');
+  assert.equal((await call('/api/billing/subscription', {token: editorSession,
+    body: {plan: 'free'}})).status, 403, 'editors cannot change the tenant plan');
+  const ownerUpgrade = await call('/api/billing/subscription', {token: clubAdmin,
+    body: {plan: 'pro'}});
+  assert.equal(ownerUpgrade.status, 409, 'owners reach the provider gate, not a role error');
+  assert.equal(ownerUpgrade.data.code, 'payment_provider_unavailable');
+  assert.equal((await call('/api/billing/subscription', {token: clubAdmin,
+    body: {plan: 'free'}})).status, 200, 'an owner can stay on or downgrade to Free');
   response = await call(`/api/workspaces/${club.id}/members/${ownerMember.id}`, {token: clubAdmin, body: {action: 'role', role: 'viewer'}});
   assert.equal(response.status, 409, 'the last owner cannot be demoted');
 
@@ -233,10 +245,11 @@ try {
   assert.equal(await viewerPage.locator('#workspace-create').isVisible(), false);
   assert.match(await viewerPage.locator('#workspace-delete-note').innerText(), /只有所有者/);
   await viewerPage.goto(base + '/#/billing');
-  await viewerPage.locator('#billing-badge').getByText('本机 · 不收费').waitFor();
+  await viewerPage.locator('#billing-badge').getByText('云端 · Free').waitFor();
   await viewerPage.locator('#billing-metrics').getByText('本月新研究').waitFor();
   assert.equal(await viewerPage.locator('#billing-budget-form').isVisible(), false);
   assert.equal(await viewerPage.locator('#billing-statement-form').isVisible(), false);
+  assert.equal(await viewerPage.locator('.billing-plan-action').first().isVisible(), false);
   assert.equal(await viewerPage.locator('#billing-key').isVisible(), false);
   if (process.env.PREVIEW_TENANCY_VIEWER) await viewerPage.screenshot({path: process.env.PREVIEW_TENANCY_VIEWER, fullPage: true});
 

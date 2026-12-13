@@ -9,7 +9,7 @@ import {chromium} from 'playwright';
 const PORT = Number(process.env.BILLING_PORT || 4314);
 const root = new URL('..', import.meta.url).pathname;
 const temp = await mkdtemp(join(tmpdir(), 'aerion-billing-'));
-const server = spawn('python3', ['server/service.py', '--port', String(PORT),
+const server = spawn('python3', ['server/service.py', '--cloud', '--port', String(PORT),
   '--db', join(temp, 'workspace.db')], {cwd: root, stdio: 'ignore'});
 const base = 'http://127.0.0.1:' + PORT;
 
@@ -46,19 +46,31 @@ try {
   await ready();
   const token = (await call('/api/session')).data.token;
 
-  // 1. Local is free, uncharged and unlimited by default.
+  // 1. A cloud workspace starts on the free tenant plan; nothing is charged.
   const status = (await call('/api/billing/status', {token})).data;
-  assert.equal(status.plan, 'local');
+  assert.equal(status.deployment, 'cloud');
+  assert.equal(status.plan, 'free');
+  assert.equal(status.subscription.plan, 'free');
+  assert.equal(status.subscription.status, 'active');
+  assert.equal(status.provider.status, 'not_connected');
   assert.equal(status.charged, false);
-  assert.equal(status.usage.budget, null);
+  assert.equal(status.usage.planLimit, 10);
   const plans = Object.fromEntries(status.plans.map(plan => [plan.id, plan]));
-  assert.equal(plans.local.available, true);
-  assert.equal(plans.local.researchBriefsPerMonth, null);
-  assert.equal(plans.free.available, false);
+  assert.deepEqual(Object.keys(plans), ['free', 'pro', 'crew', 'supporter']);
+  assert.equal(plans.free.current, true);
+  assert.equal(plans.free.available, true);
   assert.equal(plans.free.researchBriefsPerMonth, 10);
+  assert.equal(plans.pro.available, false);
+  assert.equal(plans.pro.unavailableReason, 'payment_provider_unavailable');
   assert.ok(Object.values(plans).every(plan => plan.price.amount === null));
 
-  // 2. A voluntary budget blocks only new briefs, with a typed error.
+  // 2. A paid plan is refused without a provider; free stays the current plan.
+  const upgrade = await call('/api/billing/subscription', {token, body: {plan: 'pro'}});
+  assert.equal(upgrade.status, 409, JSON.stringify(upgrade.data));
+  assert.equal(upgrade.data.code, 'payment_provider_unavailable');
+  assert.equal((await call('/api/billing/subscription', {token})).data.plan, 'free');
+
+  // 3. An optional self-cap narrows the plan quota; both errors are typed.
   assert.equal((await call('/api/billing/budget', {token,
     body: {researchBriefsPerMonth: 2}})).data.budget, 2);
   assert.equal((await call('/api/research', {token, body: brief('Budget one')})).status, 200);
@@ -67,20 +79,33 @@ try {
   assert.equal(blocked.status, 409, JSON.stringify(blocked.data));
   assert.equal(blocked.data.code, 'research_budget_exhausted');
 
-  // 3. The statement is zero-charge, hash-checked and reconciled.
+  await call('/api/billing/budget', {token, body: {researchBriefsPerMonth: null}});
+  for (let index = 3; index <= 10; index++) {
+    assert.equal((await call('/api/research', {token, body: brief('Quota ' + index)})).status, 200);
+  }
+  const exhausted = await call('/api/research', {token, body: brief('Quota 11')});
+  assert.equal(exhausted.status, 409, JSON.stringify(exhausted.data));
+  assert.equal(exhausted.data.code, 'plan_quota_exhausted');
+  await call('/api/billing/budget', {token, body: {researchBriefsPerMonth: 10}});
+
+  // 4. The invoice is plan-aware, unpriced, hash-checked and reconciled.
   const month = new Date().toISOString().slice(0, 7);
-  const issued = (await call('/api/billing/statements', {token, body: {month}})).data;
-  assert.equal(issued.format, 'aerion-statement-v1');
+  const issued = (await call('/api/billing/invoices', {token, body: {month}})).data;
+  assert.equal(issued.format, 'aerion-invoice-v1');
+  assert.equal(issued.plan, 'free');
+  assert.equal(issued.subscription.plan, 'free');
   assert.equal(issued.charge, 'none');
   assert.equal(issued.amountMinor, null);
-  assert.equal(issued.usage.researchBriefs, 2);
+  assert.equal(issued.pricing, 'unpublished');
+  assert.equal(issued.collection, 'not_collected');
+  assert.equal(issued.usage.researchBriefs, 10);
   assert.equal(issued.contentHash.length, 64);
-  const reconciled = (await call('/api/billing/statements/' + month + '/reconcile', {token})).data;
+  const reconciled = (await call('/api/billing/invoices/' + month + '/reconcile', {token})).data;
   assert.equal(reconciled.ok, true, JSON.stringify(reconciled));
-  assert.ok(!JSON.stringify(issued).includes('Budget one'));
+  assert.ok(!JSON.stringify(issued).includes('Quota 1'));
   assert.ok(!JSON.stringify(issued).includes('notes'));
 
-  // 4. The key is stored without ever being returned; rotation changes it.
+  // 5. The key is stored without ever being returned; rotation changes it.
   const first = (await call('/api/billing/key', {token,
     body: {key: 'billing-smoke-key-0001'}})).data;
   assert.equal(first.configured, true);
@@ -90,7 +115,7 @@ try {
     body: {key: 'billing-smoke-key-0002'}})).data;
   assert.notEqual(first.fingerprint, second.fingerprint);
 
-  // 5. Browser readout, statement download, reconciliation and key management.
+  // 6. Browser readout, invoice download, reconciliation and key management.
   await mkdir(join(root, '.tmp/billing'), {recursive: true});
   browser = await chromium.launch({headless: true,
     ...(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {})});
@@ -99,10 +124,11 @@ try {
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
   await page.goto(base + '/#/billing');
-  await page.locator('#billing-badge').getByText('本机 · 不收费').waitFor();
-  await page.locator('#billing-status').getByText(/Local 计划/).waitFor();
+  await page.locator('#billing-badge').getByText('云端 · Free').waitFor();
+  await page.locator('#billing-status').getByText(/Free/).waitFor();
+  await page.locator('#billing-status').getByText(/支付未接入/).waitFor();
   await page.locator('#billing-metrics').getByText('本月新研究').waitFor();
-  await page.locator('#billing-plan-list').getByText('Local', {exact: true}).waitFor();
+  await page.locator('#billing-plan-list').getByText('Free', {exact: true}).waitFor();
   await page.locator('#billing-plan-list').getByText('每月 10 个新研究任务', {exact: true}).first().waitFor();
   await page.locator('#billing-budget-badge').getByText('已达上限').waitFor();
   assert.ok(!(await page.locator('body').innerText()).includes('billing-smoke-key-0002'));
@@ -111,13 +137,15 @@ try {
     page.waitForEvent('download'),
     page.locator('#billing-statements-body').getByRole('button', {name: '下载'}).click(),
   ]);
-  const statement = JSON.parse(await readFile(await download.path(), 'utf8'));
-  assert.equal(statement.charge, 'none');
-  assert.equal(statement.usage.researchBriefs, 2);
+  const invoice = JSON.parse(await readFile(await download.path(), 'utf8'));
+  assert.equal(invoice.charge, 'none');
+  assert.equal(invoice.plan, 'free');
+  assert.equal(invoice.usage.researchBriefs, 10);
 
   await page.locator('#billing-statements-body').getByRole('button', {name: '对账'}).click();
   await page.locator('#billing-statement-detail').getByText('对账通过').waitFor();
   await page.locator('#billing-statement-detail').getByText('charge = none').waitFor();
+  await page.locator('#billing-statement-detail').getByText(/未接入支付/).waitFor();
 
   await page.locator('#billing-key-value').fill('billing-smoke-key-0003');
   await page.locator('#billing-key-form').getByRole('button', {name: '保存并轮换'}).click();
@@ -125,9 +153,9 @@ try {
   await page.locator('#billing-key-status').getByText(/sha256:/).waitFor();
   assert.ok(!(await page.locator('body').innerText()).includes('billing-smoke-key-0003'));
 
-  await page.getByRole('button', {name: '关闭上限'}).click();
+  await page.getByRole('button', {name: '关闭自限'}).click();
   await page.locator('#billing-budget-badge').getByText('默认关闭').waitFor();
-  await page.locator('#billing-budget-status').getByText('预算关闭').waitFor();
+  await page.locator('#billing-budget-status').getByText('未设置自限').waitFor();
 
   await page.evaluate(() => { const status = document.getElementById('status'); if (status) status.textContent = ''; });
   await page.screenshot({path: join(root, '.tmp/billing/panel-1440.png'), fullPage: true});
@@ -137,14 +165,14 @@ try {
   await page.screenshot({path: join(root, '.tmp/billing/panel-390-dark.png'), fullPage: true});
   assert.deepEqual(errors, []);
 
-  // 6. Revocation is available and the statement remains in the local ledger.
+  // 7. Revocation is available and the invoice remains in the tenant ledger.
   const revoked = (await call('/api/billing/key/revoke', {token, body: {}})).data;
   assert.equal(revoked.configured, false);
   const after = (await call('/api/billing/status', {token})).data;
   assert.equal(after.key.configured, false);
-  assert.equal(after.statements.length, 1);
+  assert.equal(after.invoices.length, 1);
 
-  console.log('PASS billing: local plan, optional budget, zero-charge statement, reconciliation, key rotation, browser readout.');
+  console.log('PASS billing: cloud plan, quota, provider refusal, unpriced invoice, reconciliation, key rotation, browser readout.');
 } finally {
   await browser?.close();
   server.kill('SIGTERM');

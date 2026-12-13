@@ -26,9 +26,9 @@
 > **Status.** `v1.1.0-beta.1` is the current release. The journal, atlas,
 > catalogue, durable research workspace, coverage console, signed passport,
 > local identity/workspaces, file-based device sync, the local Circle (passport
-> v3, follows, shared logbooks, twins, moderation), local usage/statements and
-> the Horizon interface are implemented. Hosted accounts, hosted replication,
-> hosted discovery and payment are **not**; they are specified in
+> v3, follows, shared logbooks, twins, moderation), cloud subscription accounting
+> and the Horizon interface are implemented. Hosted accounts, hosted replication,
+> hosted discovery and a payment processor are **not**; they are specified in
 > [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and scheduled in
 > [`docs/ROADMAP.md`](docs/ROADMAP.md).
 >
@@ -65,7 +65,7 @@ aircraft. When the evidence is missing, Aerion says **unknown**.
 | **Coverage** | Region × capability matrix derived from source manifests | Declared coverage is not completeness |
 | **Passport** | Signed, revocable public profile with aggregates only | Publication is manual and reviewed |
 | **Circle** | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Local signed JSON files; no DMs, no ledger access, no leaderboard |
-| **Billing** | Monthly usage readout, optional budget on new briefs, zero-charge statements with reconciliation, loopback model key | Local accounting only; no payment, price, currency or hosted plan |
+| **Billing** | Cloud tenant subscription, plan quotas, usage readout, monthly unpriced invoices with reconciliation, loopback model key | Provider-neutral; no payment processor, price or currency yet; self-hosted nodes are not cloud tenants |
 
 The loop is deliberately closed: a post-flight review is refused until a real
 ledger flight involving the selected airport exists.
@@ -177,7 +177,7 @@ npm run test:workspace     # runtime, evidence, coverage, auth, mobile
 npm run test:tenancy       # claim, roles, invites, isolation, export-then-delete
 npm run test:sync          # two-device bundles, conflicts, pairing token
 npm run test:circle        # passports, follows, shares, twins, moderation
-npm run test:billing       # usage, budget, statements, key rotation, browser
+npm run test:billing       # cloud plan, quota, invoices, key rotation, browser
 npm run test:perf          # bundle, DOM and first-paint budgets
 npm run build
 ```
@@ -198,7 +198,7 @@ in this release.
 | --- | --- | --- |
 | v1.1.0-beta.1 | Evidence-first local workspace, Horizon design | Released |
 | v1.1.0 stable | Two-reviewer evidence admission and production review | Blocked on [#4](https://github.com/HugoXK/aerion/issues/4) |
-| H1 · Make it usable | Hosted accounts, sync service, PWA, onboarding, cloud deployment; local usage/statements shipped | Partially shipped |
+| H1 · Make it usable | Hosted accounts, sync service, PWA, onboarding, cloud deployment; cloud subscription accounting shipped | Partially shipped |
 | H2 · Make it social | Local Circle shipped; hosted discovery, embeds and transparency report | Partially shipped |
 | H3 · Make it intelligent | Broader open-data packs, cited research agent | Planned |
 

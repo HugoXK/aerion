@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from billing import BillingError
+from billing import BillingError, BillingProvider, INVOICE_FORMAT
 from service import Workspace
 
 PAST = "2026-01-15T08:00:00+00:00"
@@ -17,25 +17,98 @@ def insert_research(ws, ident, created, title="Past brief"):
         (ident, title, "ready", "{}", created, created))
 
 
+class FakeProvider(BillingProvider):
+    """A provider adapter used only to exercise the neutral subscription path."""
+
+    id = "fake"
+
+    def status(self):
+        return {"id": self.id, "status": "connected", "checkout": True,
+                "webhook": True, "note": "test adapter"}
+
+    def change_plan(self, subscription, plan):
+        return {"plan": plan, "status": "active", "seats": 1,
+                "periodEnd": "2027-01-01T00:00:00+00:00",
+                "customer": "cus_test", "subscription": "sub_test"}
+
+
 class BillingPlanTests(unittest.TestCase):
-    def test_catalogue_is_a_read_only_preview(self):
+    def test_cloud_catalogue_starts_on_free_and_has_no_price(self):
         with tempfile.TemporaryDirectory() as directory:
-            ws = Workspace(str(Path(directory) / "billing.db"))
+            ws = Workspace(str(Path(directory) / "billing.db"), cloud=True)
             try:
                 status = ws.billing.status()
-                self.assertEqual(status["plan"], "local")
-                self.assertFalse(status["charged"])
+                self.assertEqual(status["deployment"], "cloud")
+                self.assertEqual(status["plan"], "free")
+                self.assertEqual(status["subscription"]["plan"], "free")
+                self.assertEqual(status["subscription"]["status"], "active")
+                self.assertEqual(status["subscription"]["seats"], 1)
+                self.assertEqual(status["provider"]["status"], "not_connected")
                 plans = {plan["id"]: plan for plan in status["plans"]}
-                self.assertEqual(set(plans), {"local", "free", "pro", "crew", "supporter"})
-                self.assertTrue(plans["local"]["available"])
-                self.assertIsNone(plans["local"]["researchBriefsPerMonth"])
-                self.assertTrue(all(not plan["available"] for key, plan in plans.items()
-                                    if key != "local"))
+                self.assertEqual(set(plans), {"free", "pro", "crew", "supporter"})
+                self.assertTrue(plans["free"]["current"])
+                self.assertTrue(plans["free"]["available"])
+                self.assertFalse(plans["pro"]["available"])
+                self.assertEqual(plans["pro"]["unavailableReason"], "payment_provider_unavailable")
                 self.assertEqual(plans["free"]["researchBriefsPerMonth"], 10)
                 self.assertIsNone(plans["pro"]["researchBriefsPerMonth"])
                 for plan in plans.values():
                     self.assertIsNone(plan["price"]["amount"])
                     self.assertNotIn("priceMinor", plan)
+                self.assertEqual(status["usage"]["planLimit"], 10)
+                self.assertEqual(status["usage"]["limitSource"], "plan")
+                self.assertFalse(status["charged"])
+            finally:
+                ws.close()
+
+    def test_self_hosted_node_is_not_a_cloud_tenant(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ws = Workspace(str(Path(directory) / "local.db"))
+            try:
+                status = ws.billing.status()
+                self.assertEqual(status["deployment"], "self-hosted")
+                self.assertEqual(status["plan"], "self_hosted")
+                self.assertEqual([plan["id"] for plan in status["plans"]], ["self_hosted"])
+                self.assertIsNone(status["usage"]["planLimit"])
+                self.assertIsNone(status["usage"]["limit"])
+                self.assertEqual(status["usage"]["limitSource"], "none")
+                with self.assertRaises(BillingError) as error:
+                    ws.billing.change_plan("pro")
+                self.assertEqual(error.exception.code, "cloud_billing_unavailable")
+            finally:
+                ws.close()
+
+    def test_paid_plan_requires_a_provider_and_free_is_a_downgrade(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ws = Workspace(str(Path(directory) / "cloud.db"), cloud=True)
+            try:
+                with self.assertRaises(BillingError) as error:
+                    ws.billing.change_plan("pro")
+                self.assertEqual(error.exception.status, 409)
+                self.assertEqual(error.exception.code, "payment_provider_unavailable")
+                self.assertEqual(ws.billing.subscription()["plan"], "free")
+                with self.assertRaises(BillingError):
+                    ws.billing.change_plan("enterprise")
+            finally:
+                ws.close()
+
+    def test_provider_neutral_adapter_can_activate_and_cancel(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ws = Workspace(str(Path(directory) / "cloud.db"), cloud=True)
+            try:
+                ws.billing.provider = FakeProvider()
+                activated = ws.billing.change_plan("pro")
+                self.assertEqual(activated["plan"], "pro")
+                self.assertEqual(activated["provider"], "fake")
+                self.assertTrue(activated["linked"])
+                self.assertIsNone(ws.billing.usage()["planLimit"])
+                plans = {plan["id"]: plan for plan in ws.billing.status()["plans"]}
+                self.assertTrue(plans["pro"]["available"])
+                self.assertTrue(plans["pro"]["current"])
+                self.assertTrue(plans["free"]["available"])
+                cancelled = ws.billing.cancel()
+                self.assertEqual(cancelled["plan"], "free")
+                self.assertEqual(ws.billing.usage()["planLimit"], 10)
             finally:
                 ws.close()
 
@@ -43,7 +116,7 @@ class BillingPlanTests(unittest.TestCase):
 class BillingUsageTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.ws = Workspace(str(Path(self.temp.name) / "usage.db"))
+        self.ws = Workspace(str(Path(self.temp.name) / "usage.db"), cloud=True)
 
     def tearDown(self):
         self.ws.close()
@@ -67,20 +140,28 @@ class BillingUsageTests(unittest.TestCase):
         with self.assertRaises(BillingError):
             self.ws.billing.usage("January")
 
-    def test_budget_is_off_by_default_and_blocks_only_new_briefs(self):
-        self.assertIsNone(self.ws.billing.budget())
-        self.assertFalse(self.ws.billing.usage()["exhausted"])
-        self.ws.billing.set_budget(1)
-        first = self.ws.enqueue({"title": "First", "origins": ["PVG"], "maxKm": 2000})
-        self.assertEqual(first["status"], "queued")
-        with self.assertRaises(BillingError) as error:
-            self.ws.enqueue({"title": "Second", "origins": ["PVG"], "maxKm": 2000})
-        self.assertEqual(error.exception.status, 409)
-        self.assertEqual(error.exception.code, "research_budget_exhausted")
+    def test_free_plan_quota_blocks_only_new_briefs(self):
+        for index in range(10):
+            job = self.ws.enqueue({"title": "Brief %d" % index, "origins": ["PVG"],
+                                   "maxKm": 2000})
+            self.assertEqual(job["status"], "queued")
         self.assertTrue(self.ws.billing.usage()["exhausted"])
+        with self.assertRaises(BillingError) as error:
+            self.ws.enqueue({"title": "Blocked", "origins": ["PVG"], "maxKm": 2000})
+        self.assertEqual(error.exception.status, 409)
+        self.assertEqual(error.exception.code, "plan_quota_exhausted")
         self.assertEqual(self.ws.billing.usage()["remaining"], 0)
+
+    def test_owner_budget_can_be_narrower_than_the_plan_quota(self):
+        self.ws.billing.set_budget(2)
+        self.ws.enqueue({"title": "First", "origins": ["PVG"], "maxKm": 2000})
+        self.ws.enqueue({"title": "Second", "origins": ["PVG"], "maxKm": 2000})
+        with self.assertRaises(BillingError) as error:
+            self.ws.enqueue({"title": "Third", "origins": ["PVG"], "maxKm": 2000})
+        self.assertEqual(error.exception.code, "research_budget_exhausted")
+        self.assertEqual(self.ws.billing.usage()["limitSource"], "budget")
         self.ws.billing.set_budget(None)
-        self.ws.enqueue({"title": "Third", "origins": ["PVG"], "maxKm": 2000})
+        self.ws.enqueue({"title": "Fourth", "origins": ["PVG"], "maxKm": 2000})
 
     def test_zero_budget_blocks_immediately_and_invalid_values_are_refused(self):
         self.ws.billing.set_budget(0)
@@ -134,10 +215,10 @@ class BillingUsageTests(unittest.TestCase):
         self.assertEqual(self.ws.billing.usage()["modelDrafts"], 0)
 
 
-class BillingStatementTests(unittest.TestCase):
+class BillingInvoiceTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
-        self.ws = Workspace(str(Path(self.temp.name) / "statement.db"))
+        self.ws = Workspace(str(Path(self.temp.name) / "invoice.db"), cloud=True)
         insert_research(self.ws, "r1", PAST)
         insert_research(self.ws, "r2", PAST)
         self.ws.db.execute("INSERT INTO billing_usage(kind,at,meta) VALUES('model.draft',?, '{}')", (PAST,))
@@ -147,17 +228,26 @@ class BillingStatementTests(unittest.TestCase):
         self.ws.close()
         self.temp.cleanup()
 
-    def test_a_closed_statement_is_immutable_and_uncharged(self):
+    def test_a_closed_invoice_is_immutable_and_unpriced(self):
         body = self.ws.billing.issue("2026-01")
-        self.assertEqual(body["format"], "aerion-statement-v1")
+        self.assertEqual(body["format"], INVOICE_FORMAT)
         self.assertEqual(body["state"], "closed")
+        self.assertEqual(body["plan"], "free")
+        self.assertEqual(body["subscription"]["plan"], "free")
+        self.assertEqual(body["subscription"]["periodStart"], "2026-01-01T00:00:00+00:00")
+        self.assertEqual(body["subscription"]["periodEnd"], "2026-02-01T00:00:00+00:00")
         self.assertEqual(body["charge"], "none")
+        self.assertEqual(body["pricing"], "unpublished")
+        self.assertEqual(body["collection"], "not_collected")
         self.assertIsNone(body["amountMinor"])
-        self.assertEqual(body["usage"], {"researchBriefs": 2, "modelDrafts": 1})
+        self.assertEqual(body["usage"]["researchBriefs"], 2)
+        self.assertEqual(body["usage"]["modelDrafts"], 1)
         lines = {line["kind"]: line for line in body["lineItems"]}
+        self.assertEqual(lines["plan.base"]["quantity"], 1)
         self.assertEqual(lines["research.briefs"]["quantity"], 2)
         self.assertEqual(lines["model.drafts"]["quantity"], 1)
         self.assertIsNone(lines["research.briefs"]["amountMinor"])
+        self.assertEqual(body["totals"]["researchBriefs"], 2)
         self.assertEqual(len(body["contentHash"]), 64)
         self.assertEqual(self.ws.billing.issue("2026-01"), body)
         self.assertEqual(len(self.ws.billing.statements()), 1)
@@ -167,7 +257,7 @@ class BillingStatementTests(unittest.TestCase):
         self.assertEqual(body["state"], "open")
         self.assertIn("临时", body["note"])
 
-    def test_open_statement_reports_later_usage_without_rewriting(self):
+    def test_open_invoice_reports_later_usage_without_rewriting(self):
         self.ws.billing.issue("2026-02")
         insert_research(self.ws, "late-open", "2026-02-20T00:00:00+00:00")
         result = self.ws.billing.reconcile("2026-02")
@@ -175,14 +265,14 @@ class BillingStatementTests(unittest.TestCase):
         self.assertEqual(result["pending"]["researchBriefs"], 1)
         self.assertEqual(self.ws.billing.statement("2026-02")["usage"]["researchBriefs"], 0)
 
-    def test_closed_statement_fails_reconciliation_when_usage_arrives_late(self):
+    def test_closed_invoice_fails_reconciliation_when_usage_arrives_late(self):
         self.ws.billing.issue("2026-01")
         insert_research(self.ws, "late-closed", "2026-01-30T00:00:00+00:00")
         result = self.ws.billing.reconcile("2026-01")
         self.assertFalse(result["ok"])
         self.assertTrue(any("changed" in issue for issue in result["issues"]))
 
-    def test_reconciliation_passes_and_detects_a_tampered_statement(self):
+    def test_reconciliation_passes_and_detects_a_tampered_invoice(self):
         body = self.ws.billing.issue("2026-01")
         self.assertTrue(self.ws.billing.reconcile("2026-01")["ok"])
         tampered = dict(body, charge="usd")
@@ -195,7 +285,8 @@ class BillingStatementTests(unittest.TestCase):
     def test_reconciliation_detects_a_quantity_edit_even_with_a_fresh_hash(self):
         from billing import _digest
         body = self.ws.billing.issue("2026-01")
-        body["lineItems"][0]["quantity"] = 9
+        line = next(item for item in body["lineItems"] if item["kind"] == "research.briefs")
+        line["quantity"] = 9
         body["totals"]["researchBriefs"] = 9
         body["contentHash"] = _digest(body)
         self.ws.db.execute("UPDATE billing_statements SET body=? WHERE month='2026-01'",
@@ -218,7 +309,7 @@ class BillingKeyTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.path = Path(self.temp.name) / "key.db"
-        self.ws = Workspace(str(self.path))
+        self.ws = Workspace(str(self.path), cloud=True)
 
     def tearDown(self):
         self.ws.close()
@@ -237,7 +328,7 @@ class BillingKeyTests(unittest.TestCase):
         self.assertEqual(self.ws.billing.model_key(), "local-key-0123456789")
 
     def test_two_workspaces_in_one_directory_do_not_share_a_key(self):
-        other = Workspace(str(Path(self.temp.name) / "other.db"))
+        other = Workspace(str(Path(self.temp.name) / "other.db"), cloud=True)
         try:
             self.ws.billing.set_model_key("local-key-0123456789")
             self.assertTrue(self.ws.billing.key_status()["configured"])
@@ -264,7 +355,7 @@ class BillingKeyTests(unittest.TestCase):
                 self.ws.billing.set_model_key(value)
 
     def test_in_memory_workspace_cannot_store_a_key(self):
-        ws = Workspace(":memory:")
+        ws = Workspace(":memory:", cloud=True)
         try:
             with self.assertRaises(BillingError) as error:
                 ws.billing.set_model_key("local-key-0123456789")

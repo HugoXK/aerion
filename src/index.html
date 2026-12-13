@@ -48,7 +48,7 @@
 <img class="brand-logo logo-light" src="brand/logo.svg" alt="Aerion" width="112" height="26">
 <img class="brand-logo logo-dark" src="brand/logo-inverse.svg" alt="Aerion" width="112" height="26">
 </a>
-<div class="issue"><span>PERSONAL FLIGHT RECORD</span><b>VOL. 01 · LOCAL</b></div>
+<div class="issue"><span>PERSONAL FLIGHT RECORD</span><b>VOL. 01 · <span id="edition-mode">LOCAL</span></b></div>
 <nav class="workspace-nav" aria-label="主导航">
 <a href="#/overview"><u>01</u>桌面</a>
 <a href="#/atlas"><u>02</u>地图</a>
@@ -64,7 +64,7 @@
 <a href="#/settings"><u>12</u>设置</a>
 </nav>
 <div class="masthead-actions">
-<span class="privacy"><i></i>本地 · 私有档案</span>
+<span class="privacy"><i></i><span id="privacy-mode">本地 · 私有档案</span></span>
 <button id="theme-toggle" class="secondary theme-toggle" type="button">主题：跟随系统</button>
 <button id="demo" class="ghost-button" type="button">载入示例</button>
 <a href="#/ledger" class="record-button"><span>＋</span><span class="record-label">记录飞行</span></a>
@@ -592,41 +592,41 @@
 
 <section class="page billing-page" id="billing" data-page="billing">
 <section class="sheet-block" id="billing-overview">
-<div class="section-head"><div><p class="kicker">11 / Billing</p><h2>用量与结算</h2></div><span class="badge" id="billing-badge">本机 · 不收费</span></div>
-<p>本机节点永久免费且不限额。这里只记录你实际用了什么：新建研究任务、成功的本地模型草稿，以及一份用于核对的零金额结算单。没有支付入口、没有出网，账单永远不会锁住档案。</p>
+<div class="section-head"><div><p class="kicker">11 / Billing</p><h2>订阅与账单</h2></div><span class="badge" id="billing-badge">正在读取</span></div>
+<p>云端按工作区计费：当前计划、每月研究配额、实际用量和月度账单集中在这里。支付提供商尚未接入，因此没有 checkout、不会扣款，也没有虚构价格；自托管节点不适用云端订阅。</p>
 <div class="metrics" id="billing-metrics" aria-live="polite"></div>
-<p id="billing-status" class="muted" role="status" aria-live="polite">正在读取本机用量…</p>
+<p id="billing-status" class="muted" role="status" aria-live="polite">正在读取订阅…</p>
 </section>
 
 <section class="sheet-block" id="billing-plans">
-<div class="section-head"><div><p class="kicker">Plan catalogue</p><h2>计划目录 · 只读预览</h2></div><span class="badge">Hosted preview</span></div>
-<p class="muted">托管计划尚未提供，也没有价格。目录只说明未来托管层包含什么；本机始终使用 Local，不受这些额度限制。</p>
+<div class="section-head"><div><p class="kicker">Subscription</p><h2>计划与配额</h2></div><span class="badge" id="billing-provider-badge">支付未接入</span></div>
+<p class="muted" id="billing-plan-note">正在读取计划目录…</p>
 <div id="billing-plan-list" class="billing-plans"></div>
 </section>
 
 <section class="sheet-block" id="billing-budget">
-<div class="section-head"><div><p class="kicker">Voluntary budget</p><h2>自愿预算</h2></div><span class="badge" id="billing-budget-badge">默认关闭</span></div>
-<p class="muted">预算只限制“新建研究任务”的数量，不限制档案、地图、护照或已有研究。留空或关闭即恢复不限。它不会产生费用。</p>
+<div class="section-head"><div><p class="kicker">Optional self-cap</p><h2>自限配额</h2></div><span class="badge" id="billing-budget-badge">默认关闭</span></div>
+<p class="muted">自限配额只收紧“新建研究任务”的数量，不能超过当前计划的上限。它不限制档案、地图、护照或已有研究，也不产生费用；关闭后恢复计划配额。</p>
 <form id="billing-budget-form" class="inline-form">
-<label>每月新研究任务上限<input type="number" id="billing-budget-value" name="budget" min="0" max="10000" step="1" inputmode="numeric" placeholder="留空 = 不限"></label>
-<button type="submit" class="secondary">保存预算</button>
-<button type="button" id="billing-budget-clear" class="secondary">关闭上限</button>
+<label>每月新研究任务上限<input type="number" id="billing-budget-value" name="budget" min="0" max="10000" step="1" inputmode="numeric" placeholder="留空 = 使用计划配额"></label>
+<button type="submit" class="secondary">保存自限</button>
+<button type="button" id="billing-budget-clear" class="secondary">关闭自限</button>
 </form>
 <p id="billing-budget-status" class="muted" role="status" aria-live="polite"></p>
 </section>
 
 <section class="sheet-block" id="billing-statements">
-<div class="section-head"><div><p class="kicker">Statements</p><h2>结算单</h2></div><span class="badge">零金额</span></div>
-<p class="muted">结算单按月签发且不再改写。它记录研究任务与模型草稿的数量、核对内容哈希，并明确标注本机不收费；下载的 JSON 只包含用量，不包含档案或 key。</p>
+<div class="section-head"><div><p class="kicker">Invoices</p><h2>月度账单</h2></div><span class="badge">未定价</span></div>
+<p class="muted">账单按月签发且不再改写。它记录计划快照、研究任务与模型草稿的数量，并对内容哈希做核对。定价尚未发布，金额恒为空、不会收款；下载的 JSON 只包含计划与用量，不包含档案或 key。</p>
 <form id="billing-statement-form" class="inline-form">
 <label>月份<input type="month" id="billing-statement-month" name="month" required></label>
-<button type="submit" class="secondary">签发结算单</button>
+<button type="submit" class="secondary">签发账单</button>
 </form>
 <p id="billing-statement-status" class="muted" role="status" aria-live="polite"></p>
 <div class="table-scroll">
 <table id="billing-statements-table" aria-describedby="billing-statement-note">
-<caption id="billing-statement-note">本机签发的结算单；金额恒为空，状态 open 表示当月临时结算。</caption>
-<thead><tr><th scope="col">月份</th><th scope="col">状态</th><th scope="col">研究任务</th><th scope="col">模型草稿</th><th scope="col">金额</th><th scope="col">操作</th></tr></thead>
+<caption id="billing-statement-note">云端签发的月度账单；金额为空表示定价尚未发布，open 表示当月临时账单。</caption>
+<thead><tr><th scope="col">月份</th><th scope="col">计划</th><th scope="col">状态</th><th scope="col">研究任务</th><th scope="col">模型草稿</th><th scope="col">金额</th><th scope="col">操作</th></tr></thead>
 <tbody id="billing-statements-body"></tbody>
 </table>
 </div>
@@ -634,8 +634,8 @@
 </section>
 
 <section class="sheet-block" id="billing-key">
-<div class="section-head"><div><p class="kicker">Bring your own key</p><h2>本地模型 key</h2></div><span class="badge" id="billing-key-badge">未配置</span></div>
-<p class="muted">仅用于本机 loopback 模型网关。key 保存在数据库旁的 <code>&lt;db&gt;.model.key</code> 文件（权限 0600），不会进入 SQLite、备份、日志或浏览器响应；服务只展示指纹。轮换后旧 key 立即失效。</p>
+<div class="section-head"><div><p class="kicker">Bring your own key</p><h2>模型 key</h2></div><span class="badge" id="billing-key-badge">未配置</span></div>
+<p class="muted">仅用于服务端的 loopback 模型网关。key 保存在工作区数据库旁的 <code>&lt;db&gt;.model.key</code> 文件（权限 0600），不会进入 SQLite、备份、日志或浏览器响应；服务只展示指纹。轮换后旧 key 立即失效。</p>
 <form id="billing-key-form" class="inline-form">
 <label class="billing-key-wide">新 key<input type="password" id="billing-key-value" name="key" minlength="16" maxlength="256" autocomplete="off" required placeholder="16–256 个可打印字符"></label>
 <button type="submit" class="secondary">保存并轮换</button>

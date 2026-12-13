@@ -10,6 +10,7 @@ WORKDIR /build
 COPY scripts/build.mjs scripts/build.mjs
 COPY src ./src
 COPY design ./design
+COPY brand ./brand
 COPY ATTRIBUTION.md ./ATTRIBUTION.md
 COPY data/airports.json data/airports.metadata.json data/world.json ./data/
 RUN node scripts/build.mjs

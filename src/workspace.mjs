@@ -31,7 +31,7 @@ const ELEGIBILITY_REASONS={
  'scheduled service with reported seats':'定期服务且报告了座位数',
  'service class is not in the scheduled passenger vocabulary':'服务类别不在定期客运词表中'};
 const flightBadge=s=>node('span',flightStatus[s]||flightStatus.unknown,'status status-'+(flightStatus[s]?s:'unknown'));
-const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',settings:'数据与设置',knowledge:'航空知识',detail:'图鉴详情'};
+const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',annual:'年度回顾',settings:'数据与设置',knowledge:'航空知识',detail:'图鉴详情'};
 let jobs=[],active='',routeEpoch=0,lastJob='';
 function route(){
  const raw=location.hash.replace(/^#\/?/,'')||'overview';
@@ -39,6 +39,7 @@ function route(){
  const page=labels[name]?name:name==='add'?'ledger':name==='missions'?'research':name==='explore'?'research':'overview';
  for(const section of document.querySelectorAll('[data-page]'))section.hidden=!section.dataset.page.split(' ').includes(page);
  document.querySelectorAll('.workspace-nav a').forEach(a=>a.setAttribute('aria-current',a.hash==='#/'+page?'page':'false'));
+ document.querySelector('.workspace-nav a[aria-current=page]')?.scrollIntoView({block:'nearest',inline:'center'});
  $('page-title').textContent=labels[page];document.title=labels[page]+' · Aerion';
  if(page==='detail')detail(kind,decodeURIComponent(code||''));
  if(page==='overview')overview();

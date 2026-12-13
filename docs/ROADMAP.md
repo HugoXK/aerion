@@ -10,7 +10,7 @@ next one.
 | --- | --- | --- |
 | v0.9 | Local-first foundation: ledger, atlas, catalogue, research, profile | Shipped |
 | v1.0 | Contracts, data registry, observed pack, `AgentResult`, container, bench | Shipped |
-| **v1.1 beta** | Observed intelligence, coverage console, passport v2, Horizon shell, durable runtime, optional loopback draft, Horizon v2 interface | **Current** (`v1.1.0-beta.1`) |
+| **v1.1 beta** | Observed intelligence, coverage console, passport v2, Horizon shell, durable runtime, optional loopback draft, Horizon v2 interface, annual review and local share cards | **Current** (`v1.1.0-beta.1`) |
 | v1.1 stable | Two-reviewer evidence admission, production review | Blocked on [#4](https://github.com/HugoXK/aerion/issues/4) |
 
 The local product is complete enough to use. What it lacks is reach: no

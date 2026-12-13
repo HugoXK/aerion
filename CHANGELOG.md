@@ -57,6 +57,30 @@ not a promise of hosted availability.
   design tokens move to `2.0.0` with new `line-strong`, `accent-soft`, `hero-*`
   and `grid` roles. The gap, pattern and contrast rules are unchanged, and no
   route, id or form name moves.
+- **Chart table / logbook shell (PR-43).** The sidebar and the KPI-card matrix
+  are gone. A numbered masthead index (`01 桌面` … `10 设置`) sits above a paper
+  context band; every page shares a kicker, serif title, full-width plate, ruled
+  readout and ledger rows. The cover draws the world route plate from the same
+  atlas camera, the atlas stacks its layer controls above the map on phones, and
+  the annual page auto-frames the year and previews the self-contained share
+  card. Existing ids, hash routes, four-state badges, focus rules and the
+  skip/no-script fallbacks are unchanged; the visual baseline is regenerated at
+  88 snapshots.
+
+### Annual review and sharing
+
+- **Deterministic annual review (PR-43).** A new page derives one year from the
+  local ledger. Only `flown` and `diverted` legs enter the headline totals;
+  `scheduled`, `cancelled` and `unknown` legs are counted separately and never
+  fill a number. It reports distance, reach, firsts against earlier years, the
+  monthly distribution and the most-flown airports, airlines and aircraft, all
+  bound to the taxonomy version. An empty year says so instead of guessing.
+- **Self-contained share cards (PR-43).** `src/share-card.mjs` renders a
+  1200×630 SVG for a year or one confirmed flight from design tokens and the
+  outlined wordmark. The annual card hides airport codes until the user opts
+  in; a flight card omits the full date, registration, seat and note. The
+  browser rasterises the same SVG to PNG without a server or a font request,
+  and the ledger action reuses the same contract.
 
 ### Brand and documentation
 

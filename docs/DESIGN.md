@@ -1,13 +1,35 @@
 # Aerion design language
 
-Version 2.0.0 — **Aerion Horizon**, a printed atlas beside an ink-dark spine.
-The machine-readable contract is `design/language.json`; values live in
+Version 2.1.0 — **Aerion Horizon**, a chart table and a logbook. The
+machine-readable contract is `design/language.json`; values live in
 `design/tokens.json`; component states live in `design/components.json`. The
-gallery (`gallery.html`) renders the language, the tokens and every component
-in default, loading, empty and error states.
+gallery (`gallery.html`) renders the language, the tokens and every component in
+default, loading, empty and error states.
 
 Identity — the mark, the wordmark, clear space, naming and voice — lives in
 [`BRAND.md`](BRAND.md). This document governs the interface that surrounds it.
+
+## Page grammar
+
+The product is one continuous publication, not a dashboard. Every page shares
+the same four moves:
+
+1. **Masthead and index.** A single top rule carries the wordmark, the issue line
+   (`VOL. 01 · LOCAL`), the numbered page index (`01 桌面` … `10 设置`) and the
+   current context. There is no sidebar; navigation is a printed contents strip.
+2. **Title block.** A kicker (`03 / LOGBOOK`), a serif page title and one short
+   claim. The title block is a caption for the plate below it, not a hero card.
+3. **Plate and register.** Maps, annual posters and entity portraits are full
+   plates with hairline framing. Numbers sit in ruled readout bands; records sit
+   in ledger rows with ruled columns. Cards are used only for repeatable,
+   self-contained items.
+4. **Footnotes and provenance.** Source lines, versions and limits close the
+   page, in the same mono voice as the table headers.
+
+The visual temperature is warm paper, near-black ink and one vermilion signal.
+Rules do the structural work; radii stay tight; shadows are reserved for
+floating status messages. A page that could belong to any admin template has
+failed this grammar.
 
 ## Principles
 
@@ -23,11 +45,11 @@ Identity — the mark, the wordmark, clear space, naming and voice — lives in
 
 The palette is paper, ink and one signal colour. `color.bg` is warm paper,
 `color.surface` is the slightly lighter page, `color.ink` is near-black text
-and `color.accent` is vermilion. `color.sidebar-*` forms the permanent ink rail
-in both themes; the rail is the only permanent dark navigation region, while
-`color.hero-*` is a deliberate dark field reserved for the hero and the public
-passport. `color.grid` draws the faint graph-paper field, and
-`color.line` / `color.line-strong` carry every rule and border.
+and `color.accent` is vermilion. `color.grid` draws the faint graph-paper field,
+and `color.line` / `color.line-strong` carry every rule, border and table
+header. Dark fields are rare and deliberate: inverse logo applications and the
+floating status message. The cover, the atlas and the annual plate are paper
+plates framed by hairlines, not dark hero panels.
 
 The dark theme inverts paper and ink while keeping the same roles, so a
 component never needs a theme-specific rule. Every foreground/background pair
@@ -76,8 +98,9 @@ it is not an empty list, not zero and not an error.
 | Code | `text.xs` | Codes, ids and status labels |
 
 Serif carries display, panel titles, metric values and entity/journey headings;
-body and interface text use the system sans stack; codes, months, counts and
-status labels use the mono stack. The scale is fixed in `design/tokens.json`;
+body and interface text use the system sans stack; codes, months, counts,
+folio numbers and status labels use the mono stack. The scale is fixed in
+`design/tokens.json`;
 sizes are not chosen per page. No webfont is downloaded, so the serif resolves
 to the platform CJK serif when one is present.
 
@@ -112,8 +135,8 @@ to the platform CJK serif when one is present.
 
 ## Verification
 
-`npm run tokens:check` prevents token drift. `npm run test:visual` snapshots 56
-pages and runs a mutation self-test; `npm run test:a11y` checks nine pages across
+`npm run tokens:check` prevents token drift. `npm run test:visual` snapshots 88
+page snapshots and runs a mutation self-test; `npm run test:a11y` checks eleven pages across
 four viewports and two themes for token contrast, keyboard focus, landmarks, live
 regions, target size, skip-link resolution and forced-colour support; `npm run
 test:perf` enforces the bundle and DOM budget. `test/design-language.test.mjs`

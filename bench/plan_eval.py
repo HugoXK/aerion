@@ -44,7 +44,7 @@ class ScriptedModel:
                 "endpoint": "127.0.0.1:0" if self.enabled else None,
                 "reason": "disabled" if self.disabled else None}
 
-    def draft(self, brief):
+    def draft(self, brief, key=None):
         self.briefs.append(brief)
         if self.error:
             raise LocalModelError(self.error, "scripted failure")

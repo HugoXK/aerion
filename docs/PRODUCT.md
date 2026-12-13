@@ -54,7 +54,7 @@ research the next airport → fly it → write the review → record the real fl
 | Research | Briefs, deterministic candidates, observed evidence, review gate | Shipped |
 | Coverage | Region × capability matrix derived from source manifests | Shipped |
 | Passport | Signed, revocable public profile with aggregates only | Shipped (local publish) |
-| Accounts and sync | Hosted identity, multi-device sync, sharing scopes | Planned |
+| Accounts and sync | Local identity/workspaces and file-based device sync shipped; hosted identity and sharing scopes | Hosted planned |
 | Circle | Follows, shared logbooks, trip reports, flight twins | Planned |
 
 ## 4. Who it is for

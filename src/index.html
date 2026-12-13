@@ -559,6 +559,22 @@
 </form>
 <p id="workspace-delete-note" class="muted"></p>
 </section>
+<section class="sheet-block" id="sync-panel" hidden>
+<div class="section-head"><div><p class="kicker">Device ledger</p><h2>设备同步</h2></div><span class="badge" id="sync-badge">—</span></div>
+<p id="sync-summary" class="muted"></p>
+<div class="tools">
+<button id="sync-export" type="button">导出同步包</button>
+<label class="button secondary" id="sync-import-label">导入同步包<input type="file" id="sync-import-file" accept=".json" hidden></label>
+</div>
+<p class="muted">同步包只包含当前工作区的飞行档案差异，不经过任何服务器。两台设备交换 JSON 文件后合并；冲突按字段保留双方取值，落选值可恢复。</p>
+<div id="sync-conflicts" class="audit-list" aria-label="设备同步冲突"></div>
+<form id="sync-peer" class="inline-form" hidden>
+<label>只读令牌名称<input name="label" maxlength="60" placeholder="例如 笔记本电脑"></label>
+<button type="submit" class="secondary">生成只读令牌</button>
+</form>
+<div id="sync-peer-result" role="status" aria-live="polite"></div>
+<div id="sync-peers" class="audit-list" aria-label="设备同步令牌"></div>
+</section>
 <section class="sheet-block">
 <div class="section-head"><div><p class="kicker">Workspace archive</p><h2>完整工作区备份</h2></div></div>
 <p>导出服务端飞行档案、研究报告、候选与证据。</p>

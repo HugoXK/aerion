@@ -42,6 +42,7 @@ from mission import (
     validate_mission,
 )
 from tenancy import Registry, TenancyError, SESSION_TTL, require as require_role
+from sync import SyncError, SyncStore
 from research_runtime import (
     ApprovalRequired,
     Deadline,
@@ -1866,6 +1867,15 @@ class Workspace:
             self.db.close()
             raise
         self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
+        self.sync=SyncStore(self.db)
+        with self.lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                self.sync.bootstrap(self.state()["state"])
+                self.db.execute("COMMIT")
+            except Exception:
+                self.db.execute("ROLLBACK")
+                raise
         if self.path != ":memory:":
             os.chmod(path, 0o600)
     RESEARCH_COLUMNS = (
@@ -1979,6 +1989,15 @@ class Workspace:
             raise
         if self.readiness is not None:
             self.readiness.mark_ready(SCHEMA_VERSION, self.migrations_applied)
+        if getattr(self, "sync", None) is not None:
+            with self.lock:
+                self.db.execute("BEGIN IMMEDIATE")
+                try:
+                    self.sync.bootstrap(self.state()["state"])
+                    self.db.execute("COMMIT")
+                except Exception:
+                    self.db.execute("ROLLBACK")
+                    raise
         return self.migrations_applied
     def close(self):
         self.db.close()
@@ -1997,12 +2016,83 @@ class Workspace:
                 self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
                 self.db.execute("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT 20)")
                 self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(state),))
+                self.sync.record(json.loads(old["body"]),state)
                 self.db.execute("INSERT INTO audit(event,created) VALUES('state.saved',?)",(now(),))
                 self.db.execute("COMMIT")
             except Exception:
                 self.db.execute("ROLLBACK")
                 raise
         return self.state()
+    def sync_status(self):
+        with self.lock:
+            return self.sync.status()
+    def sync_bundle(self, since=0):
+        with self.lock:
+            return self.sync.bundle(since)
+    def merge_sync(self, bundle):
+        with self.lock:
+            self.db.execute("BEGIN IMMEDIATE")
+            try:
+                result=self.sync.merge(bundle)
+                stats=result["stats"]
+                state_changed=False
+                revision=None
+                if result["touched"]:
+                    current=self.state()
+                    merged=self.sync.materialize(current["state"],result["touched"])
+                    if merged is not current:
+                        merged=validate_state(merged)
+                        body=json.dumps(merged)
+                        old=self.db.execute("SELECT body FROM state WHERE id=1").fetchone()
+                        if body!=old["body"]:
+                            self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
+                            self.db.execute("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT 20)")
+                            self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(body,))
+                            self.db.execute("INSERT INTO audit(event,created) VALUES('sync.merged',?)",(now(),))
+                            state_changed=True
+                            revision=self.db.execute("SELECT revision FROM state WHERE id=1").fetchone()[0]
+                self.db.execute("COMMIT")
+            except Exception:
+                self.db.execute("ROLLBACK")
+                raise
+        return {"applied":stats["applied"],"skipped":stats["skipped"],
+                "conflicts":stats["conflicts"],"stateChanged":state_changed,
+                "revision":revision,
+                "cursor":self.db.execute("SELECT COALESCE(MAX(seq),0) FROM sync_ops").fetchone()[0]}
+    def resolve_sync_conflict(self, ident, action):
+        with self.lock:
+            info=self.sync.resolve(ident,action)
+            if info["resolved"]!="restored":
+                self.sync.mark_resolved(info["id"],info["resolved"])
+                return info
+            current=self.state()
+            flight=next((item for item in current["state"]["flights"]
+                         if item["id"]==info["flightId"]),None)
+            if flight is None:
+                raise DomainError("The flight in this conflict no longer exists",409)
+            updated=dict(flight)
+            if info["restored"] is None:
+                updated.pop(info["field"],None)
+            else:
+                updated[info["field"]]=info["restored"]
+            state=dict(current["state"])
+            state["flights"]=[updated if item["id"]==flight["id"] else item for item in current["state"]["flights"]]
+            self.save(state,current["revision"])
+            self.sync.mark_resolved(info["id"],"restored")
+            info.pop("restored",None)
+            return info
+    def sync_create_peer(self,label):
+        with self.lock:
+            return self.sync.create_peer(label)
+    def sync_peers(self):
+        with self.lock:
+            return self.sync.peers()
+    def sync_revoke_peer(self,ident):
+        with self.lock:
+            return self.sync.revoke_peer(ident)
+    def authenticate_sync_peer(self,token):
+        with self.lock:
+            return self.sync.authenticate_peer(token)
     def backup(self):
         with self.lock:
             research=self.list_research()
@@ -2053,6 +2143,7 @@ class Workspace:
                 os.chmod(recovery,0o600)
                 self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
                 self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(state),))
+                self.sync.record(json.loads(old["body"]),state)
                 self.db.execute("DELETE FROM research")
                 for r in research:
                     req=dict(r["request"])
@@ -2988,6 +3079,25 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             # Browsers always send Fetch Metadata; CLI, tests and scripts do not.
             # A browser therefore only ever receives the HttpOnly cookie, never the token.
             return self.headers.get("Sec-Fetch-Site") is None and self.headers.get("Origin") is None
+        def sync_peer_route(self,path,query):
+            """Read-only bundle access with a workspace-scoped pairing token."""
+            header=self.headers.get("Authorization","")
+            if not header.startswith("Bearer aer1p_"):return False
+            token=header[7:]
+            if registry is None:
+                candidates=[workspace]
+            else:
+                candidates=[registry.open(row["id"]) for row in registry.active_workspaces()]
+            for candidate in candidates:
+                try:
+                    peer = candidate.authenticate_sync_peer(token)
+                except Exception:
+                    peer = None
+                if peer:
+                    if path == "/api/sync/changes" and self.command == "GET":
+                        return self.send(200, candidate.sync_bundle(query.get("since", ["0"])[0]))
+                    raise DomainError("Sync tokens can only read a changes bundle", 403)
+            raise DomainError("Unauthorized",401)
         def read_body(self):
             if self.command!="POST":return {}
             if self.headers.get("Origin") not in [None,*origins]:raise DomainError("Invalid origin",403)
@@ -3150,6 +3260,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 return self.send(503,body)
             if path.startswith("/api/") and not limiter.allow(self.client_address[0]):
                 raise DomainError("Too many requests",429)
+            if path.startswith("/api/sync/") and self.sync_peer_route(path,query) is not False:
+                return None
             if registry is not None:
                 if self.identity_route(path,query) is not False:
                     return None
@@ -3167,6 +3279,28 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     require_role(principal,"viewer" if self.command=="GET" else "editor")
                     active=registry.open(principal["workspace"]["id"])
                 body=self.read_body()
+                if path=="/api/sync/status" and self.command=="GET":
+                    return self.send(200,active.sync_status())
+                if path=="/api/sync/changes" and self.command=="GET":
+                    return self.send(200,active.sync_bundle(query.get("since",["0"])[0]))
+                if path=="/api/sync/merge" and self.command=="POST":
+                    return self.send(200,active.merge_sync(body.get("bundle",body)))
+                if path=="/api/sync/peers":
+                    if self.command=="GET":
+                        return self.send(200,{"peers":active.sync_peers()})
+                    if registry is not None:require_role(principal,"owner")
+                    return self.send(200,active.sync_create_peer(body.get("label")))
+                if path.startswith("/api/sync/peers/"):
+                    parts=[part for part in path.strip("/").split("/") if part]
+                    if len(parts)==5 and parts[3] and parts[4]=="revoke" and self.command=="POST":
+                        if registry is not None:require_role(principal,"owner")
+                        return self.send(200,active.sync_revoke_peer(parts[3]))
+                    raise DomainError("Not found",404)
+                if path.startswith("/api/sync/conflicts/"):
+                    parts=[part for part in path.strip("/").split("/") if part]
+                    if len(parts)==4 and self.command=="POST":
+                        return self.send(200,active.resolve_sync_conflict(parts[3],body.get("action")))
+                    raise DomainError("Not found",404)
                 if path=="/api/state":
                     return self.send(200,active.state() if self.command=="GET" else active.save(body.get("state"),body.get("revision")))
                 if path=="/api/restore" and self.command=="POST":
@@ -3286,6 +3420,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if e.status==401:body["code"]="auth_required"
                 self.send(e.status,body)
             except DomainError as e:
+                log("request.error", status=e.status, method=self.command)
+                self.send(e.status,{"error":str(e)})
+            except SyncError as e:
                 log("request.error", status=e.status, method=self.command)
                 self.send(e.status,{"error":str(e)})
             except Exception:

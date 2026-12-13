@@ -1170,6 +1170,128 @@ function wireWorkspacePanel(){
  };
 }
 
+const syncFieldLabels={status:'状态',date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'市场承运人',operatingCarrier:'实际承运人',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',registration:'注册号',seat:'座位',note:'备注',source:'来源','__record__':'整条记录'};
+const syncValue=value=>value===null||value===undefined?'未设置':typeof value==='string'?value:JSON.stringify(value);
+function paintSyncConflicts(conflicts){
+ const box=$('sync-conflicts');if(!box)return;
+ box.replaceChildren();
+ box.append(node('p','同步冲突','eyebrow'));
+ if(!conflicts.length){box.append(node('p','没有需要处理的冲突。合并结果已写入飞行档案。','muted'));return}
+ const list=node('ol');
+ for(const conflict of conflicts){
+  const item=node('li');
+  const editable=window.aerionRole!=='viewer';
+  const label=syncFieldLabels[conflict.field]||conflict.field;
+  item.append(node('time',formatDateTime(new Date(conflict.at))));
+  const detail=node('div');
+  detail.append(node('strong',label+' · '+(conflict.winner==='remote'?'采用对方值':'保留本机值')));
+  detail.append(node('div','本机 '+syncValue(conflict.local),'muted sync-value'));
+  detail.append(node('div','对方 '+syncValue(conflict.remote),'muted sync-value'));
+  item.append(detail);
+  if(!conflict.resolved&&conflict.field!=='__record__'&&editable){
+   const actions=node('div',undefined,'sync-actions');
+   actions.append(button('保留当前值',async()=>{
+    await api('sync/conflicts/'+conflict.id,{action:'keep'});
+    notice('已保留当前值');await loadSyncPanel();
+   }));
+   actions.append(button('恢复落选值',async()=>{
+    await api('sync/conflicts/'+conflict.id,{action:'restore'});
+    notice('已把落选值写回档案；这是一次新的本地修改。');
+    setTimeout(()=>location.reload(),500);
+   }));
+   item.append(actions);
+  }else{
+   item.append(node('span',conflict.resolved==='restored'?'已恢复落选值':conflict.resolved?'已保留当前值':'仅记录','muted'));
+  }
+  list.append(item);
+ }
+ box.append(list);
+}
+function paintSyncPeers(peers){
+ const box=$('sync-peers');if(!box)return;
+ box.replaceChildren();
+ box.append(node('p','只读同步令牌','eyebrow'));
+ if(!peers.length){box.append(node('p','尚未生成令牌。令牌只能读取同步包，不能读写档案。','muted'));return}
+ const list=node('ol');
+ for(const peer of peers){
+  const item=node('li');
+  item.append(node('time',formatDateTime(new Date(peer.created))));
+  item.append(node('strong',peer.label+(peer.revoked?' · 已撤销':'')));
+  if(!peer.revoked&&window.aerionRole!=='viewer'){
+   item.append(button('撤销',async()=>{
+    if(!confirm('撤销“'+peer.label+'”的只读同步令牌？'))return;
+    await api('sync/peers/'+peer.id+'/revoke',{});
+    notice('令牌已撤销');await loadSyncPanel();
+   }));
+  }else{
+   item.append(node('span',peer.lastSeen?'最近使用 '+formatDateTime(new Date(peer.lastSeen)):'未使用','muted'));
+  }
+  list.append(item);
+ }
+ box.append(list);
+}
+async function loadSyncPanel(){
+ const panel=$('sync-panel');if(!panel)return;
+ if(!window.aerionService){panel.hidden=true;return}
+ panel.hidden=false;
+ const editable=window.aerionRole!=='viewer';
+ $('sync-peer').hidden=!editable;
+ try{
+  const status=await api('sync/status');
+  $('sync-badge').textContent=status.flights+' 条记录 · '+status.ops+' 次变更';
+  $('sync-badge').title='设备 '+status.deviceId;
+  $('sync-summary').textContent='设备 '+status.deviceId.slice(0,16)+' · 工作区版本 '+status.epoch.slice(0,13)+' · 游标 '+status.cursor+' · '+(status.peers.filter(peer=>!peer.revoked).length)+' 个可用的只读令牌';
+  paintSyncConflicts(status.conflicts);
+  paintSyncPeers(status.peers);
+ }catch(error){notice('同步状态读取失败：'+error.message)}
+}
+function wireSyncPanel(){
+ if(!$('sync-panel'))return;
+ $('sync-export').onclick=async()=>{
+  try{
+   let since=0,ops=[],first=null,cursor=0,more=false;
+   for(let page=0;page<20;page++){
+    const bundle=await api('sync/changes?since='+since);
+    first=first||bundle;
+    ops=ops.concat(bundle.ops);
+    cursor=bundle.cursor;more=bundle.more;
+    if(!bundle.more)break;
+    since=bundle.cursor;
+   }
+   const merged={...first,ops,since:0,cursor,more};
+   const name='aerion-sync-'+merged.deviceId.slice(4,12)+'-'+new Date().toISOString().slice(0,10)+'.json';
+   download(name,merged);
+   notice('已导出 '+ops.length+' 次变更'+(more?'（超过单包上限，请分两次同步）':''));
+  }catch(error){notice(error.message)}
+ };
+ $('sync-import-file').onchange=async event=>{
+  const file=event.target.files[0];event.target.value='';
+  if(!file)return;
+  if(file.size>5*1024*1024){notice('同步包超过 5 MB');return}
+  try{
+   const bundle=JSON.parse(await file.text());
+   if(!confirm('合并同步包？本机不会丢失落选值，冲突会列在下方。'))return;
+   const result=await api('sync/merge',{bundle});
+   notice('已应用 '+result.applied+' 次变更，跳过 '+result.skipped+' 次重复，记录 '+result.conflicts+' 个冲突。'+(result.stateChanged?'正在载入合并后的档案。':'档案没有变化。'));
+   if(result.stateChanged)setTimeout(()=>location.reload(),600);
+   else await loadSyncPanel();
+  }catch(error){notice('同步包合并失败：'+error.message)}
+ };
+ $('sync-peer').onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.target,submit=form.querySelector('button[type=submit]');
+  submit.disabled=true;
+  try{
+   const data=await api('sync/peers',{label:new FormData(form).get('label')});
+   const result=$('sync-peer-result');result.replaceChildren();
+   result.append(node('p','只读令牌只显示一次；把它和同步包一起交给另一台设备。','eyebrow'));
+   result.append(node('code',data.token));
+   result.append(button('复制令牌',async()=>{await navigator.clipboard.writeText(data.token);notice('只读同步令牌已复制')}));
+   await loadSyncPanel();
+  }catch(error){notice(error.message)}
+  finally{submit.disabled=false}
+ };
+}
 function init(){
 
  loadContext();
@@ -1224,6 +1346,7 @@ function init(){
    }catch(err){notice(err.message)}finally{e.target.value=''}
  };
  wireWorkspacePanel();loadWorkspacePanel();
+ wireSyncPanel();loadSyncPanel();
  catalogue();route();
  setInterval(()=>{if(location.hash.startsWith('#/research')&&document.visibilityState==='visible')loadResearch()},2500);
 }

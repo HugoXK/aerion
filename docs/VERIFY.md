@@ -2,23 +2,24 @@
 
 ## Current release — 2026-12-13
 
-`v1.1.0-beta.1`, PR-44 branch (`feat/identity-tenancy`) on top of `main` after
-PR-43 and #40. The following ran locally on macOS with Node 22.23.2,
-Python 3.9.13 and Chromium 1248 unless noted.
+`v1.1.0-beta.1`, PR-45 branch (`feat/sync`) on top of `main` after PR-44.
+The following ran locally on macOS with Node 22.23.2, Python 3.9.13 and
+Chromium 1248 unless noted.
 
 | Check | Result |
 | --- | --- |
 | `npm run tokens:check` | `src/tokens.css matches 2.0.0` |
 | `npm run brand:check` | 8 assets match the generator and tokens |
 | `npm test` | 196 / 196 pass |
-| `npm run test:service` | 153 / 153 pass (includes 12 local-identity tests) |
+| `npm run test:service` | 166 / 166 pass (includes 13 device-sync tests) |
+| `npm run test:sync` | pass (base bundle, idempotent replay, field conflicts + restore, field-level merge, read-only token, tombstones, epoch refusal, cross-site refusal, browser panel and export) |
 | `npm run test:a11y` | 11 pages × 4 viewports × 2 themes pass |
 | `npm run test:visual` | 88 snapshots + mutation self-test pass |
 | `npm run test:browser` | pass, zero page errors, mobile layout |
 | `npm run test:workspace` | pass (runtime, evidence, coverage, auth, mobile) |
 | `npm run test:tenancy` | pass (claim gate, HttpOnly cookie, per-workspace DB isolation, roles, invites, audit, export-then-delete, owner re-entry, cross-site refusal) |
-| `npm run test:perf` | 435.2 KB raw → 122.1 KB gzip, FCP 92 ms, atlas 5k 67 ms, 1,128 DOM, 29.8 MB heap |
-| `npm run secrets:check` | 242 tracked files, no credential patterns |
+| `npm run test:perf` | 443.1 KB raw → 124.1 KB gzip, FCP 232 ms, atlas 5k 74 ms, 1,147 DOM, 33.5 MB heap |
+| `npm run secrets:check` | 249 tracked files, no credential patterns |
 | Data and release checks | `data:check`, `observations:check`, `entities:check`, `bench:check`, `agent:eval:check`, `plan:eval:check`, `test:bench`, `drill:restore`, `npm audit` pass |
 
 Screenshots (not committed): `.tmp/design/app/` holds the chart-table shell
@@ -28,7 +29,9 @@ annual poster and the self-contained share card. Identity evidence:
 `.tmp/tenancy/gate-claim-desk.png`, `gate-claim-dark.png`,
 `gate-claim-mobile.png`, `gate-reenter.png`, `panel.png` (owner settings) and
 `viewer.png` (read-only settings), captured from the real service through
-`scripts/tenancy-smoke.mjs`. Older evidence:
+`scripts/tenancy-smoke.mjs`. Sync evidence: `.tmp/sync/panel-1440.png`,
+`panel-390.png` and `panel-390-dark.png`, captured by `scripts/sync-smoke.mjs`
+from a real service after a forced field conflict. Older evidence:
 `.tmp/ui-before/`, `.tmp/ui-after-final/` and `.tmp/ui-demo/`. Brand evidence:
 `.tmp/brand/rail-light.png`, `rail-dark.png`, `gallery-brand.png`, `widget.png`
 and `mobile.png`; the committed social card is `brand/social.png`. Annual card
@@ -40,10 +43,13 @@ endpoint. The browser rasterises SVG to PNG, so PNG export needs
 `canvas.toDataURL`; SVG export does not. Local identity is opt-in and has no
 password; it separates workspaces for people sharing one OS account but is not
 an authentication system, and claiming an owner inside the container is refused
-because the client address is not loopback. The Docker image build is verified by
-the CI `container` job, not locally (no daemon); the two-reviewer evidence
-admission and the production security review (#4) remain open; the hosted
-multi-tenant service does not exist.
+because the client address is not loopback. Device sync exchanges a plaintext
+JSON file by hand: clocks are wall clocks, bundles are capped at 1,000
+operations / 5 MB, there is no background replication, and the read-only pairing
+token protects the loopback API rather than the file. The Docker image build is
+verified by the CI `container` job, not locally (no daemon); the two-reviewer
+evidence admission and the production security review (#4) remain open; the
+hosted multi-tenant service does not exist.
 
 ## Historical log
 
@@ -144,3 +150,5 @@ Local model drafting (PR-40 `feat/local-model-draft`): `POST /api/research/draft
 Annual review and share cards (PR-43 `feat/annual-review`): `src/annual.mjs` derives one year from the local ledger with the four-state boundary explicit. Only `flown` and `diverted` legs enter the headline totals; `scheduled`, `cancelled` and `unknown` legs are counted separately and never fill a metric. Firsts are compared with earlier years, a confirmed leg without an actual aircraft counts toward legs and distance but not aircraft types, partial dates are excluded rather than assigned to a year, and an equal-distance tie is broken by the earlier date. `src/share-card.mjs` renders a self-contained 1200×630 SVG for the year or one confirmed flight from design tokens and the outlined wordmark: airport codes are opt-in on the annual card, a flight card omits the full date, registration, seat and note, and the browser rasterises the same SVG to PNG without a server or font request. Evidence: `npm test` passes 196/196 including 15 annual contract tests, `test:a11y` passes 11 pages × 4 viewports × 2 themes, `test:visual` passes 88 snapshots with its mutation self-test, `test:browser` and `test:workspace` pass, `test:perf` reports 114.5 KB gzip / 1,049 DOM nodes / 40.1 MB heap, and the data, schema, taxonomy, token, brand and secret checks pass. Screenshots and cards: `.tmp/brand/annual-light.png`, `annual-dark.png`, `annual-mobile.png`, `annual-2025.png`, `annual-2025.svg` and `flight-share.png` (not committed).
 
 Chart-table shell and page grammar (PR-43 branch): the fixed sidebar was replaced by a numbered masthead index (`01 桌面` … `10 设置`), an issue line and a paper context band. All ten pages now share one grammar — kicker, serif title, plate, ruled readout and ledger rows — instead of a generic dashboard of cards. The cover draws the world route plate with the same `buildAtlas` camera as the atlas; the atlas stacks its layer controls above the map below 720 px so the map is never buried; the annual page auto-frames the year's routes and previews the self-contained share card. Existing ids, hash routes, four-state badges and the skip/no-script fallbacks are unchanged. Verification on this branch: `npm test` 196/196, `test:a11y` 11 pages × 4 viewports × 2 themes, `test:visual` 88 snapshots plus the mutation self-test, `test:browser` and `test:workspace` PASS, `test:perf` 407.1 KB raw → 114.5 KB gzip / 1,049 DOM nodes / 40.1 MB heap. Screenshots: `.tmp/design/app/` (ten pages × light/dark × 1440/390, plus annual and share-card close-ups). Docs updated: `BRAND.md` (masthead instead of rail, interface grammar), `DESIGN.md` (page grammar and counts), `AUDIT.md` (chart-table capability row), `WORKSPACE.md` (shell, counts) and `CHANGELOG.md`.
+
+Local device sync (PR-45 `feat/sync`): every save and backup restore now records only the changed fields into `sync_ops`, keeps one last-writer register per field in `sync_fields`, and tracks the natural key plus a tombstone in `sync_entities`; a pre-sync database bootstraps one operation per existing flight on first open after migration. A bundle is an `aerion-sync-v1` JSON file of operations after a cursor; `POST /api/sync/merge` is idempotent by `opId`, folds two offline-created ids for the same natural identity onto the smaller id, resolves fields by `(at, deviceId)`, keeps the losing value in `sync_conflicts`, and materialises only the touched flights into the ledger while leaving missions and audit intact. Deletions are tombstones that beat older edits; a bundle from another epoch is refused with `409` once the node has data, while an empty node adopts it. Owners can mint a read-only `aer1p_…` pairing token whose SHA-256 digest is stored and which can only `GET /api/sync/changes`. The settings panel exports and imports bundles, lists conflicts with both values, keeps or restores the losing value (as a new local edit) and revokes tokens; a viewer sees no write control. Verification: `npm run test:service` 166/166 (13 sync tests: bootstrap, field-level ops, idempotency, independent-field merge, conflict + restore, tombstone precedence, device-id tie-break, epoch refusal and adoption, offline duplicate identity, invalid bundles, token digest/scope/revocation and bundle privacy), `npm run test:sync` PASS against three real services and Chromium (base bundle, replay, forced conflict and restore, field-level convergence, read-only token, tombstones, epoch refusal, cross-site refusal, browser export), `npm test` 196/196, `test:workspace`, `test:browser`, `test:tenancy`, `test:a11y` (11 pages × 4 viewports × 2 themes), `test:visual` (88 snapshots plus self-test), `test:perf` (443.1 KB raw → 124.1 KB gzip, 1,147 DOM nodes, 33.5 MB heap), `tokens:check`, `brand:check`, `secrets:check` (249 files), `docker compose config --quiet` and `npm run build` pass; the Docker image build remains delegated to CI because the local daemon is unavailable. Screenshots: `.tmp/sync/panel-1440.png`, `.tmp/sync/panel-390.png`, `.tmp/sync/panel-390-dark.png` (not committed). Limits: wall-clock ordering, plaintext bundles, 1,000 operations / 5 MB per bundle, no background replication or encryption, and no hosted identity.

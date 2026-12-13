@@ -147,16 +147,33 @@ Still planned for the hosted service:
 
 ### Sync
 
-The local node remains authoritative when offline. Each device appends
-`flight_events` with a device id and a per-workspace epoch.
+Shipped locally (PR-45): append-only operations with field-level merges, in the
+same per-workspace SQLite file. There is no background replication and no
+server authority.
 
+- Every local save and restore writes only the fields that changed into
+  `sync_ops`, plus one last-writer register per field in `sync_fields`. Entity
+  rows carry the natural key and a tombstone.
+- A bundle is a plain JSON file (`aerion-sync-v1`) of operations after a cursor.
+  Two devices exchange files; `GET /api/sync/changes` can also be read with an
+  optional `aer1p_` pairing token, which is read-only and revocable.
 - Flights merge on the natural identity (`date, from, to, marketing carrier,
-  flight number`), with a fallback of `date, from, to`.
-- Field conflicts resolve last-writer-wins with `updated_at` + device id, and
-  the losing value is kept in the audit log. Deletions are tombstones.
+  flight number`, fallback `date, from, to`). Two offline-created ids for one
+  identity converge on the smaller id instead of failing the archive's
+  duplicate-key rule.
+- Field conflicts resolve last-writer-wins with `(timestamp, device id)`. The
+  losing value is kept in `sync_conflicts`; the UI can restore it, which becomes
+  a new local edit. Deletions are tombstones and beat older edits.
+- A bundle from another workspace epoch is refused once the local node has
+  data; an empty node adopts the epoch. After a bundle merges, the server
+  materialises only the touched flights and keeps missions and audit.
 - Research runs do not sync while running; a finished run syncs its report and
-  evidence as immutable records.
-- A full export is always available in JSON and CSV; there is no lock-in.
+  evidence as immutable records (hosted, planned).
+
+Still planned for the hosted service: server-authoritative replication,
+vector-clock instead of wall-clock ordering, PWA background sync and encrypted
+transport. The local bundle is a workflow for one person's devices, not an
+availability or confidentiality guarantee; see `docs/THREAT_MODEL.md`.
 
 ### Sharing and social graph
 
@@ -198,7 +215,7 @@ is still shipped as a container and as `npm run workspace`.
 | Local accounts, sessions, roles, invites, audit | Shipped behind `--tenancy` |
 | OIDC, magic links, passkeys | Planned |
 | Postgres, RLS, migrations | Planned |
-| Multi-device sync and conflict UI | Planned |
+| Multi-device sync and conflict UI | Shipped locally (JSON bundles) |
 | Follow graph, reports, moderation | Planned |
 | Billing and quotas | Planned |
 | Mobile apps | Planned (PWA first) |

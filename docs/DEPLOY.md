@@ -45,7 +45,6 @@ Host header it was not explicitly configured to accept.
 `npm ci --ignore-scripts && npm test && npm run build && npm start`. Open localhost:4173. The included server is for local verification, not hardened internet hosting.
 
 ### Local identity (opt-in)
-
 To share one machine's node between several people, enable the local identity layer:
 
 ```sh
@@ -69,6 +68,22 @@ Operational notes:
 - The default remains single-user: without the flag there is no gate and no identity tables.
 - The layer has no password. It separates workspaces for people who already share the operating-system account; it is not authentication and must not be exposed beyond loopback.
 - In the container the client address is the bridge gateway, so `claim` is refused. Keep the container on the single-user token model, or run the service directly on the host for local tenancy. Hosted OIDC and Postgres RLS are still planned.
+
+### Device sync (local bundles)
+
+Device sync is built into the workspace service and works in both the default single-user mode and the opt-in identity mode. Nothing is uploaded.
+
+1. On device A open `#/settings` and choose **导出同步包**. The file is `aerion-sync-v1` JSON containing the operations after cursor 0.
+2. Copy it to device B by any means you already trust, then choose **导入同步包** in the same panel. B merges, materialises only the touched flights and lists any field conflicts with both values.
+3. Keep the newer value or restore the losing one. Restoring is a normal local edit, so the next export carries it back to A.
+4. Optionally create a read-only pairing token (`aer1p_…`) on the serving device and read `GET /api/sync/changes?since=<cursor>` over loopback from the other device. The token cannot write; revoke it in the same panel.
+
+Operational notes:
+
+- Sync history lives in the workspace database (`sync_*` tables). A directory backup already contains it; a `GET /api/backup` archive contains the ledger, not the pairing tokens.
+- A bundle from a different workspace is refused once the target has data (`409`). Start from an empty workspace to adopt another archive's epoch.
+- Bundles are capped at 1,000 operations and 5 MB. There is no scheduler or background replication: exchanging the file is the sync step.
+- Clocks are wall clocks and bundles are plaintext. Do not treat the token or the file as encryption; see `docs/THREAT_MODEL.md`.
 - Sessions live in the control database; deleting a workspace revokes its sessions and removes its `-wal`/`-shm` files after the export succeeds.
 
 ## Independent static production

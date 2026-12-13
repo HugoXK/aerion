@@ -1821,6 +1821,22 @@ html[data-auth=required] body > :not(.session-gate):not(.noscript) { visibility:
 #workspace-delete { border-top: 1px solid var(--color-line); }
 #workspace-delete button { border-color: var(--color-danger); color: var(--color-danger); }
 #workspace-delete button:hover { background: var(--color-danger); border-color: var(--color-danger); color: var(--color-bg); }
+#sync-panel .inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  margin: 16px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+#sync-panel .inline-form[hidden] { display: none; }
+#sync-panel .inline-form label { flex: 0 1 320px; min-width: 160px; margin: 0; }
+#sync-panel .sync-value { font: 400 10.5px/1.6 var(--font-mono); word-break: break-word; }
+#sync-panel .sync-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+html[data-role=viewer] #sync-peer,
+html[data-role=viewer] #sync-import-label,
+html[data-role=viewer] #sync-panel .sync-actions { display: none; }
 html[data-role=viewer] #workspace-create,
 html[data-role=viewer] #workspace-import,
 html[data-role=viewer] #undo-state,
@@ -1982,6 +1998,8 @@ footer a { color: var(--color-accent); }
   .audit-list li { grid-template-columns: minmax(0, 1fr) auto; }
   .audit-list time { grid-column: 1 / -1; }
   #workspace-panel .inline-form label { flex: 1 1 100%; }
+  #sync-panel .inline-form label { flex: 1 1 100%; }
+  #sync-panel .sync-actions { justify-content: flex-start; }
   .context-status { font-size: 8.5px; }
   .context-status span + span::before { margin-right: 8px; }
   .sheet-block { padding: 22px 16px 26px; }

@@ -1938,6 +1938,80 @@ html[data-role=viewer] .circle-page .circle-actions { display: none; }
   .circle-choices { grid-template-columns: 1fr; }
 }
 
+/* --------------------------------------------------------------------------
+   Billing — local usage, statements and a bring-your-own loopback key
+   -------------------------------------------------------------------------- */
+
+.billing-page .inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  margin: 16px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+.billing-page .inline-form label { flex: 0 1 240px; min-width: 150px; margin: 0; }
+.billing-page .inline-form label.billing-key-wide { flex: 1 1 320px; }
+.billing-plans {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 0;
+  margin-top: 16px;
+  border-top: 1px solid var(--color-line-strong);
+}
+.billing-plan {
+  padding: 16px 18px 18px;
+  border-right: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+  background: none;
+}
+.billing-plan:last-child { border-right: 0; }
+.billing-plan[data-current=true] {
+  background: color-mix(in srgb, var(--color-accent) 6%, var(--color-bg));
+  box-shadow: inset 0 3px 0 var(--color-accent);
+}
+.billing-plan-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.billing-plan-head h3 { margin: 0; font: 400 21px/1.1 var(--font-serif); }
+.billing-plan-price {
+  margin: 8px 0 2px;
+  font: 400 10px/1.5 var(--font-mono);
+  letter-spacing: .04em;
+  color: var(--color-muted);
+}
+.billing-plan-quota {
+  margin: 0 0 10px;
+  font: 400 10px/1.5 var(--font-mono);
+  letter-spacing: .04em;
+  color: var(--color-ink);
+}
+.billing-plan ul { margin: 0 0 10px; padding-left: 16px; font-size: 11.5px; line-height: 1.7; }
+.billing-plan p:last-child { margin-bottom: 0; }
+.billing-detail { margin-top: 16px; }
+.billing-detail-card {
+  padding: 14px 16px;
+  border-left: 3px solid var(--color-accent);
+  background: var(--color-soft);
+}
+.billing-detail-card p { margin: 0 0 6px; }
+.billing-detail-card ul { margin: 4px 0 8px; padding-left: 18px; }
+.billing-detail-state {
+  font: 400 10px/1.5 var(--font-mono);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+}
+.billing-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.billing-actions button { min-height: 30px; padding: 4px 9px; font-size: 10px; }
+html[data-role=viewer] #billing-budget-form,
+html[data-role=viewer] #billing-statement-form,
+html[data-role=viewer] #billing-key,
+html[data-role=viewer] #billing-key-revoke,
+html[data-role=viewer] .billing-actions { display: none; }
+@media (max-width: 760px) {
+  .billing-plans { grid-template-columns: 1fr; }
+  .billing-plan { border-right: 0; }
+}
+
 html[data-role=viewer] #workspace-create,
 html[data-role=viewer] #workspace-import,
 html[data-role=viewer] #undo-state,

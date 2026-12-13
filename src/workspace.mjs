@@ -32,7 +32,7 @@ const ELEGIBILITY_REASONS={
  'service class is not in the scheduled passenger vocabulary':'服务类别不在定期客运词表中'};
 const flightBadge=s=>node('span',flightStatus[s]||flightStatus.unknown,'status status-'+(flightStatus[s]?s:'unknown'));
 const roleNames={owner:'所有者',editor:'编辑',viewer:'只读'};
-const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',annual:'年度回顾',settings:'数据与设置',knowledge:'航空知识',circle:'航空圈子',detail:'图鉴详情'};
+const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',annual:'年度回顾',settings:'数据与设置',knowledge:'航空知识',circle:'航空圈子',billing:'用量与结算',detail:'图鉴详情'};
 let jobs=[],active='',routeEpoch=0,lastJob='';
 function route(){
  const raw=location.hash.replace(/^#\/?/,'')||'overview';
@@ -47,6 +47,7 @@ function route(){
  if(page==='research'){lastJob='';loadResearch()}
  if(page==='coverage')loadCoverage();
  if(page==='profile')preview();
+ if(page==='billing')loadBillingPanel();
  window.scrollTo(0,0);
 }
 async function loadContext(){
@@ -1594,6 +1595,145 @@ function wireCirclePanel(){
  };
 }
 
+const billingPrice=plan=>plan.price.kind==='free'?'免费':plan.price.kind==='optional'?'自愿支持':'订阅 · 未定价';
+const billingState=state=>state==='open'?'临时（本月）':'已结算';
+function billingMetric(label,value){
+ const item=node('div',undefined,'metric');item.append(node('span',label),node('strong',value));return item;
+}
+function billingQuota(plan){
+ return plan.researchBriefsPerMonth==null?'研究任务不限':'每月 '+numberText(plan.researchBriefsPerMonth)+' 个新研究任务';
+}
+function paintBillingMetrics(status){
+ const box=$('billing-metrics');if(!box)return;
+ const usage=status.usage||{};
+ box.replaceChildren(
+  billingMetric('本月新研究',numberText(usage.researchBriefs)),
+  billingMetric('模型草稿',numberText(usage.modelDrafts)),
+  billingMetric('本月预算',status.budget==null?'不限':numberText(status.budget)),
+  billingMetric('剩余额度',usage.remaining==null?'不限':numberText(usage.remaining)),
+  billingMetric('已签发结算单',numberText((status.statements||[]).length))
+ );
+}
+function paintBillingPlans(plans){
+ const box=$('billing-plan-list');if(!box)return;
+ box.replaceChildren();
+ for(const plan of plans){
+  const card=node('article',undefined,'billing-plan');card.dataset.current=plan.current?'true':'false';
+  const head=node('div',undefined,'billing-plan-head');
+  head.append(node('h3',plan.name),node('span',plan.available?'当前':'预览','badge'));
+  card.append(head,node('p',billingPrice(plan),'billing-plan-price'),
+   node('p',billingQuota(plan),'billing-plan-quota'));
+  const features=node('ul');for(const feature of plan.features)features.append(node('li',feature));card.append(features);
+  card.append(node('p',plan.note,'muted'));
+  box.append(card);
+ }
+}
+function paintBillingStatements(statements){
+ const body=$('billing-statements-body');if(!body)return;
+ body.replaceChildren();
+ if(!statements.length){
+  const tr=node('tr'),td=node('td','还没有结算单。选择一个月份签发；当月会标记为临时结算。','muted');td.colSpan=6;tr.append(td);body.append(tr);return;
+ }
+ for(const row of statements){
+  const tr=node('tr');
+  tr.append(node('td',row.month),node('td',billingState(row.state)),
+   node('td',numberText(row.usage?.researchBriefs)),node('td',numberText(row.usage?.modelDrafts)),
+   node('td','—'));
+  const actions=node('div',undefined,'billing-actions');
+  actions.append(button('下载',async()=>{
+   const document=await api('billing/statements/'+row.month);
+   download('aerion-statement-'+row.month+'.json',document);
+   notice('结算单已下载；只含用量与内容哈希，不含档案或 key。');
+  }));
+  actions.append(button('对账',async()=>{
+   const result=await api('billing/statements/'+row.month+'/reconcile');
+   const box=$('billing-statement-detail');
+   const card=node('article',undefined,'billing-detail-card');
+   card.append(node('p',(result.ok?'对账通过':'对账未通过')+' · '+row.month+(result.state==='open'?' · 本月临时结算':' · 已结算'),'billing-detail-state'));
+   if(result.issues.length){const list=node('ul');for(const issue of result.issues)list.append(node('li',issue));card.append(list)}
+   if(Object.keys(result.pending||{}).length)card.append(node('p','签发后新增用量：研究 '+numberText(result.pending.researchBriefs||0)+' · 草稿 '+numberText(result.pending.modelDrafts||0)+'。临时结算单不会因此改写。','muted'));
+   card.append(node('p','账单金额为空，charge = none；本机没有发生支付。','muted'));
+   box.replaceChildren(card);
+  }));
+  const actionCell=node('td');actionCell.append(actions);
+  tr.append(actionCell);body.append(tr);
+ }
+}
+function paintBillingKey(key){
+ const badge=$('billing-key-badge'),status=$('billing-key-status');
+ if(badge)badge.textContent=key.configured?'已配置':'未配置';
+ if(status)status.textContent=key.configured
+  ?'指纹 '+key.fingerprint+' · 更新于 '+formatDateTime(new Date(key.updated))+' · 文件权限 0600；完整 key 不会离开本机。'
+  :'未配置 key。需要鉴权的 loopback 模型网关可在下方保存；普通无鉴权网关留空即可。';
+}
+function paintBillingBudget(budget,usage){
+ const badge=$('billing-budget-badge'),input=$('billing-budget-value'),status=$('billing-budget-status');
+ if(badge)badge.textContent=budget==null?'默认关闭':(usage.exhausted?'已达上限':'已启用');
+ if(input&&document.activeElement!==input)input.value=budget==null?'':String(budget);
+ if(status)status.textContent=budget==null
+  ?'预算关闭：新建研究任务不受本机限制。'
+  :'本月已用 '+numberText(usage.researchBriefs)+' / '+numberText(budget)+' 个新研究任务；达到上限后只阻止新建，不影响已有研究、档案与周期运行。';
+}
+async function loadBillingPanel(){
+ if(!$('billing-metrics'))return;
+ if(!window.aerionService){
+  $('billing-status').textContent='连接本地工作区服务后可读取用量、签发结算单并管理本地模型 key。';
+  $('billing-metrics').replaceChildren();
+  return;
+ }
+ try{
+  const status=await api('billing/status');
+  $('billing-badge').textContent='本机 · 不收费';
+  $('billing-status').textContent='本月 '+status.usage.month+' · Local 计划 · 不出网、不扣费';
+  paintBillingMetrics(status);
+  paintBillingPlans(status.plans||[]);
+  paintBillingBudget(status.budget,status.usage);
+  paintBillingStatements(status.statements||[]);
+  paintBillingKey(status.key||{configured:false});
+  const month=$('billing-statement-month');
+  if(month&&!month.value)month.value=new Date().toISOString().slice(0,7);
+ }catch(error){$('billing-status').textContent='用量读取失败：'+error.message}
+}
+function wireBillingPanel(){
+ if(!$('billing-overview'))return;
+ $('billing-budget-form').onsubmit=async event=>{
+  event.preventDefault();
+  const raw=$('billing-budget-value').value.trim();
+  const value=raw===''?null:Number(raw);
+  if(raw!==''&&(!Number.isInteger(value)||value<0||value>10000)){notice('预算必须是 0–10000 的整数，或留空表示不限。');return}
+  try{await api('billing/budget',{researchBriefsPerMonth:value});notice(value==null?'预算已关闭。':'预算已保存：每月最多 '+value+' 个新研究任务。');await loadBillingPanel()}
+  catch(error){notice('保存预算失败：'+error.message)}
+ };
+ $('billing-budget-clear').onclick=async()=>{
+  try{await api('billing/budget',{researchBriefsPerMonth:null});notice('预算已关闭。');await loadBillingPanel()}
+  catch(error){notice('关闭预算失败：'+error.message)}
+ };
+ $('billing-statement-form').onsubmit=async event=>{
+  event.preventDefault();
+  const month=$('billing-statement-month').value;
+  try{
+   const document=await api('billing/statements',{month});
+   notice('结算单已签发：'+month+' · '+(document.state==='open'?'本月临时结算':'已结算')+' · 金额为空。');
+   await loadBillingPanel();
+  }catch(error){notice('签发结算单失败：'+error.message)}
+ };
+ $('billing-key-form').onsubmit=async event=>{
+  event.preventDefault();
+  const input=$('billing-key-value'),value=input.value;
+  try{
+   const status=await api('billing/key',{key:value});
+   input.value='';
+   notice('模型 key 已保存并轮换；指纹 '+status.fingerprint.slice(0,17)+'…。');
+   await loadBillingPanel();
+  }catch(error){notice('保存模型 key 失败：'+error.message)}
+ };
+ $('billing-key-revoke').onclick=async()=>{
+  if(!confirm('撤销本地模型 key？之后带鉴权的模型网关会拒绝草稿请求，确定性流程不受影响。'))return;
+  try{await api('billing/key/revoke',{});notice('模型 key 已撤销。');await loadBillingPanel()}
+  catch(error){notice('撤销模型 key 失败：'+error.message)}
+ };
+}
+
 function init(){
 
  loadContext();
@@ -1650,11 +1790,13 @@ function init(){
  wireWorkspacePanel();loadWorkspacePanel();
  wireSyncPanel();loadSyncPanel();
  wireCirclePanel();loadCirclePanel();
+ wireBillingPanel();loadBillingPanel();
  catalogue();route();
  setInterval(()=>{if(location.hash.startsWith('#/research')&&document.visibilityState==='visible')loadResearch()},2500);
 }
 loadContext();
 window.addEventListener('hashchange',route);
 window.addEventListener('hashchange',()=>{if(location.hash==='#/circle')loadCirclePanel()});
+window.addEventListener('hashchange',()=>{if(location.hash==='#/billing')loadBillingPanel()});
 window.addEventListener('aerion-ready',init,{once:true});
-window.addEventListener('aerion-change',()=>{overview();catalogue();if(location.hash==='#/profile')preview();if(location.hash==='#/circle')loadCirclePanel()});
+window.addEventListener('aerion-change',()=>{overview();catalogue();if(location.hash==='#/profile')preview();if(location.hash==='#/circle')loadCirclePanel();if(location.hash==='#/billing')loadBillingPanel()});

@@ -46,6 +46,7 @@
     "test:tenancy": "node scripts/tenancy-smoke.mjs",
     "test:sync": "node scripts/sync-smoke.mjs",
     "test:circle": "node scripts/circle-smoke.mjs",
+    "test:billing": "node scripts/billing-smoke.mjs",
     "secrets:check": "node scripts/secrets.mjs",
     "drill:restore": "python3 scripts/restore_drill.py --self-test",
     "bench": "python3 bench/runner.py",

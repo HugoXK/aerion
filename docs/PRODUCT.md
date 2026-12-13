@@ -112,6 +112,16 @@ Planned tiers, deliberately simple:
 No advertising, no data resale, no paywalled export. The local node remains a
 complete product; the cloud sells convenience, sync and social reach.
 
+The local slice of billing (PR-47) is accounting, not payment. `#/billing`
+reports the month's new research briefs and successful local-model drafts,
+offers an optional owner-set budget on new briefs (off by default), and issues
+one immutable zero-charge `aerion-statement-v1` per month with a content hash
+and a reconciliation check. The plan catalogue above is a read-only preview:
+no price is invented, no hosted plan can be bought or switched, and no billing
+state gates the ledger. An owner may also store a loopback model key in a
+`0600` file beside the database; it is never returned by the API and never
+enters a backup.
+
 ## 7. Multi-tenant model
 
 The current service is local: by default it is single-user and stores one SQLite

@@ -193,8 +193,11 @@ class TenancyTests(unittest.TestCase):
         switched = self.registry.switch(self.owner["token"], other["id"])
         target = Path(self.workspace["path"])
         self.assertTrue(target.is_file())
-        result = self.registry.delete_workspace(switched, self.workspace["id"], "我的档案", export)
+        cleaned = []
+        result = self.registry.delete_workspace(switched, self.workspace["id"], "我的档案", export,
+                                                cleanup=lambda path: cleaned.append(path))
         self.assertEqual(exported, [self.workspace["id"]])
+        self.assertEqual(cleaned, [str(target)])
         self.assertTrue(Path(result["export"]).is_file())
         self.assertFalse(target.is_file())
         # Sessions bound to the deleted workspace are revoked; the session that

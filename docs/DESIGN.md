@@ -15,7 +15,7 @@ The product is one continuous publication, not a dashboard. Every page shares
 the same four moves:
 
 1. **Masthead and index.** A single top rule carries the wordmark, the issue line
-   (`VOL. 01 · LOCAL`), the numbered page index (`01 桌面` … `11 设置`) and the
+   (`VOL. 01 · LOCAL`), the numbered page index (`01 桌面` … `12 设置`) and the
    current context. There is no sidebar; navigation is a printed contents strip.
 2. **Title block.** A kicker (`03 / LOGBOOK`), a serif page title and one short
    claim. The title block is a caption for the plate below it, not a hero card.

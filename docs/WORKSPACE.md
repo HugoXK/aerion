@@ -174,8 +174,55 @@ safety queue. A viewer sees the state but no write control; only an owner sees
 the moderation queue. The default single-user service is unchanged, and the
 page has a static empty state when no local service is running.
 
+## Billing (local usage and statements)
+
+Billing is accounting for the local node, not a payment system. There is no
+hosted account, no card field and no network call.
+
+- **Plans.** `local` is the only plan that applies and is free and unlimited.
+  The `free` / `pro` / `crew` / `supporter` catalogue mirrors
+  `docs/PRODUCT.md` as a read-only preview; no price is invented and no plan can
+  be purchased or switched here.
+- **Usage.** The current month counts new research briefs (`research.created`)
+  and successful local-model drafts (`billing_usage`, kind `model.draft`). A
+  failed, disabled or rejected draft is not counted. Usage is per workspace.
+- **Optional budget.** An owner can set a monthly cap on new research briefs
+  (`0–10000`, off by default). Reaching it returns
+  `409 research_budget_exhausted` before a row is created. Existing research,
+  scheduled repetitions and the ledger are unaffected.
+- **Statements.** `POST /api/billing/statements` issues one immutable
+  `aerion-statement-v1` document per month. Line items cover research briefs,
+  model drafts and the local seat; `charge` is `none` and amounts are null. The
+  document records the usage snapshot and a SHA-256 content hash. The current
+  month is `open` (provisional), an earlier month is `closed`. Reconciliation
+  verifies the hash, quantities and totals, and reports later usage on an open
+  statement without rewriting it.
+- **Model key.** `<db-stem>.model.key` (for example `workspace.model.key`) sits
+  beside the workspace database with mode `0600`; it is not in SQLite, the
+  backup archive, logs or API responses.
+  `GET /api/billing/key` returns only a fingerprint and timestamp. The key is
+  sent only to the loopback model endpoint as a Bearer header; rotation
+  replaces it, revocation removes it, and deleting the workspace removes it with
+  the database.
+- **Static fallback.** Without a service the page shows an explicit empty
+  state. A viewer can read usage and statements but cannot change the budget
+  or see the key panel.
+
+| Route | Method | Role |
+|---|---|---|
+| `/api/billing/status`, `/api/billing/plans` | GET | viewer |
+| `/api/billing/budget` | GET / POST | viewer / owner |
+| `/api/billing/statements` | GET / POST | viewer / editor |
+| `/api/billing/statements/<month>` | GET | viewer |
+| `/api/billing/statements/<month>/reconcile` | GET | viewer |
+| `/api/billing/key`, `/api/billing/key/revoke` | GET / POST | owner |
+
+The `#/billing` page is `11 结算`; Settings moves to `12 设置`. Statements can
+be downloaded as JSON and reconciled in place. The page labels every amount as
+empty and states that no payment occurred.
+
 ## Product surfaces
-Navigation is deliberately two-tiered: five primary destinations (Atlas / Ledger / Catalogue / Research / Overview) and five secondary utilities (Desktop / Coverage / Knowledge / Circle / Settings). Research, coverage and knowledge stay one click away without competing with the daily loop.
+Navigation is deliberately two-tiered: five primary destinations (Atlas / Ledger / Catalogue / Research / Overview) and six secondary utilities (Desktop / Coverage / Knowledge / Circle / Billing / Settings). Research, coverage, knowledge, Circle and Billing stay one click away without competing with the daily loop.
 
 - Overview: next action, initial journey, recent flights and annual passport.
 - Atlas: personal estimated routes on a layered SVG map. Layers distinguish flown (solid), planned (dashed), cancelled/historical (dotted) and unknown (dotted, different colour); every layer also carries a text label and a list row, so colour is never the only encoding. The route table and the map share one filter and selection model: selecting a row highlights the route and vice versa, and a route can be selected with the keyboard. Nearby airports collapse into clusters above a density threshold. Camera, layer set and filters persist across reloads. The page states that paths are great-circle estimates, not actual tracks. A separate observed-network overlay can be switched on: it loads `/api/intelligence/atlas` for the selected month and draws the top reported routes as fine dotted arcs, with its own summary and route table. Observations are never mixed with personal layers; both directions are merged and cargo rows read a 0% load factor because they report passengers but no seats.
@@ -296,7 +343,7 @@ The logbook is a year-grouped journey rather than a flat list. Each year reports
 
 User-facing numbers, percentages and timestamps go through `src/i18n.mjs` with an explicit locale instead of `toLocaleString()` reading the host. The interface copy is still zh-CN; the formatter contract means a future locale is a copy change, not a rewrite of every render site, and the output no longer drifts between a browser and CI. The accessibility audit now covers research and settings as well as the five main pages and the gallery, and it fails on a missing live region, a second `main`, an unnamed `nav`, a positive `tabindex` or an unresolved skip link. Forced-colour and higher-contrast modes keep the text and border patterns.
 
-The shell is a printed contents strip, not a sidebar. A single masthead carries the wordmark, the issue line `VOL. 01 · LOCAL`, the numbered page index (`01 桌面` … `11 设置`) and the current context; on narrow screens the index scrolls horizontally instead of collapsing into a menu. Page bodies follow the chart-table grammar: a kicker and serif title, a full-width plate (map, annual poster or portrait), ruled readout bands and ledger rows, then provenance. The cover pairs a full-bleed route map with a title block and a three-column register; the atlas stacks its layer controls above the map on phones so the map is never buried; the annual page frames a year poster with a live share-card proof.
+The shell is a printed contents strip, not a sidebar. A single masthead carries the wordmark, the issue line `VOL. 01 · LOCAL`, the numbered page index (`01 桌面` … `12 设置`) and the current context; on narrow screens the index scrolls horizontally instead of collapsing into a menu. Page bodies follow the chart-table grammar: a kicker and serif title, a full-width plate (map, annual poster or portrait), ruled readout bands and ledger rows, then provenance. The cover pairs a full-bleed route map with a title block and a three-column register; the atlas stacks its layer controls above the map on phones so the map is never buried; the annual page frames a year poster with a live share-card proof.
 
 One persistent shell band sits above every page and names the source of the current view: `本地服务` or `静态档案`, the latest observed month with its temporal verdict, the source search lag and the time the status was last read. It re-reads on `aerion-ready` and on demand, disables its button while loading, and renders `unknown` as its own dotted state rather than an empty label. A `<noscript>` notice states that the archive needs JavaScript. The band never shows a value it cannot source, so a static export cannot look like live research.
 

@@ -17,6 +17,7 @@ const PAGES = [
   ['research', '#/research'],
   ['knowledge', '#/knowledge'],
   ['circle', '#/circle'],
+  ['billing', '#/billing'],
   ['settings', '#/settings'],
   ['gallery', 'gallery.html']
 ];
@@ -118,6 +119,7 @@ try {
           settings: '#data-center',
           knowledge: '#knowledge',
           circle: '#circle-passport',
+          billing: '#billing-overview',
           gallery: '#gallery-count'
         };
         await page.locator(ready[name]).first().waitFor({ state: 'visible' });

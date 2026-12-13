@@ -207,7 +207,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-47 | `feat/billing` | Local usage, optional budget, zero-charge statements, loopback model key | Merged (#44) |
 | PR-48 | `feat/cloud-billing` | Tenant subscriptions, cloud quota enforcement, unpriced invoices, provider adapter | Merged (#45) |
 | PR-49 | `feat/offline-shell` | Installable PWA, cached shell, read-only offline archive, explicit reconnect state | Merged (#46) |
-| PR-50 | `feat/access-review` | Invite and session revocation, explicit ownership transfer, access-review panel | In review |
+| PR-50 | `feat/access-review` | Invite and session revocation, explicit ownership transfer, access-review panel | Merged (#47) |
 
 PR-43 was inserted as the first reviewable slice of the H2 sharing work. It
 does not claim the hosted social surface; it makes the existing local ledger

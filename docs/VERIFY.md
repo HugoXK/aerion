@@ -15,13 +15,14 @@ Chromium 1248 unless noted.
 | `npm run test:sync` | pass (base bundle, idempotent replay, field conflicts + restore, field-level merge, read-only token, tombstones, epoch refusal, cross-site refusal, browser panel and export) |
 | `npm run test:circle` | pass (passport v3, month aggregates, browser import, two-sided follow, opt-in share, twin, no-ledger-access, revoked passport/share rejection, moderation) |
 | `npm run test:billing` | pass (cloud plan, quota, provider refusal, unpriced invoice, reconciliation, key rotation, browser readout) |
+| `npm run test:pwa` | pass (manifest, icons, worker control, shell cache, no API cache, read-only offline mirror, refused offline write, reconnect) |
 | `npm run test:a11y` | 13 pages × 4 viewports × 2 themes pass |
 | `npm run test:visual` | 104 snapshots + mutation self-test pass |
 | `npm run test:browser` | pass, zero page errors, mobile layout |
 | `npm run test:workspace` | pass (runtime, evidence, coverage, auth, mobile) |
 | `npm run test:tenancy` | pass (claim gate, HttpOnly cookie, per-workspace DB isolation, roles, invites, audit, export-then-delete, owner re-entry, cross-site refusal) |
-| `npm run test:perf` | 487.4 KB raw → 134.8 KB gzip, FCP 92 ms, atlas 5k 63 ms, 1,336 DOM, 29.8 MB heap |
-| `npm run secrets:check` | 258 tracked files, no credential patterns |
+| `npm run test:perf` | 494.5 KB raw → 137.1 KB gzip, FCP 92 ms, atlas 5k 63 ms, 1,346 DOM, 40.1 MB heap |
+| `npm run secrets:check` | 264 tracked files, no credential patterns |
 | Data and release checks | `data:check`, `observations:check`, `entities:check`, `bench:check`, `agent:eval:check`, `plan:eval:check`, `test:bench`, `drill:restore`, `npm audit` pass |
 
 Screenshots (not committed): `.tmp/design/app/` holds the chart-table shell
@@ -38,7 +39,9 @@ from a real service after a forced field conflict. Circle evidence:
 captured by `scripts/circle-smoke.mjs` after a real passport import, two-sided
 follow and shared-logbook import. Billing evidence: `.tmp/billing/panel-1440.png`,
 `panel-390.png` and `panel-390-dark.png`, captured by `scripts/billing-smoke.mjs`
-after a real plan quota, self-cap, invoice, reconciliation and key rotation. Older evidence:
+after a real plan quota, self-cap, invoice, reconciliation and key rotation. PWA
+evidence: `.tmp/pwa/offline-1440.png` and `offline-390.png`, captured by
+`scripts/pwa-smoke.mjs` after an offline reload of a mirrored ledger. Older evidence:
 `.tmp/ui-before/`, `.tmp/ui-after-final/` and `.tmp/ui-demo/`. Brand evidence:
 `.tmp/brand/rail-light.png`, `rail-dark.png`, `gallery-brand.png`, `widget.png`
 and `mobile.png`; the committed social card is `brand/social.png`. Annual card
@@ -61,7 +64,10 @@ Billing is cloud tenant accounting with a provider-neutral adapter, not a
 payment system: a Free tenant has a 10-brief monthly quota, the optional
 self-cap only tightens it, invoices carry no currency, tax or amount, and no
 paid plan can be purchased while no provider is connected. A self-hosted node
-is not a cloud tenant. The loopback model key is only
+is not a cloud tenant. The offline shell caches only the interface and public
+data: `/api/*` is never cached, a shared workspace archive is never mirrored to
+the browser, and offline writes are refused rather than queued. The loopback
+model key is only
 as private as the workspace directory, and a gateway that ignores the Bearer
 header is outside this boundary. The committed browser smoke is timing-sensitive in CI: run `49063223750`
 timed out at `scripts/smoke.mjs:25` while waiting for the atlas zoom, and

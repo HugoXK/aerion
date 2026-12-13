@@ -1,0 +1,128 @@
+import assert from 'node:assert/strict';
+import {spawn} from 'node:child_process';
+import {mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {chromium} from 'playwright';
+
+const PORT = Number(process.env.PWA_PORT || 4321);
+const root = new URL('..', import.meta.url).pathname;
+const temp = await mkdtemp(join(tmpdir(), 'aerion-pwa-'));
+const server = spawn('python3', ['server/service.py', '--port', String(PORT),
+  '--db', join(temp, 'workspace.db')], {cwd: root, stdio: 'ignore'});
+const base = 'http://127.0.0.1:' + PORT;
+
+async function ready() {
+  for (let i = 0; i < 80; i++) {
+    try {
+      const response = await fetch(base + '/readyz');
+      if (response.ok) return;
+    } catch {}
+    await delay(100);
+  }
+  throw new Error('service did not become ready');
+}
+
+async function addFlight(page, flight, expectSaved = true) {
+  await page.goto(base + '/#/ledger');
+  await page.locator('#flight-form [name=date]').fill(flight.date);
+  await page.locator('#flight-form [name=from]').fill(flight.from);
+  await page.locator('#flight-form [name=to]').fill(flight.to);
+  await page.locator('#flight-form [name=number]').fill(flight.number);
+  await page.locator('#flight-form button[type=submit]').click();
+  if (expectSaved) {
+    await page.waitForFunction(
+      expected => window.aerionState().flights.some(f => f.flightNumber === expected),
+      flight.number);
+  }
+}
+
+let browser;
+try {
+  await ready();
+  browser = await chromium.launch({headless: true,
+    ...(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {})});
+  const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const page = await context.newPage();
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+
+  await page.goto(base + '/', {waitUntil: 'load'});
+  await page.waitForFunction(() => window.aerionService === true);
+
+  // 1. The shell is installable: manifest, icons, display mode, shortcuts.
+  const manifest = await page.evaluate(async () => {
+    const response = await fetch('/manifest.webmanifest');
+    return {type: response.headers.get('content-type'), body: await response.json()};
+  });
+  assert.match(manifest.type, /application\/manifest\+json/);
+  assert.equal(manifest.body.name, 'Aerion · 飞行图鉴');
+  assert.equal(manifest.body.display, 'standalone');
+  assert.equal(manifest.body.scope, '/');
+  assert.ok(manifest.body.icons.some(icon => icon.sizes === '192x192'));
+  assert.ok(manifest.body.icons.some(icon => icon.sizes === '512x512'));
+  assert.ok(manifest.body.shortcuts.length >= 2);
+  const iconStatus = await page.evaluate(async () =>
+    (await fetch('/brand/icon-512.png')).status);
+  assert.equal(iconStatus, 200);
+
+  // 2. The worker installs, controls the page and caches only the shell.
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await page.reload({waitUntil: 'load'});
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const cacheState = await page.evaluate(async () => ({
+    keys: await caches.keys(),
+    shell: Boolean(await caches.match('/index.html')),
+    api: Boolean(await caches.match('/api/state')),
+  }));
+  assert.ok(cacheState.keys.includes('aerion-shell-v1'), JSON.stringify(cacheState));
+  assert.equal(cacheState.shell, true);
+  assert.equal(cacheState.api, false, 'API responses must never be cached');
+
+  // 3. A real entry is mirrored for offline reading.
+  await addFlight(page, {date: '2026-01-05', from: 'PVG', to: 'SZX', number: 'MU0001'});
+  await page.evaluate(() => {
+    const raw = localStorage.getItem('aerion.server.mirror.v1');
+    if (!raw) throw new Error('server state was not mirrored');
+    if (raw.includes('"token"')) throw new Error('bearer token leaked into the mirror');
+  });
+
+  // 4. Offline reload serves the cached shell and the read-only mirror.
+  await context.setOffline(true);
+  await page.reload({waitUntil: 'load'});
+  await page.locator('#offline-banner:not([hidden])').waitFor();
+  await page.locator('#offline-text').getByText(/离线只读/).waitFor();
+  await page.waitForFunction(() => window.aerionOffline === true && window.aerionService === false);
+  assert.ok((await page.locator('#flights').innerText()).includes('PVG'), 'cached ledger should render');
+  await mkdir(join(root, '.tmp/pwa'), {recursive: true});
+  await page.screenshot({path: join(root, '.tmp/pwa/offline-1440.png'), fullPage: true});
+  await page.setViewportSize({width: 390, height: 900});
+  await page.screenshot({path: join(root, '.tmp/pwa/offline-390.png'), fullPage: true});
+  await page.setViewportSize({width: 1440, height: 1000});
+  const apiOffline = await page.evaluate(() =>
+    fetch('/api/state').then(() => 'ok').catch(() => 'blocked'));
+  assert.equal(apiOffline, 'blocked', 'live state must not be served from cache');
+
+  const before = await page.evaluate(() => window.aerionState().flights.length);
+  await addFlight(page, {date: '2026-02-05', from: 'SZX', to: 'SIN', number: 'SQ0001'}, false);
+  await page.locator('#status').getByText(/离线只读/).waitFor();
+  const after = await page.evaluate(() => window.aerionState().flights.length);
+  assert.equal(after, before, 'offline writes must not mutate the mirrored archive');
+
+  // 5. Reconnecting restores the live node and its authoritative state.
+  await context.setOffline(false);
+  await page.reload({waitUntil: 'load'});
+  await page.waitForFunction(() => window.aerionService === true);
+  assert.equal(await page.locator('#offline-banner').isVisible(), false);
+  assert.equal(await page.evaluate(() => window.aerionState().flights.length), 1);
+  assert.deepEqual(errors, []);
+
+  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API not cached, reconnect.');
+} finally {
+  await browser?.close();
+  server.kill('SIGTERM');
+  await delay(100);
+  server.kill('SIGKILL');
+  await rm(temp, {recursive: true, force: true});
+}

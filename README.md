@@ -26,9 +26,10 @@
 > **Status.** `v1.1.0-beta.1` is the current release. The journal, atlas,
 > catalogue, durable research workspace, coverage console, signed passport,
 > local identity/workspaces, file-based device sync, the local Circle (passport
-> v3, follows, shared logbooks, twins, moderation), cloud subscription accounting
-> and the Horizon interface are implemented. Hosted accounts, hosted replication,
-> hosted discovery and a payment processor are **not**; they are specified in
+> v3, follows, shared logbooks, twins, moderation), cloud subscription accounting,
+> an installable offline shell and the Horizon interface are implemented. Hosted
+> accounts, hosted replication, background sync, hosted discovery and a payment
+> processor are **not**; they are specified in
 > [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and scheduled in
 > [`docs/ROADMAP.md`](docs/ROADMAP.md).
 >
@@ -66,6 +67,7 @@ aircraft. When the evidence is missing, Aerion says **unknown**.
 | **Passport** | Signed, revocable public profile with aggregates only | Publication is manual and reviewed |
 | **Circle** | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Local signed JSON files; no DMs, no ledger access, no leaderboard |
 | **Billing** | Cloud tenant subscription, plan quotas, usage readout, monthly unpriced invoices with reconciliation, loopback model key | Provider-neutral; no payment processor, price or currency yet; self-hosted nodes are not cloud tenants |
+| **App shell** | Installable PWA, cached interface, offline read-only archive for a single-user node, explicit reconnection state | No offline write queue or background sync; a shared workspace is never mirrored into the browser |
 
 The loop is deliberately closed: a post-flight review is refused until a real
 ledger flight involving the selected airport exists.
@@ -153,7 +155,9 @@ planned multi-tenant topology: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 - **World geometry.** Natural Earth public domain. Routes are great-circle
   estimates, not operational tracks.
 - **Your archive.** User-entered or user-owned CSV. It stays in local SQLite and
-  is never sent to an external service.
+  is never sent to an external service. A single-user node mirrors the last
+  archive into browser storage only so the shell can render it read-only while
+  offline; a shared workspace archive is never copied into the browser.
 - **Passport.** Built from an explicit aggregate allow-list. Dates, routes,
   registrations and private notes never enter it.
 - **Telemetry and paid APIs.** None. The optional local-model drafting endpoint
@@ -178,6 +182,7 @@ npm run test:tenancy       # claim, roles, invites, isolation, export-then-delet
 npm run test:sync          # two-device bundles, conflicts, pairing token
 npm run test:circle        # passports, follows, shares, twins, moderation
 npm run test:billing       # cloud plan, quota, invoices, key rotation, browser
+npm run test:pwa           # manifest, service worker, offline read-only shell, reconnect
 npm run test:perf          # bundle, DOM and first-paint budgets
 npm run build
 ```
@@ -198,7 +203,7 @@ in this release.
 | --- | --- | --- |
 | v1.1.0-beta.1 | Evidence-first local workspace, Horizon design | Released |
 | v1.1.0 stable | Two-reviewer evidence admission and production review | Blocked on [#4](https://github.com/HugoXK/aerion/issues/4) |
-| H1 · Make it usable | Hosted accounts, sync service, PWA, onboarding, cloud deployment; cloud subscription accounting shipped | Partially shipped |
+| H1 · Make it usable | Hosted accounts, sync service, background sync, onboarding, cloud deployment; cloud subscription accounting and an installable offline shell shipped | Partially shipped |
 | H2 · Make it social | Local Circle shipped; hosted discovery, embeds and transparency report | Partially shipped |
 | H3 · Make it intelligent | Broader open-data packs, cited research agent | Planned |
 

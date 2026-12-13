@@ -74,6 +74,7 @@ the database, its `-wal` and `-shm` files.
 | `server/service.py` | SQLite workspace, revision CAS, job transitions, leases, fencing, checkpoints, snapshots, backup/restore, coverage and entity APIs, request-scoped session and role enforcement |
 | `server/tenancy.py` | Control database, opaque session and invite tokens (SHA-256 digest at rest), role matrix, member and workspace lifecycle, bounded audit, export-then-delete |
 | `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |
+| `src/offline.mjs`, `src/sw.js`, `src/manifest.webmanifest` | Installable shell, versioned asset cache, server-only API policy, single-user read-only mirror, workspace flag without secrets |
 | `server/local_model.py` | Optional loopback OpenAI-compatible Mission DSL drafting; disabled by default |
 | `scripts/` | Build, local server, data update, token/brand generation, a11y/visual/perf/browser gates |
 | `data/` | Versioned open data and provenance manifests |
@@ -246,7 +247,8 @@ is still shipped as a container and as `npm run workspace`.
 | Passports, follows, shared logbooks, twins, moderation queue | Shipped locally (JSON files) |
 | Cloud tenant subscription, plan quotas, unpriced invoices and loopback model key | Shipped behind `--cloud` / `--tenancy` (`server/billing.py`); provider adapter is a stub |
 | Payment processor, checkout, tax and hosted billing database | Planned |
-| Mobile apps | Planned (PWA first) |
+| Offline write queue and background sync | Planned (reads already work offline) |
+| Native mobile apps | Planned (installable PWA first) |
 | Hosted deployment | Not available |
 
 Nothing in this section is implied by the current release. The beta remains a

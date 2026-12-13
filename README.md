@@ -25,7 +25,8 @@
 
 > **Status.** `v1.1.0-beta.1` is the current release. The journal, atlas,
 > catalogue, durable research workspace, coverage console, signed passport,
-> local identity/workspaces, file-based device sync, the local Circle (passport
+> local identity/workspaces (invite and session revocation, ownership transfer),
+> file-based device sync, the local Circle (passport
 > v3, follows, shared logbooks, twins, moderation), cloud subscription accounting,
 > an installable offline shell and the Horizon interface are implemented. Hosted
 > accounts, hosted replication, background sync, hosted discovery and a payment
@@ -67,6 +68,7 @@ aircraft. When the evidence is missing, Aerion says **unknown**.
 | **Passport** | Signed, revocable public profile with aggregates only | Publication is manual and reviewed |
 | **Circle** | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Local signed JSON files; no DMs, no ledger access, no leaderboard |
 | **Billing** | Cloud tenant subscription, plan quotas, usage readout, monthly unpriced invoices with reconciliation, loopback model key | Provider-neutral; no payment processor, price or currency yet; self-hosted nodes are not cloud tenants |
+| **Access review** | Owner/editor/viewer roles, one-time invites, pending-invite revocation, active-session review and revocation, explicit ownership transfer, bounded audit | Local workflow boundary for one machine; no password, OIDC or hosted identity |
 | **App shell** | Installable PWA, cached interface, offline read-only archive for a single-user node, explicit reconnection state | No offline write queue or background sync; a shared workspace is never mirrored into the browser |
 
 The loop is deliberately closed: a post-flight review is refused until a real
@@ -113,7 +115,8 @@ python3 server/service.py --tenancy   # or: AERION_TENANCY=1 npm run workspace
 ```
 
 The first owner is claimed on loopback; workspaces, roles, one-time invites,
-audit and export-then-delete are documented in
+pending-invite and session revocation, explicit ownership transfer, audit and
+export-then-delete are documented in
 [`docs/WORKSPACE.md`](docs/WORKSPACE.md). This is a local workflow boundary, not
 an authentication system, and the default single-user service is unchanged.
 
@@ -178,7 +181,7 @@ npm run test:a11y          # 13 pages × 4 viewports × 2 themes
 npm run test:visual        # 104 page snapshots + mutation self-test
 npm run test:browser       # CRUD, persistence, discovery, mobile
 npm run test:workspace     # runtime, evidence, coverage, auth, mobile
-npm run test:tenancy       # claim, roles, invites, isolation, export-then-delete
+npm run test:tenancy       # claim, roles, invite/session revocation, ownership transfer, isolation, export-then-delete
 npm run test:sync          # two-device bundles, conflicts, pairing token
 npm run test:circle        # passports, follows, shares, twins, moderation
 npm run test:billing       # cloud plan, quota, invoices, key rotation, browser

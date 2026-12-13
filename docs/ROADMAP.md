@@ -59,6 +59,12 @@ last archive for read-only offline reading. A shared workspace is never mirrored
 into browser storage. Writes while offline are refused with an explicit banner
 rather than queued; background sync remains planned.
 
+**Access review shipped (PR-50).** An owner can revoke a pending invite, review
+active sessions in the workspace, revoke one device and transfer ownership
+explicitly; a member can revoke their own other sessions. Every action is
+audited. Hosted identity, device naming, remote wipe and session revocation
+across workspaces remain planned with the hosted account system.
+
 ### H2 · Make it social (planned)
 
 **Outcome.** A passport is worth opening, and a logbook is better when a friend

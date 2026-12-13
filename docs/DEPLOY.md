@@ -67,6 +67,7 @@ Operational notes:
 
 - The default remains single-user: without the flag there is no gate and no identity tables.
 - The layer has no password. It separates workspaces for people who already share the operating-system account; it is not authentication and must not be exposed beyond loopback.
+- Owners can revoke a pending invite, review active sessions and revoke one device, and transfer ownership explicitly. Each action is audited. Revocation takes effect on the next request; it is not remote device erasure. An existing control database gains the additive `invites.revoked` column on first start, and a whole-directory backup remains the safe rollback.
 - In the container the client address is the bridge gateway, so `claim` is refused. Keep the container on the single-user token model, or run the service directly on the host for local tenancy. Hosted OIDC and Postgres RLS are still planned.
 
 ### Device sync (local bundles)

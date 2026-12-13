@@ -11,7 +11,7 @@ Chromium 1248 unless noted.
 | `npm run tokens:check` | `src/tokens.css matches 2.0.0` |
 | `npm run brand:check` | 8 assets match the generator and tokens |
 | `npm test` | 196 / 196 pass |
-| `npm run test:service` | 215 / 215 pass (includes device-sync, Circle, local-model-key and 23 billing tests) |
+| `npm run test:service` | 219 / 219 pass (includes device-sync, Circle, local-model-key, access-review and 23 billing tests) |
 | `npm run test:sync` | pass (base bundle, idempotent replay, field conflicts + restore, field-level merge, read-only token, tombstones, epoch refusal, cross-site refusal, browser panel and export) |
 | `npm run test:circle` | pass (passport v3, month aggregates, browser import, two-sided follow, opt-in share, twin, no-ledger-access, revoked passport/share rejection, moderation) |
 | `npm run test:billing` | pass (cloud plan, quota, provider refusal, unpriced invoice, reconciliation, key rotation, browser readout) |
@@ -20,8 +20,8 @@ Chromium 1248 unless noted.
 | `npm run test:visual` | 104 snapshots + mutation self-test pass |
 | `npm run test:browser` | pass, zero page errors, mobile layout |
 | `npm run test:workspace` | pass (runtime, evidence, coverage, auth, mobile) |
-| `npm run test:tenancy` | pass (claim gate, HttpOnly cookie, per-workspace DB isolation, roles, invites, audit, export-then-delete, owner re-entry, cross-site refusal) |
-| `npm run test:perf` | 494.5 KB raw → 137.1 KB gzip, FCP 92 ms, atlas 5k 63 ms, 1,346 DOM, 40.1 MB heap |
+| `npm run test:tenancy` | pass (claim gate, HttpOnly cookie, per-workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-then-delete, owner re-entry, cross-site refusal) |
+| `npm run test:perf` | 497.6 KB raw → 137.7 KB gzip, FCP 92 ms, atlas 5k 63 ms, 1,347 DOM, 40.1 MB heap |
 | `npm run secrets:check` | 264 tracked files, no credential patterns |
 | Data and release checks | `data:check`, `observations:check`, `entities:check`, `bench:check`, `agent:eval:check`, `plan:eval:check`, `test:bench`, `drill:restore`, `npm audit` pass |
 
@@ -32,7 +32,10 @@ annual poster and the self-contained share card. Identity evidence:
 `.tmp/tenancy/gate-claim-desk.png`, `gate-claim-dark.png`,
 `gate-claim-mobile.png`, `gate-reenter.png`, `panel.png` (owner settings) and
 `viewer.png` (read-only settings), captured from the real service through
-`scripts/tenancy-smoke.mjs`. Sync evidence: `.tmp/sync/panel-1440.png`,
+`scripts/tenancy-smoke.mjs`. Access-review evidence:
+`.tmp/access-review/settings-1440.png` and `settings-390.png`, showing the
+owner roster, a pending invite with revoke, two active sessions with one
+revocable row and the audit trail. Sync evidence: `.tmp/sync/panel-1440.png`,
 `panel-390.png` and `panel-390-dark.png`, captured by `scripts/sync-smoke.mjs`
 from a real service after a forced field conflict. Circle evidence:
 `.tmp/circle/panel-1440.png`, `panel-390.png` and `panel-390-dark.png`,

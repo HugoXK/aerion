@@ -207,6 +207,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-47 | `feat/billing` | Local usage, optional budget, zero-charge statements, loopback model key | Merged (#44) |
 | PR-48 | `feat/cloud-billing` | Tenant subscriptions, cloud quota enforcement, unpriced invoices, provider adapter | Merged (#45) |
 | PR-49 | `feat/offline-shell` | Installable PWA, cached shell, read-only offline archive, explicit reconnect state | Merged (#46) |
+| PR-50 | `feat/access-review` | Invite and session revocation, explicit ownership transfer, access-review panel | In review |
 
 PR-43 was inserted as the first reviewable slice of the H2 sharing work. It
 does not claim the hosted social surface; it makes the existing local ledger
@@ -389,3 +390,27 @@ traceability.
   read-only.
 - **Rollback:** revert the merge commit; the manifest and worker are additive,
   and existing browser archives and server state are unchanged.
+
+### PR-50 · `feat/access-review`
+
+- **Changes:** owners can revoke a pending invite, review active sessions
+  (owner sees all; a member sees their own) and revoke one device without
+  rotating everyone; members can revoke their own other sessions; and ownership
+  transfers explicitly in one audited transaction. The control database gains
+  an additive `invites.revoked` migration. The settings panel adds pending-invite
+  revoke, a session table and an owner-only transfer action.
+- **Evidence:** four new `server/test_tenancy.py` cases and
+  `npm run test:tenancy` HTTP/browser coverage for scoped listing, refusal of a
+  viewer revoke, current-session logout rule, revoked-session rejection,
+  invite revocation and both halves of a transfer; 219 Python and 196 JS tests;
+  13-page a11y and 104 visual snapshots unchanged;
+  `.tmp/access-review/` screenshots.
+- **Review focus:** session handles are not bearer credentials; no hash or token
+  appears in a listing or audit row; a non-owner cannot see or revoke another
+  member's sessions; the current session must use logout; the last owner cannot
+  be lost; the migration is additive and preserves existing data.
+- **Deliberately not included:** device names, remote wipe, session revoke
+  across workspaces, hosted identity, password/OIDC/passkeys and a background
+  session-expiry notifier. These require the hosted account system.
+- **Rollback:** revert the merge commit; the schema change is additive and
+  unused by reverted code.

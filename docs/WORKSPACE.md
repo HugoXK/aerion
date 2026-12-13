@@ -32,12 +32,12 @@ Nothing changes for existing installs: without the flag there is no gate, no acc
 ```
 
 - **First owner.** The browser shows a session gate. Claiming asks for a name, an email and a workspace name, is accepted only on loopback and only while the node has no owner. There is no password: this is a workflow boundary for one operating-system account, not authentication against other users of that account. `docs/THREAT_MODEL.md` states the limitation.
-- **Sessions.** `aer1s_<id>.<secret>`; the control database stores only a SHA-256 digest. Browsers get an HttpOnly `SameSite=Strict` cookie (7 days). CLI and tests get the bearer token in JSON only when the request carries no Fetch Metadata headers. Rotate, switch and logout revoke the presented session.
-- **Roles.** `owner > editor > viewer`. `GET` needs `viewer`, ledger/research writes need `editor`, member and workspace management needs `owner`. The last owner cannot be demoted, removed or leave; a member cannot change their own role.
-- **Invites.** Owners issue a one-time `aer1i_<id>.<secret>` token with a 24-hour expiry and a `/#/join/<token>` link. No email is sent; hand the token or link to the person. Re-inviting a removed member restores the membership.
+- **Sessions.** `aer1s_<id>.<secret>`; the control database stores only a SHA-256 digest. Browsers get an HttpOnly `SameSite=Strict` cookie (7 days). CLI and tests get the bearer token in JSON only when the request carries no Fetch Metadata headers. Rotate, switch and logout revoke the presented session. An owner can review every active session in the workspace and revoke one device; any member can revoke their own other sessions. The current session is ended with logout, not a revoke call.
+- **Roles.** `owner > editor > viewer`. `GET` needs `viewer`, ledger/research writes need `editor`, member and workspace management needs `owner`. The last owner cannot be demoted, removed or leave; a member cannot change their own role. An explicit ownership transfer promotes another member and steps the actor down to editor in one audited transaction.
+- **Invites.** Owners issue a one-time `aer1i_<id>.<secret>` token with a 24-hour expiry and a `/#/join/<token>` link. No email is sent; hand the token or link to the person. A pending invite can be revoked before acceptance, which invalidates the token immediately. Re-inviting a removed member restores the membership.
 - **Isolation.** A session resolves to exactly one workspace, and each workspace is a separate SQLite file, so one tenant's rows are not addressable from another's token. Switching mints a new session and revokes the old one.
 - **Deletion.** Deleting a workspace requires the exact name, refuses the current and the last workspace, writes a complete export to `exports/` first, then revokes its sessions and removes the database (including `-wal`/`-shm`).
-- **Audit.** Workspace creation, claims, joins, role changes, removals, invites, switches, rotations, logouts and deletions are recorded with the actor and a bounded detail object. Tokens never enter the audit table.
+- **Audit.** Workspace creation, claims, joins, role changes, ownership transfers, removals, invite creation/acceptance/revocation, session creation, revocation, switches, rotations, logouts and deletions are recorded with the actor and a bounded detail object. Tokens never enter the audit table.
 - **Re-entry.** After an explicit logout, a loopback owner can re-open a workspace with their email. If the email owns several workspaces the gate asks which one. This convenience is loopback-only and never creates a member.
 
 The surface is deliberately small:
@@ -49,12 +49,17 @@ The surface is deliberately small:
 | `/api/session/rotate`, `/switch`, `/logout`, `/leave` | POST | the presented session |
 | `/api/workspaces` | GET / POST | member / owner |
 | `/api/workspaces/import` | POST | owner |
-| `/api/workspaces/<id>/members` | GET / POST | current workspace; owner to change |
+| `/api/workspaces/<id>/members` | GET / POST | current workspace; owner to change role, remove or transfer |
+| `/api/workspaces/<id>/sessions` | GET | current workspace; owner sees all, a member sees their own |
+| `/api/workspaces/<id>/sessions/<session>` | POST | revoke another session; owner any, member their own |
 | `/api/workspaces/<id>/invites` | POST | owner of that workspace |
+| `/api/workspaces/<id>/invites/<invite>` | POST | revoke a pending invite, owner of that workspace |
 | `/api/workspaces/<id>/delete` | POST | owner, exact name, not current, not last |
 | `/api/audit?limit=` | GET | member (bounded to 200) |
 
-The panel in `#/settings` shows the current role, workspace switcher, member roster, pending invites, recent identity events, session controls and export-then-delete. A viewer sees the roster and audit but no write controls; every write is also refused by the service.
+The panel in `#/settings` shows the current role, workspace switcher, member roster, pending invites with a revoke action, active sessions with per-device revoke, recent identity events, session controls and export-then-delete. A viewer sees the roster, their own sessions and audit but no write controls; every write is also refused by the service.
+
+**Upgrading.** On first start, an existing control database gains an additive `revoked` column on `invites`; existing members, sessions, invites and workspace files are unchanged.
 
 **Docker note.** Inside a container the client address is the bridge gateway, not `127.0.0.1`, so claiming an owner is refused. Local tenancy currently targets `python3 server/service.py` on the host; the container keeps the single-user token model until the hosted account system lands.
 

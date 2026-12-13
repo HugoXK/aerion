@@ -50,7 +50,10 @@ The default remains the single-user loopback service. When tenancy is enabled,
 `<db>.control.db` holds only identity rows and every workspace keeps its own
 database file under `<db-parent>/workspaces/`. A session resolves to exactly
 one workspace, so a token cannot name another tenant's data even by mistake:
-there is no shared table to scope. Deleting a workspace writes a complete
+there is no shared table to scope. An owner can review active sessions in the
+workspace, revoke one device, revoke a pending invite, or transfer ownership in
+one audited transaction; a member can end their own other sessions but never
+another member's. Deleting a workspace writes a complete
 export to `<db-parent>/exports/` first, then revokes its sessions and removes
 the database, its `-wal` and `-shm` files.
 
@@ -72,7 +75,7 @@ the database, its `-wal` and `-shm` files.
 | `src/mission.mjs` | Offline deterministic mission execution, interval mode, lock, atomic replace |
 | `src/workspace.mjs` | Research UI, candidates, evidence, review |
 | `server/service.py` | SQLite workspace, revision CAS, job transitions, leases, fencing, checkpoints, snapshots, backup/restore, coverage and entity APIs, request-scoped session and role enforcement |
-| `server/tenancy.py` | Control database, opaque session and invite tokens (SHA-256 digest at rest), role matrix, member and workspace lifecycle, bounded audit, export-then-delete |
+| `server/tenancy.py` | Control database, opaque session and invite tokens (SHA-256 digest at rest), role matrix, member and workspace lifecycle, invite/session revocation, ownership transfer, bounded audit, export-then-delete |
 | `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |
 | `src/offline.mjs`, `src/sw.js`, `src/manifest.webmanifest` | Installable shell, versioned asset cache, server-only API policy, single-user read-only mirror, workspace flag without secrets |
 | `server/local_model.py` | Optional loopback OpenAI-compatible Mission DSL drafting; disabled by default |
@@ -240,7 +243,7 @@ is still shipped as a container and as `npm run workspace`.
 
 | Item | State |
 | --- | --- |
-| Local accounts, sessions, roles, invites, audit | Shipped behind `--tenancy` |
+| Local accounts, sessions, roles, invites, audit | Shipped behind `--tenancy`; invite/session revocation and ownership transfer included |
 | OIDC, magic links, passkeys | Planned |
 | Postgres, RLS, migrations | Planned |
 | Multi-device sync and conflict UI | Shipped locally (JSON bundles) |

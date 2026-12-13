@@ -1004,12 +1004,15 @@ const auditLabels={
  'member.role_changed':'角色变更',
  'member.removed':'成员移除',
  'member.left':'成员退出',
+ 'member.ownership_transferred':'移交所有权',
  'invite.created':'生成邀请',
  'invite.accepted':'接受邀请',
+ 'invite.revoked':'撤销邀请',
  'session.created':'建立会话',
  'session.reentered':'所有者重新进入',
  'session.rotated':'轮换会话',
  'session.switched':'切换工作区',
+ 'session.revoked':'撤销会话',
  'session.logged_out':'退出本机'
 };
 let workspaceImportFile=null;
@@ -1047,7 +1050,14 @@ function paintWorkspaceMembers(data,session,owner,names){
     catch(error){select.value=member.role;notice(error.message)}
     finally{select.disabled=false}
    };
-   actions.append(select,button('移除',async()=>{
+   actions.append(select);
+   if(member.role!=='owner')actions.append(button('移交',async()=>{
+    if(!confirm('把「'+session.workspace.name+'」的所有权移交给 '+member.name+'？你会变成编辑。'))return;
+    await api('workspaces/'+session.workspace.id+'/members/'+member.id,{action:'transfer'});
+    notice('已把所有权移交给 '+member.name+'，正在载入新角色。');
+    location.reload();
+   }));
+   actions.append(button('移除',async()=>{
     if(!confirm('从工作区移除 '+member.name+'？其会话会立即撤销。'))return;
     await api('workspaces/'+session.workspace.id+'/members/'+member.id,{action:'remove'});
     notice('已移除 '+member.name);await loadWorkspacePanel();
@@ -1060,10 +1070,50 @@ function paintWorkspaceMembers(data,session,owner,names){
  table.append(head,body);box.append(table);
  if(owner&&data.invites?.length){
   box.append(node('p','待接受的邀请','eyebrow'));
-  const list=node('ul');
-  for(const invite of data.invites)list.append(node('li',invite.email+' · '+roleLabel(invite.role)+' · 到期 '+formatDateTime(new Date(invite.expiresAt))));
+  const list=node('ul',undefined,'invite-list');
+  for(const invite of data.invites){
+   const item=node('li');
+   item.append(node('span',invite.email+' · '+roleLabel(invite.role)+' · 到期 '+formatDateTime(new Date(invite.expiresAt))));
+   item.append(button('撤销',async()=>{
+    if(!confirm('撤销发给 '+invite.email+' 的邀请？该令牌会立即失效。'))return;
+    await api('workspaces/'+session.workspace.id+'/invites/'+invite.id,{action:'revoke'});
+    notice('已撤销 '+invite.email+' 的邀请');await loadWorkspacePanel();
+   }));
+   list.append(item);
+  }
   box.append(list);
  }
+}
+
+function paintWorkspaceSessions(data,session,owner,names){
+ const box=$('workspace-sessions');if(!box)return;
+ box.replaceChildren();
+ const table=node('table');
+ table.append(node('caption',owner
+  ?'活动会话；撤销后该成员必须重新进入。当前会话请用“退出本机”。'
+  :'你在此工作区的活动会话。'));
+ const head=node('thead'),headRow=node('tr');
+ for(const label of ['成员','建立','最近活动','到期','操作']){const th=node('th',label);th.scope='col';headRow.append(th)}
+ head.append(headRow);
+ const body=node('tbody'),rows=data.sessions||[];
+ for(const row of rows){
+  const tr=node('tr'),th=node('th',names.get(row.memberId)||row.memberName||row.memberId);th.scope='row';
+  tr.append(th,node('td',formatDateTime(new Date(row.created))),
+   node('td',formatDateTime(new Date(row.lastUsed))),
+   node('td',formatDateTime(new Date(row.expiresAt))));
+  const actions=node('td');
+  if(row.current)actions.append(node('span','当前会话','muted'));
+  else actions.append(button('撤销',async()=>{
+   if(!confirm('撤销 '+(row.memberName||'该成员')+' 的这个会话？该设备必须重新进入。'))return;
+   await api('workspaces/'+session.workspace.id+'/sessions/'+row.id,{action:'revoke'});
+   notice('已撤销会话');await loadWorkspacePanel();
+  }));
+  tr.append(actions);body.append(tr);
+ }
+ if(!rows.length){
+  const tr=node('tr'),td=node('td','没有活动的其他会话。');td.colSpan=5;tr.append(td);body.append(tr);
+ }
+ table.append(head,body);box.append(table);
 }
 
 function paintWorkspaceAudit(events,names){
@@ -1104,6 +1154,8 @@ async function loadWorkspacePanel(){
   $('workspace-delete').hidden=!(owner&&removable.length);
   const roster=await api('workspaces/'+session.workspace.id+'/members');
   paintWorkspaceMembers(roster,session,owner,names);
+  const sessions=await api('workspaces/'+session.workspace.id+'/sessions');
+  paintWorkspaceSessions(sessions,session,owner,names);
   const audit=await api('audit?limit=12');
   paintWorkspaceAudit(audit.events,names);
  }catch(error){notice('工作区信息读取失败：'+error.message)}

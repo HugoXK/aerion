@@ -53,6 +53,9 @@
 | 角色越权：viewer 写业务数据、成员自我提权、最后一个 owner 被移除 | 服务端 `require(principal, role)`：`GET` 需 `viewer`，写需 `editor`，成员/工作区管理需 `owner`；最后 owner 不可降级、移除或退出；不能修改自己的角色 | `server/test_tenancy.py` 的角色矩阵、`scripts/tenancy-smoke.mjs` 的 403/409 断言 |
 | 伪造或重放会话令牌 | 令牌为 `aer1s_<id>.<secret>`，控制库只存 SHA-256 digest；`authenticate` 常量时间比较；过期与撤销都拒绝；`rotate`/`switch`/`logout` 立即撤销旧会话 | `server/test_tenancy.py` 的伪造、过期、轮换测试 |
 | 邀请令牌重复使用或过期 | 一次性 `aer1i_…`；接受时原子标记 `used`；24 小时过期；同邮箱再次邀请视为重新加入 | `server/test_tenancy.py`、`scripts/tenancy-smoke.mjs` |
+| 已发出的邀请在过期前无法撤回 | 所有者可在接受前撤销邀请；撤销写入 `revoked` 并立即令令牌失效 | `server/test_tenancy.py`、`scripts/tenancy-smoke.mjs` |
+| 设备丢失后会话仍有效，或成员越权查看他人会话 | 会话列表对 owner 展示本工作区全部、对成员只展示自己；成员可撤销自己的其他会话，owner 可撤销本工作区任意会话；当前会话必须用 logout；列表不含 token 或 digest | `server/test_tenancy.py`、`scripts/tenancy-smoke.mjs` |
+| 所有权交接留下两个 owner 或工作区失去 owner | 显式 `transfer` 在一个事务内提升目标并降级操作者；最后 owner 仍不可被移除或退出 | `server/test_tenancy.py`、`scripts/tenancy-smoke.mjs` |
 | CSRF：第三方页面驱动本地写操作 | 会话 cookie 为 `SameSite=Strict`；写请求校验 `Origin`；`GET /api/session` 拒绝 `Sec-Fetch-Site: cross-site`；跨站请求既无 cookie 也会被 Origin 拒绝 | `scripts/tenancy-smoke.mjs` 的伪造 Origin 断言 |
 | 畸形或伪造的同步包 | 只接受 `aerion-sync-v1`；校验 epoch、`opId`/设备 id 的固定格式、ISO 时间、已知字段名、字段值 4 KB 上限、单包 1,000 个操作与 5 MB；未知字段或坏值整包拒绝并在事务中回滚 | `server/test_sync.py` 的非法包矩阵；`scripts/sync-smoke.mjs` |
 | 把另一个工作区的数据合并进来 | 每个工作区有独立 epoch；本地已有数据时接受异 epoch 包返回 `409`；全新空节点才采纳该 epoch | `server/test_sync.py`、`scripts/sync-smoke.mjs` 的 epoch 断言 |

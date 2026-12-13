@@ -3414,13 +3414,24 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     body={"workspace":principal["workspace"],"members":registry.members(ident)}
                     if principal["role"]=="owner":body["invites"]=registry.pending_invites(ident)
                     return self.send(200,body)
+                if len(parts)==4 and parts[3]=="sessions" and self.command=="GET":
+                    return self.send(200,{"sessions":registry.sessions(principal,ident)})
+                if len(parts)==5 and parts[3]=="sessions" and self.command=="POST":
+                    body=self.read_body()
+                    if body.get("action")!="revoke":raise DomainError("action must be revoke")
+                    return self.send(200,registry.revoke_session(principal,ident,parts[4]))
                 if len(parts)==5 and parts[3]=="members" and self.command=="POST":
                     body=self.read_body()
                     action=body.get("action")
                     if action=="role":result=registry.change_role(principal,ident,parts[4],body.get("role"))
                     elif action=="remove":result=registry.remove_member(principal,ident,parts[4])
-                    else:raise DomainError("action must be role or remove")
+                    elif action=="transfer":return self.send(200,registry.transfer_ownership(principal,ident,parts[4]))
+                    else:raise DomainError("action must be role, remove or transfer")
                     return self.send(200,{"member":result})
+                if len(parts)==5 and parts[3]=="invites" and self.command=="POST":
+                    body=self.read_body()
+                    if body.get("action")!="revoke":raise DomainError("action must be revoke")
+                    return self.send(200,registry.revoke_invite(principal,ident,parts[4]))
                 if len(parts)==4 and parts[3]=="invites" and self.command=="POST":
                     body=self.read_body()
                     invite=registry.invite(principal,ident,body.get("email"),body.get("name"),

@@ -157,13 +157,19 @@ class Registry:
         CREATE TABLE IF NOT EXISTS invites(
           id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, email TEXT NOT NULL,
           name TEXT NOT NULL, role TEXT NOT NULL, secret_hash TEXT NOT NULL,
-          created TEXT NOT NULL, expires REAL NOT NULL, used TEXT, created_by TEXT NOT NULL);
+          created TEXT NOT NULL, expires REAL NOT NULL, used TEXT, revoked TEXT,
+          created_by TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS invites_workspace ON invites(workspace_id,expires);
         CREATE TABLE IF NOT EXISTS audit(
           id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT, member_id TEXT,
           action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', created TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS audit_workspace ON audit(workspace_id,id);
         """)
+        # Additive migration: a one-time invite must be revocable before it is
+        # accepted. Older control databases predate the column.
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(invites)")}
+        if "revoked" not in columns:
+            self.db.execute("ALTER TABLE invites ADD COLUMN revoked TEXT")
         try:
             Path(self.control_path).chmod(0o600)
         except OSError:
@@ -434,7 +440,7 @@ class Registry:
         ident, secret = parsed
         with self.lock, self._tx():
             row = self.db.execute("SELECT * FROM invites WHERE id=?", (ident,)).fetchone()
-            if row is None or row["used"] is not None:
+            if row is None or row["used"] is not None or row["revoked"] is not None:
                 raise TenancyError("Invite is invalid or expired", 401)
             if not secrets.compare_digest(row["secret_hash"], _digest(secret)):
                 raise TenancyError("Invite is invalid or expired", 401)
@@ -476,10 +482,31 @@ class Registry:
 
     def pending_invites(self, workspace_id):
         rows = self.db.execute("SELECT id,email,name,role,created,expires FROM invites "
-                               "WHERE workspace_id=? AND used IS NULL AND expires>? ORDER BY created,id",
+                               "WHERE workspace_id=? AND used IS NULL AND revoked IS NULL AND expires>? "
+                               "ORDER BY created,id",
                                (workspace_id, self._now())).fetchall()
         return [{"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"],
                  "created": row["created"], "expiresAt": _iso(row["expires"])} for row in rows]
+
+    def revoke_invite(self, actor, workspace_id, invite_id):
+        """Revoke a pending invite before it is accepted."""
+        if not isinstance(invite_id, str) or not invite_id.startswith("inv_"):
+            raise TenancyError("Invite not found", 404)
+        with self.lock, self._tx():
+            actor_member = self._member(workspace_id, actor["member"]["id"])
+            if RANK[actor_member["role"]] < RANK["owner"]:
+                raise TenancyError("Only an owner can revoke invites", 403)
+            epoch = self._now()
+            row = self.db.execute(
+                "SELECT * FROM invites WHERE id=? AND workspace_id=? AND used IS NULL "
+                "AND revoked IS NULL AND expires>?", (invite_id, workspace_id, epoch)).fetchone()
+            if row is None:
+                raise TenancyError("Invite not found", 404)
+            self.db.execute("UPDATE invites SET revoked=? WHERE id=?",
+                            (_stamp(epoch), invite_id))
+            self._audit(workspace_id, actor_member["id"], "invite.revoked",
+                        {"invite": invite_id})
+        return {"revoked": invite_id}
 
     def change_role(self, actor, workspace_id, member_id, role):
         role = clean_role(role)
@@ -525,6 +552,82 @@ class Registry:
                             (_stamp(self._now()), member["id"]))
             self._audit(workspace_id, member["id"], "member.left", {})
         return {"left": member["id"]}
+
+    def transfer_ownership(self, actor, workspace_id, member_id):
+        """Make another active member the owner and step the actor down.
+
+        Promotion followed by self-demotion is refused for a good reason; an
+        explicit transfer keeps the workspace with at least one owner and makes
+        the intent auditable in one transaction.
+        """
+        with self.lock, self._tx():
+            actor_member = self._member(workspace_id, actor["member"]["id"])
+            if actor_member["role"] != "owner":
+                raise TenancyError("Only an owner can transfer ownership", 403)
+            target = self._member(workspace_id, member_id)
+            if target["id"] == actor_member["id"]:
+                raise TenancyError("Choose another member", 409)
+            if target["role"] == "owner":
+                raise TenancyError("That member is already an owner", 409)
+            self.db.execute("UPDATE members SET role='owner' WHERE id=?", (target["id"],))
+            self.db.execute("UPDATE members SET role='editor' WHERE id=?", (actor_member["id"],))
+            self._audit(workspace_id, actor_member["id"], "member.ownership_transferred",
+                        {"from": actor_member["id"], "to": target["id"],
+                         "targetPreviousRole": target["role"]})
+        return {"from": self._member(workspace_id, actor_member["id"]),
+                "to": self._member(workspace_id, target["id"])}
+
+    # --------------------------------------------------------------- sessions
+    def sessions(self, actor, workspace_id):
+        """List active sessions in a workspace without exposing a secret.
+
+        An owner sees every active session; any other member sees only their
+        own. Session ids are opaque handles, not bearer credentials.
+        """
+        with self.lock:
+            actor_member = self._member(workspace_id, actor["member"]["id"])
+            epoch = self._now()
+            if actor_member["role"] == "owner":
+                rows = self.db.execute(
+                    "SELECT s.id,s.member_id,s.created,s.last_used,s.expires,m.name AS member_name "
+                    "FROM sessions s JOIN members m ON m.id=s.member_id "
+                    "WHERE s.workspace_id=? AND m.status='active' AND s.revoked IS NULL AND s.expires>? "
+                    "ORDER BY s.created DESC,s.id", (workspace_id, epoch)).fetchall()
+            else:
+                rows = self.db.execute(
+                    "SELECT s.id,s.member_id,s.created,s.last_used,s.expires,m.name AS member_name "
+                    "FROM sessions s JOIN members m ON m.id=s.member_id "
+                    "WHERE s.workspace_id=? AND s.member_id=? AND m.status='active' AND s.revoked IS NULL AND s.expires>? "
+                    "ORDER BY s.created DESC,s.id",
+                    (workspace_id, actor_member["id"], epoch)).fetchall()
+            current = actor["session"]["id"]
+            return [{"id": row["id"], "memberId": row["member_id"],
+                     "memberName": row["member_name"], "created": row["created"],
+                     "lastUsed": _iso(row["last_used"]),
+                     "expiresAt": _iso(row["expires"]),
+                     "current": row["id"] == current} for row in rows]
+
+    def revoke_session(self, actor, workspace_id, session_id):
+        """Revoke another session. The current session must use logout."""
+        if not isinstance(session_id, str) or not session_id.startswith("ses_"):
+            raise TenancyError("Session not found", 404)
+        with self.lock, self._tx():
+            actor_member = self._member(workspace_id, actor["member"]["id"])
+            epoch = self._now()
+            row = self.db.execute(
+                "SELECT * FROM sessions WHERE id=? AND workspace_id=? AND revoked IS NULL "
+                "AND expires>?", (session_id, workspace_id, epoch)).fetchone()
+            if row is None:
+                raise TenancyError("Session not found", 404)
+            if row["id"] == actor["session"]["id"]:
+                raise TenancyError("Use logout to end the current session", 409)
+            if RANK[actor_member["role"]] < RANK["owner"] and row["member_id"] != actor_member["id"]:
+                raise TenancyError("Only an owner can revoke another member's session", 403)
+            self.db.execute("UPDATE sessions SET revoked=? WHERE id=?",
+                            (_stamp(epoch), session_id))
+            self._audit(workspace_id, actor_member["id"], "session.revoked",
+                        {"session": session_id, "member": row["member_id"]})
+        return {"revoked": session_id}
 
     # ------------------------------------------------------------- workspaces
     def create_workspace(self, actor, name):

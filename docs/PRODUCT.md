@@ -54,7 +54,7 @@ research the next airport → fly it → write the review → record the real fl
 | Research | Briefs, deterministic candidates, observed evidence, review gate | Shipped |
 | Coverage | Region × capability matrix derived from source manifests | Shipped |
 | Passport | Signed, revocable public profile with aggregates only | Shipped (local publish) |
-| Accounts and sync | Local identity/workspaces and file-based device sync shipped; hosted identity and sharing scopes | Hosted planned |
+| Accounts and sync | Local identity/workspaces with invite and session revocation and ownership transfer; file-based device sync shipped; hosted identity and sharing scopes | Hosted planned |
 | Circle | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Shipped locally (signed JSON files) |
 | Offline shell | Installable PWA, cached interface, read-only archive when the node is unreachable, explicit reconnect state | Shipped for a single-user node; background sync and an offline write queue are planned |
 
@@ -143,6 +143,9 @@ cloud changes the deployment, not the domain:
 - **Workspace is the tenant.** A personal workspace by default; a crew workspace
   is shared. Every row carries `workspace_id`; Postgres row-level security is the
   second line of defence behind application scoping.
+- **Access is reviewable.** An owner can revoke a pending invite, inspect active
+  sessions and revoke one without rotating everyone, or transfer ownership
+  explicitly; each action is written to the bounded audit trail.
 - **The local node stays.** It is the offline edge, the export path and the
   open-source guarantee. It syncs an append-only operation log to the cloud;
   conflicts resolve per field with an audit trail, never by silently dropping a

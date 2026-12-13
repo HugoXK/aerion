@@ -118,6 +118,91 @@ class TenancyTests(unittest.TestCase):
             self.registry.accept(invite["token"])
         self.assertEqual(expired.exception.status, 401)
 
+    def test_pending_invites_can_be_revoked_before_acceptance(self):
+        viewer = self.registry.accept(self.invite()["token"])
+        invite = self.registry.invite(self.owner, self.workspace["id"],
+                                      "revoked@example.com", "Revoked", "editor")
+        self.assertEqual(len(self.registry.pending_invites(self.workspace["id"])), 1)
+        with self.assertRaises(TenancyError) as denied:
+            self.registry.revoke_invite(viewer, self.workspace["id"], invite["id"])
+        self.assertEqual(denied.exception.status, 403)
+        self.registry.revoke_invite(self.owner, self.workspace["id"], invite["id"])
+        with self.assertRaises(TenancyError) as accepted:
+            self.registry.accept(invite["token"])
+        self.assertEqual(accepted.exception.status, 401)
+        self.assertEqual(self.registry.pending_invites(self.workspace["id"]), [])
+        with self.assertRaises(TenancyError) as again:
+            self.registry.revoke_invite(self.owner, self.workspace["id"], invite["id"])
+        self.assertEqual(again.exception.status, 404)
+        actions = [row["action"] for row in self.registry.audit(self.workspace["id"])]
+        self.assertIn("invite.revoked", actions)
+
+    def test_sessions_are_listed_without_secrets_and_revoked_by_scope(self):
+        viewer = self.registry.accept(self.invite("viewer@example.com", "viewer")["token"])
+        owner_rows = self.registry.sessions(self.owner, self.workspace["id"])
+        self.assertEqual({row["memberId"] for row in owner_rows},
+                         {self.owner["member"]["id"], viewer["member"]["id"]})
+        blob = json.dumps(owner_rows)
+        self.assertNotIn(self.secret(self.owner["token"]), blob)
+        self.assertNotIn("aer1s", blob)
+        self.assertTrue(next(row for row in owner_rows
+                             if row["id"] == self.owner["session"]["id"])["current"])
+        viewer_rows = self.registry.sessions(viewer, self.workspace["id"])
+        self.assertEqual([row["id"] for row in viewer_rows], [viewer["session"]["id"]])
+        owner_session = self.owner["session"]["id"]
+        with self.assertRaises(TenancyError) as denied:
+            self.registry.revoke_session(viewer, self.workspace["id"], owner_session)
+        self.assertEqual(denied.exception.status, 403)
+        with self.assertRaises(TenancyError) as current:
+            self.registry.revoke_session(viewer, self.workspace["id"], viewer["session"]["id"])
+        self.assertEqual(current.exception.status, 409)
+        self.registry.revoke_session(self.owner, self.workspace["id"], viewer["session"]["id"])
+        with self.assertRaises(TenancyError):
+            self.registry.authenticate(viewer["token"])
+        remaining = self.registry.sessions(self.owner, self.workspace["id"])
+        self.assertEqual([row["id"] for row in remaining], [owner_session])
+        actions = [row["action"] for row in self.registry.audit(self.workspace["id"])]
+        self.assertIn("session.revoked", actions)
+
+    def test_ownership_transfer_is_atomic_and_steps_the_actor_down(self):
+        viewer = self.registry.accept(self.invite("viewer@example.com", "viewer")["token"])
+        with self.assertRaises(TenancyError) as denied:
+            self.registry.transfer_ownership(viewer, self.workspace["id"], self.owner["member"]["id"])
+        self.assertEqual(denied.exception.status, 403)
+        with self.assertRaises(TenancyError) as self_target:
+            self.registry.transfer_ownership(self.owner, self.workspace["id"], self.owner["member"]["id"])
+        self.assertEqual(self_target.exception.status, 409)
+        result = self.registry.transfer_ownership(self.owner, self.workspace["id"], viewer["member"]["id"])
+        self.assertEqual(result["to"]["role"], "owner")
+        self.assertEqual(result["from"]["role"], "editor")
+        # The old principal object is stale; the database role now denies owner actions.
+        with self.assertRaises(TenancyError) as stale:
+            self.registry.change_role(self.owner, self.workspace["id"], viewer["member"]["id"], "viewer")
+        self.assertEqual(stale.exception.status, 403)
+        self.registry.leave(self.owner, self.workspace["id"])
+        self.assertEqual(self.owner["role"], "owner")
+        with self.assertRaises(TenancyError):
+            self.registry.authenticate(self.owner["token"])
+        self.assertEqual(self.registry.authenticate(viewer["token"])["role"], "owner")
+        actions = [row["action"] for row in self.registry.audit(self.workspace["id"])]
+        self.assertIn("member.ownership_transferred", actions)
+
+    def test_old_control_databases_gain_invite_revocation(self):
+        path = self.dir / "legacy-control.db"
+        db = sqlite3.connect(path)
+        db.executescript(
+            "CREATE TABLE invites(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, email TEXT NOT NULL,"
+            " name TEXT NOT NULL, role TEXT NOT NULL, secret_hash TEXT NOT NULL, created TEXT NOT NULL,"
+            " expires REAL NOT NULL, used TEXT, created_by TEXT NOT NULL);")
+        db.close()
+        upgraded = Registry(path, workspace_dir=self.dir / "legacy-workspaces",
+                            exports_dir=self.dir / "legacy-exports", clock=lambda: self.clock[0])
+        try:
+            columns = {row["name"] for row in upgraded.db.execute("PRAGMA table_info(invites)")}
+            self.assertIn("revoked", columns)
+        finally:
+            upgraded.close_all()
+
     def test_cross_tenant_switch_is_denied_and_sessions_stay_bound(self):
         other = self.registry.create_workspace(self.owner, "Club")["workspace"]
         stranger = self.invite("stranger@example.com", "viewer")

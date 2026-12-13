@@ -28,8 +28,9 @@ a stated gap; `Planned` means it is specified but absent.
 | Durable research runs: fence, checkpoint, idempotency key, bounded retry | `docs/adr/0004-durable-mission-runtime.md`; `server/test_research_runtime.py` |
 | Optional loopback Mission DSL draft, disabled by default | `server/local_model.py`; `server/test_local_model.py` |
 | Local identity: control DB, per-workspace SQLite, opaque sessions, invites, roles, audit | `server/tenancy.py`, `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
+| Access review: invite and session revocation, ownership transfer, atomic audit | `server/tenancy.py`, `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
 | Circle: signed passport v3, two-sided follows, allow-listed shares, twins, moderation queue | `server/circle.py`, `server/test_circle.py`, `scripts/circle-smoke.mjs` |
-| Tests: 196 JS, 215 Python | `npm test`, `npm run test:service` |
+| Tests: 196 JS, 219 Python | `npm test`, `npm run test:service` |
 | Quality gates: a11y, visual, browser, workspace, tenancy, sync, circle, billing, PWA, perf, secrets | `scripts/a11y.mjs`, `scripts/visual.mjs`, `scripts/smoke.mjs`, `scripts/workspace-smoke.mjs`, `scripts/tenancy-smoke.mjs`, `scripts/sync-smoke.mjs`, `scripts/circle-smoke.mjs`, `scripts/billing-smoke.mjs`, `scripts/pwa-smoke.mjs`, `scripts/perf.mjs`, `scripts/secrets.mjs` |
 | Brand assets generated and checked | `scripts/brand.mjs`; `npm run brand:check` |
 
@@ -55,7 +56,7 @@ a stated gap; `Planned` means it is specified but absent.
 | Chart-table shell and page grammar | Done | Numbered masthead index, cover plate, ledger rows, annual poster; `src/index.html`, `src/style.css`; 104 visual snapshots |
 | Visual regression | Done | 104 snapshots + mutation self-test; `npm run test:visual` |
 | Performance budget | Done | `npm run test:perf` (bundle, FCP, atlas, DOM, heap) |
-| Local identity and workspaces | Done, opt-in | `--tenancy`; separate DB per workspace; `server/test_tenancy.py`; `scripts/tenancy-smoke.mjs` |
+| Local identity and workspaces | Done, opt-in | `--tenancy`; separate DB per workspace; invite and session revocation, ownership transfer; `server/test_tenancy.py`; `scripts/tenancy-smoke.mjs` |
 | Hosted accounts, OIDC, passkeys, Postgres + RLS | Planned | [`ARCHITECTURE.md`](ARCHITECTURE.md) §2 |
 | Multi-device sync | Done (local JSON bundles) | `server/sync.py`; field-level LWW, tombstones, conflict restore; `npm run test:sync` |
 | Passports, follows, shared logbooks, twins, reports, moderation | Done (local JSON exchange) | `server/circle.py`; no ledger access, opt-in both sides; `npm run test:circle`; hosted discovery and transparency report remain planned |
@@ -103,6 +104,10 @@ These must not regress. Each has a check.
   single-user node may mirror its last archive read-only into browser storage; a
   shared workspace is never mirrored, and no session token enters browser
   storage.
+- Session review lists opaque handles, member, creation, last use and expiry.
+  It is not device attestation: it cannot name a device, and revoking a session
+  ends it on the next request rather than reaching into the client. Session
+  revocation is scoped to the current workspace.
 - Billing is cloud tenant accounting, not payment. A cloud workspace starts on
   Free with a 10-brief monthly quota; paid plans are refused while the provider
   adapter is disconnected; invoices carry no price, currency or amount; the

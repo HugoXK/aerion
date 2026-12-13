@@ -164,15 +164,81 @@ try {
   response = await call(`/api/workspaces/${club.id}/members/${ownerMember.id}`, {token: clubAdmin, body: {action: 'role', role: 'viewer'}});
   assert.equal(response.status, 409, 'the last owner cannot be demoted');
 
+  // --- a pending invite is revocable, and a viewer cannot revoke it -------
+  response = await call(`/api/workspaces/${club.id}/invites`, {token: clubAdmin,
+    body: {email: 'revoked@example.com', name: '待撤销', role: 'viewer'}});
+  assert.equal(response.status, 200);
+  const revokedInvite = response.data;
+  response = await call(`/api/workspaces/${club.id}/invites/${revokedInvite.id}`, {token: viewer,
+    body: {action: 'revoke'}});
+  assert.equal(response.status, 403, 'only owners can revoke an invite');
+  response = await call(`/api/workspaces/${club.id}/members`, {token: clubAdmin});
+  assert.equal(response.data.invites.some(row => row.id === revokedInvite.id), true);
+  response = await call(`/api/workspaces/${club.id}/invites/${revokedInvite.id}`, {token: clubAdmin,
+    body: {action: 'revoke'}});
+  assert.equal(response.status, 200);
+  assert.equal((await call('/api/session/accept', {body: {token: revokedInvite.token}})).status, 401,
+    'a revoked invite cannot be accepted');
+  response = await call(`/api/workspaces/${club.id}/members`, {token: clubAdmin});
+  assert.equal(response.data.invites.length, 0);
+  assert.equal((await call(`/api/workspaces/${club.id}/invites/${revokedInvite.id}`, {token: clubAdmin,
+    body: {action: 'revoke'}})).status, 404, 'an invite is revoked once');
+
+  // --- sessions are reviewable in scope, without exposing a token ---------
+  const clubAdminMember = (await call('/api/session', {token: clubAdmin})).data.member.id;
+  const clubAdminSession = (await call('/api/session', {token: clubAdmin})).data.session.id;
+  const viewerMember = (await call('/api/session', {token: viewer})).data.member.id;
+  const editorSessionId = (await call('/api/session', {token: editorSession})).data.session.id;
+  response = await call(`/api/workspaces/${club.id}/sessions`, {token: clubAdmin});
+  assert.equal(response.status, 200);
+  assert.equal(response.data.sessions.filter(row => row.current).length, 1);
+  assert.equal(response.data.sessions.some(row => row.memberId === viewerMember), true);
+  assert.equal(response.data.sessions.some(row => row.memberId === clubAdminMember), true);
+  assert.equal(/aer1s_/.test(JSON.stringify(response.data)), false, 'session rows never contain a token');
+  const viewerSessions = (await call(`/api/workspaces/${club.id}/sessions`, {token: viewer})).data.sessions;
+  assert.deepEqual(viewerSessions.map(row => row.memberId), [viewerMember], 'a viewer sees only their own sessions');
+  assert.equal(viewerSessions.every(row => row.current), true);
+  assert.equal((await call(`/api/workspaces/${club.id}/sessions/${clubAdminSession}`, {token: viewer,
+    body: {action: 'revoke'}})).status, 403, 'a viewer cannot revoke another member session');
+  assert.equal((await call(`/api/workspaces/${club.id}/sessions/${clubAdminSession}`, {token: clubAdmin,
+    body: {action: 'revoke'}})).status, 409, 'the current session must use logout');
+  response = await call(`/api/workspaces/${club.id}/sessions/${editorSessionId}`, {token: clubAdmin,
+    body: {action: 'revoke'}});
+  assert.equal(response.status, 200);
+  assert.equal((await call('/api/state', {token: editorSession})).status, 401, 'a revoked session is rejected');
+  assert.equal((await call(`/api/workspaces/${club.id}/sessions/${editorSessionId}`, {token: clubAdmin,
+    body: {action: 'revoke'}})).status, 404, 'a session is revoked once');
+
+  // --- ownership transfer is explicit, atomic and auditable ----------------
+  response = await call(`/api/workspaces/${club.id}/members/${viewerMember}`, {token: clubAdmin,
+    body: {action: 'transfer'}});
+  assert.equal(response.status, 200);
+  assert.equal(response.data.from.role, 'editor');
+  assert.equal(response.data.to.role, 'owner');
+  assert.equal((await call(`/api/workspaces/${club.id}/invites`, {token: clubAdmin,
+    body: {email: 'no@example.com', name: 'No', role: 'viewer'}})).status, 403,
+    'the former owner is an editor');
+  assert.equal((await call(`/api/workspaces/${club.id}/members/${viewerMember}`, {token: viewer,
+    body: {action: 'transfer'}})).status, 409, 'an owner cannot transfer to themselves');
+  response = await call(`/api/workspaces/${club.id}/members/${clubAdminMember}`, {token: viewer,
+    body: {action: 'transfer'}});
+  assert.equal(response.status, 200);
+  assert.equal(response.data.to.role, 'owner', 'ownership can be transferred back');
+  assert.equal((await call(`/api/workspaces/${club.id}/invites`, {token: clubAdmin,
+    body: {email: 'back@example.com', name: 'Back', role: 'viewer'}})).status, 200,
+    'the owner role is restored');
+
   response = await call('/api/audit?limit=50', {token: clubAdmin});
   assert.equal(response.status, 200);
   assert.equal(/aer1[si]_/.test(JSON.stringify(response.data)), false, 'audit rows must never contain a token');
+  assert.match(JSON.stringify(response.data), /member\.ownership_transferred/);
 
   // --- deletion refuses the current and the last workspace ----------------
   response = await call(`/api/workspaces/${club.id}/delete`, {token: clubAdmin, body: {confirm: '俱乐部档案'}});
   assert.equal(response.status, 409, 'the current workspace cannot be deleted');
   response = await call('/api/session/switch', {token: clubAdmin, body: {workspaceId: main.id}});
   const mainAdmin = response.data.token;
+  const mainAdminSession = (await call('/api/session', {token: mainAdmin})).data.session.id;
   response = await call(`/api/workspaces/${club.id}/delete`, {token: mainAdmin, body: {confirm: '错误名字'}});
   assert.equal(response.status, 400, 'deletion needs the exact workspace name');
 
@@ -183,8 +249,25 @@ try {
   response = await call('/api/session/reenter', {body: {email: 'owner@example.com', workspaceId: main.id}});
   assert.equal(response.status, 200);
   assert.equal(response.data.reentered, true);
+  const reenteredOwnerSession = response.data.session.id;
   response = await call('/api/session/reenter', {body: {email: 'viewer@example.com'}});
   assert.equal(response.status, 403, 'only owners can re-enter');
+
+  // A second owner session and a pending invite give the settings panel real
+  // rows to review. The browser session stays a separate, current session.
+  response = await call('/api/session/reenter', {body: {email: 'owner@example.com', workspaceId: main.id}});
+  assert.equal(response.status, 200);
+  const secondOwnerSession = response.data.token;
+  response = await call(`/api/workspaces/${main.id}/invites`, {token: secondOwnerSession,
+    body: {email: 'pending@example.com', name: '待接受', role: 'viewer'}});
+  assert.equal(response.status, 200);
+  const pendingInviteId = response.data.id;
+  // Keep the review panel deterministic: only the extra session and the
+  // browser session remain active in the main workspace.
+  for (const sessionId of [mainAdminSession, reenteredOwnerSession]) {
+    response = await call(`/api/workspaces/${main.id}/sessions/${sessionId}`, {token: secondOwnerSession, body: {action: 'revoke'}});
+    assert.equal(response.status, 200, 'setup revokes an older owner session');
+  }
 
   // --- browser: the gate, the owner session and the workspace panel -------
   browser = await chromium.launch({headless: true, ...(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {})});
@@ -215,10 +298,38 @@ try {
   assert.equal(await ownerPage.locator('#workspace-delete-target option').innerText(), '俱乐部档案');
   await ownerPage.locator('#workspace-audit li').first().waitFor();
   assert.match(await ownerPage.locator('#workspace-audit').innerText(), /所有者重新进入|建立本机所有者/);
+  await ownerPage.locator('#workspace-sessions tbody tr').first().waitFor();
+  assert.equal(await ownerPage.locator('#workspace-sessions tbody tr').count(), 2);
+  assert.equal(await ownerPage.locator('#workspace-sessions tbody tr').filter({hasText: '当前会话'}).count(), 1);
+  const revocableSession = ownerPage.locator('#workspace-sessions tbody tr')
+    .filter({has: ownerPage.getByRole('button', {name: '撤销'})});
+  assert.equal(await revocableSession.count(), 1);
   if (process.env.PREVIEW_TENANCY) await ownerPage.screenshot({path: process.env.PREVIEW_TENANCY, fullPage: true});
+  if (process.env.PREVIEW_TENANCY_MOBILE) {
+    await ownerPage.setViewportSize({width: 390, height: 900});
+    await ownerPage.screenshot({path: process.env.PREVIEW_TENANCY_MOBILE, fullPage: true});
+    await ownerPage.setViewportSize({width: 1440, height: 1000});
+  }
+  ownerPage.once('dialog', dialog => dialog.accept());
+  await revocableSession.getByRole('button', {name: '撤销'}).click();
+  await ownerPage.waitForFunction(() => document.querySelectorAll('#workspace-sessions tbody tr').length === 1);
+  assert.equal((await call('/api/session', {token: secondOwnerSession})).status, 401,
+    'the browser revoked the second owner session');
+  assert.equal(await ownerPage.locator('#workspace-members .invite-list li').count(), 1);
+  assert.match(await ownerPage.locator('#workspace-members .invite-list').innerText(), /pending@example\.com/);
+  ownerPage.once('dialog', dialog => dialog.accept());
+  await ownerPage.locator('#workspace-members .invite-list').getByRole('button', {name: '撤销'}).click();
+  await ownerPage.waitForFunction(() => !document.querySelector('#workspace-members .invite-list'));
+  response = await call('/api/session/reenter', {body: {email: 'owner@example.com', workspaceId: main.id}});
+  const verifyOwner = response.data.token;
+  response = await call(`/api/workspaces/${main.id}/members`, {token: verifyOwner});
+  assert.equal(response.data.invites.length, 0, 'the browser revoked the pending invite');
+  assert.equal(response.data.invites.some(row => row.id === pendingInviteId), false);
 
   // --- browser: accepting an invite lands a viewer in a read-only session --
-  response = await call('/api/session/switch', {token: mainAdmin, body: {workspaceId: club.id}});
+  response = await call('/api/session/reenter', {body: {email: 'owner@example.com', workspaceId: main.id}});
+  assert.equal(response.status, 200);
+  response = await call('/api/session/switch', {token: response.data.token, body: {workspaceId: club.id}});
   assert.equal(response.status, 200);
   const clubAdminAgain = response.data.token;
   response = await call(`/api/workspaces/${club.id}/invites`, {token: clubAdminAgain, body: {email: 'browser@example.com', name: '浏览器审阅者', role: 'viewer'}});
@@ -278,7 +389,7 @@ try {
   assert.equal(response.status, 403, 'cross-site requests are refused before authentication');
 
   assert.deepEqual(errors, []);
-  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invites, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal.');
+  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal.');
 } finally {
   await browser?.close();
   server.kill();

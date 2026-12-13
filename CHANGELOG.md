@@ -189,6 +189,33 @@ not a promise of hosted availability.
   quota, provider refusal, fake-provider activation, invoices, tampering and
   key storage; `npm run test:billing` drives a real cloud service and Chromium.
 
+### Workspace access review (PR-50)
+
+- **Revocable invites.** A pending one-time invite can be revoked by an owner
+  before acceptance (`POST /api/workspaces/<id>/invites/<invite>`), which
+  invalidates the token immediately and records `invite.revoked`. The control
+  database gains an additive `revoked` column on first start; existing installs
+  keep their members, sessions and invites.
+- **Active-session review.** `GET /api/workspaces/<id>/sessions` lists active
+  sessions for the workspace with member, creation, last use and expiry. An
+  owner sees every session; any other member sees only their own. Session
+  handles are opaque and never contain a token or digest.
+- **Per-device revocation.** A member can revoke their own other sessions; an
+  owner can revoke any session in the workspace. Revoking the current session is
+  refused in favour of logout. Each revocation is audited as `session.revoked`.
+- **Explicit ownership transfer.** `action: "transfer"` promotes another member
+  and steps the actor down to editor in one transaction instead of asking the
+  new owner to demote the old one. The old principal becomes editing-only on its
+  next request, and `member.ownership_transferred` is recorded.
+- **Surface.** The settings panel lists pending invites with a revoke action and
+  active sessions in a new table with per-device revoke; the member roster adds
+  an owner-only transfer action. The audit labels cover all three events.
+- **Tests.** Four new `server/test_tenancy.py` cases cover invite revocation,
+  scoped session review and revocation, atomic ownership transfer and the
+  additive migration. `scripts/tenancy-smoke.mjs` exercises the HTTP routes and
+  drives the browser through session revoke and invite revoke. Python tests:
+  219. JS tests remain 196.
+
 ### Installable PWA and offline shell (PR-49)
 
 - **Installable interface.** `manifest.webmanifest` declares the product name,

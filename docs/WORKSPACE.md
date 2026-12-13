@@ -58,6 +58,56 @@ The panel in `#/settings` shows the current role, workspace switcher, member ros
 
 **Docker note.** Inside a container the client address is the bridge gateway, not `127.0.0.1`, so claiming an owner is refused. Local tenancy currently targets `python3 server/service.py` on the host; the container keeps the single-user token model until the hosted account system lands.
 
+## Device sync (local bundles)
+
+Sync is part of the same opt-in workspace service; it never uploads anything and
+needs no second process. There is no account, no relay and no background poll:
+two copies of one workspace exchange a JSON file, or one copy reads the other
+over loopback with a read-only pairing token.
+
+- **What is recorded.** Every save (browser or API) and every backup restore
+  appends one operation per changed flight. Unchanged fields are not written;
+  deleting a leg appends a tombstone rather than forgetting it. The first time a
+  pre-sync database opens, each existing flight is bootstrapped once with its
+  own timestamp.
+- **Bundle.** `GET /api/sync/changes?since=<cursor>` returns
+  `aerion-sync-v1`: format, workspace epoch, device id, cursor, `more`, and the
+  operations after `since`. The settings panel exports the same object as a
+  file; `POST /api/sync/merge` accepts `{bundle}`.
+- **Merge.** Operations are idempotent by `opId`. Flights with the same natural
+  identity (`date, from, to, marketing carrier, flight number`, fallback
+  `date, from, to`) fold onto one entity, even when two devices created
+  different ids offline. Fields resolve last-writer-wins with
+  `(at, deviceId)`; the losing value is stored as a conflict and can be
+  restored, which is recorded as a new local edit. Revisions, `createdAt`,
+  `updatedAt` and the merge log are rebuilt; missions and audit are untouched.
+- **Epoch.** A bundle from another workspace is refused with `409` once this
+  node has data, so two unrelated archives cannot be mixed by accident. A fresh
+  empty node adopts the bundle's epoch.
+- **Pairing token.** `POST /api/sync/peers` (owner) returns an
+  `aer1p_<id>.<secret>` token once. It can only `GET /api/sync/changes`; it
+  cannot read `/api/state`, write, or manage members. The database stores only a
+  SHA-256 digest, and revoking it takes effect on the next request.
+
+| Route | Method | Role |
+|---|---|---|
+| `/api/sync/status` | GET | viewer |
+| `/api/sync/changes?since=` | GET | viewer, or `aer1p_` token |
+| `/api/sync/merge` | POST | editor |
+| `/api/sync/conflicts/<id>` | POST | editor (`keep` or `restore`) |
+| `/api/sync/peers`, `/api/sync/peers/<id>/revoke` | GET / POST | viewer / owner |
+
+The panel in `#/settings` shows this device id, epoch, cursor, operation count,
+recent conflicts and pairing tokens, with export, import, keep, restore and
+revoke actions. A viewer sees the state but no write control.
+
+**Limits.** Clocks are wall clocks, so a badly skewed device can win a field; the
+losing value is preserved but the ordering is not causal. Bundles are capped at
+1,000 operations and 5 MB per import. A backup restore is recorded as ordinary
+sync operations, so other devices see it as edits and tombstones rather than a
+silent rewrite. This is a workflow boundary for one person's devices, not an
+availability, encryption or hosted replication guarantee.
+
 ## Product surfaces
 Navigation is deliberately two-tiered: five primary destinations (Atlas / Ledger / Catalogue / Research / Overview) and four secondary utilities (Desktop / Coverage / Knowledge / Settings). Research, coverage and knowledge stay one click away without competing with the daily loop.
 

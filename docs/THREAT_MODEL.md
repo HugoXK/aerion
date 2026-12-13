@@ -7,7 +7,7 @@
 - Aerion 默认是**单用户、仅回环地址**的本地服务：监听 `127.0.0.1`，`/api/session` 发放一个进程级 Bearer token，所有 `/api/*` 请求校验该 token。
 - 可选启用**本机身份层**（`--tenancy` 或 `AERION_TENANCY=1`）。此时控制库保存工作区、成员、会话、邀请与审计；每个工作区是独立 SQLite 文件。浏览器用 HttpOnly `SameSite=Strict` cookie，CLI/脚本可用 Bearer token。
 - 本机身份层是**共享同一操作系统账号时的协作/工作流边界**，不是对抗操作系统用户的沙箱。能读取仓库目录的人可以直接打开 SQLite 文件；这不是本层试图防御的威胁。托管版 OIDC、passkey、Postgres + RLS 仍未实现。
-- 外部输入包括：飞行档案 JSON、CSV 导入、研究简报、证据 URL/摘要、公开主页快照、观测查询参数、可选的本地模型端点配置与其返回的 JSON，以及身份层的姓名/邮箱/工作区名/邀请令牌。
+- 外部输入包括：飞行档案 JSON、CSV 导入、**同步包 JSON**、研究简报、证据 URL/摘要、公开主页快照、观测查询参数、可选的本地模型端点配置与其返回的 JSON，以及身份层的姓名/邮箱/工作区名/邀请令牌。
 - 不在范围内：公网托管、浏览器扩展、第三方嵌入、对恶意本机管理员的数据保密。
 
 ## 资产
@@ -19,6 +19,9 @@
 | 公开主页快照 | SQLite `public_profile` | 主动发布，仍受允许列表限制 |
 | 本地 API token（单用户模式） | 进程内存 | 可读写本地工作区 |
 | 会话/邀请令牌 | 浏览器 cookie、CLI 变量；控制库只存 SHA-256 digest | 可代表某成员读写该工作区 |
+| 同步操作与冲突 | SQLite `sync_ops`/`sync_fields`/`sync_entities`/`sync_conflicts`（每个工作区一个文件） | 与档案同级的行程、备注与冲突取值 |
+| 同步配对令牌 | 一次性显示；工作区库只存 SHA-256 digest | 只可读取该工作区的同步包 |
+| 同步包文件 | 用户选择的本机路径 | 包含档案差异，交给另一台设备前由用户负责保管 |
 | 身份控制库 | `<db>.control.db` | 成员邮箱、角色、会话与审计元数据泄露 |
 | 工作区导出 | `<db-parent>/exports/*.private.json`（`0600`） | 与完整备份同级的私密数据 |
 | 依赖与构建产物 | `node_modules`、`dist` | 供应链与静态资源篡改 |
@@ -29,8 +32,9 @@
 2. **会话 → 工作区**：每个请求只解析出一个 `workspace_id`；角色矩阵在服务端强制执行，前端只做提示。
 3. **本地 API → 文件系统**：`dist` 路径必须落在构建目录内；数据库、控制库与导出目录由启动参数决定。
 4. **服务 → 外部 URL**：当前**不在请求时抓取**任何证据 URL；只校验并存储。未来若增加抓取器，必须复用 `server/net_guard.py` 的逐跳校验。
-5. **本地模型端点 → 服务**：只在显式配置时启用，仅允许回环 HTTP；请求不带飞行档案，返回的草案必须通过严格 JSON allow-list 与 Mission DSL 校验。
-6. **模型/Agent 输出 → UI**：研究结果只接受 `AgentResult` v1；UI 只用文本节点渲染，不解析 prose。模型只能填充任务草案字段，不能写入证据或叙述。
+5. **同步包/配对令牌 → 工作区**：合并只接受 `aerion-sync-v1`、校验 epoch、操作 id、设备 id、字段名与字段值上限；配对令牌只能读取 `GET /api/sync/changes`，不能读写档案。
+6. **本地模型端点 → 服务**：只在显式配置时启用，仅允许回环 HTTP；请求不带飞行档案，返回的草案必须通过严格 JSON allow-list 与 Mission DSL 校验。
+7. **模型/Agent 输出 → UI**：研究结果只接受 `AgentResult` v1；UI 只用文本节点渲染，不解析 prose。模型只能填充任务草案字段，不能写入证据或叙述。
 
 ## 威胁与缓解
 
@@ -43,6 +47,12 @@
 | 伪造或重放会话令牌 | 令牌为 `aer1s_<id>.<secret>`，控制库只存 SHA-256 digest；`authenticate` 常量时间比较；过期与撤销都拒绝；`rotate`/`switch`/`logout` 立即撤销旧会话 | `server/test_tenancy.py` 的伪造、过期、轮换测试 |
 | 邀请令牌重复使用或过期 | 一次性 `aer1i_…`；接受时原子标记 `used`；24 小时过期；同邮箱再次邀请视为重新加入 | `server/test_tenancy.py`、`scripts/tenancy-smoke.mjs` |
 | CSRF：第三方页面驱动本地写操作 | 会话 cookie 为 `SameSite=Strict`；写请求校验 `Origin`；`GET /api/session` 拒绝 `Sec-Fetch-Site: cross-site`；跨站请求既无 cookie 也会被 Origin 拒绝 | `scripts/tenancy-smoke.mjs` 的伪造 Origin 断言 |
+| 畸形或伪造的同步包 | 只接受 `aerion-sync-v1`；校验 epoch、`opId`/设备 id 的固定格式、ISO 时间、已知字段名、字段值 4 KB 上限、单包 1,000 个操作与 5 MB；未知字段或坏值整包拒绝并在事务中回滚 | `server/test_sync.py` 的非法包矩阵；`scripts/sync-smoke.mjs` |
+| 把另一个工作区的数据合并进来 | 每个工作区有独立 epoch；本地已有数据时接受异 epoch 包返回 `409`；全新空节点才采纳该 epoch | `server/test_sync.py`、`scripts/sync-smoke.mjs` 的 epoch 断言 |
+| 同步静默覆盖本地编辑 | 字段级 LWW 只在 `(at, deviceId)` 更新时生效；落选值写入 `sync_conflicts`，UI 可保留或恢复；恢复是一次新的本地修改 | `server/test_sync.py` 的冲突与恢复测试 |
+| 用旧同步包复活已删除航段 | 删除是 tombstone，并带时间与设备 id；比删除旧的编辑只记为冲突，不重建记录 | `server/test_sync.py` 的 tombstone 测试、`scripts/sync-smoke.mjs` |
+| 两台设备离线创建同一航班（自然身份相同、id 不同） | 合并按自然身份归并，并确定性收敛到较小 id；物化后仍校验重复自然身份，冲突则整包回滚 | `server/test_sync.py` 的离线重复身份测试 |
+| 同步配对令牌越权或长期有效 | 令牌为 `aer1p_<id>.<secret>`，只存 SHA-256 digest，只能 `GET /api/sync/changes`；读写档案返回 `401`；owner 才能创建/撤销，撤销立即生效 | `server/test_sync.py` 的 digest/作用域/撤销测试、`scripts/sync-smoke.mjs` |
 | 浏览器脚本读取会话令牌 | 浏览器只收到 HttpOnly cookie；只有不带 Fetch Metadata 的请求（CLI/测试）才在 JSON 返回 token | `scripts/tenancy-smoke.mjs` 断言带 `Sec-Fetch-Site` 的响应无 `token` |
 | 首次所有者被远端抢先注册 | `claim` 只允许本机回环且节点无 owner；带 `X-Forwarded-For` 直接拒绝 | `server/test_tenancy.py`、`scripts/tenancy-smoke.mjs` |
 | 删除工作区导致不可恢复的数据丢失 | 删除前强制导出完整备份到 `exports/`（`0600`），要求输入工作区名称确认，不能删除当前或最后一个工作区；导出成功后才撤销会话并删除文件 | `server/test_tenancy.py` 的删除导出与文件清理测试 |
@@ -70,6 +80,14 @@
 - 所有工作区文件都属于启动服务的操作系统账号；同一账号下的其他进程可以直接读取。要防住这一点需要操作系统级隔离或加密，当前不做承诺。
 - 容器内启用身份层时，连接来源不是 `127.0.0.1`，`claim` 会被拒绝；当前版本只支持在宿主机以回环方式启用。
 - 会话 cookie 没有 `Secure` 标志，因为默认是 `http://127.0.0.1`；托管版必须只在 HTTPS 下签发。
+
+## 已知限制（本地同步）
+
+- 时钟是墙钟，不是因果时钟：一台系统时间严重偏移的设备可能赢得字段；落选值仍会保留，但顺序不代表真实因果。
+- 同步包是明文 JSON 文件，不加密；把它复制到哪里由用户决定。配对令牌只保护回环 API 的读取路径，不保护文件本身。
+- 同步是用户主动触发的文件交换：没有后台推送、PWA 同步、在线状态或自动重试。
+- 每包上限 1,000 个操作 / 5 MB；更大的档案需要分段导出。
+- 合并会重建 `revision`、`updatedAt` 和合并日志，因此同一档案在两台设备上的 revision 不保证相等；内容收敛才是一致性目标。
 
 ## 证据 URL 政策
 

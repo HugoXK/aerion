@@ -56,7 +56,7 @@ a stated gap; `Planned` means it is specified but absent.
 | Performance budget | Done | `npm run test:perf` (bundle, FCP, atlas, DOM, heap) |
 | Local identity and workspaces | Done, opt-in | `--tenancy`; separate DB per workspace; `server/test_tenancy.py`; `scripts/tenancy-smoke.mjs` |
 | Hosted accounts, OIDC, passkeys, Postgres + RLS | Planned | [`ARCHITECTURE.md`](ARCHITECTURE.md) §2 |
-| Multi-device sync | Planned | Operation log design; no code |
+| Multi-device sync | Done (local JSON bundles) | `server/sync.py`; field-level LWW, tombstones, conflict restore; `npm run test:sync` |
 | Social graph, reports, moderation | Planned | [`PRODUCT.md`](PRODUCT.md) §7; sharing is local-only in PR-43 |
 | Live schedules, fares, booking | Not a goal | Requires licensed data; explicitly out of scope |
 | Interface localisation | Partial | zh-CN copy only; locale-safe formatting is done |
@@ -93,5 +93,5 @@ These must not regress. Each has a check.
 
 ## 6. Next audit
 
-Re-run this matrix after H1 (accounts, tenancy, sync) lands, and add negative
+Re-run this matrix after hosted accounts and server-authoritative sync land, and add negative
 cross-tenant tests to the evidence column before claiming isolation.

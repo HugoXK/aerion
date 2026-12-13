@@ -96,6 +96,34 @@ not a promise of hosted availability.
   deletion; `npm run test:tenancy` drives the real HTTP service and two browser
   contexts. CI runs both.
 
+### Device sync (PR-45)
+
+- **Append-only, file-based sync.** Each workspace now records only the fields a
+  save or restore changed in `sync_ops`, keeps one last-writer register per
+  field in `sync_fields`, and stores the natural key plus a tombstone in
+  `sync_entities`. The first open of a pre-sync database bootstraps one
+  operation per existing flight.
+- **Bundles.** `GET /api/sync/changes?since=` exports an `aerion-sync-v1` JSON
+  file and `POST /api/sync/merge` accepts one. Operations are idempotent by
+  `opId`; flights with the same natural identity fold onto one entity even when
+  two devices created different ids offline.
+- **Conflicts.** Fields resolve last-writer-wins with `(at, deviceId)`; the
+  losing value stays in `sync_conflicts` and the settings panel can keep it or
+  restore it, which becomes a new local edit. Deletions are tombstones and beat
+  older edits. A bundle from another workspace is refused with `409` once the
+  node has data.
+- **Read-only pairing.** Owners can mint an `aer1p_…` token that can only read
+  the changes bundle over loopback. The database stores a SHA-256 digest, the
+  token is shown once and revocation applies to the next request.
+- **Surface and limits.** `#/settings` gains a sync panel for export, import,
+  conflict resolution, pairing and revocation; a viewer sees no write control.
+  Clocks are wall clocks and bundles are plaintext, so ordering is not causal
+  and the file is not encrypted; both are documented in `docs/THREAT_MODEL.md`.
+- **Tests and gates.** `server/test_sync.py` covers field merges, idempotency,
+  forced conflicts, tombstone precedence, epoch refusal, duplicate natural
+  identity, validation and token scope; `npm run test:sync` drives three real
+  services and a browser. CI runs both.
+
 ### Annual review and sharing
 
 - **Deterministic annual review (PR-43).** A new page derives one year from the

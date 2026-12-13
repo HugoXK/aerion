@@ -24,11 +24,11 @@
 ---
 
 > **Status.** `v1.1.0-beta.1` is the current release. The journal, atlas,
-> catalogue, durable research workspace, coverage console, signed passport and
-> the Horizon interface are implemented. Accounts, multi-device sync and the
-> social layer are **not**; they are specified in
-> [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and scheduled in
-> [`docs/ROADMAP.md`](docs/ROADMAP.md).
+> catalogue, durable research workspace, coverage console, signed passport,
+> local identity/workspaces, file-based device sync and the Horizon interface
+> are implemented. Hosted accounts, hosted replication and the social layer are
+> **not**; they are specified in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
+> and scheduled in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 >
 > Aerion runs as a single-user localhost service today. It does not call a paid
 > flight API, does not include live schedules, and does not send telemetry.
@@ -41,8 +41,8 @@ For the part of aviation that happens after the trip and before the next one:
 the routes you have flown, the airports you have touched, the variants you still
 want to meet, and the friends whose maps are worth comparing. Every recorded
 flight joins a map, a collection and a research queue — and every gap becomes a
-place to go next. The local archive is complete today; accounts, sync and the
-social layer are the next horizon.
+place to go next. The local archive is complete today; hosted accounts, a sync
+service and the social layer are the next horizon.
 
 - What have I flown, and on which aircraft?
 - Which airports, airlines and families are still missing?
@@ -192,7 +192,7 @@ in this release.
 | --- | --- | --- |
 | v1.1.0-beta.1 | Evidence-first local workspace, Horizon design | Released |
 | v1.1.0 stable | Two-reviewer evidence admission and production review | Blocked on [#4](https://github.com/HugoXK/aerion/issues/4) |
-| H1 · Make it usable | Accounts, sync, PWA, onboarding, cloud deployment | Planned |
+| H1 · Make it usable | Hosted accounts, sync service, PWA, onboarding, cloud deployment | Planned |
 | H2 · Make it social | Circle, passports, trip reports, moderation | Planned |
 | H3 · Make it intelligent | Broader open-data packs, cited research agent | Planned |
 

@@ -1837,6 +1837,107 @@ html[data-auth=required] body > :not(.session-gate):not(.noscript) { visibility:
 html[data-role=viewer] #sync-peer,
 html[data-role=viewer] #sync-import-label,
 html[data-role=viewer] #sync-panel .sync-actions { display: none; }
+
+/* --------------------------------------------------------------------------
+   Circle — passports, two-sided follows and opt-in shared logbooks
+   -------------------------------------------------------------------------- */
+
+.circle-page .inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px 14px;
+  margin: 16px 0;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-line);
+}
+.circle-page .inline-form label { flex: 0 1 240px; min-width: 150px; margin: 0; }
+.circle-page .inline-form label.circle-wide { flex: 1 1 100%; }
+.circle-page .inline-form textarea { min-height: 64px; resize: vertical; }
+.circle-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px 28px;
+  margin-top: 18px;
+}
+.circle-columns > div { min-width: 0; }
+.circle-list { display: grid; gap: 10px; margin-top: 8px; }
+.circle-list > .muted { margin: 0; }
+.circle-person {
+  display: grid;
+  grid-template-columns: 42px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+}
+.circle-person:first-child { border-top: 0; }
+.circle-avatar {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 50%;
+  font: 650 11px/1 var(--font-mono);
+  letter-spacing: .04em;
+  background: var(--color-soft);
+  color: var(--color-ink);
+}
+.circle-avatar[data-tone=signal] { background: var(--color-accent); color: var(--color-on-accent); border-color: var(--color-accent); }
+.circle-avatar[data-tone=ink] { background: var(--color-ink); color: var(--color-bg); border-color: var(--color-ink); }
+.circle-avatar[data-tone=sky] { background: color-mix(in srgb, var(--color-accent) 38%, var(--color-ink)); color: var(--color-bg); border-color: color-mix(in srgb, var(--color-accent) 38%, var(--color-ink)); }
+.circle-avatar[data-tone=sand] { background: var(--color-soft); color: var(--color-ink); border-color: var(--color-line-strong); }
+.circle-avatar[data-tone=jade] { background: color-mix(in srgb, var(--color-ink) 78%, var(--color-accent)); color: var(--color-bg); border-color: color-mix(in srgb, var(--color-ink) 78%, var(--color-accent)); }
+.circle-avatar[data-tone=rose] { background: var(--color-danger); color: var(--color-bg); border-color: var(--color-danger); }
+.circle-person .circle-name { display: grid; gap: 2px; min-width: 0; }
+.circle-person .circle-name strong { overflow: hidden; text-overflow: ellipsis; }
+.circle-person .circle-name span { font: 400 9.5px/1.5 var(--font-mono); letter-spacing: .04em; color: var(--color-muted); }
+.circle-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
+.circle-actions button, .circle-actions .button { min-height: 32px; padding: 5px 10px; font-size: 10px; }
+.circle-state { font: 400 9px/1.5 var(--font-mono); letter-spacing: .05em; color: var(--color-muted); text-transform: uppercase; }
+.circle-state[data-state=accepted] { color: var(--color-accent); }
+.circle-state[data-state=pending] { color: var(--color-ink); }
+.circle-state[data-state=revoked], .circle-state[data-state=blocked] { color: var(--color-danger); }
+.circle-months {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 16px;
+}
+.circle-month { min-width: 132px; padding: 9px 12px; border: 1px solid var(--color-line-strong); background: var(--color-bg); }
+.circle-month b { display: block; font: 650 13px/1.2 var(--font-serif); }
+.circle-month span { font: 400 9px/1.5 var(--font-mono); letter-spacing: .05em; color: var(--color-muted); }
+.circle-fieldset { margin: 2px 0 12px; padding: 0; border: 0; }
+.circle-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 1px;
+  border: 1px solid var(--color-line-strong);
+  background: var(--color-line);
+  max-height: 280px;
+  overflow: auto;
+}
+.circle-choice { display: flex; gap: 8px; align-items: flex-start; padding: 9px 11px; margin: 0; background: var(--color-bg); font-size: 11.5px; }
+.circle-choice input { margin-top: 2px; }
+.circle-choice small { display: block; font: 400 9px/1.4 var(--font-mono); color: var(--color-muted); }
+.circle-trip { padding: 10px 0; border-top: 1px solid var(--color-line); }
+.circle-trip:first-child { border-top: 0; }
+.circle-trip p { margin: 2px 0 6px; }
+.circle-trip .circle-actions { justify-content: flex-start; }
+html[data-role=viewer] #circle-identity-form,
+html[data-role=viewer] #circle-publish,
+html[data-role=viewer] #circle-revoke,
+html[data-role=viewer] #circle-import,
+html[data-role=viewer] #circle-share-form,
+html[data-role=viewer] #circle-trip-form,
+html[data-role=viewer] #circle-report-form,
+html[data-role=viewer] .circle-page .circle-actions { display: none; }
+@media (max-width: 760px) {
+  .circle-columns { grid-template-columns: 1fr; gap: 16px; }
+  .circle-choices { grid-template-columns: 1fr; }
+}
+
 html[data-role=viewer] #workspace-create,
 html[data-role=viewer] #workspace-import,
 html[data-role=viewer] #undo-state,

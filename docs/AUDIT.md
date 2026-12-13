@@ -28,8 +28,9 @@ a stated gap; `Planned` means it is specified but absent.
 | Durable research runs: fence, checkpoint, idempotency key, bounded retry | `docs/adr/0004-durable-mission-runtime.md`; `server/test_research_runtime.py` |
 | Optional loopback Mission DSL draft, disabled by default | `server/local_model.py`; `server/test_local_model.py` |
 | Local identity: control DB, per-workspace SQLite, opaque sessions, invites, roles, audit | `server/tenancy.py`, `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
-| Tests: 196 JS, 153 Python | `npm test`, `npm run test:service` |
-| Quality gates: a11y, visual, browser, workspace, tenancy, perf, secrets | `scripts/a11y.mjs`, `scripts/visual.mjs`, `scripts/smoke.mjs`, `scripts/workspace-smoke.mjs`, `scripts/tenancy-smoke.mjs`, `scripts/perf.mjs`, `scripts/secrets.mjs` |
+| Circle: signed passport v3, two-sided follows, allow-listed shares, twins, moderation queue | `server/circle.py`, `server/test_circle.py`, `scripts/circle-smoke.mjs` |
+| Tests: 196 JS, 191 Python | `npm test`, `npm run test:service` |
+| Quality gates: a11y, visual, browser, workspace, tenancy, sync, circle, perf, secrets | `scripts/a11y.mjs`, `scripts/visual.mjs`, `scripts/smoke.mjs`, `scripts/workspace-smoke.mjs`, `scripts/tenancy-smoke.mjs`, `scripts/sync-smoke.mjs`, `scripts/circle-smoke.mjs`, `scripts/perf.mjs`, `scripts/secrets.mjs` |
 | Brand assets generated and checked | `scripts/brand.mjs`; `npm run brand:check` |
 
 ## 3. Capability matrix
@@ -50,14 +51,14 @@ a stated gap; `Planned` means it is specified but absent.
 | Local-model draft | Done, opt-in | Loopback only, strict URL/shape checks, no ledger access |
 | Public passport and widget | Done (local publish) | Allow-list, SHA-256 signature, revoke; `src/widget.mjs` |
 | Annual review and share cards | Done (local sharing) | Confirmed-only totals; token-only SVG; opt-in airport codes; `test/annual.test.mjs` |
-| Experience shell and a11y gate | Done | 11 pages × 4 viewports × 2 themes; `npm run test:a11y` |
-| Chart-table shell and page grammar | Done | Numbered masthead index, cover plate, ledger rows, annual poster; `src/index.html`, `src/style.css`; 88 visual snapshots |
-| Visual regression | Done | 88 snapshots + mutation self-test; `npm run test:visual` |
+| Experience shell and a11y gate | Done | 12 pages × 4 viewports × 2 themes; `npm run test:a11y` |
+| Chart-table shell and page grammar | Done | Numbered masthead index, cover plate, ledger rows, annual poster; `src/index.html`, `src/style.css`; 96 visual snapshots |
+| Visual regression | Done | 96 snapshots + mutation self-test; `npm run test:visual` |
 | Performance budget | Done | `npm run test:perf` (bundle, FCP, atlas, DOM, heap) |
 | Local identity and workspaces | Done, opt-in | `--tenancy`; separate DB per workspace; `server/test_tenancy.py`; `scripts/tenancy-smoke.mjs` |
 | Hosted accounts, OIDC, passkeys, Postgres + RLS | Planned | [`ARCHITECTURE.md`](ARCHITECTURE.md) §2 |
 | Multi-device sync | Done (local JSON bundles) | `server/sync.py`; field-level LWW, tombstones, conflict restore; `npm run test:sync` |
-| Social graph, reports, moderation | Planned | [`PRODUCT.md`](PRODUCT.md) §7; sharing is local-only in PR-43 |
+| Passports, follows, shared logbooks, twins, reports, moderation | Done (local JSON exchange) | `server/circle.py`; no ledger access, opt-in both sides; `npm run test:circle`; hosted discovery and transparency report remain planned |
 | Live schedules, fares, booking | Not a goal | Requires licensed data; explicitly out of scope |
 | Interface localisation | Partial | zh-CN copy only; locale-safe formatting is done |
 | Broader open-data coverage | Partial | U.S.-touching T-100 only; coverage matrix states it |
@@ -90,6 +91,11 @@ These must not regress. Each has a check.
   There is no hosted deployment.
 - The optional local model drafts Mission DSL fields only. It is not an agent and
   cannot produce evidence, narrative or writes.
+- Circle is a local file-exchange protocol, not a hosted network. A passport
+  signature is a SHA-256 content hash, so it proves integrity and revocation but
+  not that a handle belongs to a person; trust comes from the out-of-band
+  exchange. There is no discovery service, follower ranking, DM, push
+  notification or transparency report.
 
 ## 6. Next audit
 

@@ -175,21 +175,48 @@ vector-clock instead of wall-clock ordering, PWA background sync and encrypted
 transport. The local bundle is a workflow for one person's devices, not an
 availability or confidentiality guarantee; see `docs/THREAT_MODEL.md`.
 
-### Sharing and social graph
+### Circle (local sharing and social graph)
+
+Shipped locally (PR-46) in `server/circle.py`, in the same per-workspace
+database. It is a file-exchange protocol, not a hosted social network: every
+document is a signed JSON file the user moves by hand.
 
 | Scope | Visible to | Default |
 | --- | --- | --- |
-| `private` | The workspace | Flights, registrations, notes |
-| `followers` | Accepted followers | Trip reports |
-| `public` | Anyone with the link | Passport aggregates, handle, avatar |
-| `unlisted` | Anyone with the link, not indexed | Share cards |
+| `private` | The workspace | Flights, registrations, notes, seats |
+| `passport` | Anyone with the file or `/passport.json` | Handle, avatar, month-level aggregates, public snapshot |
+| `followers` | Accepted follows, per selected leg | Allow-listed flight fields and an explicit trip report |
 
-- `follows`, `blocks` and `reports` are the only graph edges at launch. There
-  are no direct messages.
-- The passport extends the shipped snapshot contract with `handle`, `avatar`
-  and month-level aggregates. Dates, routes and registrations never enter it.
-- A “flight twin” is computed server-side as the intersection of two workspaces
-  on the same flight identity, and is only revealed when both sides opt in.
+- A **passport** (`aerion-passport-v3`) embeds the existing signed public
+  snapshot v3 and adds a stable `pp_<32hex>` id, handle, display name, initials
+  avatar and month-level `{month, flights, km}` aggregates. The server derives
+  months from `flown` and `diverted` legs only; scheduled, cancelled and unknown
+  legs never enter the document. Dates, routes, flight numbers, registrations,
+  seats and notes are absent.
+- A **follow** is a two-sided handshake of signed `aerion-follow-v1` documents:
+  request → import → accept → import. A pending request grants nothing, and a
+  follow never grants ledger access. Both sides must hold an accepted state
+  before either can share.
+- A **shared logbook** (`aerion-logbook-v1`) is an explicit, per-leg opt-in.
+  The allow-list is `date, from, to, marketingCarrier, operatingCarrier,
+  flightNumber, aircraftActual, status` plus an optional user-authored trip
+  report attached to that leg. Importing writes only Circle tables, never
+  `state`.
+- **Blocks** are local `peer_id` block rows. Blocking removes follows, rejects
+  new documents from that peer and revokes affected shares. **Reports** are a
+  local moderation queue (`spam`, `harassment`, `impersonation`, `privacy`,
+  `other`), visible to the owner; `remove` blocks the peer. There are no DMs and
+  no global follower counts.
+- A **flight twin** is computed locally as the intersection between an imported
+  shared logbook and the local flown legs on the same flight identity. It is
+  bound to one accepted, non-blocked, non-revoked peer and is never aggregated
+  across peers, so it cannot become a leaderboard.
+- The signature is a SHA-256 content hash. It proves integrity and revocation,
+  not human identity; trust is the out-of-band exchange itself. See
+  `docs/THREAT_MODEL.md` for that limit.
+- Still planned for the hosted service: server-side identity, discovery,
+  follower counts, push notifications, encrypted transport and a published
+  transparency report.
 
 ### Safety and operations
 
@@ -216,7 +243,7 @@ is still shipped as a container and as `npm run workspace`.
 | OIDC, magic links, passkeys | Planned |
 | Postgres, RLS, migrations | Planned |
 | Multi-device sync and conflict UI | Shipped locally (JSON bundles) |
-| Follow graph, reports, moderation | Planned |
+| Passports, follows, shared logbooks, twins, moderation queue | Shipped locally (JSON files) |
 | Billing and quotas | Planned |
 | Mobile apps | Planned (PWA first) |
 | Hosted deployment | Not available |

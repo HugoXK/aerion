@@ -25,8 +25,9 @@
 
 > **当前状态。** 当前发布为 `v1.1.0-beta.1`。飞行档案、航空地图、图鉴、
 > 可恢复的研究工作区、数据覆盖台、带签名的公开主页、本机身份/多工作区、
-> 基于文件的设备同步，以及 Horizon 界面均已实现。
-> 托管账号、托管同步与社交层**尚未实现**；设计见
+> 基于文件的设备同步、本机圈子（护照 v3、关注、共享日志、同航班的人与
+> 审核队列），以及 Horizon 界面均已实现。
+> 托管账号、托管同步与托管发现**尚未实现**；设计见
 > [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)，排期见
 > [`docs/ROADMAP.md`](docs/ROADMAP.md)。
 >
@@ -60,7 +61,7 @@
 | **探索** | 持久运行、检查点、围栏令牌、候选、观测证据、复盘门禁 | 不核验实时班期或票价 |
 | **数据覆盖** | 由数据清单推导的区域 × 能力矩阵 | 声明覆盖不等于数据完整 |
 | **航空主页** | 带签名、可撤销的公开聚合主页 | 发布是手动且需复核的步骤 |
-| **Circle**（规划中） | 关注、共享日志、旅行报告、同航班的人 | 不做私信，默认私有 |
+| **圈子** | 护照 v3、双向关注、逐段共享日志、旅行手记、同航班的人、屏蔽与审核队列 | 本机签名 JSON 文件；不做私信、不读取原始档案、不生成排行榜 |
 
 完整的循环是封闭的：只有当档案里存在一条涉及所选机场的真实航班时，
 才能写下复盘。
@@ -158,12 +159,14 @@ CI 运行于 Ubuntu 24.04、Node 22 与 Python 3.11。
 npm run tokens:check       # 生成的 token 与 design/tokens.json 一致
 npm run brand:check        # 品牌资产与生成器、token 一致
 npm test                   # 领域、存储、运行时与设计契约
-npm run test:service       # SQLite、研究运行时、备份、恢复与身份层
-npm run test:a11y          # 11 页 × 4 视口 × 2 主题
-npm run test:visual        # 88 个页面快照 + 变更自检
+npm run test:service       # SQLite、研究运行时、备份、恢复、身份层与圈子
+npm run test:a11y          # 12 页 × 4 视口 × 2 主题
+npm run test:visual        # 96 个页面快照 + 变更自检
 npm run test:browser       # 增删改查、持久化、探索、移动端
 npm run test:workspace     # 运行时、证据、覆盖、认证、移动端
 npm run test:tenancy       # 领取、角色、邀请、隔离、先导出再删除
+npm run test:sync          # 两台设备的同步包、冲突与配对令牌
+npm run test:circle        # 护照、关注、共享、同航班的人与审核
 npm run test:perf          # 包体、DOM 与首屏预算
 npm run build
 ```
@@ -183,7 +186,7 @@ Aerion 目前是**单用户本机服务**。不要把 API 暴露在公网地址�
 | v1.1.0-beta.1 | 以证据为先的本机工作区、Horizon 界面 | 已发布 |
 | v1.1.0 稳定版 | 双人证据准入与生产评审 | 受 [#4](https://github.com/HugoXK/aerion/issues/4) 阻塞 |
 | H1 · 可用 | 托管账号、同步服务、PWA、上手流程、云端部署 | 规划中 |
-| H2 · 社交 | Circle、主页、旅行报告、内容治理 | 规划中 |
+| H2 · 社交 | 本机圈子已交付；托管发现、嵌入与透明度报告 | 部分交付 |
 | H3 · 智能 | 更广的开源数据、带引用的研究助手 | 规划中 |
 
 细节、门禁与终止条件见 [`docs/ROADMAP.md`](docs/ROADMAP.md)。

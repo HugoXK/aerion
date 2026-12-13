@@ -201,9 +201,9 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-41 | `feat/ui-redesign` | Horizon v2: tokens `2.0.0`, full interface, gallery, widget, baseline | Merged (#36) |
 | PR-42 | `feat/brand-identity` | Identity, generated brand assets, product and architecture rewrite, licence | Merged (#37) |
 | PR-43 | `feat/annual-review` | Annual review, share cards, chart-table shell and page grammar | Merged (#40) |
-| PR-44 | `feat/identity-tenancy` | Local workspaces, sessions, roles, invites, audit, export-then-delete | In review |
-| PR-45 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Planned |
-| PR-46 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Planned |
+| PR-44 | `feat/identity-tenancy` | Local workspaces, sessions, roles, invites, audit, export-then-delete | Merged (#41) |
+| PR-45 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Merged (#42) |
+| PR-46 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | In review |
 | PR-47 | `feat/billing` | Plans, quotas, invoices, BYO model key | Planned |
 
 PR-43 was inserted as the first reviewable slice of the H2 sharing work. It
@@ -285,6 +285,7 @@ the first upload passed its bytes through a UTF-8 string.
   export after a conflict.
 - **Review focus:** no silent loss; a losing value stays in the audit log; a
   research run never syncs while running.
+- **Status:** merged as #42.
 - **Rollback:** disable sync; local writes continue.
 
 ### PR-46 · `feat/circle`
@@ -295,7 +296,27 @@ the first upload passed its bytes through a UTF-8 string.
   no-ledger-access test.
 - **Review focus:** private by default; no DMs; comparison never becomes a
   public leaderboard.
-- **Rollback:** hide the social surfaces; passports stay readable.
+- **Changes shipped:** `server/circle.py` (signed passport v3, follow handshake,
+  blocks, local reports/moderation, trip reports, allow-listed shares, twins,
+  status), `server/service.py` routes and `/passport.json`, `#/circle` in
+  `src/index.html` / `src/workspace.mjs` / `src/style.css`, `server/test_circle.py`,
+  `scripts/circle-smoke.mjs`, `test:circle` in `package.json` and CI, the
+  a11y/visual page matrices, and the architecture, threat, workspace, deploy,
+  roadmap, product, audit, verification and changelog updates.
+- **Evidence:** `npm run test:service` (191, including 25 Circle tests),
+  `npm run test:circle` (two real services + Chromium: passport, month
+  aggregates, import, two-sided follow, opt-in share, twin, no-ledger-access,
+  revocation, moderation), `npm test` (196), `npm run test:a11y` (12 pages × 4
+  viewports × 2 themes), `npm run test:visual` (96 snapshots + mutation
+  self-test), `npm run test:browser`, `npm run test:workspace`,
+  `npm run test:tenancy`, `npm run test:sync`, `npm run test:perf`, real
+  screenshots at 1440 and 390 px in light and dark, and a deep comparison of
+  `/api/state` before and after import.
+- **Deliberately local:** no server account, discovery, background replication,
+  follower ranking, DM or push. The passport signature is a content hash, not
+  proof of human identity; the trust boundary is the out-of-band exchange.
+- **Rollback:** revert the merge commit; the Circle tables and files are unused
+  and the default single-user ledger is unchanged.
 
 ### PR-47 · `feat/billing`
 

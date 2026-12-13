@@ -59,7 +59,8 @@
 <a href="#/annual"><u>07</u>年度</a>
 <a href="#/coverage"><u>08</u>覆盖</a>
 <a href="#/knowledge"><u>09</u>知识</a>
-<a href="#/settings"><u>10</u>设置</a>
+<a href="#/circle"><u>10</u>圈子</a>
+<a href="#/settings"><u>11</u>设置</a>
 </nav>
 <div class="masthead-actions">
 <span class="privacy"><i></i>本地 · 私有档案</span>
@@ -514,9 +515,83 @@
 </section>
 </section>
 
+<section class="page circle-page" id="circle" data-page="circle">
+<section class="sheet-block" id="circle-passport">
+<div class="section-head"><div><p class="kicker">10 / Circle</p><h2>航空护照 · 圈子</h2></div><span class="badge" id="circle-passport-badge">本地优先</span></div>
+<p>护照只公开用户名、头像、月度和公开档案聚合；共享航段由你逐段勾选。关注是双向确认：对方导入请求并明确接受后，双方才建立关系。这里没有私信、没有公开排行榜，也不会把私人档案交给任何人。</p>
+<form id="circle-identity-form" class="inline-form">
+<label>用户名<input name="handle" maxlength="24" pattern="[a-z][a-z0-9_-]{2,23}" placeholder="例如 northwind" autocomplete="off" required></label>
+<label>显示名<input name="displayName" maxlength="60" placeholder="例如 North Wind" autocomplete="off"></label>
+<label>头像色调<select name="avatarTone"><option value="signal">信号橙</option><option value="ink">墨黑</option><option value="sky">航图蓝</option><option value="sand">纸沙</option><option value="jade">翡翠</option><option value="rose">晚霞</option></select></label>
+<button type="submit" class="secondary">保存护照资料</button>
+</form>
+<div class="tools">
+<button id="circle-publish" type="button">发布护照</button>
+<button id="circle-export" type="button" class="secondary">导出护照</button>
+<button id="circle-revoke" type="button" class="secondary">撤销护照</button>
+<a href="/passport.json" class="button secondary" target="_blank" rel="noopener">打开 passport.json ↗</a>
+</div>
+<p id="circle-passport-status" class="muted" role="status" aria-live="polite"></p>
+<div id="circle-months" class="circle-months" aria-label="护照月度聚合"></div>
+</section>
+
+<section class="sheet-block">
+<div class="section-head"><div><p class="kicker">Circle ledger</p><h2>关注 · 护照</h2></div><span class="badge" id="circle-follow-badge">—</span></div>
+<p class="muted">导入对方的护照后可发送关注请求。对方接受后，你才能生成共享航段；拒绝或撤销都不会影响本机档案。</p>
+<div class="tools">
+<label class="button secondary">导入护照 / 关注文件<input type="file" id="circle-import" accept=".json" hidden></label>
+</div>
+<p id="circle-follow-status" class="muted" role="status" aria-live="polite"></p>
+<div class="circle-columns">
+<div><p class="eyebrow">已导入的护照</p><div id="circle-passports" class="circle-list"></div></div>
+<div><p class="eyebrow">关注状态</p><div id="circle-follows" class="circle-list"></div></div>
+</div>
+</section>
+
+<section class="sheet-block">
+<div class="section-head"><div><p class="kicker">Shared logbook</p><h2>共享航段 · 飞行双生</h2></div></div>
+<form id="circle-share-form">
+<div class="section-head"><div><p class="eyebrow">逐段选择要共享的已飞航段</p><p id="circle-share-audience" class="muted"></p></div><button type="submit" class="secondary">生成共享包</button></div>
+<fieldset class="circle-fieldset"><legend class="visually-hidden">共享航段</legend><div id="circle-share-flights" class="circle-choices"></div></fieldset>
+</form>
+<p id="circle-share-status" class="muted" role="status" aria-live="polite"></p>
+<div class="circle-columns">
+<div><p class="eyebrow">共享记录</p><div id="circle-shares" class="circle-list"></div></div>
+<div><p class="eyebrow">飞行双生</p><div id="circle-twins" class="circle-list"></div></div>
+</div>
+</section>
+
+<section class="sheet-block">
+<div class="section-head"><div><p class="kicker">Trip report</p><h2>航段手记</h2></div></div>
+<form id="circle-trip-form" class="inline-form">
+<label>航段<select name="flightId" id="circle-trip-flight" required></select></label>
+<label>标题<input name="title" maxlength="120" required></label>
+<label class="circle-wide">正文<textarea name="body" maxlength="4000" rows="3" required></textarea></label>
+<button type="submit" class="secondary">保存手记</button>
+</form>
+<p class="muted">手记只在本机保存；只有当你把对应航段加入共享包时，标题与正文才会一起导出。原始备注、座位和注册号永不共享。</p>
+<div id="circle-trips" class="circle-list"></div>
+</section>
+
+<section class="sheet-block">
+<div class="section-head"><div><p class="kicker">Safety</p><h2>屏蔽 · 举报 · 审核</h2></div><span class="badge" id="circle-safety-badge">—</span></div>
+<p class="muted">屏蔽会删除关注关系并使对方已导入的共享航段失效；举报只写入本机审核队列，不经过任何服务器。</p>
+<form id="circle-report-form" class="inline-form">
+<label>对象<select name="peerId" id="circle-report-peer" required></select></label>
+<label>原因<select name="reason"><option value="spam">垃圾信息</option><option value="harassment">骚扰</option><option value="impersonation">冒用身份</option><option value="privacy">隐私</option><option value="other">其他</option></select></label>
+<label class="circle-wide">说明<textarea name="detail" maxlength="500" rows="2" placeholder="可选；不要填写私人档案内容。"></textarea></label>
+<button type="submit" class="secondary">提交举报</button>
+</form>
+<div class="circle-columns">
+<div><p class="eyebrow">已屏蔽</p><div id="circle-blocks" class="circle-list"></div></div>
+<div><p class="eyebrow">本机审核队列</p><div id="circle-moderation" class="circle-list" hidden></div></div>
+</div>
+</section>
+</section>
+
 <section class="page settings-page" data-page="settings">
 <section class="sheet-block" id="data-center">
-<div class="section-head"><div><p class="kicker">10 / Settings</p><h2>数据与备份</h2></div><span class="badge">本地优先</span></div>
+<div class="section-head"><div><p class="kicker">11 / Settings</p><h2>数据与备份</h2></div><span class="badge">本地优先</span></div>
 <p id="data-health"></p>
 <div class="tools">
 <button id="refresh-state">载入最新档案</button>

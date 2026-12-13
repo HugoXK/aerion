@@ -42,6 +42,7 @@ jobs:
       - run: npm run test:workspace
       - run: npm run test:tenancy
       - run: npm run test:sync
+      - run: npm run test:circle
       - run: npm audit --omit=dev
   container:
     runs-on: ubuntu-24.04

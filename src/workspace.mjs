@@ -32,7 +32,7 @@ const ELEGIBILITY_REASONS={
  'service class is not in the scheduled passenger vocabulary':'服务类别不在定期客运词表中'};
 const flightBadge=s=>node('span',flightStatus[s]||flightStatus.unknown,'status status-'+(flightStatus[s]?s:'unknown'));
 const roleNames={owner:'所有者',editor:'编辑',viewer:'只读'};
-const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',annual:'年度回顾',settings:'数据与设置',knowledge:'航空知识',detail:'图鉴详情'};
+const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',annual:'年度回顾',settings:'数据与设置',knowledge:'航空知识',circle:'航空圈子',detail:'图鉴详情'};
 let jobs=[],active='',routeEpoch=0,lastJob='';
 function route(){
  const raw=location.hash.replace(/^#\/?/,'')||'overview';
@@ -1292,6 +1292,308 @@ function wireSyncPanel(){
   finally{submit.disabled=false}
  };
 }
+const circleStateNames={pending:'等待对方确认',accepted:'已互相关注',revoked:'已撤销'};
+const circleDirectionNames={in:'对方请求',out:'我的请求'};
+const circleReportNames={spam:'垃圾信息',harassment:'骚扰',impersonation:'冒用身份',privacy:'隐私',other:'其他'};
+const circleFlown=flight=>flight.status==='flown'||flight.status==='diverted';
+function circleAvatar(avatar){
+ const span=node('span',avatar?.initials||'AE','circle-avatar');
+ span.dataset.tone=avatar?.tone||'signal';span.setAttribute('aria-hidden','true');return span;
+}
+function circlePerson(avatar,name,meta,actions,state){
+ const item=node('article',undefined,'circle-person');
+ const body=node('div',undefined,'circle-name');
+ body.append(node('strong',name||'未命名护照'),node('span',meta||'',undefined));
+ if(state){const badge=node('em',circleStateNames[state]||state,'circle-state');badge.dataset.state=state;body.append(badge)}
+ item.append(circleAvatar(avatar),body,node('div',undefined,'circle-actions'));
+ if(actions)for(const action of actions)item.lastChild.append(action);
+ return item;
+}
+function paintCircleMonths(identity){
+ const box=$('circle-months');if(!box)return;
+ box.replaceChildren();
+ const months=identity.months||[];
+ if(!months.length){box.append(node('p','发布护照后会显示月度飞行与估算 KM；不含完整日期。','muted'));return}
+ for(const row of months){
+  const item=node('div',undefined,'circle-month');
+  item.append(node('b',row.month),node('span',row.flights+' 段 · '+formatNumber(row.km)+' km'));
+  box.append(item);
+ }
+}
+function paintCirclePassports(status,editable){
+ const box=$('circle-passports');if(!box)return;
+ box.replaceChildren();
+ if(!status.passports.length){box.append(node('p','尚未导入护照。导入对方的护照文件后，才能发送关注请求。','muted'));return}
+ for(const peer of status.passports){
+  const action=[];
+  if(editable&&!peer.blocked){
+   if(peer.follow.out==='accepted'||peer.follow.in==='accepted'){/* status is shown in the meta line */}
+   else action.push(button('请求关注',async()=>{
+    const document=await api('circle/follows/request',{peerId:peer.passportId});
+    download('aerion-follow-request-'+peer.handle+'.json',document);
+    notice('关注请求已生成；把文件交给 '+peer.handle+'，对方接受后再把接受文件导入回来。');
+    await loadCirclePanel();
+   }));
+   action.push(button('屏蔽',async()=>{
+    if(!confirm('屏蔽 '+peer.handle+'？关注关系会被删除，已导入的共享航段会失效。'))return;
+    await api('circle/blocks',{peerId:peer.passportId});notice('已屏蔽 '+peer.handle);await loadCirclePanel();
+   }));
+  }
+  const msg=peer.blocked?'已屏蔽':peer.follow.out==='pending'?'请求待确认':peer.follow.out==='accepted'?'已互相关注':peer.follow.in==='accepted'?'对方已关注你':peer.revokedAt?'护照已撤销':'';
+  box.append(circlePerson(peer.avatar,peer.displayName||peer.handle,peer.handle+' · '+msg,action,peer.blocked?'blocked':peer.revokedAt?'revoked':''));
+ }
+}
+function paintCircleFollows(status,editable){
+ const box=$('circle-follows');if(!box)return;
+ box.replaceChildren();
+ if(!status.follows.length){box.append(node('p','尚无关注关系。关注必须由双方各自确认。','muted'));return}
+ for(const row of status.follows){
+  const action=[];
+  if(editable&&row.direction==='in'&&row.state==='pending'){
+   action.push(button('接受并下载',async()=>{
+    const document=await api('circle/follows/'+row.peerId+'/accept',{});
+    download('aerion-follow-accept-'+row.handle+'.json',document);
+    notice('已接受 '+row.handle+' 的关注请求；把接受文件交回给对方完成双向确认。');
+    await loadCirclePanel();
+   }));
+  }
+  if(editable&&row.state!=='revoked'){
+   action.push(button('撤销',async()=>{
+    if(!confirm('撤销与 '+row.handle+' 的关注关系？'))return;
+    await api('circle/follows/'+row.peerId+'/revoke',{});
+    notice('关注关系已撤销');await loadCirclePanel();
+   }));
+  }
+  box.append(circlePerson(row.avatar,row.displayName||row.handle,
+   circleDirectionNames[row.direction]+' · '+row.handle,action,row.state));
+ }
+}
+function paintCircleShares(status,editable){
+ const box=$('circle-shares');if(!box)return;
+ box.replaceChildren();
+ if(!status.shares.length){box.append(node('p','尚无共享记录。共享包只包含你勾选的航段。','muted'));return}
+ for(const row of status.shares){
+  const action=[];
+  if(editable&&row.direction==='out'&&!row.revokedAt){
+   action.push(button('撤销共享',async()=>{
+    if(!confirm('撤销这次共享？已导出的旧文件也会被对方拒绝。'))return;
+    await api('circle/shares/'+row.shareId+'/revoke',{});notice('共享已撤销');await loadCirclePanel();
+   }));
+  }
+  const audience=row.direction==='out'?'共享给 '+row.audience.join('、'):'来自 '+row.handle;
+  box.append(circlePerson({initials:row.direction==='out'?'↗':'↙',tone:row.direction==='out'?'signal':'ink'},
+   audience,row.flights+' 段 · '+formatDateTime(new Date(row.created))+(row.revokedAt?' · 已撤销':''),action,
+   row.revokedAt?'revoked':'accepted'));
+ }
+}
+function paintCircleTwins(status){
+ const box=$('circle-twins');if(!box)return;
+ box.replaceChildren();
+ if(!status.twins.length){box.append(node('p','导入共享航段后，这里只显示与你同一天、同一航班号的交集；不会生成公开榜单。','muted'));return}
+ for(const twin of status.twins){
+  const meta=twin.date+' · '+twin.from+' → '+twin.to+(twin.flightNumber?' · '+twin.flightNumber:'');
+  const item=circlePerson(twin.avatar,twin.displayName||twin.handle,twin.handle+' · '+meta,null);
+  if(twin.trip)item.querySelector('.circle-name').append(node('p',twin.trip.title+' · '+twin.trip.body,'muted'));
+  box.append(item);
+ }
+}
+function paintCircleTrips(status,editable){
+ const box=$('circle-trips');if(!box)return;
+ box.replaceChildren();
+ if(!status.trips.length){box.append(node('p','尚无手记。手记只有在你共享对应航段时才会导出。','muted'));return}
+ for(const trip of status.trips){
+  const item=node('article',undefined,'circle-trip');
+  item.append(node('p','TRIP · '+trip.flightKey,'eyebrow'),node('strong',trip.title),node('p',trip.body,'muted'));
+  if(editable)item.append(button('删除手记',async()=>{
+   if(!confirm('删除“'+trip.title+'”？'))return;
+   await api('circle/trips/'+trip.id+'/delete',{});notice('手记已删除');await loadCirclePanel();
+  }));
+  box.append(item);
+ }
+}
+function paintCircleSafety(status,editable){
+ const box=$('circle-blocks');if(!box)return;
+ box.replaceChildren();
+ if(!status.blocks.length){box.append(node('p','没有屏蔽对象。','muted'))}
+ for(const row of status.blocks){
+  const action=editable?[button('解除屏蔽',async()=>{
+   await api('circle/blocks/'+row.peerId+'/unblock',{});notice('已解除屏蔽 '+row.handle);await loadCirclePanel();
+  })]:[];
+  box.append(circlePerson({initials:row.handle.slice(0,2).toUpperCase(),tone:'ink'},row.handle,row.reason||'已屏蔽',action,'blocked'));
+ }
+ const badge=$('circle-safety-badge');
+ if(badge)badge.textContent=status.counts.openReports?status.counts.openReports+' 条待审核':'本机审核';
+}
+function paintCircleModeration(data,editable){
+ const box=$('circle-moderation');if(!box)return;
+ box.hidden=false;box.replaceChildren();
+ if(!data.reports.length){box.append(node('p','审核队列为空。','muted'));return}
+ for(const report of data.reports){
+  const action=[];
+  if(editable&&report.status==='open'){
+   action.push(button('驳回',async()=>{
+    await api('circle/moderation/'+report.id,{action:'dismiss'});notice('举报已驳回');await loadCirclePanel();
+   }));
+   action.push(button('屏蔽并移除',async()=>{
+    if(!confirm('屏蔽 '+report.handle+' 并标记移除？'))return;
+    await api('circle/moderation/'+report.id,{action:'remove'});notice('已屏蔽 '+report.handle);await loadCirclePanel();
+   }));
+  }
+  box.append(circlePerson({initials:report.handle.slice(0,2).toUpperCase(),tone:'rose'},report.handle,
+   (circleReportNames[report.reason]||report.reason)+' · '+formatDateTime(new Date(report.created))+(report.detail?' · '+report.detail:''),
+   action,report.status==='open'?'pending':report.status==='removed'?'revoked':'accepted'));
+ }
+}
+function fillCircleSelects(status){
+ const peers=status.passports.filter(peer=>!peer.blocked);
+ const trip=$('circle-trip-flight');
+ if(trip){
+  const current=trip.value;
+  trip.replaceChildren(new Option('选择一段已飞航段',''));
+  for(const flight of state().flights.filter(circleFlown))trip.append(new Option(flight.date+' · '+flight.from+' → '+flight.to+(flight.flightNumber?' · '+flight.flightNumber:''),flight.id));
+  if(current)trip.value=current;
+ }
+ const report=$('circle-report-peer');
+ if(report){
+  const current=report.value;
+  report.replaceChildren(new Option('选择一本护照',''));
+  for(const peer of peers)report.append(new Option((peer.displayName||peer.handle)+' · '+peer.handle,peer.passportId));
+  if(current)report.value=current;
+ }
+ const chosen=$('circle-share-flights');
+ if(chosen){
+  const previous=new Set([...chosen.querySelectorAll('input:checked')].map(input=>input.value));
+  chosen.replaceChildren();
+  const flights=state().flights.filter(circleFlown);
+  if(!flights.length){chosen.append(node('p','没有可共享的已飞航段。','muted'))}
+  for(const flight of flights){
+   const label=node('label',undefined,'circle-choice');
+   const input=node('input');input.type='checkbox';input.value=flight.id;input.name='sharedFlight';
+   if(previous.has(flight.id))input.checked=true;
+   const text=node('span');
+   text.append(node('b',flight.date+' · '+flight.from+' → '+flight.to),
+    node('small',[flight.marketingCarrier,flight.flightNumber,flight.aircraftActual].filter(Boolean).join(' · ')||'未填写航班号'));
+   label.append(input,text);chosen.append(label);
+  }
+ }
+ const audience=$('circle-share-audience');
+ if(audience){
+  const accepted=status.counts.accepted;
+  audience.textContent=accepted?'共享给 '+accepted+' 位已互相关注的人；只包含下方勾选的航段。':'需要先完成一次双向关注，才能共享航段。';
+ }
+}
+async function loadCircleModeration(){
+ const box=$('circle-moderation');if(!box)return;
+ const owner=!window.aerionRole||window.aerionRole==='owner';
+ if(!owner){box.hidden=true;return}
+ try{paintCircleModeration(await api('circle/moderation'),true)}
+ catch(error){box.hidden=true}
+}
+async function loadCirclePanel(){
+ if(!$('circle-passport'))return;
+ const editable=window.aerionRole!=='viewer';
+ if(!window.aerionService){
+  $('circle-passport-badge').textContent='本地优先';
+  $('circle-passport-status').textContent='连接本地工作区服务后可发布护照、导入关注文件并生成共享包。';
+  paintCircleMonths({months:[]});
+  return;
+ }
+ try{
+  const status=await api('circle/status');
+  const identity=status.identity;
+  const form=$('circle-identity-form');
+  if(form&&document.activeElement!==form.elements.handle)form.elements.handle.value=identity.handle||'';
+  if(form&&document.activeElement!==form.elements.displayName)form.elements.displayName.value=identity.displayName||'';
+  if(form)form.elements.avatarTone.value=identity.avatar?.tone||'signal';
+  $('circle-passport-badge').textContent=identity.revokedAt?'已撤销':identity.published?'已发布':'未发布';
+  $('circle-passport-status').textContent=identity.published
+   ?'用户名 '+identity.handle+' · 护照 '+identity.passportId.slice(0,13)+'… · 签名 '+String(identity.signature||'').slice(0,12)+'… · '+(identity.revokedAt?'已于 '+formatDateTime(new Date(identity.revokedAt))+' 撤销':'生效中')
+   :'资料保存在本机；发布会生成签名护照并写入 /passport.json。';
+  if(identity.published&&identity.handle&&identity.handle!==identity.displayName)$('circle-passport-status').textContent+=' · 显示名 '+identity.displayName;
+  if(status.monthsStale)$('circle-passport-status').textContent+=' · 有新的已飞航段，重新发布可更新月度聚合';
+  paintCircleMonths(identity);
+  $('circle-follow-badge').textContent=status.counts.accepted+' 个互相关注 · '+status.counts.pending+' 个待确认';
+  paintCirclePassports(status,editable);
+  paintCircleFollows(status,editable);
+  paintCircleShares(status,editable);
+  paintCircleTwins(status);
+  paintCircleTrips(status,editable);
+  paintCircleSafety(status,editable);
+  fillCircleSelects(status);
+  await loadCircleModeration();
+ }catch(error){notice('圈子状态读取失败：'+error.message)}
+}
+function wireCirclePanel(){
+ if(!$('circle-passport'))return;
+ const form=$('circle-identity-form');
+ if(form)form.onsubmit=async event=>{
+  event.preventDefault();
+  const data=Object.fromEntries(new FormData(form));
+  try{const identity=await api('circle/identity',data);notice('护照资料已保存；用户名 '+identity.handle+'。发布或重新发布后生效。');await loadCirclePanel()}
+  catch(error){notice('保存失败：'+error.message)}
+ };
+ $('circle-publish').onclick=async()=>{
+  try{
+   const {buildSnapshot}=await import('./profile.mjs');
+   const snapshot=buildSnapshot(state().flights,window.aerionAirports);
+   const result=await api('circle/passport/publish',{snapshot});
+   notice('护照已发布；签名 '+result.passport.signature.slice(0,12)+'…，/passport.json 已更新。');
+   await loadCirclePanel();
+  }catch(error){notice('发布失败：'+error.message)}
+ };
+ $('circle-export').onclick=async()=>{
+  try{const document=await api('circle/passport');download('aerion-passport-'+(document.handle||'aerion')+'.json',document);notice('护照已导出；只含聚合、月度和明确选择的公开字段。')}
+  catch(error){notice('导出失败：'+error.message)}
+ };
+ $('circle-revoke').onclick=async()=>{
+  if(!confirm('撤销护照？已分享的旧文件会被对方拒绝，关注关系也会失效。'))return;
+  try{await api('circle/passport/revoke',{});notice('护照已撤销；重新发布可生成新的有效护照。');await loadCirclePanel()}
+  catch(error){notice('撤销失败：'+error.message)}
+ };
+ $('circle-import').onchange=async event=>{
+  const file=event.target.files[0];event.target.value='';
+  if(!file)return;
+  if(file.size>512*1024){notice('圈子文件超过 512 KB');return}
+  try{
+   const document=JSON.parse(await file.text());
+   if(document.format==='aerion-passport-v3'){
+    const result=await api('circle/passports/import',{document});
+    notice('已导入护照 '+result.passport.handle+'；现在可以发送关注请求。');
+   }else if(document.format==='aerion-follow-v1'){
+    const result=await api('circle/follows/import',{document});
+    notice(result.kind==='request'?(result.state==='accepted'?'关注请求已在此前接受。':'已收到 '+result.peer.handle+' 的关注请求；请在下方接受并下载接受文件。'):'已导入 '+result.peer.handle+' 的接受文件，双向关注完成。');
+   }else if(document.format==='aerion-logbook-v1'){
+    const result=await api('circle/shares/import',{document});
+    notice(result.imported?'已导入 '+result.flights+' 段共享航段；本机档案未被修改。':'这份共享包此前已导入。');
+   }else throw Error('无法识别的圈子文件');
+   await loadCirclePanel();
+  }catch(error){notice('导入失败：'+error.message)}
+ };
+ $('circle-share-form').onsubmit=async event=>{
+  event.preventDefault();
+  const ids=[...$('circle-share-flights').querySelectorAll('input:checked')].map(input=>input.value);
+  if(!ids.length){notice('请至少勾选一段航段。');return}
+  try{
+   const document=await api('circle/shares',{flightIds:ids});
+   download('aerion-logbook-'+document.shareId.slice(4,12)+'.json',document);
+   notice('共享包已生成：'+ids.length+' 段，收件人 '+document.to.map(peer=>peer.handle).join('、')+'；私人字段未导出。');
+   await loadCirclePanel();
+  }catch(error){notice('生成共享包失败：'+error.message)}
+ };
+ $('circle-trip-form').onsubmit=async event=>{
+  event.preventDefault();
+  const data=Object.fromEntries(new FormData(event.target));
+  try{await api('circle/trips',data);event.target.reset();notice('手记已保存；只有共享对应航段时才会导出。');await loadCirclePanel()}
+  catch(error){notice('保存手记失败：'+error.message)}
+ };
+ $('circle-report-form').onsubmit=async event=>{
+  event.preventDefault();
+  const data=Object.fromEntries(new FormData(event.target));
+  try{await api('circle/reports',data);event.target.reset();notice('举报已写入本机审核队列；不会自动发送给任何人。');await loadCirclePanel()}
+  catch(error){notice('提交举报失败：'+error.message)}
+ };
+}
+
 function init(){
 
  loadContext();
@@ -1347,10 +1649,12 @@ function init(){
  };
  wireWorkspacePanel();loadWorkspacePanel();
  wireSyncPanel();loadSyncPanel();
+ wireCirclePanel();loadCirclePanel();
  catalogue();route();
  setInterval(()=>{if(location.hash.startsWith('#/research')&&document.visibilityState==='visible')loadResearch()},2500);
 }
 loadContext();
 window.addEventListener('hashchange',route);
+window.addEventListener('hashchange',()=>{if(location.hash==='#/circle')loadCirclePanel()});
 window.addEventListener('aerion-ready',init,{once:true});
-window.addEventListener('aerion-change',()=>{overview();catalogue();if(location.hash==='#/profile')preview()});
+window.addEventListener('aerion-change',()=>{overview();catalogue();if(location.hash==='#/profile')preview();if(location.hash==='#/circle')loadCirclePanel()});

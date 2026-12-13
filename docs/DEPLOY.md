@@ -86,6 +86,40 @@ Operational notes:
 - Clocks are wall clocks and bundles are plaintext. Do not treat the token or the file as encryption; see `docs/THREAT_MODEL.md`.
 - Sessions live in the control database; deleting a workspace revokes its sessions and removes its `-wal`/`-shm` files after the export succeeds.
 
+### Circle (local passports and shared logbooks)
+
+Circle is built into the same service and needs no extra process or account.
+Nothing is uploaded or fetched; exchange the JSON files by a channel you already
+trust.
+
+1. On each side open `#/circle`, set a handle and display name, then choose
+   **发布护照**. The service signs the passport and serves it at
+   `/passport.json`; **导出护照** downloads the same object.
+2. Import the other passport with **导入护照 / 关注文件**. Send a follow
+   request; the peer imports it, accepts, and returns the signed acceptance.
+   Import that file to complete the two-sided handshake.
+3. Select individual flown legs and **生成共享包**. The peer imports the
+   `aerion-logbook-v1` file; it appears in their twins and never changes their
+   ledger.
+4. Block a passport to remove follows and invalidate shares. Reports stay in the
+   local owner-only moderation queue.
+
+Operational notes:
+
+- The passport document contains only handle, display name, initials avatar,
+  month aggregates and the signed public snapshot. Shared legs contain only the
+  documented allow-list plus an explicit trip report; registration, seat and
+  note are never copied.
+- Revoking a passport re-signs it with `revokedAt`; importing that file is
+  refused (`410`) and existing follows become `revoked`. Re-publish to create a
+  new valid passport.
+- Documents are capped at 512 KB, and each table has a row cap. There is no
+  background sync, discovery server or push notification.
+- The signature is a content hash, not proof of human identity. Trust comes from
+  the out-of-band exchange; see `docs/THREAT_MODEL.md`.
+- In a multi-workspace node, `/passport.json` needs `?workspace=<id>` unless the
+  node has exactly one active workspace.
+
 ## Independent static production
 Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. The source repository is public; never publish a workspace backup or `.private.json` file. GitHub Pages can serve `dist/` from a public repository; a private repository would need a paid plan. No hosting deployment is claimed.
 

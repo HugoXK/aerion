@@ -15,8 +15,9 @@ const PAGES = [
   ['profile', '#/profile'],
   ['annual', '#/annual'],
   ['research', '#/research'],
-  ['settings', '#/settings'],
   ['knowledge', '#/knowledge'],
+  ['circle', '#/circle'],
+  ['settings', '#/settings'],
   ['gallery', 'gallery.html']
 ];
 const VIEWPORTS = [390, 768, 1024, 1440];
@@ -116,6 +117,7 @@ try {
           research: '#research-form',
           settings: '#data-center',
           knowledge: '#knowledge',
+          circle: '#circle-passport',
           gallery: '#gallery-count'
         };
         await page.locator(ready[name]).first().waitFor({ state: 'visible' });

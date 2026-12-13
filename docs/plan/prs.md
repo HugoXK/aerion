@@ -208,7 +208,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-48 | `feat/cloud-billing` | Tenant subscriptions, cloud quota enforcement, unpriced invoices, provider adapter | Merged (#45) |
 | PR-49 | `feat/offline-shell` | Installable PWA, cached shell, read-only offline archive, explicit reconnect state | Merged (#46) |
 | PR-50 | `feat/access-review` | Invite and session revocation, explicit ownership transfer, access-review panel | Merged (#47) |
-| PR-51 | `feat/horizon-foundation` | Tokens 3.0, six-world navigation with route aliases, account menu, command palette, shell modules | In progress |
+| PR-51 | `feat/horizon-foundation` | Tokens 3.0, six-world navigation with route aliases, phone tab bar, account menu, command palette with the bilingual airport index, shell modules | In progress |
 | PR-52 | `feat/collection-domain` | Entity registry, asset registry, `collection-state`, versioned denominators | Planned |
 | PR-53 | `feat/hangar` | Aircraft, airline and airport halls, exhibit detail, fleet compare, local asset pack | Planned |
 | PR-54 | `feat/explore` | Aviation-native research entry, Aviation Brief, wishlist, Research Inspector | Planned |

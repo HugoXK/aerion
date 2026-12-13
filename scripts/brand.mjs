@@ -10,12 +10,11 @@ const tokens = JSON.parse(await readFile(join(root, 'design/tokens.json'), 'utf8
 const wordmark = JSON.parse(await readFile(join(root, 'design/wordmark.json'), 'utf8'));
 
 const ink = tokens.color.ink;
-const paper = tokens.color.bg;
-const accent = tokens.color.accent;
-const sidebarInk = tokens.color['sidebar-ink'];
-const sidebarBg = tokens.color['sidebar-bg'];
-const grid = tokens.color.grid;
-const muted = tokens.color.muted;
+const accent = tokens.color['brand-dot'];
+const inverseInk = tokens.color['inverse-ink'];
+const inverseBg = tokens.color['inverse-bg'];
+const inverseLine = tokens.color['inverse-line'];
+const inverseMuted = tokens.color['inverse-muted'];
 
 // The mark is drawn on a 64-unit optical grid and centred there. The left leg
 // is the letter's spine; the right leg lands on the baseline and continues as
@@ -56,38 +55,41 @@ const mark = fg =>
   svg(MARK.viewBox, MARK.viewBox, `  ${markPath(fg)}`, 'Aerion mark');
 
 const appIcon = () =>
-  svg(512, 512, `  <rect width="512" height="512" rx="112" fill="${sidebarBg}"/>
-  <g transform="translate(57.6 57.6) scale(6.2)">${markPath(sidebarInk)}</g>`, 'Aerion app icon');
+  svg(512, 512, `  <rect width="512" height="512" rx="112" fill="${inverseBg}"/>
+  <g transform="translate(57.6 57.6) scale(6.2)">${markPath(inverseInk)}</g>`, 'Aerion app icon');
 
 // A favicon has one job: survive 16 pixels. The crossbar is dropped and the
 // stroke is thickened; the landing dot stays.
 const favicon = () =>
-  svg(32, 32, `  <rect width="32" height="32" rx="7" fill="${sidebarBg}"/>
-  <path d="M7.5 26 L15.5 6" stroke="${sidebarInk}" stroke-width="3.4" stroke-linecap="square" fill="none"/>
-  <path d="M15.5 6 C19 11 21.5 18 23.5 21 L28 21" stroke="${sidebarInk}" stroke-width="3.4" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
+  svg(32, 32, `  <rect width="32" height="32" rx="7" fill="${inverseBg}"/>
+  <path d="M7.5 26 L15.5 6" stroke="${inverseInk}" stroke-width="3.4" stroke-linecap="square" fill="none"/>
+  <path d="M15.5 6 C19 11 21.5 18 23.5 21 L28 21" stroke="${inverseInk}" stroke-width="3.4" stroke-linecap="square" stroke-linejoin="miter" fill="none"/>
   <circle cx="23.5" cy="21" r="2.7" fill="${accent}"/>`, 'Aerion');
 
+// The social card is a Midnight field with a chart grid, the logo top-left and
+// the brand line in the interface sans. Serif stays reserved for commemorative
+// surfaces, so the card does not use it.
 const social = () =>
-  svg(1200, 630, `  <rect width="1200" height="630" fill="${paper}"/>
-  <g stroke="${grid}" stroke-width="1">
+  svg(1200, 630, `  <rect width="1200" height="630" fill="${inverseBg}"/>
+  <g stroke="${inverseLine}" stroke-width="1">
     ${Array.from({length: 26}, (_, i) => `<line x1="${i * 48}" y1="0" x2="${i * 48}" y2="630"/>`).join('\n    ')}
     ${Array.from({length: 14}, (_, i) => `<line x1="0" y1="${i * 48}" x2="1200" y2="${i * 48}"/>`).join('\n    ')}
   </g>
   <g transform="translate(72 60) scale(${(56 / wordmark.capHeight).toFixed(5)})">
-    <g transform="translate(${PAD} 0)"><path d="${wordmark.path}" fill="${ink}"/></g>
+    <g transform="translate(${PAD} 0)"><path d="${wordmark.path}" fill="${inverseInk}"/></g>
     <circle cx="${PAD + WORD_WIDTH + GAP + DOT_R}" cy="${wordmark.capHeight - DOT_R}" r="${DOT_R}" fill="${accent}"/>
   </g>
-  <text x="1128" y="104" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" letter-spacing="3" fill="${muted}">PERSONAL FLIGHT RECORD</text>
-  <text x="72" y="330" font-family="Georgia, 'Songti SC', 'Noto Serif CJK SC', serif" font-size="84" fill="${ink}">A logbook</text>
-  <text x="72" y="418" font-family="Georgia, 'Songti SC', 'Noto Serif CJK SC', serif" font-size="84" fill="${ink}">with a horizon<tspan fill="${accent}">.</tspan></text>
-  <rect x="72" y="520" width="1056" height="2" fill="${ink}"/>
-  <text x="72" y="566" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" letter-spacing="2" fill="${muted}">AERION · 飞行图鉴　/　OPEN SOURCE CORE　/　LOCAL-FIRST, MULTI-TENANT NEXT</text>`, 'Aerion — a logbook with a horizon');
+  <text x="1128" y="104" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" letter-spacing="3" fill="${inverseMuted}">PERSONAL FLIGHT RECORD</text>
+  <text x="72" y="330" font-family="Inter, Manrope, system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="78" font-weight="600" fill="${inverseInk}">A logbook</text>
+  <text x="72" y="418" font-family="Inter, Manrope, system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif" font-size="78" font-weight="600" fill="${inverseInk}">with a horizon<tspan fill="${accent}">.</tspan></text>
+  <rect x="72" y="520" width="1056" height="2" fill="${inverseInk}"/>
+  <text x="72" y="566" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13" letter-spacing="2" fill="${inverseMuted}">AERION · 飞行图鉴　/　OPEN SOURCE CORE　/　LOCAL-FIRST, MULTI-TENANT NEXT</text>`, 'Aerion — a logbook with a horizon');
 
 export const assets = {
   'brand/logo.svg': logo(ink),
-  'brand/logo-inverse.svg': logo(sidebarInk),
+  'brand/logo-inverse.svg': logo(inverseInk),
   'brand/mark.svg': mark(ink),
-  'brand/mark-inverse.svg': mark(sidebarInk),
+  'brand/mark-inverse.svg': mark(inverseInk),
   'brand/mark-mono.svg': mark(ink, ink),
   'brand/app-icon.svg': appIcon(),
   'brand/favicon.svg': favicon(),

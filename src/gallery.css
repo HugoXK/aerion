@@ -88,6 +88,14 @@
 }
 .state-error p { margin: var(--space-2) 0 var(--space-4); }
 
+/* Shell components are staged in the gallery: the account panel, the tab bar
+   and the palette float in the product and flow in a card here. */
+.state-preview .tabbar { position: static; border: 1px solid var(--color-line-strong); }
+.state-preview .account { position: static; }
+.state-preview .account-panel { position: static; width: auto; box-shadow: none; }
+.state-preview .palette { width: auto; max-height: none; margin: 0; box-shadow: none; }
+.state-preview .palette-results { max-height: 180px; }
+
 .token-group { margin: var(--space-6) 0; }
 .token-group h3 { margin: 0 0 var(--space-4); font: 650 13px/1.4 var(--font-body); }
 .swatches { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-4); }

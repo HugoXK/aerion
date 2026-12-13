@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 const html = await readFile('src/index.html', 'utf8');
 const script = await readFile('src/workspace.mjs', 'utf8');
 const css = await readFile('src/style.css', 'utf8');
+const nav = await readFile('src/shell/nav.mjs', 'utf8');
 
 test('the shell exposes one persistent context band', () => {
   assert.match(html, /<div class="workspace-context" id="workspace-context" data-state="loading" aria-label="工作区状态">/);
@@ -58,6 +59,41 @@ test('loading, static and unknown states are visually distinct beyond colour', (
 
 test('routing keeps the document title and current link in sync', () => {
   assert.match(script, /\$\('page-title'\)\.textContent=labels\[page\];document\.title=labels\[page\]\+' · Aerion'/);
-  assert.match(script, /setAttribute\('aria-current',a\.hash==='#\/'\+page\?'page':'false'\)/);
+  assert.match(script, /applyWorld\(page\)/);
   assert.match(script, /window\.addEventListener\('hashchange',route\)/);
+  assert.match(nav, /link\.dataset\.navWorld === world\.id \? 'page' : 'false'/);
+  assert.match(nav, /link\.dataset\.navPage === page \? 'page' : 'false'/);
+});
+
+test('the shell carries six worlds, an account menu, a sub-tab strip and a palette', () => {
+  assert.match(html, /<nav class="world-nav" aria-label="主导航">/);
+  for (const world of ['journey', 'atlas', 'logbook', 'hangar', 'explore', 'passport']) {
+    assert.match(html, new RegExp(`href="#/${world}" data-nav-world="${world}"`));
+  }
+  assert.match(html, /<details class="account" id="account-menu">/);
+  assert.match(html, /<nav class="subtabs" id="subtabs" aria-label="二级导航" hidden>/);
+  assert.match(html, /<dialog class="palette" id="command-palette" aria-label="命令面板">/);
+  assert.match(html, /id="palette-open"[^>]*aria-haspopup="dialog"/);
+  assert.match(html, /id="palette-input"[^>]*type="search"/);
+  for (const page of ['coverage', 'knowledge', 'billing', 'settings']) {
+    assert.match(html, new RegExp(`href="#/${page}" data-nav-page="${page}"`));
+  }
+});
+
+test('the phone tab bar carries five worlds and never Explore', () => {
+  const start = html.indexOf('<nav class="tabbar"');
+  const tabbar = html.slice(start, html.indexOf('</nav>', start));
+  assert.ok(start > 0);
+  assert.match(tabbar, /aria-label="底部导航"/);
+  assert.equal((tabbar.match(/data-nav-world=/g) || []).length, 5);
+  assert.doesNotMatch(tabbar, /data-nav-world="explore"/);
+  assert.match(css, /\.tabbar \{ display: none; \}/);
+  assert.match(css, /@media \(max-width: 760px\) \{[^}]*\.world-nav \{ display: none; \}/s);
+});
+
+test('the account menu is a native disclosure with an honest name', () => {
+  assert.match(html, /<summary aria-label="账户与设置" aria-expanded="false">账户<\/summary>/);
+  assert.match(nav, /menu\.addEventListener\('toggle', sync\)/);
+  assert.match(nav, /event\.key !== 'Escape'/);
+  assert.match(nav, /menu\.open && !menu\.contains\(event\.target\)/);
 });

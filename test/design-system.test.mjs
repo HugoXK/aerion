@@ -6,6 +6,8 @@ import { COMPONENT_IDS } from '../src/gallery.mjs';
 
 const tokens = JSON.parse(await readFile('design/tokens.json', 'utf8'));
 const components = JSON.parse(await readFile('design/components.json', 'utf8'));
+const surfaces = JSON.parse(await readFile('design/surfaces.json', 'utf8'));
+const motion = JSON.parse(await readFile('design/motion.json', 'utf8'));
 const css = await readFile('src/style.css', 'utf8');
 const galleryCss = await readFile('src/gallery.css', 'utf8');
 const generated = await readFile('src/tokens.css', 'utf8');
@@ -23,6 +25,7 @@ function flattenPaths(prefix, source) {
 function resolved(theme) {
   const base = {
     ...flattenPaths('color', tokens.color),
+    ...flattenPaths('surface', tokens.surface),
     ...flattenPaths('status', tokens.status),
     ...flattenPaths('map', tokens.map),
     ...flattenPaths('viz', tokens.viz)
@@ -31,6 +34,7 @@ function resolved(theme) {
   return {
     ...base,
     ...flattenPaths('color', tokens.colorDark),
+    ...flattenPaths('surface', tokens.surfaceDark),
     ...flattenPaths('status', tokens.statusDark),
     ...flattenPaths('map', tokens.mapDark),
     ...flattenPaths('viz', tokens.vizDark)
@@ -47,6 +51,10 @@ function luminance(value) {
 function contrast(a, b) {
   const x = luminance(a), y = luminance(b);
   return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+}
+
+function resolveToken(path) {
+  return path.split('.').reduce((value, key) => value?.[key], tokens);
 }
 
 test('the generated stylesheet is the token source and is not stale', () => {
@@ -69,13 +77,52 @@ test('light and dark palettes cover the same semantic groups', () => {
   assert.deepEqual(Object.keys(tokens.mapDark).sort(), Object.keys(tokens.map).sort());
   assert.deepEqual(Object.keys(tokens.vizDark).sort(), Object.keys(tokens.viz).sort());
   assert.deepEqual(Object.keys(tokens.statusDark).sort(), Object.keys(tokens.status).sort());
+  assert.deepEqual(Object.keys(tokens.surfaceDark).sort(), Object.keys(tokens.surface).sort());
   for (const state of Object.keys(tokens.status)) {
     assert.deepEqual(Object.keys(tokens.statusDark[state]).sort(), ['bg', 'border', 'fg']);
   }
+  for (const surface of Object.keys(tokens.surface)) {
+    assert.deepEqual(Object.keys(tokens.surfaceDark[surface]).sort(), Object.keys(tokens.surface[surface]).sort());
+    for (const value of Object.values(tokens.surface[surface])) assert.match(value, /^#[0-9a-f]{6}$/i);
+    for (const value of Object.values(tokens.surfaceDark[surface])) assert.match(value, /^#[0-9a-f]{6}$/i);
+  }
+});
+
+test('the brand palette is named once and every named colour is used by a role', () => {
+  assert.deepEqual(Object.keys(tokens.palette).sort(), ['champagne', 'flight-deck', 'hangar', 'ink', 'midnight', 'porcelain', 'runway-cyan', 'signal-amber', 'titanium']);
+  for (const value of Object.values(tokens.palette)) assert.match(value, /^#[0-9a-f]{6}$/i);
+  const used = new Set();
+  for (const group of ['color', 'colorDark', 'surface', 'surfaceDark']) {
+    for (const value of Object.values(flattenPaths(group, tokens[group]))) used.add(String(value).toLowerCase());
+  }
+  for (const [name, value] of Object.entries(tokens.palette)) {
+    assert.ok(used.has(value.toLowerCase()), `palette.${name} is declared but no role uses it`);
+  }
+});
+
+test('scenario surfaces and the motion contract resolve to real tokens', () => {
+  assert.deepEqual(surfaces.surfaces.map(surface => surface.id).sort(), Object.keys(tokens.surface).sort());
+  for (const surface of surfaces.surfaces) {
+    assert.ok(surface.name && surface.intent && surface.rule, `${surface.id} needs a name, an intent and a rule`);
+    assert.ok(surface.worlds.length, `${surface.id} must name the worlds that use it`);
+    for (const path of Object.values(surface.tokens)) assert.ok(resolveToken(path), `${path} must resolve`);
+    for (const key of ['bg', 'panel']) {
+      const light = tokens.surface[surface.id][key], dark = tokens.surfaceDark[surface.id][key];
+      assert.ok(contrast(tokens.color.ink, light) >= 4.5, `${surface.id} light ${key} fails text contrast`);
+      assert.ok(contrast(tokens.colorDark.ink, dark) >= 4.5, `${surface.id} dark ${key} fails text contrast`);
+    }
+  }
+  assert.equal(motion.easing, 'motion.easing');
+  assert.ok(motion.entries.length >= 6);
+  for (const entry of motion.entries) {
+    assert.ok(resolveToken(entry.token), `${entry.id} token must resolve`);
+    assert.ok(entry.use && entry.range && entry.requirement, `${entry.id} needs a use, a range and a requirement`);
+  }
+  assert.ok(motion.rules.some(rule => /prefers-reduced-motion/.test(rule)));
 });
 
 test('tokens declare colour, typography, spacing, radius, elevation, motion, focus, map and data-viz groups', () => {
-  for (const group of ['color', 'colorDark', 'status', 'map', 'viz', 'font', 'text', 'space', 'radius', 'elevation', 'motion', 'focus', 'size']) {
+  for (const group of ['palette', 'color', 'colorDark', 'surface', 'surfaceDark', 'status', 'map', 'viz', 'font', 'text', 'space', 'radius', 'elevation', 'motion', 'focus', 'size']) {
     assert.ok(tokens[group] && Object.keys(tokens[group]).length, `${group} must not be empty`);
   }
   assert.match(tokens.font.body, /PingFang SC|Microsoft YaHei|CJK/);

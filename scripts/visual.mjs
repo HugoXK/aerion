@@ -22,13 +22,13 @@ const PAGES = [
   ['settings', '#/settings'],
   ['gallery', 'gallery.html']
 ];
-const VIEWPORTS = [390, 768, 1024, 1440];
+const VIEWPORTS = [390, 768, 1024, 1440, 1920];
 const THEMES = ['light', 'dark'];
 const SELECTORS = [
   'body',
   '.top',
   '.top .brand',
-  '.workspace-nav a[aria-current=page]',
+  '.world-nav a[aria-current=page]',
   '.titleblock',
   '.registers',
   '.register-block',

@@ -34,6 +34,7 @@ try{
  await page.locator('#workspace-context[data-state=ready]').waitFor();
  assert.match(await page.locator('#context-updated').innerText(),/状态更新/);
  const themeToggle=page.locator('#theme-toggle');
+ await page.click('#account-menu > summary');
  await themeToggle.click();
  await themeToggle.click();
  const themeAfter=await page.evaluate(()=>document.documentElement.dataset.theme);

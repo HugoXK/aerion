@@ -1,4 +1,5 @@
 const $ = id => document.getElementById(id);
+let unique = 0;
 const el = (tag, text, cls) => {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
@@ -39,15 +40,84 @@ export const RENDERERS = {
     node.append(el('small', 'STUDIO'));
     return node;
   },
-  'sidebar-nav': () => {
-    const nav = el('nav', undefined, 'workspace-nav');
-    nav.setAttribute('aria-label', '演示导航');
-    for (const [label, current] of [['◈ 飞行桌面', false], ['◎ 航空地图', true], ['↗ 飞行档案', false]]) {
+  'world-nav': () => {
+    const nav = el('nav', undefined, 'world-nav');
+    nav.setAttribute('aria-label', '主导航');
+    for (const [label, current] of [['旅程', false], ['地图', false], ['档案', false], ['机库', true], ['探索', false], ['护照', false]]) {
       const a = link(label, '#/gallery');
       if (current) a.setAttribute('aria-current', 'page');
       nav.append(a);
     }
     return nav;
+  },
+  tabbar: () => {
+    const nav = el('nav', undefined, 'tabbar');
+    nav.setAttribute('aria-label', '底部导航');
+    for (const [label, current] of [['旅程', false], ['地图', false], ['档案', true], ['机库', false], ['护照', false]]) {
+      const a = link(label, '#/gallery');
+      if (current) a.setAttribute('aria-current', 'page');
+      nav.append(a);
+    }
+    return nav;
+  },
+  'account-menu': () => {
+    const details = el('details', undefined, 'account');
+    details.open = true;
+    const summary = el('summary', '账户');
+    summary.setAttribute('aria-label', '账户与设置');
+    const panel = el('div', undefined, 'account-panel');
+    const privacy = el('p', undefined, 'privacy');
+    privacy.append(el('i'), el('span', '本地 · 私有档案'));
+    const nav = el('nav');
+    nav.setAttribute('aria-label', '账户菜单');
+    for (const [label, current] of [['数据覆盖', false], ['航空知识', false], ['用量与结算', true], ['数据与设置', false]]) {
+      const a = link(label, '#/gallery');
+      if (current) a.setAttribute('aria-current', 'page');
+      nav.append(a);
+    }
+    const actions = el('div', undefined, 'account-actions');
+    actions.append(button('主题：跟随系统', 'secondary theme-toggle'), button('载入示例', 'ghost-button'));
+    panel.append(privacy, nav, actions);
+    details.append(summary, panel);
+    return details;
+  },
+  'command-palette': () => {
+    const palette = el('div', undefined, 'palette');
+    const field = el('div', undefined, 'palette-field');
+    const id = `gallery-palette-${++unique}`;
+    const label = el('label', '搜索机场、航司、机型、航班号或我的飞行');
+    label.htmlFor = id;
+    const input = el('input');
+    input.id = id;
+    input.type = 'search';
+    input.value = 'PVG';
+    field.append(label, input, button('关闭'));
+    const list = el('ul', undefined, 'palette-results');
+    list.setAttribute('aria-label', '搜索结果');
+    const row = (title, meta, kind, reference) => {
+      const item = el('li', undefined, 'palette-row');
+      const body = el('span', undefined, 'palette-body');
+      body.append(el('span', title, 'palette-title'), el('span', meta, 'palette-meta'));
+      const tag = el('span', kind, 'palette-kind');
+      if (reference) {
+        item.classList.add('is-reference');
+        item.append(body, tag);
+      } else {
+        const hit = el('button', undefined, 'palette-hit');
+        hit.type = 'button';
+        hit.append(body, tag);
+        item.append(hit);
+      }
+      return item;
+    };
+    list.append(
+      row('上海浦东国际机场', 'PVG · ZSPD · Shanghai Pudong International Airport', '机场'),
+      row('上海虹桥国际机场', 'SHA · ZSSS · 本地机场目录未收录 · 仅名称与代码', '机场 · 仅检索', true)
+    );
+    const foot = el('p', undefined, 'palette-foot');
+    foot.append(el('kbd', '↑'), el('kbd', '↓'), ' 选择　', el('kbd', 'Enter'), ' 打开　', el('kbd', 'Esc'), ' 关闭');
+    palette.append(field, el('p', '找到 2 条结果。', 'palette-status'), list, foot);
+    return palette;
   },
   'page-header': () => {
     const node = el('div', undefined, 'section-head');

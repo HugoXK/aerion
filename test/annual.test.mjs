@@ -132,7 +132,7 @@ test('annual card is a self-contained, accessible 1200×630 vector', () => {
   assert.match(svg, /aria-label="Aerion annual review 2025"/);
   assert.match(svg, /<title>Aerion annual review 2025<\/title>/);
   assert.match(svg, /<desc>/);
-  assert.match(svg, />2025<tspan fill="#b23a12">\.<\/tspan></);
+  assert.match(svg, />2025<tspan fill="#0a6c82">\.<\/tspan></);
   for (const forbidden of ['<script', '<image', '<foreignObject', 'xlink:href', 'href="http', '@import', 'url(']) {
     assert.equal(svg.includes(forbidden), false, `annual card must not contain ${forbidden}`);
   }

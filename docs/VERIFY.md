@@ -2,7 +2,7 @@
 
 ## Current release — 2026-12-13
 
-`v1.1.0-beta.1`, PR-47 branch (`feat/billing`) on top of `main` after PR-46.
+`v1.1.0-beta.1`, `main` after PR-47 (merged as #44).
 The following ran locally on macOS with Node 22.23.2, Python 3.9.13 and
 Chromium 1248 unless noted.
 

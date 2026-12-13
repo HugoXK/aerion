@@ -135,8 +135,10 @@ the database, its `-wal` and `-shm` files.
 
 Shipped locally (PR-44): one node, several workspace databases, opaque sessions,
 one-time invites, owner/editor/viewer roles, bounded audit and export-then-delete.
-It is a workflow boundary for people who share one machine, not an
-operating-system security boundary; see `docs/THREAT_MODEL.md`.
+Access review (PR-50) adds pre-acceptance invite revocation, scoped session
+listing and per-device revocation, and an explicit ownership transfer in one
+audited transaction. It is a workflow boundary for people who share one machine,
+not an operating-system security boundary; see `docs/THREAT_MODEL.md`.
 
 Still planned for the hosted service:
 

@@ -11,7 +11,7 @@ next one.
 | v0.9 | Local-first foundation: ledger, atlas, catalogue, research, profile | Shipped |
 | v1.0 | Contracts, data registry, observed pack, `AgentResult`, container, bench | Shipped |
 | **v1.1 beta** | Observed intelligence, coverage console, passport v2, Horizon shell, durable runtime, optional loopback draft, Horizon v2 interface, annual review and local share cards | **Current** (`v1.1.0-beta.1`) |
-| Local identity (PR-44) | Multiple workspaces, owner/editor/viewer roles, opaque sessions and one-time invites, bounded audit, export-then-delete | Shipped behind `--tenancy` |
+| Local identity (PR-44) | Multiple workspaces, owner/editor/viewer roles, opaque sessions and one-time invites, bounded audit, export-then-delete; invite/session revocation and ownership transfer (PR-50) | Shipped behind `--tenancy` |
 | Local sync (PR-45) | JSON bundles of append-only operations, field-level merge, tombstones, conflict restore, read-only pairing tokens | Shipped locally |
 | Local Circle (PR-46) | Passport v3, two-sided follows, per-leg shared logbooks, flight twins, trip reports, blocks and moderation queue | Shipped locally (JSON files) |
 | v1.1 stable | Two-reviewer evidence admission, production review | Blocked on [#4](https://github.com/HugoXK/aerion/issues/4) |
@@ -34,7 +34,7 @@ device in under ten minutes.
 | --- | --- | --- |
 | Identity | Email magic link, OIDC, passkeys, hosted sessions | Auth suite + session rotation tests |
 | Tenancy | Postgres + RLS, `workspace_id` everywhere, isolation tests | Negative cross-tenant test in CI |
-| Local identity (done) | Workspace databases, opaque sessions, one-time invites, roles, audit, export-then-delete | `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
+| Local identity (done) | Workspace databases, opaque sessions, one-time invites, roles, audit, export-then-delete; invite/session revocation and ownership transfer | `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
 | Local sync (done) | Bundles, field-level LWW, tombstones, conflict restore, read-only pairing tokens | `server/test_sync.py`, `scripts/sync-smoke.mjs` |
 | Cloud billing (done) | Tenant subscriptions, free-plan quota enforcement, optional self-cap, unpriced monthly invoices with reconciliation, loopback model key rotation, provider-neutral adapter | `server/test_billing.py`, `scripts/billing-smoke.mjs` |
 | Sync | Hosted replication, vector ordering, PWA background sync, encrypted transport | Two-device replay test with forced conflicts |

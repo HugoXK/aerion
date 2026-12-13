@@ -1843,8 +1843,9 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
     }
 
 class Workspace:
-    def __init__(self, path, readiness=None, migrate=True):
+    def __init__(self, path, readiness=None, migrate=True, cloud=False):
         self.path = str(path)
+        self.cloud = bool(cloud)
         if self.path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -1894,7 +1895,7 @@ class Workspace:
         self.circle=CircleStore(self.db, validate_snapshot=self._public_snapshot_body)
         key_path = (None if self.path == ":memory:" else
                     Path(self.path).with_name(Path(self.path).stem + ".model.key"))
-        self.billing=BillingStore(self.db, key_path=key_path)
+        self.billing=BillingStore(self.db, key_path=key_path, cloud=self.cloud)
         with self.lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
@@ -2218,6 +2219,19 @@ class Workspace:
     def billing_status(self):
         with self.lock:
             return self.billing.status()
+    def billing_subscription(self):
+        with self.lock:
+            return self.billing.subscription()
+    def billing_set_plan(self,plan):
+        with self.lock:
+            result=self.billing.change_plan(plan)
+            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.plan.changed',?)",(now(),))
+            return result
+    def billing_cancel_subscription(self):
+        with self.lock:
+            result=self.billing.cancel()
+            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.plan.cancelled',?)",(now(),))
+            return result
     def billing_budget(self):
         with self.lock:
             return self.billing.budget_state()
@@ -2229,14 +2243,17 @@ class Workspace:
     def billing_issue_statement(self,month=None):
         with self.lock:
             result=self.billing.issue(month)
-            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.statement.issued',?)",(now(),))
+            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.invoice.issued',?)",(now(),))
             return result
+    billing_issue_invoice=billing_issue_statement
     def billing_statements(self):
         with self.lock:
-            return {"statements":self.billing.statements()}
+            return {"statements":self.billing.statements(),"invoices":self.billing.statements()}
+    billing_invoices=billing_statements
     def billing_statement(self,month):
         with self.lock:
             return self.billing.statement(month)
+    billing_invoice=billing_statement
     def billing_reconcile(self,month):
         with self.lock:
             return self.billing.reconcile(month)
@@ -3166,12 +3183,12 @@ class Workspace:
             "cabin":targets.get("cabin"),
         },airports=AIRPORTS)
 
-def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False):
+def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False):
     log=log or emit
     if tenancy and database==":memory:":
         raise SystemExit("Local tenancy needs a database file, not :memory:")
     readiness=Readiness()
-    workspace=Workspace(database,readiness=readiness,migrate=False)
+    workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud)
     local_model=LocalModel.from_env()
     token=secrets.token_urlsafe(32)
     limiter=RateLimiter()
@@ -3185,7 +3202,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             database_path.with_name(database_path.name+".control.db"),
             workspace_dir=database_path.parent/"workspaces",
             exports_dir=database_path.parent/"exports",
-            factory=lambda path: Workspace(path,migrate=True),
+            factory=lambda path: Workspace(path,migrate=True,cloud=cloud),
         )
         adopted=registry.adopt(database,"私人航空档案")
         registry.attach(adopted["id"],workspace)
@@ -3279,6 +3296,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             payload={"mode":"workspace","workspace":principal["workspace"],"member":principal["member"],
                      "role":principal["role"],"session":principal["session"],
                      "workspaces":registry.workspaces_for(principal),
+                     "deployment":"cloud" if cloud else "self-hosted",
                      "localModel":local_model.status()}
             if self.expose_token():payload["token"]=principal["token"]
             return payload
@@ -3435,6 +3453,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/api/session" and self.command=="GET":
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
                 return self.send(200,{"token":token,"mode":"local-single-user",
+                                      "deployment":"cloud" if cloud else "self-hosted",
                                       "localModel":local_model.status()})
             if path.startswith("/api/"):
                 if registry is None:
@@ -3550,20 +3569,35 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                         "storage":"restricted"}
                     return self.send(200,payload)
                 if path=="/api/billing/plans" and self.command=="GET":
-                    return self.send(200,{"plans":active.billing_status()["plans"],
-                                          "plan":"local","charged":False})
+                    snapshot=active.billing_status()
+                    return self.send(200,{"plans":snapshot["plans"],
+                                          "plan":snapshot["plan"],
+                                          "deployment":snapshot["deployment"],
+                                          "provider":snapshot["provider"],
+                                          "charged":False})
+                if path=="/api/billing/subscription":
+                    if self.command=="GET":
+                        return self.send(200,active.billing_subscription())
+                    if registry is not None:require_role(principal,"owner")
+                    return self.send(200,active.billing_set_plan(body.get("plan")))
+                if path=="/api/billing/subscription/cancel" and self.command=="POST":
+                    if registry is not None:require_role(principal,"owner")
+                    return self.send(200,active.billing_cancel_subscription())
+                if path=="/api/billing/provider/events" and self.command=="POST":
+                    raise BillingError("No payment provider is connected",409,
+                                       "payment_provider_unavailable")
                 if path=="/api/billing/budget":
                     if registry is not None and self.command=="POST":
                         require_role(principal,"owner")
                     if self.command=="GET":
                         return self.send(200,active.billing_budget())
                     return self.send(200,active.billing_set_budget(body.get("researchBriefsPerMonth")))
-                if path=="/api/billing/statements":
+                if path in ("/api/billing/invoices","/api/billing/statements"):
                     if self.command=="GET":
                         return self.send(200,active.billing_statements())
                     if registry is not None:require_role(principal,"editor")
                     return self.send(200,active.billing_issue_statement(body.get("month")))
-                if path.startswith("/api/billing/statements/"):
+                if path.startswith("/api/billing/invoices/") or path.startswith("/api/billing/statements/"):
                     parts=[part for part in path.strip("/").split("/") if part]
                     if len(parts)==4 and self.command=="GET":
                         return self.send(200,active.billing_statement(parts[3]))
@@ -3765,7 +3799,12 @@ if __name__=="__main__":
                         help="extra Host header value accepted by the local API")
     parser.add_argument("--tenancy",action="store_true",
                         help="enable local identity, workspace sessions and roles")
+    parser.add_argument("--cloud",action="store_true",
+                        help="enforce cloud subscription plans and monthly research quotas")
     args=parser.parse_args()
     import sys
     enabled=args.tenancy or os.environ.get("AERION_TENANCY","").lower() in ("1","true","on")
-    sys.exit(serve(args.db,args.port,args.host,args.allow_host,tenancy=enabled))
+    override=os.environ.get("AERION_CLOUD")
+    cloud=(override.lower() in ("1","true","on","yes") if override is not None
+           else (args.cloud or enabled))
+    sys.exit(serve(args.db,args.port,args.host,args.allow_host,tenancy=enabled,cloud=cloud))

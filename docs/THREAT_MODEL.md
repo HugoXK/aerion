@@ -86,8 +86,9 @@
 | 模型改写用户已设定的范围 | 显式 origin/distance/aircraft/airline/cabin 优先，模型值只记录为 ignored；草案不创建研究、不调用工具、不发布 | `server/test_local_model.py` 的显式范围测试、`bench/plan_eval.py` 的 scopePreservation |
 | 模型不可用导致研究不可用 | 适配器默认关闭；未配置时控件隐藏且确定性流程不变；超时/HTTP/非法响应只回退草案，不阻塞研究执行 | `server/test_local_model.py` 的 disabled/fallback 测试、`scripts/workspace-smoke.mjs` |
 | 本地模型 key 泄露或轮换后旧 key 仍可用 | key 只存于工作区旁 `0600` 文件，API 只返回指纹；发送仅限回环 Bearer 头；轮换原子替换文件，撤销删除文件；401/403 回退确定性草案 | `server/test_billing.py` 的权限、轮换、撤销与无回显测试、`server/test_local_model.py` 的 Bearer/401 测试 |
-| 结算单被改写或把用量伪装成收费 | 每月只签发一次，正文含 SHA-256 内容哈希、用量快照与固定行项目；`charge` 必须为 `none` 且金额为空；对账同时校验哈希、数量与总额，篡改即失败 | `server/test_billing.py` 的不可变、篡改与对账测试、`scripts/billing-smoke.mjs` |
-| 预算把本机档案锁死 | 默认关闭；只拦截“新建研究任务”，已有研究、周期运行、档案、地图与护照不受影响；owner 才能修改 | `server/test_billing.py` 的 0/上限/关闭测试、`scripts/tenancy-smoke.mjs` |
+| 账单被改写或把用量伪装成收费 | 每月只签发一次，正文含 SHA-256 内容哈希、计划快照、用量快照与固定行项目；`charge` 必须为 `none` 且金额为空；对账同时校验哈希、数量与总额，篡改即失败 | `server/test_billing.py` 的不可变、篡改与对账测试、`scripts/billing-smoke.mjs` |
+| 计划配额或自限把档案锁死 | 云端计划配额只拦截“新建研究任务”；自限只能收紧且默认关闭；已有研究、周期运行、档案、地图与护照不受影响；owner 才能修改计划或自限 | `server/test_billing.py` 的 0/计划配额/自限/关闭测试、`scripts/tenancy-smoke.mjs` |
+| 未接入支付却假装已订阅或已收款 | 默认 provider 为 `none`，付费计划变更返回 `409 payment_provider_unavailable`；账单固定 `pricing: unpublished`、`collection: not_collected`、金额为空 | `server/test_billing.py` 的 provider 拒绝与降级测试、`scripts/billing-smoke.mjs` |
 | 研究运行时越权调用工具 | `server/research_runtime.py` 使用 allow-list；未注册工具直接拒绝；`write`/`external` 工具必须存在已批准的 `research_approvals` 记录，否则 fail closed | `server/test_scheduler.py` 的未知工具、写入/外部工具审批与预算测试 |
 | 旧运行覆盖新结果（僵尸 worker） | 每次运行递增 `fence`，结果、检查点与重试写入同时校验 `fence`、`run_id` 与 `status='running'`；迟到写入记为 `discarded` | `server/test_scheduler.py` 的 fence、取消与过期租约测试 |
 | 重试风暴或无限执行 | 每份简报有 `maxAttempts`（1–5）与工具调用预算；退避固定为 5/20/80/300 秒；超时为类型化失败 | `server/test_scheduler.py` 的超时与有界重试测试 |

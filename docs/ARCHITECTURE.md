@@ -244,8 +244,8 @@ is still shipped as a container and as `npm run workspace`.
 | Postgres, RLS, migrations | Planned |
 | Multi-device sync and conflict UI | Shipped locally (JSON bundles) |
 | Passports, follows, shared logbooks, twins, moderation queue | Shipped locally (JSON files) |
-| Local usage, statements and loopback model key | Shipped locally (`server/billing.py`) |
-| Hosted billing, plans and payment | Planned |
+| Cloud tenant subscription, plan quotas, unpriced invoices and loopback model key | Shipped behind `--cloud` / `--tenancy` (`server/billing.py`); provider adapter is a stub |
+| Payment processor, checkout, tax and hosted billing database | Planned |
 | Mobile apps | Planned (PWA first) |
 | Hosted deployment | Not available |
 

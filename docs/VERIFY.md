@@ -11,17 +11,17 @@ Chromium 1248 unless noted.
 | `npm run tokens:check` | `src/tokens.css matches 2.0.0` |
 | `npm run brand:check` | 8 assets match the generator and tokens |
 | `npm test` | 196 / 196 pass |
-| `npm run test:service` | 211 / 211 pass (includes device-sync, Circle, local-model-key and 19 billing tests) |
+| `npm run test:service` | 215 / 215 pass (includes device-sync, Circle, local-model-key and 23 billing tests) |
 | `npm run test:sync` | pass (base bundle, idempotent replay, field conflicts + restore, field-level merge, read-only token, tombstones, epoch refusal, cross-site refusal, browser panel and export) |
 | `npm run test:circle` | pass (passport v3, month aggregates, browser import, two-sided follow, opt-in share, twin, no-ledger-access, revoked passport/share rejection, moderation) |
-| `npm run test:billing` | pass (local plan, optional budget, zero-charge statement, reconciliation, key rotation, browser readout) |
+| `npm run test:billing` | pass (cloud plan, quota, provider refusal, unpriced invoice, reconciliation, key rotation, browser readout) |
 | `npm run test:a11y` | 13 pages × 4 viewports × 2 themes pass |
 | `npm run test:visual` | 104 snapshots + mutation self-test pass |
 | `npm run test:browser` | pass, zero page errors, mobile layout |
 | `npm run test:workspace` | pass (runtime, evidence, coverage, auth, mobile) |
 | `npm run test:tenancy` | pass (claim gate, HttpOnly cookie, per-workspace DB isolation, roles, invites, audit, export-then-delete, owner re-entry, cross-site refusal) |
-| `npm run test:perf` | 484.5 KB raw → 133.9 KB gzip, FCP 92 ms, atlas 5k 63 ms, 1,333 DOM, 29.8 MB heap |
-| `npm run secrets:check` | 252 tracked files, no credential patterns |
+| `npm run test:perf` | 487.4 KB raw → 134.8 KB gzip, FCP 92 ms, atlas 5k 63 ms, 1,336 DOM, 29.8 MB heap |
+| `npm run secrets:check` | 258 tracked files, no credential patterns |
 | Data and release checks | `data:check`, `observations:check`, `entities:check`, `bench:check`, `agent:eval:check`, `plan:eval:check`, `test:bench`, `drill:restore`, `npm audit` pass |
 
 Screenshots (not committed): `.tmp/design/app/` holds the chart-table shell
@@ -38,7 +38,7 @@ from a real service after a forced field conflict. Circle evidence:
 captured by `scripts/circle-smoke.mjs` after a real passport import, two-sided
 follow and shared-logbook import. Billing evidence: `.tmp/billing/panel-1440.png`,
 `panel-390.png` and `panel-390-dark.png`, captured by `scripts/billing-smoke.mjs`
-after a real budget, statement, reconciliation and key rotation. Older evidence:
+after a real plan quota, self-cap, invoice, reconciliation and key rotation. Older evidence:
 `.tmp/ui-before/`, `.tmp/ui-after-final/` and `.tmp/ui-demo/`. Brand evidence:
 `.tmp/brand/rail-light.png`, `rail-dark.png`, `gallery-brand.png`, `widget.png`
 and `mobile.png`; the committed social card is `brand/social.png`. Annual card
@@ -57,9 +57,11 @@ token protects the loopback API rather than the file. Circle is a local
 file-exchange protocol, not a hosted network: a passport signature is a SHA-256
 content hash, not proof of human identity; there is no discovery, follower
 ranking, DM, push or transparency report, and documents are capped at 512 KB.
-Billing is local accounting, not a payment system: statements carry no currency,
-tax or amount, the optional budget caps only new research briefs, usage is per
-workspace, and no hosted plan can be purchased. The loopback model key is only
+Billing is cloud tenant accounting with a provider-neutral adapter, not a
+payment system: a Free tenant has a 10-brief monthly quota, the optional
+self-cap only tightens it, invoices carry no currency, tax or amount, and no
+paid plan can be purchased while no provider is connected. A self-hosted node
+is not a cloud tenant. The loopback model key is only
 as private as the workspace directory, and a gateway that ignores the Bearer
 header is outside this boundary. The committed browser smoke is timing-sensitive in CI: run `49063223750`
 timed out at `scripts/smoke.mjs:25` while waiting for the atlas zoom, and

@@ -174,29 +174,42 @@ safety queue. A viewer sees the state but no write control; only an owner sees
 the moderation queue. The default single-user service is unchanged, and the
 page has a static empty state when no local service is running.
 
-## Billing (local usage and statements)
+## Billing (cloud subscriptions and invoices)
 
-Billing is accounting for the local node, not a payment system. There is no
-hosted account, no card field and no network call.
+Billing is tenant-scoped accounting for the hosted service, not a payment
+integration. A cloud workspace is a tenant; a self-hosted node is not.
 
-- **Plans.** `local` is the only plan that applies and is free and unlimited.
-  The `free` / `pro` / `crew` / `supporter` catalogue mirrors
-  `docs/PRODUCT.md` as a read-only preview; no price is invented and no plan can
-  be purchased or switched here.
-- **Usage.** The current month counts new research briefs (`research.created`)
-  and successful local-model drafts (`billing_usage`, kind `model.draft`). A
-  failed, disabled or rejected draft is not counted. Usage is per workspace.
-- **Optional budget.** An owner can set a monthly cap on new research briefs
-  (`0–10000`, off by default). Reaching it returns
-  `409 research_budget_exhausted` before a row is created. Existing research,
-  scheduled repetitions and the ledger are unaffected.
-- **Statements.** `POST /api/billing/statements` issues one immutable
-  `aerion-statement-v1` document per month. Line items cover research briefs,
-  model drafts and the local seat; `charge` is `none` and amounts are null. The
-  document records the usage snapshot and a SHA-256 content hash. The current
-  month is `open` (provisional), an earlier month is `closed`. Reconciliation
-  verifies the hash, quantities and totals, and reports later usage on an open
-  statement without rewriting it.
+- **Deployment.** `--cloud` (or `AERION_CLOUD=1`) makes a single-user node a
+  cloud tenant. `--tenancy` enables cloud billing too, so every workspace in a
+  multi-tenant node starts on the cloud Free plan. `AERION_CLOUD=0` disables
+  cloud quotas on a tenancy node for a self-hosted-style test. A node without
+  either flag uses the `self_hosted` plan: free, unlimited and not a cloud
+  tenant.
+- **Plans.** `free` allows 10 new research briefs per natural month and one
+  seat. `pro` and `crew` lift the research limit; `supporter` matches Free.
+  No plan carries a price: the catalogue returns `amount: null` and
+  `pricing: unpublished`. Paid plans are listed but not selectable while the
+  provider is disconnected.
+- **Subscription.** One row per workspace records `plan`, `status`, `seats`,
+  the current period and a provider-neutral link. `GET /api/billing/subscription`
+  returns the snapshot; `POST` by an owner changes it. Switching to Free is a
+  local downgrade and always allowed. Switching to a paid plan calls the
+  provider adapter; the default adapter returns
+  `409 payment_provider_unavailable` and leaves the plan unchanged.
+- **Usage and quota.** The current month counts new research briefs
+  (`research.created`) and successful model drafts (`billing_usage`, kind
+  `model.draft`). The effective limit is the lower of the plan allowance and an
+  optional owner self-cap (`0–10000`, off by default). Reaching the plan limit
+  returns `409 plan_quota_exhausted`; reaching the self-cap returns
+  `409 research_budget_exhausted`. Both are checked before a row is created.
+  Existing research, scheduled repetitions and the ledger are unaffected.
+- **Invoices.** `POST /api/billing/invoices` issues one immutable
+  `aerion-invoice-v1` document per month. Line items cover the plan, research
+  briefs, model drafts and seats; the body records the plan snapshot, usage,
+  `charge: none`, a null amount and a SHA-256 content hash. The current month is
+  `open`; an earlier month is `closed`. Reconciliation verifies the hash,
+  quantities and totals, and reports later usage on an open invoice without
+  rewriting it. `/api/billing/statements` remains an alias.
 - **Model key.** `<db-stem>.model.key` (for example `workspace.model.key`) sits
   beside the workspace database with mode `0600`; it is not in SQLite, the
   backup archive, logs or API responses.
@@ -205,21 +218,29 @@ hosted account, no card field and no network call.
   replaces it, revocation removes it, and deleting the workspace removes it with
   the database.
 - **Static fallback.** Without a service the page shows an explicit empty
-  state. A viewer can read usage and statements but cannot change the budget
-  or see the key panel.
+  state. A viewer can read the subscription, usage and invoices but cannot
+  change the plan or self-cap, issue an invoice, or see the key panel.
 
 | Route | Method | Role |
 |---|---|---|
 | `/api/billing/status`, `/api/billing/plans` | GET | viewer |
+| `/api/billing/subscription` | GET / POST | viewer / owner |
+| `/api/billing/subscription/cancel` | POST | owner |
 | `/api/billing/budget` | GET / POST | viewer / owner |
-| `/api/billing/statements` | GET / POST | viewer / editor |
-| `/api/billing/statements/<month>` | GET | viewer |
-| `/api/billing/statements/<month>/reconcile` | GET | viewer |
+| `/api/billing/invoices` | GET / POST | viewer / editor |
+| `/api/billing/invoices/<month>` | GET | viewer |
+| `/api/billing/invoices/<month>/reconcile` | GET | viewer |
 | `/api/billing/key`, `/api/billing/key/revoke` | GET / POST | owner |
+| `/api/billing/provider/events` | POST | provider only; `409` while disconnected |
 
-The `#/billing` page is `11 结算`; Settings moves to `12 设置`. Statements can
-be downloaded as JSON and reconciled in place. The page labels every amount as
-empty and states that no payment occurred.
+The `#/billing` page is `11 结算`; Settings moves to `12 设置`. The page shows
+the tenant plan, period, seats, quota and provider state. Invoices can be
+downloaded as JSON and reconciled in place; every amount is labelled unpriced
+and the page states that no payment provider is connected.
+
+The translation of these routes into a hosted database (Postgres + RLS, an
+external provider, webhooks and tax) remains planned; this slice deliberately
+stops at a provider-neutral interface.
 
 ## Product surfaces
 Navigation is deliberately two-tiered: five primary destinations (Atlas / Ledger / Catalogue / Research / Overview) and six secondary utilities (Desktop / Coverage / Knowledge / Circle / Billing / Settings). Research, coverage, knowledge, Circle and Billing stay one click away without competing with the daily loop.

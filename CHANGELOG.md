@@ -152,34 +152,42 @@ not a promise of hosted availability.
   viewer sees no write control. `server/test_circle.py` covers the protocol and
   abuse cases, `npm run test:circle` drives two real services and Chromium.
 
-### Local usage and statements (PR-47)
+### Cloud billing and usage (PR-47, PR-48)
 
-- **Usage, not payment.** `server/billing.py` records the month's new research
-  briefs and successful local-model drafts. The Local plan is free, unlimited
-  and the only plan that applies to this node; the hosted Free / Pro / Crew /
-  Supporter catalogue is a read-only preview with no prices and no payment
-  entry. Nothing in billing gates the ledger, map, passport or existing
-  research.
-- **Optional budget.** An owner may set a `0–10000` monthly cap on *new*
-  research briefs. It is off by default; when reached, creation returns
-  `409 research_budget_exhausted` and scheduled or existing runs continue.
-- **Statements and reconciliation.** A month can be issued once as an
-  immutable `aerion-statement-v1` document with line items, a SHA-256 content
-  hash, `charge: none` and no amount. The current month is marked `open`; an
-  older month is `closed`. Reconciliation re-checks the hash, line quantities
-  and totals, and reports any usage added after an open statement without
-  rewriting it. Statements contain no flights, notes or key.
+- **Tenant subscription.** A cloud workspace starts on the Free plan; a
+  self-hosted node uses the `self_hosted` plan and is not a cloud tenant.
+  `server/billing.py` records plan, status, seats, period and a provider-neutral
+  link. `--cloud` enables a single-user tenant, `--tenancy` enables one tenant
+  per workspace, and `AERION_CLOUD=0` disables quotas for local tests.
+- **Quota enforcement.** Free allows 10 new research briefs per natural month.
+  The effective limit is the lower of the plan allowance and an optional owner
+  self-cap (`0–10000`, off by default). The plan limit returns
+  `409 plan_quota_exhausted`; the self-cap returns
+  `409 research_budget_exhausted`, both before a row is created. Existing
+  research, scheduled runs, the ledger, map and passport are unaffected.
+- **Provider-neutral plans.** Pro, Crew and Supporter are listed with their
+  entitlements but carry no price (`amount: null`, `pricing: unpublished`) and
+  cannot be activated while the provider adapter is disconnected. A paid-plan
+  change returns `409 payment_provider_unavailable`; switching back to Free is
+  a local downgrade. No checkout, webhook, tax or collection is claimed.
+- **Invoices and reconciliation.** A month can be issued once as an immutable
+  `aerion-invoice-v1` document with the plan snapshot, line items, a SHA-256
+  content hash, `charge: none`, a null amount and
+  `collection: not_collected`. The current month is `open`; an older month is
+  `closed`. Reconciliation re-checks the hash, quantities and totals, and
+  reports usage added after an open invoice without rewriting it. Invoices
+  contain no flights, notes or key.
 - **Bring your own loopback key.** The owner can store a 16–256 character key
   in a `0600` file beside the workspace database. It is sent only as a Bearer
   header to the loopback model endpoint, never returned by the API, and never
   copied into SQLite, the backup archive, logs or the browser. Rotation
   replaces the file; revocation removes it. A `401`/`403` from the gateway
   falls back to the deterministic compiler with `reason=unauthorized`.
-- **Surface and tests.** `#/billing` adds the usage readout, plan preview,
-  budget, statements with download/reconciliation, and key status; a viewer
-  sees no write control and no key panel. `server/test_billing.py` covers the
-  catalogue, usage windows, budget, statements, tampering and key storage;
-  `npm run test:billing` drives a real service and Chromium.
+- **Surface and tests.** `#/billing` shows the tenant plan, period, seats, quota,
+  usage, invoices and key status; a viewer sees no plan/self-cap/invoice write
+  control and no key panel. `server/test_billing.py` covers the catalogue,
+  quota, provider refusal, fake-provider activation, invoices, tampering and
+  key storage; `npm run test:billing` drives a real cloud service and Chromium.
 
 ### Annual review and sharing
 

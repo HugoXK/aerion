@@ -205,6 +205,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-45 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Merged (#42) |
 | PR-46 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Merged (#43) |
 | PR-47 | `feat/billing` | Local usage, optional budget, zero-charge statements, loopback model key | Merged (#44) |
+| PR-48 | `feat/cloud-billing` | Tenant subscriptions, cloud quota enforcement, unpriced invoices, provider adapter | In review |
 
 PR-43 was inserted as the first reviewable slice of the H2 sharing work. It
 does not claim the hosted social surface; it makes the existing local ledger
@@ -321,6 +322,9 @@ the first upload passed its bytes through a UTF-8 string.
 
 ### PR-47 · `feat/billing`
 
+PR-48 supersedes the local-only semantics below; the entry is kept for
+traceability.
+
 - **Changes:** local usage accounting, a read-only hosted plan catalogue,
   an optional owner-set budget on new research briefs, immutable zero-charge
   monthly statements with reconciliation, and a bring-your-own loopback model
@@ -337,3 +341,24 @@ the first upload passed its bytes through a UTF-8 string.
   is off by default.
 - **Rollback:** revert the merge commit; the billing tables and `<db-stem>.model.key` are
   unused, and the default single-user ledger and research flow are unchanged.
+
+### PR-48 · `feat/cloud-billing`
+
+- **Changes:** replaces the local-only billing narrative with tenant-scoped
+  cloud subscriptions, a Free plan whose 10-brief monthly quota is enforced
+  before insertion, an optional narrower owner self-cap, provider-neutral plan
+  changes that refuse paid plans while no adapter is connected, and immutable
+  unpriced `aerion-invoice-v1` invoices with reconciliation. `--cloud` or
+  `--tenancy` enables cloud billing; a self-hosted node uses `self_hosted`.
+- **Evidence:** `server/test_billing.py` (23), `npm run test:billing` against a
+  real `--cloud` service and Chromium, viewer/editor subscription and invoice
+  restrictions in `npm run test:tenancy`, 13-page a11y and 104 visual snapshots.
+- **Review focus:** the default adapter cannot fake a subscription or a charge;
+  quota and self-cap errors are typed; invoices carry a plan snapshot, content
+  hash and no price; a self-hosted node is not a cloud tenant; the key boundary
+  is unchanged.
+- **Deliberately not included:** a payment processor, checkout, webhook
+  verification, tax, currency, automatic collection, plan purchase or hosted
+  Postgres billing. The provider is an interface only.
+- **Rollback:** revert the merge commit; existing invoice rows remain readable
+  and the workspace ledger and research flow are unchanged.

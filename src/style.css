@@ -1939,7 +1939,7 @@ html[data-role=viewer] .circle-page .circle-actions { display: none; }
 }
 
 /* --------------------------------------------------------------------------
-   Billing — local usage, statements and a bring-your-own loopback key
+   Billing — cloud subscriptions, usage entitlements and invoices
    -------------------------------------------------------------------------- */
 
 .billing-page .inline-form {
@@ -1986,7 +1986,10 @@ html[data-role=viewer] .circle-page .circle-actions { display: none; }
   color: var(--color-ink);
 }
 .billing-plan ul { margin: 0 0 10px; padding-left: 16px; font-size: 11.5px; line-height: 1.7; }
-.billing-plan p:last-child { margin-bottom: 0; }
+.billing-plan p:last-child,
+.billing-plan .muted { margin-bottom: 0; }
+.billing-plan-action { margin-top: 12px; }
+.billing-plan-action[disabled] { opacity: .55; }
 .billing-detail { margin-top: 16px; }
 .billing-detail-card {
   padding: 14px 16px;
@@ -2006,6 +2009,7 @@ html[data-role=viewer] #billing-budget-form,
 html[data-role=viewer] #billing-statement-form,
 html[data-role=viewer] #billing-key,
 html[data-role=viewer] #billing-key-revoke,
+html[data-role=viewer] .billing-plan-action,
 html[data-role=viewer] .billing-actions { display: none; }
 @media (max-width: 760px) {
   .billing-plans { grid-template-columns: 1fr; }

@@ -120,20 +120,30 @@ Operational notes:
 - In a multi-workspace node, `/passport.json` needs `?workspace=<id>` unless the
   node has exactly one active workspace.
 
-### Billing and model key (local)
+### Cloud billing and model key
 
-Billing is local accounting. There is no payment processor, no hosted plan and no
-network call; an optional owner-set budget caps only new research briefs.
+Billing is tenant-scoped accounting for a cloud deployment. There is no payment
+processor, checkout, price, currency or automatic collection yet; the provider
+adapter is an interface only. A self-hosted node is not a cloud tenant.
 
-1. Open `#/billing` to read the month's research-brief and model-draft usage.
-2. Set a budget if you want one (`0–10000` new briefs per month); leave it empty
-   or choose **关闭上限** to restore the unlimited local default.
-3. Choose a month and **签发结算单** to write one immutable zero-charge
-   `aerion-statement-v1` document. **下载** exports the JSON; **对账** re-checks
-   the content hash, line quantities and totals.
-4. If the loopback model gateway requires a Bearer key, enter it under
-   **本地模型 key** and save. The key is written to `<db-stem>.model.key` beside
-   the workspace database with mode `0600`.
+1. Start the hosted shape with `--cloud` for one workspace or `--tenancy` for a
+   multi-workspace node. Neither flag uses the self-hosted plan.
+2. Open `#/billing` to read the tenant plan, period, seats, research quota and
+   the month's research-brief and model-draft usage.
+3. A Free tenant gets 10 new research briefs per month. An owner may add a
+   tighter self-cap (`0–10000`); leave it empty or choose **关闭自限** to fall
+   back to the plan allowance. The lower limit is enforced before insertion.
+4. Paid plans are listed but cannot be activated: `POST
+   /api/billing/subscription` returns `409 payment_provider_unavailable` while
+   no adapter is configured. Switching back to Free is a local downgrade.
+5. Choose a month and **签发账单** to write one immutable
+   `aerion-invoice-v1` document. **下载** exports the JSON; **对账** re-checks
+   the content hash, plan snapshot, line quantities and totals. The invoice is
+   explicitly unpriced (`charge: none`, `amountMinor: null`,
+   `collection: not_collected`).
+6. If the loopback model gateway requires a Bearer key, enter it under
+   **模型 key** and save. The key is written to `<db-stem>.model.key` beside the
+   workspace database with mode `0600`.
 
 Operational notes:
 
@@ -145,11 +155,15 @@ Operational notes:
   replaces the file; revocation deletes it, and deleting a workspace removes its
   key file with its database. A gateway `401`/`403` falls back to the
   deterministic compiler, so research still works.
-- Statements contain usage and a content hash, never flights, notes or the key.
-  The current month is `open`; an earlier month is `closed`. Reconciliation
-  reports later usage on an open statement without rewriting it.
-- The optional budget is not a plan and not a charge. The hosted Free / Pro /
-  Crew / Supporter catalogue is a read-only preview; no price or payment exists.
+- Invoices contain the plan snapshot, usage and a content hash, never flights,
+  notes or the key. The current month is `open`; an earlier month is `closed`.
+  Reconciliation reports later usage on an open invoice without rewriting it.
+- `AERION_CLOUD=0` disables cloud quotas on a tenancy node for local testing.
+  `AERION_CLOUD=1` enables them on a single-user node. The default is cloud when
+  tenancy is enabled, otherwise self-hosted.
+- The provider adapter is deliberately disconnected. Wiring Stripe, Paddle or an
+  internal billing service must add checkout, webhook verification, tax and
+  collection before any paid plan is offered; none of that is claimed here.
 
 ## Independent static production
 Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. The source repository is public; never publish a workspace backup or `.private.json` file. GitHub Pages can serve `dist/` from a public repository; a private repository would need a paid plan. No hosting deployment is claimed.

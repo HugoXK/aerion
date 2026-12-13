@@ -25,8 +25,9 @@
 
 > **Status.** `v1.1.0-beta.1` is the current release. The journal, atlas,
 > catalogue, durable research workspace, coverage console, signed passport,
-> local identity/workspaces, file-based device sync and the Horizon interface
-> are implemented. Hosted accounts, hosted replication and the social layer are
+> local identity/workspaces, file-based device sync, the local Circle (passport
+> v3, follows, shared logbooks, twins, moderation) and the Horizon interface are
+> implemented. Hosted accounts, hosted replication and hosted discovery are
 > **not**; they are specified in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)
 > and scheduled in [`docs/ROADMAP.md`](docs/ROADMAP.md).
 >
@@ -62,7 +63,7 @@ aircraft. When the evidence is missing, Aerion says **unknown**.
 | **Research** | Durable runs, checkpoints, fencing, candidates, observed evidence, review gate | Does not verify live schedules or fares |
 | **Coverage** | Region × capability matrix derived from source manifests | Declared coverage is not completeness |
 | **Passport** | Signed, revocable public profile with aggregates only | Publication is manual and reviewed |
-| **Circle** *(planned)* | Follows, shared logbooks, trip reports, flight twins | No DMs, private by default |
+| **Circle** | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Local signed JSON files; no DMs, no ledger access, no leaderboard |
 
 The loop is deliberately closed: a post-flight review is refused until a real
 ledger flight involving the selected airport exists.
@@ -166,12 +167,14 @@ CI runs on Ubuntu 24.04 with Node 22 and Python 3.11.
 npm run tokens:check       # generated tokens match design/tokens.json
 npm run brand:check        # brand assets match the generator and tokens
 npm test                   # domain, storage, worker, design contracts
-npm run test:service       # SQLite, runtime, backup, restore and identity
-npm run test:a11y          # 11 pages × 4 viewports × 2 themes
-npm run test:visual        # 88 page snapshots + mutation self-test
+npm run test:service       # SQLite, runtime, backup, restore, identity and Circle
+npm run test:a11y          # 12 pages × 4 viewports × 2 themes
+npm run test:visual        # 96 page snapshots + mutation self-test
 npm run test:browser       # CRUD, persistence, discovery, mobile
 npm run test:workspace     # runtime, evidence, coverage, auth, mobile
 npm run test:tenancy       # claim, roles, invites, isolation, export-then-delete
+npm run test:sync          # two-device bundles, conflicts, pairing token
+npm run test:circle        # passports, follows, shares, twins, moderation
 npm run test:perf          # bundle, DOM and first-paint budgets
 npm run build
 ```
@@ -193,7 +196,7 @@ in this release.
 | v1.1.0-beta.1 | Evidence-first local workspace, Horizon design | Released |
 | v1.1.0 stable | Two-reviewer evidence admission and production review | Blocked on [#4](https://github.com/HugoXK/aerion/issues/4) |
 | H1 · Make it usable | Hosted accounts, sync service, PWA, onboarding, cloud deployment | Planned |
-| H2 · Make it social | Circle, passports, trip reports, moderation | Planned |
+| H2 · Make it social | Local Circle shipped; hosted discovery, embeds and transparency report | Partially shipped |
 | H3 · Make it intelligent | Broader open-data packs, cited research agent | Planned |
 
 Details, gates and kill criteria: [`docs/ROADMAP.md`](docs/ROADMAP.md).

@@ -13,13 +13,15 @@ next one.
 | **v1.1 beta** | Observed intelligence, coverage console, passport v2, Horizon shell, durable runtime, optional loopback draft, Horizon v2 interface, annual review and local share cards | **Current** (`v1.1.0-beta.1`) |
 | Local identity (PR-44) | Multiple workspaces, owner/editor/viewer roles, opaque sessions and one-time invites, bounded audit, export-then-delete | Shipped behind `--tenancy` |
 | Local sync (PR-45) | JSON bundles of append-only operations, field-level merge, tombstones, conflict restore, read-only pairing tokens | Shipped locally |
+| Local Circle (PR-46) | Passport v3, two-sided follows, per-leg shared logbooks, flight twins, trip reports, blocks and moderation queue | Shipped locally (JSON files) |
 | v1.1 stable | Two-reviewer evidence admission, production review | Blocked on [#4](https://github.com/HugoXK/aerion/issues/4) |
 
 The local product is complete enough to use, one machine can hold several
-workspaces with real roles, and two copies of a workspace can exchange a file
-without a server. What it still lacks is reach: no hosted accounts, no hosted
-replication, no way for a friend to open your map without installing anything.
-That is the next chapter.
+workspaces with real roles, two copies of a workspace can exchange a file
+without a server, and two people can now exchange a signed passport and an
+opt-in shared logbook. What it still lacks is reach: no hosted accounts, no
+hosted replication, no discovery server, and no way for a friend to open your
+map without installing anything. That is the next chapter.
 
 ## 2. Horizons
 
@@ -54,6 +56,13 @@ can see it.
 | Sharing | Share cards, embeddable passport, Open Graph images | Card renders without JS |
 | Safety | Block, report, moderation queue, content policy, age gate | Abuse-case review before launch |
 | Trust | Privacy dashboard, export, real deletion, transparency report | Deletion drill within 30 days |
+
+**Local slice shipped (PR-46).** A passport v3, two-sided follows, per-leg
+shared logbooks, trip reports, blocks and an owner-only moderation queue are
+verifiable on one machine through signed JSON files. Still open in H2: a custom
+domain, embeddable passport and Open Graph images, hosted discovery and push,
+a published content policy and transparency report, an age gate, and the
+abuse-case/deletion drills that the hosted launch requires.
 
 **Explicitly not in H2:** DMs, public follower counts as a ranking signal,
 location tracking, automatic posting.

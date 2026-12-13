@@ -17,6 +17,7 @@ const PAGES = [
   ['annual', '#/annual'],
   ['knowledge', '#/knowledge'],
   ['research', '#/research'],
+  ['circle', '#/circle'],
   ['settings', '#/settings'],
   ['gallery', 'gallery.html']
 ];
@@ -106,6 +107,7 @@ async function snapshot(page, name) {
     annual: '#annual-metrics .metric',
     knowledge: '#knowledge',
     research: '#research-form',
+    circle: '#circle-passport',
     settings: '#data-center',
     gallery: '#gallery-count'
   };

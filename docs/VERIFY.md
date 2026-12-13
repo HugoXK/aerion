@@ -2,7 +2,7 @@
 
 ## Current release — 2026-12-13
 
-`v1.1.0-beta.1`, PR-45 branch (`feat/sync`) on top of `main` after PR-44.
+`v1.1.0-beta.1`, PR-46 branch (`feat/circle`) on top of `main` after PR-45.
 The following ran locally on macOS with Node 22.23.2, Python 3.9.13 and
 Chromium 1248 unless noted.
 
@@ -11,15 +11,16 @@ Chromium 1248 unless noted.
 | `npm run tokens:check` | `src/tokens.css matches 2.0.0` |
 | `npm run brand:check` | 8 assets match the generator and tokens |
 | `npm test` | 196 / 196 pass |
-| `npm run test:service` | 166 / 166 pass (includes 13 device-sync tests) |
+| `npm run test:service` | 191 / 191 pass (includes 13 device-sync and 25 Circle tests) |
 | `npm run test:sync` | pass (base bundle, idempotent replay, field conflicts + restore, field-level merge, read-only token, tombstones, epoch refusal, cross-site refusal, browser panel and export) |
-| `npm run test:a11y` | 11 pages × 4 viewports × 2 themes pass |
-| `npm run test:visual` | 88 snapshots + mutation self-test pass |
+| `npm run test:circle` | pass (passport v3, month aggregates, browser import, two-sided follow, opt-in share, twin, no-ledger-access, revoked passport/share rejection, moderation) |
+| `npm run test:a11y` | 12 pages × 4 viewports × 2 themes pass |
+| `npm run test:visual` | 96 snapshots + mutation self-test pass |
 | `npm run test:browser` | pass, zero page errors, mobile layout |
 | `npm run test:workspace` | pass (runtime, evidence, coverage, auth, mobile) |
 | `npm run test:tenancy` | pass (claim gate, HttpOnly cookie, per-workspace DB isolation, roles, invites, audit, export-then-delete, owner re-entry, cross-site refusal) |
-| `npm run test:perf` | 443.1 KB raw → 124.1 KB gzip, FCP 232 ms, atlas 5k 74 ms, 1,147 DOM, 33.5 MB heap |
-| `npm run secrets:check` | 249 tracked files, no credential patterns |
+| `npm run test:perf` | 470.0 KB raw → 130.2 KB gzip, FCP 88 ms, atlas 5k 67 ms, 1,261 DOM, 40.1 MB heap |
+| `npm run secrets:check` | 252 tracked files, no credential patterns |
 | Data and release checks | `data:check`, `observations:check`, `entities:check`, `bench:check`, `agent:eval:check`, `plan:eval:check`, `test:bench`, `drill:restore`, `npm audit` pass |
 
 Screenshots (not committed): `.tmp/design/app/` holds the chart-table shell
@@ -31,7 +32,10 @@ annual poster and the self-contained share card. Identity evidence:
 `viewer.png` (read-only settings), captured from the real service through
 `scripts/tenancy-smoke.mjs`. Sync evidence: `.tmp/sync/panel-1440.png`,
 `panel-390.png` and `panel-390-dark.png`, captured by `scripts/sync-smoke.mjs`
-from a real service after a forced field conflict. Older evidence:
+from a real service after a forced field conflict. Circle evidence:
+`.tmp/circle/panel-1440.png`, `panel-390.png` and `panel-390-dark.png`,
+captured by `scripts/circle-smoke.mjs` after a real passport import, two-sided
+follow and shared-logbook import. Older evidence:
 `.tmp/ui-before/`, `.tmp/ui-after-final/` and `.tmp/ui-demo/`. Brand evidence:
 `.tmp/brand/rail-light.png`, `rail-dark.png`, `gallery-brand.png`, `widget.png`
 and `mobile.png`; the committed social card is `brand/social.png`. Annual card
@@ -46,7 +50,11 @@ an authentication system, and claiming an owner inside the container is refused
 because the client address is not loopback. Device sync exchanges a plaintext
 JSON file by hand: clocks are wall clocks, bundles are capped at 1,000
 operations / 5 MB, there is no background replication, and the read-only pairing
-token protects the loopback API rather than the file. The Docker image build is
+token protects the loopback API rather than the file. Circle is a local
+file-exchange protocol, not a hosted network: a passport signature is a SHA-256
+content hash, not proof of human identity; there is no discovery, follower
+ranking, DM, push or transparency report, and documents are capped at 512 KB.
+The Docker image build is
 verified by the CI `container` job, not locally (no daemon); the two-reviewer
 evidence admission and the production security review (#4) remain open; the
 hosted multi-tenant service does not exist.

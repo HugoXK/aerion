@@ -55,7 +55,7 @@ research the next airport → fly it → write the review → record the real fl
 | Coverage | Region × capability matrix derived from source manifests | Shipped |
 | Passport | Signed, revocable public profile with aggregates only | Shipped (local publish) |
 | Accounts and sync | Local identity/workspaces and file-based device sync shipped; hosted identity and sharing scopes | Hosted planned |
-| Circle | Follows, shared logbooks, trip reports, flight twins | Planned |
+| Circle | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Shipped locally (signed JSON files) |
 
 ## 4. Who it is for
 
@@ -127,7 +127,8 @@ cloud changes the deployment, not the domain:
   conflicts resolve per field with an audit trail, never by silently dropping a
   leg.
 - **Private by default.** Flights, dates and registrations are private. A
-  passport exposes aggregates and a handle; a trip report is opt-in per flight.
+  passport exposes aggregates and a handle; a shared logbook is opt-in per
+  flight and allow-listed; a trip report travels only with its own leg.
 - **Social is a layer, not the product.** Following someone never grants access
   to their ledger. There are no direct messages in the first release, which
   removes the main harassment surface.

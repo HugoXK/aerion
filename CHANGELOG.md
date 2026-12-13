@@ -124,6 +124,34 @@ not a promise of hosted availability.
   identity, validation and token scope; `npm run test:sync` drives three real
   services and a browser. CI runs both.
 
+### Circle (PR-46)
+
+- **Passport v3.** `server/circle.py` adds a stable `pp_<32hex>` passport,
+  handle, display name, initials avatar and month-level aggregates, embedding
+  the existing signed public snapshot v3. Months are derived from `flown` and
+  `diverted` legs only; dates, routes, flight numbers, registration, seat and
+  note never enter the document. Publishing signs it and serves it at
+  `/passport.json`; revoking re-signs with `revokedAt` and invalidates follows.
+  New flown legs mark the panel stale until the passport is republished.
+- **Two-sided follows.** A follow is a signed request and a signed acceptance,
+  both imported by hand. A pending request grants nothing, and a follow never
+  grants ledger access. Blocks remove follows and reject new documents.
+- **Allow-listed shared logbooks.** A share contains only the selected legs and
+  the documented allow-list plus a user-authored trip report. Importing writes
+  only Circle tables, so `/api/state` is unchanged. Revoking a share makes the
+  old file unacceptable.
+- **Flight twins.** Local comparison intersects an imported shared logbook with
+  the local flown legs on the same flight identity. It is bound to one accepted,
+  non-blocked, non-revoked peer and never aggregates into a leaderboard.
+- **Safety.** Local reports (`spam`, `harassment`, `impersonation`, `privacy`,
+  `other`) feed an owner-only moderation queue; `remove` also blocks the peer.
+  Documents are capped at 512 KB with per-table row caps; the signature is a
+  content hash, not proof of human identity.
+- **Surface and tests.** `#/circle` adds the passport, month aggregates,
+  imports, follow states, share builder, trips, twins and safety queue; a
+  viewer sees no write control. `server/test_circle.py` covers the protocol and
+  abuse cases, `npm run test:circle` drives two real services and Chromium.
+
 ### Annual review and sharing
 
 - **Deterministic annual review (PR-43).** A new page derives one year from the

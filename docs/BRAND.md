@@ -181,7 +181,7 @@ aviation terms used correctly (机场、航司、机型、航班、观测).
 | **Aerion Cloud** | The hosted multi-tenant service | Planned |
 | **Aerion Passport** | The signed public profile | Shipped (local publish) |
 | **Aerion Atlas** | The map and observed-network overlay | Shipped |
-| **Aerion Circle** | The social layer: follows, shared logbooks, trip reports | Planned |
+| **Aerion Circle** | The local social layer: passports, follows, shared logbooks, trip reports | Shipped (signed JSON files) |
 | **Field Notes** | Editorial stories about routes, airports and aircraft | Planned |
 
 Rules: product names are two words at most, “Aerion” first, and never a new

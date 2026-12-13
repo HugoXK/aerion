@@ -43,6 +43,7 @@ from mission import (
 )
 from tenancy import Registry, TenancyError, SESSION_TTL, require as require_role
 from sync import SyncError, SyncStore
+from circle import CircleError, CircleStore
 from research_runtime import (
     ApprovalRequired,
     Deadline,
@@ -334,6 +335,27 @@ def km(a, b):
     lat1, lon1, lat2, lon2 = map(math.radians, [a[2],a[3],b[2],b[3]])
     h = math.sin((lat2-lat1)/2)**2+math.cos(lat1)*math.cos(lat2)*math.sin((lon2-lon1)/2)**2
     return round(6371*2*math.asin(min(1, math.sqrt(h))))
+
+def flight_months(state, limit=120):
+    """Month-level aggregates for a passport; never a full date or a route."""
+    months = {}
+    for flight in state.get("flights") or []:
+        if not isinstance(flight, dict):
+            continue
+        date = str(flight.get("date") or "")
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
+            continue
+        if flight.get("status") not in ("flown", "diverted"):
+            continue
+        month = date[:7]
+        bucket = months.setdefault(month, {"month": month, "flights": 0, "km": 0})
+        bucket["flights"] += 1
+        origin, destination = AIRPORTS.get(flight.get("from")), AIRPORTS.get(flight.get("to"))
+        if origin and destination:
+            bucket["km"] += km(origin, destination)
+    ordered = [months[key] for key in sorted(months)][-limit:]
+    return ordered
+
 
 OBSERVATION_DIR = ROOT / "data/observations/bts-t100-intl"
 OBSERVATION_INDEX = OBSERVATION_DIR / "index.json"
@@ -1868,6 +1890,7 @@ class Workspace:
             raise
         self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
         self.sync=SyncStore(self.db)
+        self.circle=CircleStore(self.db, validate_snapshot=self._public_snapshot_body)
         with self.lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
@@ -2093,6 +2116,100 @@ class Workspace:
     def authenticate_sync_peer(self,token):
         with self.lock:
             return self.sync.authenticate_peer(token)
+    # -------------------------------------------------------------- circle
+    def circle_status(self):
+        with self.lock:
+            state=self.state()["state"]
+            return self.circle.status(state,flight_months(state))
+    def circle_identity(self,body):
+        with self.lock:
+            return self.circle.set_identity(body.get("handle"),body.get("displayName"),
+                                            body.get("avatarTone"))
+    def circle_publish(self,snapshot):
+        with self.lock:
+            months=flight_months(self.state()["state"])
+            result=self.circle.publish(snapshot,months)
+            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.published',?)",(now(),))
+            return result
+    def circle_revoke_passport(self):
+        with self.lock:
+            result=self.circle.revoke_passport()
+            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.revoked',?)",(now(),))
+            return result
+    def circle_passport(self):
+        with self.lock:
+            return self.circle.passport_document()
+    def circle_import_passport(self,document):
+        with self.lock:
+            result=self.circle.import_passport(document)
+            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.imported',?)",(now(),))
+            return result
+    def circle_passports(self):
+        with self.lock:
+            return {"passports":self.circle.passports()}
+    def circle_follows(self):
+        with self.lock:
+            return {"follows":self.circle.follows()}
+    def circle_follow_request(self,peer):
+        with self.lock:
+            return self.circle.request_follow(peer)
+    def circle_follow_accept(self,peer):
+        with self.lock:
+            return self.circle.accept_follow(peer)
+    def circle_follow_import(self,document):
+        with self.lock:
+            result=self.circle.import_follow(document)
+            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.follow.imported',?)",(now(),))
+            return result
+    def circle_follow_revoke(self,peer,direction=None):
+        with self.lock:
+            return self.circle.revoke_follow(peer,direction)
+    def circle_blocks(self):
+        with self.lock:
+            return {"blocks":self.circle.blocks()}
+    def circle_block(self,body):
+        with self.lock:
+            result=self.circle.block(body.get("peerId"),body.get("reason") or "")
+            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.block',?)",(now(),))
+            return result
+    def circle_unblock(self,peer):
+        with self.lock:
+            return self.circle.unblock(peer)
+    def circle_report(self,body):
+        with self.lock:
+            return self.circle.report(body.get("peerId"),body.get("reason"),
+                                      body.get("detail") or "",body.get("evidence") or "passport")
+    def circle_moderation(self):
+        with self.lock:
+            return self.circle.moderation()
+    def circle_resolve_report(self,ident,action):
+        with self.lock:
+            return self.circle.resolve_report(ident,action)
+    def circle_trips(self):
+        with self.lock:
+            return {"trips":self.circle.trips()}
+    def circle_save_trip(self,body):
+        with self.lock:
+            return self.circle.save_trip(body.get("flightId"),body.get("title"),
+                                         body.get("body"),self.state()["state"])
+    def circle_delete_trip(self,ident):
+        with self.lock:
+            return self.circle.delete_trip(ident)
+    def circle_shares(self):
+        with self.lock:
+            return {"shares":self.circle.shares()}
+    def circle_share(self,flight_ids):
+        with self.lock:
+            return self.circle.share(flight_ids,self.state()["state"])
+    def circle_import_share(self,document):
+        with self.lock:
+            return self.circle.import_share(document)
+    def circle_revoke_share(self,ident):
+        with self.lock:
+            return self.circle.revoke_share(ident)
+    def circle_twins(self):
+        with self.lock:
+            return {"twins":self.circle.twins(self.state()["state"])}
     def backup(self):
         with self.lock:
             research=self.list_research()
@@ -3301,6 +3418,81 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     if len(parts)==4 and self.command=="POST":
                         return self.send(200,active.resolve_sync_conflict(parts[3],body.get("action")))
                     raise DomainError("Not found",404)
+                if path=="/api/circle/status" and self.command=="GET":
+                    return self.send(200,active.circle_status())
+                if path=="/api/circle/identity":
+                    if self.command=="GET":return self.send(200,active.circle_status()["identity"])
+                    return self.send(200,active.circle_identity(body))
+                if path=="/api/circle/passport" and self.command=="GET":
+                    return self.send(200,active.circle_passport())
+                if path=="/api/circle/passport/publish" and self.command=="POST":
+                    return self.send(200,active.circle_publish(body.get("snapshot")))
+                if path=="/api/circle/passport/revoke" and self.command=="POST":
+                    return self.send(200,active.circle_revoke_passport())
+                if path=="/api/circle/passports":
+                    if self.command=="GET":return self.send(200,active.circle_passports())
+                    if self.command=="POST":
+                        return self.send(200,active.circle_import_passport(body.get("document",body)))
+                    raise DomainError("Not found",404)
+                if path=="/api/circle/passports/import" and self.command=="POST":
+                    return self.send(200,active.circle_import_passport(body.get("document",body)))
+                if path=="/api/circle/follows":
+                    if self.command!="GET":raise DomainError("Not found",404)
+                    return self.send(200,active.circle_follows())
+                if path=="/api/circle/follows/request" and self.command=="POST":
+                    return self.send(200,active.circle_follow_request(body.get("peerId")))
+                if path=="/api/circle/follows/import" and self.command=="POST":
+                    return self.send(200,active.circle_follow_import(body.get("document",body)))
+                if path.startswith("/api/circle/follows/"):
+                    parts=[part for part in path.strip("/").split("/") if part]
+                    if len(parts)==5 and self.command=="POST" and parts[4]=="accept":
+                        return self.send(200,active.circle_follow_accept(parts[3]))
+                    if len(parts)==5 and self.command=="POST" and parts[4]=="revoke":
+                        return self.send(200,active.circle_follow_revoke(parts[3],body.get("direction")))
+                    raise DomainError("Not found",404)
+                if path=="/api/circle/blocks":
+                    if self.command=="GET":return self.send(200,active.circle_blocks())
+                    return self.send(200,active.circle_block(body))
+                if path.startswith("/api/circle/blocks/"):
+                    parts=[part for part in path.strip("/").split("/") if part]
+                    if len(parts)==5 and parts[4]=="unblock" and self.command=="POST":
+                        return self.send(200,active.circle_unblock(parts[3]))
+                    raise DomainError("Not found",404)
+                if path=="/api/circle/reports":
+                    if self.command=="GET":
+                        if registry is not None:require_role(principal,"owner")
+                        return self.send(200,active.circle_moderation())
+                    return self.send(200,active.circle_report(body))
+                if path=="/api/circle/moderation":
+                    if self.command!="GET":raise DomainError("Not found",404)
+                    if registry is not None:require_role(principal,"owner")
+                    return self.send(200,active.circle_moderation())
+                if path.startswith("/api/circle/moderation/"):
+                    parts=[part for part in path.strip("/").split("/") if part]
+                    if len(parts)==4 and self.command=="POST":
+                        if registry is not None:require_role(principal,"owner")
+                        return self.send(200,active.circle_resolve_report(parts[3],body.get("action")))
+                    raise DomainError("Not found",404)
+                if path=="/api/circle/trips":
+                    if self.command=="GET":return self.send(200,active.circle_trips())
+                    return self.send(200,active.circle_save_trip(body))
+                if path.startswith("/api/circle/trips/"):
+                    parts=[part for part in path.strip("/").split("/") if part]
+                    if len(parts)==5 and parts[4]=="delete" and self.command=="POST":
+                        return self.send(200,active.circle_delete_trip(parts[3]))
+                    raise DomainError("Not found",404)
+                if path=="/api/circle/shares":
+                    if self.command=="GET":return self.send(200,active.circle_shares())
+                    return self.send(200,active.circle_share(body.get("flightIds")))
+                if path=="/api/circle/shares/import" and self.command=="POST":
+                    return self.send(200,active.circle_import_share(body.get("document",body)))
+                if path.startswith("/api/circle/shares/"):
+                    parts=[part for part in path.strip("/").split("/") if part]
+                    if len(parts)==5 and parts[4]=="revoke" and self.command=="POST":
+                        return self.send(200,active.circle_revoke_share(parts[3]))
+                    raise DomainError("Not found",404)
+                if path=="/api/circle/twins" and self.command=="GET":
+                    return self.send(200,active.circle_twins())
                 if path=="/api/state":
                     return self.send(200,active.state() if self.command=="GET" else active.save(body.get("state"),body.get("revision")))
                 if path=="/api/restore" and self.command=="POST":
@@ -3406,6 +3598,18 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 else:
                     raise DomainError("Specify ?workspace=<id> for this multi-workspace node",404)
                 return self.send(200,registry.open(ident).profile_snapshot())
+            if path=="/passport.json" and self.command=="GET":
+                if registry is None:
+                    return self.send(200,workspace.circle_passport())
+                rows=registry.active_workspaces()
+                ident=query.get("workspace",[""])[0]
+                if ident:
+                    if ident not in {row["id"] for row in rows}:raise DomainError("Workspace not found",404)
+                elif len(rows)==1:
+                    ident=rows[0]["id"]
+                else:
+                    raise DomainError("Specify ?workspace=<id> for this multi-workspace node",404)
+                return self.send(200,registry.open(ident).circle_passport())
             if self.command!="GET":raise DomainError("Not found",404)
             file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
             if path=="/":file=ROOT/"dist/index.html"
@@ -3423,6 +3627,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 log("request.error", status=e.status, method=self.command)
                 self.send(e.status,{"error":str(e)})
             except SyncError as e:
+                log("request.error", status=e.status, method=self.command)
+                self.send(e.status,{"error":str(e)})
+            except CircleError as e:
                 log("request.error", status=e.status, method=self.command)
                 self.send(e.status,{"error":str(e)})
             except Exception:

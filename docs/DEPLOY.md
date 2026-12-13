@@ -165,6 +165,32 @@ Operational notes:
   internal billing service must add checkout, webhook verification, tax and
   collection before any paid plan is offered; none of that is claimed here.
 
+### Installable shell and offline reading
+
+`manifest.webmanifest` and `sw.js` ship with the static build, so any HTTPS
+deployment (including `localhost`) can be installed from the browser menu. The
+service worker caches the shell, modules, brand mark and the three runtime data
+snapshots. It never caches `/api/`, `/healthz`, `/readyz` or a passport response,
+so a session cannot outlive itself in a cache.
+
+- **Single-user node.** After a successful load or save, the last archive is
+  mirrored into `localStorage` under `aerion.server.mirror.v1`. If the node is
+  unreachable, the shell renders that mirror read-only with a visible banner;
+  save attempts are refused instead of queued.
+- **Shared workspace.** The archive is server-only. A flag records mode,
+  deployment and workspace identity, but no state, flight, note or token is
+  mirrored. Offline, the shell shows the workspace banner and an empty archive
+  until the connection returns.
+- **Static deployment.** There is no node, so the existing browser archive stays
+  editable offline; the banner says so.
+- **Deploying a shell change.** Bump `VERSION` in `src/sw.js`; the previous cache
+  is deleted on activate. HTML, CSS and modules are network-first (cache
+  fallback), data snapshots are stale-while-revalidate. Clearing site data also
+  removes the mirror and any installed worker.
+- **Updating.** On reconnect, choose **重新载入** in the banner or reload the
+  page. There is no background sync and no offline write queue in this release.
+
+
 ## Independent static production
 Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. The source repository is public; never publish a workspace backup or `.private.json` file. GitHub Pages can serve `dist/` from a public repository; a private repository would need a paid plan. No hosting deployment is claimed.
 

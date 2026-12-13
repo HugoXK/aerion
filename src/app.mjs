@@ -10,6 +10,8 @@ import {StateStore} from './storage.mjs';
 import {carriers,types,aircraftFamilies,gaps,passport,collection,airlineCollection,rarity,TAXONOMY_VERSION} from './discovery.mjs';
 import {annualReview,years as annualYears} from './annual.mjs';
 import {annualCard,flightCard} from './share-card.mjs';
+import {readServerFlag,writeServerFlag,readMirror,writeMirror,registerServiceWorker} from './offline.mjs';
+registerServiceWorker();
 const $=id=>document.getElementById(id), el=(tag,t,cls)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;return e}, svg=(tag,attrs)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));return e};const link=(text,href)=>{const a=el('a',text);a.href=href;return a};
 const storage='aerion.v1';let state=blank(),editing=null,world,airports,demoMode=false,privateState=null;let repository;
 const status=t=>{$('status').textContent=t};
@@ -36,7 +38,7 @@ function auditChanges(previous,next){
 }
 let pageNumber=1;const pageSize=20;
 let saving=false;
-async function persist(next){if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return false}if(saving){status('正在保存，请稍候');return false}saving=true;$('demo').disabled=true;try{if(next.flights!==state.flights)next={...next,missions:next.missions.map(m=>runMission(m,next.flights,airports))};next={...next,audit:auditChanges(state,next)};state=demoMode?next:await repository.saveLocked(next);render();window.dispatchEvent(new Event('aerion-change'));return true}catch(e){status('无法保存：'+e.message+'。请备份后处理浏览器储存。');return false}finally{saving=false;$('demo').disabled=false}}
+async function persist(next){if(offlineReadOnly){status('离线只读：恢复与服务端的连接后才能保存；当前表单内容仍在页面中。');return false}if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return false}if(saving){status('正在保存，请稍候');return false}saving=true;$('demo').disabled=true;try{if(next.flights!==state.flights)next={...next,missions:next.missions.map(m=>runMission(m,next.flights,airports))};next={...next,audit:auditChanges(state,next)};state=demoMode?next:await repository.saveLocked(next);render();window.dispatchEvent(new Event('aerion-change'));return true}catch(e){status('无法保存：'+e.message+'。请备份后处理浏览器储存。');return false}finally{saving=false;$('demo').disabled=false}}
 const load=async name=>{const r=await fetch('data/'+name+'.json');if(!r.ok)throw Error('数据加载失败');return r.json()};
 const options=(node,values)=>{const old=node.value;node.replaceChildren(new Option('全部',''),...values.map(v=>new Option(v,v)));if(values.includes(old))node.value=old};
 const filtered=()=>state.flights.filter(f=>(!$('year').value||f.date.startsWith($('year').value))&&(!$('carrier').value||airlineCodesOf(f).includes($('carrier').value))&&(!$('type').value||f.aircraftActual===$('type').value));
@@ -503,11 +505,61 @@ function wire(){
  $('mission-form').onsubmit=async e=>{e.preventDefault();try{const m=runMission(mission(Object.fromEntries(new FormData(e.target))),state.flights,airports);if(await persist({...state,missions:[...state.missions,m]}))e.target.reset()}catch(e){status(e.message)}};$('run').onclick=async()=>{if(await persist({...state,missions:state.missions.map(m=>runMission(m,state.flights,airports))}))status('所有任务已评估')};
 }
 window.addEventListener('aerion-auth-required',event=>showSessionGate({claimable:Boolean(event.detail?.claim),reason:'会话已失效，请重新打开档案。'}));
+let offlineReadOnly=false,offlineMode='server';
+function offlineBanner(text,retry=true){const banner=$('offline-banner'),label=$('offline-text'),button=$('offline-retry');if(!banner)return;label.textContent=text;button.hidden=!retry;banner.hidden=false;document.documentElement.dataset.offline=offlineReadOnly?'readonly':'static'}
+function hideOfflineBanner(){const banner=$('offline-banner');if(banner)banner.hidden=true;delete document.documentElement.dataset.offline}
+function setReadOnlyOffline(text){offlineReadOnly=true;window.aerionOffline=true;offlineBanner(text,true)}
+function wireConnectivity(){
+ const retry=$('offline-retry');if(retry)retry.onclick=()=>location.reload();
+ window.addEventListener('offline',()=>{
+  if(offlineMode==='static'){offlineReadOnly=false;window.aerionOffline=false;offlineBanner('离线 · 档案保存在本机浏览器，仍可编辑。',false);return}
+  setReadOnlyOffline('离线 · 正在显示只读缓存；恢复连接后可继续编辑。');
+ });
+ window.addEventListener('online',()=>{
+  if(offlineMode==='static'){hideOfflineBanner();status('已恢复网络。');return}
+  setReadOnlyOffline('已恢复连接 · 重新载入以读取最新档案。');
+ });
+}
 async function boot(){
-try{const [a,w]=await Promise.all([load('airports'),load('world')]);airports=new Map(a.map(x=>[x[0],x]));world=w;try{let server=false;try{const r=await fetch('/healthz');server=r.ok&&(r.headers.get('content-type')||'').includes('application/json')}catch{}if(server){try{window.aerionSession=await bootstrap()}catch(error){if(error.code==='auth_required'){showSessionGate({claimable:error.claim});return}throw error}}repository=server?new ServerStore(x=>restore(x,airports)):new StateStore(localStorage,storage,x=>restore(x,airports));state=await repository.load()||blank();window.aerionService=server;window.aerionState=()=>state;window.aerionAirports=airports;if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}}catch(e){$('recovery').hidden=false;
+try{const [a,w]=await Promise.all([load('airports'),load('world')]);airports=new Map(a.map(x=>[x[0],x]));world=w;
+let server=false;try{const r=await fetch('/healthz',{cache:'no-store'});server=r.ok&&(r.headers.get('content-type')||'').includes('application/json')}catch{}
+if(server){
+ try{window.aerionSession=await bootstrap()}catch(error){if(error.code==='auth_required'){showSessionGate({claimable:error.claim});return}throw error}
+ writeServerFlag(window.aerionSession);
+ const store=new ServerStore(x=>restore(x,airports));
+ repository={
+  load:async()=>{const loaded=await store.load();writeMirror(window.aerionSession,loaded);return loaded},
+  saveLocked:async next=>{const saved=await store.saveLocked(next);writeMirror(window.aerionSession,saved);return saved},
+  recoverLocked:async()=>{const saved=await store.recoverLocked();writeMirror(window.aerionSession,saved);return saved}
+ };
+ state=await repository.load()||blank();
+ window.aerionService=true;offlineMode=window.aerionSession?.mode==='workspace'?'workspace':'server';
+}else{
+ const flag=readServerFlag(),mirror=readMirror();
+ const readOnly={load:async()=>state,saveLocked:async()=>{throw Error('离线只读')},recoverLocked:async()=>{throw Error('离线只读')}};
+ if(flag?.mode==='workspace'){
+  offlineMode='workspace';state=blank();repository=readOnly;window.aerionService=false;
+  setReadOnlyOffline('离线 · 工作区「'+((flag.workspace&&flag.workspace.name)||'当前')+'」需要连接服务；界面来自缓存，档案不会下载到浏览器。');
+ }else if(flag?.mode==='local-single-user'&&mirror?.state){
+  offlineMode='mirror';repository=readOnly;window.aerionSession=mirror.session;
+  try{state=restore(mirror.state,airports)||blank()}catch{state=blank()}
+  window.aerionService=false;
+  const at=mirror.at?formatDateTime(new Date(mirror.at)):'上次';
+  setReadOnlyOffline('离线只读 · '+at+' 的缓存档案；恢复连接后可继续编辑。');
+ }else if(flag?.mode==='local-single-user'){
+  offlineMode='mirror';state=blank();repository=readOnly;window.aerionService=false;
+  setReadOnlyOffline('离线 · 尚无可读缓存；恢复连接后载入档案。');
+ }else{
+  offlineMode='static';repository=new StateStore(localStorage,storage,x=>restore(x,airports));state=await repository.load()||blank();window.aerionService=false;
+  if(!navigator.onLine)offlineBanner('离线 · 档案保存在本机浏览器，仍可编辑。',false);
+ }
+}
+window.aerionState=()=>state;window.aerionAirports=airports;if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
+const fillLists=()=>{try{fillEntities()}catch{}};for(const input of document.querySelectorAll('input[list]')){input.addEventListener('focus',fillLists);input.addEventListener('input',fillLists)}wire();wireConnectivity();render();window.dispatchEvent(new Event('aerion-ready'))
+}catch(e){if(offlineMode==='static'){$('recovery').hidden=false;
 $('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');
-$('restore-previous').onclick=async()=>{try{await repository.recoverLocked();location.reload()}catch(err){status(err.message)}};
-status('本地存档无法读取，原始数据已保留。');throw e}const fillLists=()=>{try{fillEntities()}catch{}};for(const input of document.querySelectorAll('input[list]')){input.addEventListener('focus',fillLists);input.addEventListener('input',fillLists)}wire();render();window.dispatchEvent(new Event('aerion-ready'))}catch(e){status('初始化失败：'+e.message)}
+$('restore-previous').onclick=async()=>{try{await repository.recoverLocked();location.reload()}catch(err){status(err.message)}};}
+status('初始化失败：'+e.message)}
 }
 boot();
 

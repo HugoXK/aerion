@@ -206,6 +206,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-46 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Merged (#43) |
 | PR-47 | `feat/billing` | Local usage, optional budget, zero-charge statements, loopback model key | Merged (#44) |
 | PR-48 | `feat/cloud-billing` | Tenant subscriptions, cloud quota enforcement, unpriced invoices, provider adapter | Merged (#45) |
+| PR-49 | `feat/offline-shell` | Installable PWA, cached shell, read-only offline archive, explicit reconnect state | In review |
 
 PR-43 was inserted as the first reviewable slice of the H2 sharing work. It
 does not claim the hosted social surface; it makes the existing local ledger
@@ -362,3 +363,29 @@ traceability.
   Postgres billing. The provider is an interface only.
 - **Rollback:** revert the merge commit; existing invoice rows remain readable
   and the workspace ledger and research flow are unchanged.
+
+
+### PR-49 · `feat/offline-shell`
+
+- **Changes:** ships `manifest.webmanifest`, a 192/512 icon pair and a versioned
+  service worker that caches the shell and public data snapshots while keeping
+  every `/api/*` response network-only. A single-user node mirrors its last
+  archive for read-only offline rendering; a shared workspace is never mirrored
+  and offline renders an explicit banner. Static deployments keep their editable
+  browser archive. HTML/CSS/modules are network-first with a cache fallback,
+  data snapshots are stale-while-revalidate, and the previous cache is deleted
+  on activate.
+- **Evidence:** `npm run test:pwa` against a real node and Chromium (manifest,
+  icons, worker control, shell cache, no API cache, mirrored entry, offline
+  read-only ledger, refused offline write, reconnect);
+  `.tmp/pwa/offline-1440.png` and `offline-390.png`; 104 visual snapshots and
+  13-page a11y unchanged.
+- **Review focus:** the API and passports never enter a cache; no bearer token
+  reaches `localStorage`; a shared workspace archive is never mirrored; an
+  offline write cannot mutate the mirror; the shell cannot serve stale modules
+  without a cache-version bump.
+- **Deliberately not included:** an offline write queue, background sync,
+  push notifications or a native app. Offline reading is explicit and
+  read-only.
+- **Rollback:** revert the merge commit; the manifest and worker are additive,
+  and existing browser archives and server state are unchanged.

@@ -6,6 +6,12 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'">
 <title>Aerion · 飞行图鉴</title>
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="brand/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#f2f0e8" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#090e0c" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Aerion">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -78,6 +84,11 @@
 </div>
 <div class="workspace-body">
 <main id="main-content" tabindex="-1">
+<div id="offline-banner" class="offline-banner" role="status" hidden>
+<span class="offline-dot" aria-hidden="true"></span>
+<span id="offline-text"></span>
+<button type="button" id="offline-retry" class="secondary">重新载入</button>
+</div>
 <p role="status" id="status" aria-live="polite"></p>
 
 <section class="page desk-page" data-page="overview">

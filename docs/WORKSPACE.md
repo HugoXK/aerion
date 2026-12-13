@@ -242,6 +242,38 @@ The translation of these routes into a hosted database (Postgres + RLS, an
 external provider, webhooks and tax) remains planned; this slice deliberately
 stops at a provider-neutral interface.
 
+## Offline shell and installability
+
+The interface is an installable PWA. `manifest.webmanifest` declares the name,
+start route, theme colours, 192/512 icons and three shortcuts; `sw.js` owns a
+versioned cache. The worker caches the shell, modules, brand mark and
+`data/airports.json`, `airports.metadata.json` and `world.json`.
+
+- **Never cached.** `/api/*`, `/healthz`, `/readyz` and passport responses are
+  network-only. A live archive, session or token cannot be served from a cache
+  to another page.
+- **Single-user node.** Successful loads and saves mirror the archive to
+  `localStorage` under `aerion.server.mirror.v1`; the node is still the source
+  of truth. When unreachable, the shell renders that mirror read-only and
+  refuses writes with a banner. The mirror is best-effort and never includes a
+  bearer token.
+- **Shared workspace.** No archive is mirrored. A small flag
+  (`aerion.server.v1`) records mode, deployment, workspace identity and role;
+  offline the shell shows the workspace banner and an empty archive until the
+  connection returns.
+- **Static deployment.** Without a node there is no server archive; the existing
+  local `StateStore` remains editable offline.
+- **Code freshness.** HTML, CSS and modules are network-first with a cache
+  fallback; data snapshots use stale-while-revalidate. Bump `VERSION` in
+  `src/sw.js` when shipping a shell change so the old cache is removed on
+  activate.
+
+`npm run test:pwa` drives a real node and Chromium: manifest and icons, worker
+install and control, shell cache, absence of an API cache, a real entry mirrored,
+an offline reload rendering the read-only ledger, a refused offline write, and
+reconnection. Screenshots: `.tmp/pwa/offline-1440.png` and `offline-390.png`.
+There is no offline write queue or background sync in this release.
+
 ## Product surfaces
 Navigation is deliberately two-tiered: five primary destinations (Atlas / Ledger / Catalogue / Research / Overview) and six secondary utilities (Desktop / Coverage / Knowledge / Circle / Billing / Settings). Research, coverage, knowledge, Circle and Billing stay one click away without competing with the daily loop.
 

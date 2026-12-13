@@ -189,6 +189,32 @@ not a promise of hosted availability.
   quota, provider refusal, fake-provider activation, invoices, tampering and
   key storage; `npm run test:billing` drives a real cloud service and Chromium.
 
+### Installable PWA and offline shell (PR-49)
+
+- **Installable interface.** `manifest.webmanifest` declares the product name,
+  `/#/overview` start route, standalone display, theme colours, 192/512 PNG
+  icons and shortcuts to the ledger, atlas and annual review. `index.html` links
+  the manifest, touch icon and theme colours; the static build copies both.
+- **Cached shell, never a cached API.** `sw.js` keeps a versioned cache of the
+  shell, modules, brand mark and the three runtime data snapshots. `/api/*`,
+  `/healthz`, `/readyz` and passport responses stay network-only. HTML, CSS and
+  modules are network-first with a cache fallback; data snapshots use
+  stale-while-revalidate; the previous cache is deleted on activate.
+- **Read-only offline archive.** A single-user node mirrors its last loaded or
+  saved archive into `localStorage` (`aerion.server.mirror.v1`) so an offline
+  reload still renders the ledger and map. Writes are refused with a visible
+  banner rather than queued. The mirror is best-effort, stays on the device and
+  never contains a bearer token.
+- **Shared workspaces stay server-only.** A workspace flag records mode,
+  deployment, workspace identity and role, but the archive is never mirrored.
+  Offline, the shell shows the workspace banner and an empty archive until the
+  node returns. Static deployments keep their existing editable browser archive.
+- **Surface and tests.** `npm run test:pwa` drives a real node and Chromium
+  through manifest/icon checks, worker install and control, shell caching, the
+  absence of an API cache, a mirrored entry, an offline read-only reload, a
+  refused write and reconnection. Evidence screenshots:
+  `.tmp/pwa/offline-1440.png` and `offline-390.png`.
+
 ### Annual review and sharing
 
 - **Deterministic annual review (PR-43).** A new page derives one year from the

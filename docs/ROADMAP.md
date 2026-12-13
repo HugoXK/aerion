@@ -39,7 +39,7 @@ device in under ten minutes.
 | Cloud billing (done) | Tenant subscriptions, free-plan quota enforcement, optional self-cap, unpriced monthly invoices with reconciliation, loopback model key rotation, provider-neutral adapter | `server/test_billing.py`, `scripts/billing-smoke.mjs` |
 | Sync | Hosted replication, vector ordering, PWA background sync, encrypted transport | Two-device replay test with forced conflicts |
 | Onboarding | CSV/Flighty import, 60-second first run, sample archive | Activation funnel measured, not asserted |
-| Client | Installable PWA, offline queue, mobile layout | Lighthouse + offline browser test |
+| Client | Installable PWA and cached shell (done); offline write queue, background sync and mobile polish (planned) | Manifest audit + offline browser test |
 | Operations | Single-region deploy, backups, PITR, SLOs, status page | Restore drill in the hosted environment |
 
 **Explicitly not in H1:** live flight data, booking, direct messages, public
@@ -50,8 +50,14 @@ an enforced monthly research quota; an optional owner self-cap can tighten it.
 Subscriptions, plan snapshots and unpriced monthly invoices with reconciliation
 are verifiable, and a provider-neutral adapter refuses paid plans until a
 provider is connected. Still open in H1: hosted accounts, a real payment
-provider, checkout/webhooks, tax and currency, PWA and the hosted deployment
-itself.
+provider, checkout/webhooks, tax and currency, background sync and the hosted
+deployment itself.
+
+**Offline shell shipped (PR-49).** The interface installs as a PWA, the service
+worker caches the shell and data snapshots, and a single-user node mirrors its
+last archive for read-only offline reading. A shared workspace is never mirrored
+into browser storage. Writes while offline are refused with an explicit banner
+rather than queued; background sync remains planned.
 
 ### H2 · Make it social (planned)
 

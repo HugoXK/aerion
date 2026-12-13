@@ -2054,6 +2054,30 @@ footer a { color: var(--color-accent); }
 }
 #status:empty { display: none; }
 
+/* Offline shell: a visible, honest state, never a silent stale screen. */
+.offline-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--color-line-strong);
+  background: var(--color-accent-soft);
+  color: var(--color-ink);
+  font: 400 11px/1.5 var(--font-mono);
+}
+.offline-banner[hidden] { display: none; }
+.offline-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--color-accent);
+}
+.offline-banner button { margin-left: auto; flex: none; }
+html[data-offline=readonly] .record-button,
+html[data-offline=readonly] .save { opacity: .55; }
+
 #message[data-error] { border-left: 3px solid var(--status-cancelled-border); padding-left: 12px; }
 #message[data-error]::before { content: "错误 · "; font-weight: 700; }
 

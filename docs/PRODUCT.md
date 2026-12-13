@@ -56,6 +56,7 @@ research the next airport → fly it → write the review → record the real fl
 | Passport | Signed, revocable public profile with aggregates only | Shipped (local publish) |
 | Accounts and sync | Local identity/workspaces and file-based device sync shipped; hosted identity and sharing scopes | Hosted planned |
 | Circle | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Shipped locally (signed JSON files) |
+| Offline shell | Installable PWA, cached interface, read-only archive when the node is unreachable, explicit reconnect state | Shipped for a single-user node; background sync and an offline write queue are planned |
 
 ## 4. Who it is for
 

@@ -11,3 +11,5 @@ __pycache__/
 *.pyc
 .tmp/
 data/observations/raw/
+
+design-review/

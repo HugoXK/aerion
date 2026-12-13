@@ -39,6 +39,7 @@ function route(){
  const page=labels[name]?name:name==='add'?'ledger':name==='missions'?'research':name==='explore'?'research':'overview';
  for(const section of document.querySelectorAll('[data-page]'))section.hidden=!section.dataset.page.split(' ').includes(page);
  document.querySelectorAll('.workspace-nav a').forEach(a=>a.setAttribute('aria-current',a.hash==='#/'+page?'page':'false'));
+ document.querySelector('.workspace-nav a[aria-current=page]')?.scrollIntoView({block:'nearest',inline:'center'});
  $('page-title').textContent=labels[page];document.title=labels[page]+' · Aerion';
  if(page==='detail')detail(kind,decodeURIComponent(code||''));
  if(page==='overview')overview();

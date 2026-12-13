@@ -137,16 +137,25 @@ roles. Brand-level rules:
 
 - **Paper is the default surface.** Warm paper, not white, in both documents and
   product.
-- **Ink is the text and the rail.** The dark navigation rail is the only large
-  dark field in light mode; the hero and public passport are deliberate
-  exceptions.
-- **Vermilion is a signal, not a theme.** It marks actions, the current
-  location, the landing dot and evidence. It never fills a section.
+- **Ink is the text and the index.** The top masthead is a paper contents strip:
+  wordmark, issue line, numbered pages, context. There is no dark sidebar; the
+  ink rail is gone, and navigation reads like the index of a printed atlas.
+- **Vermilion is a signal, not a theme.** It marks actions, the current page
+  number, the landing dot and evidence. It never fills a section.
 - **Serif for names, sans for instructions, mono for facts.** The serif is
   reserved for display, entity names, journey headings and metric values; body
-  text stays sans; codes, months and status labels are mono.
+  text stays sans; codes, months, folio numbers and status labels are mono.
 - **No webfont at runtime.** The product uses the system stack; the wordmark is
   outlines. This keeps the first paint fast and the archive usable offline.
+
+### Interface grammar
+
+The interface is set as a chart table, not a dashboard: a numbered top index, a
+ruled title block, a full-width plate (map, annual poster or portrait) and a
+register of ruled rows. Numbers live in readout bands with their units; records
+live in ledger rows with their source; cards appear only where an item repeats.
+Page titles are captions for plates, and every page closes with its provenance.
+The shell and page grammar are specified in [`DESIGN.md`](DESIGN.md).
 
 ## 4. Voice
 

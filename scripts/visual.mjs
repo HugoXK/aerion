@@ -15,16 +15,24 @@ const PAGES = [
   ['coverage', '#/coverage'],
   ['profile', '#/profile'],
   ['annual', '#/annual'],
+  ['knowledge', '#/knowledge'],
+  ['research', '#/research'],
+  ['settings', '#/settings'],
   ['gallery', 'gallery.html']
 ];
 const VIEWPORTS = [390, 768, 1024, 1440];
 const THEMES = ['light', 'dark'];
 const SELECTORS = [
   'body',
-  '.workspace-sidebar',
-  '.workspace-sidebar .brand',
+  '.top',
+  '.top .brand',
   '.workspace-nav a[aria-current=page]',
-  '.workspace-header',
+  '.titleblock',
+  '.registers',
+  '.register-block',
+  '.plate',
+  '.plate-year',
+  '.journey-record',
   '.panel',
   '.metric',
   '.badge',
@@ -96,6 +104,9 @@ async function snapshot(page, name) {
     coverage: '#coverage',
     profile: '#profile',
     annual: '#annual-metrics .metric',
+    knowledge: '#knowledge',
+    research: '#research-form',
+    settings: '#data-center',
     gallery: '#gallery-count'
   };
   await page.locator(ready[name]).first().waitFor({ state: 'visible' });

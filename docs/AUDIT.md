@@ -50,8 +50,9 @@ a stated gap; `Planned` means it is specified but absent.
 | Local-model draft | Done, opt-in | Loopback only, strict URL/shape checks, no ledger access |
 | Public passport and widget | Done (local publish) | Allow-list, SHA-256 signature, revoke; `src/widget.mjs` |
 | Annual review and share cards | Done (local sharing) | Confirmed-only totals; token-only SVG; opt-in airport codes; `test/annual.test.mjs` |
-| Experience shell and a11y gate | Done | 10 pages × 4 viewports × 2 themes; `npm run test:a11y` |
-| Visual regression | Done | 64 snapshots + mutation self-test; `npm run test:visual` |
+| Experience shell and a11y gate | Done | 11 pages × 4 viewports × 2 themes; `npm run test:a11y` |
+| Chart-table shell and page grammar | Done | Numbered masthead index, cover plate, ledger rows, annual poster; `src/index.html`, `src/style.css`; 88 visual snapshots |
+| Visual regression | Done | 88 snapshots + mutation self-test; `npm run test:visual` |
 | Performance budget | Done | `npm run test:perf` (bundle, FCP, atlas, DOM, heap) |
 | Accounts, sessions, tenancy | Planned | [`ARCHITECTURE.md`](ARCHITECTURE.md) §2 |
 | Multi-device sync | Planned | Operation log design; no code |

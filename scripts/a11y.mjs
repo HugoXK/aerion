@@ -16,6 +16,7 @@ const PAGES = [
   ['annual', '#/annual'],
   ['research', '#/research'],
   ['settings', '#/settings'],
+  ['knowledge', '#/knowledge'],
   ['gallery', 'gallery.html']
 ];
 const VIEWPORTS = [390, 768, 1024, 1440];
@@ -114,6 +115,7 @@ try {
           annual: '#annual-metrics .metric',
           research: '#research-form',
           settings: '#data-center',
+          knowledge: '#knowledge',
           gallery: '#gallery-count'
         };
         await page.locator(ready[name]).first().waitFor({ state: 'visible' });

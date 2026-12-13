@@ -200,7 +200,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-40 | `feat/local-model-draft` | Optional loopback Mission DSL draft; strict URL and schema checks; deterministic fallback | Merged (#35) |
 | PR-41 | `feat/ui-redesign` | Horizon v2: tokens `2.0.0`, full interface, gallery, widget, baseline | Merged (#36) |
 | PR-42 | `feat/brand-identity` | Identity, generated brand assets, product and architecture rewrite, licence | Merged (#37) |
-| PR-43 | `feat/annual-review` | Deterministic annual review, self-contained share cards, opt-in airport detail | In review |
+| PR-43 | `feat/annual-review` | Annual review, share cards, chart-table shell and page grammar | In review |
 | PR-44 | `feat/identity-tenancy` | Accounts, sessions, workspaces, Postgres + RLS, audit, deletion | Planned |
 | PR-45 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Planned |
 | PR-46 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Planned |
@@ -231,17 +231,20 @@ the first upload passed its bytes through a UTF-8 string.
 
 ### PR-43 · `feat/annual-review`
 
-- **Changes:** `src/annual.mjs`, `src/share-card.mjs`, the annual review page,
-  the share-card action in the ledger, the visual/a11y page matrices and the
-  annual contract tests.
-- **Evidence:** `npm test` (194 passing), `npm run test:design`,
-  `npm run test:browser`, `npm run test:workspace`, real browser screenshots of
-  the light, dark and 390 px annual pages, and the generated annual and flight
-  share cards.
+- **Changes:** `src/annual.mjs`, `src/share-card.mjs`, the chart-table shell in
+  `src/index.html` and `src/style.css`, the `drawCoverMap()` and annual map
+  renderers in `src/app.mjs`, the annual review page, the share-card action in
+  the ledger, the visual/a11y page matrices and the annual contract tests.
+- **Evidence:** `npm test` (196 passing), `npm run test:design` (88 snapshots),
+  `npm run test:a11y` (11 pages × 4 viewports × 2 themes), `npm run test:browser`,
+  `npm run test:workspace`, `npm run test:perf`, real browser screenshots of the
+  ten pages in light and dark at 1440 and 390 px, and the generated annual and
+  flight share cards.
 - **Review focus:** scheduled, cancelled and unknown legs never enter the
   headline totals; airport codes are opt-in on the annual card; a flight card
   omits the full date, registration, seat and note; the SVG is self-contained
-  and uses only design tokens.
+  and uses only design tokens; the shell rewrite keeps every page id, hash
+  route, four-state badge and skip/no-script fallback.
 - **Rollback:** revert the merge commit. The new page and cards disappear; the
   ledger, storage and service are unchanged.
 

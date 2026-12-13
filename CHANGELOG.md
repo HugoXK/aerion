@@ -57,6 +57,15 @@ not a promise of hosted availability.
   design tokens move to `2.0.0` with new `line-strong`, `accent-soft`, `hero-*`
   and `grid` roles. The gap, pattern and contrast rules are unchanged, and no
   route, id or form name moves.
+- **Chart table / logbook shell (PR-43).** The sidebar and the KPI-card matrix
+  are gone. A numbered masthead index (`01 桌面` … `10 设置`) sits above a paper
+  context band; every page shares a kicker, serif title, full-width plate, ruled
+  readout and ledger rows. The cover draws the world route plate from the same
+  atlas camera, the atlas stacks its layer controls above the map on phones, and
+  the annual page auto-frames the year and previews the self-contained share
+  card. Existing ids, hash routes, four-state badges, focus rules and the
+  skip/no-script fallbacks are unchanged; the visual baseline is regenerated at
+  88 snapshots.
 
 ### Annual review and sharing
 

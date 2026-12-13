@@ -95,6 +95,17 @@ function drawAtlas(rows,focusRoute=null){
  $('atlas-count').textContent=view.routes.length+' 条航线 · '+view.flights+' 段记录 · '+view.airports+' 座机场；列表与地图使用同一筛选与图层。';
  renderAtlasRows(view);renderAtlasDetail(view);saveAtlasPrefs();
 }
+function drawCoverMap(rows=filtered()){
+ const root=$('desk-map');if(!root)return;
+ const view=buildAtlas(rows,airports,{camera:{...PRESETS.world},layers:['flown','planned','historical','unknown'],selectedRoute:null});
+ root.setAttribute('viewBox',view.viewBox);root.replaceChildren();
+ root.append(svg('path',{d:worldPathData(),class:'country','fill-rule':'evenodd'}));
+ for(const group of view.pathGroups)root.append(svg('path',{d:group.d,class:'route route-'+group.layer,'data-layer':group.layer}));
+ for(const cluster of view.clusters){
+  const airport=airports.get(cluster.codes[0]),dot=svg('circle',{cx:cluster.x,cy:cluster.y,r:Math.max(2.2,cluster.radius),class:'airport'}),title=svg('title',{});
+  title.textContent=cluster.count>1?cluster.count+' 座相邻机场':cluster.codes[0]+' · '+airport[1];dot.append(title);root.append(dot);
+ }
+}
 function renderAtlasRows(view){
  const body=$('atlas-rows');body.replaceChildren();
  const start=(atlasPage-1)*atlasPageSize,routes=view.routes.slice(start,start+atlasPageSize);
@@ -230,6 +241,13 @@ function journeySummary(rows){
  const scheduled=rows.filter(x=>x.status==='scheduled').length;
  return '共 '+formatNumber(rows.length)+' 段记录 · 已飞 '+formatNumber(flown)+' · 计划 '+formatNumber(scheduled)+' · 已飞估算 '+formatNumber(totals.km)+' km';
 }
+let ledgerYearFilter='';
+function renderYearRail(records){
+ const root=$('ledger-years');if(!root)return;
+ const years=[...new Set(records.map(r=>(r.date||'').slice(0,4)).filter(Boolean))].sort().reverse();
+ const all=btn('全部',()=>{ledgerYearFilter='';pageNumber=1;render()});if(!ledgerYearFilter)all.classList.add('on');
+ root.replaceChildren(all,...years.map(year=>{const b=btn(year,()=>{ledgerYearFilter=ledgerYearFilter===year?'':year;pageNumber=1;render()});if(ledgerYearFilter===year)b.classList.add('on');return b}));
+}
 function renderJourney(records){
  const pageCount=Math.max(1,Math.ceil(records.length/pageSize));
  pageNumber=Math.min(pageNumber,pageCount);
@@ -258,8 +276,8 @@ function renderJourney(records){
  first.disabled=pageNumber<=1;next.disabled=pageNumber>=pageCount;
  $('pagination').replaceChildren(first,el('span',records.length?'第 '+formatNumber(start+1)+'–'+formatNumber(start+page.length)+' 条，共 '+formatNumber(records.length)+' 条 · 第 '+pageNumber+' / '+pageCount+' 页':'无记录'),next);
 }
-function render(){$('data-health').textContent=demoMode?'当前为示例模式':(window.aerionService?'工作区数据库 · ':'此浏览器 · ')+state.flights.length+' 条飞行 · '+state.missions.length+' 个任务 · '+(localStorage.getItem(storage+'.previous')?'已保留上一份备份':'尚无历史备份');options($('year'),[...new Set(state.flights.map(f=>f.date.slice(0,4)))].sort().reverse());options($('carrier'),[...new Set(state.flights.flatMap(airlineCodesOf))].sort());options($('type'),[...new Set(state.flights.map(f=>f.aircraftActual).filter(Boolean))].sort());const f=filtered(),s=stats(f,airports);$('metrics').replaceChildren(...Object.entries(s).map(([k,v])=>{const d=el('div',undefined,'metric');d.append(el('span',({flights:'飞行次数',airports:'到访机场',airlines:'航司',aircraft:'机型',km:'估算距离 / KM'})[k]),el('strong',v.toLocaleString()));return d}));drawAtlas(f);
- const q=$('search').value.toLowerCase();const records=f.filter(x=>Object.values(x).join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));renderJourney(records);
+function render(){$('data-health').textContent=demoMode?'当前为示例模式':(window.aerionService?'工作区数据库 · ':'此浏览器 · ')+state.flights.length+' 条飞行 · '+state.missions.length+' 个任务 · '+(localStorage.getItem(storage+'.previous')?'已保留上一份备份':'尚无历史备份');options($('year'),[...new Set(state.flights.map(f=>f.date.slice(0,4)))].sort().reverse());options($('carrier'),[...new Set(state.flights.flatMap(airlineCodesOf))].sort());options($('type'),[...new Set(state.flights.map(f=>f.aircraftActual).filter(Boolean))].sort());const f=filtered(),s=stats(f,airports);$('metrics').replaceChildren(...Object.entries(s).map(([k,v])=>{const d=el('div',undefined,'metric');d.append(el('span',({flights:'飞行次数',airports:'到访机场',airlines:'航司',aircraft:'机型',km:'估算距离 / KM'})[k]),el('strong',v.toLocaleString()));return d}));drawAtlas(f);drawCoverMap(f);
+ const q=$('search').value.toLowerCase();const records=f.filter(x=>Object.values(x).join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));renderYearRail(records);renderJourney(ledgerYearFilter?records.filter(x=>(x.date||'').startsWith(ledgerYearFilter)):records);
 
  const airlineCards=$('airlines');const airlineCounts=new Map();for(const x of f.filter(isFlown))for(const code of airlineCodesOf(x))airlineCounts.set(code,(airlineCounts.get(code)||0)+1);airlineCards.replaceChildren(...[...airlineCounts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([code,n])=>{const d=el('div',undefined,'collection');d.append(el('b',code),el('small',(carriers[code]||'未归类')+' · '+n+' 次'));return d}));if(!airlineCards.children.length)airlineCards.append(el('p','尚未收藏','muted'));
  $('aircraft').replaceChildren(...aircraftFamilies(f).map(([family,rows])=>{const group=el('section');group.append(el('h3',family));const cards=el('div',undefined,'cards');for(const x of rows){const d=el('div',undefined,'collection');d.append(el('b',x.code),el('small',x.model+' · '+x.n+' 次'));cards.append(d)}group.append(cards);return group}));const variantView=collection(state.flights);if(variantView.unknown.length){const group=el('section');group.append(el('h3','未归类机型'));const cards=el('div',undefined,'cards');for(const code of variantView.unknown){const d=el('div',undefined,'collection');d.append(el('b',code),el('small','不在当前分类版本 '+TAXONOMY_VERSION+' 中','muted'));cards.append(d)}group.append(cards);$('aircraft').append(group)}if(variantView.excluded.length){const group=el('section');group.append(el('h3','不计入完成度'));for(const x of variantView.excluded){const d=el('p',x.code+' · '+x.name+' — '+x.reason,'muted');group.append(d)}$('aircraft').append(group)}if(!$('aircraft').children.length)$('aircraft').append(el('p','尚未收藏','muted'));
@@ -284,8 +302,42 @@ function annualYear(){
  if(!available.includes(select.value))select.value=available[0];
  return select.value;
 }
+function drawAnnualMap(year){
+ const root=$('annual-map');if(!root)return;
+ const rows=state.flights.filter(f=>isFlown(f)&&(f.date||'').startsWith(year));
+ const points=rows.flatMap(f=>[airports.get(f.from),airports.get(f.to)]).filter(Boolean).map(a=>project([a[3],a[2]]));
+ let camera={...PRESETS.world};
+ if(points.length){
+  const rect=root.getBoundingClientRect(),ratio=rect.width&&rect.height?rect.width/rect.height:2;
+  const xs=points.map(p=>p.x),ys=points.map(p=>p.y),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const w=Math.max(180,(maxX-minX)*1.25,(maxY-minY)*ratio*1.3),h=w/ratio;
+  camera=normalizeCamera({x:(minX+maxX)/2-w/2,y:(minY+maxY)/2-h/2,w,h});
+ }
+ const view=buildAtlas(rows,airports,{camera,layers:['flown'],selectedRoute:null});
+ root.setAttribute('viewBox',view.viewBox);root.replaceChildren();
+ root.append(svg('path',{d:worldPathData(),class:'country','fill-rule':'evenodd'}));
+ for(const group of view.pathGroups)root.append(svg('path',{d:group.d,class:'route route-'+group.layer,'data-layer':group.layer}));
+ for(const cluster of view.clusters){
+  const airport=airports.get(cluster.codes[0]),dot=svg('circle',{cx:cluster.x,cy:cluster.y,r:Math.max(2.4,cluster.radius),class:'airport'}),title=svg('title',{});
+  title.textContent=cluster.count>1?cluster.count+' 座相邻机场':cluster.codes[0]+' · '+airport[1];dot.append(title);root.append(dot);
+ }
+}
+let annualPreviewToken=0;
+async function renderAnnualPreview(){
+ const img=$('annual-preview');if(!img)return;
+ const token=++annualPreviewToken;
+ try{
+  const {svg}=await annualSvg();
+  if(token!==annualPreviewToken)return;
+  img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+  img.hidden=false;
+ }catch{
+  if(token===annualPreviewToken)img.hidden=true;
+ }
+}
 function renderAnnual(){
  const year=annualYear(),review=annualReview(state.flights,airports,year);
+ drawAnnualMap(year);renderAnnualPreview();
  const metric=(label,value)=>{const d=el('div',undefined,'metric');d.append(el('span',label),el('strong',String(value)));return d};
  $('annual-metrics').replaceChildren(
   metric('已飞航段',formatNumber(review.flights)),
@@ -315,9 +367,9 @@ function renderAnnual(){
  }));
  $('annual-months').setAttribute('aria-label',year+' 年月度已飞航段：'+review.months.map(month=>Number(month.month)+'月 '+month.flights+' 段').join('，'));
  const list=(items,render)=>{if(!items.length){const p=el('p','尚无记录','muted');return [p]}return items.map(render)};
- $('annual-airports').replaceChildren(...list(review.topAirports.filter(item=>!review.state||review.state==='ok'),item=>card('airport',item.code,item.name+' · '+formatNumber(item.count)+' 次')));
- $('annual-airlines').replaceChildren(...list(review.topAirlines,item=>card('airline',item.code,item.name+' · '+formatNumber(item.count)+' 次')));
- $('annual-aircraft').replaceChildren(...list(review.topAircraft,item=>card('aircraft',item.code,item.name+' · '+formatNumber(item.count)+' 次')));
+ $('annual-airports').replaceChildren(...list(review.topAirports.filter(item=>!review.state||review.state==='ok'),item=>card('airport',item.code,formatNumber(item.count)+' 次 · '+item.name)));
+ $('annual-airlines').replaceChildren(...list(review.topAirlines,item=>card('airline',item.code,formatNumber(item.count)+' 次 · '+item.name)));
+ $('annual-aircraft').replaceChildren(...list(review.topAircraft,item=>card('aircraft',item.code,formatNumber(item.count)+' 次 · '+item.name)));
  $('annual-notes').textContent=review.notes.join(' ')+' 分类版本 '+review.taxonomyVersion+'。';
  const empty=review.state==='empty';
  $('annual-download-svg').disabled=empty;$('annual-download-png').disabled=empty;

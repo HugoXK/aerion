@@ -200,17 +200,18 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-40 | `feat/local-model-draft` | Optional loopback Mission DSL draft; strict URL and schema checks; deterministic fallback | Merged (#35) |
 | PR-41 | `feat/ui-redesign` | Horizon v2: tokens `2.0.0`, full interface, gallery, widget, baseline | Merged (#36) |
 | PR-42 | `feat/brand-identity` | Identity, generated brand assets, product and architecture rewrite, licence | Merged (#37) |
-| PR-43 | `feat/annual-review` | Annual review, share cards, chart-table shell and page grammar | In review |
-| PR-44 | `feat/identity-tenancy` | Accounts, sessions, workspaces, Postgres + RLS, audit, deletion | Planned |
+| PR-43 | `feat/annual-review` | Annual review, share cards, chart-table shell and page grammar | Merged (#40) |
+| PR-44 | `feat/identity-tenancy` | Local workspaces, sessions, roles, invites, audit, export-then-delete | In review |
 | PR-45 | `feat/sync` | Operation log, two-device replay, conflict UI, local-node tokens | Planned |
 | PR-46 | `feat/circle` | Passport v3, follows, shared logbooks, trip reports, moderation | Planned |
 | PR-47 | `feat/billing` | Plans, quotas, invoices, BYO model key | Planned |
 
 PR-43 was inserted as the first reviewable slice of the H2 sharing work. It
 does not claim the hosted social surface; it makes the existing local ledger
-worth sharing and keeps the four-state boundary explicit. The planned identity,
-sync, circle and billing stack therefore shifts by one number but keeps its
-scope and order.
+worth sharing and keeps the four-state boundary explicit. PR-44 is the local
+slice of the identity work: it ships workspaces, sessions, roles, invites,
+audit and deletion on one machine, and explicitly leaves OIDC, passkeys and
+Postgres + RLS to the hosted H1 gate.
 
 ### PR-42 · `feat/brand-identity`
 
@@ -250,13 +251,31 @@ the first upload passed its bytes through a UTF-8 string.
 
 ### PR-44 · `feat/identity-tenancy`
 
-- **Changes:** OIDC + magic link + passkeys, sessions, `workspaces` and roles,
-  Postgres schema with `workspace_id`, RLS policies, audit events, deletion job.
-- **Evidence:** negative cross-tenant reads, session rotation, role matrix,
-  deletion drill, migration from a local SQLite export.
-- **Review focus:** isolation is enforced twice (application and database);
-  tokens are opaque; no ledger field bypasses the workspace scope.
-- **Rollback:** feature flag to local-only; the local node is unaffected.
+- **Changes:** `server/tenancy.py` (control database, opaque session and invite
+  tokens, role matrix, members, workspaces, bounded audit, export-then-delete),
+  `server/service.py` request-scoped session resolution and role enforcement,
+  `src/workspace-api.mjs`, `src/session-gate.mjs`, the gate and workspace panel
+  in `src/index.html` / `src/style.css`, `scripts/tenancy-smoke.mjs`, the CI
+  step, and the identity, threat, workspace, deploy, audit and roadmap docs.
+- **Deliberately deferred:** OIDC, magic links, passkeys, Postgres + RLS and
+  hosted deployment. They remain the H1 gate in `docs/ROADMAP.md`; nothing in
+  this PR claims them.
+- **Evidence:** `npm run test:service` (153, including 12 identity tests),
+  `npm run test:tenancy` (real HTTP + two browser contexts: claim, HttpOnly
+  cookie, per-workspace revision isolation, viewer 403, one-time invite,
+  last-owner guard, audit without tokens, export-then-delete, owner re-entry,
+  cross-site refusal), `npm test`, `npm run test:a11y`, `npm run test:visual`,
+  `npm run test:browser`, `npm run test:workspace`, `npm run test:perf`, and
+  gate/panel screenshots at 1440 and 390 px in light and dark.
+- **Review focus:** a session resolves to exactly one workspace and each
+  workspace is a separate database file; roles are enforced on the server, not
+  only hidden in the UI; browsers never receive the token; the last owner and
+  the last workspace are protected; the audit never contains a token; deletion
+  exports before it destroys anything; the default single-user service is
+  unchanged when the flag is absent.
+- **Rollback:** run without `--tenancy`. Existing single-user databases are
+  adopted in place, so the flag can be removed without migrating data back; the
+  control database and extra workspace files are simply left unused.
 
 ### PR-45 · `feat/sync`
 

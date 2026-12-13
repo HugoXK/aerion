@@ -114,9 +114,10 @@ complete product; the cloud sells convenience, sync and social reach.
 
 ## 7. Multi-tenant model
 
-The current service is deliberately single-user: it binds to loopback, stores one
-SQLite file and has no accounts. The hosted product changes the deployment, not
-the domain:
+The current service is local: by default it is single-user and stores one SQLite
+file; with `--tenancy` it stores one workspace file per workspace plus an
+identity control database on the same machine. It has no hosted accounts. The
+cloud changes the deployment, not the domain:
 
 - **Workspace is the tenant.** A personal workspace by default; a crew workspace
   is shared. Every row carries `workspace_id`; Postgres row-level security is the

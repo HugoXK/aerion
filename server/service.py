@@ -41,6 +41,7 @@ from mission import (
     plan_mission,
     validate_mission,
 )
+from tenancy import Registry, TenancyError, SESSION_TTL, require as require_role
 from research_runtime import (
     ApprovalRequired,
     Deadline,
@@ -2911,8 +2912,10 @@ class Workspace:
             "cabin":targets.get("cabin"),
         },airports=AIRPORTS)
 
-def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
+def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False):
     log=log or emit
+    if tenancy and database==":memory:":
+        raise SystemExit("Local tenancy needs a database file, not :memory:")
     readiness=Readiness()
     workspace=Workspace(database,readiness=readiness,migrate=False)
     local_model=LocalModel.from_env()
@@ -2921,22 +2924,216 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
     trusted_hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     trusted_hosts.update(allowed_hosts or ())
     origins={"http://127.0.0.1:"+str(port),"http://localhost:"+str(port)}
+    registry=None
+    if tenancy:
+        database_path=Path(database)
+        registry=Registry(
+            database_path.with_name(database_path.name+".control.db"),
+            workspace_dir=database_path.parent/"workspaces",
+            exports_dir=database_path.parent/"exports",
+            factory=lambda path: Workspace(path,migrate=True),
+        )
+        adopted=registry.adopt(database,"私人航空档案")
+        registry.attach(adopted["id"],workspace)
+    def export_workspace(workspace_id):
+        instance=registry.open(workspace_id)
+        archive=instance.backup()
+        stamp=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        target=Path(registry.exports_dir)/("workspace-"+workspace_id+"-"+stamp+".private.json")
+        with open(target,"x",encoding="utf-8") as out:json.dump(archive,out,ensure_ascii=False)
+        os.chmod(target,0o600)
+        return target
     stop=threading.Event()
     failure={"exit":1}
     def worker():
+        targets=[workspace] if registry is None else []
+        refreshed=0.0
         while not stop.wait(.5):
-            workspace.tick()
+            if registry is not None and time.monotonic()-refreshed>=5:
+                refreshed=time.monotonic()
+                targets=[]
+                for row in registry.active_workspaces():
+                    try:
+                        targets.append(registry.open(row["id"]))
+                    except Exception:
+                        log("worker.error", code="workspace_open_failed")
+            for target in targets:
+                try:
+                    target.tick()
+                except Exception:
+                    log("worker.error", code="tick_failed")
     class Handler(BaseHTTPRequestHandler):
         def log_message(self,fmt,*args): pass
-        def send(self,status,data,content_type="application/json"):
+        def send(self,status,data,content_type="application/json",headers=None):
             payload=json.dumps(data,ensure_ascii=False).encode() if content_type=="application/json" and not isinstance(data,bytes) else data
             self.send_response(status)
-            for key,value in {"Content-Type":content_type,"Content-Length":str(len(payload)),"Cache-Control":"no-store",
-                              "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
-                              "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}.items():
+            extra={"Content-Type":content_type,"Content-Length":str(len(payload)),"Cache-Control":"no-store",
+                   "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
+                   "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
+            extra.update(headers or {})
+            for key,value in extra.items():
                 self.send_header(key,value)
             self.end_headers()
             self.wfile.write(payload)
+        def cookie(self,value,max_age):
+            return "aerion_session=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d" % (value,max_age)
+        def session_token(self):
+            header=self.headers.get("Authorization","")
+            if header.startswith("Bearer "):return header[7:]
+            for part in self.headers.get("Cookie","").split(";"):
+                key,_,value=part.strip().partition("=")
+                if key=="aerion_session" and value:return value
+            return None
+        def expose_token(self):
+            # Browsers always send Fetch Metadata; CLI, tests and scripts do not.
+            # A browser therefore only ever receives the HttpOnly cookie, never the token.
+            return self.headers.get("Sec-Fetch-Site") is None and self.headers.get("Origin") is None
+        def read_body(self):
+            if self.command!="POST":return {}
+            if self.headers.get("Origin") not in [None,*origins]:raise DomainError("Invalid origin",403)
+            try:
+                n=int(self.headers.get("Content-Length","0"))
+                if not 0<n<=5*1024*1024:raise DomainError("Request exceeds 5 MB",413)
+                body=json.loads(self.rfile.read(n))
+                if not isinstance(body,dict):raise ValueError()
+            except (ValueError,TypeError):raise DomainError("Invalid JSON")
+            return body
+        def session_payload(self,principal):
+            payload={"mode":"workspace","workspace":principal["workspace"],"member":principal["member"],
+                     "role":principal["role"],"session":principal["session"],
+                     "workspaces":registry.workspaces_for(principal),
+                     "localModel":local_model.status()}
+            if self.expose_token():payload["token"]=principal["token"]
+            return payload
+        def identity_route(self,path,query):
+            """Serve identity, workspace and member routes. Returns True when handled."""
+            if path=="/api/session" and self.command=="GET":
+                if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
+                try:
+                    principal=registry.authenticate(self.session_token())
+                except TenancyError:
+                    return self.send(401,{"error":"Authentication required","code":"auth_required",
+                                          "claim":not registry.has_owner()})
+                return self.send(200,self.session_payload(principal))
+            if path=="/api/session/claim":
+                if self.command!="POST":raise DomainError("Not found",404)
+                if self.headers.get("X-Forwarded-For"):raise DomainError("Forbidden",403)
+                if self.client_address[0] not in ("127.0.0.1","::1","::ffff:127.0.0.1"):
+                    raise DomainError("The first owner can only be claimed on loopback",403)
+                body=self.read_body()
+                principal=registry.claim(body.get("name"),body.get("email"),body.get("workspaceName"))
+                payload=dict(self.session_payload(principal),claimed=True)
+                return self.send(200,payload,headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
+            if path=="/api/session/reenter":
+                if self.command!="POST":raise DomainError("Not found",404)
+                if self.headers.get("X-Forwarded-For"):raise DomainError("Forbidden",403)
+                if self.client_address[0] not in ("127.0.0.1","::1","::ffff:127.0.0.1"):
+                    raise DomainError("Owner re-entry is only available on loopback",403)
+                body=self.read_body()
+                principal=registry.reenter(body.get("email"),body.get("workspaceId") or None)
+                payload=dict(self.session_payload(principal),reentered=True)
+                return self.send(200,payload,headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
+            if path=="/api/session/accept":
+                if self.command!="POST":raise DomainError("Not found",404)
+                body=self.read_body()
+                principal=registry.accept(body.get("token"))
+                payload=dict(self.session_payload(principal),accepted=True)
+                return self.send(200,payload,headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
+            if path=="/api/session/rotate":
+                if self.command!="POST":raise DomainError("Not found",404)
+                registry.authenticate(self.session_token())
+                principal=registry.rotate(self.session_token())
+                return self.send(200,self.session_payload(principal),
+                                 headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
+            if path=="/api/session/switch":
+                if self.command!="POST":raise DomainError("Not found",404)
+                body=self.read_body()
+                registry.authenticate(self.session_token())
+                principal=registry.switch(self.session_token(),body.get("workspaceId"))
+                return self.send(200,self.session_payload(principal),
+                                 headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
+            if path=="/api/session/logout":
+                if self.command!="POST":raise DomainError("Not found",404)
+                self.read_body()
+                registry.logout(self.session_token())
+                return self.send(200,{"loggedOut":True},
+                                 headers={"Set-Cookie":self.cookie("",0)})
+            if path=="/api/session/leave":
+                if self.command!="POST":raise DomainError("Not found",404)
+                body=self.read_body()
+                principal=registry.authenticate(self.session_token())
+                registry.leave(principal,principal["workspace"]["id"])
+                return self.send(200,{"left":True},
+                                 headers={"Set-Cookie":self.cookie("",0)})
+            if path=="/api/audit" and self.command=="GET":
+                principal=registry.authenticate(self.session_token())
+                require_role(principal,"viewer")
+                limit=query.get("limit",["50"])[0]
+                return self.send(200,{"events":registry.audit(principal["workspace"]["id"],limit)})
+            if path=="/api/workspaces":
+                principal=registry.authenticate(self.session_token())
+                if self.command=="GET":
+                    return self.send(200,{"current":principal["workspace"],
+                                          "workspaces":registry.workspaces_for(principal)})
+                require_role(principal,"owner")
+                body=self.read_body()
+                created=registry.create_workspace(principal,body.get("name"))
+                return self.send(200,{"workspace":created["workspace"],
+                                      "role":"owner","created":True})
+            if path=="/api/workspaces/import":
+                if self.command!="POST":raise DomainError("Not found",404)
+                principal=registry.authenticate(self.session_token())
+                require_role(principal,"owner")
+                body=self.read_body()
+                created=registry.create_workspace(principal,body.get("name"))
+                ident=created["workspace"]["id"]
+                try:
+                    registry.open(ident).restore_backup(body.get("archive"),0)
+                except DomainError:
+                    registry.discard(ident,"import_rejected")
+                    raise
+                except (AttributeError,ValueError,TypeError,KeyError):
+                    registry.discard(ident,"import_rejected")
+                    raise DomainError("Invalid workspace archive")
+                except Exception:
+                    registry.discard(ident,"import_failed")
+                    raise
+                registry.note(ident,created["memberId"],"workspace.imported",{"name":created["workspace"]["name"]})
+                return self.send(200,{"workspace":registry.describe(ident),"imported":True})
+            if path.startswith("/api/workspaces/"):
+                parts=[part for part in path.strip("/").split("/") if part]
+                if len(parts)<3:raise DomainError("Not found",404)
+                ident=parts[2]
+                if ident=="import":raise DomainError("Not found",404)
+                try:registry.describe(ident)
+                except TenancyError:raise DomainError("Workspace not found",404)
+                principal=registry.authenticate(self.session_token())
+                same=principal["workspace"]["id"]==ident
+                if len(parts)==4 and parts[3]=="delete" and self.command=="POST":
+                    body=self.read_body()
+                    result=registry.delete_workspace(principal,ident,body.get("confirm"),export_workspace)
+                    return self.send(200,{"deleted":ident,"export":Path(result["export"]).name})
+                if not same:raise DomainError("Switch to that workspace first",403)
+                require_role(principal,"viewer")
+                if len(parts)==4 and parts[3]=="members" and self.command=="GET":
+                    body={"workspace":principal["workspace"],"members":registry.members(ident)}
+                    if principal["role"]=="owner":body["invites"]=registry.pending_invites(ident)
+                    return self.send(200,body)
+                if len(parts)==5 and parts[3]=="members" and self.command=="POST":
+                    body=self.read_body()
+                    action=body.get("action")
+                    if action=="role":result=registry.change_role(principal,ident,parts[4],body.get("role"))
+                    elif action=="remove":result=registry.remove_member(principal,ident,parts[4])
+                    else:raise DomainError("action must be role or remove")
+                    return self.send(200,{"member":result})
+                if len(parts)==4 and parts[3]=="invites" and self.command=="POST":
+                    body=self.read_body()
+                    invite=registry.invite(principal,ident,body.get("email"),body.get("name"),
+                                           body.get("role") or "viewer")
+                    return self.send(200,dict(invite,
+                        link="/#/join/"+invite["token"]))
+                raise DomainError("Not found",404)
+            return False
         def route(self):
             if self.headers.get("Host") not in trusted_hosts:
                 raise DomainError("Invalid host",403)
@@ -2953,37 +3150,37 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                 return self.send(503,body)
             if path.startswith("/api/") and not limiter.allow(self.client_address[0]):
                 raise DomainError("Too many requests",429)
+            if registry is not None:
+                if self.identity_route(path,query) is not False:
+                    return None
             if path=="/api/session" and self.command=="GET":
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
                 return self.send(200,{"token":token,"mode":"local-single-user",
                                       "localModel":local_model.status()})
             if path.startswith("/api/"):
-                if not secrets.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
-                    raise DomainError("Unauthorized",401)
-                if self.command!="GET" and self.headers.get("Origin") not in [None,*origins]:
-                    raise DomainError("Invalid origin",403)
-                body={}
-                if self.command=="POST":
-                    try:
-                        n=int(self.headers.get("Content-Length","0"))
-                        if not 0<n<=5*1024*1024:raise DomainError("Request exceeds 5 MB",413)
-                        body=json.loads(self.rfile.read(n))
-                        if not isinstance(body,dict):raise ValueError()
-                    except (ValueError,TypeError):raise DomainError("Invalid JSON")
+                if registry is None:
+                    if not secrets.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
+                        raise DomainError("Unauthorized",401)
+                    active=workspace
+                else:
+                    principal=registry.authenticate(self.session_token())
+                    require_role(principal,"viewer" if self.command=="GET" else "editor")
+                    active=registry.open(principal["workspace"]["id"])
+                body=self.read_body()
                 if path=="/api/state":
-                    return self.send(200,workspace.state() if self.command=="GET" else workspace.save(body.get("state"),body.get("revision")))
+                    return self.send(200,active.state() if self.command=="GET" else active.save(body.get("state"),body.get("revision")))
                 if path=="/api/restore" and self.command=="POST":
-                    return self.send(200,workspace.restore_backup(body.get("archive",{}),body.get("revision")))
+                    return self.send(200,active.restore_backup(body.get("archive",{}),body.get("revision")))
                 if path=="/api/previous" and self.command=="GET":
-                    with workspace.lock:
-                        row=workspace.db.execute("SELECT body FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
+                    with active.lock:
+                        row=active.db.execute("SELECT body FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
                         if row is None:raise DomainError("No previous snapshot",404)
                         return self.send(200,{"state":json.loads(row[0])})
-                if path=="/api/backup" and self.command=="GET":return self.send(200,workspace.backup())
+                if path=="/api/backup" and self.command=="GET":return self.send(200,active.backup())
                 if path=="/api/coverage" and self.command=="GET":return self.send(200,build_coverage())
-                if path=="/api/profile" and self.command=="GET":return self.send(200,workspace.profile_state())
-                if path=="/api/profile/snapshot" and self.command=="GET":return self.send(200,workspace.profile_snapshot())
-                if path=="/api/profile/publish" and self.command=="POST":return self.send(200,workspace.publish_profile(body.get("snapshot")))
+                if path=="/api/profile" and self.command=="GET":return self.send(200,active.profile_state())
+                if path=="/api/profile/snapshot" and self.command=="GET":return self.send(200,active.profile_snapshot())
+                if path=="/api/profile/publish" and self.command=="POST":return self.send(200,active.publish_profile(body.get("snapshot")))
                 if path=="/api/observations/months" and self.command=="GET":
                     if not observations_available():raise DomainError("Observation pack not built",404)
                     return self.send(200,build_observations_months())
@@ -3049,21 +3246,32 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
                     return self.send(200,build_temporal_verdicts(
                         month=pick("month"), as_of=pick("as_of")))
                 if path=="/api/research":
-                    return self.send(200,workspace.list_research() if self.command=="GET" else workspace.enqueue(body))
+                    return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
                 if path=="/api/research/draft":
                     if self.command!="POST":raise DomainError("Not found",404)
-                    return self.send(200,workspace.draft(body,local_model))
+                    return self.send(200,active.draft(body,local_model))
                 if path.startswith("/api/research/"):
                     parts=path.strip("/").split("/")
                     rid=parts[2]
                     if len(parts)==4 and parts[3]=="events":
                         if self.command!="GET":raise DomainError("Not found",404)
                         limit=query.get("limit",["50"])[0]
-                        return self.send(200,{"researchId":rid,"events":workspace.events(rid,limit)})
+                        return self.send(200,{"researchId":rid,"events":active.events(rid,limit)})
                     if len(parts)!=3:raise DomainError("Not found",404)
-                    return self.send(200,workspace.get(rid) if self.command=="GET" else workspace.action(rid,body))
+                    return self.send(200,active.get(rid) if self.command=="GET" else active.action(rid,body))
                 raise DomainError("Not found",404)
-            if path=="/profile.json" and self.command=="GET":return self.send(200,workspace.profile_snapshot())
+            if path=="/profile.json" and self.command=="GET":
+                if registry is None:
+                    return self.send(200,workspace.profile_snapshot())
+                rows=registry.active_workspaces()
+                ident=query.get("workspace",[""])[0]
+                if ident:
+                    if ident not in {row["id"] for row in rows}:raise DomainError("Workspace not found",404)
+                elif len(rows)==1:
+                    ident=rows[0]["id"]
+                else:
+                    raise DomainError("Specify ?workspace=<id> for this multi-workspace node",404)
+                return self.send(200,registry.open(ident).profile_snapshot())
             if self.command!="GET":raise DomainError("Not found",404)
             file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
             if path=="/":file=ROOT/"dist/index.html"
@@ -3072,6 +3280,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
             self.send(200,file.read_bytes(),mime.get(file.suffix,"application/octet-stream"))
         def do_GET(self):
             try:self.route()
+            except TenancyError as e:
+                log("request.error", status=e.status, method=self.command)
+                body={"error":str(e),**e.details}
+                if e.status==401:body["code"]="auth_required"
+                self.send(e.status,body)
             except DomainError as e:
                 log("request.error", status=e.status, method=self.command)
                 self.send(e.status,{"error":str(e)})
@@ -3105,7 +3318,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None):
         server.server_close()
         migration_thread.join(timeout=5)
         for thread in threads: thread.join(timeout=5)
-        workspace.close()
+        if registry is not None:registry.close_all()
+        try:workspace.close()
+        except Exception:pass
         log("boot.stopped", status=failure["exit"])
     return failure["exit"]
 
@@ -3116,6 +3331,9 @@ if __name__=="__main__":
     parser.add_argument("--host",default="127.0.0.1")
     parser.add_argument("--allow-host",action="append",default=[],
                         help="extra Host header value accepted by the local API")
+    parser.add_argument("--tenancy",action="store_true",
+                        help="enable local identity, workspace sessions and roles")
     args=parser.parse_args()
     import sys
-    sys.exit(serve(args.db,args.port,args.host,args.allow_host))
+    enabled=args.tenancy or os.environ.get("AERION_TENANCY","").lower() in ("1","true","on")
+    sys.exit(serve(args.db,args.port,args.host,args.allow_host,tenancy=enabled))

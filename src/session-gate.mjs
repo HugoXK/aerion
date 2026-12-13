@@ -1,0 +1,167 @@
+import { accept, claim, reenter } from './workspace-api.mjs';
+
+const $ = id => document.getElementById(id);
+let canClaim = true;
+
+function status(message) {
+  const node = $('gate-status');
+  if (node) node.textContent = message;
+}
+
+function joinToken() {
+  const match = /^#\/join\/(.+)$/.exec(location.hash);
+  return match ? decodeURIComponent(match[1]) : '';
+}
+
+function fillWorkspaces(choices) {
+  const label = $('reenter-workspace-label');
+  const select = $('reenter-workspace');
+  if (!label || !select) return;
+  select.replaceChildren(...choices.map(choice => {
+    const option = document.createElement('option');
+    option.value = choice.id;
+    option.textContent = choice.name;
+    return option;
+  }));
+  label.hidden = false;
+}
+
+function showAccept({ focus = true } = {}) {
+  const claimForm = $('claim-form');
+  const acceptForm = $('accept-form');
+  const reenterForm = $('reenter-form');
+  const divider = $('gate-divider');
+  if (claimForm) claimForm.hidden = true;
+  if (acceptForm) acceptForm.hidden = false;
+  if (reenterForm) reenterForm.hidden = canClaim;
+  if (divider) divider.hidden = canClaim;
+  const back = acceptForm?.querySelector('[name=back]');
+  if (back) back.hidden = !canClaim;
+  if (focus) $('accept-form')?.elements.token.focus();
+}
+
+function showClaim() {
+  const claimForm = $('claim-form');
+  const acceptForm = $('accept-form');
+  const reenterForm = $('reenter-form');
+  const divider = $('gate-divider');
+  if (claimForm) claimForm.hidden = false;
+  if (acceptForm) acceptForm.hidden = true;
+  if (reenterForm) reenterForm.hidden = true;
+  if (divider) divider.hidden = true;
+}
+
+function claimMessage(message) {
+  if (/already has an owner/i.test(message)) return '本机已有所有者。请改用邀请令牌加入，或用所有者邮箱重新进入。';
+  if (/loopback/i.test(message)) return '首次所有者只能在本机回环地址创建；容器内请先以单用户模式使用。';
+  if (/valid email/i.test(message)) return '请填写有效的邮箱地址。';
+  if (/required|at most|control/i.test(message)) return '请检查姓名与工作区名称：不能为空，也不能包含控制字符。';
+  return message;
+}
+
+function inviteMessage(message) {
+  if (/expired|invalid|revoked/i.test(message)) return '邀请令牌无效或已过期。请让所有者重新生成。';
+  return message;
+}
+
+function reenterMessage(message) {
+  if (/owner membership/i.test(message)) return '该邮箱不是本机所有者。请改用邀请令牌，或确认邮箱后重试。';
+  if (/loopback/i.test(message)) return '本机所有者重新进入只在回环地址可用。';
+  if (/valid email/i.test(message)) return '请填写有效的邮箱地址。';
+  return message;
+}
+
+export function showSessionGate({ claimable = true, reason = '' } = {}) {
+  document.documentElement.dataset.auth = 'required';
+  canClaim = Boolean(claimable);
+  const gate = $('session-gate');
+  if (gate) gate.hidden = false;
+  if (canClaim) showClaim();
+  else {
+    showAccept({ focus: false });
+    status('本机已有所有者。用邀请令牌加入，或用所有者邮箱重新进入。');
+  }
+  const token = joinToken();
+  if (token) {
+    const input = $('accept-form')?.elements.token;
+    if (input) input.value = token;
+    showAccept();
+    status('已从邀请链接读取令牌。确认后会以受邀角色写入本地会话。');
+  } else if (reason) {
+    status(reason);
+  }
+}
+
+export function initSessionGate() {
+  const claimForm = $('claim-form');
+  const acceptForm = $('accept-form');
+  const reenterForm = $('reenter-form');
+  if (!claimForm || !acceptForm || !reenterForm) return;
+  claimForm.elements.useInvite?.addEventListener('click', () => {
+    showAccept();
+    status('粘贴所有者发给你的邀请令牌。令牌只在一台本机有效，且只能使用一次。');
+  });
+  claimForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = claimForm.querySelector('button[type=submit]');
+    button.disabled = true;
+    status('正在创建本机所有者…');
+    try {
+      await claim(Object.fromEntries(new FormData(claimForm)));
+      location.hash = '#/overview';
+      location.reload();
+    } catch (error) {
+      status(claimMessage(error.message));
+      if (/already has an owner/i.test(error.message)) {
+        canClaim = false;
+        showAccept({ focus: false });
+      }
+    } finally {
+      button.disabled = false;
+    }
+  });
+  acceptForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = acceptForm.querySelector('button[type=submit]');
+    button.disabled = true;
+    status('正在接受邀请…');
+    try {
+      await accept(new FormData(acceptForm).get('token'));
+      location.hash = '#/overview';
+      location.reload();
+    } catch (error) {
+      status(inviteMessage(error.message));
+    } finally {
+      button.disabled = false;
+    }
+  });
+  acceptForm.elements.back?.addEventListener('click', () => {
+    if (!canClaim) return;
+    showClaim();
+    status('');
+  });
+  reenterForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = reenterForm.querySelector('button[type=submit]');
+    button.disabled = true;
+    status('正在用本机所有者邮箱建立会话…');
+    try {
+      const data = Object.fromEntries(new FormData(reenterForm));
+      await reenter(data.email, data.workspaceId);
+      location.hash = '#/overview';
+      location.reload();
+    } catch (error) {
+      if (error.details?.choices?.length) {
+        fillWorkspaces(error.details.choices);
+        status('该邮箱属于多个工作区。选择要打开的工作区后重试。');
+      } else {
+        status(reenterMessage(error.message));
+      }
+    } finally {
+      button.disabled = false;
+    }
+  });
+  if (joinToken()) showSessionGate({ claimable: false });
+}
+
+initSessionGate();

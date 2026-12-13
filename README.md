@@ -101,6 +101,17 @@ npm run workspace
 Open **http://127.0.0.1:4174**. The service binds to loopback and keeps the
 workspace in `.aerion/workspace.db`.
 
+To share one machine between several people, start with identity enabled:
+
+```sh
+python3 server/service.py --tenancy   # or: AERION_TENANCY=1 npm run workspace
+```
+
+The first owner is claimed on loopback; workspaces, roles, one-time invites,
+audit and export-then-delete are documented in
+[`docs/WORKSPACE.md`](docs/WORKSPACE.md). This is a local workflow boundary, not
+an authentication system, and the default single-user service is unchanged.
+
 A static, archive-only preview is available separately:
 
 ```sh
@@ -155,11 +166,12 @@ CI runs on Ubuntu 24.04 with Node 22 and Python 3.11.
 npm run tokens:check       # generated tokens match design/tokens.json
 npm run brand:check        # brand assets match the generator and tokens
 npm test                   # domain, storage, worker, design contracts
-npm run test:service       # SQLite, runtime, backup and restore
-npm run test:a11y          # 9 pages × 4 viewports × 2 themes
-npm run test:visual        # 56 page snapshots + mutation self-test
+npm run test:service       # SQLite, runtime, backup, restore and identity
+npm run test:a11y          # 11 pages × 4 viewports × 2 themes
+npm run test:visual        # 88 page snapshots + mutation self-test
 npm run test:browser       # CRUD, persistence, discovery, mobile
 npm run test:workspace     # runtime, evidence, coverage, auth, mobile
+npm run test:tenancy       # claim, roles, invites, isolation, export-then-delete
 npm run test:perf          # bundle, DOM and first-paint budgets
 npm run build
 ```

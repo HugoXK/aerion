@@ -1,0 +1,687 @@
+"""Aerion local identity, workspace registry and session store.
+
+The local node keeps one SQLite database per workspace and a small control
+database for workspaces, members, sessions, invites and identity audit events.
+A workspace session is therefore bound to exactly one database file: a token
+issued for one logbook can never resolve another one, which makes the negative
+cross-tenant case a property of the resolver rather than a query filter.
+
+This module is a workflow boundary, not a defence against the operating-system
+account that owns the files. Hosted isolation (Postgres row-level security,
+OIDC, passkeys) stays planned; see docs/ARCHITECTURE.md and docs/THREAT_MODEL.md.
+"""
+import datetime as dt
+import hashlib
+import json
+import re
+import secrets
+import sqlite3
+import threading
+import time
+import uuid
+from pathlib import Path
+
+ROLES = ("owner", "editor", "viewer")
+RANK = {"viewer": 1, "editor": 2, "owner": 3}
+SESSION_TTL = 7 * 24 * 60 * 60
+INVITE_TTL = 24 * 60 * 60
+NAME_MAX = 80
+EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,24}$")
+CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
+WORKSPACE_ID = re.compile(r"^ws_[a-f0-9]{32}$")
+MEMBER_ID = re.compile(r"^mem_[a-f0-9]{32}$")
+
+
+class TenancyError(Exception):
+    def __init__(self, message, status=400, details=None):
+        super().__init__(message)
+        self.status = status
+        self.details = details or {}
+
+
+def _digest(secret):
+    return hashlib.sha256(secret.encode("utf-8")).hexdigest()
+
+
+def _stamp(epoch=None):
+    return dt.datetime.fromtimestamp(float(epoch if epoch is not None else time.time()),
+                                     dt.timezone.utc).isoformat()
+
+
+def _iso(epoch):
+    return None if epoch is None else _stamp(epoch)
+
+
+def mint(prefix, ident):
+    """Return a one-time token and the digest stored at rest.
+
+    The dot separates the opaque identifier from the secret: both halves may
+    contain URL-safe base64 dashes and underscores, so only a character outside
+    that alphabet is an unambiguous delimiter.
+    """
+    secret = secrets.token_urlsafe(32)
+    return "aer1%s_%s.%s" % (prefix, ident, secret), _digest(secret)
+
+
+def split_token(token, prefix):
+    if not isinstance(token, str):
+        return None
+    head = "aer1%s_" % prefix
+    if not token.startswith(head):
+        return None
+    rest = token[len(head):]
+    if "." not in rest:
+        return None
+    ident, secret = rest.rsplit(".", 1)
+    if not ident or not secret or len(secret) > 128:
+        return None
+    return ident, secret
+
+
+def clean_text(value, label, maximum=NAME_MAX, required=True):
+    if value is None:
+        value = ""
+    if not isinstance(value, str):
+        raise TenancyError("%s must be text" % label)
+    value = value.strip()
+    if required and not value:
+        raise TenancyError("%s is required" % label)
+    if len(value) > maximum:
+        raise TenancyError("%s must be at most %d characters" % (label, maximum))
+    if CONTROL_CHARS.search(value):
+        raise TenancyError("%s contains control characters" % label)
+    return value
+
+
+def clean_email(value):
+    value = clean_text(value, "Email", 255).casefold()
+    if not EMAIL.match(value):
+        raise TenancyError("Provide a valid email address")
+    return value
+
+
+def clean_role(value):
+    if value not in ROLES:
+        raise TenancyError("Role must be owner, editor or viewer")
+    return value
+
+
+def require(principal, minimum):
+    """Enforce the role matrix at one place; callers map the error to 403."""
+    role = (principal or {}).get("role")
+    if role not in RANK:
+        raise TenancyError("Authentication required", 401)
+    if RANK[role] < RANK[minimum]:
+        raise TenancyError("Your role (%s) cannot perform this action" % role, 403)
+    return principal
+
+
+class Registry:
+    """Control database plus a lazily opened workspace database per id."""
+
+    def __init__(self, control_path, workspace_dir=None, exports_dir=None,
+                 factory=None, clock=None):
+        self.control_path = str(control_path)
+        self.clock = clock or time.time
+        self.factory = factory
+        self.lock = threading.RLock()
+        self.instances = {}
+        self.cache = {}
+        parent = Path(self.control_path).parent
+        parent.mkdir(parents=True, exist_ok=True)
+        self.workspace_dir = Path(workspace_dir) if workspace_dir else parent / "workspaces"
+        self.exports_dir = Path(exports_dir) if exports_dir else parent / "exports"
+        self.workspace_dir.mkdir(parents=True, exist_ok=True)
+        self.exports_dir.mkdir(parents=True, exist_ok=True)
+        self.db = sqlite3.connect(self.control_path, check_same_thread=False, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.db.executescript("""
+        PRAGMA journal_mode=WAL;
+        PRAGMA foreign_keys=ON;
+        CREATE TABLE IF NOT EXISTS workspaces(
+          id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'personal',
+          path TEXT NOT NULL UNIQUE, created TEXT NOT NULL,
+          deleted_at TEXT, deleted_reason TEXT, export_path TEXT);
+        CREATE TABLE IF NOT EXISTS members(
+          id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, email TEXT NOT NULL,
+          name TEXT NOT NULL, role TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'active',
+          created TEXT NOT NULL, last_seen TEXT NOT NULL,
+          UNIQUE(workspace_id,email));
+        CREATE INDEX IF NOT EXISTS members_workspace ON members(workspace_id,status);
+        CREATE TABLE IF NOT EXISTS sessions(
+          id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, member_id TEXT NOT NULL,
+          secret_hash TEXT NOT NULL, created TEXT NOT NULL, expires REAL NOT NULL,
+          last_used REAL NOT NULL, revoked TEXT, rotated_from TEXT);
+        CREATE INDEX IF NOT EXISTS sessions_member ON sessions(member_id);
+        CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
+        CREATE TABLE IF NOT EXISTS invites(
+          id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, email TEXT NOT NULL,
+          name TEXT NOT NULL, role TEXT NOT NULL, secret_hash TEXT NOT NULL,
+          created TEXT NOT NULL, expires REAL NOT NULL, used TEXT, created_by TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS invites_workspace ON invites(workspace_id,expires);
+        CREATE TABLE IF NOT EXISTS audit(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT, member_id TEXT,
+          action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', created TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS audit_workspace ON audit(workspace_id,id);
+        """)
+        try:
+            Path(self.control_path).chmod(0o600)
+        except OSError:
+            pass
+
+    # ---------------------------------------------------------------- helpers
+    def _now(self):
+        return float(self.clock())
+
+    def _tx(self):
+        return _Transaction(self.db, self.lock)
+
+    @staticmethod
+    def _row(row):
+        return dict(row) if row is not None else None
+
+    def _audit(self, workspace_id, member_id, action, detail=None):
+        self.db.execute("INSERT INTO audit(workspace_id,member_id,action,detail,created) VALUES(?,?,?,?,?)",
+                        (workspace_id, member_id, action,
+                         json.dumps(detail or {}, ensure_ascii=False, sort_keys=True), _stamp(self._now())))
+
+    def _workspace(self, workspace_id):
+        row = self.db.execute("SELECT * FROM workspaces WHERE id=? AND deleted_at IS NULL",
+                              (workspace_id,)).fetchone()
+        if row is None:
+            raise TenancyError("Workspace not found", 404)
+        return dict(row)
+
+    def _member(self, workspace_id, member_id):
+        row = self.db.execute("SELECT * FROM members WHERE id=? AND workspace_id=? AND status='active'",
+                              (member_id, workspace_id)).fetchone()
+        if row is None:
+            raise TenancyError("Member not found", 404)
+        return dict(row)
+
+    def _owner_count(self, workspace_id=None):
+        sql = ("SELECT COUNT(*) FROM members m JOIN workspaces w ON w.id=m.workspace_id "
+               "WHERE m.role='owner' AND m.status='active' AND w.deleted_at IS NULL")
+        args = ()
+        if workspace_id:
+            sql += " AND m.workspace_id=?"
+            args = (workspace_id,)
+        return int(self.db.execute(sql, args).fetchone()[0])
+
+    def _active_workspace_count(self):
+        return int(self.db.execute("SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL").fetchone()[0])
+
+    def has_owner(self):
+        return self._owner_count() > 0
+
+    def active_workspaces(self):
+        rows = self.db.execute("SELECT id,name,kind,path,created FROM workspaces "
+                               "WHERE deleted_at IS NULL ORDER BY created,id").fetchall()
+        return [dict(row) for row in rows]
+
+    # ------------------------------------------------------------- bootstrap
+    def adopt(self, path, name="私人航空档案", kind="personal"):
+        """Adopt the legacy single-user database as the first workspace."""
+        path = str(Path(path))
+        with self.lock:
+            row = self.db.execute("SELECT * FROM workspaces WHERE path=?", (path,)).fetchone()
+            if row is not None:
+                return self.describe(row["id"])
+            ident = "ws_" + uuid.uuid4().hex
+            stamp = _stamp(self._now())
+            with self._tx():
+                self.db.execute("INSERT INTO workspaces(id,name,kind,path,created) VALUES(?,?,?,?,?)",
+                                (ident, name, kind, path, stamp))
+                self._audit(ident, None, "workspace.adopted", {"name": name})
+            return self._workspace(ident)
+
+    def default_workspace(self):
+        row = self.db.execute("SELECT * FROM workspaces WHERE deleted_at IS NULL ORDER BY created,id LIMIT 1").fetchone()
+        if row is None:
+            raise TenancyError("This node has no workspace", 409)
+        return dict(row)
+
+    def claim(self, name, email, workspace_name=None):
+        """Create the first owner. Only valid while the node has no owner."""
+        name = clean_text(name, "Name", 60)
+        email = clean_email(email)
+        if workspace_name is not None:
+            workspace_name = clean_text(workspace_name, "Workspace name")
+        with self.lock:
+            with self._tx():
+                claimed = self.db.execute(
+                    "SELECT 1 FROM members WHERE status='active' AND role='owner' LIMIT 1").fetchone()
+                if claimed is not None:
+                    raise TenancyError("This node already has an owner. Ask for an invite instead.", 409)
+                workspace = self.default_workspace()
+                if workspace_name:
+                    self.db.execute("UPDATE workspaces SET name=? WHERE id=?", (workspace_name, workspace["id"]))
+                    workspace["name"] = workspace_name
+                member_id = "mem_" + uuid.uuid4().hex
+                stamp = _stamp(self._now())
+                self.db.execute("INSERT INTO members(id,workspace_id,email,name,role,status,created,last_seen) "
+                                "VALUES(?,?,?,?,?,?,?,?)",
+                                (member_id, workspace["id"], email, name, "owner", "active", stamp, stamp))
+                self._audit(workspace["id"], member_id, "member.claimed", {"role": "owner"})
+                token, session = self._issue(workspace["id"], member_id, self._now(), SESSION_TTL)
+                self._audit(workspace["id"], member_id, "session.created", {"session": session["id"]})
+            return self._principal(session, token)
+
+    # --------------------------------------------------------------- sessions
+    def _issue(self, workspace_id, member_id, epoch, ttl, rotated_from=None):
+        ident = "ses_" + uuid.uuid4().hex
+        token, digest = mint("s", ident)
+        stamp = _stamp(epoch)
+        self.db.execute("INSERT INTO sessions(id,workspace_id,member_id,secret_hash,created,expires,"
+                        "last_used,rotated_from) VALUES(?,?,?,?,?,?,?,?)",
+                        (ident, workspace_id, member_id, digest, stamp, epoch + float(ttl), epoch, rotated_from))
+        return token, {"id": ident, "workspaceId": workspace_id, "memberId": member_id,
+                       "created": stamp, "expiresAt": _stamp(epoch + float(ttl))}
+
+    def _principal(self, session, token):
+        workspace = self._workspace(session["workspaceId"])
+        member = self._member(workspace["id"], session["memberId"])
+        return {
+            "token": token,
+            "session": {"id": session["id"], "created": session["created"],
+                        "expiresAt": session["expiresAt"]},
+            "workspace": {"id": workspace["id"], "name": workspace["name"], "kind": workspace["kind"]},
+            "member": {"id": member["id"], "name": member["name"], "email": member["email"],
+                       "role": member["role"]},
+            "role": member["role"],
+        }
+
+    def authenticate(self, token):
+        parsed = split_token(token, "s")
+        if parsed is None:
+            raise TenancyError("Authentication required", 401)
+        ident, secret = parsed
+        with self.lock:
+            row = self.db.execute("SELECT * FROM sessions WHERE id=?", (ident,)).fetchone()
+            if row is None or row["revoked"] is not None:
+                raise TenancyError("Session is invalid or revoked", 401)
+            if not secrets.compare_digest(row["secret_hash"], _digest(secret)):
+                raise TenancyError("Session is invalid or revoked", 401)
+            epoch = self._now()
+            if float(row["expires"]) <= epoch:
+                raise TenancyError("Session expired", 401)
+            member = self.db.execute("SELECT * FROM members WHERE id=? AND workspace_id=? AND status='active'",
+                                     (row["member_id"], row["workspace_id"])).fetchone()
+            if member is None:
+                raise TenancyError("Session is invalid or revoked", 401)
+            if epoch - float(row["last_used"]) > 300:
+                self.db.execute("UPDATE sessions SET last_used=? WHERE id=?", (epoch, ident))
+                self.db.execute("UPDATE members SET last_seen=? WHERE id=?",
+                                (_stamp(epoch), member["id"]))
+            self.db.execute("DELETE FROM sessions WHERE expires<? AND revoked IS NOT NULL",
+                            (epoch - 30 * 24 * 60 * 60,))
+            session = {"id": row["id"], "workspaceId": row["workspace_id"],
+                       "memberId": row["member_id"], "created": row["created"],
+                       "expiresAt": _iso(row["expires"])}
+        return self._principal(session, token)
+
+    def rotate(self, token):
+        principal = self.authenticate(token)
+        with self.lock, self._tx():
+            epoch = self._now()
+            self.db.execute("UPDATE sessions SET revoked=? WHERE id=?",
+                            (_stamp(epoch), principal["session"]["id"]))
+            new_token, session = self._issue(principal["workspace"]["id"], principal["member"]["id"],
+                                             epoch, SESSION_TTL, rotated_from=principal["session"]["id"])
+            self._audit(principal["workspace"]["id"], principal["member"]["id"], "session.rotated",
+                        {"from": principal["session"]["id"], "to": session["id"]})
+        return self._principal(session, new_token)
+
+    def logout(self, token):
+        parsed = split_token(token, "s")
+        if parsed is None:
+            return False
+        ident, secret = parsed
+        with self.lock:
+            row = self.db.execute("SELECT * FROM sessions WHERE id=?", (ident,)).fetchone()
+            if row is None or row["revoked"] is not None:
+                return False
+            if not secrets.compare_digest(row["secret_hash"], _digest(secret)):
+                return False
+            self.db.execute("UPDATE sessions SET revoked=? WHERE id=?", (_stamp(self._now()), ident))
+            self._audit(row["workspace_id"], row["member_id"], "session.logged_out", {"session": ident})
+        return True
+
+    def switch(self, token, workspace_id):
+        principal = self.authenticate(token)
+        if not isinstance(workspace_id, str) or not WORKSPACE_ID.match(workspace_id):
+            raise TenancyError("Invalid workspace id")
+        with self.lock, self._tx():
+            membership = self.db.execute("SELECT * FROM members WHERE workspace_id=? AND status='active' "
+                                         "AND email=?",
+                                         (workspace_id, principal["member"]["email"])).fetchone()
+            if membership is None:
+                raise TenancyError("You are not a member of that workspace", 403)
+            epoch = self._now()
+            self.db.execute("UPDATE sessions SET revoked=? WHERE id=?",
+                            (_stamp(epoch), principal["session"]["id"]))
+            new_token, session = self._issue(workspace_id, membership["id"], epoch, SESSION_TTL,
+                                             rotated_from=principal["session"]["id"])
+            self.db.execute("UPDATE members SET last_seen=? WHERE id=?", (_stamp(epoch), membership["id"]))
+            self._audit(workspace_id, membership["id"], "session.switched",
+                        {"from": principal["workspace"]["id"]})
+        return self._principal(session, new_token)
+
+    def workspaces_for(self, principal):
+        rows = self.db.execute(
+            "SELECT w.id,w.name,w.kind,m.role,m.created FROM members m JOIN workspaces w ON w.id=m.workspace_id "
+            "WHERE m.email=? AND m.status='active' AND w.deleted_at IS NULL ORDER BY w.created,w.id",
+            (principal["member"]["email"],)).fetchall()
+        return [dict(row) for row in rows]
+
+    # ---------------------------------------------------------------- invites
+    def invite(self, actor, workspace_id, email, name, role="viewer", ttl=INVITE_TTL):
+        role = clean_role(role)
+        email = clean_email(email)
+        name = clean_text(name, "Name", 60)
+        with self.lock, self._tx():
+            actor_member = self._member(workspace_id, actor["member"]["id"])
+            if RANK[actor_member["role"]] < RANK["owner"]:
+                raise TenancyError("Only an owner can invite members", 403)
+            if self.db.execute("SELECT 1 FROM members WHERE workspace_id=? AND email=? AND status='active'",
+                               (workspace_id, email)).fetchone():
+                raise TenancyError("That email is already a member", 409)
+            ident = "inv_" + uuid.uuid4().hex
+            token, digest = mint("i", ident)
+            epoch = self._now()
+            self.db.execute("INSERT INTO invites(id,workspace_id,email,name,role,secret_hash,created,expires,created_by) "
+                            "VALUES(?,?,?,?,?,?,?,?,?)",
+                            (ident, workspace_id, email, name, role, digest, _stamp(epoch),
+                             epoch + float(ttl), actor_member["id"]))
+            self._audit(workspace_id, actor_member["id"], "invite.created",
+                        {"invite": ident, "role": role, "expiresAt": _stamp(epoch + float(ttl))})
+        return {"token": token, "id": ident, "expiresAt": _stamp(epoch + float(ttl)),
+                "role": role, "email": email}
+
+    def reenter(self, email, workspace_id=None):
+        """Loopback owner re-entry after an explicit logout.
+
+        This is a local convenience, not authentication: the operating-system
+        account remains the real boundary. It only ever issues a session for an
+        existing active owner membership and never creates a member.
+        """
+        email = clean_email(email)
+        with self.lock, self._tx():
+            rows = self.db.execute(
+                "SELECT m.id,m.workspace_id,m.role,w.name FROM members m JOIN workspaces w ON w.id=m.workspace_id "
+                "WHERE m.email=? AND m.status='active' AND m.role='owner' AND w.deleted_at IS NULL "
+                "ORDER BY w.created,w.id", (email,)).fetchall()
+            if not rows:
+                raise TenancyError("No owner membership for that email", 403)
+            if workspace_id:
+                rows = [row for row in rows if row["workspace_id"] == workspace_id]
+                if not rows:
+                    raise TenancyError("No owner membership for that workspace", 403)
+            elif len(rows) > 1:
+                raise TenancyError("Choose a workspace", 409, {
+                    "choices": [{"id": row["workspace_id"], "name": row["name"]} for row in rows]})
+            row = rows[0]
+            epoch = self._now()
+            token, session = self._issue(row["workspace_id"], row["id"], epoch, SESSION_TTL)
+            self.db.execute("UPDATE members SET last_seen=? WHERE id=?", (_stamp(epoch), row["id"]))
+            self._audit(row["workspace_id"], row["id"], "session.reentered", {"session": session["id"]})
+        return self._principal(session, token)
+
+    def accept(self, token):
+        parsed = split_token(token, "i")
+        if parsed is None:
+            raise TenancyError("Invite is invalid or expired", 401)
+        ident, secret = parsed
+        with self.lock, self._tx():
+            row = self.db.execute("SELECT * FROM invites WHERE id=?", (ident,)).fetchone()
+            if row is None or row["used"] is not None:
+                raise TenancyError("Invite is invalid or expired", 401)
+            if not secrets.compare_digest(row["secret_hash"], _digest(secret)):
+                raise TenancyError("Invite is invalid or expired", 401)
+            epoch = self._now()
+            if float(row["expires"]) <= epoch:
+                raise TenancyError("Invite is invalid or expired", 401)
+            workspace = self._workspace(row["workspace_id"])
+            member = self.db.execute("SELECT * FROM members WHERE workspace_id=? AND email=?",
+                                     (workspace["id"], row["email"])).fetchone()
+            if member is None:
+                member_id = "mem_" + uuid.uuid4().hex
+                stamp = _stamp(epoch)
+                self.db.execute("INSERT INTO members(id,workspace_id,email,name,role,status,created,last_seen) "
+                                "VALUES(?,?,?,?,?,?,?,?)",
+                                (member_id, workspace["id"], row["email"], row["name"], row["role"],
+                                 "active", stamp, stamp))
+                self._audit(workspace["id"], member_id, "member.joined", {"role": row["role"]})
+            elif member["status"] == "removed":
+                member_id = member["id"]
+                self.db.execute("UPDATE members SET status='active',role=?,name=?,last_seen=? WHERE id=?",
+                                (row["role"], row["name"], _stamp(epoch), member_id))
+                self._audit(workspace["id"], member_id, "member.rejoined", {"role": row["role"]})
+            else:
+                member_id = member["id"]
+                if RANK[row["role"]] > RANK[member["role"]]:
+                    self.db.execute("UPDATE members SET role=? WHERE id=?", (row["role"], member_id))
+                    self._audit(workspace["id"], member_id, "member.role_changed",
+                                {"from": member["role"], "to": row["role"], "via": "invite"})
+            self.db.execute("UPDATE invites SET used=? WHERE id=?", (_stamp(epoch), ident))
+            self._audit(workspace["id"], member_id, "invite.accepted", {"invite": ident})
+            new_token, session = self._issue(workspace["id"], member_id, epoch, SESSION_TTL)
+        return self._principal(session, new_token)
+
+    # ---------------------------------------------------------------- members
+    def members(self, workspace_id):
+        rows = self.db.execute("SELECT id,email,name,role,status,created,last_seen FROM members "
+                               "WHERE workspace_id=? ORDER BY created,id", (workspace_id,)).fetchall()
+        return [dict(row) for row in rows]
+
+    def pending_invites(self, workspace_id):
+        rows = self.db.execute("SELECT id,email,name,role,created,expires FROM invites "
+                               "WHERE workspace_id=? AND used IS NULL AND expires>? ORDER BY created,id",
+                               (workspace_id, self._now())).fetchall()
+        return [{"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"],
+                 "created": row["created"], "expiresAt": _iso(row["expires"])} for row in rows]
+
+    def change_role(self, actor, workspace_id, member_id, role):
+        role = clean_role(role)
+        with self.lock, self._tx():
+            actor_member = self._member(workspace_id, actor["member"]["id"])
+            if RANK[actor_member["role"]] < RANK["owner"]:
+                raise TenancyError("Only an owner can change roles", 403)
+            target = self._member(workspace_id, member_id)
+            if target["id"] == actor_member["id"]:
+                raise TenancyError("Change your own role from another owner account", 409)
+            if target["role"] == role:
+                return target
+            if target["role"] == "owner" and role != "owner" and self._owner_count(workspace_id) <= 1:
+                raise TenancyError("A workspace needs at least one owner", 409)
+            self.db.execute("UPDATE members SET role=? WHERE id=?", (role, member_id))
+            self._audit(workspace_id, actor_member["id"], "member.role_changed",
+                        {"member": member_id, "from": target["role"], "to": role})
+        return self._member(workspace_id, member_id)
+
+    def remove_member(self, actor, workspace_id, member_id):
+        with self.lock, self._tx():
+            actor_member = self._member(workspace_id, actor["member"]["id"])
+            if RANK[actor_member["role"]] < RANK["owner"]:
+                raise TenancyError("Only an owner can remove members", 403)
+            target = self._member(workspace_id, member_id)
+            if target["id"] == actor_member["id"]:
+                raise TenancyError("Leave the workspace instead of removing yourself", 409)
+            if target["role"] == "owner" and self._owner_count(workspace_id) <= 1:
+                raise TenancyError("A workspace needs at least one owner", 409)
+            self.db.execute("UPDATE members SET status='removed' WHERE id=?", (member_id,))
+            self.db.execute("UPDATE sessions SET revoked=? WHERE member_id=? AND revoked IS NULL",
+                            (_stamp(self._now()), member_id))
+            self._audit(workspace_id, actor_member["id"], "member.removed", {"member": member_id})
+        return {"removed": member_id}
+
+    def leave(self, actor, workspace_id):
+        with self.lock, self._tx():
+            member = self._member(workspace_id, actor["member"]["id"])
+            if member["role"] == "owner" and self._owner_count(workspace_id) <= 1:
+                raise TenancyError("Transfer ownership before leaving", 409)
+            self.db.execute("UPDATE members SET status='removed' WHERE id=?", (member["id"],))
+            self.db.execute("UPDATE sessions SET revoked=? WHERE member_id=? AND revoked IS NULL",
+                            (_stamp(self._now()), member["id"]))
+            self._audit(workspace_id, member["id"], "member.left", {})
+        return {"left": member["id"]}
+
+    # ------------------------------------------------------------- workspaces
+    def create_workspace(self, actor, name):
+        name = clean_text(name, "Workspace name")
+        with self.lock, self._tx():
+            ident = "ws_" + uuid.uuid4().hex
+            path = Path(self.workspace_dir) / (ident + ".db")
+            self.db.execute("INSERT INTO workspaces(id,name,kind,path,created) VALUES(?,?,?,?,?)",
+                            (ident, name, "shared", str(path), _stamp(self._now())))
+            member_id = "mem_" + uuid.uuid4().hex
+            stamp = _stamp(self._now())
+            # Keep the same member id within a workspace set so the roster is coherent.
+            email, display = actor["member"]["email"], actor["member"]["name"]
+            self.db.execute("INSERT INTO members(id,workspace_id,email,name,role,status,created,last_seen) "
+                            "VALUES(?,?,?,?,?,?,?,?)",
+                            (member_id, ident, email, display, "owner", "active", stamp, stamp))
+            self._audit(ident, member_id, "workspace.created", {"name": name})
+        return {"workspace": self.describe(ident), "memberId": member_id}
+
+    def discard(self, workspace_id, reason="import_failed"):
+        """Roll back a workspace that never received user data."""
+        with self.lock, self._tx():
+            row = self.db.execute("SELECT * FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
+            if row is None:
+                return False
+            self.db.execute("UPDATE workspaces SET deleted_at=?,deleted_reason=? WHERE id=?",
+                            (_stamp(self._now()), reason, workspace_id))
+            self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
+                            (_stamp(self._now()), workspace_id))
+            self._audit(workspace_id, None, "workspace.discarded", {"reason": reason})
+        self.close(workspace_id)
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                Path(row["path"] + suffix).unlink()
+            except FileNotFoundError:
+                pass
+        return True
+
+
+    def describe(self, workspace_id):
+        workspace = self._workspace(workspace_id)
+        return {key: workspace[key] for key in ("id", "name", "kind", "created")}
+
+    def workspace_path(self, workspace_id):
+        return self._workspace(workspace_id)["path"]
+
+    def delete_workspace(self, actor, workspace_id, confirm, export):
+        """Export, then delete one workspace. Never removes the last workspace."""
+        with self.lock, self._tx():
+            actor_member = self.db.execute(
+                "SELECT * FROM members WHERE workspace_id=? AND email=? AND status='active'",
+                (workspace_id, actor["member"]["email"])).fetchone()
+            if actor_member is None:
+                raise TenancyError("You are not a member of that workspace", 403)
+            actor_member = dict(actor_member)
+            if actor_member["role"] != "owner":
+                raise TenancyError("Only an owner can delete a workspace", 403)
+            workspace = self._workspace(workspace_id)
+            if confirm != workspace["name"]:
+                raise TenancyError("Type the workspace name exactly to confirm deletion")
+            if self._active_workspace_count() <= 1:
+                raise TenancyError("The last workspace cannot be deleted", 409)
+            if actor["workspace"]["id"] == workspace_id:
+                raise TenancyError("Switch to another workspace before deleting this one", 409)
+        path = export(workspace_id)
+        with self.lock, self._tx():
+            epoch = _stamp(self._now())
+            self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
+                            (epoch, workspace_id))
+            self.db.execute("UPDATE workspaces SET deleted_at=?,deleted_reason='owner_request',export_path=? WHERE id=?",
+                            (epoch, str(path), workspace_id))
+            self._audit(workspace_id, actor_member["id"], "workspace.deleted",
+                        {"export": Path(path).name})
+            self._audit(actor["workspace"]["id"], actor_member["id"], "workspace.deleted_from",
+                        {"workspace": workspace_id, "export": Path(path).name})
+        self.close(workspace_id)
+        for suffix in ("", "-wal", "-shm"):
+            target = Path(workspace["path"] + suffix)
+            try:
+                target.unlink()
+            except FileNotFoundError:
+                pass
+        return {"deleted": workspace_id, "export": str(path)}
+
+    # ------------------------------------------------------------ audit + open
+    def audit(self, workspace_id, limit=100):
+        rows = self.db.execute("SELECT * FROM audit WHERE workspace_id=? ORDER BY id DESC LIMIT ?",
+                               (workspace_id, max(1, min(200, int(limit))))).fetchall()
+        return [{"at": row["created"], "action": row["action"], "memberId": row["member_id"],
+                 "detail": json.loads(row["detail"])} for row in rows]
+
+    def note(self, workspace_id, member_id, action, detail=None):
+        """Record one identity-adjacent event without exposing it to queries."""
+        with self.lock:
+            self._audit(workspace_id, member_id, action, detail)
+
+    def open(self, workspace_id):
+        """Return the (migrated) Workspace instance for one id."""
+        if self.factory is None:
+            raise TenancyError("No workspace factory is configured", 500)
+        with self.lock:
+            instance = self.instances.get(workspace_id)
+            if instance is not None:
+                return instance
+            path = self.workspace_path(workspace_id)
+            instance = self.factory(path)
+            self.instances[workspace_id] = instance
+            return instance
+
+    def attach(self, workspace_id, instance):
+        """Register an already booted workspace (the legacy default)."""
+        with self.lock:
+            self.instances[workspace_id] = instance
+
+    def instances_snapshot(self):
+        with self.lock:
+            return list(self.instances.values())
+
+    def close(self, workspace_id):
+        with self.lock:
+            instance = self.instances.pop(workspace_id, None)
+        if instance is not None:
+            try:
+                instance.close()
+            except Exception:
+                pass
+
+    def close_all(self):
+        with self.lock:
+            instances = list(self.instances.values())
+            self.instances.clear()
+        for instance in instances:
+            try:
+                instance.close()
+            except Exception:
+                pass
+        self.db.close()
+
+
+class _Transaction:
+    """BEGIN IMMEDIATE helper so identity writes serialise across processes."""
+
+    def __init__(self, db, lock):
+        self.db = db
+        self.lock = lock
+
+    def __enter__(self):
+        self.lock.acquire()
+        self.db.execute("BEGIN IMMEDIATE")
+        return self
+
+    def __exit__(self, kind, value, traceback):
+        try:
+            if kind is None:
+                self.db.execute("COMMIT")
+            else:
+                self.db.execute("ROLLBACK")
+        finally:
+            self.lock.release()
+        return False

@@ -1,8 +1,9 @@
 # Architecture
 
 Status: the **shipped** section describes `v1.1.0-beta.1` and can be verified in
-this repository. The **target** section describes the hosted, multi-tenant
-service; it is a design, not a claim, and every item there is marked planned.
+this repository, including the opt-in local identity layer. The **target**
+section describes the hosted, multi-tenant service; it is a design, not a
+claim, and every item there is marked planned.
 
 ## 1. Shipped topology
 
@@ -26,6 +27,33 @@ The browser never talks to a third party. The service binds to loopback. The
 runtime has zero npm dependencies; Playwright is development-only. The static
 build in `dist/` is a complete archive-only application.
 
+### Optional local identity layer (`--tenancy` / `AERION_TENANCY=1`)
+
+```text
+┌────────────────────────────┐   HttpOnly cookie (SameSite=Strict)
+│ Browser (session gate)     │ ─────────────────┐
+└────────────────────────────┘                  ▼
+┌────────────────────────────┐        ┌──────────────────────────────┐
+│ CLI / tests / scripts      │ bearer │  server/service.py           │
+└────────────────────────────┘ ──────►│  session → workspace resolve │
+                                      └───────┬──────────────┬───────┘
+                                              ▼              ▼
+                              ┌───────────────────┐  ┌───────────────────┐
+                              │ control DB        │  │ one SQLite DB per │
+                              │ workspaces        │  │ workspace         │
+                              │ members · sessions│  │ ledger · research │
+                              │ invites · audit   │  │ snapshots         │
+                              └───────────────────┘  └───────────────────┘
+```
+
+The default remains the single-user loopback service. When tenancy is enabled,
+`<db>.control.db` holds only identity rows and every workspace keeps its own
+database file under `<db-parent>/workspaces/`. A session resolves to exactly
+one workspace, so a token cannot name another tenant's data even by mistake:
+there is no shared table to scope. Deleting a workspace writes a complete
+export to `<db-parent>/exports/` first, then revokes its sessions and removes
+the database, its `-wal` and `-shm` files.
+
 ### Modules
 
 | Module | Responsibility |
@@ -43,7 +71,9 @@ build in `dist/` is a complete archive-only application.
 | `src/widget.mjs` | Validates a separately published aggregate; no private access |
 | `src/mission.mjs` | Offline deterministic mission execution, interval mode, lock, atomic replace |
 | `src/workspace.mjs` | Research UI, candidates, evidence, review |
-| `server/service.py` | SQLite workspace, revision CAS, job transitions, leases, fencing, checkpoints, snapshots, backup/restore, coverage and entity APIs |
+| `server/service.py` | SQLite workspace, revision CAS, job transitions, leases, fencing, checkpoints, snapshots, backup/restore, coverage and entity APIs, request-scoped session and role enforcement |
+| `server/tenancy.py` | Control database, opaque session and invite tokens (SHA-256 digest at rest), role matrix, member and workspace lifecycle, bounded audit, export-then-delete |
+| `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |
 | `server/local_model.py` | Optional loopback OpenAI-compatible Mission DSL drafting; disabled by default |
 | `scripts/` | Build, local server, data update, token/brand generation, a11y/visual/perf/browser gates |
 | `data/` | Versioned open data and provenance manifests |
@@ -65,6 +95,13 @@ build in `dist/` is a complete archive-only application.
 - **Four states.** `OBSERVED`, `SCHEDULED`, `ANNOUNCED`, `INFERRED` are never
   merged; `Unknown` is a visible value. A great-circle estimate is never
   rendered as a schedule or an operated aircraft.
+- **Local sessions.** `aer1s_<id>.<secret>` and `aer1i_<id>.<secret>` tokens are
+  opaque; the control database stores only a SHA-256 digest. Browsers receive an
+  HttpOnly `SameSite=Strict` cookie; only requests without Fetch Metadata
+  headers (CLI, tests) get the bearer token in JSON. Rotation, switch and logout
+  revoke the presented session. Roles are `owner > editor > viewer`; `GET` needs
+  `viewer`, writes need `editor`, membership and workspace lifecycle need
+  `owner`, and the last owner cannot be demoted, removed or leave.
 
 ## 2. Target topology
 
@@ -92,13 +129,19 @@ build in `dist/` is a complete archive-only application.
 
 ### Identity and tenancy
 
+Shipped locally (PR-44): one node, several workspace databases, opaque sessions,
+one-time invites, owner/editor/viewer roles, bounded audit and export-then-delete.
+It is a workflow boundary for people who share one machine, not an
+operating-system security boundary; see `docs/THREAT_MODEL.md`.
+
+Still planned for the hosted service:
+
 - **Users** authenticate with email magic links, OIDC (GitHub, Google, Apple) and
   passkeys. Sessions use short-lived access tokens and rotating refresh tokens.
-- **Workspaces** are the tenant boundary: `personal` by default, `crew` for a
-  shared club. Roles: owner, editor, viewer.
 - **Isolation:** `workspace_id` on every domain row, application-level scoping,
   and Postgres row-level security. Cross-tenant reads are tested negatively in
-  CI, not assumed.
+  CI, not assumed. Today's local isolation is physical: one SQLite file per
+  workspace instead of shared rows plus a policy.
 - **Local node tokens** are scoped to one workspace, revocable, and never carry
   model or payment credentials.
 
@@ -152,7 +195,8 @@ is still shipped as a container and as `npm run workspace`.
 
 | Item | State |
 | --- | --- |
-| Accounts, sessions, OIDC | Planned |
+| Local accounts, sessions, roles, invites, audit | Shipped behind `--tenancy` |
+| OIDC, magic links, passkeys | Planned |
 | Postgres, RLS, migrations | Planned |
 | Multi-device sync and conflict UI | Planned |
 | Follow graph, reports, moderation | Planned |
@@ -161,4 +205,5 @@ is still shipped as a container and as `npm run workspace`.
 | Hosted deployment | Not available |
 
 Nothing in this section is implied by the current release. The beta remains a
-single-user, loopback-only service with no telemetry and no paid API.
+loopback-only service with no telemetry and no paid API; identity is local and
+opt-in, and the hosted account system is still a design.

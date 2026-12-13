@@ -1,29 +1,34 @@
 # Verification
 
-## Current release — 2026-12-12
+## Current release — 2026-12-13
 
-`v1.1.0-beta.1`, PR-43 branch (`feat/annual-review`) on top of `main` at
-`3a0ea4a`. The following ran locally on macOS with Node 22.23.2, Python 3.9.13
-and Chromium 1248 unless noted.
+`v1.1.0-beta.1`, PR-44 branch (`feat/identity-tenancy`) on top of `main` after
+PR-43 and #40. The following ran locally on macOS with Node 22.23.2,
+Python 3.9.13 and Chromium 1248 unless noted.
 
 | Check | Result |
 | --- | --- |
 | `npm run tokens:check` | `src/tokens.css matches 2.0.0` |
 | `npm run brand:check` | 8 assets match the generator and tokens |
 | `npm test` | 196 / 196 pass |
-| `npm run test:service` | 141 / 141 pass |
+| `npm run test:service` | 153 / 153 pass (includes 12 local-identity tests) |
 | `npm run test:a11y` | 11 pages × 4 viewports × 2 themes pass |
 | `npm run test:visual` | 88 snapshots + mutation self-test pass |
 | `npm run test:browser` | pass, zero page errors, mobile layout |
 | `npm run test:workspace` | pass (runtime, evidence, coverage, auth, mobile) |
-| `npm run test:perf` | 407.1 KB raw → 114.5 KB gzip, FCP 96 ms, atlas 5k 66 ms, 1,049 DOM, 40.1 MB heap |
+| `npm run test:tenancy` | pass (claim gate, HttpOnly cookie, per-workspace DB isolation, roles, invites, audit, export-then-delete, owner re-entry, cross-site refusal) |
+| `npm run test:perf` | 435.2 KB raw → 122.1 KB gzip, FCP 92 ms, atlas 5k 67 ms, 1,128 DOM, 29.8 MB heap |
 | `npm run secrets:check` | 242 tracked files, no credential patterns |
 | Data and release checks | `data:check`, `observations:check`, `entities:check`, `bench:check`, `agent:eval:check`, `plan:eval:check`, `test:bench`, `drill:restore`, `npm audit` pass |
 
 Screenshots (not committed): `.tmp/design/app/` holds the chart-table shell
 evidence — desk, atlas, ledger, collections, research, profile, annual, coverage,
 knowledge, detail and settings at 1440 and 390 in light and dark, including the
-annual poster and the self-contained share card. Older evidence:
+annual poster and the self-contained share card. Identity evidence:
+`.tmp/tenancy/gate-claim-desk.png`, `gate-claim-dark.png`,
+`gate-claim-mobile.png`, `gate-reenter.png`, `panel.png` (owner settings) and
+`viewer.png` (read-only settings), captured from the real service through
+`scripts/tenancy-smoke.mjs`. Older evidence:
 `.tmp/ui-before/`, `.tmp/ui-after-final/` and `.tmp/ui-demo/`. Brand evidence:
 `.tmp/brand/rail-light.png`, `rail-dark.png`, `gallery-brand.png`, `widget.png`
 and `mobile.png`; the committed social card is `brand/social.png`. Annual card
@@ -32,7 +37,10 @@ exports: `.tmp/brand/annual-2025.png`, `annual-2025.svg` and `flight-share.png`.
 Known limits: sharing is local-only in this release — the owner downloads the
 card, nothing is uploaded or indexed, and there is no hosted link or Open Graph
 endpoint. The browser rasterises SVG to PNG, so PNG export needs
-`canvas.toDataURL`; SVG export does not. The Docker image build is verified by
+`canvas.toDataURL`; SVG export does not. Local identity is opt-in and has no
+password; it separates workspaces for people sharing one OS account but is not
+an authentication system, and claiming an owner inside the container is refused
+because the client address is not loopback. The Docker image build is verified by
 the CI `container` job, not locally (no daemon); the two-reviewer evidence
 admission and the production security review (#4) remain open; the hosted
 multi-tenant service does not exist.

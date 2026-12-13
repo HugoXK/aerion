@@ -1,28 +1,156 @@
-let session;
-let info;
-async function connect(){
-  if(!session){
-    const r=await fetch('/api/session');
-    if(!r.ok || !(r.headers.get('content-type')||'').includes('application/json'))throw Error('研究服务未启动：请运行 npm run workspace');
-    info=await r.json();
-    session=info.token;
-    if(!session)throw Error('研究服务不可用');
+let sessionToken = null;
+let info = null;
+
+/** Raised when the local node is in workspace mode and no session exists. */
+export class AuthRequiredError extends Error {
+  constructor(claim) {
+    super('需要打开本机档案');
+    this.name = 'AuthRequiredError';
+    this.code = 'auth_required';
+    this.claim = Boolean(claim);
   }
+}
+
+function reset() {
+  sessionToken = null;
+  info = null;
+}
+
+async function json(response) {
+  try {
+    return await response.json();
+  } catch {
+    return {};
+  }
+}
+
+function authHeaders(extra = {}) {
+  const headers = { Accept: 'application/json', ...extra };
+  // Workspace browsers use the HttpOnly cookie; single-user nodes return a
+  // bearer token from /api/session and keep it in memory only.
+  if (sessionToken) headers.Authorization = 'Bearer ' + sessionToken;
+  return headers;
+}
+
+export async function bootstrap() {
+  if (info) return info;
+  const response = await fetch('/api/session', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  if (response.status === 401) {
+    const data = await json(response);
+    throw new AuthRequiredError(data.claim);
+  }
+  if (!response.ok) throw Error('研究服务未启动：请运行 npm run workspace');
+  info = await json(response);
+  if (!info || (!info.token && !info.mode)) throw Error('研究服务不可用');
+  if (info.token) sessionToken = info.token;
   return info;
 }
-export async function serviceInfo(){
-  return connect();
+
+export async function serviceInfo() {
+  return bootstrap();
 }
-export async function api(path,body) {
-  await connect();
-  const r=await fetch('/api/'+path,{method:body===undefined?'GET':'POST',headers:{Authorization:'Bearer '+session,'Content-Type':'application/json'},...(body===undefined?{}:{body:JSON.stringify(body)})});
-  const data=await r.json();
-  if(!r.ok)throw Error(data.error||'服务请求失败');
+
+export function currentSession() {
+  return info;
+}
+
+export async function api(path, body) {
+  await bootstrap();
+  const response = await fetch('/api/' + path, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: authHeaders(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    credentials: 'same-origin',
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  const data = await json(response);
+  if (response.status === 401 && data.code === 'auth_required') {
+    const error = new AuthRequiredError(false);
+    window.dispatchEvent(new CustomEvent('aerion-auth-required', { detail: error }));
+    throw error;
+  }
+  if (!response.ok) throw Error(data.error || '服务请求失败');
   return data;
 }
+
+async function identify(path, body) {
+  const response = await fetch('/api/' + path, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    credentials: 'same-origin',
+    body: JSON.stringify(body),
+  });
+  const data = await json(response);
+  if (!response.ok) {
+    const error = Error(data.error || '无法打开本机档案');
+    error.status = response.status;
+    error.details = data;
+    throw error;
+  }
+  reset();
+  return data;
+}
+
+export async function claim(values) {
+  return identify('session/claim', values);
+}
+
+export async function accept(token) {
+  return identify('session/accept', { token });
+}
+
+export async function reenter(email, workspaceId) {
+  return identify('session/reenter', { email, ...(workspaceId ? { workspaceId } : {}) });
+}
+
+export async function rotateSession() {
+  const data = await api('session/rotate', {});
+  reset();
+  info = data.mode ? data : await bootstrap();
+  if (data.token) sessionToken = data.token;
+  return info;
+}
+
+export async function logout() {
+  await api('session/logout', {});
+  reset();
+}
+
+export async function leaveWorkspace() {
+  await api('session/leave', {});
+  reset();
+}
+
+export async function switchWorkspace(workspaceId) {
+  const data = await api('session/switch', { workspaceId });
+  reset();
+  info = data.mode ? data : await bootstrap();
+  return info;
+}
+
+export async function resetSession() {
+  reset();
+}
+
 export class ServerStore {
-  constructor(validate){this.validate=validate;this.revision=0;this.previous=null}
-  async load(){const data=await api('state');this.revision=data.revision;return this.validate(data.state)}
-  async saveLocked(state){const data=await api('state',{revision:this.revision,state:this.validate(state)});this.previous=this.snapshot;this.snapshot=state;this.revision=data.revision;return this.validate(data.state)}
-  async recoverLocked(){const prior=await api('previous');return this.saveLocked(prior.state)}
+  constructor(validate) {
+    this.validate = validate;
+    this.revision = 0;
+    this.previous = null;
+  }
+  async load() {
+    const data = await api('state');
+    this.revision = data.revision;
+    return this.validate(data.state);
+  }
+  async saveLocked(state) {
+    const data = await api('state', { revision: this.revision, state: this.validate(state) });
+    this.previous = this.snapshot;
+    this.snapshot = state;
+    this.revision = data.revision;
+    return this.validate(data.state);
+  }
+  async recoverLocked() {
+    const prior = await api('previous');
+    return this.saveLocked(prior.state);
+  }
 }

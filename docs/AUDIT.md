@@ -1,10 +1,9 @@
 # Repository audit
 
-Date: 2026-12-12 · Release: `v1.1.0-beta.1` · PR-43 review
-(`feat/annual-review`) on top of `main` (`3a0ea4a`), after PR-42 and the
-social-card binary repair (#38). This audit supersedes the 2026-12-10 pass,
-which described the pre-PR-12 foundation. Every row cites the artefact that
-proves it.
+Date: 2026-12-13 · Release: `v1.1.0-beta.1` · PR-44 review
+(`feat/identity-tenancy`) on top of `main`, after PR-43 and the chart-table
+redesign (#40). This audit supersedes the 2026-12-12 pass, which described the
+PR-43 surface. Every row cites the artefact that proves it.
 
 ## 1. Method
 
@@ -28,8 +27,9 @@ a stated gap; `Planned` means it is specified but absent.
 | SQLite WAL, revision CAS, 20-snapshot ring, audit log | `server/service.py` |
 | Durable research runs: fence, checkpoint, idempotency key, bounded retry | `docs/adr/0004-durable-mission-runtime.md`; `server/test_research_runtime.py` |
 | Optional loopback Mission DSL draft, disabled by default | `server/local_model.py`; `server/test_local_model.py` |
-| Tests: 196 JS, 141 Python | `npm test`, `npm run test:service` |
-| Quality gates: a11y, visual, browser, workspace, perf, secrets | `scripts/a11y.mjs`, `scripts/visual.mjs`, `scripts/smoke.mjs`, `scripts/workspace-smoke.mjs`, `scripts/perf.mjs`, `scripts/secrets.mjs` |
+| Local identity: control DB, per-workspace SQLite, opaque sessions, invites, roles, audit | `server/tenancy.py`, `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
+| Tests: 196 JS, 153 Python | `npm test`, `npm run test:service` |
+| Quality gates: a11y, visual, browser, workspace, tenancy, perf, secrets | `scripts/a11y.mjs`, `scripts/visual.mjs`, `scripts/smoke.mjs`, `scripts/workspace-smoke.mjs`, `scripts/tenancy-smoke.mjs`, `scripts/perf.mjs`, `scripts/secrets.mjs` |
 | Brand assets generated and checked | `scripts/brand.mjs`; `npm run brand:check` |
 
 ## 3. Capability matrix
@@ -54,7 +54,8 @@ a stated gap; `Planned` means it is specified but absent.
 | Chart-table shell and page grammar | Done | Numbered masthead index, cover plate, ledger rows, annual poster; `src/index.html`, `src/style.css`; 88 visual snapshots |
 | Visual regression | Done | 88 snapshots + mutation self-test; `npm run test:visual` |
 | Performance budget | Done | `npm run test:perf` (bundle, FCP, atlas, DOM, heap) |
-| Accounts, sessions, tenancy | Planned | [`ARCHITECTURE.md`](ARCHITECTURE.md) §2 |
+| Local identity and workspaces | Done, opt-in | `--tenancy`; separate DB per workspace; `server/test_tenancy.py`; `scripts/tenancy-smoke.mjs` |
+| Hosted accounts, OIDC, passkeys, Postgres + RLS | Planned | [`ARCHITECTURE.md`](ARCHITECTURE.md) §2 |
 | Multi-device sync | Planned | Operation log design; no code |
 | Social graph, reports, moderation | Planned | [`PRODUCT.md`](PRODUCT.md) §7; sharing is local-only in PR-43 |
 | Live schedules, fares, booking | Not a goal | Requires licensed data; explicitly out of scope |
@@ -83,7 +84,10 @@ These must not regress. Each has a check.
 - Observed evidence covers segments with a U.S. endpoint only. Other regions are
   `not_covered`, not estimated.
 - The interface is Chinese-only; the domain formatting is locale-safe.
-- The service is single-user and loopback-only. There is no hosted deployment.
+- The service is loopback-only. Without `--tenancy` it is single-user; with it, several
+  workspaces on one machine are possible, but the identity layer has no password
+  and is a workflow boundary inside one OS account, not an authentication system.
+  There is no hosted deployment.
 - The optional local model drafts Mission DSL fields only. It is not an agent and
   cannot produce evidence, narrative or writes.
 

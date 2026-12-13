@@ -67,6 +67,35 @@ not a promise of hosted availability.
   skip/no-script fallbacks are unchanged; the visual baseline is regenerated at
   88 snapshots.
 
+### Local identity and workspaces (PR-44)
+
+- **Opt-in local tenancy.** `python3 server/service.py --tenancy` (or
+  `AERION_TENANCY=1`) adds a control database plus one SQLite file per
+  workspace. The default single-user loopback service is unchanged and creates
+  no identity tables.
+- **Session gate.** The first owner is claimed on loopback; the browser receives
+  an HttpOnly, `SameSite=Strict` cookie. CLI and tests receive an opaque bearer
+  token (`aer1s_…`) only when the request carries no Fetch Metadata headers. The
+  control database stores a SHA-256 digest, never the token.
+- **Roles and invites.** `owner > editor > viewer` is enforced per request:
+  `GET` needs `viewer`, writes need `editor`, and member/workspace management
+  needs `owner`. One-time `aer1i_…` invite links expire after 24 hours. The last
+  owner cannot be demoted, removed or leave, and a member cannot change their
+  own role.
+- **Export-then-delete.** Deleting a workspace requires its exact name, refuses
+  the current and last workspace, writes a complete private export to
+  `exports/`, then revokes its sessions and removes the database with its
+  `-wal`/`-shm` files.
+- **Audit and panel.** Workspace, membership, invite, session and deletion
+  events are recorded without tokens (bounded to 200 rows). `#/settings` gains
+  a workspace panel: role, switcher, roster, pending invites, recent events,
+  session rotation/logout/leave, import and export-then-delete. A viewer sees
+  the roster and audit with no write controls.
+- **Tests and gates.** `server/test_tenancy.py` covers forgery, expiry,
+  rotation, the role matrix, one-time invites, cross-workspace refusal and
+  deletion; `npm run test:tenancy` drives the real HTTP service and two browser
+  contexts. CI runs both.
+
 ### Annual review and sharing
 
 - **Deterministic annual review (PR-43).** A new page derives one year from the

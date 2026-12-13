@@ -98,6 +98,16 @@ npm run workspace
 打开 **http://127.0.0.1:4174**。服务只绑定回环地址，工作区保存在
 `.aerion/workspace.db`。
 
+若要在同一台机器上供多人使用，可启用本机身份层：
+
+```sh
+python3 server/service.py --tenancy   # 或：AERION_TENANCY=1 npm run workspace
+```
+
+首个所有者只能在回环地址创建；工作区、角色、一次性邀请、审计与“先导出再删除”
+见 [`docs/WORKSPACE.md`](docs/WORKSPACE.md)。这是本机工作流边界，不是认证系统；
+默认单用户服务保持不变。
+
 另有纯静态、仅归档的预览：
 
 ```sh
@@ -147,11 +157,12 @@ CI 运行于 Ubuntu 24.04、Node 22 与 Python 3.11。
 npm run tokens:check       # 生成的 token 与 design/tokens.json 一致
 npm run brand:check        # 品牌资产与生成器、token 一致
 npm test                   # 领域、存储、运行时与设计契约
-npm run test:service       # SQLite、研究运行时、备份与恢复
-npm run test:a11y          # 9 页 × 4 视口 × 2 主题
-npm run test:visual        # 56 个页面快照 + 变更自检
+npm run test:service       # SQLite、研究运行时、备份、恢复与身份层
+npm run test:a11y          # 11 页 × 4 视口 × 2 主题
+npm run test:visual        # 88 个页面快照 + 变更自检
 npm run test:browser       # 增删改查、持久化、探索、移动端
 npm run test:workspace     # 运行时、证据、覆盖、认证、移动端
+npm run test:tenancy       # 领取、角色、邀请、隔离、先导出再删除
 npm run test:perf          # 包体、DOM 与首屏预算
 npm run build
 ```

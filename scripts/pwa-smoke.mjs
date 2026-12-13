@@ -76,7 +76,7 @@ try {
     shell: Boolean(await caches.match('/index.html')),
     api: Boolean(await caches.match('/api/state')),
   }));
-  assert.ok(cacheState.keys.includes('aerion-shell-v2'), JSON.stringify(cacheState));
+  assert.ok(cacheState.keys.includes('aerion-shell-v3'), JSON.stringify(cacheState));
   assert.equal(cacheState.shell, true);
   assert.equal(cacheState.api, false, 'API responses must never be cached');
 

@@ -56,18 +56,20 @@ all 13 routes at 1440/1024/768/390 in light and dark are in
 
 ## Generated imagery
 
-Image generation is used only where it asserts no aviation fact: commemorative
-covers, empty-state atmosphere, share-card backgrounds and editorial headers.
-Every generated file is labelled as an illustration in the asset manifest. It is
-never used as type-specific aircraft artwork, an airline mark or research
-evidence.
+No image-generation service is used. Every generation job attempted on
+2026-12-13 failed on credentials, and the programme does not depend on one:
+commemorative covers, empty-state atmosphere, share-card backgrounds and
+editorial headers are procedural SVG plates built from the design tokens, so
+they carry light and dark values and assert no aviation fact. Type-specific
+aircraft artwork and airline marks are never generated; they follow the asset
+and trademark policy above.
 
 ## PR stack
 
 | PR | Branch | Scope | State |
 | --- | --- | --- | --- |
 | PR-51 | `feat/horizon-foundation` | Tokens 3.0 (Midnight Aviation, scenario surfaces, type roles), six-world navigation with route aliases, phone tab bar, account menu, command palette with the bilingual airport index, shell modules, surface and motion contracts | In progress |
-| PR-52 | `feat/collection-domain` | Entity registry (licensed data only), asset registry, `collection-state` module, versioned denominators, corrected collection statistics | Planned |
+| PR-52 | `feat/collection-domain` | Entity registry (licensed data only), asset registry, `collection-state` module, versioned denominators, corrected collection statistics | In progress |
 | PR-53 | `feat/hangar` | Aircraft, airline and airport halls; collection states; exhibit detail; fleet compare; family tree; local asset-pack loader | Planned |
 | PR-54 | `feat/explore` | Aviation-native research entry, Aviation Brief, wishlist, collection-driven discovery, Research Inspector | Planned |
 | PR-55 | `feat/journey-atlas` | Journey home with route hero and next departure, Flight Replay, Atlas workspace modes, timeline and drawers | Planned |
@@ -81,9 +83,10 @@ stated goal; it depends only on the collection domain, not on the new home.
 ## Gates for every PR
 
 `npm test`, `npm run build`, `tokens:check`, `taxonomy:check`, `search:check`,
-`brand:check`, `schema:check`, `data:check`, `test:service`, `test:browser`,
-`test:workspace`, `test:tenancy`, `test:sync`, `test:circle`, `test:billing`,
-`test:pwa`, `test:a11y`, `test:visual`, `test:perf`, `secrets:check`.
+`registry:check`, `brand:check`, `schema:check`, `data:check`, `test:service`,
+`test:browser`, `test:workspace`, `test:tenancy`, `test:sync`, `test:circle`,
+`test:billing`, `test:pwa`, `test:a11y`, `test:visual`, `test:perf`,
+`secrets:check`.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

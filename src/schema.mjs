@@ -24,8 +24,13 @@ const newId = () =>
   globalThis.crypto?.randomUUID?.() ||
   `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 
+// Airport codes are only ever accepted against the airport table. A caller that
+// has no table gets an explicit error instead of a silently unvalidated code:
+// an unvalidated endpoint later produces a leg with no distance and no country.
 function hasAirport(airports, code) {
-  if (!airports) return true;
+  if (!airports) {
+    throw new SchemaError('airport_table_required', 'Airport codes can only be validated against the airport table', { code });
+  }
   return airports instanceof Map ? airports.has(code) : Object.prototype.hasOwnProperty.call(airports, code);
 }
 
@@ -281,6 +286,29 @@ export function flightKey(flight) {
   return keys.map(key => String(flight[key] ?? '').toUpperCase()).join('|');
 }
 
+const IDENTITY_FIELDS = [...new Set([...spec.flight.identity, ...spec.flight.identityFallback])];
+// Fields outside the key whose recorded disagreement still makes two rows of
+// one key different legs. The operating carrier is deliberately not part of
+// the key: the key is the public identity shared with Circle peers and sync
+// devices, so its format must stay stable. A contradiction on these fields is
+// refused at import instead of being merged away.
+const CONFLICT_FIELDS = [...new Set([...IDENTITY_FIELDS, ...(spec.flight.conflictFields || [])])];
+const upper = value => (present(value) ? String(value).toUpperCase() : '');
+
+/**
+ * The field on which two rows of the same flight key contradict each other,
+ * or '' when they agree. A field only conflicts when both rows record it and
+ * the values differ; a row that simply does not record a field is poorer, not
+ * contradictory, so an import may still enrich it.
+ */
+export function identityConflict(existing, incoming) {
+  for (const field of CONFLICT_FIELDS) {
+    const a = upper(existing[field]), b = upper(incoming[field]);
+    if (a && b && a !== b) return field;
+  }
+  return '';
+}
+
 function applyStep(archive, step, today) {
   const flights = Array.isArray(archive.flights) ? archive.flights : [];
   for (const flight of flights) {
@@ -470,6 +498,7 @@ export function reconcileFlights(existing, rows, airports, options = {}) {
   const ids = new Set(flights.map(flight => flight.id));
   const errors = [];
   const results = [];
+  const conflicts = [];
   let added = 0, updated = 0, duplicates = 0;
 
   rows.forEach((row, position) => {
@@ -491,6 +520,27 @@ export function reconcileFlights(existing, rows, airports, options = {}) {
       if (incoming.id !== flights[at].id && ids.has(incoming.id)) {
         throw new SchemaError('duplicate_flight_id', `Duplicate flight id ${incoming.id}`, { id: incoming.id });
       }
+      // Same key, but the two rows record different facts about the leg. The
+      // existing leg is left untouched and the row is reported: merging would
+      // silently replace a fact, and adding it would invent a second leg.
+      const field = identityConflict(flights[at], incoming);
+      if (field) {
+        const existing = flights[at];
+        const conflict = {
+          row: position + 1,
+          outcome: 'conflict',
+          id: existing.id,
+          key,
+          column: field,
+          code: 'flight_conflict',
+          existingValue: upper(existing[field]),
+          incomingValue: upper(incoming[field]),
+          error: `Flight ${key} already records ${field} ${upper(existing[field])}; this row records ${upper(incoming[field])}`,
+        };
+        conflicts.push(conflict);
+        results.push(conflict);
+        return;
+      }
       const result = mergeFlight(flights[at], incoming, { now, kind: options.source?.kind });
       flights[at] = result.flight;
       if (result.changed) updated++;
@@ -507,7 +557,7 @@ export function reconcileFlights(existing, rows, airports, options = {}) {
       results.push({ row: position + 1, outcome: 'invalid', column, code: error.code, error: error.message });
     }
   });
-  return { flights, added, updated, duplicates, errors, results };
+  return { flights, added, updated, duplicates, conflicts, errors, results };
 }
 
 export function auditEntry(kind, ref, now = new Date().toISOString()) {

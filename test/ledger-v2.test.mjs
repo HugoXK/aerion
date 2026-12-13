@@ -49,10 +49,44 @@ test('carrier, flight number and date changes are identity changes', () => {
 test('flight-number-less rows reconcile on date and airports only', () => {
   const bare = { ...base, number: undefined };
   const first = importRows([bare]);
+  const second = mergeFlights(first.flights, [{ ...bare, aircraft: 'A359' }], airports, source('batch-2'));
+  assert.equal(second.flights.length, 1);
+  assert.equal(second.updated, 1);
+  assert.equal(second.flights[0].aircraftActual, 'A359');
+  assert.equal(flightKey({ ...first.flights[0], marketingCarrier: 'CX' }), flightKey(first.flights[0]));
+});
+
+test('a row that contradicts a recorded fact is a conflict, never a silent merge', () => {
+  const first = importRows([{ ...base, operatingCarrier: 'MU' }]);
+  const second = mergeFlights(first.flights, [{ ...base, operatingCarrier: 'FM' }], airports, source('batch-2'));
+  assert.equal(second.flights.length, 1);
+  assert.equal(second.flights[0].operatingCarrier, 'MU');
+  assert.equal(second.flights[0].revision, 1);
+  assert.equal(second.added, 0);
+  assert.equal(second.updated, 0);
+  assert.equal(second.duplicates, 0);
+  assert.equal(second.conflicts.length, 1);
+  assert.equal(second.conflicts[0].code, 'flight_conflict');
+  assert.equal(second.conflicts[0].column, 'operatingCarrier');
+  assert.equal(second.conflicts[0].existingValue, 'MU');
+  assert.equal(second.conflicts[0].incomingValue, 'FM');
+  assert.equal(second.results[0].outcome, 'conflict');
+  assert.equal(second.errors.length, 0);
+  // A row that merely omits the operator is poorer, not contradictory: it still enriches.
+  const third = mergeFlights(second.flights, [{ ...base, seat: '12A' }], airports, source('batch-3'));
+  assert.equal(third.conflicts.length, 0);
+  assert.equal(third.updated, 1);
+  assert.equal(third.flights[0].operatingCarrier, 'MU');
+});
+
+test('a flight-number-less row that names another carrier is a conflict', () => {
+  const bare = { ...base, number: undefined };
+  const first = importRows([bare]);
   const second = mergeFlights(first.flights, [{ ...bare, airline: 'UA' }], airports, source('batch-2'));
   assert.equal(second.flights.length, 1);
-  assert.equal(second.flights[0].marketingCarrier, 'UA');
-  assert.equal(flightKey({ ...first.flights[0], marketingCarrier: 'CX' }), flightKey(first.flights[0]));
+  assert.equal(second.flights[0].marketingCarrier, 'MU');
+  assert.equal(second.conflicts.length, 1);
+  assert.equal(second.conflicts[0].column, 'marketingCarrier');
 });
 
 test('a later user edit outranks a later import', () => {

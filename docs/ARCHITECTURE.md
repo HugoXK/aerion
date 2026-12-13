@@ -66,8 +66,9 @@ the database, its `-wal` and `-shm` files.
 | `src/app.mjs` | Routed Studio, interaction, filters, text-safe SVG/DOM rendering, import confirmation |
 | `src/atlas.mjs` | Projection, layers, status mapping, antimeridian-safe paths, camera zoom/pan/restore, clustering; 5k-leg budget |
 | `src/import.mjs` | Adapter registry (`aerion-v2`, `aerion-v1`, `openflights`, `generic-profile`), alias resolution, dry-run planning, apply, report |
-| `src/taxonomy*.mjs` | Versioned aircraft and airline dataset, lookups, four-state resolver |
-| `src/discovery.mjs` | Completion, family rollup, gaps, firsts, passport, rarity with `taxonomyVersion` |
+| `src/taxonomy*.mjs` | Compatibility surface over `src/domain/registry.mjs`: curated core, lookups, four-state resolver |
+| `src/domain/*` | Pure domain layer: flight semantics, geodesy, collection states and denominators, registry and asset contracts; no DOM, no I/O |
+| `src/discovery.mjs` | Compatibility surface over `src/domain/collection.mjs`: completion, family rollup, gaps, firsts, passport, rarity with `taxonomyVersion` |
 | `src/annual.mjs` | Deterministic annual review; confirmed-only totals, explicit pending counts, firsts against prior years, month and distance arithmetic |
 | `src/share-card.mjs` | Self-contained 1200×630 SVG for a year or one confirmed flight; token-only colours, outlined wordmark, opt-in airport detail |
 | `src/profile.mjs`, `src/profile-schema.mjs` | `ProfileSnapshot` builder, allow-list, SHA-256 signature, strict validator, publish and revoke |
@@ -81,6 +82,7 @@ the database, its `-wal` and `-shm` files.
 | `server/local_model.py` | Optional loopback OpenAI-compatible Mission DSL drafting; disabled by default |
 | `scripts/` | Build, local server, data update, token/brand generation, a11y/visual/perf/browser gates |
 | `data/` | Versioned open data and provenance manifests |
+| `data/curation/`, `data/registry/` | Curated facts, names, pointers and merges; the generated evidence-bounded entity packs and their pinned index ([ADR-0007](adr/0007-evidence-bounded-registry.md)) |
 
 ### Durable contracts
 

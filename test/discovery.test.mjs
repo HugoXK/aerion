@@ -14,7 +14,10 @@ import {
 import data from '../src/taxonomy-data.mjs';
 
 const airports = new Map(JSON.parse(readFileSync('data/airports.json')).map(row => [row[0], row]));
-const row = (date, from, to, aircraftActual, marketingCarrier = 'MU') => flight({ date, from, to, aircraftActual, marketingCarrier }, airports);
+// A row is only ever confirmed when it says so: the helper defaults to `flown`
+// so a test has to opt out explicitly to build a pending leg.
+const row = (date, from, to, aircraftActual, marketingCarrier = 'MU', extra = {}) =>
+  flight({ date, from, to, aircraftActual, marketingCarrier, status: 'flown', ...extra }, airports);
 const rows = list => list.map(([date, from, to, code, carrier]) => row(date, from, to, code, carrier));
 
 test('taxonomy dataset is versioned, scoped and every exclusion names a reason', () => {
@@ -53,7 +56,8 @@ test('completion is computed against the included denominator, not a literal', (
 test('excluded entities are excluded with a reason, never silently missing', () => {
   const view = collection([]);
   const concorde = view.states.find(state => state.code === 'CONC');
-  assert.equal(concorde, undefined);
+  assert.equal(concorde.state, 'excluded');
+  assert.equal(concorde.included, false);
   assert.ok(view.excluded.some(item => item.code === 'CONC' && /退出/.test(item.reason)));
   assert.equal(view.missing.some(item => item.code === 'CONC'), false);
   assert.ok(view.exclusions.length > 0);
@@ -62,7 +66,11 @@ test('excluded entities are excluded with a reason, never silently missing', () 
 test('unknown flown codes are listed and never dropped', () => {
   const ledger = rows([['2024-01-01', 'PVG', 'SFO', 'ZZZZ']]);
   const view = collection(ledger);
-  assert.deepEqual(view.unknown, ['ZZZZ']);
+  assert.deepEqual(view.unknown.map(item => item.code), ['ZZZZ']);
+  assert.equal(view.unknown[0].state, 'unknown');
+  assert.equal(view.unknown[0].legs, 1);
+  assert.equal(view.unknown[0].pendingLegs, 0);
+  assert.equal(view.unknown[0].reason, `不在当前分类版本 ${data.version} 中`);
   assert.equal(view.flown, 0);
   assert.equal(view.missing.some(item => item.code === 'ZZZZ'), false);
 });
@@ -73,8 +81,48 @@ test('airline completion uses the same four states and denominator', () => {
   assert.equal(view.denominator, included.length);
   assert.equal(view.flown, 1);
   assert.deepEqual(view.unknown, []);
-  assert.equal(view.missing.includes('MU'), false);
+  assert.equal(view.missing.some(item => item.code === 'MU'), false);
   assert.ok(view.excluded.every(item => item.reason));
+});
+
+test('the operator is the collected airline; a codeshare brand does not unlock', () => {
+  const codeshare = row('2024-01-01', 'PVG', 'SFO', 'A359', 'MU', { operatingCarrier: 'FM' });
+  const view = airlineCollection([codeshare]);
+  // FM is outside the curated core, so it is reported as an unknown code and
+  // never added to the denominator; MU only marketed the leg.
+  assert.equal(view.flown, 0);
+  assert.deepEqual(view.unknown.map(item => item.code), ['FM']);
+  assert.equal(view.unknown[0].legs, 1);
+  assert.equal(view.states.find(state => state.code === 'MU').state, 'missing');
+  assert.equal(view.missing.some(item => item.code === 'FM'), false);
+  // The same leg without an operator falls back to the marketing brand.
+  const assumed = airlineCollection([row('2024-01-01', 'PVG', 'SFO', 'A359', 'MU')]);
+  assert.equal(assumed.flown, 1);
+  assert.equal(assumed.states.find(state => state.code === 'MU').state, 'flown');
+});
+
+test('an operator that was never recorded is assumed from the marketing brand and says so', () => {
+  const view = airlineCollection(rows([['2024-01-01', 'PVG', 'SFO', 'A359', 'MU']]));
+  const state = view.states.find(item => item.code === 'MU');
+  assert.equal(state.state, 'flown');
+  assert.equal(state.legs, 1);
+  assert.equal(state.assumedLegs, 1);
+});
+
+test('a pending leg never unlocks an entity but is reported as pending', () => {
+  const pending = row('2024-01-01', 'PVG', 'SFO', 'A359', 'MU', { status: 'unknown' });
+  const view = collection([pending]);
+  assert.equal(view.flown, 0);
+  assert.equal(view.legs.pending, 1);
+  const state = view.states.find(item => item.code === 'A359');
+  assert.equal(state.state, 'pending');
+  assert.equal(state.legs, 0);
+  assert.equal(state.pendingLegs, 1);
+  assert.ok(view.pending.some(item => item.code === 'A359'));
+  assert.equal(view.missing.some(item => item.code === 'A359'), false);
+  // Confirming the leg is the only thing that unlocks it.
+  const confirmed = collection([row('2024-01-01', 'PVG', 'SFO', 'A359', 'MU')]);
+  assert.equal(confirmed.states.find(item => item.code === 'A359').state, 'flown');
 });
 
 test('collection gaps list unflown entities with an explicit reason', () => {
@@ -100,6 +148,22 @@ test('rarity is insufficient_sample below the threshold and never says rare', ()
   assert.equal(atThreshold.items.reduce((sum, item) => sum + item.count, 0), 20);
 });
 
+test('rarity shares are taken over typed confirmed legs and add up to 100 %', () => {
+  const ledger = [
+    ...rows(Array.from({ length: 12 }, (_, i) => [`2024-01-${String(i + 1).padStart(2, '0')}`, 'PVG', 'SFO', 'A359'])),
+    ...rows(Array.from({ length: 8 }, (_, i) => [`2024-02-${String(i + 1).padStart(2, '0')}`, 'PVG', 'SFO', 'B789'])),
+    row('2024-03-01', 'PVG', 'SFO', '', 'MU'),
+    row('2024-03-02', 'PVG', 'SFO', 'B789', 'MU', { status: 'scheduled' }),
+  ];
+  const view = rarity(ledger, { minSample: 20 });
+  assert.equal(view.state, 'ok');
+  assert.equal(view.denominator, 20);
+  assert.equal(view.untyped, 1);
+  const total = view.items.reduce((sum, item) => sum + item.share, 0);
+  assert.ok(Math.abs(total - 100) < 0.2, `shares sum to ${total}`);
+  assert.deepEqual(view.items.map(item => item.code), ['B789', 'A359']);
+});
+
 test('scheduled and cancelled legs never count as collection experience', () => {
   const ledger = [
     flight({ date: '2024-01-01', from: 'PVG', to: 'SFO', aircraftActual: 'A359', status: 'scheduled' }, airports),
@@ -108,6 +172,7 @@ test('scheduled and cancelled legs never count as collection experience', () => 
   const view = collection(ledger);
   assert.equal(view.flown, 0);
   assert.deepEqual(view.unknown, []);
+  assert.equal(view.pending.length, 2);
 });
 
 test('firsts and passport are deterministic and stamped with the taxonomy version', () => {
@@ -127,6 +192,17 @@ test('firsts and passport are deterministic and stamped with the taxonomy versio
   assert.equal(first.taxonomyVersion, data.version);
   assert.equal(first.widebody.code, 'A359');
   assert.equal(first.fourEngine.code, 'A388');
+});
+
+test('a first country counts at either endpoint of the leg', () => {
+  const ledger = rows([
+    ['2023-03-01', 'PVG', 'SFO', 'A359', 'MU'],
+    ['2024-05-01', 'HND', 'PVG', 'B789', 'NH'],
+  ]);
+  const first = firsts(ledger, airports);
+  assert.equal(first.newCountry.country, 'CN');
+  assert.equal(first.newCountry.airport, 'PVG');
+  assert.equal(first.newCountry.flight, ledger[0].id);
 });
 
 test('identical ledgers produce byte-identical collection output', () => {

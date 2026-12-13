@@ -40,6 +40,9 @@ export default {
       "from",
       "to"
     ],
+    "conflictFields": [
+      "operatingCarrier"
+    ],
     "aliases": {
       "airline": "marketingCarrier",
       "aircraft": "aircraftActual",

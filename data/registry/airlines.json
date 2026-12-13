@@ -1,0 +1,3425 @@
+{
+  "format": "aerion-registry-v1",
+  "kind": "airlines",
+  "version": "2026.12.1+bts-t100-intl.2026-09",
+  "scope": "Aerion 精选核心，合并固定窗口 2025-10 至 2026-09 内 BTS T-100 国际航段（至少一端在美国）定期客运中观测到的承运人；承运人以承运人向 BTS 报告的代码为键，无法对应 IATA 代码时保留 BTS 代码；同一承运人以多个 BTS 代码报告时合并为一个承运人，所有报告代码都保留可查",
+  "exclusions": [
+    "已退役或仅货运/军用的机型不进入完成度分母，单独标记为 excluded",
+    "航司目录只覆盖在营定期客运航司，不声称全球完整",
+    "只覆盖至少一端在美国的国际航段，不包含外国国内航线承运人",
+    "包机与非定期客运（服务等级 L）不计入分母"
+  ],
+  "sources": [
+    {
+      "id": "aerion-taxonomy",
+      "version": "2026.12.1",
+      "role": "curated core"
+    },
+    {
+      "id": "bts-t100-intl",
+      "version": "2026-09",
+      "role": "observed window"
+    },
+    {
+      "id": "wikidata-entities",
+      "version": "2026.12.11",
+      "role": "identity for reported names"
+    },
+    {
+      "id": "aerion-registry",
+      "version": "2026.12.13",
+      "role": "curated display names, code mappings and merges"
+    }
+  ],
+  "window": {
+    "datasetId": "bts-t100-intl",
+    "datasetVersion": "2026-09",
+    "firstMonth": "2025-10",
+    "lastMonth": "2026-09",
+    "months": 12,
+    "serviceClass": "F"
+  },
+  "airlines": [
+    {
+      "id": "airline:CA",
+      "iata": "CA",
+      "icao": "CCA",
+      "name": "Air China",
+      "country": "China",
+      "active": true,
+      "included": true,
+      "code": "CA",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:MU",
+      "iata": "MU",
+      "icao": "CES",
+      "name": "China Eastern",
+      "country": "China",
+      "active": true,
+      "included": true,
+      "code": "MU",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:CZ",
+      "iata": "CZ",
+      "icao": "CSN",
+      "name": "China Southern",
+      "country": "China",
+      "active": true,
+      "included": true,
+      "code": "CZ",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:HU",
+      "iata": "HU",
+      "icao": "CHH",
+      "name": "Hainan Airlines",
+      "country": "China",
+      "active": true,
+      "included": true,
+      "code": "HU",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:MF",
+      "iata": "MF",
+      "icao": "CXA",
+      "name": "XiamenAir",
+      "country": "China",
+      "active": true,
+      "included": true,
+      "code": "MF",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:ZH",
+      "iata": "ZH",
+      "icao": "CSZ",
+      "name": "Shenzhen Airlines",
+      "country": "China",
+      "active": true,
+      "included": true,
+      "code": "ZH",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:CX",
+      "iata": "CX",
+      "icao": "CPA",
+      "name": "Cathay Pacific",
+      "country": "Hong Kong SAR",
+      "active": true,
+      "included": true,
+      "code": "CX",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:SQ",
+      "iata": "SQ",
+      "icao": "SIA",
+      "name": "Singapore Airlines",
+      "country": "Singapore",
+      "active": true,
+      "included": true,
+      "code": "SQ",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:NH",
+      "iata": "NH",
+      "icao": "ANA",
+      "name": "ANA",
+      "country": "Japan",
+      "active": true,
+      "included": true,
+      "code": "NH",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:JL",
+      "iata": "JL",
+      "icao": "JAL",
+      "name": "Japan Airlines",
+      "country": "Japan",
+      "active": true,
+      "included": true,
+      "code": "JL",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:KE",
+      "iata": "KE",
+      "icao": "KAL",
+      "name": "Korean Air",
+      "country": "South Korea",
+      "active": true,
+      "included": true,
+      "code": "KE",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:BR",
+      "iata": "BR",
+      "icao": "EVA",
+      "name": "EVA Air",
+      "country": "Taiwan",
+      "active": true,
+      "included": true,
+      "code": "BR",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:UA",
+      "iata": "UA",
+      "icao": "UAL",
+      "name": "United Airlines",
+      "country": "United States",
+      "active": true,
+      "included": true,
+      "code": "UA",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:AA",
+      "iata": "AA",
+      "icao": "AAL",
+      "name": "American Airlines",
+      "country": "United States",
+      "active": true,
+      "included": true,
+      "code": "AA",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:DL",
+      "iata": "DL",
+      "icao": "DAL",
+      "name": "Delta Air Lines",
+      "country": "United States",
+      "active": true,
+      "included": true,
+      "code": "DL",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:AS",
+      "iata": "AS",
+      "icao": "ASA",
+      "name": "Alaska Airlines",
+      "country": "United States",
+      "active": true,
+      "included": true,
+      "code": "AS",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:AC",
+      "iata": "AC",
+      "icao": "ACA",
+      "name": "Air Canada",
+      "country": "Canada",
+      "active": true,
+      "included": true,
+      "code": "AC",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:BA",
+      "iata": "BA",
+      "icao": "BAW",
+      "name": "British Airways",
+      "country": "United Kingdom",
+      "active": true,
+      "included": true,
+      "code": "BA",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:LH",
+      "iata": "LH",
+      "icao": "DLH",
+      "name": "Lufthansa",
+      "country": "Germany",
+      "active": true,
+      "included": true,
+      "code": "LH",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:AF",
+      "iata": "AF",
+      "icao": "AFR",
+      "name": "Air France",
+      "country": "France",
+      "active": true,
+      "included": true,
+      "code": "AF",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:KL",
+      "iata": "KL",
+      "icao": "KLM",
+      "name": "KLM",
+      "country": "Netherlands",
+      "active": true,
+      "included": true,
+      "code": "KL",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:EK",
+      "iata": "EK",
+      "icao": "UAE",
+      "name": "Emirates",
+      "country": "United Arab Emirates",
+      "active": true,
+      "included": true,
+      "code": "EK",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:QR",
+      "iata": "QR",
+      "icao": "QTR",
+      "name": "Qatar Airways",
+      "country": "Qatar",
+      "active": true,
+      "included": true,
+      "code": "QR",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:TK",
+      "iata": "TK",
+      "icao": "THY",
+      "name": "Turkish Airlines",
+      "country": "Türkiye",
+      "active": true,
+      "included": true,
+      "code": "TK",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:QF",
+      "iata": "QF",
+      "icao": "QFA",
+      "name": "Qantas",
+      "country": "Australia",
+      "active": true,
+      "included": true,
+      "code": "QF",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:NZ",
+      "iata": "NZ",
+      "icao": "ANZ",
+      "name": "Air New Zealand",
+      "country": "New Zealand",
+      "active": true,
+      "included": true,
+      "code": "NZ",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:PA",
+      "iata": "PA",
+      "icao": "PAA",
+      "name": "Pan American World Airways",
+      "country": "United States",
+      "active": false,
+      "included": false,
+      "excludedReason": "已停止运营",
+      "code": "PA",
+      "nameSource": "curated",
+      "tier": "core"
+    },
+    {
+      "id": "airline:F8",
+      "code": "F8",
+      "btsCode": "07Q",
+      "codeType": "iata",
+      "name": "Flair Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "curated-iata",
+        "match": "curated-iata",
+        "entity": "Q4038797"
+      },
+      "icao": "FLE",
+      "country": "Canada",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1805,
+        "seats": 340716,
+        "averageSeats": 188.8,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:2K",
+      "code": "2K",
+      "codeType": "iata",
+      "name": "Avianca Ecuador",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q196221"
+      },
+      "icao": "GLG",
+      "country": "Ecuador",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2542,
+        "seats": 416691,
+        "averageSeats": 163.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:2NQ",
+      "code": "2NQ",
+      "codeType": "bts",
+      "name": "Fly The Whale",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2,
+        "seats": 16,
+        "averageSeats": 8,
+        "months": 1,
+        "firstMonth": "2025-11",
+        "lastMonth": "2025-11"
+      }
+    },
+    {
+      "id": "airline:2OQ",
+      "code": "2OQ",
+      "codeType": "bts",
+      "name": "Talofa Airways",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 3805,
+        "seats": 34245,
+        "averageSeats": 9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:2T",
+      "code": "2T",
+      "codeType": "iata",
+      "name": "BermudAir",
+      "nameSource": "bts",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1721,
+        "seats": 148566,
+        "averageSeats": 86.3,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-08"
+      }
+    },
+    {
+      "id": "airline:3U",
+      "code": "3U",
+      "codeType": "iata",
+      "name": "Sichuan Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q291944"
+      },
+      "icao": "CSC",
+      "country": "People's Republic of China",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 312,
+        "seats": 97003,
+        "averageSeats": 310.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:4C",
+      "code": "4C",
+      "codeType": "iata",
+      "name": "LATAM Airlines Colombia",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q408655"
+      },
+      "icao": "ARE",
+      "country": "Colombia",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2481,
+        "seats": 429862,
+        "averageSeats": 173.3,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:4Y",
+      "code": "4Y",
+      "codeType": "iata",
+      "name": "Discover Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q105076914"
+      },
+      "icao": "OCN",
+      "country": "Germany",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2673,
+        "seats": 740982,
+        "averageSeats": 277.2,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:5D",
+      "code": "5D",
+      "codeType": "iata",
+      "name": "Aeroméxico Connect",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q381508"
+      },
+      "icao": "SLI",
+      "country": "Mexico",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 5032,
+        "seats": 498168,
+        "averageSeats": 99,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:6H",
+      "code": "6H",
+      "codeType": "iata",
+      "name": "Israir Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q558002"
+      },
+      "icao": "ISR",
+      "country": "Israel",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 12,
+        "seats": 2880,
+        "averageSeats": 240,
+        "months": 1,
+        "firstMonth": "2026-09",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:7C",
+      "code": "7C",
+      "codeType": "iata",
+      "name": "Jeju Air",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q482642"
+      },
+      "icao": "JJA",
+      "country": "South Korea",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 510,
+        "seats": 90930,
+        "averageSeats": 178.3,
+        "months": 9,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:WK",
+      "code": "WK",
+      "btsCode": "8R",
+      "codeType": "iata",
+      "name": "Edelweiss Air",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "curated-iata",
+        "match": "curated-iata:exact",
+        "entity": "Q662050"
+      },
+      "icao": "EDW",
+      "country": "Switzerland",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 436,
+        "seats": 142804,
+        "averageSeats": 327.5,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:9E",
+      "code": "9E",
+      "codeType": "iata",
+      "name": "Endeavor Air",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q1145445"
+      },
+      "icao": "FLG",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 15075,
+        "seats": 1106049,
+        "averageSeats": 73.4,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:9K",
+      "code": "9K",
+      "codeType": "iata",
+      "name": "Cape Air",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q1034273"
+      },
+      "icao": "KAP",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 9204,
+        "seats": 82296,
+        "averageSeats": 8.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:AD",
+      "code": "AD",
+      "codeType": "iata",
+      "name": "Azul Linhas Aereas Brasileiras",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1570,
+        "seats": 414635,
+        "averageSeats": 264.1,
+        "months": 8,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-08"
+      }
+    },
+    {
+      "id": "airline:AI",
+      "code": "AI",
+      "codeType": "iata",
+      "name": "Air India",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q69906"
+      },
+      "icao": "AIC",
+      "country": "India",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2080,
+        "seats": 684526,
+        "averageSeats": 329.1,
+        "months": 7,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-04"
+      }
+    },
+    {
+      "id": "airline:AM",
+      "code": "AM",
+      "codeType": "iata",
+      "name": "Aeroméxico",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q381563"
+      },
+      "icao": "AMX",
+      "country": "Mexico",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 22494,
+        "seats": 3893696,
+        "averageSeats": 173.1,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:AR",
+      "code": "AR",
+      "codeType": "iata",
+      "name": "Aerolíneas Argentinas",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q83535"
+      },
+      "icao": "ARG",
+      "country": "Argentina",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1237,
+        "seats": 333270,
+        "averageSeats": 269.4,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:AT",
+      "code": "AT",
+      "codeType": "iata",
+      "name": "Royal Air Maroc",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q866103"
+      },
+      "icao": "RAM",
+      "country": "Morocco",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1887,
+        "seats": 547452,
+        "averageSeats": 290.1,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:AV",
+      "code": "AV",
+      "codeType": "iata",
+      "name": "Avianca",
+      "nameSource": "curated",
+      "identity": {
+        "join": "iata",
+        "match": "curated-name",
+        "entity": "Q308911"
+      },
+      "icao": "AVA",
+      "country": "Colombia",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 17678,
+        "seats": 3162857,
+        "averageSeats": 178.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:AY",
+      "code": "AY",
+      "codeType": "iata",
+      "name": "Finnair",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q201821"
+      },
+      "icao": "FIN",
+      "country": "Finland",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2123,
+        "seats": 617820,
+        "averageSeats": 291,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:AZ",
+      "code": "AZ",
+      "codeType": "iata",
+      "name": "ITA Airways",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q108251249"
+      },
+      "icao": "ITY",
+      "country": "Italy",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 4071,
+        "seats": 1185859,
+        "averageSeats": 291.3,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:B0",
+      "code": "B0",
+      "codeType": "iata",
+      "name": "La Compagnie",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q18121467"
+      },
+      "icao": "DJT",
+      "country": "France",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1275,
+        "seats": 96901,
+        "averageSeats": 76,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:B6",
+      "code": "B6",
+      "codeType": "iata",
+      "name": "JetBlue Airways",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q161086"
+      },
+      "icao": "JBU",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 78776,
+        "seats": 13314849,
+        "averageSeats": 169,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:BF",
+      "code": "BF",
+      "codeType": "iata",
+      "name": "French Bee",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q23979091"
+      },
+      "icao": "FBU",
+      "country": "France",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1315,
+        "seats": 547979,
+        "averageSeats": 416.7,
+        "months": 9,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-08"
+      }
+    },
+    {
+      "id": "airline:BW",
+      "code": "BW",
+      "codeType": "iata",
+      "name": "Caribbean Airlines",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 4253,
+        "seats": 667430,
+        "averageSeats": 156.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:C5",
+      "code": "C5",
+      "codeType": "iata",
+      "name": "CommuteAir",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1193,
+        "seats": 59650,
+        "averageSeats": 50,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:CI",
+      "code": "CI",
+      "codeType": "iata",
+      "name": "China Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q51756"
+      },
+      "icao": "CAL",
+      "country": "Taiwan",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 3385,
+        "seats": 1134997,
+        "averageSeats": 335.3,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:CM",
+      "code": "CM",
+      "codeType": "iata",
+      "name": "Copa Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q849404"
+      },
+      "icao": "CMP",
+      "country": "Panama",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 27936,
+        "seats": 4635207,
+        "averageSeats": 165.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:DE",
+      "code": "DE",
+      "codeType": "iata",
+      "name": "Condor Flugdienst",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q312517"
+      },
+      "icao": "CFG",
+      "country": "Germany",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 332,
+        "seats": 102920,
+        "averageSeats": 310,
+        "months": 2,
+        "firstMonth": "2025-10",
+        "lastMonth": "2025-11"
+      }
+    },
+    {
+      "id": "airline:DM",
+      "code": "DM",
+      "codeType": "iata",
+      "name": "Arajet",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 17270,
+        "seats": 810494,
+        "averageSeats": 46.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:EI",
+      "code": "EI",
+      "codeType": "iata",
+      "name": "Aer Lingus",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q83716"
+      },
+      "icao": "EIN",
+      "country": "Ireland",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 15003,
+        "seats": 3633106,
+        "averageSeats": 242.2,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:ET",
+      "code": "ET",
+      "codeType": "iata",
+      "name": "Ethiopian Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q245233"
+      },
+      "icao": "ETH",
+      "country": "Ethiopia",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2601,
+        "seats": 761858,
+        "averageSeats": 292.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:EY",
+      "code": "EY",
+      "codeType": "iata",
+      "name": "Etihad Airways",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q212304"
+      },
+      "icao": "ETD",
+      "country": "United Arab Emirates",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 4442,
+        "seats": 1462138,
+        "averageSeats": 329.2,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:F9",
+      "code": "F9",
+      "codeType": "iata",
+      "name": "Frontier Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q1139541"
+      },
+      "icao": "FFT",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 9996,
+        "seats": 2181176,
+        "averageSeats": 218.2,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:FI",
+      "code": "FI",
+      "codeType": "iata",
+      "name": "Icelandair",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q216645"
+      },
+      "icao": "ICE",
+      "country": "Iceland",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 10658,
+        "seats": 1980402,
+        "averageSeats": 185.8,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:FJ",
+      "code": "FJ",
+      "codeType": "iata",
+      "name": "Fiji Airways",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q407719"
+      },
+      "icao": "FJI",
+      "country": "Fiji",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1656,
+        "seats": 494458,
+        "averageSeats": 298.6,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:FK",
+      "code": "FK",
+      "codeType": "iata",
+      "name": "KF Aeroflyer",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1,
+        "seats": 119,
+        "averageSeats": 119,
+        "months": 1,
+        "firstMonth": "2025-12",
+        "lastMonth": "2025-12"
+      }
+    },
+    {
+      "id": "airline:G3",
+      "code": "G3",
+      "codeType": "iata",
+      "name": "Gol Transportes Aéreos",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q691637"
+      },
+      "icao": "GLO",
+      "country": "Brazil",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2487,
+        "seats": 425240,
+        "averageSeats": 171,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:G7",
+      "code": "G7",
+      "codeType": "iata",
+      "name": "GoJet Airlines LLC",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q1533365"
+      },
+      "icao": "GJS",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2303,
+        "seats": 115150,
+        "averageSeats": 50,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:GF",
+      "code": "GF",
+      "codeType": "iata",
+      "name": "Gulf Air",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q473231"
+      },
+      "icao": "GFA",
+      "country": "Bahrain",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 179,
+        "seats": 50478,
+        "averageSeats": 282,
+        "months": 8,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-08"
+      }
+    },
+    {
+      "id": "airline:H8",
+      "code": "H8",
+      "codeType": "iata",
+      "name": "Sky Airline Peru",
+      "nameSource": "bts",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 680,
+        "seats": 127282,
+        "averageSeats": 187.2,
+        "months": 9,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:HA",
+      "code": "HA",
+      "codeType": "iata",
+      "name": "Hawaiian Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q642610"
+      },
+      "icao": "HAL",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1204,
+        "seats": 335280,
+        "averageSeats": 278.5,
+        "months": 3,
+        "firstMonth": "2025-10",
+        "lastMonth": "2025-12"
+      }
+    },
+    {
+      "id": "airline:HX",
+      "code": "HX",
+      "codeType": "iata",
+      "name": "Hong Kong Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q1035195"
+      },
+      "icao": "CRK",
+      "country": "People's Republic of China",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 152,
+        "seats": 23641,
+        "averageSeats": 155.5,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:HY",
+      "code": "HY",
+      "codeType": "iata",
+      "name": "Uzbekistan Airways",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q610003"
+      },
+      "icao": "UZB",
+      "country": "Uzbekistan",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 416,
+        "seats": 112320,
+        "averageSeats": 270,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:IB",
+      "code": "IB",
+      "codeType": "iata",
+      "name": "Iberia",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q187972"
+      },
+      "icao": "IBE",
+      "country": "Spain",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 8409,
+        "seats": 2162254,
+        "averageSeats": 257.1,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:JJ",
+      "code": "JJ",
+      "codeType": "iata",
+      "name": "LATAM Airlines Brasil",
+      "nameSource": "curated",
+      "identity": {
+        "join": "iata",
+        "match": "curated-name",
+        "entity": "Q690789"
+      },
+      "icao": "TAM",
+      "country": "Brazil",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 4272,
+        "seats": 1366062,
+        "averageSeats": 319.8,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:JU",
+      "code": "JU",
+      "codeType": "iata",
+      "name": "Air Serbia",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q460373"
+      },
+      "icao": "ASL",
+      "country": "Serbia",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 451,
+        "seats": 94301,
+        "averageSeats": 209.1,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:JX",
+      "code": "JX",
+      "codeType": "iata",
+      "name": "Starlux Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q28056940"
+      },
+      "icao": "SJX",
+      "country": "Taiwan",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2957,
+        "seats": 917200,
+        "averageSeats": 310.2,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:KQ",
+      "code": "KQ",
+      "codeType": "iata",
+      "name": "Kenya Airways",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q638900"
+      },
+      "icao": "KQA",
+      "country": "Kenya",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 532,
+        "seats": 124489,
+        "averageSeats": 234,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:KU",
+      "code": "KU",
+      "codeType": "iata",
+      "name": "Kuwait Airways",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q860389"
+      },
+      "icao": "KAC",
+      "country": "Kuwait",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 671,
+        "seats": 224116,
+        "averageSeats": 334,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:KX",
+      "code": "KX",
+      "codeType": "iata",
+      "name": "Cayman Airways",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q1052017"
+      },
+      "icao": "CAY",
+      "country": "United Kingdom",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2136,
+        "seats": 340887,
+        "averageSeats": 159.6,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:LA",
+      "code": "LA",
+      "codeType": "iata",
+      "name": "LATAM Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q649178"
+      },
+      "icao": "LAN",
+      "country": "Chile",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 3387,
+        "seats": 937225,
+        "averageSeats": 276.7,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:LF",
+      "code": "LF",
+      "codeType": "iata",
+      "name": "Contour Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q54933181"
+      },
+      "icao": "VTE",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 885,
+        "seats": 26550,
+        "averageSeats": 30,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-08"
+      }
+    },
+    {
+      "id": "airline:LJ",
+      "code": "LJ",
+      "codeType": "iata",
+      "name": "Jin Air",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q484872"
+      },
+      "icao": "JNA",
+      "country": "South Korea",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1812,
+        "seats": 380082,
+        "averageSeats": 209.8,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:LL",
+      "code": "LL",
+      "codeType": "iata",
+      "name": "Level",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q28955954"
+      },
+      "icao": "LVL",
+      "country": "Spain",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1738,
+        "seats": 506566,
+        "averageSeats": 291.5,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:LO",
+      "code": "LO",
+      "codeType": "iata",
+      "name": "LOT Polish Airlines",
+      "nameSource": "curated",
+      "identity": {
+        "join": "iata",
+        "match": "curated-name",
+        "entity": "Q204268"
+      },
+      "icao": "LOT",
+      "country": "Poland",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 3707,
+        "seats": 1026851,
+        "averageSeats": 277,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:LP",
+      "code": "LP",
+      "codeType": "iata",
+      "name": "LATAM Airlines Peru",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q1145155"
+      },
+      "icao": "LPE",
+      "country": "Peru",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 4883,
+        "seats": 1117291,
+        "averageSeats": 228.8,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:LR",
+      "code": "LR",
+      "codeType": "iata",
+      "name": "Avianca Costa Rica",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "curated-entity",
+        "match": "curated-entity",
+        "entity": "Q1028575"
+      },
+      "icao": "LRC",
+      "country": "Costa Rica",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 4100,
+        "seats": 725015,
+        "averageSeats": 176.8,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:LX",
+      "code": "LX",
+      "codeType": "iata",
+      "name": "Swiss International Air Lines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q156776"
+      },
+      "icao": "SWR",
+      "country": "Switzerland",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 8149,
+        "seats": 2122047,
+        "averageSeats": 260.4,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:LY",
+      "code": "LY",
+      "codeType": "iata",
+      "name": "EL AL Israel Airlines Ltd.",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q208489"
+      },
+      "icao": "ELY",
+      "country": "Israel",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 4585,
+        "seats": 1227021,
+        "averageSeats": 267.6,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:M5",
+      "code": "M5",
+      "codeType": "iata",
+      "name": "Kenmore Air",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q3195152"
+      },
+      "icao": "KEN",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 3680,
+        "seats": 32922,
+        "averageSeats": 8.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:MQ",
+      "code": "MQ",
+      "codeType": "iata",
+      "name": "Envoy Air",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q371306"
+      },
+      "icao": "ENY",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 32893,
+        "seats": 2451114,
+        "averageSeats": 74.5,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:MS",
+      "code": "MS",
+      "codeType": "iata",
+      "name": "EgyptAir",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q374740"
+      },
+      "icao": "MSR",
+      "country": "Egypt",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 454,
+        "seats": 148894,
+        "averageSeats": 328,
+        "months": 4,
+        "firstMonth": "2026-06",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:MX",
+      "code": "MX",
+      "codeType": "iata",
+      "name": "Breeze",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 476,
+        "seats": 65212,
+        "averageSeats": 137,
+        "months": 9,
+        "firstMonth": "2026-01",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:N0",
+      "code": "N0",
+      "codeType": "iata",
+      "name": "Norse Atlantic Airways",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q107300119"
+      },
+      "icao": "NBT",
+      "country": "Norway",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 925,
+        "seats": 312650,
+        "averageSeats": 338,
+        "months": 10,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:N3",
+      "code": "N3",
+      "codeType": "iata",
+      "name": "Vuela El Salvador",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 3780,
+        "seats": 700266,
+        "averageSeats": 185.3,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:NK",
+      "code": "NK",
+      "codeType": "iata",
+      "name": "Spirit Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q1190598"
+      },
+      "icao": "NKS",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 13280,
+        "seats": 2588419,
+        "averageSeats": 194.9,
+        "months": 8,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-05"
+      }
+    },
+    {
+      "id": "airline:NO",
+      "code": "NO",
+      "btsCode": "NOS",
+      "codeType": "iata",
+      "name": "Neos",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "icao",
+        "match": "exact",
+        "entity": "Q73986"
+      },
+      "icao": "NOS",
+      "country": "Italy",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 319,
+        "seats": 105517,
+        "averageSeats": 330.8,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:OH",
+      "code": "OH",
+      "codeType": "iata",
+      "name": "PSA Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "curated-icao",
+        "match": "curated-icao",
+        "entity": "Q1536988"
+      },
+      "icao": "JIA",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 7579,
+        "seats": 553501,
+        "averageSeats": 73,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:OO",
+      "code": "OO",
+      "codeType": "iata",
+      "name": "SkyWest Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q773662"
+      },
+      "icao": "SKW",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 27005,
+        "seats": 1988958,
+        "averageSeats": 73.7,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:OS",
+      "code": "OS",
+      "codeType": "iata",
+      "name": "Austrian Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q781770"
+      },
+      "icao": "AUA",
+      "country": "Austria",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 3060,
+        "seats": 856922,
+        "averageSeats": 280,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:OZ",
+      "code": "OZ",
+      "codeType": "iata",
+      "name": "Asiana Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q211165"
+      },
+      "icao": "AAR",
+      "country": "South Korea",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 3344,
+        "seats": 1198329,
+        "averageSeats": 358.4,
+        "months": 10,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-07"
+      }
+    },
+    {
+      "id": "airline:PD",
+      "code": "PD",
+      "codeType": "iata",
+      "name": "Porter Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q1811473"
+      },
+      "icao": "POE",
+      "country": "Canada",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 23839,
+        "seats": 2520378,
+        "averageSeats": 105.7,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      },
+      "reportingCodes": [
+        "P3",
+        "PD"
+      ],
+      "mergedFrom": [
+        {
+          "code": "P3",
+          "reportedName": "Porter Airlines Inc. (PAI)"
+        }
+      ]
+    },
+    {
+      "id": "airline:PR",
+      "code": "PR",
+      "codeType": "iata",
+      "name": "Philippine Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q846910"
+      },
+      "icao": "PAL",
+      "country": "Philippines",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 3926,
+        "seats": 1358975,
+        "averageSeats": 346.1,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:PT",
+      "code": "PT",
+      "codeType": "iata",
+      "name": "Piedmont Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "curated-entity",
+        "match": "curated-entity",
+        "entity": "Q15840489"
+      },
+      "icao": "PDT",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 3643,
+        "seats": 182149,
+        "averageSeats": 50,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:Q6",
+      "code": "Q6",
+      "codeType": "iata",
+      "name": "Vuela Aviación",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1466,
+        "seats": 270947,
+        "averageSeats": 184.8,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:QK",
+      "code": "QK",
+      "codeType": "iata",
+      "name": "Jazz Aviation",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q1458703"
+      },
+      "icao": "JZA",
+      "country": "Canada",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 55335,
+        "seats": 4218438,
+        "averageSeats": 76.2,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:QX",
+      "code": "QX",
+      "codeType": "iata",
+      "name": "Horizon Air",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q1200062"
+      },
+      "icao": "QXE",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 7459,
+        "seats": 566884,
+        "averageSeats": 76,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:RJ",
+      "code": "RJ",
+      "codeType": "iata",
+      "name": "Royal Jordanian",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q824225"
+      },
+      "icao": "RJA",
+      "country": "Jordan",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1649,
+        "seats": 442485,
+        "averageSeats": 268.3,
+        "months": 10,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:RV",
+      "code": "RV",
+      "codeType": "iata",
+      "name": "Air Canada Rouge",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q2828184"
+      },
+      "icao": "ROU",
+      "country": "Canada",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 18271,
+        "seats": 3098593,
+        "averageSeats": 169.6,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:S4",
+      "code": "S4",
+      "codeType": "iata",
+      "name": "Azores Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q2205178"
+      },
+      "icao": "RZO",
+      "country": "Portugal",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1075,
+        "seats": 196657,
+        "averageSeats": 182.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:SK",
+      "code": "SK",
+      "codeType": "iata",
+      "name": "Scandinavian Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q187854"
+      },
+      "icao": "SAS",
+      "countries": [
+        "Norway",
+        "Sweden",
+        "Denmark"
+      ],
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 7034,
+        "seats": 1762733,
+        "averageSeats": 250.6,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:SN",
+      "code": "SN",
+      "codeType": "iata",
+      "name": "Brussels Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "curated-icao",
+        "match": "curated-icao",
+        "entity": "Q153571"
+      },
+      "icao": "BEL",
+      "country": "Belgium",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 845,
+        "seats": 238389,
+        "averageSeats": 282.1,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:SV",
+      "code": "SV",
+      "codeType": "iata",
+      "name": "Saudia",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q541179"
+      },
+      "icao": "SVA",
+      "country": "Saudi Arabia",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1478,
+        "seats": 428893,
+        "averageSeats": 290.2,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:SY",
+      "code": "SY",
+      "codeType": "iata",
+      "name": "Sun Country Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q866289"
+      },
+      "icao": "SCX",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2986,
+        "seats": 555432,
+        "averageSeats": 186,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:TA",
+      "code": "TA",
+      "codeType": "iata",
+      "name": "Avianca El Salvador",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q1139145"
+      },
+      "icao": "TAI",
+      "country": "El Salvador",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 13546,
+        "seats": 2403494,
+        "averageSeats": 177.4,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:TI",
+      "code": "TI",
+      "codeType": "iata",
+      "name": "Tropic Ocean Airways",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 6244,
+        "seats": 50616,
+        "averageSeats": 8.1,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:TJ",
+      "code": "TJ",
+      "codeType": "iata",
+      "name": "Tradewind Aviation",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q16957869"
+      },
+      "icao": "GPD",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 6748,
+        "seats": 53984,
+        "averageSeats": 8,
+        "months": 8,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-08"
+      }
+    },
+    {
+      "id": "airline:TN",
+      "code": "TN",
+      "codeType": "iata",
+      "name": "Air Tahiti Nui",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q339237"
+      },
+      "icao": "THT",
+      "country": "France",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1318,
+        "seats": 404215,
+        "averageSeats": 306.7,
+        "months": 10,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:TP",
+      "code": "TP",
+      "codeType": "iata",
+      "name": "TAP Air Portugal",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q208232"
+      },
+      "icao": "TAP",
+      "country": "Portugal",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 7539,
+        "seats": 1617267,
+        "averageSeats": 214.5,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:TS",
+      "code": "TS",
+      "codeType": "iata",
+      "name": "Air Transat",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q407869"
+      },
+      "icao": "TSC",
+      "country": "Canada",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1020,
+        "seats": 204443,
+        "averageSeats": 200.4,
+        "months": 9,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-06"
+      }
+    },
+    {
+      "id": "airline:UX",
+      "code": "UX",
+      "codeType": "iata",
+      "name": "Air Europa",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q332980"
+      },
+      "icao": "AEA",
+      "country": "Spain",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1084,
+        "seats": 361569,
+        "averageSeats": 333.6,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:VB",
+      "code": "VB",
+      "codeType": "iata",
+      "name": "Viva",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q795990"
+      },
+      "icao": "VIV",
+      "country": "Mexico",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 16440,
+        "seats": 3323928,
+        "averageSeats": 202.2,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:VR",
+      "code": "VR",
+      "codeType": "iata",
+      "name": "Cabo Verde Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q669686"
+      },
+      "icao": "TCV",
+      "country": "Cape Verde",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 72,
+        "seats": 12528,
+        "averageSeats": 174,
+        "months": 5,
+        "firstMonth": "2026-05",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:VS",
+      "code": "VS",
+      "codeType": "iata",
+      "name": "Virgin Atlantic",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q32277"
+      },
+      "icao": "VIR",
+      "country": "United Kingdom",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 15713,
+        "seats": 4594062,
+        "averageSeats": 292.4,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:W7",
+      "code": "W7",
+      "codeType": "iata",
+      "name": "Watermakers Air",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2999,
+        "seats": 26276,
+        "averageSeats": 8.8,
+        "months": 11,
+        "firstMonth": "2025-11",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:WN",
+      "code": "WN",
+      "codeType": "iata",
+      "name": "Southwest Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q503308"
+      },
+      "icao": "SWA",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 31122,
+        "seats": 4826280,
+        "averageSeats": 155.1,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:WS",
+      "code": "WS",
+      "codeType": "iata",
+      "name": "WestJet",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q1059770"
+      },
+      "icao": "WJA",
+      "country": "Canada",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 31375,
+        "seats": 4986141,
+        "averageSeats": 158.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:WU",
+      "code": "WU",
+      "codeType": "iata",
+      "name": "Western Air",
+      "nameSource": "curated",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1462,
+        "seats": 73100,
+        "averageSeats": 50,
+        "months": 11,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:XL",
+      "code": "XL",
+      "codeType": "iata",
+      "name": "LATAM Airlines Ecuador",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q651491"
+      },
+      "icao": "LNE",
+      "country": "Ecuador",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1234,
+        "seats": 197608,
+        "averageSeats": 160.1,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:XP",
+      "code": "XP",
+      "codeType": "iata",
+      "name": "Avelo Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q8045045"
+      },
+      "icao": "VXP",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 150,
+        "seats": 25316,
+        "averageSeats": 168.8,
+        "months": 3,
+        "firstMonth": "2025-11",
+        "lastMonth": "2026-01"
+      }
+    },
+    {
+      "id": "airline:Y4",
+      "code": "Y4",
+      "codeType": "iata",
+      "name": "Volaris",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q431757"
+      },
+      "icao": "VOI",
+      "country": "Mexico",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 46435,
+        "seats": 9291498,
+        "averageSeats": 200.1,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:YB",
+      "code": "YB",
+      "codeType": "iata",
+      "name": "Harbour Air",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "compatible",
+        "entity": "Q265578"
+      },
+      "country": "Canada",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 752,
+        "seats": 9025,
+        "averageSeats": 12,
+        "months": 7,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:YP",
+      "code": "YP",
+      "codeType": "iata",
+      "name": "Air Premia",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q106504531"
+      },
+      "icao": "APZ",
+      "country": "South Korea",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2805,
+        "seats": 897332,
+        "averageSeats": 319.9,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:YV",
+      "code": "YV",
+      "codeType": "iata",
+      "name": "Mesa Airlines",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q1922297"
+      },
+      "icao": "ASH",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 7533,
+        "seats": 566658,
+        "averageSeats": 75.2,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:YX",
+      "code": "YX",
+      "codeType": "iata",
+      "name": "Republic Airways",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q1669658"
+      },
+      "icao": "RPA",
+      "country": "United States",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 26897,
+        "seats": 2012104,
+        "averageSeats": 74.8,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:Z0",
+      "code": "Z0",
+      "codeType": "iata",
+      "name": "Norse Atlantic UK",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q113213169"
+      },
+      "icao": "UBT",
+      "country": "United Kingdom",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 1063,
+        "seats": 358558,
+        "averageSeats": 337.3,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    },
+    {
+      "id": "airline:ZG",
+      "code": "ZG",
+      "codeType": "iata",
+      "name": "ZIPAIR Tokyo",
+      "nameSource": "wikidata",
+      "identity": {
+        "join": "iata",
+        "match": "exact",
+        "entity": "Q59186361"
+      },
+      "icao": "TZP",
+      "country": "Japan",
+      "countrySource": "wikidata",
+      "active": true,
+      "included": true,
+      "tier": "observed",
+      "evidence": {
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "serviceClass": "F",
+        "departures": 2504,
+        "seats": 726160,
+        "averageSeats": 290,
+        "months": 12,
+        "firstMonth": "2025-10",
+        "lastMonth": "2026-09"
+      }
+    }
+  ]
+}

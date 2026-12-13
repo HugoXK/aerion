@@ -84,6 +84,11 @@ export function createPalette() {
   const close = () => {
     if (typeof dialog.close === 'function' && dialog.open) dialog.close();
     else dialog.removeAttribute('open');
+    // `close` is fired as a queued task, so waiting for it leaves a moment in
+    // which the focus still sits in the closed dialog. Return the focus to the
+    // trigger here as well; the listener below stays as the safety net for a
+    // close that did not go through this function.
+    trigger?.focus();
   };
   const isOpen = () => dialog.open;
 

@@ -16,6 +16,8 @@
     "taxonomy:check": "node scripts/build-taxonomy.mjs --check",
     "search:build": "node scripts/build-search-index.mjs",
     "search:check": "node scripts/build-search-index.mjs --check",
+    "registry:build": "node scripts/build-registry.mjs",
+    "registry:check": "node scripts/build-registry.mjs --check",
     "test": "node --test",
     "start": "node scripts/serve.mjs",
     "mission": "node scripts/mission.mjs",

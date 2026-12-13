@@ -20,6 +20,7 @@
     "required": ["id", "date", "from", "to"],
     "identity": ["date", "from", "to", "marketingCarrier", "flightNumber"],
     "identityFallback": ["date", "from", "to"],
+    "conflictFields": ["operatingCarrier"],
     "aliases": {
       "airline": "marketingCarrier",
       "aircraft": "aircraftActual",

@@ -23,6 +23,7 @@ jobs:
       - run: npm run observations:check
       - run: npm run entities:verify
       - run: npm run entities:check
+      - run: npm run registry:check
       - run: npm run tokens:check
       - run: npm run brand:check
       - run: npm run secrets:check

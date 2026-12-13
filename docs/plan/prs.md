@@ -209,7 +209,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-49 | `feat/offline-shell` | Installable PWA, cached shell, read-only offline archive, explicit reconnect state | Merged (#46) |
 | PR-50 | `feat/access-review` | Invite and session revocation, explicit ownership transfer, access-review panel | Merged (#47) |
 | PR-51 | `feat/horizon-foundation` | Tokens 3.0, six-world navigation with route aliases, phone tab bar, account menu, command palette with the bilingual airport index, shell modules | In progress |
-| PR-52 | `feat/collection-domain` | Entity registry, asset registry, `collection-state`, versioned denominators | Planned |
+| PR-52 | `feat/collection-domain` | Entity registry, asset registry, `collection-state`, versioned denominators | In progress |
 | PR-53 | `feat/hangar` | Aircraft, airline and airport halls, exhibit detail, fleet compare, local asset pack | Planned |
 | PR-54 | `feat/explore` | Aviation-native research entry, Aviation Brief, wishlist, Research Inspector | Planned |
 | PR-55 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |
@@ -425,3 +425,49 @@ traceability.
   session-expiry notifier. These require the hosted account system.
 - **Rollback:** revert the merge commit; the schema change is additive and
   unused by reverted code.
+
+### PR-52 · `feat/collection-domain`
+
+- **Changes:** a pure domain layer (`src/domain/{semantics,geo,collection,registry,assets}.mjs`)
+  replaces the duplicated predicates and totals behind `core.mjs`,
+  `taxonomy.mjs`, `discovery.mjs` and `profile.mjs`, which become thin
+  surfaces over it. Eight provable defects are fixed: `isFlown()` counted
+  `unknown` as flown; airline coverage merged marketing and operating carriers
+  while the snapshot counted marketing only; the `excluded` branch was dead;
+  `passport()` and `stats` crashed on an airport missing from the map; rarity
+  shares could not sum to 100 %; `firsts().newCountry` observed destinations
+  only; a row matching an existing flight key but recording another operating
+  carrier was merged away instead of reported as `flight_conflict`; and airport
+  validation was skipped when no table was supplied, which now raises
+  `airport_table_required`. `scripts/build-registry.mjs` generates the
+  evidence-bounded packs described in [ADR-0007](../adr/0007-evidence-bounded-registry.md)
+  from the pinned BTS window, the reviewed crosswalk, the pinned Wikidata pack
+  and two curation files, with `registry:build` / `registry:check` and a CI
+  step. The ledger gains a bulk “确认已飞” bar for the filtered unknown rows
+  dated today or earlier, applied through `applyUserEdit` behind a confirm
+  dialog; the per-row action and the `unknown` default are unchanged. The
+  command palette restores focus synchronously on close.
+- **Evidence:** `npm test` 273/273 (27 registry cases covering every admission
+  and failure mode plus the generated packs, and the domain contract cases);
+  `npm run test:service` 219/219; `registry:check`, `data:check`,
+  `entities:check`, `observations:check`, `schema:check`, `taxonomy:check`,
+  `tokens:check` and `build`; `test:browser` (palette focus, bulk confirm with
+  the future-date guard, missions), `test:workspace`, `test:tenancy`,
+  `test:sync`, `test:circle`, `test:billing`, `test:pwa`; `test:a11y` 13 pages
+  × 5 viewports × 2 themes; `test:visual` 130 snapshots plus the mutation
+  self-test, baseline unchanged; `test:perf` 567.7 KB raw → 161.1 KB gzip,
+  1,370 DOM nodes, 35.6 MB heap.
+- **Review focus:** a collection unlocks only from a confirmed leg and
+  `unknown` stays explicit; the denominator grows only from pinned evidence
+  (the 767-200 exclusion, the Porter merge, curated pointers, alias
+  uniqueness); a same-key row with another operating carrier is reported, not
+  merged; a missing airport table is an error, not a silent pass; the packs are
+  never precached and are not activated before a surface discloses their scope.
+- **Deliberately not included:** activating the packs in the app (Hangar,
+  PR-53), airline marks and manufacturer artwork, the local asset-pack loader,
+  a server-side registry API, and the OpenSky airframe database (no seat
+  configuration, no operating evidence, CC BY-SA 4.0).
+- **Rollback:** revert the commit. `schema/archive.json` gains one
+  `conflictFields` entry that the generated runtimes read; no stored field
+  changes, so existing archives and databases are unaffected. The packs and
+  curation files are additive data.

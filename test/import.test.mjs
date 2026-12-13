@@ -83,6 +83,56 @@ test('importing the same file twice adds zero rows and reports duplicates', () =
   assert.equal(applyImport(ledger, second).flights.length, 1);
 });
 
+test('a row that contradicts a recorded operator is a conflict, never merged', () => {
+  const existing = [flight({ ...existingRow, operatingCarrier: 'MU', source: { kind: 'import', ref: 'old.csv' } }, airports)];
+  const table = parseTable(csv([
+    'date,from,to,airline,operatingCarrier,aircraft,number,status',
+    '2025-01-01,PVG,SFO,MU,FM,B789,MU1,flown',
+    '2025-01-01,PVG,SFO,MU,,A359,MU1,flown',
+  ]));
+  const preview = previewImport(existing, table, airports, { source: 'conflict.csv' });
+  assert.equal(preview.conflicts.length, 1);
+  assert.equal(preview.conflicts[0].row, 1);
+  assert.equal(preview.conflicts[0].column, 'operatingCarrier');
+  assert.equal(preview.conflicts[0].existingValue, 'MU');
+  assert.equal(preview.conflicts[0].incomingValue, 'FM');
+  assert.equal(preview.added, 0);
+  assert.equal(preview.updated, 1);
+  assert.equal(preview.accepted, 1);
+  assert.equal(preview.invalid.length, 0);
+  assert.equal(preview.flights[0].operatingCarrier, 'MU');
+  assert.equal(preview.flights[0].aircraftActual, 'A359');
+  const report = importReport(preview, { at: '2026-01-01T00:00:00.000Z' });
+  assert.equal(report.counts.conflicts, 1);
+  assert.equal(report.conflicts[0].code, 'flight_conflict');
+});
+
+test('rows without a status stay pending and the preview says so', () => {
+  const table = parseTable(csv(['date,from,to,airline,number', '2025-03-03,PVG,HKG,CX,CX1', '2025-03-04,PVG,HKG,CX,CX2']));
+  const preview = previewImport([], table, airports, { source: 'pending.csv' });
+  assert.equal(preview.added, 2);
+  assert.equal(preview.pendingUnknown, 2);
+  assert.ok(preview.warnings.some(w => w.includes('2 条导入记录状态为待确认')));
+  assert.ok(preview.flights.every(f => f.status === 'unknown'));
+  assert.equal(importReport(preview).counts.pendingUnknown, 2);
+});
+
+test('a status column is translated by label and never guessed', () => {
+  const table = parseTable(csv([
+    '日期,出发,到达,航司,航班号,状态',
+    '2025-03-03,PVG,HKG,CX,CX1,已飞',
+    '2025-03-04,PVG,HKG,CX,CX2,计划',
+    '2025-03-05,PVG,HKG,CX,CX3,completed',
+  ]));
+  const preview = previewImport([], table, airports, { source: 'labels.csv' });
+  assert.equal(preview.added, 2);
+  assert.equal(preview.invalid.length, 1);
+  assert.equal(preview.invalid[0].column, 'status');
+  assert.equal(preview.flights[0].status, 'flown');
+  assert.equal(preview.flights[1].status, 'scheduled');
+  assert.equal(preview.pendingUnknown, 0);
+});
+
 test('a forced save failure leaves the archive untouched', async () => {
   const state = { ...blank(), flights: [flight(existingRow, airports)] };
   const before = JSON.stringify(state);

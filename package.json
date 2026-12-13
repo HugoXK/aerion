@@ -43,6 +43,7 @@
     "workspace": "python3 server/service.py",
     "test:service": "python3 -m unittest discover -s server -p \"test_*.py\"",
     "test:workspace": "node scripts/workspace-smoke.mjs",
+    "test:tenancy": "node scripts/tenancy-smoke.mjs",
     "secrets:check": "node scripts/secrets.mjs",
     "drill:restore": "python3 scripts/restore_drill.py --self-test",
     "bench": "python3 bench/runner.py",

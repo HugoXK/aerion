@@ -11,9 +11,11 @@ next one.
 | v0.9 | Local-first foundation: ledger, atlas, catalogue, research, profile | Shipped |
 | v1.0 | Contracts, data registry, observed pack, `AgentResult`, container, bench | Shipped |
 | **v1.1 beta** | Observed intelligence, coverage console, passport v2, Horizon shell, durable runtime, optional loopback draft, Horizon v2 interface, annual review and local share cards | **Current** (`v1.1.0-beta.1`) |
+| Local identity (PR-44) | Multiple workspaces, owner/editor/viewer roles, opaque sessions and one-time invites, bounded audit, export-then-delete | Shipped behind `--tenancy` |
 | v1.1 stable | Two-reviewer evidence admission, production review | Blocked on [#4](https://github.com/HugoXK/aerion/issues/4) |
 
-The local product is complete enough to use. What it lacks is reach: no
+The local product is complete enough to use, and one machine can now hold
+several workspaces with real roles. What it still lacks is reach: no hosted
 accounts, no sync, no way for a friend to open your map without installing
 anything. That is the next chapter.
 
@@ -26,8 +28,9 @@ device in under ten minutes.
 
 | Workstream | Deliverable | Gate |
 | --- | --- | --- |
-| Identity | Email magic link, OIDC, passkeys, sessions, workspace roles | Auth suite + session rotation tests |
+| Identity | Email magic link, OIDC, passkeys, hosted sessions | Auth suite + session rotation tests |
 | Tenancy | Postgres + RLS, `workspace_id` everywhere, isolation tests | Negative cross-tenant test in CI |
+| Local identity (done) | Workspace databases, opaque sessions, one-time invites, roles, audit, export-then-delete | `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
 | Sync | Append-only operation log, conflict merge, tombstones, audit | Two-device replay test with forced conflicts |
 | Onboarding | CSV/Flighty import, 60-second first run, sample archive | Activation funnel measured, not asserted |
 | Client | Installable PWA, offline queue, mobile layout | Lighthouse + offline browser test |

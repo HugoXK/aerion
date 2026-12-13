@@ -4,7 +4,8 @@ import {pathForSegments,buildAtlas,LAYERS,PRESETS,zoomCamera,panCamera,normalize
 import {buildSnapshot,publishSnapshot,revokeSnapshot} from './profile.mjs';
 import {serializeSnapshot,snapshotView} from './profile-schema.mjs';
 import {detectAdapter,resolveMapping,previewImport,applyImport,importReport,IMPORT_FIELDS,REQUIRED_FIELDS} from './import.mjs';
-import {api,ServerStore} from './workspace-api.mjs';
+import {api,ServerStore,bootstrap} from './workspace-api.mjs';
+import {showSessionGate} from './session-gate.mjs';
 import {StateStore} from './storage.mjs';
 import {carriers,types,aircraftFamilies,gaps,passport,collection,airlineCollection,rarity,TAXONOMY_VERSION} from './discovery.mjs';
 import {annualReview,years as annualYears} from './annual.mjs';
@@ -35,7 +36,7 @@ function auditChanges(previous,next){
 }
 let pageNumber=1;const pageSize=20;
 let saving=false;
-async function persist(next){if(saving){status('正在保存，请稍候');return false}saving=true;$('demo').disabled=true;try{if(next.flights!==state.flights)next={...next,missions:next.missions.map(m=>runMission(m,next.flights,airports))};next={...next,audit:auditChanges(state,next)};state=demoMode?next:await repository.saveLocked(next);render();window.dispatchEvent(new Event('aerion-change'));return true}catch(e){status('无法保存：'+e.message+'。请备份后处理浏览器储存。');return false}finally{saving=false;$('demo').disabled=false}}
+async function persist(next){if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return false}if(saving){status('正在保存，请稍候');return false}saving=true;$('demo').disabled=true;try{if(next.flights!==state.flights)next={...next,missions:next.missions.map(m=>runMission(m,next.flights,airports))};next={...next,audit:auditChanges(state,next)};state=demoMode?next:await repository.saveLocked(next);render();window.dispatchEvent(new Event('aerion-change'));return true}catch(e){status('无法保存：'+e.message+'。请备份后处理浏览器储存。');return false}finally{saving=false;$('demo').disabled=false}}
 const load=async name=>{const r=await fetch('data/'+name+'.json');if(!r.ok)throw Error('数据加载失败');return r.json()};
 const options=(node,values)=>{const old=node.value;node.replaceChildren(new Option('全部',''),...values.map(v=>new Option(v,v)));if(values.includes(old))node.value=old};
 const filtered=()=>state.flights.filter(f=>(!$('year').value||f.date.startsWith($('year').value))&&(!$('carrier').value||airlineCodesOf(f).includes($('carrier').value))&&(!$('type').value||f.aircraftActual===$('type').value));
@@ -501,10 +502,14 @@ function wire(){
  $('annual-year').onchange=renderAnnual;$('annual-download-svg').onclick=()=>downloadAnnual('svg');$('annual-download-png').onclick=()=>downloadAnnual('png');
  $('mission-form').onsubmit=async e=>{e.preventDefault();try{const m=runMission(mission(Object.fromEntries(new FormData(e.target))),state.flights,airports);if(await persist({...state,missions:[...state.missions,m]}))e.target.reset()}catch(e){status(e.message)}};$('run').onclick=async()=>{if(await persist({...state,missions:state.missions.map(m=>runMission(m,state.flights,airports))}))status('所有任务已评估')};
 }
-try{const [a,w]=await Promise.all([load('airports'),load('world')]);airports=new Map(a.map(x=>[x[0],x]));world=w;try{let server=false;try{const r=await fetch('/healthz');server=r.ok&&(r.headers.get('content-type')||'').includes('application/json')}catch{}repository=server?new ServerStore(x=>restore(x,airports)):new StateStore(localStorage,storage,x=>restore(x,airports));state=await repository.load()||blank();window.aerionService=server;window.aerionState=()=>state;window.aerionAirports=airports}catch(e){$('recovery').hidden=false;
+window.addEventListener('aerion-auth-required',event=>showSessionGate({claimable:Boolean(event.detail?.claim),reason:'会话已失效，请重新打开档案。'}));
+async function boot(){
+try{const [a,w]=await Promise.all([load('airports'),load('world')]);airports=new Map(a.map(x=>[x[0],x]));world=w;try{let server=false;try{const r=await fetch('/healthz');server=r.ok&&(r.headers.get('content-type')||'').includes('application/json')}catch{}if(server){try{window.aerionSession=await bootstrap()}catch(error){if(error.code==='auth_required'){showSessionGate({claimable:error.claim});return}throw error}}repository=server?new ServerStore(x=>restore(x,airports)):new StateStore(localStorage,storage,x=>restore(x,airports));state=await repository.load()||blank();window.aerionService=server;window.aerionState=()=>state;window.aerionAirports=airports;if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}}catch(e){$('recovery').hidden=false;
 $('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');
 $('restore-previous').onclick=async()=>{try{await repository.recoverLocked();location.reload()}catch(err){status(err.message)}};
 status('本地存档无法读取，原始数据已保留。');throw e}const fillLists=()=>{try{fillEntities()}catch{}};for(const input of document.querySelectorAll('input[list]')){input.addEventListener('focus',fillLists);input.addEventListener('input',fillLists)}wire();render();window.dispatchEvent(new Event('aerion-ready'))}catch(e){status('初始化失败：'+e.message)}
+}
+boot();
 
 window.addEventListener('storage',event=>{
  if(event.key!==storage||!repository)return;

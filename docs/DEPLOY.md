@@ -44,6 +44,33 @@ Host header it was not explicitly configured to accept.
 ## Local
 `npm ci --ignore-scripts && npm test && npm run build && npm start`. Open localhost:4173. The included server is for local verification, not hardened internet hosting.
 
+### Local identity (opt-in)
+
+To share one machine's node between several people, enable the local identity layer:
+
+```sh
+python3 server/service.py --tenancy
+# or
+AERION_TENANCY=1 npm run workspace
+```
+
+The first visit shows the session gate; the first owner is claimed on loopback only. Workspaces are separate SQLite files:
+
+```text
+<db>.control.db                  # workspaces, members, sessions, invites, audit
+<db-parent>/workspaces/<id>.db   # one database per workspace
+<db-parent>/exports/             # full export written before a workspace is deleted
+```
+
+Back up the **whole directory**, not only `workspace.db`: a backup that omits the control database loses memberships and sessions, and a backup that omits a workspace file loses that archive. `GET /api/backup` still returns one workspace's complete archive; use the settings panel's “下载工作区备份” per workspace.
+
+Operational notes:
+
+- The default remains single-user: without the flag there is no gate and no identity tables.
+- The layer has no password. It separates workspaces for people who already share the operating-system account; it is not authentication and must not be exposed beyond loopback.
+- In the container the client address is the bridge gateway, so `claim` is refused. Keep the container on the single-user token model, or run the service directly on the host for local tenancy. Hosted OIDC and Postgres RLS are still planned.
+- Sessions live in the control database; deleting a workspace revokes its sessions and removes its `-wal`/`-shm` files after the export succeeds.
+
 ## Independent static production
 Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. The source repository is public; never publish a workspace backup or `.private.json` file. GitHub Pages can serve `dist/` from a public repository; a private repository would need a paid plan. No hosting deployment is claimed.
 

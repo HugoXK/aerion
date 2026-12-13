@@ -1691,6 +1691,143 @@ td[data-status=not_covered], td[data-status=unmapped], td[data-status=ineligible
 .state-error { border-left: 3px solid var(--status-cancelled-border); padding-left: 12px; }
 
 /* --------------------------------------------------------------------------
+   Identity gate, sessions and workspace tenancy
+   -------------------------------------------------------------------------- */
+
+.session-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(18px, 5vw, 56px);
+  overflow: auto;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 27px, var(--color-grid) 27px 28px),
+    var(--color-bg);
+}
+.session-gate[hidden] { display: none; }
+.gate-frame { width: min(600px, 100%); margin: auto; }
+.gate-mast {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 13px;
+  padding: 0 2px;
+}
+.gate-mast .brand-logo { width: 132px; }
+.gate-mast span {
+  font: 400 8px/1.4 var(--font-mono);
+  letter-spacing: .16em;
+  text-align: right;
+  color: var(--color-muted);
+}
+.gate-plate {
+  width: 100%;
+  padding: 34px clamp(22px, 4vw, 44px) 30px;
+  border: 1px solid var(--color-ink);
+  background: var(--color-surface);
+  box-shadow: var(--elevation-2);
+}
+.gate-plate h2 {
+  margin: 6px 0 10px;
+  font: 400 34px/1.05 var(--font-serif);
+  letter-spacing: -.01em;
+}
+.gate-deck { max-width: 52ch; margin: 0 0 20px; color: var(--color-muted); font-size: 12.5px; line-height: 1.6; }
+.gate-form { display: grid; gap: 2px; padding-top: 16px; border-top: 1px solid var(--color-line-strong); }
+.gate-form[hidden] { display: none; }
+.gate-divider {
+  margin: 20px 0 0;
+  padding-top: 16px;
+  border-top: 1px dashed var(--color-line-strong);
+  font: 400 8.5px/1.4 var(--font-mono);
+  letter-spacing: .14em;
+  color: var(--color-muted);
+}
+.gate-divider[hidden] { display: none; }
+.gate-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 4px; }
+.gate-note {
+  margin: 20px 0 0;
+  padding-top: 14px;
+  border-top: 1px dashed var(--color-line-strong);
+  font: 400 8.5px/1.65 var(--font-mono);
+  letter-spacing: .05em;
+  color: var(--color-muted);
+}
+#gate-status:not(:empty) {
+  margin: 14px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--color-accent);
+  font: 400 10.5px/1.55 var(--font-mono);
+  color: var(--color-ink);
+}
+html[data-auth=required] body > :not(.session-gate):not(.noscript) { visibility: hidden; }
+
+#workspace-panel .section-head { align-items: baseline; }
+#workspace-panel .inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin: 16px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--color-line);
+}
+#workspace-panel .inline-form[hidden] { display: none; }
+#workspace-panel .inline-form label { flex: 1 1 150px; min-width: 130px; margin: 0; }
+#workspace-panel .inline-form label.button { flex: 0 0 auto; min-width: 0; margin: 0; text-transform: none; letter-spacing: .04em; }
+#workspace-switcher:empty { display: none; }
+#workspace-members { margin: 18px 0 0; }
+#workspace-members caption {
+  padding-bottom: 8px;
+  text-align: left;
+  font: 400 9px/1.5 var(--font-mono);
+  letter-spacing: .06em;
+  color: var(--color-muted);
+}
+#workspace-members select { width: auto; min-width: 96px; margin: 0 8px 0 0; }
+#workspace-members ul { margin: 6px 0 0; padding-left: 18px; font-size: 12px; color: var(--color-muted); }
+#workspace-invite-result:not(:empty) {
+  display: grid;
+  gap: 8px;
+  margin: 14px 0 0;
+  padding: 14px 16px;
+  border: 1px dashed var(--color-line-strong);
+  background: var(--color-soft);
+}
+#workspace-invite-result code {
+  display: block;
+  overflow-wrap: anywhere;
+  font: 400 11px/1.5 var(--font-mono);
+  color: var(--color-ink);
+}
+#workspace-invite-result button { justify-self: start; }
+.audit-list { margin: 20px 0 0; padding-top: 14px; border-top: 1px solid var(--color-line); }
+.audit-list ol { margin: 0; padding: 0; list-style: none; }
+.audit-list li {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) auto;
+  gap: 4px 14px;
+  padding: 7px 0;
+  border-bottom: 1px dotted var(--color-line);
+  font-size: 11.5px;
+}
+.audit-list time { font: 400 9px/1.6 var(--font-mono); letter-spacing: .04em; color: var(--color-muted); }
+.audit-list strong { font-weight: 600; }
+.audit-list li span { font: 400 9px/1.6 var(--font-mono); letter-spacing: .04em; }
+#workspace-delete { border-top: 1px solid var(--color-line); }
+#workspace-delete button { border-color: var(--color-danger); color: var(--color-danger); }
+#workspace-delete button:hover { background: var(--color-danger); border-color: var(--color-danger); color: var(--color-bg); }
+html[data-role=viewer] #workspace-create,
+html[data-role=viewer] #workspace-import,
+html[data-role=viewer] #undo-state,
+html[data-role=viewer] #restore-previous,
+html[data-role=viewer] #workspace-restore-label { display: none; }
+
+/* --------------------------------------------------------------------------
    Footer and status line
    -------------------------------------------------------------------------- */
 
@@ -1836,6 +1973,15 @@ footer a { color: var(--color-accent); }
 @media (max-width: 720px) {
   .workspace-context { padding: 7px 12px; gap: 8px; flex-wrap: wrap; }
   .workspace-context .context-link { margin-left: 0; }
+  .session-gate { padding: 14px; }
+  .gate-plate { padding: 26px 20px 24px; }
+  .gate-mast span { display: none; }
+  .gate-mast .brand-logo { width: 110px; }
+  .gate-plate h2 { font-size: 27px; }
+  .gate-actions button { flex: 1 1 46%; }
+  .audit-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .audit-list time { grid-column: 1 / -1; }
+  #workspace-panel .inline-form label { flex: 1 1 100%; }
   .context-status { font-size: 8.5px; }
   .context-status span + span::before { margin-right: 8px; }
   .sheet-block { padding: 22px 16px 26px; }

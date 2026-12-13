@@ -11,6 +11,38 @@
 <body>
 <noscript><p class="noscript">Aerion 需要 JavaScript 才能读取本地档案与研究工作区；机场与地图数据仍可直接从 <code>data/</code> 下载。</p></noscript>
 <a class="skip-link" href="#main-content">跳到主要内容</a>
+<section class="session-gate" id="session-gate" hidden aria-labelledby="gate-title">
+<div class="gate-frame">
+<div class="gate-mast">
+<img class="brand-logo logo-light" src="brand/logo.svg" alt="Aerion" width="132" height="31">
+<img class="brand-logo logo-dark" src="brand/logo-inverse.svg" alt="Aerion" width="132" height="31">
+<span>PRIVATE FLIGHT RECORD · LOCAL EDITION</span>
+</div>
+<div class="gate-plate">
+<p class="kicker">Local access · identity ledger</p>
+<h2 id="gate-title" tabindex="-1">打开本机档案</h2>
+<p class="gate-deck">本机节点用不透明会话区分工作区。浏览器只持有 HttpOnly Cookie；令牌不会写进页面、日志或备份。</p>
+<form id="claim-form" class="gate-form">
+<label>姓名<input name="name" autocomplete="name" maxlength="60" required></label>
+<label>邮箱<input name="email" type="email" autocomplete="email" maxlength="255" required></label>
+<label>工作区名称<input name="workspaceName" maxlength="80" value="我的航空档案" required></label>
+<div class="gate-actions"><button type="submit">创建所有者档案</button><button type="button" class="secondary" name="useInvite">我有邀请令牌</button></div>
+</form>
+<form id="accept-form" class="gate-form" hidden>
+<label>邀请令牌<input name="token" autocomplete="off" spellcheck="false" required></label>
+<div class="gate-actions"><button type="submit">接受邀请</button><button type="button" class="secondary" name="back">返回创建</button></div>
+</form>
+<p class="gate-divider" id="gate-divider" hidden>或 · 使用本机所有者身份</p>
+<form id="reenter-form" class="gate-form" hidden>
+<label>所有者邮箱<input name="email" type="email" autocomplete="username" required></label>
+<label id="reenter-workspace-label" hidden>工作区<select name="workspaceId" id="reenter-workspace"></select></label>
+<div class="gate-actions"><button type="submit">以本机所有者进入</button></div>
+</form>
+<p id="gate-status" role="status" aria-live="polite"></p>
+<p class="gate-note">首次所有者只能在本机 loopback 创建。之后由所有者生成一次性邀请，24 小时后失效。角色是本机工作流边界，不等同于操作系统隔离。</p>
+</div>
+</div>
+</section>
 <header class="top">
 <a class="brand" href="#/overview" aria-label="Aerion 飞行图鉴">
 <img class="brand-logo logo-light" src="brand/logo.svg" alt="Aerion" width="112" height="26">
@@ -493,11 +525,45 @@
 </div>
 <p class="muted">档案保存在当前浏览器。恢复前可下载备份；示例模式不支持这些操作。</p>
 </section>
+<section class="sheet-block" id="workspace-panel" hidden>
+<div class="section-head"><div><p class="kicker">Identity ledger</p><h2>工作区与成员</h2></div><span class="badge" id="workspace-role">—</span></div>
+<p id="workspace-summary" class="muted"></p>
+<div id="workspace-switcher" class="tools" aria-label="切换工作区"></div>
+<form id="workspace-create" class="inline-form">
+<label>新工作区名称<input name="name" maxlength="80" required></label>
+<button type="submit" class="secondary">新建工作区</button>
+</form>
+<div id="workspace-members" class="table-scroll"></div>
+<form id="workspace-invite" class="inline-form" hidden>
+<label>成员邮箱<input name="email" type="email" maxlength="255" required></label>
+<label>显示名<input name="name" maxlength="60" required></label>
+<label>角色<select name="role"><option value="viewer">只读</option><option value="editor">编辑</option><option value="owner">所有者</option></select></label>
+<button type="submit" class="secondary">生成邀请</button>
+</form>
+<p id="workspace-invite-result" role="status" aria-live="polite"></p>
+<div class="tools">
+<button id="session-rotate" class="secondary" type="button">轮换会话</button>
+<button id="session-leave" class="secondary" type="button">退出工作区</button>
+<button id="session-logout" class="secondary" type="button">退出本机</button>
+</div>
+<form id="workspace-import" class="inline-form">
+<label>导入到新工作区<input name="name" maxlength="80" placeholder="例如 2019 年档案"></label>
+<label class="button secondary">选择完整备份<input type="file" id="workspace-import-file" accept=".json" hidden></label>
+<button type="submit" class="secondary">导入</button>
+</form>
+<div id="workspace-audit" class="audit-list" aria-label="身份审计"></div>
+<form id="workspace-delete" class="inline-form" hidden>
+<label>删除其他工作区<select name="workspace" id="workspace-delete-target"></select></label>
+<label>输入名称确认<input name="confirm" maxlength="80" required></label>
+<button type="submit" class="secondary">导出并删除</button>
+</form>
+<p id="workspace-delete-note" class="muted"></p>
+</section>
 <section class="sheet-block">
 <div class="section-head"><div><p class="kicker">Workspace archive</p><h2>完整工作区备份</h2></div></div>
 <p>导出服务端飞行档案、研究报告、候选与证据。</p>
 <button id="workspace-backup">下载工作区备份</button>
-<label class="button secondary">恢复工作区备份<input type="file" id="workspace-restore" accept=".json" hidden></label>
+<label class="button secondary" id="workspace-restore-label">恢复工作区备份<input type="file" id="workspace-restore" accept=".json" hidden></label>
 <p class="muted">恢复会替换当前档案和研究。服务会先保留完整恢复副本；导入的未完成任务需手动重试。</p>
 </section>
 <section class="sheet-block">

@@ -1,4 +1,4 @@
-import {api,serviceInfo} from './workspace-api.mjs';
+import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switchWorkspace} from './workspace-api.mjs';
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {types,carriers,collection,airlineCollection,TAXONOMY_VERSION} from './discovery.mjs';
 import {isFlown,isConfirmed,matchesEntity,equipmentChanged,airlineCodesOf} from './core.mjs';
@@ -31,6 +31,7 @@ const ELEGIBILITY_REASONS={
  'scheduled service with reported seats':'定期服务且报告了座位数',
  'service class is not in the scheduled passenger vocabulary':'服务类别不在定期客运词表中'};
 const flightBadge=s=>node('span',flightStatus[s]||flightStatus.unknown,'status status-'+(flightStatus[s]?s:'unknown'));
+const roleNames={owner:'所有者',editor:'编辑',viewer:'只读'};
 const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',annual:'年度回顾',settings:'数据与设置',knowledge:'航空知识',detail:'图鉴详情'};
 let jobs=[],active='',routeEpoch=0,lastJob='';
 function route(){
@@ -62,7 +63,8 @@ async function loadContext(){
   if(refresh)refresh.disabled=false;
   return;
  }
- mode.textContent='本地服务';
+ const session=await serviceInfo().catch(()=>null);
+ mode.textContent=session?.mode==='workspace'?session.workspace.name+' · '+(roleNames[session.role]||session.role):'本地服务';
  try{
   const data=await api('temporal');
   const months=Array.isArray(data.months)?data.months:[];
@@ -984,7 +986,192 @@ function initDraftAssist(){
   };
  }).catch(()=>{});
 }
+const auditLabels={
+ 'workspace.adopted':'默认工作区接入',
+ 'workspace.created':'新建工作区',
+ 'workspace.imported':'导入工作区',
+ 'workspace.deleted':'删除工作区',
+ 'workspace.deleted_from':'从其他工作区删除',
+ 'workspace.discarded':'回滚未完成的工作区',
+ 'member.claimed':'建立本机所有者',
+ 'member.joined':'成员加入',
+ 'member.rejoined':'成员重新加入',
+ 'member.role_changed':'角色变更',
+ 'member.removed':'成员移除',
+ 'member.left':'成员退出',
+ 'invite.created':'生成邀请',
+ 'invite.accepted':'接受邀请',
+ 'session.created':'建立会话',
+ 'session.reentered':'所有者重新进入',
+ 'session.rotated':'轮换会话',
+ 'session.switched':'切换工作区',
+ 'session.logged_out':'退出本机'
+};
+let workspaceImportFile=null;
+const roleLabel=role=>roleNames[role]||role;
+
+function memberLabel(names,id){
+ if(!id)return '系统';
+ return names.get(id)||String(id).slice(0,12);
+}
+
+function paintWorkspaceMembers(data,session,owner,names){
+ const box=$('workspace-members');box.replaceChildren();
+ const table=node('table');
+ table.append(node('caption','成员与待接受邀请；角色只影响本机工作区，不改变工作区所有权。'));
+ const head=node('thead'),headRow=node('tr');
+ for(const label of ['成员','邮箱','角色','最近活动','操作']){const th=node('th',label);th.scope='col';headRow.append(th)}
+ head.append(headRow);
+ const body=node('tbody');
+ for(const member of data.members.filter(item=>item.status==='active')){
+  names.set(member.id,member.name);
+  const tr=node('tr'),th=node('th',member.name);th.scope='row';tr.append(th);
+  tr.append(node('td',member.email));
+  tr.append(node('td',roleLabel(member.role)));
+  tr.append(node('td',formatDateTime(new Date(member.last_seen))));
+  const actions=node('td');
+  if(owner&&member.id!==session.member.id){
+   const select=node('select');
+   select.setAttribute('aria-label','修改 '+member.name+' 的角色');
+   for(const role of ['owner','editor','viewer']){
+    const option=node('option',roleLabel(role));option.value=role;if(role===member.role)option.selected=true;select.append(option);
+   }
+   select.onchange=async()=>{
+    select.disabled=true;
+    try{await api('workspaces/'+session.workspace.id+'/members/'+member.id,{action:'role',role:select.value});notice('已更新 '+member.name+' 的角色');await loadWorkspacePanel()}
+    catch(error){select.value=member.role;notice(error.message)}
+    finally{select.disabled=false}
+   };
+   actions.append(select,button('移除',async()=>{
+    if(!confirm('从工作区移除 '+member.name+'？其会话会立即撤销。'))return;
+    await api('workspaces/'+session.workspace.id+'/members/'+member.id,{action:'remove'});
+    notice('已移除 '+member.name);await loadWorkspacePanel();
+   }));
+  }else{
+   actions.append(node('span',member.id===session.member.id?'当前会话':'—','muted'));
+  }
+  tr.append(actions);body.append(tr);
+ }
+ table.append(head,body);box.append(table);
+ if(owner&&data.invites?.length){
+  box.append(node('p','待接受的邀请','eyebrow'));
+  const list=node('ul');
+  for(const invite of data.invites)list.append(node('li',invite.email+' · '+roleLabel(invite.role)+' · 到期 '+formatDateTime(new Date(invite.expiresAt))));
+  box.append(list);
+ }
+}
+
+function paintWorkspaceAudit(events,names){
+ const box=$('workspace-audit');box.replaceChildren();
+ box.append(node('p','最近身份事件','eyebrow'));
+ if(!events.length){box.append(node('p','尚无身份事件。','muted'));return}
+ const list=node('ol');
+ for(const event of events){
+  const item=node('li');
+  item.append(node('time',formatDateTime(new Date(event.at))),node('strong',auditLabels[event.action]||event.action),node('span',memberLabel(names,event.memberId),'muted'));
+  list.append(item);
+ }
+ box.append(list);
+}
+
+async function loadWorkspacePanel(){
+ const panel=$('workspace-panel');if(!panel)return;
+ const session=window.aerionSession;
+ if(!session||session.mode!=='workspace'){panel.hidden=true;return}
+ panel.hidden=false;
+ const owner=session.role==='owner';
+ const editable=session.role!=='viewer';
+ $('workspace-role').textContent=roleLabel(session.role);
+ $('workspace-summary').textContent='当前工作区 '+session.workspace.name+' · '+roleLabel(session.role)+' · '+session.member.email+' · 会话到期 '+formatDateTime(new Date(session.session.expiresAt));
+ $('workspace-invite').hidden=!owner;
+ $('workspace-import').hidden=!editable;
+ $('workspace-delete-note').textContent=owner?'删除的是其他工作区：先切换到要保留的工作区，再导出并删除。删除会撤销该工作区会话并移除数据库文件。':'只有所有者可以邀请成员、调整角色或删除工作区。';
+ const names=new Map([[session.member.id,session.member.name]]);
+ try{
+  const data=await api('workspaces');
+  const switcher=$('workspace-switcher');
+  switcher.replaceChildren(...data.workspaces.map(row=>row.id===session.workspace.id
+   ?node('span',row.name+' · 当前','badge')
+   :button('切换到 '+row.name,async()=>{await switchWorkspace(row.id);location.reload()})));
+  const removable=data.workspaces.filter(row=>row.id!==session.workspace.id&&row.role==='owner');
+  const target=$('workspace-delete-target');
+  target.replaceChildren(...removable.map(row=>{const option=node('option',row.name);option.value=row.id;return option}));
+  $('workspace-delete').hidden=!(owner&&removable.length);
+  const roster=await api('workspaces/'+session.workspace.id+'/members');
+  paintWorkspaceMembers(roster,session,owner,names);
+  const audit=await api('audit?limit=12');
+  paintWorkspaceAudit(audit.events,names);
+ }catch(error){notice('工作区信息读取失败：'+error.message)}
+}
+
+function wireWorkspacePanel(){
+ const panel=$('workspace-panel');if(!panel)return;
+ $('workspace-create').onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.target,submit=form.querySelector('button[type=submit]');
+  submit.disabled=true;
+  try{const data=await api('workspaces',{name:new FormData(form).get('name')});await switchWorkspace(data.workspace.id);location.reload()}
+  catch(error){notice(error.message)}
+  finally{submit.disabled=false}
+ };
+ $('workspace-invite').onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.target,submit=form.querySelector('button[type=submit]'),session=window.aerionSession;
+  submit.disabled=true;
+  try{
+   const values=Object.fromEntries(new FormData(form));
+   const data=await api('workspaces/'+session.workspace.id+'/invites',values);
+   const result=$('workspace-invite-result');result.replaceChildren();
+   result.append(node('p','邀请令牌只显示一次，24 小时内有效。把令牌或链接交给受邀成员。','eyebrow'));
+   result.append(node('code',data.token));
+   const copy=button('复制令牌',async()=>{await navigator.clipboard.writeText(data.token);notice('邀请令牌已复制')});
+   result.append(copy,node('p',location.origin+data.link,'muted'));
+   await loadWorkspacePanel();
+  }catch(error){notice(error.message)}
+  finally{submit.disabled=false}
+ };
+ $('workspace-delete').onsubmit=async event=>{
+  event.preventDefault();
+  const values=Object.fromEntries(new FormData(event.target));
+  if(!confirm('删除工作区“'+values.workspace+'”？会先导出一份完整备份，再撤销会话并移除数据库。'))return;
+  try{const data=await api('workspaces/'+values.workspace+'/delete',{confirm:values.confirm});notice('已导出 '+data.export+' 并删除工作区');await loadWorkspacePanel()}
+  catch(error){notice(error.message)}
+ };
+ $('session-rotate').onclick=async()=>{
+  try{window.aerionSession=await rotateSession();notice('会话已轮换；旧令牌已撤销');await loadWorkspacePanel()}
+  catch(error){notice(error.message)}
+ };
+ $('session-logout').onclick=async()=>{
+  if(!confirm('退出本机会话？之后需要用所有者邮箱或邀请令牌重新进入。'))return;
+  try{await logout();location.href='/'}catch(error){notice(error.message)}
+ };
+ $('session-leave').onclick=async()=>{
+  if(!confirm('退出当前工作区？你的会话会立即撤销；所有者需先转移所有权。'))return;
+  try{await leaveWorkspace();location.href='/'}catch(error){notice(error.message)}
+ };
+ $('workspace-import-file').onchange=event=>{
+  workspaceImportFile=event.target.files[0]||null;
+  if(workspaceImportFile)$('workspace-invite-result').textContent='已选择 '+workspaceImportFile.name+'，填写工作区名称后导入。';
+ };
+ $('workspace-import').onsubmit=async event=>{
+  event.preventDefault();
+  if(!workspaceImportFile){notice('请先选择一份完整工作区备份');return}
+  if(workspaceImportFile.size>5*1024*1024){notice('备份超过 5 MB');return}
+  const form=event.target,submit=form.querySelector('button[type=submit]');
+  submit.disabled=true;
+  try{
+   const archive=JSON.parse(await workspaceImportFile.text());
+   const name=new FormData(form).get('name')||'导入的航空档案';
+   const data=await api('workspaces/import',{name,archive});
+   await switchWorkspace(data.workspace.id);
+   location.reload();
+  }catch(error){notice('导入失败：'+error.message)}
+  finally{submit.disabled=false}
+ };
+}
+
 function init(){
+
  loadContext();
  initDraftAssist();
  $('catalogue-search').oninput=catalogue;$('catalogue-kind').onchange=catalogue;
@@ -999,7 +1186,7 @@ function init(){
  for(const id of ['observation-carrier','observation-origin','observation-destination','observation-variant']){
   $(id).addEventListener('keydown',event=>{if(event.key==='Enter'){event.preventDefault();loadObservations()}});
  }
- $('research-form').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button[type=submit]')||e.target.querySelector('button');b.disabled=true;try{const {values:formValues,interval}=briefValues(e.target),values=formValues;const j=await api('research',values);active=j.id;await loadResearch();notice(interval?'周期研究已排队；完成后按节奏再次运行':'研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
+ $('research-form').onsubmit=async e=>{e.preventDefault();if(window.aerionRole==='viewer'){notice('只读成员不能创建研究任务。');return}const b=e.target.querySelector('button[type=submit]')||e.target.querySelector('button');b.disabled=true;try{const {values:formValues,interval}=briefValues(e.target),values=formValues;const j=await api('research',values);active=j.id;await loadResearch();notice(interval?'周期研究已排队；完成后按节奏再次运行':'研究已排队，可离开页面，服务会继续执行')}catch(err){notice(err.message)}finally{b.disabled=false}};
  $('workspace-backup').onclick=async()=>{try{download('aerion-workspace.private.json',await api('backup'))}catch(e){notice(e.message)}};
  const resolveIdentity=async()=>{
   const kind=$('identity-kind').value,code=$('identity-code').value.trim(),status=$('identity-status'),result=$('identity-result');
@@ -1036,6 +1223,7 @@ function init(){
    const current=await api('state');await api('restore',{revision:current.revision,archive});location.reload()
    }catch(err){notice(err.message)}finally{e.target.value=''}
  };
+ wireWorkspacePanel();loadWorkspacePanel();
  catalogue();route();
  setInterval(()=>{if(location.hash.startsWith('#/research')&&document.visibilityState==='visible')loadResearch()},2500);
 }

@@ -2,7 +2,7 @@
 
 ## Current release — 2026-12-13
 
-`v1.1.0-beta.1`, PR-46 branch (`feat/circle`) on top of `main` after PR-45.
+`v1.1.0-beta.1`, `main` after PR-46 (merged as #43).
 The following ran locally on macOS with Node 22.23.2, Python 3.9.13 and
 Chromium 1248 unless noted.
 
@@ -54,7 +54,10 @@ token protects the loopback API rather than the file. Circle is a local
 file-exchange protocol, not a hosted network: a passport signature is a SHA-256
 content hash, not proof of human identity; there is no discovery, follower
 ranking, DM, push or transparency report, and documents are capped at 512 KB.
-The Docker image build is
+The committed browser smoke is timing-sensitive in CI: run `49063223750`
+timed out at `scripts/smoke.mjs:25` while waiting for the atlas zoom, and
+passed unchanged on rerun, so a single red browser step is retried before it
+is treated as a regression. The Docker image build is
 verified by the CI `container` job, not locally (no daemon); the two-reviewer
 evidence admission and the production security review (#4) remain open; the
 hosted multi-tenant service does not exist.

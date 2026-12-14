@@ -210,7 +210,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-50 | `feat/access-review` | Invite and session revocation, explicit ownership transfer, access-review panel | Merged (#47) |
 | PR-51 | `feat/horizon-foundation` | Tokens 3.0, six-world navigation with route aliases, phone tab bar, account menu, command palette with the bilingual airport index, shell modules | Merged (#48) |
 | PR-52 | `feat/collection-domain` | Entity registry, asset registry, `collection-state`, versioned denominators | Merged (#49) |
-| PR-53 | `feat/lazy-shell` | One world mounted at a time, lazy panel data, no-JavaScript fallback, DOM headroom | In review |
+| PR-53 | `feat/lazy-shell` | One world mounted at a time, lazy panel data, no-JavaScript fallback, DOM headroom | Merged (#50) |
 | PR-54 | `feat/hangar` | Aircraft, airline and airport halls, exhibit detail, fleet compare, local asset pack | Planned |
 | PR-55 | `feat/explore` | Aviation-native research entry, Aviation Brief, wishlist, Research Inspector | Planned |
 | PR-56 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |

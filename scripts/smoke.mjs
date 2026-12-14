@@ -12,8 +12,9 @@ try{
  for(let i=0;i<30;i++){try{if((await fetch(url)).ok)break}catch{}await delay(100)}
  browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
  temp=await mkdtemp(join(tmpdir(),'aerion-browser-'));const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
- // A route change runs inside a view transition, so the new world is mounted a frame later: wait for it instead of racing it.
- const mounted=name=>page.waitForFunction(n=>document.querySelector('main [data-page]')?.dataset.page===n,name);
+ // A route change runs inside a view transition, so the new world is mounted a frame later: wait for it instead of racing it. A fresh document carries
+ // every world until the first route mounts one, so "the first section is this page" is not enough — the document must carry this page and only this page.
+ const mounted=name=>page.waitForFunction(n=>{const sections=[...document.querySelectorAll('main [data-page]')];return sections.length===1&&sections[0].dataset.page.split(' ').includes(n)},name);
  await page.goto(url);await page.locator('#metrics .metric').first().waitFor();await page.locator('#workspace-context[data-state=static]').waitFor();assert.equal(await page.locator('#context-mode').innerText(),'静态档案');assert.match(await page.locator('#context-observation').innerText(),/无服务端观测数据/);assert.equal(await page.locator('#context-refresh').isDisabled(),false);assert.equal(await page.locator('#status').innerText(),'', 'the default route is not a missing page');
  // A route change that arrives while the first transition is still fading must land on the newest route, not the one the fade captured.
  await page.goto(url+'#/atlas');await page.goto(url+'#/ledger');await mounted('ledger');

@@ -287,6 +287,7 @@
 <p id="collection-summary" class="muted"></p>
 <div class="hangar-strip" id="hangar-strip"></div>
 <ul class="state-legend" id="hangar-legend"></ul>
+<div id="hangar-gaps" class="gap-strip"></div>
 <p class="block-foot"><span>图鉴缺口是探索的起点</span><a href="#/explore">在探索中寻找缺口 →</a></p>
 </section>
 
@@ -392,6 +393,22 @@
 </section>
 
 <section class="page research-page" data-page="research" hidden>
+<section class="sheet-block" id="wishlist">
+<div class="section-head">
+<div><p class="kicker">Aviation goals</p><h2>心愿单</h2></div>
+<span class="badge" id="wishlist-count">还没有心愿</span>
+</div>
+<p class="muted">写下想飞的机型、想体验的航司、想去的机场或想坐一次的舱位。达成状态只由已确认航段推导：心愿本身不会解锁任何收藏，也不会变成事实。</p>
+<form id="wish-form" class="inline">
+<label>类型<select name="kind"><option value="aircraft">机型</option><option value="airline">航司</option><option value="airport">机场</option><option value="cabin">舱位</option></select></label>
+<label>代码<input id="wish-code" name="code" required maxlength="12" pattern="[A-Za-z0-9]{1,12}" title="1–12 位字母或数字" autocomplete="off" placeholder="B78X"></label>
+<label>备注（可选）<input name="note" maxlength="500" placeholder="为什么想飞它"></label>
+<button type="submit">加入心愿单</button>
+</form>
+<datalist id="wish-code-list"></datalist>
+<p id="explore-status" class="muted" role="status" aria-live="polite"></p>
+<div id="wish-list" class="wish-grid"></div>
+</section>
 <section class="sheet-block">
 <div class="section-head">
 <div><p class="kicker">05 / Exploration</p><h2>下一次，你想体验什么？</h2></div>

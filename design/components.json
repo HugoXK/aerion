@@ -1,5 +1,5 @@
 {
-  "version": "1.3.0",
+  "version": "1.4.0",
   "note": "Component contract. The gallery renders every entry in default, loading, empty and error states. Props are descriptive contracts, not a framework API.",
   "components": [
     {
@@ -505,6 +505,32 @@
       "a11y": "A named region with a polite status line; the state is carried by the left border pattern and the text, not by colour alone.",
       "empty": "正在读取工作区…",
       "wide": true
+    },
+    {
+      "id": "wish-card",
+      "name": "Wish card",
+      "props": "kind, code, name, state, note, actions[]",
+      "variants": ["achieved", "pending", "open"],
+      "a11y": "The state is a word plus a border pattern, never colour alone; a code the registry does not know keeps the wish and says so; every action is a button with a text name.",
+      "empty": "还没有心愿",
+      "wide": true
+    },
+    {
+      "id": "gap-strip",
+      "name": "Gap strip",
+      "props": "gaps[{kind, code, name, state}], actions[]",
+      "variants": ["aircraft", "airline", "none"],
+      "a11y": "A list of tiles; each tile names the entity and its ledger state as text, and each action is a button with a text name; the strip never claims that a route exists.",
+      "empty": "当前分母里没有缺口",
+      "wide": true
+    },
+    {
+      "id": "agent-phases",
+      "name": "Agent phases",
+      "props": "phases[{label, state, detail}]",
+      "variants": ["done", "planned", "skipped"],
+      "a11y": "An ordered list; every row says whether the run executed, planned or never named the step, as text plus a border pattern rather than colour alone.",
+      "empty": "这次运行没有阶段"
     }
   ]
 }

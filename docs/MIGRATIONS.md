@@ -18,6 +18,18 @@ The SQLite `schema_version` row is authoritative. Boot runs pending migrations
 once and records `schema.migrated` in the audit table. A database written by a
 newer build is rejected before it can be modified.
 
+## Archive versions
+
+| Version | What it adds |
+| --- | --- |
+| 1 | The original ledger: `airline`, `aircraft`, `number` |
+| 2 | Explicit `marketingCarrier`, `operatingCarrier`, `aircraftActual`, `flightNumber`, `status`, `revision`, `cabin`, `seat`, `mergeLog`, archive `audit` |
+| 3 | The `wishes` collection — a goal, never a collection ([ADR-0010](adr/0010-wishlist-goals.md)) |
+
+A v2 archive migrates to v3 by adding an empty wishlist; no ledger row changes.
+An archive without `wishes` normalises to an empty list, so a v3 build reads a
+v2 file even before the migration runs.
+
 ## Boot, lock and readiness
 
 The service binds its socket first, then runs migrations in a boot thread:

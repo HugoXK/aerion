@@ -2,10 +2,11 @@
 import json
 
 SCHEMA = json.loads(r'''{
-  "version": 2,
+  "version": 3,
   "limits": {
     "flights": 50000,
-    "missions": 2000
+    "missions": 2000,
+    "wishes": 500
   },
   "csv": [
     "date",
@@ -312,6 +313,42 @@ SCHEMA = json.loads(r'''{
       }
     }
   },
+  "wish": {
+    "required": [
+      "id",
+      "kind",
+      "code",
+      "createdAt"
+    ],
+    "fields": {
+      "id": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "kind": {
+        "type": "enum",
+        "values": [
+          "aircraft",
+          "airline",
+          "airport",
+          "cabin"
+        ]
+      },
+      "code": {
+        "type": "code",
+        "min": 1,
+        "max": 12
+      },
+      "note": {
+        "type": "text",
+        "max": 500
+      },
+      "createdAt": {
+        "type": "datetime"
+      }
+    }
+  },
   "agentResult": {
     "required": [
       "version",
@@ -441,7 +478,9 @@ SCHEMA = json.loads(r'''{
           "ledger.import",
           "mission.add",
           "mission.update",
-          "mission.delete"
+          "mission.delete",
+          "wish.add",
+          "wish.delete"
         ]
       },
       "ref": {
@@ -467,6 +506,11 @@ SCHEMA = json.loads(r'''{
       },
       "missions": {
         "type": "array"
+      },
+      "wishes": {
+        "type": "array",
+        "item": "wish",
+        "max": 500
       },
       "audit": {
         "type": "array",
@@ -542,6 +586,24 @@ SCHEMA = json.loads(r'''{
             "revision",
             "createdAt",
             "updatedAt"
+          ]
+        }
+      ]
+    },
+    "2": {
+      "up": [
+        {
+          "op": "archiveDefault",
+          "values": {
+            "wishes": []
+          }
+        }
+      ],
+      "down": [
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "wishes"
           ]
         }
       ]

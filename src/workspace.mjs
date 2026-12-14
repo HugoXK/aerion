@@ -10,13 +10,15 @@ import {FLIGHT_STATUS_LABELS,PAGE_LABELS,resolveRoute} from './shell/worlds.mjs'
 import {applyWorld,mountAccountMenu} from './shell/nav.mjs';
 import {createPalette} from './shell/command-palette.mjs';
 import {byId,showPage} from './shell/dom.mjs';
+import {addWish,applyPendingGoal,prefillResearch,renderWishlist} from './explore.mjs';
+import {WISH_CABIN_LABELS,WISH_KIND_LABELS,WISH_STATE_LABELS,findWish,wishState,wishStateText} from './domain/wishes.mjs';
 const $=byId;
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const link=(text,href)=>{const a=node('a',text);a.href=href;return a};
 const button=(text,run)=>{const b=node('button',text,'secondary');b.type='button';b.onclick=async()=>{b.disabled=true;try{await run()}catch(e){notice(e.message)}finally{b.disabled=false}};return b};
 const notice=s=>{$('status').textContent=s};
 const download=(name,data)=>{const a=link('',URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
-const state=()=>window.aerionState?.()||{flights:[],missions:[]};
+const state=()=>window.aerionState?.()||{flights:[],missions:[],wishes:[]};
 function matchCode(raw,map,label,{strict=false,max=0}={}){
  const value=String(raw||'').trim();if(!value)return '';
  const upper=value.toUpperCase();if(map.has(upper))return upper;
@@ -52,7 +54,7 @@ function route(){
  $('page-title').textContent=labels[page];document.title=labels[page]+' · Aerion';
  if(page==='detail')detail(kind,code);
  if(page==='overview')overview();
- if(page==='research'){lastJob='';loadResearch()}
+ if(page==='research'){lastJob='';loadResearch();renderWishlist();applyPendingGoal()}
  if(page==='coverage')loadCoverage();
  if(page==='profile')preview();
  if(page==='collections')renderHangar();
@@ -670,12 +672,12 @@ async function detail(kind,code){
   root.append(observed);
   loadDetailObserved(kind,entity.code,observed,epoch);
  }
+ // One hand-off path for every surface: the goal is written into the research
+ // form, and the traveller still creates the task.
  const begin=link('带着这个兴趣开始探索 →','#/research');
- begin.onclick=()=>{
-  const form=$('research-form');if(!form)return;
-  if(kind==='airport')form.elements.origins.value=entity.code;
-  if(kind==='aircraft'&&form.elements.targetVariant){form.elements.targetVariant.value=entity.code;if(form.elements.title)form.elements.title.value='研究 '+entity.code+' 的可体验航段'}
-  if(kind==='airline'&&form.elements.targetAirline){form.elements.targetAirline.value=entity.code;if(form.elements.title)form.elements.title.value='研究 '+entity.code+' 的可体验航段'}
+ begin.onclick=event=>{
+  if(!['airport','aircraft','airline'].includes(kind))return;
+  if(prefillResearch({kind,code:entity.code,name:entity.name}))event.preventDefault();
  };
  root.append(begin);
 }
@@ -778,6 +780,74 @@ const verdictLabels={eligible:'合格',needs_verification:'待核实',ineligible
 const checkLabels={satisfied:'满足',violated:'违反',unknown:'未知'};
 const semanticsLabels={observed:'OBSERVED',scheduled:'SCHEDULED',announced:'ANNOUNCED',inferred:'INFERRED',unknown:'UNKNOWN'};
 const planLabels={planned:'可执行',no_covered_path:'无覆盖路径',budget_exhausted:'预算耗尽'};
+// Research phases are derived from the validated result — the plan the runtime
+// compiled and the tool results it recorded. A step the plan never named stays
+// "not planned": the tracker never invents progress, and a run that failed
+// before a step shows that step as planned rather than done.
+const PHASES=[
+ ['plan','计划',['mission.plan']],
+ ['coverage','覆盖',['coverage.read']],
+ ['entity','实体与距离',['entity.resolve','airport.filter','distance.rank']],
+ ['evidence','观测取证',['route.observed','route.scheduled','observation.match','observation.adapt']],
+ ['rank','排序与核验',['candidate.rank','evidence.verify','ledger.read']],
+];
+const PHASE_STATE_LABELS={done:'已执行',planned:'已计划',skipped:'未计划'};
+const WISH_STAMPS={achieved:'flown',pending:'pending',open:'missing'};
+function agentPhases(agent){
+ const exec=agent.executionStatus;
+ const planned=new Set(exec.plan.steps.map(step=>step.tool));
+ const results=new Map();
+ for(const item of exec.toolResults)results.set(item.tool,item.outcome);
+ return PHASES.map(([id,label,tools])=>{
+  const executed=tools.filter(tool=>results.has(tool));
+  const intended=tools.filter(tool=>planned.has(tool));
+  const state=executed.length?'done':intended.length?'planned':'skipped';
+  const detail=executed.length
+   ?executed.map(tool=>tool+' · '+results.get(tool)).join('；')
+   :intended.length?'计划里有这一步，这次运行没有留下结果':'这次计划没有这一步';
+  return {id,label,state,detail};
+ });
+}
+function renderPhases(agent,root){
+ const section=node('section',undefined,'agent-phases');
+ section.append(node('h3','研究阶段'));
+ const list=node('ol',undefined,'phase-list');
+ for(const phase of agentPhases(agent)){
+  const item=node('li');item.dataset.state=phase.state;
+  item.append(node('span',phase.label,'phase-name'),node('span',PHASE_STATE_LABELS[phase.state],'status phase-state'),node('span',phase.detail,'muted'));
+  list.append(item);
+ }
+ section.append(list,node('p','阶段只由这次运行的计划与工具结果推导：计划里没有的步骤显示为未计划，不会补出进度。','muted'));
+ root.append(section);
+}
+function renderBrief(agent,panel){
+ panel.append(node('h3','航空简报'));
+ const goalList=node('dl',undefined,'agent-facts');
+ for(const [label,value] of [['研究目标',agent.brief.title],['出发地',agent.brief.origins.join(' / ')],['距离上限',agent.brief.maxKm+' km'],['目标机型',agent.brief.targetVariant||'不限'],['目标航司',agent.brief.targetAirline||'不限'],['目标舱位',WISH_CABIN_LABELS[agent.brief.cabin]||'不限']]){
+  goalList.append(node('dt',label),node('dd',value));
+ }
+ panel.append(goalList);
+ const archive=state();
+ const targets=[['aircraft',agent.brief.targetVariant],['airline',agent.brief.targetAirline],['cabin',agent.brief.cabin]].filter(([,code])=>code);
+ if(targets.length){
+  panel.append(node('h4','目标与你的档案'));
+  const list=node('ul',undefined,'brief-targets');
+  for(const [kind,code] of targets){
+   const derived=wishState({kind,code},archive.flights||[]);
+   const item=node('li');
+   item.append(node('span',(WISH_KIND_LABELS[kind]||kind)+' · '+code,'phase-name'),' ',node('span',WISH_STATE_LABELS[derived.state],'state state-'+(WISH_STAMPS[derived.state]||'missing')),' ',node('span',wishStateText(derived),'muted'));
+   if(findWish(archive.wishes||[],kind,code))item.append(' ',node('span','已在心愿单','muted'));
+   else item.append(' ',button('加入心愿单',()=>addWish({kind,code})));
+   list.append(item);
+  }
+  panel.append(list);
+ }
+ panel.append(node('h4','这次研究不会回答什么'));
+ const limits=node('ul');
+ for(const text of ['当前航班、可订座位与票价：本地没有数据源，Agent 不推断。','舱位产品：观测数据不含客舱，舱位只能由你的档案确认。','观测证据是承运人报告的历史月份（OBSERVED），不是当前班表。'])limits.append(node('li',text));
+ panel.append(limits);
+ panel.append(node('h4','数据覆盖'),node('p',(agent.executionStatus.coverage||[]).map(c=>capabilityLabels[c]||c).join('、')||'无','muted'));
+}
 function statusBadge(status,labels){return node('span',labels[status]||status,'status check-'+status)}
 function evidenceBadge(badge){const value=badge?.status||'not_covered';return node('span',badge?.label||'未覆盖','status evidence-'+value)}
 function claimValue(value){return typeof value==='object'&&value!==null?JSON.stringify(value):String(value??'—')}
@@ -786,7 +856,7 @@ function renderAgentResult(job,agent){
  const exec=agent.executionStatus;
  root.append(node('p','AGENT RESULT · v'+agent.schemaVersion,'eyebrow'),node('p',agent.summary));
  root.append(node('p','状态：'+(statusNames[exec.state]||exec.state)+' · 计划：'+(planLabels[exec.planStatus]||exec.planStatus)+' · 工具调用 '+exec.toolCalls+' 次 · 已覆盖 '+((exec.coverage||[]).map(c=>capabilityLabels[c]||c).join('、')||'无'),'muted'));
- const tabs=[['plan','计划'],['candidates','候选'],['constraints','约束'],['evidence','证据'],['unresolved','未决'],['layers','地图图层']];
+ const tabs=[['brief','航空简报'],['plan','计划'],['candidates','候选'],['constraints','约束'],['evidence','证据'],['unresolved','未决'],['layers','地图图层']];
  const panels=new Map(),buttons=new Map();
  const select=key=>{
   panels.forEach((panel,name)=>{panel.hidden=name!==key});
@@ -796,7 +866,10 @@ function renderAgentResult(job,agent){
  for(const [key,label] of tabs){const button=node('button',label,'secondary');button.type='button';button.setAttribute('role','tab');button.onclick=()=>select(key);buttons.set(key,button);bar.append(button)}
  const body=node('div',undefined,'agent-body');
  for(const [key] of tabs){const panel=node('section',undefined,'agent-panel');panel.dataset.tab=key;panels.set(key,panel);body.append(panel)}
+ renderPhases(agent,root);
  root.append(bar,body);
+
+ renderBrief(agent,panels.get('brief'));
 
  const planPanel=panels.get('plan');
  const briefList=node('dl',undefined,'agent-facts');
@@ -1899,4 +1972,4 @@ function init(){
 loadContext();
 window.addEventListener('hashchange',route);
 window.addEventListener('aerion-ready',init,{once:true});
-window.addEventListener('aerion-change',()=>{const page=resolveRoute(location.hash).page;if(page==='overview')overview();if(page==='collections')renderHangar();if(page==='profile')preview();if(page==='circle')loadCirclePanel();if(page==='billing')loadBillingPanel()});
+window.addEventListener('aerion-change',()=>{const page=resolveRoute(location.hash).page;if(page==='overview')overview();if(page==='collections')renderHangar();if(page==='research')renderWishlist();if(page==='profile')preview();if(page==='circle')loadCirclePanel();if(page==='billing')loadBillingPanel()});

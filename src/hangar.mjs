@@ -22,6 +22,7 @@ import { assetFor, assetManifestState, loadAssetManifest, monogram } from './dom
 import { catalogueAirline, catalogueAirlines, catalogueState, loadCatalogue, searchCatalogue } from './domain/catalogue.mjs';
 import { experiencedEntity, isConfirmed, matchesEntity } from './domain/semantics.mjs';
 import { byId, queryAll } from './shell/dom.mjs';
+import { addWish, prefillResearch } from './explore.mjs';
 
 const SOURCE_KEY = 'aerion.registry.v1';
 
@@ -75,6 +76,25 @@ const link = (text, href) => {
   const anchor = node('a', text);
   anchor.href = href;
   return anchor;
+};
+const announce = message => {
+  const line = byId('status');
+  if (line) line.textContent = message;
+};
+const button = (text, run) => {
+  const element = node('button', text, 'secondary');
+  element.type = 'button';
+  element.onclick = async () => {
+    element.disabled = true;
+    try {
+      await run();
+    } catch (error) {
+      announce(error.message);
+    } finally {
+      element.disabled = false;
+    }
+  };
+  return element;
 };
 
 const view = {
@@ -367,6 +387,74 @@ function renderFilters(id, filter) {
 
 function emptyNote(text) {
   return node('p', text, 'muted');
+}
+
+// ------------------------------------------------------------ gap → agent
+
+// The entrance lists the gaps the ledger can prove and offers the two actions
+// that stay honest about them: hand the entity to the research agent, or write
+// it down as a wish. Neither claims a route exists, because no route data is
+// local, and neither unlocks anything.
+function renderGaps(aircraftView, airlineView) {
+  const root = byId('hangar-gaps');
+  if (!root) return;
+  // An archive with no leg has no gap worth naming: every entity in the
+  // denominator would be a gap, and a wall of 未飞 says nothing about the
+  // traveller. The strip starts to mean something only once a leg exists.
+  const empty = !(window.aerionState?.()?.flights || []).length;
+  const rows = empty
+    ? []
+    : [
+        ...aircraftView.pending.map(row => ({ kind: 'aircraft', row })),
+        ...aircraftView.missing.map(row => ({ kind: 'aircraft', row })),
+        ...airlineView.pending.map(row => ({ kind: 'airline', row })),
+        ...airlineView.missing.map(row => ({ kind: 'airline', row })),
+      ].slice(0, 6);
+  // A re-render that changes nothing must not drop the focus of the control the
+  // traveller just pressed.
+  const signature = (empty ? 'empty|' : '') + rows.map(({ kind, row }) => kind + row.code + row.state).join('|');
+  if (root.dataset.signature === signature) return;
+  root.dataset.signature = signature;
+  root.replaceChildren(node('p', '缺口 · 交给探索 Agent', 'eyebrow'));
+  if (empty) {
+    root.append(
+      node('p', '还没有航段，缺口清单在第一段飞行之后才会出现。下面的机库可以先看。', 'muted'),
+      button('记录第一段飞行', () => {
+        location.hash = '#/add';
+      }),
+    );
+    return;
+  }
+  if (!rows.length) {
+    root.append(node('p', '当前分母里没有缺口：已确认航段覆盖了每一个计入完成度的实体。', 'muted'));
+    return;
+  }
+  const list = node('ul', undefined, 'gap-list');
+  for (const { kind, row } of rows) {
+    const name = row.name || row.code;
+    const meta = kind === 'aircraft' ? [row.manufacturer, row.family].filter(Boolean).join(' · ') : row.country || '';
+    const item = node('li');
+    const head = node('p', undefined, 'gap-head');
+    head.append(
+      node('span', (kind === 'aircraft' ? '机型' : '航司') + ' · ' + row.code, 'gap-code'),
+      node('span', STATE_LABELS[row.state] || row.state, 'state state-' + row.state),
+    );
+    item.append(head, node('p', name, 'gap-name'));
+    if (meta && meta !== name) item.append(node('p', meta, 'gap-meta'));
+    const tools = node('span', undefined, 'gap-tools');
+    tools.append(
+      button('交给 Agent 研究', () => prefillResearch({ kind, code: row.code, name })),
+      button('加入心愿单', async () => {
+        if (await addWish({ kind, code: row.code })) announce('已加入心愿单：' + row.code + ' · 心愿不会解锁任何收藏。');
+      }),
+    );
+    item.append(tools);
+    list.append(item);
+  }
+  root.append(
+    list,
+    node('p', '缺口只说明档案里没有记录。可达航线与当前班表不在本地数据中，Agent 能给出的也只是历史观测证据。', 'muted'),
+  );
 }
 
 // -------------------------------------------------------------- legend
@@ -930,6 +1018,7 @@ export function renderHangar() {
   }
   renderStrip(aircraftView, airlineView);
   renderLegend();
+  renderGaps(aircraftView, airlineView);
   renderDisclosure();
   renderAircraftHall(aircraftView);
   renderAirlineHall(airlineView);

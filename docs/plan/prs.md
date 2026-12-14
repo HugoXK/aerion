@@ -618,3 +618,45 @@ traceability.
 - **Rollback:** revert the commit. `showPage` returns to the `hidden` toggle,
   the sections lose their `hidden` attribute and the panels load at start-up
   again; no stored record, schema or API changes.
+
+### PR-57 · `feat/explore-agent`
+
+- **Base:** `main` (stacked on PR-56, merged as #53) · **ADR:**
+  [0010](../adr/0010-wishlist-goals.md)
+- **Changes:** `schema/archive.json` (v3: the `wish` contract,
+  `archive.fields.wishes`, `limits.wishes: 500`, the audit kinds `wish.add` and
+  `wish.delete`, migration `2`) with the regenerated `src/schema-data.mjs`,
+  `server/schema_data.py` and `migrations/manifest.json`, and the runtime parity
+  in `src/schema.mjs`, `server/schema_runtime.py`, `src/core.mjs`,
+  `server/service.py` and `server/sync.py`; `src/domain/wishes.mjs` (the wish
+  vocabulary, canonical code, alias-aware matching, derived state and
+  sentences); `src/explore.mjs` (the wishlist surface, `addWish`, and the single
+  `prefillResearch` / `applyPendingGoal` hand-off); `src/app.mjs`
+  (`window.aerionWishlist`, the audit entries, the render and wire hooks);
+  `src/hangar.mjs` (`renderGaps` and the gap tiles, silent on an empty
+  archive); `src/workspace.mjs` (research phases derived from the validated
+  result, the Aviation Brief tab, the entity-detail hand-off refactored onto
+  the same path); `src/index.html`, `src/style.css`, `src/gallery.mjs`,
+  `design/components.json` (contract `1.4.0`), `scripts/visual.mjs`,
+  `src/sw.js` (shell `aerion-shell-v7`) and `scripts/build.mjs`;
+  `scripts/pwa-smoke.mjs` now asserts the worker's own `VERSION` instead of a
+  pinned generation; new contract fixtures `wish-v3`, `duplicate-wish-id`,
+  `invalid-wish-kind` and `optional-wishes`.
+- **Deliberately deferred:** reminders, dates or price ceilings on a wish, and
+  sharing a wish — both are revisit triggers in ADR-0010. The gap strip still
+  lists the first gaps of the active denominator; a finder that ranks gaps
+  against the traveller's own ledger is the next step.
+- **Evidence:** `npm test` 298/298 and all 31 gates on the final tree, including
+  `test:perf` (688.1 KB raw → 195.6 KB gzip, 211 DOM nodes, 40.1 MB heap, FCP
+  48 ms, 65 ms 5k-route atlas build), `test:a11y` (13 pages × 5 viewports ×
+  2 themes), `test:visual` (130 page snapshots, 156 tokens × 2 themes, mutation
+  self-test PASS), `test:workspace`, `test:browser` and `test:pwa`.
+- **Review focus:** a wish never unlocks a collection and never enters a
+  denominator, and its state is derived, so deleting a leg changes it; a wish
+  and the Hangar resolve the same code through the same registry; the gap strip
+  says only that the archive has no record; the phases come from the validated
+  result, so a discarded or failed run shows none; the hand-off writes the
+  canonical code and never submits the form.
+- **Rollback:** revert the commit. The archive drops `wishes` through the
+  declared `down` step, and the Explore world loses the wishlist, the brief tab
+  and the phase tracker; no ledger field changes.

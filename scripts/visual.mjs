@@ -102,6 +102,23 @@ SELECTORS.push(
   '.family-card',
   '.family-variant',
 );
+// The Explore surfaces added with the wishlist and the research phases.
+SELECTORS.push(
+  '.wish-grid',
+  '.wish-card',
+  '.wish-state',
+  '.wish-empty',
+  '.gap-strip',
+  '.gap-list',
+  '.gap-head',
+  '.gap-code',
+  '.gap-name',
+  '.gap-meta',
+  '.gap-tools',
+  '.agent-phases',
+  '.phase-list',
+  '.phase-name',
+);
 const PROPERTIES = [
   'color', 'backgroundColor', 'backgroundImage', 'borderColor', 'borderStyle', 'borderWidth',
   'borderRadius', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',

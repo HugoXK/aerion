@@ -599,7 +599,8 @@ class SyncStore:
                 raise SyncError("Sync would create duplicate flight identity %s" % key, 409)
             seen.add(key)
         return {"version": SCHEMA_VERSION, "flights": flights,
-                "missions": current.get("missions") or [], "audit": current.get("audit") or []}
+                "missions": current.get("missions") or [], "wishes": current.get("wishes") or [],
+                "audit": current.get("audit") or []}
 
     # --------------------------------------------------------------- status
     def status(self, conflict_limit=20):

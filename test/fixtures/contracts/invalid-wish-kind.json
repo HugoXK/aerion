@@ -1,0 +1,13 @@
+{
+  "name": "invalid-wish-kind",
+  "expect": "reject",
+  "code": "invalid_field",
+  "archive": {
+    "version": 3,
+    "flights": [],
+    "missions": [],
+    "wishes": [
+      { "id": "w1", "kind": "route", "code": "PVG-SFO", "createdAt": "2026-01-01T00:00:00Z" }
+    ]
+  }
+}

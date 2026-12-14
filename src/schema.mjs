@@ -261,6 +261,10 @@ export function normalizeMission(input, airports, options = {}) {
   return mission;
 }
 
+export function normalizeWish(input, options = {}) {
+  return normalizeRecord('wish', input, { ...options, generateId: true });
+}
+
 export function normalizeAgentResult(input) {
   if (!object(input)) throw new SchemaError('invalid_record', 'agentResult must be an object');
   const definition = spec.agentResult;
@@ -310,6 +314,18 @@ export function identityConflict(existing, incoming) {
 }
 
 function applyStep(archive, step, today) {
+  // Archive-level steps run before the flight loop: they add or remove a whole
+  // collection, so they must never be applied row by row.
+  if (step.op === 'archiveDefault') {
+    for (const [key, value] of Object.entries(step.values)) {
+      if (!present(archive[key])) archive[key] = clone(value);
+    }
+    return archive;
+  }
+  if (step.op === 'archiveDrop') {
+    for (const key of step.keys) delete archive[key];
+    return archive;
+  }
   const flights = Array.isArray(archive.flights) ? archive.flights : [];
   for (const flight of flights) {
     if (!object(flight)) continue;
@@ -414,6 +430,24 @@ export function normalizeArchive(input, airports, options = {}) {
     missions.push(mission);
   }
 
+  // A wish is an intention, never evidence: it is stored, exported and synced
+  // like the rest of the archive, and its achieved state is always derived
+  // from confirmed legs at read time. The collection is optional in the
+  // contract, so an archive without one normalises to an empty wishlist.
+  const rawWishes = archive.wishes === undefined ? [] : archive.wishes;
+  if (!Array.isArray(rawWishes)) throw new SchemaError('invalid_archive', 'wishes must be an array');
+  if (rawWishes.length > LIMITS.wishes) throw new SchemaError('archive_limit', 'Too many wishes');
+  const wishes = [];
+  const wishIds = new Set();
+  for (const row of rawWishes) {
+    const wish = normalizeWish(row);
+    if (wishIds.has(wish.id)) {
+      throw new SchemaError('duplicate_wish_id', `Duplicate wish id ${wish.id}`, { id: wish.id });
+    }
+    wishIds.add(wish.id);
+    wishes.push(wish);
+  }
+
   const audit = [];
   if (Array.isArray(archive.audit)) {
     for (const entry of archive.audit.slice(-spec.archive.fields.audit.max)) {
@@ -424,7 +458,7 @@ export function normalizeArchive(input, airports, options = {}) {
       }
     }
   }
-  return { version: SCHEMA_VERSION, flights, missions, audit };
+  return { version: SCHEMA_VERSION, flights, missions, wishes, audit };
 }
 
 const META_FIELDS = new Set(['revision', 'updatedAt', 'mergeLog', 'source']);

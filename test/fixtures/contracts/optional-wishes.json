@@ -1,0 +1,12 @@
+{
+  "name": "optional-wishes",
+  "expect": "accept",
+  "archive": { "version": 3, "flights": [], "missions": [] },
+  "normalized": {
+    "version": 3,
+    "flights": [],
+    "missions": [],
+    "wishes": [],
+    "audit": []
+  }
+}

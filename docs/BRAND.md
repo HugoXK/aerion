@@ -112,7 +112,7 @@ allowed inside the name.
 
 | Background | Logo | Symbol |
 | --- | --- | --- |
-| Porcelain (`color.bg`) or surface (`color.surface`) | `logo.svg` | `mark.svg` |
+| Sky (`color.bg`) or surface (`color.surface`) | `logo.svg` | `mark.svg` |
 | Midnight (`color.inverse-bg`) | `logo-inverse.svg` | `mark-inverse.svg` |
 | Single-colour reproduction | `mark-mono.svg` | `mark-mono.svg` |
 
@@ -126,7 +126,7 @@ themes.
 
 Do not add gradients, shadows, outlines, glows or 3D. Do not rotate, skew,
 stretch or condense. Do not set the wordmark in another typeface. Do not place
-the logo on a busy photograph without a Porcelain panel. Do not use the symbol as a
+the logo on a busy photograph without a Sky panel. Do not use the symbol as a
 bullet or as an icon inside a sentence. Do not combine the mark with another
 logo to imply a partnership. Do not use the Aerion name or mark for a fork's
 public distribution without written permission.
@@ -135,13 +135,13 @@ public distribution without written permission.
 
 The palette is **Midnight Aviation**: nine named colours declared once in
 `tokens.palette` — Midnight `#0B1524`, Hangar `#132235`, Flight Deck `#1B3047`,
-Champagne `#D6B47A`, Runway Cyan `#60D6E8`, Signal Amber `#F2AD52`, Porcelain
-`#F5F4EF`, Titanium `#99AABD` and Ink `#142232`. Every interface role is a
+Champagne `#D6B47A`, Runway Cyan `#60D6E8`, Signal Amber `#F2AD52`, Sky
+`#E2EDFA`, Titanium `#99AABD` and Ink `#142232`. Every interface role is a
 tuned value of those colours chosen for contrast. The full values, contrast
 pairs and dark theme live in `design/tokens.json`; `docs/DESIGN.md` explains the
 roles. Brand-level rules:
 
-- **Porcelain is the default field; Midnight is the brand field.** The product
+- **Sky is the default field; Midnight is the brand field.** The product
   follows the system light or dark preference; the dark theme is Midnight, not
   an inverted afterthought. Brand plates (app icon, social card, annual cover)
   are always Midnight.
@@ -201,17 +201,17 @@ logo. Sub-brands inherit this document's colour, type and voice.
 
 ## 6. Applications
 
-- **App icon.** Midnight rounded square, Porcelain symbol, vermilion dot. No
+- **App icon.** Midnight rounded square, cool white symbol, vermilion dot. No
   text.
 - **Favicon.** The symbol at 32 units with the crossbar removed; the dot remains.
 - **Social card.** Midnight field with a faint chart grid, the inverse logo
   top-left, the line “A logbook with a horizon.” in the interface sans, and one
   hairline rule. No screenshot, no stock photo.
-- **Passport.** A Porcelain card: name, handle, year, three aggregate numbers and the
-  signature footer. Months, not dates. No route list.
+- **Passport.** A white card on the Sky field: name, handle, year, three aggregate
+  numbers and the signature footer. Months, not dates. No route list.
 - **Share card.** A single flight or a year: route arc, aircraft, month, and the
   source line. The same card works as an image export.
-- **Email.** Porcelain background, logo at 96 px, one action, no tracking pixel.
+- **Email.** Sky background, logo at 96 px, one action, no tracking pixel.
 
 ## 7. Governance
 

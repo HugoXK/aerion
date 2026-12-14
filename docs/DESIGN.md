@@ -59,8 +59,9 @@ page shares the same moves:
 5. **Provenance.** Source lines, versions and limits close the page in the
    same mono voice as the table headers.
 
-The visual temperature is warm Porcelain paper, Midnight ink and one Runway
-Cyan action colour. A sheet is carried by its radius and its soft elevation;
+The visual temperature is one cool Sky field, Midnight ink and one Runway
+Cyan action colour. In light mode every world is the same pale blue under white
+sheets, so moving between worlds never changes the temperature of the page. A sheet is carried by its radius and its soft elevation;
 rules stay where density needs them — tables, registers and the readout band.
 Titles are set in the serif stack, body copy in the sans stack and every code,
 time and parameter in mono. **The chart follows the theme** — a paper chart by
@@ -105,7 +106,7 @@ catalogue closes the building with a search over the whole registry.
 
 Midnight Aviation names nine brand colours once, in `tokens.palette`: Midnight
 `#0B1524`, Hangar `#132235`, Flight Deck `#1B3047`, Champagne `#D6B47A`, Runway
-Cyan `#60D6E8`, Signal Amber `#F2AD52`, Porcelain `#F5F4EF`, Titanium `#99AABD`
+Cyan `#60D6E8`, Signal Amber `#F2AD52`, Sky `#E2EDFA`, Titanium `#99AABD`
 and Ink `#142232`. Every semantic role in `color` and `colorDark` is a tuned
 value of those colours chosen for contrast, and `test/design-system.test.mjs`
 fails if a named colour is declared but unused.

@@ -41,6 +41,9 @@ SCHEMA = json.loads(r'''{
       "from",
       "to"
     ],
+    "conflictFields": [
+      "operatingCarrier"
+    ],
     "aliases": {
       "airline": "marketingCarrier",
       "aircraft": "aircraftActual",

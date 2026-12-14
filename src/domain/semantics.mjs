@@ -1,0 +1,76 @@
+// One vocabulary for what a ledger row proves. Every surface — ledger, atlas,
+// hangar, explore, passport — imports these predicates instead of re-deriving
+// "was this flown?". Nothing here touches the DOM, the network or storage.
+
+export const FLIGHT_STATUSES = Object.freeze(['flown', 'scheduled', 'cancelled', 'diverted', 'unknown']);
+
+export const FLIGHT_STATUS_LABELS = Object.freeze({
+  flown: '已飞',
+  scheduled: '计划',
+  cancelled: '取消',
+  diverted: '备降',
+  unknown: '待确认',
+});
+
+export const FLIGHT_STATUS_MEANING = Object.freeze({
+  flown: '航段已执飞。',
+  scheduled: '已计划但尚未执飞，不计入已完成经历。',
+  cancelled: '已取消，未执飞，不计入已完成经历。',
+  diverted: '已执飞但备降到其他机场，计入已完成经历。',
+  unknown: '状态未确认，不计入已完成经历；确认后才解锁收藏。',
+});
+
+// A confirmed leg is one the ledger can prove was operated. A collection, a
+// distance total and a public aggregate are built from confirmed legs only:
+// `unknown` is the default status of an un-mapped import, so counting it as
+// flown would light up a collection from a row nobody has verified.
+export const isConfirmed = flight => flight.status === 'flown' || flight.status === 'diverted';
+export const isPending = flight => !isConfirmed(flight);
+export const isUnknownStatus = flight => !FLIGHT_STATUSES.includes(flight.status) || flight.status === 'unknown';
+
+// The airline that operated the leg is the one the traveller experienced. When
+// the operating carrier was never recorded, the marketing carrier is used and
+// the result says so (`assumed`), because a codeshare may be operated by a
+// different company: the assumption is visible, never silent.
+export function experiencedCarrier(flight) {
+  if (flight.operatingCarrier) return { code: flight.operatingCarrier, assumed: false };
+  if (flight.marketingCarrier) return { code: flight.marketingCarrier, assumed: true };
+  return { code: '', assumed: false };
+}
+
+// The brands a traveller saw on the ticket and at the gate. This is the
+// "booked with" dimension and is reported separately from the operator.
+export const bookedCarriers = flight => (flight.marketingCarrier ? [flight.marketingCarrier] : []);
+
+// The aircraft experienced is the one that actually flew. A planned type alone
+// is a booking intention, not an experience.
+export const experiencedAircraft = flight => flight.aircraftActual || '';
+export const plannedAircraft = flight => flight.aircraftPlanned || '';
+export const equipmentChanged = flight =>
+  Boolean(flight.aircraftPlanned && flight.aircraftActual && flight.aircraftPlanned !== flight.aircraftActual);
+
+// Every carrier code on the leg, whatever its role. Filters and detail pages
+// use this; a collection uses the strict predicate below.
+export const carriersOf = flight => [...new Set([flight.marketingCarrier, flight.operatingCarrier].filter(Boolean))];
+
+// One matcher so the catalogue, the map and a detail page can never disagree
+// about whether a leg involves an entity.
+export function matchesEntity(flight, kind, code) {
+  if (kind === 'airport') return flight.from === code || flight.to === code;
+  if (kind === 'aircraft') return experiencedAircraft(flight) === code;
+  if (kind === 'airline') return carriersOf(flight).includes(code);
+  if (kind === 'marketing') return flight.marketingCarrier === code;
+  return false;
+}
+
+// The strict predicate behind every collection: was this entity actually
+// experienced on the leg?
+export function experiencedEntity(flight, kind, code) {
+  if (kind === 'airport') return flight.from === code || flight.to === code;
+  if (kind === 'aircraft') return experiencedAircraft(flight) === code;
+  if (kind === 'airline') return experiencedCarrier(flight).code === code;
+  if (kind === 'marketing') return flight.marketingCarrier === code;
+  return false;
+}
+
+export const EVIDENCE_SEMANTICS = Object.freeze(['observed', 'scheduled', 'announced', 'inferred', 'unknown']);

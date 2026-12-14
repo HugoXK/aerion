@@ -1,0 +1,108 @@
+{
+  "format": "aerion-registry-index-v1",
+  "version": "2026.12.1+bts-t100-intl.2026-09",
+  "coreVersion": "2026.12.1",
+  "window": {
+    "datasetId": "bts-t100-intl",
+    "datasetVersion": "2026-09",
+    "firstMonth": "2025-10",
+    "lastMonth": "2026-09",
+    "months": 12,
+    "serviceClass": "F",
+    "minAverageSeats": 30
+  },
+  "inputs": [
+    {
+      "path": "data/taxonomy.json",
+      "sha256": "6e308dbfa47394b805146d4ef8be210bb564e13c5eabe3a0723146c53b0fc008"
+    },
+    {
+      "path": "data/crosswalk/bts-aircraft-types.json",
+      "sha256": "8e4f3758abcaca7c0ee185b9abb938dc4ace8c5b5cb0cb51fb3ff01259715976"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/index.json",
+      "sha256": "13d816962645c49cec4362ad39a95461cf648b7ff4e80bced4abd8febd537af2"
+    },
+    {
+      "path": "data/entities/airlines.json",
+      "sha256": "52fca5c7677f97f8a6ec22900ba24647a901dea251555ab8d4598cd55c9810d6"
+    },
+    {
+      "path": "data/curation/aircraft-facts.json",
+      "sha256": "70bc842ea9a6ee9f88c57d56dede40c760edf14e831d06746221dc052c19834a"
+    },
+    {
+      "path": "data/curation/airlines.json",
+      "sha256": "1c29763d80624251c62b088dda97d77c72e8093d841663ff54624146d03ffc98"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2025-10.json",
+      "sha256": "1edeeb947ac53f98c8a9b5e6133690d415a82c6a3cc4320492f27b69d8af370a"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2025-11.json",
+      "sha256": "fa9489448829667a1208b9d73f8f1a56c225d0df8b9ad9e296d9343dbac8354d"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2025-12.json",
+      "sha256": "a430446fa3202e57c8ce111faeb336a78c49e503598f4da114e871ef492bbe3a"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2026-01.json",
+      "sha256": "dfde63e8094138bcfd29aab99893a10179f53c05e94d35efc274dd9c88f730e8"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2026-02.json",
+      "sha256": "bfd1b7b6708ea51954639bf0349827276b33b6cf736bebdf07ba4225541e5436"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2026-03.json",
+      "sha256": "3e7f562f4afd3d07057db114b23c4f2ef5d616ab2cbc164c4112e68976bf9d3a"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2026-04.json",
+      "sha256": "9232c65f0db27fb083d61fc687cadb5ce8cfd34a560847f820493ed287239c27"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2026-05.json",
+      "sha256": "12808b37aadad59e08868f3cd9b4ba0b6054b10fda2b356697a4126514a47bde"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2026-06.json",
+      "sha256": "132a216e1afeaf847a3e6ee510cf80702571a135b464b03c74337fd7aebfce53"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2026-07.json",
+      "sha256": "9dfd3aeec62389c2d28f1e97991e8d9a3e9ac73697ef8b2648958c9ecc05d0b9"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2026-08.json",
+      "sha256": "48b9ffe60b2919c7df21c2b0f3de2b40a2bf51e643694cb6d3dfcfa1240a203a"
+    },
+    {
+      "path": "data/observations/bts-t100-intl/2026-09.json",
+      "sha256": "20d78e37a2c6716a954b1995dbfc751976b68af55b134a615074a00ff63947d0"
+    }
+  ],
+  "packs": {
+    "aircraft": {
+      "path": "data/registry/aircraft.json",
+      "sha256": "88420534b252e1aaf09e5af8af46dc2738859087a2344ccad84af4e684ce0aac",
+      "types": 47,
+      "included": 43,
+      "reference": 24
+    },
+    "airlines": {
+      "path": "data/registry/airlines.json",
+      "sha256": "0fbd839070e105d44b34aada3efc74524e05c277ff486e7d42e7b7657a319ab7",
+      "airlines": 136,
+      "included": 135
+    }
+  },
+  "totals": {
+    "rows": 183,
+    "types": 47,
+    "airlines": 136
+  }
+}

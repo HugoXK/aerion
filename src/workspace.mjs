@@ -1,7 +1,7 @@
 import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switchWorkspace} from './workspace-api.mjs';
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {types,carriers,collection,airlineCollection,TAXONOMY_VERSION} from './discovery.mjs';
-import {isFlown,isConfirmed,matchesEntity,equipmentChanged,airlineCodesOf} from './core.mjs';
+import {isConfirmed,matchesEntity,experiencedEntity,equipmentChanged} from './core.mjs';
 import {formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 import {FLIGHT_STATUS_LABELS,PAGE_LABELS,resolveRoute} from './shell/worlds.mjs';
 import {applyWorld,mountAccountMenu} from './shell/nav.mjs';
@@ -412,14 +412,23 @@ function collectionStates(kind){
  if(kind==='airline')return airlineCollection(memory).states;
  return null;
 }
+const experienceLabels={flown:'已体验',pending:'待确认',missing:'尚未体验',excluded:'不在分母',unknown:'不在分母'};
 function experienceFor(kind,code,states){
- const rows=state().flights.filter(f=>isFlown(f)&&matchesEntity(f,kind,code));
- const confirmed=rows.filter(isConfirmed).length,pending=rows.length-confirmed;
+ const memory=state().flights;
+ const experienced=memory.filter(f=>isConfirmed(f)&&experiencedEntity(f,kind,code)).length;
+ const pending=memory.filter(f=>!isConfirmed(f)&&matchesEntity(f,kind,code)).length;
+ // A confirmed leg can name an airline the traveller never flew: the marketing
+ // brand of a codeshare that someone else operated. That is shown, not counted.
+ const bookedOnly=kind==='airline'?memory.filter(f=>isConfirmed(f)&&matchesEntity(f,'airline',code)&&!experiencedEntity(f,'airline',code)).length:0;
  const stateRow=states?.find(s=>s.code===code);
  if(stateRow&&stateRow.state==='excluded')return {text:'不计入完成度 · '+stateRow.reason,badge:'excluded'};
- if(!rows.length)return {text:'尚未体验',badge:stateRow?stateRow.state:'missing'};
- const base=confirmed?confirmed+' 次飞行经历':rows.length+' 段待确认经历';
- return {text:pending&&confirmed?base+' · '+pending+' 段待确认':base,badge:confirmed?'flown':'unknown'};
+ const parts=[];
+ if(experienced)parts.push(experienced+' 次飞行经历');
+ if(bookedOnly)parts.push(bookedOnly+' 段仅作为营销方');
+ if(pending)parts.push(pending+' 段待确认');
+ if(!parts.length)return {text:'尚未体验',badge:stateRow?stateRow.state:'missing'};
+ if(experienced&&!stateRow)parts.push('不在当前分类分母');
+ return {text:parts.join(' · '),badge:experienced?'flown':pending?'pending':'missing'};
 }
 function catalogue(){
  const q=$('catalogue-search').value.toLowerCase(),kind=$('catalogue-kind').value;
@@ -430,7 +439,7 @@ function catalogue(){
  const root=$('catalogue-results');root.replaceChildren(...rows.slice(0,60).map(([code,title,sub])=>{
  const article=node('article',undefined,'entity-card');const experience=experienceFor(kind,code,states);
  article.append(node('p',sub,'eyebrow'),link(code+' · '+title,'#/detail/'+kind+'/'+encodeURIComponent(code)),node('p',experience.text,'muted'));
- if(experience.badge&&experience.badge!=='missing')article.append(node('span',experience.badge==='flown'?'已体验':experience.badge==='unknown'?'待确认':'不在分母',experience.badge==='flown'?'badge':'status status-'+experience.badge));
+ if(experience.badge&&experience.badge!=='missing')article.append(node('span',experienceLabels[experience.badge]||'不在分母',experience.badge==='flown'?'badge':'status status-'+(experience.badge==='pending'?'unknown':experience.badge)));
  return article}));
  $('catalogue-count').textContent=rows.length+' 项 · 展示前 60 项，请搜索缩小范围';
 }

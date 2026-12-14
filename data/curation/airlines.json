@@ -1,0 +1,102 @@
+{
+  "format": "aerion-airline-curation-v1",
+  "version": "2026.12.13",
+  "wikidataVersion": "2026.12.11",
+  "semantics": "Curated display names, identity pointers and reporting-code merges for carriers the pinned BTS T-100 window reports. A name here is published instead of the pinned Wikidata label or the BTS-reported name. `iata` points at the IATA code the carrier is collected under and must be the IATA code of the pinned entity; `icao` and `entity` add identity only and keep the BTS code. A pointer, and a curated name that is not a name of the pinned entity, must share a word or a number with the BTS-reported name unless `allowMismatch` is set. `sameAs` folds a BTS reporting code into the carrier published under another code, because one carrier can hold more than one certificate; it cannot be combined with any other field. Every entry needs a `basis`.",
+  "carriers": {
+    "07Q": {
+      "iata": "F8",
+      "basis": "BTS 以自编代码 07Q 报告 Flair Airlines Ltd.；固定实体包中 IATA 代码 F8 唯一对应 Flair Airlines，名称相符，因此按 F8 收录"
+    },
+    "8R": {
+      "iata": "WK",
+      "basis": "BTS 以代码 8R 报告 Edelweiss Air Ag；固定实体包中 IATA 代码 WK 同时对应已停业的 American Falcon 与 Edelweiss Air，名称相符的只有 Edelweiss Air，因此按 WK 收录"
+    },
+    "2NQ": {
+      "name": "Fly The Whale",
+      "basis": "BTS 报告 LIMA NY Corp d/b/a Fly The Whale；显示名取其 d/b/a 品牌，保留 BTS 代码 2NQ"
+    },
+    "2OQ": {
+      "name": "Talofa Airways",
+      "basis": "BTS 报告 Talofa Airways Limited；显示名去掉公司形式后缀，保留 BTS 代码 2OQ"
+    },
+    "AD": {
+      "name": "Azul Linhas Aereas Brasileiras",
+      "basis": "BTS 报告 Azul Linhas Aereas Brazileiras S A；显示名去掉公司形式后缀并更正 BTS 拼写"
+    },
+    "AV": {
+      "name": "Avianca",
+      "allowMismatch": true,
+      "basis": "BTS 报告历史法定名称的缩写 Aerovias Nacl De Colombia；固定实体包中 IATA 代码 AV 唯一对应 Avianca"
+    },
+    "BW": {
+      "name": "Caribbean Airlines",
+      "basis": "BTS 报告 Caribbean Airlines Limited；显示名去掉公司形式后缀"
+    },
+    "C5": {
+      "name": "CommuteAir",
+      "basis": "BTS 报告 CommuteAir LLC dba CommuteAir；显示名取其 d/b/a 品牌"
+    },
+    "DM": {
+      "name": "Arajet",
+      "basis": "BTS 报告 Arajet S.A.；显示名去掉公司形式后缀"
+    },
+    "FK": {
+      "name": "KF Aeroflyer",
+      "basis": "BTS 报告 Flightcraft Air Charter Ltd dba KF Aeroflyer；显示名取其 d/b/a 品牌"
+    },
+    "JJ": {
+      "name": "LATAM Airlines Brasil",
+      "basis": "BTS 报告 TAM Linhas Aereas SA dba Latam Airlines Brasil；显示名取其 d/b/a 品牌，并与固定实体包中该承运人的别名一致"
+    },
+    "LO": {
+      "name": "LOT Polish Airlines",
+      "allowMismatch": true,
+      "basis": "BTS 报告波兰语法定名称 Polskie Linie Lotnicze；固定实体包中 IATA 代码 LO 唯一对应 LOT Polish Airlines"
+    },
+    "LR": {
+      "entity": "Q1028575",
+      "basis": "BTS 报告历史名称 Lacsa；固定实体包中 ICAO 代码 LRC 下有两条 Avianca Costa Rica 记录，别名都含 LACSA，无法凭名称区分；两者的代码与国家相同，指向别名更完整的一条"
+    },
+    "MX": {
+      "name": "Breeze",
+      "basis": "BTS 报告 Breeze Aviation Group DBA Breeze；显示名取其 d/b/a 品牌"
+    },
+    "N3": {
+      "name": "Vuela El Salvador",
+      "basis": "BTS 报告 Vuela EL Salvador S.A. de C.V.；显示名去掉公司形式后缀"
+    },
+    "OH": {
+      "icao": "JIA",
+      "basis": "BTS 报告 PSA Airlines Inc.；固定实体包中 IATA 代码 OH 对应已停业的 Comair，按 ICAO 代码 JIA 唯一对应 PSA Airlines"
+    },
+    "P3": {
+      "sameAs": "PD",
+      "basis": "BTS 以 P3 报告 Porter Airlines Inc. (PAI)、以 PD 报告 Porter Airlines Limited (PACL)，是同一品牌持有的加拿大与美国两个运行合格证；合并到 PD，两侧代码都保留可查"
+    },
+    "PT": {
+      "entity": "Q15840489",
+      "basis": "BTS 报告 Piedmont Airlines；固定实体包中 IATA 代码 PT 对应三家无关承运人，ICAO 代码 PDT 同时对应现役与 1948–1989 年两家 Piedmont Airlines，因此直接指向现役实体"
+    },
+    "Q6": {
+      "name": "Vuela Aviación",
+      "basis": "BTS 报告 Vuela Aviacion, S.A.；显示名去掉公司形式后缀并补上重音符号"
+    },
+    "SN": {
+      "icao": "BEL",
+      "basis": "BTS 报告 Brussels Airlines N.V.；固定实体包中 IATA 代码 SN 同时对应 Brussels Airlines 与 SN Brussels Airlines 两条记录，按 ICAO 代码 BEL 唯一对应 Brussels Airlines"
+    },
+    "TI": {
+      "name": "Tropic Ocean Airways",
+      "basis": "BTS 报告 Tropic Ocean Airways LLC；显示名去掉公司形式后缀"
+    },
+    "W7": {
+      "name": "Watermakers Air",
+      "basis": "BTS 报告 Nealco Air Charter Services, Inc. d/b/a Watermakers Air；显示名取其 d/b/a 品牌"
+    },
+    "WU": {
+      "name": "Western Air",
+      "basis": "BTS 报告 Western Air Ltd；显示名去掉公司形式后缀"
+    }
+  }
+}

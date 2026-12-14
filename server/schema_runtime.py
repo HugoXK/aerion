@@ -121,7 +121,13 @@ def _normalize_value(path, rule, raw, required, airports=None, generate_id=False
         value = _code(path, raw, {"min": 3, "max": 3}, required)
         if value is None:
             return None
-        if not re.fullmatch(r"[A-Z]{3}", value) or (airports is not None and value not in airports):
+        # Airport codes are only ever accepted against the airport table; a
+        # caller without one gets an explicit error, never an unvalidated code.
+        if airports is None:
+            raise SchemaError("airport_table_required",
+                              "Airport codes can only be validated against the airport table",
+                              {"code": value})
+        if not re.fullmatch(r"[A-Z]{3}", value) or value not in airports:
             raise _field_error(path, "airport", path + " is not a known airport")
         return value
     if kind == "enum":

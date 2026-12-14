@@ -1,0 +1,155 @@
+{
+  "format": "aerion-aircraft-facts-v1",
+  "version": "2026.12.13",
+  "semantics": "Curated facts for designators that the pinned BTS T-100 window reports as operating scheduled passenger service and that the curated core (data/taxonomy.json) does not list. A designator is admitted to the registry only with an entry here; the build fails rather than guesses a manufacturer, a model name or a capacity.",
+  "maxSeats": "The largest passenger seating the type is certified for in its standard exit arrangement (FAA or EASA exit limit). It is used only to check that a BTS-reported seat count is possible for the type; it is not a typical configuration. An optional exit arrangement that raises the limit is recorded in the entry's note and is deliberately not used, so that an observation which would need an unusual configuration cannot admit a type on its own.",
+  "designators": {
+    "A343": {
+      "manufacturer": "Airbus",
+      "family": "A340",
+      "name": "A340-300",
+      "engines": 4,
+      "widebody": true,
+      "maxSeats": 440,
+      "maxSeatsSource": "https://en.wikipedia.org/wiki/Airbus_A340",
+      "iata": "343"
+    },
+    "A346": {
+      "manufacturer": "Airbus",
+      "family": "A340",
+      "name": "A340-600",
+      "engines": 4,
+      "widebody": true,
+      "maxSeats": 475,
+      "maxSeatsSource": "https://en.wikipedia.org/wiki/Airbus_A340",
+      "iata": "346"
+    },
+    "B712": {
+      "manufacturer": "Boeing",
+      "family": "717",
+      "name": "717-200",
+      "engines": 2,
+      "widebody": false,
+      "maxSeats": 117,
+      "maxSeatsSource": "https://en.wikipedia.org/wiki/Boeing_717",
+      "iata": "717"
+    },
+    "B752": {
+      "manufacturer": "Boeing",
+      "family": "757",
+      "name": "757-200",
+      "engines": 2,
+      "widebody": false,
+      "maxSeats": 239,
+      "maxSeatsSource": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/757_Rev_H.pdf",
+      "iata": "752"
+    },
+    "B753": {
+      "manufacturer": "Boeing",
+      "family": "757",
+      "name": "757-300",
+      "engines": 2,
+      "widebody": false,
+      "maxSeats": 295,
+      "maxSeatsSource": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/757_Rev_H.pdf",
+      "iata": "753"
+    },
+    "B762": {
+      "manufacturer": "Boeing",
+      "family": "767",
+      "name": "767-200ER",
+      "engines": 2,
+      "widebody": true,
+      "maxSeats": 255,
+      "maxSeatsSource": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/767_REV_K.pdf",
+      "iata": "762",
+      "note": "FAA 出口限制在标准出口布置下为 255 座；波音 ACAP 脚注记载选装第二个翼上出口后为 290 座，此处不采用。"
+    },
+    "B764": {
+      "manufacturer": "Boeing",
+      "family": "767",
+      "name": "767-400ER",
+      "engines": 2,
+      "widebody": true,
+      "maxSeats": 375,
+      "maxSeatsSource": "https://www.boeing.com/content/dam/boeing/v2/airports/acaps/767_REV_K.pdf",
+      "iata": "764"
+    },
+    "CRJ2": {
+      "manufacturer": "Bombardier",
+      "family": "CRJ",
+      "name": "CRJ200",
+      "engines": 2,
+      "widebody": false,
+      "maxSeats": 50,
+      "maxSeatsSource": "https://en.wikipedia.org/wiki/Bombardier_CRJ",
+      "iata": "CR2",
+      "aliases": ["CRJ-200", "CRJ-440"]
+    },
+    "CRJ7": {
+      "manufacturer": "Bombardier",
+      "family": "CRJ",
+      "name": "CRJ700",
+      "engines": 2,
+      "widebody": false,
+      "maxSeats": 78,
+      "maxSeatsSource": "https://en.wikipedia.org/wiki/Bombardier_CRJ",
+      "iata": "CR7",
+      "aliases": ["CRJ-700", "CRJ-550", "CRJ550"]
+    },
+    "CRJ9": {
+      "manufacturer": "Bombardier",
+      "family": "CRJ",
+      "name": "CRJ900",
+      "engines": 2,
+      "widebody": false,
+      "maxSeats": 90,
+      "maxSeatsSource": "https://en.wikipedia.org/wiki/Bombardier_CRJ",
+      "iata": "CR9",
+      "aliases": ["CRJ-900"]
+    },
+    "DH8D": {
+      "manufacturer": "De Havilland Canada",
+      "family": "Dash 8",
+      "name": "Dash 8-400",
+      "engines": 2,
+      "widebody": false,
+      "maxSeats": 90,
+      "maxSeatsSource": "https://dehavilland.com/dash-8-400/",
+      "iata": "DH4",
+      "aliases": ["Q400", "DHC-8-400"]
+    },
+    "E145": {
+      "manufacturer": "Embraer",
+      "family": "ERJ",
+      "name": "ERJ-145",
+      "engines": 2,
+      "widebody": false,
+      "maxSeats": 50,
+      "maxSeatsSource": "https://en.wikipedia.org/wiki/Embraer_ERJ_family",
+      "iata": "ER4",
+      "aliases": ["ERJ145", "EMB-145"]
+    },
+    "E170": {
+      "manufacturer": "Embraer",
+      "family": "E-Jet",
+      "name": "E170",
+      "engines": 2,
+      "widebody": false,
+      "maxSeats": 80,
+      "maxSeatsSource": "https://www.easa.europa.eu/en/downloads/7525/en",
+      "iata": "E70"
+    },
+    "E175": {
+      "manufacturer": "Embraer",
+      "family": "E-Jet",
+      "name": "E175",
+      "engines": 2,
+      "widebody": false,
+      "maxSeats": 88,
+      "maxSeatsSource": "https://en.wikipedia.org/wiki/Embraer_E-Jet_family",
+      "iata": "E75",
+      "aliases": ["ERJ-175"]
+    }
+  }
+}

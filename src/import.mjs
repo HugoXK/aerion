@@ -103,11 +103,39 @@ export function resolveMapping(headers, override = {}) {
   return mapping;
 }
 
+// A status column is translated, never guessed: a label that is not listed here
+// is passed through so the schema rejects the row with an explicit error
+// instead of the import deciding what an unknown word means.
+const STATUS_ALIASES = {
+  flown: 'flown',
+  '已飞': 'flown',
+  '已执飞': 'flown',
+  scheduled: 'scheduled',
+  '计划': 'scheduled',
+  '已计划': 'scheduled',
+  cancelled: 'cancelled',
+  canceled: 'cancelled',
+  '取消': 'cancelled',
+  '已取消': 'cancelled',
+  diverted: 'diverted',
+  '备降': 'diverted',
+  unknown: 'unknown',
+  '待确认': 'unknown',
+  '未知': 'unknown',
+};
+
+function mapStatus(value) {
+  const text = String(value ?? '').trim();
+  if (!text) return '';
+  return STATUS_ALIASES[text.toLowerCase()] || text;
+}
+
 function mapRow(row, mapping) {
   const mapped = {};
   for (const field of FIELDS) {
     const header = mapping[field];
-    if (header !== undefined && row[header] !== undefined) mapped[field] = row[header];
+    if (header === undefined || row[header] === undefined) continue;
+    mapped[field] = field === 'status' ? mapStatus(row[header]) : row[header];
   }
   return mapped;
 }
@@ -129,6 +157,15 @@ export function previewImport(existing, table, airports, options = {}) {
   for (const header of headers) {
     if (!Object.values(mapping).includes(header)) warnings.push('未映射列：' + header);
   }
+  // Rows that will be written but will not count until the user confirms them.
+  const byId = new Map(result.flights.map(flight => [flight.id, flight]));
+  const pendingUnknown = result.results
+    .filter(entry => entry.outcome === 'added' || entry.outcome === 'updated')
+    .map(entry => byId.get(entry.id))
+    .filter(flight => flight && flight.status === 'unknown').length;
+  if (pendingUnknown) {
+    warnings.push(`有 ${pendingUnknown} 条导入记录状态为待确认：会写入档案，但不会计入收藏、统计与护照，直到你在飞行档案中确认`);
+  }
   const outcomes = result.results || [];
   return {
     adapter: adapter?.id || 'custom',
@@ -140,8 +177,9 @@ export function previewImport(existing, table, airports, options = {}) {
     accepted: result.added + result.updated + result.duplicates,
     added: result.added,
     updated: result.updated,
-    conflicts: result.updated,
+    conflicts: result.conflicts,
     duplicates: result.duplicates,
+    pendingUnknown,
     invalid: result.errors,
     outcomes,
     samples: mapped.slice(0, 5),
@@ -169,12 +207,15 @@ export function importReport(preview, meta = {}) {
       accepted: preview.accepted,
       added: preview.added,
       updated: preview.updated,
-      conflicts: preview.conflicts,
+      conflicts: preview.conflicts.length,
       duplicates: preview.duplicates,
+      pendingUnknown: preview.pendingUnknown,
       invalid: preview.invalid.length,
     },
     warnings: preview.warnings,
     invalid: preview.invalid,
+    conflicts: preview.conflicts.slice(0, 200),
+    conflictsTruncated: preview.conflicts.length > 200,
     sample: preview.samples || preview.outcomes.slice(0, 5),
   };
 }

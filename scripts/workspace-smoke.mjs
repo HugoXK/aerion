@@ -330,6 +330,10 @@ try{
   await page.locator('#research-detail details summary').nth(1).click();
   await page.screenshot({path:process.env.PREVIEW_SCHEDULE,fullPage:true});
  }
+ // The enable control is only offered once the run has settled, so wait for a
+ // terminal status before pausing: a slow runner would otherwise pause a job
+ // that is still running, and the control is then legitimately absent.
+ await page.waitForFunction(()=>{const p=document.querySelectorAll('#research-detail > p')[1];return Boolean(p)&&/待你审核|执行失败|无覆盖路径|预算耗尽|已取消/.test(p.textContent)},null,{timeout:60000});
  await page.locator('#research-detail').getByRole('button',{name:'暂停周期'}).click();
  await page.waitForFunction(()=>/周期研究 · 未启用/.test(document.querySelector('#research-detail')?.textContent||''));
  assert.equal(await page.locator('#research-detail').getByRole('button',{name:/启用周期研究/}).count(),1);

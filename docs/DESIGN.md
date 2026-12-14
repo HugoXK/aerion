@@ -51,7 +51,10 @@ page shares the same moves:
    card with `radius.lg`, `elevation.1` and a hairline, and it carries one
    subject — a hall, a register, a form, a table. Maps and annual plates are
    full plates that break the grid on purpose. Numbers sit in readout bands;
-   records sit in ledger rows inside their sheet.
+   records sit in ledger rows inside their sheet. The Journey readout is one
+   instrument strip under the cover: the lead figure is the largest number on
+   the page, the supporting figures share one baseline, and a unit is a mono
+   parameter beside the numeral rather than part of its label.
 5. **Provenance.** Source lines, versions and limits close the page in the
    same mono voice as the table headers.
 

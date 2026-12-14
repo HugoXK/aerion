@@ -856,10 +856,6 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   line-height: 1.65;
   color: var(--color-muted);
 }
-.titleblock .readout { margin-top: 20px; }
-.titleblock .metric { flex: 1 1 88px; padding: 12px 12px 8px; }
-.titleblock .metric:first-child { padding-left: 0; }
-.titleblock .metric strong { font-size: 24px; }
 .titleblock-actions {
   display: flex;
   flex-wrap: wrap;
@@ -883,6 +879,50 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   color: var(--color-muted);
 }
 .titleblock-actions .ghost-link:hover { color: var(--color-accent); }
+
+/* The journey readout is the plate under the cover: one instrument strip whose
+   lead figure is the largest number on the page. A number is set in the data
+   role — the sans stack with tabular figures — and its unit is a mono
+   parameter, never part of the numeral. */
+.readout-band {
+  border-bottom: 1px solid var(--color-line-strong);
+  background: var(--surface-panel);
+}
+.readout-band .metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) repeat(4, minmax(0, 1fr));
+  border: 0;
+}
+.readout-band .metric {
+  padding: 18px 24px 16px;
+  border-left: 1px solid var(--color-line);
+}
+.readout-band .metric:first-child { border-left: 0; }
+.readout-band .metric span {
+  margin-bottom: 8px;
+  letter-spacing: .1em;
+}
+.readout-band .metric-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+.readout-band .metric strong {
+  font: 400 clamp(1.9rem, 2.8vw, 2.5rem)/1 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+}
+.readout-band .metric[data-metric=flights] strong {
+  font-size: clamp(3.4rem, 6vw, 4.5rem);
+  line-height: .9;
+  letter-spacing: -.04em;
+}
+.readout-band .metric small {
+  font: 500 var(--text-xs-size)/1 var(--font-mono);
+  letter-spacing: .1em;
+  color: var(--color-muted);
+}
 
 .registers {
   display: grid;
@@ -2956,11 +2996,19 @@ html[data-offline=readonly] .save { opacity: .55; }
     padding: 22px 20px 20px;
   }
   .titleblock-title { font-size: 30px; }
-  .titleblock .readout { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 0; }
-  .titleblock .metric { border-left: 0; padding-left: 0; }
-  .titleblock .metric:nth-child(even) { border-left: 1px solid var(--color-line); padding-left: 16px; }
-  .titleblock .metric strong { font-size: 24px; }
   .registers { grid-template-columns: 1fr; padding: 14px 14px 0; }
+  .onboarding-steps { grid-template-columns: 1fr; gap: 0; }
+  .readout-band .metrics { grid-template-columns: 1fr 1fr; }
+  .readout-band .metric { padding: 14px 14px 12px; border-top: 1px solid var(--color-line); }
+  .readout-band .metric:nth-child(-n+3) { border-top: 0; }
+  .readout-band .metric:nth-child(2),
+  .readout-band .metric:nth-child(4) { border-left: 0; }
+  .readout-band .metric[data-metric=flights] {
+    grid-column: 1 / -1;
+    padding: 16px 14px 14px;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .readout-band .metric[data-metric=flights] strong { font-size: clamp(3rem, 15vw, 4rem); }
   .register-strip { margin: 14px 14px 0; }
   .years {
     display: flex;
@@ -3154,7 +3202,8 @@ html[data-offline=readonly] .save { opacity: .55; }
 
 /* A sheet rises into place as it enters the viewport. The animation is
    scroll-driven, so it needs no script, and a browser without the feature
-   shows the settled state instead of hiding the sheet. */
+   shows the settled state. The range ends a fixed distance into the viewport,
+   so a sheet taller than the screen is never left mid-motion while it is read. */
 @supports (animation-timeline: view()) {
   @media (prefers-reduced-motion: no-preference) {
     .registers > *,
@@ -3164,13 +3213,17 @@ html[data-offline=readonly] .save { opacity: .55; }
     .plate-grid > * {
       animation: aerion-rise linear both;
       animation-timeline: view();
-      animation-range: entry 0% entry 70%;
+      /* The range ends a fixed distance into the viewport, so a sheet taller
+         than the screen is never left half transparent while it is read. */
+      animation-range: entry 0% entry 140px;
     }
   }
 }
 @keyframes aerion-rise {
-  from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: none; }
+  /* A sheet is never faded out: a page below the fold stays readable before it
+     is scrolled to, and the motion only settles its position. */
+  from { transform: translateY(12px); }
+  to { transform: none; }
 }
 
 /* A collection that has just been unlocked gets one stamp: the state is a

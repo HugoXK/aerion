@@ -47,17 +47,42 @@ page shares the same moves:
    border patterns; it never shows a number it does not have.
 3. **Sub-tabs.** A world with more than one page (Passport: 主页, 年度, 圈子)
    shows a sub-tab strip. A world with one page shows none.
-4. **Plate and register.** Maps, annual plates and entity portraits are full
-   plates with hairline framing. Numbers sit in ruled readout bands; records
-   sit in ledger rows. Cards are used only for repeatable, self-contained
-   items.
+4. **Sheet and register.** A page is a field of paper sheets: a sheet is a
+   card with `radius.lg`, `elevation.1` and a hairline, and it carries one
+   subject — a hall, a register, a form, a table. Maps and annual plates are
+   full plates that break the grid on purpose. Numbers sit in readout bands;
+   records sit in ledger rows inside their sheet.
 5. **Provenance.** Source lines, versions and limits close the page in the
    same mono voice as the table headers.
 
-The visual temperature is cool Midnight ink, Porcelain paper and one Runway
-Cyan action colour. Rules do the structural work; radii stay tight; shadows are
-reserved for floating surfaces. A page that could belong to any admin template
-has failed this grammar.
+The visual temperature is warm Porcelain paper, Midnight ink and one Runway
+Cyan action colour. A sheet is carried by its radius and its soft elevation;
+rules stay where density needs them — tables, registers and the readout band.
+Titles are set in the serif stack, body copy in the sans stack and every code,
+time and parameter in mono. **The chart is night in both themes**: the map is a
+stage, so a route is read the same way on any surface. A page that could
+belong to any admin template has failed this grammar.
+
+### The Hangar is a museum
+
+The Hangar is staged as a building, not a list. The entrance sheet states the
+classification version and the three figures that must never be merged — the
+entity library, the collection and the picture coverage — and a legend teaches
+the five collection states in the same words the filter chips use. A **room
+index** of numbered buttons moves the viewport and the focus to a room; it is
+never a set of hash anchors, because the router would read a hash as a route
+and leave the page. Each room opens with a **room header**: a kicker with the
+room number, a serif title that can take focus, one mono line of counts and
+the room's own filters.
+
+Exhibits are cards with a plate, a code, a name, one line of metadata, one line
+of state and a state stamp; a plate without artwork says 素材待补 and never
+hides the exhibit. The **family room** answers a different question from the
+aircraft hall — not "what have I flown" but "how complete is each family" —
+and a variant outside the denominator keeps its own stamp instead of
+disappearing. The mark wall is a wall of paper plates and stays a library
+tier: it is not a denominator and never enters a completion figure. The
+catalogue closes the building with a search over the whole registry.
 
 ## Principles
 
@@ -97,6 +122,12 @@ may not do. A surface never overrides the system light/dark preference and
 never changes the status vocabulary. Hairlines stay on `color.line` and
 `color.line-strong` in every surface, so a rule never changes meaning between
 worlds and a weak rule can never outrank a strong one.
+
+**The chart.** `map.ocean`, `map.country`, `map.route*`, `map.airport*` and
+`map.cluster-label` are the night chart in both themes — the map is a stage, not
+a page background — so a route, an airport and a selected leg keep one colour on
+every surface and in every theme. The atlas still encodes a state with a dash
+pattern as well as a colour.
 
 Every foreground/background pair used for text or graphics is listed in
 `design/tokens.json` under `contrast` and enforced in both themes; a new colour
@@ -156,24 +187,45 @@ it is not an empty list, not zero and not an error.
 | Meta | `text.sm` | Captions, table notes and provenance |
 | Code | `text.xs` | IATA and ICAO codes, flight numbers, times and parameters |
 
-Five type roles sit on top of the scale: **brand** and **interface** use the
-system sans stack (`font.body`), **data** uses the same sans with tabular
-numerals, **code** uses `font.mono`, and **commemorative** uses `font.serif`.
-Serif is reserved for commemorative surfaces — the Passport world and the
-annual story — and mono is reserved for codes, times and parameters. No
-webfont is downloaded: Inter, Manrope and IBM Plex Mono may be named first in
-the stack, but the product never fetches them, so a CJK host resolves to its
-own faces and the first paint stays fast.
+Six type roles sit on top of the scale: **brand** and **title** use the serif
+stack (`font.serif`), **interface** uses the system sans stack (`font.body`),
+**data** uses the same sans with tabular numerals, **code** uses `font.mono`,
+and **commemorative** uses `font.serif`. Serif carries titles and
+commemorative surfaces — a world title, a section title, an exhibit name, the
+Passport world and the annual story — and mono is reserved for codes, times and
+parameters. No webfont is downloaded: Inter, Manrope and IBM Plex Mono may be
+named first in the stack, but the product never fetches them, so a CJK host
+resolves to its own faces and the first paint stays fast.
 
 ## Space, radius, elevation
 
 - Spacing is a 2px unit scale (`space.1` … `space.15`). Gaps use the scale; a
   one-off value must be justified by an optical adjustment, not habit.
 - Radius runs from `radius.xs` (status badges) to `radius.hero` (hero card),
-  with `radius.pill` for pills. An exhibit card uses `radius.xl`; an
-  interactive container and a control use `radius.md` to `radius.lg`.
-- Elevation has three levels. It separates floating surfaces and never
+  with `radius.pill` for pills. A card uses `radius.lg` to `radius.xl`; an
+  interactive container and a control use `radius.md`.
+- Elevation has three levels: a card carries `elevation.1`, a floating surface
+  carries `elevation.2`, and `elevation.0` is a flat sheet. Elevation never
   substitutes for a border in a dense table.
+
+## Components
+
+`design/components.json` is the contract and `src/gallery.mjs` renders it; the
+two are checked one-to-one, and every component is rendered in default,
+loading, empty and error states. A layout component carries `"wide": true`
+and takes a whole gallery row, because a state cell is narrower than a phone
+column.
+
+| Family | Components |
+| --- | --- |
+| Shell | brand, world-nav, tabbar, account-menu, command-palette, context-bar, footer |
+| Page | page-header, sheet, panel, hero-card, stat-bar, cover, empty-state, pagination |
+| Controls | button-primary, button-secondary, text-input, select, textarea, checkbox, filters, filter-chip, room-index, denominator-switch |
+| States | status-* (five), state-* (five), state-legend, badge, eyebrow, metric |
+| Records | record-row, table, evidence-item, observed-block, coverage-cell, coverage-meter, registry-detail |
+| Hangar | hangar-plate, hangar-strip, room-header, exhibit, family-card, mark-wall, folded-list, collection-tile, entity-card |
+| Agent | mission-card, progress, agent-panel, agent-error, import-panel, onboarding-step |
+| Chart | map-legend |
 
 ## Motion, focus and targets
 
@@ -201,7 +253,9 @@ own faces and the first paint stays fast.
 4. Always show the source, month and semantics next to an observed value.
 5. Prefer a direct label over an icon-only control.
 6. Never ship a placeholder asset, a blank button or unlabelled demo data.
-7. Serif is reserved for commemorative surfaces; mono is reserved for codes, times and parameters.
+7. Serif carries titles and commemorative surfaces; mono is reserved for codes, times and parameters.
+8. A card is a paper sheet with radius and elevation; a rule stays for dense tables and registers.
+9. The chart is night in both themes, so a route is read the same way on any surface.
 
 ## Verification
 

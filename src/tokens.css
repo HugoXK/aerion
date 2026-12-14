@@ -79,16 +79,17 @@
   --status-unknown-pattern: dotted;
   --status-unknown-label: 待确认;
   /* map */
-  --map-ocean: #e4eaee;
-  --map-country: #d2dae0;
-  --map-country-stroke: #f5f4ef;
-  --map-route: #0a6c82;
-  --map-route-historical: #6b7883;
-  --map-route-unknown: #8a5a12;
-  --map-route-selected: #b23a12;
-  --map-airport: #142232;
-  --map-airport-stroke: #f5f4ef;
-  --map-cluster-label: #f5f4ef;
+  --map-ocean: #0a1422;
+  --map-country: #182a3e;
+  --map-country-stroke: #0b1524;
+  --map-route: #60d6e8;
+  --map-route-historical: #8e9eae;
+  --map-route-planned: #b9863a;
+  --map-route-unknown: #f2ad52;
+  --map-route-selected: #ff7a4d;
+  --map-airport: #f5f4ef;
+  --map-airport-stroke: #0a1422;
+  --map-cluster-label: #0b1524;
   /* data visualisation */
   --viz-1: #0a6c82;
   --viz-2: #b23a12;
@@ -149,7 +150,7 @@
   --radius-pill: 999px;
   /* elevation */
   --elevation-0: none;
-  --elevation-1: 0 1px 2px rgb(20 34 50 / 8%);
+  --elevation-1: 0 1px 2px rgb(20 34 50 / 5%), 0 8px 24px rgb(20 34 50 / 6%);
   --elevation-2: 0 18px 44px rgb(20 34 50 / 16%);
   /* motion */
   --motion-fast: 120ms;
@@ -232,6 +233,7 @@
   --map-country-stroke: #0b1524;
   --map-route: #60d6e8;
   --map-route-historical: #8e9eae;
+  --map-route-planned: #b9863a;
   --map-route-unknown: #f2ad52;
   --map-route-selected: #ff7a4d;
   --map-airport: #f5f4ef;
@@ -306,6 +308,7 @@
   --map-country-stroke: #0b1524;
   --map-route: #60d6e8;
   --map-route-historical: #8e9eae;
+  --map-route-planned: #b9863a;
   --map-route-unknown: #f2ad52;
   --map-route-selected: #ff7a4d;
   --map-airport: #f5f4ef;

@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.3.0",
   "note": "Component contract. The gallery renders every entry in default, loading, empty and error states. Props are descriptive contracts, not a framework API.",
   "components": [
     {
@@ -385,6 +385,126 @@
       "variants": ["closed", "open"],
       "a11y": "A native disclosure; the count is part of the summary text so the number is announced before the list is opened.",
       "empty": "没有可展开的条目"
+    },
+    {
+      "id": "sheet",
+      "name": "Paper sheet",
+      "props": "kicker, title, badge?, body",
+      "variants": ["sheet-block", "hall"],
+      "a11y": "A section that carries its own heading; the kicker is a paragraph, never a heading, so the heading order stays intact.",
+      "empty": "这张纸暂时没有内容",
+      "wide": true
+    },
+    {
+      "id": "stat-bar",
+      "name": "Stat bar",
+      "props": "label, items[{label, value}]",
+      "variants": ["titleblock", "passport"],
+      "a11y": "A named group of figures; each figure is a label followed by a numeral in reading order, and no value is ranked by colour.",
+      "empty": "暂无统计数字"
+    },
+    {
+      "id": "room-index",
+      "name": "Room index",
+      "props": "rooms[{no, label, target}]",
+      "variants": ["five-rooms"],
+      "a11y": "A named group of buttons; each button moves the viewport and the focus to a room heading, and the number is text, not an icon.",
+      "empty": "暂无展厅"
+    },
+    {
+      "id": "room-header",
+      "name": "Room header",
+      "props": "kicker, title, meta, filters[]",
+      "variants": ["with-filters", "with-controls"],
+      "a11y": "The room title is a real heading that can take focus; the filter chips are a named group and the active chip carries aria-pressed.",
+      "empty": "这个展厅还没有条目",
+      "wide": true
+    },
+    {
+      "id": "state-legend",
+      "name": "State legend",
+      "props": "states[{state, label, hint}]",
+      "variants": ["five-states"],
+      "a11y": "A list of state words, each with its border pattern beside it; the legend documents the vocabulary and never changes a state.",
+      "empty": "暂无状态说明"
+    },
+    {
+      "id": "hangar-strip",
+      "name": "Hangar strip",
+      "props": "plates[{eyebrow, value, note}]",
+      "variants": ["three-plates"],
+      "a11y": "Three figures separated by rules; each plate states its own scope in the note, and the figures are text, never colour-coded bars.",
+      "empty": "暂无实体库数据",
+      "wide": true
+    },
+    {
+      "id": "cover",
+      "name": "Journey cover",
+      "props": "map, kicker, title, deck, coords",
+      "variants": ["night-chart"],
+      "a11y": "The chart is an image with a name; the title block sits on top of it and keeps at least 4.5:1 text contrast in both themes; the coordinates are decorative and hidden.",
+      "empty": "还没有航线可画",
+      "wide": true
+    },
+    {
+      "id": "agent-panel",
+      "name": "Agent result panel",
+      "props": "tabs[{key, label}], panels[{key, content}]",
+      "variants": ["tabs", "single-panel"],
+      "a11y": "A named tablist; the selected tab carries aria-selected and aria-controls, and its panel is a tabpanel labelled by that tab. A result that fails its contract is never rendered half-way.",
+      "empty": "这次运行没有可展示的结果",
+      "wide": true
+    },
+    {
+      "id": "agent-error",
+      "name": "Agent contract error",
+      "props": "title, reason, errors[]",
+      "variants": ["contract-rejected"],
+      "a11y": "role=\"alert\": the rejection is announced when it appears, and the list names the failed fields instead of showing the raw payload.",
+      "empty": "没有错误"
+    },
+    {
+      "id": "observed-block",
+      "name": "Observed evidence block",
+      "props": "title, table, note",
+      "variants": ["with-table", "without-match"],
+      "a11y": "A section with its own heading; the table has column headers with scope, and the note says the rows are historical reports, not personal records.",
+      "empty": "在已覆盖的月份里没有匹配到目标机型 / 航司的观测航段",
+      "wide": true
+    },
+    {
+      "id": "coverage-meter",
+      "name": "Coverage meter",
+      "props": "label, seen, total, percent",
+      "variants": ["covered", "empty"],
+      "a11y": "The bar is aria-hidden; the numbers beside it carry the same information as text, so the meter is never the only source.",
+      "empty": "暂无覆盖数据"
+    },
+    {
+      "id": "registry-detail",
+      "name": "Denominator disclosure",
+      "props": "summary, scope[], exclusions[]",
+      "variants": ["core", "pack"],
+      "a11y": "Plain headings and lists; every scope and exclusion is a sentence, and the block never implies a completeness it cannot prove.",
+      "empty": "暂无分母说明",
+      "wide": true
+    },
+    {
+      "id": "family-card",
+      "name": "Family card",
+      "props": "maker, family, flown, denominator, variants[{code, state}]",
+      "variants": ["complete", "partial", "empty"],
+      "a11y": "A card with its own heading; the meter is aria-hidden and the count beside it carries the same figure as text; every variant is a link with a state stamp, and a variant outside the denominator keeps its own stamp.",
+      "empty": "当前分类版本没有机型"
+    },
+    {
+      "id": "context-bar",
+      "name": "Workspace context bar",
+      "props": "state, mode, observation, updated, action",
+      "variants": ["connected", "static", "unknown", "loading"],
+      "a11y": "A named region with a polite status line; the state is carried by the left border pattern and the text, not by colour alone.",
+      "empty": "正在读取工作区…",
+      "wide": true
     }
   ]
 }

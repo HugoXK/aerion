@@ -213,12 +213,13 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-53 | `feat/lazy-shell` | One world mounted at a time, lazy panel data, no-JavaScript fallback, DOM headroom | Merged (#50) |
 | PR-54 | `feat/hangar` | Evidence-pack activation, denominator switch with scope and bias disclosure, three halls with collection states, exhibit detail through the active registry, Hangar components in the gallery | Merged (#51) |
 | PR-55 | `feat/entity-art` | Generated passenger art pack (593 airline marks, 12 aircraft profiles) with provenance, checksums, tone and framing; the library-tier mark wall and detail page; plates that follow the ink | Ready |
-| PR-56 | `feat/hangar-museum` | Hangar redesign: aircraft tiles with the profile as the hero, airline logo wall, unlock states, exhibit page, fleet compare, family tree | Planned |
+| PR-56 | `feat/hangar-museum` | Design foundation 3.0 (sheet-and-register grammar, serif titles, night chart, state legend) and the Hangar as a museum: entrance sheet with the three figures, room index, six rooms (aircraft, airlines, airports, families, mark wall, catalogue), exhibits with plates and state stamps, aviation-native components in the gallery | Ready |
 | PR-57 | `feat/explore-agent` | Aviation-goal Explore, research phases, Aviation Brief, wishlist, gap-to-agent entry from the Hangar | Planned |
 | PR-58 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |
 | PR-59 | `feat/logbook` | Timeline, boarding pass and table views, trips, quick entry | Planned |
 | PR-60 | `feat/passport` | Aviation Passport, milestones, annual story, Circle by aviation identity | Planned |
 | PR-61 | `feat/utility-release` | Settings centre, PWA compatibility, performance and accessibility pass | Planned |
+| PR-62 | `feat/hangar-compare` | Fleet compare and dimension plates, once a dimension source and the observation service are available | Planned |
 
 The programme plan, decisions, asset policy and gates are in
 [`docs/plan/horizon-3.md`](horizon-3.md).
@@ -475,6 +476,38 @@ traceability.
   changes, so existing archives and databases are unaffected. The packs and
   curation files are additive data.
 
+### PR-56 · `feat/hangar-museum`
+
+- **Base:** `feat/entity-art` (stacked on PR-55) · **ADR:**
+  [0009](../adr/0009-library-collection-artwork.md)
+- **Changes:** `design/language.json`, `design/tokens.json` and
+  `src/tokens.css` (tokens `3.0.0`, 156 light and 71 dark values, the
+  `map.route-planned` pair), `docs/DESIGN.md` (the sheet-and-register grammar
+  and the museum), `src/style.css` (rewritten: paper sheets on a warm ground,
+  serif titles, overline kickers, bordered controls, stat bar, tags, evidence
+  rows, timeline steps, dark chart chrome; the class surface grows from 306 to
+  326 classes and drops none), `src/index.html` (entrance sheet, state legend,
+  room index, six room headers), `src/hangar.mjs` (the legend, the room index,
+  the family room, an adaptive exhibit wall, catalogue labels that never print
+  a code twice), `src/workspace.mjs` (the agent error panel is an alert),
+  `src/gallery.mjs`, `src/gallery.css` and `design/components.json` (62
+  components, contract `1.3.0`, wide layout cards, narrow previews),
+  `scripts/visual.mjs` (museum and agent selectors), `scripts/a11y.mjs`
+  (reflow at every width, and no sample may paint over a neighbouring gallery
+  card), `test/fixtures/design/visual-baseline.json`.
+- **Deliberately deferred:** fleet compare and dimension plates (PR-62); the
+  packs carry no dimensions, so a comparison would be an empty table.
+- **Review focus:** the three concepts stay apart on three surfaces; a room
+  regroups the same state rows and never recomputes a state; the family room
+  keeps a variant outside the denominator visible with its own stamp; a missing
+  picture says 素材待补 and never hides an exhibit; the chart is night in both
+  themes and every route colour comes from `--map-*`; no raw hex and no
+  undefined token in the stylesheets; the room index moves the viewport and the
+  focus and is never a hash anchor.
+- **Rollback:** revert the commits. The previous stylesheet, the five-room
+  Hangar and the previous visual baseline return; no data, pack or ledger
+  change is involved.
+
 ### PR-55 · `feat/entity-art`
 
 - **Base:** `main` · **ADR:** [0009](../adr/0009-library-collection-artwork.md)
@@ -489,9 +522,9 @@ traceability.
   `design/components.json`, `src/sw.js`, `scripts/build.mjs`,
   `scripts/serve.mjs`, `scripts/visual.mjs`, `scripts/pwa-smoke.mjs`,
   `test/asset-pack.test.mjs`, `test/domain.test.mjs`, `ATTRIBUTION.md`.
-- **Deliberately deferred:** fleet compare, family tree and dimension plates —
-  the packs carry no dimensions, so a dimension plate would have nothing to
-  draw; they are PR-56.
+- **Deliberately deferred:** the family tree is PR-56; fleet compare and
+  dimension plates are PR-62 — the packs carry no dimensions, so a dimension
+  plate would have nothing to draw.
 - **Evidence:** `npm test` 294/294; `npm run build`; `node scripts/data.mjs
   verify` → "6 source(s) OK · asset pack 605 assets OK"; `npm run test:a11y`
   (13 pages × 5 viewports × 2 themes); `npm run test:visual` (130 page

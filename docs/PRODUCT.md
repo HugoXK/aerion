@@ -50,7 +50,7 @@ research the next airport → fly it → write the review → record the real fl
 | --- | --- | --- |
 | Journal | Validated CRUD, status semantics, year-grouped journey, CSV import/export | Shipped |
 | Atlas | Great-circle routes, personal layers, observed-network overlay | Shipped |
-| Catalogue | Aircraft, airlines and families with four states and explicit gaps | Shipped |
+| Hangar | The entity library, the collection and the picture coverage kept apart; six rooms — aircraft, airlines, airports, families, mark wall, whole-library search — with four states and explicit gaps | Shipped |
 | Research | Briefs, deterministic candidates, observed evidence, review gate | Shipped |
 | Coverage | Region × capability matrix derived from source manifests | Shipped |
 | Passport | Signed, revocable public profile with aggregates only | Shipped (local publish) |

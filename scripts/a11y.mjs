@@ -141,6 +141,39 @@ try {
           if (document.documentElement.lang !== 'zh-CN') report('html-lang', `expected lang="zh-CN", found "${document.documentElement.lang}"`);
           if (document.querySelectorAll('main').length !== 1) report('landmark', `expected one main landmark, found ${document.querySelectorAll('main').length}`);
           if (!document.querySelector('[aria-live]')) report('live-region', 'no aria-live region for status updates');
+          // Reflow: at every accepted width the document must fit the viewport,
+          // so nothing is reachable only by scrolling sideways.
+          const scrollWidth = document.documentElement.scrollWidth;
+          if (scrollWidth > window.innerWidth + 1) {
+            report('reflow', `document scrolls horizontally: ${scrollWidth}px in a ${window.innerWidth}px viewport`);
+          }
+          // Reflow inside a contract card: a sample may scroll inside its own
+          // container, but nothing may paint over the neighbouring card.
+          const describe = node => {
+            const cls = typeof node.className === 'string' ? node.className : '';
+            return node.tagName.toLowerCase() + (node.id ? '#' + node.id : '') + (cls ? '.' + cls.split(' ')[0] : '');
+          };
+          for (const card of document.querySelectorAll('.gallery-card')) {
+            const box = card.getBoundingClientRect();
+            const outside = node => {
+              const rect = node.getBoundingClientRect();
+              return rect.width > 0 && (rect.right > box.right + 1 || rect.left < box.left - 1);
+            };
+            for (const node of card.querySelectorAll('*')) {
+              if (!visible(node) || !outside(node)) continue;
+              // Report the outermost offender only, and only when nothing
+              // between it and the card clips it.
+              if (node.parentElement && node.parentElement !== card && outside(node.parentElement)) continue;
+              let clipped = false;
+              for (let cur = node.parentElement; cur && cur !== document.body; cur = cur.parentElement) {
+                if (getComputedStyle(cur).overflowX !== 'visible') { clipped = true; break; }
+              }
+              if (!clipped) {
+                const rect = node.getBoundingClientRect();
+                report('reflow', `${card.id || 'card'} > ${describe(node)} paints outside the card (${Math.round(rect.left)}..${Math.round(rect.right)} in ${Math.round(box.left)}..${Math.round(box.right)})`);
+              }
+            }
+          }
           for (const nav of document.querySelectorAll('nav')) {
             if (!nav.getAttribute('aria-label') && !nav.getAttribute('aria-labelledby')) report('nav-name', 'nav without an accessible name');
           }
@@ -251,4 +284,4 @@ if (violations.length) {
   if (violations.length > 80) console.error(`  … ${violations.length - 80} more`);
   process.exit(1);
 }
-console.log(`a11y: PASS (${PAGES.length} pages × ${VIEWPORTS.length} viewports × ${THEMES.length} themes, token contrast and keyboard focus)`);
+console.log(`a11y: PASS (${PAGES.length} pages × ${VIEWPORTS.length} viewports × ${THEMES.length} themes, token contrast, keyboard focus and reflow)`);

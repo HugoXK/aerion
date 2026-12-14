@@ -42,6 +42,16 @@ export const HALL_FILTERS = Object.freeze([
   ['unknown', '未归类'],
 ]);
 
+// The legend at the entrance says what each state means, in the same words the
+// filter chips use. It documents the vocabulary; it never changes a state.
+const LEGEND_HINTS = Object.freeze({
+  flown: '已确认航段解锁',
+  pending: '航段待确认，确认后解锁',
+  missing: '在当前分母中，尚未记录',
+  excluded: '不计入完成度',
+  unknown: '分类未覆盖',
+});
+
 // The bias of a window is a property of the dataset, not of the UI: a pack
 // that says which dataset it came from gets the sentence that dataset requires.
 const WINDOW_BIAS = Object.freeze({
@@ -359,6 +369,20 @@ function emptyNote(text) {
   return node('p', text, 'muted');
 }
 
+// -------------------------------------------------------------- legend
+
+function renderLegend() {
+  const root = byId('hangar-legend');
+  if (!root || root.childElementCount) return;
+  root.replaceChildren(
+    ...Object.entries(STATE_LABELS).map(([state, label]) => {
+      const item = node('li');
+      item.append(node('span', label, 'state state-' + state), node('small', LEGEND_HINTS[state] || ''));
+      return item;
+    }),
+  );
+}
+
 // ------------------------------------------------------------------ strip
 
 function renderStrip(aircraftView, airlineView) {
@@ -487,13 +511,6 @@ function folded(summaryText, build) {
   return details;
 }
 
-function familyGroups(rows) {
-  return groupBy(rows, state => state.manufacturer + ' / ' + state.family).map(([key, group_]) => {
-    const [maker, family] = key.split(' / ');
-    return group('aircraft', family || key, maker || '未归类', group_);
-  });
-}
-
 function stateGroups(kind, rows) {
   const nodes = [];
   for (const [state, label] of STATE_ORDER) {
@@ -529,8 +546,19 @@ function renderAircraftHall(aircraftView) {
   if (filter === 'all' && !shown.length && missing.length) {
     nodes.push(emptyNote('还没有已确认的航段；当前分母中的 ' + missing.length + ' 个型号都收在下方「未飞」里。'));
   }
-  nodes.push(...familyGroups(shown));
-  if (missing.length) nodes.push(folded('未飞 ' + missing.length + ' 个型号', () => familyGroups(missing)));
+  nodes.push(...stateGroups('aircraft', shown));
+  if (missing.length) {
+    // The untouched part of the denominator stays one wall of exhibits, sorted
+    // so the variants of a family sit together; the family room is where they
+    // are grouped into cases with their coverage.
+    const ordered = [...missing].sort(
+      (a, b) =>
+        (a.manufacturer || '').localeCompare(b.manufacturer || '') ||
+        (a.family || '').localeCompare(b.family || '') ||
+        a.code.localeCompare(b.code),
+    );
+    nodes.push(folded('未飞 ' + missing.length + ' 个型号', () => [exhibitGrid('aircraft', ordered)]));
+  }
   if (excluded.length) nodes.push(listed('不计入完成度', excluded, row => row.code + ' · ' + row.name + ' — ' + row.reason));
   if (unknown.length) {
     nodes.push(
@@ -612,6 +640,79 @@ function renderAirportHall() {
   body.replaceChildren(...nodes);
 }
 
+// ------------------------------------------------------------ family tree
+
+// The families of the active registry, each with every variant it lists and
+// the state of that variant. It answers a different question from the aircraft
+// hall: not "what have I flown" but "how complete is each family". A variant
+// outside the denominator stays visible with its own stamp; nothing here is
+// added to a denominator, and a family is never shown as complete because a
+// variant was dropped.
+const VARIANT_ORDER = Object.freeze({ flown: 0, pending: 1, missing: 2, excluded: 3, unknown: 4 });
+
+export function familyCards(states) {
+  return groupBy(states, row => (row.manufacturer || '未归类') + ' / ' + (row.family || '未归类')).map(([key, members]) => {
+    const [maker, family] = key.split(' / ');
+    const included = members.filter(row => row.included !== false);
+    const flown = included.filter(row => row.state === 'flown').length;
+    const card = node('article', undefined, 'family-card');
+    const count = node('p', undefined, 'family-count');
+    // The figure and the label are two unbreakable runs: a narrow card must not
+    // split 已飞 / 在分母, and must not leave the ratio's denominator behind.
+    if (included.length) count.append(node('b', String(flown)), node('span', ' / ' + included.length), node('span', ' 已飞 / 在分母'));
+    else count.append(node('span', '全部 ' + members.length + ' 个型号不在分母'));
+    const meter = node('div', undefined, 'coverage-meter');
+    meter.setAttribute('aria-hidden', 'true');
+    const covered = node('span', undefined, 'coverage-meter-covered');
+    covered.style.width = (included.length ? (flown / included.length) * 100 : 0) + '%';
+    meter.append(covered);
+    const list = node('ul', undefined, 'family-variants');
+    const ordered = [...members].sort(
+      (a, b) => (VARIANT_ORDER[a.state] ?? 5) - (VARIANT_ORDER[b.state] ?? 5) || b.legs - a.legs || a.code.localeCompare(b.code),
+    );
+    for (const row of ordered) {
+      const item = node('li', undefined, 'family-variant');
+      item.dataset.state = row.state;
+      const anchor = link(row.code, '#/detail/aircraft/' + encodeURIComponent(row.code));
+      anchor.setAttribute('aria-label', row.code + (row.name && row.name !== row.code ? ' · ' + row.name : ''));
+      item.append(anchor, node('span', STATE_LABELS[row.state] || row.state, 'state state-' + row.state));
+      list.append(item);
+    }
+    card.append(node('p', maker, 'eyebrow'), node('h4', family, 'family-name'), count);
+    // A family with nothing in the denominator has no share to draw.
+    if (included.length) card.append(meter);
+    card.append(list);
+    return { card, flown, denominator: included.length, excluded: members.length - included.length };
+  });
+}
+
+function renderFamilyHall(aircraftView) {
+  const body = byId('families');
+  if (!body) return;
+  const meta = byId('family-hall-meta');
+  const families = familyCards(aircraftView.states);
+  const flown = families.reduce((sum, family) => sum + family.flown, 0);
+  const denominator = families.reduce((sum, family) => sum + family.denominator, 0);
+  const excluded = families.reduce((sum, family) => sum + family.excluded, 0);
+  if (meta) {
+    meta.textContent =
+      families.length +
+      ' 个家族 · 已飞 ' +
+      flown +
+      ' / ' +
+      denominator +
+      ' 个在分母型号' +
+      (excluded ? ' · 另有 ' + excluded + ' 个型号不在分母' : '');
+  }
+  if (!families.length) {
+    body.replaceChildren(emptyNote('当前分类版本没有机型。'));
+    return;
+  }
+  const grid = node('div', undefined, 'family-grid');
+  grid.append(...families.map(family => family.card));
+  body.replaceChildren(grid);
+}
+
 // -------------------------------------------------------------- catalogue
 
 const experienceLabels = { flown: '已体验', pending: '待确认', missing: '尚未体验', excluded: '不在分母', unknown: '不在分母' };
@@ -644,9 +745,17 @@ function renderCatalogue(aircraftView, airlineView) {
   const airports = window.aerionAirports;
   let rows;
   if (kind === 'airport') rows = [...(airports?.values() || [])].map(airport => [airport[0], airport[1], airport[4]]);
-  else if (kind === 'aircraft') rows = activeAircraftRegistry().entities.map(entity => [entity.code, entity.name, entity.manufacturer + ' / ' + entity.family]);
-  else rows = activeAirlineRegistry().entities.filter(entity => entity.included !== false).map(entity => [entity.code, entity.name, entity.country || '航司']);
-  rows = rows.filter(row => row.join(' ').toLowerCase().includes(query));
+  // The fourth column is the eyebrow as it is set: the slash stays with the
+  // maker, so a long name breaks after the separator instead of before it.
+  else if (kind === 'aircraft') {
+    rows = activeAircraftRegistry().entities.map(entity => [
+      entity.code,
+      entity.name,
+      entity.manufacturer + ' / ' + entity.family,
+      entity.manufacturer + '\u00a0/ ' + entity.family,
+    ]);
+  } else rows = activeAirlineRegistry().entities.filter(entity => entity.included !== false).map(entity => [entity.code, entity.name, entity.country || '航司']);
+  rows = rows.filter(row => row.slice(0, 3).join(' ').toLowerCase().includes(query));
   const states = kind === 'aircraft' ? aircraftView.states : kind === 'airline' ? airlineView.states : null;
   const summary = byId('catalogue-summary');
   if (summary) {
@@ -668,10 +777,12 @@ function renderCatalogue(aircraftView, airlineView) {
       '%）';
   }
   root.replaceChildren(
-    ...rows.slice(0, 60).map(([code, title, sub]) => {
+    ...rows.slice(0, 60).map(([code, title, sub, set]) => {
       const article = node('article', undefined, 'entity-card');
       const experience = experienceFor(kind, code, states);
-      article.append(node('p', sub, 'eyebrow'), link(code + ' · ' + title, '#/detail/' + kind + '/' + encodeURIComponent(code)), node('p', experience.text, 'muted'));
+      // A name that is only the code would print the code twice.
+      const label = title && title !== code ? code + ' · ' + title : code;
+      article.append(node('p', set || sub, 'eyebrow'), link(label, '#/detail/' + kind + '/' + encodeURIComponent(code)), node('p', experience.text, 'muted'));
       if (experience.badge && experience.badge !== 'missing') {
         article.append(node('span', experienceLabels[experience.badge] || '不在分母', 'state state-' + experience.badge));
       }
@@ -818,10 +929,12 @@ export function renderHangar() {
       ' · 分母范围见下方「分母来源」';
   }
   renderStrip(aircraftView, airlineView);
+  renderLegend();
   renderDisclosure();
   renderAircraftHall(aircraftView);
   renderAirlineHall(airlineView);
   renderAirportHall();
+  renderFamilyHall(aircraftView);
   renderCatalogue(aircraftView, airlineView);
   renderMarkWall(airlineView);
   ensureSidecars();
@@ -876,6 +989,16 @@ export function mountHangar() {
       view.filter[hall] = chip.dataset.filter;
       renderHangar();
     });
+  }
+  // The floor plan moves the viewport and the focus. A hash anchor would be
+  // read by the router as a route and would leave the page instead.
+  for (const button of queryAll('.room-index [data-room]')) {
+    button.onclick = () => {
+      const room = byId(button.dataset.room);
+      if (!room) return;
+      room.scrollIntoView({ block: 'start' });
+      room.querySelector('h2, h3')?.focus({ preventScroll: true });
+    };
   }
   for (const input of queryAll('input[name=registry-source]')) {
     input.onchange = async () => {

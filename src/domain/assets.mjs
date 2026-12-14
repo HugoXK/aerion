@@ -1,18 +1,23 @@
-// Asset registry. The repository ships no third-party airline marks and no
-// manufacturer artwork, so the honest default for every entity is `pending`.
-// A local, git-ignored asset pack may provide marks and side profiles with
-// provenance; a missing asset never hides an entity and never blocks a
+// Asset registry. The repository ships third-party marks with provenance, so
+// most entities have a usable picture; an entity without one is `pending` and
+// says why. A missing asset never hides an entity and never blocks a
 // collection. Nothing here fetches on its own: the manifest is loaded once and
 // every lookup is synchronous afterwards.
+//
+// A mark is a trademark of its owner and is shown to identify the airline or
+// the aircraft; no endorsement is claimed or implied.
 
 export const ASSET_ORIENTATION = Object.freeze({ noseRight: 'nose-right', noseLeft: 'nose-left' });
 
 export const ASSET_REASONS = Object.freeze({
-  noPack: '未加载本地素材包',
+  noPack: '未加载素材包',
   missing: '素材包中没有这个条目',
   orientation: '素材朝向为机头朝左，且未声明可镜像',
   invalid: '素材条目缺少来源或许可声明',
 });
+
+/** Variant preference: the full mark first, then its monochrome form, then the icon. */
+export const ASSET_VARIANTS = Object.freeze(['logo', 'logoMono', 'icon', 'iconMono']);
 
 let manifest = null;
 let state = 'idle'; // idle | ready | missing | error
@@ -39,7 +44,12 @@ export async function loadAssetManifest(url = 'assets/manifest.json') {
 }
 
 export function assetManifestState() {
-  return { state, count: manifest ? Object.keys(manifest.assets).length : 0 };
+  return {
+    state,
+    count: manifest ? Object.keys(manifest.assets).length : 0,
+    sources: manifest ? manifest.sources || [] : [],
+    policy: manifest ? manifest.policy || '' : '',
+  };
 }
 
 /** Test seam: forget the loaded pack. */
@@ -49,26 +59,87 @@ export function resetAssetManifest() {
 }
 
 function validEntry(entry) {
-  return Boolean(entry && typeof entry.src === 'string' && entry.attribution && entry.licence);
+  if (!entry || !entry.attribution || !entry.licence) return false;
+  if (entry.kind === 'aircraft') return typeof entry.src === 'string' && entry.src.length > 0;
+  const variants = entry.variants;
+  return Boolean(variants && typeof variants === 'object' && Object.values(variants).some(variant => typeof variant?.src === 'string' && variant.src));
+}
+
+function pickVariant(variants, preferred) {
+  const order = preferred ? [preferred, ...ASSET_VARIANTS] : ASSET_VARIANTS;
+  for (const name of order) {
+    const variant = variants[name];
+    if (variant?.src) return { name, ...variant };
+  }
+  return null;
 }
 
 /**
- * Asset for one entity. `ready` carries the source and its attribution;
- * anything else carries the reason it is not shown.
+ * Asset for one entity. `ready` carries the source, its attribution and the
+ * variants it ships; anything else carries the reason it is not shown.
  */
-export function assetFor(kind, code, { orientation = ASSET_ORIENTATION.noseRight } = {}) {
+export function assetFor(kind, code, { orientation = ASSET_ORIENTATION.noseRight, variant = 'logo' } = {}) {
   const key = `${kind}:${code}`;
-  const base = { kind, code, key, src: '', mirror: false, attribution: '', licence: '', orientation: '' };
+  const base = {
+    kind,
+    code,
+    key,
+    src: '',
+    variant: '',
+    variants: {},
+    transparent: false,
+    width: 0,
+    height: 0,
+    mirror: false,
+    attribution: '',
+    licence: '',
+    source: '',
+    orientation: '',
+    // `light` means the mark is drawn in light ink and needs the inverse plate;
+    // `dark` means it reads on paper. A pending asset has no ink at all.
+    tone: 'dark',
+  };
   if (state !== 'ready' || !manifest) return { ...base, state: 'pending', reason: ASSET_REASONS.noPack };
   const entry = manifest.assets[key];
   if (!entry) return { ...base, state: 'pending', reason: ASSET_REASONS.missing };
   if (!validEntry(entry)) return { ...base, state: 'pending', reason: ASSET_REASONS.invalid };
-  const found = { ...base, src: entry.src, attribution: entry.attribution, licence: entry.licence, orientation: entry.orientation || '' };
-  if (kind !== 'aircraft' || !entry.orientation || entry.orientation === orientation) return { ...found, state: 'ready' };
-  // A nose-left profile is usable only when the pack declares it carries no
-  // lettering: mirroring artwork with titles would produce a false image.
-  if (entry.orientation === ASSET_ORIENTATION.noseLeft && entry.mirrorable === true) return { ...found, state: 'ready', mirror: true };
-  return { ...found, state: 'pending', reason: ASSET_REASONS.orientation };
+
+  if (kind === 'aircraft') {
+    const found = {
+      ...base,
+      src: entry.src,
+      transparent: entry.transparent !== false,
+      width: entry.w || 0,
+      height: entry.h || 0,
+      attribution: entry.attribution,
+      licence: entry.licence,
+      source: entry.source || '',
+      orientation: entry.orientation || '',
+      tone: entry.tone === 'light' ? 'light' : 'dark',
+    };
+    if (!entry.orientation || entry.orientation === orientation) return { ...found, state: 'ready' };
+    // A nose-left profile is usable only when the pack declares it carries no
+    // lettering: mirroring artwork with titles would produce a false image.
+    if (entry.orientation === ASSET_ORIENTATION.noseLeft && entry.mirrorable === true) return { ...found, state: 'ready', mirror: true };
+    return { ...found, state: 'pending', reason: ASSET_REASONS.orientation };
+  }
+
+  const chosen = pickVariant(entry.variants, variant);
+  if (!chosen) return { ...base, state: 'pending', reason: ASSET_REASONS.invalid };
+  return {
+    ...base,
+    state: 'ready',
+    src: chosen.src,
+    variant: chosen.name,
+    variants: entry.variants,
+    transparent: chosen.transparent !== false,
+    width: chosen.w || 0,
+    height: chosen.h || 0,
+    attribution: entry.attribution,
+    licence: entry.licence,
+    source: entry.source || '',
+    tone: chosen.tone === 'light' ? 'light' : 'dark',
+  };
 }
 
 /** Typographic stand-in used whenever no asset is ready. */

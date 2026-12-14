@@ -319,6 +319,23 @@ export const RENDERERS = {
     node.append(plate, code, el('p', 'A350-900', 'exhibit-name'), el('p', 'Airbus · A350 · 宽体 · 2 发', 'exhibit-meta'), el('p', '已飞 3 次 · 首次 2025-01-01', 'exhibit-state'), el('span', '已飞', 'state state-flown'));
     return node;
   },
+  'mark-wall': () => {
+    const node = el('div', undefined, 'mark-wall');
+    for (const [code, name, flown] of [['MU', 'China Eastern Airlines', true], ['CX', 'Cathay Pacific', false], ['SQ', 'Singapore Airlines', false]]) {
+      const tile = el('article', undefined, 'mark-tile');
+      const plate = link('', '#/gallery', 'mark-plate');
+      plate.setAttribute('aria-label', code + ' · ' + name);
+      const mark = el('span', code, 'plate-mark');
+      mark.setAttribute('aria-hidden', 'true');
+      plate.append(mark);
+      const meta = el('p', undefined, 'mark-meta');
+      meta.append(el('span', code, 'mark-code'), el('span', name, 'mark-name'));
+      tile.append(plate, meta);
+      if (flown) tile.append(el('span', '已飞', 'state state-flown'));
+      node.append(tile);
+    }
+    return node;
+  },
   'state-flown': () => el('span', '已飞', 'state state-flown'),
   'state-pending': () => el('span', '待确认', 'state state-pending'),
   'state-missing': () => el('span', '未飞', 'state state-missing'),

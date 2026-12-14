@@ -338,12 +338,26 @@ test('a fetched pack becomes the active registry', async () => {
 // --------------------------------------------------------------------- assets
 const manifest = {
   format: 'aerion-asset-pack-v1',
+  policy: 'Marks are trademarks of their owners and are shown for identification only.',
+  sources: [{ id: 'test', name: 'Test source', version: '1', url: '', licence: 'CC0-1.0', note: '' }],
   assets: {
-    'airline:MU': { src: 'assets/marks/mu.svg', attribution: 'Test', licence: 'CC0-1.0' },
-    'aircraft:A359': { src: 'assets/types/a359.svg', attribution: 'Test', licence: 'CC0-1.0', orientation: 'nose-right' },
-    'aircraft:B738': { src: 'assets/types/b738.svg', attribution: 'Test', licence: 'CC0-1.0', orientation: 'nose-left' },
-    'aircraft:B789': { src: 'assets/types/b789.svg', attribution: 'Test', licence: 'CC0-1.0', orientation: 'nose-left', mirrorable: true },
-    'aircraft:A320': { src: 'assets/types/a320.svg' },
+    'airline:MU': {
+      kind: 'airline',
+      code: 'MU',
+      name: 'China Eastern',
+      source: 'test',
+      attribution: 'Test',
+      licence: 'CC0-1.0',
+      variants: {
+        logo: { src: 'assets/marks/mu.svg', transparent: true, w: 120, h: 40 },
+        logoMono: { src: 'assets/marks/mu-mono.svg', transparent: true, w: 120, h: 40, tone: 'light' },
+      },
+    },
+    'airline:FM': { kind: 'airline', code: 'FM', attribution: 'Test', licence: 'CC0-1.0' },
+    'aircraft:A359': { kind: 'aircraft', code: 'A359', src: 'assets/types/a359.svg', attribution: 'Test', licence: 'CC0-1.0', orientation: 'nose-right', transparent: true, w: 506, h: 124, tone: 'light' },
+    'aircraft:B738': { kind: 'aircraft', code: 'B738', src: 'assets/types/b738.svg', attribution: 'Test', licence: 'CC0-1.0', orientation: 'nose-left' },
+    'aircraft:B789': { kind: 'aircraft', code: 'B789', src: 'assets/types/b789.svg', attribution: 'Test', licence: 'CC0-1.0', orientation: 'nose-left', mirrorable: true },
+    'aircraft:A320': { kind: 'aircraft', code: 'A320', src: 'assets/types/a320.svg' },
   },
 };
 
@@ -354,7 +368,7 @@ async function withManifest(run) {
   try {
     const loaded = await loadAssetManifest();
     assert.equal(loaded.state, 'ready');
-    assert.equal(loaded.count, 5);
+    assert.equal(loaded.count, 6);
     return run();
   } finally {
     globalThis.fetch = original;
@@ -391,6 +405,8 @@ test('aircraft artwork must face the declared way, carry provenance and never im
     assert.equal(assetFor('airline', 'MU').licence, 'CC0-1.0');
     assert.equal(assetFor('aircraft', 'A359').state, 'ready');
     assert.equal(assetFor('aircraft', 'A359').mirror, false);
+    assert.equal(assetFor('aircraft', 'A359').transparent, true);
+    assert.equal(assetFor('aircraft', 'A359').width, 506);
     // Nose-left artwork with lettering cannot be mirrored into a false image.
     const left = assetFor('aircraft', 'B738');
     assert.equal(left.state, 'pending');
@@ -402,6 +418,39 @@ test('aircraft artwork must face the declared way, carry provenance and never im
     assert.equal(assetFor('aircraft', 'A320').reason, ASSET_REASONS.invalid);
     assert.equal(assetFor('aircraft', 'ZZZZ').reason, ASSET_REASONS.missing);
     assert.equal(ASSET_ORIENTATION.noseRight, 'nose-right');
+  });
+});
+
+test('an airline mark is picked by variant and falls back to a usable one', async () => {
+  await withManifest(() => {
+    const logo = assetFor('airline', 'MU');
+    assert.equal(logo.variant, 'logo');
+    assert.equal(logo.src, 'assets/marks/mu.svg');
+    assert.equal(logo.width, 120);
+    assert.equal(logo.height, 40);
+    // The tone is the plate, never the mark: a variant without a tone is ink.
+    assert.equal(logo.tone, 'dark');
+    const mono = assetFor('airline', 'MU', { variant: 'logoMono' });
+    assert.equal(mono.variant, 'logoMono');
+    assert.equal(mono.src, 'assets/marks/mu-mono.svg');
+    assert.equal(mono.tone, 'light');
+    // A variant the entry does not ship falls back instead of failing.
+    const icon = assetFor('airline', 'MU', { variant: 'icon' });
+    assert.equal(icon.state, 'ready');
+    assert.equal(icon.variant, 'logo');
+    assert.equal(icon.tone, 'dark');
+    // An entry without a usable file is pending with a reason, never a broken image.
+    assert.equal(assetFor('airline', 'FM').reason, ASSET_REASONS.invalid);
+    assert.equal(assetManifestState().sources.length, 1);
+    assert.match(assetManifestState().policy, /trademarks/);
+  });
+});
+
+test('a light aircraft picture is recorded as light, and a pending asset has no ink', async () => {
+  await withManifest(() => {
+    assert.equal(assetFor('aircraft', 'A359').tone, 'light');
+    assert.equal(assetFor('aircraft', 'B738').tone, 'dark');
+    assert.equal(assetFor('aircraft', 'ZZZZ').tone, 'dark');
   });
 });
 

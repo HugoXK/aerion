@@ -14,6 +14,7 @@
   /* colour */
   --color-bg: #f5f4ef;
   --color-surface: #ffffff;
+  --color-plate: #fdfcf7;
   --color-ink: #142232;
   --color-muted: #4e6076;
   --color-line: #dcdcd6;
@@ -174,6 +175,7 @@
     color-scheme: dark;
   --color-bg: #0b1524;
   --color-surface: #132235;
+  --color-plate: #fdfcf7;
   --color-ink: #f5f4ef;
   --color-muted: #99aabd;
   --color-line: #1b3047;
@@ -247,6 +249,7 @@
   color-scheme: dark;
   --color-bg: #0b1524;
   --color-surface: #132235;
+  --color-plate: #fdfcf7;
   --color-ink: #f5f4ef;
   --color-muted: #99aabd;
   --color-line: #1b3047;

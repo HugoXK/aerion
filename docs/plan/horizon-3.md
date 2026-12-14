@@ -39,20 +39,41 @@ all 13 routes at 1440/1024/768/390 in light and dark are in
 
 ## Asset and trademark policy
 
-- The repository ships **no third-party airline marks and no manufacturer
-  artwork**. Soaring Symbols licenses its catalogue data under MIT but states
-  that the marks are unlicensed trademarks; `rcemu/airline-logos` and
-  `sexym0nk3y/airline-logos` have no licence; the Boeing reference images were
-  extracted from a conference PDF at 245–448 px wide.
-- Licensed **data** may be used: the Soaring Symbols catalogue (MIT), Wikidata
-  (CC0, already pinned) and OurAirports (public domain).
-- Marks and artwork load from a local, git-ignored asset pack with a provenance
-  manifest, per-asset attribution and a removal path. A missing asset shows an
-  honest "no artwork" state or a typographic monogram; it never removes the
-  entity and never blocks a collection.
+The decision of record is [ADR-0009](../adr/0009-library-collection-artwork.md);
+this section records what it means for the repository.
+
+- The repository **ships the supplied airline marks and manufacturer aircraft
+  profiles**, for identification only. They are trademarks and, where
+  applicable, copyrighted works of their owners; no endorsement is claimed or
+  implied. Soaring Symbols licenses its catalogue data under MIT but states
+  that the marks are unlicensed trademarks; the raster archive
+  (`rcemu`/Kiwi PNGs) records an identity match only and its upstream licence
+  statement was not verified — the manifest says so on every entry.
+- Provenance is part of the pack. `assets/manifest.json` records, per asset,
+  its source, attribution, licence note, variants and tone — and, for aircraft,
+  its orientation and whether it may be mirrored; `assets/manifest.sha256.json`
+  records the SHA-256 and size of every file; `npm run data:verify` refuses a
+  pack that does not match. `ATTRIBUTION.md` is generated and carries the
+  credits and the removal path, so a rights holder can ask for a change and
+  get it.
+- The library is a **passenger library**. A cargo-only operator is neither
+  listed nor shipped: a traveller cannot board an integrator, and a wall that
+  shows one is a wall nobody can collect. The curated list is
+  `scripts/lib/cargo.mjs`, every entry records its reason, registry evidence
+  always wins over it, and the catalogue records what was kept out.
+- Licensed **data** is used as before: the Soaring Symbols catalogue (MIT),
+  Wikidata (CC0, already pinned) and OurAirports (public domain).
+- A missing asset shows a typographic stand-in that says the artwork is
+  pending; it never removes the entity and never blocks a collection. An asset
+  that fails its own gate — no source, no licence note, the wrong orientation,
+  a file that draws almost nothing — is not shown.
 - Aircraft artwork must be a verified side profile of the exact variant.
   Photographs, white templates, generic silhouettes and stretched variants are
   rejected. Catalogue, asset and collection coverage are reported separately.
+- A vector mark is reframed to the box it draws by rewriting only its
+  `viewBox`: no coordinate and no colour changes, the original artboard is
+  recorded, and a file whose geometry cannot be measured exactly ships
+  untouched.
 
 ## Generated imagery
 
@@ -72,7 +93,7 @@ and trademark policy above.
 | PR-52 | `feat/collection-domain` | Entity registry (licensed data only), asset registry, `collection-state` module, versioned denominators, corrected collection statistics | Merged (#49) |
 | PR-53 | `feat/lazy-shell` | One world mounted at a time, lazy panel data, no-JavaScript fallback, DOM headroom for the new worlds ([ADR-0008](../adr/0008-lazy-view-mounting.md)) | Merged (#50) |
 | PR-54 | `feat/hangar` | Evidence-pack activation, denominator switch with scope and bias disclosure, three halls with collection states, exhibit detail through the active registry, Hangar components in the gallery ([ADR-0009](../adr/0009-library-collection-artwork.md)) | Merged (#51) |
-| PR-55 | `feat/entity-art` | Airline vector pack and manufacturer aircraft profiles, provenance manifest, attribution and credits, artwork gate with real assets | Planned |
+| PR-55 | `feat/entity-art` | Generated passenger art pack (593 airline marks, 12 aircraft profiles) with provenance, checksums, tone and framing; the library-tier mark wall and detail page; plates that follow the ink ([ADR-0009](../adr/0009-library-collection-artwork.md)) | Ready |
 | PR-56 | `feat/hangar-museum` | Hangar redesign: aircraft tiles with the profile as the hero, airline logo wall, unlock states, exhibit page, fleet compare, family tree | Planned |
 | PR-57 | `feat/explore-agent` | Aviation-goal Explore, research phases, Aviation Brief, wishlist, gap-to-agent entry from the Hangar | Planned |
 | PR-58 | `feat/journey-atlas` | Journey home with route hero and next departure, Flight Replay, Atlas workspace modes, timeline and drawers | Planned |

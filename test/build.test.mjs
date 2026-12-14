@@ -39,3 +39,12 @@ test('the image does not copy data files the build script would reject', () => {
   const unexpected = [...copiedData].filter(file => !runtimeData.includes(file));
   assert.deepEqual(unexpected, [], `Dockerfile copies data the bundle does not ship: ${unexpected.join(', ')}`);
 });
+
+test('the image ships the asset pack the build script copies', () => {
+  assert.match(build, /cp\('assets', 'dist\/assets'/, 'scripts/build.mjs must copy the asset pack');
+  const copies = dockerfile
+    .split('\n')
+    .filter(line => /^COPY\s+/.test(line))
+    .map(line => line.replace(/^COPY\s+/, '').split(/\s+/).slice(0, -1));
+  assert.ok(copies.some(sources => sources.includes('assets')), 'Dockerfile must COPY assets');
+});

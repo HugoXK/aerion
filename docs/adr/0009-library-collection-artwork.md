@@ -42,18 +42,60 @@ attribution and its own removal path.
    persisted switch, and the scope, the observation window, the exclusions,
    the sources and the U.S.-endpoint bias are shown next to the switch. A pack
    that cannot be loaded leaves the core in place and says so.
-4. **Artwork ships with provenance.** `assets/manifest.json` records, per
-   asset, its source, its SHA-256, its attribution, its licence note and — for
-   aircraft — its orientation and whether it may be mirrored. The product
-   shows the attribution on the entity detail page and lists the sources in
-   the credits. Marks are used for identification only; no endorsement is
-   claimed or implied.
+4. **Artwork ships with provenance, and the checksums live beside it.**
+   `assets/manifest.json` records, per asset, its source, its attribution, its
+   licence note, its variants and — for aircraft — its orientation, whether it
+   may be mirrored and its tone. `assets/manifest.sha256.json` records the
+   SHA-256 and the size of every file the manifest names. `npm run data:verify`
+   refuses a pack whose files do not match their checksums, whose entries lack a
+   source, an attribution or a licence note, or whose directory holds a file
+   nobody can attribute. The product shows the attribution on the entity detail
+   page, and `ATTRIBUTION.md` carries the credits and the removal path. Marks
+   are used for identification only; no endorsement is claimed or implied.
 5. **An asset that fails its own gate is not shown.** An entry without a
-   source or a licence note, or an aircraft profile that faces the wrong way
-   and is not declared mirrorable, is reported as pending with the reason.
-6. **Greyscale is rendering, not a second asset.** A not-yet-flown entity uses
+   source or a licence note, and an aircraft profile that faces the wrong way
+   and is not declared mirrorable, are reported as pending with the reason. A
+   file that draws almost nothing is refused when the pack is built, so an
+   empty plate is never published as artwork.
+6. **The plate follows the ink; the mark is never recoloured.** The pack
+   measures the tone of every mark. A mark drawn in light ink is placed on the
+   inverse plate, a mark drawn in ink on a paper plate that stays light in both
+   themes, and a typographic stand-in keeps the surface it is printed on. The
+   tone decides the plate and nothing else.
+7. **Greyscale is rendering, not a second asset.** A not-yet-flown entity uses
    the same file as the flown one, filtered in CSS, so a state can never
    disagree with the picture.
+8. **A vector mark is framed to what it draws, and only the frame changes.**
+   The supplied vector marks are drawn on a square artboard while the wordmark
+   occupies a thin band of it, so a plate that shows the whole artboard shows a
+   mark a few pixels tall. The pack rewrites the root `viewBox` to the box the
+   geometry occupies, with a margin that follows the shorter side and never
+   leaves the artboard. No coordinate, path, colour or attribute other than
+   `viewBox` changes, the original artboard is recorded as `sourceViewBox`, and
+   a file whose geometry cannot be measured exactly — a transform, a stroke, a
+   shape other than a path, a path the parser does not understand — is shipped
+   untouched. `scripts/lib/svg.mjs` measures the geometry without a renderer; a
+   browser pass only confirms that each file still draws and fills its frame.
+9. **A picture fills its plate, and a raster file is never enlarged beyond
+   twice its own pixels.** The image takes the plate's content box with
+   `object-fit: contain`. A `.png` carries an inline `max-width`/`max-height` of
+   twice its recorded pixel size, so a small file stays crisp instead of being
+   blown up; a vector has no pixel size and fills freely; the detail plate stops
+   a picture at 560 px, because a detail page is a display case and not a
+   billboard.
+10. **The library is a passenger library.** A traveller collects the airlines
+    they have flown, so a cargo-only operator is neither listed nor shipped:
+    the mark wall must not show an integrator nobody can board. Neither source
+    archive carries a cargo flag, so the list is curated in
+    `scripts/lib/cargo.mjs` and every entry records its reason. Two rules bound
+    it: a code the active registry lists as an observed passenger carrier is
+    never excluded, whatever the list says; and a name that says cargo or
+    freight is excluded on its own, because a directory of sellable flights is
+    not an authority on what an operator is. Nothing is excluded for a vague
+    name — an airline called "Express" may well carry passengers — and a code
+    that two operators share keeps the passenger one. The catalogue records
+    what was kept out, with the reason, so the decision is reviewable rather
+    than hidden.
 
 ## Consequences
 
@@ -61,6 +103,26 @@ attribution and its own removal path.
   `useCoreRegistries()`, `registryStatus()` with source, state, scope,
   exclusions, sources and window, and the packs stay out of the service-worker
   shell.
+- The catalogue is a **library tier**, never a denominator:
+  `data/catalogue/airlines.json` lists every airline the product can name and
+  show a mark for, and the Hangar shows it as a paged mark wall. A collected
+  catalogue airline is shown as collected and outside the active denominator;
+  its detail page states the tier and loads no intelligence, because a mark is
+  an identity and never evidence of current service.
+- `scripts/build-assets.mjs` generates the pack from the two source archives
+  and enforces the gates: identity match, opacity, tone, orientation, framing,
+  and the passenger-library rule. The archives are not in the repository; the
+  generated pack is.
+- 635 of the 731 vector variants are reframed; the rest already fill their
+  artboard. Every shipped frame contains everything its source artboard showed
+  (worst crop 0.000000 units), and the smallest share of a frame that a drawing
+  fills is 96.9%. `test/asset-pack.test.mjs` asserts both, and that the manifest
+  records the frame that ships.
+- 83 source entries are kept out of the library as cargo-only or not an
+  airline; four IATA codes are shared with a passenger operator, which is the
+  one the library keeps. The catalogue states the scope, the count and the
+  reasons, and `test/asset-pack.test.mjs` asserts that no shipped entry names a
+  freight operator and that registry evidence always wins.
 - `test/domain.test.mjs` keeps asserting the status fields that existed before
   the extension; the new fields are additive.
 - The visual baseline gains the Hangar components (strip plate, denominator
@@ -70,9 +132,10 @@ attribution and its own removal path.
 - Shipping marks means the repository carries third-party trademarks. The
   manifest, the credits and the removal path exist so a rights holder can ask
   for a change and get it; the licence note states plainly that the marks
-  belong to their owners.
-- Coverage will be partial for a long time: the archive carries 12 aircraft
-  profiles and 230 airline marks against a denominator of 43 types and 135
+  belong to their owners. The raster archive records an identity match only:
+  its upstream licence statement was not verified, and the manifest says so.
+- Coverage will be partial for a long time: the pack carries 12 aircraft
+  profiles and 593 airline marks against a denominator of 43 types and 135
   carriers. The product states the ratio instead of hiding the gap.
 
 ## Alternatives considered
@@ -83,8 +146,14 @@ attribution and its own removal path.
 | Hide entities without artwork | Image coverage would decide what can be collected |
 | Ship only public-domain data and no marks | The product cannot identify an airline visually; the user asked for the supplied marks to be used |
 | Redraw or recolour the marks | Does not change ownership and can make a mark misleading |
+| Put every mark on one plate | A white airframe or a pale logo disappears on paper, and an ink logo disappears on midnight |
+| Reframe a vector mark in the browser, with `object-view-box` or a wrapper | The frame would depend on the browser, and Safari support on a phone is not certain enough to ship |
+| Leave the artboard and letterbox it in CSS | The plate shows the artboard instead of the mark: 439 of the 755 supplied variants draw in less than 60% of the artboard's height |
+| Crop the raster files to their ink | It would resample or rewrite third-party pixels; the plate caps the upscale instead |
 | Activate the evidence pack by default | The wider denominator is U.S.-biased and would be read as global coverage |
 | Bundle artwork into the app shell | The shell budget and the first paint would pay for assets most sessions never show |
+| List every operator the archives carry, cargo included | A traveller cannot board an integrator, so the wall would show operators nobody can collect |
+| Derive "cargo" from a directory of sellable flights | That directory is not an authority on what an operator is (Cargolux appears in one), and a name is not evidence in the other direction either — the list is curated, reasoned and reviewable |
 
 ## Revisit trigger
 
@@ -95,3 +164,12 @@ attribution and its own removal path.
   global airframe census) becomes available.
 - A surface needs artwork that the orientation gate rejects, which would mean
   the gate is too strict rather than the asset wrong.
+- A pack ships a mark whose ink the tone measure cannot decide, which would
+  mean the plate rule needs a second measurement rather than a guess.
+- A source ships a vector mark that uses a construct `scripts/lib/svg.mjs` does
+  not measure, so the unmeasured counter is no longer zero and the frame has
+  to be measured by a renderer.
+- A source with an authoritative cargo or passenger flag appears, so the
+  curated list can be replaced by evidence.
+- A traveller logs a leg on an operator the curated list keeps out, or a
+  rights holder says a mark is misattributed.

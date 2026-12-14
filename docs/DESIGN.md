@@ -85,8 +85,9 @@ The roles are: `color.bg` and `color.surface` for the field and the page,
 for every rule, `color.accent` for the action colour (deep cyan in light, Runway
 Cyan in dark), `color.champagne` for collection and brand moments,
 `color.signal` for attention, `color.brand-dot` for the vermilion full stop of
-the logo, and the `inverse-*` roles for dark plates. The vermilion dot is the
-one colour that belongs to the mark rather than to the interface.
+the logo, `color.plate` for the paper a third-party mark is printed on, and the
+`inverse-*` roles for dark plates. The vermilion dot is the one colour that
+belongs to the mark rather than to the interface.
 
 A **surface** is a scenario, not a page theme: `surface.flight-deck`,
 `surface.navigation`, `surface.hangar`, `surface.archive`, `surface.passport`
@@ -102,6 +103,20 @@ Every foreground/background pair used for text or graphics is listed in
 without a pair fails the audit. Page CSS may only reference the generated
 variables — a raw colour in `src/style.css` or `src/gallery.css` is rejected by
 `test/design-system.test.mjs`.
+
+**Artwork plates.** A third-party mark is drawn for one background, so the
+plate follows the ink: `color.plate` is paper in both themes and carries a
+mark drawn in ink, `color.inverse-bg` carries a mark drawn in light ink — a
+white airframe, a pale logo — and a typographic stand-in keeps the surface it
+is printed on. The plate is the only thing the tone changes. A mark is never
+recoloured, and no text sits on a plate, so the contrast audit does not cover
+it: the pack measures the ink instead ([ADR-0009](adr/0009-library-collection-artwork.md)).
+
+The picture fills the plate's content box with `object-fit: contain`, so the
+plate decides the size and the mark keeps its proportions. A raster file is
+capped at twice its own pixels, so a small file is never blown up; a vector
+mark has no pixel size and fills freely; the detail plate stops a picture at
+560 px, because a detail page is a display case and not a billboard.
 
 ## Personal flight states
 

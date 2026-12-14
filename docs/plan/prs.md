@@ -212,7 +212,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-52 | `feat/collection-domain` | Entity registry, asset registry, `collection-state`, versioned denominators | Merged (#49) |
 | PR-53 | `feat/lazy-shell` | One world mounted at a time, lazy panel data, no-JavaScript fallback, DOM headroom | Merged (#50) |
 | PR-54 | `feat/hangar` | Evidence-pack activation, denominator switch with scope and bias disclosure, three halls with collection states, exhibit detail through the active registry, Hangar components in the gallery | Merged (#51) |
-| PR-55 | `feat/entity-art` | Airline vector pack and manufacturer aircraft profiles, provenance manifest, attribution and credits, artwork gate with real assets | Planned |
+| PR-55 | `feat/entity-art` | Generated passenger art pack (593 airline marks, 12 aircraft profiles) with provenance, checksums, tone and framing; the library-tier mark wall and detail page; plates that follow the ink | Ready |
 | PR-56 | `feat/hangar-museum` | Hangar redesign: aircraft tiles with the profile as the hero, airline logo wall, unlock states, exhibit page, fleet compare, family tree | Planned |
 | PR-57 | `feat/explore-agent` | Aviation-goal Explore, research phases, Aviation Brief, wishlist, gap-to-agent entry from the Hangar | Planned |
 | PR-58 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |
@@ -474,6 +474,53 @@ traceability.
   `conflictFields` entry that the generated runtimes read; no stored field
   changes, so existing archives and databases are unaffected. The packs and
   curation files are additive data.
+
+### PR-55 · `feat/entity-art`
+
+- **Base:** `main` · **ADR:** [0009](../adr/0009-library-collection-artwork.md)
+- **Changes:** `scripts/build-assets.mjs` and `scripts/lib/{png,tone,svg,cargo}.mjs`
+  (the pack generator and its gates: identity, opacity, tone, orientation,
+  framing, passenger library), `scripts/data.mjs` (pack verification and
+  credits), `assets/` (593 passenger-airline marks, 12 aircraft profiles,
+  `manifest.json`, `manifest.sha256.json`), `data/catalogue/airlines.json`,
+  `src/domain/{assets,catalogue}.mjs`, `src/hangar.mjs` (plates, mark wall,
+  library-tier tiles), `src/workspace.mjs` (library-tier detail),
+  `src/index.html`, `src/style.css`, `src/gallery.mjs`,
+  `design/components.json`, `src/sw.js`, `scripts/build.mjs`,
+  `scripts/serve.mjs`, `scripts/visual.mjs`, `scripts/pwa-smoke.mjs`,
+  `test/asset-pack.test.mjs`, `test/domain.test.mjs`, `ATTRIBUTION.md`.
+- **Deliberately deferred:** fleet compare, family tree and dimension plates —
+  the packs carry no dimensions, so a dimension plate would have nothing to
+  draw; they are PR-56.
+- **Evidence:** `npm test` 294/294; `npm run build`; `node scripts/data.mjs
+  verify` → "6 source(s) OK · asset pack 605 assets OK"; `npm run test:a11y`
+  (13 pages × 5 viewports × 2 themes); `npm run test:visual` (130 page
+  snapshots, 155 tokens × 2 themes; the baseline gains the plate token, the
+  plate border and the mark-wall selectors); `npm run test:perf` (623.4 KB raw
+  → 177.4 KB gzip, 211 DOM nodes, 26.3 MB heap, FCP 52 ms, 68 ms 5k-route
+  atlas build); `npm run test:browser`, `test:workspace`, `test:tenancy`,
+  `test:sync`, `test:circle`, `test:billing`, `test:pwa`; `npm run
+  test:service` 219/219, `test:bench` 17/17, `bench:check`, `agent:eval:check`,
+  `plan:eval:check`, `drill:restore`, `npm audit --omit=dev` (0
+  vulnerabilities). Framing: 635 of 731 vector variants reframed, 0
+  unmeasurable, no frame hides anything its source showed (worst 0.000000
+  units) and the smallest share of a frame a drawing fills is 96.9%, measured
+  against the geometry and confirmed in Chromium. Passenger library: 83 source
+  entries kept out (82 cargo-only, 1 not an airline), 4 IATA codes shared with
+  a passenger operator keep the passenger one, no registry carrier is excluded,
+  and no shipped entry names a freight operator.
+- **Review focus:** the library is a passenger library — no cargo-only
+  operator is listed or shipped, registry evidence always wins over the curated
+  list, and a code two operators share keeps the passenger one; a missing
+  picture never hides an entity; a collected
+  catalogue airline is shown as collected and never counted in a denominator; a
+  vector mark is reframed by `viewBox` alone; the plate follows the ink and the
+  mark is never recoloured; the published profile is never answered from the
+  shell cache.
+- **Rollback:** revert the commit. The pack, the catalogue and the manifest are
+  additive data; `src/hangar.mjs`, `src/workspace.mjs` and `src/style.css`
+  return to the typographic stand-in, and the service-worker cache falls back
+  to the previous generation.
 
 ### PR-54 · `feat/hangar`
 

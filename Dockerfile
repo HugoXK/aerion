@@ -11,9 +11,11 @@ COPY scripts/build.mjs scripts/build.mjs
 COPY src ./src
 COPY design ./design
 COPY brand ./brand
+COPY assets ./assets
 COPY ATTRIBUTION.md ./ATTRIBUTION.md
 COPY data/airports.json data/airports.metadata.json data/world.json data/search-index.json ./data/
 COPY data/registry/aircraft.json data/registry/airlines.json data/registry/index.json ./data/registry/
+COPY data/catalogue/airlines.json ./data/catalogue/
 RUN node scripts/build.mjs
 
 FROM python:3.12.8-slim-bookworm AS runtime

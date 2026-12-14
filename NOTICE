@@ -12,3 +12,10 @@ shipped or loaded at runtime.
 
 Bundled data is covered by the licence declared in each source manifest under
 data/sources/; see ATTRIBUTION.md for the generated attribution record.
+
+The entity art pack under assets/ contains third-party airline marks and
+manufacturer aircraft profiles, used to identify the airline or the aircraft.
+They are trademarks and, where applicable, copyrighted works of their owners; no
+endorsement is claimed or implied, and they are not covered by the Apache-2.0
+licence of this repository. Per-asset provenance is in assets/manifest.json, and
+the credits and the removal path are in ATTRIBUTION.md.

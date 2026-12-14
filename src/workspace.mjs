@@ -2,8 +2,8 @@ import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switc
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {collection,airlineCollection} from './discovery.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry} from './domain/registry.mjs';
-import {assetFor} from './domain/assets.mjs';
-import {STATE_LABELS,airportStates,exhibitPlate,hangarEntity,mountHangar,renderHangar,restoreRegistrySource} from './hangar.mjs';
+import {assetFor,assetManifestState,loadAssetManifest} from './domain/assets.mjs';
+import {STATE_LABELS,airportStates,exhibitPlate,mountHangar,renderHangar,resolveEntity,restoreRegistrySource} from './hangar.mjs';
 import {isConfirmed,matchesEntity,experiencedEntity,equipmentChanged} from './core.mjs';
 import {formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 import {FLIGHT_STATUS_LABELS,PAGE_LABELS,resolveRoute} from './shell/worlds.mjs';
@@ -590,11 +590,16 @@ async function loadAirportIntelligence(code,root,epoch){
 const compactNumber=value=>value==null?'—':new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1}).format(value);
 let detailEpoch=0;
 const KIND_LABELS={airport:'AIRPORT',aircraft:'AIRCRAFT',airline:'AIRLINE'};
-function detail(kind,code){
+async function detail(kind,code){
  const epoch=++detailEpoch;
- const entity=hangarEntity(kind,code);
  const root=$('entity-detail');root.replaceChildren(link('← 返回机库','#/hangar'));
+ const entity=await resolveEntity(kind,code);
+ if(epoch!==detailEpoch)return;
  if(!entity){root.append(node('h2','未找到该条目'));return}
+ // A deep link reaches the detail page without passing the Hangar, so the
+ // artwork pack is read here too. A missing pack only changes the picture.
+ if(assetManifestState().state==='idle'){await loadAssetManifest();if(epoch!==detailEpoch)return}
+ const library=entity.tier==='catalogue';
  root.append(node('p',KIND_LABELS[kind]||kind,'eyebrow'),node('h2',entity.code+' · '+entity.name));
 
  // Artwork is its own concept: a missing mark never hides an entity and never
@@ -610,8 +615,8 @@ function detail(kind,code){
   :airportStates(flights,window.aerionAirports).find(row=>row.code===entity.code);
  const stateText=stateRow
   ?'收藏状态：'+(STATE_LABELS[stateRow.state]||stateRow.state)+(stateRow.reason?' · '+stateRow.reason:'')+(stateRow.legs?' · 已飞 '+stateRow.legs+' 次':'')+(stateRow.pendingLegs?' · '+stateRow.pendingLegs+' 段待确认':'')
-  :'收藏状态：未知';
- root.append(node('p',stateText+' · 分类版本 '+(entity.registry?.version||'—'),'muted'));
+  :library?'收藏状态：不在当前分类分母':'收藏状态：未知';
+ root.append(node('p',stateText+(library?' · 素材目录条目':' · 分类版本 '+(entity.registry?.version||'—')),'muted'));
 
  if(kind==='airport'){
   root.append(node('p',(entity.country||'—')+' · '+entity.lat.toFixed(3)+', '+entity.lon.toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据 ↗','https://ourairports.com/data/'));
@@ -630,9 +635,12 @@ function detail(kind,code){
  }
  if(kind==='airline'){
   root.append(node('p',[entity.country,entity.icao?'ICAO '+entity.icao:''].filter(Boolean).join(' · '),'muted'));
-  const intel=node('section',undefined,'observed-block');
-  root.append(intel);
-  loadAirlineIntelligence(entity.code,intel,epoch);
+  if(library)root.append(node('p','素材目录条目：产品能够命名并展示这家航司的标志，但它不在当前分类分母中；目录不证明它当前在营，也不进入任何完成度。','muted'));
+  else{
+   const intel=node('section',undefined,'observed-block');
+   root.append(intel);
+   loadAirlineIntelligence(entity.code,intel,epoch);
+  }
  }
  if(entity.evidence){
   const e=entity.evidence;
@@ -651,9 +659,17 @@ function detail(kind,code){
   root.append(line);
  }
  if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
- const observed=node('section',undefined,'observed-block');
- root.append(observed);
- loadDetailObserved(kind,entity.code,observed,epoch);
+ if(library){
+  // A library entry has no observation to load, and saying so is the point:
+  // the mark is an identity, never evidence of current service.
+  const block=node('section',undefined,'observed-block');
+  block.append(node('h3','观测证据'),node('p','没有观测证据：这家航司不在当前分类分母中，证据包里也没有它的记录。','muted'));
+  root.append(block);
+ }else{
+  const observed=node('section',undefined,'observed-block');
+  root.append(observed);
+  loadDetailObserved(kind,entity.code,observed,epoch);
+ }
  const begin=link('带着这个兴趣开始探索 →','#/research');
  begin.onclick=()=>{
   const form=$('research-form');if(!form)return;

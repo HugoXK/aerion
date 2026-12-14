@@ -19,6 +19,7 @@ import {
   useCoreRegistries,
 } from './domain/registry.mjs';
 import { assetFor, assetManifestState, loadAssetManifest, monogram } from './domain/assets.mjs';
+import { catalogueAirline, catalogueAirlines, catalogueState, loadCatalogue, searchCatalogue } from './domain/catalogue.mjs';
 import { experiencedEntity, isConfirmed, matchesEntity } from './domain/semantics.mjs';
 import { byId, queryAll } from './shell/dom.mjs';
 
@@ -70,10 +71,12 @@ const view = {
   filter: { aircraft: 'all', airline: 'all', airport: 'all' },
   dimension: 'operating',
   airportQuery: '',
+  wall: { query: '', page: 1 },
   assets: assetManifestState(),
   index: null,
   indexState: 'idle',
   assetsRequested: false,
+  catalogueRequested: false,
   indexRequested: false,
 };
 
@@ -185,17 +188,25 @@ export function hangarEntity(kind, code) {
   if (kind === 'airline') {
     const registry = activeAirlineRegistry();
     const entity = registry.airline(code);
-    if (!entity) return null;
-    return {
-      kind,
-      code: entity.code,
-      name: entity.name,
-      country: entity.country || '',
-      icao: entity.icao || '',
-      tier: entity.tier || 'core',
-      evidence: entity.evidence || null,
-      registry,
-    };
+    if (entity) {
+      return {
+        kind,
+        code: entity.code,
+        name: entity.name,
+        country: entity.country || '',
+        icao: entity.icao || '',
+        tier: entity.tier || 'core',
+        evidence: entity.evidence || null,
+        registry,
+      };
+    }
+    // The catalogue is a library tier: the product can name the airline and
+    // show its mark, and it says so instead of pretending the registry knows it.
+    const row = catalogueAirline(code);
+    if (row) {
+      return { kind, code: row.code, name: row.name, country: row.country || '', icao: row.icao || '', tier: 'catalogue', evidence: null, registry: null };
+    }
+    return null;
   }
   if (kind === 'airport') {
     const row = window.aerionAirports?.get(code);
@@ -203,6 +214,20 @@ export function hangarEntity(kind, code) {
     return { kind, code: row[0], name: row[1], country: row[4] || '', lat: row[2], lon: row[3] };
   }
   return null;
+}
+
+/**
+ * The entity for a detail route. A deep link to an airline the registry does
+ * not know still resolves once the catalogue has been read, so a mark wall
+ * tile and a shared link behave the same way.
+ */
+export async function resolveEntity(kind, code) {
+  let entity = hangarEntity(kind, code);
+  if (!entity && kind === 'airline' && catalogueState().state === 'idle') {
+    await loadCatalogue();
+    entity = hangarEntity(kind, code);
+  }
+  return entity;
 }
 
 function exhibitMeta(kind, row) {
@@ -231,11 +256,7 @@ function plate(kind, row) {
   const asset = assetFor(kind, row.code);
   const holder = node('div', undefined, 'exhibit-plate');
   if (asset.state === 'ready') {
-    const image = node('img');
-    image.src = asset.src;
-    image.alt = '';
-    image.loading = 'lazy';
-    holder.append(image);
+    holder.append(plateImage(asset));
   } else {
     const mark = node('span', monogram(kind, row).text, 'plate-mark');
     mark.setAttribute('aria-hidden', 'true');
@@ -244,7 +265,28 @@ function plate(kind, row) {
     holder.append(mark, node('span', '素材待补', 'plate-note'));
   }
   holder.dataset.asset = asset.state;
+  // A mark drawn in light ink is placed on the inverse plate; the plate fill is
+  // the only thing the tone changes, never the mark itself.
+  holder.dataset.tone = asset.tone;
   return holder;
+}
+
+/**
+ * The picture a plate shows. It fills the plate, and a raster mark is never
+ * enlarged beyond twice its own pixels: a small file stays crisp instead of
+ * being blown up. A vector mark has no pixel size, so it is free to fill.
+ */
+function plateImage(asset) {
+  const image = node('img');
+  image.src = asset.src;
+  image.alt = '';
+  image.loading = 'lazy';
+  image.decoding = 'async';
+  if (asset.src.endsWith('.png') && asset.width > 0 && asset.height > 0) {
+    image.style.maxWidth = asset.width * 2 + 'px';
+    image.style.maxHeight = asset.height * 2 + 'px';
+  }
+  return image;
 }
 
 /** The plate a card or a detail page shows: the asset when it is usable, a monogram when it is not. */
@@ -640,6 +682,86 @@ function renderCatalogue(aircraftView, airlineView) {
   if (count) count.textContent = rows.length + ' 项 · 展示前 60 项，请搜索缩小范围';
 }
 
+// --------------------------------------------------------------- mark wall
+
+// The wall is the library tier made visible: every airline the product can
+// name and show a mark for. It is never a denominator, and a collected
+// airline outside the active denominator is shown as collected and not
+// counted. The page is bounded: one page of tiles at a time.
+const WALL_PAGE = 60;
+
+function wallRows() {
+  const query = view.wall.query.trim();
+  return query ? searchCatalogue(query, 2000) : catalogueAirlines();
+}
+
+function markTile(row, states) {
+  const article = node('article', undefined, 'mark-tile');
+  const asset = assetFor('airline', row.code);
+  const plate = node('a', undefined, 'mark-plate');
+  plate.href = '#/detail/airline/' + encodeURIComponent(row.code);
+  plate.setAttribute('aria-label', row.code + ' · ' + row.name);
+  plate.dataset.asset = asset.state;
+  plate.dataset.tone = asset.tone;
+  if (asset.state === 'ready') {
+    plate.append(plateImage(asset));
+  } else {
+    const mark = node('span', monogram('airline', row).text, 'plate-mark');
+    mark.setAttribute('aria-hidden', 'true');
+    plate.append(mark);
+  }
+  const meta = node('p', undefined, 'mark-meta');
+  meta.append(node('span', row.code, 'mark-code'), node('span', row.name, 'mark-name'));
+  article.append(plate, meta);
+  const experience = experienceFor('airline', row.code, states);
+  if (experience.badge !== 'missing') {
+    article.append(node('span', experienceLabels[experience.badge] || '不在分母', 'state state-' + experience.badge));
+    // Collected and outside the active denominator: shown as collected, never counted.
+    if (!states?.some(state => state.code === row.code)) article.append(node('p', '不在当前分类分母 · 不计入完成度', 'mark-note'));
+  }
+  return article;
+}
+
+export function renderMarkWall(airlineView) {
+  const root = byId('mark-wall');
+  if (!root) return;
+  const count = byId('mark-wall-count');
+  const prev = byId('mark-wall-prev');
+  const next = byId('mark-wall-next');
+  const status = catalogueState();
+  if (status.state !== 'ready') {
+    root.replaceChildren(emptyNote(status.state === 'missing' ? '没有本地素材目录；机库与全库检索不受影响。' : '素材目录尚未载入。'));
+    if (count) count.textContent = '';
+    if (prev) prev.disabled = true;
+    if (next) next.disabled = true;
+    return;
+  }
+  const states = airlineView
+    ? airlineView.states
+    : collect(window.aerionState?.()?.flights || [], activeAirlineRegistry(view.dimension)).states;
+  const rows = wallRows();
+  const pages = Math.max(1, Math.ceil(rows.length / WALL_PAGE));
+  const page = Math.min(Math.max(1, view.wall.page), pages);
+  view.wall.page = page;
+  const slice = rows.slice((page - 1) * WALL_PAGE, page * WALL_PAGE);
+  root.replaceChildren(...slice.map(row => markTile(row, states)));
+  if (count) {
+    const keptOut = status.exclusions?.count;
+    count.textContent =
+      rows.length +
+      ' 家客运航司 · 第 ' +
+      page +
+      ' / ' +
+      pages +
+      ' 页 · 每页 ' +
+      WALL_PAGE +
+      ' 家' +
+      (keptOut ? ' · 纯货运承运人不收录（' + keptOut + ' 家）' : '');
+  }
+  if (prev) prev.disabled = page <= 1;
+  if (next) next.disabled = page >= pages;
+}
+
 // ------------------------------------------------------------------- entry
 
 function ensureSidecars() {
@@ -649,6 +771,10 @@ function ensureSidecars() {
       view.assets = assetManifestState();
       renderHangar();
     });
+  }
+  if (!view.catalogueRequested) {
+    view.catalogueRequested = true;
+    loadCatalogue().then(() => renderHangar());
   }
   if (!view.indexRequested) {
     view.indexRequested = true;
@@ -697,6 +823,7 @@ export function renderHangar() {
   renderAirlineHall(airlineView);
   renderAirportHall();
   renderCatalogue(aircraftView, airlineView);
+  renderMarkWall(airlineView);
   ensureSidecars();
 }
 
@@ -717,6 +844,28 @@ export function mountHangar() {
     airportSearch.oninput = () => {
       view.airportQuery = airportSearch.value;
       renderAirportHall();
+    };
+  }
+  const wallSearch = byId('mark-wall-search');
+  if (wallSearch) {
+    wallSearch.oninput = () => {
+      view.wall.query = wallSearch.value;
+      view.wall.page = 1;
+      renderMarkWall();
+    };
+  }
+  const wallPrev = byId('mark-wall-prev');
+  if (wallPrev) {
+    wallPrev.onclick = () => {
+      view.wall.page = Math.max(1, view.wall.page - 1);
+      renderMarkWall();
+    };
+  }
+  const wallNext = byId('mark-wall-next');
+  if (wallNext) {
+    wallNext.onclick = () => {
+      view.wall.page += 1;
+      renderMarkWall();
     };
   }
   const halls = { 'aircraft-filters': 'aircraft', 'airlines-filters': 'airline', 'airports-filters': 'airport' };

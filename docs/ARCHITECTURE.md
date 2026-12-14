@@ -67,7 +67,7 @@ the database, its `-wal` and `-shm` files.
 | `src/atlas.mjs` | Projection, layers, status mapping, antimeridian-safe paths, camera zoom/pan/restore, clustering; 5k-leg budget |
 | `src/import.mjs` | Adapter registry (`aerion-v2`, `aerion-v1`, `openflights`, `generic-profile`), alias resolution, dry-run planning, apply, report |
 | `src/taxonomy*.mjs` | Compatibility surface over `src/domain/registry.mjs`: curated core, lookups, four-state resolver |
-| `src/domain/*` | Pure domain layer: flight semantics, geodesy, collection states and denominators, registry and asset contracts; no DOM, no I/O |
+| `src/domain/*` | Pure domain layer: flight semantics, geodesy, collection states and denominators, registry, asset and catalogue contracts; no DOM, no I/O |
 | `src/discovery.mjs` | Compatibility surface over `src/domain/collection.mjs`: completion, family rollup, gaps, firsts, passport, rarity with `taxonomyVersion` |
 | `src/annual.mjs` | Deterministic annual review; confirmed-only totals, explicit pending counts, firsts against prior years, month and distance arithmetic |
 | `src/share-card.mjs` | Self-contained 1200×630 SVG for a year or one confirmed flight; token-only colours, outlined wordmark, opt-in airport detail |
@@ -76,15 +76,16 @@ the database, its `-wal` and `-shm` files.
 | `src/mission.mjs` | Offline deterministic mission execution, interval mode, lock, atomic replace |
 | `src/workspace.mjs` | Research UI, candidates, evidence, review |
 | `src/shell/*` | Six-world routes and aliases, navigation state, command palette, and page mounting: the document carries the active world only, with an id registry for the detached pages ([ADR-0008](adr/0008-lazy-view-mounting.md)) |
-| `src/hangar.mjs` | The Hangar: the library, the collection and the artwork coverage as three separate plates, the persisted denominator switch with its scope and bias disclosure, the three halls and the catalogue ([ADR-0009](adr/0009-library-collection-artwork.md)) |
+| `src/hangar.mjs` | The Hangar: the library, the collection and the artwork coverage as three separate plates, the persisted denominator switch with its scope and bias disclosure, the three halls, the catalogue and the paged mark wall of the library tier ([ADR-0009](adr/0009-library-collection-artwork.md)) |
 | `server/service.py` | SQLite workspace, revision CAS, job transitions, leases, fencing, checkpoints, snapshots, backup/restore, coverage and entity APIs, request-scoped session and role enforcement |
 | `server/tenancy.py` | Control database, opaque session and invite tokens (SHA-256 digest at rest), role matrix, member and workspace lifecycle, invite/session revocation, ownership transfer, bounded audit, export-then-delete |
 | `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |
 | `src/offline.mjs`, `src/sw.js`, `src/manifest.webmanifest` | Installable shell, versioned asset cache, server-only API policy, single-user read-only mirror, workspace flag without secrets |
 | `server/local_model.py` | Optional loopback OpenAI-compatible Mission DSL drafting; disabled by default |
-| `scripts/` | Build, local server, data update, token/brand generation, a11y/visual/perf/browser gates |
+| `scripts/` | Build, local server, data update, token/brand generation, asset-pack generation, a11y/visual/perf/browser gates |
 | `data/` | Versioned open data and provenance manifests |
 | `data/curation/`, `data/registry/` | Curated facts, names, pointers and merges; the generated evidence-bounded entity packs and their pinned index ([ADR-0007](adr/0007-evidence-bounded-registry.md)) |
+| `assets/`, `data/catalogue/` | The generated entity art pack — marks, manufacturer profiles, the provenance manifest and its checksums — and the airline catalogue, which is a library tier and never a denominator ([ADR-0009](adr/0009-library-collection-artwork.md)) |
 
 ### Durable contracts
 

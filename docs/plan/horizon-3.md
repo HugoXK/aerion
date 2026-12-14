@@ -68,8 +68,8 @@ and trademark policy above.
 
 | PR | Branch | Scope | State |
 | --- | --- | --- | --- |
-| PR-51 | `feat/horizon-foundation` | Tokens 3.0 (Midnight Aviation, scenario surfaces, type roles), six-world navigation with route aliases, phone tab bar, account menu, command palette with the bilingual airport index, shell modules, surface and motion contracts | In progress |
-| PR-52 | `feat/collection-domain` | Entity registry (licensed data only), asset registry, `collection-state` module, versioned denominators, corrected collection statistics | In progress |
+| PR-51 | `feat/horizon-foundation` | Tokens 3.0 (Midnight Aviation, scenario surfaces, type roles), six-world navigation with route aliases, phone tab bar, account menu, command palette with the bilingual airport index, shell modules, surface and motion contracts | Merged (#48) |
+| PR-52 | `feat/collection-domain` | Entity registry (licensed data only), asset registry, `collection-state` module, versioned denominators, corrected collection statistics | In review (#49) |
 | PR-53 | `feat/hangar` | Aircraft, airline and airport halls; collection states; exhibit detail; fleet compare; family tree; local asset-pack loader | Planned |
 | PR-54 | `feat/explore` | Aviation-native research entry, Aviation Brief, wishlist, collection-driven discovery, Research Inspector | Planned |
 | PR-55 | `feat/journey-atlas` | Journey home with route hero and next departure, Flight Replay, Atlas workspace modes, timeline and drawers | Planned |

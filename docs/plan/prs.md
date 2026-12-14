@@ -209,7 +209,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-49 | `feat/offline-shell` | Installable PWA, cached shell, read-only offline archive, explicit reconnect state | Merged (#46) |
 | PR-50 | `feat/access-review` | Invite and session revocation, explicit ownership transfer, access-review panel | Merged (#47) |
 | PR-51 | `feat/horizon-foundation` | Tokens 3.0, six-world navigation with route aliases, phone tab bar, account menu, command palette with the bilingual airport index, shell modules | Merged (#48) |
-| PR-52 | `feat/collection-domain` | Entity registry, asset registry, `collection-state`, versioned denominators | In review (#49) |
+| PR-52 | `feat/collection-domain` | Entity registry, asset registry, `collection-state`, versioned denominators | Merged (#49) |
 | PR-53 | `feat/hangar` | Aircraft, airline and airport halls, exhibit detail, fleet compare, local asset pack | Planned |
 | PR-54 | `feat/explore` | Aviation-native research entry, Aviation Brief, wishlist, Research Inspector | Planned |
 | PR-55 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |

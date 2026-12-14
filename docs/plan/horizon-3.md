@@ -96,14 +96,48 @@ and trademark policy above.
 | PR-55 | `feat/entity-art` | Generated passenger art pack (593 airline marks, 12 aircraft profiles) with provenance, checksums, tone and framing; the library-tier mark wall and detail page; plates that follow the ink ([ADR-0009](../adr/0009-library-collection-artwork.md)) | Merged (#52) |
 | PR-56 | `feat/hangar-museum` | Design foundation 3.0 (sheet-and-register grammar, serif titles, night chart, state legend) and the Hangar as a museum: entrance sheet with the three figures, room index, six rooms (aircraft, airlines, airports, families, mark wall, catalogue), exhibits with plates and state stamps, aviation-native components in the gallery | Merged (#53) |
 | PR-57 | `feat/explore-agent` | Aviation-goal Explore, research phases, Aviation Brief, wishlist, gap-to-agent entry from the Hangar | Merged (#54) |
-| PR-58 | `feat/journey-atlas` | Journey home with route hero and next departure, Flight Replay, Atlas workspace modes, timeline and drawers | Planned |
+| PR-58 | `feat/atlas-3` | The heavy redesign: no demo mode, one Sky light field, a daylight chart, a real motion layer, the Journey readout as a plate, the logbook as boarding passes, the Hangar stage and shelf with a designed missing-art plate, and a build that ships without comments | In progress |
 | PR-59 | `feat/logbook` | Timeline, boarding pass and table views, trips, progressive quick entry | Planned |
 | PR-60 | `feat/passport` | Aviation Passport, milestones, annual story chapters, Circle by aviation identity | Planned |
 | PR-61 | `feat/utility-release` | Settings centre, PWA and offline compatibility, performance and accessibility pass | Planned |
 | PR-62 | `feat/hangar-compare` | Fleet compare and dimension plates, once a dimension source and the observation service are available; until then a comparison would be an empty table | Planned |
+| PR-63 | `feat/passenger-library` | The passenger library: a deterministic passenger rule over the CC0 Wikidata pack, an explicit exclusion reason for every type and operator that is not a civil airliner or a passenger airline, and the library expanded beyond the curated core | Planned |
+| PR-64 | `feat/github-identity` | Sign in with GitHub: OAuth authorize and callback, a GitHub identity bound to a workspace member, and the hardening a hosted multi-tenant deployment needs (public origin, TLS, state and PKCE, an allowlist for the two GitHub endpoints) | Planned |
+| PR-65 | `feat/personalisation` | Per-traveller preferences that survive a reload and a device: home world, units, default views, an accent inside the token system, collection naming | Planned |
+| PR-66 | `feat/atlas-globe` | The Atlas as a WebGL globe with great-circle arcs, and an AR placement spike measured on the devices that actually expose WebXR | Planned |
+| PR-67 | `feat/agent-workbench` | The agent as a workbench inside the product rather than a panel beside it: a run the traveller can inspect, correct and keep | Planned |
 
 Explore moves ahead of Journey and Logbook because the agent surface is the
 stated goal; it depends only on the collection domain, not on the new home.
+
+## Product direction, 2026-12-14
+
+The product direction changed after PR-57, so PR-63 to PR-67 are pulled ahead
+of PR-59 to PR-62. The numbers are kept: a merged PR keeps its reference.
+
+What exists today, measured:
+
+- **Tenancy.** `server/tenancy.py` already has workspaces, members, the
+  `owner > editor > viewer` role matrix, one-time invites, HttpOnly sessions
+  and one SQLite file per workspace. Identity is a name and an email claimed
+  on loopback: there is no password, no GitHub and no hosted deployment, and
+  the service listens on loopback only. PR-64 adds GitHub sign-in and the
+  hardening a public origin needs; it does not invent a new tenancy model.
+- **Library.** The curated core knows 34 aircraft types and 27 airlines; the
+  registry pack knows 47 types and 136 airlines; the CC0 Wikidata pack knows
+  176 aircraft entities, 1,595 airlines and 4,437 airports. The pack contains
+  cargo operators, aircraft families and military types with no canonical
+  designator, so it cannot be a denominator until a deterministic passenger
+  rule exists and every exclusion carries a reason. That rule is PR-63.
+- **Artwork.** Twelve raster profiles, 271 to 474 px wide, with an unverified
+  upstream licence. The stage shows a raster at its own pixels and says how
+  many it has; a type without artwork gets a designed plate, never a
+  silhouette. Entity artwork is never generated.
+- **3D and AR.** A WebGL globe is a real feature inside the bundle budget. AR
+  needs WebXR, which a desktop browser does not expose, and the artwork is 2D
+  side profiles: an AR session can place the globe or a specimen card on a
+  table, not an aircraft. PR-66 measures what the devices actually support
+  before promising anything.
 
 ## Gates for every PR
 
@@ -112,6 +146,10 @@ stated goal; it depends only on the collection domain, not on the new home.
 `test:browser`, `test:workspace`, `test:tenancy`, `test:sync`, `test:circle`,
 `test:billing`, `test:pwa`, `test:a11y`, `test:visual`, `test:perf`,
 `secrets:check`.
+
+The bundle budget is 200 KB gzip for every `.html`, `.mjs` and `.css` file the
+build ships. The build strips comments from the shipped copy, which is worth
+about 23 KB gzip; the budget is not raised to make room for a feature.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

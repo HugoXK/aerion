@@ -259,7 +259,9 @@ function journeyRecord(r){
  const time=el('time',r.date,'journey-date');time.dateTime=r.date;
  const body=el('div',undefined,'journey-body');
  const meta=el('small',undefined,'journey-meta');const rest=[r.flightNumber,r.marketingCarrier&&r.operatingCarrier&&r.marketingCarrier!==r.operatingCarrier?r.marketingCarrier+' / 承运 '+r.operatingCarrier:r.marketingCarrier,equipmentChanged(r)?'计划 '+r.aircraftPlanned+' → 实际 '+r.aircraftActual:r.aircraftActual].filter(Boolean).join(' · ');meta.textContent=rest||'航班与机型未记录';
- body.append(el('strong',r.from+' → '+r.to),statusBadge(r.status),meta);
+ const route=el('strong',undefined,'journey-route');
+ route.append(el('b',r.from),el('span','→','journey-arrow'),el('b',r.to));
+ body.append(route,statusBadge(r.status),meta);
  const details=el('details',undefined,'journey-details');
  const summary=el('summary','详情');
  summary.setAttribute('aria-label','查看 '+r.date+' '+r.from+' 至 '+r.to+' 的详情');

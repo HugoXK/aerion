@@ -180,6 +180,25 @@ export const RENDERERS = {
     node.append(copy, tools);
     return node;
   },
+  'boarding-pass': () => {
+    const node = el('div', undefined, 'record journey-record');
+    const time = el('time', '2025-01-01', 'journey-date');
+    time.dateTime = '2025-01-01';
+    const body = el('div', undefined, 'journey-body');
+    const route = el('strong', undefined, 'journey-route');
+    route.append(el('b', 'PVG'), el('span', '→', 'journey-arrow'), el('b', 'SFO'));
+    body.append(route, status('flown', '已飞'), el('small', 'MU589 · MU · B789', 'journey-meta'));
+    const actions = el('div', undefined, 'journey-actions');
+    actions.append(button('编辑'), button('分享卡'), button('删除'));
+    const details = el('details', undefined, 'journey-details');
+    const list = el('dl', undefined, 'journey-fields');
+    for (const [term, value] of [['航班', 'MU589'], ['机型', 'B789'], ['来源', '手动记录']]) list.append(el('dt', term), el('dd', value));
+    details.append(el('summary', '详情'), list);
+    node.append(time, body, actions, details);
+    const passes = el('ol', undefined, 'journey-list');
+    passes.append(node);
+    return passes;
+  },
   'mission-card': () => {
     const node = el('div', undefined, 'mission');
     const copy = el('div');

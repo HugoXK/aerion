@@ -4,10 +4,10 @@
    AERION / CHART TABLE
    A logbook with a horizon. A page is a field of paper sheets on a warm
    ground: a sheet is a card with a hairline, a radius and one soft shadow,
-   and it carries one subject. The chart is night in both themes, so a route
-   is read the same way on any surface. Tokens come from design/tokens.json,
-   so every colour is generated. State is always encoded by a word plus a
-   border pattern.
+   and it carries one subject. The chart follows the theme — a paper chart by
+   day, a night chart on request — and every overlay on it reads the map
+   family. Tokens come from design/tokens.json, so every colour is generated.
+   State is always encoded by a word plus a border pattern.
    ========================================================================== */
 
 *,
@@ -1452,17 +1452,6 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 }
 .toolbar .search input { margin: 0; }
 .toolbar .right { margin-left: auto; display: flex; gap: 18px; }
-.ledger-head {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr) auto;
-  gap: 14px;
-  padding: 12px 10px 9px;
-  border-bottom: 1px solid var(--color-line-strong);
-  font: 400 10px/1 var(--font-mono);
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  color: var(--color-muted);
-}
 .export-tools { margin-top: 16px; }
 
 .journey { display: block; }
@@ -1477,44 +1466,105 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   font: 400 20px/1 var(--font-serif);
 }
 .journey-year-meta { font: 400 var(--text-2xs-size)/1 var(--font-mono); letter-spacing: .06em; color: var(--color-muted); }
-.journey-list { margin: 0; padding: 0; list-style: none; }
-.journey-record {
+.journey-list {
   display: grid;
-  grid-template-columns: 100px minmax(0, 1fr) auto;
-  gap: 0 14px;
-  align-items: baseline;
-  padding: 12px 10px;
-  border-bottom: 1px solid var(--color-line);
+  gap: 10px;
+  margin: 0;
+  padding: 12px 0 0;
+  list-style: none;
+  container: passes / inline-size;
 }
-.journey-record:hover { background: var(--surface-bg); }
+
+/* A record is a boarding pass: a date stub, the route with its flight path and
+   a tear-off stub that carries the actions. The stub is 196px wide; the
+   perforation is cut out of the pass at its edge, so the two half-round
+   notches are real holes and the line between them is the only dashed rule on
+   the page. */
+.journey-record {
+  position: relative;
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 196px;
+  gap: 0 16px;
+  align-items: center;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-bg);
+  -webkit-mask-image:
+    radial-gradient(circle 7px at calc(100% - 196px) 0, transparent 6.5px, black 7px),
+    radial-gradient(circle 7px at calc(100% - 196px) 100%, transparent 6.5px, black 7px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 7px at calc(100% - 196px) 0, transparent 6.5px, black 7px),
+    radial-gradient(circle 7px at calc(100% - 196px) 100%, transparent 6.5px, black 7px);
+  mask-composite: intersect;
+  transition: border-color var(--motion-fast) var(--ease-standard);
+}
+.journey-record::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 196px;
+  border-left: 1px dashed var(--color-line-strong);
+  pointer-events: none;
+}
+.journey-record:hover { border-color: var(--color-line-strong); }
+.record.journey-record:first-child { padding-top: 0; border-top: 1px solid var(--color-line); }
 .journey-record::before { content: none; }
 .journey-date {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 10px 0 10px 16px;
   font: 400 var(--text-xs-size)/1.4 var(--font-mono);
   letter-spacing: .02em;
   color: var(--color-muted);
   white-space: nowrap;
 }
-.journey-body { min-width: 0; }
-.journey-body strong {
-  display: inline-block;
-  font: 500 var(--text-md-size)/1.2 var(--font-mono);
-  letter-spacing: .04em;
+.journey-body { min-width: 0; padding: 10px 0; }
+.journey-record .journey-route {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 var(--text-xl-size)/1.2 var(--font-mono);
+  letter-spacing: .06em;
 }
-.journey-body .status { margin-left: 9px; vertical-align: 1px; }
+.journey-record .journey-route b { font-weight: 500; }
+.journey-arrow {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  width: 72px;
+  min-width: 34px;
+  color: var(--color-muted);
+  font-size: var(--text-xs-size);
+  letter-spacing: 0;
+}
+.journey-arrow::before {
+  content: "";
+  flex: 1;
+  border-top: 1px dotted var(--color-line-strong);
+}
+.journey-body .status { margin-left: 10px; vertical-align: 2px; }
 .journey-meta {
   display: block;
   margin-top: 3px;
-  font: 400 var(--text-2xs-size)/1.4 var(--font-body);
+  font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
+  letter-spacing: .02em;
   color: var(--color-muted);
 }
 .journey-actions {
   display: flex;
-  gap: 10px;
-  opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-standard);
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: flex-end;
+  gap: 2px 10px;
+  align-self: stretch;
+  padding: 8px 16px 8px 0;
 }
-.journey-record:hover .journey-actions,
-.journey-record:focus-within .journey-actions { opacity: 1; }
 .journey-actions button {
   min-height: 24px;
   padding: 0 6px;
@@ -1525,8 +1575,16 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   font: 400 var(--text-2xs-size)/1 var(--font-mono);
 }
 .journey-actions button:hover { background: none; color: var(--color-accent); }
-.journey-details { grid-column: 2 / -1; margin-top: 5px; }
+.journey-details {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 196px;
+  padding-bottom: 8px;
+}
 .journey-details summary {
+  grid-column: 2;
+  justify-self: end;
+  margin-right: 16px;
   font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
   letter-spacing: .05em;
   color: var(--color-muted);
@@ -1534,18 +1592,43 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 .journey-details summary::before { content: "＋ "; color: var(--color-accent); }
 .journey-details[open] summary::before { content: "− "; }
 .journey-fields {
+  position: relative;
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
   gap: 4px 14px;
-  margin: 10px 0 4px;
+  margin: 4px 16px 2px;
   padding: 12px 14px;
   border-left: 2px solid var(--color-line-strong);
-  background: var(--surface-bg);
+  background: var(--surface-panel);
   font: 400 var(--text-2xs-size)/1.45 var(--font-mono);
 }
 .journey-fields dt { color: var(--color-muted); }
 .journey-fields dd { margin: 0; }
-.journey-record:has(.journey-details[open]) { background: var(--surface-bg); }
+
+/* A pass narrower than its three zones stacks: the date and route on top, the
+   actions under a dashed tear line, and no perforation to cut. The rule keys
+   on the list's width, so the same pass is correct inside a narrow sheet, a
+   phone and a gallery cell. */
+@container passes (max-width: 520px) {
+  .journey-record {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .journey-record::after { display: none; }
+  .journey-date { padding: 10px 14px 0; }
+  .journey-body { padding: 6px 14px 8px; }
+  .journey-actions {
+    justify-content: flex-start;
+    padding: 8px 14px;
+    border-top: 1px dashed var(--color-line-strong);
+  }
+  .journey-details { grid-template-columns: minmax(0, 1fr); padding: 0 14px 10px; }
+  .journey-details summary { grid-column: 1; justify-self: start; margin-right: 0; }
+  .journey-fields { margin: 4px 0 2px; }
+}
 .journey-empty {
   padding: 34px 10px;
   border-bottom: 1px solid var(--color-line);
@@ -3070,11 +3153,6 @@ html[data-offline=readonly] .save { opacity: .55; }
   .record-plus { display: none; }
   .record-button { padding: 0 12px; }
   .search-trigger kbd { display: none; }
-  .journey-record { grid-template-columns: 76px minmax(0, 1fr); }
-  .journey-actions { grid-column: 2; margin-top: 6px; opacity: 1; }
-  .journey-details { grid-column: 2; }
-  .ledger-head { grid-template-columns: 76px minmax(0, 1fr); }
-  .ledger-head span:last-child { display: none; }
   .sheet-head { align-items: flex-start; }
   .sheet-meta { text-align: left; white-space: normal; }
   .atlas-stage {

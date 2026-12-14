@@ -51,7 +51,8 @@ page shares the same moves:
    card with `radius.lg`, `elevation.1` and a hairline, and it carries one
    subject — a hall, a register, a form, a table. Maps and annual plates are
    full plates that break the grid on purpose. Numbers sit in readout bands;
-   records sit in ledger rows inside their sheet. The Journey readout is one
+   records sit in their sheet as boarding passes — a date stub, the route with
+   its flight path and a tear-off stub of actions, cut at the perforation. The Journey readout is one
    instrument strip under the cover: the lead figure is the largest number on
    the page, the supporting figures share one baseline, and a unit is a mono
    parameter beside the numeral rather than part of its label.
@@ -231,7 +232,7 @@ column.
 | Page | page-header, sheet, panel, hero-card, stat-bar, cover, empty-state, pagination |
 | Controls | button-primary, button-secondary, text-input, select, textarea, checkbox, filters, filter-chip, room-index, denominator-switch |
 | States | status-* (five), state-* (five), state-legend, badge, eyebrow, metric |
-| Records | record-row, table, evidence-item, observed-block, coverage-cell, coverage-meter, registry-detail |
+| Records | record-row, boarding-pass, table, evidence-item, observed-block, coverage-cell, coverage-meter, registry-detail |
 | Hangar | hangar-plate, hangar-strip, room-header, exhibit, family-card, mark-wall, folded-list, collection-tile, entity-card |
 | Agent | mission-card, progress, agent-panel, agent-error, import-panel, onboarding-step |
 | Chart | map-legend |

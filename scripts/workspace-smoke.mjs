@@ -34,11 +34,11 @@ try{
  await page.locator('#workspace-context[data-state=ready]').waitFor();
  assert.match(await page.locator('#context-updated').innerText(),/状态更新/);
  const themeToggle=page.locator('#theme-toggle');
+ assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light','the product opens on the paper theme');
  await page.click('#account-menu > summary');
  await themeToggle.click();
- await themeToggle.click();
  const themeAfter=await page.evaluate(()=>document.documentElement.dataset.theme);
- assert.equal(themeAfter,'dark');
+ assert.equal(themeAfter,'dark','one click asks for the night flight');
  await page.reload();
  await page.getByRole('heading',{name:'从第一段真实航程开始。'}).waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),themeAfter);

@@ -15,6 +15,9 @@ try{
  // A route change runs inside a view transition, so the new world is mounted a frame later: wait for it instead of racing it.
  const mounted=name=>page.waitForFunction(n=>document.querySelector('main [data-page]')?.dataset.page===n,name);
  await page.goto(url);await page.locator('#metrics .metric').first().waitFor();await page.locator('#workspace-context[data-state=static]').waitFor();assert.equal(await page.locator('#context-mode').innerText(),'静态档案');assert.match(await page.locator('#context-observation').innerText(),/无服务端观测数据/);assert.equal(await page.locator('#context-refresh').isDisabled(),false);assert.equal(await page.locator('#status').innerText(),'', 'the default route is not a missing page');
+ // A route change that arrives while the first transition is still fading must land on the newest route, not the one the fade captured.
+ await page.goto(url+'#/atlas');await page.goto(url+'#/ledger');await mounted('ledger');
+ await page.goto(url);await mounted('overview');
  // Lazy mounting: the document carries the active world only, and a deep link never paints another page.
  await mounted('overview');assert.equal(await page.locator('main [data-page]').count(),1);assert.equal(await page.locator('main [data-page]').getAttribute('data-page'),'overview');
  // Command palette: ⌘K/Ctrl+K opens it, the lazily fetched CC0 name index resolves a code, a shared IATA code stays reference-only, an unknown code is stated and Escape closes it.

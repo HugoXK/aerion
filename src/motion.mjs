@@ -17,22 +17,44 @@ export const reducedMotion = () => Boolean(reduceQuery?.matches);
 // has it. `data-view-transition` on the root says a transition is in flight, so
 // a caller — and the design gates — can wait for the settled frame instead of
 // measuring a mid-transition one.
+//
+// A route change can arrive while a transition is still in flight, and the two
+// cases must not be confused. Before the pending update callback has run, the
+// newest state replaces the one the transition captured — otherwise the older
+// route would be applied last and the page would disagree with the address bar.
+// Once the callback has run the fade is only playing, so the newest state is
+// applied at once and the fade is simply dropped.
 let active = null;
 export function withViewTransition(update) {
   if (reducedMotion() || typeof document.startViewTransition !== 'function') { update(); return; }
-  // A second change while the first is still fading would skip the first
-  // transition and raise an error. The newest state is the one the traveller
-  // asked for, so it is applied at once and the fade is simply dropped.
-  if (active) { update(); return; }
+  if (active) {
+    if (!active.ran) active.pending = update;
+    else update();
+    return;
+  }
+  const slot = { pending: update, ran: false };
   let transition;
-  try { transition = document.startViewTransition(() => { update(); }); }
-  catch { update(); return; }
-  active = transition;
+  try {
+    transition = document.startViewTransition(() => {
+      slot.ran = true;
+      slot.pending();
+    });
+  } catch {
+    update();
+    return;
+  }
+  active = slot;
   root.dataset.viewTransition = 'active';
   const settle = () => {
-    if (active !== transition) return;
+    if (active !== slot) return;
     active = null;
     delete root.dataset.viewTransition;
+    // A transition that was skipped before its callback ran must still leave
+    // the newest state on the page.
+    if (!slot.ran) {
+      slot.ran = true;
+      slot.pending();
+    }
   };
   // `ready` rejects when a transition is skipped or the callback throws: that
   // is the expected end of a dropped fade, not an error to report.

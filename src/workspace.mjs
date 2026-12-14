@@ -1,6 +1,9 @@
 import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switchWorkspace} from './workspace-api.mjs';
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
-import {types,carriers,collection,airlineCollection,TAXONOMY_VERSION} from './discovery.mjs';
+import {collection,airlineCollection} from './discovery.mjs';
+import {activeAircraftRegistry,activeAirlineRegistry} from './domain/registry.mjs';
+import {assetFor} from './domain/assets.mjs';
+import {STATE_LABELS,airportStates,exhibitPlate,hangarEntity,mountHangar,renderHangar,restoreRegistrySource} from './hangar.mjs';
 import {isConfirmed,matchesEntity,experiencedEntity,equipmentChanged} from './core.mjs';
 import {formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 import {FLIGHT_STATUS_LABELS,PAGE_LABELS,resolveRoute} from './shell/worlds.mjs';
@@ -25,8 +28,8 @@ function matchCode(raw,map,label,{strict=false,max=0}={}){
  return upper;
 }
 const airportIndex=()=>new Map([...(window.aerionAirports?.values()||[])].map(a=>[a[0],a[1]]));
-const typeIndex=()=>new Map(Object.entries(types).map(([code,v])=>[code,v[0]+' '+v[1]+' '+v[2]]));
-const carrierIndex=()=>new Map(Object.entries(carriers));
+const typeIndex=()=>new Map(activeAircraftRegistry().entities.map(t=>[t.code,t.manufacturer+' '+t.family+' '+t.name]));
+const carrierIndex=()=>new Map(activeAirlineRegistry().entities.filter(a=>a.included!==false).map(a=>[a.code,a.name]));
 const flightStatus=FLIGHT_STATUS_LABELS;
 const ELEGIBILITY_REASONS={
  'reported as all-cargo service':'全货运服务',
@@ -52,7 +55,7 @@ function route(){
  if(page==='research'){lastJob='';loadResearch()}
  if(page==='coverage')loadCoverage();
  if(page==='profile')preview();
- if(page==='collections')catalogue();
+ if(page==='collections')renderHangar();
  if(page==='circle')loadCirclePanel();
  if(page==='billing')loadBillingPanel();
  if(page==='settings'){loadWorkspacePanel();loadSyncPanel()}
@@ -410,43 +413,6 @@ function overview(){
  const row=node('div',undefined,'record');const meta=node('small');meta.append(f.date+' · ',flightBadge(f.status),' · '+(f.aircraftActual||'机型待补充'));row.append(link(f.from+' → '+f.to,'#/detail/airport/'+f.to),meta);return row
  }));if(!s.flights.length)rec.append(node('p','你的真实档案还没有飞行记录。','muted'));
 }
-function collectionStates(kind){
- const memory=state().flights;
- if(kind==='aircraft')return collection(memory).states;
- if(kind==='airline')return airlineCollection(memory).states;
- return null;
-}
-const experienceLabels={flown:'已体验',pending:'待确认',missing:'尚未体验',excluded:'不在分母',unknown:'不在分母'};
-function experienceFor(kind,code,states){
- const memory=state().flights;
- const experienced=memory.filter(f=>isConfirmed(f)&&experiencedEntity(f,kind,code)).length;
- const pending=memory.filter(f=>!isConfirmed(f)&&matchesEntity(f,kind,code)).length;
- // A confirmed leg can name an airline the traveller never flew: the marketing
- // brand of a codeshare that someone else operated. That is shown, not counted.
- const bookedOnly=kind==='airline'?memory.filter(f=>isConfirmed(f)&&matchesEntity(f,'airline',code)&&!experiencedEntity(f,'airline',code)).length:0;
- const stateRow=states?.find(s=>s.code===code);
- if(stateRow&&stateRow.state==='excluded')return {text:'不计入完成度 · '+stateRow.reason,badge:'excluded'};
- const parts=[];
- if(experienced)parts.push(experienced+' 次飞行经历');
- if(bookedOnly)parts.push(bookedOnly+' 段仅作为营销方');
- if(pending)parts.push(pending+' 段待确认');
- if(!parts.length)return {text:'尚未体验',badge:stateRow?stateRow.state:'missing'};
- if(experienced&&!stateRow)parts.push('不在当前分类分母');
- return {text:parts.join(' · '),badge:experienced?'flown':pending?'pending':'missing'};
-}
-function catalogue(){
- const q=$('catalogue-search').value.toLowerCase(),kind=$('catalogue-kind').value;
- let rows=kind==='airport'?[...(window.aerionAirports?.values()||[])].map(a=>[a[0],a[1],a[4]]):kind==='aircraft'?Object.entries(types).map(([k,v])=>[k,v[2],v[0]+' / '+v[1]]):Object.entries(carriers).map(([k,v])=>[k,v,'航司']);
- rows=rows.filter(r=>r.join(' ').toLowerCase().includes(q));
- const memory=state().flights,variantView=collection(memory),airlineView=airlineCollection(memory),states=collectionStates(kind);
- $('catalogue-summary').textContent='分类版本 '+TAXONOMY_VERSION+' · 机型 '+variantView.completion.flown+' / '+variantView.completion.denominator+'（'+variantView.completion.percent+'%）· 航司 '+airlineView.completion.flown+' / '+airlineView.completion.denominator+'（'+airlineView.completion.percent+'%）';
- const root=$('catalogue-results');root.replaceChildren(...rows.slice(0,60).map(([code,title,sub])=>{
- const article=node('article',undefined,'entity-card');const experience=experienceFor(kind,code,states);
- article.append(node('p',sub,'eyebrow'),link(code+' · '+title,'#/detail/'+kind+'/'+encodeURIComponent(code)),node('p',experience.text,'muted'));
- if(experience.badge&&experience.badge!=='missing')article.append(node('span',experienceLabels[experience.badge]||'不在分母',experience.badge==='flown'?'badge':'status status-'+(experience.badge==='pending'?'unknown':experience.badge)));
- return article}));
- $('catalogue-count').textContent=rows.length+' 项 · 展示前 60 项，请搜索缩小范围';
-}
 async function loadDetailObserved(kind,code,root,epoch){
  root.append(node('h3','观测档案 · BTS T-100'),node('p','正在读取已报告的观测数据…','muted'));
  try{
@@ -623,37 +589,56 @@ async function loadAirportIntelligence(code,root,epoch){
 }
 const compactNumber=value=>value==null?'—':new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1}).format(value);
 let detailEpoch=0;
+const KIND_LABELS={airport:'AIRPORT',aircraft:'AIRCRAFT',airline:'AIRLINE'};
 function detail(kind,code){
  const epoch=++detailEpoch;
- const airport=window.aerionAirports?.get(code),type=types[code],carrier=carriers[code];
- const root=$('entity-detail');root.replaceChildren(link('← 返回图鉴','#/collections'));
- if(!['airport','aircraft','airline'].includes(kind)||!(kind==='airport'?airport:kind==='aircraft'?type:carrier)){root.append(node('h2','未找到该条目'));return}
- const name=kind==='airport'?airport[1]:kind==='aircraft'?type[2]:carrier;
- root.append(node('p',kind.toUpperCase(),'eyebrow'),node('h2',code+' · '+name));
- if(kind==='airport'){root.append(node('p',airport[4]+' · '+airport[2].toFixed(3)+', '+airport[3].toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据 ↗','https://ourairports.com/data/'));
- const intel=node('section',undefined,'observed-block');
- root.append(intel);
- loadAirportIntelligence(code,intel,epoch);
+ const entity=hangarEntity(kind,code);
+ const root=$('entity-detail');root.replaceChildren(link('← 返回机库','#/hangar'));
+ if(!entity){root.append(node('h2','未找到该条目'));return}
+ root.append(node('p',KIND_LABELS[kind]||kind,'eyebrow'),node('h2',entity.code+' · '+entity.name));
+
+ // Artwork is its own concept: a missing mark never hides an entity and never
+ // blocks a collection.
+ const asset=assetFor(kind,entity.code);
+ const artwork=node('section',undefined,'artwork');
+ artwork.append(exhibitPlate(kind,entity),node('p',asset.state==='ready'?'素材来源：'+asset.attribution+' · '+asset.licence:'素材待补：'+asset.reason+'。缺失素材不会隐藏条目，也不影响收藏。','muted'));
+ root.append(artwork);
+
+ const flights=state().flights;
+ const stateRow=kind==='aircraft'?collection(flights).states.find(row=>row.code===entity.code)
+  :kind==='airline'?airlineCollection(flights).states.find(row=>row.code===entity.code)
+  :airportStates(flights,window.aerionAirports).find(row=>row.code===entity.code);
+ const stateText=stateRow
+  ?'收藏状态：'+(STATE_LABELS[stateRow.state]||stateRow.state)+(stateRow.reason?' · '+stateRow.reason:'')+(stateRow.legs?' · 已飞 '+stateRow.legs+' 次':'')+(stateRow.pendingLegs?' · '+stateRow.pendingLegs+' 段待确认':'')
+  :'收藏状态：未知';
+ root.append(node('p',stateText+' · 分类版本 '+(entity.registry?.version||'—'),'muted'));
+
+ if(kind==='airport'){
+  root.append(node('p',(entity.country||'—')+' · '+entity.lat.toFixed(3)+', '+entity.lon.toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据 ↗','https://ourairports.com/data/'));
+  const intel=node('section',undefined,'observed-block');
+  root.append(intel);
+  loadAirportIntelligence(entity.code,intel,epoch);
  }
  if(kind==='aircraft'){
- const stateRow=collection(state().flights).states.find(s=>s.code===code);
- root.append(node('p',type[0]+' / '+type[1]),node('h3','同家族型号'));
- if(stateRow)root.append(node('p','分类状态：'+(stateRow.state==='flown'?'已体验':stateRow.state==='missing'?'未体验':'未知')+(stateRow.reason?' · '+stateRow.reason:'')+' · 分类版本 '+TAXONOMY_VERSION,'muted'));
- const family=node('div',undefined,'tools');
- for(const [k,v] of Object.entries(types))if(v[0]===type[0]&&v[1]===type[1])family.append(link(v[2],'#/detail/aircraft/'+k));
- root.append(family,node('p','型号分类为人工维护目录；座位数、航程和实际执飞请核验运营方资料。','muted'));
- const intel=node('section',undefined,'observed-block');
- root.append(intel);
- loadAircraftIntelligence(code,intel,epoch);
+  root.append(node('p',entity.manufacturer+' / '+entity.family+(entity.maxSeats?' · 最大取证座位 '+entity.maxSeats:''),'muted'),node('h3','同家族型号'));
+  const family=node('div',undefined,'tools');
+  for(const other of entity.registry.entities)if(other.manufacturer===entity.manufacturer&&other.family===entity.family)family.append(link(other.name,'#/detail/aircraft/'+other.code));
+  root.append(family,node('p','型号分类为人工维护目录；座位数、航程和实际执飞请核验运营方资料。','muted'));
+  const intel=node('section',undefined,'observed-block');
+  root.append(intel);
+  loadAircraftIntelligence(entity.code,intel,epoch);
  }
  if(kind==='airline'){
- const stateRow=airlineCollection(state().flights).states.find(s=>s.code===code);
- if(stateRow)root.append(node('p','分类状态：'+(stateRow.state==='flown'?'已记录':stateRow.state==='missing'?'尚未记录':'未知')+(stateRow.reason?' · '+stateRow.reason:'')+' · 分类版本 '+TAXONOMY_VERSION,'muted'));
- const intel=node('section',undefined,'observed-block');
- root.append(intel);
- loadAirlineIntelligence(code,intel,epoch);
+  root.append(node('p',[entity.country,entity.icao?'ICAO '+entity.icao:''].filter(Boolean).join(' · '),'muted'));
+  const intel=node('section',undefined,'observed-block');
+  root.append(intel);
+  loadAirlineIntelligence(entity.code,intel,epoch);
  }
- const history=state().flights.filter(f=>matchesEntity(f,kind,code)).sort((a,b)=>b.date.localeCompare(a.date));
+ if(entity.evidence){
+  const e=entity.evidence;
+  root.append(node('h3','观测证据'),node('p','数据集 '+e.datasetId+' '+e.datasetVersion+' · 执行班次 '+numberText(e.departures)+' · 座位 '+numberText(e.seats)+' · 平均每班 '+e.averageSeats+' 座 · '+e.months+' 个月（'+e.firstMonth+' 至 '+e.lastMonth+'）。观测是过去月份的执行记录，不是当前班表。','muted'));
+ }
+ const history=flights.filter(f=>matchesEntity(f,kind,entity.code)).sort((a,b)=>b.date.localeCompare(a.date));
  root.append(node('h3','我的经历 · '+history.length));
  for(const f of history){
   const line=node('p');line.append(f.date+' · '+f.from+' → '+f.to+' ',flightBadge(f.status));
@@ -668,13 +653,13 @@ function detail(kind,code){
  if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
  const observed=node('section',undefined,'observed-block');
  root.append(observed);
- loadDetailObserved(kind,code,observed,epoch);
+ loadDetailObserved(kind,entity.code,observed,epoch);
  const begin=link('带着这个兴趣开始探索 →','#/research');
  begin.onclick=()=>{
   const form=$('research-form');if(!form)return;
-  if(kind==='airport')form.elements.origins.value=code;
-  if(kind==='aircraft'&&form.elements.targetVariant){form.elements.targetVariant.value=code;if(form.elements.title)form.elements.title.value='研究 '+code+' 的可体验航段'}
-  if(kind==='airline'&&form.elements.targetAirline){form.elements.targetAirline.value=code;if(form.elements.title)form.elements.title.value='研究 '+code+' 的可体验航段'}
+  if(kind==='airport')form.elements.origins.value=entity.code;
+  if(kind==='aircraft'&&form.elements.targetVariant){form.elements.targetVariant.value=entity.code;if(form.elements.title)form.elements.title.value='研究 '+entity.code+' 的可体验航段'}
+  if(kind==='airline'&&form.elements.targetAirline){form.elements.targetAirline.value=entity.code;if(form.elements.title)form.elements.title.value='研究 '+entity.code+' 的可体验航段'}
  };
  root.append(begin);
 }
@@ -1836,7 +1821,7 @@ function init(){
 
  loadContext();
  initDraftAssist();
- $('catalogue-search').oninput=catalogue;$('catalogue-kind').onchange=catalogue;
+ mountHangar();
  $('context-refresh').onclick=loadContext;
  $('temporal-apply').onclick=loadTemporal;
  $('temporal-month').onchange=loadTemporal;
@@ -1890,9 +1875,12 @@ function init(){
  wireWorkspacePanel();wireSyncPanel();wireCirclePanel();wireBillingPanel();
  mountAccountMenu();createPalette();
  route();
+ // A stored denominator choice is applied after the first paint, so the shell
+ // is never blocked by a pack download.
+ restoreRegistrySource().then(()=>{window.aerionRender?.();route()});
  setInterval(()=>{if(resolveRoute(location.hash).page==='research'&&document.visibilityState==='visible')loadResearch()},2500);
 }
 loadContext();
 window.addEventListener('hashchange',route);
 window.addEventListener('aerion-ready',init,{once:true});
-window.addEventListener('aerion-change',()=>{const page=resolveRoute(location.hash).page;if(page==='overview')overview();if(page==='collections')catalogue();if(page==='profile')preview();if(page==='circle')loadCirclePanel();if(page==='billing')loadBillingPanel()});
+window.addEventListener('aerion-change',()=>{const page=resolveRoute(location.hash).page;if(page==='overview')overview();if(page==='collections')renderHangar();if(page==='profile')preview();if(page==='circle')loadCirclePanel();if(page==='billing')loadBillingPanel()});

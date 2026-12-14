@@ -281,19 +281,60 @@
 <section class="page collections-page" data-page="collections" hidden>
 <section class="sheet-block" id="collections">
 <div class="section-head">
-<div><p class="kicker">04 / Collection</p><h2>航司 &amp; 机型图鉴</h2></div>
-<span class="badge">本地分类包</span>
+<div><p class="kicker">04 / Hangar</p><h2>机库</h2></div>
+<span class="badge" id="hangar-registry-badge">精选核心</span>
 </div>
 <p id="collection-summary" class="muted"></p>
+<div class="hangar-strip" id="hangar-strip"></div>
 <p class="block-foot"><span>图鉴缺口是探索的起点</span><a href="#/explore">在探索中寻找缺口 →</a></p>
-<div class="two ledger-cols">
-<div><h3>航司收藏</h3><div id="airlines" class="cards"></div></div>
-<div><h3>机型收藏</h3><div id="aircraft"></div></div>
-</div>
 </section>
+
+<section class="sheet-block" id="hangar-denominator">
+<div class="section-head">
+<div><p class="kicker">Denominator</p><h2>分母来源</h2></div>
+<span class="badge">范围与偏差</span>
+</div>
+<fieldset class="denominator">
+<legend>完成度分母</legend>
+<label><input type="radio" name="registry-source" value="core" checked><span>精选核心</span><small>随应用发布的手工目录，离线可用</small></label>
+<label><input type="radio" name="registry-source" value="pack"><span>证据包</span><small>固定观测窗口内被观测到的实体，范围与偏差见下</small></label>
+</fieldset>
+<p id="hangar-registry-status" class="muted" role="status" aria-live="polite"></p>
+<div id="hangar-registry-detail" class="registry-detail"></div>
+</section>
+
+<section class="hall" aria-labelledby="aircraft-hall-title">
+<header class="hall-head">
+<h3 id="aircraft-hall-title">机型机库</h3>
+<p class="hall-meta" id="aircraft-hall-meta"></p>
+<div class="hall-filters" id="aircraft-filters" role="group" aria-label="按收藏状态筛选机型"></div>
+</header>
+<div class="hall-body" id="aircraft"></div>
+</section>
+
+<section class="hall" aria-labelledby="airlines-hall-title">
+<header class="hall-head">
+<h3 id="airlines-hall-title">航司机库</h3>
+<p class="hall-meta" id="airlines-hall-meta"></p>
+<div class="hall-filters" id="airlines-filters" role="group" aria-label="按收藏状态筛选航司"></div>
+<label class="hall-control">统计维度<select id="hangar-dimension"><option value="operating">实际承运</option><option value="marketing">营销品牌</option></select></label>
+</header>
+<div class="hall-body" id="airlines"></div>
+</section>
+
+<section class="hall" aria-labelledby="airports-hall-title">
+<header class="hall-head">
+<h3 id="airports-hall-title">机场机库</h3>
+<p class="hall-meta" id="airports-hall-meta"></p>
+<div class="hall-filters" id="airports-filters" role="group" aria-label="按收藏状态筛选机场"></div>
+<label class="hall-control">查找机场<input id="airport-hall-search" type="search" placeholder="PVG / 浦东 / Shanghai"></label>
+</header>
+<div class="hall-body" id="airports"></div>
+</section>
+
 <section class="sheet-block">
 <div class="section-head">
-<div><p class="kicker">Catalogue</p><h2>探索你的航空世界</h2></div>
+<div><p class="kicker">Catalogue</p><h2>全库检索</h2></div>
 <span class="badge">分类版本单一来源</span>
 </div>
 <div class="filters">

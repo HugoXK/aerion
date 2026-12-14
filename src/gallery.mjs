@@ -274,7 +274,61 @@ export const RENDERERS = {
     node.append(button('上一页'), el('span', '1 / 3 页 · 42 条'), button('下一页'));
     return node;
   },
-  footer: () => el('footer', 'AERION / 私人航空档案 · 无实时航班监控')
+  footer: () => el('footer', 'AERION / 私人航空档案 · 无实时航班监控'),
+  'hangar-plate': () => {
+    const node = el('div', undefined, 'hangar-plate');
+    node.append(el('p', '实体库', 'eyebrow'), el('p', '机型 47 · 航司 135 · 机场 9054', 'plate-value'), el('p', '证据包 · 版本 2026.12.1', 'muted'));
+    return node;
+  },
+  'denominator-switch': () => {
+    const node = el('fieldset', undefined, 'denominator');
+    node.append(el('legend', '完成度分母'));
+    for (const [value, label, note, checked] of [['core', '精选核心', '随应用发布的手工目录，离线可用', true], ['pack', '证据包', '固定观测窗口内被观测到的实体，范围与偏差见下', false]]) {
+      const row = el('label');
+      const input = el('input');
+      input.type = 'radio';
+      input.name = 'gallery-registry-source';
+      input.value = value;
+      input.checked = checked;
+      row.append(input, el('span', label), el('small', note));
+      node.append(row);
+    }
+    return node;
+  },
+  'filter-chip': () => {
+    const node = el('div', undefined, 'hall-filters');
+    for (const [value, label, pressed] of [['all', '全部', true], ['flown', '已飞', false], ['missing', '未飞', false]]) {
+      const chip = el('button', label, 'chip');
+      chip.type = 'button';
+      chip.dataset.filter = value;
+      chip.setAttribute('aria-pressed', String(pressed));
+      node.append(chip);
+    }
+    return node;
+  },
+  exhibit: () => {
+    const node = el('article', undefined, 'exhibit');
+    node.dataset.state = 'flown';
+    const plate = el('div', undefined, 'exhibit-plate');
+    plate.dataset.asset = 'pending';
+    const mark = el('span', 'A359', 'plate-mark');
+    mark.setAttribute('aria-hidden', 'true');
+    plate.append(mark, el('span', '素材待补', 'plate-note'));
+    const code = el('p', undefined, 'exhibit-code');
+    code.append(link('A359', '#/detail/aircraft/A359'));
+    node.append(plate, code, el('p', 'A350-900', 'exhibit-name'), el('p', 'Airbus · A350 · 宽体 · 2 发', 'exhibit-meta'), el('p', '已飞 3 次 · 首次 2025-01-01', 'exhibit-state'), el('span', '已飞', 'state state-flown'));
+    return node;
+  },
+  'state-flown': () => el('span', '已飞', 'state state-flown'),
+  'state-pending': () => el('span', '待确认', 'state state-pending'),
+  'state-missing': () => el('span', '未飞', 'state state-missing'),
+  'state-excluded': () => el('span', '不在分母', 'state state-excluded'),
+  'state-unknown': () => el('span', '未归类', 'state state-unknown'),
+  'folded-list': () => {
+    const node = el('details', undefined, 'hall-more');
+    node.append(el('summary', '未飞 131 家航司'), el('p', '展开后显示当前分母中尚未记录的条目。', 'muted'));
+    return node;
+  }
 };
 
 export const COMPONENT_IDS = Object.freeze(Object.keys(RENDERERS));

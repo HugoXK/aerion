@@ -71,12 +71,14 @@ and trademark policy above.
 | PR-51 | `feat/horizon-foundation` | Tokens 3.0 (Midnight Aviation, scenario surfaces, type roles), six-world navigation with route aliases, phone tab bar, account menu, command palette with the bilingual airport index, shell modules, surface and motion contracts | Merged (#48) |
 | PR-52 | `feat/collection-domain` | Entity registry (licensed data only), asset registry, `collection-state` module, versioned denominators, corrected collection statistics | Merged (#49) |
 | PR-53 | `feat/lazy-shell` | One world mounted at a time, lazy panel data, no-JavaScript fallback, DOM headroom for the new worlds ([ADR-0008](../adr/0008-lazy-view-mounting.md)) | Merged (#50) |
-| PR-54 | `feat/hangar` | Aircraft, airline and airport halls; collection states; exhibit detail; fleet compare; family tree; local asset-pack loader | Planned |
-| PR-55 | `feat/explore` | Aviation-native research entry, Aviation Brief, wishlist, collection-driven discovery, Research Inspector | Planned |
-| PR-56 | `feat/journey-atlas` | Journey home with route hero and next departure, Flight Replay, Atlas workspace modes, timeline and drawers | Planned |
-| PR-57 | `feat/logbook` | Timeline, boarding pass and table views, trips, progressive quick entry | Planned |
-| PR-58 | `feat/passport` | Aviation Passport, milestones, annual story chapters, Circle by aviation identity | Planned |
-| PR-59 | `feat/utility-release` | Settings centre, PWA and offline compatibility, performance and accessibility pass | Planned |
+| PR-54 | `feat/hangar` | Evidence-pack activation, denominator switch with scope and bias disclosure, three halls with collection states, exhibit detail through the active registry, Hangar components in the gallery ([ADR-0009](../adr/0009-library-collection-artwork.md)) | Ready |
+| PR-55 | `feat/entity-art` | Airline vector pack and manufacturer aircraft profiles, provenance manifest, attribution and credits, artwork gate with real assets | Planned |
+| PR-56 | `feat/hangar-museum` | Hangar redesign: aircraft tiles with the profile as the hero, airline logo wall, unlock states, exhibit page, fleet compare, family tree | Planned |
+| PR-57 | `feat/explore-agent` | Aviation-goal Explore, research phases, Aviation Brief, wishlist, gap-to-agent entry from the Hangar | Planned |
+| PR-58 | `feat/journey-atlas` | Journey home with route hero and next departure, Flight Replay, Atlas workspace modes, timeline and drawers | Planned |
+| PR-59 | `feat/logbook` | Timeline, boarding pass and table views, trips, progressive quick entry | Planned |
+| PR-60 | `feat/passport` | Aviation Passport, milestones, annual story chapters, Circle by aviation identity | Planned |
+| PR-61 | `feat/utility-release` | Settings centre, PWA and offline compatibility, performance and accessibility pass | Planned |
 
 Explore moves ahead of Journey and Logbook because the agent surface is the
 stated goal; it depends only on the collection domain, not on the new home.

@@ -1,4 +1,4 @@
-import {arc,blank,flight,key,mergeFlights,parseTable,toCSV,stats,ledgerStats,mission,runMission,restore,addEvidence,applyUserEdit,auditEntry,isConfirmed,experiencedCarrier,carriersOf,equipmentChanged,distance} from './core.mjs';
+import {arc,blank,flight,key,mergeFlights,parseTable,toCSV,stats,ledgerStats,mission,runMission,restore,addEvidence,applyUserEdit,auditEntry,isConfirmed,carriersOf,equipmentChanged,distance} from './core.mjs';
 import {formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 import {pathForSegments,buildAtlas,LAYERS,PRESETS,zoomCamera,panCamera,normalizeCamera,cameraViewBox,project} from './atlas.mjs';
 import {buildSnapshot,publishSnapshot,revokeSnapshot} from './profile.mjs';
@@ -7,7 +7,8 @@ import {detectAdapter,resolveMapping,previewImport,applyImport,importReport,IMPO
 import {api,ServerStore,bootstrap} from './workspace-api.mjs';
 import {showSessionGate} from './session-gate.mjs';
 import {StateStore} from './storage.mjs';
-import {carriers,types,aircraftFamilies,gaps,passport,collection,airlineCollection,rarity,TAXONOMY_VERSION} from './discovery.mjs';
+import {gaps,passport,rarity,TAXONOMY_VERSION} from './discovery.mjs';
+import {activeAircraftRegistry,activeAirlineRegistry} from './domain/registry.mjs';
 import {annualReview,years as annualYears} from './annual.mjs';
 import {annualCard,flightCard} from './share-card.mjs';
 import {readServerFlag,writeServerFlag,readMirror,writeMirror,registerServiceWorker} from './offline.mjs';
@@ -315,9 +316,6 @@ function renderJourney(records){
 function render(){const pendingRows=state.flights.filter(f=>f.status==='unknown').length;$('data-health').textContent=demoMode?'当前为示例模式':(window.aerionService?'工作区数据库 · ':'此浏览器 · ')+state.flights.length+' 条飞行 · '+state.missions.length+' 个任务'+(pendingRows?' · '+pendingRows+' 条待确认':'')+' · '+(localStorage.getItem(storage+'.previous')?'已保留上一份备份':'尚无历史备份');options($('year'),[...new Set(state.flights.map(f=>f.date.slice(0,4)))].sort().reverse());options($('carrier'),[...new Set(state.flights.flatMap(carriersOf))].sort());options($('type'),[...new Set(state.flights.map(f=>f.aircraftActual).filter(Boolean))].sort());const f=filtered(),s=stats(f,airports);$('metrics').replaceChildren(...Object.entries(s).map(([k,v])=>{const d=el('div',undefined,'metric');d.append(el('span',({flights:'飞行次数',airports:'到访机场',airlines:'航司',aircraft:'机型',km:'估算距离 / KM'})[k]),el('strong',v.toLocaleString()));return d}));drawAtlas(f);drawCoverMap(f);
  const q=$('search').value.toLowerCase();const records=f.filter(x=>Object.values(x).join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));renderYearRail(records);renderJourney(ledgerYearFilter?records.filter(x=>(x.date||'').startsWith(ledgerYearFilter)):records);
 
- const airlineCards=$('airlines');const airlineCounts=new Map(),assumedCounts=new Map();for(const x of f.filter(isConfirmed)){const {code,assumed}=experiencedCarrier(x);if(!code)continue;airlineCounts.set(code,(airlineCounts.get(code)||0)+1);if(assumed)assumedCounts.set(code,(assumedCounts.get(code)||0)+1)}airlineCards.replaceChildren(...[...airlineCounts].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([code,n])=>{const d=el('div',undefined,'collection'),assumed=assumedCounts.get(code)||0;d.append(el('b',code),el('small',(carriers[code]||'未归类')+' · '+n+' 次'+(assumed?' · 其中 '+assumed+' 次推定':'')));return d}));if(!airlineCards.children.length)airlineCards.append(el('p','尚未收藏','muted'));else if(assumedCounts.size)airlineCards.append(el('p','“推定”表示该航段没有记录实际承运人，暂按营销航司计入。','muted'));
- $('aircraft').replaceChildren(...aircraftFamilies(f).map(([family,rows])=>{const group=el('section');group.append(el('h3',family));const cards=el('div',undefined,'cards');for(const x of rows){const d=el('div',undefined,'collection');d.append(el('b',x.code),el('small',x.model+' · '+x.n+' 次'));cards.append(d)}group.append(cards);return group}));const variantView=collection(state.flights);if(variantView.unknown.length){const group=el('section');group.append(el('h3','未归类机型'));const cards=el('div',undefined,'cards');for(const item of variantView.unknown){const d=el('div',undefined,'collection');d.append(el('b',item.code),el('small',[item.legs?item.legs+' 次已飞':'',item.pendingLegs?item.pendingLegs+' 段待确认':'',item.reason].filter(Boolean).join(' · '),'muted'));cards.append(d)}group.append(cards);$('aircraft').append(group)}if(variantView.excluded.length){const group=el('section');group.append(el('h3','不计入完成度'));for(const x of variantView.excluded){const d=el('p',x.code+' · '+x.name+' — '+x.reason,'muted');group.append(d)}$('aircraft').append(group)}if(!$('aircraft').children.length)$('aircraft').append(el('p','尚未收藏','muted'));
- const airlineView=airlineCollection(state.flights);const pendingText=[variantView.pending.length?variantView.pending.length+' 个型号':'',airlineView.pending.length?airlineView.pending.length+' 家航司':''].filter(Boolean).join('、');$('collection-summary').textContent='分类版本 '+TAXONOMY_VERSION+' · 机型 '+variantView.completion.flown+' / '+variantView.completion.denominator+'（'+variantView.completion.percent+'%）· 航司 '+airlineView.completion.flown+' / '+airlineView.completion.denominator+'（'+airlineView.completion.percent+'%）· 分母只含在役客运型号与在营定期客运航司'+(pendingText?' · 另有 '+pendingText+' 只有待确认航段，确认后才解锁':'');
  $('passport').replaceChildren(...passport(state.flights,airports).map(p=>{const d=el('div',undefined,'collection');d.append(el('b',p.year),el('small',p.flights+' 段 · '+p.km.toLocaleString()+' km'),el('small',p.countries+' 个地区 · '+p.aircraft));return d}));if(!$('passport').children.length)$('passport').append(el('p','尚无年度数据','muted'));$('passport-version').textContent='分类版本 '+TAXONOMY_VERSION+' · 仅统计已飞航段';
  const rarityView=rarity(state.flights);if(rarityView.state==='insufficient_sample'){$('rarity-note').textContent=rarityView.reason;$('rarity').replaceChildren()}else{$('rarity-note').textContent='在你的 '+rarityView.denominator+' 段已飞记录中统计；这不是全球稀有度结论。';$('rarity').replaceChildren(...rarityView.items.slice(0,8).map(x=>{const d=el('div',undefined,'collection');d.append(el('b',x.code),el('small',x.count+' 次 · 占 '+x.share+'%'));return d}))}
  $('mission-list').replaceChildren(...state.missions.map(m=>{const d=el('div',undefined,'mission'),info=el('div');info.append(el('strong',m.title),el('p',(m.progress??0)+' / '+m.target+' · '+(m.status==='completed'?'已达成':'进行中'),'muted'));const bar=el('progress');bar.max=m.target;bar.value=Math.min(m.progress||0,m.target);info.append(bar);const details=el('details');details.append(el('summary','运行记录 ('+m.runs.length+')'),...m.runs.slice().reverse().map(r=>el('p',r.at+' · '+r.progress+' · '+r.status,'muted')));info.append(details);const ev=el('details');ev.append(el('summary','研究证据 ('+(m.evidence||[]).length+')'));for(const x of m.evidence||[]){const item=el('p',x.claim+' · '+(x.status==='user-verified'?'用户已核验':'待核验')+' ' ,'muted');const a=el('a','原始来源 ↗');a.href=x.url;a.target='_blank';a.rel='noopener noreferrer';item.append(a);ev.append(item)}const ef=el('form');ef.className='evidence-form';const cl=el('label','研究摘要');const ci=el('input');ci.name='claim';ci.required=true;ci.maxLength=500;cl.append(ci);const ul=el('label','公开来源 HTTPS URL');const ui=el('input');ui.type='url';ui.name='url';ui.required=true;ul.append(ui);const vf=el('label','证据状态');const vs=el('select');vs.name='status';vs.append(new Option('待核验','pending'),new Option('我已核验原文','user-verified'));vf.append(vs);const save=el('button','追加证据');save.type='submit';ef.append(cl,ul,vf,save);ef.onsubmit=async e=>{e.preventDefault();try{const next=addEvidence(m,Object.fromEntries(new FormData(ef)));if(await persist({...state,missions:state.missions.map(x=>x.id===m.id?next:x)}))status('证据已记录；核验标记为用户声明，不代表 Agent 自动认证')}catch(err){status(err.message)}};ev.append(ef);info.append(ev);d.append(info,btn('删除',async()=>{if(confirm('删除任务及其运行记录？'))await persist({...state,missions:state.missions.filter(x=>x.id!==m.id)})}));return d}))
@@ -480,18 +478,25 @@ function resolveEntity(raw,slot,strict=true,max=0){
  if(!strict)return upper;
  throw Error('未找到'+label+'“'+value+'”，请填写代码或更完整的名称。');
 }
+const registryVersion=()=>activeAircraftRegistry().version+'|'+activeAirlineRegistry().version;
+let slotsVersion='',filledVersion='';
 function entitySlots(){
  if(!airports)return null;
+ // The lists follow the active registry: switching the denominator must not leave a stale catalogue in a form.
+ const version=registryVersion();
+ if(slotsVersion!==version){airlineIndex=null;aircraftIndex=null;slotsVersion=version}
  if(!airportIndex){const map=new Map([...airports].map(([code,a])=>[code,a[1]]));airportIndex={map,index:buildLabelIndex(map),label:'机场'}}
- if(!airlineIndex){const map=new Map(Object.entries(carriers));airlineIndex={map,index:buildLabelIndex(map),label:'航司'}}
- if(!aircraftIndex){const map=new Map(Object.entries(types).map(([code,v])=>[code,v[2]+' · '+v[0]+' '+v[1]]));aircraftIndex={map,index:buildLabelIndex(map),label:'机型'}}
+ if(!airlineIndex){const map=new Map(activeAirlineRegistry().entities.filter(a=>a.included!==false).map(a=>[a.code,a.name]));airlineIndex={map,index:buildLabelIndex(map),label:'航司'}}
+ if(!aircraftIndex){const map=new Map(activeAircraftRegistry().entities.map(t=>[t.code,t.name+' · '+t.manufacturer+' '+t.family]));aircraftIndex={map,index:buildLabelIndex(map),label:'机型'}}
  return {airport:airportIndex,airline:airlineIndex,aircraft:aircraftIndex};
 }
 function fillEntities(){
  const fill=(list,map)=>{if(list.childElementCount)return;for(const [code,text] of map){const option=el('option');option.value=code;option.label=text;list.append(option)}};
+ const version=registryVersion();
+ if(filledVersion!==version){$('airline-list').replaceChildren();$('aircraft-type-list').replaceChildren();filledVersion=version}
  fill($('airport-list'),new Map([...airports].map(([code,row])=>[code,row[1]])));
- fill($('airline-list'),new Map(Object.entries(carriers)));
- fill($('aircraft-type-list'),new Map(Object.entries(types).map(([code,v])=>[code,v[2]+' · '+v[0]+' '+v[1]])));
+ fill($('airline-list'),new Map(activeAirlineRegistry().entities.filter(a=>a.included!==false).map(a=>[a.code,a.name])));
+ fill($('aircraft-type-list'),new Map(activeAircraftRegistry().entities.map(t=>[t.code,t.name+' · '+t.manufacturer+' '+t.family])));
 }
 function syncStatusFromDate(){
  if(statusManual)return;
@@ -587,7 +592,7 @@ if(server){
   if(!navigator.onLine)offlineBanner('离线 · 档案保存在本机浏览器，仍可编辑。',false);
  }
 }
-window.aerionState=()=>state;window.aerionAirports=airports;if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
+window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=render;if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
 const fillLists=()=>{try{fillEntities()}catch{}};for(const input of queryAll('input[list]')){input.addEventListener('focus',fillLists);input.addEventListener('input',fillLists)}wire();wireConnectivity();render();window.dispatchEvent(new Event('aerion-ready'))
 }catch(e){if(offlineMode==='static'){$('recovery').hidden=false;
 $('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');

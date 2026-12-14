@@ -211,12 +211,14 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-51 | `feat/horizon-foundation` | Tokens 3.0, six-world navigation with route aliases, phone tab bar, account menu, command palette with the bilingual airport index, shell modules | Merged (#48) |
 | PR-52 | `feat/collection-domain` | Entity registry, asset registry, `collection-state`, versioned denominators | Merged (#49) |
 | PR-53 | `feat/lazy-shell` | One world mounted at a time, lazy panel data, no-JavaScript fallback, DOM headroom | Merged (#50) |
-| PR-54 | `feat/hangar` | Aircraft, airline and airport halls, exhibit detail, fleet compare, local asset pack | Planned |
-| PR-55 | `feat/explore` | Aviation-native research entry, Aviation Brief, wishlist, Research Inspector | Planned |
-| PR-56 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |
-| PR-57 | `feat/logbook` | Timeline, boarding pass and table views, trips, quick entry | Planned |
-| PR-58 | `feat/passport` | Aviation Passport, milestones, annual story, Circle by aviation identity | Planned |
-| PR-59 | `feat/utility-release` | Settings centre, PWA compatibility, performance and accessibility pass | Planned |
+| PR-54 | `feat/hangar` | Evidence-pack activation, denominator switch with scope and bias disclosure, three halls with collection states, exhibit detail through the active registry, Hangar components in the gallery | Ready |
+| PR-55 | `feat/entity-art` | Airline vector pack and manufacturer aircraft profiles, provenance manifest, attribution and credits, artwork gate with real assets | Planned |
+| PR-56 | `feat/hangar-museum` | Hangar redesign: aircraft tiles with the profile as the hero, airline logo wall, unlock states, exhibit page, fleet compare, family tree | Planned |
+| PR-57 | `feat/explore-agent` | Aviation-goal Explore, research phases, Aviation Brief, wishlist, gap-to-agent entry from the Hangar | Planned |
+| PR-58 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |
+| PR-59 | `feat/logbook` | Timeline, boarding pass and table views, trips, quick entry | Planned |
+| PR-60 | `feat/passport` | Aviation Passport, milestones, annual story, Circle by aviation identity | Planned |
+| PR-61 | `feat/utility-release` | Settings centre, PWA compatibility, performance and accessibility pass | Planned |
 
 The programme plan, decisions, asset policy and gates are in
 [`docs/plan/horizon-3.md`](horizon-3.md).
@@ -472,6 +474,32 @@ traceability.
   `conflictFields` entry that the generated runtimes read; no stored field
   changes, so existing archives and databases are unaffected. The packs and
   curation files are additive data.
+
+### PR-54 · `feat/hangar`
+
+- **Base:** `main` · **ADR:** [0009](../adr/0009-library-collection-artwork.md)
+- **Changes:** `src/domain/registry.mjs` (window on a registry, pack state,
+  `useCoreRegistries()`, richer `registryStatus()`), `src/hangar.mjs` (the
+  Hangar: three-concept strip, denominator switch persisted in
+  `localStorage`, disclosure, three halls, catalogue, exhibit helpers),
+  `src/index.html` and `src/style.css` (Hangar markup and components),
+  `src/app.mjs` (collections writes moved out of the global render, form
+  datalists follow the active registry), `src/workspace.mjs` (detail resolves
+  through the active registry, route and boot wiring), `src/sw.js`,
+  `scripts/build.mjs`, `scripts/pwa-smoke.mjs`, `scripts/visual.mjs`,
+  `src/gallery.mjs`, `design/components.json`.
+- **Deliberately deferred:** fleet compare, family tree, dimension plates and
+  the artwork pack itself; they are PR-55 and PR-56.
+- **Evidence:** `npm run build`, `npm test` (273), `npm run test:a11y`
+  (13 pages × 5 viewports × 2 themes), `npm run test:visual` (130 snapshots,
+  additive baseline), `npm run test:perf` (171.1 KB gzip, 211 DOM, FCP 92 ms),
+  `npm run test:browser`, `npm run test:workspace`, plus real browser
+  screenshots of the Hangar at 1440 and 390 px with the core and the pack.
+- **Review focus:** a collection still unlocks only from a confirmed leg; the
+  denominator switch never hides the scope; a failed pack load keeps the core
+  and says so; a missing picture never hides an entity.
+- **Rollback:** revert the merge commit; the curated core and the old
+  collections page return.
 
 ### PR-53 · `feat/lazy-shell`
 

@@ -63,7 +63,25 @@ const SELECTORS = [
   '.language-state',
   '.language-type-sample',
   '.workspace-context',
-  '.context-status'
+  '.context-status',
+  '.hangar-plate',
+  '.hangar-plate .plate-value',
+  '.denominator label',
+  '.chip',
+  '.chip[aria-pressed=true]',
+  '.exhibit',
+  '.exhibit-plate',
+  '.plate-mark',
+  '.plate-note',
+  '.exhibit-name',
+  '.exhibit-meta',
+  '.exhibit-state',
+  '.state-flown',
+  '.state-pending',
+  '.state-missing',
+  '.state-excluded',
+  '.state-unknown',
+  '.hall-more > summary'
 ];
 const PROPERTIES = [
   'color', 'backgroundColor', 'backgroundImage', 'borderColor', 'borderStyle', 'borderWidth',

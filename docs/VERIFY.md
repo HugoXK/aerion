@@ -2,7 +2,7 @@
 
 ## Current release — 2026-12-13
 
-`v1.1.0-beta.1`, `main` after PR-53 (merged as #50).
+`v1.1.0-beta.1`, PR-54 (`feat/hangar`) on top of `main` after PR-53 (merged as #50).
 The following ran locally on macOS with Node 22.23.2, Python 3.9.13 and
 Chromium 1248 unless noted.
 
@@ -10,18 +10,18 @@ Chromium 1248 unless noted.
 | --- | --- |
 | `npm run tokens:check` | `src/tokens.css matches 2.0.0` |
 | `npm run brand:check` | 8 assets match the generator and tokens |
-| `npm test` | 196 / 196 pass |
+| `npm test` | 273 / 273 pass |
 | `npm run test:service` | 219 / 219 pass (includes device-sync, Circle, local-model-key, access-review and 23 billing tests) |
 | `npm run test:sync` | pass (base bundle, idempotent replay, field conflicts + restore, field-level merge, read-only token, tombstones, epoch refusal, cross-site refusal, browser panel and export) |
 | `npm run test:circle` | pass (passport v3, month aggregates, browser import, two-sided follow, opt-in share, twin, no-ledger-access, revoked passport/share rejection, moderation) |
 | `npm run test:billing` | pass (cloud plan, quota, provider refusal, unpriced invoice, reconciliation, key rotation, browser readout) |
 | `npm run test:pwa` | pass (manifest, icons, worker control, shell cache, no API cache, read-only offline mirror, refused offline write, reconnect) |
-| `npm run test:a11y` | 13 pages × 4 viewports × 2 themes pass |
-| `npm run test:visual` | 104 snapshots + mutation self-test pass |
+| `npm run test:a11y` | 13 pages × 5 viewports × 2 themes pass |
+| `npm run test:visual` | 130 snapshots + mutation self-test pass (the PR-54 baseline is additive: no existing value changed) |
 | `npm run test:browser` | pass, zero page errors, mobile layout |
 | `npm run test:workspace` | pass (runtime, evidence, coverage, auth, mobile) |
 | `npm run test:tenancy` | pass (claim gate, HttpOnly cookie, per-workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-then-delete, owner re-entry, cross-site refusal) |
-| `npm run test:perf` | 497.6 KB raw → 137.7 KB gzip, FCP 92 ms, atlas 5k 63 ms, 1,347 DOM, 40.1 MB heap |
+| `npm run test:perf` | 602.0 KB raw → 171.1 KB gzip, FCP 92 ms, atlas 5k 74 ms, 211 DOM, 33.5 MB heap |
 | `npm run secrets:check` | 264 tracked files, no credential patterns |
 | Data and release checks | `data:check`, `observations:check`, `entities:check`, `bench:check`, `agent:eval:check`, `plan:eval:check`, `test:bench`, `drill:restore`, `npm audit` pass |
 

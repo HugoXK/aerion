@@ -2551,3 +2551,193 @@ html[data-offline=readonly] .save { opacity: .55; }
   .route { stroke-width: 2; }
   .titleblock, .atlas-title, .plate { border-width: 2px; }
 }
+
+/* --------------------------------------------------------------------------
+   Hangar — the library, the collection and the artwork, kept apart
+   -------------------------------------------------------------------------- */
+
+.hangar-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0 26px;
+  margin: 18px 0 6px;
+}
+.hangar-plate {
+  min-width: 0;
+  padding: 14px 0 12px;
+  border-top: 2px solid var(--color-ink);
+}
+.hangar-plate .plate-value {
+  margin: 0 0 4px;
+  font: 400 21px/1.15 var(--font-serif);
+}
+.hangar-plate .muted { font-size: 11px; }
+
+.denominator {
+  display: grid;
+  gap: 0;
+  margin: 0 0 12px;
+  padding: 0;
+  border: 0;
+}
+.denominator legend {
+  padding: 0 0 8px;
+  font: 400 10px/1 var(--font-mono);
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+.denominator label {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: 4px 10px;
+  margin: 0;
+  padding: 10px 0;
+  border-top: 1px solid var(--color-line);
+}
+.denominator input { margin: 0; }
+.denominator span { font: 500 13px/1.2 var(--font-mono); letter-spacing: .04em; }
+.denominator small { color: var(--color-muted); font-size: 11px; }
+
+.registry-detail { max-width: 78ch; }
+.registry-detail h3 {
+  margin: 18px 0 6px;
+  font: 400 10px/1 var(--font-mono);
+  letter-spacing: .13em;
+  text-transform: uppercase;
+  color: var(--color-muted);
+}
+.registry-detail ul { margin: 0 0 8px; padding-left: 18px; }
+.registry-detail li { font-size: 12px; color: var(--color-muted); }
+
+.hall {
+  padding: 28px 34px 34px;
+  border-bottom: 1px solid var(--color-line);
+}
+.hall-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px 20px;
+  margin-bottom: 18px;
+  padding-bottom: 12px;
+  border-bottom: 2px solid var(--color-ink);
+}
+.hall-head h3 { margin: 0; font: 400 30px/1.08 var(--font-serif); }
+.hall-meta {
+  flex: 1 1 260px;
+  margin: 0;
+  color: var(--color-muted);
+  font: 400 10px/1.5 var(--font-mono);
+  letter-spacing: .04em;
+}
+.hall-filters { display: flex; flex-wrap: wrap; gap: 6px; }
+.hall-control {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  font-size: 11px;
+  color: var(--color-muted);
+}
+.hall-control select,
+.hall-control input { margin: 0; }
+
+.chip {
+  min-height: var(--size-target);
+  padding: 4px 10px;
+  border: 1px solid var(--color-line-strong);
+  background: none;
+  color: var(--color-muted);
+  font: 400 10px/1.2 var(--font-mono);
+  letter-spacing: .08em;
+}
+.chip[aria-pressed=true] {
+  border-color: var(--color-ink);
+  background: var(--color-soft);
+  color: var(--color-ink);
+}
+
+.hall-group { margin-bottom: 24px; }
+.hall-group-title { margin: 0 0 10px; font: 400 19px/1.15 var(--font-serif); }
+
+/* The untouched part of the denominator: folded until it is asked for. */
+.hall-more { margin: 0 0 24px; border-top: 1px solid var(--color-line); }
+.hall-more > summary {
+  min-height: var(--size-target);
+  padding: 12px 0;
+  color: var(--color-muted);
+  font: 400 11px/1.4 var(--font-mono);
+  letter-spacing: .08em;
+  cursor: pointer;
+}
+.hall-more[open] > summary {
+  margin-bottom: 10px;
+  border-bottom: 1px solid var(--color-line);
+  color: var(--color-ink);
+}
+
+.exhibit-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 0 24px;
+}
+.exhibit {
+  min-width: 0;
+  padding: 14px 0 12px;
+  border-top: 1px solid var(--color-line);
+}
+.exhibit[data-state=flown] { border-top: 2px solid var(--color-accent); }
+.exhibit[data-state=pending] { border-top-style: dashed; }
+.exhibit-plate {
+  display: flex;
+  align-items: flex-end;
+  height: 54px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--color-line);
+}
+.exhibit-plate img { max-width: 100%; max-height: 54px; object-fit: contain; }
+.plate-mark { font: 400 26px/1 var(--font-serif); letter-spacing: .04em; color: var(--color-muted); }
+.plate-note {
+  margin-left: auto;
+  font: 400 8.5px/1 var(--font-mono);
+  letter-spacing: .08em;
+  color: var(--color-muted);
+}
+.exhibit-code { margin: 0; }
+.exhibit-code a { font: 500 13px/1.2 var(--font-mono); letter-spacing: .06em; }
+.exhibit-name { margin: 2px 0 0; font: 400 15px/1.2 var(--font-serif); }
+.exhibit-meta,
+.exhibit-state {
+  margin: 4px 0 0;
+  font: 400 9.5px/1.5 var(--font-mono);
+  color: var(--color-muted);
+}
+.exhibit .state { margin-top: 8px; }
+
+/* Collection states: a word plus a border pattern, never colour alone. */
+.state {
+  display: inline-block;
+  padding: 2px 6px 1px;
+  border: 1px solid currentColor;
+  font: 400 8.5px/1.3 var(--font-mono);
+  letter-spacing: .08em;
+  white-space: nowrap;
+}
+.state-flown { color: var(--status-flown-fg); border-style: var(--status-flown-pattern); background: var(--status-flown-bg); }
+.state-pending { color: var(--status-unknown-fg); border-style: var(--status-unknown-pattern); background: var(--status-unknown-bg); }
+.state-missing { color: var(--color-muted); border-style: dashed; }
+.state-excluded { color: var(--color-muted); border-style: dotted; }
+.state-unknown { color: var(--color-ink); border-style: solid; background: var(--color-soft); }
+
+@media (max-width: 900px) {
+  .hangar-strip { grid-template-columns: 1fr; }
+  .hall { padding: 22px 16px 26px; }
+  .denominator label { grid-template-columns: auto minmax(0, 1fr); }
+  .denominator small { grid-column: 2; }
+}
+
+.artwork { margin: 14px 0 18px; }
+.artwork .exhibit-plate { height: 120px; }
+.artwork .plate-mark { font-size: 44px; }

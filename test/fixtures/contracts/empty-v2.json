@@ -7,9 +7,10 @@
     "missions": []
   },
   "normalized": {
-    "version": 2,
+    "version": 3,
     "flights": [],
     "missions": [],
+    "wishes": [],
     "audit": []
   }
 }

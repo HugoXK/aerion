@@ -1,5 +1,5 @@
 {
-  "version": 2,
+  "version": 3,
   "migrations": {
     "1": {
       "up": [
@@ -67,6 +67,24 @@
             "revision",
             "createdAt",
             "updatedAt"
+          ]
+        }
+      ]
+    },
+    "2": {
+      "up": [
+        {
+          "op": "archiveDefault",
+          "values": {
+            "wishes": []
+          }
+        }
+      ],
+      "down": [
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "wishes"
           ]
         }
       ]

@@ -1,14 +1,17 @@
-import { CSV_FIELDS, SCHEMA_VERSION, applyUserEdit, auditEntry, flightKey, identityConflict, normalizeArchive, normalizeEvidence, normalizeFlight, normalizeMission, reconcileFlights } from './schema.mjs';
+import { CSV_FIELDS, SCHEMA_VERSION, applyUserEdit, auditEntry, flightKey, identityConflict, normalizeArchive, normalizeEvidence, normalizeFlight, normalizeMission, normalizeWish, reconcileFlights } from './schema.mjs';
 import { isConfirmed, experiencedCarrier } from './domain/semantics.mjs';
 import { arc, distance, legDistance, legCountry } from './domain/geo.mjs';
 import { headline, stats as ledgerStats, tally } from './domain/collection.mjs';
 
 export const VERSION = SCHEMA_VERSION;
 export const fields = CSV_FIELDS;
-export const blank = () => ({ version: VERSION, flights: [], missions: [], audit: [] });
+export const blank = () => ({ version: VERSION, flights: [], missions: [], wishes: [], audit: [] });
 const text = (v, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export function flight(input, airports) {
   return normalizeFlight(input, airports, { generateId: true });
+}
+export function wish(input) {
+  return normalizeWish({ createdAt: new Date().toISOString(), ...input });
 }
 export const key = flightKey;
 export function mergeFlights(old, rows, airports, options = {}) {

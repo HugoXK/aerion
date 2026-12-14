@@ -556,6 +556,50 @@ export const RENDERERS = {
     status.append(el('span', '静态档案', 'context-mode'), el('span', '无服务端观测数据'), el('span', '研究、覆盖与时间判定需要本地工作区服务'));
     node.append(status, button('刷新状态'), link('数据覆盖 →', '#/gallery'));
     return node;
+  },
+  'wish-card': () => {
+    const node = el('article', undefined, 'wish-card');
+    node.dataset.state = 'open';
+    const line = el('p', undefined, 'wish-state');
+    line.append(el('span', '未达成', 'state state-missing'), ' 档案里还没有相关航段');
+    const tools = el('div', undefined, 'tools');
+    tools.append(button('交给 Agent 研究'), button('删除'));
+    node.append(el('p', '机型 · B78X', 'eyebrow'), el('h3', '787-10'), line, el('p', '想飞一次 787-10 的洲际直飞。', 'muted'), tools);
+    return node;
+  },
+  'gap-strip': () => {
+    const node = el('div', undefined, 'gap-strip');
+    node.append(el('p', '缺口 · 交给探索 Agent', 'eyebrow'));
+    const list = el('ul', undefined, 'gap-list');
+    for (const [kind, code, name, meta, state, label] of [['机型', 'B78X', '787-10', 'Boeing · 787', 'missing', '未飞'], ['航司', 'CX', 'Cathay Pacific', '中国香港', 'pending', '待确认']]) {
+      const item = el('li');
+      const head = el('p', undefined, 'gap-head');
+      head.append(el('span', kind + ' · ' + code, 'gap-code'), el('span', label, 'state state-' + state));
+      const tools = el('span', undefined, 'gap-tools');
+      tools.append(button('交给 Agent 研究'), button('加入心愿单'));
+      item.append(head, el('p', name, 'gap-name'), el('p', meta, 'gap-meta'), tools);
+      list.append(item);
+    }
+    node.append(list, el('p', '缺口只说明档案里没有记录。', 'muted'));
+    return node;
+  },
+  'agent-phases': () => {
+    const node = el('section', undefined, 'agent-phases');
+    node.append(el('h3', '研究阶段'));
+    const list = el('ol', undefined, 'phase-list');
+    for (const [label, state, text, detail] of [
+      ['计划', 'done', '已执行', 'mission.plan · 计划已编译'],
+      ['覆盖', 'done', '已执行', 'coverage.read · 4 项能力'],
+      ['观测取证', 'planned', '已计划', '计划里有这一步，这次运行没有留下结果'],
+      ['排序与核验', 'skipped', '未计划', '这次计划没有这一步'],
+    ]) {
+      const item = el('li');
+      item.dataset.state = state;
+      item.append(el('span', label, 'phase-name'), el('span', text, 'status phase-state'), el('span', detail, 'muted'));
+      list.append(item);
+    }
+    node.append(list);
+    return node;
   }
 };
 

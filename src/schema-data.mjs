@@ -1,10 +1,11 @@
 // Generated from schema/archive.json by scripts/build-schema.mjs. Do not edit by hand.
 // Run `npm run schema:build` after changing the schema.
 export default {
-  "version": 2,
+  "version": 3,
   "limits": {
     "flights": 50000,
-    "missions": 2000
+    "missions": 2000,
+    "wishes": 500
   },
   "csv": [
     "date",
@@ -311,6 +312,42 @@ export default {
       }
     }
   },
+  "wish": {
+    "required": [
+      "id",
+      "kind",
+      "code",
+      "createdAt"
+    ],
+    "fields": {
+      "id": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "kind": {
+        "type": "enum",
+        "values": [
+          "aircraft",
+          "airline",
+          "airport",
+          "cabin"
+        ]
+      },
+      "code": {
+        "type": "code",
+        "min": 1,
+        "max": 12
+      },
+      "note": {
+        "type": "text",
+        "max": 500
+      },
+      "createdAt": {
+        "type": "datetime"
+      }
+    }
+  },
   "agentResult": {
     "required": [
       "version",
@@ -440,7 +477,9 @@ export default {
           "ledger.import",
           "mission.add",
           "mission.update",
-          "mission.delete"
+          "mission.delete",
+          "wish.add",
+          "wish.delete"
         ]
       },
       "ref": {
@@ -466,6 +505,11 @@ export default {
       },
       "missions": {
         "type": "array"
+      },
+      "wishes": {
+        "type": "array",
+        "item": "wish",
+        "max": 500
       },
       "audit": {
         "type": "array",
@@ -541,6 +585,24 @@ export default {
             "revision",
             "createdAt",
             "updatedAt"
+          ]
+        }
+      ]
+    },
+    "2": {
+      "up": [
+        {
+          "op": "archiveDefault",
+          "values": {
+            "wishes": []
+          }
+        }
+      ],
+      "down": [
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "wishes"
           ]
         }
       ]

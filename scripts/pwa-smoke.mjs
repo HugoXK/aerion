@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
-import {mkdir, mkdtemp, rm} from 'node:fs/promises';
+import {mkdir, mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -76,7 +76,12 @@ try {
     shell: Boolean(await caches.match('/index.html')),
     api: Boolean(await caches.match('/api/state')),
   }));
-  assert.ok(cacheState.keys.includes('aerion-shell-v6'), JSON.stringify(cacheState));
+  // The cache name is the worker's own VERSION, so a shell bump can never
+  // leave this smoke asserting a generation that no longer ships.
+  const worker = await readFile(join(root, 'src/sw.js'), 'utf8');
+  const version = worker.match(/const VERSION = '([^']+)'/)?.[1];
+  assert.ok(version, 'the service worker must declare a VERSION');
+  assert.ok(cacheState.keys.includes(version), JSON.stringify(cacheState));
   assert.equal(cacheState.shell, true);
   assert.equal(cacheState.api, false, 'API responses must never be cached');
 

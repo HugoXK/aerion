@@ -1,0 +1,45 @@
+{
+  "name": "wish-v3",
+  "expect": "accept",
+  "archive": {
+    "version": 3,
+    "flights": [],
+    "missions": [],
+    "wishes": [
+      {
+        "id": "w1",
+        "kind": "aircraft",
+        "code": "b78x",
+        "note": "想飞一次 787-10",
+        "createdAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "w2",
+        "kind": "cabin",
+        "code": "J",
+        "createdAt": "2026-01-02T00:00:00Z"
+      }
+    ]
+  },
+  "normalized": {
+    "version": 3,
+    "flights": [],
+    "missions": [],
+    "wishes": [
+      {
+        "id": "w1",
+        "kind": "aircraft",
+        "code": "B78X",
+        "note": "想飞一次 787-10",
+        "createdAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "w2",
+        "kind": "cabin",
+        "code": "J",
+        "createdAt": "2026-01-02T00:00:00Z"
+      }
+    ],
+    "audit": []
+  }
+}

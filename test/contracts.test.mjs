@@ -91,9 +91,9 @@ test('random v1 archives migrate idempotently', () => {
   }
 });
 
-test('v2 can downgrade to v1 and migrate back', () => {
+test('v3 can downgrade to v1 and migrate back', () => {
   const archive = {
-    version: 2,
+    version: 3,
     flights: [
       {
         id: 'f1',
@@ -110,6 +110,7 @@ test('v2 can downgrade to v1 and migrate back', () => {
       },
     ],
     missions: [],
+    wishes: [{ id: 'w1', kind: 'aircraft', code: 'B78X', createdAt: '2026-01-01T00:00:00Z' }],
     audit: [],
   };
   const old = downgradeArchive(archive);
@@ -117,7 +118,10 @@ test('v2 can downgrade to v1 and migrate back', () => {
   assert.equal(old.flights[0].airline, 'MU');
   assert.equal(old.flights[0].aircraft, 'B789');
   assert.equal(old.flights[0].number, 'MU1');
-  assert.deepEqual(normalizeArchive(old, airports), archive);
+  // Downgrading to v2 is a lossy operation by design: a v2 build has no
+  // wishlist, so the collection is dropped instead of being guessed at.
+  assert.equal(old.wishes, undefined);
+  assert.deepEqual(normalizeArchive(old, airports), { ...archive, wishes: [] });
 });
 
 test('migration handles 50k flights in JS and Python', async () => {

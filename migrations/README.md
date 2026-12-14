@@ -38,3 +38,22 @@ carrier, the observed aircraft and the flight number explicitly, and adds
 - v2 also adds `aircraftPlanned`, `cabin`, `seat`, per-flight `mergeLog` and a
   bounded archive-level `audit` list. New saves append audit entries; historical
   rows without those fields remain valid.
+
+## v2 → v3
+
+v3 adds the wishlist as an archive-level collection. A wish is a goal, never a
+collection: it never unlocks an entity and never enters a denominator
+([ADR-0010](../docs/adr/0010-wishlist-goals.md)).
+
+- `wishes` is added with `archiveDefault: {"wishes": []}`, so an archive that
+  never had a wish list loads unchanged and normalises to an empty list.
+- A wish is `{id, kind, code, note?, createdAt, updatedAt}`. `kind` is one of
+  `aircraft`, `airline`, `airport`, `cabin`; `code` is the `code` type, 1–12
+  letters or digits. The archive is limited to 500 wishes.
+- The state of a wish is **derived at read time** from the ledger and is never
+  stored: `achieved` from a confirmed leg, `pending` from an unconfirmed leg,
+  `open` otherwise. Editing or deleting a leg therefore changes a wish without
+  a migration.
+- New audit kinds `wish.add` and `wish.delete` record who changed the list.
+- The `down` path drops the `wishes` key; no ledger field is touched, so the
+  step is lossless for flights.

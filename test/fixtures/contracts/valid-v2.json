@@ -19,7 +19,7 @@
     "missions": []
   },
   "normalized": {
-    "version": 2,
+    "version": 3,
     "flights": [
       {
         "id": "a",
@@ -37,6 +37,7 @@
       }
     ],
     "missions": [],
+    "wishes": [],
     "audit": []
   }
 }

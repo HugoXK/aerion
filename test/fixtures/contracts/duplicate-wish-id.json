@@ -1,0 +1,14 @@
+{
+  "name": "duplicate-wish-id",
+  "expect": "reject",
+  "code": "duplicate_wish_id",
+  "archive": {
+    "version": 3,
+    "flights": [],
+    "missions": [],
+    "wishes": [
+      { "id": "w1", "kind": "airline", "code": "BA", "createdAt": "2026-01-01T00:00:00Z" },
+      { "id": "w1", "kind": "airline", "code": "CX", "createdAt": "2026-01-02T00:00:00Z" }
+    ]
+  }
+}

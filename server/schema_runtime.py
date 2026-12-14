@@ -297,6 +297,17 @@ def flight_key(flight):
 
 
 def _apply_step(archive, step, today):
+    # Archive-level steps run before the flight loop: they add or remove a
+    # whole collection, so they must never be applied row by row.
+    if step["op"] == "archiveDefault":
+        for key, value in step["values"].items():
+            if not _present(archive.get(key)):
+                archive[key] = copy.deepcopy(value)
+        return archive
+    if step["op"] == "archiveDrop":
+        for key in step["keys"]:
+            archive.pop(key, None)
+        return archive
     flights = archive.get("flights") if isinstance(archive.get("flights"), list) else []
     for flight in flights:
         if not _object(flight):
@@ -415,4 +426,21 @@ def normalize_archive(value, airports=None, now=None):
                 audit.append(_normalize_record("audit", entry))
             except SchemaError:
                 continue
-    return {"version": SCHEMA_VERSION, "flights": flights, "missions": missions, "audit": audit}
+    # A wish is an intention, never evidence: it is stored, exported and synced
+    # like the rest of the archive, and its achieved state is always derived
+    # from confirmed legs at read time. The collection is optional in the
+    # contract, so an archive without one normalises to an empty wishlist.
+    wishes_raw = archive.get("wishes", [])
+    if not isinstance(wishes_raw, list):
+        raise SchemaError("invalid_archive", "wishes must be an array")
+    if len(wishes_raw) > LIMITS["wishes"]:
+        raise SchemaError("archive_limit", "Too many wishes")
+    wishes = []
+    wish_ids = set()
+    for row in wishes_raw:
+        wish = _normalize_record("wish", row, None, True)
+        if wish["id"] in wish_ids:
+            raise SchemaError("duplicate_wish_id", "Duplicate wish id " + wish["id"], {"id": wish["id"]})
+        wish_ids.add(wish["id"])
+        wishes.append(wish)
+    return {"version": SCHEMA_VERSION, "flights": flights, "missions": missions, "wishes": wishes, "audit": audit}

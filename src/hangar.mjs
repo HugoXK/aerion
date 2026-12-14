@@ -18,7 +18,7 @@ import {
   registryStatus,
   useCoreRegistries,
 } from './domain/registry.mjs';
-import { assetFor, assetManifestState, loadAssetManifest, monogram } from './domain/assets.mjs';
+import { ASSET_REASONS, assetFor, assetManifestState, loadAssetManifest, monogram } from './domain/assets.mjs';
 import { catalogueAirline, catalogueAirlines, catalogueState, loadCatalogue, searchCatalogue } from './domain/catalogue.mjs';
 import { experiencedEntity, isConfirmed, matchesEntity } from './domain/semantics.mjs';
 import { byId, queryAll } from './shell/dom.mjs';
@@ -100,6 +100,8 @@ const button = (text, run) => {
 
 const view = {
   filter: { aircraft: 'all', airline: 'all', airport: 'all' },
+  stage: null,
+  stageView: null,
   dimension: 'operating',
   airportQuery: '',
   wall: { query: '', page: 1 },
@@ -474,6 +476,124 @@ function renderLegend() {
       return item;
     }),
   );
+}
+
+// ------------------------------------------------------------------ stage
+
+// The stage shows one exhibit at scale. The shelf under it is the traveller's
+// own collection — the types a confirmed or a pending leg has touched — so the
+// stage never borrows an exhibit the archive does not contain, and an empty
+// archive gets an empty stage.
+
+function stagePlate(kind, row) {
+  const asset = assetFor(kind, row.code);
+  const holder = node('div', undefined, 'stage-plate');
+  holder.dataset.asset = asset.state;
+  holder.dataset.tone = asset.tone;
+  if (asset.state === 'ready') {
+    const image = plateImage(asset);
+    image.className = 'stage-image';
+    // The stage is the first thing on the page: it must not wait for a lazy
+    // image to arrive.
+    image.loading = 'eager';
+    const raster = asset.src.endsWith('.png') && asset.width > 0 && asset.height > 0;
+    if (raster) {
+      // A raster is shown at its own pixels. Enlarging a 474 px file to fill an
+      // 800 px stage is exactly what makes the artwork look cheap, so the
+      // stage says how many pixels it has instead of pretending.
+      image.style.maxWidth = asset.width + 'px';
+      image.style.maxHeight = asset.height + 'px';
+    } else {
+      image.style.width = '100%';
+    }
+    const mount = node('div', undefined, 'stage-mount');
+    mount.dataset.tone = asset.tone;
+    mount.append(image);
+    holder.append(mount);
+    const credit = [asset.attribution, raster ? asset.width + ' × ' + asset.height + ' px 素材，原尺寸显示' : ''].filter(Boolean).join(' · ');
+    if (credit) holder.append(node('p', credit, 'stage-credit'));
+    return holder;
+  }
+  // A designed plate, not a silhouette: the missing artwork is stated in words,
+  // and the entity stays named, counted and collectable without it.
+  const frame = node('div', undefined, 'stage-missing');
+  frame.append(
+    node('p', row.code, 'stage-missing-code'),
+    node('p', '素材待补', 'stage-missing-note'),
+    node('p', asset.reason || ASSET_REASONS.missing, 'stage-missing-reason'),
+    node('p', '没有图片不影响收藏：这个型号仍然计入完成度。', 'stage-missing-fact'),
+  );
+  holder.append(frame);
+  return holder;
+}
+
+function stageFigure(row) {
+  const figure = node('figure', undefined, 'stage-figure');
+  const caption = node('figcaption', undefined, 'stage-caption');
+  const title = node('h3', row.code, 'stage-code');
+  title.id = 'hangar-stage-title';
+  const facts = node('dl', undefined, 'stage-facts');
+  const fact = (term, value) => {
+    if (value) facts.append(node('dt', term), node('dd', value));
+  };
+  fact('名称', row.name && row.name !== row.code ? row.name : '');
+  fact('制造商', row.manufacturer);
+  fact('家族', row.family);
+  fact('构型', [row.widebody ? '宽体' : '窄体', row.engines ? row.engines + ' 发' : ''].filter(Boolean).join(' · '));
+  fact('我的航段', exhibitState(row));
+  caption.append(
+    node('p', '展台 · AIRCRAFT', 'eyebrow'),
+    title,
+    node('span', STATE_LABELS[row.state] || row.state, 'state state-' + row.state),
+    facts,
+    link('查看详情 →', '#/detail/aircraft/' + encodeURIComponent(row.code)),
+  );
+  figure.append(stagePlate('aircraft', row), caption);
+  return figure;
+}
+
+function stageShelf(shelf, current) {
+  const wrap = node('div', undefined, 'stage-shelf-wrap');
+  const list = node('ol', undefined, 'stage-shelf');
+  list.setAttribute('aria-label', '已收藏的机型');
+  const shown = shelf.slice(0, 24);
+  for (const row of shown) {
+    const item = node('li');
+    const pick = node('button', undefined, 'stage-pick');
+    pick.type = 'button';
+    pick.dataset.code = row.code;
+    pick.setAttribute('aria-pressed', String(row.code === current.code));
+    pick.append(plate('aircraft', row), node('span', row.code, 'stage-pick-code'));
+    item.append(pick);
+    list.append(item);
+  }
+  wrap.append(list);
+  if (shelf.length > shown.length) {
+    wrap.append(node('p', '还有 ' + (shelf.length - shown.length) + ' 个已收藏的型号在下方机库中。', 'muted stage-shelf-note'));
+  }
+  return wrap;
+}
+
+function stageEmpty() {
+  const box = node('div', undefined, 'stage-empty');
+  box.append(
+    node('p', '展台还是空的', 'stage-empty-title'),
+    node('p', '记录一段已确认的飞行后，你的机型会登上展台。待确认的航段不会解锁任何收藏。', 'muted'),
+    link('记录一段飞行 →', '#/logbook'),
+  );
+  return box;
+}
+
+function renderStage(aircraftView) {
+  const host = byId('hangar-stage');
+  if (!host) return;
+  view.stageView = aircraftView;
+  const shelf = aircraftView.states
+    .filter(row => row.state === 'flown' || row.state === 'pending')
+    .sort(byLegsThenCode);
+  const current = shelf.find(row => row.code === view.stage) || shelf[0] || null;
+  if (current) view.stage = current.code;
+  host.replaceChildren(...(current ? [stageFigure(current), stageShelf(shelf, current)] : [stageEmpty()]));
 }
 
 // ------------------------------------------------------------------ strip
@@ -1021,6 +1141,7 @@ export function renderHangar() {
       (pending ? ' · 另有 ' + pending + ' 只有待确认航段，确认后才解锁' : '') +
       ' · 分母范围见下方「分母来源」';
   }
+  renderStage(aircraftView);
   renderStrip(aircraftView, airlineView);
   renderLegend();
   renderGaps(aircraftView, airlineView);
@@ -1036,6 +1157,15 @@ export function renderHangar() {
 }
 
 export function mountHangar() {
+  const stage = byId('hangar-stage');
+  if (stage) {
+    stage.onclick = event => {
+      const pick = event.target.closest('.stage-pick');
+      if (!pick || !view.stageView) return;
+      view.stage = pick.dataset.code;
+      renderStage(view.stageView);
+    };
+  }
   const search = byId('catalogue-search');
   const kind = byId('catalogue-kind');
   if (search) search.oninput = renderHangar;

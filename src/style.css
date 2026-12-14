@@ -2479,6 +2479,130 @@ html[data-offline=readonly] .save { opacity: .55; }
    Hangar — the library, the collection and the artwork, kept apart
    -------------------------------------------------------------------------- */
 
+/* The stage: one exhibit at scale above the shelf of collected types. The
+   plate area is a quiet field so a livery keeps its own colour, and the
+   caption is a register — a code, a state and the facts — not a card. */
+.stage { margin: 18px 0 4px; }
+.stage-figure {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, .6fr);
+  margin: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-xl);
+  background: var(--surface-panel);
+  overflow: hidden;
+}
+.stage-plate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 280px;
+  padding: 26px 30px;
+  border-right: 1px solid var(--color-line);
+  background: var(--surface-bg);
+}
+/* The artwork hangs on its own mount: paper for a mark drawn in ink, inverse
+   midnight for light ink, so a white airframe never disappears into the field. */
+.stage-mount {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 18px 26px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-plate);
+}
+.stage-mount[data-tone=light] { background: var(--color-inverse-bg); }
+.stage-image { width: auto; max-width: 100%; height: auto; max-height: 300px; object-fit: contain; }
+.stage-credit {
+  margin: 0;
+  font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
+  color: var(--color-muted);
+  text-align: center;
+}
+/* A missing profile is a designed plate, not a silhouette: the words say what
+   is missing and what still works without it. */
+.stage-missing {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  max-width: 420px;
+  padding: 24px 26px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+  text-align: center;
+}
+.stage-missing p { margin: 0; }
+.stage-missing-code { font: 500 var(--text-xl-size)/1 var(--font-mono); letter-spacing: .08em; }
+.stage-missing-note { font: 500 var(--text-xs-size)/1 var(--font-mono); letter-spacing: .14em; color: var(--color-accent); }
+.stage-missing-reason,
+.stage-missing-fact { font: 400 var(--text-2xs-size)/1.5 var(--font-mono); color: var(--color-muted); }
+.stage-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 22px 24px 24px;
+}
+.stage-code {
+  margin: 0;
+  font: 500 clamp(1.8rem, 2.6vw, 2.4rem)/1 var(--font-mono);
+  letter-spacing: .04em;
+}
+.stage-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 14px;
+  margin: 4px 0 6px;
+  font: 400 var(--text-2xs-size)/1.5 var(--font-mono);
+}
+.stage-facts dt { color: var(--color-muted); }
+.stage-facts dd { margin: 0; }
+.stage-caption a { font: 400 var(--text-xs-size)/1 var(--font-mono); }
+.stage-shelf-wrap { margin-top: 12px; }
+.stage-shelf {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 8px;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.stage-shelf li { flex: none; }
+.stage-pick {
+  display: grid;
+  gap: 6px;
+  width: 148px;
+  padding: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.stage-pick .exhibit-plate { margin-bottom: 0; }
+.stage-pick[aria-pressed=true] { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
+.stage-pick-code { font: 500 var(--text-2xs-size)/1 var(--font-mono); letter-spacing: .06em; }
+.stage-shelf-note { margin: 6px 0 0; }
+.stage-empty {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 26px 28px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-xl);
+  background: var(--surface-panel);
+}
+.stage-empty p { margin: 0; }
+.stage-empty-title { font: 400 20px/1.2 var(--font-serif); }
+
 .hangar-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -3064,6 +3188,8 @@ html[data-offline=readonly] .save { opacity: .55; }
 }
 
 @media (max-width: 900px) {
+  .stage-figure { grid-template-columns: minmax(0, 1fr); }
+  .stage-plate { min-height: 200px; border-right: 0; border-bottom: 1px solid var(--color-line); }
   .cols, .two, .three, .knowledge { grid-template-columns: 1fr; }
   .page { padding: 16px 14px 28px; }
   .sheet-block, .hall { padding: 22px 18px 24px; }

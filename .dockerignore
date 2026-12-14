@@ -16,4 +16,5 @@ docs/plan
 scripts/*.mjs
 scripts/*.py
 !scripts/build.mjs
+!scripts/minify.mjs
 !scripts/restore_drill.py

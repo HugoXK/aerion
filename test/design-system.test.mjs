@@ -90,7 +90,7 @@ test('light and dark palettes cover the same semantic groups', () => {
 });
 
 test('the brand palette is named once and every named colour is used by a role', () => {
-  assert.deepEqual(Object.keys(tokens.palette).sort(), ['champagne', 'flight-deck', 'hangar', 'ink', 'midnight', 'porcelain', 'runway-cyan', 'signal-amber', 'titanium']);
+  assert.deepEqual(Object.keys(tokens.palette).sort(), ['champagne', 'flight-deck', 'hangar', 'ink', 'midnight', 'runway-cyan', 'signal-amber', 'sky', 'titanium']);
   for (const value of Object.values(tokens.palette)) assert.match(value, /^#[0-9a-f]{6}$/i);
   const used = new Set();
   for (const group of ['color', 'colorDark', 'surface', 'surfaceDark']) {

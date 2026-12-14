@@ -4,10 +4,10 @@
    AERION / CHART TABLE
    A logbook with a horizon. A page is a field of paper sheets on a warm
    ground: a sheet is a card with a hairline, a radius and one soft shadow,
-   and it carries one subject. The chart is night in both themes, so a route
-   is read the same way on any surface. Tokens come from design/tokens.json,
-   so every colour is generated. State is always encoded by a word plus a
-   border pattern.
+   and it carries one subject. The chart follows the theme — a paper chart by
+   day, a night chart on request — and every overlay on it reads the map
+   family. Tokens come from design/tokens.json, so every colour is generated.
+   State is always encoded by a word plus a border pattern.
    ========================================================================== */
 
 *,
@@ -207,19 +207,6 @@ summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2
   background: var(--status-flown-fg);
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-flown-fg) 16%, transparent);
 }
-
-.ghost-button {
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
-  color: var(--color-ink);
-  font: 500 var(--text-sm-size)/1 var(--font-body);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.ghost-button:hover { border-color: var(--color-ink); background: var(--color-soft); color: var(--color-ink); }
 
 .theme-toggle {
   min-height: 36px;
@@ -834,7 +821,7 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   text-align: right;
   font: 400 10px/1.6 var(--font-mono);
   letter-spacing: .1em;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
 }
 .titleblock {
   position: absolute;
@@ -869,10 +856,6 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   line-height: 1.65;
   color: var(--color-muted);
 }
-.titleblock .readout { margin-top: 20px; }
-.titleblock .metric { flex: 1 1 88px; padding: 12px 12px 8px; }
-.titleblock .metric:first-child { padding-left: 0; }
-.titleblock .metric strong { font-size: 24px; }
 .titleblock-actions {
   display: flex;
   flex-wrap: wrap;
@@ -896,6 +879,50 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   color: var(--color-muted);
 }
 .titleblock-actions .ghost-link:hover { color: var(--color-accent); }
+
+/* The journey readout is the plate under the cover: one instrument strip whose
+   lead figure is the largest number on the page. A number is set in the data
+   role — the sans stack with tabular figures — and its unit is a mono
+   parameter, never part of the numeral. */
+.readout-band {
+  border-bottom: 1px solid var(--color-line-strong);
+  background: var(--surface-panel);
+}
+.readout-band .metrics {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) repeat(4, minmax(0, 1fr));
+  border: 0;
+}
+.readout-band .metric {
+  padding: 18px 24px 16px;
+  border-left: 1px solid var(--color-line);
+}
+.readout-band .metric:first-child { border-left: 0; }
+.readout-band .metric span {
+  margin-bottom: 8px;
+  letter-spacing: .1em;
+}
+.readout-band .metric-figure {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+}
+.readout-band .metric strong {
+  font: 400 clamp(1.9rem, 2.8vw, 2.5rem)/1 var(--font-body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.025em;
+}
+.readout-band .metric[data-metric=flights] strong {
+  font-size: clamp(3.4rem, 6vw, 4.5rem);
+  line-height: .9;
+  letter-spacing: -.04em;
+}
+.readout-band .metric small {
+  font: 500 var(--text-xs-size)/1 var(--font-mono);
+  letter-spacing: .1em;
+  color: var(--color-muted);
+}
 
 .registers {
   display: grid;
@@ -1066,7 +1093,9 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 #rarity .collection small { text-align: left; }
 
 /* --------------------------------------------------------------------------
-   Maps — the chart is night in both themes
+   Maps — the chart follows the theme: a paper chart by day, a night chart
+   when the traveller asks for it. Every overlay on the chart reads its own
+   colours from the map family, never from the page behind it.
    -------------------------------------------------------------------------- */
 
 .country {
@@ -1094,13 +1123,13 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   cursor: pointer;
 }
 /* The hit path is the keyboard target for a route, so its focus state has to
-   read on the night chart rather than against the page behind it. */
+   read on the chart rather than against the page behind it. */
 .route-hit:focus { stroke: color-mix(in srgb, var(--map-route-selected) 55%, transparent); }
 /* An observed route keeps its pointer events: the path carries the title that
    explains what the dotted line is. */
 .observed-route {
   fill: none;
-  stroke: var(--map-route-unknown);
+  stroke: var(--map-route-historical);
   stroke-width: .9;
   stroke-dasharray: 1 4;
   opacity: .7;
@@ -1160,44 +1189,44 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   max-height: calc(100% - 120px);
   overflow: auto;
   padding: 20px 22px 18px;
-  border: 1px solid var(--color-inverse-line);
+  border: 1px solid var(--map-panel-line);
   border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--map-ocean) 88%, transparent);
-  color: var(--color-inverse-ink);
+  background: color-mix(in srgb, var(--map-panel) 94%, transparent);
+  color: var(--map-panel-ink);
   box-shadow: var(--elevation-2);
 }
-.atlas-title .kicker { color: var(--color-inverse-muted); }
+.atlas-title .kicker { color: var(--map-panel-muted); }
 .atlas-title h2 {
   margin: 9px 0 6px;
   font: 400 30px/1.08 var(--font-serif);
   letter-spacing: -.01em;
-  color: var(--color-inverse-ink);
+  color: var(--map-panel-ink);
 }
 .atlas-sum {
   margin: 0;
   font: 400 var(--text-2xs-size)/1.7 var(--font-mono);
   letter-spacing: .02em;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
 }
 .atlas-notice {
   margin: 9px 0 0;
   font: 400 10px/1.65 var(--font-mono);
   letter-spacing: .02em;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
 }
 
 .layers {
   margin: 14px 0 0;
   padding: 12px 0 0;
   border: 0;
-  border-top: 1px solid var(--color-inverse-line);
+  border-top: 1px solid var(--map-panel-line);
 }
 .layers legend {
   padding: 0 0 7px;
   font: 400 10px/1.5 var(--font-mono);
   letter-spacing: .08em;
   text-transform: uppercase;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
 }
 .layers label {
   display: flex;
@@ -1207,7 +1236,7 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   margin: 0;
   font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
   letter-spacing: .02em;
-  color: var(--color-inverse-ink);
+  color: var(--map-panel-ink);
   cursor: pointer;
 }
 .layers label select {
@@ -1215,9 +1244,9 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   min-width: 8.5rem;
   min-height: var(--size-target);
   margin-left: 6px;
-  border-color: var(--color-inverse-line);
-  background: var(--color-inverse-bg);
-  color: var(--color-inverse-ink);
+  border-color: var(--map-panel-line);
+  background: var(--map-panel);
+  color: var(--map-panel-ink);
 }
 .layers input { margin: 0; accent-color: var(--map-route); }
 
@@ -1229,9 +1258,9 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--color-inverse-line);
+  border: 1px solid var(--map-panel-line);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--map-ocean) 88%, transparent);
+  background: color-mix(in srgb, var(--map-panel) 94%, transparent);
 }
 .map-tools button {
   width: 38px;
@@ -1239,14 +1268,14 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   min-height: 38px;
   padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--color-inverse-line);
+  border-bottom: 1px solid var(--map-panel-line);
   border-radius: 0;
   background: transparent;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
   font: 400 var(--text-md-size)/1 var(--font-mono);
 }
 .map-tools button:last-child { border-bottom: 0; }
-.map-tools button:hover { background: var(--color-inverse-line); color: var(--color-inverse-ink); }
+.map-tools button:hover { background: var(--map-panel-line); color: var(--map-panel-ink); }
 
 .atlas-filters {
   position: absolute;
@@ -1257,14 +1286,14 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   margin: 0;
   padding: 12px 24px;
   gap: 10px 20px;
-  border-top: 1px solid var(--color-inverse-line);
-  background: color-mix(in srgb, var(--map-ocean) 92%, transparent);
+  border-top: 1px solid var(--map-panel-line);
+  background: color-mix(in srgb, var(--map-panel) 96%, transparent);
 }
-.atlas-filters label { min-width: 104px; color: var(--color-inverse-muted); }
+.atlas-filters label { min-width: 104px; color: var(--map-panel-muted); }
 .atlas-filters select {
-  border-color: var(--color-inverse-line);
-  background: var(--color-inverse-bg);
-  color: var(--color-inverse-ink);
+  border-color: var(--map-panel-line);
+  background: var(--map-panel);
+  color: var(--map-panel-ink);
 }
 .atlas-filter-status,
 .atlas-status {
@@ -1272,7 +1301,7 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   align-self: center;
   font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
   letter-spacing: .03em;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
   white-space: nowrap;
 }
 .atlas-scale {
@@ -1282,15 +1311,15 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   bottom: 84px;
   font: 400 10px/1 var(--font-mono);
   letter-spacing: .08em;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
 }
 .atlas-scale .bar { display: flex; align-items: flex-end; height: 10px; margin-bottom: 5px; }
 .atlas-scale .bar span {
   width: 64px;
   height: 4px;
-  border-top: 1px solid var(--color-inverse-muted);
-  border-left: 1px solid var(--color-inverse-muted);
-  border-right: 1px solid var(--color-inverse-muted);
+  border-top: 1px solid var(--map-panel-muted);
+  border-left: 1px solid var(--map-panel-muted);
+  border-right: 1px solid var(--map-panel-muted);
 }
 .atlas-scale .bar span + span { border-left: 0; }
 
@@ -1423,17 +1452,6 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 }
 .toolbar .search input { margin: 0; }
 .toolbar .right { margin-left: auto; display: flex; gap: 18px; }
-.ledger-head {
-  display: grid;
-  grid-template-columns: 100px minmax(0, 1fr) auto;
-  gap: 14px;
-  padding: 12px 10px 9px;
-  border-bottom: 1px solid var(--color-line-strong);
-  font: 400 10px/1 var(--font-mono);
-  letter-spacing: .12em;
-  text-transform: uppercase;
-  color: var(--color-muted);
-}
 .export-tools { margin-top: 16px; }
 
 .journey { display: block; }
@@ -1448,44 +1466,105 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   font: 400 20px/1 var(--font-serif);
 }
 .journey-year-meta { font: 400 var(--text-2xs-size)/1 var(--font-mono); letter-spacing: .06em; color: var(--color-muted); }
-.journey-list { margin: 0; padding: 0; list-style: none; }
-.journey-record {
+.journey-list {
   display: grid;
-  grid-template-columns: 100px minmax(0, 1fr) auto;
-  gap: 0 14px;
-  align-items: baseline;
-  padding: 12px 10px;
-  border-bottom: 1px solid var(--color-line);
+  gap: 10px;
+  margin: 0;
+  padding: 12px 0 0;
+  list-style: none;
+  container: passes / inline-size;
 }
-.journey-record:hover { background: var(--surface-bg); }
+
+/* A record is a boarding pass: a date stub, the route with its flight path and
+   a tear-off stub that carries the actions. The stub is 196px wide; the
+   perforation is cut out of the pass at its edge, so the two half-round
+   notches are real holes and the line between them is the only dashed rule on
+   the page. */
+.journey-record {
+  position: relative;
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 196px;
+  gap: 0 16px;
+  align-items: center;
+  padding: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-bg);
+  -webkit-mask-image:
+    radial-gradient(circle 7px at calc(100% - 196px) 0, transparent 6.5px, black 7px),
+    radial-gradient(circle 7px at calc(100% - 196px) 100%, transparent 6.5px, black 7px);
+  -webkit-mask-composite: source-in;
+  mask-image:
+    radial-gradient(circle 7px at calc(100% - 196px) 0, transparent 6.5px, black 7px),
+    radial-gradient(circle 7px at calc(100% - 196px) 100%, transparent 6.5px, black 7px);
+  mask-composite: intersect;
+  transition: border-color var(--motion-fast) var(--ease-standard);
+}
+.journey-record::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 196px;
+  border-left: 1px dashed var(--color-line-strong);
+  pointer-events: none;
+}
+.journey-record:hover { border-color: var(--color-line-strong); }
+.record.journey-record:first-child { padding-top: 0; border-top: 1px solid var(--color-line); }
 .journey-record::before { content: none; }
 .journey-date {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 10px 0 10px 16px;
   font: 400 var(--text-xs-size)/1.4 var(--font-mono);
   letter-spacing: .02em;
   color: var(--color-muted);
   white-space: nowrap;
 }
-.journey-body { min-width: 0; }
-.journey-body strong {
-  display: inline-block;
-  font: 500 var(--text-md-size)/1.2 var(--font-mono);
-  letter-spacing: .04em;
+.journey-body { min-width: 0; padding: 10px 0; }
+.journey-record .journey-route {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font: 500 var(--text-xl-size)/1.2 var(--font-mono);
+  letter-spacing: .06em;
 }
-.journey-body .status { margin-left: 9px; vertical-align: 1px; }
+.journey-record .journey-route b { font-weight: 500; }
+.journey-arrow {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  width: 72px;
+  min-width: 34px;
+  color: var(--color-muted);
+  font-size: var(--text-xs-size);
+  letter-spacing: 0;
+}
+.journey-arrow::before {
+  content: "";
+  flex: 1;
+  border-top: 1px dotted var(--color-line-strong);
+}
+.journey-body .status { margin-left: 10px; vertical-align: 2px; }
 .journey-meta {
   display: block;
   margin-top: 3px;
-  font: 400 var(--text-2xs-size)/1.4 var(--font-body);
+  font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
+  letter-spacing: .02em;
   color: var(--color-muted);
 }
 .journey-actions {
   display: flex;
-  gap: 10px;
-  opacity: 0;
-  transition: opacity var(--motion-fast) var(--ease-standard);
+  flex-wrap: wrap;
+  align-content: center;
+  justify-content: flex-end;
+  gap: 2px 10px;
+  align-self: stretch;
+  padding: 8px 16px 8px 0;
 }
-.journey-record:hover .journey-actions,
-.journey-record:focus-within .journey-actions { opacity: 1; }
 .journey-actions button {
   min-height: 24px;
   padding: 0 6px;
@@ -1496,8 +1575,16 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   font: 400 var(--text-2xs-size)/1 var(--font-mono);
 }
 .journey-actions button:hover { background: none; color: var(--color-accent); }
-.journey-details { grid-column: 2 / -1; margin-top: 5px; }
+.journey-details {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 196px;
+  padding-bottom: 8px;
+}
 .journey-details summary {
+  grid-column: 2;
+  justify-self: end;
+  margin-right: 16px;
   font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
   letter-spacing: .05em;
   color: var(--color-muted);
@@ -1505,18 +1592,43 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 .journey-details summary::before { content: "＋ "; color: var(--color-accent); }
 .journey-details[open] summary::before { content: "− "; }
 .journey-fields {
+  position: relative;
+  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: 112px minmax(0, 1fr);
   gap: 4px 14px;
-  margin: 10px 0 4px;
+  margin: 4px 16px 2px;
   padding: 12px 14px;
   border-left: 2px solid var(--color-line-strong);
-  background: var(--surface-bg);
+  background: var(--surface-panel);
   font: 400 var(--text-2xs-size)/1.45 var(--font-mono);
 }
 .journey-fields dt { color: var(--color-muted); }
 .journey-fields dd { margin: 0; }
-.journey-record:has(.journey-details[open]) { background: var(--surface-bg); }
+
+/* A pass narrower than its three zones stacks: the date and route on top, the
+   actions under a dashed tear line, and no perforation to cut. The rule keys
+   on the list's width, so the same pass is correct inside a narrow sheet, a
+   phone and a gallery cell. */
+@container passes (max-width: 520px) {
+  .journey-record {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+  .journey-record::after { display: none; }
+  .journey-date { padding: 10px 14px 0; }
+  .journey-body { padding: 6px 14px 8px; }
+  .journey-actions {
+    justify-content: flex-start;
+    padding: 8px 14px;
+    border-top: 1px dashed var(--color-line-strong);
+  }
+  .journey-details { grid-template-columns: minmax(0, 1fr); padding: 0 14px 10px; }
+  .journey-details summary { grid-column: 1; justify-self: start; margin-right: 0; }
+  .journey-fields { margin: 4px 0 2px; }
+}
 .journey-empty {
   padding: 34px 10px;
   border-bottom: 1px solid var(--color-line);
@@ -2367,6 +2479,130 @@ html[data-offline=readonly] .save { opacity: .55; }
    Hangar — the library, the collection and the artwork, kept apart
    -------------------------------------------------------------------------- */
 
+/* The stage: one exhibit at scale above the shelf of collected types. The
+   plate area is a quiet field so a livery keeps its own colour, and the
+   caption is a register — a code, a state and the facts — not a card. */
+.stage { margin: 18px 0 4px; }
+.stage-figure {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(240px, .6fr);
+  margin: 0;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-xl);
+  background: var(--surface-panel);
+  overflow: hidden;
+}
+.stage-plate {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 280px;
+  padding: 26px 30px;
+  border-right: 1px solid var(--color-line);
+  background: var(--surface-bg);
+}
+/* The artwork hangs on its own mount: paper for a mark drawn in ink, inverse
+   midnight for light ink, so a white airframe never disappears into the field. */
+.stage-mount {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  max-width: 100%;
+  padding: 18px 26px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-plate);
+}
+.stage-mount[data-tone=light] { background: var(--color-inverse-bg); }
+.stage-image { width: auto; max-width: 100%; height: auto; max-height: 300px; object-fit: contain; }
+.stage-credit {
+  margin: 0;
+  font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
+  color: var(--color-muted);
+  text-align: center;
+}
+/* A missing profile is a designed plate, not a silhouette: the words say what
+   is missing and what still works without it. */
+.stage-missing {
+  display: grid;
+  gap: 6px;
+  justify-items: center;
+  max-width: 420px;
+  padding: 24px 26px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-lg);
+  background: var(--surface-panel);
+  text-align: center;
+}
+.stage-missing p { margin: 0; }
+.stage-missing-code { font: 500 var(--text-xl-size)/1 var(--font-mono); letter-spacing: .08em; }
+.stage-missing-note { font: 500 var(--text-xs-size)/1 var(--font-mono); letter-spacing: .14em; color: var(--color-accent); }
+.stage-missing-reason,
+.stage-missing-fact { font: 400 var(--text-2xs-size)/1.5 var(--font-mono); color: var(--color-muted); }
+.stage-caption {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  padding: 22px 24px 24px;
+}
+.stage-code {
+  margin: 0;
+  font: 500 clamp(1.8rem, 2.6vw, 2.4rem)/1 var(--font-mono);
+  letter-spacing: .04em;
+}
+.stage-facts {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 5px 14px;
+  margin: 4px 0 6px;
+  font: 400 var(--text-2xs-size)/1.5 var(--font-mono);
+}
+.stage-facts dt { color: var(--color-muted); }
+.stage-facts dd { margin: 0; }
+.stage-caption a { font: 400 var(--text-xs-size)/1 var(--font-mono); }
+.stage-shelf-wrap { margin-top: 12px; }
+.stage-shelf {
+  display: flex;
+  gap: 10px;
+  margin: 0;
+  padding: 0 0 8px;
+  overflow-x: auto;
+  list-style: none;
+  scrollbar-width: thin;
+}
+.stage-shelf li { flex: none; }
+.stage-pick {
+  display: grid;
+  gap: 6px;
+  width: 148px;
+  padding: 8px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.stage-pick .exhibit-plate { margin-bottom: 0; }
+.stage-pick[aria-pressed=true] { border-color: var(--color-accent); box-shadow: inset 0 0 0 1px var(--color-accent); }
+.stage-pick-code { font: 500 var(--text-2xs-size)/1 var(--font-mono); letter-spacing: .06em; }
+.stage-shelf-note { margin: 6px 0 0; }
+.stage-empty {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+  padding: 26px 28px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-xl);
+  background: var(--surface-panel);
+}
+.stage-empty p { margin: 0; }
+.stage-empty-title { font: 400 20px/1.2 var(--font-serif); }
+
 .hangar-strip {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2952,6 +3188,8 @@ html[data-offline=readonly] .save { opacity: .55; }
 }
 
 @media (max-width: 900px) {
+  .stage-figure { grid-template-columns: minmax(0, 1fr); }
+  .stage-plate { min-height: 200px; border-right: 0; border-bottom: 1px solid var(--color-line); }
   .cols, .two, .three, .knowledge { grid-template-columns: 1fr; }
   .page { padding: 16px 14px 28px; }
   .sheet-block, .hall { padding: 22px 18px 24px; }
@@ -2967,11 +3205,19 @@ html[data-offline=readonly] .save { opacity: .55; }
     padding: 22px 20px 20px;
   }
   .titleblock-title { font-size: 30px; }
-  .titleblock .readout { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 0; }
-  .titleblock .metric { border-left: 0; padding-left: 0; }
-  .titleblock .metric:nth-child(even) { border-left: 1px solid var(--color-line); padding-left: 16px; }
-  .titleblock .metric strong { font-size: 24px; }
   .registers { grid-template-columns: 1fr; padding: 14px 14px 0; }
+  .onboarding-steps { grid-template-columns: 1fr; gap: 0; }
+  .readout-band .metrics { grid-template-columns: 1fr 1fr; }
+  .readout-band .metric { padding: 14px 14px 12px; border-top: 1px solid var(--color-line); }
+  .readout-band .metric:nth-child(-n+3) { border-top: 0; }
+  .readout-band .metric:nth-child(2),
+  .readout-band .metric:nth-child(4) { border-left: 0; }
+  .readout-band .metric[data-metric=flights] {
+    grid-column: 1 / -1;
+    padding: 16px 14px 14px;
+    border-bottom: 1px solid var(--color-line);
+  }
+  .readout-band .metric[data-metric=flights] strong { font-size: clamp(3rem, 15vw, 4rem); }
   .register-strip { margin: 14px 14px 0; }
   .years {
     display: flex;
@@ -3033,11 +3279,6 @@ html[data-offline=readonly] .save { opacity: .55; }
   .record-plus { display: none; }
   .record-button { padding: 0 12px; }
   .search-trigger kbd { display: none; }
-  .journey-record { grid-template-columns: 76px minmax(0, 1fr); }
-  .journey-actions { grid-column: 2; margin-top: 6px; opacity: 1; }
-  .journey-details { grid-column: 2; }
-  .ledger-head { grid-template-columns: 76px minmax(0, 1fr); }
-  .ledger-head span:last-child { display: none; }
   .sheet-head { align-items: flex-start; }
   .sheet-meta { text-align: left; white-space: normal; }
   .atlas-stage {
@@ -3083,10 +3324,10 @@ html[data-offline=readonly] .save { opacity: .55; }
     height: var(--size-touch);
     min-height: var(--size-touch);
     border-bottom: 0;
-    border-right: 1px solid var(--color-inverse-line);
+    border-right: 1px solid var(--map-panel-line);
   }
   .atlas-stage .map-tools button:last-child { border-right: 0; }
-  .atlas-stage .atlas-filters { position: relative; inset: auto; order: 4; margin-top: 12px; border-top: 1px solid var(--color-inverse-line); }
+  .atlas-stage .atlas-filters { position: relative; inset: auto; order: 4; margin-top: 12px; border-top: 1px solid var(--map-panel-line); }
   .atlas-title .layers { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; margin-top: 10px; padding-top: 8px; }
   .atlas-title .layers legend { grid-column: 1 / -1; }
   .atlas-title .layers label { min-height: 24px; font-size: var(--text-2xs-size); }
@@ -3149,6 +3390,60 @@ html[data-offline=readonly] .save { opacity: .55; }
   .atlas-filters label:nth-child(4) { display: block; }
   .table-scroll table { min-width: 500px; }
   #status:not(:empty) { left: 10px; right: 10px; max-width: none; }
+}
+
+/* --------------------------------------------------------------------------
+   Motion — an accent, never a carrier of meaning
+   Every state below is also written in text, and the reduced-motion block at
+   the end of this file collapses all of it.
+   -------------------------------------------------------------------------- */
+
+/* A route change cross-fades; a page never slides a control out of reach. */
+::view-transition-old(root) { animation: aerion-fade-out var(--motion-base) var(--ease-standard) both; }
+::view-transition-new(root) { animation: aerion-fade-in var(--motion-base) var(--ease-standard) both; }
+@keyframes aerion-fade-out { to { opacity: 0; } }
+@keyframes aerion-fade-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* A sheet rises into place as it enters the viewport. The animation is
+   scroll-driven, so it needs no script, and a browser without the feature
+   shows the settled state. The range ends a fixed distance into the viewport,
+   so a sheet taller than the screen is never left mid-motion while it is read. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .registers > *,
+    .sheet-block,
+    .hall,
+    .atlas-ledger > *,
+    .plate-grid > * {
+      animation: aerion-rise linear both;
+      animation-timeline: view();
+      /* The range ends a fixed distance into the viewport, so a sheet taller
+         than the screen is never left half transparent while it is read. */
+      animation-range: entry 0% entry 140px;
+    }
+  }
+}
+@keyframes aerion-rise {
+  /* A sheet is never faded out: a page below the fold stays readable before it
+     is scrolled to, and the motion only settles its position. */
+  from { transform: translateY(12px); }
+  to { transform: none; }
+}
+
+/* A collection that has just been unlocked gets one stamp: the state is a
+   word on the exhibit and a line in the collection history, so the stamp only
+   marks the moment. */
+[data-unlock=new] { animation: aerion-stamp var(--motion-reveal) var(--ease-standard) both; }
+@keyframes aerion-stamp {
+  0% { transform: scale(1.06); box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-champagne) 70%, transparent); }
+  55% { transform: scale(.995); }
+  100% { transform: scale(1); box-shadow: 0 0 0 12px transparent; }
+}
+
+/* The chart settles in; the routes keep their line patterns, because the
+   pattern is what encodes the state. */
+@media (prefers-reduced-motion: no-preference) {
+  .cover-map, #map { animation: aerion-fade-in var(--motion-slow) var(--ease-standard) both; }
 }
 
 @media(prefers-reduced-motion:reduce) {

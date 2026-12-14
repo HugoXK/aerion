@@ -7,7 +7,7 @@
 
 FROM node:22.13.1-bookworm-slim AS web
 WORKDIR /build
-COPY scripts/build.mjs scripts/build.mjs
+COPY scripts/build.mjs scripts/minify.mjs ./scripts/
 COPY src ./src
 COPY design ./design
 COPY brand ./brand

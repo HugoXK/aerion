@@ -8,7 +8,7 @@
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="brand/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#f5f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#e2edfa" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#0b1524" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Aerion">
@@ -78,8 +78,8 @@
 <a href="#/settings" data-nav-page="settings">数据与设置</a>
 </nav>
 <div class="account-actions">
-<button id="theme-toggle" class="secondary theme-toggle" type="button">主题：跟随系统</button>
-<button id="demo" class="ghost-button" type="button">载入示例</button>
+<button id="theme-toggle" class="secondary theme-toggle" type="button">主题：浅色</button>
+
 </div>
 </div>
 </details>
@@ -108,7 +108,6 @@
 <p class="kicker">A logbook with a horizon</p>
 <h2 class="titleblock-title">我的航空图鉴</h2>
 <p class="titleblock-deck">从第一段真实航程开始。记录你飞过的每一段，留下机型、航司与机场；未确认的，就让它保持未确认。</p>
-<div id="metrics" class="metrics readout" aria-label="飞行统计"></div>
 <div class="titleblock-actions">
 <a class="primary-link" href="#/ledger">记录一段飞行 →</a>
 <a class="ghost-link" href="#/explore">探索下一段 →</a>
@@ -116,6 +115,9 @@
 </div>
 </div>
 <div class="cover-coords" aria-hidden="true"><span>31.23° N</span><span>121.47° E</span></div>
+</div>
+<div class="readout-band">
+<div id="metrics" class="metrics readout" aria-label="飞行统计"></div>
 </div>
 <div class="registers">
 <section class="register-block">
@@ -220,7 +222,6 @@
 </div>
 <p id="ledger-summary" class="muted" role="status" aria-live="polite"></p>
 <div id="ledger-pending" class="tools" role="group" aria-label="待确认记录" hidden></div>
-<div class="ledger-head" aria-hidden="true"><span>日期</span><span>航段 / 航班 / 机型</span><span>状态 · 动作</span></div>
 <div id="flights" class="journey"></div>
 <div id="pagination" class="tools"></div>
 <div class="tools export-tools">
@@ -285,6 +286,7 @@
 <span class="badge" id="hangar-registry-badge">精选核心</span>
 </div>
 <p id="collection-summary" class="muted"></p>
+<section class="stage" id="hangar-stage" aria-label="展台"></section>
 <div class="hangar-strip" id="hangar-strip"></div>
 <ul class="state-legend" id="hangar-legend"></ul>
 <div id="hangar-gaps" class="gap-strip"></div>
@@ -776,7 +778,7 @@
 <button id="undo-state" class="secondary">恢复上一次保存</button>
 <button id="backup-previous" class="secondary">下载上一份备份</button>
 </div>
-<p class="muted">档案保存在当前浏览器。恢复前可下载备份；示例模式不支持这些操作。</p>
+<p class="muted">档案保存在当前浏览器。恢复前可下载备份。</p>
 </section>
 <section class="sheet-block" id="workspace-panel" hidden>
 <div class="section-head"><div><p class="kicker">Identity ledger</p><h2>工作区与成员</h2></div><span class="badge" id="workspace-role">—</span></div>

@@ -203,6 +203,15 @@
       "empty": "暂无飞行记录"
     },
     {
+      "id": "boarding-pass",
+      "name": "Boarding pass",
+      "props": "flight, onEdit, onShare, onDelete",
+      "variants": ["default", "pending", "expanded"],
+      "a11y": "The route reads as origin, arrow, destination; the state is a word and a border pattern; the actions are named buttons and the details are a native disclosure.",
+      "empty": "还没有飞行记录",
+      "wide": true
+    },
+    {
       "id": "mission-card",
       "name": "Mission card",
       "props": "mission, onRun, onCancel",

@@ -345,6 +345,217 @@ export const RENDERERS = {
     const node = el('details', undefined, 'hall-more');
     node.append(el('summary', '未飞 131 家航司'), el('p', '展开后显示当前分母中尚未记录的条目。', 'muted'));
     return node;
+  },
+  sheet: () => {
+    const node = el('section', undefined, 'sheet-block');
+    const head = el('div', undefined, 'section-head');
+    const title = el('div');
+    title.append(el('p', '04 / HANGAR', 'kicker'), el('h3', '机库'));
+    head.append(title, el('span', '精选核心', 'badge'));
+    node.append(head, el('p', '正文落在纸上：标题、说明与数据在同一张纸内，纸与纸之间靠地面区分，不靠阴影叠放。', 'muted'));
+    return node;
+  },
+  'stat-bar': () => {
+    const node = el('div', undefined, 'metrics');
+    node.setAttribute('aria-label', '飞行统计');
+    for (const [label, value] of [['飞行', '128'], ['机场', '34'], ['估算 KM', '182,400']]) {
+      const cell = el('div', undefined, 'metric');
+      cell.append(el('span', label), el('strong', value));
+      node.append(cell);
+    }
+    return node;
+  },
+  'room-index': () => {
+    const node = el('div', undefined, 'room-index');
+    node.setAttribute('role', 'group');
+    node.setAttribute('aria-label', '跳到展厅');
+    node.append(el('span', '展厅', 'room-index-label'));
+    for (const [no, label] of [['01', '机型机库'], ['02', '航司机库'], ['03', '机场机库']]) {
+      const chip = el('button', undefined, 'chip');
+      chip.type = 'button';
+      chip.dataset.room = 'gallery-room-' + no;
+      chip.append(el('b', no), label);
+      node.append(chip);
+    }
+    return node;
+  },
+  'room-header': () => {
+    const node = el('header', undefined, 'hall-head');
+    const title = el('div', undefined, 'hall-title');
+    title.append(el('p', 'Room 01 · Aircraft', 'kicker'), el('h3', '机型机库'));
+    const filters = el('div', undefined, 'hall-filters');
+    filters.setAttribute('role', 'group');
+    filters.setAttribute('aria-label', '按收藏状态筛选机型');
+    for (const [value, label, pressed] of [['all', '全部', true], ['flown', '已飞', false], ['missing', '未飞', false]]) {
+      const chip = el('button', label, 'chip');
+      chip.type = 'button';
+      chip.dataset.filter = value;
+      chip.setAttribute('aria-pressed', String(pressed));
+      filters.append(chip);
+    }
+    const tools = el('div', undefined, 'hall-tools');
+    tools.append(filters);
+    node.append(title, el('p', '已飞 3 · 待确认 1 · 未飞 26 · 不在分母 4', 'hall-meta'), tools);
+    return node;
+  },
+  'state-legend': () => {
+    const node = el('ul', undefined, 'state-legend');
+    for (const [state, label, hint] of [['flown', '已飞', '已确认航段解锁'], ['pending', '待确认', '航段待确认，确认后解锁'], ['unknown', '未归类', '分类未覆盖']]) {
+      const item = el('li');
+      item.append(el('span', label, 'state state-' + state), el('small', hint));
+      node.append(item);
+    }
+    return node;
+  },
+  'hangar-strip': () => {
+    const node = el('div', undefined, 'hangar-strip');
+    for (const [eyebrow, value, note] of [
+      ['实体库', '机型 34 · 航司 26 · 机场 9054', '精选核心 · 版本 2026.12.1'],
+      ['我的收藏', '机型 3 / 30 · 航司 4 / 26', '只统计已确认航段；待确认航段不解锁'],
+      ['图片覆盖', '38 / 60', '素材包已载入 · 其余条目待补'],
+    ]) {
+      const plate = el('div', undefined, 'hangar-plate');
+      plate.append(el('p', eyebrow, 'eyebrow'), el('p', value, 'plate-value'), el('p', note, 'muted'));
+      node.append(plate);
+    }
+    return node;
+  },
+  cover: () => {
+    const node = el('div', undefined, 'cover');
+    const map = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    map.setAttribute('class', 'cover-map');
+    map.setAttribute('viewBox', '0 0 1000 500');
+    map.setAttribute('preserveAspectRatio', 'xMidYMid slice');
+    map.setAttribute('role', 'img');
+    map.setAttribute('aria-label', '我的航线总览地图');
+    const block = el('div', undefined, 'titleblock');
+    block.append(el('p', 'A logbook with a horizon', 'kicker'), el('h3', '我的航空图鉴'), el('p', '未确认的，就让它保持未确认。', 'titleblock-deck'));
+    const coords = el('div', undefined, 'cover-coords');
+    coords.setAttribute('aria-hidden', 'true');
+    coords.append(el('span', '31.23° N'), el('span', '121.47° E'));
+    node.append(map, block, coords);
+    return node;
+  },
+  'agent-panel': () => {
+    const node = el('div');
+    const bar = el('div', undefined, 'agent-tabs');
+    bar.setAttribute('role', 'tablist');
+    bar.setAttribute('aria-label', '研究结果视图');
+    const stamp = ++unique;
+    const panelId = `gallery-agent-panel-${stamp}`;
+    const tabs = [];
+    for (const [key, label, selected] of [['plan', '计划', false], ['candidates', '候选', true]]) {
+      const tab = el('button', label, selected ? '' : 'secondary');
+      tab.type = 'button';
+      tab.id = `gallery-agent-tab-${key}-${stamp}`;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-selected', String(selected));
+      tab.setAttribute('aria-controls', panelId);
+      tabs.push(tab);
+      bar.append(tab);
+    }
+    const panel = el('section', undefined, 'agent-panel');
+    panel.id = panelId;
+    panel.setAttribute('role', 'tabpanel');
+    panel.setAttribute('aria-labelledby', tabs[1].id);
+    panel.append(el('h3', '研究简报'));
+    const facts = el('dl', undefined, 'agent-facts');
+    for (const [term, value] of [['出发地', 'PVG / SHA'], ['距离上限', '5000 km'], ['目标机型', 'B78X 或 787-10']]) facts.append(el('dt', term), el('dd', value));
+    panel.append(facts, el('h4', '计划步骤'));
+    const steps = el('ol');
+    for (const text of ['airports.nearby — 列出半径内的机场', 'observations.routes — 匹配已存观测']) steps.append(el('li', text));
+    panel.append(steps);
+    const body = el('div', undefined, 'agent-body');
+    body.append(panel);
+    node.append(bar, body);
+    return node;
+  },
+  'agent-error': () => {
+    const node = el('div', undefined, 'agent-error');
+    node.setAttribute('role', 'alert');
+    node.append(el('h3', '结果契约校验失败'), el('p', '这次运行的结果不符合 AgentResult v1，已整体拒绝渲染，避免展示半截错误信息。', 'muted'));
+    const list = el('ul');
+    for (const text of ['candidates[0].verdict.verdict: 缺少必填字段']) list.append(el('li', text));
+    node.append(list);
+    return node;
+  },
+  'observed-block': () => {
+    const node = el('section', undefined, 'observed-block');
+    node.append(el('h3', '机场情报 · 承运人与对端'));
+    const scroll = el('div', undefined, 'table-scroll');
+    const table = el('table');
+    const head = el('tr');
+    for (const text of ['承运人', '航段', '观测月份', '执行班次']) {
+      const th = el('th', text);
+      th.scope = 'col';
+      head.append(th);
+    }
+    const thead = el('thead');
+    thead.append(head);
+    const body = el('tbody');
+    for (const cells of [['MU', 'PVG → SFO', '2026-09', '31'], ['UA', 'SFO → PVG', '2026-09', '28']]) {
+      const row = el('tr');
+      for (const text of cells) row.append(el('td', text));
+      body.append(row);
+    }
+    table.append(thead, body);
+    scroll.append(table);
+    node.append(scroll, el('p', '历史报告，不是个人档案；未识别机型保持原始代码语义。', 'muted'));
+    return node;
+  },
+  'coverage-meter': () => {
+    const node = el('div', undefined, 'coverage-row');
+    const head = el('div', undefined, 'coverage-head');
+    head.append(el('strong', '航空公司'), el('small', '4 / 26'));
+    const meter = el('div', undefined, 'coverage-meter');
+    meter.setAttribute('aria-hidden', 'true');
+    const seen = el('span', undefined, 'coverage-meter-covered');
+    seen.style.width = '15%';
+    meter.append(seen);
+    node.append(head, meter, el('p', '15% 的分类已飞过', 'muted'));
+    return node;
+  },
+  'registry-detail': () => {
+    const node = el('div', undefined, 'registry-detail');
+    node.append(el('p', '当前分母是随应用发布的精选核心。', 'muted'));
+    node.append(el('h3', '机型范围'), el('p', '在役民用客机型号（按 ICAO 代码去重）与在营定期客运航司。', 'muted'));
+    node.append(el('h3', '排除规则'));
+    const list = el('ul');
+    for (const text of ['已退役或仅货运 / 军用的机型不进入完成度分母，单独标记为 excluded', '航司目录只覆盖在营定期客运航司，不声称全球完整']) list.append(el('li', text));
+    node.append(list);
+    return node;
+  },
+  'family-card': () => {
+    const node = el('article', undefined, 'family-card');
+    node.append(el('p', 'Airbus', 'eyebrow'), el('h3', 'A320', 'family-name'));
+    const count = el('p', undefined, 'family-count');
+    count.append(el('b', '2'), el('span', ' / 4'), el('span', ' 已飞 / 在分母'));
+    const meter = el('div', undefined, 'coverage-meter');
+    meter.setAttribute('aria-hidden', 'true');
+    const covered = el('span', undefined, 'coverage-meter-covered');
+    covered.style.width = '50%';
+    meter.append(covered);
+    const list = el('ul', undefined, 'family-variants');
+    for (const [code, state, label] of [['A320', 'flown', '已飞'], ['A321', 'flown', '已飞'], ['A319', 'missing', '未飞'], ['A318', 'excluded', '不在分母']]) {
+      const item = el('li', undefined, 'family-variant');
+      item.dataset.state = state;
+      const anchor = link(code, '#/gallery');
+      anchor.setAttribute('aria-label', code);
+      item.append(anchor, el('span', label, 'state state-' + state));
+      list.append(item);
+    }
+    node.append(count, meter, list);
+    return node;
+  },
+  'context-bar': () => {
+    const node = el('div', undefined, 'workspace-context');
+    node.dataset.state = 'static';
+    node.setAttribute('aria-label', '工作区状态');
+    const status = el('p', undefined, 'context-status');
+    status.setAttribute('role', 'status');
+    status.append(el('span', '静态档案', 'context-mode'), el('span', '无服务端观测数据'), el('span', '研究、覆盖与时间判定需要本地工作区服务'));
+    node.append(status, button('刷新状态'), link('数据覆盖 →', '#/gallery'));
+    return node;
   }
 };
 
@@ -381,6 +592,8 @@ function componentCard(component) {
   const card = el('article', undefined, 'gallery-card');
   card.id = `component-${component.id}`;
   card.dataset.component = component.id;
+  // Layout components are wider than a state cell: they get the whole row.
+  if (component.wide) card.dataset.wide = 'true';
   const head = el('header');
   head.append(el('p', 'COMPONENT', 'eyebrow'), el('h2', component.name), el('code', component.id));
   const contract = el('dl', undefined, 'contract');

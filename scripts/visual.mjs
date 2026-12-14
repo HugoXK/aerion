@@ -89,6 +89,19 @@ const SELECTORS = [
   '.mark-name',
   '.mark-note'
 ];
+// The museum rooms and the agent surfaces added with the 3.0 language.
+SELECTORS.push(
+  '.sheet-block',
+  '.hall-head',
+  '.room-index',
+  '.state-legend',
+  '.agent-panel',
+  '.observed-block',
+  '.coverage-meter',
+  '.registry-detail',
+  '.family-card',
+  '.family-variant',
+);
 const PROPERTIES = [
   'color', 'backgroundColor', 'backgroundImage', 'borderColor', 'borderStyle', 'borderWidth',
   'borderRadius', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',

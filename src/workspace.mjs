@@ -896,7 +896,7 @@ function renderJob(job){
  const agent=job.result.agentResult;
  if(agent){
   try{renderAgentResult(job,validateAgentResult(agent))}
-  catch(error){const panel=node('div',undefined,'agent-error');panel.append(node('h3','结果契约校验失败'),node('p','这次运行的结果不符合 AgentResult v1，已整体拒绝渲染，避免展示半截错误信息。','muted'));const list=node('ul');(error.errors||[error.message]).slice(0,12).forEach(message=>list.append(node('li',message)));panel.append(list);root.append(panel);if(!(error instanceof AgentResultError))throw error}
+  catch(error){const panel=node('div',undefined,'agent-error');panel.setAttribute('role','alert');panel.append(node('h3','结果契约校验失败'),node('p','这次运行的结果不符合 AgentResult v1，已整体拒绝渲染，避免展示半截错误信息。','muted'));const list=node('ul');(error.errors||[error.message]).slice(0,12).forEach(message=>list.append(node('li',message)));panel.append(list);root.append(panel);if(!(error instanceof AgentResultError))throw error}
  } else {
  if(job.result.plan){
   const plan=job.result.plan;

@@ -103,6 +103,12 @@ attribution and its own removal path.
   `useCoreRegistries()`, `registryStatus()` with source, state, scope,
   exclusions, sources and window, and the packs stay out of the service-worker
   shell.
+- The three concepts are staged, never merged. The Hangar entrance states the
+  entity library, the collection and the picture coverage as three figures,
+  each with its own scope line; the rooms are aircraft, airlines, airports,
+  families, the mark wall and the catalogue; and the family room shows a
+  variant outside the denominator with its own stamp instead of dropping it.
+  A room regroups the same state rows — it never recomputes a state.
 - The catalogue is a **library tier**, never a denominator:
   `data/catalogue/airlines.json` lists every airline the product can name and
   show a mark for, and the Hangar shows it as a paged mark wall. A collected

@@ -24,6 +24,7 @@
 
 .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(380px, 1fr)); gap: var(--space-8); }
 .gallery-card {
+  min-width: 0;
   padding: var(--space-9);
   border: 1px solid var(--color-line);
   border-radius: var(--radius-xl);
@@ -39,6 +40,13 @@
   padding-bottom: var(--space-6);
   border-bottom: 1px solid var(--color-line);
 }
+/* A layout component is wider than a state cell: it takes the whole row and
+   shows its four states side by side. */
+.gallery-card[data-wide] { grid-column: 1 / -1; }
+@media (min-width: 900px) {
+  .gallery-card[data-wide] .gallery-states { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.gallery-card[data-wide] .state-preview { justify-content: flex-start; }
 .gallery-card h2 { margin: 0; font: 500 1.4rem/1.2 var(--font-serif); letter-spacing: -.02em; }
 .gallery-card code { color: var(--color-muted); font: var(--text-xs-size)/1.5 var(--font-mono); }
 .contract { display: grid; grid-template-columns: 76px 1fr; gap: var(--space-2) var(--space-4); margin: 0 0 var(--space-6); font-size: var(--text-sm-size); }
@@ -49,6 +57,10 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
+  /* A state cell is a grid item: without this its min-content width — a wide
+     table, a long code — would stretch the column past the card and give the
+     page a horizontal scrollbar. The preview scrolls inside instead. */
+  min-width: 0;
   min-height: 112px;
   padding: var(--space-4);
   border: 1px dashed var(--color-line-strong);
@@ -63,6 +75,11 @@
   text-transform: uppercase;
 }
 .state-preview { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: var(--space-3); overflow-wrap: anywhere; }
+/* Every sample wrapper — the loading holder above all — is a flex item of that
+   column. A plate with a ratio and a minimum height has a transferred minimum
+   width (min-height × ratio), so without this the holder refuses to shrink and
+   the plate paints over the neighbouring card. */
+.state-preview > * { min-width: 0; }
 .state-preview table { font-size: var(--text-sm-size); }
 .state-preview .metric { box-shadow: none; border: 1px solid var(--color-line); }
 .state-preview .panel { padding: var(--space-6); }
@@ -91,10 +108,23 @@
 /* Shell components are staged in the gallery: the account panel, the tab bar
    and the palette float in the product and flow in a card here. */
 .state-preview .tabbar { position: static; border: 1px solid var(--color-line-strong); }
+/* The brand row only scrolls below 1024px in the product; a state cell is always
+   narrower than that, so the staged nav scrolls here at every width and keeps
+   the 44px target the contract promises. */
+.state-preview .world-nav { overflow-x: auto; scrollbar-width: none; }
+.state-preview .world-nav::-webkit-scrollbar { display: none; }
+.state-preview .world-nav a { min-height: 44px; }
 .state-preview .account { position: static; }
 .state-preview .account-panel { position: static; width: auto; box-shadow: none; }
 .state-preview .palette { width: auto; max-height: none; margin: 0; box-shadow: none; }
 .state-preview .palette-results { max-height: 180px; }
+
+/* A state cell is narrower than a phone column, so the previews stack the way
+   the product does on a phone instead of squeezing three plates into one line. */
+.state-preview .hangar-strip { grid-template-columns: 1fr; }
+.state-preview .hangar-plate { border-left: 0; border-top: 1px solid var(--color-line); padding-left: 0; }
+.state-preview .hangar-plate:first-child { border-top: 0; }
+.state-preview .workspace-context { flex-wrap: wrap; align-items: flex-start; }
 
 .token-group { margin: var(--space-6) 0; }
 .token-group h3 { margin: 0 0 var(--space-4); font: 650 13px/1.4 var(--font-body); }

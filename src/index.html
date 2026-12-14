@@ -13,6 +13,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Aerion">
 <link rel="stylesheet" href="style.css">
+<noscript><link rel="stylesheet" href="noscript.css"></noscript>
 </head>
 <body>
 <noscript><p class="noscript">Aerion 需要 JavaScript 才能读取本地档案与研究工作区；机场与地图数据仍可直接从 <code>data/</code> 下载。</p></noscript>
@@ -100,7 +101,7 @@
 </div>
 <p role="status" id="status" aria-live="polite"></p>
 
-<section class="page desk-page" data-page="overview">
+<section class="page desk-page" data-page="overview" hidden>
 <div class="cover">
 <svg id="desk-map" class="cover-map" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid slice" role="img" aria-label="我的航线总览地图"></svg>
 <div class="titleblock">
@@ -141,7 +142,7 @@
 </section>
 </section>
 
-<section class="page atlas-page" id="atlas" data-page="atlas">
+<section class="page atlas-page" id="atlas" data-page="atlas" hidden>
 <div class="atlas-stage">
 <svg id="map" role="img" aria-label="航线及到访机场地图" tabindex="0" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid slice"></svg>
 <div class="atlas-title">
@@ -204,7 +205,7 @@
 </section>
 </section>
 
-<section class="page ledger-page" data-page="ledger">
+<section class="page ledger-page" data-page="ledger" hidden>
 <aside class="years" aria-label="按年份筛选档案">
 <p class="years-cap">Year / 年份</p>
 <div id="ledger-years"></div>
@@ -277,7 +278,7 @@
 </aside>
 </section>
 
-<section class="page collections-page" data-page="collections">
+<section class="page collections-page" data-page="collections" hidden>
 <section class="sheet-block" id="collections">
 <div class="section-head">
 <div><p class="kicker">04 / Collection</p><h2>航司 &amp; 机型图鉴</h2></div>
@@ -305,11 +306,11 @@
 </section>
 </section>
 
-<section class="page detail-page" data-page="detail">
+<section class="page detail-page" data-page="detail" hidden>
 <section class="panel" id="entity-detail"></section>
 </section>
 
-<section class="page research-page" data-page="research">
+<section class="page research-page" data-page="research" hidden>
 <section class="sheet-block">
 <div class="section-head">
 <div><p class="kicker">05 / Exploration</p><h2>下一次，你想体验什么？</h2></div>
@@ -356,7 +357,7 @@
 </section>
 </section>
 
-<section class="page annual-page" id="annual" data-page="annual">
+<section class="page annual-page" id="annual" data-page="annual" hidden>
 <div class="plate">
 <div class="plate-head">
 <div class="plate-lead">
@@ -405,7 +406,7 @@
 </div>
 </section>
 
-<section class="page profile-page" data-page="profile">
+<section class="page profile-page" data-page="profile" hidden>
 <section class="sheet-block">
 <div class="profile-preview" id="profile-preview"></div>
 <div class="section-head">
@@ -424,7 +425,7 @@
 </section>
 </section>
 
-<section class="page knowledge-page" id="knowledge" data-page="knowledge">
+<section class="page knowledge-page" id="knowledge" data-page="knowledge" hidden>
 <section class="sheet-block">
 <div class="section-head"><div><p class="kicker">09 / Aviation notes</p><h2>航空知识</h2></div></div>
 <div class="knowledge">
@@ -438,7 +439,7 @@
 </section>
 </section>
 
-<section class="page coverage-page" data-page="coverage">
+<section class="page coverage-page" data-page="coverage" hidden>
 <section class="sheet-block" id="coverage">
 <div class="section-head">
 <div><p class="kicker">08 / Coverage</p><h2>数据覆盖台</h2></div>
@@ -539,7 +540,7 @@
 </section>
 </section>
 
-<section class="page circle-page" id="circle" data-page="circle">
+<section class="page circle-page" id="circle" data-page="circle" hidden>
 <section class="sheet-block" id="circle-passport">
 <div class="section-head"><div><p class="kicker">10 / Circle</p><h2>航空护照 · 圈子</h2></div><span class="badge" id="circle-passport-badge">本地优先</span></div>
 <p>护照只公开用户名、头像、月度和公开档案聚合；共享航段由你逐段勾选。关注是双向确认：对方导入请求并明确接受后，双方才建立关系。这里没有私信、没有公开排行榜，也不会把私人档案交给任何人。</p>
@@ -613,7 +614,7 @@
 </section>
 </section>
 
-<section class="page billing-page" id="billing" data-page="billing">
+<section class="page billing-page" id="billing" data-page="billing" hidden>
 <section class="sheet-block" id="billing-overview">
 <div class="section-head"><div><p class="kicker">11 / Billing</p><h2>订阅与账单</h2></div><span class="badge" id="billing-badge">正在读取</span></div>
 <p>云端按工作区计费：当前计划、每月研究配额、实际用量和月度账单集中在这里。支付提供商尚未接入，因此没有 checkout、不会扣款，也没有虚构价格；自托管节点不适用云端订阅。</p>
@@ -668,7 +669,7 @@
 </section>
 </section>
 
-<section class="page settings-page" data-page="settings">
+<section class="page settings-page" data-page="settings" hidden>
 <section class="sheet-block" id="data-center">
 <div class="section-head"><div><p class="kicker">12 / Settings</p><h2>数据与备份</h2></div><span class="badge">本地优先</span></div>
 <p id="data-health"></p>

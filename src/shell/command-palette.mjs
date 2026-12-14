@@ -9,11 +9,11 @@
 // in the taxonomy offers exactly one honest action — start a research task.
 import { types, carriers } from '../discovery.mjs';
 import { FLIGHT_STATUS_LABELS, WORLDS, worldHref } from './worlds.mjs';
+import { byId } from './dom.mjs';
 
 const MAX_RESULTS = 24;
 const KIND_ORDER = ['flight', 'airport', 'airline', 'aircraft', 'command'];
 const KIND_LABEL = { flight: '我的飞行', airport: '机场', airline: '航司', aircraft: '机型', command: '前往' };
-const byId = id => document.getElementById(id);
 const node = (tag, text, cls) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;

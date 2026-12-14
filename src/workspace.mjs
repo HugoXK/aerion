@@ -6,7 +6,8 @@ import {formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs'
 import {FLIGHT_STATUS_LABELS,PAGE_LABELS,resolveRoute} from './shell/worlds.mjs';
 import {applyWorld,mountAccountMenu} from './shell/nav.mjs';
 import {createPalette} from './shell/command-palette.mjs';
-const $=id=>document.getElementById(id);
+import {byId,showPage} from './shell/dom.mjs';
+const $=byId;
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const link=(text,href)=>{const a=node('a',text);a.href=href;return a};
 const button=(text,run)=>{const b=node('button',text,'secondary');b.type='button';b.onclick=async()=>{b.disabled=true;try{await run()}catch(e){notice(e.message)}finally{b.disabled=false}};return b};
@@ -40,7 +41,7 @@ let jobs=[],active='',routeEpoch=0,lastJob='';
 const UNKNOWN_ROUTE_NOTICE='没有这个页面，已回到飞行桌面。';
 function route(){
  const {page,kind,code,known}=resolveRoute(location.hash);
- for(const section of document.querySelectorAll('[data-page]'))section.hidden=!section.dataset.page.split(' ').includes(page);
+ showPage(page);
  applyWorld(page);
  // The notice belongs to the route that produced it: it must not follow the
  // user to the page they were sent to.
@@ -51,7 +52,10 @@ function route(){
  if(page==='research'){lastJob='';loadResearch()}
  if(page==='coverage')loadCoverage();
  if(page==='profile')preview();
+ if(page==='collections')catalogue();
+ if(page==='circle')loadCirclePanel();
  if(page==='billing')loadBillingPanel();
+ if(page==='settings'){loadWorkspacePanel();loadSyncPanel()}
  window.scrollTo(0,0);
 }
 async function loadContext(){
@@ -1881,17 +1885,14 @@ function init(){
    const current=await api('state');await api('restore',{revision:current.revision,archive});location.reload()
    }catch(err){notice(err.message)}finally{e.target.value=''}
  };
- wireWorkspacePanel();loadWorkspacePanel();
- wireSyncPanel();loadSyncPanel();
- wireCirclePanel();loadCirclePanel();
- wireBillingPanel();loadBillingPanel();
+ // The panels are wired once, but their data is loaded by the route: a world
+ // the user never opens must not cost a request at start-up.
+ wireWorkspacePanel();wireSyncPanel();wireCirclePanel();wireBillingPanel();
  mountAccountMenu();createPalette();
- catalogue();route();
+ route();
  setInterval(()=>{if(resolveRoute(location.hash).page==='research'&&document.visibilityState==='visible')loadResearch()},2500);
 }
 loadContext();
 window.addEventListener('hashchange',route);
-window.addEventListener('hashchange',()=>{if(resolveRoute(location.hash).page==='circle')loadCirclePanel()});
-window.addEventListener('hashchange',()=>{if(resolveRoute(location.hash).page==='billing')loadBillingPanel()});
 window.addEventListener('aerion-ready',init,{once:true});
-window.addEventListener('aerion-change',()=>{overview();catalogue();const page=resolveRoute(location.hash).page;if(page==='profile')preview();if(page==='circle')loadCirclePanel();if(page==='billing')loadBillingPanel()});
+window.addEventListener('aerion-change',()=>{const page=resolveRoute(location.hash).page;if(page==='overview')overview();if(page==='collections')catalogue();if(page==='profile')preview();if(page==='circle')loadCirclePanel();if(page==='billing')loadBillingPanel()});

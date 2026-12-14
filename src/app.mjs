@@ -11,8 +11,9 @@ import {carriers,types,aircraftFamilies,gaps,passport,collection,airlineCollecti
 import {annualReview,years as annualYears} from './annual.mjs';
 import {annualCard,flightCard} from './share-card.mjs';
 import {readServerFlag,writeServerFlag,readMirror,writeMirror,registerServiceWorker} from './offline.mjs';
+import {byId,queryAll} from './shell/dom.mjs';
 registerServiceWorker();
-const $=id=>document.getElementById(id), el=(tag,t,cls)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;return e}, svg=(tag,attrs)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));return e};const link=(text,href)=>{const a=el('a',text);a.href=href;return a};
+const $=byId, el=(tag,t,cls)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;return e}, svg=(tag,attrs)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));return e};const link=(text,href)=>{const a=el('a',text);a.href=href;return a};
 const storage='aerion.v1';let state=blank(),editing=null,world,airports,demoMode=false,privateState=null;let repository;
 const status=t=>{$('status').textContent=t};
 const statusNames={flown:'已飞',scheduled:'计划',cancelled:'取消',diverted:'备降',unknown:'待确认'};
@@ -52,14 +53,14 @@ function worldPathData(){
  countryPathD=parts.join(' ');
  return countryPathD;
 }
-function atlasLayerSet(){return [...document.querySelectorAll('#atlas-layers input:checked')].map(input=>input.value)}
+function atlasLayerSet(){return [...queryAll('#atlas-layers input:checked')].map(input=>input.value)}
 function routeStatusText(route){return [...new Set(route.statuses.map(status=>statusText(status)))].join(' / ')}
 function saveAtlasPrefs(){try{localStorage.setItem(atlasStorage,JSON.stringify({camera,layers:atlasLayerSet(),year:$('year').value,carrier:$('carrier').value,type:$('type').value,zoom:$('zoom').value,selectedRoute}))}catch{}}
 function restoreAtlasPrefs(){
  try{
   const prefs=JSON.parse(localStorage.getItem(atlasStorage)||'{}');
   if(prefs.camera)camera=normalizeCamera(prefs.camera);
-  if(Array.isArray(prefs.layers))for(const input of document.querySelectorAll('#atlas-layers input'))input.checked=prefs.layers.includes(input.value);
+  if(Array.isArray(prefs.layers))for(const input of queryAll('#atlas-layers input'))input.checked=prefs.layers.includes(input.value);
   for(const key of ['year','carrier','type','zoom'])if(prefs[key]!==undefined)$(key).value=prefs[key];
   selectedRoute=prefs.selectedRoute||null;
  }catch{camera={...PRESETS.world};selectedRoute=null}
@@ -190,7 +191,7 @@ function selectAtlasRoute(id){
  // The row is rebuilt synchronously by drawAtlas, so the focus is restored in
  // the same task. A deferred focus leaves a frame in which the keyboard belongs
  // to the document body and can race the next interaction.
- const row=document.querySelector('[data-route-row="'+id+'"]');if(row)row.focus();
+ const row=$('atlas-rows')?.querySelector('[data-route-row="'+id+'"]');if(row)row.focus();
 }
 function zoomToCluster(cluster){
  const points=cluster.codes.map(code=>{const airport=airports.get(code);return project([airport[3],airport[2]])});
@@ -587,7 +588,7 @@ if(server){
  }
 }
 window.aerionState=()=>state;window.aerionAirports=airports;if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
-const fillLists=()=>{try{fillEntities()}catch{}};for(const input of document.querySelectorAll('input[list]')){input.addEventListener('focus',fillLists);input.addEventListener('input',fillLists)}wire();wireConnectivity();render();window.dispatchEvent(new Event('aerion-ready'))
+const fillLists=()=>{try{fillEntities()}catch{}};for(const input of queryAll('input[list]')){input.addEventListener('focus',fillLists);input.addEventListener('input',fillLists)}wire();wireConnectivity();render();window.dispatchEvent(new Event('aerion-ready'))
 }catch(e){if(offlineMode==='static'){$('recovery').hidden=false;
 $('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');
 $('restore-previous').onclick=async()=>{try{await repository.recoverLocked();location.reload()}catch(err){status(err.message)}};}

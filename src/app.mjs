@@ -187,7 +187,10 @@ function renderObservedPanel(data){
 }
 function selectAtlasRoute(id){
  selectedRoute=id;drawAtlas(filtered(),id);
- requestAnimationFrame(()=>{const row=document.querySelector('[data-route-row="'+id+'"]');if(row)row.focus()});
+ // The row is rebuilt synchronously by drawAtlas, so the focus is restored in
+ // the same task. A deferred focus leaves a frame in which the keyboard belongs
+ // to the document body and can race the next interaction.
+ const row=document.querySelector('[data-route-row="'+id+'"]');if(row)row.focus();
 }
 function zoomToCluster(cluster){
  const points=cluster.codes.map(code=>{const airport=airports.get(code);return project([airport[3],airport[2]])});

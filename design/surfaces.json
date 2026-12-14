@@ -1,0 +1,61 @@
+{
+  "version": "1.0.0",
+  "description": "Scenario surfaces. A surface is a semantic role — what the page is for — not a per-page theme. Each surface names its worlds, its intent and the tokens it consumes; the values live in design/tokens.json under `surface` and `surfaceDark`, so one surface adapts to the system light and dark preference instead of forcing every page dark.",
+  "surfaces": [
+    {
+      "id": "flight-deck",
+      "name": "Flight Deck",
+      "worlds": ["journey", "explore"],
+      "intent": "A modern aviation console: the field is cool and quiet so a route, a number or a research stage carries the page.",
+      "tokens": { "bg": "surface.flight-deck.bg", "panel": "surface.flight-deck.panel" },
+      "rule": "Controls sit on panels; the field never carries a decorative gradient."
+    },
+    {
+      "id": "navigation",
+      "name": "Navigation",
+      "worlds": ["atlas"],
+      "intent": "An immersive chart. The map is the page and every control floats over it.",
+      "tokens": { "bg": "surface.navigation.bg", "panel": "surface.navigation.panel" },
+      "rule": "The chart itself is drawn from the `map` token family, never from the surface field."
+    },
+    {
+      "id": "hangar",
+      "name": "Hangar",
+      "worlds": ["hangar"],
+      "intent": "A museum display space: a neutral stage behind an exhibit, with the exhibit as the largest element.",
+      "tokens": { "bg": "surface.hangar.bg", "panel": "surface.hangar.panel" },
+      "rule": "An exhibit stage stays neutral so a livery keeps its own colour; a missing asset is stated, never substituted."
+    },
+    {
+      "id": "archive",
+      "name": "Archive",
+      "worlds": ["logbook"],
+      "intent": "A premium travel publication: warm field, long measure, a record that reads like a page.",
+      "tokens": { "bg": "surface.archive.bg", "panel": "surface.archive.panel" },
+      "rule": "Reading measure stays at size.reading; density may tighten in a table but never below size.target."
+    },
+    {
+      "id": "passport",
+      "name": "Passport",
+      "worlds": ["passport"],
+      "intent": "A commemorative object: the field is tinted toward champagne and serif is allowed.",
+      "tokens": { "bg": "surface.passport.bg", "panel": "surface.passport.panel" },
+      "rule": "Serif and champagne are permitted here and in the annual story; they are not a general-purpose style."
+    },
+    {
+      "id": "utility",
+      "name": "Utility",
+      "worlds": ["account"],
+      "intent": "A restrained, clear functional surface for settings, billing, data management and diagnostics.",
+      "tokens": { "bg": "surface.utility.bg", "panel": "surface.utility.panel" },
+      "rule": "No exhibit styling: plain forms, plain tables, plain provenance."
+    }
+  ],
+  "rules": [
+    "A surface is chosen by the world a route belongs to, never by the page's content.",
+    "Every surface has a light and a dark value; a surface is never a reason to ignore the system theme.",
+    "Text on a surface uses color.ink and color.muted; both pairs are contrast-checked in both themes.",
+    "A surface changes the field and the panel. It never changes the status vocabulary.",
+    "Hairlines stay on color.line and color.line-strong in every surface, so a rule never changes meaning between worlds and a weak rule can never outrank a strong one."
+  ]
+}

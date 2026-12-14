@@ -22,7 +22,7 @@ const monthLabel = value => {
 };
 
 function requiredColors(colors) {
-  const keys = ['bg', 'surface', 'ink', 'muted', 'line', 'line-strong', 'accent', 'accent-strong'];
+  const keys = ['bg', 'surface', 'ink', 'muted', 'line', 'line-strong', 'accent', 'accent-strong', 'brand-dot'];
   for (const key of keys) if (!colors || !/^#[0-9a-f]{6}$/i.test(colors[key] || '')) {
     throw new Error('share card needs the design token colour ' + key);
   }
@@ -42,7 +42,7 @@ function logo(wordmark, colors, x, y, capHeight) {
   return {
     width: width + gap + dotR * 2,
     body: `<g transform="translate(${x} ${y}) scale(${scale})"><path d="${wordmark.path}" fill="${colors.ink}"/></g>
-  <circle cx="${dotX.toFixed(2)}" cy="${(baseline - dotR).toFixed(2)}" r="${dotR.toFixed(2)}" fill="${colors.accent}"/>`,
+  <circle cx="${dotX.toFixed(2)}" cy="${(baseline - dotR).toFixed(2)}" r="${dotR.toFixed(2)}" fill="${colors['brand-dot']}"/>`,
   };
 }
 

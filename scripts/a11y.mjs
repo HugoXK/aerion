@@ -21,7 +21,7 @@ const PAGES = [
   ['settings', '#/settings'],
   ['gallery', 'gallery.html']
 ];
-const VIEWPORTS = [390, 768, 1024, 1440];
+const VIEWPORTS = [390, 768, 1024, 1440, 1920];
 const THEMES = ['light', 'dark'];
 
 function flatten(paths, source) {
@@ -39,6 +39,7 @@ function flatten(paths, source) {
 function resolved(theme) {
   const base = {
     ...flatten('color', tokens.color),
+    ...flatten('surface', tokens.surface),
     ...flatten('status', tokens.status),
     ...flatten('map', tokens.map),
     ...flatten('viz', tokens.viz)
@@ -47,6 +48,7 @@ function resolved(theme) {
   return {
     ...base,
     ...flatten('color', tokens.colorDark),
+    ...flatten('surface', tokens.surfaceDark),
     ...flatten('status', tokens.statusDark),
     ...flatten('map', tokens.mapDark),
     ...flatten('viz', tokens.vizDark)

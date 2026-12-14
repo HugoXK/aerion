@@ -29,7 +29,8 @@
   "notices": [
     "The app never queries SPARQL at request time; data/entities/raw is the reproducibility boundary and its hash is pinned.",
     "Historical airlines are retained so old ledger rows still resolve; the resolution report marks them instead of silently dropping them.",
-    "A Wikidata match is an identity, not evidence that a flight, route or aircraft type operated."
+    "A Wikidata match is an identity, not evidence that a flight, route or aircraft type operated.",
+    "The command palette's airport index (data/search-index.json) is generated from this pack and carries names and codes only; an IATA code shared by more than one entity is published as reference-only, with no detail page."
   ],
   "queries": [
     {

@@ -8,8 +8,8 @@
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="brand/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#f2f0e8" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#090e0c" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f5f4ef" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b1524" media="(prefers-color-scheme: dark)">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Aerion">
 <link rel="stylesheet" href="style.css">
@@ -50,30 +50,38 @@
 </div>
 </section>
 <header class="top">
-<a class="brand" href="#/overview" aria-label="Aerion 飞行图鉴">
+<a class="brand" href="#/journey" aria-label="Aerion 飞行图鉴">
 <img class="brand-logo logo-light" src="brand/logo.svg" alt="Aerion" width="112" height="26">
 <img class="brand-logo logo-dark" src="brand/logo-inverse.svg" alt="Aerion" width="112" height="26">
 </a>
-<div class="issue"><span>PERSONAL FLIGHT RECORD</span><b>VOL. 01 · <span id="edition-mode">LOCAL</span></b></div>
-<nav class="workspace-nav" aria-label="主导航">
-<a href="#/overview"><u>01</u>桌面</a>
-<a href="#/atlas"><u>02</u>地图</a>
-<a href="#/ledger"><u>03</u>档案</a>
-<a href="#/collections"><u>04</u>图鉴</a>
-<a href="#/research"><u>05</u>探索</a>
-<a href="#/profile"><u>06</u>主页</a>
-<a href="#/annual"><u>07</u>年度</a>
-<a href="#/coverage"><u>08</u>覆盖</a>
-<a href="#/knowledge"><u>09</u>知识</a>
-<a href="#/circle"><u>10</u>圈子</a>
-<a href="#/billing"><u>11</u>结算</a>
-<a href="#/settings"><u>12</u>设置</a>
+<nav class="world-nav" aria-label="主导航">
+<a href="#/journey" data-nav-world="journey">旅程</a>
+<a href="#/atlas" data-nav-world="atlas">地图</a>
+<a href="#/logbook" data-nav-world="logbook">档案</a>
+<a href="#/hangar" data-nav-world="hangar">机库</a>
+<a href="#/explore" data-nav-world="explore">探索</a>
+<a href="#/passport" data-nav-world="passport">护照</a>
 </nav>
 <div class="masthead-actions">
-<span class="privacy"><i></i><span id="privacy-mode">本地 · 私有档案</span></span>
+<button id="palette-open" class="search-trigger" type="button" aria-haspopup="dialog" aria-controls="command-palette" title="搜索（⌘K 或 Ctrl+K）"><span class="search-label">搜索</span><span class="search-scope">机场 · 航司 · 机型 · 航班</span><kbd>⌘K</kbd></button>
+<a href="#/logbook" class="record-button"><span class="record-plus" aria-hidden="true">＋</span><span class="record-label">记录飞行</span></a>
+<details class="account" id="account-menu">
+<summary aria-label="账户与设置" aria-expanded="false">账户</summary>
+<div class="account-panel">
+<p class="privacy"><i></i><span id="privacy-mode">本地 · 私有档案</span></p>
+<p class="issue"><span>PERSONAL FLIGHT RECORD</span><b>VOL. 01 · <span id="edition-mode">LOCAL</span></b></p>
+<nav aria-label="账户菜单">
+<a href="#/coverage" data-nav-page="coverage">数据覆盖</a>
+<a href="#/knowledge" data-nav-page="knowledge">航空知识</a>
+<a href="#/billing" data-nav-page="billing">用量与结算</a>
+<a href="#/settings" data-nav-page="settings">数据与设置</a>
+</nav>
+<div class="account-actions">
 <button id="theme-toggle" class="secondary theme-toggle" type="button">主题：跟随系统</button>
 <button id="demo" class="ghost-button" type="button">载入示例</button>
-<a href="#/ledger" class="record-button"><span>＋</span><span class="record-label">记录飞行</span></a>
+</div>
+</div>
+</details>
 </div>
 </header>
 <h1 id="page-title" class="visually-hidden">飞行桌面</h1>
@@ -82,6 +90,7 @@
 <button id="context-refresh" class="secondary" type="button">刷新状态</button>
 <a href="#/coverage" class="context-link">数据覆盖 →</a>
 </div>
+<nav class="subtabs" id="subtabs" aria-label="二级导航" hidden></nav>
 <div class="workspace-body">
 <main id="main-content" tabindex="-1">
 <div id="offline-banner" class="offline-banner" role="status" hidden>
@@ -101,6 +110,7 @@
 <div id="metrics" class="metrics readout" aria-label="飞行统计"></div>
 <div class="titleblock-actions">
 <a class="primary-link" href="#/ledger">记录一段飞行 →</a>
+<a class="ghost-link" href="#/explore">探索下一段 →</a>
 <a class="ghost-link" href="#/annual">年度回顾 →</a>
 </div>
 </div>
@@ -273,6 +283,7 @@
 <span class="badge">本地分类包</span>
 </div>
 <p id="collection-summary" class="muted"></p>
+<p class="block-foot"><span>图鉴缺口是探索的起点</span><a href="#/explore">在探索中寻找缺口 →</a></p>
 <div class="two ledger-cols">
 <div><h3>航司收藏</h3><div id="airlines" class="cards"></div></div>
 <div><h3>机型收藏</h3><div id="aircraft"></div></div>
@@ -748,6 +759,23 @@
 <footer>AERION / 私人航空档案 · 支持浏览器档案与本地工作区服务 · <a href="gallery.html">设计系统画廊</a> · HugoXK。无实时航班监控。</footer>
 </main>
 </div>
+<nav class="tabbar" aria-label="底部导航">
+<a href="#/journey" data-nav-world="journey">旅程</a>
+<a href="#/atlas" data-nav-world="atlas">地图</a>
+<a href="#/logbook" data-nav-world="logbook">档案</a>
+<a href="#/hangar" data-nav-world="hangar">机库</a>
+<a href="#/passport" data-nav-world="passport">护照</a>
+</nav>
+<dialog class="palette" id="command-palette" aria-label="命令面板">
+<div class="palette-field">
+<label id="palette-label" for="palette-input">搜索机场、航司、机型、航班号或我的飞行</label>
+<input id="palette-input" type="search" autocomplete="off" spellcheck="false" placeholder="PVG / ZSPD / 浦东 / MU589 / B789">
+<button id="palette-close" class="secondary" type="button">关闭</button>
+</div>
+<p class="palette-status" id="palette-status" role="status" aria-live="polite"></p>
+<ul class="palette-results" id="palette-results" aria-label="搜索结果"></ul>
+<p class="palette-foot"><kbd>↑</kbd><kbd>↓</kbd> 选择　<kbd>Enter</kbd> 打开　<kbd>Esc</kbd> 关闭</p>
+</dialog>
 <script type="module" src="theme.mjs"></script>
 <script type="module" src="app.mjs"></script>
 <script type="module" src="workspace.mjs"></script>

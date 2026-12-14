@@ -4,12 +4,12 @@
   "description": "个人飞行档案、航空地图与研究图鉴。离线可读，数据不离开你的节点。",
   "lang": "zh-CN",
   "id": "/",
-  "start_url": "/#/overview",
+  "start_url": "/#/journey",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#f2f0e8",
-  "theme_color": "#f2f0e8",
+  "background_color": "#f5f4ef",
+  "theme_color": "#f5f4ef",
   "categories": ["travel", "productivity", "lifestyle"],
   "icons": [
     {
@@ -41,12 +41,17 @@
     {
       "name": "记录飞行",
       "short_name": "记录",
-      "url": "/#/ledger"
+      "url": "/#/logbook"
     },
     {
       "name": "航空地图",
       "short_name": "地图",
       "url": "/#/atlas"
+    },
+    {
+      "name": "探索下一段",
+      "short_name": "探索",
+      "url": "/#/explore"
     },
     {
       "name": "年度回顾",

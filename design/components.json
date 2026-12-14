@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
+  "version": "1.1.0",
   "note": "Component contract. The gallery renders every entry in default, loading, empty and error states. Props are descriptive contracts, not a framework API.",
   "components": [
     {
@@ -11,12 +11,36 @@
       "empty": "Aerion"
     },
     {
-      "id": "sidebar-nav",
-      "name": "Sidebar navigation",
-      "props": "items[{href, label, current}], collapsed?",
-      "variants": ["expanded", "mobile-row"],
-      "a11y": "nav landmark; aria-current=\"page\" on the active item; order follows the page list; each target is at least 24px tall.",
-      "empty": "暂无可用页面"
+      "id": "world-nav",
+      "name": "World navigation",
+      "props": "worlds[{id, label, href, current}]",
+      "variants": ["brand-row", "wrapped-row"],
+      "a11y": "nav landmark with a name; aria-current=\"page\" on the active world, written as the string \"false\" elsewhere; every target is at least 44px tall; the label is text, never an icon.",
+      "empty": "暂无可用世界"
+    },
+    {
+      "id": "tabbar",
+      "name": "Mobile tab bar",
+      "props": "worlds[{id, label, href, current}]",
+      "variants": ["five-worlds"],
+      "a11y": "nav landmark with a name; five text targets of at least 44px; the current world is marked by a top rule and aria-current, not by colour alone.",
+      "empty": "暂无可用世界"
+    },
+    {
+      "id": "account-menu",
+      "name": "Account menu",
+      "props": "links[{href, label, current}], actions[]",
+      "variants": ["closed", "open"],
+      "a11y": "Native details/summary: keyboard operable, no focus trap needed; aria-expanded follows the open state; Escape and an outside pointer close it; the inner nav has its own name.",
+      "empty": "暂无账户入口"
+    },
+    {
+      "id": "command-palette",
+      "name": "Command palette",
+      "props": "query, results[{kind, title, meta, note, action}], status",
+      "variants": ["commands", "results", "no-match", "reference-only"],
+      "a11y": "Dialog with a name; the input has a visible label; results are announced through a polite status line; a reference-only row is not a button, so it cannot be activated; arrow keys move between results and Escape closes.",
+      "empty": "输入代码、名称或航班号开始搜索。"
     },
     {
       "id": "page-header",

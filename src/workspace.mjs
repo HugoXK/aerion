@@ -3,6 +3,9 @@ import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {types,carriers,collection,airlineCollection,TAXONOMY_VERSION} from './discovery.mjs';
 import {isFlown,isConfirmed,matchesEntity,equipmentChanged,airlineCodesOf} from './core.mjs';
 import {formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
+import {FLIGHT_STATUS_LABELS,PAGE_LABELS,resolveRoute} from './shell/worlds.mjs';
+import {applyWorld,mountAccountMenu} from './shell/nav.mjs';
+import {createPalette} from './shell/command-palette.mjs';
 const $=id=>document.getElementById(id);
 const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
 const link=(text,href)=>{const a=node('a',text);a.href=href;return a};
@@ -23,7 +26,7 @@ function matchCode(raw,map,label,{strict=false,max=0}={}){
 const airportIndex=()=>new Map([...(window.aerionAirports?.values()||[])].map(a=>[a[0],a[1]]));
 const typeIndex=()=>new Map(Object.entries(types).map(([code,v])=>[code,v[0]+' '+v[1]+' '+v[2]]));
 const carrierIndex=()=>new Map(Object.entries(carriers));
-const flightStatus={flown:'已飞',scheduled:'计划',cancelled:'取消',diverted:'备降',unknown:'待确认'};
+const flightStatus=FLIGHT_STATUS_LABELS;
 const ELEGIBILITY_REASONS={
  'reported as all-cargo service':'全货运服务',
  'no seats reported':'未报告座位数',
@@ -32,17 +35,18 @@ const ELEGIBILITY_REASONS={
  'service class is not in the scheduled passenger vocabulary':'服务类别不在定期客运词表中'};
 const flightBadge=s=>node('span',flightStatus[s]||flightStatus.unknown,'status status-'+(flightStatus[s]?s:'unknown'));
 const roleNames={owner:'所有者',editor:'编辑',viewer:'只读'};
-const labels={overview:'飞行桌面',atlas:'航空地图',ledger:'飞行档案',collections:'航空图鉴',coverage:'数据覆盖',research:'探索工作台',profile:'航空主页',annual:'年度回顾',settings:'数据与设置',knowledge:'航空知识',circle:'航空圈子',billing:'用量与结算',detail:'图鉴详情'};
+const labels={...PAGE_LABELS};
 let jobs=[],active='',routeEpoch=0,lastJob='';
+const UNKNOWN_ROUTE_NOTICE='没有这个页面，已回到飞行桌面。';
 function route(){
- const raw=location.hash.replace(/^#\/?/,'')||'overview';
- const [name,kind,code]=raw.split('/');
- const page=labels[name]?name:name==='add'?'ledger':name==='missions'?'research':name==='explore'?'research':'overview';
+ const {page,kind,code,known}=resolveRoute(location.hash);
  for(const section of document.querySelectorAll('[data-page]'))section.hidden=!section.dataset.page.split(' ').includes(page);
- document.querySelectorAll('.workspace-nav a').forEach(a=>a.setAttribute('aria-current',a.hash==='#/'+page?'page':'false'));
- document.querySelector('.workspace-nav a[aria-current=page]')?.scrollIntoView({block:'nearest',inline:'center'});
+ applyWorld(page);
+ // The notice belongs to the route that produced it: it must not follow the
+ // user to the page they were sent to.
+ if(!known)notice(UNKNOWN_ROUTE_NOTICE);else if($('status').textContent===UNKNOWN_ROUTE_NOTICE)notice('');
  $('page-title').textContent=labels[page];document.title=labels[page]+' · Aerion';
- if(page==='detail')detail(kind,decodeURIComponent(code||''));
+ if(page==='detail')detail(kind,code);
  if(page==='overview')overview();
  if(page==='research'){lastJob='';loadResearch()}
  if(page==='coverage')loadCoverage();
@@ -1872,12 +1876,13 @@ function init(){
  wireSyncPanel();loadSyncPanel();
  wireCirclePanel();loadCirclePanel();
  wireBillingPanel();loadBillingPanel();
+ mountAccountMenu();createPalette();
  catalogue();route();
- setInterval(()=>{if(location.hash.startsWith('#/research')&&document.visibilityState==='visible')loadResearch()},2500);
+ setInterval(()=>{if(resolveRoute(location.hash).page==='research'&&document.visibilityState==='visible')loadResearch()},2500);
 }
 loadContext();
 window.addEventListener('hashchange',route);
-window.addEventListener('hashchange',()=>{if(location.hash==='#/circle')loadCirclePanel()});
-window.addEventListener('hashchange',()=>{if(location.hash==='#/billing')loadBillingPanel()});
+window.addEventListener('hashchange',()=>{if(resolveRoute(location.hash).page==='circle')loadCirclePanel()});
+window.addEventListener('hashchange',()=>{if(resolveRoute(location.hash).page==='billing')loadBillingPanel()});
 window.addEventListener('aerion-ready',init,{once:true});
-window.addEventListener('aerion-change',()=>{overview();catalogue();if(location.hash==='#/profile')preview();if(location.hash==='#/circle')loadCirclePanel();if(location.hash==='#/billing')loadBillingPanel()});
+window.addEventListener('aerion-change',()=>{overview();catalogue();const page=resolveRoute(location.hash).page;if(page==='profile')preview();if(page==='circle')loadCirclePanel();if(page==='billing')loadBillingPanel()});

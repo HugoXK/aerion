@@ -1640,7 +1640,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(78, 96, 118)",
@@ -1686,7 +1686,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 257.641px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -2706,13 +2706,13 @@
         "borderStyle": "none",
         "borderWidth": "0px",
         "borderRadius": "0px",
-        "fontFamily": "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
-        "fontSize": "8.5px",
+        "fontFamily": "Inter, Manrope, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+        "fontSize": "12px",
         "fontWeight": "400",
-        "lineHeight": "8.5px",
-        "letterSpacing": "0.68px",
+        "lineHeight": "20.4px",
+        "letterSpacing": "normal",
         "padding": "0px",
-        "margin": "0px 0px 0px 67.4375px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -4838,7 +4838,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(78, 96, 118)",
@@ -4884,7 +4884,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 398.859px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -6496,7 +6496,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(153, 170, 189)",
@@ -6542,7 +6542,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 257.641px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -7562,13 +7562,13 @@
         "borderStyle": "none",
         "borderWidth": "0px",
         "borderRadius": "0px",
-        "fontFamily": "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
-        "fontSize": "8.5px",
+        "fontFamily": "Inter, Manrope, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+        "fontSize": "12px",
         "fontWeight": "400",
-        "lineHeight": "8.5px",
-        "letterSpacing": "0.68px",
+        "lineHeight": "20.4px",
+        "letterSpacing": "normal",
         "padding": "0px",
-        "margin": "0px 0px 0px 67.4375px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -9694,7 +9694,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(153, 170, 189)",
@@ -9740,7 +9740,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 398.859px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -11472,7 +11472,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(78, 96, 118)",
@@ -11518,7 +11518,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 128.969px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -12598,13 +12598,13 @@
         "borderStyle": "none",
         "borderWidth": "0px",
         "borderRadius": "0px",
-        "fontFamily": "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
-        "fontSize": "8.5px",
+        "fontFamily": "Inter, Manrope, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+        "fontSize": "12px",
         "fontWeight": "400",
-        "lineHeight": "8.5px",
-        "letterSpacing": "0.68px",
+        "lineHeight": "20.4px",
+        "letterSpacing": "normal",
         "padding": "0px",
-        "margin": "0px 0px 0px 445.438px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -14820,7 +14820,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(78, 96, 118)",
@@ -14866,7 +14866,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 215.859px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -16598,7 +16598,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(153, 170, 189)",
@@ -16644,7 +16644,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 128.969px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -17724,13 +17724,13 @@
         "borderStyle": "none",
         "borderWidth": "0px",
         "borderRadius": "0px",
-        "fontFamily": "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
-        "fontSize": "8.5px",
+        "fontFamily": "Inter, Manrope, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+        "fontSize": "12px",
         "fontWeight": "400",
-        "lineHeight": "8.5px",
-        "letterSpacing": "0.68px",
+        "lineHeight": "20.4px",
+        "letterSpacing": "normal",
         "padding": "0px",
-        "margin": "0px 0px 0px 445.438px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -19946,7 +19946,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(153, 170, 189)",
@@ -19992,7 +19992,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 215.859px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -21724,7 +21724,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(78, 96, 118)",
@@ -21770,7 +21770,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 120.641px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -22850,13 +22850,13 @@
         "borderStyle": "none",
         "borderWidth": "0px",
         "borderRadius": "0px",
-        "fontFamily": "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
-        "fontSize": "8.5px",
+        "fontFamily": "Inter, Manrope, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+        "fontSize": "12px",
         "fontWeight": "400",
-        "lineHeight": "8.5px",
-        "letterSpacing": "0.68px",
+        "lineHeight": "20.4px",
+        "letterSpacing": "normal",
         "padding": "0px",
-        "margin": "0px 0px 0px 599.438px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -25072,7 +25072,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(78, 96, 118)",
@@ -25118,7 +25118,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 95.8594px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -26850,7 +26850,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(153, 170, 189)",
@@ -26896,7 +26896,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 120.641px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -27976,13 +27976,13 @@
         "borderStyle": "none",
         "borderWidth": "0px",
         "borderRadius": "0px",
-        "fontFamily": "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
-        "fontSize": "8.5px",
+        "fontFamily": "Inter, Manrope, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+        "fontSize": "12px",
         "fontWeight": "400",
-        "lineHeight": "8.5px",
-        "letterSpacing": "0.68px",
+        "lineHeight": "20.4px",
+        "letterSpacing": "normal",
         "padding": "0px",
-        "margin": "0px 0px 0px 599.438px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -30198,7 +30198,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(153, 170, 189)",
@@ -30244,7 +30244,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 95.8594px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -31976,7 +31976,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(78, 96, 118)",
@@ -32022,7 +32022,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 154.828px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -33102,13 +33102,13 @@
         "borderStyle": "none",
         "borderWidth": "0px",
         "borderRadius": "0px",
-        "fontFamily": "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
-        "fontSize": "8.5px",
+        "fontFamily": "Inter, Manrope, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+        "fontSize": "12px",
         "fontWeight": "400",
-        "lineHeight": "8.5px",
-        "letterSpacing": "0.68px",
+        "lineHeight": "20.4px",
+        "letterSpacing": "normal",
         "padding": "0px",
-        "margin": "0px 0px 0px 499.688px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -35324,7 +35324,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(78, 96, 118)",
@@ -35370,7 +35370,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 55.8594px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -37102,7 +37102,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(153, 170, 189)",
@@ -37148,7 +37148,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 154.828px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -38228,13 +38228,13 @@
         "borderStyle": "none",
         "borderWidth": "0px",
         "borderRadius": "0px",
-        "fontFamily": "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
-        "fontSize": "8.5px",
+        "fontFamily": "Inter, Manrope, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+        "fontSize": "12px",
         "fontWeight": "400",
-        "lineHeight": "8.5px",
-        "letterSpacing": "0.68px",
+        "lineHeight": "20.4px",
+        "letterSpacing": "normal",
         "padding": "0px",
-        "margin": "0px 0px 0px 499.688px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -40450,7 +40450,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(153, 170, 189)",
@@ -40496,7 +40496,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 55.8594px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -42228,7 +42228,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(78, 96, 118)",
@@ -42274,7 +42274,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 118.297px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -43354,13 +43354,13 @@
         "borderStyle": "none",
         "borderWidth": "0px",
         "borderRadius": "0px",
-        "fontFamily": "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
-        "fontSize": "8.5px",
+        "fontFamily": "Inter, Manrope, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+        "fontSize": "12px",
         "fontWeight": "400",
-        "lineHeight": "8.5px",
-        "letterSpacing": "0.68px",
+        "lineHeight": "20.4px",
+        "letterSpacing": "normal",
         "padding": "0px",
-        "margin": "0px 0px 0px 537.188px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -45576,7 +45576,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(78, 96, 118)",
@@ -45622,7 +45622,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 55.8594px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(78, 96, 118)",
@@ -47354,7 +47354,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(153, 170, 189)",
@@ -47400,7 +47400,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 118.297px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -48480,13 +48480,13 @@
         "borderStyle": "none",
         "borderWidth": "0px",
         "borderRadius": "0px",
-        "fontFamily": "\"IBM Plex Mono\", ui-monospace, SFMono-Regular, Menlo, monospace",
-        "fontSize": "8.5px",
+        "fontFamily": "Inter, Manrope, system-ui, -apple-system, \"PingFang SC\", \"Hiragino Sans GB\", \"Microsoft YaHei\", sans-serif",
+        "fontSize": "12px",
         "fontWeight": "400",
-        "lineHeight": "8.5px",
-        "letterSpacing": "0.68px",
+        "lineHeight": "20.4px",
+        "letterSpacing": "normal",
         "padding": "0px",
-        "margin": "0px 0px 0px 537.188px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",
@@ -50702,7 +50702,7 @@
         "opacity": "1",
         "display": "flex",
         "minHeight": "0px",
-        "justifyContent": "normal"
+        "justifyContent": "space-between"
       },
       ".plate-mark": {
         "color": "rgb(153, 170, 189)",
@@ -50748,7 +50748,7 @@
         "lineHeight": "8.5px",
         "letterSpacing": "0.68px",
         "padding": "0px",
-        "margin": "0px 0px 0px 55.8594px",
+        "margin": "0px",
         "gap": "normal",
         "boxShadow": "none",
         "outlineColor": "rgb(153, 170, 189)",

@@ -2693,14 +2693,19 @@ html[data-offline=readonly] .save { opacity: .55; }
 .exhibit-plate {
   display: flex;
   align-items: flex-end;
+  /* The note sits at the far edge through the container, not through an auto
+     margin: an auto margin resolves to a length that depends on the width of
+     the text beside it, which differs between platforms. */
+  justify-content: space-between;
   height: 54px;
   margin-bottom: 8px;
   border-bottom: 1px solid var(--color-line);
 }
 .exhibit-plate img { max-width: 100%; max-height: 54px; object-fit: contain; }
 .plate-mark { font: 400 26px/1 var(--font-serif); letter-spacing: .04em; color: var(--color-muted); }
-.plate-note {
-  margin-left: auto;
+/* Scoped to the plate: `.plate-note` is also the annual review caption. */
+.exhibit-plate .plate-note {
+  margin: 0;
   font: 400 8.5px/1 var(--font-mono);
   letter-spacing: .08em;
   color: var(--color-muted);

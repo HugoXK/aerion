@@ -13,7 +13,7 @@ COPY design ./design
 COPY brand ./brand
 COPY ATTRIBUTION.md ./ATTRIBUTION.md
 COPY data/airports.json data/airports.metadata.json data/world.json data/search-index.json ./data/
-COPY data/registry/aircraft.json data/registry/airlines.json ./data/registry/
+COPY data/registry/aircraft.json data/registry/airlines.json data/registry/index.json ./data/registry/
 RUN node scripts/build.mjs
 
 FROM python:3.12.8-slim-bookworm AS runtime

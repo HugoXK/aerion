@@ -127,6 +127,7 @@ export function aircraftRegistry(pack = core) {
       scope: pack.scope,
       exclusions: pack.exclusions || [],
       sources: pack.sources || [],
+      window: pack.window || null,
       complete: pack !== core,
       entities: list,
       type: code => (code ? byCode.get(code) || byCode.get(alias.get(code)) || null : null),
@@ -153,6 +154,7 @@ export function airlineRegistry(pack = core, { dimension = 'operating' } = {}) {
       scope: pack.scope,
       exclusions: pack.exclusions || [],
       sources: pack.sources || [],
+      window: pack.window || null,
       complete: pack !== core,
       entities: list,
       airline: code => (code ? byCode.get(code) || byCode.get(alias.get(code)) || null : null),
@@ -186,11 +188,21 @@ export function airportRegistry(airports, meta = {}) {
 
 // ---------------------------------------------------------------- active packs
 let active = { aircraft: null, airlines: null };
+// idle | ready | unavailable — what the last load attempt produced, so a
+// surface can say why it is showing the curated core.
+const packState = { aircraft: 'idle', airlines: 'idle' };
 
 /** Install packs that were fetched or built elsewhere (tests, offline loaders). */
 export function setActivePacks({ aircraft, airlines } = {}) {
   if (aircraft !== undefined) active.aircraft = aircraft && validatePack(aircraft, 'aircraft') ? aircraft : null;
   if (airlines !== undefined) active.airlines = airlines && validatePack(airlines, 'airlines') ? airlines : null;
+  return registryStatus();
+}
+
+/** Return to the curated core. A fetched pack is kept, so switching back is free. */
+export function useCoreRegistries() {
+  active = { aircraft: null, airlines: null };
+  loading = null;
   return registryStatus();
 }
 
@@ -203,11 +215,19 @@ export function activeAirlineRegistry(dimension = 'operating') {
 }
 
 export function registryStatus() {
-  const aircraft = activeAircraftRegistry(), airlines = activeAirlineRegistry();
-  return {
-    aircraft: { version: aircraft.version, complete: aircraft.complete, denominator: aircraft.entities.filter(entity => entity.included !== false).length, sources: aircraft.sources },
-    airlines: { version: airlines.version, complete: airlines.complete, denominator: airlines.entities.filter(entity => entity.included !== false).length, sources: airlines.sources },
-  };
+  const describe = (registry, state) => ({
+    version: registry.version,
+    complete: registry.complete,
+    source: registry.complete ? 'pack' : 'core',
+    state,
+    denominator: registry.entities.filter(entity => entity.included !== false).length,
+    entities: registry.entities.length,
+    scope: registry.scope,
+    exclusions: registry.exclusions || [],
+    sources: registry.sources || [],
+    window: registry.window || null,
+  });
+  return { aircraft: describe(activeAircraftRegistry(), packState.aircraft), airlines: describe(activeAirlineRegistry(), packState.airlines) };
 }
 
 const cache = new Map();
@@ -233,16 +253,22 @@ async function fetchPack(url) {
  */
 export async function loadAircraftPack(url = AIRCRAFT_URL) {
   try {
-    return { pack: await fetchPack(url), complete: true };
+    const pack = await fetchPack(url);
+    packState.aircraft = 'ready';
+    return { pack, complete: true };
   } catch {
+    packState.aircraft = 'unavailable';
     return { pack: core, complete: false };
   }
 }
 
 export async function loadAirlinePack(url = AIRLINE_URL) {
   try {
-    return { pack: await fetchPack(url), complete: true };
+    const pack = await fetchPack(url);
+    packState.airlines = 'ready';
+    return { pack, complete: true };
   } catch {
+    packState.airlines = 'unavailable';
     return { pack: core, complete: false };
   }
 }
@@ -255,11 +281,27 @@ let loading = null;
  */
 export function loadRegistries(urls = {}) {
   if (!loading) {
-    loading = Promise.all([loadAircraftPack(urls.aircraft), loadAirlinePack(urls.airlines)]).then(([aircraft, airlines]) =>
-      setActivePacks({ aircraft: aircraft.complete ? aircraft.pack : null, airlines: airlines.complete ? airlines.pack : null }),
-    );
+    loading = Promise.all([loadAircraftPack(urls.aircraft), loadAirlinePack(urls.airlines)]).then(([aircraft, airlines]) => {
+      const status = setActivePacks({ aircraft: aircraft.complete ? aircraft.pack : null, airlines: airlines.complete ? airlines.pack : null });
+      // A pack that fetched but does not validate is not a usable denominator.
+      if (aircraft.complete && !status.aircraft.complete) packState.aircraft = 'unavailable';
+      if (airlines.complete && !status.airlines.complete) packState.airlines = 'unavailable';
+      return registryStatus();
+    });
   }
   return loading;
+}
+
+/**
+ * The build index: every input the packs were generated from, with its
+ * checksum, plus the pack checksums. It is provenance, not a registry.
+ */
+export async function loadRegistryIndex(url = 'data/registry/index.json') {
+  try {
+    return { index: await fetchPack(url), state: 'ready' };
+  } catch {
+    return { index: null, state: 'unavailable' };
+  }
 }
 
 /** Test seam: drop the cached packs and the active registries. */
@@ -267,6 +309,8 @@ export function resetRegistryCache() {
   cache.clear();
   loading = null;
   active = { aircraft: null, airlines: null };
+  packState.aircraft = 'idle';
+  packState.airlines = 'idle';
 }
 
 function matches(entity, needle) {

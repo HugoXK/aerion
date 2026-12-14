@@ -297,6 +297,86 @@
       "variants": ["default"],
       "a11y": "Low-emphasis text still passes contrast; no critical action lives only in the footer.",
       "empty": "AERION"
+    },
+    {
+      "id": "hangar-plate",
+      "name": "Hangar plate",
+      "props": "eyebrow, value, note",
+      "variants": ["library", "collection", "artwork"],
+      "a11y": "A label, a value and a note in reading order; the library, the collection and the artwork coverage are three plates and never one merged number.",
+      "empty": "—"
+    },
+    {
+      "id": "denominator-switch",
+      "name": "Denominator switch",
+      "props": "sources[{value, label, note}], value, status",
+      "variants": ["core", "pack", "pack-unavailable"],
+      "a11y": "A fieldset with a legend; each radio sits inside its label so the whole row is the target; the outcome is announced in a polite live region.",
+      "empty": "当前分母不可用"
+    },
+    {
+      "id": "filter-chip",
+      "name": "Filter chip",
+      "props": "label, value, pressed",
+      "variants": ["pressed", "unpressed"],
+      "a11y": "A button whose aria-pressed is the string \"true\" or \"false\"; the pressed state is a heavier border and a fill, never colour alone; at least 24px tall.",
+      "empty": "全部"
+    },
+    {
+      "id": "exhibit",
+      "name": "Exhibit",
+      "props": "kind, code, name, meta, state, asset",
+      "variants": ["flown", "pending", "missing", "excluded"],
+      "a11y": "One link named by its code; the artwork stand-in is decorative and the missing-artwork note is text; the collection state is a word plus a border pattern.",
+      "empty": "这个筛选条件下没有条目。"
+    },
+    {
+      "id": "state-flown",
+      "name": "Collection state · flown",
+      "props": "label",
+      "variants": ["solid"],
+      "a11y": "A word plus a border pattern; colour is supplementary. Only a confirmed leg produces this state.",
+      "empty": "已飞"
+    },
+    {
+      "id": "state-pending",
+      "name": "Collection state · pending",
+      "props": "label",
+      "variants": ["dotted"],
+      "a11y": "A word plus a border pattern; unconfirmed legs never unlock a collection, so this state is never drawn as flown.",
+      "empty": "待确认"
+    },
+    {
+      "id": "state-missing",
+      "name": "Collection state · missing",
+      "props": "label",
+      "variants": ["dashed"],
+      "a11y": "A word plus a border pattern; it means in the denominator and not recorded, which is different from excluded.",
+      "empty": "未飞"
+    },
+    {
+      "id": "state-excluded",
+      "name": "Collection state · excluded",
+      "props": "label",
+      "variants": ["dotted"],
+      "a11y": "A word plus a border pattern; the reason it is outside the denominator is written next to it.",
+      "empty": "不在分母"
+    },
+    {
+      "id": "state-unknown",
+      "name": "Collection state · unknown",
+      "props": "label",
+      "variants": ["solid"],
+      "a11y": "A word plus a border pattern; the registry does not know this code, so it is listed with its reason and never added to the denominator.",
+      "empty": "未归类"
+    },
+    {
+      "id": "folded-list",
+      "name": "Folded list",
+      "props": "summary, content",
+      "variants": ["closed", "open"],
+      "a11y": "A native disclosure; the count is part of the summary text so the number is announced before the list is opened.",
+      "empty": "没有可展开的条目"
     }
   ]
 }

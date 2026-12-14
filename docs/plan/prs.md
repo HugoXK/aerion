@@ -212,8 +212,8 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-52 | `feat/collection-domain` | Entity registry, asset registry, `collection-state`, versioned denominators | Merged (#49) |
 | PR-53 | `feat/lazy-shell` | One world mounted at a time, lazy panel data, no-JavaScript fallback, DOM headroom | Merged (#50) |
 | PR-54 | `feat/hangar` | Evidence-pack activation, denominator switch with scope and bias disclosure, three halls with collection states, exhibit detail through the active registry, Hangar components in the gallery | Merged (#51) |
-| PR-55 | `feat/entity-art` | Generated passenger art pack (593 airline marks, 12 aircraft profiles) with provenance, checksums, tone and framing; the library-tier mark wall and detail page; plates that follow the ink | Ready |
-| PR-56 | `feat/hangar-museum` | Design foundation 3.0 (sheet-and-register grammar, serif titles, night chart, state legend) and the Hangar as a museum: entrance sheet with the three figures, room index, six rooms (aircraft, airlines, airports, families, mark wall, catalogue), exhibits with plates and state stamps, aviation-native components in the gallery | Ready |
+| PR-55 | `feat/entity-art` | Generated passenger art pack (593 airline marks, 12 aircraft profiles) with provenance, checksums, tone and framing; the library-tier mark wall and detail page; plates that follow the ink | Merged (#52) |
+| PR-56 | `feat/hangar-museum` | Design foundation 3.0 (sheet-and-register grammar, serif titles, night chart, state legend) and the Hangar as a museum: entrance sheet with the three figures, room index, six rooms (aircraft, airlines, airports, families, mark wall, catalogue), exhibits with plates and state stamps, aviation-native components in the gallery | Merged (#53) |
 | PR-57 | `feat/explore-agent` | Aviation-goal Explore, research phases, Aviation Brief, wishlist, gap-to-agent entry from the Hangar | Planned |
 | PR-58 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |
 | PR-59 | `feat/logbook` | Timeline, boarding pass and table views, trips, quick entry | Planned |
@@ -478,7 +478,7 @@ traceability.
 
 ### PR-56 · `feat/hangar-museum`
 
-- **Base:** `feat/entity-art` (stacked on PR-55) · **ADR:**
+- **Base:** `main` (stacked on PR-55, merged as #53) · **ADR:**
   [0009](../adr/0009-library-collection-artwork.md)
 - **Changes:** `design/language.json`, `design/tokens.json` and
   `src/tokens.css` (tokens `3.0.0`, 156 light and 71 dark values, the
@@ -497,6 +497,14 @@ traceability.
   card), `test/fixtures/design/visual-baseline.json`.
 - **Deliberately deferred:** fleet compare and dimension plates (PR-62); the
   packs carry no dimensions, so a comparison would be an empty table.
+- **Evidence:** `npm test` 294/294 and all 31 gates on the final tree, including
+  `data:check` ("6 source(s) OK · asset pack 605 assets OK"), `test:service`
+  219/219, `test:bench` 17/17, `test:a11y` (13 pages × 5 viewports × 2 themes,
+  with the new reflow and gallery-overflow checks), `test:visual` (130 page
+  snapshots, 156 tokens × 2 themes, mutation self-test PASS), `test:perf`
+  (654.1 KB raw → 184.3 KB gzip, 211 DOM nodes, 40.1 MB heap, FCP 40 ms, 65 ms
+  5k-route atlas build) and `npm audit --omit=dev` (0 vulnerabilities). The
+  regenerated baseline records no auto margin and no text-width-dependent value.
 - **Review focus:** the three concepts stay apart on three surfaces; a room
   regroups the same state rows and never recomputes a state; the family room
   keeps a variant outside the denominator visible with its own stamp; a missing

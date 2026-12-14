@@ -23,6 +23,7 @@ import { catalogueAirline, catalogueAirlines, catalogueState, loadCatalogue, sea
 import { experiencedEntity, isConfirmed, matchesEntity } from './domain/semantics.mjs';
 import { byId, queryAll } from './shell/dom.mjs';
 import { addWish, prefillResearch } from './explore.mjs';
+import { stampUnlocks } from './motion.mjs';
 
 const SOURCE_KEY = 'aerion.registry.v1';
 
@@ -327,6 +328,10 @@ export function exhibitPlate(kind, row) {
 function exhibit(kind, row) {
   const article = node('article', undefined, 'exhibit');
   article.dataset.state = row.state;
+  // The key lets the unlock stamp tell a state that changed from a state that
+  // was already there; the state itself is always written as a word below.
+  article.dataset.entityKey = kind + ':' + row.code;
+  article.dataset.entityState = row.state;
   const code = node('p', undefined, 'exhibit-code');
   code.append(link(row.code, '#/detail/' + kind + '/' + encodeURIComponent(row.code)));
   article.append(
@@ -1026,6 +1031,7 @@ export function renderHangar() {
   renderFamilyHall(aircraftView);
   renderCatalogue(aircraftView, airlineView);
   renderMarkWall(airlineView);
+  stampUnlocks(document);
   ensureSidecars();
 }
 

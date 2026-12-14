@@ -171,7 +171,9 @@ async function snapshot(page, name) {
   if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
   // Route changes set aria-current after load, so a link can still be inside a
   // colour transition here. Wait past the slowest token transition and measure
-  // settled styles instead of a mid-animation frame.
+  // settled styles instead of a mid-animation frame. Web fonts settle first, so
+  // a scroll-driven reveal is measured at the same progress on every run.
+  await page.evaluate(() => document.fonts?.ready);
   await page.waitForTimeout(300);
   return page.evaluate(({ selectors, properties, tokenNames }) => {
     const root = getComputedStyle(document.documentElement);
@@ -213,6 +215,8 @@ try {
     await page.emulateMedia({ colorScheme: theme });
     for (const [name, suffix] of PAGES) {
       await page.goto(url + suffix, { waitUntil: 'load' });
+      await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
+      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
       const shot = await snapshot(page, name);
       if (name === 'overview') actual.tokens[theme] = shot.tokens;
     }
@@ -225,6 +229,8 @@ try {
       await page.emulateMedia({ colorScheme: theme });
       for (const [name, suffix] of PAGES) {
         await page.goto(url + suffix, { waitUntil: 'load' });
+        await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
+        await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
         const shot = await snapshot(page, name);
         actual.pages[`${name}@${width}/${theme}`] = shot.styles;
       }

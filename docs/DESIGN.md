@@ -59,9 +59,10 @@ The visual temperature is warm Porcelain paper, Midnight ink and one Runway
 Cyan action colour. A sheet is carried by its radius and its soft elevation;
 rules stay where density needs them — tables, registers and the readout band.
 Titles are set in the serif stack, body copy in the sans stack and every code,
-time and parameter in mono. **The chart is night in both themes**: the map is a
-stage, so a route is read the same way on any surface. A page that could
-belong to any admin template has failed this grammar.
+time and parameter in mono. **The chart follows the theme** — a paper chart by
+day, a night chart on request — and every overlay on the chart reads its
+colours from the map family. A page that could belong to any admin template
+has failed this grammar.
 
 ### The Hangar is a museum
 
@@ -94,7 +95,7 @@ catalogue closes the building with a search over the whole registry.
 | Density follows the task | Daily browsing is comfortable; comparison tables may tighten spacing but never below the target size. |
 | Motion is optional | Transitions respect prefers-reduced-motion and never carry information alone. |
 | Entities before infrastructure | Aircraft, airlines and airports are the subject; coverage, billing and diagnostics live behind the account menu. |
-| A surface names the task | Each world uses the scenario surface that fits its task and still follows the system light and dark preference. |
+| A surface names the task | Each world uses the scenario surface that fits its task; the product opens on the paper theme and the night flight theme is an explicit choice. |
 
 ## Colour and surface
 
@@ -118,16 +119,21 @@ A **surface** is a scenario, not a page theme: `surface.flight-deck`,
 `surface.navigation`, `surface.hangar`, `surface.archive`, `surface.passport`
 and `surface.utility` each declare a `bg` and a `panel` for light and for dark.
 `design/surfaces.json` says which worlds use which surface and what the surface
-may not do. A surface never overrides the system light/dark preference and
+may not do. A surface never overrides the theme preference — the product
+opens on the paper theme; a night flight is asked for, never imposed — and
 never changes the status vocabulary. Hairlines stay on `color.line` and
 `color.line-strong` in every surface, so a rule never changes meaning between
 worlds and a weak rule can never outrank a strong one.
 
-**The chart.** `map.ocean`, `map.country`, `map.route*`, `map.airport*` and
-`map.cluster-label` are the night chart in both themes — the map is a stage, not
-a page background — so a route, an airport and a selected leg keep one colour on
-every surface and in every theme. The atlas still encodes a state with a dash
-pattern as well as a colour.
+**The chart.** `map.ocean`, `map.country`, `map.route*`, `map.airport*`,
+`map.cluster-label` and `map.panel*` are the paper chart; `mapDark.*` carries
+the same keys as the night chart. The map is a stage, not a page background:
+by day it is paper, and a traveller who wants the night chart asks for it. A
+route, an airport and a selected leg keep one colour inside a theme, and the
+atlas still encodes a state with a dash pattern as well as a colour. Every
+overlay on the chart — the title panel, the tools, the filters and the scale —
+reads its colours from the map family, so an overlay never depends on the page
+behind it.
 
 Every foreground/background pair used for text or graphics is listed in
 `design/tokens.json` under `contrast` and enforced in both themes; a new colour
@@ -229,16 +235,23 @@ column.
 
 ## Motion, focus and targets
 
-- `motion.fast` is for control feedback, `motion.base` for panels, tiles and
-  page changes, `motion.slow` for drawers and exhibit hover. `motion.camera`,
-  `motion.reveal` and `motion.story` are reserved for the map camera, a
-  collection unlock and an annual chapter. `motion.easing` is shared.
-  `design/motion.json` states the permitted range and requirement of every
-  entry.
+- `motion.fast` is for control feedback, `motion.base` for panels, tiles and a
+  world change, `motion.slow` for drawers, exhibit hover and a sheet reveal.
+  `motion.camera`, `motion.reveal` and `motion.story` are reserved for the map
+  camera, a collection unlock, a readout count and an annual chapter.
+  `motion.easing` is shared. `design/motion.json` states the permitted range
+  and requirement of every entry.
+- Four entries ship: `route` cross-fades a world change through the View
+  Transitions API, `count` brings a readout from its previous value to the new
+  one, `scroll` lets a sheet rise into place as it enters the viewport, and
+  `stamp` marks a collection that has just been unlocked. A browser without the
+  feature shows the settled state, so nothing is hidden by a script that did
+  not run.
 - `prefers-reduced-motion: reduce` collapses transitions and animations to 1ms.
   The state change still happens and is still written in text.
 - No motion carries information on its own; no coin, particle burst, sound or
-  full-screen celebration; an aircraft never tilts, rotates or flips.
+  full-screen celebration; an aircraft never tilts, rotates or flips; a route
+  keeps its line pattern while it moves.
 - Focus uses `focus.width` and `focus.offset` in both themes. The ring is never
   removed; native date/time controls keep it on the host via `:focus-within`.
 - Interactive targets are at least `size.target` (24px) everywhere and primary
@@ -255,7 +268,9 @@ column.
 6. Never ship a placeholder asset, a blank button or unlabelled demo data.
 7. Serif carries titles and commemorative surfaces; mono is reserved for codes, times and parameters.
 8. A card is a paper sheet with radius and elevation; a rule stays for dense tables and registers.
-9. The chart is night in both themes, so a route is read the same way on any surface.
+9. The chart follows the theme — a paper chart by day, a night chart on request — and every overlay on the chart reads its colours from the map family.
+10. The product opens on the paper theme; a night flight is asked for, never imposed.
+11. A readout that counts to its value always ends on the exact number, and the state it shows is written in text.
 
 ## Verification
 

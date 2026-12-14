@@ -109,6 +109,10 @@ try {
       for (const [name, suffix] of PAGES) {
         const scope = `${name}@${width}/${theme}`;
         await page.goto(url + suffix, { waitUntil: 'load' });
+        // The product opens on the paper theme, so a theme is asked for
+        // explicitly: the audit must inspect both, not whatever the host prefers.
+        await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
+        await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
         const ready = {
           overview: '#metrics .metric',
           atlas: '#atlas',

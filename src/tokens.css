@@ -79,17 +79,21 @@
   --status-unknown-pattern: dotted;
   --status-unknown-label: 待确认;
   /* map */
-  --map-ocean: #0a1422;
-  --map-country: #182a3e;
-  --map-country-stroke: #0b1524;
-  --map-route: #60d6e8;
-  --map-route-historical: #8e9eae;
-  --map-route-planned: #b9863a;
-  --map-route-unknown: #f2ad52;
-  --map-route-selected: #ff7a4d;
-  --map-airport: #f5f4ef;
-  --map-airport-stroke: #0a1422;
-  --map-cluster-label: #0b1524;
+  --map-ocean: #dfe8ec;
+  --map-country: #f7f5ee;
+  --map-country-stroke: #c3d2d9;
+  --map-route: #0a6c82;
+  --map-route-historical: #5c6d7e;
+  --map-route-planned: #8a5300;
+  --map-route-unknown: #57358c;
+  --map-route-selected: #b23a12;
+  --map-airport: #142232;
+  --map-airport-stroke: #f7f5ee;
+  --map-cluster-label: #f7f5ee;
+  --map-panel: #fdfcf7;
+  --map-panel-ink: #142232;
+  --map-panel-muted: #4e6076;
+  --map-panel-line: #dcdcd6;
   /* data visualisation */
   --viz-1: #0a6c82;
   --viz-2: #b23a12;
@@ -239,6 +243,10 @@
   --map-airport: #f5f4ef;
   --map-airport-stroke: #0a1422;
   --map-cluster-label: #0b1524;
+  --map-panel: #0f1c2d;
+  --map-panel-ink: #f5f4ef;
+  --map-panel-muted: #99aabd;
+  --map-panel-line: #1b3047;
   --viz-1: #60d6e8;
   --viz-2: #ff7a4d;
   --viz-3: #c4a6f2;
@@ -314,6 +322,10 @@
   --map-airport: #f5f4ef;
   --map-airport-stroke: #0a1422;
   --map-cluster-label: #0b1524;
+  --map-panel: #0f1c2d;
+  --map-panel-ink: #f5f4ef;
+  --map-panel-muted: #99aabd;
+  --map-panel-line: #1b3047;
   --viz-1: #60d6e8;
   --viz-2: #ff7a4d;
   --viz-3: #c4a6f2;

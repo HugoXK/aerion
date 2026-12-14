@@ -208,19 +208,6 @@ summary:focus-visible { outline: 3px solid var(--color-focus); outline-offset: 2
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-flown-fg) 16%, transparent);
 }
 
-.ghost-button {
-  min-height: 36px;
-  padding: 0 12px;
-  border: 1px solid var(--color-line-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-panel);
-  color: var(--color-ink);
-  font: 500 var(--text-sm-size)/1 var(--font-body);
-  cursor: pointer;
-  white-space: nowrap;
-}
-.ghost-button:hover { border-color: var(--color-ink); background: var(--color-soft); color: var(--color-ink); }
-
 .theme-toggle {
   min-height: 36px;
   padding: 0 12px;
@@ -834,7 +821,7 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   text-align: right;
   font: 400 10px/1.6 var(--font-mono);
   letter-spacing: .1em;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
 }
 .titleblock {
   position: absolute;
@@ -1066,7 +1053,9 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 #rarity .collection small { text-align: left; }
 
 /* --------------------------------------------------------------------------
-   Maps — the chart is night in both themes
+   Maps — the chart follows the theme: a paper chart by day, a night chart
+   when the traveller asks for it. Every overlay on the chart reads its own
+   colours from the map family, never from the page behind it.
    -------------------------------------------------------------------------- */
 
 .country {
@@ -1094,13 +1083,13 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   cursor: pointer;
 }
 /* The hit path is the keyboard target for a route, so its focus state has to
-   read on the night chart rather than against the page behind it. */
+   read on the chart rather than against the page behind it. */
 .route-hit:focus { stroke: color-mix(in srgb, var(--map-route-selected) 55%, transparent); }
 /* An observed route keeps its pointer events: the path carries the title that
    explains what the dotted line is. */
 .observed-route {
   fill: none;
-  stroke: var(--map-route-unknown);
+  stroke: var(--map-route-historical);
   stroke-width: .9;
   stroke-dasharray: 1 4;
   opacity: .7;
@@ -1160,44 +1149,44 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   max-height: calc(100% - 120px);
   overflow: auto;
   padding: 20px 22px 18px;
-  border: 1px solid var(--color-inverse-line);
+  border: 1px solid var(--map-panel-line);
   border-radius: var(--radius-xl);
-  background: color-mix(in srgb, var(--map-ocean) 88%, transparent);
-  color: var(--color-inverse-ink);
+  background: color-mix(in srgb, var(--map-panel) 94%, transparent);
+  color: var(--map-panel-ink);
   box-shadow: var(--elevation-2);
 }
-.atlas-title .kicker { color: var(--color-inverse-muted); }
+.atlas-title .kicker { color: var(--map-panel-muted); }
 .atlas-title h2 {
   margin: 9px 0 6px;
   font: 400 30px/1.08 var(--font-serif);
   letter-spacing: -.01em;
-  color: var(--color-inverse-ink);
+  color: var(--map-panel-ink);
 }
 .atlas-sum {
   margin: 0;
   font: 400 var(--text-2xs-size)/1.7 var(--font-mono);
   letter-spacing: .02em;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
 }
 .atlas-notice {
   margin: 9px 0 0;
   font: 400 10px/1.65 var(--font-mono);
   letter-spacing: .02em;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
 }
 
 .layers {
   margin: 14px 0 0;
   padding: 12px 0 0;
   border: 0;
-  border-top: 1px solid var(--color-inverse-line);
+  border-top: 1px solid var(--map-panel-line);
 }
 .layers legend {
   padding: 0 0 7px;
   font: 400 10px/1.5 var(--font-mono);
   letter-spacing: .08em;
   text-transform: uppercase;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
 }
 .layers label {
   display: flex;
@@ -1207,7 +1196,7 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   margin: 0;
   font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
   letter-spacing: .02em;
-  color: var(--color-inverse-ink);
+  color: var(--map-panel-ink);
   cursor: pointer;
 }
 .layers label select {
@@ -1215,9 +1204,9 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   min-width: 8.5rem;
   min-height: var(--size-target);
   margin-left: 6px;
-  border-color: var(--color-inverse-line);
-  background: var(--color-inverse-bg);
-  color: var(--color-inverse-ink);
+  border-color: var(--map-panel-line);
+  background: var(--map-panel);
+  color: var(--map-panel-ink);
 }
 .layers input { margin: 0; accent-color: var(--map-route); }
 
@@ -1229,9 +1218,9 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--color-inverse-line);
+  border: 1px solid var(--map-panel-line);
   border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--map-ocean) 88%, transparent);
+  background: color-mix(in srgb, var(--map-panel) 94%, transparent);
 }
 .map-tools button {
   width: 38px;
@@ -1239,14 +1228,14 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   min-height: 38px;
   padding: 0;
   border: 0;
-  border-bottom: 1px solid var(--color-inverse-line);
+  border-bottom: 1px solid var(--map-panel-line);
   border-radius: 0;
   background: transparent;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
   font: 400 var(--text-md-size)/1 var(--font-mono);
 }
 .map-tools button:last-child { border-bottom: 0; }
-.map-tools button:hover { background: var(--color-inverse-line); color: var(--color-inverse-ink); }
+.map-tools button:hover { background: var(--map-panel-line); color: var(--map-panel-ink); }
 
 .atlas-filters {
   position: absolute;
@@ -1257,14 +1246,14 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   margin: 0;
   padding: 12px 24px;
   gap: 10px 20px;
-  border-top: 1px solid var(--color-inverse-line);
-  background: color-mix(in srgb, var(--map-ocean) 92%, transparent);
+  border-top: 1px solid var(--map-panel-line);
+  background: color-mix(in srgb, var(--map-panel) 96%, transparent);
 }
-.atlas-filters label { min-width: 104px; color: var(--color-inverse-muted); }
+.atlas-filters label { min-width: 104px; color: var(--map-panel-muted); }
 .atlas-filters select {
-  border-color: var(--color-inverse-line);
-  background: var(--color-inverse-bg);
-  color: var(--color-inverse-ink);
+  border-color: var(--map-panel-line);
+  background: var(--map-panel);
+  color: var(--map-panel-ink);
 }
 .atlas-filter-status,
 .atlas-status {
@@ -1272,7 +1261,7 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   align-self: center;
   font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
   letter-spacing: .03em;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
   white-space: nowrap;
 }
 .atlas-scale {
@@ -1282,15 +1271,15 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   bottom: 84px;
   font: 400 10px/1 var(--font-mono);
   letter-spacing: .08em;
-  color: var(--color-inverse-muted);
+  color: var(--map-panel-muted);
 }
 .atlas-scale .bar { display: flex; align-items: flex-end; height: 10px; margin-bottom: 5px; }
 .atlas-scale .bar span {
   width: 64px;
   height: 4px;
-  border-top: 1px solid var(--color-inverse-muted);
-  border-left: 1px solid var(--color-inverse-muted);
-  border-right: 1px solid var(--color-inverse-muted);
+  border-top: 1px solid var(--map-panel-muted);
+  border-left: 1px solid var(--map-panel-muted);
+  border-right: 1px solid var(--map-panel-muted);
 }
 .atlas-scale .bar span + span { border-left: 0; }
 
@@ -3083,10 +3072,10 @@ html[data-offline=readonly] .save { opacity: .55; }
     height: var(--size-touch);
     min-height: var(--size-touch);
     border-bottom: 0;
-    border-right: 1px solid var(--color-inverse-line);
+    border-right: 1px solid var(--map-panel-line);
   }
   .atlas-stage .map-tools button:last-child { border-right: 0; }
-  .atlas-stage .atlas-filters { position: relative; inset: auto; order: 4; margin-top: 12px; border-top: 1px solid var(--color-inverse-line); }
+  .atlas-stage .atlas-filters { position: relative; inset: auto; order: 4; margin-top: 12px; border-top: 1px solid var(--map-panel-line); }
   .atlas-title .layers { display: grid; grid-template-columns: 1fr 1fr; gap: 0 10px; margin-top: 10px; padding-top: 8px; }
   .atlas-title .layers legend { grid-column: 1 / -1; }
   .atlas-title .layers label { min-height: 24px; font-size: var(--text-2xs-size); }
@@ -3149,6 +3138,55 @@ html[data-offline=readonly] .save { opacity: .55; }
   .atlas-filters label:nth-child(4) { display: block; }
   .table-scroll table { min-width: 500px; }
   #status:not(:empty) { left: 10px; right: 10px; max-width: none; }
+}
+
+/* --------------------------------------------------------------------------
+   Motion — an accent, never a carrier of meaning
+   Every state below is also written in text, and the reduced-motion block at
+   the end of this file collapses all of it.
+   -------------------------------------------------------------------------- */
+
+/* A route change cross-fades; a page never slides a control out of reach. */
+::view-transition-old(root) { animation: aerion-fade-out var(--motion-base) var(--ease-standard) both; }
+::view-transition-new(root) { animation: aerion-fade-in var(--motion-base) var(--ease-standard) both; }
+@keyframes aerion-fade-out { to { opacity: 0; } }
+@keyframes aerion-fade-in { from { opacity: 0; transform: translateY(6px); } }
+
+/* A sheet rises into place as it enters the viewport. The animation is
+   scroll-driven, so it needs no script, and a browser without the feature
+   shows the settled state instead of hiding the sheet. */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .registers > *,
+    .sheet-block,
+    .hall,
+    .atlas-ledger > *,
+    .plate-grid > * {
+      animation: aerion-rise linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+  }
+}
+@keyframes aerion-rise {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* A collection that has just been unlocked gets one stamp: the state is a
+   word on the exhibit and a line in the collection history, so the stamp only
+   marks the moment. */
+[data-unlock=new] { animation: aerion-stamp var(--motion-reveal) var(--ease-standard) both; }
+@keyframes aerion-stamp {
+  0% { transform: scale(1.06); box-shadow: 0 0 0 0 color-mix(in srgb, var(--color-champagne) 70%, transparent); }
+  55% { transform: scale(.995); }
+  100% { transform: scale(1); box-shadow: 0 0 0 12px transparent; }
+}
+
+/* The chart settles in; the routes keep their line patterns, because the
+   pattern is what encodes the state. */
+@media (prefers-reduced-motion: no-preference) {
+  .cover-map, #map { animation: aerion-fade-in var(--motion-slow) var(--ease-standard) both; }
 }
 
 @media(prefers-reduced-motion:reduce) {

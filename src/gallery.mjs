@@ -76,7 +76,7 @@ export const RENDERERS = {
       nav.append(a);
     }
     const actions = el('div', undefined, 'account-actions');
-    actions.append(button('主题：跟随系统', 'secondary theme-toggle'), button('载入示例', 'ghost-button'));
+    actions.append(button('主题：浅色', 'secondary theme-toggle'));
     panel.append(privacy, nav, actions);
     details.append(summary, panel);
     return details;
@@ -245,7 +245,7 @@ export const RENDERERS = {
   },
   'empty-state': () => {
     const node = el('div', undefined, 'empty-state');
-    node.append(el('p', '还没有飞行记录。添加一段航程，或载入示例。'), button('记录飞行', ''));
+    node.append(el('p', '还没有飞行记录。档案里只有你记录过的航段。'), button('记录第一段飞行', ''));
     return node;
   },
   'import-panel': () => {

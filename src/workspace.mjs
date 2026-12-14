@@ -10,6 +10,7 @@ import {FLIGHT_STATUS_LABELS,PAGE_LABELS,resolveRoute} from './shell/worlds.mjs'
 import {applyWorld,mountAccountMenu} from './shell/nav.mjs';
 import {createPalette} from './shell/command-palette.mjs';
 import {byId,showPage} from './shell/dom.mjs';
+import {withViewTransition} from './motion.mjs';
 import {addWish,applyPendingGoal,prefillResearch,renderWishlist} from './explore.mjs';
 import {WISH_CABIN_LABELS,WISH_KIND_LABELS,WISH_STATE_LABELS,findWish,wishState,wishStateText} from './domain/wishes.mjs';
 const $=byId;
@@ -46,22 +47,28 @@ let jobs=[],active='',routeEpoch=0,lastJob='';
 const UNKNOWN_ROUTE_NOTICE='没有这个页面，已回到飞行桌面。';
 function route(){
  const {page,kind,code,known}=resolveRoute(location.hash);
- showPage(page);
- applyWorld(page);
- // The notice belongs to the route that produced it: it must not follow the
- // user to the page they were sent to.
- if(!known)notice(UNKNOWN_ROUTE_NOTICE);else if($('status').textContent===UNKNOWN_ROUTE_NOTICE)notice('');
- $('page-title').textContent=labels[page];document.title=labels[page]+' · Aerion';
- if(page==='detail')detail(kind,code);
- if(page==='overview')overview();
- if(page==='research'){lastJob='';loadResearch();renderWishlist();applyPendingGoal()}
- if(page==='coverage')loadCoverage();
- if(page==='profile')preview();
- if(page==='collections')renderHangar();
- if(page==='circle')loadCirclePanel();
- if(page==='billing')loadBillingPanel();
- if(page==='settings'){loadWorkspacePanel();loadSyncPanel()}
- window.scrollTo(0,0);
+ // The whole synchronous switch happens inside one view transition, so the
+ // browser cross-fades the world the traveller left into the world they asked
+ // for. A browser without the API, or a traveller who asked for less motion,
+ // gets the same switch without the fade.
+ withViewTransition(()=>{
+  showPage(page);
+  applyWorld(page);
+  // The notice belongs to the route that produced it: it must not follow the
+  // user to the page they were sent to.
+  if(!known)notice(UNKNOWN_ROUTE_NOTICE);else if($('status').textContent===UNKNOWN_ROUTE_NOTICE)notice('');
+  $('page-title').textContent=labels[page];document.title=labels[page]+' · Aerion';
+  if(page==='detail')detail(kind,code);
+  if(page==='overview')overview();
+  if(page==='research'){lastJob='';loadResearch();renderWishlist();applyPendingGoal()}
+  if(page==='coverage')loadCoverage();
+  if(page==='profile')preview();
+  if(page==='collections')renderHangar();
+  if(page==='circle')loadCirclePanel();
+  if(page==='billing')loadBillingPanel();
+  if(page==='settings'){loadWorkspacePanel();loadSyncPanel()}
+  window.scrollTo(0,0);
+ });
 }
 async function loadContext(){
  const root=$('workspace-context');if(!root)return;

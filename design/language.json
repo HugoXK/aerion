@@ -35,7 +35,7 @@
     {
       "id": "surface",
       "title": "A surface names the task",
-      "rule": "Each world uses the scenario surface that fits its task and still follows the system light and dark preference."
+      "rule": "Each world uses the scenario surface that fits its task; the product opens on the paper theme and the night flight theme is an explicit choice."
     }
   ],
   "states": [
@@ -218,7 +218,7 @@
       "motion.story"
     ],
     "easing": "motion.easing",
-    "rule": "Use fast for state feedback, base for panels and tiles, slow for drawers and exhibit hover, and camera, reveal and story only for the map, a collection unlock and an annual chapter."
+    "rule": "Use fast for state feedback, base for panels, tiles and a world change, slow for drawers, exhibit hover and a sheet reveal, and camera, reveal and story only for the map, a collection unlock, a readout count and an annual chapter."
   },
   "focus": {
     "width": "focus.width",
@@ -240,6 +240,8 @@
     "Never ship a placeholder asset, a blank button or unlabelled demo data.",
     "Serif carries titles and commemorative surfaces; mono is reserved for codes, times and parameters.",
     "A card is a paper sheet with radius and elevation; a rule stays for dense tables and registers.",
-    "The chart is night in both themes, so a route is read the same way on any surface."
+    "The chart follows the theme — a paper chart by day, a night chart on request — and every overlay on the chart reads its colours from the map family.",
+    "The product opens on the paper theme; a night flight is asked for, never imposed.",
+    "A readout that counts to its value always ends on the exact number, and the state it shows is written in text."
   ]
 }

@@ -3,19 +3,96 @@
   "description": "Motion contract. Durations resolve to design/tokens.json `motion.*`; every entry states what the motion may and may not do. All of it collapses to 1ms under prefers-reduced-motion, and no state is ever carried by motion alone.",
   "easing": "motion.easing",
   "entries": [
-    { "id": "control", "use": "Button and control feedback", "token": "motion.fast", "range": "100–140ms", "requirement": "A slight colour or border change only." },
-    { "id": "tile", "use": "Airline tile hover", "token": "motion.base", "range": "160–220ms", "requirement": "Border and background shift slightly; the mark does not move." },
-    { "id": "exhibit", "use": "Aircraft tile hover", "token": "motion.slow", "range": "200–280ms", "requirement": "The aircraft rises 3–5px. No tilt, rotation or flip: the type must stay recognisable." },
-    { "id": "page", "use": "Page change", "token": "motion.base", "range": "180–250ms", "requirement": "Fade with a small offset; never a slide that hides content." },
-    { "id": "drawer", "use": "Detail drawer", "token": "motion.slow", "range": "240–320ms", "requirement": "Slides in from the edge and keeps focus inside it." },
-    { "id": "camera", "use": "Map focus", "token": "motion.camera", "range": "450–650ms", "requirement": "The camera eases; selection is never lost mid-flight." },
-    { "id": "reveal", "use": "Collection unlock", "token": "motion.reveal", "range": "400–650ms", "requirement": "Greyscale returns to colour with one champagne sweep. The unlock is also written to the collection history as text." },
-    { "id": "story", "use": "Annual story chapter", "token": "motion.story", "range": "600–900ms", "requirement": "A chapter transition; the chapter title is always readable without the motion." }
+    {
+      "id": "control",
+      "use": "Button and control feedback",
+      "token": "motion.fast",
+      "range": "100–140ms",
+      "requirement": "A slight colour or border change only."
+    },
+    {
+      "id": "tile",
+      "use": "Airline tile hover",
+      "token": "motion.base",
+      "range": "160–220ms",
+      "requirement": "Border and background shift slightly; the mark does not move."
+    },
+    {
+      "id": "exhibit",
+      "use": "Aircraft tile hover",
+      "token": "motion.slow",
+      "range": "200–280ms",
+      "requirement": "The aircraft rises 3–5px. No tilt, rotation or flip: the type must stay recognisable."
+    },
+    {
+      "id": "page",
+      "use": "Page change",
+      "token": "motion.base",
+      "range": "180–250ms",
+      "requirement": "Fade with a small offset; never a slide that hides content."
+    },
+    {
+      "id": "drawer",
+      "use": "Detail drawer",
+      "token": "motion.slow",
+      "range": "240–320ms",
+      "requirement": "Slides in from the edge and keeps focus inside it."
+    },
+    {
+      "id": "camera",
+      "use": "Map focus",
+      "token": "motion.camera",
+      "range": "450–650ms",
+      "requirement": "The camera eases; selection is never lost mid-flight."
+    },
+    {
+      "id": "reveal",
+      "use": "Collection unlock",
+      "token": "motion.reveal",
+      "range": "400–650ms",
+      "requirement": "Greyscale returns to colour with one champagne sweep. The unlock is also written to the collection history as text."
+    },
+    {
+      "id": "story",
+      "use": "Annual story chapter",
+      "token": "motion.story",
+      "range": "600–900ms",
+      "requirement": "A chapter transition; the chapter title is always readable without the motion."
+    },
+    {
+      "id": "route",
+      "use": "World change (View Transition)",
+      "token": "motion.base",
+      "range": "180–250ms",
+      "requirement": "Cross-fade with a small offset; a control is never slid out of reach."
+    },
+    {
+      "id": "count",
+      "use": "Readout count-up",
+      "token": "motion.reveal",
+      "range": "400–650ms",
+      "requirement": "Counts from the previous value to the new one and always ends on the exact number."
+    },
+    {
+      "id": "scroll",
+      "use": "Sheet reveal on scroll",
+      "token": "motion.slow",
+      "range": "200–320ms",
+      "requirement": "A sheet rises into place as it enters the viewport; a browser without scroll-driven animation shows the settled state."
+    },
+    {
+      "id": "stamp",
+      "use": "Collection unlock stamp",
+      "token": "motion.reveal",
+      "range": "400–650ms",
+      "requirement": "One stamp on a collection that has just been unlocked; the state is written as a word on the exhibit."
+    }
   ],
   "rules": [
     "prefers-reduced-motion reduces every duration to 1ms; the state change still happens and is still stated in text.",
     "No motion carries information on its own.",
     "No coin, particle burst, sound or full-screen celebration.",
-    "An aircraft never tilts, rotates or flips."
+    "An aircraft never tilts, rotates or flips.",
+    "A route keeps its line pattern while it moves: the pattern is what encodes the state."
   ]
 }

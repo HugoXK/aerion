@@ -214,7 +214,7 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-54 | `feat/hangar` | Evidence-pack activation, denominator switch with scope and bias disclosure, three halls with collection states, exhibit detail through the active registry, Hangar components in the gallery | Merged (#51) |
 | PR-55 | `feat/entity-art` | Generated passenger art pack (593 airline marks, 12 aircraft profiles) with provenance, checksums, tone and framing; the library-tier mark wall and detail page; plates that follow the ink | Merged (#52) |
 | PR-56 | `feat/hangar-museum` | Design foundation 3.0 (sheet-and-register grammar, serif titles, night chart, state legend) and the Hangar as a museum: entrance sheet with the three figures, room index, six rooms (aircraft, airlines, airports, families, mark wall, catalogue), exhibits with plates and state stamps, aviation-native components in the gallery | Merged (#53) |
-| PR-57 | `feat/explore-agent` | Aviation-goal Explore, research phases, Aviation Brief, wishlist, gap-to-agent entry from the Hangar | Planned |
+| PR-57 | `feat/explore-agent` | Aviation-goal Explore, research phases, Aviation Brief, wishlist, gap-to-agent entry from the Hangar | Merged (#54) |
 | PR-58 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |
 | PR-59 | `feat/logbook` | Timeline, boarding pass and table views, trips, quick entry | Planned |
 | PR-60 | `feat/passport` | Aviation Passport, milestones, annual story, Circle by aviation identity | Planned |
@@ -650,7 +650,9 @@ traceability.
   `test:perf` (688.1 KB raw → 195.6 KB gzip, 211 DOM nodes, 40.1 MB heap, FCP
   48 ms, 65 ms 5k-route atlas build), `test:a11y` (13 pages × 5 viewports ×
   2 themes), `test:visual` (130 page snapshots, 156 tokens × 2 themes, mutation
-  self-test PASS), `test:workspace`, `test:browser` and `test:pwa`.
+  self-test PASS), `test:workspace`, `test:browser` and `test:pwa`. On the
+  published tree (`fa7f0c7`) the `container` and `verification` workflows and
+  the Vercel preview passed; it merged as #54 (`04e549a`).
 - **Review focus:** a wish never unlocks a collection and never enters a
   denominator, and its state is derived, so deleting a leg changes it; a wish
   and the Hangar resolve the same code through the same registry; the gap strip

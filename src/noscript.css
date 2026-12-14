@@ -1,0 +1,4 @@
+/* Loaded only when scripting is disabled. The router mounts one page at a time
+   and hides the rest, so without JavaScript this sheet reveals every page the
+   markup ships with: the shell stays readable as static documents. */
+.page[hidden] { display: block !important; }

@@ -210,12 +210,13 @@ PR-39; the first three are already merged and are listed for traceability.
 | PR-50 | `feat/access-review` | Invite and session revocation, explicit ownership transfer, access-review panel | Merged (#47) |
 | PR-51 | `feat/horizon-foundation` | Tokens 3.0, six-world navigation with route aliases, phone tab bar, account menu, command palette with the bilingual airport index, shell modules | Merged (#48) |
 | PR-52 | `feat/collection-domain` | Entity registry, asset registry, `collection-state`, versioned denominators | Merged (#49) |
-| PR-53 | `feat/hangar` | Aircraft, airline and airport halls, exhibit detail, fleet compare, local asset pack | Planned |
-| PR-54 | `feat/explore` | Aviation-native research entry, Aviation Brief, wishlist, Research Inspector | Planned |
-| PR-55 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |
-| PR-56 | `feat/logbook` | Timeline, boarding pass and table views, trips, quick entry | Planned |
-| PR-57 | `feat/passport` | Aviation Passport, milestones, annual story, Circle by aviation identity | Planned |
-| PR-58 | `feat/utility-release` | Settings centre, PWA compatibility, performance and accessibility pass | Planned |
+| PR-53 | `feat/lazy-shell` | One world mounted at a time, lazy panel data, no-JavaScript fallback, DOM headroom | In review |
+| PR-54 | `feat/hangar` | Aircraft, airline and airport halls, exhibit detail, fleet compare, local asset pack | Planned |
+| PR-55 | `feat/explore` | Aviation-native research entry, Aviation Brief, wishlist, Research Inspector | Planned |
+| PR-56 | `feat/journey-atlas` | Journey home, Flight Replay, Atlas workspace | Planned |
+| PR-57 | `feat/logbook` | Timeline, boarding pass and table views, trips, quick entry | Planned |
+| PR-58 | `feat/passport` | Aviation Passport, milestones, annual story, Circle by aviation identity | Planned |
+| PR-59 | `feat/utility-release` | Settings centre, PWA compatibility, performance and accessibility pass | Planned |
 
 The programme plan, decisions, asset policy and gates are in
 [`docs/plan/horizon-3.md`](horizon-3.md).
@@ -464,10 +465,40 @@ traceability.
   merged; a missing airport table is an error, not a silent pass; the packs are
   never precached and are not activated before a surface discloses their scope.
 - **Deliberately not included:** activating the packs in the app (Hangar,
-  PR-53), airline marks and manufacturer artwork, the local asset-pack loader,
+  PR-54), airline marks and manufacturer artwork, the local asset-pack loader,
   a server-side registry API, and the OpenSky airframe database (no seat
   configuration, no operating evidence, CC BY-SA 4.0).
 - **Rollback:** revert the commit. `schema/archive.json` gains one
   `conflictFields` entry that the generated runtimes read; no stored field
   changes, so existing archives and databases are unaffected. The packs and
   curation files are additive data.
+
+### PR-53 · `feat/lazy-shell`
+
+- **Changes:** `src/shell/dom.mjs` mounts the routed `[data-page]` section and
+  detaches the others, so the document carries the active world only; a
+  detached section keeps its state, its listeners and its ids, and `byId` /
+  `queryAll` resolve against the document and the detached sections. Every page
+  section ships `hidden`, so a deep link no longer paints thirteen stacked
+  pages, and `src/noscript.css` reveals them when scripting is disabled. Panel
+  data (workspace, sync, circle, billing, catalogue) loads when its world is
+  entered instead of at start-up. The service-worker shell gains
+  `shell/dom.mjs` and the cache moves to `aerion-shell-v4`. The decision is
+  [ADR-0008](../adr/0008-lazy-view-mounting.md), which supersedes ADR-0005 on
+  the point its revisit trigger named.
+- **Evidence:** `npm test` 273/273; `npm run build`; `test:browser` (one
+  mounted world per route, demo mode still disables the profile export in
+  another world, a no-JavaScript context still reads all thirteen pages),
+  `test:workspace`, `test:tenancy`, `test:sync`, `test:circle`,
+  `test:billing`, `test:pwa`; `test:a11y` 13 pages × 5 viewports × 2 themes;
+  `test:visual` 130 snapshots plus the mutation self-test, baseline unchanged;
+  `test:perf` 570.4 KB raw → 162.4 KB gzip, **211 DOM nodes** at the default
+  route (was 1,370), 40.1 MB heap, 48 ms FCP.
+- **Review focus:** no renderer changed, so the diff is the mount, the registry
+  and the lazy loads; a cross-page id must go through `byId` or `queryAll`;
+  the no-JavaScript fallback must keep every page readable.
+- **Deliberately not included:** splitting `render()` per view, moving page
+  markup into modules, and any new world content (Hangar, PR-54).
+- **Rollback:** revert the commit. `showPage` returns to the `hidden` toggle,
+  the sections lose their `hidden` attribute and the panels load at start-up
+  again; no stored record, schema or API changes.

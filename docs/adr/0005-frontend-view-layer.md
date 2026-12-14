@@ -1,6 +1,6 @@
 # ADR-0005 · Frontend view layer after the spike
 
-Status: accepted
+Status: **superseded by [ADR-0008](0008-lazy-view-mounting.md)**
 Date: 2026-12-12
 Supersedes: ADR-0001
 

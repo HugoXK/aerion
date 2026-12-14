@@ -91,7 +91,7 @@ proves**, and nothing else.
   a merge with nothing in common, curation the evidence never uses.
 - The packs are not activated by the app in this PR. A surface that shows a
   wider denominator must also show its scope; that surface is the Hangar
-  (PR-53). Until then the app collects against the curated core.
+  (PR-54). Until then the app collects against the curated core.
 
 ## Alternatives considered
 

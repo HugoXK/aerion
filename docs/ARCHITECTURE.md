@@ -75,6 +75,7 @@ the database, its `-wal` and `-shm` files.
 | `src/widget.mjs` | Validates a separately published aggregate; no private access |
 | `src/mission.mjs` | Offline deterministic mission execution, interval mode, lock, atomic replace |
 | `src/workspace.mjs` | Research UI, candidates, evidence, review |
+| `src/shell/*` | Six-world routes and aliases, navigation state, command palette, and page mounting: the document carries the active world only, with an id registry for the detached pages ([ADR-0008](adr/0008-lazy-view-mounting.md)) |
 | `server/service.py` | SQLite workspace, revision CAS, job transitions, leases, fencing, checkpoints, snapshots, backup/restore, coverage and entity APIs, request-scoped session and role enforcement |
 | `server/tenancy.py` | Control database, opaque session and invite tokens (SHA-256 digest at rest), role matrix, member and workspace lifecycle, invite/session revocation, ownership transfer, bounded audit, export-then-delete |
 | `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |

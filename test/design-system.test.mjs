@@ -10,6 +10,7 @@ const surfaces = JSON.parse(await readFile('design/surfaces.json', 'utf8'));
 const motion = JSON.parse(await readFile('design/motion.json', 'utf8'));
 const css = await readFile('src/style.css', 'utf8');
 const galleryCss = await readFile('src/gallery.css', 'utf8');
+const noscriptCss = await readFile('src/noscript.css', 'utf8');
 const generated = await readFile('src/tokens.css', 'utf8');
 
 function flattenPaths(prefix, source) {
@@ -135,12 +136,12 @@ test('tokens declare colour, typography, spacing, radius, elevation, motion, foc
 });
 
 test('page CSS contains no raw hex colour and every variable resolves', () => {
-  for (const [name, source] of [['style.css', css], ['gallery.css', galleryCss]]) {
+  for (const [name, source] of [['style.css', css], ['gallery.css', galleryCss], ['noscript.css', noscriptCss]]) {
     assert.doesNotMatch(source, /#[0-9a-f]{3,8}\b/i, `${name} still has a raw hex colour`);
   }
   const defined = new Set([...flatten(tokens), ...flattenDark(tokens)].map(entry => entry.name));
-  for (const name of ['style.css', 'gallery.css']) {
-    const source = name === 'style.css' ? css : galleryCss;
+  for (const name of ['style.css', 'gallery.css', 'noscript.css']) {
+    const source = name === 'style.css' ? css : name === 'gallery.css' ? galleryCss : noscriptCss;
     for (const match of source.matchAll(/var\((--[\w-]+)\)/g)) {
       assert.ok(defined.has(match[1]), `${name} references undefined ${match[1]}`);
     }

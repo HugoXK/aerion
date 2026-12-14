@@ -29,14 +29,18 @@ test('ADR numbers are unique', () => {
   assert.deepEqual(numbers, [...numbers].sort());
 });
 
-test('the view-layer decision supersedes the deferred ADR', async () => {
+test('the view-layer decision supersedes the deferred ADR, and lazy mounting supersedes it', async () => {
   const first = documents.find(document => document.name.startsWith('0001-'));
   const decision = documents.find(document => document.name.startsWith('0005-'));
-  assert.ok(first && decision);
+  const lazy = documents.find(document => document.name.startsWith('0008-'));
+  assert.ok(first && decision && lazy);
   assert.match(first.text, /Status: \*\*superseded by \[ADR-0005\]\(0005-frontend-view-layer\.md\)\*\*/);
-  assert.match(decision.text, /Status: accepted/);
+  assert.match(decision.text, /Status: \*\*superseded by \[ADR-0008\]\(0008-lazy-view-mounting\.md\)\*\*/);
   assert.match(decision.text, /Supersedes: ADR-0001/);
   assert.match(decision.text, /Keep vanilla ESM and SVG for v1\.1/);
+  assert.match(lazy.text, /Status: accepted/);
+  assert.match(lazy.text, /Supersedes: ADR-0005/);
+  assert.match(lazy.text, /Mount one world at a time/);
 });
 
 test('the view-layer decision cites measured evidence and revisit triggers', () => {

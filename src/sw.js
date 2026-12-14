@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v5';
+const VERSION = 'aerion-shell-v6';
 
 const SHELL = [
   './',
@@ -23,6 +23,7 @@ const SHELL = [
   './core.mjs',
   './discovery.mjs',
   './domain/assets.mjs',
+  './domain/catalogue.mjs',
   './domain/collection.mjs',
   './domain/geo.mjs',
   './domain/registry.mjs',
@@ -61,8 +62,13 @@ const SHELL = [
 
 // Authenticated or live state must always come from the node. A cached copy of
 // /api/state would outlive the session and leak one workspace into another.
+// The published profile is signed and revocable, so it is network-only too: a
+// cached copy would keep showing a snapshot the traveller has withdrawn.
 const NETWORK_ONLY = pathname =>
-  pathname.startsWith('/api/') || pathname === '/healthz' || pathname === '/readyz';
+  pathname.startsWith('/api/') ||
+  pathname === '/healthz' ||
+  pathname === '/readyz' ||
+  pathname === '/profile.json';
 
 const CODE = pathname =>
   pathname === '/' ||

@@ -76,7 +76,7 @@ try {
     shell: Boolean(await caches.match('/index.html')),
     api: Boolean(await caches.match('/api/state')),
   }));
-  assert.ok(cacheState.keys.includes('aerion-shell-v5'), JSON.stringify(cacheState));
+  assert.ok(cacheState.keys.includes('aerion-shell-v6'), JSON.stringify(cacheState));
   assert.equal(cacheState.shell, true);
   assert.equal(cacheState.api, false, 'API responses must never be cached');
 
@@ -116,9 +116,23 @@ try {
   await page.waitForFunction(() => window.aerionService === true);
   assert.equal(await page.locator('#offline-banner').isVisible(), false);
   assert.equal(await page.evaluate(() => window.aerionState().flights.length), 1);
+
+  // 6. A published profile is signed and revocable, so the worker must never
+  // answer it from the shell cache: a cached copy would keep showing a snapshot
+  // the traveller has already withdrawn.
+  await page.goto(base + '/#/profile');
+  await page.click('#publish-profile');
+  await page.locator('#publish-state').getByText(/已发布到本地服务/).waitFor();
+  const profileState = await page.evaluate(async () => {
+    const first = await fetch('/profile.json', {cache: 'no-cache'});
+    const second = await fetch('/profile.json', {cache: 'no-cache'});
+    return {ok: first.ok && second.ok, cached: Boolean(await caches.match('/profile.json'))};
+  });
+  assert.equal(profileState.ok, true, 'the node serves the published profile');
+  assert.equal(profileState.cached, false, 'a published profile must never be cached by the shell worker');
   assert.deepEqual(errors, []);
 
-  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API not cached, reconnect.');
+  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API and published profile not cached, reconnect.');
 } finally {
   await browser?.close();
   server.kill('SIGTERM');

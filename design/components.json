@@ -331,6 +331,14 @@
       "empty": "这个筛选条件下没有条目。"
     },
     {
+      "id": "mark-wall",
+      "name": "Mark wall",
+      "props": "code, name, mark, state",
+      "variants": ["flown", "pending", "missing"],
+      "a11y": "Each tile is one link named by its code and name; the mark is decorative; a collected state is a word plus a border pattern. The plate fill follows the ink the pack measured — paper for ink, inverse midnight for light ink — and the sample shows the typographic stand-in, which keeps the surface it is printed on.",
+      "empty": "素材目录尚未载入。"
+    },
+    {
       "id": "state-flown",
       "name": "Collection state · flown",
       "props": "label",

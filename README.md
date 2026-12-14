@@ -157,6 +157,16 @@ planned multi-tenant topology: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
   schedule, a fare or a current aircraft.
 - **World geometry.** Natural Earth public domain. Routes are great-circle
   estimates, not operational tracks.
+- **Airline marks and aircraft profiles.** `assets/` holds 593 passenger-airline
+  marks and 12 manufacturer side profiles, generated from two source archives
+  and shipped for identification only. They are trademarks and, where
+  applicable, copyrighted works of their owners; no endorsement is implied.
+  Per-asset source, attribution and licence note are in `assets/manifest.json`,
+  the checksums are in `assets/manifest.sha256.json`, and the removal path is in
+  [`ATTRIBUTION.md`](ATTRIBUTION.md). A missing picture never hides an entity and
+  never blocks a collection. Cargo-only operators are not listed and not
+  shipped: the library is a passenger library, and the catalogue records what
+  was kept out and why.
 - **Your archive.** User-entered or user-owned CSV. It stays in local SQLite and
   is never sent to an external service. A single-user node mirrors the last
   archive into browser storage only so the shell can render it read-only while
@@ -219,6 +229,7 @@ Details, gates and kill criteria: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 | `src/` | Studio pages, interaction, domain rules, public widget |
 | `server/` | Local SQLite service, research runtime, optional local model |
 | `data/` | Versioned open data and provenance manifests |
+| `assets/` | Generated entity art pack: airline marks, aircraft profiles, provenance manifest and checksums |
 | `design/` | Tokens, component contract, outlined wordmark |
 | `brand/` | Generated logo, symbol, app icon, favicon and social card |
 | `scripts/` | Build, data, brand, quality gates |
@@ -262,7 +273,9 @@ evidence-based:
 Source code: **Apache-2.0** (see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)).
 Documentation: **CC BY 4.0**. Data: the licence declared in each source
 manifest. The Aerion name, logo and brand assets are **not** covered by the
-source licence; see [`TRADEMARK.md`](TRADEMARK.md).
+source licence; see [`TRADEMARK.md`](TRADEMARK.md). Third-party marks in
+`assets/` are not covered by the source licence either; see
+[`ATTRIBUTION.md`](ATTRIBUTION.md).
 
 ## Author
 

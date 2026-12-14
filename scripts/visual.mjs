@@ -81,7 +81,13 @@ const SELECTORS = [
   '.state-missing',
   '.state-excluded',
   '.state-unknown',
-  '.hall-more > summary'
+  '.hall-more > summary',
+  '.mark-wall',
+  '.mark-tile',
+  '.mark-plate',
+  '.mark-code',
+  '.mark-name',
+  '.mark-note'
 ];
 const PROPERTIES = [
   'color', 'backgroundColor', 'backgroundImage', 'borderColor', 'borderStyle', 'borderWidth',

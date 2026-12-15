@@ -20,18 +20,32 @@ import {
 } from './domain/registry.mjs';
 import { ASSET_REASONS, assetFor, assetManifestState, loadAssetManifest, monogram } from './domain/assets.mjs';
 import { catalogueAirline, catalogueAirlines, catalogueState, loadCatalogue, searchCatalogue } from './domain/catalogue.mjs';
-import { experiencedEntity, isConfirmed, matchesEntity } from './domain/semantics.mjs';
+import { datasetCopy } from './domain/copy.mjs';
+import { EXPERIENCE_LABELS, experienceFor, experienceIndex, isLit, isLitRow, selectWall, shownState } from './domain/experience.mjs';
+import { earliestFreshness } from './domain/freshness.mjs';
+import { isConfirmed } from './domain/semantics.mjs';
 import { byId, queryAll } from './shell/dom.mjs';
 import { addWish, prefillResearch } from './explore.mjs';
 import { stampUnlocks } from './motion.mjs';
+import { reportBlock } from './report.mjs';
 
 const SOURCE_KEY = 'aerion.registry.v1';
+
+/**
+ * The cutoff of the two denominators the Hangar shows together. A version
+ * string is a build label, not a date, so no surface prints one: the date
+ * comes from the source manifests, and the older of the two wins.
+ */
+function activeFreshness() {
+  const status = registryStatus();
+  return earliestFreshness([status.aircraft.freshness, status.airlines.freshness]);
+}
 
 export const STATE_LABELS = Object.freeze({
   flown: '已飞',
   pending: '待确认',
   missing: '未飞',
-  excluded: '不在分母',
+  excluded: '不计入',
   unknown: '未归类',
 });
 
@@ -40,7 +54,7 @@ export const HALL_FILTERS = Object.freeze([
   ['flown', '已飞'],
   ['pending', '待确认'],
   ['missing', '未飞'],
-  ['excluded', '不在分母'],
+  ['excluded', '不计入'],
   ['unknown', '未归类'],
 ]);
 
@@ -49,7 +63,7 @@ export const HALL_FILTERS = Object.freeze([
 const LEGEND_HINTS = Object.freeze({
   flown: '已确认航段解锁',
   pending: '航段待确认，确认后解锁',
-  missing: '在当前分母中，尚未记录',
+  missing: '在机库范围内，尚未记录',
   excluded: '不计入完成度',
   unknown: '分类未覆盖',
 });
@@ -57,7 +71,18 @@ const LEGEND_HINTS = Object.freeze({
 // The bias of a window is a property of the dataset, not of the UI: a pack
 // that says which dataset it came from gets the sentence that dataset requires.
 const WINDOW_BIAS = Object.freeze({
-  'bts-t100-intl': 'BTS T-100 国际航段只覆盖至少一端在美国的航段，因此这个分母偏向美国市场。',
+  'bts-t100-intl': 'BTS T-100 国际航段只覆盖至少一端在美国的航段，因此机库范围偏向美国市场。',
+});
+
+// What each source contributes, in the words the disclosure uses. A role that
+// is not listed is printed as the pack wrote it, never dropped.
+const SOURCE_ROLES = Object.freeze({
+  'curated core': '精选目录',
+  'observed window': '观测窗口',
+  'identity for reported names': '申报名称的身份',
+  'curated facts for observed designators': '观测代码的人工核对',
+  'curated display names, code mappings and merges': '人工名称、代码映射与合并',
+  'airport table': '机场目录',
 });
 
 const ASSET_STATE_TEXT = Object.freeze({
@@ -100,11 +125,14 @@ const button = (text, run) => {
 
 const view = {
   filter: { aircraft: 'all', airline: 'all', airport: 'all' },
+  query: { aircraft: '', airline: '' },
   stage: null,
   stageView: null,
+  aircraftView: null,
+  airlineView: null,
   dimension: 'operating',
   airportQuery: '',
-  wall: { query: '', page: 1 },
+  wall: { query: '', page: 1, state: 'all', sort: 'code', sortChosen: false },
   assets: assetManifestState(),
   index: null,
   indexState: 'idle',
@@ -272,20 +300,23 @@ function exhibitMeta(kind, row) {
 }
 
 function exhibitState(row) {
-  if (row.state === 'flown') {
+  if (shownState(row) === 'flown') {
     const parts = ['已飞 ' + row.legs + ' 次'];
     if (row.assumedLegs) parts.push('其中 ' + row.assumedLegs + ' 次推定');
     if (row.firstDate) parts.push('首次 ' + row.firstDate);
+    // Flown and not counted: the leg is real, and the reason it stays out of
+    // the completion figure is printed beside it.
+    if (row.state === 'excluded') parts.push('不计入完成度' + (row.reason ? '：' + datasetCopy(row.reason) : ''));
     return parts.join(' · ');
   }
   if (row.state === 'pending') return row.pendingLegs + ' 段待确认 · 确认其中一段后解锁';
-  if (row.state === 'missing') return '在当前分母中，尚未记录';
-  return row.reason || STATE_LABELS[row.state] || '';
+  if (row.state === 'missing') return '在机库范围内，尚未记录';
+  return [datasetCopy(row.reason) || STATE_LABELS[row.state] || '', row.pendingLegs ? row.pendingLegs + ' 段待确认' : ''].filter(Boolean).join(' · ');
 }
 
 // ------------------------------------------------------------------ pieces
 
-function plate(kind, row) {
+function plate(kind, row, lit = true) {
   const asset = assetFor(kind, row.code);
   const holder = node('div', undefined, 'exhibit-plate');
   if (asset.state === 'ready') {
@@ -301,6 +332,10 @@ function plate(kind, row) {
   // A mark drawn in light ink is placed on the inverse plate; the plate fill is
   // the only thing the tone changes, never the mark itself.
   holder.dataset.tone = asset.tone;
+  // The picture carries the collection state: an entity that is not unlocked is
+  // drawn from the same file, filtered in CSS (ADR-0009 §7). The code, the name
+  // and the state word sit outside the plate and keep their own contrast.
+  holder.dataset.lit = String(lit);
   return holder;
 }
 
@@ -323,26 +358,29 @@ function plateImage(asset) {
 }
 
 /** The plate a card or a detail page shows: the asset when it is usable, a monogram when it is not. */
-export function exhibitPlate(kind, row) {
-  return plate(kind, row);
+export function exhibitPlate(kind, row, lit = true) {
+  return plate(kind, row, lit);
 }
 
 function exhibit(kind, row) {
   const article = node('article', undefined, 'exhibit');
-  article.dataset.state = row.state;
+  const state = shownState(row);
+  const lit = isLit(state);
+  article.dataset.state = state;
+  article.dataset.lit = String(lit);
   // The key lets the unlock stamp tell a state that changed from a state that
   // was already there; the state itself is always written as a word below.
   article.dataset.entityKey = kind + ':' + row.code;
-  article.dataset.entityState = row.state;
+  article.dataset.entityState = state;
   const code = node('p', undefined, 'exhibit-code');
   code.append(link(row.code, '#/detail/' + kind + '/' + encodeURIComponent(row.code)));
   article.append(
-    plate(kind, row),
+    plate(kind, row, lit),
     code,
     node('p', row.name || row.code, 'exhibit-name'),
     node('p', exhibitMeta(kind, row), 'exhibit-meta'),
     node('p', exhibitState(row), 'exhibit-state'),
-    node('span', STATE_LABELS[row.state] || row.state, 'state state-' + row.state),
+    node('span', STATE_LABELS[state] || state, 'state state-' + state),
   );
   return article;
 }
@@ -368,18 +406,28 @@ function listed(title, rows, describe) {
   return section;
 }
 
+// One line for an entity the registry does not count. The reason is the
+// dataset's own sentence, in the product's words.
+const uncountedLine = row => row.code + ' · ' + row.name + ' — ' + datasetCopy(row.reason) + (row.pendingLegs ? ' · ' + row.pendingLegs + ' 段待确认' : '');
+
 function hallMeta(rows) {
   const count = state => rows.filter(row => row.state === state).length;
-  return ['已飞 ' + count('flown'), '待确认 ' + count('pending'), '未飞 ' + count('missing'), '不在分母 ' + count('excluded'), '未归类 ' + count('unknown')]
+  return ['已飞 ' + count('flown'), '待确认 ' + count('pending'), '未飞 ' + count('missing'), '不计入 ' + count('excluded'), '未归类 ' + count('unknown')]
     .join(' · ');
 }
 
-function renderFilters(id, filter) {
+/**
+ * Filter chips for a hall or for the wall. `options` are `[value, label, count]`;
+ * a count is shown when the caller knows one. The chips are updated in place:
+ * replacing them would drop the focus of the control the keyboard user just
+ * pressed.
+ */
+function renderFilters(id, filter, options = HALL_FILTERS) {
   const holder = byId(id);
   if (!holder) return;
-  if (!holder.childElementCount) {
+  if (holder.childElementCount !== options.length) {
     holder.replaceChildren(
-      ...HALL_FILTERS.map(([value, label]) => {
+      ...options.map(([value, label]) => {
         const chip = node('button', label, 'chip');
         chip.type = 'button';
         chip.dataset.filter = value;
@@ -387,9 +435,12 @@ function renderFilters(id, filter) {
       }),
     );
   }
-  // The chips are updated in place: replacing them would drop the focus of the
-  // control the keyboard user just pressed.
-  for (const chip of holder.querySelectorAll('[data-filter]')) chip.setAttribute('aria-pressed', String(chip.dataset.filter === filter));
+  for (const chip of holder.querySelectorAll('[data-filter]')) {
+    const option = options.find(([value]) => value === chip.dataset.filter);
+    if (!option) continue;
+    chip.textContent = option[2] === undefined ? option[1] : option[1] + ' ' + option[2];
+    chip.setAttribute('aria-pressed', String(chip.dataset.filter === filter));
+  }
 }
 
 function emptyNote(text) {
@@ -433,7 +484,7 @@ function renderGaps(aircraftView, airlineView) {
     return;
   }
   if (!rows.length) {
-    root.append(node('p', '当前分母里没有缺口：已确认航段覆盖了每一个计入完成度的实体。', 'muted'));
+    root.append(node('p', '机库范围没有缺口：已确认航段覆盖了每一个计入完成度的实体。', 'muted'));
     return;
   }
   const list = node('ul', undefined, 'gap-list');
@@ -485,11 +536,14 @@ function renderLegend() {
 // stage never borrows an exhibit the archive does not contain, and an empty
 // archive gets an empty stage.
 
-function stagePlate(kind, row) {
+function stagePlate(kind, row, lit = true) {
   const asset = assetFor(kind, row.code);
   const holder = node('div', undefined, 'stage-plate');
   holder.dataset.asset = asset.state;
   holder.dataset.tone = asset.tone;
+  // Same predicate as every other plate: the picture is filtered, the words
+  // printed beside it are not.
+  holder.dataset.lit = String(lit);
   if (asset.state === 'ready') {
     const image = plateImage(asset);
     image.className = 'stage-image';
@@ -521,7 +575,7 @@ function stagePlate(kind, row) {
     node('p', row.code, 'stage-missing-code'),
     node('p', '素材待补', 'stage-missing-note'),
     node('p', asset.reason || ASSET_REASONS.missing, 'stage-missing-reason'),
-    node('p', '没有图片不影响收藏：这个型号仍然计入完成度。', 'stage-missing-fact'),
+    node('p', row.state === 'excluded' ? '没有图片不影响收藏：已确认的航段照样点亮这个型号，它只是不计入完成度。' : '没有图片不影响收藏：这个型号仍然计入完成度。', 'stage-missing-fact'),
   );
   holder.append(frame);
   return holder;
@@ -529,6 +583,10 @@ function stagePlate(kind, row) {
 
 function stageFigure(row) {
   const figure = node('figure', undefined, 'stage-figure');
+  const state = shownState(row);
+  const lit = isLit(state);
+  figure.dataset.state = state;
+  figure.dataset.lit = String(lit);
   const caption = node('figcaption', undefined, 'stage-caption');
   const title = node('h3', row.code, 'stage-code');
   title.id = 'hangar-stage-title';
@@ -544,11 +602,11 @@ function stageFigure(row) {
   caption.append(
     node('p', '展台 · AIRCRAFT', 'eyebrow'),
     title,
-    node('span', STATE_LABELS[row.state] || row.state, 'state state-' + row.state),
+    node('span', STATE_LABELS[state] || state, 'state state-' + state),
     facts,
     link('查看详情 →', '#/detail/aircraft/' + encodeURIComponent(row.code)),
   );
-  figure.append(stagePlate('aircraft', row), caption);
+  figure.append(stagePlate('aircraft', row, lit), caption);
   return figure;
 }
 
@@ -562,8 +620,11 @@ function stageShelf(shelf, current) {
     const pick = node('button', undefined, 'stage-pick');
     pick.type = 'button';
     pick.dataset.code = row.code;
+    pick.dataset.state = shownState(row);
+    pick.dataset.lit = String(isLitRow(row));
     pick.setAttribute('aria-pressed', String(row.code === current.code));
-    pick.append(plate('aircraft', row), node('span', row.code, 'stage-pick-code'));
+    pick.setAttribute('aria-label', row.code + ' · ' + (STATE_LABELS[shownState(row)] || row.state));
+    pick.append(plate('aircraft', row, isLitRow(row)), node('span', row.code, 'stage-pick-code'));
     item.append(pick);
     list.append(item);
   }
@@ -589,7 +650,7 @@ function renderStage(aircraftView) {
   if (!host) return;
   view.stageView = aircraftView;
   const shelf = aircraftView.states
-    .filter(row => row.state === 'flown' || row.state === 'pending')
+    .filter(row => shownState(row) === 'flown' || row.state === 'pending')
     .sort(byLegsThenCode);
   const current = shelf.find(row => row.code === view.stage) || shelf[0] || null;
   if (current) view.stage = current.code;
@@ -615,8 +676,9 @@ function renderStrip(aircraftView, airlineView) {
     return holder;
   };
   const source = status.aircraft.source === 'pack' || status.airlines.source === 'pack' ? '证据包' : '精选核心';
+  const freshness = activeFreshness();
   root.replaceChildren(
-    plateFor('实体库', '机型 ' + aircraft.length + ' · 航司 ' + airlines.length + ' · 机场 ' + airports, source + ' · 版本 ' + status.aircraft.version),
+    plateFor('实体库', '机型 ' + aircraft.length + ' · 航司 ' + airlines.length + ' · 机场 ' + airports, source + ' · ' + freshness.label),
     plateFor(
       '我的收藏',
       '机型 ' + aircraftView.completion.flown + ' / ' + aircraftView.completion.denominator + ' · 航司 ' + airlineView.completion.flown + ' / ' + airlineView.completion.denominator,
@@ -646,14 +708,18 @@ function renderDisclosure() {
 
   if (line) {
     if (wanted === 'pack' && !active) line.textContent = '证据包不可用（' + status.aircraft.state + ' / ' + status.airlines.state + '），继续使用精选核心。';
-    else if (active) line.textContent = '当前分母来自证据包；下面的范围、窗口和排除规则决定了它能证明什么。';
-    else line.textContent = '当前分母是随应用发布的精选核心；切换到证据包可以看到固定观测窗口内的更多实体。';
+    else if (active) line.textContent = '当前机库范围来自证据包；下面的范围、窗口和排除规则决定了它能证明什么。';
+    else line.textContent = '当前机库范围是随应用发布的精选核心；切换到证据包可以看到固定观测窗口内的更多实体。';
   }
 
   const parts = [];
-  for (const [label, entry] of [['机型', status.aircraft], ['航司', status.airlines]]) {
-    parts.push(node('p', label + '范围：' + entry.scope));
-  }
+  const freshness = activeFreshness();
+  parts.push(node('p', freshness.label + (freshness.curated && freshness.date !== freshness.curated ? ' · 精选目录核对至 ' + freshness.curated : '')));
+  // The curated core declares one scope for both kinds; printing it twice
+  // under two labels says the same sentence twice and implies two rules.
+  const scopes = [['机型', status.aircraft], ['航司', status.airlines]].map(([label, entry]) => [label, datasetCopy(entry.scope)]);
+  if (scopes[0][1] === scopes[1][1]) parts.push(node('p', '机型与航司范围：' + scopes[0][1]));
+  else for (const [label, scope] of scopes) parts.push(node('p', label + '范围：' + scope));
   const window = status.aircraft.window || status.airlines.window;
   if (active && window) {
     parts.push(
@@ -675,18 +741,30 @@ function renderDisclosure() {
       ),
     );
     if (WINDOW_BIAS[window.datasetId]) parts.push(node('p', WINDOW_BIAS[window.datasetId]));
-    parts.push(node('p', '没有被这个窗口观测到的实体不等于不存在；它们只是不在这个分母里。'));
+    parts.push(node('p', '没有被这个窗口观测到的实体不等于不存在；它们只是不在这个机库范围内。'));
   }
   const exclusions = [...new Set([...status.aircraft.exclusions, ...status.airlines.exclusions])];
   if (exclusions.length) {
     const list = node('ul');
-    for (const item of exclusions) list.append(node('li', item));
+    for (const item of exclusions) list.append(node('li', datasetCopy(item)));
     parts.push(node('h3', '排除规则'), list);
   }
-  const sources = [...status.aircraft.sources, ...status.airlines.sources];
+  // One row per source, with the date that source declares. A source that
+  // declares none says so; no row prints a version string as if it were a date.
+  const seen = new Set();
+  const sources = [];
+  for (const entry of [status.aircraft, status.airlines]) {
+    for (const source of entry.freshness.sources) {
+      if (seen.has(source.id)) continue;
+      seen.add(source.id);
+      sources.push(source);
+    }
+  }
   if (sources.length) {
     const list = node('ul');
-    for (const source of sources) list.append(node('li', source.id + ' · ' + source.version + ' · ' + source.role));
+    for (const source of sources) {
+      list.append(node('li', source.id + ' · ' + (SOURCE_ROLES[source.role] || source.role || '来源') + ' · ' + (source.date ? '数据截止 ' + source.date : '未标注日期')));
+    }
     parts.push(node('h3', '来源'), list);
   }
   if (view.index) {
@@ -703,13 +781,25 @@ function renderDisclosure() {
     );
   }
   detail.replaceChildren(...parts);
+
+  // The way to say that something here is stale or wrong. It is rebuilt only
+  // when the data behind it changes, so a note being typed survives a render.
+  const holder = byId('data-report');
+  if (holder) {
+    const signature = freshness.label + '|' + (active ? 'pack' : 'core');
+    if (holder.dataset.signature !== signature) {
+      holder.dataset.signature = signature;
+      holder.replaceChildren(reportBlock({ asOf: freshness.date, tier: active ? '证据包' : '精选核心' }));
+    }
+  }
 }
 
 // ------------------------------------------------------------------ halls
 
 // A hall answers two questions in order: what have I flown, and what is still
-// out there. The second list is the whole denominator, so it is folded away
-// until it is asked for; the filter chips open it.
+// out there. The second list is the whole denominator, drawn unlit under the
+// first, so the room shows the collection at a glance; it stays collapsible,
+// because a traveller who only wants their own aircraft can fold it away.
 const STATE_ORDER = Object.freeze([
   ['flown', '已飞'],
   ['pending', '待确认'],
@@ -718,10 +808,38 @@ const STATE_ORDER = Object.freeze([
 
 const byLegsThenCode = (a, b) => b.legs - a.legs || b.pendingLegs - a.pendingLegs || a.code.localeCompare(b.code);
 
-function folded(summaryText, build) {
+function folded(summaryText, build, open = true) {
   const details = node('details', undefined, 'hall-more');
+  details.open = open;
   details.append(node('summary', summaryText), ...build());
   return details;
+}
+
+// A hall search reads the whole registry, not only what the default view shows:
+// the code, the name and the fields a traveller would type. Results keep the
+// state order, so what was flown is still the first thing in the room.
+const HALL_SEARCH_LIMIT = 60;
+const SEARCH_ORDER = Object.freeze({ flown: 0, pending: 1, missing: 2, unknown: 3 });
+
+function searchRows(kind, rows, query) {
+  const needle = String(query || '').trim().toLowerCase();
+  if (!needle) return null;
+  const fields = row =>
+    kind === 'aircraft'
+      ? [row.code, row.name, row.manufacturer, row.family]
+      : kind === 'airline'
+        ? [row.code, row.name, row.country, row.icao]
+        : [row.code, row.name, row.country];
+  return rows
+    .filter(row => fields(row).filter(Boolean).join(' ').toLowerCase().includes(needle))
+    .sort((a, b) => (SEARCH_ORDER[a.state] ?? 4) - (SEARCH_ORDER[b.state] ?? 4) || a.code.localeCompare(b.code));
+}
+
+function searchResult(kind, hits, emptyText) {
+  const nodes = [node('h4', '搜索结果 · ' + hits.length + ' 项', 'hall-group-title')];
+  nodes.push(hits.length ? exhibitGrid(kind, hits.slice(0, HALL_SEARCH_LIMIT)) : emptyNote(emptyText));
+  if (hits.length > HALL_SEARCH_LIMIT) nodes.push(node('p', '仅展示前 ' + HALL_SEARCH_LIMIT + ' 项，继续输入以缩小范围。', 'muted'));
+  return nodes;
 }
 
 function stateGroups(kind, rows) {
@@ -745,19 +863,29 @@ function splitHall(states, filter) {
   return { shown: filterStates(states, filter).filter(row => row.state !== 'excluded'), folded: [] };
 }
 
-function renderAircraftHall(aircraftView) {
+function renderAircraftHall(aircraftView = view.aircraftView) {
   const body = byId('aircraft');
-  if (!body) return;
+  if (!body || !aircraftView) return;
   const filter = view.filter.aircraft;
   const { shown, folded: missing } = splitHall(aircraftView.states, filter);
   const excluded = aircraftView.states.filter(row => row.state === 'excluded');
+  const flownOutside = excluded.filter(row => row.legs > 0);
+  const uncounted = excluded.filter(row => !(row.legs > 0));
   const unknown = aircraftView.unknown;
   const meta = byId('aircraft-hall-meta');
-  if (meta) meta.textContent = hallMeta([...aircraftView.states, ...unknown]) + ' · 分母 ' + aircraftView.completion.denominator;
+  if (meta) meta.textContent = hallMeta([...aircraftView.states, ...unknown]) + ' · 计入完成度 ' + aircraftView.completion.denominator;
   renderFilters('aircraft-filters', filter);
+  const matches = searchRows('aircraft', [...aircraftView.states, ...unknown], view.query.aircraft);
+  if (matches) {
+    const nodes = searchResult('aircraft', matches.filter(row => row.state !== 'excluded' || row.legs > 0), '当前分类里没有匹配的机型；分类之外的代码会出现在「未归类」里。');
+    const outside = matches.filter(row => row.state === 'excluded' && !(row.legs > 0));
+    if (outside.length) nodes.push(listed('不计入完成度', outside, uncountedLine));
+    body.replaceChildren(...nodes);
+    return;
+  }
   const nodes = [];
   if (filter === 'all' && !shown.length && missing.length) {
-    nodes.push(emptyNote('还没有已确认的航段；当前分母中的 ' + missing.length + ' 个型号都收在下方「未飞」里。'));
+    nodes.push(emptyNote('还没有已确认的航段；机库范围内的 ' + missing.length + ' 个型号都列在下方「未飞」中。'));
   }
   nodes.push(...stateGroups('aircraft', shown));
   if (missing.length) {
@@ -772,11 +900,14 @@ function renderAircraftHall(aircraftView) {
     );
     nodes.push(folded('未飞 ' + missing.length + ' 个型号', () => [exhibitGrid('aircraft', ordered)]));
   }
-  if (excluded.length) nodes.push(listed('不计入完成度', excluded, row => row.code + ' · ' + row.name + ' — ' + row.reason));
+  // Flown and not counted: an exhibit like any other flown type, lit by the
+  // confirmed leg, with the reason it stays out of the figure in its caption.
+  if (flownOutside.length) nodes.push(group('aircraft', '已飞 · 不计入完成度 ' + flownOutside.length, '', flownOutside));
+  if (uncounted.length) nodes.push(listed('不计入完成度', uncounted, uncountedLine));
   if (unknown.length) {
     nodes.push(
       listed('未归类机型', unknown, row =>
-        [row.code, row.name && row.name !== row.code ? row.name : '', row.legs ? row.legs + ' 次已飞' : '', row.pendingLegs ? row.pendingLegs + ' 段待确认' : '', row.reason]
+        [row.code, row.name && row.name !== row.code ? row.name : '', row.legs ? row.legs + ' 次已飞' : '', row.pendingLegs ? row.pendingLegs + ' 段待确认' : '', datasetCopy(row.reason)]
           .filter(Boolean)
           .join(' · '),
       ),
@@ -786,35 +917,51 @@ function renderAircraftHall(aircraftView) {
   body.replaceChildren(...nodes);
 }
 
-function renderAirlineHall(airlineView) {
+function renderAirlineHall(airlineView = view.airlineView) {
   const body = byId('airlines');
-  if (!body) return;
+  if (!body || !airlineView) return;
   const filter = view.filter.airline;
   const { shown, folded: missing } = splitHall(airlineView.states, filter);
   const excluded = airlineView.states.filter(row => row.state === 'excluded');
+  const flownOutside = excluded.filter(row => row.legs > 0);
+  const uncounted = excluded.filter(row => !(row.legs > 0));
   const unknown = airlineView.unknown;
   const meta = byId('airlines-hall-meta');
   if (meta) {
     meta.textContent =
       hallMeta([...airlineView.states, ...unknown]) +
-      ' · 分母 ' +
+      ' · 计入完成度 ' +
       airlineView.completion.denominator +
       (view.dimension === 'marketing' ? ' · 按营销品牌统计' : ' · 按实际承运人统计');
   }
   renderFilters('airlines-filters', filter);
+  const matches = searchRows('airline', [...airlineView.states, ...unknown], view.query.airline);
+  if (matches) {
+    const nodes = searchResult('airline', matches.filter(row => row.state !== 'excluded' || row.legs > 0), '当前分类里没有匹配的航司；分类之外的代码会出现在「未归类」里。');
+    const outside = matches.filter(row => row.state === 'excluded' && !(row.legs > 0));
+    if (outside.length) nodes.push(listed('不计入完成度', outside, uncountedLine));
+    // The hall is the denominator; the wall is the whole library. A search that
+    // finds more in the library says so instead of leaving the traveller to
+    // conclude that the airline does not exist.
+    const inLibrary = catalogueState().state === 'ready' ? searchCatalogue(view.query.airline, 2000).length : 0;
+    if (inLibrary) nodes.push(button('在标志墙中查看这 ' + inLibrary + ' 家 →', () => jumpToWall(view.query.airline)));
+    body.replaceChildren(...nodes);
+    return;
+  }
   const nodes = [];
   if (filter === 'all' && !shown.length && missing.length) {
-    nodes.push(emptyNote('还没有已确认的航段；当前分母中的 ' + missing.length + ' 家航司都收在下方「未飞」里。'));
+    nodes.push(emptyNote('还没有已确认的航段；机库范围内的 ' + missing.length + ' 家航司都列在下方「未飞」中。'));
   }
   nodes.push(...stateGroups('airline', shown));
   if (missing.length) {
     nodes.push(folded('未飞 ' + missing.length + ' 家航司', () => [exhibitGrid('airline', [...missing].sort((a, b) => a.code.localeCompare(b.code)))]));
   }
-  if (excluded.length) nodes.push(listed('不计入完成度', excluded, row => row.code + ' · ' + row.name + ' — ' + row.reason));
+  if (flownOutside.length) nodes.push(group('airline', '已飞 · 不计入完成度 ' + flownOutside.length, '', flownOutside));
+  if (uncounted.length) nodes.push(listed('不计入完成度', uncounted, uncountedLine));
   if (unknown.length) {
     nodes.push(
       listed('未归类航司', unknown, row =>
-        [row.code, row.legs ? row.legs + ' 次已飞' : '', row.pendingLegs ? row.pendingLegs + ' 段待确认' : '', row.reason].filter(Boolean).join(' · '),
+        [row.code, row.legs ? row.legs + ' 次已飞' : '', row.pendingLegs ? row.pendingLegs + ' 段待确认' : '', datasetCopy(row.reason)].filter(Boolean).join(' · '),
       ),
     );
   }
@@ -871,9 +1018,9 @@ export function familyCards(states) {
     const card = node('article', undefined, 'family-card');
     const count = node('p', undefined, 'family-count');
     // The figure and the label are two unbreakable runs: a narrow card must not
-    // split 已飞 / 在分母, and must not leave the ratio's denominator behind.
-    if (included.length) count.append(node('b', String(flown)), node('span', ' / ' + included.length), node('span', ' 已飞 / 在分母'));
-    else count.append(node('span', '全部 ' + members.length + ' 个型号不在分母'));
+    // split 已飞 / 计入, and must not leave the ratio's denominator behind.
+    if (included.length) count.append(node('b', String(flown)), node('span', ' / ' + included.length), node('span', ' 已飞 / 计入'));
+    else count.append(node('span', '全部 ' + members.length + ' 个型号都不计入完成度'));
     const meter = node('div', undefined, 'coverage-meter');
     meter.setAttribute('aria-hidden', 'true');
     const covered = node('span', undefined, 'coverage-meter-covered');
@@ -885,10 +1032,11 @@ export function familyCards(states) {
     );
     for (const row of ordered) {
       const item = node('li', undefined, 'family-variant');
-      item.dataset.state = row.state;
+      const state = shownState(row);
+      item.dataset.state = state;
       const anchor = link(row.code, '#/detail/aircraft/' + encodeURIComponent(row.code));
       anchor.setAttribute('aria-label', row.code + (row.name && row.name !== row.code ? ' · ' + row.name : ''));
-      item.append(anchor, node('span', STATE_LABELS[row.state] || row.state, 'state state-' + row.state));
+      item.append(anchor, node('span', state === 'flown' && row.state === 'excluded' ? '已飞 · 不计入' : STATE_LABELS[state] || state, 'state state-' + state));
       list.append(item);
     }
     card.append(node('p', maker, 'eyebrow'), node('h4', family, 'family-name'), count);
@@ -914,11 +1062,11 @@ function renderFamilyHall(aircraftView) {
       flown +
       ' / ' +
       denominator +
-      ' 个在分母型号' +
-      (excluded ? ' · 另有 ' + excluded + ' 个型号不在分母' : '');
+      ' 个计入完成度的型号' +
+      (excluded ? ' · 另有 ' + excluded + ' 个型号不计入完成度' : '');
   }
   if (!families.length) {
-    body.replaceChildren(emptyNote('当前分类版本没有机型。'));
+    body.replaceChildren(emptyNote('没有任何机型可以按家族展示。'));
     return;
   }
   const grid = node('div', undefined, 'family-grid');
@@ -927,26 +1075,6 @@ function renderFamilyHall(aircraftView) {
 }
 
 // -------------------------------------------------------------- catalogue
-
-const experienceLabels = { flown: '已体验', pending: '待确认', missing: '尚未体验', excluded: '不在分母', unknown: '不在分母' };
-
-function experienceFor(kind, code, states) {
-  const memory = window.aerionState?.()?.flights || [];
-  const experienced = memory.filter(flight => isConfirmed(flight) && experiencedEntity(flight, kind, code)).length;
-  const pending = memory.filter(flight => !isConfirmed(flight) && matchesEntity(flight, kind, code)).length;
-  // A confirmed leg can name an airline the traveller never flew: the marketing
-  // brand of a codeshare that someone else operated. That is shown, not counted.
-  const bookedOnly = kind === 'airline' ? memory.filter(flight => isConfirmed(flight) && matchesEntity(flight, 'airline', code) && !experiencedEntity(flight, 'airline', code)).length : 0;
-  const stateRow = states?.find(state => state.code === code);
-  if (stateRow && stateRow.state === 'excluded') return { text: '不计入完成度 · ' + stateRow.reason, badge: 'excluded' };
-  const parts = [];
-  if (experienced) parts.push(experienced + ' 次飞行经历');
-  if (bookedOnly) parts.push(bookedOnly + ' 段仅作为营销方');
-  if (pending) parts.push(pending + ' 段待确认');
-  if (!parts.length) return { text: '尚未体验', badge: stateRow ? stateRow.state : 'missing' };
-  if (experienced && !stateRow) parts.push('不在当前分类分母');
-  return { text: parts.join(' · '), badge: experienced ? 'flown' : pending ? 'pending' : 'missing' };
-}
 
 function renderCatalogue(aircraftView, airlineView) {
   const search = byId('catalogue-search');
@@ -970,11 +1098,11 @@ function renderCatalogue(aircraftView, airlineView) {
   } else rows = activeAirlineRegistry().entities.filter(entity => entity.included !== false).map(entity => [entity.code, entity.name, entity.country || '航司']);
   rows = rows.filter(row => row.slice(0, 3).join(' ').toLowerCase().includes(query));
   const states = kind === 'aircraft' ? aircraftView.states : kind === 'airline' ? airlineView.states : null;
+  const index = experienceIndex(window.aerionState?.()?.flights || []);
   const summary = byId('catalogue-summary');
   if (summary) {
     summary.textContent =
-      '分类版本 ' +
-      aircraftView.version +
+      activeFreshness().label +
       ' · 机型 ' +
       aircraftView.completion.flown +
       ' / ' +
@@ -992,12 +1120,12 @@ function renderCatalogue(aircraftView, airlineView) {
   root.replaceChildren(
     ...rows.slice(0, 60).map(([code, title, sub, set]) => {
       const article = node('article', undefined, 'entity-card');
-      const experience = experienceFor(kind, code, states);
+      const experience = experienceFor(index, kind, code, states);
       // A name that is only the code would print the code twice.
       const label = title && title !== code ? code + ' · ' + title : code;
       article.append(node('p', set || sub, 'eyebrow'), link(label, '#/detail/' + kind + '/' + encodeURIComponent(code)), node('p', experience.text, 'muted'));
       if (experience.badge && experience.badge !== 'missing') {
-        article.append(node('span', experienceLabels[experience.badge] || '不在分母', 'state state-' + experience.badge));
+        article.append(node('span', EXPERIENCE_LABELS[experience.badge] || '不计入', 'state state-' + experience.badge));
       }
       return article;
     }),
@@ -1013,37 +1141,77 @@ function renderCatalogue(aircraftView, airlineView) {
 // airline outside the active denominator is shown as collected and not
 // counted. The page is bounded: one page of tiles at a time.
 const WALL_PAGE = 60;
+export const WALL_FILTERS = Object.freeze([
+  ['all', '全部'],
+  ['flown', '已体验'],
+  ['pending', '待确认'],
+  ['missing', '尚未体验'],
+]);
 
-function wallRows() {
-  const query = view.wall.query.trim();
-  return query ? searchCatalogue(query, 2000) : catalogueAirlines();
-}
-
-function markTile(row, states) {
+function markTile(row, experience) {
   const article = node('article', undefined, 'mark-tile');
+  const lit = isLit(experience.badge);
+  const label = EXPERIENCE_LABELS[experience.badge] || experience.badge;
+  article.dataset.state = experience.badge;
+  article.dataset.lit = String(lit);
+  // The unlock stamp works on the wall as it does in a hall.
+  article.dataset.entityKey = 'airline:' + row.code;
+  article.dataset.entityState = experience.badge;
   const asset = assetFor('airline', row.code);
-  const plate = node('a', undefined, 'mark-plate');
-  plate.href = '#/detail/airline/' + encodeURIComponent(row.code);
-  plate.setAttribute('aria-label', row.code + ' · ' + row.name);
-  plate.dataset.asset = asset.state;
-  plate.dataset.tone = asset.tone;
+  const holder = node('a', undefined, 'mark-plate');
+  holder.href = '#/detail/airline/' + encodeURIComponent(row.code);
+  holder.setAttribute('aria-label', row.code + ' · ' + row.name + ' · ' + label);
+  holder.dataset.asset = asset.state;
+  holder.dataset.tone = asset.tone;
+  holder.dataset.lit = String(lit);
   if (asset.state === 'ready') {
-    plate.append(plateImage(asset));
+    holder.append(plateImage(asset));
   } else {
     const mark = node('span', monogram('airline', row).text, 'plate-mark');
     mark.setAttribute('aria-hidden', 'true');
-    plate.append(mark);
+    holder.append(mark);
   }
   const meta = node('p', undefined, 'mark-meta');
   meta.append(node('span', row.code, 'mark-code'), node('span', row.name, 'mark-name'));
-  article.append(plate, meta);
-  const experience = experienceFor('airline', row.code, states);
-  if (experience.badge !== 'missing') {
-    article.append(node('span', experienceLabels[experience.badge] || '不在分母', 'state state-' + experience.badge));
-    // Collected and outside the active denominator: shown as collected, never counted.
-    if (!states?.some(state => state.code === row.code)) article.append(node('p', '不在当前分类分母 · 不计入完成度', 'mark-note'));
+  article.append(holder, meta);
+  // Every tile carries its state as a word: a grey picture is never the only
+  // signal, and a traveller can read the wall without seeing colour at all.
+  article.append(node('span', label, 'state state-' + experience.badge));
+  // Collected but not counted: a library entry the registry does not know, or
+  // an entity the registry keeps out of the completion figure. The tile is lit
+  // like any other, because a confirmed leg is what lights it.
+  if (experience.badge !== 'missing' && !experience.counted) {
+    article.append(node('p', experience.reason ? '不计入完成度 · ' + experience.reason : '不在当前机库范围 · 不计入完成度', 'mark-note'));
   }
   return article;
+}
+
+/** Hand a hall search to the wall, which is the room that holds the whole library. */
+function jumpToWall(query) {
+  view.wall.query = query;
+  view.wall.page = 1;
+  view.wall.state = 'all';
+  const input = byId('mark-wall-search');
+  if (input) input.value = query;
+  renderMarkWall();
+  byId('mark-wall-block')?.scrollIntoView({ block: 'start' });
+  input?.focus({ preventScroll: true });
+}
+
+/**
+ * The order the wall is drawn in. A search is ranked by the catalogue, so the
+ * wall keeps that ranking until the traveller asks for another order; `rank`
+ * exists only while a query does.
+ */
+function syncWallSort() {
+  const query = view.wall.query.trim();
+  if (!query && view.wall.sort === 'rank') view.wall.sort = 'code';
+  else if (query && !view.wall.sortChosen) view.wall.sort = 'rank';
+  const select = byId('mark-wall-sort');
+  if (!select) return;
+  const rank = select.querySelector('option[value=rank]');
+  if (rank) rank.disabled = !query;
+  if (select.value !== view.wall.sort) select.value = view.wall.sort;
 }
 
 export function renderMarkWall(airlineView) {
@@ -1060,26 +1228,30 @@ export function renderMarkWall(airlineView) {
     if (next) next.disabled = true;
     return;
   }
-  const states = airlineView
-    ? airlineView.states
-    : collect(window.aerionState?.()?.flights || [], activeAirlineRegistry(view.dimension)).states;
-  const rows = wallRows();
-  const pages = Math.max(1, Math.ceil(rows.length / WALL_PAGE));
+  const flights = window.aerionState?.()?.flights || [];
+  const states = (airlineView || collect(flights, activeAirlineRegistry(view.dimension))).states;
+  const query = view.wall.query.trim();
+  syncWallSort();
+  const rows = query ? searchCatalogue(query, 2000) : catalogueAirlines();
+  const { tiles, tally } = selectWall(rows, experienceIndex(flights), states, { state: view.wall.state, sort: view.wall.sort });
+  const pages = Math.max(1, Math.ceil(tiles.length / WALL_PAGE));
   const page = Math.min(Math.max(1, view.wall.page), pages);
   view.wall.page = page;
-  const slice = rows.slice((page - 1) * WALL_PAGE, page * WALL_PAGE);
-  root.replaceChildren(...slice.map(row => markTile(row, states)));
+  root.replaceChildren(...tiles.slice((page - 1) * WALL_PAGE, page * WALL_PAGE).map(({ row, experience }) => markTile(row, experience)));
+  renderFilters('mark-wall-filters', view.wall.state, WALL_FILTERS.map(([value, text]) => [value, text, tally[value]]));
   if (count) {
     const keptOut = status.exclusions?.count;
     count.textContent =
-      rows.length +
-      ' 家客运航司 · 第 ' +
+      tiles.length +
+      (view.wall.state === 'all' ? ' 家客运航司' : ' 家符合筛选') +
+      ' · 第 ' +
       page +
       ' / ' +
       pages +
       ' 页 · 每页 ' +
       WALL_PAGE +
       ' 家' +
+      (status.generated ? ' · 目录截止 ' + status.generated : '') +
       (keptOut ? ' · 纯货运承运人不收录（' + keptOut + ' 家）' : '');
   }
   if (prev) prev.disabled = page <= 1;
@@ -1114,6 +1286,10 @@ export function renderHangar() {
   const flights = window.aerionState?.()?.flights || [];
   const aircraftView = collect(flights, activeAircraftRegistry());
   const airlineView = collect(flights, activeAirlineRegistry(view.dimension));
+  // The rooms that are re-rendered on their own read the same two views, so a
+  // hall search or a wall filter can never show a different collection.
+  view.aircraftView = aircraftView;
+  view.airlineView = airlineView;
   const summary = byId('collection-summary');
   if (summary) {
     const pending = [
@@ -1123,8 +1299,7 @@ export function renderHangar() {
       .filter(Boolean)
       .join('、');
     summary.textContent =
-      '分类版本 ' +
-      aircraftView.version +
+      activeFreshness().label +
       ' · 机型 ' +
       aircraftView.completion.flown +
       ' / ' +
@@ -1139,7 +1314,7 @@ export function renderHangar() {
       airlineView.completion.percent +
       '%）' +
       (pending ? ' · 另有 ' + pending + ' 只有待确认航段，确认后才解锁' : '') +
-      ' · 分母范围见下方「分母来源」';
+      ' · 计入范围见下方「机库范围来源」';
   }
   renderStage(aircraftView);
   renderStrip(aircraftView, airlineView);
@@ -1184,10 +1359,40 @@ export function mountHangar() {
       renderAirportHall();
     };
   }
+  // A hall search re-renders only its own room, so the caret and the focus
+  // stay where the traveller is typing.
+  for (const [id, hall] of [['aircraft-hall-search', 'aircraft'], ['airlines-hall-search', 'airline']]) {
+    const input = byId(id);
+    if (!input) continue;
+    input.oninput = () => {
+      view.query[hall] = input.value;
+      if (hall === 'aircraft') renderAircraftHall();
+      else renderAirlineHall();
+    };
+  }
   const wallSearch = byId('mark-wall-search');
   if (wallSearch) {
     wallSearch.oninput = () => {
       view.wall.query = wallSearch.value;
+      view.wall.page = 1;
+      renderMarkWall();
+    };
+  }
+  const wallFilters = byId('mark-wall-filters');
+  if (wallFilters) {
+    wallFilters.addEventListener('click', event => {
+      const chip = event.target.closest('[data-filter]');
+      if (!chip) return;
+      view.wall.state = chip.dataset.filter;
+      view.wall.page = 1;
+      renderMarkWall();
+    });
+  }
+  const wallSort = byId('mark-wall-sort');
+  if (wallSort) {
+    wallSort.onchange = () => {
+      view.wall.sort = wallSort.value;
+      view.wall.sortChosen = true;
       view.wall.page = 1;
       renderMarkWall();
     };

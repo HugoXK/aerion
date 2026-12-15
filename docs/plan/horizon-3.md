@@ -101,7 +101,7 @@ and trademark policy above.
 | PR-60 | `feat/passport` | Aviation Passport, milestones, annual story chapters, Circle by aviation identity | Planned |
 | PR-61 | `feat/utility-release` | Settings centre, PWA and offline compatibility, performance and accessibility pass | Planned |
 | PR-62 | `feat/hangar-compare` | Fleet compare and dimension plates, once a dimension source and the observation service are available; until then a comparison would be an empty table | Planned |
-| PR-63 | `feat/passenger-library` | The passenger library: a deterministic passenger rule over the CC0 Wikidata pack, an explicit exclusion reason for every type and operator that is not a civil airliner or a passenger airline, and the library expanded beyond the curated core | Planned |
+| PR-63 | `feat/passenger-library` | The passenger library, in two PRs. (1/2) `feat/hangar-rooms`: the Hangar rooms in lit/unlit collection language, hall search, wall filters and orders, a data-as-of date instead of a version label, and an in-app report for stale or wrong data ([ADR-0011](../adr/0011-data-cutoff-and-reports.md)). (2/2) `feat/passenger-library`: a deterministic passenger rule over the CC0 Wikidata pack, an explicit exclusion reason for every type and operator that is not a civil airliner or a passenger airline, and the library expanded beyond the curated core | Planned |
 | PR-64 | `feat/github-identity` | Sign in with GitHub: OAuth authorize and callback, a GitHub identity bound to a workspace member, and the hardening a hosted multi-tenant deployment needs (public origin, TLS, state and PKCE, an allowlist for the two GitHub endpoints) | Planned |
 | PR-65 | `feat/personalisation` | Per-traveller preferences that survive a reload and a device: home world, units, default views, an accent inside the token system, collection naming | Planned |
 | PR-66 | `feat/atlas-globe` | The Atlas as a WebGL globe with great-circle arcs, and an AR placement spike measured on the devices that actually expose WebXR | Planned |
@@ -142,7 +142,7 @@ What exists today, measured:
 ## Gates for every PR
 
 `npm test`, `npm run build`, `tokens:check`, `taxonomy:check`, `search:check`,
-`registry:check`, `brand:check`, `schema:check`, `data:check`, `test:service`,
+`registry:check`, `freshness:check`, `brand:check`, `schema:check`, `data:check`, `test:service`,
 `test:browser`, `test:workspace`, `test:tenancy`, `test:sync`, `test:circle`,
 `test:billing`, `test:pwa`, `test:a11y`, `test:visual`, `test:perf`,
 `secrets:check`.

@@ -1,3 +1,4 @@
+import { versionLabel } from './domain/freshness.mjs';
 import { snapshotView, validateSnapshot } from './profile-schema.mjs';
 import { formatDateTime, formatNumber, formatPercent } from './i18n.mjs';
 
@@ -62,7 +63,7 @@ try {
     collections.append(block);
   }
   notes.textContent = view.notes.join(' ');
-  footer.textContent = `分类版本 ${dto.taxonomyVersion} · 生成于 ${formatDateTime(dto.generatedAt)} · 签名 ${dto.signature.slice(0, 12)}…`;
+  footer.textContent = `${versionLabel(dto.taxonomyVersion)} · 生成于 ${formatDateTime(dto.generatedAt)} · 签名 ${dto.signature.slice(0, 12)}…`;
   message.textContent = '签名校验通过 · 公开聚合统计';
 } catch (error) {
   clear();

@@ -2981,6 +2981,53 @@ html[data-offline=readonly] .save { opacity: .55; }
 .state-excluded { color: var(--color-muted); border-style: dotted; }
 .state-unknown { color: var(--color-ink); border-style: solid; background: var(--color-soft); }
 
+/* --------------------------------------------------------------------------
+   Lit and unlit (ADR-0009 §7)
+   -------------------------------------------------------------------------- */
+
+/* A picture the traveller has not unlocked is drawn from the same file, in
+   greyscale. Only the picture is filtered: a filter on the plate itself would
+   also dim the note printed beside a stand-in and take that note below the
+   contrast ratio the audit requires. The code, the name and the state word are
+   never filtered, so a grey picture is never the only signal, and a traveller
+   who reads the wall without seeing colour at all loses nothing. */
+.exhibit-plate[data-lit=false] img,
+.exhibit-plate[data-lit=false] .plate-mark,
+.mark-plate[data-lit=false] img,
+.mark-plate[data-lit=false] .plate-mark,
+.stage-plate[data-lit=false] .stage-image { filter: grayscale(1) opacity(.5); }
+
+/* A lit plate is keyed in the accent colour, the same line a flown exhibit
+   carries: the picture is the thing that was unlocked, and the frame says so
+   even when the artwork is a stand-in. */
+.exhibit-plate[data-lit=true],
+.mark-plate[data-lit=true],
+.stage-plate[data-lit=true] .stage-mount { border-color: var(--color-accent); }
+
+/* The way to report stale or wrong data. It is a disclosure, not a dialog: the
+   page stays readable while it is closed, and nothing is sent from it. */
+.data-report {
+  margin-top: 14px;
+  padding-top: 4px;
+  border-top: 1px solid var(--color-line);
+}
+.data-report > summary {
+  color: var(--color-muted);
+  font: 400 var(--text-xs-size)/1.4 var(--font-mono);
+  letter-spacing: .04em;
+}
+.data-report > p { margin: 0 0 10px; font-size: var(--text-xs-size); }
+.data-report-preview {
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-soft);
+  font: 400 var(--text-2xs-size)/1.6 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .artwork { margin: 14px 0 18px; }
 .artwork .exhibit-plate { height: 132px; }
 /* The detail plate is a display case, not a billboard: a wordmark fills it to a

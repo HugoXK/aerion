@@ -72,9 +72,9 @@ has failed this grammar.
 ### The Hangar is a museum
 
 The Hangar is staged as a building, not a list. The entrance sheet states the
-classification version and the three figures that must never be merged — the
-entity library, the collection and the picture coverage — and a legend teaches
-the five collection states in the same words the filter chips use. A **room
+data cutoff and the three figures that must never be merged — the entity
+library, the collection and the picture coverage — and a legend teaches the
+five collection states in the same words the filter chips use. A **room
 index** of numbered buttons moves the viewport and the focus to a room; it is
 never a set of hash anchors, because the router would read a hash as a route
 and leave the page. Each room opens with a **room header**: a kicker with the
@@ -83,12 +83,30 @@ the room's own filters.
 
 Exhibits are cards with a plate, a code, a name, one line of metadata, one line
 of state and a state stamp; a plate without artwork says 素材待补 and never
-hides the exhibit. The **family room** answers a different question from the
-aircraft hall — not "what have I flown" but "how complete is each family" —
-and a variant outside the denominator keeps its own stamp instead of
-disappearing. The mark wall is a wall of paper plates and stays a library
-tier: it is not a denominator and never enters a completion figure. The
-catalogue closes the building with a search over the whole registry.
+hides the exhibit. **Lit and unlit** are one language: a confirmed leg lights
+the picture, everything else is drawn from the same file in greyscale, and the
+picture alone is filtered so the words beside it keep their contrast. A lit
+plate is keyed with the accent line, and every tile prints its state as a word,
+so colour is never the only signal. An entity the registry does not count is
+still lit by a leg that carried it; only the caption says it stays out of the
+completion figure ([ADR-0009](adr/0009-library-collection-artwork.md) §7).
+
+The **family room** answers a different question from the aircraft hall — not
+"what have I flown" but "how complete is each family" — and a variant outside
+the denominator keeps its own stamp instead of disappearing. The aircraft and
+airline halls take a search over the whole registry, and a hall that finds
+more in the library says so and offers the wall. The mark wall is a wall of
+paper plates and stays a library tier: it is not a denominator and never enters
+a completion figure; it takes a search, four state filters with their tallies
+and four orders (code, name, experienced first, and relevance while a query is
+present). The catalogue closes the building with a search over the whole
+registry.
+
+No room prints a dataset version. The entrance, the scope disclosure, the
+catalogue and the detail page print the cutoff date of the data with its basis,
+and the disclosure ends with a disclosure of its own: a report of stale or
+wrong data that the traveller copies or opens as a pre-filled issue, and that
+the page never uploads ([ADR-0011](adr/0011-data-cutoff-and-reports.md)).
 
 ## Principles
 

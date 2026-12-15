@@ -2,6 +2,7 @@
 // is reported with the denominator that produced it. Nothing calls a network,
 // a model or storage: a collection is a pure function of the ledger and the
 // versioned registry it is measured against.
+import { datasetCopy } from './copy.mjs';
 import { isConfirmed, experiencedCarrier } from './semantics.mjs';
 import { legDistance, legCountry } from './geo.mjs';
 
@@ -54,7 +55,7 @@ export function collection(flights, registry) {
     let state, reason;
     if (!included) {
       state = 'excluded';
-      reason = entity.excludedReason || '不在当前分母';
+      reason = datasetCopy(entity.excludedReason) || '不在当前机库范围内';
     } else if (hit) {
       state = 'flown';
       reason = '';
@@ -63,7 +64,7 @@ export function collection(flights, registry) {
       reason = '只有待确认的航段；确认其中一段后解锁';
     } else {
       state = 'missing';
-      reason = '属于当前分母但尚未记录';
+      reason = '属于当前机库范围但尚未记录';
     }
     return {
       ...entity,
@@ -88,7 +89,7 @@ export function collection(flights, registry) {
         name: reference?.name || code,
         state: 'unknown',
         reference: Boolean(reference),
-        reason: reference?.reason || `不在当前分类版本 ${registry.version} 中`,
+        reason: datasetCopy(reference?.reason) || (registry.freshness?.date ? `不在当前机库范围内（数据截止 ${registry.freshness.date}）` : '不在当前机库范围内'),
         legs: confirmed.get(code)?.legs || 0,
         pendingLegs: pending.get(code)?.legs || 0,
         firstDate: confirmed.get(code)?.firstDate || pending.get(code)?.firstDate || '',

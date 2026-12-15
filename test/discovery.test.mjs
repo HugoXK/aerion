@@ -70,7 +70,9 @@ test('unknown flown codes are listed and never dropped', () => {
   assert.equal(view.unknown[0].state, 'unknown');
   assert.equal(view.unknown[0].legs, 1);
   assert.equal(view.unknown[0].pendingLegs, 0);
-  assert.equal(view.unknown[0].reason, `不在当前分类版本 ${data.version} 中`);
+  // The reason names the cutoff of the data, never a version label, and never
+  // a date the product cannot stand behind.
+  assert.match(view.unknown[0].reason, /^不在当前机库范围内（数据截止 \d{4}-\d{2}-\d{2}）$/);
   assert.equal(view.flown, 0);
   assert.equal(view.missing.some(item => item.code === 'ZZZZ'), false);
 });

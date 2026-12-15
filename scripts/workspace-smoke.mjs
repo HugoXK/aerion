@@ -44,8 +44,8 @@ try{
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),themeAfter);
  assert.equal(await page.evaluate(()=>localStorage.getItem('aerion.theme')!==null),true);
  await page.goto('http://127.0.0.1:4198/#/collections');
- await page.locator('#catalogue-summary').getByText(/分类版本/).waitFor();
- assert.match(await page.locator('#catalogue-summary').innerText(),/\d{4}\.\d+\.\d+/);
+ await page.locator('#catalogue-summary').getByText(/数据截止/).waitFor();
+ assert.match(await page.locator('#catalogue-summary').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
  await page.locator('#catalogue-search').fill('A359');
  await page.locator('#catalogue-results').getByRole('link').first().click();
  await page.getByRole('heading',{name:'A359 · A350-900'}).waitFor();
@@ -302,7 +302,7 @@ try{
  await page.goto('http://127.0.0.1:4198/#/profile');
  await page.locator('#profile-preview .metric').first().waitFor();
  assert.equal(await page.locator('#profile-preview .metric').count(),5);
- assert.match(await page.locator('#profile-preview').innerText(),/分类版本/);
+ assert.match(await page.locator('#profile-preview').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
  await page.locator('#publish-profile').click();
  await page.waitForFunction(()=>document.querySelector('#publish-state')?.textContent.includes('已发布到本地服务'));
  const published=await (await fetch('http://127.0.0.1:4198/profile.json')).json();

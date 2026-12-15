@@ -9,6 +9,12 @@ cross-tenant case a property of the resolver rather than a query filter.
 This module is a workflow boundary, not a defence against the operating-system
 account that owns the files. Hosted isolation (Postgres row-level security,
 OIDC, passkeys) stays planned; see docs/ARCHITECTURE.md and docs/THREAT_MODEL.md.
+
+A member may also bind an external identity (today: a GitHub account) to their
+membership. A session minted by such an identity is marked ``github`` and may
+switch only to workspaces where the same identity is bound; an email is not an
+identity. On a hosted node (a public origin is configured) the loopback
+conveniences are refused and a local session cannot switch at all.
 """
 import datetime as dt
 import hashlib
@@ -30,6 +36,9 @@ EMAIL = re.compile(r"^[^@\s]{1,64}@[^@\s]{1,190}\.[^@\s]{2,24}$")
 CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 WORKSPACE_ID = re.compile(r"^ws_[a-f0-9]{32}$")
 MEMBER_ID = re.compile(r"^mem_[a-f0-9]{32}$")
+PROVIDERS = ("github",)
+SUBJECT = re.compile(r"^[0-9]{1,20}$")
+LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 
 
 class TenancyError(Exception):
@@ -120,10 +129,11 @@ class Registry:
     """Control database plus a lazily opened workspace database per id."""
 
     def __init__(self, control_path, workspace_dir=None, exports_dir=None,
-                 factory=None, clock=None):
+                 factory=None, clock=None, hosted=False):
         self.control_path = str(control_path)
         self.clock = clock or time.time
         self.factory = factory
+        self.hosted = bool(hosted)
         self.lock = threading.RLock()
         self.instances = {}
         self.cache = {}
@@ -164,12 +174,27 @@ class Registry:
           id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT, member_id TEXT,
           action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', created TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS audit_workspace ON audit(workspace_id,id);
+        CREATE TABLE IF NOT EXISTS identities(
+          id TEXT PRIMARY KEY, provider TEXT NOT NULL, subject TEXT NOT NULL,
+          member_id TEXT NOT NULL, workspace_id TEXT NOT NULL, login TEXT NOT NULL,
+          created TEXT NOT NULL, last_used TEXT,
+          UNIQUE(provider,subject,member_id), UNIQUE(member_id,provider));
+        CREATE INDEX IF NOT EXISTS identities_subject ON identities(provider,subject);
         """)
         # Additive migration: a one-time invite must be revocable before it is
         # accepted. Older control databases predate the column.
         columns = {row["name"] for row in self.db.execute("PRAGMA table_info(invites)")}
         if "revoked" not in columns:
             self.db.execute("ALTER TABLE invites ADD COLUMN revoked TEXT")
+        # Additive migration: a session records how it was minted, so an
+        # identity-backed session can be told apart from a loopback one.
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(sessions)")}
+        if "auth" not in columns:
+            self.db.execute("ALTER TABLE sessions ADD COLUMN auth TEXT NOT NULL DEFAULT 'local'")
+        if "identity_id" not in columns:
+            self.db.execute("ALTER TABLE sessions ADD COLUMN identity_id TEXT")
+        if "auth_subject" not in columns:
+            self.db.execute("ALTER TABLE sessions ADD COLUMN auth_subject TEXT")
         try:
             Path(self.control_path).chmod(0o600)
         except OSError:
@@ -247,12 +272,21 @@ class Registry:
             raise TenancyError("This node has no workspace", 409)
         return dict(row)
 
-    def claim(self, name, email, workspace_name=None):
-        """Create the first owner. Only valid while the node has no owner."""
+    def claim(self, name, email, workspace_name=None, bootstrap=False):
+        """Create the first owner. Only valid while the node has no owner.
+
+        On a hosted node the caller must have verified the operator's bootstrap
+        token first and say so with ``bootstrap=True``.
+        """
         name = clean_text(name, "Name", 60)
         email = clean_email(email)
         if workspace_name is not None:
             workspace_name = clean_text(workspace_name, "Workspace name")
+        if self.hosted and not bootstrap:
+            # Behind a proxy the client address no longer identifies the
+            # operator, so the loopback convenience must not exist there.
+            raise TenancyError("A hosted node does not allow claiming the first owner on loopback", 403,
+                               {"code": "hosted_node"})
         with self.lock:
             with self._tx():
                 claimed = self.db.execute(
@@ -274,15 +308,18 @@ class Registry:
             return self._principal(session, token)
 
     # --------------------------------------------------------------- sessions
-    def _issue(self, workspace_id, member_id, epoch, ttl, rotated_from=None):
+    def _issue(self, workspace_id, member_id, epoch, ttl, rotated_from=None, auth="local", identity_id=None,
+               auth_subject=None):
         ident = "ses_" + uuid.uuid4().hex
         token, digest = mint("s", ident)
         stamp = _stamp(epoch)
         self.db.execute("INSERT INTO sessions(id,workspace_id,member_id,secret_hash,created,expires,"
-                        "last_used,rotated_from) VALUES(?,?,?,?,?,?,?,?)",
-                        (ident, workspace_id, member_id, digest, stamp, epoch + float(ttl), epoch, rotated_from))
+                        "last_used,rotated_from,auth,identity_id,auth_subject) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                        (ident, workspace_id, member_id, digest, stamp, epoch + float(ttl), epoch,
+                         rotated_from, auth, identity_id, auth_subject))
         return token, {"id": ident, "workspaceId": workspace_id, "memberId": member_id,
-                       "created": stamp, "expiresAt": _stamp(epoch + float(ttl))}
+                       "created": stamp, "expiresAt": _stamp(epoch + float(ttl)),
+                       "auth": auth, "identityId": identity_id, "authSubject": auth_subject}
 
     def _principal(self, session, token):
         workspace = self._workspace(session["workspaceId"])
@@ -290,11 +327,13 @@ class Registry:
         return {
             "token": token,
             "session": {"id": session["id"], "created": session["created"],
-                        "expiresAt": session["expiresAt"]},
+                        "expiresAt": session["expiresAt"], "auth": session.get("auth", "local"),
+                        "identityId": session.get("identityId"), "authSubject": session.get("authSubject")},
             "workspace": {"id": workspace["id"], "name": workspace["name"], "kind": workspace["kind"]},
             "member": {"id": member["id"], "name": member["name"], "email": member["email"],
                        "role": member["role"]},
             "role": member["role"],
+            "auth": session.get("auth", "local"),
         }
 
     def authenticate(self, token):
@@ -323,7 +362,8 @@ class Registry:
                             (epoch - 30 * 24 * 60 * 60,))
             session = {"id": row["id"], "workspaceId": row["workspace_id"],
                        "memberId": row["member_id"], "created": row["created"],
-                       "expiresAt": _iso(row["expires"])}
+                       "expiresAt": _iso(row["expires"]), "auth": row["auth"],
+                       "identityId": row["identity_id"], "authSubject": row["auth_subject"]}
         return self._principal(session, token)
 
     def rotate(self, token):
@@ -333,7 +373,10 @@ class Registry:
             self.db.execute("UPDATE sessions SET revoked=? WHERE id=?",
                             (_stamp(epoch), principal["session"]["id"]))
             new_token, session = self._issue(principal["workspace"]["id"], principal["member"]["id"],
-                                             epoch, SESSION_TTL, rotated_from=principal["session"]["id"])
+                                             epoch, SESSION_TTL, rotated_from=principal["session"]["id"],
+                                             auth=principal["auth"],
+                                             identity_id=principal["session"].get("identityId"),
+                                             auth_subject=principal["session"].get("authSubject"))
             self._audit(principal["workspace"]["id"], principal["member"]["id"], "session.rotated",
                         {"from": principal["session"]["id"], "to": session["id"]})
         return self._principal(session, new_token)
@@ -353,32 +396,244 @@ class Registry:
             self._audit(row["workspace_id"], row["member_id"], "session.logged_out", {"session": ident})
         return True
 
+    def _session_identity(self, principal):
+        """The identity a session proved, or None for a local session.
+
+        The session carries the provider and the immutable subject it proved,
+        not a pointer to one binding row: a workspace that is deleted later
+        must not turn an identity session into an email-based local one.
+        """
+        provider = (principal or {}).get("auth")
+        if provider not in PROVIDERS:
+            return None
+        subject = (principal.get("session") or {}).get("authSubject")
+        if not subject:
+            raise TenancyError("The linked account is no longer available; sign in again", 401,
+                               {"code": "identity_unavailable"})
+        return {"provider": provider, "subject": subject}
+
+    def _membership_for(self, principal, workspace_id):
+        """The actor's active membership in another workspace.
+
+        An identity-backed session is matched by its binding and never by
+        email. A local session is matched by email only on a node that is not
+        hosted, where the operating-system account is the real boundary.
+        """
+        identity = self._session_identity(principal)
+        if identity is not None:
+            row = self.db.execute(
+                "SELECT m.* FROM identities i JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
+                "JOIN workspaces w ON w.id=m.workspace_id AND w.deleted_at IS NULL "
+                "WHERE i.provider=? AND i.subject=? AND i.workspace_id=? AND m.status='active'",
+                (identity["provider"], identity["subject"], workspace_id)).fetchone()
+            if row is None:
+                raise TenancyError("Link the same %s account in that workspace before switching" % identity["provider"],
+                                   403, {"code": "identity_not_linked"})
+            return dict(row)
+        if self.hosted:
+            raise TenancyError("A hosted node switches workspaces by identity; link this account first",
+                               403, {"code": "identity_required"})
+        row = self.db.execute(
+            "SELECT m.* FROM members m JOIN workspaces w ON w.id=m.workspace_id AND w.deleted_at IS NULL "
+            "WHERE m.workspace_id=? AND m.status='active' AND m.email=?",
+            (workspace_id, principal["member"]["email"])).fetchone()
+        if row is None:
+            raise TenancyError("You are not a member of that workspace", 403)
+        return dict(row)
+
     def switch(self, token, workspace_id):
         principal = self.authenticate(token)
         if not isinstance(workspace_id, str) or not WORKSPACE_ID.match(workspace_id):
             raise TenancyError("Invalid workspace id")
         with self.lock, self._tx():
-            membership = self.db.execute("SELECT * FROM members WHERE workspace_id=? AND status='active' "
-                                         "AND email=?",
-                                         (workspace_id, principal["member"]["email"])).fetchone()
-            if membership is None:
-                raise TenancyError("You are not a member of that workspace", 403)
+            membership = self._membership_for(principal, workspace_id)
             epoch = self._now()
             self.db.execute("UPDATE sessions SET revoked=? WHERE id=?",
                             (_stamp(epoch), principal["session"]["id"]))
             new_token, session = self._issue(workspace_id, membership["id"], epoch, SESSION_TTL,
-                                             rotated_from=principal["session"]["id"])
+                                             rotated_from=principal["session"]["id"], auth=principal["auth"],
+                                             identity_id=principal["session"].get("identityId"),
+                                             auth_subject=principal["session"].get("authSubject"))
             self.db.execute("UPDATE members SET last_seen=? WHERE id=?", (_stamp(epoch), membership["id"]))
             self._audit(workspace_id, membership["id"], "session.switched",
                         {"from": principal["workspace"]["id"]})
         return self._principal(session, new_token)
 
     def workspaces_for(self, principal):
-        rows = self.db.execute(
-            "SELECT w.id,w.name,w.kind,m.role,m.created FROM members m JOIN workspaces w ON w.id=m.workspace_id "
-            "WHERE m.email=? AND m.status='active' AND w.deleted_at IS NULL ORDER BY w.created,w.id",
-            (principal["member"]["email"],)).fetchall()
-        return [dict(row) for row in rows]
+        with self.lock:
+            identity = self._session_identity(principal)
+            if identity is not None:
+                rows = self.db.execute(
+                    "SELECT w.id,w.name,w.kind,m.role,m.created FROM identities i "
+                    "JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
+                    "JOIN workspaces w ON w.id=i.workspace_id "
+                    "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL "
+                    "ORDER BY w.created,w.id", (identity["provider"], identity["subject"])).fetchall()
+                return [dict(row) for row in rows]
+            if self.hosted:
+                # An email is not an identity: a hosted node never lists other
+                # workspaces by it, and a local session cannot switch to one.
+                workspace = self._workspace(principal["workspace"]["id"])
+                return [{"id": workspace["id"], "name": workspace["name"], "kind": workspace["kind"],
+                         "role": principal["role"], "created": workspace["created"]}]
+            rows = self.db.execute(
+                "SELECT w.id,w.name,w.kind,m.role,m.created FROM members m JOIN workspaces w ON w.id=m.workspace_id "
+                "WHERE m.email=? AND m.status='active' AND w.deleted_at IS NULL ORDER BY w.created,w.id",
+                (principal["member"]["email"],)).fetchall()
+            return [dict(row) for row in rows]
+
+    # -------------------------------------------------------------- identities
+    def _clean_identity(self, provider, subject, login):
+        if provider not in PROVIDERS:
+            raise TenancyError("Unsupported identity provider")
+        subject = clean_text(subject, "Identity subject", 64)
+        if not SUBJECT.match(subject):
+            raise TenancyError("Identity subject is not valid")
+        login = clean_text(login, "Identity login", 39)
+        if not LOGIN.match(login):
+            raise TenancyError("Identity login is not valid")
+        return subject, login
+
+    def link_identity(self, workspace_id, member_id, provider, subject, login, revoke_session=None):
+        """Bind an external identity to one member and mint an identity session.
+
+        The caller has already proved both halves: the member by an
+        authenticated request that opened the flow, and the account by
+        completing the provider's authorization. The session that opened the
+        flow is replaced by the identity session.
+        """
+        subject, login = self._clean_identity(provider, subject, login)
+        if not isinstance(revoke_session, str) or not revoke_session.startswith("ses_"):
+            raise TenancyError("Linking needs the session that started it", 401, {"code": "link_session_expired"})
+        with self.lock, self._tx():
+            self._workspace(workspace_id)
+            self._member(workspace_id, member_id)
+            # The flow may have been opened minutes ago: the session that
+            # started it must still be the member's live session.
+            opener = self.db.execute(
+                "SELECT * FROM sessions WHERE id=? AND member_id=? AND workspace_id=? AND revoked IS NULL "
+                "AND expires>?", (revoke_session, member_id, workspace_id, self._now())).fetchone()
+            if opener is None:
+                raise TenancyError("The session that started linking has ended; start again", 401,
+                                   {"code": "link_session_expired"})
+            existing = self.db.execute("SELECT * FROM identities WHERE member_id=? AND provider=?",
+                                       (member_id, provider)).fetchone()
+            if existing is not None and existing["subject"] != subject:
+                raise TenancyError("This member already has a different %s account linked" % provider, 409,
+                                   {"code": "identity_already_linked"})
+            clash = self.db.execute(
+                "SELECT 1 FROM identities WHERE provider=? AND subject=? AND workspace_id=? AND member_id<>?",
+                (provider, subject, workspace_id, member_id)).fetchone()
+            if clash is not None:
+                raise TenancyError("That %s account is already linked to another member of this workspace" % provider,
+                                   409, {"code": "identity_in_use"})
+            epoch = self._now()
+            stamp = _stamp(epoch)
+            if existing is None:
+                ident = "idn_" + uuid.uuid4().hex
+                self.db.execute("INSERT INTO identities(id,provider,subject,member_id,workspace_id,login,created,last_used) "
+                                "VALUES(?,?,?,?,?,?,?,?)",
+                                (ident, provider, subject, member_id, workspace_id, login, stamp, stamp))
+                self._audit(workspace_id, member_id, "identity.linked", {"provider": provider, "login": login})
+                created = True
+            else:
+                ident = existing["id"]
+                self.db.execute("UPDATE identities SET login=?,last_used=? WHERE id=?", (login, stamp, ident))
+                created = False
+            if revoke_session:
+                self.db.execute("UPDATE sessions SET revoked=? WHERE id=? AND member_id=? AND revoked IS NULL",
+                                (stamp, revoke_session, member_id))
+            token, session = self._issue(workspace_id, member_id, epoch, SESSION_TTL,
+                                         rotated_from=revoke_session, auth=provider, identity_id=ident,
+                                         auth_subject=subject)
+            self.db.execute("UPDATE members SET last_seen=? WHERE id=?", (stamp, member_id))
+            self._audit(workspace_id, member_id, "session.created", {"session": session["id"], "auth": provider})
+        return {"principal": self._principal(session, token), "created": created}
+
+    def sign_in(self, provider, subject, workspace_id=None):
+        """Mint a session for the member an identity is already bound to.
+
+        Sign-in never creates a member and never binds by email: an account
+        that is not linked to a member gets nothing.
+        """
+        if provider not in PROVIDERS:
+            raise TenancyError("Unsupported identity provider")
+        subject = clean_text(subject, "Identity subject", 64)
+        if workspace_id is not None and (not isinstance(workspace_id, str)
+                                         or not WORKSPACE_ID.match(workspace_id)):
+            raise TenancyError("Invalid workspace id")
+        with self.lock, self._tx():
+            sql = ("SELECT i.* FROM identities i "
+                   "JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
+                   "JOIN workspaces w ON w.id=i.workspace_id "
+                   "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL")
+            args = [provider, subject]
+            if workspace_id:
+                sql += " AND i.workspace_id=?"
+                args.append(workspace_id)
+            sql += " ORDER BY i.last_used DESC, i.created DESC, i.id LIMIT 1"
+            row = self.db.execute(sql, args).fetchone()
+            if row is None:
+                raise TenancyError("No member is linked to that %s account" % provider, 403,
+                                   {"code": "identity_unbound"})
+            epoch = self._now()
+            stamp = _stamp(epoch)
+            self.db.execute("UPDATE identities SET last_used=? WHERE id=?", (stamp, row["id"]))
+            token, session = self._issue(row["workspace_id"], row["member_id"], epoch, SESSION_TTL,
+                                         auth=provider, identity_id=row["id"], auth_subject=row["subject"])
+            self.db.execute("UPDATE members SET last_seen=? WHERE id=?", (stamp, row["member_id"]))
+            self._audit(row["workspace_id"], row["member_id"], "session.created",
+                        {"session": session["id"], "auth": provider})
+        return self._principal(session, token)
+
+    def unlink_identity(self, actor, provider):
+        """Remove the actor's own binding. Other identity sessions end with it."""
+        if provider not in PROVIDERS:
+            raise TenancyError("Unsupported identity provider")
+        workspace_id, member_id = actor["workspace"]["id"], actor["member"]["id"]
+        with self.lock, self._tx():
+            member = self._member(workspace_id, member_id)
+            row = self.db.execute("SELECT * FROM identities WHERE member_id=? AND provider=?",
+                                  (member_id, provider)).fetchone()
+            if row is None:
+                raise TenancyError("No %s account is linked" % provider, 404, {"code": "identity_not_found"})
+            if self.hosted and member["role"] == "owner" and self._owner_count(workspace_id) <= 1:
+                raise TenancyError("The last owner of a hosted workspace keeps the linked account", 409,
+                                   {"code": "last_owner_identity"})
+            stamp = _stamp(self._now())
+            self.db.execute("DELETE FROM identities WHERE id=?", (row["id"],))
+            self.db.execute("UPDATE sessions SET revoked=? WHERE member_id=? AND identity_id=? AND id<>? "
+                            "AND revoked IS NULL",
+                            (stamp, member_id, row["id"], actor["session"]["id"]))
+            self.db.execute("UPDATE sessions SET auth='local',identity_id=NULL,auth_subject=NULL WHERE id=?",
+                            (actor["session"]["id"],))
+            self._audit(workspace_id, member_id, "identity.unlinked",
+                        {"provider": provider, "login": row["login"]})
+        return {"unlinked": provider}
+
+    def identities_of(self, member_id):
+        rows = self.db.execute("SELECT provider,subject,login,created,last_used FROM identities "
+                               "WHERE member_id=? ORDER BY created,id", (member_id,)).fetchall()
+        return [{"provider": row["provider"], "subject": row["subject"], "login": row["login"],
+                 "created": row["created"], "lastUsed": row["last_used"]} for row in rows]
+
+    def _drop_identities(self, workspace_id, member_id, via):
+        """Delete bindings so a removed member or workspace leaves nothing behind."""
+        if member_id is None:
+            rows = self.db.execute("SELECT member_id,provider,login FROM identities WHERE workspace_id=?",
+                                   (workspace_id,)).fetchall()
+        else:
+            rows = self.db.execute("SELECT member_id,provider,login FROM identities WHERE member_id=? AND workspace_id=?",
+                                   (member_id, workspace_id)).fetchall()
+        if not rows:
+            return
+        if member_id is None:
+            self.db.execute("DELETE FROM identities WHERE workspace_id=?", (workspace_id,))
+        else:
+            self.db.execute("DELETE FROM identities WHERE member_id=? AND workspace_id=?", (member_id, workspace_id))
+        for row in rows:
+            self._audit(workspace_id, row["member_id"], "identity.unlinked",
+                        {"provider": row["provider"], "login": row["login"], "via": via})
 
     # ---------------------------------------------------------------- invites
     def invite(self, actor, workspace_id, email, name, role="viewer", ttl=INVITE_TTL):
@@ -412,6 +667,9 @@ class Registry:
         existing active owner membership and never creates a member.
         """
         email = clean_email(email)
+        if self.hosted:
+            raise TenancyError("A hosted node does not allow owner re-entry by email", 403,
+                               {"code": "hosted_node"})
         with self.lock, self._tx():
             rows = self.db.execute(
                 "SELECT m.id,m.workspace_id,m.role,w.name FROM members m JOIN workspaces w ON w.id=m.workspace_id "
@@ -539,6 +797,7 @@ class Registry:
             self.db.execute("UPDATE members SET status='removed' WHERE id=?", (member_id,))
             self.db.execute("UPDATE sessions SET revoked=? WHERE member_id=? AND revoked IS NULL",
                             (_stamp(self._now()), member_id))
+            self._drop_identities(workspace_id, member_id, "member.removed")
             self._audit(workspace_id, actor_member["id"], "member.removed", {"member": member_id})
         return {"removed": member_id}
 
@@ -550,6 +809,7 @@ class Registry:
             self.db.execute("UPDATE members SET status='removed' WHERE id=?", (member["id"],))
             self.db.execute("UPDATE sessions SET revoked=? WHERE member_id=? AND revoked IS NULL",
                             (_stamp(self._now()), member["id"]))
+            self._drop_identities(workspace_id, member["id"], "member.left")
             self._audit(workspace_id, member["id"], "member.left", {})
         return {"left": member["id"]}
 
@@ -633,6 +893,7 @@ class Registry:
     def create_workspace(self, actor, name):
         name = clean_text(name, "Workspace name")
         with self.lock, self._tx():
+            identity = self._session_identity(actor)
             ident = "ws_" + uuid.uuid4().hex
             path = Path(self.workspace_dir) / (ident + ".db")
             self.db.execute("INSERT INTO workspaces(id,name,kind,path,created) VALUES(?,?,?,?,?)",
@@ -645,6 +906,19 @@ class Registry:
                             "VALUES(?,?,?,?,?,?,?,?)",
                             (member_id, ident, email, display, "owner", "active", stamp, stamp))
             self._audit(ident, member_id, "workspace.created", {"name": name})
+            if identity is not None:
+                # The creator proved this identity seconds ago; bind it here too,
+                # otherwise the new workspace could never be reached by it.
+                known = self.db.execute("SELECT login FROM identities WHERE provider=? AND subject=? "
+                                        "ORDER BY last_used DESC,created DESC LIMIT 1",
+                                        (identity["provider"], identity["subject"])).fetchone()
+                login = known["login"] if known is not None else ""
+                self.db.execute("INSERT INTO identities(id,provider,subject,member_id,workspace_id,login,created,last_used) "
+                                "VALUES(?,?,?,?,?,?,?,?)",
+                                ("idn_" + uuid.uuid4().hex, identity["provider"], identity["subject"],
+                                 member_id, ident, login, stamp, stamp))
+                self._audit(ident, member_id, "identity.linked",
+                            {"provider": identity["provider"], "login": login, "via": "workspace.created"})
         return {"workspace": self.describe(ident), "memberId": member_id}
 
     def discard(self, workspace_id, reason="import_failed"):
@@ -657,6 +931,7 @@ class Registry:
                             (_stamp(self._now()), reason, workspace_id))
             self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
                             (_stamp(self._now()), workspace_id))
+            self._drop_identities(workspace_id, None, "workspace.discarded")
             self._audit(workspace_id, None, "workspace.discarded", {"reason": reason})
         self.close(workspace_id)
         for suffix in ("", "-wal", "-shm"):
@@ -677,12 +952,7 @@ class Registry:
     def delete_workspace(self, actor, workspace_id, confirm, export, cleanup=None):
         """Export, then delete one workspace. Never removes the last workspace."""
         with self.lock, self._tx():
-            actor_member = self.db.execute(
-                "SELECT * FROM members WHERE workspace_id=? AND email=? AND status='active'",
-                (workspace_id, actor["member"]["email"])).fetchone()
-            if actor_member is None:
-                raise TenancyError("You are not a member of that workspace", 403)
-            actor_member = dict(actor_member)
+            actor_member = self._membership_for(actor, workspace_id)
             if actor_member["role"] != "owner":
                 raise TenancyError("Only an owner can delete a workspace", 403)
             workspace = self._workspace(workspace_id)
@@ -697,6 +967,7 @@ class Registry:
             epoch = _stamp(self._now())
             self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
                             (epoch, workspace_id))
+            self._drop_identities(workspace_id, None, "workspace.deleted")
             self.db.execute("UPDATE workspaces SET deleted_at=?,deleted_reason='owner_request',export_path=? WHERE id=?",
                             (epoch, str(path), workspace_id))
             self._audit(workspace_id, actor_member["id"], "workspace.deleted",

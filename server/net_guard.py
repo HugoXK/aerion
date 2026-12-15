@@ -47,8 +47,8 @@ def resolve_public(host, port=HTTPS_PORT, resolver=socket.getaddrinfo):
     return addresses
 
 
-def validate_https_url(url, resolver=socket.getaddrinfo):
-    text = str(url or "").strip()
+def _url_host(text):
+    """Shape checks that need no DNS. Returns the normalised host."""
     if not text or len(text) > MAX_URL_LENGTH:
         raise UnsafeURLError("source URL is empty or too long")
     parsed = urlsplit(text)
@@ -59,11 +59,19 @@ def validate_https_url(url, resolver=socket.getaddrinfo):
     host = (parsed.hostname or "").rstrip(".").lower()
     if not host:
         raise UnsafeURLError("source URL needs a host")
-    if parsed.port not in (None, HTTPS_PORT):
+    try:
+        port = parsed.port
+    except ValueError:
+        raise UnsafeURLError("source URL has an invalid port") from None
+    if port not in (None, HTTPS_PORT):
         raise UnsafeURLError("source URL must use the default HTTPS port")
     if host == "localhost" or host.endswith(".localhost") or host.endswith(".local") \
             or host.endswith(".internal") or host.endswith(".home.arpa"):
         raise UnsafeURLError("source host is private")
+    return host
+
+
+def _resolve_host(host, resolver):
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
@@ -71,6 +79,29 @@ def validate_https_url(url, resolver=socket.getaddrinfo):
     else:
         if not is_public_ip(str(address)):
             raise UnsafeURLError("source host is private")
+
+
+def validate_https_url(url, resolver=socket.getaddrinfo):
+    text = str(url or "").strip()
+    _resolve_host(_url_host(text), resolver)
+    return text
+
+
+def validate_allowed_url(url, allowed_hosts, resolver=socket.getaddrinfo):
+    """Validate a first-party endpoint URL against a fixed host allow-list.
+
+    The allow-list is compared before any DNS lookup, so a URL outside it
+    never reaches the resolver. The match is exact: one trailing dot and the
+    letter case are ignored, and neither a suffix nor a wildcard is accepted,
+    so ``api.github.com.evil.example`` is not ``api.github.com``. Every other
+    rule of ``validate_https_url`` still applies.
+    """
+    text = str(url or "").strip()
+    host = _url_host(text)
+    allowed = {str(name or "").strip().rstrip(".").lower() for name in allowed_hosts or ()}
+    if host not in allowed:
+        raise UnsafeURLError("source host is not on the allow-list")
+    _resolve_host(host, resolver)
     return text
 
 

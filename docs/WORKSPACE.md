@@ -63,6 +63,28 @@ The panel in `#/settings` shows the current role, workspace switcher, member ros
 
 **Docker note.** Inside a container the client address is the bridge gateway, not `127.0.0.1`, so claiming an owner is refused. Local tenancy currently targets `python3 server/service.py` on the host; the container keeps the single-user token model until the hosted account system lands.
 
+### GitHub sign-in (opt-in)
+
+A member can bind a GitHub account to their membership. The node is an OAuth web application with PKCE: it keeps the client secret, exchanges the code itself and never gives a token to the browser. Without `AERION_GITHUB_CLIENT_ID` and `AERION_GITHUB_CLIENT_SECRET` (set together) the routes answer `/?github_error=unconfigured` and nothing else changes.
+
+- **The identity is the account id.** Only GitHub's numeric account id and the login are stored (`identities` in the control database). The login is display only, because a user can rename it. The access token exists for one callback and is then dropped; it is never stored, logged or audited.
+- **Linking.** `GET /api/auth/github/start?intent=link` with a live session redirects to GitHub; the callback binds the account to that member and replaces the session that started the flow. Linking needs that session to still be alive (`link_session_expired` otherwise), one account per member and one member per account in a workspace.
+- **Signing in.** `GET /api/auth/github/start?intent=signin` resolves an existing binding and nothing else. An unbound account gets `/?github_error=identity_unbound`; no member is created and no email is matched.
+- **Switching.** A GitHub session switches only to workspaces where the same account is bound, and a workspace created by a GitHub session is bound to it at once. On a loopback node a local session keeps its email-based switch; on a hosted node it cannot switch to, list or delete another workspace.
+- **Unlinking.** `POST /api/session/identity/github/unlink` removes the caller's own binding, revokes their other sessions from it and leaves the current session as a local one. The last owner of a hosted workspace is refused (`last_owner_identity`).
+- **Bindings do not outlive membership.** Removing a member, a member leaving, and deleting or discarding a workspace all delete the bindings and record it in the audit.
+
+| Route | Method | Role |
+|---|---|---|
+| `/api/auth/github/start?intent=link\|signin` | GET | browser navigation; `link` needs a live session |
+| `/api/auth/github/callback` | GET | browser navigation back from GitHub; always a redirect |
+| `/api/session/identity` | GET | the caller's own bindings |
+| `/api/session/identity/github/unlink` | POST | the caller's own binding |
+
+**Upgrading.** On first start an existing control database gains the `identities` table and the additive `auth`, `identity_id` and `auth_subject` columns on `sessions`; existing sessions stay local.
+
+**Public origin.** `AERION_PUBLIC_ORIGIN` turns the node into a hosted node with stricter rules — `Secure` cookies, HSTS, no owner re-entry by email, a bootstrap token for the first owner, no email-based switching. `docs/DEPLOY.md` describes the deployment and [ADR-0012](adr/0012-github-identity.md) records the decision. There is no sign-in button yet: this is the backend, and the interface follows the current refactor.
+
 ## Device sync (local bundles)
 
 Sync is part of the same opt-in workspace service; it never uploads anything and

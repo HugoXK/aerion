@@ -2,7 +2,7 @@ import socket
 import unittest
 
 from net_guard import (RateLimiter, UnsafeURLError, is_public_ip, resolve_public,
-                       validate_https_url, validate_redirect_chain)
+                       validate_allowed_url, validate_https_url, validate_redirect_chain)
 
 
 def resolver_for(*addresses):
@@ -73,6 +73,48 @@ class URLTests(unittest.TestCase):
         with self.assertRaises(UnsafeURLError):
             validate_redirect_chain(["https://example.com/%d" % index for index in range(7)],
                                     resolver=resolver_for("93.184.216.34"))
+
+
+class AllowedURLTests(unittest.TestCase):
+    HOSTS = ("github.com", "api.github.com")
+
+    def test_allow_listed_hosts_are_accepted(self):
+        for url in ("https://github.com/login/oauth/access_token", "https://api.github.com/user"):
+            self.assertEqual(validate_allowed_url(url, self.HOSTS, resolver=resolver_for("140.82.121.6")), url)
+
+    def test_host_match_ignores_case_and_one_trailing_dot(self):
+        for url in ("https://GitHub.COM/login/oauth/access_token", "https://api.github.com./user"):
+            self.assertEqual(validate_allowed_url(url, self.HOSTS, resolver=resolver_for("140.82.121.6")), url)
+
+    def test_other_hosts_are_rejected_before_any_dns_lookup(self):
+        asked = []
+
+        def spy(host, port, type=None):
+            asked.append(host)
+            return resolver_for("8.8.8.8")(host, port, type)
+
+        for url in ("https://github.com.evil.example/login/oauth/access_token",
+                    "https://evil.example/user", "https://api.github.com@evil.example/user",
+                    "https://raw.githubusercontent.com/user", "https://gist.github.com/user"):
+            with self.assertRaises(UnsafeURLError):
+                validate_allowed_url(url, self.HOSTS, resolver=spy)
+        self.assertEqual(asked, [], "a host outside the allow-list must never reach the resolver")
+
+    def test_credentials_scheme_and_port_still_apply(self):
+        for url in ("http://github.com/login/oauth/access_token", "https://user:pass@api.github.com/user",
+                    "https://api.github.com:8443/user", "https://github.com:abc/login/oauth/access_token",
+                    "ftp://github.com/x", ""):
+            with self.assertRaises(UnsafeURLError):
+                validate_allowed_url(url, self.HOSTS, resolver=resolver_for("140.82.121.6"))
+
+    def test_rebinding_and_private_answers_are_rejected(self):
+        for addresses in (("140.82.121.6", "127.0.0.1"), ("192.168.0.10",), ("169.254.169.254",)):
+            with self.assertRaises(UnsafeURLError):
+                validate_allowed_url("https://api.github.com/user", self.HOSTS, resolver=resolver_for(*addresses))
+
+    def test_an_empty_allow_list_allows_nothing(self):
+        with self.assertRaises(UnsafeURLError):
+            validate_allowed_url("https://api.github.com/user", (), resolver=resolver_for("140.82.121.6"))
 
 
 class RateLimiterTests(unittest.TestCase):

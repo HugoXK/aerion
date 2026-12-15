@@ -79,7 +79,9 @@ the database, its `-wal` and `-shm` files.
 | `src/hangar.mjs` | The Hangar: the library, the collection and the artwork coverage as three separate plates, the persisted denominator switch with its scope and bias disclosure, the halls with search, the catalogue and the paged mark wall of the library tier with its filters and orders ([ADR-0009](adr/0009-library-collection-artwork.md)) |
 | `src/freshness-data.mjs`, `src/report.mjs` | The generated table of source dates, and the in-app report of stale or wrong data that the page never uploads ([ADR-0011](adr/0011-data-cutoff-and-reports.md)) |
 | `server/service.py` | SQLite workspace, revision CAS, job transitions, leases, fencing, checkpoints, snapshots, backup/restore, coverage and entity APIs, request-scoped session and role enforcement |
-| `server/tenancy.py` | Control database, opaque session and invite tokens (SHA-256 digest at rest), role matrix, member and workspace lifecycle, invite/session revocation, ownership transfer, bounded audit, export-then-delete |
+| `server/tenancy.py` | Control database, opaque session and invite tokens (SHA-256 digest at rest), role matrix, member and workspace lifecycle, invite/session revocation, ownership transfer, identity bindings, hosted-node rules, bounded audit, export-then-delete |
+| `server/github_auth.py` | GitHub OAuth client: authorize URL, single-use state bound to a browser nonce cookie, PKCE S256, two-host egress allow-list, public-origin validation; the access token lives for one callback ([ADR-0012](adr/0012-github-identity.md)) |
+| `server/net_guard.py` | URL validation for evidence links and for the two GitHub endpoints (allow-list before DNS, public addresses only), and the in-process fixed-window rate limiter |
 | `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |
 | `src/offline.mjs`, `src/sw.js`, `src/manifest.webmanifest` | Installable shell, versioned asset cache, server-only API policy, single-user read-only mirror, workspace flag without secrets |
 | `server/local_model.py` | Optional loopback OpenAI-compatible Mission DSL drafting; disabled by default |
@@ -112,6 +114,13 @@ the database, its `-wal` and `-shm` files.
   revoke the presented session. Roles are `owner > editor > viewer`; `GET` needs
   `viewer`, writes need `editor`, membership and workspace lifecycle need
   `owner`, and the last owner cannot be demoted, removed or leave.
+- **GitHub identity.** A session records how it was minted (`auth`: `local` or
+  `github`) and the provider subject it proved, never a pointer to a binding
+  row. A binding is `provider + numeric account id + member`; the login is
+  display only. Sign-in resolves an existing binding and never creates a member
+  or matches an email. An identity session switches only to workspaces bound to
+  the same account, and the binding is deleted when the member is removed or
+  leaves and when the workspace is deleted or discarded.
 
 ## 2. Target topology
 
@@ -146,10 +155,21 @@ listing and per-device revocation, and an explicit ownership transfer in one
 audited transaction. It is a workflow boundary for people who share one machine,
 not an operating-system security boundary; see `docs/THREAT_MODEL.md`.
 
+Shipped locally (PR-64): sign in with GitHub as an OAuth web application with
+PKCE, behind `AERION_GITHUB_CLIENT_ID` and `AERION_GITHUB_CLIENT_SECRET`. The
+backend only — there is no sign-in button yet. `AERION_PUBLIC_ORIGIN` turns the
+node into a hosted node: `Secure` cookies, HSTS, no owner re-entry by email, a
+bootstrap token for the first owner, and no email-based switching, listing or
+deletion of another workspace. The service still binds loopback and terminates
+no TLS, pending state is in memory (one process), and the real GitHub path has
+not been run against GitHub because no OAuth App is registered
+([ADR-0012](adr/0012-github-identity.md)).
+
 Still planned for the hosted service:
 
-- **Users** authenticate with email magic links, OIDC (GitHub, Google, Apple) and
+- **Users** authenticate with email magic links, OIDC (Google, Apple) and
   passkeys. Sessions use short-lived access tokens and rotating refresh tokens.
+  GitHub sign-in is the first provider and already exists locally (PR-64).
 - **Isolation:** `workspace_id` on every domain row, application-level scoping,
   and Postgres row-level security. Cross-tenant reads are tested negatively in
   CI, not assumed. Today's local isolation is physical: one SQLite file per
@@ -252,7 +272,8 @@ is still shipped as a container and as `npm run workspace`.
 | Item | State |
 | --- | --- |
 | Local accounts, sessions, roles, invites, audit | Shipped behind `--tenancy`; invite/session revocation and ownership transfer included |
-| OIDC, magic links, passkeys | Planned |
+| Sign in with GitHub | Shipped behind `--tenancy` with the two client variables; backend only, no sign-in button yet |
+| Other OIDC providers, magic links, passkeys | Planned |
 | Postgres, RLS, migrations | Planned |
 | Multi-device sync and conflict UI | Shipped locally (JSON bundles) |
 | Passports, follows, shared logbooks, twins, moderation queue | Shipped locally (JSON files) |

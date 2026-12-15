@@ -395,6 +395,7 @@ class HostedFlowTests(Flow, unittest.TestCase):
     def test_the_first_owner_needs_the_bootstrap_token_and_reentry_is_refused(self):
         anonymous = self.request("GET", "/api/session")
         self.assertEqual(anonymous.status, 401)
+        self.assertIs(anonymous.json()["hosted"], True)
         self.assertEqual(anonymous.json()["claim"], False, "a hosted node must not invite a loopback claim")
         self.assertEqual(anonymous.json()["github"]["configured"], True)
         body = dict(name="Hugo", email="owner@example.com", workspaceName="主档案")

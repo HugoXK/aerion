@@ -287,7 +287,9 @@ try {
   const errors = [];
   ownerPage.on('pageerror', error => errors.push(error.message));
   await ownerPage.goto(base + '/');
-  await ownerPage.getByRole('heading', {name: '打开本机档案'}).waitFor();
+  await ownerPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  await ownerPage.locator('#github-signin').waitFor();
+  assert.equal(await ownerPage.locator('#github-signin').getAttribute('href'), '/api/auth/github/start?intent=signin');
   assert.equal(await ownerPage.locator('#claim-form').isVisible(), false, 'a claimed node hides the claim form');
   assert.equal(await ownerPage.locator('#reenter-form').isVisible(), true);
   assert.equal(await ownerPage.evaluate(() => document.cookie.includes('aerion_session')), false, 'the session cookie is HttpOnly');
@@ -298,6 +300,8 @@ try {
   await ownerPage.locator('#reenter-form button[type=submit]').click();
   await ownerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
   assert.match(await ownerPage.locator('#context-mode').innerText(), /主档案 · 所有者/);
+  await ownerPage.locator('#github-link:not([hidden])').waitFor({state:'attached'});
+  assert.equal(await ownerPage.locator('#github-link').getAttribute('href'), '/api/auth/github/start?intent=link');
   await ownerPage.goto(base + '/#/settings');
   await ownerPage.locator('#workspace-panel').waitFor({state: 'visible'});
   await ownerPage.locator('#workspace-members tbody tr').first().waitFor();
@@ -308,7 +312,7 @@ try {
   assert.equal(await ownerPage.locator('#workspace-delete-target option').count(), 1);
   assert.equal(await ownerPage.locator('#workspace-delete-target option').innerText(), '俱乐部档案');
   await ownerPage.locator('#workspace-audit li').first().waitFor();
-  assert.match(await ownerPage.locator('#workspace-audit').innerText(), /所有者重新进入|建立本机所有者/);
+  assert.match(await ownerPage.locator('#workspace-audit').innerText(), /所有者重新进入|建立工作区所有者/);
   await ownerPage.locator('#workspace-sessions tbody tr').first().waitFor();
   assert.equal(await ownerPage.locator('#workspace-sessions tbody tr').count(), 2);
   assert.equal(await ownerPage.locator('#workspace-sessions tbody tr').filter({hasText: '当前会话'}).count(), 1);
@@ -353,7 +357,7 @@ try {
   const viewerPage = await viewerContext.newPage();
   viewerPage.on('pageerror', error => errors.push(error.message));
   await viewerPage.goto(base + '/#/join/' + browserInvite);
-  await viewerPage.getByRole('heading', {name: '打开本机档案'}).waitFor();
+  await viewerPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.equal(await viewerPage.locator('#accept-form [name=token]').inputValue(), browserInvite);
   await viewerPage.locator('#accept-form button[type=submit]').click();
   await viewerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});

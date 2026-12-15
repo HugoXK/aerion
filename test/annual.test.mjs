@@ -207,3 +207,9 @@ test('an unknown aircraft is named, never invented', () => {
   assert.match(svg, /Unknown aircraft/);
   assert.match(svg, /MU/);
 });
+
+test('a codeshare lights only the operating airline in the annual review', () => {
+  const review = annualReview([make({marketingCarrier:'BA',operatingCarrier:'FR',status:'flown'})], airports, '2025');
+  assert.equal(review.airlines, 1);
+  assert.deepEqual(review.newAirlineCodes, ['FR']);
+});

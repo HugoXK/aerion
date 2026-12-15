@@ -33,10 +33,10 @@ test('the context band reports every mode without inventing data', () => {
   assert.ok(start >= 0 && end > start);
   assert.match(source, /root\.dataset\.state='loading'/);
   assert.match(source, /root\.dataset\.state='static'/);
-  assert.match(source, /无服务端观测数据/);
+  assert.match(source, /暂未连接云端/);
   assert.match(source, /root\.dataset\.state='ready'/);
   assert.match(source, /观测 '\+data\.latestMonth/);
-  assert.match(source, /源检索滞后 '\+\(lag==null\?'未知':lag\+' 个月'\)/);
+  assert.match(source, /数据延迟 '\+\(lag==null\?'未知':lag\+' 个月'\)/);
   assert.match(source, /root\.dataset\.state='unknown'/);
   assert.match(source, /观测状态未知/);
   assert.doesNotMatch(source, /Math\.random|setInterval|fake/i);

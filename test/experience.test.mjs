@@ -57,9 +57,9 @@ test('the index counts one leg once per entity and keeps the three kinds apart',
   assert.deepEqual(index.aircraft.get('A359'), { experienced: 2, booked: 0, pending: 0 });
   assert.deepEqual(index.aircraft.get('B738'), { experienced: 0, booked: 0, pending: 1 });
   // The operating carrier is the one experienced; the marketing brand is only booked.
-  assert.deepEqual(index.airline.get('NH'), { experienced: 1, booked: 0, pending: 0 });
+  assert.deepEqual(index.airline.get('NH'), { experienced: 1, booked: 0, pending: 0, first: '2025-01-01' });
   // MU: booked on the codeshare, the operator on two legs, pending on the scheduled one.
-  assert.deepEqual(index.airline.get('MU'), { experienced: 2, booked: 1, pending: 1 });
+  assert.deepEqual(index.airline.get('MU'), { experienced: 2, booked: 1, pending: 1, first: '2025-02-01' });
   assert.deepEqual(index.airport.get('PVG'), { experienced: 3, booked: 0, pending: 1 });
   assert.deepEqual(index.airport.get('HND'), { experienced: 3, booked: 0, pending: 1 });
   assert.equal(index.aircraft.has(''), false, 'a leg without a type touches no aircraft');
@@ -110,25 +110,20 @@ test('a pending leg never lights and a marketing-only brand is never experienced
 
 test('the wall tallies before it filters and keeps the ranking it was given', () => {
   const index = experienceIndex([leg({ marketingCarrier: 'MU' }), leg({ date: '2025-02-01', status: 'scheduled', marketingCarrier: 'CA' })]);
-  const states = [
-    { code: 'MU', state: 'flown' },
-    { code: 'CA', state: 'pending' },
-    { code: 'AA', state: 'missing' },
-  ];
   // The catalogue ranked the rows; `rank` must not reorder them.
   const rows = [{ code: 'AA', name: 'American' }, { code: 'MU', name: 'China Eastern' }, { code: 'CA', name: 'Air China' }, { code: 'ZZ', name: 'Library only' }];
-  const ranked = selectWall(rows, index, states, { sort: 'rank' });
+  const ranked = selectWall(rows, index, { sort: 'rank' });
   assert.deepEqual(ranked.tiles.map(tile => tile.row.code), ['AA', 'MU', 'CA', 'ZZ']);
   assert.deepEqual(ranked.tally, { all: 4, flown: 1, pending: 1, missing: 2 });
 
-  const flownOnly = selectWall(rows, index, states, { state: 'flown', sort: 'rank' });
+  const flownOnly = selectWall(rows, index, { state: 'flown', sort: 'rank' });
   assert.deepEqual(flownOnly.tiles.map(tile => tile.row.code), ['MU']);
   // The tally is taken before the filter, so a chip still says what it would give.
   assert.deepEqual(flownOnly.tally, ranked.tally);
 
-  assert.deepEqual(selectWall(rows, index, states, { sort: 'code' }).tiles.map(tile => tile.row.code), ['AA', 'CA', 'MU', 'ZZ']);
-  assert.deepEqual(selectWall(rows, index, states, { sort: 'name' }).tiles.map(tile => tile.row.code), ['CA', 'AA', 'MU', 'ZZ']);
-  assert.deepEqual(selectWall(rows, index, states, { sort: 'lit' }).tiles.map(tile => tile.row.code), ['MU', 'CA', 'AA', 'ZZ']);
-  // A row the registry does not know is never dropped and never counted.
-  assert.equal(ranked.tiles[3].experience.counted, false);
+  assert.deepEqual(selectWall(rows, index, { sort: 'code' }).tiles.map(tile => tile.row.code), ['AA', 'CA', 'MU', 'ZZ']);
+  assert.deepEqual(selectWall(rows, index, { sort: 'name' }).tiles.map(tile => tile.row.code), ['CA', 'AA', 'MU', 'ZZ']);
+  assert.deepEqual(selectWall(rows, index, { sort: 'lit' }).tiles.map(tile => tile.row.code), ['MU', 'CA', 'AA', 'ZZ']);
+  // Every catalogue entry has a flight status, regardless of registry membership.
+  assert.equal(ranked.tiles[3].experience.badge, 'missing');
 });

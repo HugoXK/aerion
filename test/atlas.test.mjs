@@ -121,3 +121,14 @@ test('5k routes build inside the recorded budget and collapse into one path per 
   assert.ok(view.pathGroups.length <= LAYERS.length);
   assert.ok(elapsed < 1500, `5k build took ${elapsed.toFixed(0)}ms; budget is 1500ms`);
 });
+
+test('airport labels prioritise frequent stops, avoid collisions and skip clusters', async () => {
+  const { airportLabels } = await import('../src/atlas.mjs');
+  const point = (code,x,count=1,airportCount=1) => ({codes:[code],x,y:40,count,airportCount,radius:4});
+  const clusters = [point('BBB',100),point('AAA',100,1,5),point('CCC',998),point('DDD',160,2)];
+  const labels = airportLabels({camera:{x:0,y:0,w:1000,h:500},clusters});
+  assert.equal(labels[0].code,'AAA');
+  assert.ok(!labels.some(p=>p.code==='DDD'));
+  assert.ok(labels.every(p=>p.x>=14 && p.x<=986));
+  for(const a of labels)for(const b of labels)if(a!==b)assert.ok(Math.abs(a.x-b.x)>=28 || Math.abs(a.y-b.y)>=14);
+});

@@ -9,12 +9,16 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v8';
+const VERSION = 'aerion-shell-v14';
 
 const SHELL = [
   './',
   './index.html',
   './style.css',
+  './editions.css',
+  './chart-preview.svg',
+  './hangar.webp',
+  './journal.webp',
   './tokens.css',
   './app.mjs',
   './agent-result.mjs',

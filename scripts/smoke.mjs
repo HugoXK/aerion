@@ -15,7 +15,7 @@ try{
  // A route change runs inside a view transition, so the new world is mounted a frame later: wait for it instead of racing it. A fresh document carries
  // every world until the first route mounts one, so "the first section is this page" is not enough — the document must carry this page and only this page.
  const mounted=name=>page.waitForFunction(n=>{const sections=[...document.querySelectorAll('main [data-page]')];return sections.length===1&&sections[0].dataset.page.split(' ').includes(n)},name);
- await page.goto(url);await page.locator('#metrics .metric').first().waitFor();await page.locator('#workspace-context[data-state=static]').waitFor();assert.equal(await page.locator('#context-mode').innerText(),'静态档案');assert.match(await page.locator('#context-observation').innerText(),/无服务端观测数据/);assert.equal(await page.locator('#context-refresh').isDisabled(),false);assert.equal(await page.locator('#status').innerText(),'', 'the default route is not a missing page');
+ await page.goto(url);await page.locator('#metrics .metric').first().waitFor();await page.locator('#workspace-context[data-state=static]').waitFor({state:'attached'});assert.equal(await page.locator('#context-mode').innerText(),'私人档案');assert.match(await page.locator('#context-observation').innerText(),/暂未连接云端/);assert.equal(await page.locator('#context-refresh').isDisabled(),false);assert.equal(await page.locator('#status').innerText(),'', 'the default route is not a missing page');
  // A route change that arrives while the first transition is still fading must land on the newest route, not the one the fade captured.
  await page.goto(url+'#/atlas');await page.goto(url+'#/ledger');await mounted('ledger');
  await page.goto(url);await mounted('overview');
@@ -33,36 +33,69 @@ try{
  // The archive starts empty and stays empty until real records are written: the journey below is seeded through the form, never by a demo button.
  const seed=[['2024-12-01','SFO','PVG','UA','B77W','UA857'],['2025-03-01','PVG','SZX','MU','A320','MU0001'],['2025-05-01','SZX','SIN','SQ','B789','SQ0001'],['2025-07-01','SIN','HND','NH','B789','NH0001']];const seedForm=page.locator('#flight-form');
  for(const [index,[date,from,to,airline,aircraft,number]] of seed.entries()){for(const [k,v] of Object.entries({date,from,to,airline,aircraft,number}))await seedForm.locator('[name='+k+']').fill(v);await seedForm.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(n=>document.querySelectorAll('#flights .record').length===n,index+1);}
+ await page.locator('#unlocked .reveal[data-kind=airline]').waitFor();
+ assert.equal(await page.locator('#unlocked .reveal[data-kind=aircraft]').count(),0,'a second B789 must not unlock again');
+ await page.getByRole('button',{name:'关闭收藏提示'}).click();
+ await page.goto(url+'#/hangar');
+ await page.locator('[data-room="mark-wall-block"]').click();
+ await page.locator('#mark-wall [data-entity-key="airline:UA"][data-lit=true]').waitFor();
+ assert.match(await page.locator('#mark-wall [data-entity-key="airline:UA"]').innerText(),/2024-12-01/);
+ assert.ok(await page.locator('#mark-wall [data-lit=false] img').count()>0);
+ const tiles=page.locator('#mark-wall .mark-tile');
+ assert.equal(await tiles.count(),16);
+ assert.equal(await tiles.evaluateAll(rows=>new Set(rows.map(row=>row.offsetTop)).size),4);
+ await page.locator('#mark-wall-next').click();
+ assert.equal(await page.locator('#mark-wall-page').inputValue(),'2');
+ await page.locator('#mark-wall-page').selectOption('1');
+ await page.locator('#mark-wall-search').fill('nonexistentairline000');
+ await page.locator('#mark-wall').getByRole('button',{name:'查看全部航司'}).click();
+ assert.equal(await tiles.count(),16);
+ await page.locator('[data-room="aircraft-hall"]').click();
+ await page.locator('#aircraft-hall [data-kind=aircraft][data-lit=false][data-asset=ready]').first().waitFor();
+ await page.goto(url+'#/ledger');await mounted('ledger');
  assert.match(await page.locator('#ledger-summary').innerText(),/共 4 段记录 · 已飞 4 · 已飞估算 [\d,]+ km/);assert.equal(await page.locator('.journey-year').count(),2);assert.match(await page.locator('.journey-year-title').first().innerText(),/2025/);assert.match(await page.locator('#pagination').innerText(),/第 1–4 条，共 4 条/);const firstJourney=page.locator('.journey-record').first();await firstJourney.locator('details summary').click();assert.match(await firstJourney.innerText(),/航班/);assert.match(await firstJourney.innerText(),/来源/);if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW,fullPage:true});
  await page.goto(url+'#/profile');await mounted('profile');assert.equal(await page.locator('main [data-page]').getAttribute('data-page'),'profile');assert.equal(await page.locator('#profile').isDisabled(),false,'the profile export is available with a real archive');await page.goto(url+'#/ledger');await page.waitForSelector('#flights .record');
  await page.goto(url+'#/annual');await page.waitForSelector('#annual-metrics .metric');assert.equal(await page.locator('#annual-metrics .metric').count(),6);assert.match(await page.locator('#annual-status').innerText(),/2025 年 · 3 段已飞/);assert.match(await page.locator('#annual-firsts').innerText(),/\+3 座机场/);assert.match(await page.locator('#annual-months').getAttribute('aria-label'),/3月 1 段/);const annualDownload=page.waitForEvent('download');await page.click('#annual-download-svg');assert.equal((await annualDownload).suggestedFilename(),'aerion-annual-2025.svg');assert.match(await page.locator('#status').innerText(),/年度卡 SVG 已生成/);
  await page.goto(url+'#/ledger');await page.waitForSelector('#flights .record');const shareDownload=page.waitForEvent('download');await page.locator('.journey-record').first().getByRole('button',{name:'分享卡'}).click();assert.match((await shareDownload).suggestedFilename(),/^aerion-[A-Z]{3}-[A-Z]{3}\.png$/);assert.match(await page.locator('#status').innerText(),/不含完整日期、注册号、座位或备注/);
+ // The view preference survives reloads without touching the ledger.
+ await page.goto(url+'#/journey');await mounted('overview');
+ for(const [edition, target] of [['flight','#pattern-chart meter'],['museum','#saved-collection img'],['journal','.journal-plane']]){
+  await page.locator('#edition-open').click();
+  await page.locator('[data-choice='+edition+']').click();
+  await page.reload();
+  await page.locator(target).first().waitFor();
+  assert.equal(await page.locator('html').getAttribute('data-edition'),edition);
+  assert.equal(await page.evaluate(()=>window.aerionState().flights.length),4);
+  if(edition==='flight')assert.equal(await page.locator('#pattern-chart meter').count(),12);
+ }
  // The rest of the journey starts from an empty archive again, so every later count is a count of what the test itself wrote.
  await page.evaluate(()=>localStorage.clear());await page.goto(url+'#/ledger');await page.reload();await page.locator('#flights .journey-empty').waitFor();assert.equal(await page.locator('#flights .record').count(),0);
  const form=page.locator('#flight-form');for(const [k,v] of Object.entries({date:'2025-01-01',from:'PVG',to:'SFO',airline:'MU',aircraft:'B789',number:'MU1',cabin:'J',seat:'Z9Q',registration:'PRIVATE-TEST',note:'PRIVATE-TEST'}))await (k==='cabin'?form.locator('[name='+k+']').selectOption(v):form.locator('[name='+k+']').fill(v));
  await form.getByRole('button',{name:'保存飞行'}).click();await page.waitForSelector('#flights .record');assert.equal(await page.locator('#flights .record').count(),1);assert.equal(await page.locator('#flights .status-flown').innerText(),'已飞');
  await page.reload();await page.waitForSelector('#flights .record');assert.equal(await page.locator('#flights .record').count(),1);
  await page.goto(url+'#/atlas');await page.locator('#atlas-rows tr').first().waitFor();assert.equal(await page.locator('main [data-page]').count(),1);assert.equal(await page.locator('main [data-page]').getAttribute('data-page'),'atlas');assert.equal(await page.locator('#atlas-rows tr').count(),1);assert.equal(await page.locator('#map .route-hit').count(),1);
+ assert.equal(await page.locator('#atlas-layers .line-sample').count(),4);
+ assert.equal(await page.locator('#map .iata-label').count(),2);
  const routeRow=page.locator('#atlas-rows button[data-route-row]');await routeRow.focus();await page.keyboard.press('Enter');await page.waitForFunction(()=>document.querySelector('#atlas-detail')?.textContent.includes('PVG → SFO'));assert.equal(await page.locator('#atlas-rows tr').first().getAttribute('aria-selected'),'true');
  const viewWidth=async()=>Number((await page.locator('#map').getAttribute('viewBox')).split(' ')[2]);const worldWidth=await viewWidth();await page.locator('#map').focus();await page.keyboard.press('+');await page.waitForFunction(w=>Number(document.querySelector('#map').getAttribute('viewBox').split(' ')[2])<w,worldWidth);const zoomWidth=await viewWidth();assert.ok(zoomWidth<worldWidth);
  await page.reload();await page.waitForFunction(w=>Math.abs(Number(document.querySelector('#map').getAttribute('viewBox').split(' ')[2])-w)<0.5,zoomWidth);
  await page.locator('#atlas-layers input[value=flown]').uncheck();await page.waitForFunction(()=>document.querySelectorAll('#map .route-hit').length===0);assert.match(await page.locator('#atlas-rows').innerText(),/没有航线/);await page.locator('#atlas-layers input[value=flown]').check();await page.waitForFunction(()=>document.querySelectorAll('#map .route-hit').length===1);
  await page.goto(url+'#/ledger');await page.waitForSelector('#flights .record');
  await page.getByRole('button',{name:'编辑',exact:true}).click();await form.locator('[name=aircraft]').fill('A359');await form.locator('[name=aircraftPlanned]').fill('B789');
- await page.locator('#equipment-note').getByText(/设备更换/).waitFor();assert.match(await page.locator('#equipment-note').innerText(),/计划 B789，实际 A359/);
+ await page.locator('#equipment-note').getByText(/机型变更/).waitFor();assert.match(await page.locator('#equipment-note').innerText(),/计划 B789，实际 A359/);
  await form.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(()=>document.querySelector('#flights .record')?.textContent.includes('A359'));assert.match(await page.locator('#flights .record').innerText(),/计划 B789 → 实际 A359/);
- await page.goto(url+'#/collections');await page.locator('#catalogue-search').fill('A359');await page.waitForFunction(()=>document.querySelector('#catalogue-results .entity-card')?.textContent.includes('飞行经历'));
+ await page.goto(url+'#/collections');await page.locator('[data-room=catalogue-block]').click();await page.locator('#catalogue-search').fill('A359');await page.waitForFunction(()=>document.querySelector('#catalogue-results .entity-card')?.textContent.includes('飞行经历'));
  const flown=await page.locator('#catalogue-results .entity-card').first().innerText();assert.match(flown,/1 次飞行经历/);assert.match(flown,/已体验/);assert.doesNotMatch(flown,/尚未体验/);
  await page.goto(url+'#/ledger');await page.waitForSelector('#flights .record');
  for(const [k,v] of Object.entries({date:'2030-01-01',from:'PVG',to:'HND',airline:'NH',aircraft:'B789',number:'NH1',status:'scheduled'}))await (k==='status'?form.locator('[name='+k+']').selectOption(v):form.locator('[name='+k+']').fill(v));
  await form.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===2);assert.equal(await page.locator('#flights .status-scheduled').innerText(),'计划');
  page.once('dialog',d=>d.accept());await page.locator('#flights .record:has(.status-scheduled)').getByRole('button',{name:'删除'}).click();await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===1);
- await page.goto(url+'#/collections');await page.locator('#collection-summary').getByText(/数据截止/).waitFor();const summary=await page.locator('#collection-summary').innerText();assert.match(summary,/机型 1 \/ \d+/);assert.match(summary,/数据截止 \d{4}-\d{2}-\d{2}/);assert.match(await page.locator('#aircraft').innerText(),/不计入完成度/);
+ await page.goto(url+'#/collections');await page.locator('[data-room="collections"]').click();await page.locator('#collection-summary').getByText(/数据截止/).waitFor();const summary=await page.locator('#collection-summary').innerText();assert.match(summary,/机型 1 \/ \d+/);assert.match(summary,/数据截止 \d{4}-\d{2}-\d{2}/);await page.locator('[data-room="aircraft-hall"]').click();assert.match(await page.locator('#aircraft').innerText(),/不计入完成度/);
  await page.goto(url);await page.locator('#rarity-note').getByText(/少于阈值/).waitFor();assert.match(await page.locator('#passport-version').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
  await page.goto(url+'#/research');const ex=page.locator('#explore-form');await ex.locator('[name=anchor]').fill('PVG');await ex.getByRole('button').click();await page.waitForSelector('#gap-list article');await page.locator('#gap-list article button').first().click();await page.waitForSelector('.mission');assert.equal(await page.locator('.mission').count(),1);const evidence=page.locator('.mission').first().locator('details').nth(1);await evidence.locator('summary').click();await evidence.locator('[name=claim]').fill('Research source');await evidence.locator('[name=url]').fill('https://example.org/public');await evidence.getByRole('button',{name:'追加证据'}).click();await page.waitForFunction(()=>document.querySelector('.mission')?.textContent.includes('研究证据 (1)'));assert.match(await page.locator('.mission').first().innerText(),/研究证据 \(1\)/);
  const mf=page.locator('#mission-form');await mf.locator('[name=title]').fill('Collect two airports');await mf.locator('[name=target]').fill('2');await mf.getByRole('button',{name:'创建任务'}).click();await page.waitForFunction(()=>document.querySelectorAll('.mission').length===2);assert.match(await page.locator('.mission').last().innerText(),/已达成/);
  await page.goto(url+'#/profile');const pending=page.waitForEvent('download');await page.click('#profile');const dl=await pending;assert.equal(dl.suggestedFilename(),'profile.json');const profile=join(temp,'profile.json');await dl.saveAs(profile);const exported=await readFile(profile,'utf8');assert.ok(!exported.includes('PRIVATE-TEST')&&!exported.includes('Z9Q')&&!exported.includes('PVG'));const snapshot=JSON.parse(exported);assert.equal(snapshot.snapshotVersion,3);assert.equal(snapshot.aggregates.flights,1);assert.equal(snapshot.coverage.airlines.seen,1);assert.ok(snapshot.coverage.aircraft.total>=snapshot.coverage.aircraft.seen);assert.equal(snapshot.revokedAt,null);assert.equal(snapshot.signature.length,64);assert.ok((await page.locator('#profile-preview').innerText()).includes('1 次')||(await page.locator('#profile-preview').innerText()).includes('飞行'));
- const widget=await page.context().newPage();await widget.route('**/profile.json',route=>route.fulfill({contentType:'application/json',body:exported}));await widget.goto(url+'widget.html');await widget.getByText('签名校验通过 · 公开聚合统计').waitFor();assert.equal(await widget.locator('.metric').count(),5);assert.equal(await widget.locator('.coverage-row').count(),3);assert.match(await widget.locator('#notes').innerText(),/不含日期/);assert.match(await widget.locator('#footer').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
+ const widget=await page.context().newPage();await widget.route('**/profile.json',route=>route.fulfill({contentType:'application/json',body:exported}));await widget.goto(url+'widget.html');await widget.getByText('签名校验通过 · 公开聚合统计').waitFor();assert.equal(await widget.locator('.metric').count(),5);assert.equal(await widget.locator('.coverage-row').count(),2);assert.match(await widget.locator('#notes').innerText(),/不含日期/);assert.match(await widget.locator('#footer').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
  const revokeWait=page.waitForEvent('download');await page.click('#revoke-profile');const revokedDownload=await revokeWait;const revokedPath=join(temp,'revoked.json');await revokedDownload.saveAs(revokedPath);const revoked=await readFile(revokedPath,'utf8');assert.ok(JSON.parse(revoked).revokedAt);assert.notEqual(JSON.parse(revoked).signature,snapshot.signature);
  const widgetRevoked=await page.context().newPage();await widgetRevoked.route('**/profile.json',route=>route.fulfill({contentType:'application/json',body:revoked}));await widgetRevoked.goto(url+'widget.html');await widgetRevoked.getByText(/撤销/).waitFor();assert.equal(await widgetRevoked.locator('#message').getAttribute('data-error'),'revoked_snapshot');await widgetRevoked.close();
  await page.goto(url+'#/ledger');const backupWait=page.waitForEvent('download');await page.click('#backup');const backup=await backupWait;const privatePath=join(temp,'aerion.private.json');await backup.saveAs(privatePath);
@@ -95,6 +128,30 @@ try{
  assert.deepEqual(race.sort(),['conflict','saved']);
  await peer.close();
  await page.setViewportSize({width:375,height:800});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);assert.deepEqual(errors,[]);
+ // An operator outside the curated registry still lights up exactly once.
+ const journal=await browser.newPage({viewport:{width:375,height:840}});
+ await journal.goto(url+'#/add');
+ const flightForm=journal.locator('#flight-form');
+ for(const [i,date] of ['2025-07-02','2025-06-01'].entries()){
+  for(const [name,value] of Object.entries({date,from:'DUB',to:'STN',airline:'BA',operatingCarrier:'Ryanair'})){
+   const field=flightForm.locator('[name='+name+']');
+   await field.focus();
+   if(name==='operatingCarrier')await journal.locator('#airline-list option[value=FR]').waitFor({state:'attached'});
+   await field.fill(value);
+  }
+  await flightForm.getByRole('button',{name:'保存飞行'}).click();
+  await journal.waitForFunction(n=>document.querySelectorAll('.journey-record').length===n,i+1);
+ }
+ await journal.goto(url+'#/hangar');
+ await journal.locator('[data-room=mark-wall-block]').click();
+ const carrier=journal.locator('#mark-wall [data-entity-key="airline:FR"][data-lit=true]');
+ await carrier.waitFor();
+ assert.match(await carrier.innerText(),/2 次 · 首次乘坐 2025-06-01/);
+ assert.equal(await journal.locator('#wall-progress').innerText(),'已点亮 1 家航司');
+ assert.equal(await journal.locator('.mark-tile').evaluateAll(rows=>new Set(rows.map(row=>row.offsetTop)).size),8);
+ await journal.locator('[data-room=collections]').click();
+ assert.doesNotMatch(await journal.locator('#collections').innerText(),/航司.*\/ 26|未飞 26 家航司/);
+ await journal.close();
  // Without JavaScript the markup must still read as static pages: the noscript stylesheet reveals every page the router would otherwise mount on demand.
  const plainContext=await browser.newContext({viewport:{width:1440,height:1000},javaScriptEnabled:false});const plain=await plainContext.newPage();await plain.goto(url);assert.equal(await plain.locator('main [data-page]').count(),13);assert.equal(await plain.locator('#knowledge').isVisible(),true);await plainContext.close();
  console.log('PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, zero page errors.');

@@ -1,7 +1,7 @@
 // Deterministic annual review. It reads only the local ledger, never the
 // network, and it keeps the four-state boundary explicit: planned, cancelled
 // and unknown legs are counted separately and never enter the headline totals.
-import {distance} from './core.mjs';
+import {distance, experiencedCarrier} from './core.mjs';
 import {TAXONOMY_VERSION, airline, variant} from './taxonomy.mjs';
 
 const YEAR = /^\d{4}$/;
@@ -13,7 +13,7 @@ const dated = row => DATE.test(dateOf(row));
 const yearOf = row => dateOf(row).slice(0, 4);
 const inYear = (row, year) => dateOf(row).startsWith(year + '-');
 const beforeYear = (row, year) => dateOf(row) < year + '-01-01';
-const airlineCodes = row => [...new Set([row.marketingCarrier, row.operatingCarrier].filter(Boolean))];
+const airlineCodes = row => [experiencedCarrier(row).code].filter(Boolean);
 
 function safeDistance(airports, from, to) {
   const a = airports.get(from);
@@ -153,7 +153,7 @@ export function annualReview(flights = [], airports = new Map(), year = '') {
       '仅统计已飞与备降航段；计划、取消与待确认不计入主要数字。',
       '距离为大圆估算，不是实际航迹、票价或当前班期。',
       '未记录实际机型的航段仍计入次数与距离，但不计入机型数量。',
-      '航司按营销代码与实际承运代码分别计数，代码共享可能同时出现两家。',
+      '代码共享航班只统计实际承运方，未填写时采用票面航司。',
     ],
   };
 }

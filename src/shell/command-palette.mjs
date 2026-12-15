@@ -1,3 +1,4 @@
+import {catalogueAirlines, catalogueState, loadCatalogue} from '../domain/catalogue.mjs';
 // ⌘K / Ctrl+K command palette.
 //
 // It searches what the product can name honestly: the airport catalogue
@@ -109,7 +110,7 @@ export function createPalette() {
           row.en = en;
           row.haystack = [iata, icao, zh, en, row.name].join(' ').toLowerCase();
         } else {
-          corpus.reference.push({ code: iata, icao, zh, en, note: '本地机场目录未收录 · 仅名称与代码' });
+          corpus.reference.push({ code: iata, icao, zh, en, note: '仅提供名称与代码' });
         }
       }
       indexState = 'ready';
@@ -249,6 +250,14 @@ export function createPalette() {
     input.value = '';
     render();
     loadIndex();
+    const addAirlines = () => {
+      for(const {code,name,icao} of catalogueAirlines()){
+        corpus.airlines.set(code,{code,name,haystack:[code,name,icao].join(' ').toLowerCase(),action:'detail'});
+      }
+      if(dialog.open)render();
+    };
+    if(catalogueState().state==='ready')addAirlines();
+    else loadCatalogue().then(addAirlines);
     input.focus();
   }
 

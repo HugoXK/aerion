@@ -126,7 +126,7 @@ try {
   await page.goto(base + '/#/billing');
   await page.locator('#billing-badge').getByText('云端 · Free').waitFor();
   await page.locator('#billing-status').getByText(/Free/).waitFor();
-  await page.locator('#billing-status').getByText(/支付未接入/).waitFor();
+  await page.locator('#billing-status').getByText(/暂不收费/).waitFor();
   await page.locator('#billing-metrics').getByText('本月新研究').waitFor();
   await page.locator('#billing-plan-list').getByText('Free', {exact: true}).waitFor();
   await page.locator('#billing-plan-list').getByText('每月 10 个新研究任务', {exact: true}).first().waitFor();
@@ -144,8 +144,8 @@ try {
 
   await page.locator('#billing-statements-body').getByRole('button', {name: '对账'}).click();
   await page.locator('#billing-statement-detail').getByText('对账通过').waitFor();
-  await page.locator('#billing-statement-detail').getByText('charge = none').waitFor();
-  await page.locator('#billing-statement-detail').getByText(/未接入支付/).waitFor();
+  assert.doesNotMatch(await page.locator('#billing-statement-detail').innerText(), /charge = none/);
+  await page.locator('#billing-statement-detail').getByText(/没有扣款/).waitFor();
 
   await page.locator('#billing-key-value').fill('billing-smoke-key-0003');
   await page.locator('#billing-key-form').getByRole('button', {name: '保存并轮换'}).click();

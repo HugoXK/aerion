@@ -199,7 +199,7 @@ export function snapshotView(dto) {
   return {
     heading: '我是飞友',
     summary: AGGREGATE_FIELDS.map(field => ({ key: field, label: labels[field], value: dto.aggregates[field] })),
-    coverage: COVERAGE_FIELDS.map(field => ({
+    coverage: COVERAGE_FIELDS.filter(field => field !== 'airlines').map(field => ({
       key: field,
       label: coverageLabels[field],
       seen: dto.coverage[field].seen,

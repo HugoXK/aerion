@@ -5,6 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'">
 <title>Aerion · 飞行图鉴</title>
+<link rel="canonical" href="https://aerion.hugoxk.online/">
+<meta property="og:url" content="https://aerion.hugoxk.online/">
+<meta property="og:title" content="Aerion · 飞行图鉴">
+<meta name="description" content="记录每一段飞行，在地图上回看航线，收藏乘坐过的机型和航司，生成你的年度飞行回顾。">
 <link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="brand/icon-192.png">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,22 +17,25 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Aerion">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="editions.css">
 <noscript><link rel="stylesheet" href="noscript.css"></noscript>
 </head>
 <body>
-<noscript><p class="noscript">Aerion 需要 JavaScript 才能读取本地档案与研究工作区；机场与地图数据仍可直接从 <code>data/</code> 下载。</p></noscript>
+<svg class="icon-set" aria-hidden="true" width="0" height="0"><symbol id="i-journey" viewBox="0 0 24 24"><path d="M4 5Q8 3 12 6Q16 3 20 5V20Q16 18 12 21Q8 18 4 20ZM12 6V21"/></symbol><symbol id="i-atlas" viewBox="0 0 24 24"><path d="M2 5L9 3L15 6L22 4V19L15 21L9 18L2 20ZM9 3V18M15 6V21"/></symbol><symbol id="i-logbook" viewBox="0 0 24 24"><path d="M2 5H22V10A2 2 0 0 0 22 14V19H2V14A2 2 0 0 0 2 10ZM15 6V8M15 11V13M15 16V18M6 10H11M6 14H9"/></symbol><symbol id="i-hangar" viewBox="0 0 24 24"><path d="M2 20V8L12 3L22 8V20H2M6 20V10H18V20M6 14H18"/></symbol><symbol id="i-explore" viewBox="0 0 24 24"><path d="M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12ZM16 8L13.5 13.5L8 16L10.5 10.5Z"/></symbol><symbol id="i-passport" viewBox="0 0 24 24"><path d="M5 3H18Q20 3 20 5V19Q20 21 18 21H5ZM16 10A3.5 3.5 0 1 1 9 10A3.5 3.5 0 1 1 16 10ZM9 17H16"/></symbol><symbol id="i-flights" viewBox="0 0 24 24"><path d="M21 3Q19 1 15 6L12 9L3 7L2 9L9 13L6 17L3 17L2 18L6 20L8 23L9 22L9 19L13 16L17 22L19 21L16 12L20 8Q23 5 21 3Z"/></symbol><symbol id="i-airports" viewBox="0 0 24 24"><path d="M20 10Q20 15 12 22Q4 15 4 10A8 8 0 1 1 20 10ZM15 10A3 3 0 1 1 9 10A3 3 0 1 1 15 10Z"/></symbol><symbol id="i-airlines" viewBox="0 0 24 24"><path d="M3 21V3M3 5C9 0 15 9 21 4V15C15 20 9 11 3 16"/></symbol><symbol id="i-aircraft" viewBox="0 0 24 24"><path d="M2 14L10 11V5Q12 0 14 5V11L22 14V16L14 15L13 19L16 21H8L11 19L10 15L2 16Z"/></symbol><symbol id="i-km" viewBox="0 0 24 24"><path d="M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12ZM2 12H22M12 2Q3 12 12 22Q21 12 12 2Z"/></symbol></svg>
+<noscript><p class="noscript">请启用 JavaScript 以查看飞行档案。</p></noscript>
 <a class="skip-link" href="#main-content">跳到主要内容</a>
 <section class="session-gate" id="session-gate" hidden aria-labelledby="gate-title">
 <div class="gate-frame">
 <div class="gate-mast">
 <img class="brand-logo logo-light" src="brand/logo.svg" alt="Aerion" width="132" height="31">
 <img class="brand-logo logo-dark" src="brand/logo-inverse.svg" alt="Aerion" width="132" height="31">
-<span>PRIVATE FLIGHT RECORD · LOCAL EDITION</span>
+<span>AERION  /  FLIGHT JOURNAL</span>
 </div>
 <div class="gate-plate">
-<p class="kicker">Local access · identity ledger</p>
-<h2 id="gate-title" tabindex="-1">打开本机档案</h2>
-<p class="gate-deck">本机节点用不透明会话区分工作区。浏览器只持有 HttpOnly Cookie；令牌不会写进页面、日志或备份。</p>
+<p class="kicker">AERION ACCOUNT</p>
+<h2 id="gate-title" tabindex="-1">打开飞行档案</h2>
+<p class="gate-deck">创建个人档案，或凭邀请加入已有工作区。</p>
+<a class="button github-entry" id="github-signin" href="/api/auth/github/start?intent=signin" hidden>使用 GitHub 登录</a>
 <form id="claim-form" class="gate-form">
 <label>姓名<input name="name" autocomplete="name" maxlength="60" required></label>
 <label>邮箱<input name="email" type="email" autocomplete="email" maxlength="255" required></label>
@@ -39,14 +46,14 @@
 <label>邀请令牌<input name="token" autocomplete="off" spellcheck="false" required></label>
 <div class="gate-actions"><button type="submit">接受邀请</button><button type="button" class="secondary" name="back">返回创建</button></div>
 </form>
-<p class="gate-divider" id="gate-divider" hidden>或 · 使用本机所有者身份</p>
+<p class="gate-divider" id="gate-divider" hidden>或 · 使用所有者身份</p>
 <form id="reenter-form" class="gate-form" hidden>
 <label>所有者邮箱<input name="email" type="email" autocomplete="username" required></label>
 <label id="reenter-workspace-label" hidden>工作区<select name="workspaceId" id="reenter-workspace"></select></label>
-<div class="gate-actions"><button type="submit">以本机所有者进入</button></div>
+<div class="gate-actions"><button type="submit">以所有者进入</button></div>
 </form>
 <p id="gate-status" role="status" aria-live="polite"></p>
-<p class="gate-note">首次所有者只能在本机 loopback 创建。之后由所有者生成一次性邀请，24 小时后失效。角色是本机工作流边界，不等同于操作系统隔离。</p>
+<p class="gate-note">邀请令牌仅可使用一次，24 小时内有效。</p>
 </div>
 </div>
 </section>
@@ -56,21 +63,25 @@
 <img class="brand-logo logo-dark" src="brand/logo-inverse.svg" alt="Aerion" width="112" height="26">
 </a>
 <nav class="world-nav" aria-label="主导航">
-<a href="#/journey" data-nav-world="journey">旅程</a>
-<a href="#/atlas" data-nav-world="atlas">地图</a>
-<a href="#/logbook" data-nav-world="logbook">档案</a>
-<a href="#/hangar" data-nav-world="hangar">机库</a>
-<a href="#/explore" data-nav-world="explore">探索</a>
-<a href="#/passport" data-nav-world="passport">护照</a>
+<a href="#/journey" data-nav-world="journey"><svg aria-hidden="true" class="glyph"><use href="#i-journey"/></svg>旅程</a>
+<a href="#/atlas" data-nav-world="atlas"><svg aria-hidden="true" class="glyph"><use href="#i-atlas"/></svg>地图</a>
+<a href="#/logbook" data-nav-world="logbook"><svg aria-hidden="true" class="glyph"><use href="#i-logbook"/></svg>档案</a>
+<a href="#/hangar" data-nav-world="hangar"><svg aria-hidden="true" class="glyph"><use href="#i-hangar"/></svg>机库</a>
+<a href="#/explore" data-nav-world="explore"><svg aria-hidden="true" class="glyph"><use href="#i-explore"/></svg>探索</a>
+<a href="#/passport" data-nav-world="passport"><svg aria-hidden="true" class="glyph"><use href="#i-passport"/></svg>护照</a>
 </nav>
 <div class="masthead-actions">
-<button id="palette-open" class="search-trigger" type="button" aria-haspopup="dialog" aria-controls="command-palette" title="搜索（⌘K 或 Ctrl+K）"><span class="search-label">搜索</span><span class="search-scope">机场 · 航司 · 机型 · 航班</span><kbd>⌘K</kbd></button>
-<a href="#/logbook" class="record-button"><span class="record-plus" aria-hidden="true">＋</span><span class="record-label">记录飞行</span></a>
+<button id="palette-open" class="search-trigger" type="button" aria-haspopup="dialog" aria-controls="command-palette" title="搜索（⌘K 或 Ctrl+K）"><span class="search-label">搜索</span><span class="search-scope">航班、机场或机型</span><kbd>⌘K</kbd></button>
+<a href="#/add" class="record-button" aria-label="记录飞行"><span class="record-plus" aria-hidden="true">＋</span><span class="record-label">记录飞行</span></a>
+<button type="button" class="secondary" id="edition-open" aria-haspopup="dialog" aria-controls="editions" title="切换界面风格">
+<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10H21M10 10V20"/></svg><span>风格</span></button>
 <details class="account" id="account-menu">
 <summary aria-label="账户与设置" aria-expanded="false">账户</summary>
 <div class="account-panel">
-<p class="privacy"><i></i><span id="privacy-mode">本地 · 私有档案</span></p>
-<p class="issue"><span>PERSONAL FLIGHT RECORD</span><b>VOL. 01 · <span id="edition-mode">LOCAL</span></b></p>
+<p class="privacy"><i></i><span id="privacy-mode">私人档案</span></p>
+<p class="issue"><span>PERSONAL FLIGHT RECORD</span><b><span id="edition-mode">AERION</span></b></p>
+<a class="button github-entry" id="github-link" href="/api/auth/github/start?intent=link" hidden>关联 GitHub 账户</a>
+<p id="github-account" class="muted" hidden></p>
 <nav aria-label="账户菜单">
 <a href="#/coverage" data-nav-page="coverage">数据覆盖</a>
 <a href="#/knowledge" data-nav-page="knowledge">航空知识</a>
@@ -85,6 +96,15 @@
 </details>
 </div>
 </header>
+<dialog id="editions" aria-labelledby="edition-heading">
+<form method="dialog"><h2 id="edition-heading">选择界面风格</h2><button class="secondary" aria-label="关闭风格选择">×</button></form>
+<div class="edition-options">
+<button data-choice="journal"><span aria-hidden="true"></span><strong>旅行手账</strong><small>从最近的旅程翻起，回看航线和登机牌。</small></button>
+<button data-choice="flight"><span aria-hidden="true"></span><strong>专业飞行</strong><small>并排查看航线分布和每月飞行次数。</small></button>
+<button data-choice="museum"><span aria-hidden="true"></span><strong>沉浸机库</strong><small>在深色展厅里浏览已乘坐的机型和航司。</small></button>
+</div>
+<p>此浏览器会记住你的选择，飞行档案保持不变。</p>
+</dialog>
 <h1 id="page-title" class="visually-hidden">飞行桌面</h1>
 <div class="workspace-context" id="workspace-context" data-state="loading" aria-label="工作区状态">
 <p class="context-status" role="status" aria-live="polite"><span id="context-mode">正在读取工作区…</span><span id="context-observation"></span><span id="context-updated"></span></p>
@@ -99,38 +119,50 @@
 <span id="offline-text"></span>
 <button type="button" id="offline-retry" class="secondary">重新载入</button>
 </div>
+<aside id="unlocked" hidden aria-live="polite"></aside>
 <p role="status" id="status" aria-live="polite"></p>
 
 <section class="page desk-page" data-page="overview" hidden>
 <div class="cover">
-<svg id="desk-map" class="cover-map" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid slice" role="img" aria-label="我的航线总览地图"></svg>
 <div class="titleblock">
-<p class="kicker">A logbook with a horizon</p>
-<h2 class="titleblock-title">我的航空图鉴</h2>
-<p class="titleblock-deck">从第一段真实航程开始。记录你飞过的每一段，留下机型、航司与机场；未确认的，就让它保持未确认。</p>
+<p class="kicker" id="edition-kicker">FLIGHT JOURNAL</p>
+<h2 class="titleblock-title" id="edition-title">我的飞行旅程</h2>
+<p class="titleblock-deck" id="journey-caption">从第一段航程开始，收藏你的航线、机型和登机牌。</p>
 <div class="titleblock-actions">
-<a class="primary-link" href="#/ledger">记录一段飞行 →</a>
-<a class="ghost-link" href="#/explore">探索下一段 →</a>
-<a class="ghost-link" href="#/annual">年度回顾 →</a>
+<a class="primary-link" href="#/add">＋　记录飞行</a>
+
+<a class="ghost-link" href="#/annual">年度回顾 ↗</a>
 </div>
 </div>
-<div class="cover-coords" aria-hidden="true"><span>31.23° N</span><span>121.47° E</span></div>
 </div>
+<section class="showcase" id="exhibit-preview" hidden>
+<h2>我的收藏<a href="#/hangar">进入机库 ↗</a></h2>
+<div id="saved-collection"></div>
+</section>
 <div class="readout-band">
 <div id="metrics" class="metrics readout" aria-label="飞行统计"></div>
 </div>
 <div class="registers">
-<section class="register-block">
-<h2><b>01</b> 最近记录</h2>
-<div id="recent-flights" class="record-list"></div>
-<p class="block-foot"><span>本地档案 · 未确认保持未确认</span><a href="#/ledger">全部档案 →</a></p>
+<section class="register-block route-overview">
+<h2>航线足迹<a href="#/atlas">打开地图 ↗</a></h2>
+<a class="map-preview" href="#/atlas" aria-label="查看我的航线地图"><svg id="desk-map" class="cover-map" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid meet" role="img" aria-label="我的航线总览地图"></svg>
+</a>
+<div class="route-key"><span><svg class="line-sample" aria-hidden="true" viewBox="0 0 38 12"><path class="route route-flown" d="M2 6H36"/></svg>已飞</span><span><svg class="line-sample" aria-hidden="true" viewBox="0 0 38 12"><path class="route route-planned" d="M2 6H36"/></svg>计划</span><span><svg class="line-sample" aria-hidden="true" viewBox="0 0 38 12"><path class="route route-historical" d="M2 6H36"/></svg>取消</span><span><svg class="line-sample" aria-hidden="true" viewBox="0 0 38 12"><path class="route route-unknown" d="M2 6H36"/></svg>待确认</span></div>
 </section>
-<section class="register-block">
-<h2><b>02</b> 下一步</h2>
+<section class="register-block" id="flight-pattern" hidden>
+<h2>每月飞行<span id="pattern-year"></span></h2>
+<div id="pattern-chart"></div>
+</section>
+<section class="register-block" id="pass-wallet">
+<h2>登机牌夹<a href="#/ledger">全部档案 ↗</a></h2>
+<div id="recent-flights" class="record-list"></div>
+
+</section>
+<section class="register-block" id="journal-next">
 <div id="next-action" class="next-action"></div>
 </section>
-<section class="register-block">
-<h2><b>03</b> 航空护照</h2>
+<section class="register-block" id="journal-passport">
+<h2>航空护照<a href="#/passport">查看护照 ↗</a></h2>
 <p id="passport-version" class="muted"></p>
 <div id="passport" class="collection-grid"></div>
 <h3 class="register-subhead">机队稀有度</h3>
@@ -138,30 +170,24 @@
 <div id="rarity" class="collection-grid"></div>
 </section>
 </div>
-<section class="register-strip">
-<h2 class="strip-title"><b>04</b> 建立档案</h2>
-<div id="onboarding" class="onboarding onboarding-steps"></div>
-</section>
 </section>
 
 <section class="page atlas-page" id="atlas" data-page="atlas" hidden>
 <div class="atlas-stage">
-<svg id="map" role="img" aria-label="航线及到访机场地图" tabindex="0" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid slice"></svg>
+<svg id="map" role="img" aria-label="航线及到访机场地图" tabindex="0" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid meet"></svg>
 <div class="atlas-title">
-<p class="kicker">02 / Atlas</p>
-<h2>航空地图</h2>
-<p id="atlas-count" class="atlas-sum">正在读取航线…</p>
-<p id="atlas-notice" class="atlas-notice">● 到访机场　— 已飞航线　┄ 计划 / 取消 / 待确认航线　·　大圆估算，非实飞轨迹</p>
+<div class="atlas-heading"><h2>航线地图</h2>
+<p id="atlas-count" class="atlas-sum"></p></div>
 <fieldset id="atlas-layers" class="layers legend">
-<legend>图层：线型与标签同时表达状态，颜色不是唯一编码</legend>
-<label><input type="checkbox" value="flown" checked> 已飞（实线）</label>
-<label><input type="checkbox" value="planned" checked> 计划（虚线）</label>
-<label><input type="checkbox" value="historical" checked> 取消 / 历史（点线）</label>
-<label><input type="checkbox" value="unknown" checked> 待确认（点线）</label>
+<legend class="visually-hidden">显示航线</legend>
+<label><input type="checkbox" value="flown" checked><svg class="line-sample" aria-hidden="true" viewBox="0 0 38 12"><path class="route route-flown" d="M2 6H36"/></svg>已飞</label>
+<label><input type="checkbox" value="planned" checked><svg class="line-sample" aria-hidden="true" viewBox="0 0 38 12"><path class="route route-planned" d="M2 6H36"/></svg>计划</label>
+<label><input type="checkbox" value="historical" checked><svg class="line-sample" aria-hidden="true" viewBox="0 0 38 12"><path class="route route-historical" d="M2 6H36"/></svg>取消</label>
+<label><input type="checkbox" value="unknown" checked><svg class="line-sample" aria-hidden="true" viewBox="0 0 38 12"><path class="route route-unknown" d="M2 6H36"/></svg>待确认</label>
 </fieldset>
 <fieldset id="atlas-observed-controls" class="layers">
-<legend>观测网络 · BTS T-100（历史报告，不是个人档案）</legend>
-<label><input type="checkbox" id="atlas-observed-toggle"> 叠加观测航线（细点线）</label>
+<legend class="visually-hidden">历史航线</legend>
+<label><input type="checkbox" id="atlas-observed-toggle"> 叠加历史航线</label>
 <label>月份 <select id="atlas-observed-month" aria-label="观测网络月份"></select></label>
 </fieldset>
 </div>
@@ -177,8 +203,9 @@
 <label>视角 <select id="zoom"><option value="world">世界</option><option value="asia">东亚</option><option value="america">北美</option><option value="europe">欧洲</option><option value="">自定义</option></select></label>
 <span id="map-status" class="atlas-status" role="status" aria-live="polite"></span>
 </div>
-<div class="atlas-scale" aria-hidden="true"><div class="bar"><span></span><span></span><span></span></div>0 — 2,000 km</div>
+<div class="atlas-key"><span><i></i>机场</span><span><b>2</b>相邻机场数</span><span id="atlas-notice"></span></div>
 </div>
+
 <div class="atlas-ledger">
 <section class="atlas-list">
 <div class="section-head">
@@ -186,24 +213,24 @@
 <span class="badge">大圆估算 · 非实飞轨迹</span>
 </div>
 <div class="table-scroll">
-<table id="atlas-list"><caption>与地图相同筛选条件下的航线；选择一行会在图上高亮同一航线。</caption><thead><tr><th scope="col">航线</th><th scope="col">状态</th><th scope="col">次数</th><th scope="col">估算 KM</th><th scope="col">操作</th></tr></thead><tbody id="atlas-rows"></tbody></table>
+<table id="atlas-list"><caption>选择航线可在地图上查看。</caption><thead><tr><th scope="col">航线</th><th scope="col">状态</th><th scope="col">次数</th><th scope="col">估算 KM</th><th scope="col">操作</th></tr></thead><tbody id="atlas-rows"></tbody></table>
 </div>
 <div id="atlas-pagination" class="tools"></div>
 </section>
-<aside id="atlas-detail" class="atlas-detail" aria-live="polite"><p class="muted">选择一条航线查看记录与来源边界。</p></aside>
+<aside id="atlas-detail" class="atlas-detail" aria-live="polite"><p class="muted">选择一条航线，回看飞行记录。</p></aside>
 </div>
 <section class="sheet-block" id="atlas-observed-panel">
 <div class="section-head">
 <div><p class="kicker">Observed network · BTS T-100</p><h3>观测网络</h3></div>
 <span class="badge">双向合并 · 历史报告</span>
 </div>
-<p>把最近观测月的 BTS T-100 国际航段叠加到地图上。观测航线与个人档案分开绘制：它描述过去某月报告的执行班次，不是个人飞行记录，也不是当前班表。</p>
-<p id="atlas-observed-summary" class="muted" role="status" aria-live="polite">勾选上方“叠加观测航线”后读取。</p>
+<p>在地图上查看航空公司向美国运输统计局报告的历史国际航线。</p>
+<p id="atlas-observed-summary" class="muted" role="status" aria-live="polite">打开“叠加历史航线”查看每月运营记录。</p>
 <div id="atlas-observed-metrics" class="metrics" aria-label="观测网络统计"></div>
 <div class="table-scroll">
 <table id="atlas-observed-table" hidden><caption id="atlas-observed-caption">观测网络航线</caption><thead><tr><th scope="col">航线</th><th scope="col">观测</th><th scope="col">执行班次</th><th scope="col">载运率</th><th scope="col">估算 KM</th><th scope="col">操作</th></tr></thead><tbody id="atlas-observed-body"></tbody></table>
 </div>
-<p class="muted">估算距离来自报告航段英里；地图上的弧线是大圆示意，不是实飞轨迹。坐标缺失的机场仍会出现在统计中，但不会被绘制。载运率按报告旅客 / 报告座位计算，全货运行为 0%。</p>
+<p class="muted">航线按大圆距离绘制。缺少机场坐标的航段仅计入统计。</p>
 </section>
 </section>
 
@@ -214,8 +241,8 @@
 </aside>
 <section class="sheet" id="ledger">
 <div class="sheet-head">
-<div><p class="kicker">03 / Logbook</p><h2>飞行档案</h2></div>
-<p class="sheet-meta">真实航段 · 四态并存<br><span class="muted">大圆距离不是实际航迹</span></p>
+<div><p class="kicker">Logbook</p><h2>飞行档案</h2></div>
+<p class="sheet-meta">航程按大圆距离估算</p>
 </div>
 <div class="toolbar">
 <div class="search"><span aria-hidden="true">⌕</span><input id="search" type="search" placeholder="搜索航班 / 机场 / 航司" aria-label="搜索飞行档案"></div>
@@ -256,8 +283,8 @@
 <div class="field"><label>航班号<input name="number" placeholder="MU589"></label></div>
 </div>
 <div class="field-row">
-<div class="field"><label>营销航司<input name="airline" list="airline-list" placeholder="MU 或 China Eastern" maxlength="40"></label></div>
-<div class="field"><label>实际承运航司<input name="operatingCarrier" list="airline-list" placeholder="代码共挂时填写" maxlength="40"></label></div>
+<div class="field"><label>票面航司<input name="airline" list="airline-list" placeholder="MU 或 China Eastern" maxlength="40"></label></div>
+<div class="field"><label>实际承运航司<input name="operatingCarrier" list="airline-list" placeholder="与票面航司不同时填写" maxlength="40"></label></div>
 </div>
 <div class="field-row">
 <div class="field"><label>计划机型<input name="aircraftPlanned" list="aircraft-type-list" placeholder="B77W 或 777-300ER" maxlength="40"></label></div>
@@ -274,44 +301,72 @@
 <div class="field"><label>私人备注<textarea name="note" rows="2"></textarea></label></div>
 <button type="submit" class="save">保存飞行</button>
 <button type="button" id="cancel-edit" class="secondary" hidden>取消编辑</button>
-<p class="muted">私有字段不会进入公开护照或分享卡。未填写的实际机型保持“未知”，不会补全。</p>
+<p class="storage-note">未连接云端，新记录仅保存在此浏览器。</p>
+<p class="muted">公开护照和分享卡不含座位、注册号和私人备注。</p>
 </form>
 </aside>
 </section>
 
 <section class="page collections-page" data-page="collections" hidden>
+<header class="hangar-banner">
+<p> AERION &nbsp; / &nbsp; PRIVATE HANGAR </p>
+<h2>我的机库</h2>
+<div id="hangar-counts"></div>
+<a href="#/add">＋　记录飞行</a>
+</header>
+<div class="room-index" role="group" aria-label="选择展厅">
+<button data-room="aircraft-hall">机型图鉴</button>
+<button data-room="mark-wall-block">航司图鉴</button>
+<button data-room="airports-hall">机场足迹</button>
+<button data-room="family-hall">机型家族</button>
+
+<button data-room="collections">收藏进度</button>
+<button data-room="catalogue-block">搜索</button>
+<button data-room="hangar-denominator">统计范围</button>
+</div>
 <section class="sheet-block" id="collections">
 <div class="section-head">
-<div><p class="kicker">04 / Hangar</p><h2>机库</h2></div>
-<span class="badge" id="hangar-registry-badge">精选核心</span>
+<div><p class="kicker">Hangar</p><h2>收藏进度</h2></div>
+<span class="badge" id="hangar-registry-badge">精选目录</span>
 </div>
 <p id="collection-summary" class="muted"></p>
 <section class="stage" id="hangar-stage" aria-label="展台"></section>
 <div class="hangar-strip" id="hangar-strip"></div>
 <ul class="state-legend" id="hangar-legend"></ul>
 <div id="hangar-gaps" class="gap-strip"></div>
-<p class="block-foot"><span>图鉴缺口是探索的起点</span><a href="#/explore">在探索中寻找缺口 →</a></p>
+<p class="block-foot"><span>下一段飞行</span><a href="#/explore">探索新目的地 →</a></p>
 </section>
 
-<div class="room-index" role="group" aria-label="跳到展厅">
-<span class="room-index-label">展厅</span>
-<button type="button" class="chip" data-room="aircraft-hall"><b>01</b>机型机库</button>
-<button type="button" class="chip" data-room="airlines-hall"><b>02</b>航司机库</button>
-<button type="button" class="chip" data-room="airports-hall"><b>03</b>机场机库</button>
-<button type="button" class="chip" data-room="family-hall"><b>04</b>家族谱系</button>
-<button type="button" class="chip" data-room="mark-wall-block"><b>05</b>标志墙</button>
-<button type="button" class="chip" data-room="catalogue-block"><b>06</b>全库检索</button>
+<section class="sheet-block" id="mark-wall-block">
+<div class="airline-toolbar">
+<div class="hall-filters wall-filters" id="mark-wall-filters" role="group" aria-label="筛选航司"></div>
+<input id="mark-wall-search" aria-label="搜索航司" type="search" placeholder="搜索航司名称或代码">
+<select aria-label="航司排序" id="mark-wall-sort"><option value="lit">已乘坐优先</option><option value="code">按代码</option><option value="name">按名称</option><option value="rank" disabled>按相关度</option></select>
 </div>
+<div class="airline-summary">
+<div id="wall-progress"></div>
+<span id="mark-wall-count" class="muted" role="status" aria-live="polite"></span>
+</div>
+<div id="mark-wall" class="mark-wall" tabindex="-1" role="region" aria-label="航司图鉴"></div>
+<nav class="airline-pages" id="mark-wall-pages" aria-label="航司图鉴分页" hidden>
+<button type="button" class="secondary" id="mark-wall-prev">上一页</button>
+<select aria-label="跳到第几页" id="mark-wall-page"></select>
+<button type="button" class="secondary" id="mark-wall-next">下一页</button>
+</nav>
+<details class="airline-help"><summary>航司如何点亮？</summary>
+<p>已飞和备降航段会点亮实际承运航司。未填写承运方时，按票面航司记录。同一家航司多次乘坐只点亮一次，点击标志可以回看每次旅程。</p>
+<p id="wall-source"></p></details>
+</section>
 
 <section class="sheet-block" id="hangar-denominator">
 <div class="section-head">
-<div><p class="kicker">Scope</p><h2>机库范围来源</h2></div>
-<span class="badge">范围与偏差</span>
+<div><p class="kicker">Scope</p><h2>机型统计范围</h2></div>
+<span class="badge">统计说明</span>
 </div>
 <fieldset class="denominator">
-<legend>完成度统计范围</legend>
-<label><input type="radio" name="registry-source" value="core" checked><span>精选核心</span><small>随应用发布的手工目录，离线可用</small></label>
-<label><input type="radio" name="registry-source" value="pack"><span>证据包</span><small>固定观测窗口内被观测到的实体，范围与偏差见下</small></label>
+<legend>机型统计范围</legend>
+<label><input type="radio" name="registry-source" value="core" checked><span>精选目录</span><small>常见客运机型</small></label>
+<label><input type="radio" name="registry-source" value="pack"><span>扩展目录</span><small>加入历史航班记录中的机型</small></label>
 </fieldset>
 <p id="hangar-registry-status" class="muted" role="status" aria-live="polite"></p>
 <div id="hangar-registry-detail" class="registry-detail"></div>
@@ -320,32 +375,19 @@
 
 <section class="hall" id="aircraft-hall" aria-labelledby="aircraft-hall-title">
 <header class="hall-head">
-<div class="hall-title"><p class="kicker">Room 01 · Aircraft</p><h3 id="aircraft-hall-title" tabindex="-1">机型机库</h3></div>
+<div class="hall-title"><p class="kicker">Aircraft collection</p><h3 id="aircraft-hall-title" tabindex="-1">机型图鉴</h3></div>
 <p class="hall-meta" id="aircraft-hall-meta"></p>
 <div class="hall-tools">
 <div class="hall-filters" id="aircraft-filters" role="group" aria-label="按收藏状态筛选机型"></div>
-<label class="hall-control">查找机型<input id="aircraft-hall-search" type="search" placeholder="代码 / 名称 / 制造商 / 家族"></label>
+<label class="hall-control"><input aria-label="查找机型" id="aircraft-hall-search" type="search" placeholder="搜索型号、制造商或家族"></label>
 </div>
 </header>
 <div class="hall-body" id="aircraft"></div>
 </section>
 
-<section class="hall" id="airlines-hall" aria-labelledby="airlines-hall-title">
-<header class="hall-head">
-<div class="hall-title"><p class="kicker">Room 02 · Airlines</p><h3 id="airlines-hall-title" tabindex="-1">航司机库</h3></div>
-<p class="hall-meta" id="airlines-hall-meta"></p>
-<div class="hall-tools">
-<div class="hall-filters" id="airlines-filters" role="group" aria-label="按收藏状态筛选航司"></div>
-<label class="hall-control">统计维度<select id="hangar-dimension"><option value="operating">实际承运</option><option value="marketing">营销品牌</option></select></label>
-<label class="hall-control">查找航司<input id="airlines-hall-search" type="search" placeholder="代码 / 名称 / 国家 / ICAO"></label>
-</div>
-</header>
-<div class="hall-body" id="airlines"></div>
-</section>
-
 <section class="hall" id="airports-hall" aria-labelledby="airports-hall-title">
 <header class="hall-head">
-<div class="hall-title"><p class="kicker">Room 03 · Airports</p><h3 id="airports-hall-title" tabindex="-1">机场机库</h3></div>
+<div class="hall-title"><p class="kicker">Airports</p><h3 id="airports-hall-title" tabindex="-1">机场机库</h3></div>
 <p class="hall-meta" id="airports-hall-meta"></p>
 <div class="hall-tools">
 <div class="hall-filters" id="airports-filters" role="group" aria-label="按收藏状态筛选机场"></div>
@@ -357,34 +399,15 @@
 
 <section class="hall" id="family-hall" aria-labelledby="family-hall-title">
 <header class="hall-head">
-<div class="hall-title"><p class="kicker">Room 04 · Families</p><h3 id="family-hall-title" tabindex="-1">家族谱系</h3></div>
+<div class="hall-title"><p class="kicker">Families</p><h3 id="family-hall-title" tabindex="-1">家族谱系</h3></div>
 <p class="hall-meta" id="family-hall-meta"></p>
 </header>
 <div class="hall-body" id="families"></div>
 </section>
 
-<section class="sheet-block" id="mark-wall-block">
-<div class="section-head">
-<div><p class="kicker">Room 05 · Marks</p><h2 tabindex="-1">标志墙</h2></div>
-<span class="badge">图书馆层级 · 不计入完成度</span>
-</div>
-<p class="muted">素材目录列出产品能够命名并展示标志的客运航司（含包机）。它不是完成度统计范围，也不证明任何一家航司当前在营；已飞过的目录条目会标记为已体验，但不会进入任何完成度。纯货运承运人与非航司运营人不收录——机库里不会出现一家谁也没坐过的货运航司。</p>
-<div class="filters">
-<label>搜索<input id="mark-wall-search" type="search" placeholder="代码、ICAO 或名称"></label>
-<label>排序<select id="mark-wall-sort"><option value="code">代码</option><option value="name">名称</option><option value="lit">已体验优先</option><option value="rank" disabled>相关度</option></select></label>
-</div>
-<div class="hall-filters wall-filters" id="mark-wall-filters" role="group" aria-label="按体验状态筛选标志墙"></div>
-<p id="mark-wall-count" class="muted" role="status" aria-live="polite"></p>
-<div id="mark-wall" class="mark-wall"></div>
-<div class="tools">
-<button type="button" class="secondary" id="mark-wall-prev">上一页</button>
-<button type="button" class="secondary" id="mark-wall-next">下一页</button>
-</div>
-</section>
-
 <section class="sheet-block" id="catalogue-block">
 <div class="section-head">
-<div><p class="kicker">Room 06 · Catalogue</p><h2 tabindex="-1">全库检索</h2></div>
+<div><p class="kicker">Catalogue</p><h2 tabindex="-1">搜索</h2></div>
 <span class="badge">与机库同一数据源</span>
 </div>
 <div class="filters">
@@ -407,7 +430,7 @@
 <div><p class="kicker">Aviation goals</p><h2>心愿单</h2></div>
 <span class="badge" id="wishlist-count">还没有心愿</span>
 </div>
-<p class="muted">写下想飞的机型、想体验的航司、想去的机场或想坐一次的舱位。达成状态只由已确认航段推导：心愿本身不会解锁任何收藏，也不会变成事实。</p>
+<p class="muted">收藏想去的机场、想坐的机型和航司。确认飞行后，心愿会自动标记为达成。</p>
 <form id="wish-form" class="inline">
 <label>类型<select name="kind"><option value="aircraft">机型</option><option value="airline">航司</option><option value="airport">机场</option><option value="cabin">舱位</option></select></label>
 <label>代码<input id="wish-code" name="code" required maxlength="12" pattern="[A-Za-z0-9]{1,12}" title="1–12 位字母或数字" autocomplete="off" placeholder="B78X"></label>
@@ -420,7 +443,7 @@
 </section>
 <section class="sheet-block">
 <div class="section-head">
-<div><p class="kicker">05 / Exploration</p><h2>下一次，你想体验什么？</h2></div>
+<div><p class="kicker">Exploration</p><h2>下一次，你想体验什么？</h2></div>
 <span class="badge">证据优先 · 不推断航班</span>
 </div>
 <p id="service-state" class="muted">连接工作区…</p>
@@ -429,9 +452,9 @@
 <div class="two"><label>出发机场（最多 5 个，可写代码或英文名）<input name="origins" required placeholder="PVG SHA HGH"></label><label>距离上限 / km<input name="maxKm" type="number" min="100" max="20000" value="5000"></label></div>
 <div class="three"><label>目标机型<input name="targetVariant" list="aircraft-type-list" maxlength="40" placeholder="B78X 或 787-10"></label><label>目标航司<input name="targetAirline" list="airline-list" maxlength="40" placeholder="CX 或 Cathay Pacific"></label><label>目标舱位<select name="cabin"><option value="">不限</option><option value="F">头等 F</option><option value="J">公务 J</option><option value="W">超级经济 W</option><option value="Y">经济 Y</option></select></label></div>
 <label>偏好与约束<textarea name="notes" placeholder="记录时间、预算与体验偏好。目标机型与航司只用于匹配已观测到的运营证据，不推断当前执飞、可订座位或票价。"></textarea></label>
-<div id="draft-assist" hidden><button id="draft-model" type="button" class="secondary">用本地模型整理草案</button><p id="draft-note" class="muted" role="status" aria-live="polite">本地模型只把描述整理成任务字段，不生成航班、证据、票价或叙述。未配置时确定性流程照常运行。</p></div>
+<div id="draft-assist" hidden><button id="draft-model" type="button" class="secondary">智能整理草稿</button><p id="draft-note" class="muted" role="status" aria-live="polite">从描述中提取出发地和目标，创建前请核对。</p></div>
 <div class="two"><label>执行节奏<select name="scheduleInterval"><option value="">仅运行一次</option><option value="21600">每 6 小时</option><option value="43200">每 12 小时</option><option value="86400">每天</option></select></label><label>失败重试上限<input name="maxAttempts" type="number" min="1" max="5" value="3"></label></div>
-<p class="muted">周期研究在服务运行期间按节奏重新生成底稿；选定候选或保存复盘后自动暂停，避免覆盖已复核证据。</p>
+<p class="muted">定期更新研究结果。选定候选或保存复盘后，更新会自动暂停。</p>
 <button type="submit">创建研究任务</button>
 </form>
 </section>
@@ -441,8 +464,8 @@
 </section>
 <section class="sheet-block" id="research-detail" hidden></section>
 <section class="sheet-block" id="explore">
-<div class="section-head"><div><p class="kicker">Next flight research</p><h2>下一段飞行 · 探索 Agent</h2></div></div>
-<p>根据尚未访问的机场和大圆距离生成研究清单，不表示存在直飞航班、当前执飞机型或票价。</p>
+<div class="section-head"><div><p class="kicker">Next flight research</p><h2>探索下一段飞行</h2></div></div>
+<p>按距离发现没去过的机场。出发前请另行确认航班和票价。</p>
 <form id="explore-form" class="inline">
 <label>出发机场<input name="anchor" list="airport-list" maxlength="40" placeholder="PVG" required></label>
 <label>距离上限（公里）<input type="number" name="range" min="100" max="20000" value="2500"></label>
@@ -452,7 +475,7 @@
 </section>
 <section class="sheet-block" id="missions">
 <div class="section-head"><div><p class="kicker">Long horizon</p><h2>长期探索任务</h2></div></div>
-<p>本地 Agent 根据你的档案执行目标与进度评估，保留最近 50 次运行记录。无需付费 API。</p>
+<p>根据飞行档案更新目标进度，保留最近 50 次记录。</p>
 <form id="mission-form" class="inline">
 <label>任务名称<input name="title" required placeholder="去过 30 座机场"></label>
 <label>目标类型<select name="category"><option value="airports">机场</option><option value="airlines">航司</option><option value="aircraft">机型</option><option value="flights">航班</option></select></label>
@@ -468,10 +491,10 @@
 <div class="plate">
 <div class="plate-head">
 <div class="plate-lead">
-<p class="kicker">07 / Annual review</p>
+<p class="kicker">Annual review</p>
 <div class="plate-year" id="annual-year-display" aria-hidden="true">2025</div>
 <h2 class="plate-title">年度飞行回顾</h2>
-<p class="plate-note">年度回顾只读取本地档案中的已飞与备降航段。计划、取消与待确认单独计数，不进入主要数字；距离为大圆估算，不是实际航迹，也不是票价或班期。</p>
+<p class="plate-note">统计已飞和备降航段，航程按机场间的大圆距离估算。</p>
 <div class="filters annual-controls">
 <label>年份<select id="annual-year"></select></label>
 <label class="check"><input type="checkbox" id="annual-include-airports"> 分享卡包含机场代码</label>
@@ -487,7 +510,7 @@
 </div>
 </div>
 </div>
-<div class="plate-map"><svg id="annual-map" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid slice" role="img" aria-label="年度航线地图"></svg></div>
+<div class="plate-map"><svg id="annual-map" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid meet" role="img" aria-label="年度航线地图"></svg></div><div class="atlas-key annual-key"><span><i></i>到访机场</span><span><svg class="line-sample" aria-hidden="true" viewBox="0 0 38 12"><path class="route route-flown" d="M2 6H36"/></svg>已飞航线</span></div>
 <div class="plate-grid">
 <div class="pcol">
 <h3><b>01</b> 数字</h3>
@@ -517,14 +540,14 @@
 <section class="sheet-block">
 <div class="profile-preview" id="profile-preview"></div>
 <div class="section-head">
-<div><p class="kicker">06 / Public profile</p><h2>航空身份 · 公开档案</h2></div>
+<div><p class="kicker">Public profile</p><h2>航空身份 · 公开档案</h2></div>
 <span class="badge">聚合统计 · 不含私人字段</span>
 </div>
-<p>公开档案只包含累计统计、航司和机型计数，不含日期、航线、航班号、注册号或备注。你可以导出 JSON 自行托管，也可以在本地工作区服务中发布到 <code>/profile.json</code>；撤销后旧链接会被组件拒绝。</p>
+<p>公开档案只展示累计统计、航司和机型数量。飞行日期、航线、航班号、注册号和备注均不公开。</p>
 <p id="profile-status" class="muted"></p>
 <div class="tools">
 <button id="profile">导出公开档案 JSON</button>
-<button id="publish-profile" class="secondary">发布到本地服务</button>
+<button id="publish-profile" class="secondary">发布公开档案</button>
 <button id="revoke-profile" class="secondary">撤销发布</button>
 <a href="widget.html" class="button secondary">打开主页嵌入组件 ↗</a>
 </div>
@@ -534,7 +557,7 @@
 
 <section class="page knowledge-page" id="knowledge" data-page="knowledge" hidden>
 <section class="sheet-block">
-<div class="section-head"><div><p class="kicker">09 / Aviation notes</p><h2>航空知识</h2></div></div>
+<div class="section-head"><div><p class="kicker">Aviation notes</p><h2>航空知识</h2></div></div>
 <div class="knowledge">
 <article><p class="kicker">Codes</p><h3>IATA 与 ICAO</h3><p>三字 IATA 代码常见于旅客票面，四字 ICAO 代码用于航空运行。不要混用。</p><a href="https://www.iata.org/en/publications/directories/code-search/">IATA 代码查询 ↗</a></article>
 <article><p class="kicker">Geometry</p><h3>大圆航线</h3><p>球面两点最短距离与实际空管航线不同。地图和距离均不代表真实飞行轨迹。</p><a href="https://www.faa.gov/air_traffic">FAA 空中交通 ↗</a></article>
@@ -549,11 +572,11 @@
 <section class="page coverage-page" data-page="coverage" hidden>
 <section class="sheet-block" id="coverage">
 <div class="section-head">
-<div><p class="kicker">08 / Coverage</p><h2>数据覆盖台</h2></div>
+<div><p class="kicker">Coverage</p><h2>数据覆盖台</h2></div>
 <span class="badge">声明覆盖 · 不是实时探测</span>
 </div>
-<p>这里说明 Aerion 当前<strong>声明</strong>能给出哪些数据能力，以及每个能力由哪个本地数据集支撑。矩阵只描述声明覆盖，不代表某条航线真实可订、有航班或数据完整。每个单元格只有一种状态：<strong>可用</strong>（有数据集支撑）、<strong>待确认</strong>（数据集存在但未确认该能力）或<strong>不覆盖</strong>（没有数据集）。</p>
-<p id="coverage-legend" class="muted">图例：可用 = covered · 待确认 = unknown · 不覆盖 = not_covered。区域按数据集清单生成，删除数据集会立即翻转对应单元格。</p>
+<p>查看不同地区可查询的航空数据。历史记录不代表当前可预订的航班。</p>
+<p id="coverage-legend" class="muted">可用表示已有数据支持，待确认表示仍需核对，不覆盖表示暂无数据。</p>
 <p id="coverage-status" class="muted" role="status" aria-live="polite">正在读取数据覆盖…</p>
 <div id="coverage-summary" class="metrics" aria-label="覆盖矩阵摘要"></div>
 <p id="coverage-gaps" class="muted"></p>
@@ -562,11 +585,11 @@
 <div class="table-scroll">
 <table id="coverage-table" aria-describedby="coverage-legend"><caption>区域 × 数据能力矩阵</caption><thead><tr id="coverage-head"><th scope="col">区域</th></tr></thead><tbody id="coverage-body"></tbody></table>
 </div>
-<p class="muted">覆盖不是实时探测；<code>not_covered</code> 与 <code>unknown</code> 是不同状态。数据来源与许可见 <a href="ATTRIBUTION.md">ATTRIBUTION.md</a>。</p>
+<p class="muted"><a href="ATTRIBUTION.md">查看数据来源与许可</a></p>
 <h3>数据集清单</h3>
-<p id="dataset-ledger-note" class="muted">清单来自本地 <code>data/sources</code> 清单文件，只列出固定包，不联网探测。“无能力声明”的数据集是参考输入，不支撑矩阵单元格。</p>
+<p id="dataset-ledger-note" class="muted">按数据集查看覆盖地区、版本和更新时间。</p>
 <div class="table-scroll">
-<table id="dataset-ledger" aria-describedby="dataset-ledger-note"><caption>本地数据集与声明的覆盖范围</caption><thead><tr><th scope="col">数据集</th><th scope="col">版本</th><th scope="col">声明覆盖</th><th scope="col">行数</th><th scope="col">更新</th><th scope="col">许可</th></tr></thead><tbody id="dataset-ledger-body"></tbody></table>
+<table id="dataset-ledger" aria-describedby="dataset-ledger-note"><caption>数据集与覆盖范围</caption><thead><tr><th scope="col">数据集</th><th scope="col">版本</th><th scope="col">声明覆盖</th><th scope="col">行数</th><th scope="col">更新</th><th scope="col">许可</th></tr></thead><tbody id="dataset-ledger-body"></tbody></table>
 </div>
 <div class="entity-section">
 <div class="section-head">
@@ -576,7 +599,7 @@
 <p id="entity-status" class="muted" role="status" aria-live="polite">正在读取实体包…</p>
 <div id="entity-summary" class="metrics" aria-label="实体包统计"></div>
 <p id="entity-coverage" class="muted"></p>
-<p id="entity-legend" class="muted">图例：<strong>已映射</strong> = 唯一身份匹配 · <strong>有歧义</strong> = 多个候选，不给出 QID · <strong>未映射</strong> = 仅匹配到上级家族或没有匹配，保留原始机型代码。Wikidata 只提供身份、标签与别名，不代表航班、航线或机型当前仍在运营。</p>
+<p id="entity-legend" class="muted">同一代码对应多个候选时，需要进一步核对。</p>
 <div class="table-scroll">
 <table id="entity-crosswalk" aria-describedby="entity-legend"><caption>机型代码到 Wikidata 身份的对照</caption><thead><tr><th scope="col">ICAO</th><th scope="col">机型</th><th scope="col">状态</th><th scope="col">匹配依据</th><th scope="col">Wikidata</th></tr></thead><tbody id="entity-crosswalk-body"></tbody></table>
 </div>
@@ -585,7 +608,7 @@
 </section>
 <section class="sheet-block" id="temporal">
 <div class="section-head"><div><p class="kicker">Temporal verdicts · observed</p><h2>时间判定</h2></div></div>
-<p>每个观测月相对一个明确引用月判定为 <strong>current</strong>（固定包内最新）、<strong>recent</strong>（落后 1–3 个月）或 <strong>historical</strong>（更早）；引用早于观测或月份未被覆盖时明确为 <strong>unknown</strong>。这不是实时性检查：<code>current</code> 只表示它是本数据包的最新月，不代表今天仍在运营。</p>
+<p>按报告月份查看数据时效。最近三个月内的较早记录标为近期，更早的记录标为历史。</p>
 <div class="filters">
 <label>判定月份<select id="temporal-month"><option value="">全部月份</option></select></label>
 <label>引用月份<select id="temporal-asof"><option value="">数据集最新</option></select></label>
@@ -594,13 +617,13 @@
 <p id="temporal-status" class="muted" role="status" aria-live="polite">正在读取时间判定…</p>
 <div id="temporal-summary" class="metrics" aria-label="时间判定摘要"></div>
 <div class="table-scroll">
-<table id="temporal-table"><caption id="temporal-caption">观测月相对引用月的时间判定；current 是包内最新，不是实时。</caption><thead><tr><th scope="col">观测月</th><th scope="col">相对月数</th><th scope="col">判定</th><th scope="col">观测行</th><th scope="col">说明</th></tr></thead><tbody id="temporal-body"></tbody></table>
+<table id="temporal-table"><caption id="temporal-caption">各月航班数据的更新情况</caption><thead><tr><th scope="col">观测月</th><th scope="col">相对月数</th><th scope="col">判定</th><th scope="col">观测行</th><th scope="col">说明</th></tr></thead><tbody id="temporal-body"></tbody></table>
 </div>
-<p class="muted">数据源滞后按 <code>retrievedAt</code> 与 <code>latestAvailable</code> 的月份差计算，与单个观测月的判定分开。</p>
+<p class="muted">更新间隔按数据获取月份与最新报告月份的差值计算。</p>
 </section>
 <section class="sheet-block" id="domain-query">
 <div class="section-head"><div><p class="kicker">Domain query · observed</p><h2>实体域查询</h2></div></div>
-<p>按机场 IATA、航司承运人代码或机型代码查看最近观测月的汇总与跨月覆盖。结果只描述已报告的历史观测，不是当前班表、票价或可订状态；身份无法匹配时明确显示 unmapped，不推断替代实体。</p>
+<p>输入机场、航司或机型代码，查看往月的航班记录。</p>
 <div class="filters">
 <label>类型<select id="domain-kind"><option value="airport">机场</option><option value="airline">航司</option><option value="aircraft">机型</option></select></label>
 <label>代码<input id="domain-code" placeholder="JFK / UA / A21N" autocomplete="off"></label>
@@ -617,7 +640,7 @@
 <div><p class="kicker">Observed flights · BTS T-100</p><h2>观测航班 · 国际航段</h2></div>
 <span class="badge">BTS · 公有领域</span>
 </div>
-<p>这里展示承运人向美国运输统计局（BTS）报告的<strong>已执行</strong>国际航段。观测描述过去某个月的实际运营，不是当前计划，也不代表航班仍可预订；仅包含至少一端在美国境内的航段。每一行都带有客运资格判定：全货运或无座位为“不合格”，非定期或未知服务类别为“待核实”；勾选“仅客运航段”只保留合格行。</p>
+<p>以下国际航段由航司向美国运输统计局报告，起点或终点在美国。可按月份和客运条件筛选。</p>
 <div class="filters" id="observation-filters">
 <label>观测月份<select id="observation-month" aria-label="观测月份"></select></label>
 <label>承运人<input id="observation-carrier" maxlength="3" placeholder="如 02Q" aria-label="承运人代码"></label>
@@ -649,8 +672,8 @@
 
 <section class="page circle-page" id="circle" data-page="circle" hidden>
 <section class="sheet-block" id="circle-passport">
-<div class="section-head"><div><p class="kicker">10 / Circle</p><h2>航空护照 · 圈子</h2></div><span class="badge" id="circle-passport-badge">本地优先</span></div>
-<p>护照只公开用户名、头像、月度和公开档案聚合；共享航段由你逐段勾选。关注是双向确认：对方导入请求并明确接受后，双方才建立关系。这里没有私信、没有公开排行榜，也不会把私人档案交给任何人。</p>
+<div class="section-head"><div><p class="kicker">Circle</p><h2>航空护照 · 圈子</h2></div><span class="badge" id="circle-passport-badge">私人档案</span></div>
+<p>护照公开用户名、头像、月份和汇总统计。双方确认关注后，你可以逐段选择要分享的航程。</p>
 <form id="circle-identity-form" class="inline-form">
 <label>用户名<input name="handle" maxlength="24" pattern="[a-z][a-z0-9_-]{2,23}" placeholder="例如 northwind" autocomplete="off" required></label>
 <label>显示名<input name="displayName" maxlength="60" placeholder="例如 North Wind" autocomplete="off"></label>
@@ -669,7 +692,7 @@
 
 <section class="sheet-block">
 <div class="section-head"><div><p class="kicker">Circle ledger</p><h2>关注 · 护照</h2></div><span class="badge" id="circle-follow-badge">—</span></div>
-<p class="muted">导入对方的护照后可发送关注请求。对方接受后，你才能生成共享航段；拒绝或撤销都不会影响本机档案。</p>
+<p class="muted">导入对方的护照后即可发送关注请求。</p>
 <div class="tools">
 <label class="button secondary">导入护照 / 关注文件<input type="file" id="circle-import" accept=".json" hidden></label>
 </div>
@@ -701,13 +724,13 @@
 <label class="circle-wide">正文<textarea name="body" maxlength="4000" rows="3" required></textarea></label>
 <button type="submit" class="secondary">保存手记</button>
 </form>
-<p class="muted">手记只在本机保存；只有当你把对应航段加入共享包时，标题与正文才会一起导出。原始备注、座位和注册号永不共享。</p>
+<p class="muted">分享航段时会附上对应手记的标题和正文，私人备注、座位和注册号不会分享。</p>
 <div id="circle-trips" class="circle-list"></div>
 </section>
 
 <section class="sheet-block">
 <div class="section-head"><div><p class="kicker">Safety</p><h2>屏蔽 · 举报 · 审核</h2></div><span class="badge" id="circle-safety-badge">—</span></div>
-<p class="muted">屏蔽会删除关注关系并使对方已导入的共享航段失效；举报只写入本机审核队列，不经过任何服务器。</p>
+<p class="muted">屏蔽后会解除关注关系，已导入的对方航段将失效。举报将进入审核队列。</p>
 <form id="circle-report-form" class="inline-form">
 <label>对象<select name="peerId" id="circle-report-peer" required></select></label>
 <label>原因<select name="reason"><option value="spam">垃圾信息</option><option value="harassment">骚扰</option><option value="impersonation">冒用身份</option><option value="privacy">隐私</option><option value="other">其他</option></select></label>
@@ -716,28 +739,28 @@
 </form>
 <div class="circle-columns">
 <div><p class="eyebrow">已屏蔽</p><div id="circle-blocks" class="circle-list"></div></div>
-<div><p class="eyebrow">本机审核队列</p><div id="circle-moderation" class="circle-list" hidden></div></div>
+<div><p class="eyebrow">审核队列</p><div id="circle-moderation" class="circle-list" hidden></div></div>
 </div>
 </section>
 </section>
 
 <section class="page billing-page" id="billing" data-page="billing" hidden>
 <section class="sheet-block" id="billing-overview">
-<div class="section-head"><div><p class="kicker">11 / Billing</p><h2>订阅与账单</h2></div><span class="badge" id="billing-badge">正在读取</span></div>
-<p>云端按工作区计费：当前计划、每月研究配额、实际用量和月度账单集中在这里。支付提供商尚未接入，因此没有 checkout、不会扣款，也没有虚构价格；自托管节点不适用云端订阅。</p>
+<div class="section-head"><div><p class="kicker">Billing</p><h2>订阅与账单</h2></div><span class="badge" id="billing-badge">正在读取</span></div>
+<p>查看每月研究用量、计划额度和账单。</p>
 <div class="metrics" id="billing-metrics" aria-live="polite"></div>
 <p id="billing-status" class="muted" role="status" aria-live="polite">正在读取订阅…</p>
 </section>
 
 <section class="sheet-block" id="billing-plans">
-<div class="section-head"><div><p class="kicker">Subscription</p><h2>计划与配额</h2></div><span class="badge" id="billing-provider-badge">支付未接入</span></div>
+<div class="section-head"><div><p class="kicker">Subscription</p><h2>计划与配额</h2></div><span class="badge" id="billing-provider-badge">暂不收费</span></div>
 <p class="muted" id="billing-plan-note">正在读取计划目录…</p>
 <div id="billing-plan-list" class="billing-plans"></div>
 </section>
 
 <section class="sheet-block" id="billing-budget">
 <div class="section-head"><div><p class="kicker">Optional self-cap</p><h2>自限配额</h2></div><span class="badge" id="billing-budget-badge">默认关闭</span></div>
-<p class="muted">自限配额只收紧“新建研究任务”的数量，不能超过当前计划的上限。它不限制档案、地图、护照或已有研究，也不产生费用；关闭后恢复计划配额。</p>
+<p class="muted">设置每月可新建的研究任务数量。已有任务不受影响。</p>
 <form id="billing-budget-form" class="inline-form">
 <label>每月新研究任务上限<input type="number" id="billing-budget-value" name="budget" min="0" max="10000" step="1" inputmode="numeric" placeholder="留空 = 使用计划配额"></label>
 <button type="submit" class="secondary">保存自限</button>
@@ -748,7 +771,7 @@
 
 <section class="sheet-block" id="billing-statements">
 <div class="section-head"><div><p class="kicker">Invoices</p><h2>月度账单</h2></div><span class="badge">未定价</span></div>
-<p class="muted">账单按月签发且不再改写。它记录计划快照、研究任务与模型草稿的数量，并对内容哈希做核对。定价尚未发布，金额恒为空、不会收款；下载的 JSON 只包含计划与用量，不包含档案或 key。</p>
+<p class="muted">月度账单仅包含计划与使用量，不含飞行档案或密钥。</p>
 <form id="billing-statement-form" class="inline-form">
 <label>月份<input type="month" id="billing-statement-month" name="month" required></label>
 <button type="submit" class="secondary">签发账单</button>
@@ -765,12 +788,12 @@
 </section>
 
 <section class="sheet-block" id="billing-key">
-<div class="section-head"><div><p class="kicker">Bring your own key</p><h2>模型 key</h2></div><span class="badge" id="billing-key-badge">未配置</span></div>
-<p class="muted">仅用于服务端的 loopback 模型网关。key 保存在工作区数据库旁的 <code>&lt;db&gt;.model.key</code> 文件（权限 0600），不会进入 SQLite、备份、日志或浏览器响应；服务只展示指纹。轮换后旧 key 立即失效。</p>
+<div class="section-head"><div><p class="kicker">Bring your own key</p><h2>模型密钥</h2></div><span class="badge" id="billing-key-badge">未配置</span></div>
+<p class="muted">保存后仅展示密钥指纹。更换密钥后，旧密钥立即失效。</p>
 <form id="billing-key-form" class="inline-form">
-<label class="billing-key-wide">新 key<input type="password" id="billing-key-value" name="key" minlength="16" maxlength="256" autocomplete="off" required placeholder="16–256 个可打印字符"></label>
+<label class="billing-key-wide">新密钥<input type="password" id="billing-key-value" name="key" minlength="16" maxlength="256" autocomplete="off" required placeholder="16–256 个可打印字符"></label>
 <button type="submit" class="secondary">保存并轮换</button>
-<button type="button" id="billing-key-revoke" class="secondary">撤销 key</button>
+<button type="button" id="billing-key-revoke" class="secondary">撤销密钥</button>
 </form>
 <p id="billing-key-status" class="muted" role="status" aria-live="polite"></p>
 </section>
@@ -778,14 +801,14 @@
 
 <section class="page settings-page" data-page="settings" hidden>
 <section class="sheet-block" id="data-center">
-<div class="section-head"><div><p class="kicker">12 / Settings</p><h2>数据与备份</h2></div><span class="badge">本地优先</span></div>
+<div class="section-head"><div><p class="kicker">Settings</p><h2>数据与备份</h2></div><span class="badge">私人档案</span></div>
 <p id="data-health"></p>
 <div class="tools">
 <button id="refresh-state">载入最新档案</button>
 <button id="undo-state" class="secondary">恢复上一次保存</button>
 <button id="backup-previous" class="secondary">下载上一份备份</button>
 </div>
-<p class="muted">档案保存在当前浏览器。恢复前可下载备份。</p>
+<p class="muted">恢复前建议先下载一份备份。</p>
 </section>
 <section class="sheet-block" id="workspace-panel" hidden>
 <div class="section-head"><div><p class="kicker">Identity ledger</p><h2>工作区与成员</h2></div><span class="badge" id="workspace-role">—</span></div>
@@ -807,7 +830,7 @@
 <div class="tools">
 <button id="session-rotate" class="secondary" type="button">轮换会话</button>
 <button id="session-leave" class="secondary" type="button">退出工作区</button>
-<button id="session-logout" class="secondary" type="button">退出本机</button>
+<button id="session-logout" class="secondary" type="button">退出登录</button>
 </div>
 <form id="workspace-import" class="inline-form">
 <label>导入到新工作区<input name="name" maxlength="80" placeholder="例如 2019 年档案"></label>
@@ -829,7 +852,7 @@
 <button id="sync-export" type="button">导出同步包</button>
 <label class="button secondary" id="sync-import-label">导入同步包<input type="file" id="sync-import-file" accept=".json" hidden></label>
 </div>
-<p class="muted">同步包只包含当前工作区的飞行档案差异，不经过任何服务器。两台设备交换 JSON 文件后合并；冲突按字段保留双方取值，落选值可恢复。</p>
+<p class="muted">在两台设备上交换同步文件即可合并记录。如有冲突，可查看并恢复另一份内容。</p>
 <div id="sync-conflicts" class="audit-list" aria-label="设备同步冲突"></div>
 <form id="sync-peer" class="inline-form" hidden>
 <label>只读令牌名称<input name="label" maxlength="60" placeholder="例如 笔记本电脑"></label>
@@ -840,14 +863,14 @@
 </section>
 <section class="sheet-block">
 <div class="section-head"><div><p class="kicker">Workspace archive</p><h2>完整工作区备份</h2></div></div>
-<p>导出服务端飞行档案、研究报告、候选与证据。</p>
+<p>下载飞行档案、研究报告及相关资料。</p>
 <button id="workspace-backup">下载工作区备份</button>
 <label class="button secondary" id="workspace-restore-label">恢复工作区备份<input type="file" id="workspace-restore" accept=".json" hidden></label>
 <p class="muted">恢复会替换当前档案和研究。服务会先保留完整恢复副本；导入的未完成任务需手动重试。</p>
 </section>
 <section class="sheet-block">
 <div class="section-head"><div><p class="kicker">Identity check</p><h2>规范实体核对</h2></div></div>
-<p class="muted">按 IATA / ICAO / 稳定 ID / 精确名称查询 Wikidata 实体包。同名多实体时只列出候选，不推断；未匹配时明确返回 unmapped。</p>
+<p class="muted">输入机场、航司或机型的名称或代码，核对 Wikidata 资料。</p>
 <div class="filters">
 <label>类型<select id="identity-kind"><option value="airport">机场</option><option value="airline">航司</option><option value="aircraft">机型</option></select></label>
 <label>代码或名称<input id="identity-code" placeholder="例如 JGS / BUC / A320" autocomplete="off"></label>
@@ -865,15 +888,15 @@
 <button id="restore-previous">恢复上一份存档</button>
 </section>
 
-<footer>AERION / 私人航空档案 · 支持浏览器档案与本地工作区服务 · <a href="gallery.html">设计系统画廊</a> · HugoXK。无实时航班监控。</footer>
+<footer>Aerion　·　<a href="#/settings">账户与设置</a>　·　<a href="#/coverage">数据来源</a></footer>
 </main>
 </div>
 <nav class="tabbar" aria-label="底部导航">
-<a href="#/journey" data-nav-world="journey">旅程</a>
-<a href="#/atlas" data-nav-world="atlas">地图</a>
-<a href="#/logbook" data-nav-world="logbook">档案</a>
-<a href="#/hangar" data-nav-world="hangar">机库</a>
-<a href="#/passport" data-nav-world="passport">护照</a>
+<a href="#/journey" data-nav-world="journey"><svg aria-hidden="true" class="glyph"><use href="#i-journey"/></svg>旅程</a>
+<a href="#/atlas" data-nav-world="atlas"><svg aria-hidden="true" class="glyph"><use href="#i-atlas"/></svg>地图</a>
+<a href="#/logbook" data-nav-world="logbook"><svg aria-hidden="true" class="glyph"><use href="#i-logbook"/></svg>档案</a>
+<a href="#/hangar" data-nav-world="hangar"><svg aria-hidden="true" class="glyph"><use href="#i-hangar"/></svg>机库</a>
+<a href="#/passport" data-nav-world="passport"><svg aria-hidden="true" class="glyph"><use href="#i-passport"/></svg>护照</a>
 </nav>
 <dialog class="palette" id="command-palette" aria-label="命令面板">
 <div class="palette-field">

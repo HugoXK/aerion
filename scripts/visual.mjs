@@ -156,7 +156,7 @@ async function snapshot(page, name) {
     overview: '#metrics .metric',
     atlas: '#atlas',
     ledger: '#ledger',
-    collections: '#collection-summary',
+    collections: '#aircraft-hall',
     coverage: '#coverage',
     profile: '#profile',
     annual: '#annual-metrics .metric',
@@ -191,6 +191,8 @@ async function snapshot(page, name) {
       const values = Object.fromEntries(properties.map(property => [property, style[property]]));
       // Chromium reports the initial `medium` outline width (3px) on some platforms and 0px on others; only the ring that is actually painted is meaningful.
       if (values.outlineStyle === 'none') values.outlineWidth = 'none';
+      // Chromium builds serialize the authored flex-end alignment differently.
+      if (values.justifyContent === 'flow-end') values.justifyContent = 'flex-end';
       styles[selector] = values;
     }
     return { tokens, styles };

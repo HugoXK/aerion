@@ -1,7 +1,40 @@
-import { accept, claim, reenter } from './workspace-api.mjs';
+import { accept, api, claim, reenter } from './workspace-api.mjs';
 
 const $ = id => document.getElementById(id);
 let canClaim = true;
+let allowReentry = false;
+const callback = new URL(location.href);
+const result = callback.searchParams.get('github');
+const failure = callback.searchParams.get('github_error');
+if (result || failure) {
+  callback.searchParams.delete('github');
+  callback.searchParams.delete('github_error');
+  history.replaceState(history.state, '', callback);
+}
+const errors = new Map([
+  ['identity_unbound','这个 GitHub 账户尚未关联档案。请先接受工作区邀请，再到账户菜单关联。'],
+  ['denied','已取消 GitHub 授权。'],
+  ['identity_in_use','这个 GitHub 账户已关联其他成员。'],
+  ['identity_already_linked','当前档案已经关联 GitHub。'],
+  ['rate_limited','尝试次数过多，请稍后重试。'],
+  ['state','登录请求已过期，请重新登录。'],
+  ['link_session_expired','会话已过期，请重新登录后再关联。'],
+]);
+const message = failure ? errors.get(failure) || 'GitHub 授权未完成，请重试。' : '';
+
+window.addEventListener('aerion-ready', async () => {
+  const session = window.aerionSession;
+  if (!window.aerionService || !session?.github?.configured) return;
+  if (message || result === 'linked') $('status').textContent = message || '已关联 GitHub 账户。';
+  try {
+    const info = await api('session/identity');
+    const account = info.identities.find(identity => identity.provider === 'github');
+    if (account) {
+      $('github-account').textContent = 'GitHub · @' + account.login;
+      $('github-account').hidden = false;
+    } else $('github-link').hidden = false;
+  } catch { /* Leave the action hidden until identity information is available. */ }
+}, {once:true});
 
 function status(message) {
   const node = $('gate-status');
@@ -33,8 +66,8 @@ function showAccept({ focus = true } = {}) {
   const divider = $('gate-divider');
   if (claimForm) claimForm.hidden = true;
   if (acceptForm) acceptForm.hidden = false;
-  if (reenterForm) reenterForm.hidden = canClaim;
-  if (divider) divider.hidden = canClaim;
+  if (reenterForm) reenterForm.hidden = !allowReentry;
+  if (divider) divider.hidden = !allowReentry;
   const back = acceptForm?.querySelector('[name=back]');
   if (back) back.hidden = !canClaim;
   if (focus) $('accept-form')?.elements.token.focus();
@@ -52,8 +85,8 @@ function showClaim() {
 }
 
 function claimMessage(message) {
-  if (/already has an owner/i.test(message)) return '本机已有所有者。请改用邀请令牌加入，或用所有者邮箱重新进入。';
-  if (/loopback/i.test(message)) return '首次所有者只能在本机回环地址创建；容器内请先以单用户模式使用。';
+  if (/already has an owner/i.test(message)) return '此工作区已有所有者。请改用邀请令牌加入，或用所有者邮箱重新进入。';
+  if (/loopback/i.test(message)) return '暂不支持自行注册，请向工作区所有者申请邀请。';
   if (/valid email/i.test(message)) return '请填写有效的邮箱地址。';
   if (/required|at most|control/i.test(message)) return '请检查姓名与工作区名称：不能为空，也不能包含控制字符。';
   return message;
@@ -65,30 +98,34 @@ function inviteMessage(message) {
 }
 
 function reenterMessage(message) {
-  if (/owner membership/i.test(message)) return '该邮箱不是本机所有者。请改用邀请令牌，或确认邮箱后重试。';
-  if (/loopback/i.test(message)) return '本机所有者重新进入只在回环地址可用。';
+  if (/owner membership/i.test(message)) return '该邮箱不是工作区所有者。请改用邀请令牌，或确认邮箱后重试。';
+  if (/loopback/i.test(message)) return '此登录方式不可用，请向所有者申请邀请。';
   if (/valid email/i.test(message)) return '请填写有效的邮箱地址。';
   return message;
 }
 
-export function showSessionGate({ claimable = true, reason = '' } = {}) {
+export function showSessionGate({ claimable = true, reason = '', github = false, hosted = true } = {}) {
   document.documentElement.dataset.auth = 'required';
   canClaim = Boolean(claimable);
+  allowReentry = !hosted && !canClaim;
+  $('github-signin').hidden = !github;
+  document.querySelector('.gate-deck').textContent = canClaim ? '创建个人档案，或凭邀请加入已有工作区。'
+    : github ? '使用已关联的 GitHub 账户登录，或凭邀请加入工作区。' : '凭邀请加入工作区。';
   const gate = $('session-gate');
   if (gate) gate.hidden = false;
   if (canClaim) showClaim();
   else {
     showAccept({ focus: false });
-    status('本机已有所有者。用邀请令牌加入，或用所有者邮箱重新进入。');
+    status(allowReentry ? '工作区所有者也可以使用邮箱进入。' : '');
   }
   const token = joinToken();
   if (token) {
     const input = $('accept-form')?.elements.token;
     if (input) input.value = token;
     showAccept();
-    status('已从邀请链接读取令牌。确认后会以受邀角色写入本地会话。');
-  } else if (reason) {
-    status(reason);
+    status('已从邀请链接读取令牌。确认后即可加入工作区。');
+  } else if (reason || message) {
+    status(reason || message);
   }
 }
 
@@ -99,13 +136,13 @@ export function initSessionGate() {
   if (!claimForm || !acceptForm || !reenterForm) return;
   claimForm.elements.useInvite?.addEventListener('click', () => {
     showAccept();
-    status('粘贴所有者发给你的邀请令牌。令牌只在一台本机有效，且只能使用一次。');
+    status('粘贴所有者发给你的邀请令牌。邀请令牌仅可使用一次。');
   });
   claimForm.addEventListener('submit', async event => {
     event.preventDefault();
     const button = claimForm.querySelector('button[type=submit]');
     button.disabled = true;
-    status('正在创建本机所有者…');
+    status('正在创建工作区所有者…');
     try {
       await claim(Object.fromEntries(new FormData(claimForm)));
       location.hash = '#/overview';
@@ -144,7 +181,7 @@ export function initSessionGate() {
     event.preventDefault();
     const button = reenterForm.querySelector('button[type=submit]');
     button.disabled = true;
-    status('正在用本机所有者邮箱建立会话…');
+    status('正在用工作区所有者邮箱建立会话…');
     try {
       const data = Object.fromEntries(new FormData(reenterForm));
       await reenter(data.email, data.workspaceId);

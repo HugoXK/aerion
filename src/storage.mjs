@@ -6,7 +6,7 @@ export class StateStore {
     this.snapshot = null;
   }
   async exclusive(action) {
-    if (!globalThis.navigator?.locks) throw Error('此浏览器不支持安全写入，请在 HTTPS 或 localhost 使用新版浏览器');
+    if (!globalThis.navigator?.locks) throw Error('无法安全保存，请更新浏览器并使用 HTTPS 访问 Aerion');
     return navigator.locks.request(this.key + '.write', {mode:'exclusive'}, action);
   }
   async saveLocked(value) {

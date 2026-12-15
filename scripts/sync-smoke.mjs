@@ -123,7 +123,7 @@ try {
   await page.locator('#sync-badge').getByText(/条记录/).waitFor();
   assert.match(await page.locator('#sync-summary').innerText(), /设备 dev_/);
   await page.locator('#sync-conflicts').getByText(/备注/).waitFor();
-  assert.match(await page.locator('#sync-conflicts').innerText(), /本机 older left/);
+  assert.match(await page.locator('#sync-conflicts').innerText(), /此设备 older left/);
   assert.match(await page.locator('#sync-conflicts').innerText(), /对方 newer right/);
   await page.screenshot({path: join(root, '.tmp/sync/panel-1440.png'), fullPage: true});
   const [download] = await Promise.all([

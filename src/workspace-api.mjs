@@ -3,11 +3,13 @@ let info = null;
 
 /** Raised when the local node is in workspace mode and no session exists. */
 export class AuthRequiredError extends Error {
-  constructor(claim) {
-    super('需要打开本机档案');
+  constructor(claim, details = {}) {
+    super('需要打开飞行档案');
     this.name = 'AuthRequiredError';
     this.code = 'auth_required';
     this.claim = Boolean(claim);
+    this.hosted = details.hosted === true;
+    this.github = details.github?.configured === true;
   }
 }
 
@@ -37,9 +39,9 @@ export async function bootstrap() {
   const response = await fetch('/api/session', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
   if (response.status === 401) {
     const data = await json(response);
-    throw new AuthRequiredError(data.claim);
+    throw new AuthRequiredError(data.claim, data);
   }
-  if (!response.ok) throw Error('研究服务未启动：请运行 npm run workspace');
+  if (!response.ok) throw Error('暂时无法连接，请稍后重试。');
   info = await json(response);
   if (!info || (!info.token && !info.mode)) throw Error('研究服务不可用');
   if (info.token) sessionToken = info.token;
@@ -64,7 +66,7 @@ export async function api(path, body) {
   });
   const data = await json(response);
   if (response.status === 401 && data.code === 'auth_required') {
-    const error = new AuthRequiredError(false);
+    const error = new AuthRequiredError(false, info || {});
     window.dispatchEvent(new CustomEvent('aerion-auth-required', { detail: error }));
     throw error;
   }
@@ -81,7 +83,7 @@ async function identify(path, body) {
   });
   const data = await json(response);
   if (!response.ok) {
-    const error = Error(data.error || '无法打开本机档案');
+    const error = Error(data.error || '无法打开飞行档案');
     error.status = response.status;
     error.details = data;
     throw error;

@@ -125,28 +125,47 @@ export function flightCard(flight, airports = new Map(), {wordmark, colors, note
   const toName = to?.[1] || 'airport unknown';
   const km = from && to ? distance(from, to) : null;
   const aircraft = flight.aircraftActual || 'Unknown aircraft';
-  const airline = flight.marketingCarrier || flight.operatingCarrier || 'Unknown airline';
+  const airline = flight.operatingCarrier || flight.marketingCarrier || 'Unknown airline';
   const month = monthLabel(flight.date);
   const diverted = flight.status === 'diverted' ? ' · DIVERTED' : '';
-  const noteText = note ? `<text x="72" y="474" font-family="Georgia, 'Songti SC', 'Noto Serif CJK SC', serif" font-size="20" fill="${c.muted}">${esc(truncate(note, 92))}</text>` : '';
+  const noteText = note ? `<text x="72" y="474" font-family="Georgia, 'Songti SC', 'Noto Serif CJK SC', serif" font-size="20" fill="${c.muted}">${esc(truncate(note, 37))}</text>` : '';
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" width="1200" height="630" role="img" aria-label="Aerion flight card ${esc(flight.from)} to ${esc(flight.to)}">
   <title>Aerion flight card ${esc(flight.from)} → ${esc(flight.to)}</title>
   <desc>${esc(airline)} ${esc(aircraft)} in ${esc(month)}. Distance is a great-circle estimate.</desc>
   <rect width="1200" height="630" fill="${c.bg}"/>
-  ${grid(c)}
+  <rect x="28" y="26" width="1144" height="578" rx="32" fill="${c.surface}"/>
+  <path d="M900 26H1140Q1172 26 1172 58V572Q1172 604 1140 604H900Z" fill="${c.ink}"/>
+  <path d="M900 26V604" stroke="${c.line}" stroke-width="3" stroke-dasharray="7 9"/>
+  <g fill="${c.bg}"><circle cx="900" cy="26" r="18"/><circle cx="900" cy="604" r="18"/></g>
   ${mark.body}
-  <text x="1128" y="88" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" letter-spacing="3" fill="${c.muted}">FLIGHT CARD${diverted}</text>
-  <line x1="72" y1="132" x2="1128" y2="132" stroke="${c.line}" stroke-width="2"/>
-  <text x="72" y="284" font-family="Georgia, 'Songti SC', 'Noto Serif CJK SC', serif" font-size="92" letter-spacing="-2" fill="${c.ink}">${esc(flight.from)} <tspan fill="${c.accent}">→</tspan> ${esc(flight.to)}</text>
-  <text x="76" y="326" font-family="Georgia, 'Songti SC', 'Noto Serif CJK SC', serif" font-size="22" fill="${c.muted}">${esc(truncate(fromName, 34))} · ${esc(truncate(toName, 34))}</text>
-  <text x="72" y="396" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" letter-spacing="2" fill="${c.accent}">${esc(month)}</text>
-  <text x="72" y="428" font-family="Georgia, 'Songti SC', 'Noto Serif CJK SC', serif" font-size="28" fill="${c.ink}">${esc(airline)} · ${esc(aircraft)}</text>
-  <text x="1128" y="396" text-anchor="end" font-family="Georgia, 'Songti SC', 'Noto Serif CJK SC', serif" font-size="44" fill="${c.ink}">${km == null ? '—' : num(Math.round(km))}</text>
-  <text x="1128" y="428" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="2" fill="${c.muted}">EST. KM</text>
+  <g font-family="ui-monospace, Menlo, monospace">
+  <text x="850" y="88" text-anchor="end" font-size="15" letter-spacing="3" fill="${c.muted}">FLIGHT CARD${diverted}</text>
+  <path d="M72 130H850" stroke="${c.line}" stroke-width="2"/>
+  <g font-size="106" font-weight="700" fill="${c.ink}">
+    <text x="72" y="276">${esc(flight.from)}</text>
+    <text x="850" y="276" text-anchor="end">${esc(flight.to)}</text>
+  </g>
+  <g fill="${c.accent}">
+    <path d="M312 237H612" stroke="${c.accent}" stroke-dasharray="5 7" stroke-width="2"/>
+    <path transform="translate(462 237)" d="M-38-5H-12L-30-46H-20L10-5H38Q58 0 38 5H10L-20 46H-30L-12 5H-38L-47 17H-53L-49 0L-53-17H-47Z"/>
+  </g>
+  <g font-size="17" fill="${c.muted}">
+    <text x="72" y="320">${esc(truncate(fromName, 21))}</text>
+    <text x="850" y="320" text-anchor="end">${esc(truncate(toName, 21))}</text>
+  </g>
+  <text x="72" y="392" font-size="15" letter-spacing="2" fill="${c.accent}">CARRIER   /   AIRCRAFT</text>
+  <text x="72" y="432" font-size="28" fill="${c.ink}">${esc(airline)} · ${esc(aircraft)}</text>
+  <g fill="${c.surface}" text-anchor="middle">
+    <text x="1036" y="94" font-size="16" letter-spacing="2">BOARDING PASS</text>
+    <text x="1036" y="212" font-size="30">${esc(month)}</text>
+    <text x="1036" y="318" font-size="46">${km == null ? '—' : num(Math.round(km))}</text>
+    <text x="1036" y="354" font-size="14" letter-spacing="3">EST. KM</text>
+    <path d="M942 486H1130" stroke="${c.surface}" stroke-width="68" stroke-dasharray="2 5 4 3 1 2 7 4 3 4"/>
+    <text x="1036" y="566" font-size="12" letter-spacing="2">SOUVENIR ONLY</text>
+  </g></g>
   ${noteText}
-  <line x1="72" y1="548" x2="1128" y2="548" stroke="${c.ink}" stroke-width="2"/>
-  <text x="72" y="578" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="1.5" fill="${c.muted}">AERION · ${esc(month)} · GREAT-CIRCLE ESTIMATE · NOT A LIVE TRACK</text>
-  <text x="1128" y="578" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="1.5" fill="${c.muted}">PERSONAL FLIGHT RECORD</text>
+  <line x1="72" y1="548" x2="850" y2="548" stroke="${c.ink}" stroke-width="2"/>
+  <text x="72" y="570" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="1.5" fill="${c.muted}">AERION · ${esc(month)} · GREAT-CIRCLE ESTIMATE · NOT A LIVE TRACK</text>
 </svg>
 `;
 }

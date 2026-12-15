@@ -25,14 +25,17 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:4198/');
- await page.getByRole('heading',{name:'从第一段真实航程开始。'}).waitFor();
+ await page.getByRole('heading',{name:'点亮第一家航司'}).waitFor();
+ await page.goto('http://127.0.0.1:4198/#/coverage');
  await page.locator('#workspace-context[data-state=ready]').waitFor();
- assert.equal(await page.locator('#context-mode').innerText(),'本地服务');
- assert.match(await page.locator('#context-observation').innerText(),/观测 2026-09 · 当前包最新/);
- assert.match(await page.locator('#context-updated').innerText(),/源检索滞后 \d+ 个月 · 状态更新 \d{2}:\d{2}/);
+ assert.equal(await page.locator('#context-mode').innerText(),'个人工作区');
+ assert.match(await page.locator('#context-observation').innerText(),/观测 2026-09 · 最新记录/);
+ assert.match(await page.locator('#context-updated').innerText(),/数据延迟 \d+ 个月 · 状态更新 \d{2}:\d{2}/);
  await page.locator('#context-refresh').click();
  await page.locator('#workspace-context[data-state=ready]').waitFor();
  assert.match(await page.locator('#context-updated').innerText(),/状态更新/);
+ await page.goto('http://127.0.0.1:4198/#/journey');
+ await page.locator('#metrics').waitFor();
  const themeToggle=page.locator('#theme-toggle');
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light','the product opens on the paper theme');
  await page.click('#account-menu > summary');
@@ -40,10 +43,11 @@ try{
  const themeAfter=await page.evaluate(()=>document.documentElement.dataset.theme);
  assert.equal(themeAfter,'dark','one click asks for the night flight');
  await page.reload();
- await page.getByRole('heading',{name:'从第一段真实航程开始。'}).waitFor();
+ await page.getByRole('heading',{name:'点亮第一家航司'}).waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),themeAfter);
  assert.equal(await page.evaluate(()=>localStorage.getItem('aerion.theme')!==null),true);
  await page.goto('http://127.0.0.1:4198/#/collections');
+ await page.locator('[data-room=catalogue-block]').click();
  await page.locator('#catalogue-summary').getByText(/数据截止/).waitFor();
  assert.match(await page.locator('#catalogue-summary').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
  await page.locator('#catalogue-search').fill('A359');
@@ -192,7 +196,7 @@ try{
  await page.locator('#temporal-table tbody tr').first().waitFor();
  await page.waitForFunction(()=>document.getElementById('temporal-status').textContent.includes('引用 2026-09'));
  assert.match(await page.locator('#temporal-status').innerText(),/引用 2026-09/);
- assert.match(await page.locator('#temporal-table tbody tr').first().innerText(),/当前包最新/);
+ assert.match(await page.locator('#temporal-table tbody tr').first().innerText(),/最新记录/);
  assert.equal(await page.locator('#temporal-summary .metric').count(),4);
  await page.locator('#temporal-asof').selectOption('2025-10');
  await page.waitForFunction(()=>document.getElementById('temporal-caption').textContent.includes('2025-10'));
@@ -203,7 +207,7 @@ try{
  assert.match(await page.locator('#temporal-table tbody tr').nth(4).innerText(),/历史/);
  await page.locator('#temporal-asof').selectOption('');
  await page.locator('#temporal-table tbody tr').first().waitFor();
- assert.match(await page.locator('#temporal-table tbody tr').first().innerText(),/当前包最新/);
+ assert.match(await page.locator('#temporal-table tbody tr').first().innerText(),/最新记录/);
  await page.locator('#domain-kind').selectOption('airline');
  await page.locator('#domain-code').fill('UA');
  await Promise.all([
@@ -304,13 +308,13 @@ try{
  assert.equal(await page.locator('#profile-preview .metric').count(),5);
  assert.match(await page.locator('#profile-preview').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
  await page.locator('#publish-profile').click();
- await page.waitForFunction(()=>document.querySelector('#publish-state')?.textContent.includes('已发布到本地服务'));
+ await page.waitForFunction(()=>document.querySelector('#publish-state')?.textContent.includes('公开档案已发布'));
  const published=await (await fetch('http://127.0.0.1:4198/profile.json')).json();
  assert.equal(published.kind,'aerion-public');
  assert.match(published.signature,/^[0-9a-f]{64}$/);
  assert.equal(published.revokedAt,null);
  await page.locator('#revoke-profile').click();
- await page.waitForFunction(()=>document.querySelector('#publish-state')?.textContent.includes('已撤销本地服务发布'));
+ await page.waitForFunction(()=>document.querySelector('#publish-state')?.textContent.includes('公开档案已撤销'));
  const revoked=await (await fetch('http://127.0.0.1:4198/profile.json')).json();
  assert.match(revoked.revokedAt,/^\d{4}-\d{2}-\d{2}T/);
  await page.goto('http://127.0.0.1:4198/#/research');

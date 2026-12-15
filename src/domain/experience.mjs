@@ -72,7 +72,10 @@ export function experienceIndex(flights) {
         const row = entry(kind, code);
         if (!confirmed) row.pending++;
         else if (kind === 'airline' && operator !== code) row.booked++;
-        else row.experienced++;
+        else {
+          row.experienced++;
+          if (kind === 'airline' && flight.date && (!row.first || flight.date < row.first)) row.first = flight.date;
+        }
       }
     }
   }
@@ -108,6 +111,16 @@ export function experienceFor(index, kind, code, states) {
   };
 }
 
+// The passenger catalogue has no completion target. Only actual flights
+// determine the traveller's experience, even outside the analytics registry.
+export function airlineExperience(index, code) {
+  const { experienced = 0, pending = 0, first } = index.airline.get(code) || {};
+  const badge = experienced ? 'flown' : pending ? 'pending' : 'missing';
+  const text = experienced ? experienced + ' 次飞行经历' + (first ? ' · 首次乘坐 ' + first : '') :
+    pending ? pending + ' 段待确认' : '尚未乘坐';
+  return { badge, text, experienced, first };
+}
+
 /**
  * The mark wall's view of a row set: every row with its experience, the tally
  * the filter chips show, and the order the traveller asked for. The tally is
@@ -115,8 +128,8 @@ export function experienceFor(index, kind, code, states) {
  * current search would give it. `rank` keeps the order the caller ranked the
  * rows in — a search result stays in relevance order.
  */
-export function selectWall(rows, index, states, { state = 'all', sort = 'code' } = {}) {
-  const tiles = rows.map(row => ({ row, experience: experienceFor(index, 'airline', row.code, states) }));
+export function selectWall(rows, index, { state = 'all', sort = 'code' } = {}) {
+  const tiles = rows.map(row => ({ row, experience: airlineExperience(index, row.code) }));
   const tally = { all: tiles.length, flown: 0, pending: 0, missing: 0 };
   for (const tile of tiles) if (tile.experience.badge !== 'all' && Object.hasOwn(tally, tile.experience.badge)) tally[tile.experience.badge]++;
   const filtered = state === 'all' ? tiles : tiles.filter(tile => tile.experience.badge === state);

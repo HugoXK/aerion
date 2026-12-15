@@ -3420,7 +3420,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     principal=registry.authenticate(self.session_token())
                 except TenancyError:
                     return self.send(401,{"error":"Authentication required","code":"auth_required",
-                                          "claim":not hosted and not registry.has_owner(),
+                                          "hosted":hosted,"claim":not hosted and not registry.has_owner(),
                                           "github":github.status()})
                 return self.send(200,self.session_payload(principal))
             if path=="/api/session/claim":

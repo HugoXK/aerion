@@ -183,3 +183,27 @@ export function buildAtlas(flights, airports, options = {}) {
     notice: '大圆估算，非实飞轨迹；机型、时刻与执飞信息以原始档案为准。',
   };
 }
+
+// Reserve space around airport dots first, then give frequent stops priority.
+// All dimensions use projected coordinates so zoom preserves the label size.
+export function airportLabels({camera, clusters}, compact = false) {
+  const scale = camera.w / (compact ? 550 : 1000);
+  const width = 28 * scale, height = 14 * scale;
+  const {x, y, w, h} = camera;
+  const visible = clusters.filter(p => p.x >= x && p.x <= x+w && p.y >= y && p.y <= y+h);
+  const occupied = visible.map(p => ({x:p.x,y:p.y,w:2*p.radius,h:2*p.radius}));
+  const labels = [];
+  for (const p of visible.sort((a,b) => b.airportCount-a.airportCount)) {
+    if (p.count !== 1) continue;
+    const dx = width/2 + p.radius + 3*scale, dy = height/2 + p.radius + 3*scale;
+    for (const [cx,cy] of [[p.x+dx,p.y],[p.x-dx,p.y],[p.x,p.y-dy],[p.x,p.y+dy]]) {
+      if (cx-width/2<x || cx+width/2>x+w || cy-height/2<y || cy+height/2>y+h) continue;
+      if (occupied.some(box => Math.abs(cx-box.x)*2 < width+box.w && Math.abs(cy-box.y)*2 < height+box.h)) continue;
+      occupied.push({x:cx,y:cy,w:width,h:height});
+      labels.push({code:p.codes[0],x:cx,y:cy,size:11*scale});
+      break;
+    }
+    if (labels.length >= (compact ? 8 : 18)) break;
+  }
+  return labels;
+}

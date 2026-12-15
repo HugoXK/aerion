@@ -43,8 +43,8 @@ test('coverage reports breadth against the versioned taxonomy denominators', () 
     families: { seen: 1, total: 16 },
   });
   const view = snapshotView(dto);
-  assert.deepEqual(view.coverage.map(item => item.key), ['airlines', 'aircraft', 'families']);
-  assert.equal(view.coverage[0].percent, 1 / 26);
+  assert.deepEqual(view.coverage.map(item => item.key), ['aircraft', 'families']);
+  assert.equal(view.coverage[0].percent, 1 / 30);
   assert.ok(view.notes.every(note => !note.includes('PVG') && !note.includes('B789')));
   const scheduled = flight({ ...base, number: 'MU2', date: '2030-01-01', status: 'scheduled' }, airports);
   const planned = build([scheduled]);

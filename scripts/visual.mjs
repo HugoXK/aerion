@@ -156,7 +156,7 @@ async function snapshot(page, name) {
     overview: '#metrics .metric',
     atlas: '#atlas',
     ledger: '#ledger',
-    collections: '#collection-summary',
+    collections: '#aircraft-hall',
     coverage: '#coverage',
     profile: '#profile',
     annual: '#annual-metrics .metric',

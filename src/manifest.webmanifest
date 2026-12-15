@@ -1,7 +1,7 @@
 {
   "name": "Aerion · 飞行图鉴",
   "short_name": "Aerion",
-  "description": "个人飞行档案、航空地图与研究图鉴。离线可读，数据不离开你的节点。",
+  "description": "记录飞行，收藏机型与航司，在地图上回顾每一段旅程。",
   "lang": "zh-CN",
   "id": "/",
   "start_url": "/#/journey",

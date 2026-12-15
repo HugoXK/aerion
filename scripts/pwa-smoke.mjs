@@ -127,7 +127,7 @@ try {
   // the traveller has already withdrawn.
   await page.goto(base + '/#/profile');
   await page.click('#publish-profile');
-  await page.locator('#publish-state').getByText(/已发布到本地服务/).waitFor();
+  await page.locator('#publish-state').getByText(/公开档案已发布/).waitFor();
   const profileState = await page.evaluate(async () => {
     const first = await fetch('/profile.json', {cache: 'no-cache'});
     const second = await fetch('/profile.json', {cache: 'no-cache'});

@@ -107,7 +107,7 @@ export function applyPendingGoal() {
   if (!form) return;
   say(
     '已把「' + (WISH_KIND_LABELS[goal.kind] || '目标') + ' ' + goal.code + '」写入研究任务，核对后创建。' +
-      (window.aerionService ? '' : '研究服务未启动时无法执行；心愿单与本地任务不依赖服务。'),
+      (window.aerionService ? '' : '研究暂不可用，你仍可保存心愿。'),
   );
   form.scrollIntoView({ block: 'start' });
   form.elements.title?.focus();

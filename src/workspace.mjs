@@ -1,14 +1,14 @@
 import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switchWorkspace} from './workspace-api.mjs';
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
-import {collection,airlineCollection} from './discovery.mjs';
+import {collection} from './discovery.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry,airportRegistry} from './domain/registry.mjs';
 import {assetFor,assetManifestState,loadAssetManifest} from './domain/assets.mjs';
 import {datasetCopy} from './domain/copy.mjs';
-import {experienceFor,experienceIndex,isLit,shownState} from './domain/experience.mjs';
+import {airlineExperience,experienceFor,experienceIndex,isLit,shownState} from './domain/experience.mjs';
 import {versionLabel} from './domain/freshness.mjs';
 import {reportBlock} from './report.mjs';
 import {STATE_LABELS,airportStates,exhibitPlate,mountHangar,renderHangar,resolveEntity,restoreRegistrySource} from './hangar.mjs';
-import {isConfirmed,matchesEntity,experiencedEntity,equipmentChanged} from './core.mjs';
+import {experiencedCarrier,isConfirmed,matchesEntity,experiencedEntity,equipmentChanged} from './core.mjs';
 import {formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 import {FLIGHT_STATUS_LABELS,PAGE_LABELS,resolveRoute} from './shell/worlds.mjs';
 import {applyWorld,mountAccountMenu} from './shell/nav.mjs';
@@ -49,6 +49,15 @@ const roleNames={owner:'所有者',editor:'编辑',viewer:'只读'};
 const labels={...PAGE_LABELS};
 let jobs=[],active='',routeEpoch=0,lastJob='';
 const UNKNOWN_ROUTE_NOTICE='没有这个页面，已回到飞行桌面。';
+function focusFlightForm(){
+ const form=$('flight-form');
+ if(!form?.isConnected)return;
+ form.elements.date.focus({preventScroll:true});
+ $('add').scrollIntoView({block:'start'});
+}
+document.querySelector('.record-button')?.addEventListener('click',()=>{
+ if(location.hash==='#/add')focusFlightForm();
+});
 function route(){
  const {page,kind,code,known}=resolveRoute(location.hash);
  // The whole synchronous switch happens inside one view transition, so the
@@ -71,7 +80,8 @@ function route(){
   if(page==='circle')loadCirclePanel();
   if(page==='billing')loadBillingPanel();
   if(page==='settings'){loadWorkspacePanel();loadSyncPanel()}
-  window.scrollTo(0,0);
+  if(page==='ledger' && ['#/add','#add'].includes(location.hash))focusFlightForm();
+  else window.scrollTo(0,0);
  });
 }
 async function loadContext(){
@@ -82,18 +92,20 @@ async function loadContext(){
  mode.textContent='正在读取工作区…';observation.textContent='';updated.textContent='';
  if(!window.aerionService){
   root.dataset.state='static';
-  mode.textContent='静态档案';
-  observation.textContent='无服务端观测数据';
-  updated.textContent='研究、覆盖与时间判定需要本地工作区服务';
+  mode.textContent='私人档案';
+  $('privacy-mode').textContent='尚未同步 · 仅保存在此浏览器';
+  observation.textContent='暂未连接云端';
+  updated.textContent='';
   if(refresh)refresh.disabled=false;
   return;
  }
  const session=await serviceInfo().catch(()=>null);
- const cloud=session?.deployment==='cloud';
- mode.textContent=session?.mode==='workspace'?session.workspace.name+' · '+(roleNames[session.role]||session.role):(cloud?'云端服务':'本地服务');
+
+ mode.textContent=session?.mode==='workspace'?session.workspace.name+' · '+(roleNames[session.role]||session.role):'个人工作区';
+ root.dataset.shared=String(session?.mode==='workspace');
  const edition=$('edition-mode'),privacy=$('privacy-mode');
- if(edition)edition.textContent=cloud?'CLOUD':'LOCAL';
- if(privacy)privacy.textContent=cloud?'云端 · 私有档案':'本地 · 私有档案';
+ if(edition)edition.textContent='AERION';
+ if(privacy)privacy.textContent='私人档案';
  try{
   const data=await api('temporal');
   const months=Array.isArray(data.months)?data.months:[];
@@ -102,7 +114,7 @@ async function loadContext(){
   root.dataset.state='ready';
   observation.textContent='观测 '+data.latestMonth+' · '+(temporalLabels[row.verdict]||row.verdict);
   const lag=data.sourceLag?data.sourceLag.months:null;
-  updated.textContent='源检索滞后 '+(lag==null?'未知':lag+' 个月')+' · 状态更新 '+formatClock(new Date());
+  updated.textContent='数据延迟 '+(lag==null?'未知':lag+' 个月')+' · 状态更新 '+formatClock(new Date());
  }catch(error){
   root.dataset.state='unknown';
   observation.textContent='观测状态未知';
@@ -171,7 +183,7 @@ async function loadCoverage(){
    tr.append(name,node('td',dataset.version||'—'),node('td',declared),node('td',dataset.rowCount==null?'—':numberText(dataset.rowCount)),node('td',dataset.updatedAt?formatDateTime(dataset.updatedAt):'—'),node('td',dataset.licence||'—'));
    return tr;
   });
-  if(!manifestRows.length){const tr=node('tr'),td=node('td','当前没有本地数据集清单。','muted');td.colSpan=6;tr.append(td);manifestRows.push(tr)}
+  if(!manifestRows.length){const tr=node('tr'),td=node('td','暂时无法读取数据来源。','muted');td.colSpan=6;tr.append(td);manifestRows.push(tr)}
   ledger.replaceChildren(...manifestRows);
   status.textContent='生成于 '+formatDateTime(data.generatedAt)+' · '+numberText(datasets.size)+' 个数据集支撑当前矩阵 · 可用 '+numberText(totals.covered||0)+' / '+numberText(totals.cells||0)+' 格';
  }catch(error){
@@ -290,7 +302,7 @@ async function loadDomain(){
   table.hidden=!data.groups.rows.length;
  }catch(error){status.textContent='查询失败：'+error.message}
 }
-const temporalLabels={current:'当前包最新',recent:'近期',historical:'历史',unknown:'未知'};
+const temporalLabels={current:'最新记录',recent:'近期',historical:'历史',unknown:'未知'};
 const temporalLagLabels={on_time:'按时',delayed:'滞后',inconsistent:'日期不一致',unknown:'未知'};
 function fillTemporalPicker(select,months,placeholder){
  const previous=select.value;
@@ -318,7 +330,7 @@ async function loadTemporal(){
   if(data.selected)$('temporal-month').value=data.selected.month;
   $('temporal-asof').value=data.reference.source==='explicit'?data.reference.month:'';
   const summary=$('temporal-summary');summary.replaceChildren();
-  for(const [label,value] of [['最新观测月',data.latestMonth],['引用月份',data.reference.month+(data.reference.source==='pack_latest'?' · 包内最新':' · 指定')],['覆盖月份',data.totalMonths+' 个月'],['源检索滞后',(data.sourceLag.months==null?'未知':data.sourceLag.months+' 个月')+' · '+(temporalLagLabels[data.sourceLag.status]||data.sourceLag.status)]]){
+  for(const [label,value] of [['最新观测月',data.latestMonth],['引用月份',data.reference.month+(data.reference.source==='pack_latest'?' · 包内最新':' · 指定')],['覆盖月份',data.totalMonths+' 个月'],['数据延迟',(data.sourceLag.months==null?'未知':data.sourceLag.months+' 个月')+' · '+(temporalLagLabels[data.sourceLag.status]||data.sourceLag.status)]]){
    const metric=node('div',undefined,'metric');metric.append(node('span',label),node('strong',value));summary.append(metric);
   }
   $('temporal-caption').textContent='观测月相对 '+data.reference.month+' 的时间判定；current 是包内最新，不是实时。';
@@ -332,7 +344,7 @@ async function loadTemporal(){
   }
   body.replaceChildren(...rows);
   const selectedText=data.selected?' · 已选 '+data.selected.month+'（'+(temporalLabels[data.selected.verdict]||data.selected.verdict)+'）':'';
-  status.textContent='引用 '+data.reference.month+'（'+(data.reference.source==='pack_latest'?'数据集最新':'指定')+'）'+selectedText+' · 源检索滞后 '+(data.sourceLag.months==null?'未知':data.sourceLag.months+' 个月')+'。';
+  status.textContent='引用 '+data.reference.month+'（'+(data.reference.source==='pack_latest'?'数据集最新':'指定')+'）'+selectedText+' · 数据延迟 '+(data.sourceLag.months==null?'未知':data.sourceLag.months+' 个月')+'。';
  }catch(error){
   $('temporal-summary').replaceChildren();body.replaceChildren();
   status.textContent='时间判定不可用：'+error.message;
@@ -349,7 +361,7 @@ async function loadObservations(){
    const meta=await api('observations/months');
    if(epoch!==observationEpoch)return;
    observationMonths=meta.months||[];
-   if(!observationMonths.length)throw Error('观测数据集尚未构建');
+   if(!observationMonths.length)throw Error('暂无历史航班数据');
    picker.replaceChildren(...observationMonths.slice().reverse().map(entry=>{const option=node('option',entry.month+' · '+numberText(entry.rows)+' 条');option.value=entry.month;return option}));
    picker.value=observationMonths.at(-1).month;
   }
@@ -414,17 +426,97 @@ async function loadObservations(){
   summary.replaceChildren();body.replaceChildren(observationRow('观测数据不可用。'));$('observation-metrics-body').replaceChildren(observationMetricsRow('观测数据不可用。'));$('observation-metrics-note').textContent='';$('observation-coverage').textContent='';note.textContent='';source.textContent='';status.textContent='观测数据不可用：'+error.message;
  }finally{if(epoch===observationEpoch)body.setAttribute('aria-busy','false')}
 }
+function monthlyChart(flights, year) {
+ const counts = Array(12).fill(0);
+ for (const flight of flights) {
+  if (flight.date.startsWith(year + '-')) counts[Number(flight.date.slice(5,7))-1]++;
+ }
+ const max = Math.max(1, ...counts);
+ $('pattern-year').textContent = year + ' 年 · ' + counts.reduce((sum,n)=>sum+n,0) + ' 次已飞';
+ const bars = counts.map((n,i)=>{
+  const column=node('div',undefined,'month-column');
+  const bar=node('meter');
+  bar.min=0;bar.max=max;bar.value=n;
+  bar.setAttribute('aria-label',(i+1)+' 月飞行次数');
+  column.append(node('span',n||''),bar,node('small',(i+1)+'月'));
+  return column;
+ });
+ $('pattern-chart').replaceChildren(...bars);
+}
+
+let previewLoading;
+function showCollection(flights) {
+ const shelf=$('saved-collection');
+ const picks=[];
+ const seen=new Set();
+ for (const flight of flights) {
+  for (const [kind,code] of [['aircraft',flight.aircraftActual],['airline',experiencedCarrier(flight).code]]) {
+   if(!code||seen.has(kind+code)||picks.length>=4)continue;
+   seen.add(kind+code);
+   const item=link(undefined,'#/detail/'+kind+'/'+encodeURIComponent(code));
+   const asset=assetFor(kind,code);
+   if(asset.state==='ready'){
+    const image=node('img');
+    image.src=asset.src;image.alt='';
+    item.dataset.tone=asset.tone;
+    item.append(image);
+   }else item.append(node('b',code));
+   item.append(node('span',(kind==='aircraft'?'机型':'航司')+'　'+code));
+   picks.push(item);
+  }
+  if(picks.length===4)break;
+ }
+ shelf.replaceChildren(...picks);
+ if(!picks.length)shelf.append(link('浏览机型与航司图鉴 →','#/hangar'));
+ if(picks.length&&assetManifestState().state==='idle'&&!previewLoading){
+  previewLoading=loadAssetManifest().then(()=>{
+   if(document.documentElement.dataset.edition==='museum')overview();
+  });
+ }
+}
+
+function editionOverview(flights){
+ const edition=document.documentElement.dataset.edition;
+ const latest=flights[0];
+ const year=latest?.date.slice(0,4)||String(new Date().getFullYear());
+ const text={
+  journal:['FLIGHT JOURNAL',latest ? latest.from+'　'+latest.to : '我的飞行手账',latest ? [latest.date,latest.flightNumber,latest.aircraftActual].filter(Boolean).join('　·　') : '记录一段旅程，收藏你的第一张登机牌。'],
+  flight:['FLIGHT OVERVIEW','飞行概览',latest?'最近飞行　'+latest.date+'　'+latest.from+' → '+latest.to:'添加航段后可查看飞行分布。'],
+  museum:['PRIVATE COLLECTION','我的航空收藏',latest?'最近飞行　'+latest.from+' → '+latest.to+'　·　'+latest.date:'记录实际乘坐的航班，点亮航司，解锁机型。']
+ }[edition];
+ $('edition-kicker').textContent=edition==='journal'&&latest?'最近一次飞行':text[0];
+ const title=$('edition-title');
+ title.textContent=text[1];
+ if(edition==='journal'&&latest){
+  const plane=node('span','✈︎','journal-plane');
+  title.replaceChildren(latest.from,plane,latest.to);
+ }
+ $('journey-caption').textContent=text[2];
+ $('flight-pattern').hidden=edition!=='flight';
+ $('exhibit-preview').hidden=edition!=='museum';
+ if(edition==='flight')monthlyChart(flights,year);
+ if(edition==='museum')showCollection(flights);
+}
+window.addEventListener('aerion-edition',()=>{if(window.aerionState)overview()});
+
 function overview(){
  const s=state(),box=$('next-action');box.replaceChildren();
- box.append(node('p','YOUR NEXT CHAPTER','eyebrow'),node('h2',s.flights.length?'让下一次飞行有所不同。':'从第一段真实航程开始。'),
- node('p',s.flights.length?'把想体验的机型与出发机场变成一项可持续的研究。':'录入或导入你的飞行记录，建立自己的航空图鉴。'));
- const a=link(s.flights.length?'创建航空探索 →':'建立飞行档案 →',s.flights.length?'#/research':'#/ledger');a.className='button';box.append(a);
- const checklist=$('onboarding');checklist.replaceChildren();
- for(const [done,title,desc,url] of [[s.flights.length>0,'建立档案','导入 CSV 或逐次记录','#/ledger'],[jobs.length>0,'开始探索','定义出发地与体验目标','#/research'],[false,'展示航空身份','审核公开数据并导出','#/profile']]){
- const item=node('article',undefined,'journey-step');item.append(node('span',done?'✓':'○','step-mark'),node('h3',title),node('p',desc),link('前往 →',url));checklist.append(item)}
- const rec=$('recent-flights');rec.replaceChildren(...s.flights.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5).map(f=>{
- const row=node('div',undefined,'record');const meta=node('small');meta.append(f.date+' · ',flightBadge(f.status),' · '+(f.aircraftActual||'机型待补充'));row.append(link(f.from+' → '+f.to,'#/detail/airport/'+f.to),meta);return row
- }));if(!s.flights.length)rec.append(node('p','你的真实档案还没有飞行记录。','muted'));
+ const pending=s.flights.filter(f=>f.status==='unknown').length;
+ const next=pending?['还有 '+pending+' 段待确认','核对飞行状态，确认已飞后即可解锁对应收藏。','核对档案','#/ledger']:
+ s.flights.length?['你的机库','看看哪些航司已亮起，还有哪些机型等你揭幕。','查看收藏','#/hangar']:
+ ['点亮第一家航司','填写航司和实际机型，保存已飞记录后就能看到首批收藏。','记录飞行','#/add'];
+ box.append(node('h2',next[0]),node('p',next[1]));
+ const a=link(next[2]+' →',next[3]);a.className='button';box.append(a);
+ const flown=s.flights.filter(isConfirmed).sort((a,b)=>b.date.localeCompare(a.date));
+ editionOverview(flown);
+ const rec=$('recent-flights');rec.replaceChildren(...s.flights.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3).map(f=>{
+ const row=link(undefined,'#/ledger');row.className='mini-pass';
+ row.append(node('small',f.date+'   /   '+(f.flightNumber||f.operatingCarrier||f.marketingCarrier||'—')),flightBadge(f.status),node('strong',f.from+'   ✈︎   '+f.to),node('b',f.aircraftActual||'—'));
+ return row
+ }));if(!s.flights.length){
+ const empty=link(undefined,'#/add');empty.className='ticket-empty';
+ empty.append(node('strong','收藏第一张登机牌'),node('span','记录飞行后自动生成　↗'));rec.append(empty);
+ }
 }
 async function loadDetailObserved(kind,code,root,epoch){
  root.append(node('h3','观测档案 · BTS T-100'),node('p','正在读取已报告的观测数据…','muted'));
@@ -613,17 +705,17 @@ async function detail(kind,code){
  // artwork pack is read here too. A missing pack only changes the picture.
  if(assetManifestState().state==='idle'){await loadAssetManifest();if(epoch!==detailEpoch)return}
  const library=entity.tier==='catalogue';
- root.append(node('p',KIND_LABELS[kind]||kind,'eyebrow'),node('h2',entity.code+' · '+entity.name));
+ root.append(node('p',KIND_LABELS[kind]||kind,'eyebrow'),node('h2',entity.name===entity.code?entity.code:entity.code+' · '+entity.name));
 
  const flights=state().flights;
  const stateRow=kind==='aircraft'?collection(flights).states.find(row=>row.code===entity.code)
-  :kind==='airline'?airlineCollection(flights).states.find(row=>row.code===entity.code)
+  :kind==='airline'?null
   :airportStates(flights,window.aerionAirports).find(row=>row.code===entity.code);
  // One predicate decides the picture, the same one the Hangar uses: a
  // confirmed leg lights the plate. A library entry the registry does not know
  // is lit by its own experience, and an entity the registry does not count is
  // lit by the leg that carried it.
- const experience=stateRow?null:experienceFor(experienceIndex(flights),kind,entity.code,null);
+ const experience=kind==='airline'?airlineExperience(experienceIndex(flights),entity.code):stateRow?null:experienceFor(experienceIndex(flights),kind,entity.code,null);
  const shown=stateRow?shownState(stateRow):null;
  const lit=stateRow?isLit(shown):isLit(experience.badge);
  // Artwork is its own concept: a missing mark never hides an entity and never
@@ -635,7 +727,7 @@ async function detail(kind,code){
 
  // One sentence per state, with no word said twice: a flown type is a count,
  // an uncounted one carries the reason it stays out of the figure.
- const stateText=stateRow
+ const stateText=kind==='airline'?experience.text:stateRow
   ?'收藏状态：'+(stateRow.state==='excluded'
    ?(shown==='flown'?'已飞 '+stateRow.legs+' 次 · 不计入完成度':'不计入完成度')+(stateRow.reason?'：'+datasetCopy(stateRow.reason):'')
    :shown==='flown'?'已飞 '+stateRow.legs+' 次'
@@ -646,7 +738,7 @@ async function detail(kind,code){
  // A date, never a version label: the cutoff comes from the source manifests
  // through the registry that is actually active.
  const cutoff=entity.registry?.freshness?.date||(kind==='airport'?airportRegistry(window.aerionAirports).freshness.date:'');
- root.append(node('p',stateText+(library?' · 素材目录条目':' · 数据截止 '+(cutoff||'未标注')),'muted'));
+ root.append(node('p',stateText+(cutoff?' · 数据截止 '+cutoff:''),'muted'));
 
  if(kind==='airport'){
   root.append(node('p',(entity.country||'—')+' · '+entity.lat.toFixed(3)+', '+entity.lon.toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据 ↗','https://ourairports.com/data/'));
@@ -665,8 +757,7 @@ async function detail(kind,code){
  }
  if(kind==='airline'){
   root.append(node('p',[entity.country,entity.icao?'ICAO '+entity.icao:''].filter(Boolean).join(' · '),'muted'));
-  if(library)root.append(node('p','素材目录条目：产品能够命名并展示这家航司的标志，但它不在当前机库范围内；目录不证明它当前在营，也不进入任何完成度。','muted'));
-  else{
+  if(!library){
    const intel=node('section',undefined,'observed-block');
    root.append(intel);
    loadAirlineIntelligence(entity.code,intel,epoch);
@@ -677,7 +768,7 @@ async function detail(kind,code){
   root.append(node('h3','观测证据'),node('p','数据集 '+e.datasetId+' '+e.datasetVersion+' · 执行班次 '+numberText(e.departures)+' · 座位 '+numberText(e.seats)+' · 平均每班 '+e.averageSeats+' 座 · '+e.months+' 个月（'+e.firstMonth+' 至 '+e.lastMonth+'）。观测是过去月份的执行记录，不是当前班表。','muted'));
  }
  const history=flights.filter(f=>matchesEntity(f,kind,entity.code)).sort((a,b)=>b.date.localeCompare(a.date));
- root.append(node('h3','我的经历 · '+history.length));
+ root.append(node('h3',(kind==='airline'?'相关航段':'我的经历')+' · '+history.length));
  for(const f of history){
   const line=node('p');line.append(f.date+' · '+f.from+' → '+f.to+' ',flightBadge(f.status));
   const legs=[];
@@ -692,13 +783,7 @@ async function detail(kind,code){
  // The way to say that this entry is stale or wrong, with the cutoff of the
  // data the traveller was looking at. Nothing is uploaded from the page.
  root.append(reportBlock({kind,code:entity.code,name:entity.name,asOf:cutoff,tier:library?'素材目录':entity.registry?.complete?'证据包':'精选核心'}));
- if(library){
-  // A library entry has no observation to load, and saying so is the point:
-  // the mark is an identity, never evidence of current service.
-  const block=node('section',undefined,'observed-block');
-  block.append(node('h3','观测证据'),node('p','没有观测证据：这家航司不在当前机库范围内，证据包里也没有它的记录。','muted'));
-  root.append(block);
- }else{
+ if(!library){
   const observed=node('section',undefined,'observed-block');
   root.append(observed);
   loadDetailObserved(kind,entity.code,observed,epoch);
@@ -770,9 +855,9 @@ async function loadResearch(){
    const detail=await api('research/'+active);if(epoch!==routeEpoch)return;
    jobs=jobs.map(j=>j.id===active?detail:j);
   }
-  $('service-state').textContent='工作区已连接 · 后台任务在服务运行期间持续执行';renderJobs();overview()
+  $('service-state').textContent='研究任务已同步';renderJobs();overview()
  }
- catch(e){$('service-state').textContent=e.message;$('research-list').replaceChildren(node('p','启动工作区服务后，可以保存研究任务、查看执行记录并继续上次研究。','muted'))}
+ catch(e){$('service-state').textContent=e.message;$('research-list').replaceChildren(node('p','重新连接后即可继续研究。','muted'))}
 }
 function renderJobs(){
  const root=$('research-list');root.replaceChildren(...jobs.map(j=>{
@@ -788,7 +873,7 @@ function renderObserved(observed,targets,root=$('research-detail')){
  if(!targets.variant&&!targets.airline)return;
  root.append(node('h3','目标运营证据 · 观测'));
  root.append(node('p','来源：BTS T-100 国际航段（美国运输统计局，公有领域）· 语义 OBSERVED · 月份 '+(observed.months.join('、')||'无')+'。观测是承运人报告的历史执行记录，不是当前班表、可订座位或机型承诺。','muted'));
- if(!observed.available){root.append(node('p','观测数据集尚未构建，本任务只提供机场距离候选。','muted'));return}
+ if(!observed.available){root.append(node('p','暂无历史航班数据，本任务只提供机场距离候选。','muted'));return}
  if(!observed.originsObserved)root.append(node('p','当前出发地不在观测覆盖内（BTS 只覆盖至少一端在美国的航段）；下列证据只来自美国航段，不能外推到其他出发地。','muted'));
  if(observed.adaptive&&observed.adaptive.enabled){
   const adaptive=observed.adaptive,attempts=adaptive.attempts||[],last=attempts[attempts.length-1]||{};
@@ -875,7 +960,7 @@ function renderBrief(agent,panel){
  }
  panel.append(node('h4','这次研究不会回答什么'));
  const limits=node('ul');
- for(const text of ['当前航班、可订座位与票价：本地没有数据源，Agent 不推断。','舱位产品：观测数据不含客舱，舱位只能由你的档案确认。','观测证据是承运人报告的历史月份（OBSERVED），不是当前班表。'])limits.append(node('li',text));
+ for(const text of ['请向航司确认最新班次、余票与价格。','舱位产品：观测数据不含客舱，舱位只能由你的档案确认。','观测证据是承运人报告的历史月份（OBSERVED），不是当前班表。'])limits.append(node('li',text));
  panel.append(limits);
  panel.append(node('h4','数据覆盖'),node('p',(agent.executionStatus.coverage||[]).map(c=>capabilityLabels[c]||c).join('、')||'无','muted'));
 }
@@ -1040,7 +1125,7 @@ function renderJob(job){
   const observed=job.result.observed;
   root.append(node('p','观测证据范围：'+observed.scope+'（月份 '+(observed.months.join('、')||'无')+'）。每行“观测证据”只表示该候选机场与出发地之间存在历史观测航段，不代表当前有航班。','muted'));
   if(observed.available)renderObserved(observed,targets);
-  else root.append(node('p','观测数据集尚未构建，本任务只提供机场距离候选。','muted'));
+  else root.append(node('p','暂无历史航班数据，本任务只提供机场距离候选。','muted'));
  }
  root.append(node('h3','资料与待核实项'),link('OurAirports 来源 ↗',job.result.source.source),node('p','数据快照：'+job.result.source.retrieved+' · SHA-256 '+job.result.source.sha256,'muted'));
  const unknown=node('ul');job.result.unknown.forEach(x=>unknown.append(node('li',x)));root.append(unknown);
@@ -1072,10 +1157,10 @@ async function preview(){
  box.append(metrics);
  for(const collection of view.collections){const cards=node('div',undefined,'cards');for(const row of collection.rows)cards.append(node('div',row.code+' · '+row.count,'collection'));if(!collection.rows.length)cards.append(node('p','尚无记录','muted'));box.append(node('p',collection.label,'eyebrow'),cards)}
  box.append(node('p',versionLabel(dto.taxonomyVersion)+' · '+view.footer,'muted'));
- if(window.aerionService){try{const published=await api('profile');$('publish-state').textContent=published.published?('本地服务发布：'+(published.revokedAt?'已撤销 · '+published.revokedAt:'生效中')+' · 更新于 '+published.updatedAt+' · 签名 '+String(published.signature||'').slice(0,12)+'…'):'本地服务尚未发布公开档案；导出 JSON 后需要自行托管。'}catch{$('publish-state').textContent=''}}
- else $('publish-state').textContent='当前为静态浏览器模式：只会导出 JSON 文件，托管位置由你决定。';
+ if(window.aerionService){try{const published=await api('profile');$('publish-state').textContent=published.published?('公开档案：'+(published.revokedAt?'已撤销 · '+published.revokedAt:'生效中')+' · 更新于 '+published.updatedAt+' · 签名 '+String(published.signature||'').slice(0,12)+'…'):'尚未发布公开档案。'}catch{$('publish-state').textContent=''}}
+ else $('publish-state').textContent='暂时无法在线发布，仍可导出档案。';
 }
-const draftReasons={disabled:'未配置本地模型',config:'端点必须是 loopback HTTP',timeout:'请求超时',unreachable:'本地端点不可达',http:'本地端点返回错误',redirect:'拒绝重定向',too_large:'响应超出预算',invalid_response:'响应不是合法 JSON',invalid_draft:'草案未通过校验',unresolved_entity:'草案包含未知实体'};
+const draftReasons={disabled:'未配置智能助手',config:'服务配置异常',timeout:'请求超时',unreachable:'服务不可达',http:'服务返回错误',redirect:'拒绝重定向',too_large:'响应超出预算',invalid_response:'响应不是合法 JSON',invalid_draft:'草案未通过校验',unresolved_entity:'草案包含未知实体'};
 function briefValues(form){
  const values=Object.fromEntries(new FormData(form));
  values.origins=values.origins.split(/[,，\s]+/).filter(Boolean).map(token=>matchCode(token,airportIndex(),'机场',{strict:true}));
@@ -1094,7 +1179,7 @@ function initDraftAssist(){
   box.hidden=false;
   const note=$('draft-note'),button=$('draft-model');
   button.onclick=async()=>{
-   const form=$('research-form');button.disabled=true;note.textContent='正在向本地模型请求任务草案…';
+   const form=$('research-form');button.disabled=true;note.textContent='正在向智能助手请求任务草案…';
    try{
     const {values}=briefValues(form);
     const data=await api('research/draft',values),draft=data.draft||{},filled=[];
@@ -1106,7 +1191,7 @@ function initDraftAssist(){
      const unknown=data.unknowns?.length?' 未确定：'+data.unknowns.join('、')+'。':'';
      note.textContent=(filled.length?'已填入 '+filled.join('、')+'。':'模型没有补充新字段。')+'请核对后创建；证据仍由确定性执行器生成。'+unknown;
     }else{
-     note.textContent='本地模型未返回可用草案（'+(draftReasons[data.reason]||data.reason||'不可用')+'），已保留确定性草稿。';
+     note.textContent='智能助手未返回可用草案（'+(draftReasons[data.reason]||data.reason||'不可用')+'），已保留确定性草稿。';
     }
    }catch(error){note.textContent=error.message}
    finally{button.disabled=false}
@@ -1114,13 +1199,13 @@ function initDraftAssist(){
  }).catch(()=>{});
 }
 const auditLabels={
- 'workspace.adopted':'默认工作区接入',
+ 'workspace.adopted':'创建默认工作区',
  'workspace.created':'新建工作区',
  'workspace.imported':'导入工作区',
  'workspace.deleted':'删除工作区',
  'workspace.deleted_from':'从其他工作区删除',
  'workspace.discarded':'回滚未完成的工作区',
- 'member.claimed':'建立本机所有者',
+ 'member.claimed':'建立工作区所有者',
  'member.joined':'成员加入',
  'member.rejoined':'成员重新加入',
  'member.role_changed':'角色变更',
@@ -1135,7 +1220,7 @@ const auditLabels={
  'session.rotated':'轮换会话',
  'session.switched':'切换工作区',
  'session.revoked':'撤销会话',
- 'session.logged_out':'退出本机'
+ 'session.logged_out':'退出登录'
 };
 let workspaceImportFile=null;
 const roleLabel=role=>roleNames[role]||role;
@@ -1148,7 +1233,7 @@ function memberLabel(names,id){
 function paintWorkspaceMembers(data,session,owner,names){
  const box=$('workspace-members');box.replaceChildren();
  const table=node('table');
- table.append(node('caption','成员与待接受邀请；角色只影响本机工作区，不改变工作区所有权。'));
+ table.append(node('caption','成员与待接受邀请；角色只影响当前工作区，不改变工作区所有权。'));
  const head=node('thead'),headRow=node('tr');
  for(const label of ['成员','邮箱','角色','最近活动','操作']){const th=node('th',label);th.scope='col';headRow.append(th)}
  head.append(headRow);
@@ -1212,7 +1297,7 @@ function paintWorkspaceSessions(data,session,owner,names){
  box.replaceChildren();
  const table=node('table');
  table.append(node('caption',owner
-  ?'活动会话；撤销后该成员必须重新进入。当前会话请用“退出本机”。'
+  ?'活动会话；撤销后该成员必须重新进入。当前会话请用“退出登录”。'
   :'你在此工作区的活动会话。'));
  const head=node('thead'),headRow=node('tr');
  for(const label of ['成员','建立','最近活动','到期','操作']){const th=node('th',label);th.scope='col';headRow.append(th)}
@@ -1262,7 +1347,7 @@ async function loadWorkspacePanel(){
  $('workspace-summary').textContent='当前工作区 '+session.workspace.name+' · '+roleLabel(session.role)+' · '+session.member.email+' · 会话到期 '+formatDateTime(new Date(session.session.expiresAt));
  $('workspace-invite').hidden=!owner;
  $('workspace-import').hidden=!editable;
- $('workspace-delete-note').textContent=owner?'删除的是其他工作区：先切换到要保留的工作区，再导出并删除。删除会撤销该工作区会话并移除数据库文件。':'只有所有者可以邀请成员、调整角色或删除工作区。';
+ $('workspace-delete-note').textContent=owner?'删除的是其他工作区：先切换到要保留的工作区，再导出并删除。删除会撤销该工作区会话并删除所有数据。':'只有所有者可以邀请成员、调整角色或删除工作区。';
  const names=new Map([[session.member.id,session.member.name]]);
  try{
   const data=await api('workspaces');
@@ -1312,7 +1397,7 @@ function wireWorkspacePanel(){
  $('workspace-delete').onsubmit=async event=>{
   event.preventDefault();
   const values=Object.fromEntries(new FormData(event.target));
-  if(!confirm('删除工作区“'+values.workspace+'”？会先导出一份完整备份，再撤销会话并移除数据库。'))return;
+  if(!confirm('删除工作区“'+values.workspace+'”？会先导出一份完整备份，再撤销会话并删除所有数据。'))return;
   try{const data=await api('workspaces/'+values.workspace+'/delete',{confirm:values.confirm});notice('已导出 '+data.export+' 并删除工作区');await loadWorkspacePanel()}
   catch(error){notice(error.message)}
  };
@@ -1321,7 +1406,7 @@ function wireWorkspacePanel(){
   catch(error){notice(error.message)}
  };
  $('session-logout').onclick=async()=>{
-  if(!confirm('退出本机会话？之后需要用所有者邮箱或邀请令牌重新进入。'))return;
+  if(!confirm('退出登录？之后需要用所有者邮箱或邀请令牌重新进入。'))return;
   try{await logout();location.href='/'}catch(error){notice(error.message)}
  };
  $('session-leave').onclick=async()=>{
@@ -1363,8 +1448,8 @@ function paintSyncConflicts(conflicts){
   const label=syncFieldLabels[conflict.field]||conflict.field;
   item.append(node('time',formatDateTime(new Date(conflict.at))));
   const detail=node('div');
-  detail.append(node('strong',label+' · '+(conflict.winner==='remote'?'采用对方值':'保留本机值')));
-  detail.append(node('div','本机 '+syncValue(conflict.local),'muted sync-value'));
+  detail.append(node('strong',label+' · '+(conflict.winner==='remote'?'采用对方值':'保留此设备的值')));
+  detail.append(node('div','此设备 '+syncValue(conflict.local),'muted sync-value'));
   detail.append(node('div','对方 '+syncValue(conflict.remote),'muted sync-value'));
   item.append(detail);
   if(!conflict.resolved&&conflict.field!=='__record__'&&editable){
@@ -1375,7 +1460,7 @@ function paintSyncConflicts(conflicts){
    }));
    actions.append(button('恢复落选值',async()=>{
     await api('sync/conflicts/'+conflict.id,{action:'restore'});
-    notice('已把落选值写回档案；这是一次新的本地修改。');
+    notice('已把落选值写回档案；已更新当前档案。');
     setTimeout(()=>location.reload(),500);
    }));
    item.append(actions);
@@ -1449,7 +1534,7 @@ function wireSyncPanel(){
   if(file.size>5*1024*1024){notice('同步包超过 5 MB');return}
   try{
    const bundle=JSON.parse(await file.text());
-   if(!confirm('合并同步包？本机不会丢失落选值，冲突会列在下方。'))return;
+   if(!confirm('合并同步包？合并后可查看并恢复冲突内容。'))return;
    const result=await api('sync/merge',{bundle});
    notice('已应用 '+result.applied+' 次变更，跳过 '+result.skipped+' 次重复，记录 '+result.conflicts+' 个冲突。'+(result.stateChanged?'正在载入合并后的档案。':'档案没有变化。'));
    if(result.stateChanged)setTimeout(()=>location.reload(),600);
@@ -1601,7 +1686,7 @@ function paintCircleSafety(status,editable){
   box.append(circlePerson({initials:row.handle.slice(0,2).toUpperCase(),tone:'ink'},row.handle,row.reason||'已屏蔽',action,'blocked'));
  }
  const badge=$('circle-safety-badge');
- if(badge)badge.textContent=status.counts.openReports?status.counts.openReports+' 条待审核':'本机审核';
+ if(badge)badge.textContent=status.counts.openReports?status.counts.openReports+' 条待审核':'审核记录';
 }
 function paintCircleModeration(data,editable){
  const box=$('circle-moderation');if(!box)return;
@@ -1672,8 +1757,8 @@ async function loadCirclePanel(){
  if(!$('circle-passport'))return;
  const editable=window.aerionRole!=='viewer';
  if(!window.aerionService){
-  $('circle-passport-badge').textContent='本地优先';
-  $('circle-passport-status').textContent='连接本地工作区服务后可发布护照、导入关注文件并生成共享包。';
+  $('circle-passport-badge').textContent='未连接';
+  $('circle-passport-status').textContent='暂时无法连接，请稍后再试。';
   paintCircleMonths({months:[]});
   return;
  }
@@ -1687,7 +1772,7 @@ async function loadCirclePanel(){
   $('circle-passport-badge').textContent=identity.revokedAt?'已撤销':identity.published?'已发布':'未发布';
   $('circle-passport-status').textContent=identity.published
    ?'用户名 '+identity.handle+' · 护照 '+identity.passportId.slice(0,13)+'… · 签名 '+String(identity.signature||'').slice(0,12)+'… · '+(identity.revokedAt?'已于 '+formatDateTime(new Date(identity.revokedAt))+' 撤销':'生效中')
-   :'资料保存在本机；发布会生成签名护照并写入 /passport.json。';
+   :'发布后可下载并分享你的护照。';
   if(identity.published&&identity.handle&&identity.handle!==identity.displayName)$('circle-passport-status').textContent+=' · 显示名 '+identity.displayName;
   if(status.monthsStale)$('circle-passport-status').textContent+=' · 有新的已飞航段，重新发布可更新月度聚合';
   paintCircleMonths(identity);
@@ -1743,7 +1828,7 @@ function wireCirclePanel(){
     notice(result.kind==='request'?(result.state==='accepted'?'关注请求已在此前接受。':'已收到 '+result.peer.handle+' 的关注请求；请在下方接受并下载接受文件。'):'已导入 '+result.peer.handle+' 的接受文件，双向关注完成。');
    }else if(document.format==='aerion-logbook-v1'){
     const result=await api('circle/shares/import',{document});
-    notice(result.imported?'已导入 '+result.flights+' 段共享航段；本机档案未被修改。':'这份共享包此前已导入。');
+    notice(result.imported?'已导入 '+result.flights+' 段共享航段；私人档案未被修改。':'这份共享包此前已导入。');
    }else throw Error('无法识别的圈子文件');
    await loadCirclePanel();
   }catch(error){notice('导入失败：'+error.message)}
@@ -1768,7 +1853,7 @@ function wireCirclePanel(){
  $('circle-report-form').onsubmit=async event=>{
   event.preventDefault();
   const data=Object.fromEntries(new FormData(event.target));
-  try{await api('circle/reports',data);event.target.reset();notice('举报已写入本机审核队列；不会自动发送给任何人。');await loadCirclePanel()}
+  try{await api('circle/reports',data);event.target.reset();notice('举报已提交审核。');await loadCirclePanel()}
   catch(error){notice('提交举报失败：'+error.message)}
  };
 }
@@ -1804,13 +1889,13 @@ function paintBillingPlans(plans,status){
  for(const plan of plans){
   const card=node('article',undefined,'billing-plan');card.dataset.current=plan.current?'true':'false';
   const head=node('div',undefined,'billing-plan-head');
-  const badge=plan.current?'当前':plan.available?'可切换':'支付未接入';
+  const badge=plan.current?'当前':plan.available?'可切换':'暂不收费';
   head.append(node('h3',plan.name),node('span',badge,'badge'));
   card.append(head,node('p',billingPrice(plan),'billing-plan-price'),
    node('p',billingQuota(plan),'billing-plan-quota'));
   const features=node('ul');for(const feature of plan.features)features.append(node('li',feature));card.append(features);
   card.append(node('p',plan.note,'muted'));
-  const action=node('button',plan.current?'当前计划':plan.available?'切换到 '+plan.name:'支付未接入',plan.available&&!plan.current?'secondary billing-plan-action':'secondary billing-plan-action');
+  const action=node('button',plan.current?'当前计划':plan.available?'切换到 '+plan.name:'暂不收费',plan.available&&!plan.current?'secondary billing-plan-action':'secondary billing-plan-action');
   action.type='button';action.disabled=plan.current||!plan.available;
   if(plan.available&&!plan.current)action.onclick=async()=>{
    if(plan.id==='free'&&!confirm('切换到 Free 计划？每月新研究任务将受 10 个配额约束。'))return;
@@ -1848,7 +1933,7 @@ function paintBillingInvoices(invoices,plans){
    card.append(node('p',(result.ok?'对账通过':'对账未通过')+' · '+row.month+(result.state==='open'?' · 本期临时账单':' · 已关闭'),'billing-detail-state'));
    if(result.issues.length){const list=node('ul');for(const issue of result.issues)list.append(node('li',issue));card.append(list)}
    if(Object.keys(result.pending||{}).length)card.append(node('p','签发后新增用量：研究 '+numberText(result.pending.researchBriefs||0)+' · 草稿 '+numberText(result.pending.modelDrafts||0)+'。临时账单不会因此改写。','muted'));
-   card.append(node('p','金额为空，charge = none；定价尚未发布，未接入支付，也未发生扣款。','muted'));
+   card.append(node('p','本期没有扣款。','muted'));
    box.replaceChildren(card);
   }));
   const actionCell=node('td');actionCell.append(actions);
@@ -1859,8 +1944,8 @@ function paintBillingKey(key){
  const badge=$('billing-key-badge'),status=$('billing-key-status');
  if(badge)badge.textContent=key.configured?'已配置':'未配置';
  if(status)status.textContent=key.configured
-  ?'指纹 '+key.fingerprint+' · 更新于 '+formatDateTime(new Date(key.updated))+' · 文件权限 0600；完整 key 不会离开服务端。'
-  :'未配置 key。需要鉴权的 loopback 模型网关可在下方保存；普通无鉴权网关留空即可。';
+  ?'指纹 '+key.fingerprint+' · 更新于 '+formatDateTime(new Date(key.updated))+''
+  :'尚未设置密钥。';
 }
 function paintBillingBudget(budget,usage){
  const badge=$('billing-budget-badge'),input=$('billing-budget-value'),status=$('billing-budget-status');
@@ -1873,21 +1958,24 @@ function paintBillingBudget(budget,usage){
 async function loadBillingPanel(){
  if(!$('billing-metrics'))return;
  if(!window.aerionService){
-  $('billing-status').textContent='连接工作区服务后可读取云端订阅、配额与账单，并管理模型 key。';
+  $('billing-badge').textContent='未连接';
+  for(const section of $('billing').querySelectorAll('.sheet-block:not(#billing-overview)'))section.hidden=true;
+  $('billing-status').textContent='暂时无法获取订阅信息，请稍后重试。';
   $('billing-metrics').replaceChildren();
   return;
  }
  try{
   const status=await api('billing/status');
+  for(const section of $('billing').querySelectorAll('.sheet-block'))section.hidden=false;
   const subscription=status.subscription||{};
   const cloud=status.deployment==='cloud';
-  $('billing-badge').textContent=cloud?'云端 · '+subscription.name:'自托管 · 不计费';
-  const provider=cloud?(status.provider?.status==='not_connected'?'支付未接入':'支付已连接'):'自托管部署';
+  $('billing-badge').textContent=cloud?'云端 · '+subscription.name:'免费';
+  const provider=cloud?(status.provider?.status==='not_connected'?'暂不收费':'支付已连接'):'暂不收费';
   $('billing-status').textContent=status.usage.month+' · '+subscription.name+' · '+billingSubState(subscription.status)+' · '+billingLimit(status.usage)+' · '+provider;
-  $('billing-provider-badge').textContent=cloud?(status.provider?.status==='not_connected'?'支付未接入':'支付已连接'):'不适用';
+  $('billing-provider-badge').textContent=provider;
   $('billing-plan-note').textContent=cloud
-   ?'计费周期 '+billingDay(subscription.periodStart)+' → '+billingDay(subscription.periodEnd)+' · '+(subscription.seats==null?'共享席位':numberText(subscription.seats)+' 席')+' · '+(status.provider?.note||'支付未接入')+'。定价尚未发布，页面不展示虚构金额。'
-   :'该节点为自托管部署，不使用云端订阅；研究任务不受云端配额限制。';
+   ?'计费周期 '+billingDay(subscription.periodStart)+' → '+billingDay(subscription.periodEnd)+' · '+(subscription.seats==null?'共享席位':numberText(subscription.seats)+' 席')+ '。'
+   :'当前计划不限研究任务数量。';
   paintBillingMetrics(status);
   paintBillingPlans(status.plans||[],status);
   paintBillingBudget(status.budget,status.usage);
@@ -1926,14 +2014,14 @@ function wireBillingPanel(){
   try{
    const status=await api('billing/key',{key:value});
    input.value='';
-   notice('模型 key 已保存并轮换；指纹 '+status.fingerprint.slice(0,17)+'…。');
+   notice('模型密钥 已保存并轮换；指纹 '+status.fingerprint.slice(0,17)+'…。');
    await loadBillingPanel();
-  }catch(error){notice('保存模型 key 失败：'+error.message)}
+  }catch(error){notice('保存模型密钥 失败：'+error.message)}
  };
  $('billing-key-revoke').onclick=async()=>{
-  if(!confirm('撤销模型 key？之后带鉴权的模型网关会拒绝草稿请求，确定性流程不受影响。'))return;
-  try{await api('billing/key/revoke',{});notice('模型 key 已撤销。');await loadBillingPanel()}
-  catch(error){notice('撤销模型 key 失败：'+error.message)}
+  if(!confirm('撤销模型密钥？之后带鉴权的模型网关会拒绝草稿请求，仍可手动创建任务。'))return;
+  try{await api('billing/key/revoke',{});notice('模型密钥 已撤销。');await loadBillingPanel()}
+  catch(error){notice('撤销模型密钥 失败：'+error.message)}
  };
 }
 

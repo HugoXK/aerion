@@ -54,6 +54,9 @@ export function catalogueState() {
   return {
     state,
     count: catalogue ? catalogue.rows.length : 0,
+    // The day the catalogue file was generated. It is a date the file states,
+    // never a version label.
+    generated: typeof catalogue?.generated === 'string' ? catalogue.generated : '',
     scope: catalogue?.scope || '',
     notices: catalogue?.notices || [],
     sources: catalogue?.sources || [],

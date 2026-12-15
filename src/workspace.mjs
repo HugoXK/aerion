@@ -1,8 +1,12 @@
 import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switchWorkspace} from './workspace-api.mjs';
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {collection,airlineCollection} from './discovery.mjs';
-import {activeAircraftRegistry,activeAirlineRegistry} from './domain/registry.mjs';
+import {activeAircraftRegistry,activeAirlineRegistry,airportRegistry} from './domain/registry.mjs';
 import {assetFor,assetManifestState,loadAssetManifest} from './domain/assets.mjs';
+import {datasetCopy} from './domain/copy.mjs';
+import {experienceFor,experienceIndex,isLit,shownState} from './domain/experience.mjs';
+import {versionLabel} from './domain/freshness.mjs';
+import {reportBlock} from './report.mjs';
 import {STATE_LABELS,airportStates,exhibitPlate,mountHangar,renderHangar,resolveEntity,restoreRegistrySource} from './hangar.mjs';
 import {isConfirmed,matchesEntity,experiencedEntity,equipmentChanged} from './core.mjs';
 import {formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
@@ -611,21 +615,38 @@ async function detail(kind,code){
  const library=entity.tier==='catalogue';
  root.append(node('p',KIND_LABELS[kind]||kind,'eyebrow'),node('h2',entity.code+' · '+entity.name));
 
- // Artwork is its own concept: a missing mark never hides an entity and never
- // blocks a collection.
- const asset=assetFor(kind,entity.code);
- const artwork=node('section',undefined,'artwork');
- artwork.append(exhibitPlate(kind,entity),node('p',asset.state==='ready'?'素材来源：'+asset.attribution+' · '+asset.licence:'素材待补：'+asset.reason+'。缺失素材不会隐藏条目，也不影响收藏。','muted'));
- root.append(artwork);
-
  const flights=state().flights;
  const stateRow=kind==='aircraft'?collection(flights).states.find(row=>row.code===entity.code)
   :kind==='airline'?airlineCollection(flights).states.find(row=>row.code===entity.code)
   :airportStates(flights,window.aerionAirports).find(row=>row.code===entity.code);
+ // One predicate decides the picture, the same one the Hangar uses: a
+ // confirmed leg lights the plate. A library entry the registry does not know
+ // is lit by its own experience, and an entity the registry does not count is
+ // lit by the leg that carried it.
+ const experience=stateRow?null:experienceFor(experienceIndex(flights),kind,entity.code,null);
+ const shown=stateRow?shownState(stateRow):null;
+ const lit=stateRow?isLit(shown):isLit(experience.badge);
+ // Artwork is its own concept: a missing mark never hides an entity and never
+ // blocks a collection.
+ const asset=assetFor(kind,entity.code);
+ const artwork=node('section',undefined,'artwork');
+ artwork.append(exhibitPlate(kind,entity,lit),node('p',asset.state==='ready'?'素材来源：'+asset.attribution+' · '+asset.licence:'素材待补：'+asset.reason+'。缺失素材不会隐藏条目，也不影响收藏。','muted'));
+ root.append(artwork);
+
+ // One sentence per state, with no word said twice: a flown type is a count,
+ // an uncounted one carries the reason it stays out of the figure.
  const stateText=stateRow
-  ?'收藏状态：'+(STATE_LABELS[stateRow.state]||stateRow.state)+(stateRow.reason?' · '+stateRow.reason:'')+(stateRow.legs?' · 已飞 '+stateRow.legs+' 次':'')+(stateRow.pendingLegs?' · '+stateRow.pendingLegs+' 段待确认':'')
-  :library?'收藏状态：不在当前分类分母':'收藏状态：未知';
- root.append(node('p',stateText+(library?' · 素材目录条目':' · 分类版本 '+(entity.registry?.version||'—')),'muted'));
+  ?'收藏状态：'+(stateRow.state==='excluded'
+   ?(shown==='flown'?'已飞 '+stateRow.legs+' 次 · 不计入完成度':'不计入完成度')+(stateRow.reason?'：'+datasetCopy(stateRow.reason):'')
+   :shown==='flown'?'已飞 '+stateRow.legs+' 次'
+   :shown==='pending'?'待确认 '+stateRow.pendingLegs+' 段，确认后解锁'
+   :STATE_LABELS[shown]||shown)
+  :experience.badge!=='missing'?'收藏状态：'+experience.text
+  :library?'收藏状态：不在当前机库范围内':'收藏状态：未知';
+ // A date, never a version label: the cutoff comes from the source manifests
+ // through the registry that is actually active.
+ const cutoff=entity.registry?.freshness?.date||(kind==='airport'?airportRegistry(window.aerionAirports).freshness.date:'');
+ root.append(node('p',stateText+(library?' · 素材目录条目':' · 数据截止 '+(cutoff||'未标注')),'muted'));
 
  if(kind==='airport'){
   root.append(node('p',(entity.country||'—')+' · '+entity.lat.toFixed(3)+', '+entity.lon.toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据 ↗','https://ourairports.com/data/'));
@@ -644,7 +665,7 @@ async function detail(kind,code){
  }
  if(kind==='airline'){
   root.append(node('p',[entity.country,entity.icao?'ICAO '+entity.icao:''].filter(Boolean).join(' · '),'muted'));
-  if(library)root.append(node('p','素材目录条目：产品能够命名并展示这家航司的标志，但它不在当前分类分母中；目录不证明它当前在营，也不进入任何完成度。','muted'));
+  if(library)root.append(node('p','素材目录条目：产品能够命名并展示这家航司的标志，但它不在当前机库范围内；目录不证明它当前在营，也不进入任何完成度。','muted'));
   else{
    const intel=node('section',undefined,'observed-block');
    root.append(intel);
@@ -668,11 +689,14 @@ async function detail(kind,code){
   root.append(line);
  }
  if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
+ // The way to say that this entry is stale or wrong, with the cutoff of the
+ // data the traveller was looking at. Nothing is uploaded from the page.
+ root.append(reportBlock({kind,code:entity.code,name:entity.name,asOf:cutoff,tier:library?'素材目录':entity.registry?.complete?'证据包':'精选核心'}));
  if(library){
   // A library entry has no observation to load, and saying so is the point:
   // the mark is an identity, never evidence of current service.
   const block=node('section',undefined,'observed-block');
-  block.append(node('h3','观测证据'),node('p','没有观测证据：这家航司不在当前分类分母中，证据包里也没有它的记录。','muted'));
+  block.append(node('h3','观测证据'),node('p','没有观测证据：这家航司不在当前机库范围内，证据包里也没有它的记录。','muted'));
   root.append(block);
  }else{
   const observed=node('section',undefined,'observed-block');
@@ -1047,7 +1071,7 @@ async function preview(){
  for(const item of view.summary){const d=node('div',undefined,'metric');d.append(node('span',item.label),node('strong',formatNumber(item.value)));metrics.append(d)}
  box.append(metrics);
  for(const collection of view.collections){const cards=node('div',undefined,'cards');for(const row of collection.rows)cards.append(node('div',row.code+' · '+row.count,'collection'));if(!collection.rows.length)cards.append(node('p','尚无记录','muted'));box.append(node('p',collection.label,'eyebrow'),cards)}
- box.append(node('p',view.footer,'muted'));
+ box.append(node('p',versionLabel(dto.taxonomyVersion)+' · '+view.footer,'muted'));
  if(window.aerionService){try{const published=await api('profile');$('publish-state').textContent=published.published?('本地服务发布：'+(published.revokedAt?'已撤销 · '+published.revokedAt:'生效中')+' · 更新于 '+published.updatedAt+' · 签名 '+String(published.signature||'').slice(0,12)+'…'):'本地服务尚未发布公开档案；导出 JSON 后需要自行托管。'}catch{$('publish-state').textContent=''}}
  else $('publish-state').textContent='当前为静态浏览器模式：只会导出 JSON 文件，托管位置由你决定。';
 }

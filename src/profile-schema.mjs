@@ -163,7 +163,7 @@ export function validateSnapshot(input) {
     if (!allowed.has(field)) fail('unexpected_field', `公开快照包含未授权字段：${field}`);
   }
   requireIso(input.generatedAt, 'generatedAt');
-  if (typeof input.taxonomyVersion !== 'string' || !input.taxonomyVersion) fail('invalid_snapshot', '公开快照缺少分类版本');
+  if (typeof input.taxonomyVersion !== 'string' || !input.taxonomyVersion) fail('invalid_snapshot', '公开快照缺少数据集版本');
   if (!input.aggregates || typeof input.aggregates !== 'object' || Array.isArray(input.aggregates)) fail('invalid_snapshot', '公开快照缺少聚合统计');
   for (const field of AGGREGATE_FIELDS) {
     const value = input.aggregates[field];
@@ -215,6 +215,8 @@ export function snapshotView(dto) {
       '所有数字只来自已飞航段；计划、取消和待确认不会计入。',
     ],
     generatedAt: dto.generatedAt,
-    footer: `分类版本 ${dto.taxonomyVersion} · 生成于 ${dto.generatedAt}`,
+    // The cutoff is added by the caller, which knows the source manifests;
+    // this module stays free of imports so the widget can validate a snapshot.
+    footer: `生成于 ${dto.generatedAt}`,
   };
 }

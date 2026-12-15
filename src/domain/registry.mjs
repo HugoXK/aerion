@@ -10,6 +10,7 @@
 import core from '../taxonomy-data.mjs';
 import { experiencedCarrier, bookedCarriers } from './semantics.mjs';
 import { groupStates } from './collection.mjs';
+import { registryFreshness } from './freshness.mjs';
 
 export const PACK_FORMAT = 'aerion-registry-v1';
 const AIRCRAFT_URL = 'data/registry/aircraft.json';
@@ -54,6 +55,8 @@ export const coreRegistry = Object.freeze({
   scope: core.scope,
   exclusions: CORE_EXCLUSIONS,
   sources: [{ id: 'aerion-taxonomy', version: core.version, role: 'curated core' }],
+  // When the curated directory was last checked, from its source manifest.
+  freshness: registryFreshness({ sources: [{ id: 'aerion-taxonomy', version: core.version, role: 'curated core' }] }),
   type: code => (code ? coreTypeIndex.byCode.get(code) || coreTypeIndex.byCode.get(coreTypeIndex.alias.get(code)) || null : null),
   airline: code => (code ? coreAirlineIndex.byCode.get(code) || coreAirlineIndex.byCode.get(coreAirlineIndex.alias.get(code)) || null : null),
   types: coreTypes,
@@ -121,13 +124,18 @@ export function aircraftRegistry(pack = core) {
     const list = pack === core ? coreTypes : pack.types;
     const { byCode, alias } = pack === core ? coreTypeIndex : indexTypes(list);
     const reference = new Map((pack.reference || []).map(item => [item.code, item]));
+    // The curated core declares its own source in code, not in the data file,
+    // so the core registry and the two registries built from it agree on where
+    // the data came from and when it was last checked.
+    const sources = pack === core ? coreRegistry.sources : pack.sources || [];
     return {
       kind: 'aircraft',
       version: pack.version,
       scope: pack.scope,
       exclusions: pack.exclusions || [],
-      sources: pack.sources || [],
+      sources,
       window: pack.window || null,
+      freshness: registryFreshness({ sources, window: pack.window || null }),
       complete: pack !== core,
       entities: list,
       type: code => (code ? byCode.get(code) || byCode.get(alias.get(code)) || null : null),
@@ -148,13 +156,15 @@ export function airlineRegistry(pack = core, { dimension = 'operating' } = {}) {
     const list = pack === core ? coreAirlines : pack.airlines;
     const { byCode, alias } = pack === core ? coreAirlineIndex : indexAirlines(list);
     const reference = new Map((pack.reference || []).map(item => [item.code, item]));
+    const sources = pack === core ? coreRegistry.sources : pack.sources || [];
     return {
       kind: slot === 'marketing' ? 'marketing' : 'airline',
       version: pack.version,
       scope: pack.scope,
       exclusions: pack.exclusions || [],
-      sources: pack.sources || [],
+      sources,
       window: pack.window || null,
+      freshness: registryFreshness({ sources, window: pack.window || null }),
       complete: pack !== core,
       entities: list,
       airline: code => (code ? byCode.get(code) || byCode.get(alias.get(code)) || null : null),
@@ -177,6 +187,7 @@ export function airportRegistry(airports, meta = {}) {
     scope: '带有 IATA 代码的机场目录（OurAirports，公共领域）',
     exclusions: [],
     sources: [{ id: 'ourairports', version: meta.datasetVersion || '', role: 'airport table' }],
+    freshness: registryFreshness({ sources: [{ id: 'ourairports', version: meta.datasetVersion || '', role: 'airport table' }] }),
     complete: true,
     entities,
     type: code => byCode.get(code) || null,
@@ -226,6 +237,7 @@ export function registryStatus() {
     exclusions: registry.exclusions || [],
     sources: registry.sources || [],
     window: registry.window || null,
+    freshness: registry.freshness || registryFreshness(registry),
   });
   return { aircraft: describe(activeAircraftRegistry(), packState.aircraft), airlines: describe(activeAirlineRegistry(), packState.airlines) };
 }

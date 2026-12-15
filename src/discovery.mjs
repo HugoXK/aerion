@@ -57,7 +57,7 @@ export function variantStatus(code, flights) {
 export function collectionGaps(flights) {
   const variants = collection(flights);
   const airlines = airlineCollection(flights);
-  const fallback = '属于当前分母但尚未记录；可达航线数据尚未接入';
+  const fallback = '属于当前机库范围但尚未记录；可达航线数据尚未接入';
   return {
     taxonomyVersion: TAXONOMY_VERSION,
     variants: [...variants.missing, ...variants.pending].map(({ code, name, reason }) => ({ code, name, reason: reason || fallback })),

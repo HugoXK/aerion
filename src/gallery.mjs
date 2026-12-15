@@ -301,7 +301,7 @@ export const RENDERERS = {
   },
   'denominator-switch': () => {
     const node = el('fieldset', undefined, 'denominator');
-    node.append(el('legend', '完成度分母'));
+    node.append(el('legend', '完成度统计范围'));
     for (const [value, label, note, checked] of [['core', '精选核心', '随应用发布的手工目录，离线可用', true], ['pack', '证据包', '固定观测窗口内被观测到的实体，范围与偏差见下', false]]) {
       const row = el('label');
       const input = el('input');
@@ -358,11 +358,11 @@ export const RENDERERS = {
   'state-flown': () => el('span', '已飞', 'state state-flown'),
   'state-pending': () => el('span', '待确认', 'state state-pending'),
   'state-missing': () => el('span', '未飞', 'state state-missing'),
-  'state-excluded': () => el('span', '不在分母', 'state state-excluded'),
+  'state-excluded': () => el('span', '不计入', 'state state-excluded'),
   'state-unknown': () => el('span', '未归类', 'state state-unknown'),
   'folded-list': () => {
     const node = el('details', undefined, 'hall-more');
-    node.append(el('summary', '未飞 131 家航司'), el('p', '展开后显示当前分母中尚未记录的条目。', 'muted'));
+    node.append(el('summary', '未飞 131 家航司'), el('p', '展开后显示机库范围内尚未记录的条目。', 'muted'));
     return node;
   },
   sheet: () => {
@@ -414,7 +414,7 @@ export const RENDERERS = {
     }
     const tools = el('div', undefined, 'hall-tools');
     tools.append(filters);
-    node.append(title, el('p', '已飞 3 · 待确认 1 · 未飞 26 · 不在分母 4', 'hall-meta'), tools);
+    node.append(title, el('p', '已飞 3 · 待确认 1 · 未飞 26 · 不计入 4', 'hall-meta'), tools);
     return node;
   },
   'state-legend': () => {
@@ -536,11 +536,11 @@ export const RENDERERS = {
   },
   'registry-detail': () => {
     const node = el('div', undefined, 'registry-detail');
-    node.append(el('p', '当前分母是随应用发布的精选核心。', 'muted'));
+    node.append(el('p', '当前机库范围是随应用发布的精选核心。', 'muted'));
     node.append(el('h3', '机型范围'), el('p', '在役民用客机型号（按 ICAO 代码去重）与在营定期客运航司。', 'muted'));
     node.append(el('h3', '排除规则'));
     const list = el('ul');
-    for (const text of ['已退役或仅货运 / 军用的机型不进入完成度分母，单独标记为 excluded', '航司目录只覆盖在营定期客运航司，不声称全球完整']) list.append(el('li', text));
+    for (const text of ['已退役或仅货运 / 军用的机型不进入完成度统计范围，单独标记为「不计入」', '航司目录只覆盖在营定期客运航司，不声称全球完整']) list.append(el('li', text));
     node.append(list);
     return node;
   },
@@ -548,14 +548,14 @@ export const RENDERERS = {
     const node = el('article', undefined, 'family-card');
     node.append(el('p', 'Airbus', 'eyebrow'), el('h3', 'A320', 'family-name'));
     const count = el('p', undefined, 'family-count');
-    count.append(el('b', '2'), el('span', ' / 4'), el('span', ' 已飞 / 在分母'));
+    count.append(el('b', '2'), el('span', ' / 4'), el('span', ' 已飞 / 计入'));
     const meter = el('div', undefined, 'coverage-meter');
     meter.setAttribute('aria-hidden', 'true');
     const covered = el('span', undefined, 'coverage-meter-covered');
     covered.style.width = '50%';
     meter.append(covered);
     const list = el('ul', undefined, 'family-variants');
-    for (const [code, state, label] of [['A320', 'flown', '已飞'], ['A321', 'flown', '已飞'], ['A319', 'missing', '未飞'], ['A318', 'excluded', '不在分母']]) {
+    for (const [code, state, label] of [['A320', 'flown', '已飞'], ['A321', 'flown', '已飞'], ['A319', 'missing', '未飞'], ['A318', 'excluded', '不计入']]) {
       const item = el('li', undefined, 'family-variant');
       item.dataset.state = state;
       const anchor = link(code, '#/gallery');

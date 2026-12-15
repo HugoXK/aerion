@@ -62,9 +62,25 @@ attribution and its own removal path.
    inverse plate, a mark drawn in ink on a paper plate that stays light in both
    themes, and a typographic stand-in keeps the surface it is printed on. The
    tone decides the plate and nothing else.
-7. **Greyscale is rendering, not a second asset.** A not-yet-flown entity uses
-   the same file as the flown one, filtered in CSS, so a state can never
-   disagree with the picture.
+7. **Greyscale is rendering, not a second asset, and one predicate decides
+   it.** `isLit(state)` in `src/domain/experience.mjs` is the only place that
+   says what "unlocked" means: a confirmed leg. Every plate, exhibit, wall tile,
+   stage figure and detail plate takes `data-lit` from that predicate, and the
+   stylesheet filters **the picture only** — the `img` and the decorative
+   stand-in — in greyscale at half opacity. A filter on the plate itself would
+   also dim the 素材待补 note printed beside a stand-in and take it below the
+   contrast ratio the audit requires (measured 6.20:1 → 3.61:1 with
+   `brightness(.55)` on the plate). A lit plate is keyed with the accent line.
+   The code, the name and the state word are never filtered, and every tile
+   prints its state as a word, so a grey picture is never the only signal.
+
+   **A confirmed leg lights an entity the registry does not count.** The
+   registry decides what enters a completion figure; it does not decide what a
+   traveller flew. A type or airline the registry keeps out of the figure is
+   drawn lit when a confirmed leg carries it, in a group of its own
+   (`已飞 · 不计入完成度`), on the stage shelf, on the wall and on the detail
+   page, with the dataset's reason beside it. Completion figures stay
+   counted-only, so the ratio never changes because of this rule.
 8. **A vector mark is framed to what it draws, and only the frame changes.**
    The supplied vector marks are drawn on a square artboard while the wordmark
    occupies a thin band of it, so a plate that shows the whole artboard shows a
@@ -131,6 +147,15 @@ attribution and its own removal path.
   freight operator and that registry evidence always wins.
 - `test/domain.test.mjs` keeps asserting the status fields that existed before
   the extension; the new fields are additive.
+- `src/domain/experience.mjs` is the single source of the lit state, of the
+  experience sentence and of the wall's view (tally before filter, state filter,
+  code / name / experienced-first / relevance order). `src/style.css`
+  implements §7 on `img` and `.plate-mark` only, and the visual baseline
+  records the Hangar components in their current state.
+- An entity the registry keeps out of the completion figure is drawn lit when a
+  confirmed leg carries it, and the family room marks that variant `已飞 ·
+  不计入`. `test/experience.test.mjs` asserts the rule: flown, lit, `counted:
+  false`, with the reason.
 - The visual baseline gains the Hangar components (strip plate, denominator
   switch, chip, exhibit, collection states, folded list) through the design
   gallery, so a token regression in the Hangar fails the same gate as any
@@ -177,5 +202,8 @@ attribution and its own removal path.
   to be measured by a renderer.
 - A source with an authoritative cargo or passenger flag appears, so the
   curated list can be replaced by evidence.
+- Vector aircraft artwork arrives. The 2× raster cap and the 560 px detail
+  plate in §9 are rules for files that have pixels; a vector profile needs its
+  own rule, and the stage credit that states a pixel count must not print one.
 - A traveller logs a leg on an operator the curated list keeps out, or a
   rights holder says a mark is misattributed.

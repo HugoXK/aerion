@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v7';
+const VERSION = 'aerion-shell-v8';
 
 const SHELL = [
   './',
@@ -25,11 +25,16 @@ const SHELL = [
   './domain/assets.mjs',
   './domain/catalogue.mjs',
   './domain/collection.mjs',
+  './domain/copy.mjs',
+  './domain/experience.mjs',
+  './domain/freshness.mjs',
   './domain/geo.mjs',
   './domain/registry.mjs',
+  './domain/report.mjs',
   './domain/semantics.mjs',
   './domain/wishes.mjs',
   './explore.mjs',
+  './freshness-data.mjs',
   './hangar.mjs',
   './i18n.mjs',
   './import.mjs',
@@ -37,6 +42,7 @@ const SHELL = [
   './offline.mjs',
   './profile.mjs',
   './profile-schema.mjs',
+  './report.mjs',
   './schema.mjs',
   './schema-data.mjs',
   './session-gate.mjs',

@@ -305,23 +305,27 @@
 
 <section class="sheet-block" id="hangar-denominator">
 <div class="section-head">
-<div><p class="kicker">Denominator</p><h2>分母来源</h2></div>
+<div><p class="kicker">Scope</p><h2>机库范围来源</h2></div>
 <span class="badge">范围与偏差</span>
 </div>
 <fieldset class="denominator">
-<legend>完成度分母</legend>
+<legend>完成度统计范围</legend>
 <label><input type="radio" name="registry-source" value="core" checked><span>精选核心</span><small>随应用发布的手工目录，离线可用</small></label>
 <label><input type="radio" name="registry-source" value="pack"><span>证据包</span><small>固定观测窗口内被观测到的实体，范围与偏差见下</small></label>
 </fieldset>
 <p id="hangar-registry-status" class="muted" role="status" aria-live="polite"></p>
 <div id="hangar-registry-detail" class="registry-detail"></div>
+<div id="data-report"></div>
 </section>
 
 <section class="hall" id="aircraft-hall" aria-labelledby="aircraft-hall-title">
 <header class="hall-head">
 <div class="hall-title"><p class="kicker">Room 01 · Aircraft</p><h3 id="aircraft-hall-title" tabindex="-1">机型机库</h3></div>
 <p class="hall-meta" id="aircraft-hall-meta"></p>
-<div class="hall-tools"><div class="hall-filters" id="aircraft-filters" role="group" aria-label="按收藏状态筛选机型"></div></div>
+<div class="hall-tools">
+<div class="hall-filters" id="aircraft-filters" role="group" aria-label="按收藏状态筛选机型"></div>
+<label class="hall-control">查找机型<input id="aircraft-hall-search" type="search" placeholder="代码 / 名称 / 制造商 / 家族"></label>
+</div>
 </header>
 <div class="hall-body" id="aircraft"></div>
 </section>
@@ -333,6 +337,7 @@
 <div class="hall-tools">
 <div class="hall-filters" id="airlines-filters" role="group" aria-label="按收藏状态筛选航司"></div>
 <label class="hall-control">统计维度<select id="hangar-dimension"><option value="operating">实际承运</option><option value="marketing">营销品牌</option></select></label>
+<label class="hall-control">查找航司<input id="airlines-hall-search" type="search" placeholder="代码 / 名称 / 国家 / ICAO"></label>
 </div>
 </header>
 <div class="hall-body" id="airlines"></div>
@@ -363,10 +368,12 @@
 <div><p class="kicker">Room 05 · Marks</p><h2 tabindex="-1">标志墙</h2></div>
 <span class="badge">图书馆层级 · 不计入完成度</span>
 </div>
-<p class="muted">素材目录列出产品能够命名并展示标志的客运航司（含包机）。它不是完成度分母，也不证明任何一家航司当前在营；已飞过的目录条目会标记为已体验，但不会进入任何完成度。纯货运承运人与非航司运营人不收录——机库里不会出现一家谁也没坐过的货运航司。</p>
+<p class="muted">素材目录列出产品能够命名并展示标志的客运航司（含包机）。它不是完成度统计范围，也不证明任何一家航司当前在营；已飞过的目录条目会标记为已体验，但不会进入任何完成度。纯货运承运人与非航司运营人不收录——机库里不会出现一家谁也没坐过的货运航司。</p>
 <div class="filters">
 <label>搜索<input id="mark-wall-search" type="search" placeholder="代码、ICAO 或名称"></label>
+<label>排序<select id="mark-wall-sort"><option value="code">代码</option><option value="name">名称</option><option value="lit">已体验优先</option><option value="rank" disabled>相关度</option></select></label>
 </div>
+<div class="hall-filters wall-filters" id="mark-wall-filters" role="group" aria-label="按体验状态筛选标志墙"></div>
 <p id="mark-wall-count" class="muted" role="status" aria-live="polite"></p>
 <div id="mark-wall" class="mark-wall"></div>
 <div class="tools">
@@ -378,7 +385,7 @@
 <section class="sheet-block" id="catalogue-block">
 <div class="section-head">
 <div><p class="kicker">Room 06 · Catalogue</p><h2 tabindex="-1">全库检索</h2></div>
-<span class="badge">分类版本单一来源</span>
+<span class="badge">与机库同一数据源</span>
 </div>
 <div class="filters">
 <label>类别<select id="catalogue-kind"><option value="aircraft">飞机型号</option><option value="airline">航空公司</option><option value="airport">机场</option></select></label>

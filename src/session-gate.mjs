@@ -86,7 +86,7 @@ function showClaim() {
 
 function claimMessage(message) {
   if (/already has an owner/i.test(message)) return '此工作区已有所有者。请改用邀请令牌加入，或用所有者邮箱重新进入。';
-  if (/loopback/i.test(message)) return '暂不支持自行注册，请向工作区所有者申请邀请。';
+  if (/loopback/i.test(message)) return '首次所有者只能在本机回环地址创建；容器内请先以单用户模式使用。';
   if (/valid email/i.test(message)) return '请填写有效的邮箱地址。';
   if (/required|at most|control/i.test(message)) return '请检查姓名与工作区名称：不能为空，也不能包含控制字符。';
   return message;
@@ -99,7 +99,7 @@ function inviteMessage(message) {
 
 function reenterMessage(message) {
   if (/owner membership/i.test(message)) return '该邮箱不是工作区所有者。请改用邀请令牌，或确认邮箱后重试。';
-  if (/loopback/i.test(message)) return '此登录方式不可用，请向所有者申请邀请。';
+  if (/loopback/i.test(message)) return '本机所有者重新进入只在回环地址可用。';
   if (/valid email/i.test(message)) return '请填写有效的邮箱地址。';
   return message;
 }
@@ -136,7 +136,7 @@ export function initSessionGate() {
   if (!claimForm || !acceptForm || !reenterForm) return;
   claimForm.elements.useInvite?.addEventListener('click', () => {
     showAccept();
-    status('粘贴所有者发给你的邀请令牌。邀请令牌仅可使用一次。');
+    status('粘贴所有者发给你的邀请令牌。令牌只在一台本机有效，且只能使用一次。');
   });
   claimForm.addEventListener('submit', async event => {
     event.preventDefault();

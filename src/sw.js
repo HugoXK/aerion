@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v14';
+const VERSION = 'aerion-shell-v15';
 
 const SHELL = [
   './',
@@ -17,8 +17,9 @@ const SHELL = [
   './style.css',
   './editions.css',
   './chart-preview.svg',
-  './hangar.webp',
-  './journal.webp',
+  './journal-preview.svg',
+  './museum-preview.svg',
+  './theme-boot.js',
   './tokens.css',
   './app.mjs',
   './agent-result.mjs',
@@ -43,6 +44,7 @@ const SHELL = [
   './i18n.mjs',
   './import.mjs',
   './mission.mjs',
+  './motion.mjs',
   './offline.mjs',
   './profile.mjs',
   './profile-schema.mjs',
@@ -63,6 +65,7 @@ const SHELL = [
   './workspace.mjs',
   './data/airports.json',
   './data/airports.metadata.json',
+  './data/catalogue/airlines.json',
   './data/world.json',
   './manifest.webmanifest',
   './brand/favicon.svg',

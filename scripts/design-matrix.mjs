@@ -1,0 +1,94 @@
+// The audit matrix shared by the accessibility gate and the visual gate.
+//
+// Both gates must inspect the same surfaces, so the list lives in one place:
+// every page in the default edition, the two pages that wear an edition in
+// every edition, and every room of the Hangar. A room that no gate ever opens
+// is a room nobody watches, and an edition that no gate ever loads is a skin
+// that can regress without anyone noticing.
+
+export const EDITIONS = Object.freeze(['journal', 'flight', 'museum']);
+export const DEFAULT_EDITION = 'journal';
+export const THEMES = Object.freeze(['light', 'dark']);
+export const VIEWPORTS = Object.freeze([390, 768, 1024, 1440, 1920]);
+
+export const PAGES = Object.freeze([
+  ['overview', ''],
+  ['atlas', '#/atlas'],
+  ['ledger', '#/ledger'],
+  ['collections', '#/collections'],
+  ['coverage', '#/coverage'],
+  ['profile', '#/profile'],
+  ['annual', '#/annual'],
+  ['research', '#/research'],
+  ['knowledge', '#/knowledge'],
+  ['circle', '#/circle'],
+  ['billing', '#/billing'],
+  ['settings', '#/settings'],
+  ['gallery', 'gallery.html']
+]);
+
+// The pages that wear an edition. The others are the same document in every
+// edition, so they are audited once.
+export const EDITION_PAGES = Object.freeze(['overview', 'collections']);
+
+// The Hangar rooms, in the order of the room index. The first is the room the
+// page opens on; the gates open each of the others in turn.
+export const ROOMS = Object.freeze([
+  'aircraft-hall',
+  'mark-wall-block',
+  'airports-hall',
+  'family-hall',
+  'collections',
+  'catalogue-block',
+  'hangar-denominator'
+]);
+
+// The rooms are audited at every viewport in the default edition and at the
+// two widths where a layout differs most in the other two.
+export const ROOM_VIEWPORTS = Object.freeze([390, 1440]);
+
+// What tells a gate that a page has finished mounting.
+export const READY = Object.freeze({
+  overview: '#metrics .metric',
+  atlas: '#atlas',
+  ledger: '#ledger',
+  collections: '#aircraft-hall',
+  coverage: '#coverage',
+  profile: '#profile',
+  annual: '#annual-metrics .metric',
+  research: '#research-form',
+  settings: '#data-center',
+  knowledge: '#knowledge',
+  circle: '#circle-passport',
+  billing: '#billing-overview',
+  gallery: '#gallery-count'
+});
+
+// The page keys of the default edition keep their original shape so a
+// baseline recorded before the editions stays readable.
+export function pageKey(name, width, edition, theme) {
+  return edition === DEFAULT_EDITION ? `${name}@${width}/${theme}` : `${name}@${width}/${edition}/${theme}`;
+}
+
+export function roomKey(room, width, edition, theme) {
+  return `collections:${room}@${width}/${edition}/${theme}`;
+}
+
+// The component gallery is a document of its own: it carries the design
+// tokens and follows the system colour scheme, and it wears no edition. A gate
+// must not expect one on it.
+export function wearsEdition(name) {
+  return name !== 'gallery';
+}
+
+export function pagesFor(edition) {
+  return edition === DEFAULT_EDITION ? PAGES : PAGES.filter(([name]) => EDITION_PAGES.includes(name));
+}
+
+// The edition is a stored preference that the first paint reads, so a gate has
+// to set it before any script of the page runs.
+export function useEdition(context, edition) {
+  return context.addInitScript(value => {
+    try { localStorage.setItem('aerion.edition', value); } catch { /* storage refused: the gates then fail their edition assertion instead of auditing the wrong edition */ }
+  }, edition);
+}

@@ -18,6 +18,7 @@
 <meta name="apple-mobile-web-app-title" content="Aerion">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="editions.css">
+<script src="theme-boot.js"></script>
 <noscript><link rel="stylesheet" href="noscript.css"></noscript>
 </head>
 <body>
@@ -71,7 +72,7 @@
 <a href="#/passport" data-nav-world="passport"><svg aria-hidden="true" class="glyph"><use href="#i-passport"/></svg>护照</a>
 </nav>
 <div class="masthead-actions">
-<button id="palette-open" class="search-trigger" type="button" aria-haspopup="dialog" aria-controls="command-palette" title="搜索（⌘K 或 Ctrl+K）"><span class="search-label">搜索</span><span class="search-scope">航班、机场或机型</span><kbd>⌘K</kbd></button>
+<button id="palette-open" class="search-trigger" type="button" aria-haspopup="dialog" aria-controls="command-palette" title="搜索（⌘K 或 Ctrl+K）"><span class="search-label">搜索</span><span class="search-scope">航班、机场、航司或机型</span><kbd>⌘K</kbd></button>
 <a href="#/add" class="record-button" aria-label="记录飞行"><span class="record-plus" aria-hidden="true">＋</span><span class="record-label">记录飞行</span></a>
 <button type="button" class="secondary" id="edition-open" aria-haspopup="dialog" aria-controls="editions" title="切换界面风格">
 <svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 10H21M10 10V20"/></svg><span>风格</span></button>
@@ -98,10 +99,10 @@
 </header>
 <dialog id="editions" aria-labelledby="edition-heading">
 <form method="dialog"><h2 id="edition-heading">选择界面风格</h2><button class="secondary" aria-label="关闭风格选择">×</button></form>
-<div class="edition-options">
-<button data-choice="journal"><span aria-hidden="true"></span><strong>旅行手账</strong><small>从最近的旅程翻起，回看航线和登机牌。</small></button>
-<button data-choice="flight"><span aria-hidden="true"></span><strong>专业飞行</strong><small>并排查看航线分布和每月飞行次数。</small></button>
-<button data-choice="museum"><span aria-hidden="true"></span><strong>沉浸机库</strong><small>在深色展厅里浏览已乘坐的机型和航司。</small></button>
+<div class="edition-options" role="radiogroup" aria-label="界面风格">
+<button type="button" role="radio" aria-checked="false" data-choice="journal"><span aria-hidden="true"></span><strong>旅行手账</strong><small>从最近的旅程翻起，回看航线和登机牌。</small></button>
+<button type="button" role="radio" aria-checked="false" data-choice="flight"><span aria-hidden="true"></span><strong>专业飞行</strong><small>并排查看航线分布和每月飞行次数。</small></button>
+<button type="button" role="radio" aria-checked="false" data-choice="museum"><span aria-hidden="true"></span><strong>沉浸机库</strong><small>在深色展厅里浏览已乘坐的机型和航司。</small></button>
 </div>
 <p>此浏览器会记住你的选择，飞行档案保持不变。</p>
 </dialog>
@@ -119,11 +120,11 @@
 <span id="offline-text"></span>
 <button type="button" id="offline-retry" class="secondary">重新载入</button>
 </div>
-<aside id="unlocked" hidden aria-live="polite"></aside>
+<aside id="unlocked" hidden role="status" aria-live="polite"></aside>
 <p role="status" id="status" aria-live="polite"></p>
 
 <section class="page desk-page" data-page="overview" hidden>
-<div class="cover">
+<div class="cover" id="journey-cover">
 <div class="titleblock">
 <p class="kicker" id="edition-kicker">FLIGHT JOURNAL</p>
 <h2 class="titleblock-title" id="edition-title">我的飞行旅程</h2>
@@ -142,8 +143,8 @@
 <div class="readout-band">
 <div id="metrics" class="metrics readout" aria-label="飞行统计"></div>
 </div>
-<div class="registers">
-<section class="register-block route-overview">
+<div class="registers" id="journey-registers">
+<section class="register-block route-overview" id="route-overview">
 <h2>航线足迹<a href="#/atlas">打开地图 ↗</a></h2>
 <a class="map-preview" href="#/atlas" aria-label="查看我的航线地图"><svg id="desk-map" class="cover-map" viewBox="0 0 1000 500" preserveAspectRatio="xMidYMid meet" role="img" aria-label="我的航线总览地图"></svg>
 </a>
@@ -160,6 +161,7 @@
 </section>
 <section class="register-block" id="journal-next">
 <div id="next-action" class="next-action"></div>
+<div id="onboarding" class="onboarding onboarding-steps"></div>
 </section>
 <section class="register-block" id="journal-passport">
 <h2>航空护照<a href="#/passport">查看护照 ↗</a></h2>
@@ -312,17 +314,18 @@
 <p> AERION &nbsp; / &nbsp; PRIVATE HANGAR </p>
 <h2>我的机库</h2>
 <div id="hangar-counts"></div>
+<p id="collection-scope" class="hangar-scope"></p>
 <a href="#/add">＋　记录飞行</a>
 </header>
 <div class="room-index" role="group" aria-label="选择展厅">
-<button data-room="aircraft-hall">机型图鉴</button>
-<button data-room="mark-wall-block">航司图鉴</button>
-<button data-room="airports-hall">机场足迹</button>
-<button data-room="family-hall">机型家族</button>
+<button type="button" data-room="aircraft-hall">机型图鉴</button>
+<button type="button" data-room="mark-wall-block">航司图鉴</button>
+<button type="button" data-room="airports-hall">机场足迹</button>
+<button type="button" data-room="family-hall">机型家族</button>
 
-<button data-room="collections">收藏进度</button>
-<button data-room="catalogue-block">搜索</button>
-<button data-room="hangar-denominator">统计范围</button>
+<button type="button" data-room="collections">收藏进度</button>
+<button type="button" data-room="catalogue-block">搜索</button>
+<button type="button" data-room="hangar-denominator">统计范围</button>
 </div>
 <section class="sheet-block" id="collections">
 <div class="section-head">
@@ -341,6 +344,7 @@
 <div class="airline-toolbar">
 <div class="hall-filters wall-filters" id="mark-wall-filters" role="group" aria-label="筛选航司"></div>
 <input id="mark-wall-search" aria-label="搜索航司" type="search" placeholder="搜索航司名称或代码">
+<label class="hall-control">统计维度<select id="hangar-dimension"><option value="operating">实际承运</option><option value="marketing">营销品牌</option></select></label>
 <select aria-label="航司排序" id="mark-wall-sort"><option value="lit">已乘坐优先</option><option value="code">按代码</option><option value="name">按名称</option><option value="rank" disabled>按相关度</option></select>
 </div>
 <div class="airline-summary">

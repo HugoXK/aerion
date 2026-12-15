@@ -1,13 +1,14 @@
 import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switchWorkspace} from './workspace-api.mjs';
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {collection} from './discovery.mjs';
+import {collection as collect} from './domain/collection.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry,airportRegistry} from './domain/registry.mjs';
 import {assetFor,assetManifestState,loadAssetManifest} from './domain/assets.mjs';
 import {datasetCopy} from './domain/copy.mjs';
 import {airlineExperience,experienceFor,experienceIndex,isLit,shownState} from './domain/experience.mjs';
 import {versionLabel} from './domain/freshness.mjs';
 import {reportBlock} from './report.mjs';
-import {STATE_LABELS,airportStates,exhibitPlate,mountHangar,renderHangar,resolveEntity,restoreRegistrySource} from './hangar.mjs';
+import {STATE_LABELS,airlineDimension,airportStates,exhibitPlate,mountHangar,renderHangar,resolveEntity,restoreRegistrySource} from './hangar.mjs';
 import {experiencedCarrier,isConfirmed,matchesEntity,experiencedEntity,equipmentChanged} from './core.mjs';
 import {formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 import {FLIGHT_STATUS_LABELS,PAGE_LABELS,resolveRoute} from './shell/worlds.mjs';
@@ -24,6 +25,7 @@ const button=(text,run)=>{const b=node('button',text,'secondary');b.type='button
 const notice=s=>{$('status').textContent=s};
 const download=(name,data)=>{const a=link('',URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
 const state=()=>window.aerionState?.()||{flights:[],missions:[],wishes:[]};
+const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 function matchCode(raw,map,label,{strict=false,max=0}={}){
  const value=String(raw||'').trim();if(!value)return '';
  const upper=value.toUpperCase();if(map.has(upper))return upper;
@@ -101,11 +103,14 @@ async function loadContext(){
  }
  const session=await serviceInfo().catch(()=>null);
 
- mode.textContent=session?.mode==='workspace'?session.workspace.name+' · '+(roleNames[session.role]||session.role):'个人工作区';
- root.dataset.shared=String(session?.mode==='workspace');
+ const shared=session?.mode==='workspace';
+ mode.textContent=shared?session.workspace.name+' · '+(roleNames[session.role]||session.role):'个人工作区';
+ root.dataset.shared=String(shared);
  const edition=$('edition-mode'),privacy=$('privacy-mode');
  if(edition)edition.textContent='AERION';
- if(privacy)privacy.textContent='私人档案';
+ // In a workspace the archive is visible to its members; only a single-user
+ // node can call itself private.
+ if(privacy)privacy.textContent=shared?'工作区共享 · 成员可见':'私人档案';
  try{
   const data=await api('temporal');
   const months=Array.isArray(data.months)?data.months:[];
@@ -429,19 +434,31 @@ async function loadObservations(){
 function monthlyChart(flights, year) {
  const counts = Array(12).fill(0);
  for (const flight of flights) {
-  if (flight.date.startsWith(year + '-')) counts[Number(flight.date.slice(5,7))-1]++;
+  if (flight.date?.startsWith(year + '-')) counts[Number(flight.date.slice(5,7))-1]++;
  }
- const max = Math.max(1, ...counts);
+ // The axis ends on a multiple of four, so every gridline is a whole number
+ // of flights: a line always means the count it is labelled with, and no bar
+ // is ever taller than the axis.
+ const max = Math.max(4, Math.ceil(Math.max(...counts) / 4) * 4);
  $('pattern-year').textContent = year + ' 年 · ' + counts.reduce((sum,n)=>sum+n,0) + ' 次已飞';
- const bars = counts.map((n,i)=>{
+ const scale = node('div', undefined, 'chart-scale');
+ const axis = node('div');
+ for (const step of [4, 3, 2, 1]) {
+  const tick = node('span', String(max / 4 * step));
+  tick.style.setProperty('--at', (step * 25) + '%');
+  axis.append(tick);
+ }
+ scale.append(node('div'), axis, node('div'));
+ const bars = node('div', undefined, 'chart-bars');
+ bars.append(...counts.map((n,i)=>{
   const column=node('div',undefined,'month-column');
   const bar=node('meter');
   bar.min=0;bar.max=max;bar.value=n;
   bar.setAttribute('aria-label',(i+1)+' 月飞行次数');
   column.append(node('span',n||''),bar,node('small',(i+1)+'月'));
   return column;
- });
- $('pattern-chart').replaceChildren(...bars);
+ }));
+ $('pattern-chart').replaceChildren(scale, bars);
 }
 
 let previewLoading;
@@ -478,12 +495,12 @@ function showCollection(flights) {
 function editionOverview(flights){
  const edition=document.documentElement.dataset.edition;
  const latest=flights[0];
- const year=latest?.date.slice(0,4)||String(new Date().getFullYear());
+ const year=latest?.date?.slice(0,4)||String(new Date().getFullYear());
  const text={
   journal:['FLIGHT JOURNAL',latest ? latest.from+'　'+latest.to : '我的飞行手账',latest ? [latest.date,latest.flightNumber,latest.aircraftActual].filter(Boolean).join('　·　') : '记录一段旅程，收藏你的第一张登机牌。'],
   flight:['FLIGHT OVERVIEW','飞行概览',latest?'最近飞行　'+latest.date+'　'+latest.from+' → '+latest.to:'添加航段后可查看飞行分布。'],
   museum:['PRIVATE COLLECTION','我的航空收藏',latest?'最近飞行　'+latest.from+' → '+latest.to+'　·　'+latest.date:'记录实际乘坐的航班，点亮航司，解锁机型。']
- }[edition];
+ }[edition]||['FLIGHT JOURNAL','我的飞行手账','记录一段旅程，收藏你的第一张登机牌。'];
  $('edition-kicker').textContent=edition==='journal'&&latest?'最近一次飞行':text[0];
  const title=$('edition-title');
  title.textContent=text[1];
@@ -501,12 +518,23 @@ window.addEventListener('aerion-edition',()=>{if(window.aerionState)overview()})
 
 function overview(){
  const s=state(),box=$('next-action');box.replaceChildren();
- const pending=s.flights.filter(f=>f.status==='unknown').length;
+ // The same predicate the ledger's pending bar uses: a flight dated in the
+ // future is scheduled, not waiting to be confirmed.
+ const pending=s.flights.filter(f=>f.status==='unknown'&&f.date<=todayISO()).length;
  const next=pending?['还有 '+pending+' 段待确认','核对飞行状态，确认已飞后即可解锁对应收藏。','核对档案','#/ledger']:
  s.flights.length?['你的机库','看看哪些航司已亮起，还有哪些机型等你揭幕。','查看收藏','#/hangar']:
  ['点亮第一家航司','填写航司和实际机型，保存已飞记录后就能看到首批收藏。','记录飞行','#/add'];
  box.append(node('h2',next[0]),node('p',next[1]));
  const a=link(next[2]+' →',next[3]);a.className='button';box.append(a);
+ // The three stages of the product, with what the archive already proves. The
+ // last one is never checked from here: publishing is a decision the traveller
+ // takes on the profile page, and this list does not read it back.
+ const checklist=$('onboarding');
+ if(checklist){
+  checklist.replaceChildren();
+  for(const [done,title,desc,url] of [[s.flights.length>0,'建立档案','导入 CSV 或逐次记录','#/ledger'],[jobs.length>0,'开始探索','定义出发地与体验目标','#/research'],[false,'展示航空身份','审核公开数据并导出','#/profile']]){
+   const item=node('article',undefined,'journey-step');item.append(node('span',done?'✓':'○','step-mark'),node('h3',title),node('p',desc),link('前往 →',url));checklist.append(item)}
+ }
  const flown=s.flights.filter(isConfirmed).sort((a,b)=>b.date.localeCompare(a.date));
  editionOverview(flown);
  const rec=$('recent-flights');rec.replaceChildren(...s.flights.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3).map(f=>{
@@ -704,18 +732,25 @@ async function detail(kind,code){
  // A deep link reaches the detail page without passing the Hangar, so the
  // artwork pack is read here too. A missing pack only changes the picture.
  if(assetManifestState().state==='idle'){await loadAssetManifest();if(epoch!==detailEpoch)return}
- const library=entity.tier==='catalogue';
+ const ledgerOnly=entity.tier==='ledger';
+ const library=entity.tier==='catalogue'||ledgerOnly;
  root.append(node('p',KIND_LABELS[kind]||kind,'eyebrow'),node('h2',entity.name===entity.code?entity.code:entity.code+' · '+entity.name));
 
  const flights=state().flights;
+ const index=experienceIndex(flights);
+ // An airline is judged against the airline registry exactly as the Hangar
+ // wall judges it: the same dimension, the same counted / reason sentence,
+ // never a second rule.
+ const brand=airlineDimension()==='marketing';
+ const airlineStates=kind==='airline'?collect(flights,activeAirlineRegistry(airlineDimension())).states:null;
  const stateRow=kind==='aircraft'?collection(flights).states.find(row=>row.code===entity.code)
-  :kind==='airline'?null
+  :kind==='airline'?airlineStates.find(row=>row.code===entity.code)
   :airportStates(flights,window.aerionAirports).find(row=>row.code===entity.code);
  // One predicate decides the picture, the same one the Hangar uses: a
  // confirmed leg lights the plate. A library entry the registry does not know
  // is lit by its own experience, and an entity the registry does not count is
  // lit by the leg that carried it.
- const experience=kind==='airline'?airlineExperience(experienceIndex(flights),entity.code):stateRow?null:experienceFor(experienceIndex(flights),kind,entity.code,null);
+ const experience=kind==='airline'?airlineExperience(index,entity.code,airlineStates,{brand}):stateRow?null:experienceFor(index,kind,entity.code,null);
  const shown=stateRow?shownState(stateRow):null;
  const lit=stateRow?isLit(shown):isLit(experience.badge);
  // Artwork is its own concept: a missing mark never hides an entity and never
@@ -757,6 +792,7 @@ async function detail(kind,code){
  }
  if(kind==='airline'){
   root.append(node('p',[entity.country,entity.icao?'ICAO '+entity.icao:''].filter(Boolean).join(' · '),'muted'));
+  if(library)root.append(node('p',ledgerOnly?'这个代码只出现在你的档案里：素材目录与机库都不认识它，状态以你的航段为准。':'素材目录条目：产品能够命名并展示这家航司的标志，但它不在当前机库范围内；目录不证明它当前在营，也不进入任何完成度。','muted'));
   if(!library){
    const intel=node('section',undefined,'observed-block');
    root.append(intel);
@@ -782,8 +818,14 @@ async function detail(kind,code){
  if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
  // The way to say that this entry is stale or wrong, with the cutoff of the
  // data the traveller was looking at. Nothing is uploaded from the page.
- root.append(reportBlock({kind,code:entity.code,name:entity.name,asOf:cutoff,tier:library?'素材目录':entity.registry?.complete?'证据包':'精选核心'}));
- if(!library){
+ root.append(reportBlock({kind,code:entity.code,name:entity.name,asOf:cutoff,tier:ledgerOnly?'仅见于档案':library?'素材目录':entity.registry?.complete?'证据包':'精选核心'}));
+ if(library){
+  // A library entry has no observation to load, and saying so is the point:
+  // the mark is an identity, never evidence of current service.
+  const block=node('section',undefined,'observed-block');
+  block.append(node('h3','观测证据'),node('p',ledgerOnly?'没有观测证据：这个代码不在素材目录与机库范围内，证据包里也没有它的记录。':'没有观测证据：这家航司不在当前机库范围内，证据包里也没有它的记录。','muted'));
+  root.append(block);
+ }else{
   const observed=node('section',undefined,'observed-block');
   root.append(observed);
   loadDetailObserved(kind,entity.code,observed,epoch);
@@ -960,7 +1002,7 @@ function renderBrief(agent,panel){
  }
  panel.append(node('h4','这次研究不会回答什么'));
  const limits=node('ul');
- for(const text of ['请向航司确认最新班次、余票与价格。','舱位产品：观测数据不含客舱，舱位只能由你的档案确认。','观测证据是承运人报告的历史月份（OBSERVED），不是当前班表。'])limits.append(node('li',text));
+ for(const text of ['当前航班、可订座位与票价：本地没有数据源，Agent 不推断。','舱位产品：观测数据不含客舱，舱位只能由你的档案确认。','观测证据是承运人报告的历史月份（OBSERVED），不是当前班表。'])limits.append(node('li',text));
  panel.append(limits);
  panel.append(node('h4','数据覆盖'),node('p',(agent.executionStatus.coverage||[]).map(c=>capabilityLabels[c]||c).join('、')||'无','muted'));
 }
@@ -1160,7 +1202,7 @@ async function preview(){
  if(window.aerionService){try{const published=await api('profile');$('publish-state').textContent=published.published?('公开档案：'+(published.revokedAt?'已撤销 · '+published.revokedAt:'生效中')+' · 更新于 '+published.updatedAt+' · 签名 '+String(published.signature||'').slice(0,12)+'…'):'尚未发布公开档案。'}catch{$('publish-state').textContent=''}}
  else $('publish-state').textContent='暂时无法在线发布，仍可导出档案。';
 }
-const draftReasons={disabled:'未配置智能助手',config:'服务配置异常',timeout:'请求超时',unreachable:'服务不可达',http:'服务返回错误',redirect:'拒绝重定向',too_large:'响应超出预算',invalid_response:'响应不是合法 JSON',invalid_draft:'草案未通过校验',unresolved_entity:'草案包含未知实体'};
+const draftReasons={disabled:'未配置本地模型',config:'端点必须是 loopback HTTP',timeout:'请求超时',unreachable:'本地端点不可达',http:'本地端点返回错误',redirect:'拒绝重定向',too_large:'响应超出预算',invalid_response:'响应不是合法 JSON',invalid_draft:'草案未通过校验',unresolved_entity:'草案包含未知实体'};
 function briefValues(form){
  const values=Object.fromEntries(new FormData(form));
  values.origins=values.origins.split(/[,，\s]+/).filter(Boolean).map(token=>matchCode(token,airportIndex(),'机场',{strict:true}));
@@ -1174,12 +1216,15 @@ function briefValues(form){
 }
 function initDraftAssist(){
  const box=$('draft-assist');if(!box)return;
+ // Without a service there is no session to read and no local model to ask.
+ // Probing here would only log a 404 in the console of every static page.
+ if(!window.aerionService)return;
  serviceInfo().then(info=>{
   if(!info.localModel?.enabled)return;
   box.hidden=false;
   const note=$('draft-note'),button=$('draft-model');
   button.onclick=async()=>{
-   const form=$('research-form');button.disabled=true;note.textContent='正在向智能助手请求任务草案…';
+   const form=$('research-form');button.disabled=true;note.textContent='正在向本地模型请求任务草案…';
    try{
     const {values}=briefValues(form);
     const data=await api('research/draft',values),draft=data.draft||{},filled=[];
@@ -1191,7 +1236,7 @@ function initDraftAssist(){
      const unknown=data.unknowns?.length?' 未确定：'+data.unknowns.join('、')+'。':'';
      note.textContent=(filled.length?'已填入 '+filled.join('、')+'。':'模型没有补充新字段。')+'请核对后创建；证据仍由确定性执行器生成。'+unknown;
     }else{
-     note.textContent='智能助手未返回可用草案（'+(draftReasons[data.reason]||data.reason||'不可用')+'），已保留确定性草稿。';
+     note.textContent='本地模型未返回可用草案（'+(draftReasons[data.reason]||data.reason||'不可用')+'），已保留确定性草稿。';
     }
    }catch(error){note.textContent=error.message}
    finally{button.disabled=false}
@@ -2090,5 +2135,8 @@ function init(){
 }
 loadContext();
 window.addEventListener('hashchange',route);
-window.addEventListener('aerion-ready',init,{once:true});
+// The hand-over is two-sided: on a slow network workspace.mjs can arrive
+// after app.mjs has already announced itself, and then the event has no
+// listener. Whichever module is evaluated second starts the shell.
+if(window.aerionBooted)init();else window.addEventListener('aerion-ready',init,{once:true});
 window.addEventListener('aerion-change',()=>{const page=resolveRoute(location.hash).page;if(page==='overview')overview();if(page==='collections')renderHangar();if(page==='research')renderWishlist();if(page==='profile')preview();if(page==='circle')loadCirclePanel();if(page==='billing')loadBillingPanel()});

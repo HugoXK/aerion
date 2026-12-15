@@ -3,27 +3,12 @@ import { dirname } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
+import { EDITIONS, READY, ROOMS, ROOM_VIEWPORTS, THEMES, VIEWPORTS, pageKey, pagesFor, roomKey, useEdition, wearsEdition } from './design-matrix.mjs';
+
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const BASELINE = 'test/fixtures/design/visual-baseline.json';
 const PORT = process.env.VISUAL_PORT || '4200';
 const url = `http://127.0.0.1:${PORT}/`;
-const PAGES = [
-  ['overview', ''],
-  ['atlas', '#/atlas'],
-  ['ledger', '#/ledger'],
-  ['collections', '#/collections'],
-  ['coverage', '#/coverage'],
-  ['profile', '#/profile'],
-  ['annual', '#/annual'],
-  ['knowledge', '#/knowledge'],
-  ['research', '#/research'],
-  ['circle', '#/circle'],
-  ['billing', '#/billing'],
-  ['settings', '#/settings'],
-  ['gallery', 'gallery.html']
-];
-const VIEWPORTS = [390, 768, 1024, 1440, 1920];
-const THEMES = ['light', 'dark'];
 const SELECTORS = [
   'body',
   '.top',
@@ -151,23 +136,8 @@ function compare(actual, expected) {
   return differences;
 }
 
-async function snapshot(page, name) {
-  const ready = {
-    overview: '#metrics .metric',
-    atlas: '#atlas',
-    ledger: '#ledger',
-    collections: '#aircraft-hall',
-    coverage: '#coverage',
-    profile: '#profile',
-    annual: '#annual-metrics .metric',
-    knowledge: '#knowledge',
-    research: '#research-form',
-    circle: '#circle-passport',
-    billing: '#billing-overview',
-    settings: '#data-center',
-    gallery: '#gallery-count'
-  };
-  await page.locator(ready[name]).first().waitFor({ state: 'visible' });
+async function snapshot(page, name, selector = READY[name]) {
+  await page.locator(selector).first().waitFor({ state: 'visible' });
   if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
   // Route changes set aria-current after load, so a link can still be inside a
   // colour transition here. Wait past the slowest token transition and measure
@@ -210,50 +180,78 @@ try {
     await delay(100);
   }
   browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
-  const actual = { version: 1, tokens: {}, pages: {} };
+  // Computed styles are only comparable between the same browser build, so
+  // the baseline records the build it was taken on and a run on another build
+  // stops with an explanation instead of a wall of differences.
+  const actual = { version: 2, browser: browser.version(), tokens: {}, pages: {} };
+
+  // The tokens of both themes, read from the default edition.
   for (const theme of THEMES) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     await page.emulateMedia({ colorScheme: theme });
-    for (const [name, suffix] of PAGES) {
-      await page.goto(url + suffix, { waitUntil: 'load' });
-      await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
-      await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
-      const shot = await snapshot(page, name);
-      if (name === 'overview') actual.tokens[theme] = shot.tokens;
-    }
+    await page.goto(url, { waitUntil: 'load' });
+    await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
+    await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
+    actual.tokens[theme] = (await snapshot(page, 'overview')).tokens;
     await context.close();
   }
+
   for (const width of VIEWPORTS) {
-    const context = await browser.newContext({ viewport: { width, height: 900 } });
-    const page = await context.newPage();
-    for (const theme of THEMES) {
-      await page.emulateMedia({ colorScheme: theme });
-      for (const [name, suffix] of PAGES) {
-        await page.goto(url + suffix, { waitUntil: 'load' });
-        await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
-        await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
-        const shot = await snapshot(page, name);
-        actual.pages[`${name}@${width}/${theme}`] = shot.styles;
+    for (const edition of EDITIONS) {
+      const context = await browser.newContext({ viewport: { width, height: 900 } });
+      await useEdition(context, edition);
+      const page = await context.newPage();
+      for (const theme of THEMES) {
+        await page.emulateMedia({ colorScheme: theme });
+        for (const [name, suffix] of pagesFor(edition)) {
+          await page.goto(url + suffix, { waitUntil: 'load' });
+          await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
+          await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
+          // A gate that photographs the wrong edition proves nothing.
+          const worn = await page.evaluate(() => document.documentElement.dataset.edition);
+          if (wearsEdition(name) && worn !== edition) throw new Error(`visual: expected the ${edition} edition, the page wears ${worn}`);
+          actual.pages[pageKey(name, width, edition, theme)] = (await snapshot(page, name)).styles;
+          if (name !== 'collections' || !ROOM_VIEWPORTS.includes(width)) continue;
+          // Every room of the Hangar, not only the one the page opens on.
+          for (const room of ROOMS.slice(1)) {
+            await page.locator(`.room-index [data-room="${room}"]`).click();
+            await page.locator('#' + room).waitFor({ state: 'visible' });
+            actual.pages[roomKey(room, width, edition, theme)] = (await snapshot(page, name, '#' + room)).styles;
+          }
+        }
       }
+      await context.close();
     }
-    await context.close();
   }
 
   if (process.argv.includes('--update')) {
     await mkdir(dirname(BASELINE), { recursive: true });
     await writeFile(BASELINE, JSON.stringify(actual, null, 2) + '\n');
-    console.log(`visual: baseline written to ${BASELINE}`);
+    console.log(`visual: baseline written to ${BASELINE} (${Object.keys(actual.pages).length} snapshots, Chromium ${actual.browser})`);
   } else {
     const baseline = JSON.parse(await readFile(BASELINE, 'utf8'));
+    if (baseline.version !== actual.version) {
+      console.error(`visual: FAIL — the baseline uses schema v${baseline.version} and this gate writes v${actual.version}. Re-record it on purpose: npm run test:visual -- --update`);
+      process.exit(1);
+    }
+    if (baseline.browser !== actual.browser) {
+      console.error(`visual: FAIL — the baseline was recorded on Chromium ${baseline.browser} and this run uses ${actual.browser}.`);
+      console.error('Computed styles are compared between browser builds, so the two must be the same.');
+      console.error('Install the build this repository pins (npx playwright install --only-shell chromium) or re-record the baseline on purpose: npm run test:visual -- --update');
+      process.exit(1);
+    }
     const differences = [];
     for (const theme of THEMES) {
       for (const key of compare(actual.tokens[theme] || {}, baseline.tokens?.[theme] || {})) differences.push(`token/${theme}/${key}`);
     }
-    for (const pageKey of Object.keys(actual.pages)) {
-      const expected = baseline.pages?.[pageKey];
-      if (!expected) { differences.push(`${pageKey} is new; run npm run test:visual -- --update`); continue; }
-      for (const selector of compare(actual.pages[pageKey], expected)) differences.push(`${pageKey}/${selector}`);
+    for (const captured of Object.keys(actual.pages)) {
+      const expected = baseline.pages?.[captured];
+      if (!expected) { differences.push(`${captured} is new; run npm run test:visual -- --update`); continue; }
+      for (const selector of compare(actual.pages[captured], expected)) differences.push(`${captured}/${selector}`);
+    }
+    for (const recorded of Object.keys(baseline.pages || {})) {
+      if (!actual.pages[recorded]) differences.push(`${recorded} is no longer captured; run npm run test:visual -- --update`);
     }
     if (differences.length) {
       console.error(`visual: FAIL (${differences.length} changed)`);
@@ -261,7 +259,7 @@ try {
       if (differences.length > 60) console.error(`  … ${differences.length - 60} more`);
       process.exit(1);
     }
-    console.log(`visual: PASS (${Object.keys(actual.pages).length} page snapshots, ${TOKEN_NAMES.length} tokens × ${THEMES.length} themes)`);
+    console.log(`visual: PASS (${Object.keys(actual.pages).length} page snapshots on Chromium ${actual.browser}, ${TOKEN_NAMES.length} tokens × ${THEMES.length} themes)`);
   }
 
   if (process.argv.includes('--self-test')) {

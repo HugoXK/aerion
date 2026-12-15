@@ -143,7 +143,7 @@ export function createPalette() {
 
   function commands() {
     return [...WORLDS.map(world => ({ kind: 'command', title: world.label, meta: world.labelEn + ' · ' + worldHref(world), href: worldHref(world) })),
-      { kind: 'command', title: '记录一段飞行', meta: '打开档案的新增表单 · #/logbook', href: '#/logbook' }];
+      { kind: 'command', title: '记录一段飞行', meta: '打开档案的新增表单 · #/add', href: '#/add' }];
   }
 
   function go(href) {
@@ -252,12 +252,12 @@ export function createPalette() {
     loadIndex();
     const addAirlines = () => {
       for(const {code,name,icao} of catalogueAirlines()){
-        corpus.airlines.set(code,{code,name,haystack:[code,name,icao].join(' ').toLowerCase(),action:'detail'});
+        corpus.airlines.set(code,{code,name,haystack:[code,name,icao].filter(Boolean).join(' ').toLowerCase(),action:'detail'});
       }
       if(dialog.open)render();
     };
     if(catalogueState().state==='ready')addAirlines();
-    else loadCatalogue().then(addAirlines);
+    else loadCatalogue().then(addAirlines,()=>{});
     input.focus();
   }
 

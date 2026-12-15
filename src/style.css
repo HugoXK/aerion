@@ -1091,6 +1091,13 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 #rarity .collection b { grid-row: span 2; }
 #passport .collection small,
 #rarity .collection small { text-align: left; }
+/* The passport and rarity previews are registers of years and of types: a card
+   is wide enough for its figures on one line, and a lone card reads as one
+   row of the register instead of a narrow cell in an empty grid. */
+#passport.collection-grid,
+#rarity.collection-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); }
+#passport .collection:only-child,
+#rarity .collection:only-child { grid-column: 1 / -1; }
 
 /* --------------------------------------------------------------------------
    Maps — the chart follows the theme: a paper chart by day, a night chart
@@ -3182,7 +3189,6 @@ html[data-offline=readonly] .save { opacity: .55; }
 
 @media (max-width: 1180px) {
   .registers { grid-template-columns: 1fr 1fr; }
-  .register-block:nth-child(3) { grid-column: 1 / -1; }
   .ledger-page { grid-template-columns: 64px minmax(0, 1fr) 320px; }
   .atlas-ledger { grid-template-columns: minmax(0, 1fr) 300px; }
   .metrics .metric { flex-basis: 110px; }
@@ -3605,8 +3611,8 @@ html[data-offline=readonly] .save { opacity: .55; }
 .reveal img { width:100%; height:62px; padding:8px; object-fit:contain; }
 @keyframes lift-cover { to { transform:translateY(-102%); } }
 .reveal[data-kind=aircraft]::after {
-  content:""; position:absolute; inset:0;
-  background:var(--palette-midnight) url("hangar.webp") 64% center/cover;
+  content:""; position:absolute; inset:0; pointer-events:none;
+  background:repeating-linear-gradient(to bottom,var(--palette-hangar) 0 14px,var(--palette-flight-deck) 14px 15px);
 }
 @keyframes light-sign {
   from { filter:grayscale(1) brightness(.3); }
@@ -3631,12 +3637,12 @@ html[data-offline=readonly] .save { opacity: .55; }
 }
 
 /* Hangar — photographic cover and a single gallery at a time. */
-.page.collections-page { padding:0 4vw 48px; background:var(--surface-panel); min-height:100vh; }
+.page.collections-page { padding:0 var(--page-gutter) 48px; background:var(--surface-panel); min-height:100vh; }
 .hangar-banner {
-  margin:0 -4vw; padding:clamp(32px,4vw,80px) 6vw; min-height:30vw;
+  margin:0 calc(-1 * var(--page-gutter)); padding:clamp(32px,4vw,80px) var(--page-gutter); min-height:clamp(180px,22vw,320px);
   display:flex; flex-direction:column; align-items:flex-start; justify-content:center;
   color:var(--palette-sky);
-  background:linear-gradient(90deg,var(--palette-midnight),transparent 49%),var(--palette-midnight) url("hangar.webp") center 52%/cover no-repeat;
+  background:linear-gradient(90deg,var(--palette-midnight) 20%,transparent 75%),var(--hangar-hall);
 }
 .hangar-banner p { margin:0; font:500 11px var(--font-mono); letter-spacing:.22em; color:var(--palette-champagne); }
 .hangar-banner h2 { font:600 clamp(36px,4.2vw,76px)/1.2 var(--font-body); margin:14px 0 24px; color:inherit; letter-spacing:.04em; }
@@ -3700,10 +3706,16 @@ html[data-offline=readonly] .save { opacity: .55; }
   .room-index button { min-height:44px; font-size:13px; }
 }
 @media(max-width:720px) {
-  .hangar-banner { padding:43vw 5vw 24px; background:linear-gradient(0deg,var(--palette-midnight) 0 38%,transparent 65%),var(--palette-midnight) url("hangar.webp") 68% top/auto 55vw no-repeat; }
+  .hangar-banner { padding:28px var(--page-gutter) 24px; }
   .hangar-banner h2 { font-size:30px; margin:8px 0 18px; }
   .hangar-banner p { font-size:10px; }
   .hangar-banner a { align-self:flex-end; margin-top:-44px; font-size:13px; padding:0 14px; }
+  /* The call to action sits beside the counts and the scope sentence takes the
+     whole width under both. Pulled up with a negative margin it used to cover
+     the end of that sentence once it wrapped. */
+  :is([data-edition=journal],[data-edition=museum]) .hangar-banner { display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:12px; align-items:center; }
+  :is([data-edition=journal],[data-edition=museum]) .hangar-banner > :is(p,h2,#collection-scope) { grid-column:1 / -1; }
+  :is([data-edition=journal],[data-edition=museum]) .hangar-banner a { grid-column:2; grid-row:3; align-self:center; margin-top:0; }
   #aircraft-hall .hall-control,#aircraft-hall .hall-control input { width:100%; }
   #aircraft-hall .chip { font-size:13px; padding:6px 11px; }
   #aircraft .exhibit-grid { grid-template-columns:minmax(0,1fr); gap:12px; }
@@ -3771,6 +3783,18 @@ body:not(:has(.page[data-page=coverage]:not([hidden]))) .workspace-context[data-
   .airline-pages button,.airline-pages select { padding:8px 10px; font-size:13px; }
 }
 
+/* One content column for every edition and for the Hangar: the three styles
+   are a skin, not three page widths. */
+:root { --page-gutter: clamp(16px, 5vw, 72px); }
+/* The hangar hall, drawn in CSS: a dark wall with tall light strips. It needs
+   no picture licence and never shows an aircraft the traveller has not flown. */
+:root {
+  --hangar-hall:
+    repeating-linear-gradient(90deg, transparent 0 calc(12.5% - 1px), color-mix(in srgb, var(--palette-champagne) 24%, transparent) calc(12.5% - 1px) 12.5%),
+    radial-gradient(120% 90% at 50% 0%, var(--palette-flight-deck), transparent 72%),
+    var(--palette-midnight);
+}
+
 /* Journal navigation and controls */
 .icon-set { position:absolute; pointer-events:none; }
 .glyph { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
@@ -3787,11 +3811,11 @@ body:not(:has(.page[data-page=coverage]:not([hidden]))) .workspace-context[data-
 /* Journal */
 .desk-page.page { padding:0 0 48px; background:var(--color-surface); }
 .desk-page .cover {
-  background:linear-gradient(90deg,var(--palette-midnight),transparent 67%),var(--palette-midnight) url("journal.webp") center 50%/cover;
-  color:var(--palette-sky); height:auto; min-height:clamp(318px,28vw,510px); display:flex; align-items:center;
+  background:var(--hangar-hall);
+  color:var(--palette-sky); height:auto; min-height:0; display:flex; align-items:center;
 }
 .cover::after,.cover .titleblock::before { display:none; }
-.cover .titleblock { position:relative; inset:auto; background:none; box-shadow:none; border:0; padding:40px 6vw; margin:0; width:100%; }
+.cover .titleblock { position:relative; inset:auto; background:none; box-shadow:none; border:0; padding:40px 0; margin:0; width:100%; }
 .cover .kicker { color:var(--palette-champagne); font-size:12px; letter-spacing:.22em; }
 .cover .titleblock-title { font:600 clamp(36px,4.2vw,70px)/1.15 var(--font-body); margin:15px 0; color:inherit; }
 .cover .titleblock-deck { color:inherit; font-size:16px; max-width:40vw; }
@@ -3799,15 +3823,15 @@ body:not(:has(.page[data-page=coverage]:not([hidden]))) .workspace-context[data-
 .cover .primary-link { background:var(--palette-sky); color:var(--palette-midnight); border-radius:32px; padding:12px 22px; }
 .cover .primary-link:hover { background:var(--palette-runway-cyan); }
 .cover .ghost-link { color:var(--palette-sky); font-size:14px; }
-.desk-page .readout-band { margin:0 5vw; padding:28px 0; border-color:var(--color-line); }
+.desk-page .readout-band { margin:0; padding:28px 0; border-color:var(--color-line); }
 .desk-page .metrics.readout { grid-template-columns:repeat(4,minmax(0,1fr)) minmax(0,1.35fr); }
 #metrics.readout .metric { padding:4px 0 4px 3vw; border:0; border-left:1px solid var(--color-line); grid-column:auto; }
 #metrics.readout .metric:first-child { padding-left:0; border:0; }
 #metrics .metric strong { font:500 clamp(26px,2.6vw,42px)/1.12 var(--font-body); font-variant-numeric:tabular-nums; }
 #metrics .metric span { display:flex; align-items:center; gap:8px; font:500 14px var(--font-body); letter-spacing:0; }
 #metrics .glyph { color:var(--color-accent); }
-.registers { padding:28px 5vw 0; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:32px; }
-.registers .register-block { padding:0; background:none; box-shadow:none; border:0; }
+.registers { padding:28px 0 0; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr); gap:32px; }
+.register-block { padding:0; background:none; box-shadow:none; border:0; }
 .register-block h2 { justify-content:space-between; font:600 21px/1.4 var(--font-body); letter-spacing:0; color:var(--color-ink); margin:0 0 16px; }
 .register-block h2 a { font-size:14px; font-weight:500; color:var(--color-accent); }
 .map-preview { display:block; border-radius:16px; overflow:hidden; background:var(--map-ocean); }
@@ -3829,21 +3853,23 @@ body:not(:has(.page[data-page=coverage]:not([hidden]))) .workspace-context[data-
 #next-action p { font-size:15px; }
 @media(max-width:820px) {
   .registers { grid-template-columns:minmax(0,1fr); }
-  .desk-page .cover { background-position:62% center; }
   .cover .titleblock-deck { max-width:65vw; }
   .desk-page .readout-band { padding:18px 0; }
   #metrics .metric strong { font-size:24px; }
   #metrics .metric span { font-size:13px; gap:5px; }
 }
 @media(max-width:620px) {
-  .desk-page .cover { min-height:375px; align-items:flex-end; background:linear-gradient(0deg,var(--palette-midnight) 12%,transparent 90%),var(--palette-midnight) url("journal.webp") 73% 0/auto 84% no-repeat; }
-  .cover .titleblock { padding:95px 5vw 28px; }
+  .cover .titleblock { padding:28px 0; }
   .cover .titleblock-deck { font-size:14px; max-width:100%; }
   .cover .titleblock-actions { margin-top:20px; }
+  /* A finger needs 44px; the 36px control height is for a pointer. */
+  .top :is(.search-trigger,.record-button,.account > summary,.iconbtn) { height:44px; }
+  .cover :is(.primary-link,.ghost-link) { display:inline-flex; align-items:center; min-height:44px; }
+  .register-block h2 a, .showcase h2 a { display:inline-flex; align-items:center; min-height:44px; }
   .desk-page .metrics.readout { grid-template-columns:repeat(4,minmax(0,1fr)); row-gap:16px; }
   #metrics.readout .metric { padding:2px 0; border:none; }
   #metrics .metric span { flex-direction:column; align-items:flex-start; }
-  #metrics.readout .metric:last-child { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; border-top:1px solid var(--color-line); padding:14px 0 0; }
+  #metrics.readout .metric:last-child { grid-column:1/-1; display:flex; flex-direction:row; align-items:center; justify-content:space-between; border-top:1px solid var(--color-line); padding:14px 0 0; }
   #metrics .metric:last-child span { flex-direction:row; margin:0; }
   .route-key { gap:8px; justify-content:space-between; }
   .route-key span { font-size:12px; gap:3px; }

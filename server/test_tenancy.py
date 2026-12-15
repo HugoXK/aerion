@@ -532,6 +532,26 @@ class IdentityTests(IdentityBase):
         self.assertEqual(missing.exception.status, 404)
         self.assertIn("identity.unlinked", [row["action"] for row in self.registry.audit(self.workspace["id"])])
 
+    def test_a_switched_session_belongs_to_the_workspace_it_is_in(self):
+        linked = self.link(self.owner)["principal"]
+        club = self.registry.create_workspace(linked, "Club")
+        switched = self.registry.switch(linked["token"], club["workspace"]["id"])
+        rows = {row["workspace_id"]: row["id"] for row in self.registry.db.execute(
+            "SELECT id,workspace_id FROM identities WHERE subject=?", ("4242",))}
+        self.assertEqual(switched["session"]["identityId"], rows[club["workspace"]["id"]])
+        self.assertNotEqual(switched["session"]["identityId"], linked["session"]["identityId"])
+        self.assertEqual(switched["session"]["authSubject"], "4242")
+
+        # Unlinking in the first workspace ends the sessions that were opened
+        # there and leaves the one that lives in the other workspace alone.
+        signed_in = self.registry.sign_in("github", "4242", self.workspace["id"])
+        self.assertEqual(self.registry.unlink_identity(signed_in, "github"), {"unlinked": "github"})
+        with self.assertRaises(TenancyError):
+            self.registry.authenticate(linked["token"])
+        self.assertEqual(self.registry.authenticate(switched["token"])["auth"], "github")
+        self.assertEqual([row["subject"] for row in self.registry.identities_of(club["memberId"])], ["4242"])
+        self.assertEqual(self.registry.identities_of(self.owner["member"]["id"]), [])
+
     def test_rotation_keeps_the_identity_and_old_databases_gain_the_columns(self):
         linked = self.link(self.owner)["principal"]
         rotated = self.registry.rotate(linked["token"])

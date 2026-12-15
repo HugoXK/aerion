@@ -118,7 +118,7 @@
 | 授权端点被滥用（暴力、状态堆积） | 起止端点每 IP 每分钟 20 次（在 240 次/分钟之上）；每个客户端 IP 最多同时持有 8 个待定 state，超出即拒绝；全局上限 256，到顶时淘汰最早的一条而不是拒绝新的；托管节点用 `X-Forwarded-For` 最右一跳作限流键 | `server/test_github_routes.py`、`server/test_github_auth.py` |
 | 成员被移除后旧绑定复活 | 移除成员、退出工作区时删除其身份绑定；删除或丢弃工作区时删除该工作区的绑定 | `server/test_tenancy.py` |
 | 托管节点最后一个 owner 解绑后无人可进 | 托管节点上最后一个 owner 不能解绑（409 `last_owner_identity`） | `server/test_tenancy.py` |
-| 解绑后旧的 GitHub 会话继续有效 | 解绑时撤销该成员由该身份签发的其他会话，当前会话降级为本地会话 | `server/test_tenancy.py` |
+| 解绑后旧的 GitHub 会话继续有效 | 解绑时撤销该成员由该绑定签发的其他会话，当前会话降级为本地会话；切换后的会话指向所在 workspace 的绑定，所以在一个 workspace 解绑不会撤销另一个 workspace 的会话 | `server/test_tenancy.py` |
 | 托管节点以明文 HTTP 暴露单用户 Bearer 令牌 | 配置公网来源时必须启用身份层，否则拒绝启动；cookie 带 `Secure`，响应带 HSTS；部署文档要求前置 TLS 代理 | `server/test_github_routes.py`、`docs/DEPLOY.md` |
 
 ## 已知限制（本机身份层）

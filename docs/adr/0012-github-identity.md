@@ -63,14 +63,17 @@ branch, so no `src/` file changes here; the sign-in button follows.
    workspaces — that is what a workspace switch is.
 6. **A session records what it proved, not which row it points at.**
    `sessions.auth` is `local` or `github` and `sessions.auth_subject` is the
-   provider and numeric id. A binding that disappears (member removed, member
-   left, workspace deleted or discarded) therefore leaves an identity session
-   with nowhere to switch, never an email-based local session.
+   provider and numeric id; authorization reads those two columns. A binding
+   that disappears (member removed, member left, workspace deleted or discarded)
+   therefore leaves an identity session with nowhere to switch, never an
+   email-based local session.
 7. **Unlinking ends what the binding minted** (`POST
    /api/session/identity/github/unlink`). The member's other sessions from that
    binding are revoked, the current session is downgraded to local, and on a
    hosted node the last owner of a workspace is refused
-   (`last_owner_identity`) so a workspace cannot lose its only way in.
+   (`last_owner_identity`) so a workspace cannot lose its only way in. A
+   session that switched workspaces points at the binding of the workspace it
+   is in, so an unlink never ends a session in another workspace.
 8. **A public origin makes a hosted node, and a hosted node has no loopback
    conveniences.** `AERION_PUBLIC_ORIGIN` (an `https` origin with no path and no
    credentials, not a private or loopback name) requires `--tenancy`; cookies
@@ -102,8 +105,8 @@ branch, so no `src/` file changes here; the sign-in button follows.
   `scripts/tenancy-smoke.mjs`. No `src/` file changes.
 - The route tests run the real service on a loopback socket against a fake
   GitHub that answers the two allow-listed endpoints and raises on anything
-  else, so a third host is a test failure rather than a surprise. 276 Python
-  tests pass (23 client, 19 net guard, 28 tenancy, 16 HTTP routes, 190
+  else, so a third host is a test failure rather than a surprise. 277 Python
+  tests pass (23 client, 19 net guard, 29 tenancy, 16 HTTP routes, 190
   elsewhere); `npm run test:tenancy` exercises the start redirect and the state
   gate with no network.
 - A loopback node with no GitHub variables is unchanged: the routes answer

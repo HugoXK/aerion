@@ -447,12 +447,22 @@ class Registry:
             raise TenancyError("Invalid workspace id")
         with self.lock, self._tx():
             membership = self._membership_for(principal, workspace_id)
+            identity = self._session_identity(principal)
+            binding = None
+            if identity is not None:
+                # The new session lives in this workspace, so it points at this
+                # workspace's binding: revoking that binding later must not
+                # reach a session that belongs to another one.
+                row = self.db.execute(
+                    "SELECT id FROM identities WHERE provider=? AND subject=? AND workspace_id=? AND member_id=?",
+                    (identity["provider"], identity["subject"], workspace_id, membership["id"])).fetchone()
+                binding = row["id"] if row is not None else None
             epoch = self._now()
             self.db.execute("UPDATE sessions SET revoked=? WHERE id=?",
                             (_stamp(epoch), principal["session"]["id"]))
             new_token, session = self._issue(workspace_id, membership["id"], epoch, SESSION_TTL,
                                              rotated_from=principal["session"]["id"], auth=principal["auth"],
-                                             identity_id=principal["session"].get("identityId"),
+                                             identity_id=binding,
                                              auth_subject=principal["session"].get("authSubject"))
             self.db.execute("UPDATE members SET last_seen=? WHERE id=?", (_stamp(epoch), membership["id"]))
             self._audit(workspace_id, membership["id"], "session.switched",

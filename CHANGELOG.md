@@ -247,8 +247,8 @@ not a promise of hosted availability.
   `POST /api/session/identity/github/unlink` removes one. A node without the
   identity layer has no GitHub routes; a node without the two client variables
   answers `unconfigured`.
-- **Tests and limits.** 276 Python tests: 23 for the client, 19 for the URL
-  guard, 28 for tenancy and 16 that drive the real service over HTTP against a
+- **Tests and limits.** 277 Python tests: 23 for the client, 19 for the URL
+  guard, 29 for tenancy and 16 that drive the real service over HTTP against a
   fake GitHub. `npm run test:tenancy` covers the start redirect and the state
   gate without a network. The real GitHub path is not verified — no OAuth App is
   registered — and a node must be one process, because pending state is in

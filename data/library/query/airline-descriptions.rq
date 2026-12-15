@@ -1,0 +1,20 @@
+# Pinned Wikidata airline description extract (CC0).
+# The scope is the one in airlines.rq. The description is the one human-written
+# sentence Wikidata keeps on an item ("Russian cargo airline", "defunct airline
+# of the United States"). Neither the airline extract nor the class extract
+# says what an operator carries, so this is where a cargo carrier whose name
+# does not say so is visible to the passenger rule.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX schema: <http://schema.org/>
+SELECT DISTINCT ?item ?desc WHERE {
+  ?item wdt:P229 ?iata .
+  ?item wdt:P31 ?class .
+  ?class wdt:P279* wd:Q46970 .
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en" || lang(?en) = "mul")
+  ?item schema:description ?desc .
+  FILTER(lang(?desc) = "en")
+}
+ORDER BY ?item

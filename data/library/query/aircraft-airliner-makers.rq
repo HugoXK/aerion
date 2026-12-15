@@ -1,0 +1,16 @@
+# Pinned Wikidata airliner manufacturer extract (CC0).
+# The scope is the one in aircraft-airliners.rq. A type without a recorded
+# manufacturer simply has no row here; the library then shows no maker rather
+# than guessing one from the name.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT DISTINCT ?item ?maker ?makerLabel WHERE {
+  ?item wdt:P279* wd:Q210932 .
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en" || lang(?en) = "mul")
+  ?item wdt:P176 ?maker .
+  ?maker rdfs:label ?makerLabel .
+  FILTER(lang(?makerLabel) = "en")
+}
+ORDER BY ?item ?maker

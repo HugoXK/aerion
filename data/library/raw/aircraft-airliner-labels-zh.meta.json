@@ -1,0 +1,10 @@
+{
+  "name": "aircraft-airliner-labels-zh",
+  "endpoint": "https://wikidata.demo.openlinksw.com/sparql",
+  "queryPath": "data/library/query/aircraft-airliner-labels-zh.rq",
+  "querySha256": "9ca533970131ce7c0471f80a6e445d3eb0ffa222234fd23f5479f6dc8a067c8d",
+  "fetchedAt": "2026-12-15T08:53:49.053Z",
+  "rows": 1046,
+  "bytes": 148166,
+  "sha256": "3634ec99f6b5ebf0dc75c54519a3a8677da00130fb802f384c0750c637236ed1"
+}

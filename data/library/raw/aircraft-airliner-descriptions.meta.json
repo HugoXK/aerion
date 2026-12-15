@@ -1,0 +1,10 @@
+{
+  "name": "aircraft-airliner-descriptions",
+  "endpoint": "https://wikidata.demo.openlinksw.com/sparql",
+  "queryPath": "data/library/query/aircraft-airliner-descriptions.rq",
+  "querySha256": "306443f08b4ac9c91bf105fc95f31ed0cfa3c4a2506faf915b434dc6b11b3e91",
+  "fetchedAt": "2026-12-15T08:54:36.555Z",
+  "rows": 1807,
+  "bytes": 296540,
+  "sha256": "45db09e2364144dc53037a9571835c8981a30db71455a7a6985f0e991c7d6a14"
+}

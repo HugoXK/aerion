@@ -1,0 +1,10 @@
+{
+  "name": "airline-descriptions",
+  "endpoint": "https://wikidata.demo.openlinksw.com/sparql",
+  "queryPath": "data/library/query/airline-descriptions.rq",
+  "querySha256": "1b9f2abcb16818d6d20d352bd7075f0398f4dfa204320a481fa6cb98189978bb",
+  "fetchedAt": "2026-12-15T08:55:24.694Z",
+  "rows": 2645,
+  "bytes": 410688,
+  "sha256": "f8041f356e909f2b3c2192ce0631c79c894094fd19e494fb6bcc2133739c5c3e"
+}

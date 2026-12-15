@@ -26,6 +26,11 @@ export default {
     "date": "2026-12-10",
     "basis": "latestAvailable"
   },
+  "passenger-library": {
+    "version": "2026.12.15",
+    "date": "2026-12-15",
+    "basis": "latestAvailable"
+  },
   "wikidata-entities": {
     "version": "2026.12.11",
     "date": "2026-12-11",

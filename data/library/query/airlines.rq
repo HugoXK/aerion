@@ -1,0 +1,36 @@
+# Pinned Wikidata airline extract (CC0).
+# One row per IATA designator, optional ICAO designator, country, English label
+# and optional Chinese label. The scope is every item Wikidata files as an
+# airline (an instance of Q46970 or of one of its subclasses) that carries an
+# IATA designator and a name: the English label, or — when the mirror carries
+# no English label — the language-independent label ("mul"). On 2026-12-15 the
+# mirror had no English label for Korean Air (Q213147), S7 Airlines, Bulgaria
+# Air, Biman Bangladesh Airlines and nine more; the build keeps the English
+# label whenever an item has one.
+#
+# The Chinese label is optional here on purpose. The entity pack in
+# data/entities drops an airline without one, which is right for the bilingual
+# identity index and wrong for the library: a missing translation must not
+# remove a carrier a traveller has flown. An airline without an IATA designator
+# is out of scope because a flight record cannot name it.
+#
+# Historical and current airlines are both kept: the passenger rule decides
+# what the library lists, and a dissolved carrier stays listed with its date.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item ?iata ?icao ?country ?countryLabel ?en ?zh WHERE {
+  ?item wdt:P229 ?iata .
+  ?item wdt:P31 ?class .
+  ?class wdt:P279* wd:Q46970 .
+  OPTIONAL { ?item wdt:P230 ?icao . }
+  OPTIONAL {
+    ?item wdt:P17 ?country .
+    ?country rdfs:label ?countryLabel .
+    FILTER(lang(?countryLabel) = "en")
+  }
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en" || lang(?en) = "mul")
+  OPTIONAL { ?item rdfs:label ?zh . FILTER(STRSTARTS(lang(?zh), "zh")) }
+}
+ORDER BY ?iata ?item ?icao ?country

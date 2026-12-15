@@ -1,0 +1,10 @@
+{
+  "name": "aircraft-airliner-aliases",
+  "endpoint": "https://wikidata.demo.openlinksw.com/sparql",
+  "queryPath": "data/library/query/aircraft-airliner-aliases.rq",
+  "querySha256": "a0bcac20ab86535cc0dc3af32597a553cbc976ab31f68fab424acc8ae74f22e6",
+  "fetchedAt": "2026-12-15T08:54:17.752Z",
+  "rows": 5333,
+  "bytes": 969245,
+  "sha256": "6564c76c44671a2262f3e954f621fffc67afc54fec1f7ab74efb6a0e637fe1ae"
+}

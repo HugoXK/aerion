@@ -1,0 +1,10 @@
+{
+  "name": "aircraft-airliner-makers",
+  "endpoint": "https://wikidata.demo.openlinksw.com/sparql",
+  "queryPath": "data/library/query/aircraft-airliner-makers.rq",
+  "querySha256": "97bff0358b5ed13e89ddda06bf39c0d2213764b80aaf8d2ab537b2170207051a",
+  "fetchedAt": "2026-12-15T08:53:52.855Z",
+  "rows": 799,
+  "bytes": 175345,
+  "sha256": "dd2d91139d22a066632b873a554ffaa4f17ee09465bef1c988f68d6c7f8744eb"
+}

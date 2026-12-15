@@ -1,0 +1,10 @@
+{
+  "name": "aircraft-airliner-roles",
+  "endpoint": "https://wikidata.demo.openlinksw.com/sparql",
+  "queryPath": "data/library/query/aircraft-airliner-roles.rq",
+  "querySha256": "bfb4228b196106b9cf229976cf2610d1dd729648fd4c0e242519d66b89229384",
+  "fetchedAt": "2026-12-15T08:54:32.711Z",
+  "rows": 3014,
+  "bytes": 884429,
+  "sha256": "69080894b7204ccf33bf379c631a8203c3669f374214c7ae1f2db0a6cdc5a556"
+}

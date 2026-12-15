@@ -1,0 +1,17 @@
+# Pinned Wikidata airline class extract (QLever Wikidata index, CC0).
+# The airline extract keeps one row per IATA designator and drops what the item
+# is an instance of, so the passenger rule cannot see "cargo airline" or
+# "helicopter airline". This query adds those classes. The rule in
+# scripts/lib/passenger.mjs is what decides what the library lists; the query
+# only reports what the item is an instance of.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT ?item ?class ?classLabel WHERE {
+  ?item wdt:P229 ?iata .
+  ?item wdt:P31 ?class .
+  ?class wdt:P279* wd:Q46970 .
+  ?class rdfs:label ?classLabel .
+  FILTER(lang(?classLabel) = "en")
+}
+ORDER BY ?item ?class

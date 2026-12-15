@@ -1,0 +1,14 @@
+# Pinned Wikidata airline status extract (QLever Wikidata index, CC0).
+# A dissolved date is a fact about the item, not a claim about service: the
+# library lists a carrier that no longer exists so that an old leg still
+# resolves, and the date is shown as it is recorded. A carrier without a date
+# is not thereby proven to be operating.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+SELECT ?item ?dissolved WHERE {
+  ?item wdt:P229 ?iata .
+  ?item wdt:P31 ?class .
+  ?class wdt:P279* wd:Q46970 .
+  ?item wdt:P576 ?dissolved .
+}
+ORDER BY ?item

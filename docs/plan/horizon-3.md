@@ -106,7 +106,7 @@ and trademark policy above.
 | PR-61 | `feat/utility-release` | Settings centre, PWA and offline compatibility, performance and accessibility pass | Planned |
 | PR-62 | `feat/hangar-compare` | Fleet compare and dimension plates, once a dimension source and the observation service are available; until then a comparison would be an empty table | Planned |
 | PR-63 | `feat/passenger-library` | The passenger library, in two PRs. (1/2) `feat/hangar-rooms`: the Hangar rooms in lit/unlit collection language, hall search, wall filters and orders, a data-as-of date instead of a version label, and an in-app report for stale or wrong data ([ADR-0011](../adr/0011-data-cutoff-and-reports.md)) — merged as #56. (2/2) `feat/passenger-library`: a deterministic passenger rule over a pinned CC0 Wikidata extract (985 types and 2,569 airlines listed, 1,043 left out with kind, signal and reason), a designator published only when the product's own registry knows it, a curated list corrected where it was wrong, and the data layer the Hangar will read | (1/2) Merged (#56) · (2/2) Merged (#57) |
-| PR-64 | `feat/github-identity` | Sign in with GitHub, backend only: OAuth authorize and callback with PKCE, a GitHub account id bound to a workspace member, and the rules a public origin needs (hosted node, `Secure` and HSTS, no email re-entry, bootstrap token for the first owner, no email-based switching, allow-list for the two GitHub endpoints). The sign-in button follows the interface refactor ([ADR-0012](../adr/0012-github-identity.md)) | Planned |
+| PR-64 | `feat/github-identity` | Sign in with GitHub, backend only: OAuth authorize and callback with PKCE, a GitHub account id bound to a workspace member, and the rules a public origin needs (hosted node, `Secure` and HSTS, no email re-entry, bootstrap token for the first owner, no email-based switching, allow-list for the two GitHub endpoints). The sign-in button follows the interface refactor ([ADR-0012](../adr/0012-github-identity.md)) | Merged (#58) |
 | PR-65 | `feat/personalisation` | Per-traveller preferences that survive a reload and a device: home world, units, default views, an accent inside the token system, collection naming | Planned |
 | PR-66 | `feat/atlas-globe` | The Atlas as a WebGL globe with great-circle arcs, and an AR placement spike measured on the devices that actually expose WebXR | Planned |
 | PR-67 | `feat/agent-workbench` | The agent as a workbench inside the product rather than a panel beside it: a run the traveller can inspect, correct and keep | Planned |
@@ -121,12 +121,15 @@ of PR-59 to PR-62. The numbers are kept: a merged PR keeps its reference.
 
 What exists today, measured:
 
-- **Tenancy.** `server/tenancy.py` already has workspaces, members, the
+- **Tenancy.** `server/tenancy.py` has workspaces, members, the
   `owner > editor > viewer` role matrix, one-time invites, HttpOnly sessions
-  and one SQLite file per workspace. Identity is a name and an email claimed
-  on loopback: there is no password, no GitHub and no hosted deployment, and
-  the service listens on loopback only. PR-64 adds GitHub sign-in and the
-  hardening a public origin needs; it does not invent a new tenancy model.
+  and one SQLite file per workspace. Identity began as a name and an email
+  claimed on loopback, with no password. PR-64 (merged) adds sign-in with
+  GitHub, where the numeric account id is the identity and an email never
+  finds a member, and the rules a public origin needs; it did not invent a
+  new tenancy model. The service still listens on loopback only and
+  terminates no TLS, and the real GitHub path has not been run because no
+  OAuth App is registered.
 - **Library.** The curated core knows 34 aircraft types and 27 airlines; the
   registry pack knows 47 types and 136 airlines; the CC0 Wikidata pack knows
   176 aircraft entities, 1,595 airlines and 4,437 airports. The pack contains

@@ -7,7 +7,8 @@
 - Aerion 默认是**单用户、仅回环地址**的本地服务：监听 `127.0.0.1`，`/api/session` 发放一个进程级 Bearer token，所有 `/api/*` 请求校验该 token。
 - 可选启用**本机身份层**（`--tenancy` 或 `AERION_TENANCY=1`）。此时控制库保存工作区、成员、会话、邀请与审计；每个工作区是独立 SQLite 文件。浏览器用 HttpOnly `SameSite=Strict` cookie，CLI/脚本可用 Bearer token。
 - 本机身份层是**共享同一操作系统账号时的协作/工作流边界**，不是对抗操作系统用户的沙箱。能读取仓库目录的人可以直接打开 SQLite 文件；这不是本层试图防御的威胁。托管版 OIDC、passkey、Postgres + RLS 仍未实现。
-- 外部输入包括：飞行档案 JSON、CSV 导入、**同步包 JSON**、**圈子护照/关注/共享包 JSON**、研究简报、证据 URL/摘要、公开主页快照、观测查询参数、可选的本地模型端点配置/访问 key 与其返回的 JSON，以及身份层的姓名/邮箱/工作区名/邀请令牌。
+- 可选配置**公网来源**（`AERION_PUBLIC_ORIGIN`，必须是 `https://` 源，不含路径、查询或凭据）。此时节点按**托管节点**运行：必须同时启用身份层，否则拒绝启动；会话 cookie 带 `Secure`，响应带 HSTS；`reenter` 一律拒绝，`claim` 只有在节点还没有 owner 且请求带对运维方的引导令牌（`AERION_BOOTSTRAP_TOKEN`，至少 32 字符，只存在于进程环境变量）时才放行，认领完成后即可撤掉；本地会话不能跨工作区切换、不能删除别的 workspace，只有 GitHub 身份可以。服务本身仍只监听回环地址，TLS 由前置反向代理终止；代理必须保留原始 `Host`、覆盖 `X-Forwarded-For`，并且只经过一跳可信代理。
+- 外部输入包括：飞行档案 JSON、CSV 导入、**同步包 JSON**、**圈子护照/关注/共享包 JSON**、研究简报、证据 URL/摘要、公开主页快照、观测查询参数、可选的本地模型端点配置/访问 key 与其返回的 JSON，以及身份层的姓名/邮箱/工作区名/邀请令牌、**GitHub OAuth 回调参数（`code`、`state`、`error`）与 GitHub 令牌端点/用户端点返回的 JSON（含账号数字 id 与登录名）**。
 - 不在范围内：公网托管、浏览器扩展、第三方嵌入、对恶意本机管理员的数据保密。
 
 ## 资产
@@ -27,6 +28,10 @@
 | 圈子签名 | 文档内 SHA-256 内容哈希 | 只证明完整性/撤销，不证明真实身份 |
 | 本地模型访问 key | `<db-parent>/<db-stem>.model.key`（`0600`） | 可代表本机向回环模型网关鉴权；不进入 SQLite、备份、日志或 API 响应 |
 | 身份控制库 | `<db>.control.db` | 成员邮箱、角色、会话与审计元数据泄露 |
+| 身份绑定 | 控制库 `identities`（provider、GitHub 数字 id、成员 id、登录名）与 `sessions.auth_subject`（该会话证明过的 provider + 数字 id） | 可代表该成员进入其工作区 |
+| 托管引导令牌 | 进程环境变量 `AERION_BOOTSTRAP_TOKEN`；不写入 SQLite、日志、审计或响应 | 节点尚无 owner 时可抢先认领第一个 owner |
+| GitHub OAuth 客户端密钥 | 进程环境变量 `AERION_GITHUB_CLIENT_SECRET`；不写入 SQLite、日志、审计或响应 | 可冒充本节点用授权码换取 GitHub 令牌 |
+| GitHub 访问令牌 | 只在一次回调的内存中存在；不落盘、不入日志、不进审计、不返回浏览器 | 可代表该 GitHub 账号读取其授权范围（`read:user`）内的资料 |
 | 工作区导出 | `<db-parent>/exports/*.private.json`（`0600`） | 与完整备份同级的私密数据 |
 | 依赖与构建产物 | `node_modules`、`dist` | 供应链与静态资源篡改 |
 
@@ -42,6 +47,9 @@
 8. **服务 → 回环模型网关**：只允许 `http` + `127.0.0.1`/`::1`，禁用代理与重定向；访问 key 只从数据库旁的 `0600` 文件读取，作为 Bearer 头发送，绝不回显、写库、写日志或进入备份。轮换后旧 key 立即不再使用。
 9. **本地模型端点 → 服务**：只在显式配置时启用，仅允许回环 HTTP；请求不带飞行档案，返回的草案必须通过严格 JSON allow-list 与 Mission DSL 校验。
 10. **模型/Agent 输出 → UI**：研究结果只接受 `AgentResult` v1；UI 只用文本节点渲染，不解析 prose。模型只能填充任务草案字段，不能写入证据或叙述。
+11. **服务 → GitHub**：只有两处出站请求——`POST https://github.com/login/oauth/access_token`（用授权码换取访问令牌）与 `GET https://api.github.com/user`（读取账号数字 id 与登录名）。每次请求前用 `net_guard.validate_allowed_url` 校验：HTTPS、默认端口、无凭据、主机在两主机白名单内（先比白名单再解析，白名单外不发起 DNS）、所有解析地址为公网；禁用代理与重定向；5 秒超时，响应上限 64 KB。访问令牌只在这一次回调里存在，用完即弃。
+12. **GitHub → 回调端点**：`GET /api/auth/github/callback` 是跨站顶层导航，`SameSite=Strict` 的会话 cookie 不会被发送，所以回调不依赖会话。它依赖一次性 `state` 与 HttpOnly `SameSite=Lax` 的 `aerion_oauth` cookie（`state.nonce`）：两者必须同时匹配，取出即销毁。
+13. **浏览器 → 身份绑定端点**：`GET /api/session/identity` 只读本人绑定（provider、GitHub 数字 id、登录名、绑定与最近使用时间）与当前会话的认证方式；`POST /api/session/identity/github/unlink` 只解绑本人。两者都要求有效会话、校验 Origin，不接受任何回调参数；托管节点上最后一个 owner 解绑返回 409。
 
 ## 威胁与缓解
 
@@ -97,13 +105,39 @@
 | 重试风暴或无限执行 | 每份简报有 `maxAttempts`（1–5）与工具调用预算；退避固定为 5/20/80/300 秒；超时为类型化失败 | `server/test_scheduler.py` 的超时与有界重试测试 |
 | 周期任务覆盖已复核证据 | 选定候选或保存复盘会自动暂停调度；恢复备份时禁用调度并把 queued/running 导入为 cancelled | `server/test_scheduler.py` 的调度暂停与备份恢复测试 |
 | 路径穿越 | 静态文件解析后必须 `is_relative_to(dist)`；查询参数不拼接路径；工作区路径只来自控制库，不接受客户端路径 | `server/test_service.py`、`server/test_tenancy.py` |
+| 登录 CSRF：攻击者把自己的授权码塞给受害者浏览器，让受害者登录到攻击者账号 | `state` 是一次性随机值并与浏览器绑定：回调必须同时携带 query `state` 与 HttpOnly `SameSite=Lax` 的 `aerion_oauth` cookie（`state.nonce`），常量时间比较，10 分钟过期，取出即销毁 | `server/test_github_routes.py` 的无 cookie、错 state、重放测试 |
+| 授权码被截获或重放 | PKCE（S256）：授权请求带 `code_challenge`，换码时带 `code_verifier`；state 单次使用；授权码由 GitHub 单次有效 | `server/test_github_auth.py`、`server/test_github_routes.py` |
+| 未绑定的 GitHub 账号取得会话 | 登录只解析**已存在**的绑定；不按邮箱自动建成员、不自动绑定；未绑定返回类型化 `identity_unbound`，不签发会话 | `server/test_github_routes.py` |
+| 跨租户切换：邮箱相同就被当成同一个人 | GitHub 会话只能切到同一 GitHub 身份已绑定的工作区；托管节点上本地会话不能切换，只列出当前工作区 | `server/test_tenancy.py`、`server/test_github_routes.py` |
+| 托管节点上通过回环便利接口接管 owner | 配置公网来源后 `reenter` 一律 403；`claim` 只有在节点无 owner 且 `bootstrapToken` 与环境变量常量时间相等时才成功，否则 403：代理之后的客户端地址不再代表操作员 | `server/test_tenancy.py`、`server/test_github_routes.py` |
+| 身份会话因绑定被删而悄悄降级成邮箱会话 | 会话记录自己证明过的 `provider + subject`，不指向某一行绑定；绑定没了以后只会"无处可切"，不会退回按邮箱匹配 | `server/test_tenancy.py` |
+| GitHub 访问令牌或客户端密钥泄露 | 令牌不落盘、不入日志、不进审计、不返回浏览器；客户端密钥只出现在换码请求体里；`oplog` 字段白名单 | `server/test_github_auth.py`、`server/test_github_routes.py` 的"响应与审计不含令牌"断言 |
+| GitHub 端点被替换或重定向到私网（SSRF / DNS rebinding） | `validate_allowed_url` 先比白名单再解析，任一解析地址非公网即拒绝；禁用代理与重定向 | `server/test_net_guard.py`、`server/test_github_auth.py` |
+| 回调参数反射或开放重定向 | 回调只重定向到本机固定路径 `/?github=…` 或 `/?github_error=<固定枚举>`；不回显 `code`、`state`、`error_description` | `server/test_github_routes.py` |
+| 畸形或恶意的 GitHub 响应 | 严格 JSON 结构校验（数字 id、登录名格式、令牌类型），64 KB 上限与 5 秒超时；失败是类型化错误且不签发会话 | `server/test_github_auth.py` |
+| 授权端点被滥用（暴力、状态堆积） | 起止端点每 IP 每分钟 20 次（在 240 次/分钟之上）；每个客户端 IP 最多同时持有 8 个待定 state，超出即拒绝；全局上限 256，到顶时淘汰最早的一条而不是拒绝新的；托管节点用 `X-Forwarded-For` 最右一跳作限流键 | `server/test_github_routes.py`、`server/test_github_auth.py` |
+| 成员被移除后旧绑定复活 | 移除成员、退出工作区时删除其身份绑定；删除或丢弃工作区时删除该工作区的绑定 | `server/test_tenancy.py` |
+| 托管节点最后一个 owner 解绑后无人可进 | 托管节点上最后一个 owner 不能解绑（409 `last_owner_identity`） | `server/test_tenancy.py` |
+| 解绑后旧的 GitHub 会话继续有效 | 解绑时撤销该成员由该绑定签发的其他会话，当前会话降级为本地会话；切换后的会话指向所在 workspace 的绑定，所以在一个 workspace 解绑不会撤销另一个 workspace 的会话 | `server/test_tenancy.py` |
+| 托管节点以明文 HTTP 暴露单用户 Bearer 令牌 | 配置公网来源时必须启用身份层，否则拒绝启动；cookie 带 `Secure`，响应带 HSTS；部署文档要求前置 TLS 代理 | `server/test_github_routes.py`、`docs/DEPLOY.md` |
 
 ## 已知限制（本机身份层）
 
 - 本机身份层不设密码。所有者重新进入只需要邮箱；任何能访问回环端口的人都可以用同邮箱取得会话。这是有意的本地便利，托管版必须换成真正的认证。
 - 所有工作区文件都属于启动服务的操作系统账号；同一账号下的其他进程可以直接读取。要防住这一点需要操作系统级隔离或加密，当前不做承诺。
 - 容器内启用身份层时，连接来源不是 `127.0.0.1`，`claim` 会被拒绝；当前版本只支持在宿主机以回环方式启用。
-- 会话 cookie 没有 `Secure` 标志，因为默认是 `http://127.0.0.1`；托管版必须只在 HTTPS 下签发。
+- 会话 cookie 没有 `Secure` 标志，因为默认是 `http://127.0.0.1`；配置 `AERION_PUBLIC_ORIGIN` 后自动加上 `Secure`，托管版必须只在 HTTPS 下签发。
+
+## 已知限制（GitHub 登录与托管节点）
+
+- 待定 `state` 存在进程内存里：节点必须是单进程。多进程或多副本部署需要共享的 state 存储，当前没有实现。
+- 同一个浏览器里开多个标签页同时发起登录时，只有最后一个发起的能完成：nonce cookie 只有一份。
+- 引导令牌只在节点没有 owner 时有用；节点一旦有 owner，它不会带来任何权限，但建议认领后从环境里移除。
+- 访问令牌用完即弃，不刷新。2027-01-05 起新注册的 OAuth App 只签发 8 小时有效的令牌；本产品每次登录都重新走一遍授权流程，所以不受影响，响应里的 `refresh_token` 被忽略且不存储。
+- 绑定的是不可变的 GitHub 数字 id；登录名可以被用户改写，只用于显示。
+- GitHub 账号本身的安全性由 GitHub 负责，本层不提供二次验证。
+- 邮箱仍然不是身份：邀请仍以一次性令牌为凭据，托管节点上的本地会话不能切换工作区。
+- 服务本身不终止 TLS。反向代理必须保留原始 `Host`、覆盖 `X-Forwarded-For`，并且只经过一跳可信代理；否则 Host 校验与限流会失效。
 
 ## 已知限制（本地同步）
 

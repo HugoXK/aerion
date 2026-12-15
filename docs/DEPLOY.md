@@ -70,6 +70,67 @@ Operational notes:
 - Owners can revoke a pending invite, review active sessions and revoke one device, and transfer ownership explicitly. Each action is audited. Revocation takes effect on the next request; it is not remote device erasure. An existing control database gains the additive `invites.revoked` column on first start, and a whole-directory backup remains the safe rollback.
 - In the container the client address is the bridge gateway, so `claim` is refused. Keep the container on the single-user token model, or run the service directly on the host for local tenancy. Hosted OIDC and Postgres RLS are still planned.
 
+### GitHub sign-in and a public origin
+
+The identity layer can bind a member to a GitHub account. The node is an OAuth
+web application: it keeps a client secret, exchanges the authorization code
+itself and never gives a token to the browser. Until an OAuth App is
+registered, the two navigations answer `/?github_error=unconfigured` and
+nothing else changes. This is a node you operate; the project runs no hosted
+service for you.
+
+1. Register an OAuth App in the GitHub account's developer settings. The
+   callback URL must be exactly `<origin>/api/auth/github/callback`: a loopback
+   node uses `http://127.0.0.1:<port>/api/auth/github/callback` with the port
+   the service actually binds, a node behind a public origin uses
+   `https://<public-host>/api/auth/github/callback`.
+2. Start the node with the identity layer and the two variables, which must be
+   set together:
+
+```sh
+export AERION_GITHUB_CLIENT_ID=Iv1.…   # public; reported by GET /api/session
+export AERION_GITHUB_CLIENT_SECRET=…   # never leaves the process
+python3 server/service.py --tenancy
+```
+
+3. Linking is a browser navigation: open `/api/auth/github/start?intent=link`
+   while signed in. The callback replaces the session that started it. Signing
+   in later (`intent=signin`) resolves the binding and nothing else: an account
+   that is not bound to a member gets `/?github_error=identity_unbound` and no
+   session. `GET /api/session/identity` lists the caller's bindings and
+   `POST /api/session/identity/github/unlink` removes one.
+
+A node behind a public origin is a **hosted node** and behaves differently on
+purpose:
+
+```sh
+export AERION_PUBLIC_ORIGIN=https://aerion.example        # https, no path, not private
+export AERION_BOOTSTRAP_TOKEN="$(openssl rand -hex 32)"   # only while there is no owner
+python3 server/service.py --tenancy
+```
+
+- The service still binds loopback. Terminate TLS in a reverse proxy that
+  forwards to it, preserves the original `Host` header, overwrites
+  `X-Forwarded-For` and is the only proxy hop; anything else defeats the Host
+  check and the per-IP limits.
+- Cookies gain `Secure` and responses gain `Strict-Transport-Security`. The
+  public host becomes a trusted `Host` and the public origin an accepted
+  `Origin`.
+- Owner re-entry by email is refused. The first owner is claimed with
+  `POST /api/session/claim` carrying `bootstrapToken`; the token only works
+  while the node has no owner and should be removed from the environment
+  afterwards. Without it the node starts and nobody can claim it.
+- A local session cannot switch to, list or delete another workspace. A GitHub
+  session can, and only to workspaces bound to the same account.
+- The last owner of a workspace cannot unlink their account.
+- Pending sign-in state is in memory: run one process. One browser tab at a time
+  can finish a flow.
+
+The real GitHub path has not been run against GitHub from this repository — no
+OAuth App is registered — so treat the first live sign-in as the verification
+step. `docs/THREAT_MODEL.md` lists the assets, the two egress endpoints and the
+limits; [ADR-0012](adr/0012-github-identity.md) records the decision.
+
 ### Device sync (local bundles)
 
 Device sync is built into the workspace service and works in both the default single-user mode and the opt-in identity mode. Nothing is uploaded.

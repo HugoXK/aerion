@@ -3,6 +3,7 @@ import argparse
 import contextlib
 import datetime as dt
 import hashlib
+import ipaddress
 import json
 import math
 import os
@@ -26,6 +27,8 @@ from agent_result import AgentResultError, build_agent_result
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
 from readiness import Readiness
+from github_auth import (CALLBACK_PATH as GITHUB_CALLBACK, CODE as GITHUB_CODE, START_PATH as GITHUB_START,
+                         STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError)
 from local_model import LocalModel, LocalModelError
 from mission import (
     MissionError,
@@ -3183,18 +3186,40 @@ class Workspace:
             "cabin":targets.get("cabin"),
         },airports=AIRPORTS)
 
-def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False):
+# The only values the GitHub navigations may put in a redirect. Anything else
+# becomes "failed", so nothing an attacker sends can be reflected.
+GITHUB_ERRORS=frozenset({"denied","state","invalid_request","unconfigured","auth_required","identity_unbound",
+                         "identity_already_linked","identity_in_use","link_session_expired","rate_limited"})
+
+def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False,github=None,on_listening=None):
     log=log or emit
     if tenancy and database==":memory:":
         raise SystemExit("Local tenancy needs a database file, not :memory:")
+    if github is None:
+        try:
+            github=GitHubAuth.from_env(loopback_origin="http://127.0.0.1:%d" % port)
+        except ValueError as error:
+            raise SystemExit("AERION_PUBLIC_ORIGIN is not usable: %s" % error)
+    hosted=github.public_origin is not None
+    if hosted and not tenancy:
+        raise SystemExit("AERION_PUBLIC_ORIGIN needs the identity layer: start with --tenancy")
+    bootstrap_token=os.environ.get("AERION_BOOTSTRAP_TOKEN","") if hosted else ""
+    if bootstrap_token and len(bootstrap_token)<32:
+        raise SystemExit("AERION_BOOTSTRAP_TOKEN must be at least 32 characters")
     readiness=Readiness()
     workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud)
     local_model=LocalModel.from_env()
     token=secrets.token_urlsafe(32)
     limiter=RateLimiter()
+    auth_limiter=RateLimiter(limit=20,window=60.0)
     trusted_hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     trusted_hosts.update(allowed_hosts or ())
     origins={"http://127.0.0.1:"+str(port),"http://localhost:"+str(port)}
+    if hosted:
+        # The proxy must preserve the original Host header, so the public name
+        # is the one a browser sends on the callback.
+        trusted_hosts.add(github.public_netloc)
+        origins.add(github.public_origin)
     registry=None
     if tenancy:
         database_path=Path(database)
@@ -3203,6 +3228,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             workspace_dir=database_path.parent/"workspaces",
             exports_dir=database_path.parent/"exports",
             factory=lambda path: Workspace(path,migrate=True,cloud=cloud),
+            hosted=hosted,
         )
         adopted=registry.adopt(database,"私人航空档案")
         registry.attach(adopted["id"],workspace)
@@ -3245,13 +3271,35 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             extra={"Content-Type":content_type,"Content-Length":str(len(payload)),"Cache-Control":"no-store",
                    "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
                    "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
+            if hosted:extra["Strict-Transport-Security"]="max-age=31536000"
             extra.update(headers or {})
             for key,value in extra.items():
-                self.send_header(key,value)
+                for item in (value if isinstance(value,(list,tuple)) else (value,)):
+                    self.send_header(key,item)
             self.end_headers()
             self.wfile.write(payload)
+        def redirect(self,location,headers=None):
+            # A redirect carries no body: nothing about the request is echoed.
+            self.send(302,b"",content_type="text/plain; charset=utf-8",headers=dict(headers or {},Location=location))
+        def client_ip(self):
+            # Behind the one trusted proxy the socket address is the proxy's;
+            # the right-most forwarded hop is the client the proxy saw.
+            if hosted:
+                forwarded=self.headers.get("X-Forwarded-For","")
+                candidate=forwarded.rsplit(",",1)[-1].strip() if forwarded else ""
+                try:ipaddress.ip_address(candidate)
+                except ValueError:pass
+                else:return candidate
+            return self.client_address[0]
         def cookie(self,value,max_age):
-            return "aerion_session=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d" % (value,max_age)
+            return "aerion_session=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s" % (value,max_age,"; Secure" if hosted else "")
+        def oauth_cookie(self,value,max_age):
+            return "aerion_oauth=%s; Path=/api/auth/github; HttpOnly; SameSite=Lax; Max-Age=%d%s" % (value,max_age,"; Secure" if hosted else "")
+        def cookie_value(self,name):
+            for part in self.headers.get("Cookie","").split(";"):
+                key,_,value=part.strip().partition("=")
+                if key==name:return value
+            return None
         def session_token(self):
             header=self.headers.get("Authorization","")
             if header.startswith("Bearer "):return header[7:]
@@ -3297,9 +3345,73 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                      "role":principal["role"],"session":principal["session"],
                      "workspaces":registry.workspaces_for(principal),
                      "deployment":"cloud" if cloud else "self-hosted",
-                     "localModel":local_model.status()}
+                     "hosted":hosted,
+                     "localModel":local_model.status(),
+                     "github":github.status()}
             if self.expose_token():payload["token"]=principal["token"]
             return payload
+        def github_route(self,path,query):
+            """The two browser navigations of the GitHub flow. Always a redirect."""
+            if self.command!="GET":raise DomainError("Not found",404)
+            def back(code):
+                return self.redirect("/?github_error="+code,headers={"Set-Cookie":self.oauth_cookie("",0)})
+            if not auth_limiter.allow(self.client_ip()):
+                log("auth.github",route=path,status="rate_limited")
+                return back("rate_limited")
+            if path==GITHUB_START:
+                if not github.configured:return back("unconfigured")
+                intent=query.get("intent",["signin"])[0]
+                if intent not in ("signin","link"):return back("invalid_request")
+                fields={"intent":intent}
+                if intent=="link":
+                    try:principal=registry.authenticate(self.session_token())
+                    except TenancyError:return back("auth_required")
+                    fields.update(workspaceId=principal["workspace"]["id"],memberId=principal["member"]["id"],
+                                  sessionId=principal["session"]["id"])
+                try:state,record=github.states.issue(owner=self.client_ip(),**fields)
+                except GitHubError as error:return back("rate_limited" if error.code=="too_many_pending" else "failed")
+                log("auth.github",route=path,status="started")
+                return self.redirect(github.authorize_url(state,record["challenge"]),
+                                     headers={"Set-Cookie":self.oauth_cookie(record["nonce"],int(GITHUB_STATE_TTL))})
+            if path==GITHUB_CALLBACK:
+                state=query.get("state",[""])[0]
+                code=query.get("code",[""])[0]
+                if query.get("error"):
+                    github.states.discard(state)
+                    log("auth.github",route=path,status="denied")
+                    return back("denied")
+                if not GITHUB_STATE.match(state) or not GITHUB_CODE.match(code):return back("invalid_request")
+                record=github.states.consume(state,self.cookie_value("aerion_oauth"))
+                if record is None:
+                    log("auth.github",route=path,status="state_rejected")
+                    return back("state")
+                token=None
+                try:
+                    token=github.exchange(code,record["verifier"])
+                    profile=github.profile(token)
+                except GitHubError as error:
+                    log("auth.github",route=path,status=error.code)
+                    return back(error.code if error.code in GITHUB_ERRORS else "failed")
+                finally:
+                    # The access token lives for one callback and is dropped here.
+                    token=None
+                try:
+                    if record.get("intent")=="link":
+                        principal=registry.link_identity(record["workspaceId"],record["memberId"],"github",
+                                                        profile["subject"],profile["login"],
+                                                        revoke_session=record["sessionId"])["principal"]
+                        status="linked"
+                    else:
+                        principal=registry.sign_in("github",profile["subject"])
+                        status="signed_in"
+                except TenancyError as error:
+                    reason=error.details.get("code","failed")
+                    log("auth.github",route=path,status=reason)
+                    return back(reason if reason in GITHUB_ERRORS else "failed")
+                log("auth.github",route=path,status=status)
+                return self.redirect("/?github="+status,
+                                     headers={"Set-Cookie":[self.oauth_cookie("",0),self.cookie(principal["token"],SESSION_TTL)]})
+            raise DomainError("Not found",404)
         def identity_route(self,path,query):
             """Serve identity, workspace and member routes. Returns True when handled."""
             if path=="/api/session" and self.command=="GET":
@@ -3308,19 +3420,29 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     principal=registry.authenticate(self.session_token())
                 except TenancyError:
                     return self.send(401,{"error":"Authentication required","code":"auth_required",
-                                          "claim":not registry.has_owner()})
+                                          "claim":not hosted and not registry.has_owner(),
+                                          "github":github.status()})
                 return self.send(200,self.session_payload(principal))
             if path=="/api/session/claim":
                 if self.command!="POST":raise DomainError("Not found",404)
-                if self.headers.get("X-Forwarded-For"):raise DomainError("Forbidden",403)
-                if self.client_address[0] not in ("127.0.0.1","::1","::ffff:127.0.0.1"):
-                    raise DomainError("The first owner can only be claimed on loopback",403)
+                if not hosted:
+                    if self.headers.get("X-Forwarded-For"):raise DomainError("Forbidden",403)
+                    if self.client_address[0] not in ("127.0.0.1","::1","::ffff:127.0.0.1"):
+                        raise DomainError("The first owner can only be claimed on loopback",403)
                 body=self.read_body()
-                principal=registry.claim(body.get("name"),body.get("email"),body.get("workspaceName"))
+                if hosted:
+                    # Behind a proxy the request says nothing about who sent it,
+                    # so the first owner is claimed with the operator's token.
+                    proof=body.get("bootstrapToken")
+                    if not (bootstrap_token and isinstance(proof,str)
+                            and secrets.compare_digest(proof.encode("utf-8"),bootstrap_token.encode("utf-8"))):
+                        raise DomainError("A hosted node claims its first owner with AERION_BOOTSTRAP_TOKEN",403)
+                principal=registry.claim(body.get("name"),body.get("email"),body.get("workspaceName"),bootstrap=hosted)
                 payload=dict(self.session_payload(principal),claimed=True)
                 return self.send(200,payload,headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
             if path=="/api/session/reenter":
                 if self.command!="POST":raise DomainError("Not found",404)
+                if hosted:raise DomainError("Owner re-entry by email is not available on a hosted node",403)
                 if self.headers.get("X-Forwarded-For"):raise DomainError("Forbidden",403)
                 if self.client_address[0] not in ("127.0.0.1","::1","::ffff:127.0.0.1"):
                     raise DomainError("Owner re-entry is only available on loopback",403)
@@ -3328,6 +3450,16 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 principal=registry.reenter(body.get("email"),body.get("workspaceId") or None)
                 payload=dict(self.session_payload(principal),reentered=True)
                 return self.send(200,payload,headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
+            if path=="/api/session/identity" and self.command=="GET":
+                principal=registry.authenticate(self.session_token())
+                return self.send(200,{"identities":registry.identities_of(principal["member"]["id"]),
+                                      "auth":principal["auth"],"github":github.status()})
+            if path=="/api/session/identity/github/unlink":
+                if self.command!="POST":raise DomainError("Not found",404)
+                self.read_body()
+                principal=registry.authenticate(self.session_token())
+                result=registry.unlink_identity(principal,"github")
+                return self.send(200,dict(result,auth="local"))
             if path=="/api/session/accept":
                 if self.command!="POST":raise DomainError("Not found",404)
                 body=self.read_body()
@@ -3454,8 +3586,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 status,body=readiness.probe()
                 body["error"]="workspace is still starting"
                 return self.send(503,body)
-            if path.startswith("/api/") and not limiter.allow(self.client_address[0]):
+            if path.startswith("/api/") and not limiter.allow(self.client_ip()):
                 raise DomainError("Too many requests",429)
+            if path.startswith("/api/auth/github/"):
+                if registry is None:raise DomainError("Not found",404)
+                return self.github_route(path,query)
             if path.startswith("/api/sync/") and self.sync_peer_route(path,query) is not False:
                 return None
             if registry is not None:
@@ -3770,6 +3905,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 self.send(500,{"error":"Workspace operation failed"})
         do_POST=do_GET
     server=ThreadingHTTPServer((host,port),Handler)
+    if on_listening is not None:
+        on_listening(server)
     threads=[]
     def boot():
         try:

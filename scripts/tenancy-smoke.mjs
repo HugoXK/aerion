@@ -8,7 +8,18 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const base = 'http://127.0.0.1:4197';
 const temp = await mkdtemp(join(tmpdir(), 'aerion-tenancy-'));
-const server = spawn('python3', ['server/service.py', '--port', '4197', '--tenancy', '--db', join(temp, 'workspace.db')], {stdio: 'inherit'});
+// The GitHub client is configured with placeholder values, so the start
+// redirect and the state gate are exercised without any network egress.
+const server = spawn('python3', ['server/service.py', '--port', '4197', '--tenancy', '--db', join(temp, 'workspace.db')], {
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    AERION_GITHUB_CLIENT_ID: 'Iv1.0000000000000000',
+    AERION_GITHUB_CLIENT_SECRET: 'placeholder-client-secret-0123456789',
+    AERION_PUBLIC_ORIGIN: '',
+    AERION_BOOTSTRAP_TOKEN: '',
+  },
+});
 
 async function call(path, {token, body, method} = {}) {
   const headers = {Accept: 'application/json'};
@@ -388,8 +399,65 @@ try {
   });
   assert.equal(response.status, 403, 'cross-site requests are refused before authentication');
 
+  // --- GitHub sign-in: the start redirect and the state gate, no network ---
+  session = await call('/api/session', {token: mainAdminAgain});
+  assert.equal(session.data.github.configured, true, 'a configured node advertises the client id');
+  assert.equal(session.data.github.clientId, 'Iv1.0000000000000000');
+  assert.equal(session.data.hosted, false);
+  assert.equal(/placeholder-client-secret/.test(JSON.stringify(session.data)), false, 'the client secret never leaves the process');
+  const identity = await call('/api/session/identity', {token: mainAdminAgain});
+  assert.deepEqual(identity.data.identities, []);
+  assert.equal(identity.data.auth, 'local');
+
+  const start = intent => fetch(base + '/api/auth/github/start?intent=' + intent, {
+    headers: {Authorization: 'Bearer ' + mainAdminAgain}, redirect: 'manual'});
+  response = await start('link');
+  assert.equal(response.status, 302);
+  assert.equal(await response.text(), '', 'a redirect carries no body');
+  const authorize = new URL(response.headers.get('location'));
+  assert.equal(authorize.origin + authorize.pathname, 'https://github.com/login/oauth/authorize');
+  assert.equal(authorize.searchParams.get('client_id'), 'Iv1.0000000000000000');
+  assert.equal(authorize.searchParams.get('redirect_uri'), base + '/api/auth/github/callback');
+  assert.equal(authorize.searchParams.get('scope'), 'read:user');
+  assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
+  assert.equal(authorize.searchParams.get('code_challenge').length, 43);
+  const oauthCookie = response.headers.get('set-cookie');
+  assert.match(oauthCookie, /^aerion_oauth=[^;]+; Path=\/api\/auth\/github; HttpOnly; SameSite=Lax; Max-Age=600$/);
+  let nonce = oauthCookie.split(';')[0].split('=')[1];
+  const state = authorize.searchParams.get('state');
+  assert.equal(new URLSearchParams(authorize.search).has('client_secret'), false);
+
+  // The callback needs the browser's nonce cookie and the state it was issued
+  // for; a rejected attempt is destroyed and never reaches GitHub.
+  const callback = (query, cookie) => fetch(base + '/api/auth/github/callback?' + query, {
+    headers: cookie === null ? {} : {Cookie: 'aerion_oauth=' + (cookie || nonce)}, redirect: 'manual'});
+  response = await callback('code=abcdef0123456789abcd&state=' + state, null);
+  assert.equal(response.headers.get('location'), '/?github_error=state', 'no cookie, no session');
+  response = await start('link');
+  assert.equal(response.headers.get('location').startsWith('https://github.com/login/oauth/authorize'), true);
+  const replayed = new URL(response.headers.get('location')).searchParams.get('state');
+  assert.notEqual(replayed, state, 'a new attempt gets a new state');
+  nonce = response.headers.get('set-cookie').split(';')[0].split('=')[1];
+  response = await callback('code=abcdef0123456789abcd&state=' + replayed, 'wrong-nonce-value-000000');
+  assert.equal(response.headers.get('location'), '/?github_error=state', 'another browser cannot finish the flow');
+  response = await callback('code=abcdef0123456789abcd&state=forged-state-value-000000');
+  assert.equal(response.headers.get('location'), '/?github_error=state');
+  response = await callback('code=bad%20code&state=' + replayed);
+  assert.equal(response.headers.get('location'), '/?github_error=invalid_request');
+  response = await callback('error=access_denied&error_description=%3Cscript%3E&state=' + replayed);
+  assert.equal(response.headers.get('location'), '/?github_error=denied', 'a provider error is reduced to a fixed code');
+  assert.equal(/script/.test(response.headers.get('location')), false);
+  response = await fetch(base + '/api/auth/github/start?intent=delete', {redirect: 'manual'});
+  assert.equal(response.headers.get('location'), '/?github_error=invalid_request');
+  response = await fetch(base + '/api/auth/github/start?intent=link', {redirect: 'manual'});
+  assert.equal(response.headers.get('location'), '/?github_error=auth_required', 'linking needs a session');
+  response = await fetch(base + '/api/auth/github/start', {method: 'POST', redirect: 'manual'});
+  assert.equal(response.status, 404);
+  assert.deepEqual((await call('/api/session/identity', {token: mainAdminAgain})).data.identities, []);
+  assert.equal((await call('/api/session', {token: mainAdminAgain})).status, 200, 'nothing above touched the session');
+
   assert.deepEqual(errors, []);
-  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal.');
+  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate.');
 } finally {
   await browser?.close();
   server.kill();

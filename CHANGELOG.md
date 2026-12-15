@@ -216,6 +216,44 @@ not a promise of hosted availability.
   drives the browser through session revoke and invite revoke. Python tests:
   219. JS tests remain 196.
 
+### GitHub sign-in and hosted-node rules (PR-64)
+
+- **Sign in with GitHub (backend only).** With `AERION_GITHUB_CLIENT_ID` and
+  `AERION_GITHUB_CLIENT_SECRET`, `GET /api/auth/github/start?intent=link|signin`
+  runs an OAuth authorization-code flow with PKCE (S256) and `scope=read:user`;
+  `GET /api/auth/github/callback` exchanges the code, reads the account and
+  redirects to `/?github=linked`, `/?github=signed_in` or
+  `/?github_error=<fixed code>`. The single-use `state` is bound to an HttpOnly
+  `SameSite=Lax` cookie, lives ten minutes and is never echoed. No `src/` file
+  changes: the sign-in button follows the interface refactor.
+- **The account id is the identity.** Only GitHub's numeric id and the login are
+  stored. Sign-in resolves an existing binding and never creates a member or
+  matches an email; linking needs the live session that started it and replaces
+  it. A GitHub session switches only to workspaces bound to the same account.
+  The access token is dropped after the callback and is never stored, logged,
+  audited or returned.
+- **Hosted-node rules.** `AERION_PUBLIC_ORIGIN` requires the identity layer,
+  adds `Secure` to cookies and HSTS to responses, refuses owner re-entry by
+  email, refuses the first claim unless the node has no owner and the request
+  carries a matching `AERION_BOOTSTRAP_TOKEN`, and stops local sessions from
+  switching to, listing or deleting another workspace. The last owner of a
+  hosted workspace cannot unlink. Bindings are deleted when a member is removed
+  or leaves and when a workspace is deleted or discarded.
+- **Egress.** Two endpoints only — `github.com/login/oauth/access_token` and
+  `api.github.com/user` — checked against a two-host allow-list before DNS,
+  with no redirects, no proxy, a five-second timeout and a 64 KB cap.
+- **Interface.** `GET /api/session` reports `github` and `hosted`;
+  `GET /api/session/identity` lists the caller's bindings and
+  `POST /api/session/identity/github/unlink` removes one. A node without the
+  identity layer has no GitHub routes; a node without the two client variables
+  answers `unconfigured`.
+- **Tests and limits.** 277 Python tests: 23 for the client, 19 for the URL
+  guard, 29 for tenancy and 16 that drive the real service over HTTP against a
+  fake GitHub. `npm run test:tenancy` covers the start redirect and the state
+  gate without a network. The real GitHub path is not verified — no OAuth App is
+  registered — and a node must be one process, because pending state is in
+  memory.
+
 ### Installable PWA and offline shell (PR-49)
 
 - **Installable interface.** `manifest.webmanifest` declares the product name,

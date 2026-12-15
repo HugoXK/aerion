@@ -329,5 +329,309 @@ class TenancyTests(unittest.TestCase):
         self.assertEqual(rows[0]["action"], "invite.created")
 
 
+class IdentityBase(unittest.TestCase):
+    hosted = False
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.temp.name)
+        self.clock = [1_000_000.0]
+        self.registry = Registry(
+            self.dir / "control.db",
+            workspace_dir=self.dir / "workspaces",
+            exports_dir=self.dir / "exports",
+            factory=FakeWorkspace,
+            clock=lambda: self.clock[0],
+            hosted=self.hosted,
+        )
+        self.workspace = self.registry.adopt(self.dir / "workspace.db")
+        self.owner = self.registry.claim("Hugo", "owner@example.com", "我的档案", bootstrap=self.hosted)
+
+    def tearDown(self):
+        self.registry.close_all()
+        self.temp.cleanup()
+
+    def link(self, principal, subject="4242", login="hugo", provider="github"):
+        return self.registry.link_identity(principal["workspace"]["id"], principal["member"]["id"],
+                                          provider, subject, login,
+                                          revoke_session=principal["session"]["id"])
+
+    def export(self, ident):
+        target = self.registry.exports_dir / (ident + ".json")
+        target.write_text(json.dumps({"workspace": ident}))
+        return target
+
+    def viewer(self, email="viewer@example.com", role="viewer"):
+        invite = self.registry.invite(self.owner, self.workspace["id"], email, "Friend", role)
+        return self.registry.accept(invite["token"])
+
+
+class IdentityTests(IdentityBase):
+    def test_linking_mints_an_identity_session_and_replaces_the_opener(self):
+        result = self.link(self.owner)
+        principal = result["principal"]
+        self.assertTrue(result["created"])
+        self.assertEqual(principal["auth"], "github")
+        self.assertEqual(principal["session"]["auth"], "github")
+        self.assertTrue(principal["session"]["identityId"].startswith("idn_"))
+        self.assertEqual(principal["member"]["id"], self.owner["member"]["id"])
+        with self.assertRaises(TenancyError):
+            self.registry.authenticate(self.owner["token"])
+        self.assertEqual(self.registry.authenticate(principal["token"])["auth"], "github")
+        self.assertEqual(self.registry.identities_of(self.owner["member"]["id"]),
+                         [{"provider": "github", "subject": "4242", "login": "hugo",
+                           "created": "1970-01-12T13:46:40+00:00", "lastUsed": "1970-01-12T13:46:40+00:00"}])
+        actions = [row["action"] for row in self.registry.audit(self.workspace["id"])]
+        self.assertIn("identity.linked", actions)
+        # A rename on the provider side is display-only: the subject is the identity.
+        again = self.link(self.registry.authenticate(principal["token"]), login="hugo-renamed")
+        self.assertFalse(again["created"])
+        self.assertEqual([row["login"] for row in self.registry.identities_of(self.owner["member"]["id"])],
+                         ["hugo-renamed"])
+        self.assertEqual(self.registry.identities_of(self.owner["member"]["id"])[0]["subject"], "4242")
+        self.assertEqual(len(self.registry.db.execute("SELECT * FROM identities").fetchall()), 1)
+
+    def test_one_account_per_member_and_one_member_per_account_in_a_workspace(self):
+        linked = self.link(self.owner)["principal"]
+        with self.assertRaises(TenancyError) as different:
+            self.link(self.registry.authenticate(linked["token"]), subject="9999")
+        self.assertEqual(different.exception.status, 409)
+        self.assertEqual(different.exception.details["code"], "identity_already_linked")
+        viewer = self.viewer()
+        self.link(viewer, subject="777")
+        with self.assertRaises(TenancyError) as taken:
+            self.link(self.viewer("editor@example.com", "editor"), subject="777")
+        self.assertEqual(taken.exception.details["code"], "identity_in_use")
+        self.assertEqual(len(self.registry.identities_of(viewer["member"]["id"])), 1)
+        for provider, subject, login in (("gitlab", "4242", "hugo"), ("github", "42", "hugo"),
+                                         ("github", "4242", "bad login"), ("github", "4242x", "hugo"),
+                                         ("github", "4242", "-hugo")):
+            with self.assertRaises(TenancyError, msg=(provider, subject, login)):
+                self.registry.link_identity(self.workspace["id"], self.owner["member"]["id"],
+                                            provider, subject, login,
+                                            revoke_session=linked["session"]["id"])
+        # The same account may bind a member of another workspace: that is the
+        # multi-workspace case, and it is keyed by the immutable subject.
+        other = self.registry.create_workspace(self.registry.authenticate(linked["token"]), "Club")
+        member = self.registry._member(other["workspace"]["id"], other["memberId"])
+        self.assertEqual(self.registry.identities_of(other["memberId"])[0]["subject"], "4242")
+        self.assertEqual(member["role"], "owner")
+
+    def test_sign_in_only_resolves_an_existing_binding(self):
+        with self.assertRaises(TenancyError) as unbound:
+            self.registry.sign_in("github", "4242")
+        self.assertEqual(unbound.exception.status, 403)
+        self.assertEqual(unbound.exception.details["code"], "identity_unbound")
+        self.assertEqual(len(self.registry.members(self.workspace["id"])), 1)
+        linked = self.link(self.owner)["principal"]
+        signed_in = self.registry.sign_in("github", "4242")
+        self.assertEqual(signed_in["member"]["id"], self.owner["member"]["id"])
+        self.assertEqual(signed_in["auth"], "github")
+        self.assertEqual(len(self.registry.members(self.workspace["id"])), 1, "sign-in never creates a member")
+        with self.assertRaises(TenancyError):
+            self.registry.sign_in("github", "1")
+        with self.assertRaises(TenancyError):
+            self.registry.sign_in("gitlab", "4242")
+        # An email is never used to find a member.
+        self.assertEqual(self.registry.sign_in("github", "4242")["member"]["email"], "owner@example.com")
+        self.assertEqual(len(self.registry.db.execute("SELECT * FROM sessions WHERE revoked IS NULL").fetchall()), 3)
+
+    def test_linking_needs_the_live_session_that_started_it(self):
+        for opener in (None, "", "ses_missing", "not-a-session"):
+            with self.assertRaises(TenancyError, msg=opener) as error:
+                self.registry.link_identity(self.workspace["id"], self.owner["member"]["id"],
+                                            "github", "4242", "hugo", revoke_session=opener)
+            self.assertEqual(error.exception.status, 401)
+        self.registry.logout(self.owner["token"])
+        with self.assertRaises(TenancyError) as ended:
+            self.link(self.owner)
+        self.assertEqual(ended.exception.details["code"], "link_session_expired")
+        viewer = self.viewer()
+        with self.assertRaises(TenancyError) as foreign:
+            self.registry.link_identity(self.workspace["id"], viewer["member"]["id"], "github", "4242", "hugo",
+                                        revoke_session=self.owner["session"]["id"])
+        self.assertEqual(foreign.exception.status, 401)
+        self.assertEqual(self.registry.db.execute("SELECT COUNT(*) FROM identities").fetchone()[0], 0)
+        self.assertEqual(self.registry.authenticate(viewer["token"])["auth"], "local")
+
+    def test_an_identity_session_switches_only_where_it_is_bound(self):
+        club = self.registry.create_workspace(self.owner, "Club")["workspace"]
+        linked = self.link(self.owner)["principal"]
+        self.assertEqual({row["id"] for row in self.registry.workspaces_for(linked)}, {self.workspace["id"]})
+        with self.assertRaises(TenancyError) as denied:
+            self.registry.switch(linked["token"], club["id"])
+        self.assertEqual(denied.exception.status, 403)
+        self.assertEqual(denied.exception.details["code"], "identity_not_linked")
+        self.assertEqual(self.registry.authenticate(linked["token"])["workspace"]["id"], self.workspace["id"])
+        # A loopback node keeps its email-based switch for local sessions.
+        local = self.registry.reenter("owner@example.com", self.workspace["id"])
+        self.assertEqual(self.registry.switch(local["token"], club["id"])["workspace"]["id"], club["id"])
+        # A workspace created by an identity session is bound to it at once.
+        made = self.registry.create_workspace(self.registry.authenticate(linked["token"]), "Second")["workspace"]
+        switched = self.registry.switch(linked["token"], made["id"])
+        self.assertEqual(switched["workspace"]["id"], made["id"])
+        self.assertEqual(switched["auth"], "github")
+        self.assertEqual({row["id"] for row in self.registry.workspaces_for(switched)},
+                         {self.workspace["id"], made["id"]})
+        self.assertEqual(self.registry.switch(switched["token"], self.workspace["id"])["member"]["id"],
+                         self.owner["member"]["id"])
+        actions = [row["action"] for row in self.registry.audit(made["id"])]
+        self.assertIn("identity.linked", actions)
+
+    def test_removal_leaving_and_deletion_drop_the_binding(self):
+        viewer = self.viewer()
+        self.link(viewer, subject="777", login="viewer")
+        self.registry.remove_member(self.owner, self.workspace["id"], viewer["member"]["id"])
+        self.assertEqual(self.registry.identities_of(viewer["member"]["id"]), [])
+        with self.assertRaises(TenancyError):
+            self.registry.sign_in("github", "777")
+        again = self.registry.invite(self.owner, self.workspace["id"], "viewer@example.com", "Viewer", "editor")
+        rejoined = self.registry.accept(again["token"])
+        self.assertEqual(rejoined["member"]["id"], viewer["member"]["id"])
+        self.assertEqual(self.registry.identities_of(viewer["member"]["id"]), [], "a rejoin must not revive a binding")
+        with self.assertRaises(TenancyError):
+            self.registry.sign_in("github", "777")
+
+        second = self.viewer("second@example.com", "owner")
+        self.link(second, subject="888", login="second")
+        self.registry.leave(second, self.workspace["id"])
+        self.assertEqual(self.registry.identities_of(second["member"]["id"]), [])
+
+        linked = self.link(self.owner)["principal"]
+        club = self.registry.create_workspace(self.registry.authenticate(linked["token"]), "Club")["workspace"]
+        switched = self.registry.switch(linked["token"], club["id"])
+        result = self.registry.delete_workspace(switched, self.workspace["id"], "我的档案", self.export)
+        self.assertEqual(result["deleted"], self.workspace["id"])
+        self.assertEqual(self.registry.identities_of(self.owner["member"]["id"]), [])
+        self.assertEqual({row["id"] for row in self.registry.workspaces_for(switched)}, {club["id"]})
+        self.assertEqual(self.registry.sign_in("github", "4242")["workspace"]["id"], club["id"],
+                         "deleting one workspace leaves the binding in the other")
+
+        spare = self.registry.create_workspace(self.registry.authenticate(switched["token"]), "Spare")
+        self.assertEqual(len(self.registry.identities_of(spare["memberId"])), 1)
+        self.assertTrue(self.registry.discard(spare["workspace"]["id"], "import_rejected"))
+        self.assertEqual(self.registry.identities_of(spare["memberId"]), [])
+        self.assertEqual(len(self.registry.identities_of(switched["member"]["id"])), 1)
+        for action in ("identity.unlinked",):
+            self.assertIn(action, [row["action"] for row in self.registry.audit(spare["workspace"]["id"])])
+
+    def test_unlinking_ends_other_identity_sessions_and_downgrades_the_current_one(self):
+        first = self.link(self.owner)["principal"]
+        second = self.registry.sign_in("github", "4242")
+        self.assertEqual(self.registry.unlink_identity(first, "github"), {"unlinked": "github"})
+        with self.assertRaises(TenancyError):
+            self.registry.authenticate(second["token"])
+        current = self.registry.authenticate(first["token"])
+        self.assertEqual(current["auth"], "local")
+        self.assertIsNone(current["session"]["identityId"])
+        self.assertEqual(self.registry.identities_of(first["member"]["id"]), [])
+        with self.assertRaises(TenancyError):
+            self.registry.sign_in("github", "4242")
+        with self.assertRaises(TenancyError) as missing:
+            self.registry.unlink_identity(current, "github")
+        self.assertEqual(missing.exception.status, 404)
+        self.assertIn("identity.unlinked", [row["action"] for row in self.registry.audit(self.workspace["id"])])
+
+    def test_a_switched_session_belongs_to_the_workspace_it_is_in(self):
+        linked = self.link(self.owner)["principal"]
+        club = self.registry.create_workspace(linked, "Club")
+        switched = self.registry.switch(linked["token"], club["workspace"]["id"])
+        rows = {row["workspace_id"]: row["id"] for row in self.registry.db.execute(
+            "SELECT id,workspace_id FROM identities WHERE subject=?", ("4242",))}
+        self.assertEqual(switched["session"]["identityId"], rows[club["workspace"]["id"]])
+        self.assertNotEqual(switched["session"]["identityId"], linked["session"]["identityId"])
+        self.assertEqual(switched["session"]["authSubject"], "4242")
+
+        # Unlinking in the first workspace ends the sessions that were opened
+        # there and leaves the one that lives in the other workspace alone.
+        signed_in = self.registry.sign_in("github", "4242", self.workspace["id"])
+        self.assertEqual(self.registry.unlink_identity(signed_in, "github"), {"unlinked": "github"})
+        with self.assertRaises(TenancyError):
+            self.registry.authenticate(linked["token"])
+        self.assertEqual(self.registry.authenticate(switched["token"])["auth"], "github")
+        self.assertEqual([row["subject"] for row in self.registry.identities_of(club["memberId"])], ["4242"])
+        self.assertEqual(self.registry.identities_of(self.owner["member"]["id"]), [])
+
+    def test_rotation_keeps_the_identity_and_old_databases_gain_the_columns(self):
+        linked = self.link(self.owner)["principal"]
+        rotated = self.registry.rotate(linked["token"])
+        self.assertEqual(rotated["auth"], "github")
+        self.assertEqual(rotated["session"]["identityId"], linked["session"]["identityId"])
+        self.assertEqual(rotated["session"]["authSubject"], "4242")
+        self.assertEqual({row["id"] for row in self.registry.workspaces_for(rotated)}, {self.workspace["id"]})
+
+        path = self.dir / "legacy-identity.db"
+        db = sqlite3.connect(path)
+        db.executescript(
+            "CREATE TABLE sessions(id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, member_id TEXT NOT NULL,"
+            " secret_hash TEXT NOT NULL, created TEXT NOT NULL, expires REAL NOT NULL, last_used REAL NOT NULL,"
+            " revoked TEXT, rotated_from TEXT);")
+        db.close()
+        upgraded = Registry(path, workspace_dir=self.dir / "legacy-workspaces",
+                            exports_dir=self.dir / "legacy-exports", clock=lambda: self.clock[0])
+        try:
+            columns = {row["name"] for row in upgraded.db.execute("PRAGMA table_info(sessions)")}
+            self.assertIn("auth", columns)
+            self.assertIn("identity_id", columns)
+        finally:
+            upgraded.close_all()
+
+
+class HostedIdentityTests(IdentityBase):
+    hosted = True
+
+    def test_the_loopback_conveniences_are_refused(self):
+        for call in (lambda: self.registry.claim("Other", "other@example.com"),
+                     lambda: self.registry.reenter("owner@example.com"),
+                     lambda: self.registry.reenter("owner@example.com", self.workspace["id"])):
+            with self.assertRaises(TenancyError) as refused:
+                call()
+            self.assertEqual(refused.exception.status, 403)
+            self.assertEqual(refused.exception.details["code"], "hosted_node")
+        # The first owner is still creatable with the operator's bootstrap proof.
+        self.assertEqual(self.owner["role"], "owner")
+        with self.assertRaises(TenancyError) as second:
+            self.registry.claim("Other", "other@example.com", bootstrap=True)
+        self.assertEqual(second.exception.status, 409)
+
+    def test_a_local_session_cannot_switch_or_delete_by_email(self):
+        club = self.registry.create_workspace(self.owner, "Club")["workspace"]
+        self.assertEqual([row["id"] for row in self.registry.workspaces_for(self.owner)], [self.workspace["id"]])
+        with self.assertRaises(TenancyError) as denied:
+            self.registry.switch(self.owner["token"], club["id"])
+        self.assertEqual(denied.exception.status, 403)
+        self.assertEqual(denied.exception.details["code"], "identity_required")
+        with self.assertRaises(TenancyError) as deletion:
+            self.registry.delete_workspace(self.owner, club["id"], "Club", self.export)
+        self.assertEqual(deletion.exception.details["code"], "identity_required")
+        self.assertEqual(self.registry.authenticate(self.owner["token"])["workspace"]["id"], self.workspace["id"])
+
+    def test_an_identity_session_is_confined_to_its_bindings(self):
+        club = self.registry.create_workspace(self.owner, "Club")["workspace"]
+        linked = self.link(self.owner)["principal"]
+        self.assertEqual([row["id"] for row in self.registry.workspaces_for(linked)], [self.workspace["id"]])
+        with self.assertRaises(TenancyError) as denied:
+            self.registry.switch(linked["token"], club["id"])
+        self.assertEqual(denied.exception.details["code"], "identity_not_linked")
+        made = self.registry.create_workspace(linked, "Second")["workspace"]
+        switched = self.registry.switch(linked["token"], made["id"])
+        self.assertEqual(switched["workspace"]["id"], made["id"])
+        result = self.registry.delete_workspace(switched, self.workspace["id"], "我的档案", self.export)
+        self.assertEqual(result["deleted"], self.workspace["id"])
+
+    def test_the_last_owner_of_a_hosted_workspace_keeps_the_linked_account(self):
+        linked = self.link(self.owner)["principal"]
+        with self.assertRaises(TenancyError) as last:
+            self.registry.unlink_identity(linked, "github")
+        self.assertEqual(last.exception.status, 409)
+        self.assertEqual(last.exception.details["code"], "last_owner_identity")
+        second = self.viewer("second@example.com", "owner")
+        self.assertEqual(self.registry.unlink_identity(linked, "github"), {"unlinked": "github"})
+        self.assertEqual(self.registry.identities_of(second["member"]["id"]), [])
+        with self.assertRaises(TenancyError) as none:
+            self.registry.unlink_identity(second, "github")
+        self.assertEqual(none.exception.status, 404)
+
+
 if __name__ == "__main__":
     unittest.main()

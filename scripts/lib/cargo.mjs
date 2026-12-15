@@ -15,6 +15,14 @@
 // "Express" may well carry passengers, so nothing is excluded for a vague name.
 // An entry that was excluded by mistake is restored by deleting its line; a
 // code that is no longer in the sources is reported so the list can be pruned.
+//
+// One operator can carry two codes: the sources file 748 Air Services under FE
+// and the Wikidata mirror under H4, so the operator is listed under both. The
+// mirror also files two DHL cargo subsidiaries with no cargo statement of
+// their own — the description says "airline" and the name carries no freight
+// word — so they are listed here under the codes the mirror gives them. A
+// curated line names the operator it was written for, so the other airlines
+// that share D5 and L3 in the mirror stay listed.
 
 /** Operators that carry freight and no scheduled or charter passengers. */
 export const CARGO_ONLY = Object.freeze({
@@ -42,6 +50,7 @@ export const CARGO_ONLY = Object.freeze({
   CK: ['China Cargo Airlines', 'name: cargo'],
   CV: ['Cargolux', 'name: cargo'],
   D0: ['DHL', 'integrator cargo fleet'],
+  D5: ['DHL Aero Expreso', 'DHL cargo subsidiary the mirror files as a plain airline'],
   DJ: ['Maersk Air Cargo', 'name: cargo'],
   E7: ['Estafeta', 'cargo airline'],
   FE: ['748 Air Services', 'cargo airline'],
@@ -50,6 +59,7 @@ export const CARGO_ONLY = Object.freeze({
   GG: ['Sky Lease Cargo', 'name: cargo'],
   GJ: ['Loong Air', 'cargo airline'],
   GO: ['ULS Airlines Cargo', 'name: cargo'],
+  H4: ['748 Air Services', 'cargo airline'],
   I9: ['Central Airlines', 'cargo airline'],
   II: ['IBC Airways', 'cargo airline'],
   JK: ['AerCaribe', 'cargo airline'],
@@ -60,6 +70,7 @@ export const CARGO_ONLY = Object.freeze({
   KJ: ['Air Incheon', 'cargo airline'],
   KO: ['Alaska Central Express', 'cargo airline'],
   KZ: ['Nippon Cargo Airlines', 'name: cargo'],
+  L3: ['DHL de Guatemala', 'DHL cargo subsidiary the mirror files as a plain airline'],
   L7: ['LATAM Cargo Colombia', 'name: cargo'],
   M3: ['LATAM Cargo Brasil', 'name: cargo'],
   M4: ['Poste Air Cargo', 'name: cargo'],
@@ -74,7 +85,6 @@ export const CARGO_ONLY = Object.freeze({
   P9: ['Asia Pacific Airlines', 'cargo airline'],
   QT: ['Avianca Cargo', 'name: cargo'],
   RE: ['Airhub Airlines', 'cargo airline'],
-  RF: ['Aero K', 'cargo airline'],
   RH: ['Hong Kong Air Cargo', 'name: cargo'],
   RI: ['Rimbun Air', 'cargo airline'],
   RU: ['AirBridgeCargo Airlines', 'name: cargo'],

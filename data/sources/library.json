@@ -1,0 +1,177 @@
+{
+  "id": "passenger-library",
+  "version": "2026.12.15",
+  "sourceUrl": "https://wikidata.demo.openlinksw.com/sparql",
+  "licence": "CC0-1.0",
+  "licenceUrl": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "attribution": "Wikidata, CC0-1.0, via the OpenLink Wikidata mirror",
+  "granularity": "library entries",
+  "anchor": "Wikidata QID, IATA airline designator, ICAO type designator",
+  "semantics": "Pinned extract of Wikidata airliner types and airlines, filtered by the passenger rule in scripts/lib/passenger.mjs: civil airliner types and civil passenger airlines are listed, and everything else in the extract is published with the signal that left it out. It is a reference catalogue, never live operational data, and listing an entity is not evidence that a flight, a route or an aircraft operated.",
+  "latestAvailable": "2026-12-15",
+  "retrievedAt": "2026-12-15",
+  "lastSuccessAt": "2026-12-15T08:55:24.694Z",
+  "refreshCadence": "monthly",
+  "contentSha256": "0079d6bb2cb787b867c59f10a50453866abbdd6b85d4591fde1788725c76d4e1",
+  "rowCount": 4597,
+  "parseFailureRate": 0,
+  "redistribution": "allowed",
+  "path": "data/library/passenger-library.json",
+  "adapter": "scripts/library.mjs",
+  "coverage": [],
+  "notices": [
+    "The mirror publishes no dump date, so latestAvailable is the day the pinned extract was retrieved; the pack never claims a newer date than that.",
+    "The rule reads English labels and descriptions. An item whose only description is not in English is read as if it had none.",
+    "A designator is published only when the product's own aircraft registry knows the code and exactly one listed type claims it; every other candidate stays a candidate, with its state.",
+    "Listing an entity is not evidence that a flight operated, that an airline still trades, or that an aircraft type is in service."
+  ],
+  "rule": "2026.12.15",
+  "queries": [
+    {
+      "name": "aircraft-airliners",
+      "path": "data/library/query/aircraft-airliners.rq",
+      "sha256": "e8d7c3314a3e30dfa8b56b5f10bc23c57e0c5a3fa1d0f630d276b2e3e18d456d"
+    },
+    {
+      "name": "aircraft-airliner-labels-zh",
+      "path": "data/library/query/aircraft-airliner-labels-zh.rq",
+      "sha256": "9ca533970131ce7c0471f80a6e445d3eb0ffa222234fd23f5479f6dc8a067c8d"
+    },
+    {
+      "name": "aircraft-airliner-makers",
+      "path": "data/library/query/aircraft-airliner-makers.rq",
+      "sha256": "97bff0358b5ed13e89ddda06bf39c0d2213764b80aaf8d2ab537b2170207051a"
+    },
+    {
+      "name": "aircraft-airliner-classes",
+      "path": "data/library/query/aircraft-airliner-classes.rq",
+      "sha256": "39b33072d3f70b6f320a59bf8e162190a9a74891156322b07ed75a4b8e961837"
+    },
+    {
+      "name": "aircraft-airliner-aliases",
+      "path": "data/library/query/aircraft-airliner-aliases.rq",
+      "sha256": "a0bcac20ab86535cc0dc3af32597a553cbc976ab31f68fab424acc8ae74f22e6"
+    },
+    {
+      "name": "aircraft-airliner-roles",
+      "path": "data/library/query/aircraft-airliner-roles.rq",
+      "sha256": "bfb4228b196106b9cf229976cf2610d1dd729648fd4c0e242519d66b89229384"
+    },
+    {
+      "name": "aircraft-airliner-descriptions",
+      "path": "data/library/query/aircraft-airliner-descriptions.rq",
+      "sha256": "306443f08b4ac9c91bf105fc95f31ed0cfa3c4a2506faf915b434dc6b11b3e91"
+    },
+    {
+      "name": "airlines",
+      "path": "data/library/query/airlines.rq",
+      "sha256": "c0a1960c1ec3906eebf6dbd43b9a55f6e893aec209d8ce2ecacd1b110f36db61"
+    },
+    {
+      "name": "airline-aliases",
+      "path": "data/library/query/airline-aliases.rq",
+      "sha256": "97c9d1fac7b85af38849fde052cd746f8caf9dc758e7e33bcbd51cb2aaef5552"
+    },
+    {
+      "name": "airline-classes",
+      "path": "data/library/query/airline-classes.rq",
+      "sha256": "8bf1638952f8b63e81b582dd030dbadfa6bb80075d7244bdbd00729960629e97"
+    },
+    {
+      "name": "airline-status",
+      "path": "data/library/query/airline-status.rq",
+      "sha256": "537e43354d7db3143d0b686d5286800f2bab552e549b3d44fa953b4c073a954e"
+    },
+    {
+      "name": "airline-descriptions",
+      "path": "data/library/query/airline-descriptions.rq",
+      "sha256": "1b9f2abcb16818d6d20d352bd7075f0398f4dfa204320a481fa6cb98189978bb"
+    }
+  ],
+  "results": [
+    {
+      "name": "aircraft-airliners",
+      "path": "data/library/raw/aircraft-airliners.json",
+      "rows": 2067,
+      "sha256": "00f9ed66474007617952b4247a52d597752179b03c1bb7c19f00cd0ab4b045a9",
+      "fetchedAt": "2026-12-15T08:53:45.206Z"
+    },
+    {
+      "name": "aircraft-airliner-labels-zh",
+      "path": "data/library/raw/aircraft-airliner-labels-zh.json",
+      "rows": 1046,
+      "sha256": "3634ec99f6b5ebf0dc75c54519a3a8677da00130fb802f384c0750c637236ed1",
+      "fetchedAt": "2026-12-15T08:53:49.053Z"
+    },
+    {
+      "name": "aircraft-airliner-makers",
+      "path": "data/library/raw/aircraft-airliner-makers.json",
+      "rows": 799,
+      "sha256": "dd2d91139d22a066632b873a554ffaa4f17ee09465bef1c988f68d6c7f8744eb",
+      "fetchedAt": "2026-12-15T08:53:52.855Z"
+    },
+    {
+      "name": "aircraft-airliner-classes",
+      "path": "data/library/raw/aircraft-airliner-classes.json",
+      "rows": 4361,
+      "sha256": "d3e1537e5e19d56d97d1c5d84d88e08e2b3cfcab3ddfffd22a5e91462d8e07d4",
+      "fetchedAt": "2026-12-15T08:54:06.173Z"
+    },
+    {
+      "name": "aircraft-airliner-aliases",
+      "path": "data/library/raw/aircraft-airliner-aliases.json",
+      "rows": 5333,
+      "sha256": "6564c76c44671a2262f3e954f621fffc67afc54fec1f7ab74efb6a0e637fe1ae",
+      "fetchedAt": "2026-12-15T08:54:17.752Z"
+    },
+    {
+      "name": "aircraft-airliner-roles",
+      "path": "data/library/raw/aircraft-airliner-roles.json",
+      "rows": 3014,
+      "sha256": "69080894b7204ccf33bf379c631a8203c3669f374214c7ae1f2db0a6cdc5a556",
+      "fetchedAt": "2026-12-15T08:54:32.711Z"
+    },
+    {
+      "name": "aircraft-airliner-descriptions",
+      "path": "data/library/raw/aircraft-airliner-descriptions.json",
+      "rows": 1807,
+      "sha256": "45db09e2364144dc53037a9571835c8981a30db71455a7a6985f0e991c7d6a14",
+      "fetchedAt": "2026-12-15T08:54:36.555Z"
+    },
+    {
+      "name": "airlines",
+      "path": "data/library/raw/airlines.json",
+      "rows": 5886,
+      "sha256": "3e8445633cadeb975c3015e6ea69d3238a66a5d057b1282f47710531ecd76af6",
+      "fetchedAt": "2026-12-15T08:55:05.593Z"
+    },
+    {
+      "name": "airline-aliases",
+      "path": "data/library/raw/airline-aliases.json",
+      "rows": 4237,
+      "sha256": "f3b357adc155970dde5c97886bfaab999c7c956d43b1e38d591b76d58ac8903c",
+      "fetchedAt": "2026-12-15T08:55:12.219Z"
+    },
+    {
+      "name": "airline-classes",
+      "path": "data/library/raw/airline-classes.json",
+      "rows": 2901,
+      "sha256": "af9dbd3b3b0e200f8d77a48ec902ad08a72df28c52fba53f51c383c0dc60d1fc",
+      "fetchedAt": "2026-12-15T08:55:17.046Z"
+    },
+    {
+      "name": "airline-status",
+      "path": "data/library/raw/airline-status.json",
+      "rows": 1579,
+      "sha256": "b044843fa66dacc41d63bf292d981e60b6409bf2c3077208167a33c01ac6c518",
+      "fetchedAt": "2026-12-15T08:55:19.668Z"
+    },
+    {
+      "name": "airline-descriptions",
+      "path": "data/library/raw/airline-descriptions.json",
+      "rows": 2645,
+      "sha256": "f8041f356e909f2b3c2192ce0631c79c894094fd19e494fb6bcc2133739c5c3e",
+      "fetchedAt": "2026-12-15T08:55:24.694Z"
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+# Pinned Wikidata airliner alias extract (CC0).
+# The scope is the one in aircraft-airliners.rq. An alias is the only place a
+# type designator appears on a Wikidata aircraft item, so this is what lets a
+# ledger equipment string reach a library entry. Only the two languages the
+# product reads are kept.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT DISTINCT ?item ?alias ?lang WHERE {
+  ?item wdt:P279* wd:Q210932 .
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en" || lang(?en) = "mul")
+  ?item skos:altLabel ?alias .
+  BIND(lang(?alias) AS ?lang)
+  FILTER(?lang = "en" || STRSTARTS(?lang, "zh"))
+}
+ORDER BY ?item ?lang ?alias

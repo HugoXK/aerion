@@ -1,0 +1,21 @@
+# Pinned Wikidata airliner role extract (CC0).
+# The scope is the one in aircraft-airliners.rq. ?prop wdt:P366 is what the
+# type is used for ("commercial aviation", "air cargo", "maritime patrol") and
+# ?prop wdt:P137 is who operates it. Role evidence is the one signal that
+# lineage does not pollute: a type that says it carries passengers, or that an
+# airline operates it, was built to carry people whatever its ancestors were.
+# The two are fetched together because they are the same shape and the same
+# cost; the build splits them by ?prop.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT DISTINCT ?item ?prop ?value ?valueLabel WHERE {
+  ?item wdt:P279* wd:Q210932 .
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en" || lang(?en) = "mul")
+  VALUES ?prop { wdt:P366 wdt:P137 }
+  ?item ?prop ?value .
+  ?value rdfs:label ?valueLabel .
+  FILTER(lang(?valueLabel) = "en")
+}
+ORDER BY ?item ?prop ?value

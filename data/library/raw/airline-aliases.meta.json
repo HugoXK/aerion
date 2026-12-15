@@ -1,0 +1,10 @@
+{
+  "name": "airline-aliases",
+  "endpoint": "https://wikidata.demo.openlinksw.com/sparql",
+  "queryPath": "data/library/query/airline-aliases.rq",
+  "querySha256": "97c9d1fac7b85af38849fde052cd746f8caf9dc758e7e33bcbd51cb2aaef5552",
+  "fetchedAt": "2026-12-15T08:55:12.219Z",
+  "rows": 4237,
+  "bytes": 774352,
+  "sha256": "f3b357adc155970dde5c97886bfaab999c7c956d43b1e38d591b76d58ac8903c"
+}

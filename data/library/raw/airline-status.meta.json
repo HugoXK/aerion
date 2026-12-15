@@ -1,0 +1,10 @@
+{
+  "name": "airline-status",
+  "endpoint": "https://wikidata.demo.openlinksw.com/sparql",
+  "queryPath": "data/library/query/airline-status.rq",
+  "querySha256": "537e43354d7db3143d0b686d5286800f2bab552e549b3d44fa953b4c073a954e",
+  "fetchedAt": "2026-12-15T08:55:19.668Z",
+  "rows": 1579,
+  "bytes": 301417,
+  "sha256": "b044843fa66dacc41d63bf292d981e60b6409bf2c3077208167a33c01ac6c518"
+}

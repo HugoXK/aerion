@@ -1,0 +1,14 @@
+# Pinned Wikidata airline alias extract (CC0).
+# The scope is the one in airlines.rq. The canonical labels come from
+# airlines.rq; this query adds the alternative names a traveller or a ledger
+# row may use. Only the two languages the product reads are kept.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX skos: <http://www.w3.org/2004/02/skos/core#>
+SELECT ?item ?alias ?lang WHERE {
+  ?item wdt:P229 ?iata .
+  ?item skos:altLabel ?alias .
+  BIND(lang(?alias) AS ?lang)
+  FILTER(?lang = "en" || STRSTARTS(?lang, "zh"))
+}
+ORDER BY ?item ?lang ?alias

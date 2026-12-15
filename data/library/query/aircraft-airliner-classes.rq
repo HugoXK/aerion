@@ -1,0 +1,20 @@
+# Pinned Wikidata airliner class extract (CC0).
+# The scope is the one in aircraft-airliners.rq. Both directions are read:
+# ?prop wdt:P31 is what the item is an instance of ("aircraft model",
+# "proposed aircraft"), ?prop wdt:P279 is what it is a subclass of ("airlifter",
+# "cargo aircraft"). The passenger rule needs both, and it needs the labels.
+# The two are fetched together because they are the same shape and the same
+# cost; the build splits them by ?prop.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT DISTINCT ?item ?prop ?class ?classLabel WHERE {
+  ?item wdt:P279* wd:Q210932 .
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en" || lang(?en) = "mul")
+  VALUES ?prop { wdt:P31 wdt:P279 }
+  ?item ?prop ?class .
+  ?class rdfs:label ?classLabel .
+  FILTER(lang(?classLabel) = "en")
+}
+ORDER BY ?item ?prop ?class

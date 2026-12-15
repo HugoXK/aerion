@@ -60,7 +60,11 @@ this section records what it means for the repository.
   listed nor shipped: a traveller cannot board an integrator, and a wall that
   shows one is a wall nobody can collect. The curated list is
   `scripts/lib/cargo.mjs`, every entry records its reason, registry evidence
-  always wins over it, and the catalogue records what was kept out.
+  always wins over it, and the catalogue records what was kept out. The
+  library itself is built by the same policy: the versioned rule in
+  `scripts/lib/passenger.mjs` reads a pinned Wikidata extract and publishes
+  every type and operator it leaves out with the signal that left it out
+  ([ADR-0009](../adr/0009-library-collection-artwork.md) §11–§15).
 - Licensed **data** is used as before: the Soaring Symbols catalogue (MIT),
   Wikidata (CC0, already pinned) and OurAirports (public domain).
 - A missing asset shows a typographic stand-in that says the artwork is
@@ -101,7 +105,7 @@ and trademark policy above.
 | PR-60 | `feat/passport` | Aviation Passport, milestones, annual story chapters, Circle by aviation identity | Planned |
 | PR-61 | `feat/utility-release` | Settings centre, PWA and offline compatibility, performance and accessibility pass | Planned |
 | PR-62 | `feat/hangar-compare` | Fleet compare and dimension plates, once a dimension source and the observation service are available; until then a comparison would be an empty table | Planned |
-| PR-63 | `feat/passenger-library` | The passenger library, in two PRs. (1/2) `feat/hangar-rooms`: the Hangar rooms in lit/unlit collection language, hall search, wall filters and orders, a data-as-of date instead of a version label, and an in-app report for stale or wrong data ([ADR-0011](../adr/0011-data-cutoff-and-reports.md)) — merged as #56. (2/2) `feat/passenger-library`: a deterministic passenger rule over the CC0 Wikidata pack, an explicit exclusion reason for every type and operator that is not a civil airliner or a passenger airline, and the library expanded beyond the curated core | (1/2) Merged (#56) · (2/2) Planned |
+| PR-63 | `feat/passenger-library` | The passenger library, in two PRs. (1/2) `feat/hangar-rooms`: the Hangar rooms in lit/unlit collection language, hall search, wall filters and orders, a data-as-of date instead of a version label, and an in-app report for stale or wrong data ([ADR-0011](../adr/0011-data-cutoff-and-reports.md)) — merged as #56. (2/2) `feat/passenger-library`: a deterministic passenger rule over a pinned CC0 Wikidata extract (985 types and 2,569 airlines listed, 1,043 left out with kind, signal and reason), a designator published only when the product's own registry knows it, a curated list corrected where it was wrong, and the data layer the Hangar will read | (1/2) Merged (#56) · (2/2) In review |
 | PR-64 | `feat/github-identity` | Sign in with GitHub: OAuth authorize and callback, a GitHub identity bound to a workspace member, and the hardening a hosted multi-tenant deployment needs (public origin, TLS, state and PKCE, an allowlist for the two GitHub endpoints) | Planned |
 | PR-65 | `feat/personalisation` | Per-traveller preferences that survive a reload and a device: home world, units, default views, an accent inside the token system, collection naming | Planned |
 | PR-66 | `feat/atlas-globe` | The Atlas as a WebGL globe with great-circle arcs, and an AR placement spike measured on the devices that actually expose WebXR | Planned |

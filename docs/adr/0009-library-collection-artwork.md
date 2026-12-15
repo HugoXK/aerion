@@ -112,6 +112,50 @@ attribution and its own removal path.
     that two operators share keeps the passenger one. The catalogue records
     what was kept out, with the reason, so the decision is reviewable rather
     than hidden.
+11. **The library is built by a versioned rule, and every entry it leaves out
+    is published with the signal that left it out.** The rule lives in
+    `scripts/lib/passenger.mjs` (version `2026.12.15`) and reads a pinned
+    Wikidata extract: 12 queries in `data/library/query`, cached in
+    `data/library/raw` with the endpoint, the fetch time and the hash of each
+    result. The scope is the whole subclass tree of "airliner" with a label,
+    and every airline with an IATA designator and a label; the rule then lists
+    civil airliner types and civil passenger airlines. The pack
+    `data/library/passenger-library.json` carries the listed entries, the
+    excluded ones with `kind`, `via` and `reason`, and the airlines that are
+    out of scope because a flight record cannot name them. The pack is
+    reproducible from the pinned results and the two registries alone:
+    `npm run library:check` fails when the pack, the manifest or a hash drifts.
+12. **Signals have weights, and the weights are part of the rule.** A canonical
+    name or designator that says freighter, military, private or
+    special-purpose is hard, and so is a type nobody built. A class, a use, an
+    operator, a description, an alias and a parent are soft, in that order, and
+    a statement that the type carries passengers overrides all of them. A
+    commercial use or a civil operator overrides a soft signal except a
+    description, because "commercial aviation" is true of a freighter too. A
+    description that names an armed force as the type's user is read as
+    military; an alias never carries a military signal; an operator the library
+    itself lists as a passenger airline is never a military operator; and a
+    parent passes its verdict on only when the rule excluded the parent as
+    military on the parent's own statements. A class of airliner is in the
+    scope and is left out as "not a type", so the scope query stays the only
+    thing that decides what exists.
+13. **A designator is published only when the product's own aircraft registry
+    knows the code and exactly one listed type claims it.** Wikidata does not
+    model ICAO 8643 on aircraft items, and an alias of the right shape is not a
+    designator: "C-32A" is the US Army's name for the DC-2. Every candidate
+    stays in the pack with its state — `registry`, `ambiguous`, `unverified`
+    or `none` — so a reader can see why no designator was published.
+14. **A listing that overrode something is published as well.** An airline the
+    rule lists although the curated list would have left it out, and an airline
+    listed because the active registry lists its code as an observed passenger
+    carrier, are published under `listed`, with the reason. A wrong curated
+    line is otherwise invisible, because the listing looks like any other.
+15. **The library states the date its source can stand behind, and no later
+    one.** The mirror publishes no dump date, so `latestAvailable` is the day
+    the pinned extract was retrieved; `data/sources/library.json` records the
+    endpoint, the per-query hashes and the fetch times, and the generated date
+    table carries the row. A unit test fails when the extract is older than the
+    cadence the manifest declares.
 
 ## Consequences
 
@@ -168,6 +212,34 @@ attribution and its own removal path.
 - Coverage will be partial for a long time: the pack carries 12 aircraft
   profiles and 593 airline marks against a denominator of 43 types and 135
   carriers. The product states the ratio instead of hiding the gap.
+- The library knows 985 aircraft types and 2,569 airlines. Of 1,816 types in
+  scope, 831 are left out (557 military, 85 freighter, 61 not built, 57 classes
+  of airliner, 50 private, 21 special-purpose); of 2,781 airlines in scope, 212
+  are left out (195 cargo, 9 helicopter, 8 private) and 5 are out of scope for
+  want of a valid IATA designator. Every one carries the signal that left it
+  out. The widened scope added 178 types the old two-class scope did not
+  return (99 of them listed), among them the Tu-104, the 747-100, the A320, the
+  A330neo and the Superjet 100.
+- 28 listed types carry a designator the registry knows; 9 are ambiguous, 119
+  are unverified and 829 have no alias of that shape. Seven registry types
+  (A388, BCS1, BCS3, E290, E295, DH8D, E175) are named by no listed item: the
+  mirror files them under another name or not at all, which is not the same as
+  absent. One registry airline code (4C) has no listed item, because the mirror
+  files LATAM Colombia under LA.
+- The curated list changed with the rule: the Aero K line (RF) was wrong and is
+  gone, 748 Air Services was added under the code the mirror gives it (H4), and
+  two DHL cargo subsidiaries the mirror files as plain airlines (D5, L3) were
+  added. A curated line names its operator, so the other airlines that share
+  those codes stay listed. The committed catalogue still records RF as kept out
+  as cargo; the next asset build drops that line.
+- Known limits of the rule, measured: it reads English labels and descriptions,
+  and one item's only description is Czech text tagged `en`; 719 types and 1,061
+  airlines have no Chinese label, and 6 types and 129 airlines have no
+  description; 11 listed types share an English name with another listed item;
+  IATA codes are shared by several items in the mirror; a helicopter airline is
+  left out as a policy choice, not as a fact (9 items); and an operator the
+  mirror files as a plain airline with no cargo statement is listed unless a
+  curated line names it.
 
 ## Alternatives considered
 
@@ -185,6 +257,12 @@ attribution and its own removal path.
 | Bundle artwork into the app shell | The shell budget and the first paint would pay for assets most sessions never show |
 | List every operator the archives carry, cargo included | A traveller cannot board an integrator, so the wall would show operators nobody can collect |
 | Derive "cargo" from a directory of sellable flights | That directory is not an authority on what an operator is (Cargolux appears in one), and a name is not evidence in the other direction either — the list is curated, reasoned and reviewable |
+| Query Wikidata at request time | The app must work offline, and a SPARQL endpoint is not a reproducibility boundary |
+| Keep the two-class scope (`aircraft family`, `aircraft model`) | The mirror files types outside both classes — Tu-104, 747-100, Superjet 100, A330neo, A320 — so the library was missing types a traveller has flown |
+| Publish an alias of the right shape as the designator | "C-32A" is the US Army's name for the DC-2 and "UC-85" a military name for the Lockheed Orion; an alias is not an ICAO 8643 designator |
+| Leave classes of airliner out of the scope query | The scope query is the reproducibility boundary; a class that is in scope and left out with a reason is reviewable, a class nobody sees is not |
+| Read "air taxi", "express" or a military-looking alias as an exclusion | Maldivian Air Taxi and 联合航空快运 carry passengers, and Wikidata lists military designations of civil types among their aliases |
+| Infer the dump date from the fetch date | The mirror publishes no dump date; the pack prints the retrieval day and says what that date is based on |
 
 ## Revisit trigger
 
@@ -207,3 +285,11 @@ attribution and its own removal path.
   own rule, and the stage credit that states a pixel count must not print one.
 - A traveller logs a leg on an operator the curated list keeps out, or a
   rights holder says a mark is misattributed.
+- A source states an authoritative cargo or passenger flag, or an ICAO 8643
+  designator on aircraft items, so the rule can read instead of curate.
+- The mirror publishes a dump date, so the pack can state how current the
+  extract is instead of the day it was retrieved.
+- A traveller reports a listed operator that carries no passengers, or a type
+  that is left out although it is a civil airliner.
+- Helicopter airlines are to be listed: the rule leaves them out as a policy,
+  and the switch is one kind in `scripts/lib/passenger.mjs`.

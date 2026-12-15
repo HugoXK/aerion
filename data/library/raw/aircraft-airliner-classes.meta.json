@@ -1,0 +1,10 @@
+{
+  "name": "aircraft-airliner-classes",
+  "endpoint": "https://wikidata.demo.openlinksw.com/sparql",
+  "queryPath": "data/library/query/aircraft-airliner-classes.rq",
+  "querySha256": "39b33072d3f70b6f320a59bf8e162190a9a74891156322b07ed75a4b8e961837",
+  "fetchedAt": "2026-12-15T08:54:06.173Z",
+  "rows": 4361,
+  "bytes": 1290372,
+  "sha256": "d3e1537e5e19d56d97d1c5d84d88e08e2b3cfcab3ddfffd22a5e91462d8e07d4"
+}

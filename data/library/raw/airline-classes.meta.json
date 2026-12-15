@@ -1,0 +1,10 @@
+{
+  "name": "airline-classes",
+  "endpoint": "https://wikidata.demo.openlinksw.com/sparql",
+  "queryPath": "data/library/query/airline-classes.rq",
+  "querySha256": "8bf1638952f8b63e81b582dd030dbadfa6bb80075d7244bdbd00729960629e97",
+  "fetchedAt": "2026-12-15T08:55:17.046Z",
+  "rows": 2901,
+  "bytes": 613856,
+  "sha256": "af9dbd3b3b0e200f8d77a48ec902ad08a72df28c52fba53f51c383c0dc60d1fc"
+}

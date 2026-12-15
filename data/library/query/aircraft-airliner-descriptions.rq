@@ -1,0 +1,25 @@
+# Pinned Wikidata airliner description extract (CC0).
+# The scope is the one in aircraft-airliners.rq, repeated as a subquery so the
+# description rows can never introduce an item the scope does not contain.
+# A description is the one human-written sentence Wikidata keeps on an item
+# ("maritime patrol aircraft model by Boeing", "1986 proposed airliner series
+# by McDonnell Douglas"). It is the only place a military derivative of a civil
+# type says what it is, so the passenger rule reads it as a soft signal: what
+# a type is used for and who operates it still overrides it.
+# An item without an English description simply has no row here.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX schema: <http://schema.org/>
+SELECT DISTINCT ?item ?desc WHERE {
+  {
+    SELECT DISTINCT ?item ?en WHERE {
+      ?item wdt:P279* wd:Q210932 .
+      ?item rdfs:label ?en .
+      FILTER(lang(?en) = "en" || lang(?en) = "mul")
+    }
+  }
+  ?item schema:description ?desc .
+  FILTER(lang(?desc) = "en")
+}
+ORDER BY ?item

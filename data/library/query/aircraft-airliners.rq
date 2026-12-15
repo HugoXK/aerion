@@ -1,0 +1,35 @@
+# Pinned Wikidata airliner scope extract (CC0).
+#
+# This query defines the library's aircraft scope, and every other aircraft
+# query repeats the same three lines so that all of them see the same items:
+#
+#   ?item wdt:P279* wd:Q210932          the item is a type of airliner
+#   ?item rdfs:label ?en                it has a name
+#   FILTER(lang(?en) = "en" || lang(?en) = "mul")
+#
+# A name is the English label, or — when the mirror carries no English label
+# for an item — its language-independent label ("mul"). The mirror fetched on
+# 2026-12-15 has no English label for the Boeing 747 family (Q179) and names
+# Korean Air (Q213147) only that way, and a scope that dropped such an item
+# would call the library complete while missing both. The build keeps the
+# English label whenever an item has one.
+#
+# The scope is the whole subclass tree of "airliner", not a list of the classes
+# an item may be filed under. Wikidata files types outside "aircraft family"
+# and "aircraft model" — the Tupolev Tu-104 and the Boeing 747-100 are
+# instances of "aircraft type", the Sukhoi Superjet 100 of "jet airliner", the
+# Airbus A330neo of "wide-body airliner with 2 jet engines" — and a scope that
+# asked for those two classes alone left out more than a hundred items, among
+# them the three above. What the tree also holds is the classes of airliner
+# themselves ("airliner with 2 engines", "regional turboprop"): the passenger
+# rule leaves those out with the reason "not a type", so they are published
+# with the library instead of being hidden in a filter.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT DISTINCT ?item ?en WHERE {
+  ?item wdt:P279* wd:Q210932 .
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en" || lang(?en) = "mul")
+}
+ORDER BY ?item

@@ -1,0 +1,15 @@
+# Pinned Wikidata airliner Chinese label extract (CC0).
+# The scope is the one in aircraft-airliners.rq. A type may carry several
+# Chinese labels (zh, zh-hans, zh-hant and the regional ones); they are all
+# returned and the build keeps one, so that the choice is made in the open.
+PREFIX wdt: <http://www.wikidata.org/prop/direct/>
+PREFIX wd: <http://www.wikidata.org/entity/>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT DISTINCT ?item ?zh WHERE {
+  ?item wdt:P279* wd:Q210932 .
+  ?item rdfs:label ?en .
+  FILTER(lang(?en) = "en" || lang(?en) = "mul")
+  ?item rdfs:label ?zh .
+  FILTER(STRSTARTS(lang(?zh), "zh"))
+}
+ORDER BY ?item ?zh

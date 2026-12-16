@@ -61,7 +61,7 @@ The panel in `#/settings` shows the current role, workspace switcher, member ros
 
 **Upgrading.** On first start, an existing control database gains an additive `revoked` column on `invites`; existing members, sessions, invites and workspace files are unchanged.
 
-**Docker note.** Inside a container the client address is the bridge gateway, not `127.0.0.1`, so claiming an owner is refused. Local tenancy currently targets `python3 server/service.py` on the host; the container keeps the single-user token model until the hosted account system lands.
+**Docker note.** Inside a container the client address is the bridge gateway, not `127.0.0.1`, so claiming an owner on a loopback node is refused. Local tenancy targets `python3 server/service.py` on the host; a hosted node in a container belongs to the launch kit (issue #89) and is not verified here.
 
 ### GitHub sign-in (opt-in)
 
@@ -70,6 +70,7 @@ A member can bind a GitHub account to their membership. The node is an OAuth web
 - **The identity is the account id.** Only GitHub's numeric account id and the login are stored (`identities` in the control database). The login is display only, because a user can rename it. The access token exists for one callback and is then dropped; it is never stored, logged or audited.
 - **Linking.** `GET /api/auth/github/start?intent=link` with a live session redirects to GitHub; the callback binds the account to that member and replaces the session that started the flow. Linking needs that session to still be alive (`link_session_expired` otherwise), one account per member and one member per account in a workspace.
 - **Signing in.** `GET /api/auth/github/start?intent=signin` resolves an existing binding and nothing else. An unbound account gets `/?github_error=identity_unbound`; no member is created and no email is matched.
+- **Signing up (hosted node, opt-in).** With `AERION_SIGNUP=open`, an unbound account opens exactly one personal workspace named `<login> 的飞行档案`, becomes its owner and is signed in (`/?github=created`). The member's address is the account's own noreply address, `<id>+<login>@users.noreply.github.com`; nothing is read from the profile beyond the id and the login. A node with no owner refuses (`node_unclaimed`), and `AERION_MAX_WORKSPACES` / `AERION_MAX_TENANTS` bound what one account and one node can hold. The default is `invite`, where nothing changes. [ADR-0018](adr/0018-cloud-sign-up.md).
 - **Switching.** A GitHub session switches only to workspaces where the same account is bound, and a workspace created by a GitHub session is bound to it at once. On a loopback node a local session keeps its email-based switch; on a hosted node it cannot switch to, list or delete another workspace.
 - **Unlinking.** `POST /api/session/identity/github/unlink` removes the caller's own binding, revokes their other sessions from it and leaves the current session as a local one. The last owner of a hosted workspace is refused (`last_owner_identity`).
 - **Bindings do not outlive membership.** Removing a member, a member leaving, and deleting or discarding a workspace all delete the bindings and record it in the audit.
@@ -83,7 +84,7 @@ A member can bind a GitHub account to their membership. The node is an OAuth web
 
 **Upgrading.** On first start an existing control database gains the `identities` table and the additive `auth`, `identity_id` and `auth_subject` columns on `sessions`; existing sessions stay local.
 
-**Public origin.** `AERION_PUBLIC_ORIGIN` turns the node into a hosted node with stricter rules — `Secure` cookies, HSTS, no owner re-entry by email, a bootstrap token for the first owner, no email-based switching. `docs/DEPLOY.md` describes the deployment and [ADR-0012](adr/0012-github-identity.md) records the decision. There is no sign-in button yet: this is the backend, and the interface follows the current refactor.
+**Public origin.** `AERION_PUBLIC_ORIGIN` turns the node into a hosted node with stricter rules — `Secure` cookies, HSTS, no owner re-entry by email, a bootstrap token for the first owner, no email-based switching. The session gate carries the sign-in button, the claim form with its token field and the invite form. `docs/DEPLOY.md` describes the deployment; [ADR-0012](adr/0012-github-identity.md) and [ADR-0018](adr/0018-cloud-sign-up.md) record the decisions.
 
 ## Device sync (local bundles)
 

@@ -11,6 +11,7 @@ import http.client
 import json
 import os
 import socket
+import sqlite3
 import tempfile
 import threading
 import time
@@ -59,6 +60,7 @@ class FakeGitHub:
 
     def __init__(self):
         self.requests = []
+        self.profile = {"id": 1234567, "login": "Hugo-XK", "name": "Hugo", "email": "owner@example.com"}
 
     def open(self, request, timeout=None):
         self.requests.append(request)
@@ -66,8 +68,7 @@ class FakeGitHub:
             return FakeResponse({"access_token": TOKEN, "token_type": "bearer", "scope": "read:user",
                                  "refresh_token": "ignored"})
         if request.full_url == USER_URL:
-            return FakeResponse({"id": 1234567, "login": "Hugo-XK", "name": "Hugo",
-                                 "email": "owner@example.com"})
+            return FakeResponse(self.profile)
         raise AssertionError("egress to an unexpected endpoint: %s" % request.full_url)
 
 
@@ -96,7 +97,7 @@ class Response:
 class Node:
     """One service process: a temp database, a free port, a fake GitHub."""
 
-    def __init__(self, test, hosted=False, configured=True, tenancy=True):
+    def __init__(self, test, hosted=False, configured=True, tenancy=True, environment=None):
         self.temp = tempfile.TemporaryDirectory()
         test.addCleanup(self.temp.cleanup)
         self.dir = Path(self.temp.name)
@@ -112,17 +113,19 @@ class Node:
                                  public_origin=PUBLIC_ORIGIN if hosted else "",
                                  loopback_origin=self.origin, opener=self.opener,
                                  resolver=resolver_for("140.82.121.6"))
-        environment = mock.patch.dict(os.environ, {"AERION_BOOTSTRAP_TOKEN": BOOTSTRAP} if hosted else {})
-        environment.start()
+        values = {"AERION_BOOTSTRAP_TOKEN": BOOTSTRAP} if hosted else {}
+        values.update(environment or {})
+        environment_patch = mock.patch.dict(os.environ, values)
+        environment_patch.start()
         self.thread = threading.Thread(target=serve, kwargs=dict(
             database=str(self.dir / "workspace.db"), port=self.port, tenancy=tenancy, cloud=False,
             github=self.github, log=lambda event, **fields: self.records.append(dict(fields, event=event)),
             on_listening=self._listening), daemon=True)
         self.thread.start()
         if not self.listening.wait(15):
-            environment.stop()
+            environment_patch.stop()
             raise AssertionError("the service did not bind its port")
-        environment.stop()
+        environment_patch.stop()
         test.addCleanup(self.stop)
         self.wait_ready()
 
@@ -179,12 +182,22 @@ class Node:
                 blob += path.read_bytes()
         return blob
 
+    def count(self, table):
+        """Rows in one control table, read from the database the service wrote."""
+        connection = sqlite3.connect(str(self.dir / "workspace.db.control.db"), timeout=15)
+        try:
+            return int(connection.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0])
+        finally:
+            connection.close()
+
 
 class Flow:
     """Claim, start and callback helpers shared by the test classes."""
 
+    environment = None
+
     def setUp(self):
-        self.node = Node(self, hosted=self.hosted)
+        self.node = Node(self, hosted=self.hosted, environment=self.environment)
 
     def request(self, method, path, **kwargs):
         if self.hosted:
@@ -396,7 +409,8 @@ class HostedFlowTests(Flow, unittest.TestCase):
         anonymous = self.request("GET", "/api/session")
         self.assertEqual(anonymous.status, 401)
         self.assertIs(anonymous.json()["hosted"], True)
-        self.assertEqual(anonymous.json()["claim"], False, "a hosted node must not invite a loopback claim")
+        self.assertEqual(anonymous.json()["claim"], True, "a node without an owner asks for the operator's claim")
+        self.assertEqual(anonymous.json()["signup"], "invite", "a node never opens itself by accident")
         self.assertEqual(anonymous.json()["github"]["configured"], True)
         body = dict(name="Hugo", email="owner@example.com", workspaceName="主档案")
         self.assertEqual(self.request("POST", "/api/session/claim", body=body).status, 403)
@@ -404,6 +418,7 @@ class HostedFlowTests(Flow, unittest.TestCase):
                                       body=dict(body, bootstrapToken="wrong-" + "0" * 40)).status, 403)
         claimed = self.request("POST", "/api/session/claim", body=dict(body, bootstrapToken=BOOTSTRAP))
         self.assertEqual(claimed.status, 200)
+        self.assertEqual(self.request("GET", "/api/session").json()["claim"], False)
         self.assertEqual(self.request("POST", "/api/session/claim",
                                       body=dict(body, bootstrapToken=BOOTSTRAP)).status, 409,
                          "the token only works while the node has no owner")
@@ -483,6 +498,156 @@ class HostedFlowTests(Flow, unittest.TestCase):
                          "the rest of the API keeps its own budget")
 
 
+class HostedSignUpBase(Flow):
+    """Helpers for the self-service sign-up flows on a hosted node."""
+
+    hosted = True
+
+    def owner_token(self):
+        return self.claim(bootstrapToken=BOOTSTRAP).json()["token"]
+
+    def sign_up(self, client=CLIENT_IP):
+        state, nonce, _ = self.pending(self.start("signin", forwarded=client))
+        return self.callback(code=CODE, state=state, nonce=nonce, forwarded=client)
+
+    @staticmethod
+    def session_cookie(response):
+        return "aerion_session=" + response.cookies["aerion_session"]
+
+    def counts(self):
+        return tuple(self.node.count(table) for table in ("workspaces", "members", "identities"))
+
+
+class HostedSignUpTests(HostedSignUpBase, unittest.TestCase):
+    environment = {"AERION_SIGNUP": "open"}
+
+    def test_an_unclaimed_node_refuses_sign_up_and_creates_nothing(self):
+        anonymous = self.request("GET", "/api/session").json()
+        self.assertIs(anonymous["claim"], True)
+        self.assertEqual(anonymous["signup"], "open")
+        done = self.sign_up()
+        self.assertEqual(done.status, 302)
+        self.assertEqual(done.header("location"), "/?github_error=node_unclaimed")
+        self.assertNotIn("aerion_session", done.cookies)
+        self.assertEqual(self.counts(), (1, 0, 0))
+        self.assertEqual(self.request("GET", "/api/session").status, 401)
+
+    def test_a_github_account_opens_its_own_workspace_and_signs_in_again(self):
+        operator = self.owner_token()
+        operator_workspace = self.request("GET", "/api/workspaces", token=operator).json()["current"]["id"]
+        done = self.sign_up()
+        self.assertEqual(done.header("location"), "/?github=created")
+        cookie = next(item for item in done.all("set-cookie") if item.startswith("aerion_session="))
+        self.assertIn("; Secure", cookie)
+        payload = self.request("GET", "/api/session", cookie=self.session_cookie(done)).json()
+        self.assertEqual(payload["signup"], "open")
+        self.assertEqual(payload["session"]["auth"], "github")
+        self.assertEqual(payload["role"], "owner")
+        self.assertEqual(payload["member"]["email"], "1234567+hugo-xk@users.noreply.github.com")
+        self.assertEqual(payload["member"]["name"], "Hugo-XK")
+        self.assertEqual(payload["workspace"]["name"], "Hugo-XK 的飞行档案")
+        self.assertEqual(payload["workspace"]["kind"], "personal")
+        self.assertEqual(len(payload["workspaces"]), 1)
+        self.assertNotEqual(payload["workspace"]["id"], operator_workspace)
+        self.assertEqual(self.counts(), (2, 2, 1))
+        # The operator's session still sees only the operator's workspace.
+        listed = self.request("GET", "/api/workspaces", token=operator).json()["workspaces"]
+        self.assertEqual([row["id"] for row in listed], [operator_workspace])
+        # The new tenant reads its own empty archive.
+        state = self.request("GET", "/api/state", cookie=self.session_cookie(done))
+        self.assertEqual(state.status, 200)
+        self.assertEqual(state.json()["revision"], 0)
+        # A second sign-in resolves the same workspace and creates nothing.
+        again = self.sign_up()
+        self.assertEqual(again.header("location"), "/?github=signed_in")
+        second = self.request("GET", "/api/session", cookie=self.session_cookie(again)).json()
+        self.assertEqual(second["workspace"]["id"], payload["workspace"]["id"])
+        self.assertEqual(self.counts(), (2, 2, 1))
+        # A different account gets a workspace of its own.
+        self.node.opener.profile = {"id": 7654321, "login": "other-pilot"}
+        other = self.sign_up(client="198.51.100.5")
+        self.assertEqual(other.header("location"), "/?github=created")
+        third = self.request("GET", "/api/session", cookie=self.session_cookie(other)).json()
+        self.assertEqual(third["member"]["email"], "7654321+other-pilot@users.noreply.github.com")
+        self.assertNotEqual(third["workspace"]["id"], payload["workspace"]["id"])
+        self.assertEqual(self.counts(), (3, 3, 2))
+
+    def test_nothing_secret_reaches_the_browser_the_log_or_the_database(self):
+        self.owner_token()
+        started = self.start("signin")
+        state, nonce, _ = self.pending(started)
+        done = self.callback(code=CODE, state=state, nonce=nonce)
+        session = self.request("GET", "/api/session", cookie=self.session_cookie(done))
+        responses = {"start": started, "callback": done, "session": session}
+        for name, response in responses.items():
+            blob = json.dumps(response.headers, ensure_ascii=False) + response.raw.decode("utf-8", "replace")
+            for secret in (TOKEN, SECRET, BOOTSTRAP):
+                self.assertNotIn(secret, blob, name)
+            if name != "start":
+                # The state and the browser nonce belong in the start navigation only.
+                for secret in (CODE, state, nonce):
+                    self.assertNotIn(secret, blob, name)
+        logged = json.dumps(self.node.records, ensure_ascii=False)
+        for secret in (TOKEN, SECRET, BOOTSTRAP, CODE, state, nonce):
+            self.assertNotIn(secret, logged)
+        self.assertIn('"status": "created"', logged)
+        stored = self.node.control_bytes()
+        for secret in (TOKEN, SECRET, BOOTSTRAP, CODE, state, nonce):
+            self.assertNotIn(secret.encode("ascii"), stored)
+        self.assertNotIn(done.cookies["aerion_session"].split(".", 1)[1].encode("ascii"), stored,
+                         "only a digest of the session secret is stored")
+
+
+class HostedInviteOnlyTests(HostedSignUpBase, unittest.TestCase):
+    def test_a_closed_node_refuses_an_unbound_account_and_creates_nothing(self):
+        operator = self.owner_token()
+        self.assertEqual(self.request("GET", "/api/session").json()["signup"], "invite")
+        done = self.sign_up()
+        self.assertEqual(done.header("location"), "/?github_error=identity_unbound")
+        self.assertNotIn("aerion_session", done.cookies)
+        self.assertEqual(self.counts(), (1, 1, 0))
+        # A bound account still signs in through the same entry point.
+        state, nonce, _ = self.pending(self.start("link", token=operator))
+        self.assertEqual(self.callback(code=CODE, state=state, nonce=nonce).header("location"), "/?github=linked")
+        self.assertEqual(self.sign_up().header("location"), "/?github=signed_in")
+        self.assertEqual(self.counts(), (1, 1, 1))
+
+
+class HostedSignUpLimitTests(HostedSignUpBase, unittest.TestCase):
+    environment = {"AERION_SIGNUP": "open", "AERION_MAX_WORKSPACES": "1"}
+
+    def test_the_account_limit_refuses_the_next_workspace_and_creates_nothing(self):
+        operator = self.owner_token()
+        done = self.sign_up()
+        self.assertEqual(done.header("location"), "/?github=created")
+        refused = self.request("POST", "/api/workspaces", body={"name": "第二个"}, cookie=self.session_cookie(done))
+        self.assertEqual(refused.status, 403)
+        self.assertEqual(refused.json()["code"], "workspace_limit")
+        # An unlinked session counts the workspace it is in.
+        owner_refused = self.request("POST", "/api/workspaces", body={"name": "第三个"}, token=operator)
+        self.assertEqual(owner_refused.status, 403)
+        self.assertEqual(owner_refused.json()["code"], "workspace_limit")
+        self.assertEqual(self.counts(), (2, 2, 1))
+        # Another account is not affected by this one's usage.
+        self.node.opener.profile = {"id": 7654321, "login": "other-pilot"}
+        self.assertEqual(self.sign_up(client="198.51.100.5").header("location"), "/?github=created")
+        self.assertEqual(self.counts(), (3, 3, 2))
+
+
+class HostedNodeLimitTests(HostedSignUpBase, unittest.TestCase):
+    environment = {"AERION_SIGNUP": "open", "AERION_MAX_TENANTS": "1"}
+
+    def test_a_full_node_refuses_sign_up_and_workspace_creation(self):
+        operator = self.owner_token()
+        done = self.sign_up()
+        self.assertEqual(done.header("location"), "/?github_error=node_full")
+        self.assertNotIn("aerion_session", done.cookies)
+        refused = self.request("POST", "/api/workspaces", body={"name": "第二个"}, token=operator)
+        self.assertEqual(refused.status, 403)
+        self.assertEqual(refused.json()["code"], "node_full")
+        self.assertEqual(self.counts(), (1, 1, 0))
+
+
 class ConfigurationTests(unittest.TestCase):
     def test_an_unconfigured_node_answers_with_a_fixed_error(self):
         node = Node(self, configured=False)
@@ -524,6 +689,16 @@ class ConfigurationTests(unittest.TestCase):
             for environment in ({"AERION_PUBLIC_ORIGIN": "http://aerion.example"},
                                 {"AERION_PUBLIC_ORIGIN": "https://127.0.0.1"},
                                 {"AERION_PUBLIC_ORIGIN": PUBLIC_ORIGIN, "AERION_BOOTSTRAP_TOKEN": "too-short"}):
+                with mock.patch.dict(os.environ, environment):
+                    with self.assertRaises(SystemExit, msg=environment):
+                        serve(database, 1, tenancy=True)
+            self.assertFalse(os.path.exists(database), "a refused start must not touch the database")
+
+    def test_a_bad_signup_switch_or_limit_refuses_to_start(self):
+        with tempfile.TemporaryDirectory() as temp:
+            database = os.path.join(temp, "workspace.db")
+            for environment in ({"AERION_SIGNUP": "maybe"}, {"AERION_MAX_WORKSPACES": "-1"},
+                                {"AERION_MAX_TENANTS": "many"}, {"AERION_MAX_TENANTS": "1.5"}):
                 with mock.patch.dict(os.environ, environment):
                     with self.assertRaises(SystemExit, msg=environment):
                         serve(database, 1, tenancy=True)

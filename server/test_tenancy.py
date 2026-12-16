@@ -633,5 +633,127 @@ class HostedIdentityTests(IdentityBase):
         self.assertEqual(none.exception.status, 404)
 
 
+class SignUpTests(unittest.TestCase):
+    """Self-service tenants: an unbound account opens a workspace of its own."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.temp.name)
+        self.clock = [1_000_000.0]
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def registry(self, owner=True, **options):
+        registry = Registry(
+            self.dir / "control.db",
+            workspace_dir=self.dir / "workspaces",
+            exports_dir=self.dir / "exports",
+            factory=FakeWorkspace,
+            clock=lambda: self.clock[0],
+            hosted=True,
+            **options,
+        )
+        self.addCleanup(registry.close_all)
+        registry.adopt(self.dir / "workspace.db")
+        self.owner = registry.claim("Hugo", "owner@example.com", "主档案", bootstrap=True) if owner else None
+        return registry
+
+    def counts(self, registry):
+        return tuple(int(registry.db.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0])
+                     for table in ("workspaces", "members", "identities"))
+
+    def test_sign_up_opens_one_personal_workspace_and_then_signs_in(self):
+        registry = self.registry(signup="open")
+        result = registry.sign_up("github", "1234567", "Hugo-XK")
+        self.assertTrue(result["created"])
+        principal = result["principal"]
+        self.assertEqual(principal["role"], "owner")
+        self.assertEqual(principal["auth"], "github")
+        self.assertEqual(principal["session"]["auth"], "github")
+        self.assertEqual(principal["workspace"]["kind"], "personal")
+        self.assertEqual(principal["workspace"]["name"], "Hugo-XK 的飞行档案")
+        self.assertEqual(principal["member"]["name"], "Hugo-XK")
+        self.assertEqual(principal["member"]["email"], "1234567+hugo-xk@users.noreply.github.com")
+        self.assertEqual(registry.authenticate(principal["token"])["workspace"]["id"], principal["workspace"]["id"])
+        self.assertEqual([row["id"] for row in registry.workspaces_for(principal)], [principal["workspace"]["id"]])
+        self.assertEqual(registry.identities_of(principal["member"]["id"])[0]["subject"], "1234567")
+        actions = {row["action"]: row["detail"] for row in registry.audit(principal["workspace"]["id"])}
+        self.assertEqual(actions["workspace.created"]["via"], "signup")
+        self.assertEqual(actions["member.claimed"]["via"], "signup")
+        self.assertEqual(actions["identity.linked"]["login"], "Hugo-XK")
+        # The operator's workspace keeps its single owner.
+        self.assertEqual(len(registry.members(registry.default_workspace()["id"])), 1)
+        # A second sign-in resolves the binding and creates nothing.
+        again = registry.sign_up("github", "1234567", "Hugo-XK")
+        self.assertFalse(again["created"])
+        self.assertEqual(again["principal"]["workspace"]["id"], principal["workspace"]["id"])
+        self.assertEqual(self.counts(registry), (2, 2, 1))
+        path = Path(registry.workspace_path(principal["workspace"]["id"]))
+        self.assertEqual(path.parent, self.dir / "workspaces")
+        self.assertNotEqual(path, self.dir / "workspace.db")
+
+    def test_sign_up_is_closed_unless_the_node_opened_itself(self):
+        registry = self.registry()
+        with self.assertRaises(TenancyError) as refused:
+            registry.sign_up("github", "1234567", "Hugo-XK")
+        self.assertEqual(refused.exception.status, 403)
+        self.assertEqual(refused.exception.details["code"], "identity_unbound")
+        self.assertEqual(self.counts(registry), (1, 1, 0))
+        # A bound account resolves through the same entry point.
+        registry.link_identity(self.owner["workspace"]["id"], self.owner["member"]["id"], "github", "1234567",
+                               "Hugo-XK", revoke_session=self.owner["session"]["id"])
+        result = registry.sign_up("github", "1234567", "Hugo-XK")
+        self.assertFalse(result["created"])
+        self.assertEqual(result["principal"]["member"]["id"], self.owner["member"]["id"])
+        self.assertEqual(self.counts(registry), (1, 1, 1))
+
+    def test_an_unclaimed_node_refuses_sign_up(self):
+        registry = self.registry(owner=False, signup="open")
+        with self.assertRaises(TenancyError) as refused:
+            registry.sign_up("github", "1234567", "Hugo-XK")
+        self.assertEqual(refused.exception.status, 403)
+        self.assertEqual(refused.exception.details["code"], "node_unclaimed")
+        self.assertEqual(self.counts(registry), (1, 0, 0))
+
+    def test_the_account_limit_refuses_the_next_workspace_and_creates_nothing(self):
+        registry = self.registry(signup="open", max_workspaces=2)
+        first = registry.sign_up("github", "1234567", "Hugo-XK")["principal"]
+        registry.create_workspace(first, "第二个")
+        before = self.counts(registry)
+        with self.assertRaises(TenancyError) as refused:
+            registry.create_workspace(first, "第三个")
+        self.assertEqual(refused.exception.status, 403)
+        self.assertEqual(refused.exception.details["code"], "workspace_limit")
+        self.assertEqual(self.counts(registry), before)
+        # Another account starts from zero and is not affected by this one's usage.
+        self.assertTrue(registry.sign_up("github", "7654321", "other")["created"])
+
+    def test_the_node_limit_refuses_every_creation_path(self):
+        registry = self.registry(signup="open", max_tenants=2)
+        self.assertTrue(registry.sign_up("github", "1234567", "Hugo-XK")["created"])
+        before = self.counts(registry)
+        with self.assertRaises(TenancyError) as full:
+            registry.sign_up("github", "7654321", "other")
+        self.assertEqual(full.exception.status, 403)
+        self.assertEqual(full.exception.details["code"], "node_full")
+        with self.assertRaises(TenancyError) as also:
+            registry.create_workspace(self.owner, "第三个")
+        self.assertEqual(also.exception.details["code"], "node_full")
+        self.assertEqual(self.counts(registry), before)
+
+    def test_the_address_is_the_account_noreply_and_nothing_secret_is_stored(self):
+        registry = self.registry(signup="open")
+        principal = registry.sign_up("github", "1234567", "Hugo-XK")["principal"]
+        self.assertEqual(principal["member"]["email"], "1234567+hugo-xk@users.noreply.github.com")
+        control = Path(registry.control_path).read_text(errors="ignore")
+        self.assertNotIn(principal["token"].rsplit(".", 1)[1], control)
+        for provider, subject, login in (("gitlab", "1234567", "Hugo-XK"), ("github", "1234567x", "Hugo-XK"),
+                                         ("github", "1234567", "bad login"), ("github", "1234567", "-hugo")):
+            with self.assertRaises(TenancyError, msg=(provider, subject, login)):
+                registry.sign_up(provider, subject, login)
+        self.assertEqual(self.counts(registry), (2, 2, 1))
+
+
 if __name__ == "__main__":
     unittest.main()

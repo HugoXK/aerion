@@ -10,6 +10,7 @@ export class AuthRequiredError extends Error {
     this.claim = Boolean(claim);
     this.hosted = details.hosted === true;
     this.github = details.github?.configured === true;
+    this.signup = details.signup === 'open' ? 'open' : 'invite';
   }
 }
 

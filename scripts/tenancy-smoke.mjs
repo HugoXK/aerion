@@ -1,5 +1,6 @@
 import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
+import {request as httpRequest} from 'node:http';
 import {mkdtemp,readdir,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -21,6 +22,25 @@ const server = spawn('python3', ['server/service.py', '--port', '4197', '--tenan
   },
 });
 
+// A second node behind a public origin: the operator claims it with a
+// bootstrap token and sign-up is open with both caps set.
+const hostedBase = 'http://127.0.0.1:4196';
+const hostedTemp = await mkdtemp(join(tmpdir(), 'aerion-hosted-'));
+const BOOTSTRAP = 'bootstrap-' + '0123456789abcdef'.repeat(2);
+const hostedServer = spawn('python3', ['server/service.py', '--port', '4196', '--tenancy', '--db', join(hostedTemp, 'workspace.db')], {
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    AERION_GITHUB_CLIENT_ID: 'Iv1.0000000000000000',
+    AERION_GITHUB_CLIENT_SECRET: 'placeholder-client-secret-0123456789',
+    AERION_PUBLIC_ORIGIN: 'https://aerion.example',
+    AERION_BOOTSTRAP_TOKEN: BOOTSTRAP,
+    AERION_SIGNUP: 'open',
+    AERION_MAX_WORKSPACES: '2',
+    AERION_MAX_TENANTS: '2',
+  },
+});
+
 async function call(path, {token, body, method} = {}) {
   const headers = {Accept: 'application/json'};
   if (token) headers.Authorization = 'Bearer ' + token;
@@ -37,11 +57,49 @@ async function call(path, {token, body, method} = {}) {
   return {status: response.status, data, headers: response.headers};
 }
 
+// The hosted node only trusts the public Host the proxy preserves, so the
+// request is sent over loopback with that name and the forwarded client.
+function callHosted(path, {token, cookie, body, method} = {}) {
+  return new Promise((resolve, reject) => {
+    const payload = body === undefined ? null : Buffer.from(JSON.stringify(body));
+    const headers = {Accept: 'application/json', Host: 'aerion.example', 'X-Forwarded-For': '203.0.113.7'};
+    if (token) headers.Authorization = 'Bearer ' + token;
+    if (cookie) headers.Cookie = 'aerion_session=' + cookie;
+    if (payload) {
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = String(payload.length);
+    }
+    const request = httpRequest(hostedBase + path, {
+      method: method || (payload ? 'POST' : 'GET'),
+      headers,
+    }, response => {
+      const chunks = [];
+      response.on('data', chunk => chunks.push(chunk));
+      response.on('end', () => {
+        let data = {};
+        try {
+          data = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+        } catch {}
+        resolve({status: response.statusCode, data, headers: response.headers});
+      });
+    });
+    request.on('error', reject);
+    if (payload) request.write(payload);
+    request.end();
+  });
+}
+
 let browser;
 try {
   for (let i = 0; i < 60; i++) {
     try {
       if ((await fetch(base + '/readyz')).ok) break;
+    } catch {}
+    await delay(100);
+  }
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(hostedBase + '/readyz')).ok) break;
     } catch {}
     await delay(100);
   }
@@ -460,10 +518,87 @@ try {
   assert.deepEqual((await call('/api/session/identity', {token: mainAdminAgain})).data.identities, []);
   assert.equal((await call('/api/session', {token: mainAdminAgain})).status, 200, 'nothing above touched the session');
 
+  // --- a hosted node: the operator's claim, open sign-up and the caps -------
+  let hosted = await callHosted('/api/session');
+  assert.equal(hosted.status, 401);
+  assert.equal(hosted.data.hosted, true);
+  assert.equal(hosted.data.claim, true, 'a hosted node without an owner asks for the operator claim');
+  assert.equal(hosted.data.signup, 'open');
+  assert.equal(hosted.headers['strict-transport-security'], 'max-age=31536000');
+  const ownerBody = {name: 'Hugo', email: 'owner@example.com', workspaceName: '主档案'};
+  assert.equal((await callHosted('/api/session/claim', {body: ownerBody})).status, 403,
+    'a hosted node never claims on loopback alone');
+  assert.equal((await callHosted('/api/session/claim', {body: {...ownerBody, bootstrapToken: 'wrong-' + '0'.repeat(40)}})).status, 403);
+
+  // The browser gate on the same node: the claim form with its token field.
+  const hostedContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const hostedPage = await hostedContext.newPage();
+  hostedPage.on('pageerror', error => errors.push(error.message));
+  await hostedPage.goto(hostedBase + '/');
+  await hostedPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(await hostedPage.locator('#claim-form').isVisible(), true);
+  assert.equal(await hostedPage.locator('#claim-token-label').isVisible(), true);
+  assert.match(await hostedPage.locator('.gate-deck').innerText(), /引导令牌/);
+  await hostedPage.locator('#claim-form [name=name]').fill('Hugo');
+  await hostedPage.locator('#claim-form [name=email]').fill('owner@example.com');
+  await hostedPage.locator('#claim-form [name=workspaceName]').fill('主档案');
+  await hostedPage.locator('#claim-form [name=bootstrapToken]').fill('wrong-' + '0'.repeat(40));
+  await hostedPage.locator('#claim-form button[type=submit]').click();
+  await hostedPage.locator('#gate-status').filter({hasText: '引导令牌不正确'}).waitFor();
+  assert.equal(await hostedPage.locator('#claim-form [name=bootstrapToken]').inputValue(), '',
+    'a refused proof is dropped from the page');
+  await hostedPage.locator('#claim-form [name=bootstrapToken]').fill(BOOTSTRAP);
+  await Promise.all([
+    hostedPage.waitForResponse(answer => answer.url().endsWith('/api/session/claim') && answer.status() === 200),
+    hostedPage.locator('#claim-form button[type=submit]').click(),
+  ]);
+  await hostedPage.waitForFunction(() => document.readyState === 'complete'
+    && (document.querySelector('#claim-form')?.hidden === true || document.querySelector('#session-gate')?.hidden === true));
+  const ownerCookie = (await hostedContext.cookies()).find(cookie => cookie.name === 'aerion_session');
+  assert.ok(ownerCookie?.value.startsWith('aer1s_'), 'the claim left its session in the browser cookie jar');
+  hosted = await callHosted('/api/session');
+  assert.equal(hosted.data.claim, false, 'the browser claim created the first owner');
+  assert.equal((await callHosted('/api/session/claim', {body: {...ownerBody, bootstrapToken: BOOTSTRAP}})).status, 409,
+    'the token only works while the node has no owner');
+  assert.equal((await callHosted('/api/session/reenter', {body: {email: 'owner@example.com'}})).status, 403,
+    'a hosted node has no owner re-entry');
+  hosted = await callHosted('/api/session', {cookie: ownerCookie.value});
+  assert.equal(hosted.status, 200);
+  assert.equal(hosted.data.hosted, true);
+  assert.equal(hosted.data.signup, 'open');
+  assert.equal(hosted.data.role, 'owner');
+  assert.equal(hosted.data.workspace.name, '主档案');
+  const hostedOwner = hosted.data.token;
+  const hostedStart = await callHosted('/api/auth/github/start?intent=signin');
+  assert.equal(hostedStart.status, 302);
+  assert.equal(new URL(hostedStart.headers.location).searchParams.get('redirect_uri'),
+    'https://aerion.example/api/auth/github/callback', 'the callback is the public origin, not loopback');
+  response = await callHosted('/api/workspaces', {token: hostedOwner, body: {name: '第二个'}});
+  assert.equal(response.status, 200);
+  response = await callHosted('/api/workspaces', {token: hostedOwner, body: {name: '第三个'}});
+  assert.equal(response.status, 403, 'the node cap refuses another workspace');
+  assert.equal(response.data.code, 'node_full');
+  const hostedAudit = (await callHosted('/api/audit?limit=50', {token: hostedOwner})).data;
+  assert.equal(/bootstrap-|aer1s_/.test(JSON.stringify(hostedAudit)), false, 'the audit never contains a token');
+  // A visitor of the claimed node: no claim form, no re-entry, open sign-up.
+  const guestContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const guestPage = await guestContext.newPage();
+  guestPage.on('pageerror', error => errors.push(error.message));
+  await guestPage.goto(hostedBase + '/');
+  await guestPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(await guestPage.locator('#claim-form').isVisible(), false);
+  assert.equal(await guestPage.locator('#claim-token-label').isVisible(), false);
+  assert.equal(await guestPage.locator('#reenter-form').isVisible(), false);
+  assert.equal(await guestPage.locator('#github-signin').isVisible(), true);
+  assert.equal(await guestPage.locator('#github-signin').innerText(), '使用 GitHub 登录或注册');
+  assert.match(await guestPage.locator('.gate-deck').innerText(), /首次登录/);
+
   assert.deepEqual(errors, []);
-  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate.');
+  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps.');
 } finally {
   await browser?.close();
   server.kill();
+  hostedServer.kill();
   await rm(temp, {recursive: true, force: true});
+  await rm(hostedTemp, {recursive: true, force: true});
 }

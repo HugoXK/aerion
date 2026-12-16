@@ -251,7 +251,7 @@ Three issues, in dependency order:
 | --- | --- | --- |
 | #87 | `feat/cloud-launch` | Cloud sign-in and self-service tenants shipped in #90 ([ADR-0018](../adr/0018-cloud-sign-up.md)) |
 | #92 | `feat/first-visit-budget` | First-visit bundle accounting shipped in #91 |
-| #88 | `feat/operator-console` | Operator console: this PR ([ADR-0020](../adr/0020-operator-console.md)) |
+| #88 | `feat/operator-console` | Operator console in #92 ([ADR-0020](../adr/0020-operator-console.md)) |
 | #89 | `feat/launch-kit` | Planned: `deploy/hosted/` compose, environment, nginx and backup; `docs/DEPLOY.md` rewritten for the hosted shape; hosted boot in CI |
 
 What is still blocked on the maintainer, as measured on 2026-12-16: SSH access

@@ -245,14 +245,14 @@ instruction is that the 40 items must not be implemented unordered.
 
 The maintainer's own node needs sign-in and tenant management before the rest
 of the stack is useful to anybody else, so the launch path runs ahead of #65.
-Three issues, in dependency order:
+The issues, in dependency order:
 
 | Issue | Branch | State |
 | --- | --- | --- |
 | #87 | `feat/cloud-launch` | Cloud sign-in and self-service tenants shipped in #90 ([ADR-0018](../adr/0018-cloud-sign-up.md)) |
 | #92 | `feat/first-visit-budget` | First-visit bundle accounting shipped in #91 |
 | #88 | `feat/operator-console` | Operator console in #92 ([ADR-0020](../adr/0020-operator-console.md)) |
-| #89 | `feat/launch-kit` | Planned: `deploy/hosted/` compose, environment, nginx and backup; `docs/DEPLOY.md` rewritten for the hosted shape; hosted boot in CI |
+| #89 | `feat/launch-kit` | Hosted kit shipped in #93: `deploy/hosted/` compose, environment, nginx and backup; `docs/DEPLOY.md` rewritten as a hosted runbook; hosted boot, backup and restore in CI ([ADR-0021](../adr/0021-hosted-launch-kit.md)) |
 
 What is still blocked on the maintainer, as measured on 2026-12-16: SSH access
 to the server (every key on the build machine is refused), the GitHub OAuth App

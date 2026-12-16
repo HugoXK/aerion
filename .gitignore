@@ -13,3 +13,7 @@ __pycache__/
 data/observations/raw/
 
 design-review/
+
+# Hosted node settings and archives copied off the machine.
+deploy/hosted/aerion.env
+/backups/

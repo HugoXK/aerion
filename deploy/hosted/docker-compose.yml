@@ -1,0 +1,54 @@
+# The hosted node: the same image, the identity layer on, behind a TLS proxy
+# you operate. Run it from the repository root:
+#
+#   cp deploy/hosted/aerion.env.example deploy/hosted/aerion.env
+#   $EDITOR deploy/hosted/aerion.env
+#   docker compose -f deploy/hosted/docker-compose.yml up -d --build
+#
+# The service publishes on 127.0.0.1 only, so the proxy on this machine is the
+# only client that can reach it, and it trusts exactly one proxy hop. The
+# runbook is docs/DEPLOY.md, "Hosted node".
+name: aerion-hosted
+services:
+  aerion:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+    image: aerion:1.1.0-beta.1
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${AERION_HOST_PORT:-4174}:4174"
+    volumes:
+      # The whole data directory: the adopted first workspace, the control
+      # database beside it, one file per further workspace, and exports.
+      - aerion-data:/data
+    env_file:
+      - ./aerion.env
+    environment:
+      # The identity layer is not optional on a hosted node; the public origin
+      # in the env file refuses to start without it.
+      AERION_TENANCY: "1"
+      AERION_TELEMETRY: "off"
+    read_only: true
+    # The root is read-only, so this is the only writable place outside /data.
+    # The backup script works beside the archive rather than here, because a
+    # workspace can be larger than this.
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:4174/readyz', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 20s
+volumes:
+  aerion-data:
+    # The Docker volume name. AERION_DATA_VOLUME points the same service at
+    # another volume; that is how a restored node is switched on. Compose
+    # refuses a volume that is not declared here, so the name belongs here and
+    # not in the service.
+    name: ${AERION_DATA_VOLUME:-aerion-hosted-data}

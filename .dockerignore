@@ -18,3 +18,5 @@ scripts/*.py
 !scripts/build.mjs
 !scripts/minify.mjs
 !scripts/restore_drill.py
+deploy/hosted/aerion.env
+backups

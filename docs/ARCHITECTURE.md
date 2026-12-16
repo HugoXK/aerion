@@ -179,10 +179,13 @@ every way in until it is resumed; deletion exports first and refuses the last
 workspace. The console is a standalone page the app does not link to and the
 service worker never caches.
 
-Not yet built: a packaged hosted deployment (issue #89). The service still
-binds loopback and terminates no TLS, pending state is in memory (one process),
-and the real GitHub path has not been run against GitHub because no OAuth App
-is registered.
+Shipped locally: the hosted kit in [`deploy/hosted/`](../deploy/hosted) — the same
+image behind one trusted proxy hop, with an environment file, an nginx example
+and a backup that verifies and restores
+([ADR-0021](adr/0021-hosted-launch-kit.md)); the runbook is
+[`docs/DEPLOY.md`](DEPLOY.md). The node still terminates no TLS (the edge does),
+pending state is in memory (one process), and the real GitHub path has not been
+run against GitHub because no OAuth App is registered.
 
 Planned (issues #62 to #82): the aviation agent platform. Schema v4 separates
 a draft, a flight occurrence and a passenger experience, and attaches evidence

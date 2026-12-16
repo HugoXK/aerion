@@ -9,12 +9,259 @@ Aerion runs in three shapes, and all three are in this repository:
 | Hosted node | the same service behind a TLS proxy on a public origin, GitHub sign-in, optional self-service tenants | `AERION_PUBLIC_ORIGIN=… python3 server/service.py --tenancy` |
 
 A hosted node is a node you operate: the project runs no service for you. The
-operator console exists ([ADR-0020](adr/0020-operator-console.md)), there is no
-packaged hosted deployment yet (issue #89), and the real GitHub path has not
-been run against GitHub because no OAuth App is registered. What a hosted node
-does and does not promise is recorded in
-[ADR-0012](adr/0012-github-identity.md) and
-[ADR-0018](adr/0018-cloud-sign-up.md).
+packaged deployment is `deploy/hosted/` and the runbook is below; what a hosted
+node does and does not promise is recorded in
+[ADR-0012](adr/0012-github-identity.md),
+[ADR-0018](adr/0018-cloud-sign-up.md),
+[ADR-0020](adr/0020-operator-console.md) and
+[ADR-0021](adr/0021-hosted-launch-kit.md). The real GitHub path has not been run
+against GitHub from this repository — no OAuth App is registered — so the first
+live sign-in is the verification step.
+
+## Hosted node
+
+The kit is `deploy/hosted/`:
+
+| File | What it is |
+| --- | --- |
+| `docker-compose.yml` | the image, the identity layer, a loopback publish, a named volume, a read-only root |
+| `aerion.env.example` | every setting the node reads; copy it to `aerion.env` |
+| `nginx.conf.example` | the one proxy hop the service trusts |
+| `backup.sh` | online backup, verification and restore of the whole data directory |
+
+The service is one process: a GitHub sign-in that starts on it must finish on
+it (the flow state is in memory), and the rate limiters are per process. Do not
+put a second replica or a load balancer in front of it.
+
+### 1. Before the first start
+
+- A machine with Docker and the Compose plugin (v2 or later), and the
+  repository.
+- A public hostname whose TLS ends at an edge you control, which forwards to a
+  proxy on the same machine.
+- A GitHub OAuth App (web application) whose callback URL is exactly
+  `https://<host>/api/auth/github/callback`. The client id and secret go into
+  the env file. Without them the node starts and the two sign-in navigations
+  answer `/?github_error=unconfigured`.
+- Two secrets of at least 32 characters each: `openssl rand -hex 32`, once for
+  `AERION_BOOTSTRAP_TOKEN` and once for `AERION_ADMIN_TOKEN`.
+
+### 2. Configure
+
+```sh
+cp deploy/hosted/aerion.env.example deploy/hosted/aerion.env
+$EDITOR deploy/hosted/aerion.env
+```
+
+`aerion.env` is ignored by git and never enters the image. `AERION_PUBLIC_ORIGIN`
+must be the origin a browser uses — `https`, no path, not a private address —
+and a value the service cannot use stops the process before the database is
+opened. The comments in the file say what each setting does; the rest of this
+runbook uses `https://aerion.example`.
+
+### 3. Start
+
+```sh
+docker compose -f deploy/hosted/docker-compose.yml up -d --build
+curl -fsS http://127.0.0.1:4174/readyz
+```
+
+`/readyz` answers 503 while the schema migration runs and 200 when the node is
+ready. The container publishes `127.0.0.1:4174` only; `AERION_HOST_PORT` moves
+it, `AERION_DATA_VOLUME` names the volume.
+
+### 4. Put the proxy in front
+
+Merge `nginx.conf.example` into the nginx configuration you already run, run
+`nginx -t`, then reload. Three rules matter and the service checks the first
+two:
+
+1. The `Host` the browser sent reaches the service unchanged. It answers `403`
+   to any other `Host`.
+2. `X-Forwarded-For` is overwritten with the client the edge saw, never
+   appended to. The service reads the right-most hop as the client and keys the
+   per-client limits on it — sign-in 20 per minute, operator 60 per minute. If
+   every request arrives with the same value, everybody shares one bucket.
+3. Nothing between the edge and the listener can inject those headers. Keep the
+   listener on loopback or firewall it to the edge.
+
+With a Cloudflare tunnel on the same machine, the address the edge saw is the
+one it puts in its own header, so the directive is
+`proxy_set_header X-Forwarded-For $http_cf_connecting_ip;` (the commented line
+in the example). With no such edge it is `$remote_addr`.
+
+These checks prove that the public origin really reaches Aerion:
+
+| Command | A hosted node answers |
+| --- | --- |
+| `curl -fsS https://aerion.example/healthz` | `{"status":"ok","author":"HugoXK","schema":…}`. A gateway's own `{"status":"ok","gateway":"…"}` is not Aerion |
+| `curl -sS -o /dev/null -w '%{http_code}' https://aerion.example/api/session` | `401`, with JSON `code: auth_required` and `hosted: true`. A `302` to another host is an edge in front of Aerion, not Aerion |
+| `curl -sS -D- -o /dev/null https://aerion.example/` | `200`, with `content-security-policy:` and `cache-control: no-store` |
+| `curl -sS -o /dev/null -w '%{http_code}' https://aerion.example/admin.html` | `200` |
+| `curl -sS -o /dev/null -w '%{http_code}' https://aerion.example/api/admin/overview` | `401` when the operator token is set, `404` when it is not |
+
+On the machine itself, the `Host` rule:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: wrong.example' http://127.0.0.1:4174/api/session     # 403
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Host: aerion.example' http://127.0.0.1:4174/api/session   # 401
+```
+
+What no check can show from outside is which client address the node sees: it
+never echoes one. The symptom of a wrong `X-Forwarded-For` is that the sign-in
+limit (20 per minute) trips for everybody at once.
+
+### 5. Claim the first owner
+
+Open `https://aerion.example` in a browser. The gate shows the claim form with
+a field for the bootstrap token; it is kept in the form alone and dropped from
+the page on any failure. The same claim over HTTP:
+
+```sh
+curl -fsS -X POST https://aerion.example/api/session/claim \
+  -H 'Content-Type: application/json' -H 'Origin: https://aerion.example' \
+  -d '{"name":"HugoXK","email":"87640074+HugoXK@users.noreply.github.com","workspaceName":"HugoXK 的飞行档案","bootstrapToken":"<AERION_BOOTSTRAP_TOKEN>"}'
+```
+
+Then remove `AERION_BOOTSTRAP_TOKEN` from `aerion.env` and run
+`docker compose -f deploy/hosted/docker-compose.yml up -d`. The token works
+only while the node has no owner; leaving it set is a secret that no longer
+opens anything, and removing it is hygiene, not the security boundary.
+
+### 6. Link GitHub
+
+While signed in, open `https://aerion.example/api/auth/github/start?intent=link`.
+The callback replaces the session that started it. A later sign-in
+(`intent=signin`) resolves the binding and nothing else. "GitHub sign-in and a
+public origin" below describes the flow, its refusals and its limits.
+
+### 7. Open or close sign-up
+
+`AERION_SIGNUP=invite` (the default) admits only people an owner invites.
+`AERION_SIGNUP=open` lets a GitHub account bound to no member open one personal
+workspace on its first sign-in, within `AERION_MAX_WORKSPACES` per account and
+`AERION_MAX_TENANTS` per node. Apply a change with `up -d`; "Self-service
+tenants" below has the rules.
+
+### 8. The operator console
+
+Open `https://aerion.example/admin.html` and paste `AERION_ADMIN_TOKEN`. The
+page is not linked from the app, is never cached, keeps the token in memory
+only and refuses to send it to an origin that does not answer `/healthz` like a
+node. It shows metadata only. "Operator console" below lists what suspend,
+resume and delete do. Setting or removing the token takes effect at the next
+start.
+
+### 9. Upgrade
+
+```sh
+# take a backup (step 10), then:
+git pull
+docker compose -f deploy/hosted/docker-compose.yml up -d --build
+curl -fsS http://127.0.0.1:4174/readyz
+```
+
+Pending schema migrations run at boot behind a lock, and a private
+pre-migration copy of each database is written first. `/readyz` stays 503 until
+they finish; a failed migration stops the process instead of serving a partial
+schema. An image with an older schema refuses a newer database with
+`unsupported_future_version`: restore the backup and the previous image, never
+point an older build at a newer volume.
+
+### 10. Backup
+
+```sh
+docker compose -f deploy/hosted/docker-compose.yml exec -T aerion \
+  sh -s -- /data /data/backup < deploy/hosted/backup.sh
+docker compose -f deploy/hosted/docker-compose.yml cp aerion:/data/backup ./backups
+```
+
+- The archive is `aerion-backup-<UTC stamp>.tar.gz`, mode `0600`, and every
+  member is `0600`. It holds the whole data directory: the control database,
+  every workspace database, `exports/` and anything else the node wrote there.
+- Each database is copied with SQLite's online backup, so the node keeps
+  running. The control database is copied first and checked against the
+  workspace files that follow; if a workspace was deleted in between, the
+  attempt is discarded and retried, and the script exits non-zero rather than
+  writing an archive that cannot be restored. A non-zero exit is the signal for
+  the scheduler to alert on.
+- Model keys (`<db-stem>.model.key`) are credentials and are left out unless
+  `--with-model-keys` is given. A restored node asks the owner for the key
+  again, or the owner rotates it.
+- `sh deploy/hosted/backup.sh --verify <archive>` reopens every database,
+  runs `PRAGMA integrity_check`, checks that no member is group- or
+  world-readable and that every live workspace has a database.
+- The archive on the same disk is not a backup. Copy `./backups` to another
+  machine on a schedule; the files are private, and a directory that holds them
+  is ignored by git (`/backups/`).
+
+### 11. Restore
+
+The control database stores the absolute path of every workspace and the
+service opens exactly that path, so a restore goes to the same path — `/data`
+in the container. `--restore` refuses a different one, and refuses a directory
+that is not empty.
+
+```sh
+docker compose -f deploy/hosted/docker-compose.yml stop
+docker volume create aerion-hosted-restore
+docker run --rm -i --entrypoint sh \
+  -v aerion-hosted-data:/backup:ro \
+  -v aerion-hosted-restore:/data \
+  aerion:1.1.0-beta.1 -s -- --restore /backup/backup/<archive>.tar.gz /data \
+  < deploy/hosted/backup.sh
+AERION_HOST_PORT=4174 AERION_DATA_VOLUME=aerion-hosted-restore \
+  docker compose -f deploy/hosted/docker-compose.yml up -d
+curl -fsS http://127.0.0.1:4174/readyz
+curl -sS https://aerion.example/api/session     # 401, "claim": false
+```
+
+The old volume is untouched until the restored node is verified: sign in, check
+the workspace list in the console, then
+`docker volume rm aerion-hosted-data`.
+
+If the old volume is gone, the archive is read from a directory on the host
+instead. The archive is mode `0600` and owned by you, and the container runs as
+uid 10001, so that one uid has to be let in for the duration of the restore and
+no longer:
+
+```sh
+docker volume create aerion-hosted-restore
+chmod 711 ./backups && chmod 644 ./backups/<archive>.tar.gz
+docker run --rm -i --entrypoint sh \
+  -v "$PWD/backups:/backup:ro" \
+  -v aerion-hosted-restore:/data \
+  aerion:1.1.0-beta.1 -s -- --restore /backup/<archive>.tar.gz /data \
+  < deploy/hosted/backup.sh
+chmod 700 ./backups && chmod 600 ./backups/<archive>.tar.gz
+AERION_DATA_VOLUME=aerion-hosted-restore \
+  docker compose -f deploy/hosted/docker-compose.yml up -d
+```
+
+`711` lets the container's user walk into the directory without listing it,
+`644` lets it read the one archive; the directories above `./backups` must be
+traversable by that user as well, which they normally are. On a host with
+SELinux enforcing, a bind mount also needs its label shared (`:ro,z`).
+
+For a node that runs without a container, restore into the directory the
+service was started with (`--db`), or start it with `--db` pointing at the
+restored one.
+
+### What has not been verified
+
+- The real GitHub path. CI boots the image in hosted mode with a client id that
+  does not exist; the code exchange and the profile read have only run against
+  a fake opener.
+- The kit on the server that will run it. CI boots it on `ubuntu-24.04`; the
+  machine behind `aerion.hugoxk.online` has not run it, and its Docker and
+  Compose versions are not known here.
+- The edge. The proxy example is written against the service's rules, not
+  against any particular tunnel or CDN; the variant of `X-Forwarded-For`
+  depends on what the edge sends, and the checks above are what proves it.
+- More than one operator, a rotation policy, mail to a suspended tenant, an
+  appeal, a payment provider: none exist. See the known limits in
+  [ADR-0020](adr/0020-operator-console.md).
+
 
 ## Container (recommended for a long-running local workspace)
 
@@ -35,7 +282,9 @@ The database lives in the `aerion-data` volume at `/data/workspace.db`. Back it
 up with `GET /api/backup` (bearer token from `/api/session`) or by copying the
 volume; both are private files. `docker compose config --quiet` and the
 container job in CI build the image, wait for readiness, run the restore drill
-and scan the logs for private markers.
+and scan the logs for private markers. `deploy/hosted/docker-compose.yml` runs
+the same image as a hosted node; it has its own project name, volume and
+environment file, and the runbook above covers it.
 
 If you publish a different host port, pass the matching `Host` value with
 `--allow-host` (for example `--allow-host localhost:8080`); the API rejects any
@@ -80,9 +329,12 @@ Operational notes:
 - The default remains single-user: without the flag there is no gate and no identity tables.
 - The layer has no password. It separates workspaces for people who already share the operating-system account; it is not authentication and must not be exposed beyond loopback.
 - Owners can revoke a pending invite, review active sessions and revoke one device, and transfer ownership explicitly. Each action is audited. Revocation takes effect on the next request; it is not remote device erasure. An existing control database gains the additive `invites.revoked` column on first start, and a whole-directory backup remains the safe rollback.
-- In the container the client address is the bridge gateway, so `claim` is refused. Keep the container on the single-user token model, or run the service directly on the host for local tenancy. Hosted OIDC and Postgres RLS are still planned.
+- In the container the client address is the bridge gateway, so `claim` is refused. Keep the container on the single-user token model, or run the service directly on the host for local tenancy; a hosted node in the container claims its first owner with `AERION_BOOTSTRAP_TOKEN` instead (see the runbook above). Identity providers other than GitHub, and row-level security in a shared database, are not implemented.
 
 ### GitHub sign-in and a public origin
+
+This section describes the sign-in flow, its refusals and its limits; the
+hosted runbook above is the procedure that uses it.
 
 The identity layer can bind a member to a GitHub account. The node is an OAuth
 web application: it keeps a client secret, exchanges the authorization code

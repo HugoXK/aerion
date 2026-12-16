@@ -253,10 +253,9 @@ export const factsFor = status => STATUS_FACTS[status] || STATUS_FACTS.unknown |
 
 // Fill the facts a record leaves open. A stated fact is never overwritten:
 // derivation is a default, never a correction.
-function applyFacts(flight, only) {
+function applyFacts(flight) {
   const facts = factsFor(flight.status);
   for (const key of ['occurrence', 'experience']) {
-    if (only && !only.includes(key)) continue;
     if (!present(flight[key])) flight[key] = facts[key];
   }
   return flight;

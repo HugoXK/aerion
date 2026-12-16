@@ -235,11 +235,11 @@ def facts_for(status):
         "occurrence": "unknown", "experience": "unconfirmed"}
 
 
-def _apply_facts(flight, keys=("occurrence", "experience")):
+def _apply_facts(flight):
     """Fill the facts a record leaves open. A stated fact is never overwritten:
     derivation is a default, never a correction."""
     facts = facts_for(flight.get("status"))
-    for key in keys:
+    for key in ("occurrence", "experience"):
         if not _present(flight.get(key)):
             flight[key] = facts[key]
     return flight

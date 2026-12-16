@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { EDITIONS, PAGES, READY, ROOMS, ROOM_VIEWPORTS, THEMES, VIEWPORTS, pageKey, pagesFor, roomKey, useEdition, wearsEdition } from './design-matrix.mjs';
+import { EDITIONS, PAGES, READY, ROOMS, ROOM_VIEWPORTS, THEMES, VIEWPORTS, pageKey, pagesFor, roomKey, roomViewports, useEdition, wearsEdition } from './design-matrix.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const tokens = JSON.parse(await readFile('design/tokens.json', 'utf8'));
 const PORT = process.env.A11Y_PORT || '4199';
@@ -257,7 +257,7 @@ try {
           await page.locator(READY[name]).first().waitFor({ state: 'visible' });
           if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
           await audit(page, scope, width);
-          if (name !== 'collections' || !ROOM_VIEWPORTS.includes(width)) continue;
+          if (name !== 'collections' || !roomViewports(edition).includes(width)) continue;
           for (const room of ROOMS.slice(1)) {
             await page.locator(`.room-index [data-room="${room}"]`).click();
             await page.locator('#' + room).waitFor({ state: 'visible' });
@@ -279,4 +279,4 @@ if (violations.length) {
   if (violations.length > 80) console.error(`  … ${violations.length - 80} more`);
   process.exit(1);
 }
-console.log(`a11y: PASS (${audits} audits: ${PAGES.length} pages × ${VIEWPORTS.length} viewports × ${THEMES.length} themes in the journal edition, the two edition pages in ${EDITIONS.length} editions, every Hangar room; token contrast, keyboard focus and reflow)`);
+console.log(`a11y: PASS (${audits} audits: ${PAGES.length} pages × ${VIEWPORTS.length} viewports × ${THEMES.length} themes in the journal edition, the two edition pages in ${EDITIONS.length} editions, every Hangar room at every viewport in the journal edition and at ${ROOM_VIEWPORTS.join(' and ')} in the other two; token contrast, keyboard focus and reflow)`);

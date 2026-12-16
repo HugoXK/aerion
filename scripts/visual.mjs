@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { EDITIONS, READY, ROOMS, ROOM_VIEWPORTS, THEMES, VIEWPORTS, pageKey, pagesFor, roomKey, useEdition, wearsEdition } from './design-matrix.mjs';
+import { EDITIONS, READY, ROOMS, THEMES, VIEWPORTS, pageKey, pagesFor, roomKey, roomViewports, useEdition, wearsEdition } from './design-matrix.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const BASELINE = 'test/fixtures/design/visual-baseline.json';
@@ -139,6 +139,12 @@ function compare(actual, expected) {
 async function snapshot(page, name, selector = READY[name]) {
   await page.locator(selector).first().waitFor({ state: 'visible' });
   if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
+  // A click on a room leaves the pointer over that room, and the next page can
+  // put a link under it: the cover map is a link, so its hover colour is
+  // inherited by the map and by the land path inside it, and the snapshot would
+  // record a difference that belongs to the pointer, not to the page. Park the
+  // pointer in the corner of the header before every measurement.
+  await page.mouse.move(0, 0);
   // Route changes set aria-current after load, so a link can still be inside a
   // colour transition here. Wait past the slowest token transition and measure
   // settled styles instead of a mid-animation frame. Web fonts settle first, so
@@ -212,7 +218,7 @@ try {
           const worn = await page.evaluate(() => document.documentElement.dataset.edition);
           if (wearsEdition(name) && worn !== edition) throw new Error(`visual: expected the ${edition} edition, the page wears ${worn}`);
           actual.pages[pageKey(name, width, edition, theme)] = (await snapshot(page, name)).styles;
-          if (name !== 'collections' || !ROOM_VIEWPORTS.includes(width)) continue;
+          if (name !== 'collections' || !roomViewports(edition).includes(width)) continue;
           // Every room of the Hangar, not only the one the page opens on.
           for (const room of ROOMS.slice(1)) {
             await page.locator(`.room-index [data-room="${room}"]`).click();

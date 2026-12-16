@@ -223,12 +223,12 @@ test('the visual baseline is present for every page, viewport and theme', async 
       }
     }
   }
-  // Every room of the Hangar, in every edition, at the two widths the gates
-  // open them at.
+  // Every room of the Hangar, in every edition: at every viewport in the
+  // default edition and at the two widths the gates open them at in the others.
   for (const room of ['mark-wall-block', 'airports-hall', 'family-hall', 'collections', 'catalogue-block', 'hangar-denominator']) {
     for (const edition of ['journal', 'flight', 'museum']) {
       for (const theme of ['light', 'dark']) {
-        for (const width of [390, 1440]) {
+        for (const width of edition === 'journal' ? [390, 768, 1024, 1440, 1920] : [390, 1440]) {
           assert.ok(baseline.pages?.[`collections:${room}@${width}/${edition}/${theme}`], `missing collections:${room}@${width}/${edition}/${theme}`);
         }
       }

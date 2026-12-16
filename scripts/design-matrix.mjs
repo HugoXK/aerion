@@ -47,6 +47,10 @@ export const ROOMS = Object.freeze([
 // two widths where a layout differs most in the other two.
 export const ROOM_VIEWPORTS = Object.freeze([390, 1440]);
 
+export function roomViewports(edition) {
+  return edition === DEFAULT_EDITION ? VIEWPORTS : ROOM_VIEWPORTS;
+}
+
 // What tells a gate that a page has finished mounting.
 export const READY = Object.freeze({
   overview: '#metrics .metric',

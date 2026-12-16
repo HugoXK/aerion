@@ -1,0 +1,451 @@
+"""HTTP tests for the operator console: a real service on loopback.
+
+The node runs in a thread with an admin token in its environment, and every
+request goes over a real socket, so the status codes, the headers and the
+refusals are the ones an operator's browser would meet. GitHub is the fake
+opener of the sign-in tests, so nothing here leaves the machine.
+
+Author: HugoXK. Python standard library only.
+"""
+import hashlib
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from unittest import mock
+
+from service import serve
+from test_github_routes import BOOTSTRAP, CODE, PUBLIC_HOST, Flow, Node
+
+ADMIN = "admin-" + "0123456789abcdef" * 2
+UNKNOWN = "ws_" + "0" * 32
+READ_ROUTES = ("/api/admin/overview", "/api/admin/workspaces", "/api/admin/audit",
+               "/api/admin/workspaces/" + UNKNOWN)
+WRITE_ROUTES = ("/api/admin/workspaces/%s/suspend", "/api/admin/workspaces/%s/resume",
+                "/api/admin/workspaces/%s/delete")
+MARKER = "OPERATOR-CONSOLE-PRIVATE-MARKER"
+OTHER_GENERATED_AT = "2026-02-02T00:00:00.000Z"
+STATE = {
+    "version": 2,
+    "missions": [],
+    "flights": [{
+        "id": "console-flight",
+        "date": "2026-01-02",
+        "from": "PVG",
+        "to": "SFO",
+        "status": "flown",
+        "marketingCarrier": "MU",
+        "aircraftActual": "B789",
+        "flightNumber": "MU1",
+        "note": MARKER,
+    }],
+}
+
+
+def public_snapshot(generated_at="2026-01-01T00:00:00.000Z"):
+    """A sealed public snapshot: the same shape the app publishes, signed here."""
+    snapshot = {
+        "snapshotVersion": 3,
+        "kind": "aerion-public",
+        "generatedAt": generated_at,
+        "taxonomyVersion": "2026.12.1",
+        "aggregates": {"flights": 1, "airports": 2, "airlines": 1, "aircraft": 1, "km": 9877},
+        "coverage": {"airlines": {"seen": 1, "total": 100}, "aircraft": {"seen": 1, "total": 100},
+                     "families": {"seen": 1, "total": 20}},
+        "airlines": [["MU", 1]],
+        "aircraft": [["B789", 1]],
+        "revokedAt": None,
+    }
+    payload = json.dumps(snapshot, ensure_ascii=False, separators=(",", ":"))
+    snapshot["signature"] = hashlib.sha256(payload.encode()).hexdigest()
+    return snapshot
+
+
+def method_for(path):
+    return "POST" if path.endswith(("/suspend", "/resume", "/delete")) else "GET"
+
+
+def session_token(node):
+    """A credential a member of the node holds: a session or the single-user token."""
+    claimed = node.call("POST", "/api/session/claim", body=dict(name="Hugo", email="owner@example.com"))
+    if claimed.status == 200:
+        return claimed.json()["token"]
+    return node.call("GET", "/api/session").json()["token"]
+
+
+class AbsentRouteTests(unittest.TestCase):
+    def test_a_node_without_the_token_has_no_admin_routes(self):
+        for node in (Node(self), Node(self, tenancy=False)):
+            token = session_token(node)
+            paths = READ_ROUTES + tuple(route % UNKNOWN for route in WRITE_ROUTES) + ("/api/admin",)
+            for path in paths:
+                for headers in ({}, {"Authorization": "Bearer " + token},
+                                {"Cookie": "aerion_session=" + token}, {"Authorization": "Bearer " + ADMIN}):
+                    response = node.call(method_for(path), path, headers=headers)
+                    self.assertEqual(response.status, 404, (method_for(path), path, headers))
+                    self.assertEqual(response.json()["error"], "Not found")
+
+
+class AdminRouteTests(Flow, unittest.TestCase):
+    """A loopback node with an admin token: the operator's own routes."""
+
+    hosted = False
+    environment = {"AERION_ADMIN_TOKEN": ADMIN}
+
+    def admin(self, method, path, body=None, **kwargs):
+        kwargs.setdefault("token", ADMIN)
+        return self.request(method, path, body=body, **kwargs)
+
+    def owner(self):
+        claimed = self.claim()
+        self.assertEqual(claimed.status, 200)
+        return claimed.json()["token"], claimed.json()["workspace"]["id"]
+
+    def seed(self, token):
+        """Put a flight with a private note into the tenant's archive."""
+        saved = self.request("POST", "/api/state", body={"revision": 0, "state": STATE}, token=token)
+        self.assertEqual(saved.status, 200, saved.raw)
+
+    def reenter(self, workspace_id):
+        response = self.request("POST", "/api/session/reenter",
+                                body={"email": "owner@example.com", "workspaceId": workspace_id})
+        self.assertEqual(response.status, 200, response.raw)
+        return response.json()["token"]
+
+    def unrevoke(self, session_id):
+        """Pretend another process suspended the workspace after this session."""
+        connection = sqlite3.connect(str(self.node.dir / "workspace.db.control.db"), timeout=15)
+        try:
+            connection.execute("UPDATE sessions SET revoked=NULL WHERE id=?", (session_id,))
+            connection.commit()
+        finally:
+            connection.close()
+
+    def test_only_the_admin_token_opens_the_routes(self):
+        owner, workspace_id = self.owner()
+        for path in READ_ROUTES + tuple(route % workspace_id for route in WRITE_ROUTES):
+            anonymous = self.request(method_for(path), path)
+            self.assertEqual(anonymous.status, 401, path)
+            self.assertEqual(anonymous.json()["code"], "admin_unauthorized")
+        # A member session, a cookie and the bootstrap token are not the operator.
+        for path in ("/api/admin/overview", "/api/admin/workspaces/%s/suspend" % workspace_id):
+            for headers in ({"Authorization": "Bearer " + owner}, {"Cookie": "aerion_session=" + owner},
+                            {"Authorization": "Bearer " + BOOTSTRAP}, {"Authorization": ADMIN},
+                            {"Authorization": "Bearer " + ADMIN + "x"}, {"Authorization": "bearer " + ADMIN},
+                            {"Authorization": "Bearer  " + ADMIN}, {"Authorization": "Basic " + ADMIN}):
+                response = self.request(method_for(path), path, headers=headers)
+                self.assertEqual(response.status, 401, (path, headers))
+                self.assertEqual(response.json()["code"], "admin_unauthorized")
+                self.assertEqual(response.header("cache-control"), "no-store")
+        cross_site = self.admin("GET", "/api/admin/overview", headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(cross_site.status, 403)
+        self.assertEqual(self.admin("GET", "/api/admin/overview").status, 200)
+        # Paths that are not routes stay a plain 404, also for the operator.
+        for method, path in (("GET", "/api/admin"), ("GET", "/api/admin/nope"), ("POST", "/api/admin/overview"),
+                             ("GET", "/api/admin/workspaces/%s/suspend" % workspace_id),
+                             ("POST", "/api/admin/workspaces/%s/rename" % workspace_id),
+                             ("GET", "/api/admin/workspaces/not-an-id")):
+            self.assertEqual(self.admin(method, path).status, 404, (method, path))
+        self.assertEqual(self.request("GET", "/api/state", token=owner).status, 200,
+                         "none of the refusals touched the owner's session")
+
+    def test_the_operator_reads_metadata_and_never_tenant_data(self):
+        owner, workspace_id = self.owner()
+        self.seed(owner)
+        other = self.request("POST", "/api/workspaces", body={"name": "俱乐部"}, token=owner).json()["workspace"]["id"]
+        self.request("POST", "/api/workspaces/%s/invites" % workspace_id,
+                     body={"email": "viewer@example.com", "name": "审阅者", "role": "viewer"}, token=owner)
+        state, nonce, _ = self.pending(self.start("link", token=owner))
+        linked = self.callback(code=CODE, state=state, nonce=nonce)
+        self.assertEqual(linked.header("location"), "/?github=linked")
+
+        overview = self.admin("GET", "/api/admin/overview")
+        self.assertEqual(overview.status, 200)
+        self.assertEqual(overview.header("cache-control"), "no-store")
+        body = overview.json()
+        self.assertEqual(body["node"], {"hosted": False, "signup": "invite", "maxWorkspaces": 5, "maxTenants": 0})
+        self.assertEqual(body["counts"], {"workspaces": 2, "active": 2, "suspended": 0, "deleted": 0,
+                                          "members": 2, "sessions": 1, "identities": 1, "pendingInvites": 1})
+        self.assertGreater(body["bytes"], 0)
+        listed = self.admin("GET", "/api/admin/workspaces").json()["workspaces"]
+        self.assertEqual(sorted(row["name"] for row in listed), ["主档案", "俱乐部"])
+        self.assertEqual({row["state"] for row in listed}, {"active"})
+        detail = self.admin("GET", "/api/admin/workspaces/" + workspace_id)
+        self.assertEqual(detail.status, 200)
+        body = detail.json()
+        self.assertEqual(body["workspace"]["id"], workspace_id)
+        self.assertEqual([(row["name"], row["role"]) for row in body["members"]], [("Hugo", "owner")])
+        self.assertEqual([(row["provider"], row["login"]) for row in body["identities"]], [("github", "Hugo-XK")])
+        self.assertEqual([row["auth"] for row in body["sessions"]], ["github"])
+        audit = self.admin("GET", "/api/admin/audit?limit=5").json()["events"]
+        self.assertEqual(len(audit), 5)
+        self.assertEqual(audit[0]["action"], "session.created")
+        self.assertEqual([row["action"] for row in audit[:2]], ["session.created", "identity.linked"])
+        self.assertEqual(self.admin("GET", "/api/admin/audit?limit=many").status, 400)
+        self.assertEqual([row["action"] for row in
+                          self.admin("GET", "/api/admin/audit?workspace=" + other).json()["events"]],
+                         ["workspace.created"])
+        self.assertEqual(self.admin("GET", "/api/admin/workspaces/" + UNKNOWN).status, 404)
+
+        # Metadata only: no address, no identity subject, no path, no token and
+        # nothing from the archive — not a flight, not a note.
+        for response in (overview, self.admin("GET", "/api/admin/workspaces"), detail,
+                         self.admin("GET", "/api/admin/audit?limit=100")):
+            blob = json.dumps(response.json(), ensure_ascii=False)
+            for secret in (MARKER, "console-flight", "MU1", "B789", "PVG", "owner@example.com", "viewer@example.com",
+                           "1234567", str(self.node.dir), "aer1", ADMIN):
+                self.assertNotIn(secret, blob)
+            self.assertNotIn("flights", blob)
+            self.assertNotIn("note", blob)
+
+    def test_suspension_stops_every_path_and_resume_restores_it(self):
+        owner, workspace_id = self.owner()
+        self.seed(owner)
+        # A second tenant the owner reaches by email only: the identity below is
+        # bound to the first workspace alone, so a suspension must refuse sign-in.
+        other = self.request("POST", "/api/workspaces", body={"name": "第二个"}, token=owner).json()["workspace"]["id"]
+        invite = self.request("POST", "/api/workspaces/%s/invites" % workspace_id,
+                              body={"email": "viewer@example.com", "name": "审阅者", "role": "viewer"}, token=owner)
+        viewer = self.request("POST", "/api/session/accept", body={"token": invite.json()["token"]}).json()["token"]
+        pending = self.request("POST", "/api/workspaces/%s/invites" % workspace_id,
+                               body={"email": "late@example.com", "name": "后来者", "role": "viewer"}, token=owner)
+        elsewhere = self.request("POST", "/api/session/switch", body={"workspaceId": other},
+                                 token=owner).json()["token"]
+        state, nonce, _ = self.pending(self.start("link", token=self.reenter(workspace_id)))
+        identity = self.callback(code=CODE, state=state, nonce=nonce).cookies["aerion_session"]
+        identity_session = self.request("GET", "/api/session", token=identity).json()["session"]["id"]
+        pairing = self.request("POST", "/api/sync/peers", body={"label": "笔记本"}, token=identity).json()["token"]
+        self.assertEqual(self.request("GET", "/api/sync/changes", token=pairing).status, 200)
+        # The tenant published a public profile and a passport before the suspension.
+        published = self.request("POST", "/api/profile/publish", body={"snapshot": public_snapshot()}, token=identity)
+        self.assertEqual(published.status, 200, published.raw)
+        self.request("POST", "/api/circle/identity",
+                     body={"handle": "northwind", "displayName": "North Wind", "avatarTone": "signal"}, token=identity)
+        passport = self.request("POST", "/api/circle/passport/publish", body={"snapshot": public_snapshot()},
+                                token=identity)
+        self.assertEqual(passport.status, 200, passport.raw)
+        self.assertEqual(self.request("GET", "/profile.json?workspace=" + workspace_id).status, 200)
+        self.assertEqual(self.request("GET", "/passport.json?workspace=" + workspace_id).status, 200)
+        # The other tenant published its own profile: the node's default answer
+        # must be that one, never the suspended workspace's.
+        elsewhere_published = self.request("POST", "/api/profile/publish",
+                                           body={"snapshot": public_snapshot(OTHER_GENERATED_AT)}, token=elsewhere)
+        self.assertEqual(elsewhere_published.status, 200, elsewhere_published.raw)
+
+        suspended = self.admin("POST", "/api/admin/workspaces/%s/suspend" % workspace_id, body={"reason": "abuse"})
+        self.assertEqual(suspended.status, 200)
+        body = suspended.json()
+        self.assertTrue(body["changed"])
+        self.assertEqual(body["revokedSessions"], 2)
+        self.assertEqual(body["workspace"]["state"], "suspended")
+        self.assertEqual(body["workspace"]["suspendedReason"], "abuse")
+        self.assertEqual(body["workspace"]["sessions"], 0)
+        repeat = self.admin("POST", "/api/admin/workspaces/%s/suspend" % workspace_id, body={"reason": "again"})
+        self.assertFalse(repeat.json()["changed"])
+        self.assertEqual(repeat.json()["revokedSessions"], 0)
+
+        # No session of the workspace reads or writes anything.
+        for token in (viewer, identity):
+            self.assertEqual(self.request("GET", "/api/session", token=token).status, 401)
+            self.assertEqual(self.request("GET", "/api/state", token=token).status, 401)
+            self.assertEqual(self.request("POST", "/api/state", body={"revision": 1, "state": STATE},
+                                          token=token).status, 401)
+        # Nothing was deleted: the roster stands, the sessions are gone, the
+        # tenant's database is still on disk.
+        detail = self.admin("GET", "/api/admin/workspaces/" + workspace_id).json()
+        self.assertEqual(sorted((row["name"], row["role"], row["status"]) for row in detail["members"]),
+                         [("Hugo", "owner", "active"), ("审阅者", "viewer", "active")])
+        self.assertEqual(detail["sessions"], [])
+        self.assertTrue((self.node.dir / "workspace.db").is_file())
+        # A session that outlived the revocation is told what happened.
+        self.unrevoke(identity_session)
+        stale = self.request("GET", "/api/session", token=identity)
+        self.assertEqual(stale.status, 403)
+        self.assertEqual(stale.json()["code"], "workspace_suspended")
+        self.assertEqual(self.request("GET", "/api/state", token=identity).json()["code"], "workspace_suspended")
+        # No pairing token, no published profile, no passport.
+        self.assertEqual(self.request("GET", "/api/sync/changes", token=pairing).status, 401)
+        self.assertEqual(self.request("GET", "/api/sync/changes?since=0", token=pairing).status, 401)
+        self.assertEqual(self.request("GET", "/profile.json?workspace=" + workspace_id).status, 404)
+        self.assertEqual(self.request("GET", "/passport.json?workspace=" + workspace_id).status, 404)
+        self.assertEqual(self.request("GET", "/profile.json?workspace=" + other).status, 200)
+        fallback = self.request("GET", "/profile.json")
+        self.assertEqual(fallback.status, 200)
+        self.assertEqual(fallback.json()["generatedAt"], OTHER_GENERATED_AT)
+        # No sign-in, no invite, no switching into it, no re-entry, no operator route.
+        state, nonce, _ = self.pending(self.start("signin"))
+        refused = self.callback(code=CODE, state=state, nonce=nonce)
+        self.assertEqual(refused.header("location"), "/?github_error=workspace_suspended")
+        self.assertNotIn("aerion_session", refused.cookies)
+        accepted = self.request("POST", "/api/session/accept", body={"token": pending.json()["token"]})
+        self.assertEqual(accepted.status, 403)
+        self.assertEqual(accepted.json()["code"], "workspace_suspended")
+        switched = self.request("POST", "/api/session/switch", body={"workspaceId": workspace_id}, token=elsewhere)
+        self.assertEqual(switched.status, 403)
+        self.assertEqual(switched.json()["code"], "workspace_suspended")
+        reentered = self.request("POST", "/api/session/reenter",
+                                 body={"email": "owner@example.com", "workspaceId": workspace_id})
+        self.assertEqual(reentered.status, 403)
+        self.assertEqual(reentered.json()["code"], "workspace_suspended")
+        self.assertEqual(self.request("GET", "/api/admin/overview", token=elsewhere).status, 401,
+                         "a member of another tenant is not the operator")
+        listed = self.request("GET", "/api/workspaces", token=elsewhere).json()["workspaces"]
+        self.assertEqual([(row["id"], row["name"], row["role"]) for row in listed], [(other, "第二个", "owner")])
+        self.assertEqual(self.admin("GET", "/api/admin/overview").json()["counts"]["suspended"], 1)
+        self.assertEqual(self.request("GET", "/api/state", token=elsewhere).status, 200,
+                         "another tenant is not affected")
+
+        resumed = self.admin("POST", "/api/admin/workspaces/%s/resume" % workspace_id)
+        self.assertEqual(resumed.status, 200)
+        self.assertTrue(resumed.json()["changed"])
+        self.assertEqual(resumed.json()["workspace"]["state"], "active")
+        self.assertFalse(self.admin("POST", "/api/admin/workspaces/%s/resume" % workspace_id).json()["changed"])
+        # The sessions the suspension ended stay ended; the ways in work again.
+        self.assertEqual(self.request("GET", "/api/session", token=viewer).status, 401)
+        state, nonce, _ = self.pending(self.start("signin"))
+        again = self.callback(code=CODE, state=state, nonce=nonce)
+        self.assertEqual(again.header("location"), "/?github=signed_in")
+        survived = self.request("GET", "/api/state", token=again.cookies["aerion_session"])
+        self.assertEqual(survived.status, 200)
+        self.assertEqual(survived.json()["state"]["flights"][0]["note"], MARKER)
+        self.assertEqual(self.request("POST", "/api/session/accept", body={"token": pending.json()["token"]}).status, 200,
+                         "the invite a suspended workspace refused was not consumed")
+        self.assertEqual(self.request("GET", "/api/sync/changes", token=pairing).status, 200)
+        self.assertEqual(self.request("GET", "/profile.json?workspace=" + workspace_id).status, 200)
+        self.assertEqual(self.request("GET", "/passport.json?workspace=" + workspace_id).status, 200)
+        actions = [row["action"] for row in
+                   self.admin("GET", "/api/admin/audit?workspace=%s&limit=200" % workspace_id).json()["events"]]
+        self.assertIn("workspace.suspended", actions)
+        self.assertIn("workspace.resumed", actions)
+
+    def test_operator_deletion_exports_first_and_refuses_the_last_workspace(self):
+        owner, workspace_id = self.owner()
+        other = self.request("POST", "/api/workspaces", body={"name": "第二个"}, token=owner).json()["workspace"]["id"]
+        switched = self.request("POST", "/api/session/switch", body={"workspaceId": other}, token=owner).json()["token"]
+        self.seed(switched)
+        main = self.reenter(workspace_id)
+        path = self.node.dir / "workspaces" / (other + ".db")
+        self.assertTrue(path.is_file())
+        exports = self.node.dir / "exports"
+
+        wrong = self.admin("POST", "/api/admin/workspaces/%s/delete" % other, body={"confirm": "错误的名字"})
+        self.assertEqual(wrong.status, 400)
+        self.assertEqual(wrong.json()["code"], "confirm_mismatch")
+        self.assertEqual(list(exports.iterdir()), [], "a wrong name exports nothing")
+        self.assertTrue(path.is_file())
+        self.assertEqual(self.admin("POST", "/api/admin/workspaces/%s/delete" % other).status, 400)
+
+        deleted = self.admin("POST", "/api/admin/workspaces/%s/delete" % other, body={"confirm": "第二个"})
+        self.assertEqual(deleted.status, 200)
+        self.assertEqual(deleted.json()["deleted"], other)
+        name = deleted.json()["export"]
+        self.assertRegex(name, r"^workspace-ws_[0-9a-f]{32}-\d{8}T\d{12}Z\.private\.json$")
+        archive = json.loads((exports / name).read_text(encoding="utf-8"))
+        self.assertEqual(archive["format"], "aerion-workspace-v1")
+        self.assertEqual(archive["state"]["flights"][0]["note"], MARKER, "the export carries the tenant's archive")
+        self.assertEqual(oct((exports / name).stat().st_mode & 0o777), "0o600")
+        self.assertFalse(path.is_file())
+        self.assertFalse((self.node.dir / "workspaces" / (other + ".db-wal")).exists())
+        self.assertEqual(self.request("GET", "/api/session", token=switched).status, 401)
+        self.assertEqual(self.request("GET", "/api/state", token=switched).status, 401)
+        self.assertEqual(self.request("GET", "/api/session", token=main).status, 200, "the other workspace is untouched")
+        listed = {row["id"]: row for row in self.admin("GET", "/api/admin/workspaces").json()["workspaces"]}
+        self.assertEqual(listed[other]["state"], "deleted")
+        self.assertEqual(listed[other]["export"], name)
+        self.assertEqual(listed[workspace_id]["state"], "active")
+        for route in ("suspend", "resume", "delete"):
+            self.assertEqual(self.admin("POST", "/api/admin/workspaces/%s/%s" % (other, route),
+                                        body={"confirm": "第二个"}).status, 404)
+        self.assertEqual(self.admin("GET", "/api/admin/workspaces/" + other).json()["workspace"]["state"], "deleted")
+        last = self.admin("POST", "/api/admin/workspaces/%s/delete" % workspace_id, body={"confirm": "主档案"})
+        self.assertEqual(last.status, 409)
+        self.assertEqual(last.json()["code"], "last_workspace")
+        self.assertEqual(len(list(exports.iterdir())), 1, "the last workspace is refused before any export")
+        self.assertEqual(self.admin("POST", "/api/admin/workspaces/%s/delete" % UNKNOWN,
+                                    body={"confirm": "x"}).status, 404)
+        events = self.admin("GET", "/api/admin/audit?workspace=" + other).json()["events"]
+        self.assertEqual(events[0]["action"], "workspace.deleted")
+        self.assertEqual(events[0]["detail"], {"export": name, "via": "operator"})
+
+    def test_nothing_secret_reaches_a_response_the_log_or_the_database(self):
+        owner, workspace_id = self.owner()
+        other = self.request("POST", "/api/workspaces", body={"name": "第二个"}, token=owner).json()["workspace"]["id"]
+        responses = [
+            self.request("GET", "/api/admin/overview"),
+            self.request("GET", "/api/admin/overview", token=owner),
+            self.request("GET", "/api/admin/overview", token="wrong-" + "0" * 40),
+            self.admin("GET", "/api/admin/overview"),
+            self.admin("GET", "/api/admin/workspaces"),
+            self.admin("GET", "/api/admin/workspaces/" + workspace_id),
+            self.admin("POST", "/api/admin/workspaces/%s/suspend" % other, body={"reason": "abuse"}),
+            self.admin("POST", "/api/admin/workspaces/%s/resume" % other),
+            self.admin("GET", "/api/admin/audit?limit=100"),
+        ]
+        for response in responses:
+            blob = json.dumps(response.headers, ensure_ascii=False) + response.raw.decode("utf-8", "replace")
+            self.assertNotIn(ADMIN, blob)
+            self.assertNotIn("aer1s_", blob)
+            self.assertEqual(response.header("cache-control"), "no-store")
+        logged = json.dumps(self.node.records, ensure_ascii=False)
+        self.assertNotIn(ADMIN, logged)
+        self.assertNotIn("aer1s_", logged)
+        self.assertIn('"event": "boot.admin"', logged)
+        events = [record for record in self.node.records if record["event"] == "admin.request"]
+        self.assertTrue(events)
+        self.assertLessEqual({record["route"] for record in events}, {"overview", "workspaces", "audit", "other"})
+        self.assertIn("unauthorized", {record["status"] for record in events})
+        self.assertIn("suspend", {record["status"] for record in events})
+        for record in self.node.records:
+            self.assertNotIn("authorization", json.dumps(record).lower())
+        stored = self.node.control_bytes()
+        self.assertNotIn(ADMIN.encode("ascii"), stored)
+        self.assertNotIn(owner.rsplit(".", 1)[1].encode("ascii"), stored)
+
+    def test_surrounding_whitespace_in_the_configured_token_is_ignored(self):
+        node = Node(self, environment={"AERION_ADMIN_TOKEN": "  " + ADMIN + "  "})
+        self.assertEqual(node.call("GET", "/api/admin/overview", token=ADMIN).status, 200)
+        self.assertEqual(node.call("GET", "/api/admin/overview", token=" " + ADMIN).status, 401)
+
+
+class HostedAdminTests(Flow, unittest.TestCase):
+    """A hosted node: the same routes behind the public name, limited per client."""
+
+    hosted = True
+    environment = {"AERION_ADMIN_TOKEN": ADMIN, "AERION_SIGNUP": "open"}
+
+    def test_the_token_works_on_a_hosted_node_and_the_budget_is_per_client(self):
+        self.claim(bootstrapToken=BOOTSTRAP)
+        response = self.request("GET", "/api/admin/overview", token=ADMIN)
+        self.assertEqual(response.status, 200)
+        self.assertEqual(response.header("strict-transport-security"), "max-age=31536000")
+        self.assertEqual(response.header("cache-control"), "no-store")
+        self.assertEqual(response.json()["node"]["hosted"], True)
+        self.assertEqual(response.json()["node"]["signup"], "open")
+        for _ in range(59):
+            self.assertEqual(self.request("GET", "/api/admin/overview", token=ADMIN).status, 200)
+        limited = self.request("GET", "/api/admin/overview", token=ADMIN)
+        self.assertEqual(limited.status, 429)
+        self.assertEqual(self.request("GET", "/api/admin/overview", token=ADMIN, forwarded="198.51.100.9").status, 200)
+        self.assertEqual(self.request("GET", "/api/admin/overview", token=ADMIN,
+                                      forwarded="198.51.100.9, " + "203.0.113.7").status, 429)
+        # The refusal never leaks the token, and the node's own routes still answer.
+        self.assertNotIn(ADMIN, limited.raw.decode("utf-8"))
+        self.assertEqual(self.request("GET", "/api/session").status, 401)
+        self.assertEqual(self.node.call("GET", "/api/admin/overview", host=PUBLIC_HOST, token=ADMIN).status, 200)
+
+
+class ConfigurationTests(unittest.TestCase):
+    def test_a_short_token_or_one_without_the_identity_layer_refuses_to_start(self):
+        with tempfile.TemporaryDirectory() as temp:
+            database = os.path.join(temp, "workspace.db")
+            for environment, tenancy in (({"AERION_ADMIN_TOKEN": "too-short"}, True),
+                                         ({"AERION_ADMIN_TOKEN": ADMIN}, False)):
+                with mock.patch.dict(os.environ, environment):
+                    with self.assertRaises(SystemExit, msg=environment):
+                        serve(database, 1, tenancy=tenancy)
+            self.assertFalse(os.path.exists(database), "a refused start must not touch the database")
+
+
+if __name__ == "__main__":
+    unittest.main()

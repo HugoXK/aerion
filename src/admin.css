@@ -1,0 +1,203 @@
+/* Operator console. A standalone page: it consumes generated tokens and never
+   the app's stylesheet, so a shell redesign cannot break the console. State is
+   always a word first; colour only repeats it. */
+
+@import './tokens.css';
+
+*,
+*::before,
+*::after { box-sizing: border-box; }
+
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  padding: 0 var(--space-10) var(--space-14);
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font: var(--text-base-size)/var(--text-base-line) var(--font-body);
+}
+
+.admin-wrap { max-width: var(--size-content); margin: 0 auto; }
+
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: var(--space-4);
+  padding: var(--space-4) var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-ink);
+}
+.skip-link:focus { left: var(--space-8); z-index: 2; }
+
+:focus-visible {
+  outline: var(--focus-width) solid var(--color-focus);
+  outline-offset: var(--focus-offset);
+}
+
+.admin-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-9) 0 var(--space-8);
+  border-bottom: 1px solid var(--color-line);
+}
+.admin-top h1 {
+  margin: 0;
+  font: 500 var(--text-2xl-size)/var(--text-2xl-line) var(--font-serif);
+  letter-spacing: -.02em;
+}
+.admin-top p {
+  max-width: 72ch;
+  margin: var(--space-3) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm-size);
+}
+.admin-top a { color: var(--color-accent-strong); font-size: var(--text-sm-size); }
+
+.admin-panel {
+  margin-top: var(--space-10);
+  padding: var(--space-9);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-xl);
+  background: var(--color-surface);
+  box-shadow: var(--elevation-1);
+}
+.admin-panel > h2 {
+  margin: 0 0 var(--space-6);
+  font-size: var(--text-lg-size);
+  line-height: var(--text-lg-line);
+}
+.admin-panel h3 {
+  margin: var(--space-9) 0 var(--space-4);
+  font-size: var(--text-md-size);
+  line-height: var(--text-md-line);
+  color: var(--color-muted);
+}
+.admin-note {
+  margin: var(--space-6) 0 0;
+  color: var(--color-muted);
+  font-size: var(--text-sm-size);
+}
+
+.admin-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-6);
+}
+.admin-field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
+.admin-field label { color: var(--color-muted); font-size: var(--text-sm-size); }
+.admin-field input {
+  min-width: min(320px, 100%);
+  min-height: var(--size-touch);
+  padding: 0 var(--space-6);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-plate);
+  color: var(--color-ink);
+  font: inherit;
+}
+
+.admin-button {
+  min-height: var(--size-touch);
+  padding: 0 var(--space-8);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-ink);
+  font: inherit;
+  cursor: pointer;
+}
+.admin-button.primary {
+  border-color: var(--color-accent);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+.admin-button.danger { border-color: var(--color-danger); color: var(--color-danger); }
+.admin-button[disabled] { opacity: .55; cursor: not-allowed; }
+
+#admin-status { margin: var(--space-8) 0 0; min-height: 1.6em; font-size: var(--text-sm-size); }
+#admin-status[data-tone=error] { color: var(--color-danger); }
+
+.admin-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); margin-top: var(--space-6); }
+
+.admin-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.admin-metrics li {
+  padding: var(--space-6);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-lg);
+  background: var(--color-plate);
+}
+.admin-metrics b {
+  display: block;
+  font: 500 var(--text-2xl-size)/1.1 var(--font-serif);
+  font-variant-numeric: tabular-nums;
+}
+.admin-metrics span { color: var(--color-muted); font-size: var(--text-xs-size); }
+
+.admin-scroll { overflow-x: auto; }
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--text-sm-size);
+}
+.admin-table th,
+.admin-table td {
+  padding: var(--space-4) var(--space-6);
+  border-bottom: 1px solid var(--color-line);
+  text-align: left;
+  vertical-align: top;
+  white-space: nowrap;
+}
+.admin-table th { color: var(--color-muted); font-size: var(--text-xs-size); font-weight: 600; }
+.admin-table td.wrap { white-space: normal; }
+.admin-table tbody tr[data-selected=true] { background: var(--color-soft); }
+.admin-table .admin-button { min-height: var(--size-target); padding: 0 var(--space-6); font-size: var(--text-xs-size); }
+.admin-empty { color: var(--color-muted); }
+
+.admin-state {
+  display: inline-block;
+  padding: 1px var(--space-5);
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-pill);
+  font-size: var(--text-xs-size);
+}
+.admin-state[data-state=active] { border-color: var(--color-accent); color: var(--color-accent-strong); }
+.admin-state[data-state=suspended] { border-style: dashed; border-color: var(--color-signal); color: var(--color-signal); }
+.admin-state[data-state=deleted] { border-style: dotted; border-color: var(--color-danger); color: var(--color-danger); }
+
+.admin-audit { margin: 0; padding: 0; list-style: none; font-size: var(--text-sm-size); }
+.admin-audit li {
+  display: grid;
+  grid-template-columns: max-content max-content 1fr;
+  gap: var(--space-6);
+  padding: var(--space-4) 0;
+  border-bottom: 1px solid var(--color-line);
+}
+.admin-audit time,
+.admin-audit code { color: var(--color-muted); font-family: var(--font-mono); font-size: var(--text-xs-size); }
+.admin-audit span { min-width: 0; overflow-wrap: anywhere; }
+
+.admin-foot {
+  margin-top: var(--space-10);
+  color: var(--color-muted);
+  font-size: var(--text-xs-size);
+}
+
+@media (max-width: 640px) {
+  body { padding: 0 var(--space-8) var(--space-13); }
+  .admin-panel { padding: var(--space-8); }
+  .admin-audit li { grid-template-columns: 1fr; gap: var(--space-2); }
+  .admin-field input { min-width: 0; width: 100%; }
+}

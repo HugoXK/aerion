@@ -15,6 +15,13 @@ membership. A session minted by such an identity is marked ``github`` and may
 switch only to workspaces where the same identity is bound; an email is not an
 identity. On a hosted node (a public origin is configured) the loopback
 conveniences are refused and a local session cannot switch at all.
+
+The operator of a node can suspend a workspace. Suspension ends every session
+of that workspace and stops the node serving it; it deletes nothing. The rule
+is enforced where a session or a token is resolved — never by a query filter —
+so every path that could mint a session or hand out a workspace's data refuses
+a suspended workspace. The operator's own routes (``/api/admin/*``) are the
+only way in, and they carry metadata only: names, counts, sizes and timestamps.
 """
 import datetime as dt
 import hashlib
@@ -129,6 +136,12 @@ def require(principal, minimum):
     return principal
 
 
+def suspended_error():
+    """The one refusal a suspended workspace answers with, on every path."""
+    return TenancyError("This workspace is suspended by the operator of this node", 403,
+                        {"code": "workspace_suspended"})
+
+
 class Registry:
     """Control database plus a lazily opened workspace database per id."""
 
@@ -160,6 +173,7 @@ class Registry:
         CREATE TABLE IF NOT EXISTS workspaces(
           id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'personal',
           path TEXT NOT NULL UNIQUE, created TEXT NOT NULL,
+          suspended_at TEXT, suspended_reason TEXT,
           deleted_at TEXT, deleted_reason TEXT, export_path TEXT);
         CREATE TABLE IF NOT EXISTS members(
           id TEXT PRIMARY KEY, workspace_id TEXT NOT NULL, email TEXT NOT NULL,
@@ -204,6 +218,13 @@ class Registry:
             self.db.execute("ALTER TABLE sessions ADD COLUMN identity_id TEXT")
         if "auth_subject" not in columns:
             self.db.execute("ALTER TABLE sessions ADD COLUMN auth_subject TEXT")
+        # Additive migration: an operator can suspend a workspace without
+        # deleting it. Older control databases predate both columns.
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(workspaces)")}
+        if "suspended_at" not in columns:
+            self.db.execute("ALTER TABLE workspaces ADD COLUMN suspended_at TEXT")
+        if "suspended_reason" not in columns:
+            self.db.execute("ALTER TABLE workspaces ADD COLUMN suspended_reason TEXT")
         try:
             Path(self.control_path).chmod(0o600)
         except OSError:
@@ -262,6 +283,95 @@ class Registry:
         rows = self.db.execute("SELECT id,name,kind,path,created FROM workspaces "
                                "WHERE deleted_at IS NULL ORDER BY created,id").fetchall()
         return [dict(row) for row in rows]
+
+    def live_workspaces(self):
+        """The workspaces the node serves: not deleted and not suspended.
+
+        Serving paths use this list — the background worker, the published
+        profile and passport, and pairing-token resolution — so a suspended
+        workspace stops being served without a single deletion.
+        """
+        rows = self.db.execute("SELECT id,name,kind,path,created FROM workspaces "
+                               "WHERE deleted_at IS NULL AND suspended_at IS NULL "
+                               "ORDER BY created,id").fetchall()
+        return [dict(row) for row in rows]
+
+    @staticmethod
+    def _refuse_suspended(workspace):
+        if workspace.get("suspended_at"):
+            raise suspended_error()
+        return workspace
+
+    def _live(self, workspace_id):
+        """A workspace that may be entered: it exists and is not suspended."""
+        return self._refuse_suspended(self._workspace(workspace_id))
+
+    def _refuse_suspended_if_known(self, workspace_id):
+        """Refuse a suspended target once the caller is known to belong to it.
+
+        The answer must not depend on whether a workspace the caller is not a
+        member of happens to exist, so the membership is resolved first and
+        this runs after it, before anything is written.
+        """
+        row = self.db.execute("SELECT suspended_at FROM workspaces WHERE id=? AND deleted_at IS NULL",
+                              (workspace_id,)).fetchone()
+        if row is not None:
+            self._refuse_suspended(dict(row))
+
+    def _suspended_binding(self, provider, subject, workspace_id=None):
+        """Whether an identity is bound only in a suspended workspace."""
+        sql = ("SELECT 1 FROM identities i "
+               "JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
+               "JOIN workspaces w ON w.id=i.workspace_id "
+               "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL "
+               "AND w.suspended_at IS NOT NULL")
+        args = [provider, subject]
+        if workspace_id:
+            sql += " AND i.workspace_id=?"
+            args.append(workspace_id)
+        return self.db.execute(sql + " LIMIT 1", args).fetchone() is not None
+
+    def _suspended_owner(self, email, workspace_id=None):
+        """Whether an address owns a membership in a suspended workspace."""
+        sql = ("SELECT 1 FROM members m JOIN workspaces w ON w.id=m.workspace_id "
+               "WHERE m.email=? AND m.status='active' AND m.role='owner' AND w.deleted_at IS NULL "
+               "AND w.suspended_at IS NOT NULL")
+        args = [email]
+        if workspace_id:
+            sql += " AND m.workspace_id=?"
+            args.append(workspace_id)
+        return self.db.execute(sql + " LIMIT 1", args).fetchone() is not None
+
+    def _identity_workspace_count(self, provider, subject):
+        """Workspaces an identity is bound to, suspended ones included.
+
+        A limit counts what exists: only the operator can suspend, so a tenant
+        must not gain room because one of their workspaces was suspended.
+        """
+        return int(self.db.execute(
+            "SELECT COUNT(*) FROM identities i "
+            "JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
+            "JOIN workspaces w ON w.id=i.workspace_id "
+            "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL",
+            (provider, subject)).fetchone()[0])
+
+    def _account_workspace_count(self, actor):
+        """Workspaces the actor counts against the per-account limit.
+
+        Suspended workspaces count: only the operator can suspend, so a tenant
+        must not gain room because one of their workspaces was suspended. A
+        hosted node keeps its rule that an email is not an identity, so an
+        unlinked session there counts the one workspace it is in.
+        """
+        identity = self._session_identity(actor)
+        if identity is not None:
+            return self._identity_workspace_count(identity["provider"], identity["subject"])
+        if self.hosted:
+            return 1
+        return int(self.db.execute(
+            "SELECT COUNT(*) FROM members m JOIN workspaces w ON w.id=m.workspace_id "
+            "WHERE m.email=? AND m.status='active' AND w.deleted_at IS NULL",
+            (actor["member"]["email"],)).fetchone()[0])
 
     # ------------------------------------------------------------- bootstrap
     def adopt(self, path, name="私人航空档案", kind="personal"):
@@ -367,6 +477,14 @@ class Registry:
                                      (row["member_id"], row["workspace_id"])).fetchone()
             if member is None:
                 raise TenancyError("Session is invalid or revoked", 401)
+            # A suspended workspace is refused here, on the one path every
+            # session takes, so no route can read or write it by forgetting.
+            workspace = self.db.execute("SELECT suspended_at FROM workspaces "
+                                        "WHERE id=? AND deleted_at IS NULL",
+                                        (row["workspace_id"],)).fetchone()
+            if workspace is None:
+                raise TenancyError("Session is invalid or revoked", 401)
+            self._refuse_suspended(dict(workspace))
             if epoch - float(row["last_used"]) > 300:
                 self.db.execute("UPDATE sessions SET last_used=? WHERE id=?", (epoch, ident))
                 self.db.execute("UPDATE members SET last_seen=? WHERE id=?",
@@ -459,7 +577,11 @@ class Registry:
         if not isinstance(workspace_id, str) or not WORKSPACE_ID.match(workspace_id):
             raise TenancyError("Invalid workspace id")
         with self.lock, self._tx():
+            # Membership is resolved first, so a caller who is not a member of
+            # the target never learns whether it exists; the suspended target
+            # is then refused before the current session is revoked.
             membership = self._membership_for(principal, workspace_id)
+            self._refuse_suspended_if_known(workspace_id)
             identity = self._session_identity(principal)
             binding = None
             if identity is not None:
@@ -491,17 +613,19 @@ class Registry:
                     "JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
                     "JOIN workspaces w ON w.id=i.workspace_id "
                     "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL "
+                    "AND w.suspended_at IS NULL "
                     "ORDER BY w.created,w.id", (identity["provider"], identity["subject"])).fetchall()
                 return [dict(row) for row in rows]
             if self.hosted:
                 # An email is not an identity: a hosted node never lists other
                 # workspaces by it, and a local session cannot switch to one.
-                workspace = self._workspace(principal["workspace"]["id"])
+                workspace = self._live(principal["workspace"]["id"])
                 return [{"id": workspace["id"], "name": workspace["name"], "kind": workspace["kind"],
                          "role": principal["role"], "created": workspace["created"]}]
             rows = self.db.execute(
                 "SELECT w.id,w.name,w.kind,m.role,m.created FROM members m JOIN workspaces w ON w.id=m.workspace_id "
-                "WHERE m.email=? AND m.status='active' AND w.deleted_at IS NULL ORDER BY w.created,w.id",
+                "WHERE m.email=? AND m.status='active' AND w.deleted_at IS NULL AND w.suspended_at IS NULL "
+                "ORDER BY w.created,w.id",
                 (principal["member"]["email"],)).fetchall()
             return [dict(row) for row in rows]
 
@@ -529,7 +653,7 @@ class Registry:
         if not isinstance(revoke_session, str) or not revoke_session.startswith("ses_"):
             raise TenancyError("Linking needs the session that started it", 401, {"code": "link_session_expired"})
         with self.lock, self._tx():
-            self._workspace(workspace_id)
+            self._live(workspace_id)
             self._member(workspace_id, member_id)
             # The flow may have been opened minutes ago: the session that
             # started it must still be the member's live session.
@@ -577,7 +701,8 @@ class Registry:
         sql = ("SELECT i.* FROM identities i "
                "JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
                "JOIN workspaces w ON w.id=i.workspace_id "
-               "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL")
+               "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL "
+               "AND w.suspended_at IS NULL")
         args = [provider, subject]
         if workspace_id:
             sql += " AND i.workspace_id=?"
@@ -611,6 +736,8 @@ class Registry:
         with self.lock, self._tx():
             row = self._identity_row(provider, subject, workspace_id)
             if row is None:
+                if self._suspended_binding(provider, subject, workspace_id):
+                    raise suspended_error()
                 raise TenancyError("No member is linked to that %s account" % provider, 403,
                                    {"code": "identity_unbound"})
             return self._identity_session(row, provider)
@@ -635,18 +762,17 @@ class Registry:
             row = self._identity_row(provider, subject)
             if row is not None:
                 return {"principal": self._identity_session(row, provider), "created": False}
+            if self._suspended_binding(provider, subject):
+                # The account is bound, in a workspace the operator suspended:
+                # say so to the account holder instead of pretending it is unbound.
+                raise suspended_error()
             if self.signup_mode != "open":
                 raise TenancyError("No member is linked to that %s account" % provider, 403,
                                    {"code": "identity_unbound"})
             if not self.has_owner():
                 raise TenancyError("This node has not been claimed by its operator yet", 403,
                                    {"code": "node_unclaimed"})
-            bound = int(self.db.execute(
-                "SELECT COUNT(*) FROM identities i "
-                "JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
-                "JOIN workspaces w ON w.id=i.workspace_id "
-                "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL",
-                (provider, subject)).fetchone()[0])
+            bound = self._identity_workspace_count(provider, subject)
             if self.max_workspaces and bound >= self.max_workspaces:
                 raise TenancyError("This account already has the maximum number of workspaces", 403,
                                    {"code": "workspace_limit"})
@@ -732,6 +858,9 @@ class Registry:
         email = clean_email(email)
         name = clean_text(name, "Name", 60)
         with self.lock, self._tx():
+            # A suspended workspace hands out no invites: the owner's session
+            # is already refused, and this covers a direct call.
+            self._live(workspace_id)
             actor_member = self._member(workspace_id, actor["member"]["id"])
             if RANK[actor_member["role"]] < RANK["owner"]:
                 raise TenancyError("Only an owner can invite members", 403)
@@ -765,13 +894,17 @@ class Registry:
             rows = self.db.execute(
                 "SELECT m.id,m.workspace_id,m.role,w.name FROM members m JOIN workspaces w ON w.id=m.workspace_id "
                 "WHERE m.email=? AND m.status='active' AND m.role='owner' AND w.deleted_at IS NULL "
-                "ORDER BY w.created,w.id", (email,)).fetchall()
-            if not rows:
-                raise TenancyError("No owner membership for that email", 403)
+                "AND w.suspended_at IS NULL ORDER BY w.created,w.id", (email,)).fetchall()
             if workspace_id:
                 rows = [row for row in rows if row["workspace_id"] == workspace_id]
                 if not rows:
+                    if self._suspended_owner(email, workspace_id):
+                        raise suspended_error()
                     raise TenancyError("No owner membership for that workspace", 403)
+            elif not rows:
+                if self._suspended_owner(email):
+                    raise suspended_error()
+                raise TenancyError("No owner membership for that email", 403)
             elif len(rows) > 1:
                 raise TenancyError("Choose a workspace", 409, {
                     "choices": [{"id": row["workspace_id"], "name": row["name"]} for row in rows]})
@@ -796,7 +929,9 @@ class Registry:
             epoch = self._now()
             if float(row["expires"]) <= epoch:
                 raise TenancyError("Invite is invalid or expired", 401)
-            workspace = self._workspace(row["workspace_id"])
+            # Refused before the invite is consumed: a suspension that is
+            # lifted later must leave the invite usable.
+            workspace = self._live(row["workspace_id"])
             member = self.db.execute("SELECT * FROM members WHERE workspace_id=? AND email=?",
                                      (workspace["id"], row["email"])).fetchone()
             if member is None:
@@ -984,7 +1119,7 @@ class Registry:
     def create_workspace(self, actor, name):
         name = clean_text(name, "Workspace name")
         with self.lock, self._tx():
-            if self.max_workspaces and len(self.workspaces_for(actor)) >= self.max_workspaces:
+            if self.max_workspaces and self._account_workspace_count(actor) >= self.max_workspaces:
                 raise TenancyError("This account already has the maximum number of workspaces", 403,
                                    {"code": "workspace_limit"})
             if self.max_tenants and self._active_workspace_count() >= self.max_tenants:
@@ -1080,6 +1215,194 @@ class Registry:
         if cleanup is not None:
             cleanup(workspace["path"])
         return {"deleted": workspace_id, "export": str(path)}
+
+    # ---------------------------------------------------------------- operator
+    # The operator of a node manages tenants with an admin token, never with a
+    # session: these methods take no actor and return metadata only — names,
+    # counts, sizes and timestamps. No archive row, note, seat, registration or
+    # member address leaves through them.
+
+    @staticmethod
+    def _storage_bytes(path):
+        total = 0
+        for suffix in ("", "-wal", "-shm"):
+            try:
+                total += Path(path + suffix).stat().st_size
+            except OSError:
+                pass
+        return total
+
+    def _admin_summary(self, workspace):
+        """One workspace as the operator sees it."""
+        ident = workspace["id"]
+        epoch = self._now()
+
+        def count(sql, args):
+            return int(self.db.execute(sql, args).fetchone()[0])
+
+        if workspace["deleted_at"]:
+            state = "deleted"
+        elif workspace["suspended_at"]:
+            state = "suspended"
+        else:
+            state = "active"
+        return {
+            "id": ident,
+            "name": workspace["name"],
+            "kind": workspace["kind"],
+            "state": state,
+            "created": workspace["created"],
+            "suspendedAt": workspace["suspended_at"],
+            "suspendedReason": workspace["suspended_reason"],
+            "deletedAt": workspace["deleted_at"],
+            "export": Path(workspace["export_path"]).name if workspace["export_path"] else None,
+            "members": count("SELECT COUNT(*) FROM members WHERE workspace_id=? AND status='active'", (ident,)),
+            "sessions": count("SELECT COUNT(*) FROM sessions WHERE workspace_id=? AND revoked IS NULL AND expires>?",
+                              (ident, epoch)),
+            "identities": count("SELECT COUNT(*) FROM identities WHERE workspace_id=?", (ident,)),
+            "pendingInvites": count("SELECT COUNT(*) FROM invites WHERE workspace_id=? AND used IS NULL "
+                                    "AND revoked IS NULL AND expires>?", (ident, epoch)),
+            "lastSeen": self.db.execute("SELECT MAX(last_seen) FROM members WHERE workspace_id=?",
+                                        (ident,)).fetchone()[0],
+            "bytes": self._storage_bytes(workspace["path"]),
+        }
+
+    def admin_overview(self):
+        """Node-level counts and the switches the operator set."""
+        with self.lock:
+            workspaces = [self._admin_summary(dict(row))
+                          for row in self.db.execute("SELECT * FROM workspaces ORDER BY created,id").fetchall()]
+            live = [row for row in workspaces if row["state"] != "deleted"]
+            return {
+                "generatedAt": _stamp(self._now()),
+                "node": {"hosted": self.hosted, "signup": self.signup_mode,
+                         "maxWorkspaces": self.max_workspaces, "maxTenants": self.max_tenants},
+                "counts": {
+                    "workspaces": len(live),
+                    "active": sum(1 for row in live if row["state"] == "active"),
+                    "suspended": sum(1 for row in live if row["state"] == "suspended"),
+                    "deleted": len(workspaces) - len(live),
+                    "members": sum(row["members"] for row in live),
+                    "sessions": sum(row["sessions"] for row in live),
+                    "identities": sum(row["identities"] for row in live),
+                    "pendingInvites": sum(row["pendingInvites"] for row in live),
+                },
+                "bytes": sum(row["bytes"] for row in workspaces) + self._storage_bytes(self.control_path),
+            }
+
+    def admin_workspaces(self):
+        """Every workspace the node ever had, deleted ones included."""
+        with self.lock:
+            return [self._admin_summary(dict(row))
+                    for row in self.db.execute("SELECT * FROM workspaces ORDER BY created,id").fetchall()]
+
+    def admin_workspace(self, workspace_id):
+        """One workspace with its roster, bindings and live sessions."""
+        if not isinstance(workspace_id, str) or not WORKSPACE_ID.match(workspace_id):
+            raise TenancyError("Workspace not found", 404)
+        with self.lock:
+            row = self.db.execute("SELECT * FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
+            if row is None:
+                raise TenancyError("Workspace not found", 404)
+            members = [{"id": item["id"], "name": item["name"], "role": item["role"], "status": item["status"],
+                        "created": item["created"], "lastSeen": item["last_seen"]}
+                       for item in self.db.execute(
+                           "SELECT id,name,role,status,created,last_seen FROM members "
+                           "WHERE workspace_id=? ORDER BY created,id", (workspace_id,)).fetchall()]
+            identities = [{"provider": item["provider"], "login": item["login"],
+                           "created": item["created"], "lastUsed": item["last_used"]}
+                          for item in self.db.execute(
+                              "SELECT provider,login,created,last_used FROM identities "
+                              "WHERE workspace_id=? ORDER BY created,id", (workspace_id,)).fetchall()]
+            sessions = [{"id": item["id"], "memberId": item["member_id"], "auth": item["auth"],
+                         "created": item["created"], "expiresAt": _iso(item["expires"])}
+                        for item in self.db.execute(
+                            "SELECT id,member_id,auth,created,expires FROM sessions "
+                            "WHERE workspace_id=? AND revoked IS NULL AND expires>? ORDER BY created,id",
+                            (workspace_id, self._now())).fetchall()]
+            return {"workspace": self._admin_summary(dict(row)), "members": members,
+                    "identities": identities, "sessions": sessions}
+
+    def suspend(self, workspace_id, reason=None):
+        """Stop serving one workspace. Every session ends; nothing is deleted."""
+        reason = clean_text(reason, "Reason", 200, required=False)
+        with self.lock, self._tx():
+            workspace = self._workspace(workspace_id)
+            if workspace["suspended_at"]:
+                return {"workspace": self._admin_summary(workspace), "changed": False, "revokedSessions": 0}
+            stamp = _stamp(self._now())
+            revoked = int(self.db.execute(
+                "SELECT COUNT(*) FROM sessions WHERE workspace_id=? AND revoked IS NULL",
+                (workspace_id,)).fetchone()[0])
+            self.db.execute("UPDATE workspaces SET suspended_at=?,suspended_reason=? WHERE id=?",
+                            (stamp, reason, workspace_id))
+            self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
+                            (stamp, workspace_id))
+            self._audit(workspace_id, None, "workspace.suspended", {"reason": reason} if reason else {})
+            summary = self._admin_summary(self._workspace(workspace_id))
+        return {"workspace": summary, "changed": True, "revokedSessions": revoked}
+
+    def resume(self, workspace_id):
+        """Lift a suspension. The sessions it ended stay ended: members sign in again."""
+        with self.lock, self._tx():
+            workspace = self._workspace(workspace_id)
+            if not workspace["suspended_at"]:
+                return {"workspace": self._admin_summary(workspace), "changed": False}
+            self.db.execute("UPDATE workspaces SET suspended_at=NULL,suspended_reason=NULL WHERE id=?",
+                            (workspace_id,))
+            self._audit(workspace_id, None, "workspace.resumed", {})
+            summary = self._admin_summary(self._workspace(workspace_id))
+        return {"workspace": summary, "changed": True}
+
+    def admin_delete(self, workspace_id, confirm, export, cleanup=None):
+        """Operator deletion: write the export, then remove the database. Never the last workspace."""
+        with self.lock:
+            workspace = self._workspace(workspace_id)
+            if confirm != workspace["name"]:
+                raise TenancyError("Type the workspace name exactly to confirm deletion", 400,
+                                   {"code": "confirm_mismatch"})
+            if self._active_workspace_count() <= 1:
+                raise TenancyError("The last workspace cannot be deleted", 409, {"code": "last_workspace"})
+        # The export is written before anything is marked: a failed export
+        # leaves the workspace exactly as it was.
+        path = export(workspace_id)
+        with self.lock, self._tx():
+            self._workspace(workspace_id)
+            epoch = _stamp(self._now())
+            self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
+                            (epoch, workspace_id))
+            self._drop_identities(workspace_id, None, "workspace.deleted")
+            self.db.execute("UPDATE workspaces SET deleted_at=?,deleted_reason='operator_request',export_path=?,"
+                            "suspended_at=NULL,suspended_reason=NULL WHERE id=?",
+                            (epoch, str(path), workspace_id))
+            self._audit(workspace_id, None, "workspace.deleted",
+                        {"export": Path(path).name, "via": "operator"})
+        self.close(workspace_id)
+        for suffix in ("", "-wal", "-shm"):
+            target = Path(workspace["path"] + suffix)
+            try:
+                target.unlink()
+            except FileNotFoundError:
+                pass
+        if cleanup is not None:
+            cleanup(workspace["path"])
+        return {"deleted": workspace_id, "export": str(path)}
+
+    def admin_audit(self, limit=100, workspace_id=None):
+        """Audit events across tenants, newest first. Bounded, and never a token."""
+        try:
+            limit = int(limit)
+        except (TypeError, ValueError):
+            raise TenancyError("limit must be a whole number")
+        limit = max(1, min(500, limit))
+        with self.lock:
+            if workspace_id:
+                rows = self.db.execute("SELECT * FROM audit WHERE workspace_id=? ORDER BY id DESC LIMIT ?",
+                                       (workspace_id, limit)).fetchall()
+            else:
+                rows = self.db.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        return [{"at": row["created"], "action": row["action"], "workspaceId": row["workspace_id"],
+                 "memberId": row["member_id"], "detail": json.loads(row["detail"])} for row in rows]
 
     # ------------------------------------------------------------ audit + open
     def audit(self, workspace_id, limit=100):

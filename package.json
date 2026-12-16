@@ -55,6 +55,7 @@
     "test:service": "python3 -m unittest discover -s server -p \"test_*.py\"",
     "test:workspace": "node scripts/workspace-smoke.mjs",
     "test:tenancy": "node scripts/tenancy-smoke.mjs",
+    "test:admin": "node scripts/admin-smoke.mjs",
     "test:sync": "node scripts/sync-smoke.mjs",
     "test:circle": "node scripts/circle-smoke.mjs",
     "test:billing": "node scripts/billing-smoke.mjs",

@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v17';
+const VERSION = 'aerion-shell-v18';
 
 const SHELL = [
   './',
@@ -79,13 +79,22 @@ const SHELL = [
 
 // Authenticated or live state must always come from the node. A cached copy of
 // /api/state would outlive the session and leak one workspace into another.
-// The published profile is signed and revocable, so it is network-only too: a
-// cached copy would keep showing a snapshot the traveller has withdrawn.
+// The published profile and passport are signed and revocable, so they are
+// network-only too: a cached copy would keep showing a document the traveller
+// has withdrawn or the operator has suspended.
 const NETWORK_ONLY = pathname =>
   pathname.startsWith('/api/') ||
   pathname === '/healthz' ||
   pathname === '/readyz' ||
-  pathname === '/profile.json';
+  pathname === '/profile.json' ||
+  pathname === '/passport.json';
+
+// The operator console is not part of the shell and is never stored: a copy in
+// a browser cache would outlive the operator's session.
+const NEVER_CACHED = pathname =>
+  pathname === '/admin.html' ||
+  pathname === '/admin.mjs' ||
+  pathname === '/admin.css';
 
 const CODE = pathname =>
   pathname === '/' ||
@@ -119,7 +128,7 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  if (NETWORK_ONLY(url.pathname)) return;
+  if (NETWORK_ONLY(url.pathname) || NEVER_CACHED(url.pathname)) return;
 
   if (request.mode === 'navigate' || CODE(url.pathname)) {
     event.respondWith((async () => {

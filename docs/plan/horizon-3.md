@@ -241,11 +241,30 @@ instruction is that the 40 items must not be implemented unordered.
 | #77 real offers | A provider whose terms fit. Duffel asks for a country of incorporation and KYC; the Amadeus self-service portal says it was decommissioned |
 | The six spaces | The maintainer's decision. Until then the six worlds stay ([ADR-0016](../adr/0016-six-spaces.md)) |
 
+## Cloud launch, 2026-12-16
+
+The maintainer's own node needs sign-in and tenant management before the rest
+of the stack is useful to anybody else, so the launch path runs ahead of #65.
+Three issues, in dependency order:
+
+| Issue | Branch | State |
+| --- | --- | --- |
+| #87 | `feat/cloud-launch` | Cloud sign-in and self-service tenants shipped in #90 ([ADR-0018](../adr/0018-cloud-sign-up.md)) |
+| #92 | `feat/first-visit-budget` | First-visit bundle accounting shipped in #91 |
+| #88 | `feat/operator-console` | Operator console in #92 ([ADR-0020](../adr/0020-operator-console.md)) |
+| #89 | `feat/launch-kit` | Planned: `deploy/hosted/` compose, environment, nginx and backup; `docs/DEPLOY.md` rewritten for the hosted shape; hosted boot in CI |
+
+What is still blocked on the maintainer, as measured on 2026-12-16: SSH access
+to the server (every key on the build machine is refused), the GitHub OAuth App
+(callback `https://aerion.hugoxk.online/api/auth/github/callback`), and the
+origin gateway, which redirects every path but `/healthz`, `/readyz` and
+`/api/session` to the portal.
+
 ## Gates for every PR
 
 `npm test`, `npm run build`, `tokens:check`, `taxonomy:check`, `search:check`,
 `registry:check`, `freshness:check`, `brand:check`, `schema:check`, `data:check`, `test:service`,
-`test:browser`, `test:workspace`, `test:tenancy`, `test:sync`, `test:circle`,
+`test:browser`, `test:workspace`, `test:tenancy`, `test:admin`, `test:sync`, `test:circle`,
 `test:billing`, `test:pwa`, `test:a11y`, `test:visual`, `test:perf`,
 `secrets:check`.
 

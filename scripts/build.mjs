@@ -56,14 +56,15 @@ for (const file of stripped.filter(name => name.endsWith('.mjs'))) {
 // entry that 404s leaves the offline page without that file, and nothing else
 // would notice. The list is read from sw.js itself, so a new shell file cannot
 // be added without this check. The second list is what ships but is never
-// precached: the gallery, the widget, the design contract and the asset index.
+// precached: the gallery, the operator console, the widget, the design
+// contract and the asset index.
 const worker = await readFile('src/sw.js', 'utf8');
 const shellList = worker.match(/const SHELL = \[([\s\S]*?)\];/);
 if (!shellList) throw new Error('src/sw.js must declare SHELL');
 const shell = [...shellList[1].matchAll(/'([^']+)'/g)]
   .map(entry => entry[1].replace(/^\.\//, ''))
   .filter(file => file !== '');
-const notPrecached = ['noscript.css', 'gallery.html', 'gallery.mjs', 'gallery.css', 'widget.html', 'widget.mjs', 'assets/manifest.json', 'assets/manifest.sha256.json', 'design/tokens.json', 'design/components.json', 'design/surfaces.json', 'design/motion.json', 'data/search-index.json', 'data/registry/aircraft.json', 'data/registry/airlines.json', 'data/registry/index.json', 'data/library/passenger-library.json', 'ATTRIBUTION.md'];
+const notPrecached = ['noscript.css', 'gallery.html', 'gallery.mjs', 'gallery.css', 'admin.html', 'admin.mjs', 'admin.css', 'widget.html', 'widget.mjs', 'assets/manifest.json', 'assets/manifest.sha256.json', 'design/tokens.json', 'design/components.json', 'design/surfaces.json', 'design/motion.json', 'data/search-index.json', 'data/registry/aircraft.json', 'data/registry/airlines.json', 'data/registry/index.json', 'data/library/passenger-library.json', 'ATTRIBUTION.md'];
 for (const file of new Set([...shell, ...notPrecached])) await readFile(`dist/${file}`);
 const shipped = await listFiles('dist/data');
 const unexpected = shipped.filter(name => !runtimeData.includes(name));

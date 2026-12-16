@@ -135,9 +135,25 @@ try {
   });
   assert.equal(profileState.ok, true, 'the node serves the published profile');
   assert.equal(profileState.cached, false, 'a published profile must never be cached by the shell worker');
+  // The passport is the same kind of revocable document; this node has none
+  // to fetch, so the rule itself is what is checked.
+  assert.match(worker, /pathname === '\/passport\.json'/, 'a published passport must be network-only');
+
+  // 7. The operator console is not part of the shell and is never stored: a
+  // copy in a browser cache would outlive the operator's session.
+  await page.goto(base + '/admin.html', {waitUntil: 'load'});
+  await page.locator('#admin-connect-panel').waitFor();
+  const adminCache = await page.evaluate(async () => ({
+    html: Boolean(await caches.match('/admin.html')),
+    script: Boolean(await caches.match('/admin.mjs')),
+    style: Boolean(await caches.match('/admin.css')),
+    api: Boolean(await caches.match('/api/admin/overview')),
+  }));
+  assert.deepEqual(adminCache, {html: false, script: false, style: false, api: false},
+    'the operator console must never reach a browser cache');
   assert.deepEqual(errors, []);
 
-  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API and published profile not cached, reconnect.');
+  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API and published documents not cached, operator console not cached, reconnect.');
 } finally {
   await browser?.close();
   server.kill('SIGTERM');

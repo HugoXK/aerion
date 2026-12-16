@@ -8,9 +8,9 @@
 - 可选启用**本机身份层**（`--tenancy` 或 `AERION_TENANCY=1`）。此时控制库保存工作区、成员、会话、邀请与审计；每个工作区是独立 SQLite 文件。浏览器用 HttpOnly `SameSite=Strict` cookie，CLI/脚本可用 Bearer token。
 - 本机身份层是**共享同一操作系统账号时的协作/工作流边界**，不是对抗操作系统用户的沙箱。能读取仓库目录的人可以直接打开 SQLite 文件；这不是本层试图防御的威胁。托管版 OIDC、passkey、Postgres + RLS 仍未实现。
 - 可选配置**公网来源**（`AERION_PUBLIC_ORIGIN`，必须是 `https://` 源，不含路径、查询或凭据）。此时节点按**托管节点**运行：必须同时启用身份层，否则拒绝启动；会话 cookie 带 `Secure`，响应带 HSTS；`reenter` 一律拒绝，`claim` 只有在节点还没有 owner 且请求带对运维方的引导令牌（`AERION_BOOTSTRAP_TOKEN`，至少 32 字符，只存在于进程环境变量）时才放行，认领完成后即可撤掉；本地会话不能跨工作区切换、不能删除别的 workspace，只有 GitHub 身份可以。服务本身仍只监听回环地址，TLS 由前置反向代理终止；代理必须保留原始 `Host`、覆盖 `X-Forwarded-For`，并且只经过一跳可信代理。
-- 托管节点可**自助注册**（`AERION_SIGNUP=open`，默认 `invite`）：未绑定的 GitHub 账号会得到一个自己的个人工作区并直接登录。节点没有 owner 时一律拒绝（`node_unclaimed`）；`AERION_MAX_WORKSPACES`（默认 5，按账号）与 `AERION_MAX_TENANTS`（默认 0 即不限，按节点）在 `POST /api/workspaces` 与注册两条路径上都强制；成员地址是账号自己的 noreply 地址（`<id>+<login>@users.noreply.github.com`），不读取 profile 里的邮箱。运营方目前不能暂停或删除租户。
-- 外部输入包括：飞行档案 JSON、CSV 导入、**同步包 JSON**、**圈子护照/关注/共享包 JSON**、研究简报、证据 URL/摘要、公开主页快照、观测查询参数、可选的本地模型端点配置/访问 key 与其返回的 JSON，以及身份层的姓名/邮箱/工作区名/邀请令牌、**认领表单提交的引导令牌**、**GitHub OAuth 回调参数（`code`、`state`、`error`）与 GitHub 令牌端点/用户端点返回的 JSON（含账号数字 id 与登录名）**。
-- 不在范围内：浏览器扩展、第三方嵌入、对恶意本机管理员或运营方的数据保密（能读取数据目录的人可以直接打开 SQLite 文件）。
+- 托管节点可**自助注册**（`AERION_SIGNUP=open`，默认 `invite`）：未绑定的 GitHub 账号会得到一个自己的个人工作区并直接登录。节点没有 owner 时一律拒绝（`node_unclaimed`）；`AERION_MAX_WORKSPACES`（默认 5，按账号）与 `AERION_MAX_TENANTS`（默认 0 即不限，按节点）在 `POST /api/workspaces` 与注册两条路径上都强制；成员地址是账号自己的 noreply 地址（`<id>+<login>@users.noreply.github.com`），不读取 profile 里的邮箱。运营方用 `AERION_ADMIN_TOKEN`（至少 32 字符，只存在于进程环境变量）经 `/api/admin/*` 管理租户：查看元数据、暂停、恢复、导出后删除；未配置该变量时这些路由不存在（404）。
+- 外部输入包括：飞行档案 JSON、CSV 导入、**同步包 JSON**、**圈子护照/关注/共享包 JSON**、研究简报、证据 URL/摘要、公开主页快照、观测查询参数、可选的本地模型端点配置/访问 key 与其返回的 JSON，以及身份层的姓名/邮箱/工作区名/邀请令牌、**认领表单提交的引导令牌**、**运营控制台提交的运营令牌（`Authorization: Bearer`）**、**GitHub OAuth 回调参数（`code`、`state`、`error`）与 GitHub 令牌端点/用户端点返回的 JSON（含账号数字 id 与登录名）**。
+- 不在范围内：浏览器扩展、第三方嵌入、对恶意本机管理员或运营方的数据保密（能读取数据目录的人可以直接打开 SQLite 文件）。运营控制台只返回元数据（名称、数量、体积、时间），不返回航段、备注、座位、注册号或成员邮箱。
 
 ## 资产
 
@@ -31,6 +31,7 @@
 | 身份控制库 | `<db>.control.db` | 成员邮箱、角色、会话与审计元数据泄露 |
 | 身份绑定 | 控制库 `identities`（provider、GitHub 数字 id、成员 id、登录名）与 `sessions.auth_subject`（该会话证明过的 provider + 数字 id） | 可代表该成员进入其工作区 |
 | 托管引导令牌 | 进程环境变量 `AERION_BOOTSTRAP_TOKEN`；认领时由浏览器在请求体里提交一次（密码输入框，不写入 storage，失败即清空）；不写入 SQLite、日志、审计或响应 | 节点尚无 owner 时可抢先认领第一个 owner |
+| 运营令牌 | 进程环境变量 `AERION_ADMIN_TOKEN`；控制台只在页面内存里保存，不写入 storage、cookie、地址栏、SQLite、日志、审计或响应 | 可查看本节点租户元数据，并暂停、恢复、导出后删除任何租户 |
 | GitHub OAuth 客户端密钥 | 进程环境变量 `AERION_GITHUB_CLIENT_SECRET`；不写入 SQLite、日志、审计或响应 | 可冒充本节点用授权码换取 GitHub 令牌 |
 | GitHub 访问令牌 | 只在一次回调的内存中存在；不落盘、不入日志、不进审计、不返回浏览器 | 可代表该 GitHub 账号读取其授权范围（`read:user`）内的资料 |
 | 工作区导出 | `<db-parent>/exports/*.private.json`（`0600`） | 与完整备份同级的私密数据 |
@@ -51,6 +52,7 @@
 11. **服务 → GitHub**：只有两处出站请求——`POST https://github.com/login/oauth/access_token`（用授权码换取访问令牌）与 `GET https://api.github.com/user`（读取账号数字 id 与登录名）。每次请求前用 `net_guard.validate_allowed_url` 校验：HTTPS、默认端口、无凭据、主机在两主机白名单内（先比白名单再解析，白名单外不发起 DNS）、所有解析地址为公网；禁用代理与重定向；5 秒超时，响应上限 64 KB。访问令牌只在这一次回调里存在，用完即弃。
 12. **GitHub → 回调端点**：`GET /api/auth/github/callback` 是跨站顶层导航，`SameSite=Strict` 的会话 cookie 不会被发送，所以回调不依赖会话。它依赖一次性 `state` 与 HttpOnly `SameSite=Lax` 的 `aerion_oauth` cookie（`state.nonce`）：两者必须同时匹配，取出即销毁。
 13. **浏览器 → 身份绑定端点**：`GET /api/session/identity` 只读本人绑定（provider、GitHub 数字 id、登录名、绑定与最近使用时间）与当前会话的认证方式；`POST /api/session/identity/github/unlink` 只解绑本人。两者都要求有效会话、校验 Origin，不接受任何回调参数；托管节点上最后一个 owner 解绑返回 409。
+14. **运营控制台 → `/api/admin/*`**：只接受 `Authorization: Bearer <运营令牌>`，常量时间比较，不接受会话或 cookie；跨站请求 403；每个客户端 IP 每分钟 60 次；响应只含元数据，不含航段、备注、座位、注册号、成员邮箱或令牌。
 
 ## 威胁与缓解
 
@@ -125,6 +127,11 @@
 | 托管节点最后一个 owner 解绑后无人可进 | 托管节点上最后一个 owner 不能解绑（409 `last_owner_identity`） | `server/test_tenancy.py` |
 | 解绑后旧的 GitHub 会话继续有效 | 解绑时撤销该成员由该绑定签发的其他会话，当前会话降级为本地会话；切换后的会话指向所在 workspace 的绑定，所以在一个 workspace 解绑不会撤销另一个 workspace 的会话 | `server/test_tenancy.py` |
 | 托管节点以明文 HTTP 暴露单用户 Bearer 令牌 | 配置公网来源时必须启用身份层，否则拒绝启动；cookie 带 `Secure`，响应带 HSTS；部署文档要求前置 TLS 代理 | `server/test_github_routes.py`、`docs/DEPLOY.md` |
+| 运营令牌被猜中、暴力尝试，或被成员会话冒充 | 未配置令牌时路由不存在（404）；令牌至少 32 字符并常量时间比较；成员会话与 cookie 一律 401 `admin_unauthorized`；跨站请求 403；每个客户端 IP 每分钟 60 次，超限 429 | `server/test_admin_routes.py`、`scripts/admin-smoke.mjs` |
+| 运营令牌在浏览器、日志或缓存里留下痕迹 | 控制台只在模块内存里保存令牌，每次提交都清空输入框，不写入 storage、cookie、地址栏或 DOM；`oplog` 只写固定路由标签与状态；`admin.html`/`admin.mjs`/`admin.css` 与 `/api/admin/*` 永不进入 service worker 缓存 | `scripts/admin-smoke.mjs`、`scripts/pwa-smoke.mjs`、容器日志扫描 |
+| 被暂停的租户继续读写、登录、被切换进入或继续对外发布 | 暂停在一个事务里撤销该工作区全部会话；`authenticate`、`switch`、`sign_in`/`sign_up`、邀请、接受、重新进入、配对令牌与已发布的 `/profile.json`、`/passport.json` 全部拒绝（403 `workspace_suspended`）；暂停的工作区仍计入账号与节点配额 | `server/test_tenancy.py` 的 `SuspensionTests`、`server/test_admin_routes.py`、`scripts/admin-smoke.mjs` |
+| 运营方删除导致数据丢失 | 删除必须输入工作区全名；先写完整导出到 `exports/`（`0600`），成功后才撤销会话并删除文件；最后一个工作区拒绝（409），且拒绝时不写导出 | `server/test_admin_routes.py`、`server/test_tenancy.py` 的 `OperatorTests` |
+| 运营视图泄露租户私密数据 | 运营接口只返回名称、数量、体积、时间与审计动作；不返回航段、备注、座位、注册号、成员邮箱或任何令牌 | `scripts/admin-smoke.mjs` 的"页面不含私密标记"断言、`server/test_admin_routes.py` |
 
 ## 已知限制（本机身份层）
 
@@ -143,7 +150,10 @@
 - GitHub 账号本身的安全性由 GitHub 负责，本层不提供二次验证。
 - 邮箱仍然不是身份：邀请仍以一次性令牌为凭据，托管节点上的本地会话不能切换工作区。
 - 自助注册的速率边界只有授权端点的每 IP 每分钟 20 次；节点能积累多少租户只由 `AERION_MAX_TENANTS` 决定，默认不限。
-- 自助注册产生的工作区，运营方目前无法暂停、导出或删除（issue #88）。
+- 运营令牌是单一静态凭据：没有轮换、过期、作用域或多运营者。泄露后必须换掉环境变量并重启；控制台本身没有二次验证，建议只在运营方自己的网络边界内暴露 `/admin.html`。
+- 运营方看得到租户的元数据（工作区与成员姓名、登录名、数量、体积、时间、审计动作），看不到档案内容。这不是对运营方的保密承诺：能读取数据目录的人可以直接打开 SQLite 文件。
+- 被暂停的工作区仍计入账号与节点配额；暂停不是删除，也不释放名额。
+- 运营控制台是独立页面，与应用共用同一个来源；它不依赖会话，但也没有独立的来源隔离。
 - 注册时写入的 noreply 地址没有验证，也不可投递；本产品不发邮件。
 - 服务本身不终止 TLS。反向代理必须保留原始 `Host`、覆盖 `X-Forwarded-For`，并且只经过一跳可信代理；否则 Host 校验与限流会失效。
 

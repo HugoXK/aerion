@@ -189,9 +189,17 @@ try{
  for(const [i,date] of ['2025-07-02','2025-06-01'].entries()){
   for(const [name,value] of Object.entries({date,from:'DUB',to:'STN',airline:'BA',operatingCarrier:'Ryanair'})){
    const field=flightForm.locator('[name='+name+']');
-   await field.focus();
-   if(name==='operatingCarrier')await journal.locator('#airline-list option[value=FR]').waitFor({state:'attached'});
    await field.fill(value);
+   if(name==='from'){
+    await journal.locator('#flight-form .entity-suggestions:not([hidden]) .entity-option[data-code=DUB]').waitFor();
+    const shown=await journal.locator('#flight-form .entity-suggestions:not([hidden]) .entity-option').count();
+    assert.ok(shown>0&&shown<=20,'airport suggestions stay bounded');
+   }
+   if(name==='operatingCarrier'){
+    await journal.locator('#flight-form .entity-suggestions:not([hidden]) .entity-option[data-code=FR]').waitFor();
+    const shown=await journal.locator('#flight-form .entity-suggestions:not([hidden]) .entity-option').count();
+    assert.ok(shown>0&&shown<=20,'airline suggestions stay bounded');
+   }
   }
   await flightForm.getByRole('button',{name:'保存飞行'}).click();
   await journal.waitForFunction(n=>document.querySelectorAll('.journey-record').length===n,i+1);

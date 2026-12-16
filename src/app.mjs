@@ -20,6 +20,8 @@ import {StateStore} from './storage.mjs';
 import {gaps,passport,rarity,TAXONOMY_VERSION} from './discovery.mjs';
 import {versionLabel} from './domain/freshness.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry} from './domain/registry.mjs';
+import {airportAliases,airportSuggestionRows,airlineSuggestionRows,aircraftSuggestionRows,ensureAirportAliases} from './domain/suggestions.mjs';
+import {attachEntityCombobox,createSuggestionIndex} from './shell/entity-combobox.mjs';
 import {annualReview,years as annualYears} from './annual.mjs';
 import {annualCard,flightCard} from './share-card.mjs';
 import {readServerFlag,writeServerFlag,readMirror,writeMirror,registerServiceWorker} from './offline.mjs';
@@ -777,7 +779,7 @@ function carrierNames(){
  const rows=catalogueAirlines();
  return new Map((rows.length?rows:activeAirlineRegistry().entities).map(row=>[row.code,row.name]));
 }
-let slotsVersion='',filledVersion='';
+let slotsVersion='',airportSuggestionVersion=-1,airlineSuggestionVersion='',aircraftSuggestionVersion='',airportSuggestionIndex=null,airlineSuggestionIndex=null,aircraftSuggestionIndex=null;
 function entitySlots(){
  if(!airports)return null;
  // The lists follow the active registry: switching the denominator must not leave a stale catalogue in a form.
@@ -788,13 +790,43 @@ function entitySlots(){
  if(!aircraftIndex){const map=new Map(activeAircraftRegistry().entities.map(t=>[t.code,t.name+' · '+t.manufacturer+' '+t.family]));aircraftIndex={map,index:buildLabelIndex(map),label:'机型'}}
  return {airport:airportIndex,airline:airlineIndex,aircraft:aircraftIndex};
 }
-function fillEntities(){
- const fill=(list,map)=>{if(list.childElementCount)return;for(const [code,text] of map){const option=el('option');option.value=code;option.label=text;list.append(option)}};
+function airportSuggestionIndexNow(){
+ const aliasSize=airportAliases().size;
+ if(!airportSuggestionIndex||airportSuggestionVersion!==aliasSize){
+  airportSuggestionVersion=aliasSize;
+  airportSuggestionIndex=createSuggestionIndex(airportSuggestionRows(airports||new Map(),airportAliases()));
+ }
+ return airportSuggestionIndex;
+}
+function airlineSuggestionIndexNow(){
+ const rows=catalogueAirlines(),version=registryVersion();
+ if(!airlineSuggestionIndex||airlineSuggestionVersion!==version){
+  airlineSuggestionVersion=version;
+  airlineSuggestionIndex=createSuggestionIndex(airlineSuggestionRows(rows.length?rows:activeAirlineRegistry().entities));
+ }
+ return airlineSuggestionIndex;
+}
+function aircraftSuggestionIndexNow(){
  const version=registryVersion();
- if(filledVersion!==version){$('airline-list').replaceChildren();$('aircraft-type-list').replaceChildren();filledVersion=version}
- fill($('airport-list'),new Map([...airports].map(([code,row])=>[code,row[1]])));
- fill($('airline-list'),carrierNames());
- fill($('aircraft-type-list'),new Map(activeAircraftRegistry().entities.map(t=>[t.code,t.name+' · '+t.manufacturer+' '+t.family])));
+ if(!aircraftSuggestionIndex||aircraftSuggestionVersion!==version){
+  aircraftSuggestionVersion=version;
+  aircraftSuggestionIndex=createSuggestionIndex(aircraftSuggestionRows(activeAircraftRegistry().entities));
+ }
+ return aircraftSuggestionIndex;
+}
+async function prepareAirportSuggestions(){
+ const before=airportAliases().size,result=await ensureAirportAliases();
+ return result.state==='ready'&&airportAliases().size!==before;
+}
+async function prepareAirlineSuggestions(){
+ const before=registryVersion();
+ if(catalogueState().state!=='ready')await loadCatalogue();
+ return registryVersion()!==before;
+}
+function attachEntityInputs(){
+ for(const input of queryAll('[data-entity="airport"]'))attachEntityCombobox(input,{getIndex:airportSuggestionIndexNow,prepare:prepareAirportSuggestions});
+ for(const input of queryAll('[data-entity="airline"]'))attachEntityCombobox(input,{getIndex:airlineSuggestionIndexNow,prepare:prepareAirlineSuggestions});
+ for(const input of queryAll('[data-entity="aircraft"]'))attachEntityCombobox(input,{getIndex:aircraftSuggestionIndexNow});
 }
 function syncStatusFromDate(){
  if(statusManual)return;
@@ -902,10 +934,7 @@ if(server){
  }
 }
 window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=render;if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
-for(const input of queryAll('input[list="airline-list"]')) input.addEventListener('focus',()=>{
- if(catalogueState().state!=='ready')loadCatalogue().then(fillEntities,()=>{});
-});
-const fillLists=()=>{try{fillEntities()}catch{}};for(const input of queryAll('input[list]')){input.addEventListener('focus',fillLists);input.addEventListener('input',fillLists)}wire();wireConnectivity();render();window.aerionBooted=true;window.dispatchEvent(new Event('aerion-ready'))
+attachEntityInputs();wire();wireConnectivity();render();window.aerionBooted=true;window.dispatchEvent(new Event('aerion-ready'))
 }catch(e){if(offlineMode==='static'){$('recovery').hidden=false;
 $('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');
 $('restore-previous').onclick=async()=>{try{await repository.recoverLocked();location.reload()}catch(err){status(err.message)}};}

@@ -51,6 +51,14 @@ not a promise of hosted availability.
 
 ### Interface
 
+- **Bounded entity suggestions (#94).** Airport, airline, aircraft and
+  wishlist code fields now use a shared ARIA combobox backed by ranked,
+  normalised in-memory indexes and render at most 20 rows. The four native
+  `<datalist>` elements — including the 9,054-option airport list that froze
+  the renderer on focus — are gone. Chinese names, ICAO codes, airline
+  reporting codes and aircraft IATA aliases are searched from the existing
+  datasets, loaded lazily with a bundled fallback; the airport wishlist now
+  offers suggestions while still validating codes on submit.
 - **Horizon v2 (PR-41).** The whole interface is replaced by a printed-atlas
   language: warm paper, a permanent ink rail, one vermilion signal, editorial
   serif headings, mono facts and hairline structure. Radii are 2–12 px; the

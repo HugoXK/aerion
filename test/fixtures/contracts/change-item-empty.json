@@ -1,0 +1,39 @@
+{
+  "name": "change-item-empty",
+  "expect": "reject",
+  "code": "change_item_empty",
+  "archive": {
+    "version": 5,
+    "flights": [
+      {
+        "id": "f1",
+        "date": "2025-01-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "SFO",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU1",
+        "revision": 1
+      }
+    ],
+    "missions": [],
+    "wishes": [],
+    "changeSets": [
+      {
+        "id": "cs1",
+        "author": "import",
+        "status": "proposed",
+        "idempotencyKey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "items": [
+          {
+            "legId": "f1",
+            "base": 1,
+            "changes": []
+          }
+        ]
+      }
+    ]
+  }
+}

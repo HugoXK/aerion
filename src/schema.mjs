@@ -17,7 +17,7 @@ export class SchemaError extends Error {
 }
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const present = value => value !== undefined && value !== null && value !== '';
+export const present = value => value !== undefined && value !== null && value !== '';
 const clone = value => JSON.parse(JSON.stringify(value));
 const utcToday = now => (now || new Date()).toISOString().slice(0, 10);
 const newId = () =>
@@ -148,6 +148,14 @@ function normalizeValue(name, path, rule, raw, options) {
       }
       return value;
     }
+    case 'boolean': {
+      if (raw === undefined || raw === null) {
+        if (required) throw fieldError(path, 'required', `${path} is required`);
+        return undefined;
+      }
+      if (typeof raw !== 'boolean') throw fieldError(path, 'boolean', `${path} must be true or false`);
+      return raw;
+    }
     case 'array': {
       if (!Array.isArray(raw)) {
         if (required) throw fieldError(path, 'array', `${path} must be an array`);
@@ -275,6 +283,62 @@ export function normalizeDraft(input, options = {}) {
 
 export function normalizeEvidence(input, options = {}) {
   return normalizeRecord('evidence', input, options);
+}
+
+// A change set is a proposal, never a fact: it says what a leg could become and
+// names the revision the proposal was computed against. Normalising it never
+// moves a timestamp and never touches the ledger.
+const CHANGE_META = new Set(['revision', 'updatedAt', 'mergeLog', 'source', 'createdAt']);
+export function normalizeChangeSet(input, options = {}) {
+  const set = normalizeRecord('changeSet', input, { ...options, generateId: true });
+  const at = options.now || new Date().toISOString();
+  if (!set.createdAt) set.createdAt = at;
+  if (!set.updatedAt) set.updatedAt = at;
+  if (!Array.isArray(input.items) || !input.items.length) {
+    throw new SchemaError('change_without_items', 'A change set needs at least one item');
+  }
+  if (input.items.length > spec.changeSet.fields.items.max) {
+    throw new SchemaError('archive_limit', 'Too many items in a change set');
+  }
+  const flightFields = spec.flight.fields;
+  const maxChanges = spec.changeItem.fields.changes.max;
+  set.items = input.items.map((item, index) => {
+    const normalized = normalizeRecord('changeItem', item, {});
+    if (!Array.isArray(item.changes) || !item.changes.length) {
+      throw new SchemaError('change_item_empty', `Change item ${index} states no field change`, { item: index });
+    }
+    if (item.changes.length > maxChanges) {
+      throw new SchemaError('archive_limit', 'Too many field changes in an item');
+    }
+    normalized.changes = item.changes.map(change => {
+      const value = normalizeRecord('fieldChange', change, {});
+      const path = `items.${index}.${value.field}`;
+      if (!Object.prototype.hasOwnProperty.call(flightFields, value.field)) {
+        throw fieldError(path, 'field', `Unknown flight field ${value.field}`);
+      }
+      if (CHANGE_META.has(value.field) || (value.field === 'id' && normalized.legId)) {
+        throw fieldError(path, 'meta', `${value.field} is not a field a change set may propose`);
+      }
+      return value;
+    });
+    // A leg is named together with the revision the diff was computed against:
+    // without it the compare-and-swap at commit time has nothing to compare to.
+    if (normalized.legId && !normalized.base) {
+      throw new SchemaError('change_base_required', `Change item ${index} names a leg without its revision`, { item: index });
+    }
+    if (!normalized.legId) delete normalized.base;
+    return normalized;
+  });
+  if (Array.isArray(input.conflicts)) {
+    const conflicts = input.conflicts
+      .slice(0, spec.changeSet.fields.conflicts.max)
+      .map(entry => normalizeRecord('changeConflict', entry, {}));
+    if (conflicts.length) set.conflicts = conflicts;
+    else delete set.conflicts;
+  } else {
+    delete set.conflicts;
+  }
+  return set;
 }
 
 export function normalizeMission(input, airports, options = {}) {
@@ -573,7 +637,34 @@ export function normalizeArchive(input, airports, options = {}) {
     }
     assertions.push(assertion);
   }
-  return { version: SCHEMA_VERSION, flights, missions, wishes, audit, drafts, assertions, artifacts };
+
+  // A change set is a proposal, not a record: it stays in the archive until the
+  // traveller approves, rejects or clears it, and it is read by nothing that
+  // counts. Its evidence must resolve in the same archive, exactly like an
+  // assertion's, and its idempotency key is unique so a replay files nothing.
+  const changeSets = [];
+  const changeSetIds = new Set();
+  const changeKeys = new Set();
+  for (const row of collection('changeSets', LIMITS.changeSets)) {
+    const set = normalizeChangeSet(row, { now: options.now });
+    if (changeSetIds.has(set.id)) {
+      throw new SchemaError('duplicate_change_set_id', `Duplicate change set id ${set.id}`, { id: set.id });
+    }
+    if (changeKeys.has(set.idempotencyKey)) {
+      throw new SchemaError('duplicate_change_key', `Duplicate change set key ${set.idempotencyKey}`, { key: set.idempotencyKey });
+    }
+    changeSetIds.add(set.id);
+    changeKeys.add(set.idempotencyKey);
+    for (const item of set.items) {
+      for (const id of item.evidenceIds || []) {
+        if (!artifactIds.has(id)) {
+          throw new SchemaError('change_evidence_unknown', `Change set ${set.id} cites unknown evidence record ${id}`, { id, changeSet: set.id });
+        }
+      }
+    }
+    changeSets.push(set);
+  }
+  return { version: SCHEMA_VERSION, flights, missions, wishes, audit, drafts, assertions, artifacts, changeSets };
 }
 
 const META_FIELDS = new Set(['revision', 'updatedAt', 'mergeLog', 'source']);

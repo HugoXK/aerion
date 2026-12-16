@@ -1463,6 +1463,26 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 .draft-actions { display: flex; gap: 8px; flex: none; }
 #draft-form { margin-top: 12px; }
 #draft-form[hidden], .drafts[hidden] { display: none; }
+.changes { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--color-line); }
+.changes h3 { margin: 2px 0 6px; font: 400 18px/1.2 var(--font-serif); }
+.changes > p { max-width: 60ch; }
+.changes[hidden] { display: none; }
+.change-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 10px; }
+.change-set { padding: 10px 12px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); }
+.change-set[data-change-status=conflicted] { border-style: dashed; }
+.change-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between; }
+.change-head strong { overflow-wrap: anywhere; }
+.change-state { font: 400 var(--text-2xs-size)/1 var(--font-mono); color: var(--color-muted); }
+.change-items { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.change-item { padding: 8px 10px; border: 1px dashed var(--color-line); border-radius: var(--radius-sm); }
+.change-item[data-excluded=true] { opacity: .6; }
+.change-target { margin: 0 0 6px; font-weight: 600; overflow-wrap: anywhere; }
+.change-fields { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.change-field label { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.change-field input { flex: 1 1 160px; min-width: 0; min-height: 32px; }
+.change-field p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.change-conflicts { margin: 8px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
+.change-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
 .journey { display: block; }
 .journey-year { margin: 0; }
@@ -3531,7 +3551,7 @@ html[data-offline=readonly] .save { opacity: .55; }
   .subtabs a[aria-current=page],
   .tabbar a[aria-current=page] { border-bottom-color: CanvasText; border-top-color: CanvasText; }
   .account-panel nav a[aria-current=page] { box-shadow: none; outline: 2px solid CanvasText; outline-offset: -2px; }
-  .status,.badge,.semantics-observed,.semantics-scheduled,.semantics-announced,.semantics-inferred,.semantics-unknown,.experience-mark,.draft-row{border:1px solid CanvasText;
+  .status,.badge,.semantics-observed,.semantics-scheduled,.semantics-announced,.semantics-inferred,.semantics-unknown,.experience-mark,.draft-row,.change-set,.change-item{border:1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
   }

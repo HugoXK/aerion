@@ -76,7 +76,7 @@ def _load_airports():
 
 AIRPORTS = _load_airports()
 EMPTY = {"version": SCHEMA_VERSION, "flights": [], "missions": [], "wishes": [],
-         "drafts": [], "assertions": [], "artifacts": []}
+         "drafts": [], "assertions": [], "artifacts": [], "changeSets": []}
 
 def build_coverage(directory=None, generated_at=None):
     """Region x capability matrix derived only from source manifests."""

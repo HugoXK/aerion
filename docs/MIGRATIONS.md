@@ -26,6 +26,7 @@ newer build is rejected before it can be modified.
 | 2 | Explicit `marketingCarrier`, `operatingCarrier`, `aircraftActual`, `flightNumber`, `status`, `revision`, `cabin`, `seat`, `mergeLog`, archive `audit` |
 | 3 | The `wishes` collection — a goal, never a collection ([ADR-0010](adr/0010-wishlist-goals.md)) |
 | 4 | Two facts on every leg — `occurrence` (what happened to the flight) and `experience` (whether the traveller was on it) — plus the `drafts`, `assertions` and `artifacts` collections ([ADR-0013](adr/0013-schema-v4-flight-facts.md)) |
+| 5 | The `changeSets` collection — a proposal with the leg revisions it was computed against — plus the `boolean` field type and the `change.*` audit kinds ([ADR-0017](adr/0017-ledger-change-sets.md)) |
 
 A v2 archive migrates to v3 by adding an empty wishlist; no ledger row changes.
 An archive without `wishes` normalises to an empty list, so a v3 build reads a
@@ -44,6 +45,18 @@ The `down` path drops the two fields and the three collections; that is what the
 "JSON 备份（v3 兼容）" export writes, after telling the traveller how many
 records the file will not carry. A fact that evidence set and the status does
 not imply has no place in a v3 file, so it does not survive the round trip.
+
+A v4 archive migrates to v5 by adding one empty collection, `changeSets`. No
+leg, fact or collection state changes, and a v5 build reads a v4 file unchanged
+before the migration runs. A change set is a proposal — an author
+(`traveller | import | agent`), an idempotency key, items that name the leg and
+the revision they were computed against, per-field `from`/`to` values and an
+`edited` flag for a value the traveller typed in the queue — and it never
+writes a leg by itself: the commit is a compare-and-swap on every named leg's
+revision, so a set that has gone stale cannot overwrite a newer manual edit.
+
+The `down` path drops `changeSets`, so a v4 file exported from a v5 archive
+carries no queue at all.
 
 ## Boot, lock and readiness
 

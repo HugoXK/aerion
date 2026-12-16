@@ -281,8 +281,15 @@
 <div id="import-summary"></div>
 <div id="import-invalid" class="muted"></div>
 <ul id="import-warnings" class="muted"></ul>
-<div class="tools" id="import-actions" hidden><button type="button" id="import-report">下载导入报告</button><button type="button" id="rollback-import" class="secondary">回滚本次导入</button></div>
+<div class="tools" id="import-actions" hidden><button type="button" id="import-report">下载导入报告</button><button type="button" id="rollback-import" class="secondary">撤销上一次保存</button></div>
 </div>
+<section id="changes" class="changes" aria-labelledby="changes-title">
+<p class="kicker">Proposals</p>
+<h3 id="changes-title">待批准的变更</h3>
+<p class="muted">导入、Agent 与你提出的变更先停在这里。批准之前不会写入任何航段，也不会改变任何收藏、统计、护照或分享卡。</p>
+<ul id="change-list" class="change-list"></ul>
+<button type="button" id="change-clear" class="secondary" hidden>清除已决定的提案</button>
+</section>
 <p class="muted">完整备份包含私人备注，请勿直接发布。导入先预览，确认后才写入档案。</p>
 </section>
 <aside class="strip" id="add">

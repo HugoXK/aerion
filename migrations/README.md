@@ -89,3 +89,29 @@ field through an assertion that cites an artefact
 - The `down` path drops `occurrence` and `experience` and the three collections.
   It is lossless for every v3 field; a fact that evidence set and the status
   does not imply is lost, which is why the export asks first.
+
+## v4 → v5
+
+v5 adds the approval queue: a proposal is not a leg
+([ADR-0017](../docs/adr/0017-ledger-change-sets.md)).
+
+- `changeSets` is added with `archiveDefault: {"changeSets": []}`, so a v4
+  archive loads unchanged and normalises to an empty queue. The archive holds
+  at most 2000 sets, a set at most 50000 items — the leg limit, so a whole
+  import is one transaction — an item at most 30 changes and 20 evidence ids,
+  and a set at most 2000 conflicts (the first ones are kept).
+- A set needs `id`, `author` (`traveller | import | agent`), `status`,
+  `idempotencyKey` (16–128 chars), `createdAt` and at least one item. An item
+  needs at least one change; an item that names a `legId` also needs the `base`
+  revision it was computed against; every `evidenceIds` entry must resolve to
+  an `artifacts[].id` in the same archive. Ids and keys must be unique.
+- A change may name a flight field only: `revision`, `updatedAt`, `mergeLog`,
+  `source` and `createdAt` are the engine's bookkeeping and are refused with
+  `invalid_field`. `edited` is the new `boolean` field type.
+- New audit kinds `change.propose`, `change.approve`, `change.reject`,
+  `change.conflict`, `change.rebase`, `change.clear`, `change.exclude`,
+  `change.include` and `change.edit` record the decision, never the content of
+  a note.
+- The `down` path drops `changeSets`. It is lossless for every v4 field, and a
+  v4 build can therefore never write a proposal it cannot read.
+

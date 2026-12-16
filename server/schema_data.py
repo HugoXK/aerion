@@ -2,14 +2,15 @@
 import json
 
 SCHEMA = json.loads(r'''{
-  "version": 4,
+  "version": 5,
   "limits": {
     "flights": 50000,
     "missions": 2000,
     "wishes": 500,
     "drafts": 5000,
     "assertions": 20000,
-    "artifacts": 2000
+    "artifacts": 2000,
+    "changeSets": 2000
   },
   "csv": [
     "date",
@@ -203,7 +204,8 @@ SCHEMA = json.loads(r'''{
         "values": [
           "user",
           "import",
-          "evidence"
+          "evidence",
+          "agent"
         ]
       },
       "ref": {
@@ -228,7 +230,8 @@ SCHEMA = json.loads(r'''{
           "user",
           "import",
           "evidence",
-          "reconcile"
+          "reconcile",
+          "agent"
         ]
       },
       "changed": {
@@ -590,6 +593,170 @@ SCHEMA = json.loads(r'''{
       }
     }
   },
+  "changeSet": {
+    "required": [
+      "id",
+      "author",
+      "status",
+      "idempotencyKey",
+      "createdAt",
+      "items"
+    ],
+    "fields": {
+      "id": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "author": {
+        "type": "enum",
+        "values": [
+          "traveller",
+          "import",
+          "agent"
+        ]
+      },
+      "status": {
+        "type": "enum",
+        "values": [
+          "proposed",
+          "approved",
+          "rejected",
+          "applied",
+          "conflicted"
+        ],
+        "default": "proposed"
+      },
+      "idempotencyKey": {
+        "type": "text",
+        "min": 16,
+        "max": 128
+      },
+      "source": {
+        "type": "source"
+      },
+      "note": {
+        "type": "text",
+        "max": 500,
+        "private": true
+      },
+      "items": {
+        "type": "array",
+        "item": "changeItem",
+        "max": 50000
+      },
+      "conflicts": {
+        "type": "array",
+        "item": "changeConflict",
+        "max": 2000
+      },
+      "createdAt": {
+        "type": "datetime"
+      },
+      "updatedAt": {
+        "type": "datetime"
+      },
+      "resolvedAt": {
+        "type": "datetime"
+      }
+    }
+  },
+  "changeItem": {
+    "required": [
+      "changes"
+    ],
+    "fields": {
+      "legId": {
+        "type": "text",
+        "max": 100
+      },
+      "base": {
+        "type": "int",
+        "min": 1,
+        "max": 1000000
+      },
+      "status": {
+        "type": "enum",
+        "values": [
+          "proposed",
+          "rejected"
+        ],
+        "default": "proposed"
+      },
+      "changes": {
+        "type": "array",
+        "item": "fieldChange",
+        "max": 30
+      },
+      "evidenceIds": {
+        "type": "stringArray",
+        "max": 20
+      },
+      "row": {
+        "type": "int",
+        "min": 1,
+        "max": 1000000
+      }
+    }
+  },
+  "fieldChange": {
+    "required": [
+      "field"
+    ],
+    "fields": {
+      "field": {
+        "type": "text",
+        "min": 1,
+        "max": 50
+      },
+      "from": {
+        "type": "text",
+        "max": 500
+      },
+      "to": {
+        "type": "text",
+        "max": 500
+      },
+      "edited": {
+        "type": "boolean"
+      }
+    }
+  },
+  "changeConflict": {
+    "required": [
+      "item",
+      "reason"
+    ],
+    "fields": {
+      "item": {
+        "type": "int",
+        "min": 0,
+        "max": 49999
+      },
+      "reason": {
+        "type": "enum",
+        "values": [
+          "stale_revision",
+          "leg_missing",
+          "leg_exists",
+          "invalid"
+        ]
+      },
+      "legId": {
+        "type": "text",
+        "max": 100
+      },
+      "revision": {
+        "type": "int",
+        "min": 1,
+        "max": 1000000
+      },
+      "detail": {
+        "type": "text",
+        "max": 500
+      }
+    }
+  },
   "agentResult": {
     "required": [
       "version",
@@ -724,7 +891,16 @@ SCHEMA = json.loads(r'''{
           "wish.delete",
           "draft.add",
           "draft.update",
-          "draft.delete"
+          "draft.delete",
+          "change.propose",
+          "change.approve",
+          "change.reject",
+          "change.conflict",
+          "change.rebase",
+          "change.clear",
+          "change.exclude",
+          "change.include",
+          "change.edit"
         ]
       },
       "ref": {
@@ -774,6 +950,11 @@ SCHEMA = json.loads(r'''{
       "artifacts": {
         "type": "array",
         "item": "artifact",
+        "max": 2000
+      },
+      "changeSets": {
+        "type": "array",
+        "item": "changeSet",
         "max": 2000
       }
     }
@@ -895,6 +1076,24 @@ SCHEMA = json.loads(r'''{
             "drafts",
             "assertions",
             "artifacts"
+          ]
+        }
+      ]
+    },
+    "4": {
+      "up": [
+        {
+          "op": "archiveDefault",
+          "values": {
+            "changeSets": []
+          }
+        }
+      ],
+      "down": [
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "changeSets"
           ]
         }
       ]

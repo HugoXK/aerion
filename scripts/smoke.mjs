@@ -147,7 +147,7 @@ try{
  const carrier=journal.locator('#mark-wall [data-entity-key="airline:FR"][data-lit=true]');
  await carrier.waitFor();
  assert.match(await carrier.innerText(),/2 次 · 首次乘坐 2025-06-01/);
- assert.equal(await journal.locator('#wall-progress').innerText(),'已点亮 1 家航司');
+ assert.equal(await journal.locator('#wall-progress strong').innerText(),'已点亮 1 家航司');assert.equal(await journal.locator('#wall-progress span').innerText(),'按实际承运人统计');
  assert.equal(await journal.locator('.mark-tile').evaluateAll(rows=>new Set(rows.map(row=>row.offsetTop)).size),8);
  await journal.locator('[data-room=collections]').click();
  assert.doesNotMatch(await journal.locator('#collections').innerText(),/航司.*\/ 26|未飞 26 家航司/);

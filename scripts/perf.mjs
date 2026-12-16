@@ -1,6 +1,6 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
-import { join, extname } from 'node:path';
+import { join, extname, dirname, normalize } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -26,23 +26,56 @@ async function walk(dir) {
   return out;
 }
 
-// The budget is for the product: the pages a traveller can reach from the app.
-// The component gallery is a design reference with no link from the product. It
-// still ships and the visual and accessibility gates still audit it, but it is
-// not charged to the product bundle. Its weight is printed all the same, so the
-// exclusion can never hide what it costs.
-const NOT_PRODUCT = new Set(['gallery.html', 'gallery.mjs', 'gallery.css']);
+// The budget is for a first visit: the entry document, the stylesheets it
+// links and every module the entry scripts reach by a static import. What the
+// traveller loads on demand — the import pipeline, the approval queue — is
+// counted and printed, never charged: the first paint does not wait for it.
+// The service worker still fetches the rest of the shell in the background
+// once the page is up, so an offline import keeps working. The component
+// gallery is a design reference with no link from the product; it must still
+// ship and is never charged.
+const entryHtml = await readFile('dist/index.html', 'utf8');
+const entries = new Set();
+for (const tag of entryHtml.match(/<(?:script|link)\b[^>]*>/gi) || []) {
+  // A stylesheet or a module preload is fetched for the first paint. An icon,
+  // a manifest or a canonical link is not code and is never charged.
+  if (/^<link/i.test(tag) && !/\brel\s*=\s*["']?(?:stylesheet|modulepreload)\b/i.test(tag)) continue;
+  const source = /\b(?:src|href)\s*=\s*["']([^"']+)["']/.exec(tag);
+  if (source) entries.add(source[1].replace(/^\.\//, ''));
+}
+// Static specifiers only: `import x from '...'`, `export … from '...'`, a
+// side-effect import and a CSS @import. A dynamic `import('...')` is on demand.
+const SPECIFIER = /\bfrom\s*['"]([^'"]+)['"]|\bimport\s*['"]([^'"]+)['"]|@import\s*(?:url\()?\s*['"]?([^'")\s]+)['"]?\)?/g;
+const reachable = new Set();
+const missing = [];
+const queue = ['index.html', ...entries];
+while (queue.length) {
+  const file = queue.pop();
+  if (reachable.has(file)) continue;
+  reachable.add(file);
+  const source = await readFile(join('dist', file), 'utf8').catch(() => null);
+  if (source === null) { missing.push(file); continue; }
+  for (const match of source.matchAll(SPECIFIER)) {
+    const specifier = match[1] || match[2] || match[3];
+    if (specifier && specifier.startsWith('.')) queue.push(normalize(join(dirname(file), specifier)));
+  }
+}
+if (missing.length) throw new Error(`the entry graph names files that are not in dist: ${missing.join(', ')}`);
 
-const files = (await walk('dist')).filter(path => ['.html', '.mjs', '.css'].includes(extname(path)));
-let raw = 0, gzip = 0, gallery = 0;
+const files = (await walk('dist')).filter(path => ['.html', '.mjs', '.css', '.js'].includes(extname(path)));
+let raw = 0, gzip = 0, onDemandRaw = 0, onDemandGzip = 0;
+const onDemand = [];
 for (const file of files) {
+  const name = file.replace(/^dist\//, '');
   const bytes = await readFile(file);
   const size = gzipSync(bytes, { level: 9 }).length;
-  if (NOT_PRODUCT.has(file.replace(/^dist\//, ''))) { gallery += size; continue; }
-  raw += bytes.length;
-  gzip += size;
+  if (reachable.has(name)) { raw += bytes.length; gzip += size; continue; }
+  onDemandRaw += bytes.length;
+  onDemandGzip += size;
+  onDemand.push([name, size]);
 }
-if (!gallery) throw new Error('the gallery is not in dist: the product-bundle exclusion names files that no longer exist');
+if (!files.some(file => file.endsWith('gallery.html'))) throw new Error('the gallery is not in dist');
+onDemand.sort((a, b) => b[1] - a[1]);
 
 const server = spawn(process.execPath, ['scripts/serve.mjs'], {
   env: { ...process.env, PORT },
@@ -104,7 +137,7 @@ try {
   });
 
   const checks = [
-    ['product bundle gzip', gzip, BUDGETS.bundleGzipBytes, bytes => `${(bytes / 1024).toFixed(1)} KB`],
+    ['first-visit bundle gzip', gzip, BUDGETS.bundleGzipBytes, bytes => `${(bytes / 1024).toFixed(1)} KB`],
     ['first contentful paint', measured.fcp, BUDGETS.firstContentfulPaintMs, value => value == null ? 'not reported' : `${value.toFixed(0)} ms`],
     ['atlas build (5k)', measured.atlas?.buildMs, BUDGETS.atlasBuild5000Ms, value => `${value.toFixed(0)} ms`],
     ['atlas camera step', measured.atlas?.cameraMs, BUDGETS.atlasCameraMs, value => `${value.toFixed(2)} ms`],
@@ -115,7 +148,7 @@ try {
     const skipped = value == null && (label.startsWith('atlas') || label === 'JS heap');
     const ok = skipped ? true : value == null ? label !== 'first contentful paint' : value <= budget;
     if (!ok) failure = true;
-    const limit = label === 'product bundle gzip' ? `${(budget / 1024).toFixed(1)} KB` : label === 'JS heap' ? `${(budget / 1024 / 1024).toFixed(0)} MB` : `${budget}${label.includes('ms') || label.includes('build') || label.includes('camera') ? ' ms' : ''}`;
+    const limit = label === 'first-visit bundle gzip' ? `${(budget / 1024).toFixed(1)} KB` : label === 'JS heap' ? `${(budget / 1024 / 1024).toFixed(0)} MB` : `${budget}${label.includes('ms') || label.includes('build') || label.includes('camera') ? ' ms' : ''}`;
     console.log(`${ok ? 'ok  ' : 'FAIL'} ${label}: ${skipped ? 'not present on this branch' : format(value)} / budget ${limit}`);
   }
   if (measured.atlas && measured.atlas.routes < 4000) {
@@ -126,7 +159,8 @@ try {
     failure = true;
     console.error(`FAIL page errors: ${errors.join('; ')}`);
   }
-  console.log(`perf: ${failure ? 'FAIL' : 'PASS'} (product bundle ${(raw / 1024).toFixed(1)} KB raw → ${(gzip / 1024).toFixed(1)} KB gzip, gallery ${(gallery / 1024).toFixed(1)} KB gzip not charged${measured.atlas ? `, ${measured.atlas.routes} synthetic routes` : ', atlas not present'})`);
+  console.log(`perf: ${failure ? 'FAIL' : 'PASS'} (first visit ${reachable.size} files, ${(raw / 1024).toFixed(1)} KB raw → ${(gzip / 1024).toFixed(1)} KB gzip; on demand ${onDemand.length} files, ${(onDemandRaw / 1024).toFixed(1)} KB raw → ${(onDemandGzip / 1024).toFixed(1)} KB gzip; everything ${((gzip + onDemandGzip) / 1024).toFixed(1)} KB gzip${measured.atlas ? `, ${measured.atlas.routes} synthetic routes` : ', atlas not present'})`);
+  console.log(`perf: on demand — ${onDemand.map(([name, size]) => `${name} ${(size / 1024).toFixed(1)} KB`).join(', ')}`);
   if (failure) process.exitCode = 1;
 } finally {
   await browser?.close();

@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "limits": { "flights": 50000, "missions": 2000, "wishes": 500, "drafts": 5000, "assertions": 20000, "artifacts": 2000, "changeSets": 2000 },
   "csv": [
     "date",
@@ -156,12 +156,31 @@
       "carrierHints": { "type": "stringArray", "max": 10 },
       "typeHints": { "type": "stringArray", "max": 10 },
       "flightNumberHint": { "type": "text", "max": 10 },
+      "operatingCarrierHints": { "type": "stringArray", "max": 10 },
+      "cabin": { "type": "enum", "values": ["F", "J", "W", "Y"] },
+      "bookingClass": { "type": "text", "max": 4 },
+      "seat": { "type": "text", "max": 8, "private": true },
+      "registration": { "type": "text", "max": 20, "private": true },
+      "proposedStatus": { "type": "enum", "values": ["flown", "scheduled", "cancelled", "diverted", "unknown"] },
+      "changeSetId": { "type": "text", "max": 100 },
+      "provenance": { "type": "array", "item": "draftSpan", "max": 40 },
       "text": { "type": "text", "max": 2000, "private": true },
       "artifactIds": { "type": "stringArray", "max": 20 },
       "promotedFlightId": { "type": "text", "max": 100 },
       "revision": { "type": "int", "min": 1, "max": 1000000, "default": 1 },
       "createdAt": { "type": "datetime" },
       "updatedAt": { "type": "datetime" }
+    }
+  },
+  "draftSpan": {
+    "required": ["field", "artifactId", "start", "end"],
+    "fields": {
+      "field": { "type": "text", "min": 1, "max": 50 },
+      "value": { "type": "text", "max": 500 },
+      "artifactId": { "type": "text", "min": 1, "max": 100 },
+      "start": { "type": "int", "min": 0, "max": 100000 },
+      "end": { "type": "int", "min": 0, "max": 100000 },
+      "quote": { "type": "text", "max": 200 }
     }
   },
   "assertion": {
@@ -228,6 +247,7 @@
     "required": ["changes"],
     "fields": {
       "legId": { "type": "text", "max": 100 },
+      "draftId": { "type": "text", "max": 100 },
       "base": { "type": "int", "min": 1, "max": 1000000 },
       "status": { "type": "enum", "values": ["proposed", "rejected"], "default": "proposed" },
       "changes": { "type": "array", "item": "fieldChange", "max": 30 },
@@ -384,6 +404,25 @@
     "4": {
       "up": [{ "op": "archiveDefault", "values": { "changeSets": [] } }],
       "down": [{ "op": "archiveDrop", "keys": ["changeSets"] }]
+    },
+    "5": {
+      "up": [],
+      "down": [
+        {
+          "op": "collectionDrop",
+          "collection": "drafts",
+          "keys": [
+            "operatingCarrierHints",
+            "cabin",
+            "bookingClass",
+            "seat",
+            "registration",
+            "proposedStatus",
+            "changeSetId",
+            "provenance"
+          ]
+        }
+      ]
     }
   }
 }

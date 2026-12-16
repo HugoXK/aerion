@@ -288,11 +288,26 @@ def normalize_source(value):
 def normalize_draft(value, now=None):
     """A draft is an unconfirmed memory: no date, no airports, no flight number.
     Normalising it never moves a timestamp — updatedAt is written by the caller
-    that edits the draft, which keeps a re-read of the archive byte-stable."""
+    that edits the draft, which keeps a re-read of the archive byte-stable. A
+    structured draft also carries its provenance: one span per extracted field,
+    naming the artefact and the offsets it was read from."""
     draft = _normalize_record("draft", value, None, True)
     at = (now or dt.datetime.now(dt.timezone.utc)).isoformat()
     draft.setdefault("createdAt", at)
     draft.setdefault("updatedAt", at)
+    raw_spans = value.get("provenance")
+    if isinstance(raw_spans, list):
+        if len(raw_spans) > SCHEMA["draft"]["fields"]["provenance"]["max"]:
+            raise SchemaError("archive_limit", "Too many provenance spans in a draft")
+        spans = []
+        for index, span in enumerate(raw_spans):
+            row = _normalize_record("draftSpan", span)
+            if row["end"] < row["start"]:
+                raise _field_error("provenance.%d" % index, "span", "A provenance span ends before it starts")
+            spans.append(row)
+        draft["provenance"] = spans
+    else:
+        draft.pop("provenance", None)
     return draft
 
 
@@ -432,6 +447,17 @@ def _apply_step(archive, step, today):
     if step["op"] == "archiveDrop":
         for key in step["keys"]:
             archive.pop(key, None)
+        return archive
+    # A field a newer version added to the records of one collection. A build
+    # that predates the version would drop it silently, so the export leaves it
+    # out on purpose.
+    if step["op"] == "collectionDrop":
+        rows = archive.get(step["collection"])
+        if isinstance(rows, list):
+            for row in rows:
+                if _object(row):
+                    for key in step["keys"]:
+                        row.pop(key, None)
         return archive
     flights = archive.get("flights") if isinstance(archive.get("flights"), list) else []
     for flight in flights:
@@ -611,6 +637,13 @@ def normalize_archive(value, airports=None, now=None):
                 raise SchemaError("draft_artifact_unknown",
                                   "Draft %s cites unknown evidence record %s" % (draft["id"], ident),
                                   {"id": ident, "draft": draft["id"]})
+        # A span is provenance: it must point into an artefact the same archive
+        # holds, or it is a claim nobody can check.
+        for span in draft.get("provenance") or []:
+            if span["artifactId"] not in artifact_ids:
+                raise SchemaError("draft_span_unknown_artifact",
+                                  "Draft %s cites a span in unknown evidence record %s" % (draft["id"], span["artifactId"]),
+                                  {"id": span["artifactId"], "draft": draft["id"]})
         drafts.append(draft)
 
     # An assertion is the evidence trail for one field. It never changes a field
@@ -665,6 +698,14 @@ def normalize_archive(value, airports=None, now=None):
                     raise SchemaError("change_evidence_unknown",
                                       "Change set %s cites unknown evidence record %s" % (change_set["id"], ident),
                                       {"id": ident, "changeSet": change_set["id"]})
+            # An item proposed from a structured draft names it, so the draft
+            # can be marked promoted once the leg is written. The draft must be
+            # here too.
+            draft_id = item.get("draftId")
+            if draft_id and draft_id not in draft_ids:
+                raise SchemaError("change_draft_unknown",
+                                  "Change set %s proposes an item from unknown draft %s" % (change_set["id"], draft_id),
+                                  {"id": draft_id, "changeSet": change_set["id"]})
         change_sets.append(change_set)
     return {"version": SCHEMA_VERSION, "flights": flights, "missions": missions, "wishes": wishes,
             "audit": audit, "drafts": drafts, "assertions": assertions, "artifacts": artifacts,

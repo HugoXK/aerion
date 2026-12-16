@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { blank, flight, parseTable } from '../src/core.mjs';
 import { applyImport, detectAdapter, importReport, previewImport, resolveMapping } from '../src/import.mjs';
+import { approveAndCommit } from '../src/changes.mjs';
 
 const airports = new Map(JSON.parse(readFileSync('data/airports.json')).map(row => [row[0], row]));
 const existingRow = { id: 'existing', date: '2025-01-01', from: 'PVG', to: 'SFO', airline: 'MU', aircraft: 'B789', number: 'MU1', status: 'flown' };
@@ -48,7 +49,7 @@ test('explicit mapping imports arbitrary headers', () => {
   assert.equal(preview.flights[0].aircraftActual, 'A359');
 });
 
-test('dry-run counts equal applied counts and invalid rows cite column and reason', () => {
+test('the preview states what would be proposed, and filing it writes no leg', () => {
   const existing = [flight(existingRow, airports)];
   const before = JSON.stringify(existing);
   const table = parseTable(csv([
@@ -67,20 +68,35 @@ test('dry-run counts equal applied counts and invalid rows cite column and reaso
   assert.equal(preview.invalid[0].row, 3);
   assert.equal(preview.invalid[0].column, 'to');
   assert.equal(preview.invalid[1].column, 'status');
-  const applied = applyImport({ ...blank(), flights: existing }, preview);
-  assert.equal(applied.flights.length, existing.length + preview.added);
+  assert.equal(preview.items.length, preview.added + preview.updated);
+  assert.equal(JSON.stringify(existing), before, 'a preview writes nothing');
+  // Filing the proposal writes no leg; approving it writes exactly what the
+  // preview said it would.
+  const filed = applyImport({ ...blank(), flights: existing }, preview, { sha256: 'a'.repeat(64), now: '2026-01-01T00:00:00.000Z' });
+  assert.equal(filed.outcome, 'proposed');
+  assert.equal(filed.state.flights, existing);
+  const applied = approveAndCommit(filed.state, filed.changeSet.id, { airports, now: '2026-01-02T00:00:00.000Z' });
+  assert.equal(applied.outcome, 'applied');
+  assert.equal(applied.state.flights.length, existing.length + preview.added);
   assert.equal(JSON.stringify(existing), before);
 });
 
-test('importing the same file twice adds zero rows and reports duplicates', () => {
+test('importing the same file twice proposes nothing twice', () => {
   const table = parseTable(csv(['date,from,to,airline,aircraft,number', '2025-03-03,PVG,HKG,CX,A359,CX1']));
   const first = previewImport([], table, airports, { source: 'same.csv' });
-  const ledger = applyImport(blank(), first);
-  const second = previewImport(ledger.flights, table, airports, { source: 'same.csv' });
+  const filed = applyImport(blank(), first, { sha256: 'b'.repeat(64), now: '2026-01-01T00:00:00.000Z' });
   assert.equal(first.added, 1);
+  assert.equal(filed.outcome, 'proposed');
+  const replay = applyImport(filed.state, previewImport(filed.state.flights, table, airports, { source: 'same.csv' }), { sha256: 'b'.repeat(64), now: '2026-01-02T00:00:00.000Z' });
+  assert.equal(replay.outcome, 'duplicate');
+  assert.equal(replay.state.changeSets.length, 1);
+  assert.equal(replay.state.flights.length, 0, 'a replay writes no leg');
+  const applied = approveAndCommit(filed.state, filed.changeSet.id, { airports, now: '2026-01-03T00:00:00.000Z' });
+  assert.equal(applied.state.flights.length, 1);
+  const second = previewImport(applied.state.flights, table, airports, { source: 'same.csv' });
   assert.equal(second.added, 0);
   assert.equal(second.duplicates, 1);
-  assert.equal(applyImport(ledger, second).flights.length, 1);
+  assert.equal(applyImport(applied.state, second, { sha256: 'b'.repeat(64) }).outcome, 'nothing_to_propose');
 });
 
 test('a row that contradicts a recorded operator is a conflict, never merged', () => {
@@ -139,9 +155,10 @@ test('a forced save failure leaves the archive untouched', async () => {
   const table = parseTable(csv(['date,from,to,airline,aircraft,number', '2025-03-03,PVG,HKG,CX,A359,CX1']));
   const preview = previewImport(state.flights, table, airports, { source: 'transaction.csv' });
   const repository = { async saveLocked() { throw Error('disk full'); } };
-  await assert.rejects(() => repository.saveLocked(applyImport(state, preview)), /disk full/);
+  await assert.rejects(() => repository.saveLocked(applyImport(state, preview).state), /disk full/);
   assert.equal(JSON.stringify(state), before);
   assert.equal(state.flights.length, 1);
+  assert.equal(state.changeSets.length, 0);
 });
 
 test('missing required mapping disables apply and is explained', () => {
@@ -157,6 +174,8 @@ test('report cites the source hash and keeps a bounded sample', () => {
   const preview = previewImport([], table, airports, { source: 'report.csv' });
   const report = importReport(preview, { sha256: 'a'.repeat(64), at: '2026-01-01T00:00:00.000Z' });
   assert.equal(report.kind, 'aerion-import-report');
+  assert.equal(report.version, 2);
+  assert.equal(report.counts.proposed, 1);
   assert.equal(report.source, 'report.csv');
   assert.equal(report.sha256, 'a'.repeat(64));
   assert.equal(report.counts.added, 1);

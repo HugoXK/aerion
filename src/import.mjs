@@ -1,7 +1,9 @@
-// Import adapters and dry-run planning. The UI must preview first; applying is
-// a single call to the existing locked save, so a failed save leaves the
-// previous archive untouched.
-import { isConfirmed, mergeFlights } from './core.mjs';
+// Import adapters and dry-run planning. The UI must preview first; applying
+// files a proposal, never a leg: an import becomes a change set the traveller
+// approves, so a file can never write the ledger behind their back.
+import { isConfirmed } from './core.mjs';
+import { changeSetKey, planChanges, proposeChangeSet } from './changes.mjs';
+import { sha256Hex } from './profile-schema.mjs';
 
 const FIELDS = [
   'date',
@@ -147,7 +149,7 @@ export function previewImport(existing, table, airports, options = {}) {
   const missing = REQUIRED_FIELDS.filter(field => !mapping[field]);
   const mapped = (table.rows || []).map(row => mapRow(row, mapping));
   const source = options.source || 'import.csv';
-  const result = mergeFlights(existing, mapped, airports, {
+  const plan = planChanges(existing, mapped, airports, {
     source: { kind: 'import', ref: source },
     now: options.now,
   });
@@ -157,18 +159,18 @@ export function previewImport(existing, table, airports, options = {}) {
   for (const header of headers) {
     if (!Object.values(mapping).includes(header)) warnings.push('未映射列：' + header);
   }
-  // Rows that will be written but will not count until the user confirms them.
+  // Rows that would be written but would not count until the user confirms them.
   // The gate is the passenger experience, not the status: a row whose status is
   // unknown but whose experience is already evidenced is not pending.
-  const byId = new Map(result.flights.map(flight => [flight.id, flight]));
-  const pendingUnknown = result.results
+  const byId = new Map(plan.flights.map(flight => [flight.id, flight]));
+  const pendingUnknown = plan.results
     .filter(entry => entry.outcome === 'added' || entry.outcome === 'updated')
     .map(entry => byId.get(entry.id))
     .filter(flight => flight && flight.status === 'unknown' && !isConfirmed(flight)).length;
   if (pendingUnknown) {
-    warnings.push(`有 ${pendingUnknown} 条导入记录状态为待确认：会写入档案，但不会计入收藏、统计与护照，直到你在飞行档案中确认`);
+    warnings.push(`有 ${pendingUnknown} 条导入记录状态为待确认：批准后会写入档案，但不会计入收藏、统计与护照，直到你在飞行档案中确认`);
   }
-  const outcomes = result.results || [];
+  const outcomes = plan.results || [];
   return {
     adapter: adapter?.id || 'custom',
     adapterVersion: adapter?.version || 0,
@@ -176,28 +178,75 @@ export function previewImport(existing, table, airports, options = {}) {
     missing,
     warnings,
     total: mapped.length,
-    accepted: result.added + result.updated + result.duplicates,
-    added: result.added,
-    updated: result.updated,
-    conflicts: result.conflicts,
-    duplicates: result.duplicates,
+    accepted: plan.added + plan.updated + plan.duplicates,
+    added: plan.added,
+    updated: plan.updated,
+    conflicts: plan.conflicts,
+    duplicates: plan.duplicates,
     pendingUnknown,
-    invalid: result.errors,
+    invalid: plan.errors,
     outcomes,
     samples: mapped.slice(0, 5),
-    flights: result.flights,
+    // The proposal the import would file, and what the archive would become if
+    // every item of it were approved. Nothing here has been written.
+    items: plan.items,
+    flights: plan.flights,
     source,
   };
 }
 
-export function applyImport(state, preview) {
-  return { ...state, flights: preview.flights };
+/**
+ * File an import as a change set. The file itself is recorded as an evidence
+ * artefact — its bytes are never stored, only what identifies it — and every
+ * item cites it, so no proposal ever rests on nothing. The same file filed
+ * twice files nothing the second time.
+ */
+export function applyImport(state, preview, options = {}) {
+  const now = options.now || new Date().toISOString();
+  const items = preview.items || [];
+  if (!items.length) {
+    return { state, changeSet: null, artifactId: null, outcome: 'nothing_to_propose', duplicate: false };
+  }
+  const hash = /^[0-9a-f]{64}$/.test(String(options.sha256 || '')) ? options.sha256 : null;
+  const seed = hash || sha256Hex(String(preview.source || '') + '\n' + JSON.stringify(items));
+  const artifactId = 'import-' + seed.slice(0, 32);
+  const artifacts = state.artifacts || [];
+  const known = artifacts.some(artifact => artifact.id === artifactId);
+  const artifact = {
+    id: artifactId,
+    kind: 'file',
+    origin: String(preview.source || 'import').slice(0, 500),
+    receivedAt: now,
+    ...(hash ? { contentSha256: hash } : {}),
+    ...(Number.isInteger(options.bytes) ? { bytes: options.bytes } : {}),
+    retention: 'device',
+  };
+  const withEvidence = items.map(item => ({ ...item, evidenceIds: [artifactId] }));
+  const filed = proposeChangeSet(
+    { ...state, artifacts: known ? artifacts : [...artifacts, artifact] },
+    {
+      author: 'import',
+      source: { kind: 'import', ref: preview.source },
+      idempotencyKey: changeSetKey('import', { kind: 'import', ref: preview.source }, withEvidence),
+      items: withEvidence,
+      createdAt: now,
+      updatedAt: now,
+    },
+    { now },
+  );
+  return {
+    state: filed.state,
+    changeSet: filed.changeSet,
+    artifactId,
+    outcome: filed.duplicate ? 'duplicate' : 'proposed',
+    duplicate: filed.duplicate,
+  };
 }
 
 export function importReport(preview, meta = {}) {
   return {
     kind: 'aerion-import-report',
-    version: 1,
+    version: 2,
     at: meta.at || new Date().toISOString(),
     source: meta.source || preview.source,
     sha256: meta.sha256 || null,
@@ -207,6 +256,7 @@ export function importReport(preview, meta = {}) {
     counts: {
       total: preview.total,
       accepted: preview.accepted,
+      proposed: (preview.items || []).length,
       added: preview.added,
       updated: preview.updated,
       conflicts: preview.conflicts.length,

@@ -1,6 +1,6 @@
 {
-  "version": 4,
-  "limits": { "flights": 50000, "missions": 2000, "wishes": 500, "drafts": 5000, "assertions": 20000, "artifacts": 2000 },
+  "version": 5,
+  "limits": { "flights": 50000, "missions": 2000, "wishes": 500, "drafts": 5000, "assertions": 20000, "artifacts": 2000, "changeSets": 2000 },
   "csv": [
     "date",
     "from",
@@ -72,7 +72,7 @@
   "source": {
     "required": ["kind"],
     "fields": {
-      "kind": { "type": "enum", "values": ["user", "import", "evidence"] },
+      "kind": { "type": "enum", "values": ["user", "import", "evidence", "agent"] },
       "ref": { "type": "text", "max": 200 }
     }
   },
@@ -80,7 +80,7 @@
     "required": ["at", "kind", "changed"],
     "fields": {
       "at": { "type": "datetime" },
-      "kind": { "type": "enum", "values": ["user", "import", "evidence", "reconcile"] },
+      "kind": { "type": "enum", "values": ["user", "import", "evidence", "reconcile", "agent"] },
       "changed": { "type": "stringArray", "max": 30 }
     }
   },
@@ -204,6 +204,56 @@
       "note": { "type": "text", "max": 500, "private": true }
     }
   },
+  "changeSet": {
+    "required": ["id", "author", "status", "idempotencyKey", "createdAt", "items"],
+    "fields": {
+      "id": { "type": "text", "min": 1, "max": 100 },
+      "author": { "type": "enum", "values": ["traveller", "import", "agent"] },
+      "status": {
+        "type": "enum",
+        "values": ["proposed", "approved", "rejected", "applied", "conflicted"],
+        "default": "proposed"
+      },
+      "idempotencyKey": { "type": "text", "min": 16, "max": 128 },
+      "source": { "type": "source" },
+      "note": { "type": "text", "max": 500, "private": true },
+      "items": { "type": "array", "item": "changeItem", "max": 50000 },
+      "conflicts": { "type": "array", "item": "changeConflict", "max": 2000 },
+      "createdAt": { "type": "datetime" },
+      "updatedAt": { "type": "datetime" },
+      "resolvedAt": { "type": "datetime" }
+    }
+  },
+  "changeItem": {
+    "required": ["changes"],
+    "fields": {
+      "legId": { "type": "text", "max": 100 },
+      "base": { "type": "int", "min": 1, "max": 1000000 },
+      "status": { "type": "enum", "values": ["proposed", "rejected"], "default": "proposed" },
+      "changes": { "type": "array", "item": "fieldChange", "max": 30 },
+      "evidenceIds": { "type": "stringArray", "max": 20 },
+      "row": { "type": "int", "min": 1, "max": 1000000 }
+    }
+  },
+  "fieldChange": {
+    "required": ["field"],
+    "fields": {
+      "field": { "type": "text", "min": 1, "max": 50 },
+      "from": { "type": "text", "max": 500 },
+      "to": { "type": "text", "max": 500 },
+      "edited": { "type": "boolean" }
+    }
+  },
+  "changeConflict": {
+    "required": ["item", "reason"],
+    "fields": {
+      "item": { "type": "int", "min": 0, "max": 49999 },
+      "reason": { "type": "enum", "values": ["stale_revision", "leg_missing", "leg_exists", "invalid"] },
+      "legId": { "type": "text", "max": 100 },
+      "revision": { "type": "int", "min": 1, "max": 1000000 },
+      "detail": { "type": "text", "max": 500 }
+    }
+  },
   "agentResult": {
     "required": ["version", "generated", "candidates", "steps", "unknown", "next"],
     "fields": {
@@ -256,7 +306,16 @@
           "wish.delete",
           "draft.add",
           "draft.update",
-          "draft.delete"
+          "draft.delete",
+          "change.propose",
+          "change.approve",
+          "change.reject",
+          "change.conflict",
+          "change.rebase",
+          "change.clear",
+          "change.exclude",
+          "change.include",
+          "change.edit"
         ]
       },
       "ref": { "type": "text", "max": 200 }
@@ -272,7 +331,8 @@
       "audit": { "type": "array", "item": "audit", "max": 1000 },
       "drafts": { "type": "array", "item": "draft", "max": 5000 },
       "assertions": { "type": "array", "item": "assertion", "max": 20000 },
-      "artifacts": { "type": "array", "item": "artifact", "max": 2000 }
+      "artifacts": { "type": "array", "item": "artifact", "max": 2000 },
+      "changeSets": { "type": "array", "item": "changeSet", "max": 2000 }
     }
   },
   "migrations": {
@@ -320,6 +380,10 @@
         { "op": "drop", "keys": ["occurrence", "experience"] },
         { "op": "archiveDrop", "keys": ["drafts", "assertions", "artifacts"] }
       ]
+    },
+    "4": {
+      "up": [{ "op": "archiveDefault", "values": { "changeSets": [] } }],
+      "down": [{ "op": "archiveDrop", "keys": ["changeSets"] }]
     }
   }
 }

@@ -3,7 +3,7 @@
   "expect": "reject",
   "code": "unsupported_future_version",
   "archive": {
-    "version": 5,
+    "version": 6,
     "flights": [],
     "missions": []
   }

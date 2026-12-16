@@ -185,6 +185,9 @@ before more work starts.
 - [ADR-0016](../adr/0016-six-spaces.md) — the six worlds stay; the plan's six
   spaces are the target and the decision is deferred until the agent surfaces
   exist.
+- [ADR-0017](../adr/0017-ledger-change-sets.md) — schema v5: a proposal is not
+  a leg; an import, an agent or the traveller may propose, and only an approval
+  commits, as one compare-and-swap on every named leg's revision.
 
 ### Issue stack
 
@@ -195,8 +198,8 @@ instruction is that the 40 items must not be implemented unordered.
 | --- | --- | --- | --- | --- |
 | #62 | `docs/agent-platform-adrs` | — | 0 | The four ADRs and this section |
 | #63 | `feat/flight-facts` | AER-001, AER-002, AER-003 | 0 | Schema v4 shipped in #85 |
-| #84 | — | — | 0 | Follow-up to #63: sync of drafts, assertions and artifacts |
-| #64 | `feat/change-sets` | AER-004, AER-005 | 0 | Planned |
+| #64 | `feat/change-sets` | AER-004, AER-005 | 0 | Schema v5 and the approval queue shipped in #86 |
+| #84 | — | — | 0 | Follow-up to #63 and #64: sync of drafts, assertions, artifacts and change sets |
 | #65 | `feat/ingestion` | AER-006, AER-008, AER-010, AER-011 | 1 | Planned |
 | #66 | `feat/boarding-pass` | AER-007 (barcode) | 1 | Planned |
 | #67 | `feat/tool-registry` | AER-014 | 1–2 | Planned |

@@ -161,6 +161,14 @@ def _normalize_value(path, rule, raw, required, airports=None, generate_id=False
         if not isinstance(value, int) or value < rule["min"] or value > rule["max"]:
             raise _field_error(path, "int", path + " is outside %s-%s" % (rule["min"], rule["max"]))
         return value
+    if kind == "boolean":
+        if raw is None:
+            if required:
+                raise _field_error(path, "required", path + " is required")
+            return None
+        if not isinstance(raw, bool):
+            raise _field_error(path, "boolean", path + " must be true or false")
+        return raw
     if kind == "array":
         if not isinstance(raw, list):
             if required:
@@ -290,6 +298,67 @@ def normalize_draft(value, now=None):
 
 def normalize_evidence(value):
     return _normalize_record("evidence", value)
+
+
+# A change set is a proposal, never a fact: it says what a leg could become and
+# names the revision the proposal was computed against. Normalising it never
+# moves a timestamp and never touches the ledger.
+CHANGE_META = frozenset({"revision", "updatedAt", "mergeLog", "source", "createdAt"})
+
+
+def normalize_change_set(value, now=None):
+    change_set = _normalize_record("changeSet", value, None, True)
+    at = (now or dt.datetime.now(dt.timezone.utc)).isoformat()
+    change_set.setdefault("createdAt", at)
+    change_set.setdefault("updatedAt", at)
+    raw_items = value.get("items")
+    if not isinstance(raw_items, list) or not raw_items:
+        raise SchemaError("change_without_items", "A change set needs at least one item")
+    if len(raw_items) > SCHEMA["changeSet"]["fields"]["items"]["max"]:
+        raise SchemaError("archive_limit", "Too many items in a change set")
+    flight_fields = SCHEMA["flight"]["fields"]
+    max_changes = SCHEMA["changeItem"]["fields"]["changes"]["max"]
+    items = []
+    for index, item in enumerate(raw_items):
+        normalized = _normalize_record("changeItem", item)
+        raw_changes = item.get("changes")
+        if not isinstance(raw_changes, list) or not raw_changes:
+            raise SchemaError("change_item_empty", "Change item %d states no field change" % index,
+                              {"item": index})
+        if len(raw_changes) > max_changes:
+            raise SchemaError("archive_limit", "Too many field changes in an item")
+        changes = []
+        for change in raw_changes:
+            field_change = _normalize_record("fieldChange", change)
+            name = field_change["field"]
+            path = "items.%d.%s" % (index, name)
+            if name not in flight_fields:
+                raise _field_error(path, "field", "Unknown flight field " + name)
+            if name in CHANGE_META or (name == "id" and normalized.get("legId")):
+                raise _field_error(path, "meta", name + " is not a field a change set may propose")
+            changes.append(field_change)
+        normalized["changes"] = changes
+        # A leg is named together with the revision the diff was computed
+        # against: without it the compare-and-swap at commit time has nothing
+        # to compare to.
+        if normalized.get("legId") and not normalized.get("base"):
+            raise SchemaError("change_base_required",
+                              "Change item %d names a leg without its revision" % index, {"item": index})
+        if not normalized.get("legId"):
+            normalized.pop("base", None)
+        items.append(normalized)
+    change_set["items"] = items
+    raw_conflicts = value.get("conflicts")
+    if isinstance(raw_conflicts, list):
+        limit = SCHEMA["changeSet"]["fields"]["conflicts"]["max"]
+        conflicts = [_normalize_record("changeConflict", entry) for entry in raw_conflicts[:limit]]
+        if conflicts:
+            change_set["conflicts"] = conflicts
+        else:
+            change_set.pop("conflicts", None)
+    else:
+        change_set.pop("conflicts", None)
+    return change_set
 
 
 def normalize_mission(value, airports=None):
@@ -570,5 +639,33 @@ def normalize_archive(value, airports=None, now=None):
                               "Assertion %s is marked verified without a content digest" % assertion["id"],
                               {"id": assertion["id"]})
         assertions.append(assertion)
+
+    # A change set is a proposal, not a record: it stays in the archive until
+    # the traveller approves, rejects or clears it, and it is read by nothing
+    # that counts. Its evidence must resolve in the same archive, exactly like
+    # an assertion's, and its idempotency key is unique so a replay files
+    # nothing.
+    change_sets = []
+    change_set_ids = set()
+    change_keys = set()
+    for row in collection("changeSets", LIMITS["changeSets"]):
+        change_set = normalize_change_set(row, now)
+        if change_set["id"] in change_set_ids:
+            raise SchemaError("duplicate_change_set_id", "Duplicate change set id " + change_set["id"],
+                              {"id": change_set["id"]})
+        if change_set["idempotencyKey"] in change_keys:
+            raise SchemaError("duplicate_change_key",
+                              "Duplicate change set key " + change_set["idempotencyKey"],
+                              {"key": change_set["idempotencyKey"]})
+        change_set_ids.add(change_set["id"])
+        change_keys.add(change_set["idempotencyKey"])
+        for item in change_set["items"]:
+            for ident in item.get("evidenceIds") or []:
+                if ident not in artifact_ids:
+                    raise SchemaError("change_evidence_unknown",
+                                      "Change set %s cites unknown evidence record %s" % (change_set["id"], ident),
+                                      {"id": ident, "changeSet": change_set["id"]})
+        change_sets.append(change_set)
     return {"version": SCHEMA_VERSION, "flights": flights, "missions": missions, "wishes": wishes,
-            "audit": audit, "drafts": drafts, "assertions": assertions, "artifacts": artifacts}
+            "audit": audit, "drafts": drafts, "assertions": assertions, "artifacts": artifacts,
+            "changeSets": change_sets}

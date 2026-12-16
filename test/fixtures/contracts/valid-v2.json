@@ -19,7 +19,7 @@
     "missions": []
   },
   "normalized": {
-    "version": 4,
+    "version": 5,
     "flights": [
       {
         "id": "a",
@@ -43,6 +43,7 @@
     "audit": [],
     "drafts": [],
     "assertions": [],
-    "artifacts": []
+    "artifacts": [],
+    "changeSets": []
   }
 }

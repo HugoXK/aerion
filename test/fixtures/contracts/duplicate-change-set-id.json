@@ -1,0 +1,60 @@
+{
+  "name": "duplicate-change-set-id",
+  "expect": "reject",
+  "code": "duplicate_change_set_id",
+  "archive": {
+    "version": 5,
+    "flights": [
+      {
+        "id": "f1",
+        "date": "2025-01-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "SFO",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU1",
+        "revision": 1
+      }
+    ],
+    "missions": [],
+    "wishes": [],
+    "changeSets": [
+      {
+        "id": "cs1",
+        "author": "import",
+        "status": "proposed",
+        "idempotencyKey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "items": [
+          {
+            "changes": [
+              {
+                "field": "seat",
+                "to": "1A"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "cs1",
+        "author": "import",
+        "status": "proposed",
+        "idempotencyKey": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "items": [
+          {
+            "changes": [
+              {
+                "field": "seat",
+                "to": "2B"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

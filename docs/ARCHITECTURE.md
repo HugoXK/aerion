@@ -175,6 +175,16 @@ the service process, through an allow-list checked before DNS
 ([ADR-0015](adr/0015-tool-egress.md)); the six worlds stay until the six
 spaces are decided ([ADR-0016](adr/0016-six-spaces.md)).
 
+Shipped (issue #64): `schema/archive.json` is version 5. A change set is a
+proposal — the items, the leg revisions they were computed against, and an
+idempotency key — and it never writes a leg by itself
+([ADR-0017](adr/0017-ledger-change-sets.md)). An import files the file as an
+evidence artefact plus one change set; the traveller approves it in a queue
+under the ledger; the commit is a compare-and-swap on every named leg, so a
+stale proposal cannot overwrite a newer manual edit and a replay writes
+nothing twice. Not shipped: syncing `changeSets` between devices (#84) and any
+agent that would propose.
+
 Shipped (issue #63): `schema/archive.json` is version 4. Every leg carries an
 `occurrence` and an `experience` derived from the traveller's own status, the
 archive holds `drafts`, `assertions` and `artifacts`, and a collection unlocks
@@ -184,7 +194,8 @@ before it drops anything. Not shipped: syncing the three new collections
 between devices (a merge carries them over untouched and never drops them), the
 verification engine that would set a fact from an assertion, and every other
 part of the platform — the service still reaches only the two GitHub hosts, and
-no model surface exists.
+no model surface exists. Schema v5 later added the change-set queue, so an
+import no longer writes a leg directly.
 
 Still planned for the hosted service:
 

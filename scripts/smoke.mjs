@@ -120,10 +120,32 @@ try{
  const importCsv={name:'import.csv',mimeType:'text/csv',buffer:Buffer.from('Day,Departure,Arrival,AirlineCode,FlightNo,Equipment\n2025-01-05,PVG,HKG,CX,A359,CX1')};
  await page.locator('#import').setInputFiles(importCsv);await page.locator('#import-summary').getByText(/共 1 行/).waitFor();await page.locator('#import-panel details').evaluate(el=>el.open=true);
  await page.locator('#import-mapping select[name=marketingCarrier]').selectOption('AirlineCode');await page.locator('#import-preview').click();await page.locator('#import-summary').getByText(/新增 1/).waitFor();
- await page.locator('#import-apply').click();await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===2);
- const reportWait=page.waitForEvent('download');await page.click('#import-report');const report=await reportWait;const reportPath=join(temp,'report.json');await report.saveAs(reportPath);const importedReport=JSON.parse(await readFile(reportPath,'utf8'));assert.equal(importedReport.counts.added,1);assert.equal(importedReport.sha256.length,64);
+ // A proposal is not a leg: filing the import writes nothing, and only the approval in the queue writes.
+ await page.locator('#import-apply').click();await page.waitForFunction(()=>document.querySelectorAll('#change-list .change-set').length===1);
+ assert.equal(await page.locator('#flights .record').count(),1,'a proposal is not a leg');
+ const reportWait=page.waitForEvent('download');await page.click('#import-report');const report=await reportWait;const reportPath=join(temp,'report.json');await report.saveAs(reportPath);const importedReport=JSON.parse(await readFile(reportPath,'utf8'));assert.equal(importedReport.counts.added,1);assert.equal(importedReport.counts.proposed,1);assert.equal(importedReport.sha256.length,64);
+ // The queue is usable at 390 px and by keyboard: no horizontal overflow, every proposed field labelled, the controls in the tab order, and the decision audited.
+ await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390,'the queue does not overflow at 390 px');
+ assert.equal(await page.locator('#change-list .change-field input').first().evaluate(input=>input.labels.length>0),true,'every proposed field is labelled');
+ await page.locator('#change-list .change-set').getByRole('button',{name:'排除这项'}).focus();
+ await page.keyboard.press('Tab');
+ assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'批准并写入','the approval is the next stop in the tab order');
+ await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===2);
+ assert.equal(await page.locator('#change-list .change-set[data-change-status=applied]').count(),1);
+ await page.setViewportSize({width:1440,height:1000});
+ const auditWait=page.waitForEvent('download');await page.click('#backup');const auditDownload=await auditWait;const auditPath=join(temp,'audit.json');await auditDownload.saveAs(auditPath);
+ const audited=JSON.parse(await readFile(auditPath,'utf8'));
+ for(const kind of ['change.propose','change.approve'])assert.ok(audited.audit.some(entry=>entry.kind===kind),kind+' is audited');
+ // Rolling one save back returns to the archive that holds the proposal and no imported leg.
  page.once('dialog',d=>d.accept());await page.click('#rollback-import');await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===1);
- await page.locator('#import').setInputFiles(importCsv);await page.locator('#import-panel details').evaluate(el=>el.open=true);await page.locator('#import-mapping select[name=marketingCarrier]').selectOption('AirlineCode');await page.locator('#import-preview').click();await page.locator('#import-summary').getByText(/新增 1/).waitFor();await page.locator('#import-apply').click();await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===2);
+ assert.equal(await page.locator('#change-list .change-set[data-change-status=proposed]').count(),1,'the proposal is back in the queue, not lost');
+ await page.locator('#change-list .change-set').getByRole('button',{name:'批准并写入'}).click();await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===2);
+ // The same file again proposes nothing: every row is already in the archive.
+ await page.locator('#import').setInputFiles(importCsv);await page.locator('#import-summary').getByText(/共 1 行/).waitFor();await page.locator('#import-panel details').evaluate(el=>el.open=true);
+ await page.locator('#import-mapping select[name=marketingCarrier]').selectOption('AirlineCode');await page.locator('#import-preview').click();await page.locator('#import-summary').getByText(/重复 1 行/).waitFor();
+ assert.equal(await page.locator('#import-apply').isDisabled(),true);assert.equal(await page.locator('#change-list .change-set').count(),1,'a replay files no second proposal');
  page.once('dialog',d=>d.accept());await page.locator('#flights .record').first().getByRole('button',{name:'删除'}).click();await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===1);assert.equal(await page.locator('#flights .record').count(),1);
  page.once('dialog',d=>d.accept());await page.locator('#import').setInputFiles(privatePath);await page.getByText('备份已恢复').waitFor();assert.equal(await page.locator('#flights .record').count(),1);
   // Bulk confirm: an imported row without a status stays unknown until the user says so; only rows dated today or earlier are offered, a future row is refused.

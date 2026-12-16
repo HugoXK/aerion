@@ -66,10 +66,12 @@ const surfaces = flights => ({
   totals: stats(flights, airports),
 });
 
-test('v3 migrates to v4 with identical collection states, denominators and wall tiles', () => {
+test('v3 migrates to the current archive with identical collection states, denominators and wall tiles', () => {
   const before = surfaces(v3.flights);
   const migrated = normalizeArchive(v3, airports);
-  assert.equal(migrated.version, 4);
+  // v4 added the facts and their three collections; v5 added the change-set
+  // queue. A v3 file migrates straight through to the current version.
+  assert.equal(migrated.version, 5);
   assert.deepEqual(surfaces(migrated.flights), before);
   // The five statuses become five pairs of facts, and the pairs are exactly
   // what the old gate counted.
@@ -85,9 +87,9 @@ test('v3 migrates to v4 with identical collection states, denominators and wall 
   assert.equal(before.aircraft.denominator, 2);
   assert.equal(migrated.flights.length, 5);
   assert.deepEqual(before.aircraft.unknown.map(row => row.code), ['ZZZZ']);
-  // The migration is idempotent and adds three empty collections.
+  // The migration is idempotent and adds four empty collections.
   assert.deepEqual(normalizeArchive(migrated, airports), migrated);
-  assert.deepEqual([migrated.drafts, migrated.assertions, migrated.artifacts], [[], [], []]);
+  assert.deepEqual([migrated.drafts, migrated.assertions, migrated.artifacts, migrated.changeSets], [[], [], [], []]);
 });
 
 test('a draft with no date, no airports and only a carrier name is stored, listed, edited and deleted, and lights nothing', () => {

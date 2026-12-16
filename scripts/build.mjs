@@ -26,7 +26,7 @@ await cp('assets', 'dist/assets', {recursive: true});
 // the pinned SPARQL cache and every source manifest as public static assets.
 // The registry packs are fetched on first use and never precached by the
 // service worker, so they ship as plain data files.
-const runtimeData = ['airports.json', 'airports.metadata.json', 'world.json', 'search-index.json', 'registry/aircraft.json', 'registry/airlines.json', 'registry/index.json', 'catalogue/airlines.json'];
+const runtimeData = ['airports.json', 'airports.metadata.json', 'world.json', 'search-index.json', 'registry/aircraft.json', 'registry/airlines.json', 'registry/index.json', 'catalogue/airlines.json', 'library/passenger-library.json'];
 for (const file of runtimeData) {
   await mkdir(dirname(`dist/data/${file}`), {recursive: true});
   await cp(`data/${file}`, `dist/data/${file}`);
@@ -63,7 +63,7 @@ if (!shellList) throw new Error('src/sw.js must declare SHELL');
 const shell = [...shellList[1].matchAll(/'([^']+)'/g)]
   .map(entry => entry[1].replace(/^\.\//, ''))
   .filter(file => file !== '');
-const notPrecached = ['noscript.css', 'gallery.html', 'gallery.mjs', 'gallery.css', 'widget.html', 'widget.mjs', 'assets/manifest.json', 'assets/manifest.sha256.json', 'design/tokens.json', 'design/components.json', 'design/surfaces.json', 'design/motion.json', 'data/search-index.json', 'data/registry/aircraft.json', 'data/registry/airlines.json', 'data/registry/index.json', 'ATTRIBUTION.md'];
+const notPrecached = ['noscript.css', 'gallery.html', 'gallery.mjs', 'gallery.css', 'widget.html', 'widget.mjs', 'assets/manifest.json', 'assets/manifest.sha256.json', 'design/tokens.json', 'design/components.json', 'design/surfaces.json', 'design/motion.json', 'data/search-index.json', 'data/registry/aircraft.json', 'data/registry/airlines.json', 'data/registry/index.json', 'data/library/passenger-library.json', 'ATTRIBUTION.md'];
 for (const file of new Set([...shell, ...notPrecached])) await readFile(`dist/${file}`);
 const shipped = await listFiles('dist/data');
 const unexpected = shipped.filter(name => !runtimeData.includes(name));

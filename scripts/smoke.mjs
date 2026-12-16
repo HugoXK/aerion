@@ -86,6 +86,24 @@ try{
  await form.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(()=>document.querySelector('#flights .record')?.textContent.includes('A359'));assert.match(await page.locator('#flights .record').innerText(),/计划 B789 → 实际 A359/);
  await page.goto(url+'#/collections');await page.locator('[data-room=catalogue-block]').click();await page.locator('#catalogue-search').fill('A359');await page.waitForFunction(()=>document.querySelector('#catalogue-results .entity-card')?.textContent.includes('飞行经历'));
  const flown=await page.locator('#catalogue-results .entity-card').first().innerText();assert.match(flown,/1 次飞行经历/);assert.match(flown,/已体验/);assert.doesNotMatch(flown,/尚未体验/);
+ // The passenger library answers in the search room for what the product's own catalogues do not carry. A row is addressed by its Wikidata id, a shared code lights nothing, and what the rule left out says why.
+ await page.locator('#catalogue-kind').selectOption('airline');await page.locator('#catalogue-search').fill('Lufthansa');
+ await page.waitForFunction(()=>document.querySelectorAll('#catalogue-results .entity-card[data-tier=library]').length>=2);
+ assert.equal(await page.locator('#catalogue-results a[href="#/detail/airline/Q9325"]').count(),1);assert.equal(await page.locator('#catalogue-results a[href="#/detail/airline/Q170159"]').count(),1);
+ assert.match(await page.locator('#catalogue-count').innerText(),/客运库另 \d+ 项 · 不收录 \d+ 项/);
+ assert.match(await page.locator('#catalogue-results [data-tier=excluded]').first().innerText(),/未收录：Lufthansa Cargo · 货运 · 依据名称「Cargo」/);
+ await page.goto(url+'#/detail/airline/Q9325');await page.waitForFunction(()=>document.querySelector('#entity-detail h2')?.textContent==='汉莎航空');
+ const lh=page.locator('#entity-detail');assert.match(await lh.innerText(),/AIRLINE · 客运库/);assert.match(await lh.innerText(),/未点亮 · 它的代码被多家航司共用/);assert.match(await lh.innerText(),/不进入任何完成度/);assert.equal(await lh.locator('.exhibit-plate').count(),0);
+ await page.goto(url+'#/detail/airline/Q291796');await page.waitForFunction(()=>document.querySelector('#entity-detail h2')?.textContent==='中国东方航空');
+ const ce=page.locator('#entity-detail');assert.match(await ce.innerText(),/未点亮 · 你的档案里有 MU 的航段/);assert.equal(await ce.locator('.exhibit-plate[data-lit=true]').count(),0);assert.equal(await ce.locator('.exhibit-plate[data-lit=false]').count(),1);
+ await page.goto(url+'#/detail/aircraft/Q15623412');await page.waitForFunction(()=>document.querySelector('#entity-detail h2')?.textContent==='Boeing 737-200');
+ assert.match(await page.locator('#entity-detail').innerText(),/代号未发布：候选代号被多个机型共用/);
+ await page.goto(url+'#/detail/aircraft/Q92162002');await page.waitForFunction(()=>document.querySelector('#entity-detail h2')?.textContent==='空中客车A350-900');
+ const a350=page.locator('#entity-detail');assert.equal(await a350.locator('.exhibit-plate[data-lit=true]').count(),1);assert.match(await a350.innerText(),/1 次飞行经历/);assert.equal(await a350.locator('a[href="#/detail/aircraft/A359"]').count(),1);
+ await page.keyboard.press('Control+k');await page.locator('#command-palette[open]').waitFor();await page.locator('#palette-input').fill('Lufthansa Regional');
+ await page.waitForFunction(()=>document.querySelector('#palette-results .palette-row[data-kind=library] .palette-hit'));
+ assert.match(await page.locator('#palette-results .palette-row[data-kind=library]').first().innerText(),/客运库/);
+ await page.locator('#palette-results .palette-row[data-kind=library] .palette-hit').first().click();await page.waitForFunction(()=>location.hash==='#/detail/airline/Q170159');
  await page.goto(url+'#/ledger');await page.waitForSelector('#flights .record');
  for(const [k,v] of Object.entries({date:'2030-01-01',from:'PVG',to:'HND',airline:'NH',aircraft:'B789',number:'NH1',status:'scheduled'}))await (k==='status'?form.locator('[name='+k+']').selectOption(v):form.locator('[name='+k+']').fill(v));
  await form.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===2);assert.equal(await page.locator('#flights .status-scheduled').innerText(),'计划');

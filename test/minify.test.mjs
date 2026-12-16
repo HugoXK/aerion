@@ -35,6 +35,34 @@ test('an unterminated block comment is left alone rather than guessed at', () =>
   assert.equal(stripJsComments(source), source);
 });
 
+test('indentation and blank lines are layout, and a template literal is text', () => {
+  const source = 'const a = 1;\n\n  // note\n  const tpl = `one\n    two\n  `;\n  const b = a + 1;\n';
+  assert.equal(stripJsComments(source), 'const a = 1;\nconst tpl = `one\n    two\n  `;\nconst b = a + 1;\n');
+});
+
+test('a line that opens or closes a template keeps the half that is text', () => {
+  const source = 'const t = `one   \n  two`;   \nconst u = 1;   \n';
+  assert.equal(stripJsComments(source), 'const t = `one   \n  two`;\nconst u = 1;\n');
+});
+
+test('a string continued on the next line keeps its own whitespace', () => {
+  const source = 'const s = "one\\\n  two";\nconst t = 1;\n';
+  assert.equal(stripJsComments(source), source);
+});
+
+test('layout removal never joins two lines, so a statement still ends where it did', () => {
+  const source = 'function f() {\n  return\n\n  1;\n}\n';
+  const out = stripJsComments(source);
+  assert.equal(out, 'function f() {\nreturn\n1;\n}\n');
+  assert.equal(new Function(out)(), undefined, 'the returned value is still undefined');
+});
+
+test('a file that ends with a newline in code still ends with one', () => {
+  assert.equal(stripJsComments('const a = 1;\n'), 'const a = 1;\n');
+  assert.equal(stripJsComments('const a = 1;\n\n\n'), 'const a = 1;\n');
+  assert.equal(stripJsComments('const a = 1;'), 'const a = 1;');
+});
+
 test('CSS comments go, quoted content stays', () => {
   const source = '/* header */\n.a { color: red; content: "/* keep */"; }\n';
   const out = stripCssComments(source);

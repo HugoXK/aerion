@@ -112,8 +112,9 @@ and trademark policy above.
 | PR-67 | `feat/agent-workbench` | The agent as a workbench inside the product rather than a panel beside it: a run the traveller can inspect, correct and keep | Planned |
 | #59 | `codex/aerion-editions` | Not in the plan: the interface refactor as Codex produced it. Three editions of the same product (journal, flight, museum), an edition picker, the GitHub sign-in front end and the tenancy smoke for it | Merged (#59) |
 | #60 | `feat/ui-editions` | Not in the plan: the review pass over #59. Restored what the refactor dropped, drawn covers instead of unsourced photographs, one matrix for the accessibility and visual gates with a browser-pinned baseline, a visual gate that parks the pointer, console-clean static mode, regenerated previews | Merged (#60) |
+| #61 | `feat/library-wiring` | Not in the plan: the passenger library wired into the product. A runtime tier that validates the pack, the search room, the command palette, a `#/detail/<kind>/<QID>` page and the statistics-room paragraph. A row is addressed by its Wikidata id and lights only when one of its codes addresses it alone. The shipped copy loses its indentation, and the component gallery is charged outside the product bundle | Open (#61) |
 
-The last two rows are GitHub pull request numbers for work that was not in
+The last three rows are GitHub pull request numbers for work that was not in
 the plan. `PR-59` to `PR-62` above remain plan identifiers and will take later
 GitHub numbers.
 
@@ -160,9 +161,13 @@ What exists today, measured:
 `test:billing`, `test:pwa`, `test:a11y`, `test:visual`, `test:perf`,
 `secrets:check`.
 
-The bundle budget is 200 KB gzip for every `.html`, `.mjs` and `.css` file the
-build ships. The build strips comments from the shipped copy, which is worth
-about 23 KB gzip; the budget is not raised to make room for a feature.
+The bundle budget is 200 KB gzip for the product: every `.html`, `.mjs` and
+`.css` file the build ships, except the component gallery, which no page of the
+product links to. The gallery still ships and the visual and accessibility
+gates still audit it; it is simply not charged to the product bundle, and the
+performance gate prints its weight beside the product figure. The build strips
+comments and indentation from the shipped copy, which is worth about 27 KB
+gzip; the budget is not raised to make room for a feature.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

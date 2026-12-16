@@ -1,4 +1,5 @@
 import {catalogueAirlines, catalogueState, loadCatalogue} from '../domain/catalogue.mjs';
+import {libraryAddresses, libraryByCode, libraryLabel, libraryState, loadLibrary, searchLibrary} from '../domain/library.mjs';
 // ⌘K / Ctrl+K command palette.
 //
 // It searches what the product can name honestly: the airport catalogue
@@ -8,13 +9,15 @@ import {catalogueAirlines, catalogueState, loadCatalogue} from '../domain/catalo
 // catalogue knows is shown as a reference row with its source and without an
 // action; a carrier or type that appears in the user's own flights but is not
 // in the taxonomy offers exactly one honest action — start a research task.
+// The passenger library is searched too: its rows are addressed by Wikidata id,
+// so a shared code opens every candidate's own page and never picks one.
 import { types, carriers } from '../discovery.mjs';
 import { FLIGHT_STATUS_LABELS, WORLDS, worldHref } from './worlds.mjs';
 import { byId } from './dom.mjs';
 
 const MAX_RESULTS = 24;
-const KIND_ORDER = ['flight', 'airport', 'airline', 'aircraft', 'command'];
-const KIND_LABEL = { flight: '我的飞行', airport: '机场', airline: '航司', aircraft: '机型', command: '前往' };
+const KIND_ORDER = ['flight', 'airport', 'airline', 'aircraft', 'library', 'command'];
+const KIND_LABEL = { flight: '我的飞行', airport: '机场', airline: '航司', aircraft: '机型', library: '客运库', command: '前往' };
 const node = (tag, text, cls) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
@@ -137,6 +140,19 @@ export function createPalette() {
     for (const row of corpus.reference) push('airport', row, score(row.code, [row.icao, row.zh, row.en].join(' ').toLowerCase(), query));
     for (const row of corpus.airlines.values()) push('airline', row, score(row.code, row.haystack, query));
     for (const row of corpus.aircraft.values()) push('aircraft', row, score(row.code, row.haystack, query));
+    // The library is searched, not indexed. A row the product's own catalogues
+    // already show under its addressing code is not repeated here.
+    if (libraryState().state === 'ready') {
+      for (const kind of ['airline', 'aircraft']) {
+        const exact = libraryByCode(kind, query);
+        const known = corpus[kind === 'airline' ? 'airlines' : 'aircraft'];
+        for (const row of searchLibrary(kind, query, 4)) {
+          if (libraryAddresses(kind, row).some(code => known.has(code.toUpperCase()))) continue;
+          const meta = kind === 'airline' ? [...row.iata, ...row.icao].join(' · ') : row.designator || row.designators.join('、') || '无代号';
+          push('library', { kind, id: row.id, name: libraryLabel(row), meta, action: 'library', href: '#/detail/' + kind + '/' + row.id }, exact.includes(row) ? 75 : 35);
+        }
+      }
+    }
     hits.sort((a, b) => b.points - a.points || KIND_ORDER.indexOf(a.kind) - KIND_ORDER.indexOf(b.kind));
     return hits;
   }
@@ -183,6 +199,7 @@ export function createPalette() {
     close();
     if (entry.kind === 'command') go(entry.href);
     else if (entry.kind === 'flight') openFlight(entry.value);
+    else if (entry.value.action === 'library') go(entry.value.href);
     else if (entry.value.action === 'detail') openDetail(entry.kind, entry.value.code);
     else if (entry.value.action === 'explore') openExplore(entry.kind, entry.value.code);
   }
@@ -193,7 +210,7 @@ export function createPalette() {
       const meta = [row.number, row.date, FLIGHT_STATUS_LABELS[row.status] || FLIGHT_STATUS_LABELS.unknown, row.carrier, row.aircraft].filter(Boolean).join(' · ');
       return { title: row.from + ' → ' + row.to, meta, note: '' };
     }
-    if (entry.kind === 'command') return { title: row.title, meta: row.meta, note: '' };
+    if (entry.kind === 'command' || entry.kind === 'library') return { title: row.name || row.title, meta: row.meta, note: '' };
     if (entry.kind === 'airport') {
       const title = row.zh || row.name || row.en;
       const meta = [row.code, row.icao, row.zh ? row.en : ''].filter(Boolean).join(' · ');
@@ -258,6 +275,7 @@ export function createPalette() {
     };
     if(catalogueState().state==='ready')addAirlines();
     else loadCatalogue().then(addAirlines,()=>{});
+    if(libraryState().state==='idle')loadLibrary().then(()=>{if(dialog.open)render()},()=>{});
     input.focus();
   }
 

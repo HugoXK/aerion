@@ -160,9 +160,13 @@ What exists today, measured:
 `test:billing`, `test:pwa`, `test:a11y`, `test:visual`, `test:perf`,
 `secrets:check`.
 
-The bundle budget is 200 KB gzip for every `.html`, `.mjs` and `.css` file the
-build ships. The build strips comments from the shipped copy, which is worth
-about 23 KB gzip; the budget is not raised to make room for a feature.
+The bundle budget is 200 KB gzip for the product: every `.html`, `.mjs` and
+`.css` file the build ships, except the component gallery, which no page of the
+product links to. The gallery still ships and the visual and accessibility
+gates still audit it; it is simply not charged to the product bundle, and the
+performance gate prints its weight beside the product figure. The build strips
+comments and indentation from the shipped copy, which is worth about 27 KB
+gzip; the budget is not raised to make room for a feature.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

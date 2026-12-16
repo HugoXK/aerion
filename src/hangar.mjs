@@ -20,6 +20,7 @@ import {
 import { ASSET_REASONS, assetFor, loadAssetManifest, monogram } from './domain/assets.mjs';
 import { catalogueAirline, catalogueAirlines, catalogueState, loadCatalogue, searchCatalogue } from './domain/catalogue.mjs';
 import { datasetCopy } from './domain/copy.mjs';
+import { libraryAddresses, libraryExcluded, libraryLabel, libraryState, loadLibrary, searchLibrary } from './domain/library.mjs';
 import { airlineExperience, EXPERIENCE_LABELS, experienceFor, experienceIndex, isLit, isLitRow, selectWall, shownState } from './domain/experience.mjs';
 import { earliestFreshness } from './domain/freshness.mjs';
 import { isConfirmed } from './domain/semantics.mjs';
@@ -729,6 +730,27 @@ function renderDisclosure() {
   const freshness = activeFreshness();
   parts.push(node('p', freshness.label + (freshness.curated && freshness.date !== freshness.curated ? ' · 精选目录核对至 ' + freshness.curated : '')));
   parts.push(node('p', '航司图鉴始终展示完整客运航司目录，不受机型范围影响。'));
+  const lib = libraryState();
+  if (lib.state === 'ready') {
+    parts.push(
+      node(
+        'p',
+        '客运库：' +
+          lib.counts.aircraft +
+          ' 个机型、' +
+          lib.counts.airlines +
+          ' 家客运航司，另有 ' +
+          (lib.counts.excludedAircraft + lib.counts.excludedAirlines) +
+          ' 条不收录记录（逐条标注类别、依据与原因）。检索于 ' +
+          lib.retrievedAt +
+          ' · ' +
+          lib.licence +
+          '。它是身份层：条目按 Wikidata 编号寻址，代码只作参考，不进入任何完成度。',
+      ),
+    );
+  } else if (lib.state !== 'idle') {
+    parts.push(node('p', '客运库暂不可用（' + lib.failure + '）：搜索与图鉴仍按现有目录工作。'));
+  }
   const window = status.aircraft.window || status.airlines.window;
   if (active && window) {
     parts.push(
@@ -1030,6 +1052,11 @@ function renderFamilyHall(aircraftView) {
 
 // -------------------------------------------------------------- catalogue
 
+// The passenger library's own vocabulary, in the room's language. The kind, the
+// field the rule read and the reason are printed as the pack states them.
+const LIBRARY_KINDS = Object.freeze({ cargo: '货运', private: '私人航空', helicopter: '直升机', freighter: '货机', military: '军用', 'special-purpose': '特种用途', 'not-a-type': '不是机型', 'not-built': '未建造' });
+const LIBRARY_VIA = Object.freeze({ name: '名称', description: '描述', designator: '代号', class: '分类', use: '用途', operator: '运营方', alias: '别名', curated: '人工目录' });
+
 function renderCatalogue(aircraftView) {
   const search = byId('catalogue-search');
   const kindSelect = byId('catalogue-kind');
@@ -1056,21 +1083,58 @@ function renderCatalogue(aircraftView) {
   const index = flightIndex();
   const summary = byId('catalogue-summary');
   if (summary) summary.textContent = activeFreshness().label;
-  root.replaceChildren(
-    ...rows.slice(0, 60).map(([code, title, sub, set]) => {
-      const article = node('article', undefined, 'entity-card');
-      const experience = kind === 'airline' ? airlineExperience(index, code, airlineStates, { brand: airlineDimension() === 'marketing' }) : experienceFor(index, kind, code, states);
-      // A name that is only the code would print the code twice.
-      const label = title && title !== code ? code + ' · ' + title : code;
-      article.append(node('p', set || sub, 'eyebrow'), link(label, '#/detail/' + kind + '/' + encodeURIComponent(code)), node('p', experience.text, 'muted'));
-      if (experience.badge && experience.badge !== 'missing') {
-        article.append(node('span', EXPERIENCE_LABELS[experience.badge] || '不计入', 'state state-' + experience.badge));
-      }
-      return article;
-    }),
-  );
+  const cards = rows.slice(0, 60).map(([code, title, sub, set]) => {
+    const article = node('article', undefined, 'entity-card');
+    const experience = kind === 'airline' ? airlineExperience(index, code, airlineStates, { brand: airlineDimension() === 'marketing' }) : experienceFor(index, kind, code, states);
+    // A name that is only the code would print the code twice.
+    const label = title && title !== code ? code + ' · ' + title : code;
+    article.append(node('p', set || sub, 'eyebrow'), link(label, '#/detail/' + kind + '/' + encodeURIComponent(code)), node('p', experience.text, 'muted'));
+    if (experience.badge && experience.badge !== 'missing') {
+      article.append(node('span', EXPERIENCE_LABELS[experience.badge] || '不计入', 'state state-' + experience.badge));
+    }
+    return article;
+  });
+  // The passenger library answers for what the product's own catalogues do not
+  // carry. A row whose addressing code a catalogue already shows in this result
+  // is not repeated: it would be the same entity under a second name.
+  const needle = query.trim();
+  const hits = [];
+  const left = [];
+  if (needle && kind !== 'airport' && libraryState().state === 'ready') {
+    const shown = new Set(rows.map(row => row[0].toUpperCase()));
+    for (const row of searchLibrary(kind, needle, 12)) {
+      if (hits.length < 8 && !libraryAddresses(kind, row).some(code => shown.has(code.toUpperCase()))) hits.push(row);
+    }
+    for (const row of libraryExcluded(kind)) if (left.length < 5 && row.name.toLowerCase().includes(needle)) left.push(row);
+  }
+  for (const row of hits) {
+    const article = node('article', undefined, 'entity-card');
+    article.dataset.tier = 'library';
+    const sub = kind === 'aircraft' ? row.makers?.join('、') || '客运机型' : [...row.iata, ...row.icao].join(' · ');
+    article.append(
+      node('p', '客运库 · ' + sub, 'eyebrow'),
+      link(libraryLabel(row), '#/detail/' + kind + '/' + row.id),
+      node('p', (row.dissolved ? '已停运 ' + row.dissolved + ' · ' : '') + '身份条目 · 不计入完成度', 'muted'),
+    );
+    cards.push(article);
+  }
+  // What the rule left out is named here, with the kind, the signal and the
+  // reason, so that a search for a cargo airline says why it is not listed.
+  for (const row of left) {
+    const note = node('p', '未收录：' + row.name + ' · ' + (LIBRARY_KINDS[row.kind] || row.kind) + ' · 依据' + (LIBRARY_VIA[row.via] || row.via) + '「' + row.reason + '」', 'muted');
+    note.dataset.tier = 'excluded';
+    note.style.gridColumn = '1 / -1';
+    cards.push(note);
+  }
+  root.replaceChildren(...cards);
   const count = byId('catalogue-count');
-  if (count) count.textContent = rows.length + ' 项' + (rows.length > 60 ? ' · 显示前 60 项，可输入关键词缩小范围' : '');
+  if (count) {
+    count.textContent =
+      rows.length + ' 项' +
+      (rows.length > 60 ? ' · 显示前 60 项，可输入关键词缩小范围' : '') +
+      (hits.length ? ' · 客运库另 ' + hits.length + ' 项' : '') +
+      (left.length ? ' · 不收录 ' + left.length + ' 项' : '');
+  }
 }
 
 // --------------------------------------------------------------- mark wall
@@ -1271,6 +1335,10 @@ function ensureSidecars() {
   if (!view.catalogueRequested) {
     view.catalogueRequested = true;
     if (catalogueState().state !== 'ready') loadCatalogue().then(() => renderHangar());
+  }
+  if (!view.libraryRequested) {
+    view.libraryRequested = true;
+    if (libraryState().state === 'idle') loadLibrary().then(() => renderHangar());
   }
 
 }

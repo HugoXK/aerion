@@ -5,6 +5,7 @@ import {collection as collect} from './domain/collection.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry,airportRegistry} from './domain/registry.mjs';
 import {assetFor,assetManifestState,loadAssetManifest} from './domain/assets.mjs';
 import {datasetCopy} from './domain/copy.mjs';
+import {libraryAddresses, libraryEntity, libraryLabel, libraryState, loadLibrary} from './domain/library.mjs';
 import {airlineExperience,experienceFor,experienceIndex,isLit,shownState} from './domain/experience.mjs';
 import {versionLabel} from './domain/freshness.mjs';
 import {reportBlock} from './report.mjs';
@@ -724,6 +725,8 @@ const compactNumber=value=>value==null?'—':new Intl.NumberFormat('zh-CN',{nota
 let detailEpoch=0;
 const KIND_LABELS={airport:'AIRPORT',aircraft:'AIRCRAFT',airline:'AIRLINE'};
 async function detail(kind,code){
+ // A passenger-library row is addressed by its Wikidata id and by nothing else.
+ if(/^Q\d+$/.test(code)){await loadLibrary();const row=libraryEntity(kind,code);if(row)return libraryDetail(kind,row)}
  const epoch=++detailEpoch;
  const root=$('entity-detail');root.replaceChildren(link('← 返回机库','#/hangar'));
  const entity=await resolveEntity(kind,code);
@@ -838,6 +841,46 @@ async function detail(kind,code){
   if(prefillResearch({kind,code:entity.code,name:entity.name}))event.preventDefault();
  };
  root.append(begin);
+}
+// The passenger library's page. A code is a reference here, never an address:
+// 765 of the pack's 1,064 IATA codes are claimed by more than one airline, so a
+// row lights only when one of its codes addresses it and nothing else.
+const whyUnlit=(kind,row)=>kind==='airline'?'它的代码被多家航司共用，无法凭代码确定这一家':{ambiguous:'候选代号被多个机型共用',unverified:'候选代号未经产品目录核对',none:'库中没有它的代号'}[row.designatorState];
+async function libraryDetail(kind,row){
+ const epoch=++detailEpoch;
+ const root=$('entity-detail');root.replaceChildren(link('← 返回机库','#/hangar'));
+ if(assetManifestState().state==='idle'){await loadAssetManifest();if(epoch!==detailEpoch)return}
+ const flights=state().flights,index=experienceIndex(flights);
+ const codes=libraryAddresses(kind,row);
+ const code=codes.find(c=>index[kind].has(c))||codes[0];
+ const experience=code?(kind==='airline'?airlineExperience(index,code,collect(flights,activeAirlineRegistry(airlineDimension())).states,{brand:airlineDimension()==='marketing'}):experienceFor(index,'aircraft',code,collection(flights).states)):null;
+ const lit=experience?isLit(experience.badge):false;
+ // Codes the ledger knows that this row carries but that do not address it: the
+ // archive touched the code, and the library cannot say it was this row.
+ const touched=(kind==='airline'?[...row.iata,...row.icao]:row.designators).filter(c=>!codes.includes(c)&&index[kind].has(c));
+ const lib=libraryState(),label=libraryLabel(row);
+ root.append(node('p',(KIND_LABELS[kind]||kind)+' · 客运库','eyebrow'),node('h2',label));
+ const artwork=node('section',undefined,'artwork');
+ if(code){
+  const asset=assetFor(kind,code);
+  artwork.append(exhibitPlate(kind,{code,name:label},lit),node('p',asset.state==='ready'?'素材来源：'+asset.attribution+' · '+asset.licence:'素材待补：'+asset.reason+'。缺失素材不会隐藏条目，也不影响收藏。','muted'));
+ }else artwork.append(node('p','素材待补：这个条目没有可单独寻址的代码，无法对应素材。缺失素材不会隐藏条目，也不影响收藏。','muted'));
+ root.append(artwork);
+ const facts=kind==='aircraft'
+  ?[row.makers?.length?row.makers.join('、'):'',row.designator?'代号 '+row.designator+'（产品目录已核对）':'代号未发布：'+whyUnlit(kind,row),row.aliases?.en?.length?'别名 '+row.aliases.en.join('、'):'']
+  :['IATA '+row.iata.join('、')+(row.icao.length?' · ICAO '+row.icao.join('、'):''),row.countries?.length?'国家/地区 '+row.countries.map(c=>c.label).join('、'):'',row.dissolved?'已停运 '+row.dissolved:''];
+ root.append(node('p',facts.filter(Boolean).join(' · '),'muted'));
+ const stateText=lit?'收藏状态：'+experience.text
+  :touched.length?'收藏状态：未点亮 · 你的档案里有 '+touched.join('、')+' 的航段，但客运库不能凭这个代码确定是这一条（'+whyUnlit(kind,row)+'）。'
+  :experience?'收藏状态：'+experience.text:'收藏状态：未点亮 · '+whyUnlit(kind,row);
+ root.append(node('p',stateText+' · 检索于 '+lib.retrievedAt,'muted'));
+ root.append(node('p','客运库是身份层：它说明这个条目是什么，不进入任何完成度，也不证明它当前在营。来源：'+lib.sourceUrl+' · '+lib.licence+' · 检索于 '+lib.retrievedAt+' · 规则 '+lib.rule,'muted'));
+ if(code){
+  const twin=await resolveEntity(kind,code);
+  if(epoch!==detailEpoch)return;
+  if(twin)root.append(link('按代码查看 '+code+' →','#/detail/'+kind+'/'+encodeURIComponent(code)));
+ }
+ root.append(reportBlock({kind,code:row.id,name:label,asOf:lib.retrievedAt,tier:'客运库'}));
 }
 const statusNames={queued:'排队中',running:'研究中',ready:'待你审核',selected:'已选候选',reviewed:'已复盘',failed:'执行失败',cancelled:'已取消',no_covered_path:'无覆盖路径',budget_exhausted:'预算耗尽'};
 const runStatusNames={running:'运行中',ready:'已完成',failed:'失败',retry_wait:'等待重试',discarded:'已丢弃',cancelled:'已取消',budget_exhausted:'预算耗尽',no_covered_path:'无覆盖路径'};

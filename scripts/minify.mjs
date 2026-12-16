@@ -1,13 +1,16 @@
-// Comment stripping for the shipped copy.
+// Comment and indentation stripping for the shipped copy.
 //
-// src/ keeps its comments because a reader needs them; the browser does not.
-// Removing them from dist/ is worth about 24 KB gzip on a 200 KB budget, which
-// is the difference between adding a feature and blowing the budget.
+// src/ keeps its comments and its indentation because a reader needs them; the
+// browser does not. Removing the comments from dist/ is worth about 24 KB gzip
+// on a 200 KB budget, and removing the indentation another 4 KB: together they
+// are the difference between adding a feature and blowing the budget.
 //
 // The stripper is deliberately conservative: it removes only what it can prove
-// is a comment, it never touches a string, a template literal or a regular
-// expression, and it returns the input untouched when it cannot tell. The
-// build then refuses to ship a file whose stripped form does not parse.
+// is a comment or layout, it never touches a string, a template literal or a
+// regular expression, it never joins two lines — a newline is what decides
+// where a statement ends — and it returns the input untouched when it cannot
+// tell. The build then refuses to ship a file whose stripped form does not
+// parse.
 
 const REGEX_AFTER = new Set(['(', ',', '=', ':', '[', '!', '&', '|', '?', '{', '}', ';', '+', '-', '*', '%', '<', '>', '~', '^', '']);
 const REGEX_KEYWORD = /^(return|typeof|instanceof|in|of|new|delete|void|do|else|case|yield|await)$/;
@@ -31,6 +34,9 @@ function scanRegex(source, start) {
 
 export function stripJsComments(source) {
   const out = [];
+  // For every newline written, whether the writer was in code at that moment.
+  // It tells the pass below which end of a line is layout and which is text.
+  const lineEnds = [];
   let index = 0;
   let mode = 'code';
   let quote = '';
@@ -39,6 +45,11 @@ export function stripJsComments(source) {
   let lastChar = '';
   let word = '';
   let lastWord = '';
+
+  const write = text => {
+    out.push(text);
+    for (const char of text) if (char === '\n') lineEnds.push(mode === 'code');
+  };
 
   const remember = char => {
     if (/[A-Za-z_$]/.test(char)) {
@@ -63,14 +74,14 @@ export function stripJsComments(source) {
         const end = source.indexOf('*/', index + 2);
         if (end === -1) return source;
         // A removed block must never join two tokens: keep one separator.
-        out.push(source.slice(index, end + 2).includes('\n') ? '\n' : ' ');
+        write(source.slice(index, end + 2).includes('\n') ? '\n' : ' ');
         index = end + 2;
         continue;
       }
       if (char === '/' && (REGEX_AFTER.has(lastChar) || REGEX_KEYWORD.test(lastWord))) {
         const end = scanRegex(source, index);
         if (end === -1) return source;
-        out.push(source.slice(index, end));
+        write(source.slice(index, end));
         lastChar = '/';
         word = '';
         index = end;
@@ -79,13 +90,13 @@ export function stripJsComments(source) {
       if (char === "'" || char === '"') {
         mode = char === "'" ? 'single' : 'double';
         quote = char;
-        out.push(char);
+        write(char);
         index++;
         continue;
       }
       if (char === '`') {
         mode = 'template';
-        out.push(char);
+        write(char);
         index++;
         continue;
       }
@@ -94,13 +105,13 @@ export function stripJsComments(source) {
         if (depth === 0 && stack.length) {
           depth = stack.pop();
           mode = 'template';
-          out.push(char);
+          write(char);
           index++;
           continue;
         }
         if (depth > 0) depth--;
       }
-      out.push(char);
+      write(char);
       if (!/\s/.test(char)) remember(char);
       index++;
       continue;
@@ -108,11 +119,11 @@ export function stripJsComments(source) {
 
     if (mode === 'single' || mode === 'double') {
       if (char === '\\') {
-        out.push(char, source[index + 1] ?? '');
+        write(char + (source[index + 1] ?? ''));
         index += 2;
         continue;
       }
-      out.push(char);
+      write(char);
       if (char === quote) mode = 'code';
       index++;
       continue;
@@ -120,13 +131,13 @@ export function stripJsComments(source) {
 
     // Inside a template literal every character is text, including `//`.
     if (char === '\\') {
-      out.push(char, source[index + 1] ?? '');
+      write(char + (source[index + 1] ?? ''));
       index += 2;
       continue;
     }
     if (char === '`') {
       mode = 'code';
-      out.push(char);
+      write(char);
       index++;
       continue;
     }
@@ -134,15 +145,38 @@ export function stripJsComments(source) {
       stack.push(depth);
       depth = 0;
       mode = 'code';
-      out.push('${');
+      write('${');
       index += 2;
       continue;
     }
-    out.push(char);
+    write(char);
     index++;
   }
 
-  return out.join('');
+  // Layout pass. An end of line is layout only when the line was in code there,
+  // and so is a start of line only when the line before it ended in code: the
+  // indentation of a template literal is its text. Every newline between two
+  // kept lines stays, so the automatic semicolon insertion sees the same line
+  // breaks it saw in the source.
+  const lines = out.join('').split('\n');
+  const kept = [];
+  for (let line = 0; line < lines.length; line++) {
+    const startsInCode = line === 0 || lineEnds[line - 1];
+    const endsInCode = line === lines.length - 1 ? mode === 'code' : lineEnds[line];
+    if (!startsInCode && !endsInCode) {
+      kept.push(lines[line]);
+      continue;
+    }
+    let text = lines[line];
+    if (startsInCode) text = text.replace(/^[ \t]+/, '');
+    if (endsInCode) text = text.replace(/[ \t]+$/, '');
+    if (startsInCode && endsInCode && text === '') continue;
+    kept.push(text);
+  }
+  // A file that ended with a newline in code still ends with one; a file that
+  // ended inside a template literal already carries that newline as text.
+  const tail = source.endsWith('\n') && lineEnds[lineEnds.length - 1] ? '\n' : '';
+  return kept.join('\n') + tail;
 }
 
 export function stripCssComments(source) {

@@ -2054,6 +2054,8 @@ td[data-status=not_covered], td[data-status=unmapped], td[data-status=ineligible
 .import-panel summary { margin: 8px 0; font: 400 var(--text-2xs-size)/1 var(--font-mono); color: var(--color-muted); }
 #import-mapping { margin-top: 8px; }
 .import-panel ul { margin: 8px 0; padding-left: 18px; }
+/* A file name and a SHA-256 digest have no break opportunity: without this the ledger overflows sideways on a phone as soon as a file is chosen. */
+.import-panel p, .import-panel li { overflow-wrap: anywhere; }
 
 .agent-tabs { display: flex; flex-wrap: wrap; gap: 0; border-bottom: 1px solid var(--color-line-strong); }
 .agent-tabs button {

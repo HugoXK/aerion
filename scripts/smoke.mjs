@@ -124,8 +124,20 @@ try{
  await page.locator('#import-apply').click();await page.waitForFunction(()=>document.querySelectorAll('#change-list .change-set').length===1);
  assert.equal(await page.locator('#flights .record').count(),1,'a proposal is not a leg');
  const reportWait=page.waitForEvent('download');await page.click('#import-report');const report=await reportWait;const reportPath=join(temp,'report.json');await report.saveAs(reportPath);const importedReport=JSON.parse(await readFile(reportPath,'utf8'));assert.equal(importedReport.counts.added,1);assert.equal(importedReport.counts.proposed,1);assert.equal(importedReport.sha256.length,64);
- await page.locator('#change-list .change-set').getByRole('button',{name:'批准并写入'}).click();await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===2);
+ // The queue is usable at 390 px and by keyboard: no horizontal overflow, every proposed field labelled, the controls in the tab order, and the decision audited.
+ await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390,'the queue does not overflow at 390 px');
+ assert.equal(await page.locator('#change-list .change-field input').first().evaluate(input=>input.labels.length>0),true,'every proposed field is labelled');
+ await page.locator('#change-list .change-set').getByRole('button',{name:'排除这项'}).focus();
+ await page.keyboard.press('Tab');
+ assert.equal(await page.evaluate(()=>document.activeElement?.textContent),'批准并写入','the approval is the next stop in the tab order');
+ await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===2);
  assert.equal(await page.locator('#change-list .change-set[data-change-status=applied]').count(),1);
+ await page.setViewportSize({width:1440,height:1000});
+ const auditWait=page.waitForEvent('download');await page.click('#backup');const auditDownload=await auditWait;const auditPath=join(temp,'audit.json');await auditDownload.saveAs(auditPath);
+ const audited=JSON.parse(await readFile(auditPath,'utf8'));
+ for(const kind of ['change.propose','change.approve'])assert.ok(audited.audit.some(entry=>entry.kind===kind),kind+' is audited');
  // Rolling one save back returns to the archive that holds the proposal and no imported leg.
  page.once('dialog',d=>d.accept());await page.click('#rollback-import');await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===1);
  assert.equal(await page.locator('#change-list .change-set[data-change-status=proposed]').count(),1,'the proposal is back in the queue, not lost');

@@ -7,8 +7,13 @@ import {formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 import {airportLabels,pathForSegments,buildAtlas,LAYERS,PRESETS,zoomCamera,panCamera,normalizeCamera,cameraViewBox,project} from './atlas.mjs';
 import {buildSnapshot,publishSnapshot,revokeSnapshot} from './profile.mjs';
 import {serializeSnapshot,snapshotView} from './profile-schema.mjs';
-import {detectAdapter,resolveMapping,previewImport,applyImport,importReport,IMPORT_FIELDS,REQUIRED_FIELDS} from './import.mjs';
-import {approveAndCommit,clearResolvedChangeSets,editChange,rebaseChangeSet,rejectChangeSet,setItemStatus} from './changes.mjs';
+// The import pipeline and the approval queue are used only when the traveller
+// opens them, so they are loaded on demand: the first paint does not wait for
+// them, and the bundle gate measures what the first paint needs. The service
+// worker still precaches them, so an offline import keeps working.
+let importModule=null,changesModule=null;
+const loadImport=async()=>importModule||(importModule=await import('./import.mjs'));
+const loadChanges=async()=>changesModule||(changesModule=await import('./changes.mjs'));
 import {api,ServerStore,bootstrap} from './workspace-api.mjs';
 import {showSessionGate} from './session-gate.mjs';
 import {StateStore} from './storage.mjs';
@@ -523,7 +528,7 @@ function renderChangeItem(set,row,index){
   const label=el('label',(changeFieldLabels[change.field]||change.field)+' → ');
   const input=el('input');
   input.type='text';input.maxLength=500;input.value=change.to??'';input.disabled=excluded||set.status!=='proposed';
-  input.addEventListener('change',()=>runChange(set.id,'change.edit',()=>editChange(state,set.id,index,change.field,input.value,{airports}),()=>status('已按你的值修改提案；批准之前不会写入档案。')));
+  input.addEventListener('change',()=>runChange(set.id,'change.edit',()=>changesModule.editChange(state,set.id,index,change.field,input.value,{airports}),()=>status('已按你的值修改提案；批准之前不会写入档案。')));
   label.append(input);
   field.append(label,el('p',(change.edited?'你改过的值 · ':'')+'原值：'+(change.from||'（空）'),'muted'));
   fields.append(field);
@@ -531,7 +536,7 @@ function renderChangeItem(set,row,index){
  item.append(fields);
  if(set.status==='proposed'){
   const actions=el('div',undefined,'change-actions');
-  actions.append(btn(excluded?'放回这项':'排除这项',()=>runChange(set.id,excluded?'change.include':'change.exclude',()=>setItemStatus(state,set.id,index,excluded?'proposed':'rejected'),()=>status(excluded?'这项已放回提案。':'这项已排除：批准时不会写入。'))));
+  actions.append(btn(excluded?'放回这项':'排除这项',()=>runChange(set.id,excluded?'change.include':'change.exclude',()=>changesModule.setItemStatus(state,set.id,index,excluded?'proposed':'rejected'),()=>status(excluded?'这项已放回提案。':'这项已排除：批准时不会写入。'))));
   item.append(actions);
  }
  return item;
@@ -560,21 +565,21 @@ function renderChangeSet(set){
  }
  const actions=el('div',undefined,'change-actions');
  if(set.status==='proposed'){
-  actions.append(btn('批准并写入',()=>runChange(set.id,'change.approve',()=>approveAndCommit(state,set.id,{airports}),result=>{
+  actions.append(btn('批准并写入',()=>runChange(set.id,'change.approve',()=>changesModule.approveAndCommit(state,set.id,{airports}),result=>{
    if(result.outcome==='applied')status('已写入 '+formatNumber(result.written)+' 处变更；收藏、统计与护照已按新记录更新。');
    else if(result.outcome==='conflicted')status('提案与当前档案不一致，没有写入任何航段：'+(changeReasonNames[result.conflicts[0]?.reason]||'冲突')+'。可以按当前档案重新计算，或拒绝。');
    else status('这个提案没有可写入的变更。');
   })));
  }
  if(set.status==='conflicted'){
-  actions.append(btn('按当前档案重新计算',()=>runChange(set.id,'change.rebase',()=>rebaseChangeSet(state,set.id,{airports}),result=>{
+  actions.append(btn('按当前档案重新计算',()=>runChange(set.id,'change.rebase',()=>changesModule.rebaseChangeSet(state,set.id,{airports}),result=>{
    if(result.outcome==='proposed')status('提案已按当前档案重新计算，可以再次批准。');
    else if(result.outcome==='conflicted')status('重新计算后仍有冲突：'+(changeReasonNames[result.conflicts[0]?.reason]||'冲突')+'。请拒绝或手动处理。');
    else status('重新计算后没有可写入的变更，提案保持原样。');
   })));
  }
  if(set.status==='proposed'||set.status==='approved'||set.status==='conflicted'){
-  actions.append(btn('拒绝',()=>runChange(set.id,'change.reject',()=>rejectChangeSet(state,set.id),()=>status('提案已拒绝，档案没有改变。'))));
+  actions.append(btn('拒绝',()=>runChange(set.id,'change.reject',()=>changesModule.rejectChangeSet(state,set.id),()=>status('提案已拒绝，档案没有改变。'))));
  }
  if(actions.childElementCount)item.append(actions);
  return item;
@@ -583,9 +588,10 @@ function renderChanges(){
  const root=$('changes'),list=$('change-list');if(!root||!list)return;
  root.hidden=window.aerionRole==='viewer';
  const sets=state.changeSets||[];
- list.replaceChildren(...sets.map(renderChangeSet));
- if(!sets.length)list.append(el('li','还没有待批准的变更。','muted'));
  $('change-clear').hidden=!sets.some(set=>set.status==='applied'||set.status==='rejected');
+ if(!sets.length){list.replaceChildren(el('li','还没有待批准的变更。','muted'));return}
+ if(!changesModule){list.replaceChildren(el('li','正在加载提案…','muted'));loadChanges().then(renderChanges).catch(error=>status('无法加载提案模块：'+error.message));return}
+ list.replaceChildren(...sets.map(renderChangeSet));
 }
 // Exporting for an older build is a projection, not a copy: the v4-only facts
 // and collections have no place in a v3 file, so the traveller is told exactly
@@ -743,10 +749,10 @@ async function revokeCurrentProfile(){try{if(window.aerionService){const current
 let pendingImport=null,lastImportReport=null;
 const importFieldLabels={date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftActual:'实际机型',aircraftPlanned:'计划机型',cabin:'舱位',seat:'座位',registration:'注册号',note:'备注',status:'状态',id:'ID'};
 function resetImport(){pendingImport=null;lastImportReport=null;$('import-panel').hidden=true;$('import-actions').hidden=true;$('import-summary').replaceChildren();$('import-invalid').replaceChildren();$('import-warnings').replaceChildren();$('import-detected').textContent='';$('import-mapping').replaceChildren()}
-function renderMapping(headers,mapping){$('import-mapping').replaceChildren(...IMPORT_FIELDS.map(field=>{const label=el('label',importFieldLabels[field]+(REQUIRED_FIELDS.includes(field)?' *':''));const select=el('select');select.name=field;select.append(new Option('未映射',''),...headers.map(h=>new Option(h,h)));if(mapping[field])select.value=mapping[field];label.append(select);return label}))}
+function renderMapping(mod,headers,mapping){$('import-mapping').replaceChildren(...mod.IMPORT_FIELDS.map(field=>{const label=el('label',importFieldLabels[field]+(mod.REQUIRED_FIELDS.includes(field)?' *':''));const select=el('select');select.name=field;select.append(new Option('未映射',''),...headers.map(h=>new Option(h,h)));if(mapping[field])select.value=mapping[field];label.append(select);return label}))}
 function mappingFromForm(){const mapping={};for(const select of $('import-mapping').querySelectorAll('select'))if(select.value)mapping[select.name]=select.value;return mapping}
 function showImportPreview(preview){$('import-detected').textContent='已识别 '+preview.adapter+' · 文件 '+pendingImport.file.name+' · SHA-256 '+(pendingImport.hash||'不可用');$('import-summary').replaceChildren(el('p','共 '+preview.total+' 行 · 可提议 '+preview.items.length+' 项（新增 '+preview.added+' / 更新 '+preview.updated+'）· 重复 '+preview.duplicates+' 行 · 冲突 '+preview.conflicts.length+' 行 · 无效 '+preview.invalid.length+' 行'),el('p','导入只提交提案：批准之前不会写入任何航段，也不会改变任何收藏、统计或护照。','muted'));const issues=[...preview.conflicts.slice(0,10).map(x=>'行 '+x.row+' · 冲突 · '+(importFieldLabels[x.column]||x.column)+'：档案已有 '+x.existingValue+'，这行是 '+x.incomingValue+'；已保留原记录，未合并'),...preview.invalid.slice(0,10).map(x=>'行 '+x.row+' · '+(x.column||'row')+' · '+(x.code||'invalid')+' · '+x.error)];$('import-invalid').replaceChildren(...issues.map(text=>el('p',text)));const hidden=preview.conflicts.length+preview.invalid.length-issues.length;if(hidden>0)$('import-invalid').append(el('p','…另有 '+hidden+' 行未显示','muted'));$('import-warnings').replaceChildren(...preview.warnings.map(w=>el('li',w)));$('import-apply').textContent=preview.items.length?'提交变更提案（'+preview.items.length+' 项）':'没有可提议的变更';$('import-apply').disabled=preview.missing.length>0||preview.items.length===0}
-function previewPending(){const mapping=mappingFromForm(),preview=previewImport(state.flights,pendingImport.table,airports,{mapping,adapter:pendingImport.adapter,source:pendingImport.file.name});pendingImport.preview=preview;showImportPreview(preview)}
+async function previewPending(){const mod=await loadImport();const mapping=mappingFromForm(),preview=mod.previewImport(state.flights,pendingImport.table,airports,{mapping,adapter:pendingImport.adapter,source:pendingImport.file.name});pendingImport.preview=preview;showImportPreview(preview)}
 async function sha256(buffer){try{const digest=await crypto.subtle.digest('SHA-256',buffer);return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch{return null}}
 let statusManual=false,airportIndex=null,airlineIndex=null,aircraftIndex=null;
 const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
@@ -834,13 +840,13 @@ function wire(){
  $('draft-cancel').onclick=resetDraft;
  $('draft-form').onsubmit=e=>{e.preventDefault();saveDraft(e.target).catch(error=>status('无法保存草稿：'+error.message))};
  $('backup').onclick=()=>download('aerion.private.json',JSON.stringify(state,null,2));$('backup-v3').onclick=()=>{try{exportV3()}catch(e){status('无法导出 v3 兼容文件：'+e.message)}};$('csv').onclick=()=>download('aerion-flights.csv',toCSV(state.flights),'text/csv;charset=utf-8');$('profile').onclick=publishCurrentProfile;$('publish-profile').onclick=()=>publishProfileToService().catch(e=>status(e.message));$('revoke-profile').onclick=revokeCurrentProfile;
- $('import').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{resetImport();if(file.size>5*1024*1024)throw Error('文件超过 5 MB');if(file.name.toLowerCase().endsWith('.json')){const incoming=restore(JSON.parse(await file.text()),airports);if(confirm('完整备份将替换当前档案及任务，请先下载当前 JSON 备份。继续？')){if(await persist(incoming))status('备份已恢复')}return}const buffer=await file.arrayBuffer(),table=parseTable(new TextDecoder().decode(buffer));pendingImport={file,table,adapter:detectAdapter(table.headers),hash:await sha256(buffer)};renderMapping(table.headers,resolveMapping(table.headers));$('import-panel').hidden=false;$('import-apply').disabled=false;previewPending()}catch(err){resetImport();status('导入预览失败：'+err.message)}finally{e.target.value=''}};
- $('import-preview').onclick=()=>{if(!pendingImport)return;try{previewPending();status('已重新生成预览，尚未写入档案')}catch(e){status('预览失败：'+e.message)}};
- $('import-apply').onclick=async()=>{if(!pendingImport?.preview)return;$('import-apply').disabled=true;const preview=pendingImport.preview;try{const result=applyImport(state,preview,{sha256:pendingImport.hash,bytes:pendingImport.file.size});if(result.outcome==='nothing_to_propose'){status('没有需要提议的变更：每一行都已在档案中。');$('import-apply').disabled=false;return}const entries=result.duplicate?[]:[auditEntry('change.propose',result.changeSet.id)];if(await persist({...result.state,audit:[...(state.audit||[]),...entries]})){lastImportReport=importReport(preview,{sha256:pendingImport.hash});$('import-actions').hidden=false;status(result.duplicate?'这份文件已经提议过，档案没有变化。':'已提交 '+result.changeSet.items.length+' 项变更提案：在下方“待批准的变更”里批准后才会写入航段。')}else{$('import-apply').disabled=false}}catch(error){status('无法提交提案：'+error.message);$('import-apply').disabled=false}};
+ $('import').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{resetImport();if(file.size>5*1024*1024)throw Error('文件超过 5 MB');if(file.name.toLowerCase().endsWith('.json')){const incoming=restore(JSON.parse(await file.text()),airports);if(confirm('完整备份将替换当前档案及任务，请先下载当前 JSON 备份。继续？')){if(await persist(incoming))status('备份已恢复')}return}const buffer=await file.arrayBuffer(),table=parseTable(new TextDecoder().decode(buffer));const mod=await loadImport();pendingImport={file,table,adapter:mod.detectAdapter(table.headers),hash:await sha256(buffer)};renderMapping(mod,table.headers,mod.resolveMapping(table.headers));$('import-panel').hidden=false;$('import-apply').disabled=false;await previewPending()}catch(err){resetImport();status('导入预览失败：'+err.message)}finally{e.target.value=''}};
+ $('import-preview').onclick=()=>{if(!pendingImport)return;previewPending().then(()=>status('已重新生成预览，尚未写入档案')).catch(e=>status('预览失败：'+e.message))};
+ $('import-apply').onclick=async()=>{if(!pendingImport?.preview)return;$('import-apply').disabled=true;const preview=pendingImport.preview;try{const {applyImport,importReport}=await loadImport();const result=applyImport(state,preview,{sha256:pendingImport.hash,bytes:pendingImport.file.size});if(result.outcome==='nothing_to_propose'){status('没有需要提议的变更：每一行都已在档案中。');$('import-apply').disabled=false;return}const entries=result.duplicate?[]:[auditEntry('change.propose',result.changeSet.id)];if(await persist({...result.state,audit:[...(state.audit||[]),...entries]})){lastImportReport=importReport(preview,{sha256:pendingImport.hash});$('import-actions').hidden=false;status(result.duplicate?'这份文件已经提议过，档案没有变化。':'已提交 '+result.changeSet.items.length+' 项变更提案：在下方“待批准的变更”里批准后才会写入航段。')}else{$('import-apply').disabled=false}}catch(error){status('无法提交提案：'+error.message);$('import-apply').disabled=false}};
  $('import-cancel').onclick=()=>{resetImport();status('已取消导入，档案未改变')};
  $('import-report').onclick=()=>{if(lastImportReport)download('aerion-import-report.json',JSON.stringify(lastImportReport,null,2));else status('尚无导入报告')};
  $('rollback-import').onclick=async()=>{if(!confirm('恢复到上一次保存之前的存档？之后产生的其他修改也会一并撤销。'))return;try{state=await repository.recoverLocked();resetImport();render();window.dispatchEvent(new Event('aerion-change'));status('已恢复到上一次保存之前的存档')}catch(e){status(e.message)}};
- $('change-clear').onclick=async()=>{const next=clearResolvedChangeSets(state),removed=(state.changeSets||[]).length-(next.changeSets||[]).length;if(!removed){status('没有已决定的提案可以清除。');return}if(await persist({...next,audit:[...(state.audit||[]),auditEntry('change.clear',String(removed))]}))status('已清除 '+formatNumber(removed)+' 个已决定的提案；航段没有任何变化。')};
+ $('change-clear').onclick=async()=>{const {clearResolvedChangeSets}=await loadChanges();const next=clearResolvedChangeSets(state),removed=(state.changeSets||[]).length-(next.changeSets||[]).length;if(!removed){status('没有已决定的提案可以清除。');return}if(await persist({...next,audit:[...(state.audit||[]),auditEntry('change.clear',String(removed))]}))status('已清除 '+formatNumber(removed)+' 个已决定的提案；航段没有任何变化。')};
  $('explore-form').onsubmit=async e=>{e.preventDefault();try{const data=Object.fromEntries(new FormData(e.target)),anchor=resolveEntity(data.anchor,entitySlots().airport),rows=gaps(state.flights,airports,anchor,Number(data.range));$('gap-list').replaceChildren(...rows.map(r=>{const d=el('article',undefined,'collection');d.append(el('b',r.code),el('small',r.name),el('small',r.km.toLocaleString()+' km · 尚未到访'));const b=btn('新建探索任务',async()=>{try{const m=runMission(mission({title:'研究 '+r.code+' · 扩展机场图鉴',category:'airport',airport:r.code,target:1},airports),state.flights,airports);if(await persist({...state,missions:[...state.missions,m]}))status('已创建机场探索目标，不代表已找到航班')}catch(err){status(err.message)}});d.append(b);const tools=el('div',undefined,'gap-tools');tools.append(btn('加入心愿单',async()=>{try{if(await addWish({kind:'airport',code:r.code}))status('已加入心愿单：'+r.code+' · 心愿不会解锁任何收藏。')}catch(err){status(err.message)}}),btn('交给 Agent 研究',()=>prefillResearch({kind:'airport',code:r.code})));d.append(tools);return d}));if(!rows.length)$('gap-list').append(el('p','范围内没有未到访机场','muted'))}catch(err){status(err.message)}};
  $('annual-year').onchange=renderAnnual;$('annual-download-svg').onclick=()=>downloadAnnual('svg');$('annual-download-png').onclick=()=>downloadAnnual('png');
  $('mission-form').onsubmit=async e=>{e.preventDefault();try{const m=runMission(mission(Object.fromEntries(new FormData(e.target)),airports),state.flights,airports);if(await persist({...state,missions:[...state.missions,m]}))e.target.reset()}catch(e){status(e.message)}};$('run').onclick=async()=>{if(await persist({...state,missions:state.missions.map(m=>runMission(m,state.flights,airports))}))status('所有任务已评估')};

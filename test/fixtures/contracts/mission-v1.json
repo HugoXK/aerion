@@ -37,7 +37,7 @@
     ]
   },
   "normalized": {
-    "version": 3,
+    "version": 4,
     "flights": [],
     "missions": [
       {
@@ -66,6 +66,9 @@
       }
     ],
     "wishes": [],
-    "audit": []
+    "audit": [],
+    "drafts": [],
+    "assertions": [],
+    "artifacts": []
   }
 }

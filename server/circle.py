@@ -20,7 +20,7 @@ import re
 import time
 import uuid
 
-from schema_runtime import flight_key
+from schema_runtime import flight_key, is_confirmed
 
 PASSPORT_FORMAT = "aerion-passport-v3"
 PASSPORT_VERSION = 3
@@ -61,6 +61,9 @@ RESERVED = frozenset({
 # document is edited by hand.
 SHARE_FIELDS = ("date", "from", "to", "marketingCarrier", "operatingCarrier",
                 "flightNumber", "aircraftActual", "status")
+# The wire shape of a shared leg stays v3: a peer reads a status and nothing
+# else, so an inbound document is validated against the traveller's own
+# statement. The local gate is the passenger experience (is_confirmed).
 FLOWN = ("flown", "diverted")
 
 SCHEMA_SQL = """
@@ -849,8 +852,8 @@ class CircleStore:
         flight = flights.get(flight_id)
         if flight is None:
             raise CircleError("Flight not found in this workspace", 404)
-        if flight.get("status") not in FLOWN:
-            raise CircleError("Only a flown or diverted leg can carry a trip report")
+        if not is_confirmed(flight):
+            raise CircleError("Only a leg with a confirmed passenger experience can carry a trip report")
         title = _single(title, "trip title", MAX_TRIP_TITLE)
         body = _text(body, "trip body", MAX_TRIP_BODY)
         stamp = self._now()
@@ -883,8 +886,8 @@ class CircleStore:
 
     # --------------------------------------------------------------- shares
     def _public_flight(self, flight, trip):
-        if flight.get("status") not in FLOWN:
-            raise CircleError("Only flown or diverted legs can be shared")
+        if not is_confirmed(flight):
+            raise CircleError("Only a leg with a confirmed passenger experience can be shared")
         out = {}
         for key in SHARE_FIELDS:
             value = flight.get(key)
@@ -1096,7 +1099,7 @@ class CircleStore:
     def twins(self, state):
         mine = {}
         for flight in state.get("flights") or []:
-            if isinstance(flight, dict) and flight.get("status") in FLOWN and flight.get("id"):
+            if isinstance(flight, dict) and is_confirmed(flight) and flight.get("id"):
                 mine[flight_key(flight)] = flight
         if not mine:
             return []

@@ -2,7 +2,7 @@
 // the light design tokens; it never references a font file, a network URL or
 // a private field. Airport detail is opt-in because a route reveals where the
 // owner has been.
-import {distance} from './core.mjs';
+import {distance, isConfirmed} from './core.mjs';
 
 const esc = value => String(value ?? '')
   .replaceAll('&', '&amp;')
@@ -115,7 +115,7 @@ export function annualCard(review, {wordmark, colors, includeAirports = false} =
 
 export function flightCard(flight, airports = new Map(), {wordmark, colors, note = ''} = {}) {
   const c = requiredColors(colors);
-  if (!flight || (flight.status !== 'flown' && flight.status !== 'diverted')) {
+  if (!flight || !isConfirmed(flight)) {
     throw new Error('only a confirmed flight can become a share card');
   }
   const mark = logo(wordmark, c, 72, 62, 40);

@@ -1,0 +1,33 @@
+{
+  "name": "assertion-unknown-evidence",
+  "expect": "reject",
+  "code": "assertion_evidence_unknown",
+  "archive": {
+    "version": 4,
+    "flights": [],
+    "missions": [],
+    "wishes": [],
+    "artifacts": [
+      {
+        "id": "art1",
+        "kind": "image",
+        "receivedAt": "2026-01-01T00:00:00Z",
+        "contentSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      }
+    ],
+    "assertions": [
+      {
+        "id": "as1",
+        "subject": "f1",
+        "field": "aircraftActual",
+        "value": "B789",
+        "verdict": "user_confirmed",
+        "evidenceIds": [
+          "art1",
+          "art2"
+        ],
+        "retrievedAt": "2026-01-01T00:00:00Z"
+      }
+    ]
+  }
+}

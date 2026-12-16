@@ -115,6 +115,14 @@ def _normalize_value(path, rule, raw, required, airports=None, generate_id=False
         if value is not None and not _datetime_ok(value):
             raise _field_error(path, "datetime", path + " must be an ISO timestamp")
         return value
+    if kind == "sha256":
+        value = _text(path, raw, {"min": 64, "max": 64}, required)
+        if value is None:
+            return None
+        digest = value.lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise _field_error(path, "sha256", path + " must be a SHA-256 digest")
+        return digest
     if kind == "url":
         return _normalize_url(path, raw, rule, required)
     if kind == "airport":
@@ -215,8 +223,32 @@ def _normalize_record(name, value, airports=None, generate_id=False):
     return result
 
 
-def normalize_flight(value, airports=None, generate_id=False, now=None):
+# The two facts a leg carries beside the traveller's own status: what happened
+# to the flight (occurrence) and whether the traveller was on it (experience).
+# schema.derived.statusFacts is the single table that maps one to the other, so
+# the migration, the runtime and the JavaScript mirror can never disagree.
+STATUS_FACTS = SCHEMA.get("derived", {}).get("statusFacts", {})
+
+
+def facts_for(status):
+    return STATUS_FACTS.get(status) or STATUS_FACTS.get("unknown") or {
+        "occurrence": "unknown", "experience": "unconfirmed"}
+
+
+def _apply_facts(flight, keys=("occurrence", "experience")):
+    """Fill the facts a record leaves open. A stated fact is never overwritten:
+    derivation is a default, never a correction."""
+    facts = facts_for(flight.get("status"))
+    for key in keys:
+        if not _present(flight.get(key)):
+            flight[key] = facts[key]
+    return flight
+
+
+def normalize_flight(value, airports=None, generate_id=False, now=None, derive_facts=True):
     flight = _normalize_record("flight", value, airports, generate_id)
+    if derive_facts:
+        _apply_facts(flight)
     if not flight.get("source"):
         flight["source"] = {"kind": "user"}
     raw_log = value.get("mergeLog")
@@ -243,6 +275,17 @@ def normalize_flight(value, airports=None, generate_id=False, now=None):
 
 def normalize_source(value):
     return _normalize_value("source", {"type": "source"}, value, True)
+
+
+def normalize_draft(value, now=None):
+    """A draft is an unconfirmed memory: no date, no airports, no flight number.
+    Normalising it never moves a timestamp — updatedAt is written by the caller
+    that edits the draft, which keeps a re-read of the archive byte-stable."""
+    draft = _normalize_record("draft", value, None, True)
+    at = (now or dt.datetime.now(dt.timezone.utc)).isoformat()
+    draft.setdefault("createdAt", at)
+    draft.setdefault("updatedAt", at)
+    return draft
 
 
 def normalize_evidence(value):
@@ -296,6 +339,19 @@ def flight_key(flight):
     return "|".join(str(flight.get(key) or "").upper() for key in keys)
 
 
+def is_confirmed(flight):
+    """The one gate behind every collection: a passenger experience the ledger
+    can prove — the traveller confirmed they were on the leg, or an artefact
+    names them. A leg that carries no experience yet (a v3 row read before the
+    migration) falls back to the traveller's own status, which is exactly what
+    the migration derives the experience from."""
+    flight = flight or {}
+    experience = flight.get("experience")
+    if experience:
+        return experience in ("confirmed_by_traveller", "evidenced")
+    return flight.get("status") in ("flown", "diverted")
+
+
 def _apply_step(archive, step, today):
     # Archive-level steps run before the flight loop: they add or remove a
     # whole collection, so they must never be applied row by row.
@@ -325,6 +381,11 @@ def _apply_step(archive, step, today):
         elif step["op"] == "statusFromDate":
             if not _present(flight.get("status")) and _is_date(flight.get("date")):
                 flight["status"] = "flown" if flight["date"] <= today else "scheduled"
+        elif step["op"] == "factsFromStatus":
+            # v3 -> v4: a leg becomes an occurrence plus a passenger experience.
+            # A leg that already states either keeps what it states, so the step
+            # is lossless and idempotent.
+            _apply_facts(flight)
         elif step["op"] == "source":
             if not _present(flight.get("source")):
                 flight["source"] = {"kind": step["kind"], **({"ref": step["ref"]} if step.get("ref") else {})}
@@ -363,13 +424,18 @@ def migrate_archive(value, now=None):
     return archive
 
 
-def downgrade_archive(value, now=None):
+def downgrade_archive(value, now=None, to=1):
     if not _object(value) or isinstance(value.get("version"), bool) or not isinstance(value.get("version"), int):
         raise SchemaError("invalid_version", "Archive version must be a positive integer")
+    # `to` is the oldest shape the caller can read. Exporting for an older build
+    # stops there: v4 -> v3 drops the v4-only facts and collections, which is
+    # what makes the file loadable by a build that has never heard of them.
+    if isinstance(to, bool) or not isinstance(to, int) or to < 1 or to > value["version"]:
+        raise SchemaError("invalid_version", "Cannot downgrade v%s to v%s" % (value["version"], to))
     archive = copy.deepcopy(value)
     today = _today(now)
     current = archive["version"]
-    while current > 1:
+    while current > to:
         migration = SCHEMA["migrations"].get(str(current - 1))
         if not migration or not migration.get("down"):
             raise SchemaError("missing_migration", "No downgrade from v%d to v%d" % (current, current - 1))
@@ -417,6 +483,27 @@ def normalize_archive(value, airports=None, now=None):
             raise SchemaError("duplicate_mission_id", "Duplicate mission id " + mission["id"], {"id": mission["id"]})
         mission_ids.add(mission["id"])
         missions.append(mission)
+    # A wish is an intention, never evidence: it is stored, exported and synced
+    # like the rest of the archive, and its achieved state is always derived
+    # from confirmed legs at read time. The collection is optional in the
+    # contract, so an archive without one normalises to an empty wishlist.
+    def collection(key, limit):
+        raw = archive.get(key, [])
+        if not isinstance(raw, list):
+            raise SchemaError("invalid_archive", key + " must be an array")
+        if len(raw) > limit:
+            raise SchemaError("archive_limit", "Too many " + key)
+        return raw
+
+    wishes = []
+    wish_ids = set()
+    for row in collection("wishes", LIMITS["wishes"]):
+        wish = _normalize_record("wish", row, None, True)
+        if wish["id"] in wish_ids:
+            raise SchemaError("duplicate_wish_id", "Duplicate wish id " + wish["id"], {"id": wish["id"]})
+        wish_ids.add(wish["id"])
+        wishes.append(wish)
+
     audit = []
     raw_audit = archive.get("audit")
     if isinstance(raw_audit, list):
@@ -426,21 +513,62 @@ def normalize_archive(value, airports=None, now=None):
                 audit.append(_normalize_record("audit", entry))
             except SchemaError:
                 continue
-    # A wish is an intention, never evidence: it is stored, exported and synced
-    # like the rest of the archive, and its achieved state is always derived
-    # from confirmed legs at read time. The collection is optional in the
-    # contract, so an archive without one normalises to an empty wishlist.
-    wishes_raw = archive.get("wishes", [])
-    if not isinstance(wishes_raw, list):
-        raise SchemaError("invalid_archive", "wishes must be an array")
-    if len(wishes_raw) > LIMITS["wishes"]:
-        raise SchemaError("archive_limit", "Too many wishes")
-    wishes = []
-    wish_ids = set()
-    for row in wishes_raw:
-        wish = _normalize_record("wish", row, None, True)
-        if wish["id"] in wish_ids:
-            raise SchemaError("duplicate_wish_id", "Duplicate wish id " + wish["id"], {"id": wish["id"]})
-        wish_ids.add(wish["id"])
-        wishes.append(wish)
-    return {"version": SCHEMA_VERSION, "flights": flights, "missions": missions, "wishes": wishes, "audit": audit}
+
+    # Artefacts are the evidence records: an assertion may only cite what the
+    # same archive holds, so they are normalised before anything that cites
+    # them. The bytes never live here, only what identifies them.
+    artifacts = []
+    artifact_ids = set()
+    for row in collection("artifacts", LIMITS["artifacts"]):
+        artifact = _normalize_record("artifact", row)
+        if artifact["id"] in artifact_ids:
+            raise SchemaError("duplicate_artifact_id", "Duplicate artifact id " + artifact["id"],
+                              {"id": artifact["id"]})
+        artifact_ids.add(artifact["id"])
+        artifacts.append(artifact)
+
+    # A draft is a memory that is not yet a leg. It is stored, edited and
+    # deleted like everything else, and it is read by nothing that counts: no
+    # denominator, no wall tile, no statistic and no share card ever sees it.
+    drafts = []
+    draft_ids = set()
+    for row in collection("drafts", LIMITS["drafts"]):
+        draft = normalize_draft(row, now)
+        if draft["id"] in draft_ids:
+            raise SchemaError("duplicate_draft_id", "Duplicate draft id " + draft["id"], {"id": draft["id"]})
+        draft_ids.add(draft["id"])
+        for ident in draft.get("artifactIds") or []:
+            if ident not in artifact_ids:
+                raise SchemaError("draft_artifact_unknown",
+                                  "Draft %s cites unknown evidence record %s" % (draft["id"], ident),
+                                  {"id": ident, "draft": draft["id"]})
+        drafts.append(draft)
+
+    # An assertion is the evidence trail for one field. It never changes a field
+    # by itself, and it is never accepted without the evidence record it rests
+    # on: an assertion nobody can check is a claim, not a trail.
+    assertions = []
+    assertion_ids = set()
+    for row in collection("assertions", LIMITS["assertions"]):
+        assertion = _normalize_record("assertion", row)
+        if assertion["id"] in assertion_ids:
+            raise SchemaError("duplicate_assertion_id", "Duplicate assertion id " + assertion["id"],
+                              {"id": assertion["id"]})
+        assertion_ids.add(assertion["id"])
+        evidence = assertion.get("evidenceIds") or []
+        if not evidence:
+            raise SchemaError("assertion_without_evidence",
+                              "Assertion %s cites no evidence record" % assertion["id"],
+                              {"id": assertion["id"]})
+        for ident in evidence:
+            if ident not in artifact_ids:
+                raise SchemaError("assertion_evidence_unknown",
+                                  "Assertion %s cites unknown evidence record %s" % (assertion["id"], ident),
+                                  {"id": ident, "assertion": assertion["id"]})
+        if assertion.get("verdict") == "source_verified" and not assertion.get("contentSha256"):
+            raise SchemaError("assertion_digest_required",
+                              "Assertion %s is marked verified without a content digest" % assertion["id"],
+                              {"id": assertion["id"]})
+        assertions.append(assertion)
+    return {"version": SCHEMA_VERSION, "flights": flights, "missions": missions, "wishes": wishes,
+            "audit": audit, "drafts": drafts, "assertions": assertions, "artifacts": artifacts}

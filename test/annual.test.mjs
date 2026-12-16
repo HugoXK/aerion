@@ -185,8 +185,14 @@ test('a single flight card only exists for a confirmed leg and hides private fie
   assert.equal(svg.includes('PRIVATE-TEST'), false, 'the registration must stay private');
   assert.equal(svg.includes('Z9Q'), false, 'the seat must stay private');
   assert.equal(svg.includes('window seat'), false, 'the note is opt-in only');
-  assert.throws(() => flightCard({ ...row, status: 'scheduled' }, airports, { wordmark, colors: tokens.color }), /confirmed/);
-  assert.throws(() => flightCard({ ...row, status: 'unknown' }, airports, { wordmark, colors: tokens.color }), /confirmed/);
+  // The gate is the passenger experience, not the status: a leg that says it
+  // was flown but whose experience is unconfirmed or disputed is not a card.
+  assert.throws(() => flightCard({ ...row, status: 'scheduled', experience: 'unconfirmed' }, airports, { wordmark, colors: tokens.color }), /confirmed/);
+  assert.throws(() => flightCard({ ...row, status: 'unknown', experience: 'unconfirmed' }, airports, { wordmark, colors: tokens.color }), /confirmed/);
+  assert.throws(() => flightCard({ ...row, experience: 'disputed' }, airports, { wordmark, colors: tokens.color }), /confirmed/);
+  // A leg that carries no experience at all (a v3 row) still answers to the
+  // traveller's own status.
+  assert.throws(() => flightCard({ ...row, status: 'scheduled', experience: undefined }, airports, { wordmark, colors: tokens.color }), /confirmed/);
 });
 
 test('flight card marks a diverted leg and escapes user text', () => {

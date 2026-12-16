@@ -19,12 +19,14 @@
     "missions": []
   },
   "normalized": {
-    "version": 3,
+    "version": 4,
     "flights": [
       {
         "id": "a",
         "date": "2020-01-01",
         "status": "flown",
+        "occurrence": "operated",
+        "experience": "confirmed_by_traveller",
         "from": "PVG",
         "to": "SFO",
         "marketingCarrier": "MU",
@@ -38,6 +40,9 @@
     ],
     "missions": [],
     "wishes": [],
-    "audit": []
+    "audit": [],
+    "drafts": [],
+    "assertions": [],
+    "artifacts": []
   }
 }

@@ -1,7 +1,7 @@
 // Import adapters and dry-run planning. The UI must preview first; applying is
 // a single call to the existing locked save, so a failed save leaves the
 // previous archive untouched.
-import { mergeFlights } from './core.mjs';
+import { isConfirmed, mergeFlights } from './core.mjs';
 
 const FIELDS = [
   'date',
@@ -158,11 +158,13 @@ export function previewImport(existing, table, airports, options = {}) {
     if (!Object.values(mapping).includes(header)) warnings.push('未映射列：' + header);
   }
   // Rows that will be written but will not count until the user confirms them.
+  // The gate is the passenger experience, not the status: a row whose status is
+  // unknown but whose experience is already evidenced is not pending.
   const byId = new Map(result.flights.map(flight => [flight.id, flight]));
   const pendingUnknown = result.results
     .filter(entry => entry.outcome === 'added' || entry.outcome === 'updated')
     .map(entry => byId.get(entry.id))
-    .filter(flight => flight && flight.status === 'unknown').length;
+    .filter(flight => flight && flight.status === 'unknown' && !isConfirmed(flight)).length;
   if (pendingUnknown) {
     warnings.push(`有 ${pendingUnknown} 条导入记录状态为待确认：会写入档案，但不会计入收藏、统计与护照，直到你在飞行档案中确认`);
   }

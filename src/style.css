@@ -1442,6 +1442,28 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 .toolbar .right { margin-left: auto; display: flex; gap: 18px; }
 .export-tools { margin-top: 16px; }
 
+/* Drafts — memories that are not legs yet. They sit under the ledger and are
+   never drawn as a record: a dashed outline is the whole visual vocabulary, so
+   a draft can never be mistaken for a pass. */
+.drafts { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--color-line); }
+.drafts h3 { margin: 2px 0 6px; font: 400 18px/1.2 var(--font-serif); }
+.drafts > p { max-width: 60ch; }
+.draft-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 8px; }
+.draft-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-sm);
+}
+.draft-row p { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.draft-actions { display: flex; gap: 8px; flex: none; }
+#draft-form { margin-top: 12px; }
+#draft-form[hidden], .drafts[hidden] { display: none; }
+
 .journey { display: block; }
 .journey-year { margin: 0; }
 .journey-year-title {
@@ -1681,6 +1703,19 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 .status-cancelled { color: var(--status-cancelled-fg); border-style: var(--status-cancelled-pattern); background: var(--status-cancelled-bg); }
 .status-diverted { color: var(--status-diverted-fg); border-style: var(--status-diverted-pattern); background: var(--status-diverted-bg); }
 .status-unknown { color: var(--status-unknown-fg); border-style: var(--status-unknown-pattern); background: var(--status-unknown-bg); }
+/* The passenger experience is marked on the pass only when it says something
+   the status does not. It is a word in a dashed frame, never a colour. */
+.experience-mark {
+  display: inline-block;
+  margin-left: 8px;
+  padding: 3px 7px 2px;
+  border: 1px dashed var(--color-line-strong);
+  border-radius: var(--radius-xs);
+  color: var(--color-ink);
+  font: 400 var(--text-2xs-size)/1.3 var(--font-mono);
+  letter-spacing: .04em;
+  white-space: nowrap;
+}
 
 .check-satisfied, .verdict-eligible, .verify-verified { color: var(--status-flown-fg); }
 .check-violated, .verdict-ineligible, .verify-unsupported { color: var(--status-cancelled-fg); }
@@ -3496,7 +3531,7 @@ html[data-offline=readonly] .save { opacity: .55; }
   .subtabs a[aria-current=page],
   .tabbar a[aria-current=page] { border-bottom-color: CanvasText; border-top-color: CanvasText; }
   .account-panel nav a[aria-current=page] { box-shadow: none; outline: 2px solid CanvasText; outline-offset: -2px; }
-  .status,.badge,.semantics-observed,.semantics-scheduled,.semantics-announced,.semantics-inferred,.semantics-unknown{border:1px solid CanvasText;
+  .status,.badge,.semantics-observed,.semantics-scheduled,.semantics-announced,.semantics-inferred,.semantics-unknown,.experience-mark,.draft-row{border:1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
   }

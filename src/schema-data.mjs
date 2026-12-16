@@ -1,11 +1,14 @@
 // Generated from schema/archive.json by scripts/build-schema.mjs. Do not edit by hand.
 // Run `npm run schema:build` after changing the schema.
 export default {
-  "version": 3,
+  "version": 4,
   "limits": {
     "flights": 50000,
     "missions": 2000,
-    "wishes": 500
+    "wishes": 500,
+    "drafts": 5000,
+    "assertions": 20000,
+    "artifacts": 2000
   },
   "csv": [
     "date",
@@ -68,6 +71,25 @@ export default {
           "unknown"
         ],
         "default": "unknown"
+      },
+      "occurrence": {
+        "type": "enum",
+        "values": [
+          "exists",
+          "operated",
+          "cancelled",
+          "diverted",
+          "unknown"
+        ]
+      },
+      "experience": {
+        "type": "enum",
+        "values": [
+          "confirmed_by_traveller",
+          "evidenced",
+          "unconfirmed",
+          "disputed"
+        ]
       },
       "from": {
         "type": "airport"
@@ -143,6 +165,30 @@ export default {
       },
       "updatedAt": {
         "type": "datetime"
+      }
+    }
+  },
+  "derived": {
+    "statusFacts": {
+      "flown": {
+        "occurrence": "operated",
+        "experience": "confirmed_by_traveller"
+      },
+      "diverted": {
+        "occurrence": "diverted",
+        "experience": "confirmed_by_traveller"
+      },
+      "cancelled": {
+        "occurrence": "cancelled",
+        "experience": "unconfirmed"
+      },
+      "scheduled": {
+        "occurrence": "unknown",
+        "experience": "unconfirmed"
+      },
+      "unknown": {
+        "occurrence": "unknown",
+        "experience": "unconfirmed"
       }
     }
   },
@@ -348,6 +394,201 @@ export default {
       }
     }
   },
+  "draft": {
+    "required": [
+      "id"
+    ],
+    "fields": {
+      "id": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "status": {
+        "type": "enum",
+        "values": [
+          "draft",
+          "needs_input",
+          "ready",
+          "promoted",
+          "discarded"
+        ],
+        "default": "draft"
+      },
+      "dateHint": {
+        "type": "text",
+        "max": 100
+      },
+      "fromCandidates": {
+        "type": "stringArray",
+        "max": 10
+      },
+      "toCandidates": {
+        "type": "stringArray",
+        "max": 10
+      },
+      "carrierHints": {
+        "type": "stringArray",
+        "max": 10
+      },
+      "typeHints": {
+        "type": "stringArray",
+        "max": 10
+      },
+      "flightNumberHint": {
+        "type": "text",
+        "max": 10
+      },
+      "text": {
+        "type": "text",
+        "max": 2000,
+        "private": true
+      },
+      "artifactIds": {
+        "type": "stringArray",
+        "max": 20
+      },
+      "promotedFlightId": {
+        "type": "text",
+        "max": 100
+      },
+      "revision": {
+        "type": "int",
+        "min": 1,
+        "max": 1000000,
+        "default": 1
+      },
+      "createdAt": {
+        "type": "datetime"
+      },
+      "updatedAt": {
+        "type": "datetime"
+      }
+    }
+  },
+  "assertion": {
+    "required": [
+      "id",
+      "subject",
+      "field",
+      "value",
+      "verdict"
+    ],
+    "fields": {
+      "id": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "subject": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "field": {
+        "type": "text",
+        "min": 1,
+        "max": 50
+      },
+      "value": {
+        "type": "text",
+        "max": 500
+      },
+      "verdict": {
+        "type": "enum",
+        "values": [
+          "user_confirmed",
+          "source_verified",
+          "historical",
+          "inferred",
+          "unsupported",
+          "stale",
+          "conflicted",
+          "unknown"
+        ]
+      },
+      "source": {
+        "type": "source"
+      },
+      "evidenceIds": {
+        "type": "stringArray",
+        "max": 20
+      },
+      "retrievedAt": {
+        "type": "datetime"
+      },
+      "observedAt": {
+        "type": "datetime"
+      },
+      "excerpt": {
+        "type": "text",
+        "max": 500
+      },
+      "contentSha256": {
+        "type": "sha256"
+      },
+      "supersedes": {
+        "type": "text",
+        "max": 100
+      }
+    }
+  },
+  "artifact": {
+    "required": [
+      "id",
+      "kind",
+      "receivedAt"
+    ],
+    "fields": {
+      "id": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "kind": {
+        "type": "enum",
+        "values": [
+          "image",
+          "barcode",
+          "pdf",
+          "text",
+          "audio",
+          "email",
+          "file",
+          "link"
+        ]
+      },
+      "origin": {
+        "type": "text",
+        "max": 500
+      },
+      "receivedAt": {
+        "type": "datetime"
+      },
+      "contentSha256": {
+        "type": "sha256"
+      },
+      "bytes": {
+        "type": "int",
+        "min": 0,
+        "max": 100000000
+      },
+      "retention": {
+        "type": "enum",
+        "values": [
+          "session",
+          "device",
+          "workspace"
+        ],
+        "default": "device"
+      },
+      "note": {
+        "type": "text",
+        "max": 500,
+        "private": true
+      }
+    }
+  },
   "agentResult": {
     "required": [
       "version",
@@ -479,7 +720,10 @@ export default {
           "mission.update",
           "mission.delete",
           "wish.add",
-          "wish.delete"
+          "wish.delete",
+          "draft.add",
+          "draft.update",
+          "draft.delete"
         ]
       },
       "ref": {
@@ -515,6 +759,21 @@ export default {
         "type": "array",
         "item": "audit",
         "max": 1000
+      },
+      "drafts": {
+        "type": "array",
+        "item": "draft",
+        "max": 5000
+      },
+      "assertions": {
+        "type": "array",
+        "item": "assertion",
+        "max": 20000
+      },
+      "artifacts": {
+        "type": "array",
+        "item": "artifact",
+        "max": 2000
       }
     }
   },
@@ -603,6 +862,38 @@ export default {
           "op": "archiveDrop",
           "keys": [
             "wishes"
+          ]
+        }
+      ]
+    },
+    "3": {
+      "up": [
+        {
+          "op": "archiveDefault",
+          "values": {
+            "drafts": [],
+            "assertions": [],
+            "artifacts": []
+          }
+        },
+        {
+          "op": "factsFromStatus"
+        }
+      ],
+      "down": [
+        {
+          "op": "drop",
+          "keys": [
+            "occurrence",
+            "experience"
+          ]
+        },
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "drafts",
+            "assertions",
+            "artifacts"
           ]
         }
       ]

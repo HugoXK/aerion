@@ -173,9 +173,18 @@ deterministic verifier re-derives ([ADR-0014](adr/0014-agent-boundary.md));
 the service may reach the network only for tools a traveller has enabled, from
 the service process, through an allow-list checked before DNS
 ([ADR-0015](adr/0015-tool-egress.md)); the six worlds stay until the six
-spaces are decided ([ADR-0016](adr/0016-six-spaces.md)). None of this is
-shipped: `schema/archive.json` is still version 3, the service still reaches
-only the two GitHub hosts, and no model surface exists.
+spaces are decided ([ADR-0016](adr/0016-six-spaces.md)).
+
+Shipped (issue #63): `schema/archive.json` is version 4. Every leg carries an
+`occurrence` and an `experience` derived from the traveller's own status, the
+archive holds `drafts`, `assertions` and `artifacts`, and a collection unlocks
+only from a confirmed or evidenced passenger experience. The drafts surface
+lives under the ledger, and the v3-compatible export is a projection that asks
+before it drops anything. Not shipped: syncing the three new collections
+between devices (a merge carries them over untouched and never drops them), the
+verification engine that would set a fact from an assertion, and every other
+part of the platform — the service still reaches only the two GitHub hosts, and
+no model surface exists.
 
 Still planned for the hosted service:
 

@@ -20,11 +20,19 @@ export const FLIGHT_STATUS_MEANING = Object.freeze({
   unknown: '状态未确认，不计入已完成经历；确认后才解锁收藏。',
 });
 
-// A confirmed leg is one the ledger can prove was operated. A collection, a
+// A confirmed leg is one whose passenger experience the ledger can prove: the
+// traveller said they were on it, or an artefact names them. A collection, a
 // distance total and a public aggregate are built from confirmed legs only:
-// `unknown` is the default status of an un-mapped import, so counting it as
-// flown would light up a collection from a row nobody has verified.
-export const isConfirmed = flight => flight.status === 'flown' || flight.status === 'diverted';
+// "the flight operated" is not "I was on it", and counting an unconfirmed leg
+// would light up a collection from a row nobody has verified. A leg that
+// carries no experience yet — a v3 row read before the migration — falls back
+// to the traveller's own status, which is exactly what the migration derives
+// the experience from.
+export const isConfirmed = flight => {
+  const experience = flight?.experience;
+  if (experience) return experience === 'confirmed_by_traveller' || experience === 'evidenced';
+  return flight?.status === 'flown' || flight?.status === 'diverted';
+};
 export const isPending = flight => !isConfirmed(flight);
 export const isUnknownStatus = flight => !FLIGHT_STATUSES.includes(flight.status) || flight.status === 'unknown';
 

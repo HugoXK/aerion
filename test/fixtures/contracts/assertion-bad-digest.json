@@ -1,0 +1,19 @@
+{
+  "name": "assertion-bad-digest",
+  "expect": "reject",
+  "code": "invalid_field",
+  "archive": {
+    "version": 4,
+    "flights": [],
+    "missions": [],
+    "wishes": [],
+    "artifacts": [
+      {
+        "id": "art1",
+        "kind": "image",
+        "receivedAt": "2026-01-01T00:00:00Z",
+        "contentSha256": "not-a-digest"
+      }
+    ]
+  }
+}

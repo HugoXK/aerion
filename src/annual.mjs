@@ -1,13 +1,13 @@
 // Deterministic annual review. It reads only the local ledger, never the
 // network, and it keeps the four-state boundary explicit: planned, cancelled
 // and unknown legs are counted separately and never enter the headline totals.
-import {distance, experiencedCarrier} from './core.mjs';
+import {distance, experiencedCarrier, isConfirmed} from './core.mjs';
 import {TAXONOMY_VERSION, airline, variant} from './taxonomy.mjs';
 
 const YEAR = /^\d{4}$/;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MONTHS = ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12'];
-const confirmed = row => row.status === 'flown' || row.status === 'diverted';
+const confirmed = row => isConfirmed(row);
 const dateOf = row => String(row.date || '').slice(0, 10);
 const dated = row => DATE.test(dateOf(row));
 const yearOf = row => dateOf(row).slice(0, 4);

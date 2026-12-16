@@ -37,6 +37,10 @@ CONTROL_CHARS = re.compile(r"[\x00-\x1f\x7f]")
 WORKSPACE_ID = re.compile(r"^ws_[a-f0-9]{32}$")
 MEMBER_ID = re.compile(r"^mem_[a-f0-9]{32}$")
 PROVIDERS = ("github",)
+# The address a sign-up stores for an account that proved an identity: the
+# provider's own noreply domain, so nothing is read from the profile and
+# nothing is invented. A provider without an entry cannot be used to sign up.
+NOREPLY_DOMAIN = {"github": "users.noreply.github.com"}
 SUBJECT = re.compile(r"^[0-9]{1,20}$")
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 
@@ -129,11 +133,16 @@ class Registry:
     """Control database plus a lazily opened workspace database per id."""
 
     def __init__(self, control_path, workspace_dir=None, exports_dir=None,
-                 factory=None, clock=None, hosted=False):
+                 factory=None, clock=None, hosted=False, signup="invite", max_workspaces=5, max_tenants=0):
         self.control_path = str(control_path)
         self.clock = clock or time.time
         self.factory = factory
         self.hosted = bool(hosted)
+        # Sign-up is a deliberate switch: a node that never opened itself must
+        # keep refusing accounts it was not told about.
+        self.signup_mode = "open" if str(signup).strip().lower() == "open" else "invite"
+        self.max_workspaces = max(0, int(max_workspaces))
+        self.max_tenants = max(0, int(max_tenants))
         self.lock = threading.RLock()
         self.instances = {}
         self.cache = {}
@@ -241,6 +250,10 @@ class Registry:
 
     def _active_workspace_count(self):
         return int(self.db.execute("SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL").fetchone()[0])
+
+    @property
+    def signup_open(self):
+        return self.signup_mode == "open"
 
     def has_owner(self):
         return self._owner_count() > 0
@@ -560,6 +573,29 @@ class Registry:
             self._audit(workspace_id, member_id, "session.created", {"session": session["id"], "auth": provider})
         return {"principal": self._principal(session, token), "created": created}
 
+    def _identity_row(self, provider, subject, workspace_id=None):
+        sql = ("SELECT i.* FROM identities i "
+               "JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
+               "JOIN workspaces w ON w.id=i.workspace_id "
+               "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL")
+        args = [provider, subject]
+        if workspace_id:
+            sql += " AND i.workspace_id=?"
+            args.append(workspace_id)
+        sql += " ORDER BY i.last_used DESC, i.created DESC, i.id LIMIT 1"
+        return self.db.execute(sql, args).fetchone()
+
+    def _identity_session(self, row, provider):
+        epoch = self._now()
+        stamp = _stamp(epoch)
+        self.db.execute("UPDATE identities SET last_used=? WHERE id=?", (stamp, row["id"]))
+        token, session = self._issue(row["workspace_id"], row["member_id"], epoch, SESSION_TTL,
+                                     auth=provider, identity_id=row["id"], auth_subject=row["subject"])
+        self.db.execute("UPDATE members SET last_seen=? WHERE id=?", (stamp, row["member_id"]))
+        self._audit(row["workspace_id"], row["member_id"], "session.created",
+                    {"session": session["id"], "auth": provider})
+        return self._principal(session, token)
+
     def sign_in(self, provider, subject, workspace_id=None):
         """Mint a session for the member an identity is already bound to.
 
@@ -573,28 +609,73 @@ class Registry:
                                          or not WORKSPACE_ID.match(workspace_id)):
             raise TenancyError("Invalid workspace id")
         with self.lock, self._tx():
-            sql = ("SELECT i.* FROM identities i "
-                   "JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
-                   "JOIN workspaces w ON w.id=i.workspace_id "
-                   "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL")
-            args = [provider, subject]
-            if workspace_id:
-                sql += " AND i.workspace_id=?"
-                args.append(workspace_id)
-            sql += " ORDER BY i.last_used DESC, i.created DESC, i.id LIMIT 1"
-            row = self.db.execute(sql, args).fetchone()
+            row = self._identity_row(provider, subject, workspace_id)
             if row is None:
                 raise TenancyError("No member is linked to that %s account" % provider, 403,
                                    {"code": "identity_unbound"})
+            return self._identity_session(row, provider)
+
+    def sign_up(self, provider, subject, login):
+        """Sign an identity in, opening a personal workspace when it has none.
+
+        Sign-up binds by the proved identity and nothing else. The member's
+        address is the account's own noreply address, derived from the
+        immutable subject and the login the provider returned; no address is
+        read from the provider and none is guessed. A node that has no owner
+        yet refuses sign-ups, so the first workspace can never be taken by
+        whoever reaches a fresh node first.
+        """
+        if provider not in PROVIDERS:
+            raise TenancyError("Unsupported identity provider")
+        subject, login = self._clean_identity(provider, subject, login)
+        domain = NOREPLY_DOMAIN.get(provider)
+        if domain is None:
+            raise TenancyError("Sign-up has no address rule for %s" % provider, 403, {"code": "signup_closed"})
+        with self.lock, self._tx():
+            row = self._identity_row(provider, subject)
+            if row is not None:
+                return {"principal": self._identity_session(row, provider), "created": False}
+            if self.signup_mode != "open":
+                raise TenancyError("No member is linked to that %s account" % provider, 403,
+                                   {"code": "identity_unbound"})
+            if not self.has_owner():
+                raise TenancyError("This node has not been claimed by its operator yet", 403,
+                                   {"code": "node_unclaimed"})
+            bound = int(self.db.execute(
+                "SELECT COUNT(*) FROM identities i "
+                "JOIN members m ON m.id=i.member_id AND m.workspace_id=i.workspace_id "
+                "JOIN workspaces w ON w.id=i.workspace_id "
+                "WHERE i.provider=? AND i.subject=? AND m.status='active' AND w.deleted_at IS NULL",
+                (provider, subject)).fetchone()[0])
+            if self.max_workspaces and bound >= self.max_workspaces:
+                raise TenancyError("This account already has the maximum number of workspaces", 403,
+                                   {"code": "workspace_limit"})
+            if self.max_tenants and self._active_workspace_count() >= self.max_tenants:
+                raise TenancyError("This node has reached its workspace limit", 403, {"code": "node_full"})
             epoch = self._now()
             stamp = _stamp(epoch)
-            self.db.execute("UPDATE identities SET last_used=? WHERE id=?", (stamp, row["id"]))
-            token, session = self._issue(row["workspace_id"], row["member_id"], epoch, SESSION_TTL,
-                                         auth=provider, identity_id=row["id"], auth_subject=row["subject"])
-            self.db.execute("UPDATE members SET last_seen=? WHERE id=?", (stamp, row["member_id"]))
-            self._audit(row["workspace_id"], row["member_id"], "session.created",
-                        {"session": session["id"], "auth": provider})
-        return self._principal(session, token)
+            workspace_id = "ws_" + uuid.uuid4().hex
+            path = Path(self.workspace_dir) / (workspace_id + ".db")
+            name = "%s 的飞行档案" % login
+            self.db.execute("INSERT INTO workspaces(id,name,kind,path,created) VALUES(?,?,?,?,?)",
+                            (workspace_id, name, "personal", str(path), stamp))
+            member_id = "mem_" + uuid.uuid4().hex
+            email = clean_email("%s+%s@%s" % (subject, login.lower(), domain))
+            self.db.execute("INSERT INTO members(id,workspace_id,email,name,role,status,created,last_seen) "
+                            "VALUES(?,?,?,?,?,?,?,?)",
+                            (member_id, workspace_id, email, login, "owner", "active", stamp, stamp))
+            identity_id = "idn_" + uuid.uuid4().hex
+            self.db.execute("INSERT INTO identities(id,provider,subject,member_id,workspace_id,login,created,last_used) "
+                            "VALUES(?,?,?,?,?,?,?,?)",
+                            (identity_id, provider, subject, member_id, workspace_id, login, stamp, stamp))
+            self._audit(workspace_id, member_id, "workspace.created", {"name": name, "via": "signup"})
+            self._audit(workspace_id, member_id, "member.claimed", {"role": "owner", "via": "signup"})
+            self._audit(workspace_id, member_id, "identity.linked",
+                        {"provider": provider, "login": login, "via": "signup"})
+            token, session = self._issue(workspace_id, member_id, epoch, SESSION_TTL,
+                                         auth=provider, identity_id=identity_id, auth_subject=subject)
+            self._audit(workspace_id, member_id, "session.created", {"session": session["id"], "auth": provider})
+            return {"principal": self._principal(session, token), "created": True}
 
     def unlink_identity(self, actor, provider):
         """Remove the actor's own binding. Other identity sessions end with it."""
@@ -903,6 +984,11 @@ class Registry:
     def create_workspace(self, actor, name):
         name = clean_text(name, "Workspace name")
         with self.lock, self._tx():
+            if self.max_workspaces and len(self.workspaces_for(actor)) >= self.max_workspaces:
+                raise TenancyError("This account already has the maximum number of workspaces", 403,
+                                   {"code": "workspace_limit"})
+            if self.max_tenants and self._active_workspace_count() >= self.max_tenants:
+                raise TenancyError("This node has reached its workspace limit", 403, {"code": "node_full"})
             identity = self._session_identity(actor)
             ident = "ws_" + uuid.uuid4().hex
             path = Path(self.workspace_dir) / (ident + ".db")

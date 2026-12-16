@@ -1,8 +1,19 @@
 # Deployment
 
-Aerion has no hosted or multi-tenant deployment. The shipped service is for one
-person on one machine. The hosted architecture is specified in
-[`ARCHITECTURE.md`](ARCHITECTURE.md) and is not available.
+Aerion runs in three shapes, and all three are in this repository:
+
+| Shape | What it is | Start |
+| --- | --- | --- |
+| Single user (default) | one archive, one process token, loopback only | `npm start`, or the container |
+| Local identity | several workspaces on one machine, claimed on loopback | `python3 server/service.py --tenancy` |
+| Hosted node | the same service behind a TLS proxy on a public origin, GitHub sign-in, optional self-service tenants | `AERION_PUBLIC_ORIGIN=… python3 server/service.py --tenancy` |
+
+A hosted node is a node you operate: the project runs no service for you. There
+is no operator console yet (issue #88) and no packaged hosted deployment (issue
+#89), and the real GitHub path has not been run against GitHub because no OAuth
+App is registered. What a hosted node does and does not promise is recorded in
+[ADR-0012](adr/0012-github-identity.md) and
+[ADR-0018](adr/0018-cloud-sign-up.md).
 
 ## Container (recommended for a long-running local workspace)
 
@@ -116,8 +127,10 @@ python3 server/service.py --tenancy
 - Cookies gain `Secure` and responses gain `Strict-Transport-Security`. The
   public host becomes a trusted `Host` and the public origin an accepted
   `Origin`.
-- Owner re-entry by email is refused. The first owner is claimed with
-  `POST /api/session/claim` carrying `bootstrapToken`; the token only works
+- Owner re-entry by email is refused. The first owner is claimed in the browser
+  — the claim form of an unclaimed hosted node asks for the token, keeps it in
+  the form alone and drops it from the page on any failure — or with
+  `POST /api/session/claim` carrying `bootstrapToken`. The token only works
   while the node has no owner and should be removed from the environment
   afterwards. Without it the node starts and nobody can claim it.
 - A local session cannot switch to, list or delete another workspace. A GitHub
@@ -125,6 +138,39 @@ python3 server/service.py --tenancy
 - The last owner of a workspace cannot unlink their account.
 - Pending sign-in state is in memory: run one process. One browser tab at a time
   can finish a flow.
+
+#### Self-service tenants (opt-in)
+
+`AERION_SIGNUP=open` lets a GitHub account that is not bound to any member open
+a personal workspace of its own and sign in. The default is `invite`: an unbound
+account is refused with `identity_unbound`, exactly as before.
+
+```sh
+export AERION_SIGNUP=open
+export AERION_MAX_WORKSPACES=5     # per account; default 5
+export AERION_MAX_TENANTS=0        # per node; 0 = unlimited (default)
+```
+
+- An account that is already bound signs in and creates nothing, whatever the
+  switch says. A node with no owner refuses every sign-up (`node_unclaimed`):
+  claim the first owner first.
+- Sign-up creates exactly one personal workspace named `<login> 的飞行档案`,
+  one owner member and one binding, in one transaction. The member's address is
+  the account's own noreply address, `<id>+<login>@users.noreply.github.com`;
+  no address is read from the GitHub profile and none is invented. Aerion sends
+  no mail.
+- The caps are enforced where an account can reach them —
+  `POST /api/workspaces` — and again in sign-up. The refusals are 403
+  `workspace_limit` and `node_full`. Accepting an invite adds a membership and
+  no workspace, so it is exempt.
+- Both variables are read only when the identity layer is on. A value that is
+  not a whole number, or is negative, refuses to start.
+- The only rate bound on sign-up is the existing per-IP limit on the two GitHub
+  navigations (20 per minute). `AERION_MAX_TENANTS` is the only bound on how
+  many tenants a node accumulates, and it is unlimited by default. A tenant
+  cannot be suspended or deleted by the operator yet (issue #88).
+- The gate says what a first sign-in will do, and its button reads 使用 GitHub
+  登录或注册 when the node is open.
 
 The real GitHub path has not been run against GitHub from this repository — no
 OAuth App is registered — so treat the first live sign-in as the verification

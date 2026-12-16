@@ -156,14 +156,25 @@ audited transaction. It is a workflow boundary for people who share one machine,
 not an operating-system security boundary; see `docs/THREAT_MODEL.md`.
 
 Shipped locally (PR-64): sign in with GitHub as an OAuth web application with
-PKCE, behind `AERION_GITHUB_CLIENT_ID` and `AERION_GITHUB_CLIENT_SECRET`. The
-backend only — there is no sign-in button yet. `AERION_PUBLIC_ORIGIN` turns the
-node into a hosted node: `Secure` cookies, HSTS, no owner re-entry by email, a
-bootstrap token for the first owner, and no email-based switching, listing or
-deletion of another workspace. The service still binds loopback and terminates
+PKCE, behind `AERION_GITHUB_CLIENT_ID` and `AERION_GITHUB_CLIENT_SECRET`.
+`AERION_PUBLIC_ORIGIN` turns the node into a hosted node: `Secure` cookies,
+HSTS, no owner re-entry by email, a bootstrap token for the first owner, and no
+email-based switching, listing or deletion of another workspace
+([ADR-0012](adr/0012-github-identity.md)). The session gate carries the sign-in
+button, and a hosted node that has no owner asks for the bootstrap token in the
+claim form.
+
+Shipped locally: self-service tenants behind `AERION_SIGNUP=open`. An unbound
+GitHub account opens one personal workspace of its own and signs in; the address
+is the account's own noreply address and nothing is read from the profile. The
+node refuses sign-ups until it has an owner, and `AERION_MAX_WORKSPACES` /
+`AERION_MAX_TENANTS` bound one account and one node
+([ADR-0018](adr/0018-cloud-sign-up.md)).
+
+Not yet built: an operator console for tenants (issue #88) and a packaged
+hosted deployment (issue #89). The service still binds loopback and terminates
 no TLS, pending state is in memory (one process), and the real GitHub path has
-not been run against GitHub because no OAuth App is registered
-([ADR-0012](adr/0012-github-identity.md)).
+not been run against GitHub because no OAuth App is registered.
 
 Planned (issues #62 to #82): the aviation agent platform. Schema v4 separates
 a draft, a flight occurrence and a passenger experience, and attaches evidence

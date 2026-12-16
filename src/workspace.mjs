@@ -1300,6 +1300,8 @@ const auditLabels={
  'member.removed':'成员移除',
  'member.left':'成员退出',
  'member.ownership_transferred':'移交所有权',
+ 'identity.linked':'关联 GitHub 账户',
+ 'identity.unlinked':'解除 GitHub 关联',
  'invite.created':'生成邀请',
  'invite.accepted':'接受邀请',
  'invite.revoked':'撤销邀请',

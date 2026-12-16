@@ -3190,7 +3190,8 @@ class Workspace:
 # The only values the GitHub navigations may put in a redirect. Anything else
 # becomes "failed", so nothing an attacker sends can be reflected.
 GITHUB_ERRORS=frozenset({"denied","state","invalid_request","unconfigured","auth_required","identity_unbound",
-                         "identity_already_linked","identity_in_use","link_session_expired","rate_limited"})
+                         "identity_already_linked","identity_in_use","link_session_expired","rate_limited",
+                         "node_unclaimed","workspace_limit","node_full"})
 
 def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False,github=None,on_listening=None):
     log=log or emit
@@ -3207,6 +3208,22 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     bootstrap_token=os.environ.get("AERION_BOOTSTRAP_TOKEN","") if hosted else ""
     if bootstrap_token and len(bootstrap_token)<32:
         raise SystemExit("AERION_BOOTSTRAP_TOKEN must be at least 32 characters")
+    signup_mode="invite"
+    max_workspaces=5
+    max_tenants=0
+    if tenancy:
+        signup_mode=os.environ.get("AERION_SIGNUP","invite").strip().lower() or "invite"
+        if signup_mode not in ("open","invite"):
+            raise SystemExit("AERION_SIGNUP must be open or invite")
+        def env_count(name,default):
+            raw=os.environ.get(name,"").strip()
+            if not raw:return default
+            try:value=int(raw)
+            except ValueError:raise SystemExit("%s must be a whole number" % name)
+            if value<0:raise SystemExit("%s must not be negative" % name)
+            return value
+        max_workspaces=env_count("AERION_MAX_WORKSPACES",5)
+        max_tenants=env_count("AERION_MAX_TENANTS",0)
     readiness=Readiness()
     workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud)
     local_model=LocalModel.from_env()
@@ -3230,6 +3247,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             exports_dir=database_path.parent/"exports",
             factory=lambda path: Workspace(path,migrate=True,cloud=cloud),
             hosted=hosted,
+            signup=signup_mode,
+            max_workspaces=max_workspaces,
+            max_tenants=max_tenants,
         )
         adopted=registry.adopt(database,"私人航空档案")
         registry.attach(adopted["id"],workspace)
@@ -3347,6 +3367,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                      "workspaces":registry.workspaces_for(principal),
                      "deployment":"cloud" if cloud else "self-hosted",
                      "hosted":hosted,
+                     "signup":registry.signup_mode,
                      "localModel":local_model.status(),
                      "github":github.status()}
             if self.expose_token():payload["token"]=principal["token"]
@@ -3403,8 +3424,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                                         revoke_session=record["sessionId"])["principal"]
                         status="linked"
                     else:
-                        principal=registry.sign_in("github",profile["subject"])
-                        status="signed_in"
+                        if registry.signup_open:
+                            result=registry.sign_up("github",profile["subject"],profile["login"])
+                            principal=result["principal"]
+                            status="created" if result["created"] else "signed_in"
+                        else:
+                            principal=registry.sign_in("github",profile["subject"])
+                            status="signed_in"
                 except TenancyError as error:
                     reason=error.details.get("code","failed")
                     log("auth.github",route=path,status=reason)
@@ -3421,7 +3447,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     principal=registry.authenticate(self.session_token())
                 except TenancyError:
                     return self.send(401,{"error":"Authentication required","code":"auth_required",
-                                          "hosted":hosted,"claim":not hosted and not registry.has_owner(),
+                                          "hosted":hosted,"claim":not registry.has_owner(),
+                                          "signup":registry.signup_mode,
                                           "github":github.status()})
                 return self.send(200,self.session_payload(principal))
             if path=="/api/session/claim":

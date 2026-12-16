@@ -3,6 +3,7 @@ import { accept, api, claim, reenter } from './workspace-api.mjs';
 const $ = id => document.getElementById(id);
 let canClaim = true;
 let allowReentry = false;
+let hostedNode = true;
 const callback = new URL(location.href);
 const result = callback.searchParams.get('github');
 const failure = callback.searchParams.get('github_error');
@@ -19,6 +20,9 @@ const errors = new Map([
   ['rate_limited','尝试次数过多，请稍后重试。'],
   ['state','登录请求已过期，请重新登录。'],
   ['link_session_expired','会话已过期，请重新登录后再关联。'],
+  ['node_unclaimed','这个节点还没有运营方认领，暂时不能注册。'],
+  ['workspace_limit','这个 GitHub 账户的工作区数量已达上限。'],
+  ['node_full','这个节点的工作区数量已达上限，请联系运营方。'],
 ]);
 const message = failure ? errors.get(failure) || 'GitHub 授权未完成，请重试。' : '';
 
@@ -85,7 +89,9 @@ function showClaim() {
 }
 
 function claimMessage(message) {
-  if (/already has an owner/i.test(message)) return '此工作区已有所有者。请改用邀请令牌加入，或用所有者邮箱重新进入。';
+  if (/already has an owner/i.test(message)) return hostedNode ? '这个节点已有所有者。请用 GitHub 登录，或凭邀请令牌加入。'
+    : '此工作区已有所有者。请改用邀请令牌加入，或用所有者邮箱重新进入。';
+  if (/bootstrap[_ ]token/i.test(message)) return '引导令牌不正确，请核对后重试。';
   if (/loopback/i.test(message)) return '首次所有者只能在本机回环地址创建；容器内请先以单用户模式使用。';
   if (/valid email/i.test(message)) return '请填写有效的邮箱地址。';
   if (/required|at most|control/i.test(message)) return '请检查姓名与工作区名称：不能为空，也不能包含控制字符。';
@@ -104,13 +110,44 @@ function reenterMessage(message) {
   return message;
 }
 
-export function showSessionGate({ claimable = true, reason = '', github = false, hosted = true } = {}) {
+/**
+ * The bootstrap token only exists on a hosted node that has no owner yet.
+ * The field is disabled everywhere else, so it is never submitted, and its
+ * value lives in the form alone: nothing is written to storage.
+ */
+function syncClaimToken() {
+  const label = $('claim-token-label');
+  const input = label?.querySelector('input');
+  const wanted = canClaim && hostedNode;
+  if (label) label.hidden = !wanted;
+  if (input) {
+    input.disabled = !wanted;
+    input.required = wanted;
+    if (!wanted) input.value = '';
+  }
+}
+
+function deckText(github, open) {
+  if (canClaim) return hostedNode ? '这是新节点：凭运营方的引导令牌创建第一个所有者档案。'
+    : '创建个人档案，或凭邀请加入已有工作区。';
+  if (!github) return '凭邀请加入工作区。';
+  return open ? '使用 GitHub 登录即可打开你的飞行档案；首次登录会为你创建个人工作区。'
+    : '使用已关联的 GitHub 账户登录，或凭邀请加入工作区。';
+}
+
+export function showSessionGate({ claimable = true, reason = '', github = false, hosted = true, signup = 'invite' } = {}) {
   document.documentElement.dataset.auth = 'required';
   canClaim = Boolean(claimable);
-  allowReentry = !hosted && !canClaim;
-  $('github-signin').hidden = !github;
-  document.querySelector('.gate-deck').textContent = canClaim ? '创建个人档案，或凭邀请加入已有工作区。'
-    : github ? '使用已关联的 GitHub 账户登录，或凭邀请加入工作区。' : '凭邀请加入工作区。';
+  hostedNode = hosted !== false;
+  allowReentry = !hostedNode && !canClaim;
+  const open = signup === 'open';
+  syncClaimToken();
+  const signin = $('github-signin');
+  if (signin) {
+    signin.hidden = !github;
+    signin.textContent = open ? '使用 GitHub 登录或注册' : '使用 GitHub 登录';
+  }
+  document.querySelector('.gate-deck').textContent = deckText(github, open);
   const gate = $('session-gate');
   if (gate) gate.hidden = false;
   if (canClaim) showClaim();
@@ -148,9 +185,13 @@ export function initSessionGate() {
       location.hash = '#/overview';
       location.reload();
     } catch (error) {
+      const token = claimForm.elements.bootstrapToken;
+      // The proof is single-use and never kept: drop it from the page on any failure.
+      if (token) token.value = '';
       status(claimMessage(error.message));
       if (/already has an owner/i.test(error.message)) {
         canClaim = false;
+        syncClaimToken();
         showAccept({ focus: false });
       }
     } finally {

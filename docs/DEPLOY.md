@@ -8,10 +8,11 @@ Aerion runs in three shapes, and all three are in this repository:
 | Local identity | several workspaces on one machine, claimed on loopback | `python3 server/service.py --tenancy` |
 | Hosted node | the same service behind a TLS proxy on a public origin, GitHub sign-in, optional self-service tenants | `AERION_PUBLIC_ORIGIN=… python3 server/service.py --tenancy` |
 
-A hosted node is a node you operate: the project runs no service for you. There
-is no operator console yet (issue #88) and no packaged hosted deployment (issue
-#89), and the real GitHub path has not been run against GitHub because no OAuth
-App is registered. What a hosted node does and does not promise is recorded in
+A hosted node is a node you operate: the project runs no service for you. The
+operator console exists ([ADR-0020](adr/0020-operator-console.md)), there is no
+packaged hosted deployment yet (issue #89), and the real GitHub path has not
+been run against GitHub because no OAuth App is registered. What a hosted node
+does and does not promise is recorded in
 [ADR-0012](adr/0012-github-identity.md) and
 [ADR-0018](adr/0018-cloud-sign-up.md).
 
@@ -162,15 +163,54 @@ export AERION_MAX_TENANTS=0        # per node; 0 = unlimited (default)
 - The caps are enforced where an account can reach them —
   `POST /api/workspaces` — and again in sign-up. The refusals are 403
   `workspace_limit` and `node_full`. Accepting an invite adds a membership and
-  no workspace, so it is exempt.
+  no workspace, so it is exempt. A suspended workspace still counts against
+  both caps: suspension is an operator action, not a way to gain room.
 - Both variables are read only when the identity layer is on. A value that is
   not a whole number, or is negative, refuses to start.
 - The only rate bound on sign-up is the existing per-IP limit on the two GitHub
   navigations (20 per minute). `AERION_MAX_TENANTS` is the only bound on how
-  many tenants a node accumulates, and it is unlimited by default. A tenant
-  cannot be suspended or deleted by the operator yet (issue #88).
+  many tenants a node accumulates, and it is unlimited by default. The
+  operator suspends, resumes, exports and deletes tenants with the console
+  below.
 - The gate says what a first sign-in will do, and its button reads 使用 GitHub
   登录或注册 when the node is open.
+
+#### Operator console (opt-in)
+
+`AERION_ADMIN_TOKEN` (at least 32 characters) enables the operator's own
+routes. Without it those routes do not exist and answer `404`; with the
+identity layer off, setting it refuses to start.
+
+```sh
+export AERION_ADMIN_TOKEN="$(openssl rand -hex 32)"
+python3 server/service.py --tenancy
+```
+
+- The routes take the token as `Authorization: Bearer <token>` and nothing
+  else: the comparison is constant-time, a member session or cookie is refused
+  with 401 `admin_unauthorized`, a cross-site request with 403, and one client
+  address is limited to 60 requests per minute (429).
+- Open `/admin.html`. It is a standalone page: the app does not link to it and
+  the service worker never caches it. The token stays in the page's memory —
+  not in storage, a cookie or the address bar — the input is cleared on every
+  attempt, and closing the page ends the session.
+- The console shows metadata only: node counts, every workspace with its state,
+  member / session / binding / pending-invite counts, size and timestamps, one
+  workspace's roster, bindings and live sessions, and the audit trail. No
+  flight, note, seat, registration or member address is returned.
+- **Suspend** (optional reason) revokes every session of the workspace and
+  refuses sign-in, invites, switching, pairing tokens and the published
+  `/profile.json` and `/passport.json` until it is resumed. Nothing is deleted
+  and the workspace keeps counting against both caps.
+- **Resume** opens the ways in again; the sessions the suspension ended stay
+  ended and members sign in again.
+- **Delete** needs the exact workspace name, writes the full export to
+  `exports/` first and refuses the last workspace (409).
+- The log records one coarse line per request with a fixed route label and
+  status. The token never reaches a log line, the audit table or a response.
+- A traveller whose workspace is suspended is told so on the gate
+  (`workspace_suspended`) instead of being asked for a sign-in that would be
+  refused.
 
 The real GitHub path has not been run against GitHub from this repository — no
 OAuth App is registered — so treat the first live sign-in as the verification
@@ -226,7 +266,7 @@ Operational notes:
 - The signature is a content hash, not proof of human identity. Trust comes from
   the out-of-band exchange; see `docs/THREAT_MODEL.md`.
 - In a multi-workspace node, `/passport.json` needs `?workspace=<id>` unless the
-  node has exactly one active workspace.
+  node has exactly one live workspace; a suspended workspace is not served.
 
 ### Cloud billing and model key
 
@@ -278,8 +318,9 @@ Operational notes:
 `manifest.webmanifest` and `sw.js` ship with the static build, so any HTTPS
 deployment (including `localhost`) can be installed from the browser menu. The
 service worker caches the shell, modules, brand mark and the three runtime data
-snapshots. It never caches `/api/`, `/healthz`, `/readyz` or a passport response,
-so a session cannot outlive itself in a cache.
+snapshots. It never caches `/api/`, `/healthz`, `/readyz`, `/profile.json`,
+`/passport.json` or the operator console, so a session or an operator's token
+cannot outlive itself in a cache.
 
 - **Single-user node.** After a successful load or save, the last archive is
   mirrored into `localStorage` under `aerion.server.mirror.v1`. If the node is
@@ -300,7 +341,7 @@ so a session cannot outlive itself in a cache.
 
 
 ## Independent static production
-Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. The source repository is public; never publish a workspace backup or `.private.json` file. GitHub Pages can serve `dist/` from a public repository; a private repository would need a paid plan. No hosting deployment is claimed.
+Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. The source repository is public; never publish a workspace backup or `.private.json` file. GitHub Pages can serve `dist/` from a public repository; a private repository would need a paid plan. No hosting deployment is claimed. `dist/` also contains `admin.html`; it only ever talks to its own origin and refuses to send a token to a host that does not answer `/healthz` like a node, so a static publication may keep or delete it.
 
 ## I am an aviation enthusiast on hugoxk.github.io
 1. In Aerion choose **导出公开档案 JSON**. The downloaded snapshot contains only aggregate counts, collection coverage, airline/aircraft code counts, the taxonomy version, a generation time and a content signature; no date, route, flight number, seat, registration or note. In the local workspace service, **发布到本地服务** instead stores the same snapshot and serves it at `/profile.json`; both paths produce the same signed bytes.

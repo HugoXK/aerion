@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aerion · 运营控制台</title>
+<meta name="robots" content="noindex,nofollow">
+<link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="admin.css">
+</head>
+<body>
+<a class="skip-link" href="#admin-main">跳到主要内容</a>
+<div class="admin-wrap">
+<header class="admin-top">
+<div>
+<h1>运营控制台</h1>
+<p>只显示租户的元数据：名称、数量、体积与时间。航段、备注、座位与注册号永远不会出现在这里。</p>
+</div>
+<a href="index.html">← 返回应用</a>
+</header>
+<main id="admin-main">
+<section class="admin-panel" id="admin-connect-panel" aria-labelledby="admin-connect-title">
+<h2 id="admin-connect-title">连接节点</h2>
+<form class="admin-form" id="admin-connect" autocomplete="off">
+<div class="admin-field">
+<label for="admin-token">运营令牌</label>
+<input id="admin-token" type="password" autocomplete="off" autocapitalize="none" spellcheck="false" required>
+</div>
+<button class="admin-button primary" type="submit">连接</button>
+<button class="admin-button" type="button" id="admin-forget" hidden>断开</button>
+</form>
+<p class="admin-note">令牌只保存在当前页面的内存里：不写入本地存储、Cookie 或地址栏，关闭页面即消失；它只会发给应答 <code>/healthz</code> 的同源节点。</p>
+<p id="admin-status" role="status" aria-live="polite"></p>
+</section>
+
+<section class="admin-panel" id="admin-overview" hidden aria-labelledby="admin-overview-title">
+<h2 id="admin-overview-title">节点概览</h2>
+<ul class="admin-metrics" id="admin-metrics"></ul>
+<p class="admin-note" id="admin-node"></p>
+</section>
+
+<section class="admin-panel" id="admin-workspaces" hidden aria-labelledby="admin-workspaces-title">
+<h2 id="admin-workspaces-title">工作区</h2>
+<div class="admin-scroll">
+<table class="admin-table" id="admin-workspace-table">
+<thead><tr><th scope="col">名称</th><th scope="col">状态</th><th scope="col">成员</th><th scope="col">会话</th><th scope="col">身份</th><th scope="col">待接受邀请</th><th scope="col">体积</th><th scope="col">创建于</th><th scope="col">最近活跃</th><th scope="col">操作</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</section>
+
+<section class="admin-panel" id="admin-detail" hidden aria-labelledby="admin-detail-title">
+<h2 id="admin-detail-title">工作区详情</h2>
+<p class="admin-note" id="admin-detail-summary"></p>
+<div class="admin-actions">
+<form class="admin-form" id="admin-suspend-form" hidden>
+<div class="admin-field">
+<label for="admin-suspend-reason">暂停原因（可选）</label>
+<input id="admin-suspend-reason" type="text" maxlength="200" autocomplete="off">
+</div>
+<button class="admin-button" type="submit">暂停</button>
+</form>
+<form class="admin-form" id="admin-resume-form" hidden>
+<button class="admin-button" type="submit">恢复</button>
+</form>
+<form class="admin-form" id="admin-delete-form" hidden>
+<div class="admin-field">
+<label for="admin-delete-confirm">输入工作区名称以确认删除</label>
+<input id="admin-delete-confirm" type="text" autocomplete="off" required>
+</div>
+<button class="admin-button danger" type="submit" id="admin-delete-button" disabled>导出并删除</button>
+</form>
+</div>
+<h3>成员</h3>
+<div class="admin-scroll">
+<table class="admin-table" id="admin-members">
+<thead><tr><th scope="col">姓名</th><th scope="col">角色</th><th scope="col">状态</th><th scope="col">加入于</th><th scope="col">最近活跃</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<h3>身份绑定</h3>
+<div class="admin-scroll">
+<table class="admin-table" id="admin-identities">
+<thead><tr><th scope="col">提供方</th><th scope="col">登录名</th><th scope="col">绑定于</th><th scope="col">最近使用</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<h3>会话</h3>
+<div class="admin-scroll">
+<table class="admin-table" id="admin-sessions">
+<thead><tr><th scope="col">会话</th><th scope="col">成员</th><th scope="col">方式</th><th scope="col">建立于</th><th scope="col">到期</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</section>
+
+<section class="admin-panel" id="admin-audit" hidden aria-labelledby="admin-audit-title">
+<h2 id="admin-audit-title">审计</h2>
+<ul class="admin-audit" id="admin-audit-list"></ul>
+</section>
+</main>
+<footer class="admin-foot">Aerion 运营控制台 · 仅显示元数据 · 不缓存、不外发</footer>
+</div>
+<script type="module" src="admin.mjs"></script>
+</body>
+</html>

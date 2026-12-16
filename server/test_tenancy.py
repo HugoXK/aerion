@@ -754,6 +754,257 @@ class SignUpTests(unittest.TestCase):
                 registry.sign_up(provider, subject, login)
         self.assertEqual(self.counts(registry), (2, 2, 1))
 
+    def test_a_suspension_frees_no_slot_for_the_account_or_the_node(self):
+        registry = self.registry(signup="open", max_workspaces=2, max_tenants=3)
+        first = registry.sign_up("github", "1234567", "Hugo-XK")["principal"]
+        second = registry.create_workspace(first, "第二个")["workspace"]
+        registry.suspend(second["id"], "abuse")
+        # The account still has a live workspace, so it signs in there; the
+        # suspended one neither signs it out nor frees a slot.
+        again = registry.sign_up("github", "1234567", "Hugo-XK")
+        self.assertFalse(again["created"])
+        self.assertEqual(again["principal"]["workspace"]["id"], first["workspace"]["id"])
+        with self.assertRaises(TenancyError) as limit:
+            registry.create_workspace(first, "第三个")
+        self.assertEqual(limit.exception.details["code"], "workspace_limit")
+        # The node has three workspaces and one of them is suspended: it is full.
+        with self.assertRaises(TenancyError) as full:
+            registry.sign_up("github", "7654321", "other")
+        self.assertEqual(full.exception.details["code"], "node_full")
+        self.assertEqual(self.counts(registry), (3, 3, 2))
+        # An account whose only workspace is suspended is told so, not "unbound".
+        registry.suspend(first["workspace"]["id"], "abuse")
+        with self.assertRaises(TenancyError) as suspended:
+            registry.sign_up("github", "1234567", "Hugo-XK")
+        self.assertEqual(suspended.exception.details["code"], "workspace_suspended")
+        self.assertEqual(self.counts(registry), (3, 3, 2))
+
+
+class SuspensionTests(IdentityBase):
+    """A suspended workspace is refused wherever a session or a token is resolved."""
+
+    def counts(self):
+        return tuple(int(self.registry.db.execute("SELECT COUNT(*) FROM %s" % table).fetchone()[0])
+                     for table in ("workspaces", "members", "identities", "sessions", "invites"))
+
+    def test_suspension_ends_every_session_and_deletes_nothing(self):
+        viewer = self.viewer()
+        linked = self.link(self.owner)["principal"]
+        second = self.registry.sign_in("github", "4242")
+        self.registry.open(self.workspace["id"])
+        before = self.counts()
+        result = self.registry.suspend(self.workspace["id"], "abuse report")
+        self.assertTrue(result["changed"])
+        self.assertEqual(result["revokedSessions"], 3)
+        self.assertEqual(result["workspace"]["state"], "suspended")
+        self.assertEqual(result["workspace"]["suspendedReason"], "abuse report")
+        for token in (viewer["token"], linked["token"], second["token"]):
+            with self.assertRaises(TenancyError, msg=token) as error:
+                self.registry.authenticate(token)
+            self.assertEqual(error.exception.status, 401)
+        self.assertEqual(self.counts(), before, "a suspension deletes no row")
+        self.assertEqual(self.registry.live_workspaces(), [])
+        self.assertEqual([row["id"] for row in self.registry.active_workspaces()], [self.workspace["id"]])
+        self.assertTrue(Path(self.workspace["path"]).is_file())
+        self.assertEqual(len(self.registry.identities_of(self.owner["member"]["id"])), 1)
+        # A session that outlives the revocation — another process suspended the
+        # workspace while this one was minting — is refused by the guard itself.
+        self.registry.db.execute("UPDATE sessions SET revoked=NULL WHERE id=?", (linked["session"]["id"],))
+        with self.assertRaises(TenancyError) as refused:
+            self.registry.authenticate(linked["token"])
+        self.assertEqual(refused.exception.status, 403)
+        self.assertEqual(refused.exception.details["code"], "workspace_suspended")
+        again = self.registry.suspend(self.workspace["id"], "second notice")
+        self.assertFalse(again["changed"])
+        self.assertEqual(again["revokedSessions"], 0)
+        self.assertEqual(again["workspace"]["suspendedReason"], "abuse report", "a repeat keeps the first reason")
+        events = {row["action"]: row["detail"] for row in self.registry.audit(self.workspace["id"])}
+        self.assertEqual(events["workspace.suspended"], {"reason": "abuse report"})
+
+    def test_a_suspended_workspace_refuses_every_way_in_until_it_is_resumed(self):
+        workspace_id = self.workspace["id"]
+        club = self.registry.create_workspace(self.owner, "Club")["workspace"]
+        linked = self.link(self.owner)["principal"]
+        pending = self.registry.invite(linked, workspace_id, "late@example.com", "Late", "viewer")
+        local = self.registry.reenter("owner@example.com", club["id"])
+        self.registry.suspend(workspace_id)
+
+        def refused(call, label):
+            with self.assertRaises(TenancyError, msg=label) as error:
+                call()
+            self.assertEqual(error.exception.status, 403, label)
+            self.assertEqual(error.exception.details["code"], "workspace_suspended", label)
+
+        refused(lambda: self.registry.sign_in("github", "4242"), "sign in")
+        refused(lambda: self.registry.sign_up("github", "4242", "hugo"), "sign up")
+        refused(lambda: self.registry.invite(linked, workspace_id, "x@example.com", "X", "viewer"), "invite")
+        refused(lambda: self.registry.accept(pending["token"]), "accept")
+        refused(lambda: self.registry.switch(local["token"], workspace_id), "switch")
+        refused(lambda: self.registry.reenter("owner@example.com", workspace_id), "re-enter")
+        refused(lambda: self.registry.link_identity(workspace_id, self.owner["member"]["id"], "github", "999",
+                                                   "other", revoke_session=linked["session"]["id"]), "link")
+        # The refused switch wrote nothing: the session in the other workspace stands.
+        self.assertEqual(self.registry.authenticate(local["token"])["workspace"]["id"], club["id"])
+        self.assertEqual([row["id"] for row in self.registry.workspaces_for(local)], [club["id"]])
+        self.assertEqual(len(self.registry.pending_invites(workspace_id)), 1, "a refused accept consumes no invite")
+
+        resumed = self.registry.resume(workspace_id)
+        self.assertTrue(resumed["changed"])
+        self.assertEqual(resumed["workspace"]["state"], "active")
+        self.assertIsNone(resumed["workspace"]["suspendedReason"])
+        self.assertFalse(self.registry.resume(workspace_id)["changed"])
+        # The sessions the suspension ended stay ended: members sign in again.
+        with self.assertRaises(TenancyError):
+            self.registry.authenticate(linked["token"])
+        self.assertEqual(self.registry.sign_in("github", "4242")["workspace"]["id"], workspace_id)
+        self.assertEqual(self.registry.accept(pending["token"])["role"], "viewer")
+        self.assertEqual(self.registry.reenter("owner@example.com", workspace_id)["role"], "owner")
+        actions = [row["action"] for row in self.registry.audit(workspace_id)]
+        self.assertIn("workspace.resumed", actions)
+
+    def test_someone_who_is_not_a_member_learns_nothing_about_a_suspended_workspace(self):
+        club = self.registry.create_workspace(self.owner, "Club")["workspace"]
+        club_owner = self.registry.switch(self.owner["token"], club["id"])
+        outsider = self.registry.accept(
+            self.registry.invite(club_owner, club["id"], "outsider@example.com", "Outsider", "viewer")["token"])
+        linked = self.link(outsider, subject="555", login="outsider")["principal"]
+        local = self.registry.accept(
+            self.registry.invite(club_owner, club["id"], "second@example.com", "Second", "viewer")["token"])
+        self.registry.suspend(self.workspace["id"])
+        with self.assertRaises(TenancyError) as by_email:
+            self.registry.switch(local["token"], self.workspace["id"])
+        self.assertEqual(by_email.exception.status, 403)
+        self.assertNotIn("code", by_email.exception.details)
+        with self.assertRaises(TenancyError) as by_identity:
+            self.registry.switch(linked["token"], self.workspace["id"])
+        self.assertEqual(by_identity.exception.details["code"], "identity_not_linked")
+        self.assertEqual(self.registry.authenticate(linked["token"])["workspace"]["id"], club["id"])
+        self.assertEqual([row["id"] for row in self.registry.workspaces_for(linked)], [club["id"]])
+
+    def test_old_control_databases_gain_the_suspension_columns(self):
+        path = self.dir / "legacy-suspension.db"
+        db = sqlite3.connect(path)
+        db.executescript(
+            "CREATE TABLE workspaces(id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'personal',"
+            " path TEXT NOT NULL UNIQUE, created TEXT NOT NULL,"
+            " deleted_at TEXT, deleted_reason TEXT, export_path TEXT);")
+        db.close()
+        upgraded = Registry(path, workspace_dir=self.dir / "legacy-workspaces",
+                            exports_dir=self.dir / "legacy-exports", clock=lambda: self.clock[0])
+        try:
+            columns = {row["name"] for row in upgraded.db.execute("PRAGMA table_info(workspaces)")}
+            self.assertIn("suspended_at", columns)
+            self.assertIn("suspended_reason", columns)
+        finally:
+            upgraded.close_all()
+
+
+class OperatorTests(IdentityBase):
+    """The operator's methods take no actor and answer with metadata only."""
+
+    def test_the_operator_reads_metadata_and_never_tenant_data(self):
+        self.viewer()
+        self.link(self.owner, subject="987654321", login="hugo")
+        self.registry.invite(self.owner, self.workspace["id"], "pending@example.com", "Pending", "viewer")
+        overview = self.registry.admin_overview()
+        self.assertEqual(overview["node"], {"hosted": False, "signup": "invite", "maxWorkspaces": 5, "maxTenants": 0})
+        self.assertEqual(overview["counts"], {"workspaces": 1, "active": 1, "suspended": 0, "deleted": 0,
+                                              "members": 2, "sessions": 2, "identities": 1, "pendingInvites": 1})
+        self.assertGreater(overview["bytes"], 0)
+        rows = self.registry.admin_workspaces()
+        self.assertEqual([row["id"] for row in rows], [self.workspace["id"]])
+        row = rows[0]
+        self.assertEqual(row["state"], "active")
+        self.assertEqual((row["members"], row["sessions"], row["identities"], row["pendingInvites"]), (2, 2, 1, 1))
+        self.assertEqual(row["lastSeen"], "1970-01-12T13:46:40+00:00")
+        self.assertIsNone(row["export"])
+        detail = self.registry.admin_workspace(self.workspace["id"])
+        self.assertEqual(sorted((member["name"], member["role"]) for member in detail["members"]),
+                         [("Friend", "viewer"), ("Hugo", "owner")])
+        self.assertEqual([(item["provider"], item["login"]) for item in detail["identities"]], [("github", "hugo")])
+        self.assertEqual({item["auth"] for item in detail["sessions"]}, {"local", "github"})
+        blob = json.dumps([overview, rows, detail], ensure_ascii=False)
+        for secret in ("owner@example.com", "viewer@example.com", "pending@example.com", "987654321",
+                       str(self.workspace["path"]), "aer1"):
+            self.assertNotIn(secret, blob)
+        for ident in ("ws_missing", "", "not a workspace", None, 7):
+            with self.assertRaises(TenancyError, msg=ident) as missing:
+                self.registry.admin_workspace(ident)
+            self.assertEqual(missing.exception.status, 404)
+
+    def test_operator_deletion_exports_first_and_refuses_the_last_workspace(self):
+        club = self.registry.create_workspace(self.owner, "Club")["workspace"]
+        path = Path(self.registry.workspace_path(club["id"]))
+        self.registry.open(club["id"])
+        exported = []
+
+        def export(ident):
+            target = Path(self.registry.exports_dir) / (ident + ".json")
+            target.write_text(json.dumps({"workspace": ident}))
+            exported.append(ident)
+            return target
+
+        def failing(ident):
+            raise RuntimeError("the disk is full")
+
+        with self.assertRaises(TenancyError) as wrong:
+            self.registry.admin_delete(club["id"], "wrong", export)
+        self.assertEqual(wrong.exception.status, 400)
+        self.assertEqual(exported, [])
+        with self.assertRaises(RuntimeError):
+            self.registry.admin_delete(club["id"], "Club", failing)
+        self.assertEqual(self.registry.admin_workspace(club["id"])["workspace"]["state"], "active")
+        self.assertTrue(path.is_file(), "a failed export leaves the workspace as it was")
+
+        # A suspended workspace can be deleted; the suspension is cleared with it.
+        self.registry.suspend(club["id"], "abuse")
+        cleaned = []
+        result = self.registry.admin_delete(club["id"], "Club", export, cleanup=lambda item: cleaned.append(item))
+        self.assertEqual(exported, [club["id"]])
+        self.assertEqual(result["deleted"], club["id"])
+        self.assertTrue(Path(result["export"]).is_file())
+        self.assertFalse(path.is_file())
+        self.assertEqual(cleaned, [str(path)])
+        summary = self.registry.admin_workspace(club["id"])["workspace"]
+        self.assertEqual(summary["state"], "deleted")
+        self.assertIsNone(summary["suspendedAt"])
+        self.assertEqual(summary["export"], club["id"] + ".json")
+        self.assertEqual(self.registry.identities_of(self.owner["member"]["id"]), [])
+        self.assertEqual(self.registry.authenticate(self.owner["token"])["workspace"]["id"], self.workspace["id"])
+        events = {row["action"]: row["detail"] for row in self.registry.audit(club["id"])}
+        self.assertEqual(events["workspace.deleted"]["via"], "operator")
+        for call in (lambda: self.registry.suspend(club["id"]),
+                     lambda: self.registry.resume(club["id"]),
+                     lambda: self.registry.admin_delete(club["id"], "Club", export)):
+            with self.assertRaises(TenancyError, msg=call) as gone:
+                call()
+            self.assertEqual(gone.exception.status, 404)
+        with self.assertRaises(TenancyError) as last:
+            self.registry.admin_delete(self.workspace["id"], "我的档案", export)
+        self.assertEqual(last.exception.status, 409)
+        self.assertEqual(exported, [club["id"]], "the last workspace is refused before any export")
+        counts = self.registry.admin_overview()["counts"]
+        self.assertEqual((counts["workspaces"], counts["deleted"], counts["active"]), (1, 1, 1))
+
+    def test_the_operator_audit_is_bounded_filtered_and_never_contains_a_token(self):
+        club = self.registry.create_workspace(self.owner, "Club")["workspace"]
+        for index in range(60):
+            self.registry.invite(self.owner, self.workspace["id"], "p%d@example.com" % index, "P", "viewer")
+        everything = self.registry.admin_audit()
+        self.assertEqual(everything[0]["action"], "invite.created")
+        self.assertEqual(len(self.registry.admin_audit(5)), 5)
+        self.assertEqual(len(self.registry.admin_audit(0)), 1)
+        self.assertLessEqual(len(self.registry.admin_audit(100000)), 500)
+        with self.assertRaises(TenancyError):
+            self.registry.admin_audit("many")
+        only_club = self.registry.admin_audit(100, club["id"])
+        self.assertTrue(only_club)
+        self.assertEqual({row["workspaceId"] for row in only_club}, {club["id"]})
+        blob = json.dumps(everything, ensure_ascii=False)
+        self.assertNotIn("aer1", blob)
+        self.assertNotIn(self.owner["token"].rsplit(".", 1)[1], blob)
+        self.assertNotIn("owner@example.com", blob)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -14,6 +14,19 @@ export class AuthRequiredError extends Error {
   }
 }
 
+/** Raised when the operator suspended the workspace a session belongs to. */
+export class WorkspaceSuspendedError extends Error {
+  constructor(details = {}) {
+    super('这个工作区已被运营方暂停');
+    this.name = 'WorkspaceSuspendedError';
+    this.code = 'workspace_suspended';
+    this.claim = Boolean(details.claim);
+    this.hosted = details.hosted === true;
+    this.github = details.github?.configured === true;
+    this.signup = details.signup === 'open' ? 'open' : 'invite';
+  }
+}
+
 function reset() {
   sessionToken = null;
   info = null;
@@ -42,6 +55,12 @@ export async function bootstrap() {
     const data = await json(response);
     throw new AuthRequiredError(data.claim, data);
   }
+  if (response.status === 403) {
+    // The workspace was suspended while this session was alive: say what
+    // happened instead of asking for a sign-in that would be refused.
+    const data = await json(response);
+    if (data.code === 'workspace_suspended') throw new WorkspaceSuspendedError(data);
+  }
   if (!response.ok) throw Error('研究服务未启动：请运行 npm run workspace');
   info = await json(response);
   if (!info || (!info.token && !info.mode)) throw Error('研究服务不可用');
@@ -68,6 +87,11 @@ export async function api(path, body) {
   const data = await json(response);
   if (response.status === 401 && data.code === 'auth_required') {
     const error = new AuthRequiredError(false, info || {});
+    window.dispatchEvent(new CustomEvent('aerion-auth-required', { detail: error }));
+    throw error;
+  }
+  if (response.status === 403 && data.code === 'workspace_suspended') {
+    const error = new WorkspaceSuspendedError(info || {});
     window.dispatchEvent(new CustomEvent('aerion-auth-required', { detail: error }));
     throw error;
   }

@@ -23,6 +23,7 @@ const errors = new Map([
   ['node_unclaimed','这个节点还没有运营方认领，暂时不能注册。'],
   ['workspace_limit','这个 GitHub 账户的工作区数量已达上限。'],
   ['node_full','这个节点的工作区数量已达上限，请联系运营方。'],
+  ['workspace_suspended','这个工作区已被运营方暂停，暂时无法登录。'],
 ]);
 const message = failure ? errors.get(failure) || 'GitHub 授权未完成，请重试。' : '';
 
@@ -135,7 +136,7 @@ function deckText(github, open) {
     : '使用已关联的 GitHub 账户登录，或凭邀请加入工作区。';
 }
 
-export function showSessionGate({ claimable = true, reason = '', github = false, hosted = true, signup = 'invite' } = {}) {
+export function showSessionGate({ claimable = true, reason = '', github = false, hosted = true, signup = 'invite', suspended = false } = {}) {
   document.documentElement.dataset.auth = 'required';
   canClaim = Boolean(claimable);
   hostedNode = hosted !== false;
@@ -161,6 +162,8 @@ export function showSessionGate({ claimable = true, reason = '', github = false,
     if (input) input.value = token;
     showAccept();
     status('已从邀请链接读取令牌。确认后即可加入工作区。');
+  } else if (suspended) {
+    status('这个工作区已被运营方暂停，暂时无法使用。请联系运营方恢复后再登录。');
   } else if (reason || message) {
     status(reason || message);
   }

@@ -171,10 +171,18 @@ node refuses sign-ups until it has an owner, and `AERION_MAX_WORKSPACES` /
 `AERION_MAX_TENANTS` bound one account and one node
 ([ADR-0018](adr/0018-cloud-sign-up.md)).
 
-Not yet built: an operator console for tenants (issue #88) and a packaged
-hosted deployment (issue #89). The service still binds loopback and terminates
-no TLS, pending state is in memory (one process), and the real GitHub path has
-not been run against GitHub because no OAuth App is registered.
+Shipped locally: an operator console for tenants behind `AERION_ADMIN_TOKEN`
+([ADR-0020](adr/0020-operator-console.md)). `/api/admin/*` exists only when the
+token is set, takes the token as a bearer header and never a session, and
+returns metadata only. Suspension revokes a workspace's sessions and refuses
+every way in until it is resumed; deletion exports first and refuses the last
+workspace. The console is a standalone page the app does not link to and the
+service worker never caches.
+
+Not yet built: a packaged hosted deployment (issue #89). The service still
+binds loopback and terminates no TLS, pending state is in memory (one process),
+and the real GitHub path has not been run against GitHub because no OAuth App
+is registered.
 
 Planned (issues #62 to #82): the aviation agent platform. Schema v4 separates
 a draft, a flight occurrence and a passenger experience, and attaches evidence

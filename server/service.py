@@ -3191,7 +3191,7 @@ class Workspace:
 # becomes "failed", so nothing an attacker sends can be reflected.
 GITHUB_ERRORS=frozenset({"denied","state","invalid_request","unconfigured","auth_required","identity_unbound",
                          "identity_already_linked","identity_in_use","link_session_expired","rate_limited",
-                         "node_unclaimed","workspace_limit","node_full"})
+                         "node_unclaimed","workspace_limit","node_full","workspace_suspended"})
 
 def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False,github=None,on_listening=None):
     log=log or emit
@@ -3224,12 +3224,23 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             return value
         max_workspaces=env_count("AERION_MAX_WORKSPACES",5)
         max_tenants=env_count("AERION_MAX_TENANTS",0)
+    # The operator's token enables /api/admin/*. Without it the routes do not
+    # exist; with it they are the only way to suspend, resume or delete a
+    # tenant. Surrounding whitespace is ignored so a secret read from a file
+    # works unchanged.
+    admin_token=os.environ.get("AERION_ADMIN_TOKEN","").strip()
+    if admin_token:
+        if not tenancy:
+            raise SystemExit("AERION_ADMIN_TOKEN needs the identity layer: start with --tenancy")
+        if len(admin_token)<32:
+            raise SystemExit("AERION_ADMIN_TOKEN must be at least 32 characters")
     readiness=Readiness()
     workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud)
     local_model=LocalModel.from_env()
     token=secrets.token_urlsafe(32)
     limiter=RateLimiter()
     auth_limiter=RateLimiter(limit=20,window=60.0)
+    admin_limiter=RateLimiter(limit=60,window=60.0)
     trusted_hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     trusted_hosts.update(allowed_hosts or ())
     origins={"http://127.0.0.1:"+str(port),"http://localhost:"+str(port)}
@@ -3274,7 +3285,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if registry is not None and time.monotonic()-refreshed>=5:
                 refreshed=time.monotonic()
                 targets=[]
-                for row in registry.active_workspaces():
+                for row in registry.live_workspaces():
                     try:
                         targets.append(registry.open(row["id"]))
                     except Exception:
@@ -3340,7 +3351,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if registry is None:
                 candidates=[workspace]
             else:
-                candidates=[registry.open(row["id"]) for row in registry.active_workspaces()]
+                candidates=[registry.open(row["id"]) for row in registry.live_workspaces()]
             for candidate in candidates:
                 try:
                     peer = candidate.authenticate_sync_peer(token)
@@ -3439,13 +3450,69 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 return self.redirect("/?github="+status,
                                      headers={"Set-Cookie":[self.oauth_cookie("",0),self.cookie(principal["token"],SESSION_TTL)]})
             raise DomainError("Not found",404)
+        def admin_route(self,path,query):
+            """The operator's routes: metadata about tenants, never tenant data.
+
+            They are reached with the node's admin token and nothing else. A
+            session is never consulted, a cookie is never accepted, and the
+            token is compared in constant time and never written anywhere.
+            """
+            parts=[part for part in path.strip("/").split("/") if part]
+            # The log gets a fixed vocabulary, never a caller-supplied string.
+            label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit") else "other"
+            if self.headers.get("Sec-Fetch-Site")=="cross-site":
+                log("admin.request",route=label,method=self.command,status="cross_site")
+                raise DomainError("Forbidden",403)
+            if not admin_limiter.allow(self.client_ip()):
+                log("admin.request",route=label,method=self.command,status="rate_limited")
+                raise DomainError("Too many requests",429)
+            header=self.headers.get("Authorization","")
+            offered=header[7:].encode("utf-8") if header.startswith("Bearer ") else b""
+            if not secrets.compare_digest(offered,admin_token.encode("utf-8")):
+                log("admin.request",route=label,method=self.command,status="unauthorized")
+                return self.send(401,{"error":"Unauthorized","code":"admin_unauthorized"})
+            if path=="/api/admin/overview" and self.command=="GET":
+                log("admin.request",route="overview",method=self.command,status="ok")
+                return self.send(200,registry.admin_overview())
+            if path=="/api/admin/workspaces" and self.command=="GET":
+                log("admin.request",route="workspaces",method=self.command,status="ok")
+                return self.send(200,{"workspaces":registry.admin_workspaces()})
+            if path=="/api/admin/audit" and self.command=="GET":
+                log("admin.request",route="audit",method=self.command,status="ok")
+                return self.send(200,{"events":registry.admin_audit(query.get("limit",["100"])[0],
+                                                                     query.get("workspace",[""])[0] or None)})
+            if len(parts)>=4 and parts[2]=="workspaces":
+                ident=parts[3]
+                if len(parts)==4 and self.command=="GET":
+                    log("admin.request",route="workspaces",method=self.command,status="ok")
+                    return self.send(200,registry.admin_workspace(ident))
+                if len(parts)==5 and self.command=="POST" and parts[4] in ("suspend","resume","delete"):
+                    body=self.read_body()
+                    if parts[4]=="suspend":
+                        result=registry.suspend(ident,body.get("reason"))
+                    elif parts[4]=="resume":
+                        result=registry.resume(ident)
+                    else:
+                        deleted=registry.admin_delete(ident,body.get("confirm"),export_workspace,cleanup_workspace)
+                        # The operator learns the export's name, never a server path.
+                        result={"deleted":deleted["deleted"],"export":Path(deleted["export"]).name}
+                    log("admin.request",route="workspaces",method=self.command,status=parts[4])
+                    return self.send(200,result)
+            raise DomainError("Not found",404)
         def identity_route(self,path,query):
             """Serve identity, workspace and member routes. Returns True when handled."""
             if path=="/api/session" and self.command=="GET":
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
                 try:
                     principal=registry.authenticate(self.session_token())
-                except TenancyError:
+                except TenancyError as error:
+                    if error.details.get("code")=="workspace_suspended":
+                        # The session outlived its workspace's suspension (another
+                        # process revoked it): say what happened, not "sign in".
+                        return self.send(403,{"error":str(error),"code":"workspace_suspended",
+                                              "hosted":hosted,"claim":not registry.has_owner(),
+                                              "signup":registry.signup_mode,
+                                              "github":github.status()})
                     return self.send(401,{"error":"Authentication required","code":"auth_required",
                                           "hosted":hosted,"claim":not registry.has_owner(),
                                           "signup":registry.signup_mode,
@@ -3619,6 +3686,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path.startswith("/api/auth/github/"):
                 if registry is None:raise DomainError("Not found",404)
                 return self.github_route(path,query)
+            if path=="/api/admin" or path.startswith("/api/admin/"):
+                # A node without an admin token does not have these routes at all.
+                if not admin_token:raise DomainError("Not found",404)
+                return self.admin_route(path,query)
             if path.startswith("/api/sync/") and self.sync_peer_route(path,query) is not False:
                 return None
             if registry is not None:
@@ -3882,7 +3953,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/profile.json" and self.command=="GET":
                 if registry is None:
                     return self.send(200,workspace.profile_snapshot())
-                rows=registry.active_workspaces()
+                rows=registry.live_workspaces()
                 ident=query.get("workspace",[""])[0]
                 if ident:
                     if ident not in {row["id"] for row in rows}:raise DomainError("Workspace not found",404)
@@ -3894,7 +3965,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/passport.json" and self.command=="GET":
                 if registry is None:
                     return self.send(200,workspace.circle_passport())
-                rows=registry.active_workspaces()
+                rows=registry.live_workspaces()
                 ident=query.get("workspace",[""])[0]
                 if ident:
                     if ident not in {row["id"] for row in rows}:raise DomainError("Workspace not found",404)
@@ -3954,6 +4025,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     migration_thread=threading.Thread(target=boot,daemon=True)
     migration_thread.start()
     log("boot.listening", port=port, host=host)
+    if admin_token:
+        # The line says that the operator routes are on; it never says with what.
+        log("boot.admin", status="enabled")
     try:server.serve_forever()
     finally:
         stop.set()

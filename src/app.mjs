@@ -851,7 +851,7 @@ function wire(){
  $('annual-year').onchange=renderAnnual;$('annual-download-svg').onclick=()=>downloadAnnual('svg');$('annual-download-png').onclick=()=>downloadAnnual('png');
  $('mission-form').onsubmit=async e=>{e.preventDefault();try{const m=runMission(mission(Object.fromEntries(new FormData(e.target)),airports),state.flights,airports);if(await persist({...state,missions:[...state.missions,m]}))e.target.reset()}catch(e){status(e.message)}};$('run').onclick=async()=>{if(await persist({...state,missions:state.missions.map(m=>runMission(m,state.flights,airports))}))status('所有任务已评估')};
 }
-window.addEventListener('aerion-auth-required',event=>showSessionGate({hosted:event.detail?.hosted,github:event.detail?.github,claimable:Boolean(event.detail?.claim),signup:event.detail?.signup,reason:'会话已失效，请重新打开档案。'}));
+window.addEventListener('aerion-auth-required',event=>showSessionGate({hosted:event.detail?.hosted,github:event.detail?.github,claimable:Boolean(event.detail?.claim),signup:event.detail?.signup,suspended:event.detail?.code==='workspace_suspended',reason:event.detail?.code==='workspace_suspended'?'':'会话已失效，请重新打开档案。'}));
 let offlineReadOnly=false,offlineMode='server';
 function offlineBanner(text,retry=true){const banner=$('offline-banner'),label=$('offline-text'),button=$('offline-retry');if(!banner)return;label.textContent=text;button.hidden=!retry;banner.hidden=false;document.documentElement.dataset.offline=offlineReadOnly?'readonly':'static'}
 function hideOfflineBanner(){const banner=$('offline-banner');if(banner)banner.hidden=true;delete document.documentElement.dataset.offline}
@@ -871,7 +871,7 @@ async function boot(){
 try{const [a,w]=await Promise.all([load('airports'),load('world')]);airports=new Map(a.map(x=>[x[0],x]));world=w;
 let server=false;try{const r=await fetch('/healthz',{cache:'no-store'});server=r.ok&&(r.headers.get('content-type')||'').includes('application/json')}catch{}
 if(server){
- try{window.aerionSession=await bootstrap()}catch(error){if(error.code==='auth_required'){showSessionGate({claimable:error.claim,github:error.github,hosted:error.hosted,signup:error.signup});return}throw error}
+ try{window.aerionSession=await bootstrap()}catch(error){if(error.code==='auth_required'||error.code==='workspace_suspended'){showSessionGate({claimable:error.claim,github:error.github,hosted:error.hosted,signup:error.signup,suspended:error.code==='workspace_suspended'});return}throw error}
  writeServerFlag(window.aerionSession);
  const store=new ServerStore(x=>restore(x,airports));
  repository={

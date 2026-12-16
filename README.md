@@ -192,6 +192,7 @@ npm run test:visual        # 104 page snapshots + mutation self-test
 npm run test:browser       # CRUD, persistence, discovery, mobile
 npm run test:workspace     # runtime, evidence, coverage, auth, mobile
 npm run test:tenancy       # claim, roles, invite/session revocation, ownership transfer, isolation, export-then-delete
+npm run test:admin         # operator console: token-only routes, suspend/resume, export-before-delete, audit
 npm run test:sync          # two-device bundles, conflicts, pairing token
 npm run test:circle        # passports, follows, shares, twins, moderation
 npm run test:billing       # cloud plan, quota, invoices, key rotation, browser

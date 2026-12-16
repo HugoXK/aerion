@@ -110,6 +110,12 @@ and trademark policy above.
 | PR-65 | `feat/personalisation` | Per-traveller preferences that survive a reload and a device: home world, units, default views, an accent inside the token system, collection naming | Planned |
 | PR-66 | `feat/atlas-globe` | The Atlas as a WebGL globe with great-circle arcs, and an AR placement spike measured on the devices that actually expose WebXR | Planned |
 | PR-67 | `feat/agent-workbench` | The agent as a workbench inside the product rather than a panel beside it: a run the traveller can inspect, correct and keep | Planned |
+| #59 | `codex/aerion-editions` | Not in the plan: the interface refactor as Codex produced it. Three editions of the same product (journal, flight, museum), an edition picker, the GitHub sign-in front end and the tenancy smoke for it | Merged (#59) |
+| #60 | `feat/ui-editions` | Not in the plan: the review pass over #59. Restored what the refactor dropped, drawn covers instead of unsourced photographs, one matrix for the accessibility and visual gates with a browser-pinned baseline, a visual gate that parks the pointer, console-clean static mode, regenerated previews | Merged (#60) |
+
+The last two rows are GitHub pull request numbers for work that was not in
+the plan. `PR-59` to `PR-62` above remain plan identifiers and will take later
+GitHub numbers.
 
 Explore moves ahead of Journey and Logbook because the agent surface is the
 stated goal; it depends only on the collection domain, not on the new home.

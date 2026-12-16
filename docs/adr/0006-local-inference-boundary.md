@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-12-12
+Amended by: [ADR-0014](0014-agent-boundary.md) §3 (per-task, consented reads)
 
 ## Context
 

@@ -14,8 +14,12 @@ all 13 routes at 1440/1024/768/390 in light and dark are in
 1. Aviation entities first, geography first, personal experience first.
 2. Evidence before assertions. Unknown stays unknown and is never filled in.
 3. A collection unlocks only from a confirmed leg (`flown` or `diverted`).
+   Under schema v4 this becomes a confirmed passenger experience
+   ([ADR-0013](../adr/0013-schema-v4-flight-facts.md)), which is the same set
+   for every existing archive.
 4. Privacy by design: sharing never leaks dates, seats, registrations or future
-   trips by default; no network egress; the PWA never caches private API data.
+   trips by default; no network egress except tools a traveller has enabled
+   ([ADR-0015](../adr/0015-tool-egress.md)); the PWA never caches private API data.
 5. No generic SaaS dashboard, no uniform card grid, no decorative gradients,
    glassmorphism or neon. Precision comes from proportion and real assets.
 
@@ -112,7 +116,7 @@ and trademark policy above.
 | PR-67 | `feat/agent-workbench` | The agent as a workbench inside the product rather than a panel beside it: a run the traveller can inspect, correct and keep | Planned |
 | #59 | `codex/aerion-editions` | Not in the plan: the interface refactor as Codex produced it. Three editions of the same product (journal, flight, museum), an edition picker, the GitHub sign-in front end and the tenancy smoke for it | Merged (#59) |
 | #60 | `feat/ui-editions` | Not in the plan: the review pass over #59. Restored what the refactor dropped, drawn covers instead of unsourced photographs, one matrix for the accessibility and visual gates with a browser-pinned baseline, a visual gate that parks the pointer, console-clean static mode, regenerated previews | Merged (#60) |
-| #61 | `feat/library-wiring` | Not in the plan: the passenger library wired into the product. A runtime tier that validates the pack, the search room, the command palette, a `#/detail/<kind>/<QID>` page and the statistics-room paragraph. A row is addressed by its Wikidata id and lights only when one of its codes addresses it alone. The shipped copy loses its indentation, and the component gallery is charged outside the product bundle | Open (#61) |
+| #61 | `feat/library-wiring` | Not in the plan: the passenger library wired into the product. A runtime tier that validates the pack, the search room, the command palette, a `#/detail/<kind>/<QID>` page and the statistics-room paragraph. A row is addressed by its Wikidata id and lights only when one of its codes addresses it alone. The shipped copy loses its indentation, and the component gallery is charged outside the product bundle | Merged (#61) |
 
 The last three rows are GitHub pull request numbers for work that was not in
 the plan. `PR-59` to `PR-62` above remain plan identifiers and will take later
@@ -152,6 +156,86 @@ What exists today, measured:
   side profiles: an AR session can place the globe or a specimen card on a
   table, not an aircraft. PR-66 measures what the devices actually support
   before promising anything.
+
+## Product direction, 2026-12-16 — the aviation agent platform
+
+A product plan written outside the repository was read in full on 2026-12-16
+("Aerion 产品战略与 Agent 平台演进规划": 40 backlog items, six phases, 24 weeks). It
+positions the product as a personal aviation agent platform — Capture, Verify,
+Remember, Discover, Act, Reflect — and it is adopted as the direction for the
+next programme, ahead of PR-59 to PR-62 and PR-65 to PR-67.
+
+A second share that converged the same backlog into 18 issues could not be
+read: the link answers `shared_conversation_inaccessible`. The two sets must
+not both be filed, so the set below is derived from the strategy document and
+from this repository. If the second share becomes available it is reconciled
+before more work starts.
+
+### Decisions of record
+
+- [ADR-0013](../adr/0013-schema-v4-flight-facts.md) — schema v4: a draft, an
+  occurrence and a passenger experience are three facts; evidence belongs to a
+  field; the migration changes no collection state.
+- [ADR-0014](../adr/0014-agent-boundary.md) — a model drafts, plans and
+  explains; a fact enters the archive only with re-derived evidence; the
+  product works with no model.
+- [ADR-0015](../adr/0015-tool-egress.md) — egress exists only for tools a
+  traveller has enabled, from the service, through an allow-list checked before
+  DNS; a provider whose terms forbid the product's use is not integrated.
+- [ADR-0016](../adr/0016-six-spaces.md) — the six worlds stay; the plan's six
+  spaces are the target and the decision is deferred until the agent surfaces
+  exist.
+
+### Issue stack
+
+One issue per deliverable pull request, in dependency order. The plan's own
+instruction is that the 40 items must not be implemented unordered.
+
+| Issue | Branch | Plan items | Phase | State |
+| --- | --- | --- | --- | --- |
+| #62 | `docs/agent-platform-adrs` | — | 0 | The four ADRs and this section |
+| #63 | `feat/flight-facts` | AER-001, AER-002, AER-003 | 0 | Planned |
+| #64 | `feat/change-sets` | AER-004, AER-005 | 0 | Planned |
+| #65 | `feat/ingestion` | AER-006, AER-008, AER-010, AER-011 | 1 | Planned |
+| #66 | `feat/boarding-pass` | AER-007 (barcode) | 1 | Planned |
+| #67 | `feat/tool-registry` | AER-014 | 1–2 | Planned |
+| #68 | `feat/provider-validation` | AER-015, AER-016, AER-017 | 1 | Blocked on accounts |
+| #69 | `feat/verification-engine` | AER-018, AER-019, AER-020, AER-021 | 1 | Planned |
+| #70 | `feat/verification-workbench` | AER-022 | 1 | Planned |
+| #71 | `feat/workflow-runtime` | AER-023, AER-025 | 2 | Planned |
+| #72 | `feat/agent-eval` | AER-026 | 2 | Planned |
+| #73 | `feat/platform-uploads` | AER-027 | 2 | Planned |
+| #74 | `feat/capture-channels` | AER-009, AER-012, AER-013 | 1–2 | Wallet and calendar planned; voice and mailbox blocked |
+| #75 | `feat/agent-team` | AER-024 | 2–3 | Planned |
+| #76 | `feat/memory` | AER-028, AER-029, AER-030 | 3 | Planned |
+| #77 | `feat/discover` | AER-031, AER-032, AER-033, AER-034 | 3 | Planned; real offers blocked on a provider |
+| #78 | `feat/sentinel` | AER-035, AER-036, AER-037 | 4 | Planned |
+| #79 | `feat/passport-signature` | AER-038 | 5 | Planned |
+| #80 | `feat/community-compare` | AER-039 | 5 | Planned |
+| #81 | `feat/business` | AER-040 | 5 | Planned |
+| #82 | — | the epic | 0–5 | Open |
+
+### What happens to the horizon-3 rows
+
+| Row | What happens |
+| --- | --- |
+| PR-59 `feat/logbook` | Its timeline, trip and quick-entry scope is still wanted, but a form is not how a hundred flights are entered: quick entry is superseded by the capture pipeline (#65) and the row is re-planned after it |
+| PR-60 `feat/passport` | Largely absorbed: milestones and the annual story stay, the Circle stays as it is, and the signature work is #79 |
+| PR-61 `feat/utility-release` | Unchanged |
+| PR-62 `feat/hangar-compare` | Still blocked: it needs a licensed dimension source with provenance |
+| PR-65 `feat/personalisation` | Becomes part of #76 |
+| PR-66 `feat/atlas-globe` | Unchanged; it does not depend on the plan |
+| PR-67 `feat/agent-workbench` | Becomes #70 and #71 |
+
+### What is blocked, and on whom
+
+| Item | Blocked on |
+| --- | --- |
+| #68 provider validation | The maintainer's accounts. 飞常准 MCP is the only researched aviation data provider that is free and asks for neither a card nor company details |
+| #74 voice and mailbox | A decision on pip and brew dependencies, and registered Google and Microsoft OAuth applications |
+| A model endpoint | None exists. Every model surface reports "not configured" |
+| #77 real offers | A provider whose terms fit. Duffel asks for a country of incorporation and KYC; the Amadeus self-service portal says it was decommissioned |
+| The six spaces | The maintainer's decision. Until then the six worlds stay ([ADR-0016](../adr/0016-six-spaces.md)) |
 
 ## Gates for every PR
 

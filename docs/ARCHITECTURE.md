@@ -165,6 +165,18 @@ no TLS, pending state is in memory (one process), and the real GitHub path has
 not been run against GitHub because no OAuth App is registered
 ([ADR-0012](adr/0012-github-identity.md)).
 
+Planned (issues #62 to #82): the aviation agent platform. Schema v4 separates
+a draft, a flight occurrence and a passenger experience, and attaches evidence
+to fields ([ADR-0013](adr/0013-schema-v4-flight-facts.md)); a model may draft,
+plan and explain, but a fact enters the archive only with evidence a
+deterministic verifier re-derives ([ADR-0014](adr/0014-agent-boundary.md));
+the service may reach the network only for tools a traveller has enabled, from
+the service process, through an allow-list checked before DNS
+([ADR-0015](adr/0015-tool-egress.md)); the six worlds stay until the six
+spaces are decided ([ADR-0016](adr/0016-six-spaces.md)). None of this is
+shipped: `schema/archive.json` is still version 3, the service still reaches
+only the two GitHub hosts, and no model surface exists.
+
 Still planned for the hosted service:
 
 - **Users** authenticate with email magic links, OIDC (Google, Apple) and

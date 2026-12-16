@@ -19,12 +19,14 @@
     "missions": []
   },
   "normalized": {
-    "version": 3,
+    "version": 4,
     "flights": [
       {
         "id": "f1",
         "date": "2020-01-01",
         "status": "flown",
+        "occurrence": "operated",
+        "experience": "confirmed_by_traveller",
         "from": "PVG",
         "to": "SFO",
         "marketingCarrier": "MU",
@@ -33,15 +35,18 @@
         "aircraftActual": "B789",
         "registration": "private",
         "note": "secret",
-        "revision": 1,
         "source": {
           "kind": "import",
           "ref": "migration:v1->v2"
-        }
+        },
+        "revision": 1
       }
     ],
     "missions": [],
     "wishes": [],
-    "audit": []
+    "audit": [],
+    "drafts": [],
+    "assertions": [],
+    "artifacts": []
   }
 }

@@ -1,14 +1,19 @@
-import { CSV_FIELDS, SCHEMA_VERSION, applyUserEdit, auditEntry, flightKey, identityConflict, normalizeArchive, normalizeEvidence, normalizeFlight, normalizeMission, normalizeWish, reconcileFlights } from './schema.mjs';
+import { CSV_FIELDS, SCHEMA_VERSION, applyUserEdit, auditEntry, downgradeArchive, factsFor, flightKey, identityConflict, normalizeArchive, normalizeDraft, normalizeEvidence, normalizeFlight, normalizeMission, normalizeWish, reconcileFlights } from './schema.mjs';
 import { isConfirmed, experiencedCarrier } from './domain/semantics.mjs';
 import { arc, distance, legDistance, legCountry } from './domain/geo.mjs';
 import { headline, stats as ledgerStats, tally } from './domain/collection.mjs';
 
 export const VERSION = SCHEMA_VERSION;
 export const fields = CSV_FIELDS;
-export const blank = () => ({ version: VERSION, flights: [], missions: [], wishes: [], audit: [] });
+export const blank = () => ({ version: VERSION, flights: [], missions: [], wishes: [], audit: [], drafts: [], assertions: [], artifacts: [] });
 const text = (v, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export function flight(input, airports) {
   return normalizeFlight(input, airports, { generateId: true });
+}
+// A draft is a memory that is not yet a leg: no date, no airports, no flight
+// number. It is stored with the archive and read by nothing that counts.
+export function draft(input, options = {}) {
+  return normalizeDraft(input, options);
 }
 export function wish(input) {
   return normalizeWish({ createdAt: new Date().toISOString(), ...input });
@@ -17,7 +22,7 @@ export const key = flightKey;
 export function mergeFlights(old, rows, airports, options = {}) {
   return reconcileFlights(old, rows, airports, options);
 }
-export { applyUserEdit, auditEntry, arc, distance, legDistance, legCountry, identityConflict };
+export { applyUserEdit, auditEntry, arc, distance, legDistance, legCountry, identityConflict, downgradeArchive, factsFor };
 
 // Ledger predicates and totals live in the domain layer; this module keeps the
 // historical import paths so the ledger, import and mission code stays small.

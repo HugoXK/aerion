@@ -1,0 +1,43 @@
+{
+  "name": "duplicate-assertion-id",
+  "expect": "reject",
+  "code": "duplicate_assertion_id",
+  "archive": {
+    "version": 4,
+    "flights": [],
+    "missions": [],
+    "wishes": [],
+    "artifacts": [
+      {
+        "id": "art1",
+        "kind": "image",
+        "receivedAt": "2026-01-01T00:00:00Z",
+        "contentSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      }
+    ],
+    "assertions": [
+      {
+        "id": "as1",
+        "subject": "f1",
+        "field": "aircraftActual",
+        "value": "B789",
+        "verdict": "user_confirmed",
+        "evidenceIds": [
+          "art1"
+        ],
+        "retrievedAt": "2026-01-01T00:00:00Z"
+      },
+      {
+        "id": "as1",
+        "subject": "f1",
+        "field": "aircraftActual",
+        "value": "A359",
+        "verdict": "user_confirmed",
+        "evidenceIds": [
+          "art1"
+        ],
+        "retrievedAt": "2026-01-01T00:00:00Z"
+      }
+    ]
+  }
+}

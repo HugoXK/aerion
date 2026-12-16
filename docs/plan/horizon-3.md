@@ -194,7 +194,8 @@ instruction is that the 40 items must not be implemented unordered.
 | Issue | Branch | Plan items | Phase | State |
 | --- | --- | --- | --- | --- |
 | #62 | `docs/agent-platform-adrs` | — | 0 | The four ADRs and this section |
-| #63 | `feat/flight-facts` | AER-001, AER-002, AER-003 | 0 | Planned |
+| #63 | `feat/flight-facts` | AER-001, AER-002, AER-003 | 0 | Schema v4 shipped in #85 |
+| #84 | — | — | 0 | Follow-up to #63: sync of drafts, assertions and artifacts |
 | #64 | `feat/change-sets` | AER-004, AER-005 | 0 | Planned |
 | #65 | `feat/ingestion` | AER-006, AER-008, AER-010, AER-011 | 1 | Planned |
 | #66 | `feat/boarding-pass` | AER-007 (barcode) | 1 | Planned |

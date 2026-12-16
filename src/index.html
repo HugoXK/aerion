@@ -253,8 +253,22 @@
 <div id="ledger-pending" class="tools" role="group" aria-label="待确认记录" hidden></div>
 <div id="flights" class="journey"></div>
 <div id="pagination" class="tools"></div>
+<section id="drafts" class="drafts" aria-labelledby="drafts-title">
+<p class="kicker">Drafts</p>
+<h3 id="drafts-title">待补全的记忆</h3>
+<p class="muted">草稿只是记忆，不是航段：不计入任何收藏、统计、护照或分享卡，只有你和这份档案能看到。</p>
+<button type="button" id="draft-add" class="secondary">记一条草稿</button>
+<form id="draft-form" hidden>
+<div class="field"><label>大概时间<input name="dateHint" maxlength="100" placeholder="2025 国庆"></label></div>
+<div class="field"><label>承运航司线索<input name="carrierHint" maxlength="40" placeholder="东航 或 MU"></label></div>
+<div class="field"><label>私人记忆<textarea name="text" rows="2" maxlength="2000"></textarea></label></div>
+<div class="draft-actions"><button type="submit" class="save">保存草稿</button><button type="button" id="draft-cancel" class="secondary">取消</button></div>
+</form>
+<ul id="draft-list" class="draft-list"></ul>
+</section>
 <div class="tools export-tools">
 <button id="backup" class="secondary">JSON 备份</button>
+<button id="backup-v3" class="secondary">JSON 备份（v3 兼容）</button>
 <button id="csv" class="secondary">CSV 导出</button>
 <label class="button secondary">导入 CSV / JSON<input id="import" type="file" accept=".csv,.json" hidden></label>
 </div>

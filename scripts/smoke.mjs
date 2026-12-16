@@ -132,6 +132,20 @@ try{
   page.once('dialog',d=>d.accept());await page.locator('#ledger-pending').getByRole('button',{name:'确认这 1 段为已飞'}).click();await page.waitForFunction(()=>document.querySelectorAll('#flights .status-flown').length===2);
   assert.equal(await page.locator('#ledger-pending').isHidden(),true);assert.match(await page.locator('#status').innerText(),/已确认 1 段为已飞/);
   await page.locator('#flights .record',{hasText:'2030-01-01'}).getByRole('button',{name:'确认已飞'}).click();assert.match(await page.locator('#status').innerText(),/日期在今天之后的记录不能标记为已飞/);assert.equal(await page.locator('#flights .record',{hasText:'2030-01-01'}).locator('.status-unknown').count(),1);
+  // A draft is a memory, not a leg: it is stored, listed, edited and deleted under the ledger, it survives a reload, and it changes no count.
+  const draftForm=page.locator('#draft-form');const summaryBefore=await page.locator('#ledger-summary').innerText();
+  await page.locator('#draft-add').click();await draftForm.locator('[name=carrierHint]').fill('东航');await draftForm.getByRole('button',{name:'保存草稿'}).click();await page.waitForFunction(()=>document.querySelectorAll('#draft-list .draft-row').length===1);
+  assert.match(await page.locator('#draft-list .draft-row').innerText(),/东航/);
+  assert.equal(await page.locator('#ledger-summary').innerText(),summaryBefore,'a draft is not a leg, so no count moves');assert.equal(await page.locator('#flights .record').count(),3);
+  await page.reload();await page.waitForSelector('#draft-list .draft-row');assert.match(await page.locator('#draft-list .draft-row').innerText(),/东航/);
+  await page.locator('#draft-list .draft-row').getByRole('button',{name:'编辑'}).click();await draftForm.locator('[name=text]').fill('从杭州飞福冈，回来好像是东航');await draftForm.getByRole('button',{name:'保存草稿'}).click();await page.waitForFunction(()=>document.querySelector('#draft-list')?.textContent.includes('从杭州飞福冈'));
+  assert.equal(await page.locator('#draft-list .draft-row').count(),1);assert.equal(await page.evaluate(()=>window.aerionState().drafts.length),1);assert.equal(await page.evaluate(()=>window.aerionState().drafts[0].carrierHints[0]),'东航');
+  // Both facts of schema v4 are rows in the details list, whatever the status says.
+  const factsRecord=page.locator('#flights .record').first();await factsRecord.locator('details summary').click();assert.match(await factsRecord.innerText(),/航班事实/);assert.match(await factsRecord.innerText(),/乘客经历/);
+  // The v3-compatible export is a projection that says what it drops before it writes anything.
+  const v3Wait=page.waitForEvent('download');page.once('dialog',d=>{assert.match(d.message(),/1 条草稿/);assert.match(d.message(),/当前档案不会改变/);d.accept()});await page.click('#backup-v3');const v3Download=await v3Wait;assert.equal(v3Download.suggestedFilename(),'aerion.v3.private.json');const v3Path=join(temp,'aerion.v3.private.json');await v3Download.saveAs(v3Path);const v3file=JSON.parse(await readFile(v3Path,'utf8'));assert.equal(v3file.version,3);assert.equal(v3file.drafts,undefined);assert.equal('occurrence' in v3file.flights[0],false);assert.equal('experience' in v3file.flights[0],false);
+  assert.equal(await page.evaluate(()=>window.aerionState().drafts.length),1,'the export does not change the archive');
+  page.once('dialog',d=>d.accept());await page.locator('#draft-list .draft-row').getByRole('button',{name:'删除'}).click();await page.waitForFunction(()=>document.querySelectorAll('#draft-list .draft-row').length===0);assert.equal(await page.evaluate(()=>window.aerionState().drafts.length),0);
  // Two independent tabs race to save the same snapshot; exactly one succeeds.
  const peer=await context.newPage();await peer.goto(url);
  const prepare=async p=>p.evaluate(async()=>{

@@ -1,5 +1,5 @@
 {
-  "version": 3,
+  "version": 4,
   "migrations": {
     "1": {
       "up": [
@@ -85,6 +85,38 @@
           "op": "archiveDrop",
           "keys": [
             "wishes"
+          ]
+        }
+      ]
+    },
+    "3": {
+      "up": [
+        {
+          "op": "archiveDefault",
+          "values": {
+            "drafts": [],
+            "assertions": [],
+            "artifacts": []
+          }
+        },
+        {
+          "op": "factsFromStatus"
+        }
+      ],
+      "down": [
+        {
+          "op": "drop",
+          "keys": [
+            "occurrence",
+            "experience"
+          ]
+        },
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "drafts",
+            "assertions",
+            "artifacts"
           ]
         }
       ]

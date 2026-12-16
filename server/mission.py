@@ -9,6 +9,8 @@ import json
 import re
 import uuid
 
+from schema_runtime import is_confirmed
+
 MISSION_SCHEMA_VERSION = 1
 MISSION_KINDS = (
     "missing_aircraft_variant",
@@ -424,10 +426,10 @@ def eligibility(service_class, seats):
 
 
 def confirmed_visited(ledger):
-    """Only a flown or diverted leg proves an airport was visited."""
+    """Only a confirmed passenger experience proves an airport was visited."""
     visited = set()
     for flight in ledger or []:
-        if flight.get("status") not in ("flown", "diverted"):
+        if not is_confirmed(flight):
             continue
         for code in (flight.get("from"), flight.get("to")):
             if code:

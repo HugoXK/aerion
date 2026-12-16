@@ -10,8 +10,9 @@ it by hand. The runtime engines in `src/schema.mjs` and
   migration steps.
 - Every migration is declared as `migrations.<fromVersion>.up` and, where a
   reversible path exists, `migrations.<fromVersion>.down`.
-- Migration steps must be idempotent. `copy`, `rename`, `default` and
-  `statusFromDate` never overwrite an existing value; `drop` is intentional.
+- Migration steps must be idempotent. `copy`, `rename`, `default`,
+  `statusFromDate` and `factsFromStatus` never overwrite an existing value;
+  `drop` is intentional.
 - Forward migration is automatic on load. A newer archive than the running
   build fails with `SchemaError` code `unsupported_future_version` and points
   here.
@@ -57,3 +58,34 @@ collection: it never unlocks an entity and never enters a denominator
 - New audit kinds `wish.add` and `wish.delete` record who changed the list.
 - The `down` path drops the `wishes` key; no ledger field is touched, so the
   step is lossless for flights.
+
+## v3 → v4
+
+v4 separates three facts that v3 kept in one status: a draft (a memory that is
+not yet a leg), a flight occurrence (what happened to the flight) and a
+passenger experience (whether the traveller was on it). Evidence attaches to a
+field through an assertion that cites an artefact
+([ADR-0013](../docs/adr/0013-schema-v4-flight-facts.md)).
+
+- `factsFromStatus` reads `derived.statusFacts` and fills `occurrence` and
+  `experience` only on a leg that does not state them. `flown` →
+  `operated` + `confirmed_by_traveller`; `diverted` → `diverted` +
+  `confirmed_by_traveller`; `cancelled` → `cancelled` + `unconfirmed`;
+  `scheduled` and `unknown` → `unknown` + `unconfirmed`. The table is the only
+  place the mapping exists, so the migration, the runtime and the Python mirror
+  cannot disagree. No collection state, denominator or wall tile changes.
+- Three collections are added with `archiveDefault`: `drafts` (≤ 5000),
+  `assertions` (≤ 20000) and `artifacts` (≤ 2000). A draft needs only an `id`;
+  an assertion needs `id`, `subject`, `field`, `value`, `verdict` and at least
+  one `evidenceIds` entry that resolves to an `artifacts[].id` in the same
+  archive; an assertion with verdict `source_verified` also needs
+  `contentSha256`. Raw bytes are never stored inside the archive JSON.
+- New audit kinds `draft.add`, `draft.update` and `draft.delete` record that a
+  memory was written, changed or dropped — never that anything was experienced.
+- A collection unlocks from `experience` (`confirmed_by_traveller` or
+  `evidenced`), not from `status`. A leg with no `experience` — a v3 row read
+  before the migration — still answers to the status, which is exactly what the
+  migration derives the experience from.
+- The `down` path drops `occurrence` and `experience` and the three collections.
+  It is lossless for every v3 field; a fact that evidence set and the status
+  does not imply is lost, which is why the export asks first.

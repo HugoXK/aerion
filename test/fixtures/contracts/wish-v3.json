@@ -22,7 +22,7 @@
     ]
   },
   "normalized": {
-    "version": 3,
+    "version": 4,
     "flights": [],
     "missions": [],
     "wishes": [
@@ -40,6 +40,9 @@
         "createdAt": "2026-01-02T00:00:00Z"
       }
     ],
-    "audit": []
+    "audit": [],
+    "drafts": [],
+    "assertions": [],
+    "artifacts": []
   }
 }

@@ -1,0 +1,282 @@
+{
+  "name": "v4-facts",
+  "expect": "accept",
+  "archive": {
+    "version": 4,
+    "flights": [
+      {
+        "id": "flown",
+        "date": "2025-01-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "SFO",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU1"
+      },
+      {
+        "id": "scheduled",
+        "date": "2030-01-01",
+        "status": "scheduled",
+        "from": "PVG",
+        "to": "HND",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU2"
+      },
+      {
+        "id": "cancelled",
+        "date": "2025-02-01",
+        "status": "cancelled",
+        "from": "PVG",
+        "to": "SIN",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU3"
+      },
+      {
+        "id": "diverted",
+        "date": "2025-03-01",
+        "status": "diverted",
+        "from": "PVG",
+        "to": "HKG",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU4"
+      },
+      {
+        "id": "unknown",
+        "date": "2025-04-01",
+        "status": "unknown",
+        "from": "PVG",
+        "to": "LHR",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU5"
+      },
+      {
+        "id": "stated",
+        "date": "2025-05-01",
+        "status": "scheduled",
+        "occurrence": "operated",
+        "experience": "evidenced",
+        "from": "PVG",
+        "to": "NRT",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU6"
+      }
+    ],
+    "missions": [],
+    "wishes": [],
+    "drafts": [
+      {
+        "id": "d1",
+        "status": "needs_input",
+        "dateHint": "2025 国庆",
+        "carrierHints": [
+          "东航"
+        ],
+        "text": "从杭州飞福冈，回来好像是东航",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-02T00:00:00.000Z"
+      }
+    ],
+    "artifacts": [
+      {
+        "id": "art1",
+        "kind": "image",
+        "origin": "boarding-pass.jpg",
+        "receivedAt": "2026-01-01T00:00:00Z",
+        "contentSha256": "9F86D081884C7D659A2FEAA0C55AD015A3BF4F1B2B0B822CD15D6C15B0F00A08",
+        "bytes": 20480,
+        "retention": "device"
+      }
+    ],
+    "assertions": [
+      {
+        "id": "as1",
+        "subject": "stated",
+        "field": "occurrence",
+        "value": "operated",
+        "verdict": "source_verified",
+        "source": {
+          "kind": "evidence",
+          "ref": "provider:example"
+        },
+        "evidenceIds": [
+          "art1"
+        ],
+        "retrievedAt": "2026-01-01T00:00:00Z",
+        "observedAt": "2025-05-01T09:00:00Z",
+        "contentSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "excerpt": "MU6 operated"
+      },
+      {
+        "id": "as2",
+        "subject": "stated",
+        "field": "experience",
+        "value": "evidenced",
+        "verdict": "user_confirmed",
+        "source": {
+          "kind": "user"
+        },
+        "evidenceIds": [
+          "art1"
+        ],
+        "retrievedAt": "2026-01-02T00:00:00Z"
+      }
+    ]
+  },
+  "normalized": {
+    "version": 4,
+    "flights": [
+      {
+        "id": "flown",
+        "date": "2025-01-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "SFO",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU1",
+        "revision": 1,
+        "occurrence": "operated",
+        "experience": "confirmed_by_traveller",
+        "source": {
+          "kind": "user"
+        }
+      },
+      {
+        "id": "scheduled",
+        "date": "2030-01-01",
+        "status": "scheduled",
+        "from": "PVG",
+        "to": "HND",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU2",
+        "revision": 1,
+        "occurrence": "unknown",
+        "experience": "unconfirmed",
+        "source": {
+          "kind": "user"
+        }
+      },
+      {
+        "id": "cancelled",
+        "date": "2025-02-01",
+        "status": "cancelled",
+        "from": "PVG",
+        "to": "SIN",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU3",
+        "revision": 1,
+        "occurrence": "cancelled",
+        "experience": "unconfirmed",
+        "source": {
+          "kind": "user"
+        }
+      },
+      {
+        "id": "diverted",
+        "date": "2025-03-01",
+        "status": "diverted",
+        "from": "PVG",
+        "to": "HKG",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU4",
+        "revision": 1,
+        "occurrence": "diverted",
+        "experience": "confirmed_by_traveller",
+        "source": {
+          "kind": "user"
+        }
+      },
+      {
+        "id": "unknown",
+        "date": "2025-04-01",
+        "status": "unknown",
+        "from": "PVG",
+        "to": "LHR",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU5",
+        "revision": 1,
+        "occurrence": "unknown",
+        "experience": "unconfirmed",
+        "source": {
+          "kind": "user"
+        }
+      },
+      {
+        "id": "stated",
+        "date": "2025-05-01",
+        "status": "scheduled",
+        "occurrence": "operated",
+        "experience": "evidenced",
+        "from": "PVG",
+        "to": "NRT",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU6",
+        "revision": 1,
+        "source": {
+          "kind": "user"
+        }
+      }
+    ],
+    "missions": [],
+    "wishes": [],
+    "audit": [],
+    "drafts": [
+      {
+        "id": "d1",
+        "status": "needs_input",
+        "dateHint": "2025 国庆",
+        "carrierHints": [
+          "东航"
+        ],
+        "text": "从杭州飞福冈，回来好像是东航",
+        "revision": 1,
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-02T00:00:00.000Z"
+      }
+    ],
+    "assertions": [
+      {
+        "id": "as1",
+        "subject": "stated",
+        "field": "occurrence",
+        "value": "operated",
+        "verdict": "source_verified",
+        "source": {
+          "kind": "evidence",
+          "ref": "provider:example"
+        },
+        "evidenceIds": [
+          "art1"
+        ],
+        "retrievedAt": "2026-01-01T00:00:00Z",
+        "observedAt": "2025-05-01T09:00:00Z",
+        "excerpt": "MU6 operated",
+        "contentSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+      },
+      {
+        "id": "as2",
+        "subject": "stated",
+        "field": "experience",
+        "value": "evidenced",
+        "verdict": "user_confirmed",
+        "source": {
+          "kind": "user"
+        },
+        "evidenceIds": [
+          "art1"
+        ],
+        "retrievedAt": "2026-01-02T00:00:00Z"
+      }
+    ],
+    "artifacts": [
+      {
+        "id": "art1",
+        "kind": "image",
+        "origin": "boarding-pass.jpg",
+        "receivedAt": "2026-01-01T00:00:00Z",
+        "contentSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "bytes": 20480,
+        "retention": "device"
+      }
+    ]
+  }
+}

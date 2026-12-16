@@ -25,10 +25,25 @@ newer build is rejected before it can be modified.
 | 1 | The original ledger: `airline`, `aircraft`, `number` |
 | 2 | Explicit `marketingCarrier`, `operatingCarrier`, `aircraftActual`, `flightNumber`, `status`, `revision`, `cabin`, `seat`, `mergeLog`, archive `audit` |
 | 3 | The `wishes` collection — a goal, never a collection ([ADR-0010](adr/0010-wishlist-goals.md)) |
+| 4 | Two facts on every leg — `occurrence` (what happened to the flight) and `experience` (whether the traveller was on it) — plus the `drafts`, `assertions` and `artifacts` collections ([ADR-0013](adr/0013-schema-v4-flight-facts.md)) |
 
 A v2 archive migrates to v3 by adding an empty wishlist; no ledger row changes.
 An archive without `wishes` normalises to an empty list, so a v3 build reads a
 v2 file even before the migration runs.
+
+A v3 archive migrates to v4 by adding three empty collections and by deriving
+the two facts from the traveller's own status: `flown` becomes `operated` +
+`confirmed_by_traveller`, `diverted` becomes `diverted` +
+`confirmed_by_traveller`, `cancelled` becomes `cancelled` + `unconfirmed`, and
+`scheduled` and `unknown` become `unknown` + `unconfirmed`. The step never
+overwrites a stated fact, so it is idempotent, and no collection state,
+denominator or wall tile changes. From v4 on, a collection unlocks from a
+confirmed or evidenced passenger experience rather than from the status.
+
+The `down` path drops the two fields and the three collections; that is what the
+"JSON 备份（v3 兼容）" export writes, after telling the traveller how many
+records the file will not carry. A fact that evidence set and the status does
+not imply has no place in a v3 file, so it does not survive the round trip.
 
 ## Boot, lock and readiness
 

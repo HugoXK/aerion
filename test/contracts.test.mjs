@@ -121,7 +121,52 @@ test('v3 can downgrade to v1 and migrate back', () => {
   // Downgrading to v2 is a lossy operation by design: a v2 build has no
   // wishlist, so the collection is dropped instead of being guessed at.
   assert.equal(old.wishes, undefined);
-  assert.deepEqual(normalizeArchive(old, airports), { ...archive, wishes: [] });
+  // Going back up lands on the same v4 archive the v3 row migrates to, minus
+  // the wishlist the v1 shape has no place for.
+  assert.deepEqual(normalizeArchive(old, airports), { ...normalizeArchive(archive, airports), wishes: [] });
+});
+
+test('a v4 archive exports a v3 shape, and the export is lossless for v3 fields', () => {
+  const v4 = normalizeArchive({
+    version: 4,
+    flights: [
+      { id: 'f1', date: '2025-01-01', status: 'flown', from: 'PVG', to: 'SFO', marketingCarrier: 'MU', flightNumber: 'MU1', aircraftActual: 'B789', seat: '12A' },
+      { id: 'f2', date: '2025-02-01', status: 'unknown', from: 'PVG', to: 'HND', marketingCarrier: 'MU', flightNumber: 'MU2' },
+    ],
+    missions: [],
+    wishes: [{ id: 'w1', kind: 'aircraft', code: 'B78X', createdAt: '2026-01-01T00:00:00Z' }],
+    drafts: [{ id: 'd1', carrierHints: ['MU'] }],
+    artifacts: [{ id: 'art1', kind: 'image', receivedAt: '2026-01-01T00:00:00Z' }],
+    assertions: [{ id: 'as1', subject: 'f1', field: 'aircraftActual', value: 'B789', verdict: 'user_confirmed', evidenceIds: ['art1'], retrievedAt: '2026-01-01T00:00:00Z' }],
+  }, airports);
+  const v3 = downgradeArchive(v4, { to: 3 });
+  assert.equal(v3.version, 3);
+  assert.equal(v3.drafts, undefined);
+  assert.equal(v3.assertions, undefined);
+  assert.equal(v3.artifacts, undefined);
+  for (const flight of v3.flights) {
+    assert.equal('occurrence' in flight, false);
+    assert.equal('experience' in flight, false);
+  }
+  // Every v3 field survives the export and the re-import. The v4-only
+  // collections have no place in a v3 file, so the export leaves them out
+  // instead of smuggling them past a build that would drop them silently.
+  const back = normalizeArchive(v3, airports);
+  assert.deepEqual(back.flights, v4.flights);
+  assert.deepEqual(back.missions, v4.missions);
+  assert.deepEqual(back.wishes, v4.wishes);
+  assert.deepEqual(back.audit, v4.audit);
+  assert.deepEqual([back.drafts, back.assertions, back.artifacts], [[], [], []]);
+  // The projection is honest about its one loss: a fact that evidence set and
+  // the status does not imply has no place in a v3 file.
+  const evidenced = normalizeArchive({
+    version: 4,
+    flights: [{ id: 'f1', date: '2025-01-01', status: 'scheduled', occurrence: 'operated', experience: 'evidenced', from: 'PVG', to: 'SFO' }],
+    missions: [],
+  }, airports);
+  assert.equal(evidenced.flights[0].experience, 'evidenced');
+  assert.equal(normalizeArchive(downgradeArchive(evidenced, { to: 3 }), airports).flights[0].experience, 'unconfirmed');
+  assert.throws(() => downgradeArchive(v4, { to: 5 }), error => error.code === 'invalid_version');
 });
 
 test('migration handles 50k flights in JS and Python', async () => {

@@ -22,7 +22,7 @@ except ImportError:  # pragma: no cover - Windows
     fcntl = None
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
-from schema_runtime import SCHEMA_VERSION, SchemaError, normalize_archive
+from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from agent_result import AgentResultError, build_agent_result
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
@@ -75,7 +75,8 @@ def _load_airports():
     return {row[0]: row for row in rows}
 
 AIRPORTS = _load_airports()
-EMPTY = {"version": SCHEMA_VERSION, "flights": [], "missions": [], "wishes": []}
+EMPTY = {"version": SCHEMA_VERSION, "flights": [], "missions": [], "wishes": [],
+         "drafts": [], "assertions": [], "artifacts": []}
 
 def build_coverage(directory=None, generated_at=None):
     """Region x capability matrix derived only from source manifests."""
@@ -349,7 +350,7 @@ def flight_months(state, limit=120):
         date = str(flight.get("date") or "")
         if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", date):
             continue
-        if flight.get("status") not in ("flown", "diverted"):
+        if not is_confirmed(flight):
             continue
         month = date[:7]
         bucket = months.setdefault(month, {"month": month, "flights": 0, "km": 0})
@@ -2757,10 +2758,10 @@ class Workspace:
                 targets=job["request"].get("targets") or {}
                 matching=[f for f in flights
                           if job["selected"] in (f.get("from"),f.get("to"))
-                          and f.get("status") in ("flown","diverted")
+                          and is_confirmed(f)
                           and str(f.get("date",""))>=created]
                 if not matching:
-                    raise DomainError("Record a flown or diverted leg involving the selected airport on or after this research was created",409)
+                    raise DomainError("Record a leg with a confirmed passenger experience involving the selected airport on or after this research was created",409)
                 if targets.get("variant") and not any(f.get("aircraftActual")==targets["variant"] for f in matching):
                     raise DomainError("The recorded leg does not confirm the target aircraft; record the actual aircraft first",409)
                 if targets.get("airline") and not any(targets["airline"] in (f.get("marketingCarrier"),f.get("operatingCarrier")) for f in matching):

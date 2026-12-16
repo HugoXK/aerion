@@ -1647,7 +1647,7 @@ function wireSyncPanel(){
 const circleStateNames={pending:'等待对方确认',accepted:'已互相关注',revoked:'已撤销'};
 const circleDirectionNames={in:'对方请求',out:'我的请求'};
 const circleReportNames={spam:'垃圾信息',harassment:'骚扰',impersonation:'冒用身份',privacy:'隐私',other:'其他'};
-const circleFlown=flight=>flight.status==='flown'||flight.status==='diverted';
+const circleFlown=flight=>isConfirmed(flight);
 function circleAvatar(avatar){
  const span=node('span',avatar?.initials||'AE','circle-avatar');
  span.dataset.tone=avatar?.tone||'signal';span.setAttribute('aria-hidden','true');return span;

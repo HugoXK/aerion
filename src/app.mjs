@@ -2,7 +2,7 @@ import {catalogueAirlines,catalogueState,catalogueAirline,loadCatalogue} from '.
 import {experienceIndex} from './domain/experience.mjs';
 import {assetFor,assetManifestState,loadAssetManifest} from './domain/assets.mjs';
 import {experiencedCarrier} from './domain/semantics.mjs';
-import {arc,blank,flight,key,parseTable,toCSV,stats,ledgerStats,mission,runMission,restore,addEvidence,applyUserEdit,auditEntry,isConfirmed,carriersOf,equipmentChanged,distance,wish} from './core.mjs';
+import {arc,blank,flight,key,parseTable,toCSV,stats,ledgerStats,mission,runMission,restore,addEvidence,applyUserEdit,auditEntry,isConfirmed,carriersOf,equipmentChanged,distance,wish,draft,downgradeArchive,factsFor} from './core.mjs';
 import {formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 import {airportLabels,pathForSegments,buildAtlas,LAYERS,PRESETS,zoomCamera,panCamera,normalizeCamera,cameraViewBox,project} from './atlas.mjs';
 import {buildSnapshot,publishSnapshot,revokeSnapshot} from './profile.mjs';
@@ -48,6 +48,15 @@ function auditChanges(previous,next){
  const oldWishes=new Map((previous.wishes||[]).map(w=>[w.id,w])),newWishes=new Map((next.wishes||[]).map(w=>[w.id,w]));
  for(const id of newWishes.keys())if(!oldWishes.has(id))entries.push(auditEntry('wish.add',id,at));
  for(const id of oldWishes.keys())if(!newWishes.has(id))entries.push(auditEntry('wish.delete',id,at));
+ // A draft records that a memory was written, changed or dropped. It never
+ // records that anything was experienced: a draft is not a leg.
+ const oldDrafts=new Map((previous.drafts||[]).map(d=>[d.id,d])),newDrafts=new Map((next.drafts||[]).map(d=>[d.id,d]));
+ const memory=d=>JSON.stringify({...d,updatedAt:undefined});
+ for(const [id,d] of newDrafts){
+  if(!oldDrafts.has(id))entries.push(auditEntry('draft.add',id,at));
+  else if(memory(oldDrafts.get(id))!==memory(d))entries.push(auditEntry('draft.update',id,at));
+ }
+ for(const id of oldDrafts.keys())if(!newDrafts.has(id))entries.push(auditEntry('draft.delete',id,at));
  const base=Array.isArray(next.audit)?next.audit:(previous.audit||[]);
  return entries.length?[...base,...entries].slice(-1000):base;
 }
@@ -318,6 +327,11 @@ function panAtlas(dx,dy){camera=panCamera(camera,dx,dy);$('zoom').value='';apply
 function btn(label,action){const b=el('button',label);b.type='button';b.addEventListener('click',action);return b}
 const cabinNames={F:'头等',J:'公务',W:'超级经济',Y:'经济'};
 const sourceNames={user:'手动记录',import:'导入',evidence:'证据补充'};
+// The two facts of schema v4, in the traveller's words. The status is what the
+// traveller said; these are what the ledger can show about the flight and about
+// the traveller being on it.
+const occurrenceNames={exists:'航班存在',operated:'已执飞',cancelled:'已取消',diverted:'已备降',unknown:'未知'};
+const experienceNames={confirmed_by_traveller:'乘客已确认',evidenced:'有证据表明乘客在场',unconfirmed:'未确认',disputed:'有争议'};
 function journeyFields(r){
  const rows=[];
  const flight=[r.marketingCarrier,r.flightNumber].filter(Boolean).join(' ');
@@ -329,6 +343,8 @@ function journeyFields(r){
  if(r.seat)rows.push(['座位',r.seat]);
  const km=distance(airports.get(r.from),airports.get(r.to));
  rows.push(['估算距离',Number.isFinite(km)?formatNumber(Math.round(km))+' km':'未知']);
+ rows.push(['航班事实',occurrenceNames[r.occurrence]||'未知']);
+ rows.push(['乘客经历',experienceNames[r.experience]||'未知']);
  const source=r.source?{kind:r.source.kind,ref:r.source.ref}:null;
  rows.push(['来源',source?(sourceNames[source.kind]||source.kind)+(source.ref?' · '+source.ref:''):'未知']);
  if(r.note)rows.push(['备注',r.note]);
@@ -341,7 +357,11 @@ function journeyRecord(r){
  time.append(el('span','AERION'),el('b',r.flightNumber||carrier.code||'—'),el('span',r.date));
  const body=el('div',undefined,'journey-body');
  const header=el('div',undefined,'ticket-header');
- header.append(el('span','BOARDING PASS  /  纪念票'),statusBadge(r.status));
+ // The stamp says what the traveller said. The passenger experience is marked
+ // on the pass only when it says something the status does not; both facts are
+ // always rows in the details list, never carried by colour alone.
+ const experienceMark=r.experience&&r.experience!==factsFor(r.status).experience?el('span',experienceNames[r.experience]||r.experience,'experience-mark'):null;
+ header.append(el('span','BOARDING PASS  /  纪念票'),statusBadge(r.status),...(experienceMark?[experienceMark]:[]));
  const route=el('strong',undefined,'journey-route');
  route.append(el('b',r.from),el('span','✈︎','journey-arrow'),el('b',r.to));
  const meta=el('div',undefined,'journey-meta');
@@ -379,7 +399,10 @@ async function confirmFlown(rows){
  const message='将 '+eligible.length+' 段待确认记录标记为已飞？只有你确认飞过的航段才会计入收藏、统计与护照。'+(future?'另有 '+future+' 段日期在今天之后，保持不变。':'');
  if(!confirm(message))return;
  const ids=new Set(eligible.map(r=>r.id)),now=new Date().toISOString();
- const flights=state.flights.map(f=>ids.has(f.id)?applyUserEdit(f,{...f,status:'flown'},airports,{now}):f);
+ // Confirming is the traveller's own statement, so the form states no fact of
+ // its own: the occurrence and the experience are derived from "flown", and
+ // nothing evidence recorded is carried over by accident.
+ const flights=state.flights.map(f=>ids.has(f.id)?applyUserEdit(f,{...f,status:'flown',occurrence:undefined,experience:undefined},airports,{now}):f);
  if(await persist({...state,flights}))status('已确认 '+eligible.length+' 段为已飞'+(future?'；'+future+' 段日期在今天之后未改动':''));
 }
 function journeySummary(rows){
@@ -440,10 +463,46 @@ function renderJourney(records){
  $('pagination').hidden=!records.length;
  $('pagination').replaceChildren(first,el('span',records.length?'第 '+formatNumber(start+1)+'–'+formatNumber(start+page.length)+' 条，共 '+formatNumber(records.length)+' 条 · 第 '+pageNumber+' / '+pageCount+' 页':'无记录'),next);
 }
+// A draft is a memory that is not yet a leg: no date, no airports, no flight
+// number. It is stored with the archive and read by nothing that counts — no
+// collection, no statistic, no passport and no share card ever sees it.
+let draftEditing=null;
+function resetDraft(){draftEditing=null;const form=$('draft-form');form.reset();form.hidden=true}
+function editDraft(d){draftEditing=d.id;const form=$('draft-form');form.hidden=false;form.elements.dateHint.value=d.dateHint||'';form.elements.carrierHint.value=(d.carrierHints||[])[0]||'';form.elements.text.value=d.text||'';form.elements.dateHint.focus()}
+function renderDrafts(){
+ const root=$('drafts'),list=$('draft-list');if(!root||!list)return;
+ root.hidden=window.aerionRole==='viewer';
+ const rows=state.drafts||[];
+ list.replaceChildren(...rows.map(d=>{
+  const item=el('li',undefined,'draft-row'),text=el('div');
+  text.append(el('strong',[d.dateHint,(d.carrierHints||[]).join(' / ')].filter(Boolean).join(' · ')||'未填线索'),el('p',d.text||'（没有文字）','muted'));
+  const actions=el('div',undefined,'draft-actions');
+  actions.append(btn('编辑',()=>editDraft(d)),btn('删除',async()=>{if(confirm('删除这条草稿？')){if(await persist({...state,drafts:rows.filter(x=>x.id!==d.id)}))status('草稿已删除')}}));
+  item.append(text,actions);
+  return item;
+ }));
+ if(!rows.length)list.append(el('li','还没有草稿。','muted'));
+}
+async function saveDraft(form){
+ const data=Object.fromEntries(new FormData(form)),hint=String(data.carrierHint||'').trim(),now=new Date().toISOString();
+ const current=(state.drafts||[]).find(d=>d.id===draftEditing);
+ const next=draft({id:draftEditing||undefined,dateHint:data.dateHint,carrierHints:hint?[hint]:[],text:data.text,createdAt:current?.createdAt,updatedAt:now},{now});
+ if(await persist({...state,drafts:[...(state.drafts||[]).filter(d=>d.id!==next.id),next]})){resetDraft();status('草稿已保存；草稿不计入任何收藏、统计、护照或分享卡。')}
+}
+// Exporting for an older build is a projection, not a copy: the v4-only facts
+// and collections have no place in a v3 file, so the traveller is told exactly
+// how many records the file will not carry before anything is written.
+function exportV3(){
+ const drafts=(state.drafts||[]).length,assertions=(state.assertions||[]).length,artifacts=(state.artifacts||[]).length;
+ const restated=state.flights.filter(f=>(f.occurrence&&f.occurrence!==factsFor(f.status).occurrence)||(f.experience&&f.experience!==factsFor(f.status).experience)).length;
+ if(!confirm('v3 兼容文件不包含：'+drafts+' 条草稿、'+assertions+' 条断言、'+artifacts+' 条证据记录；'+restated+' 段记录上与状态不一致的事实会按状态重新推导。当前档案不会改变。继续导出？'))return;
+ download('aerion.v3.private.json',JSON.stringify(downgradeArchive(state,{to:3}),null,2));
+ status('已导出 v3 兼容文件；当前档案未改变。');
+}
 function render(){const pendingRows=state.flights.filter(f=>f.status==='unknown').length;$('data-health').textContent=(window.aerionService?'飞行档案 · ':'此浏览器 · ')+state.flights.length+' 条飞行 · '+state.missions.length+' 个任务'+(pendingRows?' · '+pendingRows+' 条待确认':'')+' · '+(localStorage.getItem(storage+'.previous')?'已保留上一份备份':'尚无历史备份');options($('year'),[...new Set(state.flights.map(f=>f.date.slice(0,4)))].sort().reverse());options($('carrier'),[...new Set(state.flights.flatMap(carriersOf))].sort());options($('type'),[...new Set(state.flights.map(f=>f.aircraftActual).filter(Boolean))].sort());const f=filtered(),s=stats(f,airports);const readout=(key,label,value,unit)=>{const d=el('div',undefined,'metric');d.dataset.metric=key;const strong=el('strong');countUp(strong,value,'journey:'+key);const figure=el('p',undefined,'metric-figure');figure.append(strong);if(unit)figure.append(el('small',unit));const caption=el('span',label);
  const icon=svg('svg',{class:'glyph','aria-hidden':true});icon.append(svg('use',{href:'#i-'+key}));caption.prepend(icon);
  d.append(caption,figure);return d};$('metrics').replaceChildren(readout('flights','飞行次数',s.flights),readout('airports','到访机场',s.airports),readout('airlines','航司',s.airlines),readout('aircraft','机型',s.aircraft),readout('km','估算距离',s.km,'KM'));drawAtlas(f);drawCoverMap(f);
- const q=$('search').value.toLowerCase();const records=f.filter(x=>Object.values(x).join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));renderYearRail(records);renderJourney(ledgerYearFilter?records.filter(x=>(x.date||'').startsWith(ledgerYearFilter)):records);
+ const q=$('search').value.toLowerCase();const records=f.filter(x=>Object.values(x).join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));renderYearRail(records);renderJourney(ledgerYearFilter?records.filter(x=>(x.date||'').startsWith(ledgerYearFilter)):records);renderDrafts();
 
  $('passport').replaceChildren(...passport(state.flights,airports).map(p=>{const d=el('div',undefined,'collection');d.append(el('b',p.year),el('small',p.flights+' 段 · '+p.km.toLocaleString()+' km'),el('small',p.countries+' 个地区 · '+p.aircraft));return d}));if(!$('passport').children.length)$('passport').append(el('p','尚无年度数据','muted'));$('passport-version').textContent=versionLabel(TAXONOMY_VERSION)+' · 仅统计已飞航段';
  const rarityView=rarity(state.flights);if(rarityView.state==='insufficient_sample'){$('rarity-note').textContent=rarityView.reason;$('rarity').replaceChildren()}else{$('rarity-note').textContent='在你的 '+rarityView.denominator+' 段已飞记录中统计；这不是全球稀有度结论。';$('rarity').replaceChildren(...rarityView.items.slice(0,8).map(x=>{const d=el('div',undefined,'collection');d.append(el('b',x.code),el('small',x.count+' 次 · 占 '+x.share+'%'));return d}))}
@@ -667,9 +726,16 @@ function wire(){
  $('refresh-state').onclick=async()=>{if(saving)return;if(!confirm('载入最新档案将清空尚未保存的表单，继续？'))return;try{state=await repository.load()||blank();resetEdit();render();status('已载入最新档案')}catch(e){status(e.message)}};
  $('backup-previous').onclick=async()=>{let raw;try{raw=window.aerionService?JSON.stringify((await api('previous')).state):localStorage.getItem(storage+'.previous')}catch(e){status(e.message);return}if(raw)download('aerion-previous.private.json',raw);else status('尚无历史备份')};
  $('undo-state').onclick=async()=>{if(saving)return;if(!confirm('恢复上一次保存？当前档案会保留在恢复原始数据中。'))return;try{state=await repository.recoverLocked();resetEdit();render();status('已恢复上一份存档')}catch(e){status(e.message)}};
-['year','carrier','type','search'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',()=>{atlasPage=1;selectedRoute=null;render()}));$('zoom').onchange=()=>{camera={...(PRESETS[$('zoom').value]||PRESETS.world)};atlasPage=1;selectedRoute=null;drawAtlas(filtered())};$('atlas-layers').onchange=()=>{selectedRoute=null;atlasPage=1;drawAtlas(filtered())};$('atlas-observed-toggle').onchange=loadObservedAtlas;$('atlas-observed-month').onchange=()=>{if($('atlas-observed-toggle').checked)loadObservedAtlas()};$('map-in').onclick=()=>zoomAtlas(.6);$('map-out').onclick=()=>zoomAtlas(1.6);$('map-reset').onclick=()=>{camera={...PRESETS.world};$('zoom').value='world';selectedRoute=null;atlasPage=1;drawAtlas(filtered())};$('map').addEventListener('keydown',event=>{const step=camera.w/8;if(event.key==='+'||event.key==='=')zoomAtlas(.6);else if(event.key==='-'||event.key==='_')zoomAtlas(1.6);else if(event.key==='ArrowLeft')panAtlas(-step,0);else if(event.key==='ArrowRight')panAtlas(step,0);else if(event.key==='ArrowUp')panAtlas(0,-step/2);else if(event.key==='ArrowDown')panAtlas(0,step/2);else return;event.preventDefault()});restoreAtlasPrefs();$('flight-form').onsubmit=async e=>{e.preventDefault();try{const raw=normalizeFlightInput(Object.fromEntries(new FormData(e.target))),input={...raw,id:editing};if(!input.status)input.status=input.date<=todayISO()?'flown':'scheduled';const f=flight(input,airports),old=state.flights.filter(x=>x.id!==editing);if(old.some(x=>key(x)===key(f)))throw Error('重复飞行');let saved=f;if(editing){const previous=state.flights.find(x=>x.id===editing);if(previous)saved=applyUserEdit(previous,f,airports)}if(await persist({...state,flights:[...old,saved]})){resetEdit();status('飞行已保存')}}catch(e){status(e.message)}};$('cancel-edit').onclick=resetEdit;
+['year','carrier','type','search'].forEach(id=>$(id).addEventListener(id==='search'?'input':'change',()=>{atlasPage=1;selectedRoute=null;render()}));$('zoom').onchange=()=>{camera={...(PRESETS[$('zoom').value]||PRESETS.world)};atlasPage=1;selectedRoute=null;drawAtlas(filtered())};$('atlas-layers').onchange=()=>{selectedRoute=null;atlasPage=1;drawAtlas(filtered())};$('atlas-observed-toggle').onchange=loadObservedAtlas;$('atlas-observed-month').onchange=()=>{if($('atlas-observed-toggle').checked)loadObservedAtlas()};$('map-in').onclick=()=>zoomAtlas(.6);$('map-out').onclick=()=>zoomAtlas(1.6);$('map-reset').onclick=()=>{camera={...PRESETS.world};$('zoom').value='world';selectedRoute=null;atlasPage=1;drawAtlas(filtered())};$('map').addEventListener('keydown',event=>{const step=camera.w/8;if(event.key==='+'||event.key==='=')zoomAtlas(.6);else if(event.key==='-'||event.key==='_')zoomAtlas(1.6);else if(event.key==='ArrowLeft')panAtlas(-step,0);else if(event.key==='ArrowRight')panAtlas(step,0);else if(event.key==='ArrowUp')panAtlas(0,-step/2);else if(event.key==='ArrowDown')panAtlas(0,step/2);else return;event.preventDefault()});restoreAtlasPrefs();
+ // The form states no fact of its own: applyUserEdit keeps what evidence
+ // recorded unless the traveller changed the status, and derives them again
+ // when they did.
+ $('flight-form').onsubmit=async e=>{e.preventDefault();try{const raw=normalizeFlightInput(Object.fromEntries(new FormData(e.target))),input={...raw,id:editing};if(!input.status)input.status=input.date<=todayISO()?'flown':'scheduled';const f=flight(input,airports),old=state.flights.filter(x=>x.id!==editing);if(old.some(x=>key(x)===key(f)))throw Error('重复飞行');let saved=f;if(editing){const previous=state.flights.find(x=>x.id===editing);if(previous)saved=applyUserEdit(previous,{...f,occurrence:undefined,experience:undefined},airports)}if(await persist({...state,flights:[...old,saved]})){resetEdit();status('飞行已保存')}}catch(e){status(e.message)}};$('cancel-edit').onclick=resetEdit;
  $('flight-form').elements.date.addEventListener('input',syncStatusFromDate);$('flight-form').elements.date.addEventListener('change',syncStatusFromDate);$('flight-form').elements.status.addEventListener('change',()=>{statusManual=true});for(const name of ['aircraft','aircraftPlanned'])$('flight-form').elements[name].addEventListener('input',equipmentNote);
- $('backup').onclick=()=>download('aerion.private.json',JSON.stringify(state,null,2));$('csv').onclick=()=>download('aerion-flights.csv',toCSV(state.flights),'text/csv;charset=utf-8');$('profile').onclick=publishCurrentProfile;$('publish-profile').onclick=()=>publishProfileToService().catch(e=>status(e.message));$('revoke-profile').onclick=revokeCurrentProfile;
+ $('draft-add').onclick=()=>{const form=$('draft-form');if(!form.hidden){resetDraft();return}draftEditing=null;form.reset();form.hidden=false;form.elements.dateHint.focus()};
+ $('draft-cancel').onclick=resetDraft;
+ $('draft-form').onsubmit=e=>{e.preventDefault();saveDraft(e.target).catch(error=>status('无法保存草稿：'+error.message))};
+ $('backup').onclick=()=>download('aerion.private.json',JSON.stringify(state,null,2));$('backup-v3').onclick=()=>{try{exportV3()}catch(e){status('无法导出 v3 兼容文件：'+e.message)}};$('csv').onclick=()=>download('aerion-flights.csv',toCSV(state.flights),'text/csv;charset=utf-8');$('profile').onclick=publishCurrentProfile;$('publish-profile').onclick=()=>publishProfileToService().catch(e=>status(e.message));$('revoke-profile').onclick=revokeCurrentProfile;
  $('import').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{resetImport();if(file.size>5*1024*1024)throw Error('文件超过 5 MB');if(file.name.toLowerCase().endsWith('.json')){const incoming=restore(JSON.parse(await file.text()),airports);if(confirm('完整备份将替换当前档案及任务，请先下载当前 JSON 备份。继续？')){if(await persist(incoming))status('备份已恢复')}return}const buffer=await file.arrayBuffer(),table=parseTable(new TextDecoder().decode(buffer));pendingImport={file,table,adapter:detectAdapter(table.headers),hash:await sha256(buffer)};renderMapping(table.headers,resolveMapping(table.headers));$('import-panel').hidden=false;$('import-apply').disabled=false;previewPending()}catch(err){resetImport();status('导入预览失败：'+err.message)}finally{e.target.value=''}};
  $('import-preview').onclick=()=>{if(!pendingImport)return;try{previewPending();status('已重新生成预览，尚未写入档案')}catch(e){status('预览失败：'+e.message)}};
  $('import-apply').onclick=async()=>{if(!pendingImport?.preview)return;$('import-apply').disabled=true;const preview=pendingImport.preview;if(await persist(applyImport(state,preview))){lastImportReport=importReport(preview,{sha256:pendingImport.hash});$('import-actions').hidden=false;status('导入完成：新增 '+preview.added+' 条，更新 '+preview.updated+' 条，重复 '+preview.duplicates+' 条，冲突 '+preview.conflicts.length+' 条，无效 '+preview.invalid.length+' 条。'+(preview.pendingUnknown?'其中 '+preview.pendingUnknown+' 条为待确认，可在飞行档案中确认。':''))}else{$('import-apply').disabled=false}};

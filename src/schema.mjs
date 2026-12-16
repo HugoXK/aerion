@@ -98,6 +98,13 @@ function normalizeValue(name, path, rule, raw, options) {
       }
       return value;
     }
+    case 'sha256': {
+      const value = textValue(path, raw, { min: 64, max: 64 }, required);
+      if (value === undefined) return undefined;
+      const digest = value.toLowerCase();
+      if (!/^[0-9a-f]{64}$/.test(digest)) throw fieldError(path, 'sha256', `${path} must be a SHA-256 digest`);
+      return digest;
+    }
     case 'url': {
       const value = textValue(path, raw, { ...rule, max: rule.max || 2000 }, required);
       if (value === undefined) return undefined;
@@ -205,6 +212,11 @@ function normalizeRecord(name, input, options = {}) {
 
 export function normalizeFlight(input, airports, options = {}) {
   const flight = normalizeRecord('flight', input, { ...options, airports });
+  // The occurrence and the experience are facts of their own: a record that
+  // states them keeps them, and a record that does not gets the values the
+  // traveller's own status implies. `deriveFacts: false` leaves them open so a
+  // caller can tell "not stated" from "derived" (see applyUserEdit).
+  if (options.deriveFacts !== false) applyFacts(flight);
   if (!flight.source) flight.source = { kind: 'user' };
   if (Array.isArray(input.mergeLog)) {
     flight.mergeLog = [];
@@ -230,6 +242,35 @@ export function normalizeFlight(input, airports, options = {}) {
 export function normalizeSource(input) {
   const value = normalizeValue('source', 'source', { type: 'source' }, input, { required: true });
   return value;
+}
+
+// The two facts a leg carries beside the traveller's own status: what happened
+// to the flight (occurrence) and whether the traveller was on it (experience).
+// `schema.derived.statusFacts` is the single table that maps one to the other,
+// so the migration, the runtime and the Python mirror can never disagree.
+export const STATUS_FACTS = Object.freeze(spec.derived?.statusFacts || {});
+export const factsFor = status => STATUS_FACTS[status] || STATUS_FACTS.unknown || { occurrence: 'unknown', experience: 'unconfirmed' };
+
+// Fill the facts a record leaves open. A stated fact is never overwritten:
+// derivation is a default, never a correction.
+function applyFacts(flight) {
+  const facts = factsFor(flight.status);
+  for (const key of ['occurrence', 'experience']) {
+    if (!present(flight[key])) flight[key] = facts[key];
+  }
+  return flight;
+}
+
+// A draft is an unconfirmed memory, so it needs no date, no airports and no
+// flight number. Normalising it never moves a timestamp: `updatedAt` is written
+// by the caller that edits the draft, which keeps a re-read of the archive
+// byte-stable.
+export function normalizeDraft(input, options = {}) {
+  const draft = normalizeRecord('draft', input, { ...options, generateId: true });
+  const at = options.now || new Date().toISOString();
+  if (!draft.createdAt) draft.createdAt = at;
+  if (!draft.updatedAt) draft.updatedAt = at;
+  return draft;
 }
 
 export function normalizeEvidence(input, options = {}) {
@@ -340,6 +381,11 @@ function applyStep(archive, step, today) {
       if (!present(flight.status) && isDate(flight.date)) {
         flight.status = flight.date <= today ? 'flown' : 'scheduled';
       }
+    } else if (step.op === 'factsFromStatus') {
+      // v3 → v4: a leg becomes an occurrence plus a passenger experience. A leg
+      // that already states either keeps what it states, so the step is lossless
+      // and idempotent.
+      applyFacts(flight);
     } else if (step.op === 'source') {
       if (!present(flight.source)) {
         flight.source = { kind: step.kind, ...(step.ref ? { ref: step.ref } : {}) };
@@ -385,9 +431,16 @@ export function downgradeArchive(input, options = {}) {
   if (!object(input) || !Number.isInteger(input.version)) {
     throw new SchemaError('invalid_version', 'Archive version must be a positive integer');
   }
+  // `to` is the oldest shape the caller can read. Exporting for an older build
+  // stops there: v4 -> v3 drops the v4-only facts and collections, which is
+  // what makes the file loadable by a build that has never heard of them.
+  const target = Number.isInteger(options.to) ? options.to : 1;
+  if (target < 1 || target > input.version) {
+    throw new SchemaError('invalid_version', `Cannot downgrade v${input.version} to v${target}`);
+  }
   const archive = clone(input);
   const today = utcToday(options.now);
-  for (let current = archive.version; current > 1; current--) {
+  for (let current = archive.version; current > target; current--) {
     const migration = spec.migrations[String(current - 1)];
     if (!migration || !migration.down) {
       throw new SchemaError('missing_migration', `No downgrade from v${current} to v${current - 1}`);
@@ -434,12 +487,15 @@ export function normalizeArchive(input, airports, options = {}) {
   // like the rest of the archive, and its achieved state is always derived
   // from confirmed legs at read time. The collection is optional in the
   // contract, so an archive without one normalises to an empty wishlist.
-  const rawWishes = archive.wishes === undefined ? [] : archive.wishes;
-  if (!Array.isArray(rawWishes)) throw new SchemaError('invalid_archive', 'wishes must be an array');
-  if (rawWishes.length > LIMITS.wishes) throw new SchemaError('archive_limit', 'Too many wishes');
+  const collection = (key, limit) => {
+    const raw = archive[key] === undefined ? [] : archive[key];
+    if (!Array.isArray(raw)) throw new SchemaError('invalid_archive', `${key} must be an array`);
+    if (raw.length > limit) throw new SchemaError('archive_limit', `Too many ${key}`);
+    return raw;
+  };
   const wishes = [];
   const wishIds = new Set();
-  for (const row of rawWishes) {
+  for (const row of collection('wishes', LIMITS.wishes)) {
     const wish = normalizeWish(row);
     if (wishIds.has(wish.id)) {
       throw new SchemaError('duplicate_wish_id', `Duplicate wish id ${wish.id}`, { id: wish.id });
@@ -458,7 +514,66 @@ export function normalizeArchive(input, airports, options = {}) {
       }
     }
   }
-  return { version: SCHEMA_VERSION, flights, missions, wishes, audit };
+
+  // Artefacts are the evidence records: an assertion may only cite what the
+  // same archive holds, so they are normalised before anything that cites them.
+  // The bytes never live here, only what identifies them.
+  const artifacts = [];
+  const artifactIds = new Set();
+  for (const row of collection('artifacts', LIMITS.artifacts)) {
+    const artifact = normalizeRecord('artifact', row);
+    if (artifactIds.has(artifact.id)) {
+      throw new SchemaError('duplicate_artifact_id', `Duplicate artifact id ${artifact.id}`, { id: artifact.id });
+    }
+    artifactIds.add(artifact.id);
+    artifacts.push(artifact);
+  }
+
+  // A draft is a memory that is not yet a leg. It is stored, edited and deleted
+  // like everything else, and it is read by nothing that counts: no denominator,
+  // no wall tile, no statistic and no share card ever sees it.
+  const drafts = [];
+  const draftIds = new Set();
+  for (const row of collection('drafts', LIMITS.drafts)) {
+    const draft = normalizeDraft(row, { now: options.now });
+    if (draftIds.has(draft.id)) {
+      throw new SchemaError('duplicate_draft_id', `Duplicate draft id ${draft.id}`, { id: draft.id });
+    }
+    draftIds.add(draft.id);
+    for (const id of draft.artifactIds || []) {
+      if (!artifactIds.has(id)) {
+        throw new SchemaError('draft_artifact_unknown', `Draft ${draft.id} cites unknown evidence record ${id}`, { id, draft: draft.id });
+      }
+    }
+    drafts.push(draft);
+  }
+
+  // An assertion is the evidence trail for one field. It never changes a field
+  // by itself, and it is never accepted without the evidence record it rests on:
+  // an assertion nobody can check is a claim, not a trail.
+  const assertions = [];
+  const assertionIds = new Set();
+  for (const row of collection('assertions', LIMITS.assertions)) {
+    const assertion = normalizeRecord('assertion', row);
+    if (assertionIds.has(assertion.id)) {
+      throw new SchemaError('duplicate_assertion_id', `Duplicate assertion id ${assertion.id}`, { id: assertion.id });
+    }
+    assertionIds.add(assertion.id);
+    const evidence = assertion.evidenceIds || [];
+    if (!evidence.length) {
+      throw new SchemaError('assertion_without_evidence', `Assertion ${assertion.id} cites no evidence record`, { id: assertion.id });
+    }
+    for (const id of evidence) {
+      if (!artifactIds.has(id)) {
+        throw new SchemaError('assertion_evidence_unknown', `Assertion ${assertion.id} cites unknown evidence record ${id}`, { id, assertion: assertion.id });
+      }
+    }
+    if (assertion.verdict === 'source_verified' && !assertion.contentSha256) {
+      throw new SchemaError('assertion_digest_required', `Assertion ${assertion.id} is marked verified without a content digest`, { id: assertion.id });
+    }
+    assertions.push(assertion);
+  }
+  return { version: SCHEMA_VERSION, flights, missions, wishes, audit, drafts, assertions, artifacts };
 }
 
 const META_FIELDS = new Set(['revision', 'updatedAt', 'mergeLog', 'source']);
@@ -495,6 +610,11 @@ export function mergeFlight(existing, incoming, options = {}) {
     // An import that omits status normalises to "unknown": never let that erase
     // a known flown/cancelled/diverted state.
     if (key === 'status' && value === 'unknown' && present(merged.status)) continue;
+    // The same rule for the two facts: an unstated occurrence is "unknown" and
+    // an unstated experience is "unconfirmed", so a row that says nothing must
+    // never undo what evidence recorded.
+    if (key === 'occurrence' && value === 'unknown' && present(merged.occurrence) && merged.occurrence !== value) continue;
+    if (key === 'experience' && value === 'unconfirmed' && present(merged.experience) && merged.experience !== value) continue;
     if (!present(merged[key]) || incomingKind === 'user' || existingKind !== 'user') {
       merged[key] = value;
       changed.push(key);
@@ -510,8 +630,17 @@ export function mergeFlight(existing, incoming, options = {}) {
 }
 
 export function applyUserEdit(existing, incoming, airports, options = {}) {
-  const next = normalizeFlight(incoming, airports, { generateId: false });
+  const next = normalizeFlight(incoming, airports, { generateId: false, deriveFacts: false });
   const now = options.now || new Date().toISOString();
+  // The facts follow the traveller's own statement. When the status changes and
+  // the form did not state them, they are derived again from the new status;
+  // when it does not, the recorded facts — which evidence may have set — stay.
+  const statusChanged = String(existing.status || '') !== String(next.status || '');
+  for (const key of ['occurrence', 'experience']) {
+    if (present(incoming?.[key])) continue;
+    if (!statusChanged && present(existing[key])) next[key] = existing[key];
+    else next[key] = factsFor(next.status)[key];
+  }
   const changed = changedFields(existing, next);
   const edited = {
     ...next,

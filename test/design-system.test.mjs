@@ -11,6 +11,7 @@ const motion = JSON.parse(await readFile('design/motion.json', 'utf8'));
 const css = await readFile('src/style.css', 'utf8');
 const galleryCss = await readFile('src/gallery.css', 'utf8');
 const noscriptCss = await readFile('src/noscript.css', 'utf8');
+const editionsCss = await readFile('src/editions.css', 'utf8');
 const generated = await readFile('src/tokens.css', 'utf8');
 
 function flattenPaths(prefix, source) {
@@ -140,6 +141,12 @@ test('page CSS contains no raw hex colour and every variable resolves', () => {
     assert.doesNotMatch(source, /#[0-9a-f]{3,8}\b/i, `${name} still has a raw hex colour`);
   }
   const defined = new Set([...flatten(tokens), ...flattenDark(tokens)].map(entry => entry.name));
+  // A page may declare a custom property of its own — a layout gutter, a drawn
+  // background — as long as the declaration is in a stylesheet the page loads.
+  // A name that is neither a token nor declared anywhere still fails.
+  for (const source of [css, galleryCss, noscriptCss, editionsCss]) {
+    for (const match of source.matchAll(/(--[\w-]+)\s*:/g)) defined.add(match[1]);
+  }
   for (const name of ['style.css', 'gallery.css', 'noscript.css']) {
     const source = name === 'style.css' ? css : name === 'gallery.css' ? galleryCss : noscriptCss;
     for (const match of source.matchAll(/var\((--[\w-]+)\)/g)) {
@@ -200,6 +207,30 @@ test('the visual baseline is present for every page, viewport and theme', async 
     for (const width of [390, 768, 1024, 1440]) {
       for (const theme of ['light', 'dark']) {
         assert.ok(baseline.pages?.[`${page}@${width}/${theme}`], `missing ${page}@${width}/${theme}`);
+      }
+    }
+  }
+  // The baseline is only comparable with itself: computed styles differ
+  // between browser builds, so the build it was taken on is part of it.
+  assert.match(baseline.browser || '', /^\d+\.\d+\.\d+\.\d+$/, 'the baseline must record the browser build it was taken on');
+  // The pages that wear an edition, in the two editions that are not the default.
+  for (const edition of ['flight', 'museum']) {
+    for (const page of ['overview', 'collections']) {
+      for (const width of [390, 768, 1024, 1440]) {
+        for (const theme of ['light', 'dark']) {
+          assert.ok(baseline.pages?.[`${page}@${width}/${edition}/${theme}`], `missing ${page}@${width}/${edition}/${theme}`);
+        }
+      }
+    }
+  }
+  // Every room of the Hangar, in every edition: at every viewport in the
+  // default edition and at the two widths the gates open them at in the others.
+  for (const room of ['mark-wall-block', 'airports-hall', 'family-hall', 'collections', 'catalogue-block', 'hangar-denominator']) {
+    for (const edition of ['journal', 'flight', 'museum']) {
+      for (const theme of ['light', 'dark']) {
+        for (const width of edition === 'journal' ? [390, 768, 1024, 1440, 1920] : [390, 1440]) {
+          assert.ok(baseline.pages?.[`collections:${room}@${width}/${edition}/${theme}`], `missing collections:${room}@${width}/${edition}/${theme}`);
+        }
       }
     }
   }

@@ -71,8 +71,10 @@ export function experienceIndex(flights) {
       for (const code of new Set(touched[kind])) {
         const row = entry(kind, code);
         if (!confirmed) row.pending++;
-        else if (kind === 'airline' && operator !== code) row.booked++;
-        else {
+        else if (kind === 'airline' && operator !== code) {
+          row.booked++;
+          if (flight.date && (!row.firstBooked || flight.date < row.firstBooked)) row.firstBooked = flight.date;
+        } else {
           row.experienced++;
           if (kind === 'airline' && flight.date && (!row.first || flight.date < row.first)) row.first = flight.date;
         }
@@ -84,42 +86,49 @@ export function experienceIndex(flights) {
 
 /**
  * The experience of one entity. `states` are the rows of the active registry
- * when the entity is in it; a catalogue entry has none. `counted` says whether
+ * when the entity is in it; a library entry has none. `counted` says whether
  * the entity is part of the completion figure, and `reason` carries the
- * registry's own sentence when it is not.
+ * registry's own sentence when it is not. `first` is the earliest confirmed
+ * leg the ledger dates for the entity.
+ *
+ * `brand` is the marketing-brand dimension of the airline registry: a confirmed
+ * leg that only carries the code as its marketing brand is then an experience
+ * of the brand. The operating dimension keeps such a leg booked and unlit.
  */
-export function experienceFor(index, kind, code, states) {
+export function experienceFor(index, kind, code, states, { brand = false } = {}) {
   const hit = index[kind]?.get(code) || { experienced: 0, booked: 0, pending: 0 };
   const stateRow = states?.find(state => state.code === code);
   const excluded = stateRow?.state === 'excluded';
   const counted = Boolean(stateRow) && !excluded;
   const reason = excluded ? datasetCopy(stateRow.reason) : '';
+  const experienced = hit.experienced + (brand ? hit.booked : 0);
+  const booked = brand ? 0 : hit.booked;
+  const first = [brand ? hit.firstBooked : '', hit.first].filter(Boolean).sort()[0] || '';
   const parts = [];
-  if (hit.experienced) parts.push(hit.experienced + ' 次飞行经历');
-  if (hit.booked) parts.push(hit.booked + ' 段仅作为营销方');
+  if (experienced) parts.push(experienced + ' 次飞行经历' + (first ? ' · 首次乘坐 ' + first : '') + (brand && hit.booked ? '（其中 ' + hit.booked + ' 段仅作为营销方）' : ''));
+  if (booked) parts.push(booked + ' 段仅作为营销方');
   if (hit.pending) parts.push(hit.pending + ' 段待确认');
   if (excluded) parts.push('不计入完成度' + (reason ? '：' + reason : ''));
-  else if (hit.experienced && !stateRow) parts.push('不在当前机库范围内');
-  if (!hit.experienced && !hit.booked && !hit.pending) {
-    return { text: excluded ? parts.join(' · ') : '尚未体验', badge: excluded ? 'excluded' : stateRow ? stateRow.state : 'missing', counted, reason };
+  else if (experienced && !stateRow) parts.push('不在当前机库范围内');
+  const untouched = kind === 'airline' ? '尚未乘坐' : '尚未体验';
+  if (!experienced && !booked && !hit.pending) {
+    return { text: excluded ? parts.join(' · ') : untouched, badge: excluded ? 'excluded' : stateRow ? stateRow.state : 'missing', counted, reason, experienced: 0, first };
   }
   return {
     text: parts.join(' · '),
-    badge: hit.experienced ? 'flown' : hit.pending ? 'pending' : excluded ? 'excluded' : 'missing',
+    badge: experienced ? 'flown' : hit.pending ? 'pending' : excluded ? 'excluded' : 'missing',
     counted,
     reason,
+    experienced,
+    first,
   };
 }
 
-// The passenger catalogue has no completion target. Only actual flights
-// determine the traveller's experience, even outside the analytics registry.
-export function airlineExperience(index, code) {
-  const { experienced = 0, pending = 0, first } = index.airline.get(code) || {};
-  const badge = experienced ? 'flown' : pending ? 'pending' : 'missing';
-  const text = experienced ? experienced + ' 次飞行经历' + (first ? ' · 首次乘坐 ' + first : '') :
-    pending ? pending + ' 段待确认' : '尚未乘坐';
-  return { badge, text, experienced, first };
-}
+// The wall and an airline's detail page read the same predicate. The passenger
+// catalogue has no completion target of its own: only actual flights decide
+// whether a library entry is lit, and the registry rows add nothing but the
+// sentence that says where the entry stands in the Hangar's own figure.
+export const airlineExperience = (index, code, states, options) => experienceFor(index, 'airline', code, states, options);
 
 /**
  * The mark wall's view of a row set: every row with its experience, the tally
@@ -128,9 +137,11 @@ export function airlineExperience(index, code) {
  * current search would give it. `rank` keeps the order the caller ranked the
  * rows in — a search result stays in relevance order.
  */
-export function selectWall(rows, index, { state = 'all', sort = 'code' } = {}) {
-  const tiles = rows.map(row => ({ row, experience: airlineExperience(index, row.code) }));
-  const tally = { all: tiles.length, flown: 0, pending: 0, missing: 0 };
+export function selectWall(rows, index, states, { state = 'all', sort = 'code', brand = false } = {}) {
+  const tiles = rows.map(row => ({ row, experience: airlineExperience(index, row.code, states, { brand }) }));
+  // One chip per state the wall can draw. `excluded` is its own chip: an
+  // airline the registry keeps out of the figure is neither flown nor missing.
+  const tally = { all: tiles.length, flown: 0, pending: 0, missing: 0, excluded: 0 };
   for (const tile of tiles) if (tile.experience.badge !== 'all' && Object.hasOwn(tally, tile.experience.badge)) tally[tile.experience.badge]++;
   const filtered = state === 'all' ? tiles : tiles.filter(tile => tile.experience.badge === state);
   if (sort === 'rank') return { tiles: filtered, tally };

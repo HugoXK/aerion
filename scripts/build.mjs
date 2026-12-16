@@ -52,7 +52,19 @@ for (const file of stripped.filter(name => name.endsWith('.mjs'))) {
   }
 }
 
-for (const file of ['index.html', 'app.mjs', 'core.mjs', 'domain/assets.mjs', 'domain/catalogue.mjs', 'domain/collection.mjs', 'domain/copy.mjs', 'domain/experience.mjs', 'domain/freshness.mjs', 'domain/geo.mjs', 'domain/registry.mjs', 'domain/report.mjs', 'domain/semantics.mjs', 'domain/wishes.mjs', 'explore.mjs', 'freshness-data.mjs', 'hangar.mjs', 'report.mjs', 'schema.mjs', 'schema-data.mjs', 'import.mjs', 'profile.mjs', 'profile-schema.mjs', 'taxonomy.mjs', 'taxonomy-data.mjs', 'atlas.mjs', 'i18n.mjs', 'style.css', 'noscript.css', 'tokens.css', 'shell/worlds.mjs', 'shell/nav.mjs', 'shell/command-palette.mjs', 'shell/dom.mjs', 'gallery.html', 'gallery.mjs', 'gallery.css', 'widget.html', 'widget.mjs', 'discovery.mjs', 'storage.mjs', 'offline.mjs', 'sw.js', 'manifest.webmanifest', 'brand/icon-192.png', 'brand/icon-512.png', 'data/airports.json', 'data/airports.metadata.json', 'data/world.json', 'data/search-index.json', 'data/registry/aircraft.json', 'data/registry/airlines.json', 'data/registry/index.json', 'data/catalogue/airlines.json', 'assets/manifest.json', 'assets/manifest.sha256.json', 'design/tokens.json', 'design/components.json', 'design/surfaces.json', 'design/motion.json', 'ATTRIBUTION.md']) await readFile(`dist/${file}`);
+// Everything the service worker precaches must exist in the bundle: a shell
+// entry that 404s leaves the offline page without that file, and nothing else
+// would notice. The list is read from sw.js itself, so a new shell file cannot
+// be added without this check. The second list is what ships but is never
+// precached: the gallery, the widget, the design contract and the asset index.
+const worker = await readFile('src/sw.js', 'utf8');
+const shellList = worker.match(/const SHELL = \[([\s\S]*?)\];/);
+if (!shellList) throw new Error('src/sw.js must declare SHELL');
+const shell = [...shellList[1].matchAll(/'([^']+)'/g)]
+  .map(entry => entry[1].replace(/^\.\//, ''))
+  .filter(file => file !== '');
+const notPrecached = ['noscript.css', 'gallery.html', 'gallery.mjs', 'gallery.css', 'widget.html', 'widget.mjs', 'assets/manifest.json', 'assets/manifest.sha256.json', 'design/tokens.json', 'design/components.json', 'design/surfaces.json', 'design/motion.json', 'data/search-index.json', 'data/registry/aircraft.json', 'data/registry/airlines.json', 'data/registry/index.json', 'ATTRIBUTION.md'];
+for (const file of new Set([...shell, ...notPrecached])) await readFile(`dist/${file}`);
 const shipped = await listFiles('dist/data');
 const unexpected = shipped.filter(name => !runtimeData.includes(name));
 const missing = runtimeData.filter(name => !shipped.includes(name));

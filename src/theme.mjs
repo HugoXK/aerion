@@ -51,38 +51,57 @@ function cycle() {
 apply();
 media?.addEventListener?.('change', () => { if (preference === 'system') apply(); });
 document.addEventListener('DOMContentLoaded', () => {
+  // The theme button and the edition picker are two controls that happen to
+  // share this module; neither is allowed to take the other down with it.
   const button = document.getElementById('theme-toggle');
-  if (!button) return;
-  button.addEventListener('click', cycle);
+  if (button) button.addEventListener('click', cycle);
   const dialog = document.getElementById('editions');
   const trigger = document.getElementById('edition-open');
   if (dialog && trigger) {
-    const choices = dialog.querySelectorAll('[data-choice]');
+    const choices = [...dialog.querySelectorAll('[data-choice]')];
+    const label = choice => choice.querySelector('strong')?.textContent || '';
     const reflect = () => {
       for (const choice of choices) {
         const selected = choice.dataset.choice === root.dataset.edition;
-        choice.setAttribute('aria-pressed', String(selected));
+        choice.setAttribute('aria-checked', String(selected));
+        // One stop in the tab order: the checked radio. The arrows move within
+        // the group, as a radiogroup is expected to behave.
+        choice.tabIndex = selected ? 0 : -1;
         if (selected) {
-          const name = choice.querySelector('strong').textContent;
-          trigger.setAttribute('aria-label', '切换界面风格，当前为' + name);
-          trigger.querySelector('span').textContent = name;
+          trigger.setAttribute('aria-label', '切换界面风格，当前为' + label(choice));
+          const text = trigger.querySelector('span');
+          if (text) text.textContent = label(choice);
         }
       }
     };
-    reflect();
-    trigger.onclick = () => {
-      dialog.showModal();
-      dialog.querySelector('[aria-pressed=true]').focus();
-    };
-    for (const choice of choices) choice.onclick = () => {
+    const choose = (choice, { close = true } = {}) => {
+      if (!choice) return;
       root.dataset.edition = choice.dataset.choice;
       try { localStorage.setItem(editionKey, root.dataset.edition); } catch { /* session only */ }
       preference = preferred(read(themeKey()));
       apply();
       reflect();
-      dialog.close();
+      if (close) dialog.close();
       window.dispatchEvent(new Event('aerion-edition'));
     };
+    reflect();
+    trigger.onclick = () => {
+      dialog.showModal();
+      dialog.querySelector('[aria-checked=true]')?.focus();
+    };
+    for (const choice of choices) {
+      choice.onclick = () => choose(choice);
+      choice.onkeydown = event => {
+        const step = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : event.key === 'ArrowLeft' || event.key === 'ArrowUp' ? -1 : 0;
+        if (!step) return;
+        event.preventDefault();
+        // An arrow key moves the selection inside the open dialog, as a
+        // radiogroup does; Enter and a click commit and close.
+        const next = choices[(choices.indexOf(choice) + step + choices.length) % choices.length];
+        choose(next, { close: false });
+        next.focus();
+      };
+    }
   }
   apply();
 });

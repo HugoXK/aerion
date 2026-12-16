@@ -41,7 +41,7 @@ export async function bootstrap() {
     const data = await json(response);
     throw new AuthRequiredError(data.claim, data);
   }
-  if (!response.ok) throw Error('暂时无法连接，请稍后重试。');
+  if (!response.ok) throw Error('研究服务未启动：请运行 npm run workspace');
   info = await json(response);
   if (!info || (!info.token && !info.mode)) throw Error('研究服务不可用');
   if (info.token) sessionToken = info.token;

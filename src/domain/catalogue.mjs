@@ -13,6 +13,13 @@ let catalogue = null;
 let state = 'idle'; // idle | ready | missing | error
 let byCode = new Map();
 let byIcao = new Map();
+let lastAttempt = 0;
+
+// A failed read is remembered for a while. Without this a focus on an airline
+// field, or opening the palette, would turn into a request loop for as long as
+// the node is down. An explicit retry — the wall's 重新加载 button — passes
+// `force`, and the test seam forgets the attempt as well.
+const RETRY_AFTER_MS = 30000;
 
 export function validateCatalogue(parsed) {
   if (!parsed || parsed.format !== CATALOGUE_FORMAT || !Array.isArray(parsed.rows) || !parsed.rows.length) return false;
@@ -25,7 +32,11 @@ export function validateCatalogue(parsed) {
   return true;
 }
 
-export async function loadCatalogue(url = CATALOGUE_URL) {
+export async function loadCatalogue(url = CATALOGUE_URL, { force = false } = {}) {
+  if (!force && (state === 'error' || state === 'missing') && Date.now() - lastAttempt < RETRY_AFTER_MS) {
+    return { state, count: 0 };
+  }
+  lastAttempt = Date.now();
   try {
     const response = await fetch(url, { headers: { Accept: 'application/json' } });
     if (response.status === 404) {
@@ -82,6 +93,7 @@ export function resetCatalogue() {
   state = 'idle';
   byCode = new Map();
   byIcao = new Map();
+  lastAttempt = 0;
 }
 
 /** Ranked search: exact code, then prefix, then name. */

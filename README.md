@@ -28,14 +28,16 @@
 > local identity/workspaces (invite and session revocation, ownership transfer),
 > file-based device sync, the local Circle (passport
 > v3, follows, shared logbooks, twins, moderation), cloud subscription accounting,
-> an installable offline shell and the Horizon interface are implemented. Hosted
-> accounts, hosted replication, background sync, hosted discovery and a payment
-> processor are **not**; they are specified in
+> an installable offline shell and the Horizon interface are implemented. A
+> hosted node an operator runs — GitHub sign-in, tenants, an operator console —
+> is implemented too, with the kit in [`deploy/hosted/`](deploy/hosted). A
+> service run by the project, hosted replication, background sync, hosted
+> discovery and a payment processor are **not**; they are specified in
 > [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) and scheduled in
 > [`docs/ROADMAP.md`](docs/ROADMAP.md).
 >
-> Aerion runs as a single-user localhost service today. It does not call a paid
-> flight API, does not include live schedules, and does not send telemetry.
+> Aerion runs as a single-user localhost service by default. It does not call a
+> paid flight API, does not include live schedules, and does not send telemetry.
 
 ## Why Aerion
 
@@ -205,11 +207,15 @@ npm run build
 
 ## Deployment
 
-Aerion is a **single-user localhost service**. Do not expose its API on a public
-address or behind an unauthenticated proxy. Only the public widget and a reviewed
-`profile.json` are intended to be hosted separately; see
-[`docs/DEPLOY.md`](docs/DEPLOY.md). No hosted or multi-tenant deployment exists
-in this release.
+Aerion is a **single-user localhost service** by default. Do not expose that
+API on a public address or behind an unauthenticated proxy. A node you operate
+can be multi-tenant behind a public origin — GitHub sign-in, tenants, an
+operator console — with the kit in [`deploy/hosted/`](deploy/hosted) and the
+runbook in [`docs/DEPLOY.md`](docs/DEPLOY.md). The project runs no service for
+you, and the real GitHub sign-in has not been exercised against GitHub from
+this repository, so the first live sign-in is the verification step. Only the
+public widget and a reviewed `profile.json` are intended to be hosted
+separately.
 
 ## Roadmap
 

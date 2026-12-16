@@ -1,0 +1,67 @@
+# Aerion hosted node — the reverse proxy in front of the container.
+#
+# The service listens on 127.0.0.1:4174 and trusts exactly one proxy hop. This
+# file is that hop. Three things must hold, and the service checks the first
+# two:
+#
+#   1. The Host the browser sent reaches the service unchanged. It answers 403
+#      to any Host it was not configured to accept.
+#   2. X-Forwarded-For is overwritten with the client the edge saw, never
+#      appended to. The service reads the right-most hop as the client, and the
+#      per-client limits (sign-in 20 per minute, operator 60 per minute) key on
+#      it. If every request arrives with the same value, everybody shares one
+#      bucket.
+#   3. Nothing between the edge and this listener can inject those headers.
+#      Keep the listener on loopback, or firewall it to the edge.
+#
+# This is a fragment to merge into the nginx configuration you already run
+# (`nginx -t` before every reload). It is not a complete nginx.conf.
+
+upstream aerion {
+    server 127.0.0.1:4174;
+    keepalive 8;
+}
+
+server {
+    # The address the edge forwards to. With TLS ending at the edge, plain HTTP
+    # on loopback is right; to end TLS here, use `listen 443 ssl` and your
+    # certificate instead.
+    listen 127.0.0.1:8080;
+    server_name aerion.example;          # the host in AERION_PUBLIC_ORIGIN
+
+    # A workspace export or a sync bundle is at most 5 MB and the service
+    # refuses anything larger with 413. nginx's own default is 1 MB, which
+    # would refuse a legitimate bundle before the service saw it.
+    client_max_body_size 8m;
+
+    location / {
+        proxy_pass http://aerion;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+
+        # The public name, as the browser sent it.
+        proxy_set_header Host $host;
+
+        # Overwritten. With an edge that connects from this machine and reports
+        # the client itself (a Cloudflare tunnel), the address the edge saw is
+        # the one it puts in its own header, and only that edge can reach this
+        # listener:
+        #
+        #   proxy_set_header X-Forwarded-For $http_cf_connecting_ip;
+        #
+        # With no such edge — this server is the edge — it is the peer address:
+        proxy_set_header X-Forwarded-For $remote_addr;
+
+        proxy_connect_timeout 5s;
+        proxy_send_timeout 120s;
+        proxy_read_timeout 120s;
+
+        # Every answer already carries `Cache-Control: no-store`. These two
+        # directives make sure that adding a `proxy_cache` zone later does not
+        # make nginx store an API response, a session or an operator answer.
+        location /api/ {
+            proxy_no_cache 1;
+            proxy_cache_bypass 1;
+        }
+    }
+}

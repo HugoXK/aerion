@@ -33,6 +33,7 @@ jobs:
       - run: npm run test:bench
       - run: npm run test:service
       - run: npm run drill:restore
+      - run: sh deploy/hosted/backup.sh --self-test
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
@@ -75,6 +76,115 @@ jobs:
         run: |
           docker logs aerion-ci > container.log
           ! grep -qiE 'PRIVATE_MARKER|restore-drill-private|bearer |token' container.log
+      - name: Stop the local container
+        run: |
+          docker rm -f aerion-ci
+          docker volume rm aerion-ci-data
+      - name: The hosted compose file is valid
+        run: |
+          cp deploy/hosted/aerion.env.example deploy/hosted/aerion.env
+          docker compose -f deploy/hosted/docker-compose.yml config --quiet
+      - name: The hosted node boots and answers like a hosted node
+        run: |
+          set -eu
+          cat > deploy/hosted/aerion.env <<'ENV'
+          AERION_PUBLIC_ORIGIN=https://aerion.example
+          AERION_GITHUB_CLIENT_ID=Iv1.ci0000000000000
+          AERION_GITHUB_CLIENT_SECRET=ci-only-not-a-real-secret
+          AERION_BOOTSTRAP_TOKEN=ci-bootstrap-0123456789abcdef0123456789abcdef
+          AERION_SIGNUP=invite
+          AERION_ADMIN_TOKEN=ci-operator-0123456789abcdef0123456789abcdef
+          ENV
+          compose="docker compose -f deploy/hosted/docker-compose.yml"
+          $compose up -d --build
+          code=""
+          for _ in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4174/readyz || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          test "$code" = "200"
+          code=$(curl -s -o hosted-session.json -w '%{http_code}' http://127.0.0.1:4174/api/session)
+          test "$code" = "401"
+          python3 - <<'PY'
+          import json
+          body = json.load(open("hosted-session.json"))
+          assert body["hosted"] is True and body["claim"] is True and body["signup"] == "invite", body
+          PY
+          # The Host the browser sends must survive the proxy hop.
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: wrong.example' http://127.0.0.1:4174/api/session)" = "403"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Host: aerion.example' http://127.0.0.1:4174/api/session)" = "401"
+          # The operator routes exist only because the token is set.
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4174/api/admin/overview)" = "401"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-operator-0123456789abcdef0123456789abcdef' http://127.0.0.1:4174/api/admin/overview)" = "200"
+          # The first owner is claimed with the bootstrap token, on the public origin.
+          curl -fsS -X POST -H 'Content-Type: application/json' -H 'Origin: https://aerion.example' \
+            -d '{"name":"CI","email":"ci@example.invalid","workspaceName":"CI","bootstrapToken":"ci-bootstrap-0123456789abcdef0123456789abcdef"}' \
+            http://127.0.0.1:4174/api/session/claim > /dev/null
+          curl -s http://127.0.0.1:4174/api/session | python3 -c "import json,sys; assert json.load(sys.stdin)['claim'] is False"
+          $compose logs > hosted-boot.log
+      - name: Backup, verify and restore the hosted data directory
+        run: |
+          set -eu
+          compose="docker compose -f deploy/hosted/docker-compose.yml"
+          $compose exec -T aerion sh -s -- --self-test < deploy/hosted/backup.sh
+          $compose exec -T aerion sh -s -- /data /data/backup < deploy/hosted/backup.sh
+          name=$($compose exec -T aerion sh -c 'ls /data/backup')
+          $compose exec -T aerion sh -s -- --verify "/data/backup/$name" < deploy/hosted/backup.sh
+          # Copy the archive off the node, as the runbook does.
+          $compose cp aerion:/data/backup ./backups
+          test -f "./backups/$name"
+          $compose stop
+          # A restore goes to the path the node recorded, into a new volume, and
+          # the node is switched to it.
+          docker volume create aerion-hosted-restore
+          docker run --rm -i --entrypoint sh \
+            -v aerion-hosted-data:/backup:ro \
+            -v aerion-hosted-restore:/data \
+            aerion:1.1.0-beta.1 -s -- --restore "/backup/backup/$name" /data \
+            < deploy/hosted/backup.sh
+          AERION_DATA_VOLUME=aerion-hosted-restore $compose up -d
+          code=""
+          for _ in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4174/readyz || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          test "$code" = "200"
+          curl -s http://127.0.0.1:4174/api/session | python3 -c "import json,sys; body=json.load(sys.stdin); assert body['hosted'] is True and body['claim'] is False, body"
+          test "$(curl -s -o /dev/null -w '%{http_code}' -H 'Authorization: Bearer ci-operator-0123456789abcdef0123456789abcdef' http://127.0.0.1:4174/api/admin/overview)" = "200"
+          $compose logs > hosted-restore-volume.log
+          $compose stop
+          # The same restore when the old volume is gone: the archive is read
+          # from a directory on the host, which the container's user can open
+          # only for the duration of the restore.
+          docker volume create aerion-hosted-restore-host
+          chmod 711 ./backups && chmod 644 "./backups/$name"
+          docker run --rm -i --entrypoint sh \
+            -v "$PWD/backups:/backup:ro" \
+            -v aerion-hosted-restore-host:/data \
+            aerion:1.1.0-beta.1 -s -- --restore "/backup/$name" /data \
+            < deploy/hosted/backup.sh
+          chmod 700 ./backups && chmod 600 "./backups/$name"
+          AERION_DATA_VOLUME=aerion-hosted-restore-host $compose up -d
+          code=""
+          for _ in $(seq 1 90); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4174/readyz || true)
+            [ "$code" = "200" ] && break
+            sleep 1
+          done
+          test "$code" = "200"
+          curl -s http://127.0.0.1:4174/api/session | python3 -c "import json,sys; body=json.load(sys.stdin); assert body['hosted'] is True and body['claim'] is False, body"
+          $compose logs > hosted-restore.log
+      - name: Hosted logs contain no private data
+        run: |
+          cat hosted-boot.log hosted-restore-volume.log hosted-restore.log > hosted.log
+          ! grep -qiE 'PRIVATE_MARKER|restore-drill-private|bearer |token' hosted.log
+      - if: always()
+        run: |
+          docker compose -f deploy/hosted/docker-compose.yml down -v || true
+          docker volume rm aerion-hosted-restore || true
+          docker volume rm aerion-hosted-restore-host || true
       - if: always()
         run: docker rm -f aerion-ci || true
       - if: always()

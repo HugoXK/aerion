@@ -6,7 +6,15 @@
 // the workspace service. Nothing here invents an agent result: a goal is only
 // ever written into the research form, and the traveller still creates the
 // task.
+import { catalogueAirlines, catalogueState, loadCatalogue } from './domain/catalogue.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry } from './domain/registry.mjs';
+import {
+  airportAliases,
+  airportSuggestionRows,
+  airlineSuggestionRows,
+  aircraftSuggestionRows,
+  ensureAirportAliases,
+} from './domain/suggestions.mjs';
 import {
   WISH_CABIN_LABELS,
   WISH_KINDS,
@@ -18,6 +26,7 @@ import {
   wishSummary,
 } from './domain/wishes.mjs';
 import { byId } from './shell/dom.mjs';
+import { attachEntityCombobox, createSuggestionIndex } from './shell/entity-combobox.mjs';
 import { resolveRoute } from './shell/worlds.mjs';
 
 // A wish reuses the four personal states the rest of the product already
@@ -167,37 +176,86 @@ export function renderWishlist() {
   }
 }
 
-function fillWishCodes(kind) {
-  const list = byId('wish-code-list');
-  const input = byId('wish-code');
-  if (!list || !input) return;
-  input.placeholder = { aircraft: 'B78X', airline: 'CX', airport: 'PVG', cabin: 'J' }[kind] || '';
+const WISH_PLACEHOLDERS = Object.freeze({ aircraft: 'B78X', airline: 'CX', airport: 'PVG', cabin: 'J' });
+let wishCombobox = null;
+const wishIndexCache = new Map();
+
+function wishSuggestionRows(kind) {
   if (kind === 'cabin') {
-    list.replaceChildren(...Object.entries(WISH_CABIN_LABELS).map(([code, label]) => new Option(label, code)));
-    return;
+    return Object.entries(WISH_CABIN_LABELS).map(([code, label]) => ({
+      kind: 'cabin',
+      code,
+      name: label,
+      meta: '舱位',
+      aliases: [label],
+      rank: 0,
+    }));
   }
-  // An airport code is checked against the airport table on submit instead of
-  // being offered from a nine-thousand-entry list: the table is complete, so a
-  // code it does not know is a typo rather than an entity outside the
-  // denominator. Aircraft and airline codes stay free, because the registry is
-  // a curated denominator and not the world.
   if (kind === 'airport') {
-    list.replaceChildren();
-    return;
+    // Unlike a native datalist this offers the airport table directly, without
+    // materialising nine thousand options in the document.
+    return airportSuggestionRows(window.aerionAirports || new Map(), airportAliases());
   }
-  const registry = kind === 'aircraft' ? activeAircraftRegistry() : activeAirlineRegistry();
-  list.replaceChildren(
-    ...registry.entities
-      .filter(entity => entity.included !== false)
-      .map(entity => new Option(entityLabel(entity), entity.code)),
-  );
+  if (kind === 'airline') {
+    const rows = catalogueAirlines();
+    return airlineSuggestionRows(rows.length ? rows : activeAirlineRegistry().entities);
+  }
+  return aircraftSuggestionRows(activeAircraftRegistry().entities);
+}
+
+function wishSuggestionIndex(kind) {
+  const version = kind === 'airport'
+    ? `airport|${airportAliases().size}|${window.aerionAirports?.size || 0}`
+    : kind === 'cabin'
+      ? 'cabin'
+      : kind === 'airline'
+        ? `airline|${activeAirlineRegistry().version}|${catalogueState().state}`
+        : `aircraft|${activeAircraftRegistry().version}`;
+  if (!wishIndexCache.has(version)) {
+    if (wishIndexCache.size > 8) wishIndexCache.clear();
+    wishIndexCache.set(version, createSuggestionIndex(wishSuggestionRows(kind)));
+  }
+  return wishIndexCache.get(version);
+}
+
+async function prepareWishSuggestions() {
+  const form = byId('wish-form');
+  if (!form) return false;
+  const kind = form.elements.kind.value;
+  if (kind === 'airport') {
+    const before = airportAliases().size;
+    const result = await ensureAirportAliases();
+    return result.state === 'ready' && airportAliases().size !== before;
+  }
+  if (kind === 'airline') {
+    const before = catalogueState().state;
+    if (before !== 'ready') await loadCatalogue();
+    return catalogueState().state !== before;
+  }
+  return false;
+}
+
+function syncWishKind() {
+  const form = byId('wish-form');
+  const input = byId('wish-code');
+  if (!form || !input) return;
+  const kind = form.elements.kind?.value || 'aircraft';
+  input.placeholder = WISH_PLACEHOLDERS[kind] || '';
+  wishCombobox?.refresh();
 }
 
 export function mountWishlist() {
   const form = byId('wish-form');
   if (!form) return;
-  fillWishCodes(form.elements.kind?.value || 'aircraft');
-  form.elements.kind?.addEventListener('change', () => fillWishCodes(form.elements.kind.value));
+  const input = byId('wish-code');
+  if (input && !wishCombobox) {
+    wishCombobox = attachEntityCombobox(input, {
+      getIndex: () => wishSuggestionIndex(form.elements.kind?.value || 'aircraft'),
+      prepare: prepareWishSuggestions,
+    });
+  }
+  syncWishKind();
+  form.elements.kind?.addEventListener('change', () => syncWishKind());
   form.onsubmit = async event => {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(form));
@@ -210,7 +268,8 @@ export function mountWishlist() {
       const added = await window.aerionWishlist?.add({ kind: data.kind, code, note: data.note });
       if (added) {
         form.reset();
-        fillWishCodes(form.elements.kind.value);
+        wishCombobox?.close();
+        syncWishKind();
         say('');
       } else if (!window.aerionWishlist) say('心愿单当前不可用：档案尚未载入。');
     } catch (error) {

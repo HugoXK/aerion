@@ -298,24 +298,21 @@
 <form id="flight-form">
 <div class="field"><label>日期<input type="date" name="date" required></label></div>
 <div class="field-row">
-<div class="field"><label>出发机场<input name="from" list="airport-list" maxlength="40" required placeholder="PVG 或 Shanghai Pudong"></label></div>
-<div class="field"><label>到达机场<input name="to" list="airport-list" maxlength="40" required placeholder="SFO 或 San Francisco"></label></div>
+<div class="field"><label>出发机场<input name="from" data-entity="airport" maxlength="40" required placeholder="PVG 或 Shanghai Pudong"></label></div>
+<div class="field"><label>到达机场<input name="to" data-entity="airport" maxlength="40" required placeholder="SFO 或 San Francisco"></label></div>
 </div>
-<datalist id="airport-list"></datalist>
 <div class="field-row">
 <div class="field"><label>状态<select name="status"><option value="flown">已飞</option><option value="scheduled">计划</option><option value="cancelled">取消</option><option value="diverted">备降</option><option value="unknown">待确认</option></select></label></div>
 <div class="field"><label>航班号<input name="number" placeholder="MU589"></label></div>
 </div>
 <div class="field-row">
-<div class="field"><label>票面航司<input name="airline" list="airline-list" placeholder="MU 或 China Eastern" maxlength="40"></label></div>
-<div class="field"><label>实际承运航司<input name="operatingCarrier" list="airline-list" placeholder="与票面航司不同时填写" maxlength="40"></label></div>
+<div class="field"><label>票面航司<input name="airline" data-entity="airline" placeholder="MU 或 China Eastern" maxlength="40"></label></div>
+<div class="field"><label>实际承运航司<input name="operatingCarrier" data-entity="airline" placeholder="与票面航司不同时填写" maxlength="40"></label></div>
 </div>
 <div class="field-row">
-<div class="field"><label>计划机型<input name="aircraftPlanned" list="aircraft-type-list" placeholder="B77W 或 777-300ER" maxlength="40"></label></div>
-<div class="field"><label>实际机型<input name="aircraft" list="aircraft-type-list" placeholder="B789 或 787-9" maxlength="40"></label></div>
+<div class="field"><label>计划机型<input name="aircraftPlanned" data-entity="aircraft" placeholder="B77W 或 777-300ER" maxlength="40"></label></div>
+<div class="field"><label>实际机型<input name="aircraft" data-entity="aircraft" placeholder="B789 或 787-9" maxlength="40"></label></div>
 </div>
-<datalist id="airline-list"></datalist>
-<datalist id="aircraft-type-list"></datalist>
 <p id="equipment-note" class="muted" hidden></p>
 <div class="field-row">
 <div class="field"><label>舱位<select name="cabin"><option value="">未记录</option><option value="F">头等 F</option><option value="J">公务 J</option><option value="W">超级经济 W</option><option value="Y">经济 Y</option></select></label></div>
@@ -459,11 +456,10 @@
 <p class="muted">收藏想去的机场、想坐的机型和航司。确认飞行后，心愿会自动标记为达成。</p>
 <form id="wish-form" class="inline">
 <label>类型<select name="kind"><option value="aircraft">机型</option><option value="airline">航司</option><option value="airport">机场</option><option value="cabin">舱位</option></select></label>
-<label>代码<input id="wish-code" name="code" required maxlength="12" pattern="[A-Za-z0-9]{1,12}" title="1–12 位字母或数字" autocomplete="off" placeholder="B78X"></label>
+<label>代码<input id="wish-code" name="code" data-entity="wish" required maxlength="12" pattern="[A-Za-z0-9]{1,12}" title="1–12 位字母或数字" autocomplete="off" placeholder="B78X"></label>
 <label>备注（可选）<input name="note" maxlength="500" placeholder="为什么想飞它"></label>
 <button type="submit">加入心愿单</button>
 </form>
-<datalist id="wish-code-list"></datalist>
 <p id="explore-status" class="muted" role="status" aria-live="polite"></p>
 <div id="wish-list" class="wish-grid"></div>
 </section>
@@ -476,7 +472,7 @@
 <form id="research-form">
 <label>探索目标<input name="title" required maxlength="160" placeholder="从上海出发，寻找下一次宽体机体验"></label>
 <div class="two"><label>出发机场（最多 5 个，可写代码或英文名）<input name="origins" required placeholder="PVG SHA HGH"></label><label>距离上限 / km<input name="maxKm" type="number" min="100" max="20000" value="5000"></label></div>
-<div class="three"><label>目标机型<input name="targetVariant" list="aircraft-type-list" maxlength="40" placeholder="B78X 或 787-10"></label><label>目标航司<input name="targetAirline" list="airline-list" maxlength="40" placeholder="CX 或 Cathay Pacific"></label><label>目标舱位<select name="cabin"><option value="">不限</option><option value="F">头等 F</option><option value="J">公务 J</option><option value="W">超级经济 W</option><option value="Y">经济 Y</option></select></label></div>
+<div class="three"><label>目标机型<input name="targetVariant" data-entity="aircraft" maxlength="40" placeholder="B78X 或 787-10"></label><label>目标航司<input name="targetAirline" data-entity="airline" maxlength="40" placeholder="CX 或 Cathay Pacific"></label><label>目标舱位<select name="cabin"><option value="">不限</option><option value="F">头等 F</option><option value="J">公务 J</option><option value="W">超级经济 W</option><option value="Y">经济 Y</option></select></label></div>
 <label>偏好与约束<textarea name="notes" placeholder="记录时间、预算与体验偏好。目标机型与航司只用于匹配已观测到的运营证据，不推断当前执飞、可订座位或票价。"></textarea></label>
 <div id="draft-assist" hidden><button id="draft-model" type="button" class="secondary">智能整理草稿</button><p id="draft-note" class="muted" role="status" aria-live="polite">从描述中提取出发地和目标，创建前请核对。</p></div>
 <div class="two"><label>执行节奏<select name="scheduleInterval"><option value="">仅运行一次</option><option value="21600">每 6 小时</option><option value="43200">每 12 小时</option><option value="86400">每天</option></select></label><label>失败重试上限<input name="maxAttempts" type="number" min="1" max="5" value="3"></label></div>
@@ -493,7 +489,7 @@
 <div class="section-head"><div><p class="kicker">Next flight research</p><h2>探索下一段飞行</h2></div></div>
 <p>按距离发现没去过的机场。出发前请另行确认航班和票价。</p>
 <form id="explore-form" class="inline">
-<label>出发机场<input name="anchor" list="airport-list" maxlength="40" placeholder="PVG" required></label>
+<label>出发机场<input name="anchor" data-entity="airport" maxlength="40" placeholder="PVG" required></label>
 <label>距离上限（公里）<input type="number" name="range" min="100" max="20000" value="2500"></label>
 <button>寻找图鉴缺口</button>
 </form>

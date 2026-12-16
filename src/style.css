@@ -720,6 +720,59 @@ label.check {
   cursor: pointer;
 }
 label.check input { margin: 0 6px 0 0; }
+.entity-combobox { position: relative; display: block; width: 100%; }
+.entity-suggestions {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 45;
+  width: max(100%, 280px);
+  max-width: min(380px, calc(100vw - 16px));
+  max-height: 264px;
+  padding: 4px;
+  overflow: auto;
+  border: 1px solid var(--color-line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-panel);
+  box-shadow: var(--elevation-2);
+}
+.entity-option {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 10px;
+  align-items: baseline;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.entity-option:hover,
+.entity-option.is-active,
+.entity-option[aria-selected=true] { background: var(--color-accent-soft); }
+.entity-option-code {
+  font: 600 var(--text-xs-size)/1.4 var(--font-mono);
+  letter-spacing: .04em;
+  color: var(--color-ink);
+  white-space: nowrap;
+}
+.entity-option-body { display: grid; gap: 2px; min-width: 0; }
+.entity-option-name {
+  overflow: hidden;
+  font: 400 var(--text-sm-size)/1.3 var(--font-body);
+  color: var(--color-ink);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.entity-option-meta {
+  overflow: hidden;
+  font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
+  color: var(--color-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 759px) {
+  .entity-suggestions { width: 100%; max-width: calc(100vw - 20px); }
+}
 summary { cursor: pointer; min-height: var(--size-target); }
 summary::marker { color: var(--color-accent); }
 progress {
@@ -3548,7 +3601,8 @@ html[data-offline=readonly] .save { opacity: .55; }
 
 @media(forced-colors:active){
   button, .button, summary, input, select, textarea { border: 1px solid ButtonText; }
-  .account-panel, .tabbar, .palette, .subtabs { border: 1px solid CanvasText; }
+  .account-panel, .tabbar, .palette, .subtabs, .entity-suggestions { border: 1px solid CanvasText; }
+  .entity-option.is-active, .entity-option[aria-selected=true] { outline: 2px solid Highlight; outline-offset: -2px; }
   .world-nav a[aria-current=page],
   .subtabs a[aria-current=page],
   .tabbar a[aria-current=page] { border-bottom-color: CanvasText; border-top-color: CanvasText; }

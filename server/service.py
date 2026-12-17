@@ -3193,7 +3193,93 @@ GITHUB_ERRORS=frozenset({"denied","state","invalid_request","unconfigured","auth
                          "identity_already_linked","identity_in_use","link_session_expired","rate_limited",
                          "node_unclaimed","workspace_limit","node_full","workspace_suspended"})
 
+RESTORE_MARKER=".aerion-restore-incomplete"
+
+
+def refuse_incomplete_restore(database):
+    """A data directory a restore did not finish writing is never served.
+
+    ``deploy/hosted/backup.sh --restore`` creates this marker before it writes
+    the first file and removes it only when every file is in place. A node that
+    started on a directory still carrying it would serve half an archive.
+    """
+    marker=Path(database).resolve().parent/RESTORE_MARKER
+    if marker.exists():
+        raise SystemExit("%s is present: a restore into %s did not finish. Clear the directory and restore again."
+                         % (RESTORE_MARKER,marker.parent))
+
+
+def write_export(directory,name,archive):
+    """Write one private export and return its path.
+
+    Private from its first byte and complete before it has a name: the file is
+    created 0600 under a temporary name, written, fsynced, read back and
+    parsed, and only then linked to its final name. A process killed half way,
+    or a full disk, leaves nothing the deletion could point at, and a name that
+    already exists is never overwritten.
+    """
+    target=Path(directory)/name
+    scratch=Path(directory)/("."+name+".tmp-"+secrets.token_hex(6))
+    try:
+        with os.fdopen(os.open(str(scratch),os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"w",encoding="utf-8") as out:
+            json.dump(archive,out,ensure_ascii=False)
+            out.flush()
+            os.fsync(out.fileno())
+        with open(scratch,encoding="utf-8") as check:
+            written=json.dumps(json.load(check),ensure_ascii=False,sort_keys=True)
+        if written!=json.dumps(archive,ensure_ascii=False,sort_keys=True):
+            raise DomainError("The export did not read back as it was written",500)
+        try:
+            os.link(str(scratch),str(target))
+        except FileExistsError:
+            raise
+        except OSError:
+            # A filesystem without hard links: rename instead, never over a file that exists.
+            if target.exists():
+                raise
+            os.rename(str(scratch),str(target))
+    finally:
+        try:scratch.unlink()
+        except FileNotFoundError:pass
+    _fsync_dir(directory)
+    return target
+
+
+def _fsync_dir(path):
+    """Make a rename or a link durable. A directory that cannot be opened is left alone."""
+    try:
+        fd=os.open(str(path),os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def refresh_targets(registry,log=emit):
+    """The workspaces the background worker ticks: every live one, and nothing else.
+
+    Which workspaces are live is re-read on every tick, so a suspension or a
+    deletion stops a workspace's jobs within one tick rather than at the next
+    refresh. The registry owns the instances: it opens each workspace once and
+    closes it when the workspace is deleted, so a workspace a request already
+    opened is not opened twice, and nothing is closed here while a request that
+    was already accepted may still be using it.
+    """
+    targets=[]
+    for row in registry.live_workspaces():
+        try:
+            targets.append(registry.open(row["id"]))
+        except Exception:
+            log("worker.error",code="workspace_open_failed")
+    return targets
+
+
 def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False,github=None,on_listening=None):
+    refuse_incomplete_restore(database)
     log=log or emit
     if tenancy and database==":memory:":
         raise SystemExit("Local tenancy needs a database file, not :memory:")
@@ -3268,9 +3354,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         instance=registry.open(workspace_id)
         archive=instance.backup()
         stamp=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        target=Path(registry.exports_dir)/("workspace-"+workspace_id+"-"+stamp+".private.json")
-        with open(target,"x",encoding="utf-8") as out:json.dump(archive,out,ensure_ascii=False)
-        os.chmod(target,0o600)
+        name="workspace-"+workspace_id+"-"+stamp+".private.json"
+        target=write_export(registry.exports_dir,name,archive)
+        log("workspace.exported",status="ok")
         return target
     def cleanup_workspace(path):
         key=Path(path).with_name(Path(path).stem+".model.key")
@@ -3280,16 +3366,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     failure={"exit":1}
     def worker():
         targets=[workspace] if registry is None else []
-        refreshed=0.0
         while not stop.wait(.5):
-            if registry is not None and time.monotonic()-refreshed>=5:
-                refreshed=time.monotonic()
-                targets=[]
-                for row in registry.live_workspaces():
-                    try:
-                        targets.append(registry.open(row["id"]))
-                    except Exception:
-                        log("worker.error", code="workspace_open_failed")
+            if registry is not None:
+                targets=refresh_targets(registry,log)
             for target in targets:
                 try:
                     target.tick()

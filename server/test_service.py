@@ -4,7 +4,11 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from service import Workspace, DomainError, EMPTY, build_aircraft_intelligence, build_airline_intelligence, build_airport_intelligence, build_coverage, build_domain, build_entities_summary, build_identity_resolution, build_observation_coverage, build_observation_metrics, build_observed_atlas, build_temporal_verdicts, build_observations, build_observations_months
+from service import (Workspace, DomainError, EMPTY, RESTORE_MARKER, write_export, refuse_incomplete_restore,
+                     refresh_targets, build_aircraft_intelligence, build_airline_intelligence,
+                     build_airport_intelligence, build_coverage, build_domain, build_entities_summary,
+                     build_identity_resolution, build_observation_coverage, build_observation_metrics,
+                     build_observed_atlas, build_temporal_verdicts, build_observations, build_observations_months)
 from schema_runtime import SchemaError, SCHEMA_VERSION
 from mission import MissionError, compile_mission
 
@@ -967,5 +971,93 @@ class WorkspaceTests(unittest.TestCase):
         with self.assertRaises(SchemaError) as error:
             Workspace(path)
         self.assertEqual(error.exception.code,"unsupported_future_version")
+
+class FakeInstance:
+    def __init__(self, ident):
+        self.id = ident
+
+
+class FakeRegistry:
+    """The registry calls the background worker makes."""
+
+    def __init__(self, live):
+        self.live = set(live)
+        self.opened = {}
+        self.closes = 0
+        self.failing = set()
+
+    def live_workspaces(self):
+        return [{"id": ident} for ident in sorted(self.live)]
+
+    def open(self, ident):
+        if ident in self.failing:
+            raise RuntimeError("cannot open")
+        return self.opened.setdefault(ident, FakeInstance(ident))
+
+    def close(self, ident):
+        self.closes += 1
+        self.opened.pop(ident, None)
+
+
+class HostedRecoveryTests(unittest.TestCase):
+    """The pieces a hosted node's deletion and recovery path is built from."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.temp.name)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def test_an_export_is_private_complete_and_leaves_no_temporary_file(self):
+        archive = {"version": 3, "flights": [{"id": "f1", "note": "座位 12A"}], "count": 2}
+        target = write_export(self.dir, "workspace-ws_a-20260101T000000000000Z.private.json", archive)
+        self.assertEqual(target.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(json.loads(target.read_text(encoding="utf-8")), archive)
+        self.assertEqual([item.name for item in self.dir.iterdir()], [target.name])
+
+    def test_an_export_that_fails_or_would_overwrite_writes_nothing(self):
+        with self.assertRaises(TypeError):
+            write_export(self.dir, "broken.json", {"bad": object()})
+        self.assertEqual(list(self.dir.iterdir()), [], "a failed export leaves no file, temporary or final")
+        first = write_export(self.dir, "same.json", {"which": "first"})
+        with self.assertRaises(FileExistsError):
+            write_export(self.dir, "same.json", {"which": "second"})
+        self.assertEqual(json.loads(first.read_text(encoding="utf-8")), {"which": "first"})
+        self.assertEqual([item.name for item in self.dir.iterdir()], ["same.json"])
+
+    def test_a_directory_with_an_unfinished_restore_is_never_served(self):
+        database = self.dir / "data" / "workspace.db"
+        database.parent.mkdir()
+        refuse_incomplete_restore(database)
+        (database.parent / RESTORE_MARKER).write_text("", encoding="utf-8")
+        with self.assertRaises(SystemExit) as refused:
+            refuse_incomplete_restore(database)
+        self.assertIn(RESTORE_MARKER, str(refused.exception))
+
+    def test_the_worker_ticks_every_live_workspace_and_nothing_else(self):
+        registry = FakeRegistry(["ws_a", "ws_b"])
+        lines = []
+        record = lambda event, **fields: lines.append((event, fields))
+        targets = refresh_targets(registry, record)
+        self.assertEqual(sorted(target.id for target in targets), ["ws_a", "ws_b"])
+        first = registry.opened["ws_a"]
+        # A suspension is noticed on the next tick: the workspace is not ticked.
+        registry.live = {"ws_a"}
+        targets = refresh_targets(registry, record)
+        self.assertEqual([target.id for target in targets], ["ws_a"])
+        # A resumed workspace is ticked again, and its instance was never closed.
+        registry.live = {"ws_a", "ws_b"}
+        targets = refresh_targets(registry, record)
+        self.assertEqual(sorted(target.id for target in targets), ["ws_a", "ws_b"])
+        self.assertIs(registry.opened["ws_a"], first, "an open workspace is not opened twice")
+        self.assertEqual(registry.closes, 0, "the worker never closes an instance a request may hold")
+        # A workspace that cannot be opened is reported and left out.
+        registry.live = {"ws_a", "ws_b", "ws_c"}
+        registry.failing = {"ws_c"}
+        targets = refresh_targets(registry, record)
+        self.assertEqual(sorted(target.id for target in targets), ["ws_a", "ws_b"])
+        self.assertEqual(lines, [("worker.error", {"code": "workspace_open_failed"})])
+
 
 if __name__=="__main__":unittest.main()

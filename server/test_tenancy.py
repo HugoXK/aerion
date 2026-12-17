@@ -329,6 +329,124 @@ class TenancyTests(unittest.TestCase):
         self.assertEqual(rows[0]["action"], "invite.created")
 
 
+    # ---------------------------------------------------------- deletion races
+    # The export is written between the transaction that decides and the
+    # transaction that marks. The export callback is the seam: what it does is
+    # what another request could have done in that window.
+
+    def export_file(self, ident):
+        target = Path(self.registry.exports_dir) / (ident + ".json")
+        target.write_text(json.dumps({"workspace": ident}))
+        return target
+
+    def actor_elsewhere(self):
+        self.registry.open(self.workspace["id"])
+        other = self.registry.create_workspace(self.owner, "Other")["workspace"]
+        return other, self.registry.switch(self.owner["token"], other["id"])
+
+    def assert_untouched(self, workspace, mate):
+        summary = self.registry.admin_workspace(workspace["id"])["workspace"]
+        self.assertEqual(summary["state"], "active")
+        self.assertIsNone(summary["export"])
+        self.assertTrue(Path(workspace["path"]).is_file())
+        self.assertEqual(self.registry.authenticate(mate["token"])["workspace"]["id"], workspace["id"])
+        self.assertNotIn("workspace.deleted", [row["action"] for row in self.registry.audit(workspace["id"])])
+
+    def test_a_deletion_that_loses_the_last_workspace_race_changes_nothing(self):
+        other, actor = self.actor_elsewhere()
+        mate = self.registry.accept(self.invite("mate@example.com", "editor")["token"])
+
+        def export(ident):
+            written = self.export_file(ident)
+            # Another request removes the only other workspace while this export is being written.
+            self.registry.admin_delete(other["id"], "Other", self.export_file)
+            return written
+
+        with self.assertRaises(TenancyError) as lost:
+            self.registry.delete_workspace(actor, self.workspace["id"], "我的档案", export)
+        self.assertEqual(lost.exception.status, 409)
+        self.assertEqual(lost.exception.details["export"], self.workspace["id"] + ".json")
+        self.assertTrue((Path(self.registry.exports_dir) / (self.workspace["id"] + ".json")).is_file(),
+                        "the export that was written before the refusal stays")
+        self.assert_untouched(self.workspace, mate)
+
+    def test_a_deletion_by_a_demoted_owner_is_refused_after_the_export(self):
+        self.registry.open(self.workspace["id"])
+        second = self.registry.accept(
+            self.registry.invite(self.owner, self.workspace["id"], "second@example.com", "Second", "owner")["token"])
+        other = self.registry.create_workspace(second, "Other")["workspace"]
+        actor = self.registry.switch(second["token"], other["id"])
+        mate = self.registry.accept(self.invite("mate@example.com", "editor")["token"])
+
+        def export(ident):
+            written = self.export_file(ident)
+            # The other owner demotes the actor while the export is being written.
+            self.registry.change_role(self.owner, self.workspace["id"], second["member"]["id"], "viewer")
+            return written
+
+        with self.assertRaises(TenancyError) as demoted:
+            self.registry.delete_workspace(actor, self.workspace["id"], "我的档案", export)
+        self.assertEqual(demoted.exception.status, 403)
+        self.assertEqual(demoted.exception.details["export"], self.workspace["id"] + ".json")
+        self.assert_untouched(self.workspace, mate)
+
+    def test_a_deletion_of_an_already_deleted_workspace_is_refused_after_the_export(self):
+        other, actor = self.actor_elsewhere()
+
+        def export(ident):
+            written = self.export_file(ident)
+            # The operator deletes the same workspace while the export is being written.
+            self.registry.admin_delete(self.workspace["id"], "我的档案",
+                                       lambda target: self.export_file("operator-" + target))
+            return written
+
+        with self.assertRaises(TenancyError) as gone:
+            self.registry.delete_workspace(actor, self.workspace["id"], "我的档案", export)
+        # Membership is resolved before the workspace, so a caller who is no
+        # longer a member is told that and never learns more.
+        self.assertEqual(gone.exception.status, 403)
+        self.assertEqual(gone.exception.details["export"], self.workspace["id"] + ".json")
+        summary = self.registry.admin_workspace(self.workspace["id"])["workspace"]
+        self.assertEqual(summary["state"], "deleted")
+        self.assertEqual(summary["export"], "operator-" + self.workspace["id"] + ".json",
+                         "the first deletion's export is not overwritten")
+        actions = [row["action"] for row in self.registry.audit(self.workspace["id"])]
+        self.assertEqual(actions.count("workspace.deleted"), 1)
+
+    def test_a_deletion_from_a_suspended_workspace_is_refused_after_the_export(self):
+        other, actor = self.actor_elsewhere()
+        self.registry.create_workspace(actor, "Extra")
+        mate = self.registry.accept(self.invite("mate@example.com", "editor")["token"])
+
+        def export(ident):
+            written = self.export_file(ident)
+            self.registry.suspend(other["id"], "abuse")
+            return written
+
+        with self.assertRaises(TenancyError) as refused:
+            self.registry.delete_workspace(actor, self.workspace["id"], "我的档案", export)
+        # A suspension ends the actor's session, and the session is read again
+        # before the workspace is.
+        self.assertEqual(refused.exception.status, 401)
+        self.assertEqual(self.registry.admin_workspace(other["id"])["workspace"]["state"], "suspended")
+        self.assert_untouched(self.workspace, mate)
+
+    def test_a_deletion_with_a_revoked_session_is_refused_after_the_export(self):
+        other, actor = self.actor_elsewhere()
+        self.registry.create_workspace(actor, "Extra")
+        mate = self.registry.accept(self.invite("mate@example.com", "editor")["token"])
+
+        def export(ident):
+            written = self.export_file(ident)
+            self.registry.logout(actor["token"])
+            return written
+
+        with self.assertRaises(TenancyError) as refused:
+            self.registry.delete_workspace(actor, self.workspace["id"], "我的档案", export)
+        self.assertEqual(refused.exception.status, 401)
+        self.assert_untouched(self.workspace, mate)
+
+
 class IdentityBase(unittest.TestCase):
     hosted = False
 
@@ -1004,6 +1122,33 @@ class OperatorTests(IdentityBase):
         self.assertNotIn("aer1", blob)
         self.assertNotIn(self.owner["token"].rsplit(".", 1)[1], blob)
         self.assertNotIn("owner@example.com", blob)
+
+
+    def test_operator_deletion_that_loses_the_last_workspace_race_changes_nothing(self):
+        club = self.registry.create_workspace(self.owner, "Club")["workspace"]
+        path = Path(self.registry.workspace_path(club["id"]))
+        self.registry.open(club["id"])
+        in_club = self.registry.switch(self.owner["token"], club["id"])
+        mate = self.registry.accept(
+            self.registry.invite(in_club, club["id"], "mate@example.com", "Mate", "viewer")["token"])
+
+        def export(ident):
+            written = self.export(ident)
+            # Another operator request removes the other workspace while this export is being written.
+            self.registry.admin_delete(self.workspace["id"], "我的档案", self.export)
+            return written
+
+        with self.assertRaises(TenancyError) as lost:
+            self.registry.admin_delete(club["id"], "Club", export)
+        self.assertEqual(lost.exception.status, 409)
+        self.assertEqual(lost.exception.details["code"], "last_workspace")
+        self.assertEqual(lost.exception.details["export"], club["id"] + ".json")
+        summary = self.registry.admin_workspace(club["id"])["workspace"]
+        self.assertEqual(summary["state"], "active")
+        self.assertIsNone(summary["export"])
+        self.assertTrue(path.is_file())
+        self.assertEqual(self.registry.authenticate(mate["token"])["workspace"]["id"], club["id"])
+        self.assertNotIn("workspace.deleted", [row["action"] for row in self.registry.audit(club["id"])])
 
 
 if __name__ == "__main__":

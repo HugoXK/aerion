@@ -86,6 +86,26 @@ try {
     await fetch(url + '/api/research/' + jobs[0].id + '/events', { headers: auth })
   ).json();
   assert.equal(await page.locator('.event-kind').first().innerText(), timeline.events[0].kind);
+  await page.locator('#nav a[href="#/today"]').click();
+  const globe = page.locator('canvas');
+  await globe.waitFor();
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  for (const scene of ['day', 'dusk', 'night']) {
+    await page.selectOption('#scene', scene);
+    await page.locator('body[data-scene="' + scene + '"]').waitFor();
+    if (process.env.NEXT_RECORD)
+      await page.screenshot({
+        path: '.tmp/lounge-' + scene + '.png',
+        fullPage: true,
+        animations: 'disabled',
+      });
+  }
+  const before = await globe.screenshot();
+  await globe.press('ArrowRight');
+  assert.ok(!before.equals(await globe.screenshot()));
+  await globe.press('Home');
+  assert.ok(before.equals(await globe.screenshot()));
+  await page.selectOption('#scene', 'auto');
   for (const width of [390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 950 });
     for (const route of [

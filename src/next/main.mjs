@@ -155,7 +155,9 @@ function globe(state) {
     (world ? '' : '底图未加载 · ') + '拖动旋转 · 聚焦后滚轮缩放 · 大圆航线，并非实际飞行轨迹',
   );
   const box = append(el('div'), canvas, label);
-  pageScope.add(mountGlobe(canvas, { world, flights: state.flights, airports, arc, isConfirmed }));
+  pageScope.add(
+    mountGlobe(canvas, { world, flights: state.flights, airports, arc, isConfirmed, today: localDay() }),
+  );
   requestAnimationFrame(() => {
     if (canvas.isConnected)
       label.textContent +=
@@ -227,7 +229,7 @@ function today(s) {
     append(
       el('div'),
       el('div', 'PERSONAL FLIGHT ATLAS', 'eyebrow'),
-      el('h2', '属于你的航空世界'),
+      el('h2', '飞行足迹'),
       metrics,
       el(
         'small',
@@ -238,6 +240,7 @@ function today(s) {
     ),
     globe(s),
   );
+  upcomingCard.append(el('div', 'FLIGHT LOUNGE', 'eyebrow'), link('查看航空图鉴', '#/hangar'));
   view.append(
     append(el('div', undefined, 'grid'), hero, upcomingCard),
     append(
@@ -779,6 +782,7 @@ function render() {
     pageScope = new Scope();
     nav();
     const route = getRoute();
+    document.body.dataset.route = route.name || 'legacy';
     view.replaceChildren();
     view.setAttribute('aria-busy', String(!!archive?.busy));
     const title = routes.find((r) => r[0] === route.name);

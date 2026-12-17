@@ -35,7 +35,11 @@ export class Scope {
 export function environmentClock(root, label, select, scope) {
   const update = () => {
     const now = new Date();
-    root.dataset.scene = sceneFor(now, select.value);
+    const scene = sceneFor(now, select.value);
+    if (root.dataset.scene !== scene) {
+      root.dataset.scene = scene;
+      document.dispatchEvent(new Event('aerion-scene'));
+    }
     label.textContent = new Intl.DateTimeFormat(undefined, {
       hour: '2-digit',
       minute: '2-digit',

@@ -1,4 +1,6 @@
 export const english = {
+  插图展厅: 'Illustrations',
+  全部机型: 'All aircraft',
   未知: 'Unknown',
   总览: 'Overview',
   飞行档案: 'Flights',

@@ -260,3 +260,7 @@ An explicit language is stored on this device under aerion.language;
 returning to the browser setting clears it. If storage is unavailable the
 selection lasts for the page. The setting is independent of archive data.
 Source quotations, registry names and user input retain their own language.
+
+The Illustrations filter in Aircraft shows the twelve types with original
+catalogue profiles and illustrated alternatives. All aircraft returns to
+the full index. Filtering the room leaves the registry denominator intact.

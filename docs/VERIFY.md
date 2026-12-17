@@ -243,3 +243,8 @@ The Next smoke uses separate zh-CN and en-US contexts. It checks automatic
 selection, a manual override, a reload, switching back to browser language
 and preservation of the research input. It does not verify cross-device
 preferences, translation of service diagnostics or the original root UI.
+
+On 2026-12-18 the real-node Next smoke opened the aircraft gallery,
+decoded all twelve illustrated cards and their twelve original profiles,
+then restored the full catalogue. This covers availability and interaction,
+not the accuracy of the illustrations.

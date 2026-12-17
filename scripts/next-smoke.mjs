@@ -141,14 +141,25 @@ try {
     await page.locator('.hall.' + kind).click();
     assert.equal(await page.getByLabel('收藏维度').inputValue(), kind);
     if (kind === 'aircraft') {
-      await page.getByLabel('搜索展品').fill('A359');
-      const swap = page.getByRole('button', { name: 'AI 示意图 · 查看原图' }).first();
-      await swap.click();
-      await page.getByRole('button', { name: '显示 AI 示意图' }).first().click();
-      await page
-        .locator('.illustration')
-        .first()
-        .evaluate((image) => image.decode());
+      await page.setViewportSize({ width: 1440, height: 980 });
+      await page.getByRole('button', { name: '插图展厅' }).click();
+      await page.locator('.gallery-mode .plate img').nth(11).waitFor({ state: 'attached' });
+      const cards = page.locator('.gallery-mode article');
+      assert.equal(await cards.count(), 12);
+      for (const card of await cards.all()) {
+        await card.scrollIntoViewIfNeeded();
+        await card.locator('.illustration').evaluate((image) => image.decode());
+        await card.getByRole('button', { name: 'AI 示意图 · 查看原图' }).click();
+        const original = card.locator('.plate img');
+        await original.waitFor();
+        await original.evaluate((image) => image.decode());
+        assert.match(await original.getAttribute('src'), /^assets\/aircraft\//);
+        await card.getByRole('button', { name: '显示 AI 示意图' }).click();
+      }
+      await page.evaluate(()=>window.scrollTo(0,0));
+      if (process.env.NEXT_RECORD) await page.screenshot({ path: '.tmp/gallery.png', fullPage: true });
+      await page.getByRole('button', { name: '全部机型' }).click();
+      assert.ok((await page.locator('.collection article').count()) > 12);
     }
     await page.locator('#nav a[href="#/today"]').click();
   }

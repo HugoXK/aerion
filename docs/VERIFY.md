@@ -216,3 +216,12 @@ Atelier scene checks on 2026-12-17 used Chromium and the SQLite node.
 The Next smoke selected day, dusk and night under reduced motion, then
 compared the actual globe pixels before rotation, after rotation and after
 Home. This covers the Canvas path only. No mobile GPU claim is made.
+
+On 2026-12-17, macOS Chromium 145 decoded the PDF417 test vector in
+`test/fixtures/capture/bcbp.png` during `node scripts/next-smoke.mjs`.
+This is a Core Image encoding of the existing ingestion test route with
+blank name and locator, never a travel document. The smoke reads the new
+barcode artifact back from SQLite before approval and removes the detector
+on reload to exercise fallback. Other native formats and physical cameras
+have not been measured. The decoder follows the mandatory fields in the
+[IATA BCBP guide](https://www.iata.org/contentassets/1dccc9ed041b4f3bbdcf8ee8682e75c4/2021_03_02-bcbp-implementation-guide-version-7-.pdf).

@@ -221,3 +221,11 @@ Atelier centres its globe on the next scheduled departure or most recent
 confirmed arrival with coordinates. Home resets the camera. The land layer
 uses the shipped world polygons and illustrative lighting from the device
 clock or the selected scene. Only confirmed routes appear on the globe.
+
+In Atelier Capture, choose one boarding-pass image on a device that supports
+native barcode detection. Supply each departure year from the ticket. The
+review shows the operating designator, flight, airports, seat and coded
+compartment and sequence where present. The compartment is not converted
+to a flown cabin. Only the selected fields and supplied years enter the
+proposal. No photo, raw barcode, name or record locator is uploaded.
+Use pasted text or the ledger form when detection is unavailable.

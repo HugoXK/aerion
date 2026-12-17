@@ -129,6 +129,27 @@ try {
       );
     }
   }
+  await page.locator('#nav a[href="#/capture"]').click();
+  const supported = await page.evaluate(async () => (await import('./next/boarding-pass.mjs')).formats());
+  if (supported.includes('pdf417')) {
+    await page.getByLabel('登机牌图片').setInputFiles('test/fixtures/capture/bcbp.png');
+    await page.getByLabel('第 1 段出发年份').fill('2025');
+    await page.getByRole('button', { name: '核对登机牌' }).click();
+    await page.getByText(/sequence=00001/).waitFor();
+    if (process.env.NEXT_RECORD) await page.screenshot({ path: '.tmp/pass.png', fullPage: true });
+    await page.getByRole('button', { name: '保存草稿与待审批提案' }).click();
+    await page.getByRole('button', { name: '批准并写入' }).waitFor();
+    const staged = await read();
+    assert.equal(staged.state.artifacts.at(-1).kind, 'barcode');
+    assert.equal(staged.state.flights.length, 1);
+    assert.equal(staged.state.drafts.at(-1).seat, '012A');
+    console.log('PASS native PDF417 to SQLite proposal');
+  }
+  await page.addInitScript(() => {
+    delete globalThis.BarcodeDetector;
+  });
+  await page.reload();
+  await page.getByText(/设备不支持登机牌条码/).waitFor();
   await page.close();
   assert.deepEqual(errors, []);
   console.log('PASS: real node capture/proposal/approval/reload, 8 routes × 4 widths');

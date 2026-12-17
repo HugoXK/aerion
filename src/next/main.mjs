@@ -461,6 +461,66 @@ function hangar(s) {
     });
   }
 }
+function boardingPass(can, signal) {
+  const box = panel('登机牌条码');
+  const message = el('p', '正在检查设备支持…', 'muted');
+  message.setAttribute('role', 'status');
+  box.append(message);
+  if (!can) {
+    message.textContent = '当前无法编辑档案。';
+    return box;
+  }
+  const manual = () => {
+    message.textContent = '设备不支持登机牌条码，请粘贴行程或手动录入。';
+  };
+  import('./boarding-pass.mjs')
+    .then(async (mod) => {
+      const supported = await mod.formats();
+      if (signal.aborted) return;
+      if (!supported.length) return manual();
+      message.textContent = '仅在设备上识别 ' + supported.join('、') + '。图片、姓名和订座记录编号不会保存。';
+      const file = el('input'),
+        result = el('div');
+      file.type = 'file';
+      file.accept = 'image/png,image/jpeg,image/webp';
+      file.setAttribute('aria-label', '登机牌图片');
+      box.append(file, result);
+      file.onchange = async () => {
+        const image = file.files[0];
+        file.value = '';
+        if (!image) return;
+        file.disabled = true;
+        result.replaceChildren(el('p', '正在读取条码…'));
+        try {
+          const pass = await mod.scan(image, supported);
+          if (signal.aborted) return;
+          result.replaceChildren();
+          const years = Array.from({ length: pass.count }, (_, i) => {
+            const year = el('input');
+            year.inputMode = 'numeric';
+            year.maxLength = 4;
+            result.append(append(el('label', '第 ' + (i + 1) + ' 段出发年份'), year));
+            return year;
+          });
+          result.append(
+            button('核对登机牌', async () => {
+              await archive.parse({ pass, years: years.map((y) => y.value) });
+              status('请逐段核对年份、航班及座位，尚未写入档案。');
+            }),
+            button('清除图片识别结果', () => result.replaceChildren()),
+          );
+        } catch (e) {
+          result.replaceChildren(
+            el('p', e.name === 'Error' ? e.message : '识别失败，请裁剪图片或手动录入。'),
+          );
+        } finally {
+          file.disabled = false;
+        }
+      };
+    })
+    .catch(manual);
+  return box;
+}
 function capture(s) {
   const epoch = archive.epoch,
     can = writable(),
@@ -477,11 +537,7 @@ function capture(s) {
   const parsed = archive.preview;
   const capturePanel = panel(
     '航空记忆录入',
-    el(
-      'p',
-      '沿用正式文本提取、脱敏及草稿契约。图片、语音、PDF 内容识别未接入正式模型，暂不接受上传。',
-      'muted',
-    ),
+    el('p', '粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字、语音或 PDF。', 'muted'),
     input,
     append(
       el('div', undefined, 'action-row'),
@@ -498,6 +554,13 @@ function capture(s) {
   );
   if (parsed) {
     const previews = el('div');
+    if (parsed.parsed.format === 'barcode') {
+      input.disabled = true;
+      previews.append(
+        el('p', '来源 · 登机牌条码（已脱敏）'),
+        button('清除条码预览', () => archive.clearPreview()),
+      );
+    }
     for (const [i, seg] of parsed.parsed.segments.entries()) {
       const p = append(
         el('div', undefined, 'section'),
@@ -511,6 +574,7 @@ function capture(s) {
       for (const w of [...(seg.problems || []), ...(seg.warnings || [])]) p.append(el('p', w, 'muted'));
       previews.append(p);
     }
+    if (parsed.parsed.format === 'barcode') capturePanel.querySelector('.action-row').hidden = true;
     capturePanel.append(
       previews,
       button(
@@ -525,6 +589,7 @@ function capture(s) {
       ),
     );
   }
+  if (!parsed) view.append(boardingPass(can, pageScope.signal));
   view.append(capturePanel);
   const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status));
   const queue = panel('待处理变更');

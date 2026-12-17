@@ -11,9 +11,10 @@ import {serializeSnapshot,snapshotView} from './profile-schema.mjs';
 // opens them, so they are loaded on demand: the first paint does not wait for
 // them, and the bundle gate measures what the first paint needs. The service
 // worker still precaches them, so an offline import keeps working.
-let importModule=null,changesModule=null;
+let importModule=null,changesModule=null,ingestModule=null;
 const loadImport=async()=>importModule||(importModule=await import('./import.mjs'));
 const loadChanges=async()=>changesModule||(changesModule=await import('./changes.mjs'));
+const loadIngest=async()=>ingestModule||(ingestModule=await import('./ingest.mjs'));
 import {api,ServerStore,bootstrap} from './workspace-api.mjs';
 import {showSessionGate} from './session-gate.mjs';
 import {StateStore} from './storage.mjs';
@@ -484,8 +485,15 @@ function renderDrafts(){
  list.replaceChildren(...rows.map(d=>{
   const item=el('li',undefined,'draft-row'),text=el('div');
   text.append(el('strong',[d.dateHint,(d.carrierHints||[]).join(' / ')].filter(Boolean).join(' · ')||'未填线索'),el('p',d.text||'（没有文字）','muted'));
+  // A draft that came from pasted text carries the words every field was read
+  // from, and one whose leg was written names that leg. The hand-written form
+  // has no field for either, so it never overwrites them.
+  const leg=d.promotedFlightId?(state.flights||[]).find(f=>f.id===d.promotedFlightId):null;
+  if(d.status==='promoted')text.append(el('p',leg?'已写入航段：'+leg.date+' '+leg.from+' → '+leg.to:'已写入航段。','muted'));
+  else if((d.artifactIds||[]).length)text.append(el('p','来自粘贴解析：草稿不计入任何统计，批准提案后才会写入航段。','muted'));
   const actions=el('div',undefined,'draft-actions');
-  actions.append(btn('编辑',()=>editDraft(d)),btn('删除',async()=>{if(confirm('删除这条草稿？')){if(await persist({...state,drafts:rows.filter(x=>x.id!==d.id)}))status('草稿已删除')}}));
+  if(!(d.artifactIds||[]).length&&d.status!=='promoted')actions.append(btn('编辑',()=>editDraft(d)));
+  actions.append(btn('删除',async()=>{if(confirm('删除这条草稿？')){if(await persist({...state,drafts:rows.filter(x=>x.id!==d.id)}))status('草稿已删除')}}));
   item.append(text,actions);
   return item;
  }));
@@ -496,6 +504,76 @@ async function saveDraft(form){
  const current=(state.drafts||[]).find(d=>d.id===draftEditing);
  const next=draft({id:draftEditing||undefined,dateHint:data.dateHint,carrierHints:hint?[hint]:[],text:data.text,createdAt:current?.createdAt,updatedAt:now},{now});
  if(await persist({...state,drafts:[...(state.drafts||[]).filter(d=>d.id!==next.id),next]})){resetDraft();status('草稿已保存；草稿不计入任何收藏、统计、护照或分享卡。')}
+}
+// The paste pipeline. Parsing is local and deterministic: no model, no network.
+// What it reads becomes drafts and a proposal, and the proposal writes nothing
+// until the traveller approves it. The preview shows the masked text, the
+// candidates the parser would not choose between, and the words every field
+// was read from.
+let ingestParsed=null,ingestPreview=null,searchIndexPromise=null;
+const loadSearchIndex=()=>searchIndexPromise||(searchIndexPromise=load('search-index').catch(error=>{searchIndexPromise=null;throw error}));
+const ingestFieldLabels={date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',bookingClass:'订座舱位',seat:'座位',registration:'注册号',status:'状态'};
+const ingestHowNames={code:'按代码',name:'按全名',substring:'按名称片段',words:'按名称词','words-minus-one':'按名称词（缺一词）'};
+function renderIngestRoot(){const root=$('ingest');if(root)root.hidden=window.aerionRole==='viewer'}
+function resetIngest(){ingestParsed=null;ingestPreview=null;$('ingest-text').value='';$('ingest-preview').replaceChildren();$('ingest-status').textContent=''}
+function renderIngest(){
+ const box=$('ingest-preview');box.replaceChildren();
+ const parsed=ingestParsed;if(!parsed)return;
+ const kinds={};for(const row of parsed.redactions)kinds[row.label]=(kinds[row.label]||0)+1;
+ box.append(el('p',parsed.redactions.length?'已遮蔽 '+parsed.redactions.length+' 处（'+Object.entries(kinds).map(([label,count])=>label+' '+count).join('、')+'）。只有遮蔽后的文字会进入档案。':'没有识别到需要遮蔽的个人标识。','muted'));
+ for(const warning of parsed.warnings)box.append(el('p',warning,'muted'));
+ const list=el('ul',undefined,'draft-list');
+ parsed.segments.forEach((segment,index)=>{
+  const item=el('li',undefined,'draft-row'),text=el('div');
+  text.append(el('strong','第 '+segment.index+' 段 · '+(segment.status==='ready'?'可以提案':'需要你确认')),el('p',segment.text,'muted'));
+  const facts=el('ul',undefined,'change-fields');
+  for(const span of segment.spans)facts.append(el('li',(ingestFieldLabels[span.field]||span.field)+'：'+span.value+' ← “'+span.quote+'”','change-field'));
+  if(facts.childElementCount)text.append(facts);
+  for(const field of ['date','from','to']){
+   const options=segment.choices[field];if(!options?.length)continue;
+   const row=el('div',undefined,'tools'),name=(ingestFieldLabels[field]||field)+'候选';
+   row.setAttribute('role','group');row.setAttribute('aria-label',name+(segment.choiceWhy[field]?'（'+ingestHowNames[segment.choiceWhy[field]]+'）':''));
+   row.append(el('span',name+(segment.choiceWhy[field]?'（'+ingestHowNames[segment.choiceWhy[field]]+'）':'')+'：'));
+   for(const code of options){const pick=btn(code,()=>{if(ingestModule.chooseCandidate(parsed,index,field,code)){refreshIngest();status('已选择 '+code+'；仍未写入任何航段。')}});pick.setAttribute('aria-label',name+' '+code);row.append(pick)}
+   text.append(row);
+  }
+  for(const problem of segment.problems)text.append(el('p',problem,'muted'));
+  for(const warning of segment.warnings)text.append(el('p',warning,'muted'));
+  item.append(text);list.append(item);
+ });
+ if(!parsed.segments.length)list.append(el('li','没有识别到可以成为草稿的航段。','muted'));
+ box.append(list);
+}
+function refreshIngest(){
+ if(!ingestParsed)return;
+ ingestPreview=ingestModule.planIngest(state,ingestParsed,{airports});
+ renderIngest();
+}
+async function parseIngest(){
+ const text=$('ingest-text').value;
+ if(!text.trim()){status('请先粘贴行程文字。');return}
+ const mod=await loadIngest();
+ // The bilingual name index is fetched on demand. Without it the parser still
+ // reads codes, and the preview says so instead of failing.
+ let index=[];
+ try{index=(await loadSearchIndex()).airports||[]}catch{index=[]}
+ ingestParsed=mod.parseItinerary(text,{index,airports,carriers:activeAirlineRegistry().entities,aircraft:activeAircraftRegistry().entities});
+ refreshIngest();
+ const ready=ingestParsed.segments.filter(segment=>segment.status==='ready').length;
+ $('ingest-status').textContent='识别到 '+ingestParsed.segments.length+' 段，其中 '+ready+' 段可以提案。尚未写入任何航段。';
+}
+async function fileIngest(){
+ if(!ingestParsed||!ingestPreview){status('请先解析预览。');return}
+ try{
+  const result=ingestModule.fileIngest(state,ingestPreview,{now:new Date().toISOString()});
+  if(result.state===state){status('没有需要记录的变更。');return}
+  if(!await persist(result.state))return;
+  const message={proposed:'已提交提案：批准之前不会写入任何航段。',duplicate:'这段文字的提案已经在档案里，没有重复提交。',nothing_to_propose:'没有可提案的变更：这些航段已在档案中，或还缺少信息。'}[result.outcome];
+  const extra=ingestPreview.needsInput?' 有 '+ingestPreview.needsInput+' 条草稿还缺少信息，已保存为草稿。':'';
+  $('ingest-status').textContent=message+extra;
+  status(message+extra);
+  render();
+ }catch(error){status('无法提交：'+error.message)}
 }
 // The approval queue. Nothing in it is a leg until the traveller approves it: a
 // proposal names the leg revision it was computed against, and the commit is a
@@ -509,7 +587,7 @@ const changeItemPage=20;
 const shownChangeItems=new Map();
 async function runChange(id,kind,run,done){
  try{
-  const result=run();
+  const result=await run();
   if(result.outcome==='missing'){status('这个提案已经不在档案里。');render();return}
   if(result.state===state){status('没有需要记录的变更。');render();return}
   const entries=[auditEntry(kind,id)];
@@ -567,8 +645,16 @@ function renderChangeSet(set){
  }
  const actions=el('div',undefined,'change-actions');
  if(set.status==='proposed'){
-  actions.append(btn('批准并写入',()=>runChange(set.id,'change.approve',()=>changesModule.approveAndCommit(state,set.id,{airports}),result=>{
-   if(result.outcome==='applied')status('已写入 '+formatNumber(result.written)+' 处变更；收藏、统计与护照已按新记录更新。');
+  actions.append(btn('批准并写入',()=>runChange(set.id,'change.approve',async()=>{
+   const committed=changesModule.approveAndCommit(state,set.id,{airports});
+   if(committed.outcome!=='applied'||!(set.items||[]).some(item=>item.draftId))return committed;
+   // A proposal that came from pasted text names the draft each item came
+   // from: once the leg is written the draft says which leg it became.
+   const {markPromoted}=await loadIngest();
+   const promoted=markPromoted(committed.state,set.id);
+   return {...committed,state:promoted.state,promoted:promoted.count};
+  },result=>{
+   if(result.outcome==='applied')status('已写入 '+formatNumber(result.written)+' 处变更'+(result.promoted?'，'+formatNumber(result.promoted)+' 条草稿已标记为已写入':'')+'；收藏、统计与护照已按新记录更新。');
    else if(result.outcome==='conflicted')status('提案与当前档案不一致，没有写入任何航段：'+(changeReasonNames[result.conflicts[0]?.reason]||'冲突')+'。可以按当前档案重新计算，或拒绝。');
    else status('这个提案没有可写入的变更。');
   })));
@@ -608,7 +694,7 @@ function exportV3(){
 function render(){const pendingRows=state.flights.filter(f=>f.status==='unknown').length;$('data-health').textContent=(window.aerionService?'飞行档案 · ':'此浏览器 · ')+state.flights.length+' 条飞行 · '+state.missions.length+' 个任务'+(pendingRows?' · '+pendingRows+' 条待确认':'')+' · '+(localStorage.getItem(storage+'.previous')?'已保留上一份备份':'尚无历史备份');options($('year'),[...new Set(state.flights.map(f=>f.date.slice(0,4)))].sort().reverse());options($('carrier'),[...new Set(state.flights.flatMap(carriersOf))].sort());options($('type'),[...new Set(state.flights.map(f=>f.aircraftActual).filter(Boolean))].sort());const f=filtered(),s=stats(f,airports);const readout=(key,label,value,unit)=>{const d=el('div',undefined,'metric');d.dataset.metric=key;const strong=el('strong');countUp(strong,value,'journey:'+key);const figure=el('p',undefined,'metric-figure');figure.append(strong);if(unit)figure.append(el('small',unit));const caption=el('span',label);
  const icon=svg('svg',{class:'glyph','aria-hidden':true});icon.append(svg('use',{href:'#i-'+key}));caption.prepend(icon);
  d.append(caption,figure);return d};$('metrics').replaceChildren(readout('flights','飞行次数',s.flights),readout('airports','到访机场',s.airports),readout('airlines','航司',s.airlines),readout('aircraft','机型',s.aircraft),readout('km','估算距离',s.km,'KM'));drawAtlas(f);drawCoverMap(f);
- const q=$('search').value.toLowerCase();const records=f.filter(x=>Object.values(x).join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));renderYearRail(records);renderJourney(ledgerYearFilter?records.filter(x=>(x.date||'').startsWith(ledgerYearFilter)):records);renderDrafts();renderChanges();
+ const q=$('search').value.toLowerCase();const records=f.filter(x=>Object.values(x).join(' ').toLowerCase().includes(q)).sort((a,b)=>b.date.localeCompare(a.date));renderYearRail(records);renderJourney(ledgerYearFilter?records.filter(x=>(x.date||'').startsWith(ledgerYearFilter)):records);renderDrafts();renderChanges();renderIngestRoot();
 
  $('passport').replaceChildren(...passport(state.flights,airports).map(p=>{const d=el('div',undefined,'collection');d.append(el('b',p.year),el('small',p.flights+' 段 · '+p.km.toLocaleString()+' km'),el('small',p.countries+' 个地区 · '+p.aircraft));return d}));if(!$('passport').children.length)$('passport').append(el('p','尚无年度数据','muted'));$('passport-version').textContent=versionLabel(TAXONOMY_VERSION)+' · 仅统计已飞航段';
  const rarityView=rarity(state.flights);if(rarityView.state==='insufficient_sample'){$('rarity-note').textContent=rarityView.reason;$('rarity').replaceChildren()}else{$('rarity-note').textContent='在你的 '+rarityView.denominator+' 段已飞记录中统计；这不是全球稀有度结论。';$('rarity').replaceChildren(...rarityView.items.slice(0,8).map(x=>{const d=el('div',undefined,'collection');d.append(el('b',x.code),el('small',x.count+' 次 · 占 '+x.share+'%'));return d}))}
@@ -871,6 +957,10 @@ function wire(){
  $('draft-add').onclick=()=>{const form=$('draft-form');if(!form.hidden){resetDraft();return}draftEditing=null;form.reset();form.hidden=false;form.elements.dateHint.focus()};
  $('draft-cancel').onclick=resetDraft;
  $('draft-form').onsubmit=e=>{e.preventDefault();saveDraft(e.target).catch(error=>status('无法保存草稿：'+error.message))};
+ $('ingest-parse').onclick=()=>{parseIngest().catch(error=>status('无法解析：'+error.message))};
+ $('ingest-file').onclick=()=>{fileIngest().catch(error=>status('无法提交：'+error.message))};
+ $('ingest-report').onclick=async()=>{try{if(!ingestParsed){status('请先解析预览。');return}const mod=await loadIngest();const preview=ingestPreview||mod.planIngest(state,ingestParsed,{airports});download('aerion-ingest-report.json',JSON.stringify(mod.ingestReport(preview),null,2))}catch(error){status('无法生成报告：'+error.message)}};
+ $('ingest-clear').onclick=()=>{resetIngest();status('已清空粘贴内容，档案未改变。')};
  $('backup').onclick=()=>download('aerion.private.json',JSON.stringify(state,null,2));$('backup-v3').onclick=()=>{try{exportV3()}catch(e){status('无法导出 v3 兼容文件：'+e.message)}};$('csv').onclick=()=>download('aerion-flights.csv',toCSV(state.flights),'text/csv;charset=utf-8');$('profile').onclick=publishCurrentProfile;$('publish-profile').onclick=()=>publishProfileToService().catch(e=>status(e.message));$('revoke-profile').onclick=revokeCurrentProfile;
  $('import').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{resetImport();if(file.size>5*1024*1024)throw Error('文件超过 5 MB');if(file.name.toLowerCase().endsWith('.json')){const incoming=restore(JSON.parse(await file.text()),airports);if(confirm('完整备份将替换当前档案及任务，请先下载当前 JSON 备份。继续？')){if(await persist(incoming))status('备份已恢复')}return}const buffer=await file.arrayBuffer(),table=parseTable(new TextDecoder().decode(buffer));const mod=await loadImport();pendingImport={file,table,adapter:mod.detectAdapter(table.headers),hash:await sha256(buffer)};renderMapping(mod,table.headers,mod.resolveMapping(table.headers));$('import-panel').hidden=false;$('import-apply').disabled=false;await previewPending()}catch(err){resetImport();status('导入预览失败：'+err.message)}finally{e.target.value=''}};
  $('import-preview').onclick=()=>{if(!pendingImport)return;previewPending().then(()=>status('已重新生成预览，尚未写入档案')).catch(e=>status('预览失败：'+e.message))};

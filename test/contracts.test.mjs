@@ -166,7 +166,7 @@ test('a v4 archive exports a v3 shape, and the export is lossless for v3 fields'
   }, airports);
   assert.equal(evidenced.flights[0].experience, 'evidenced');
   assert.equal(normalizeArchive(downgradeArchive(evidenced, { to: 3 }), airports).flights[0].experience, 'unconfirmed');
-  assert.throws(() => downgradeArchive(v4, { to: 6 }), error => error.code === 'invalid_version');
+  assert.throws(() => downgradeArchive(v4, { to: 7 }), error => error.code === 'invalid_version');
 });
 
 test('migration handles 50k flights in JS and Python', async () => {

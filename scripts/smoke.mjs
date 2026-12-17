@@ -168,6 +168,37 @@ try{
   const v3Wait=page.waitForEvent('download');page.once('dialog',d=>{assert.match(d.message(),/1 条草稿/);assert.match(d.message(),/当前档案不会改变/);d.accept()});await page.click('#backup-v3');const v3Download=await v3Wait;assert.equal(v3Download.suggestedFilename(),'aerion.v3.private.json');const v3Path=join(temp,'aerion.v3.private.json');await v3Download.saveAs(v3Path);const v3file=JSON.parse(await readFile(v3Path,'utf8'));assert.equal(v3file.version,3);assert.equal(v3file.drafts,undefined);assert.equal('occurrence' in v3file.flights[0],false);assert.equal('experience' in v3file.flights[0],false);
   assert.equal(await page.evaluate(()=>window.aerionState().drafts.length),1,'the export does not change the archive');
   page.once('dialog',d=>d.accept());await page.locator('#draft-list .draft-row').getByRole('button',{name:'删除'}).click();await page.waitForFunction(()=>document.querySelectorAll('#draft-list .draft-row').length===0);assert.equal(await page.evaluate(()=>window.aerionState().drafts.length),0);
+  // Pasted text is parsed locally and masked first. What it reads becomes drafts and a proposal — never a leg — until the traveller approves it, and the
+  // report that comes with it carries counts and digests, not the words that were pasted.
+  await page.locator('#ingest summary').click();
+  await page.locator('#ingest-text').fill('乘客 张三 预订号 ABC123\n2025-06-01 MU5101 PVG → PEK 经济舱 座位 12A');
+  await page.locator('#ingest-parse').click();
+  await page.waitForFunction(()=>document.querySelector('#ingest-preview')?.textContent.includes('可以提案'));
+  const previewText=await page.locator('#ingest-preview').innerText();
+  assert.match(previewText,/已遮蔽 2 处（姓名 1、预订号 1）/);assert.ok(!previewText.includes('张三'),'the preview shows the masked text, not the name');
+  assert.match(previewText,/← “PVG”/);assert.match(previewText,/← “12A”/);
+  assert.equal(await page.locator('#flights .record').count(),3,'parsing writes no leg');
+  await page.locator('#ingest-file').click();
+  await page.waitForFunction(()=>document.querySelectorAll('#change-list .change-set[data-change-status=proposed]').length===1);
+  assert.equal(await page.locator('#flights .record').count(),3,'a filed proposal is not a leg');
+  assert.equal(await page.locator('#draft-list .draft-row').count(),1);assert.match(await page.locator('#draft-list .draft-row').innerText(),/来自粘贴解析/);
+  const ingestReportWait=page.waitForEvent('download');await page.click('#ingest-report');const ingestReportDownload=await ingestReportWait;const ingestReportPath=join(temp,'ingest-report.json');await ingestReportDownload.saveAs(ingestReportPath);
+  const ingestReportText=await readFile(ingestReportPath,'utf8');const ingestReportJson=JSON.parse(ingestReportText);
+  assert.equal(ingestReportJson.kind,'aerion-ingest-report');assert.equal(ingestReportJson.counts.proposed,1);assert.equal(ingestReportJson.redactions.total,2);assert.equal(ingestReportJson.sha256.length,64);
+  assert.ok(!ingestReportText.includes('张三')&&!ingestReportText.includes('ABC123')&&!ingestReportText.includes('MU5101'),'the report carries no pasted text');
+  assert.ok(!(await page.evaluate(()=>JSON.stringify(window.aerionState()))).includes('张三'),'the masked name never reaches the archive');
+  await page.locator('#change-list .change-set[data-change-status=proposed]').getByRole('button',{name:'批准并写入'}).click();
+  await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===4);
+  const pastedLeg=await page.evaluate(()=>window.aerionState().flights.find(f=>f.date==='2025-06-01'));
+  assert.equal(pastedLeg.status,'unknown','a past date with no status word stays unknown');assert.equal(pastedLeg.experience,'unconfirmed');assert.equal(pastedLeg.cabin,'Y');assert.equal(pastedLeg.seat,'12A');
+  const promotedDraft=await page.evaluate(()=>window.aerionState().drafts[0]);
+  assert.equal(promotedDraft.status,'promoted');assert.equal(promotedDraft.promotedFlightId,pastedLeg.id);assert.match(await page.locator('#draft-list .draft-row').innerText(),/已写入航段：2025-06-01 PVG → PEK/);
+  assert.equal(await page.locator('#draft-list .draft-row').getByRole('button',{name:'编辑'}).count(),0,'a draft that became a leg is not editable');
+  // The same text again proposes nothing: its leg is already in the archive.
+  await page.locator('#ingest-parse').click();await page.locator('#ingest-file').click();
+  await page.waitForFunction(()=>document.querySelector('#ingest-status')?.textContent.includes('没有可提案的变更'));
+  assert.equal(await page.locator('#change-list .change-set').count(),1,'a replay files no second proposal');assert.equal(await page.locator('#change-list .change-set[data-change-status=proposed]').count(),0);assert.equal(await page.locator('#flights .record').count(),4);
+  await page.setViewportSize({width:375,height:800});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375,'the paste panel does not overflow at 375 px');await page.setViewportSize({width:1440,height:1000});
  // Two independent tabs race to save the same snapshot; exactly one succeeds.
  const peer=await context.newPage();await peer.goto(url);
  const prepare=async p=>p.evaluate(async()=>{

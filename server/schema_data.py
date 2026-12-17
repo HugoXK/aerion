@@ -2,7 +2,7 @@
 import json
 
 SCHEMA = json.loads(r'''{
-  "version": 5,
+  "version": 6,
   "limits": {
     "flights": 50000,
     "missions": 2000,
@@ -443,6 +443,52 @@ SCHEMA = json.loads(r'''{
         "type": "text",
         "max": 10
       },
+      "operatingCarrierHints": {
+        "type": "stringArray",
+        "max": 10
+      },
+      "cabin": {
+        "type": "enum",
+        "values": [
+          "F",
+          "J",
+          "W",
+          "Y"
+        ]
+      },
+      "bookingClass": {
+        "type": "text",
+        "max": 4
+      },
+      "seat": {
+        "type": "text",
+        "max": 8,
+        "private": true
+      },
+      "registration": {
+        "type": "text",
+        "max": 20,
+        "private": true
+      },
+      "proposedStatus": {
+        "type": "enum",
+        "values": [
+          "flown",
+          "scheduled",
+          "cancelled",
+          "diverted",
+          "unknown"
+        ]
+      },
+      "changeSetId": {
+        "type": "text",
+        "max": 100
+      },
+      "provenance": {
+        "type": "array",
+        "item": "draftSpan",
+        "max": 40
+      },
       "text": {
         "type": "text",
         "max": 2000,
@@ -467,6 +513,44 @@ SCHEMA = json.loads(r'''{
       },
       "updatedAt": {
         "type": "datetime"
+      }
+    }
+  },
+  "draftSpan": {
+    "required": [
+      "field",
+      "artifactId",
+      "start",
+      "end"
+    ],
+    "fields": {
+      "field": {
+        "type": "text",
+        "min": 1,
+        "max": 50
+      },
+      "value": {
+        "type": "text",
+        "max": 500
+      },
+      "artifactId": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "start": {
+        "type": "int",
+        "min": 0,
+        "max": 100000
+      },
+      "end": {
+        "type": "int",
+        "min": 0,
+        "max": 100000
+      },
+      "quote": {
+        "type": "text",
+        "max": 200
       }
     }
   },
@@ -667,6 +751,10 @@ SCHEMA = json.loads(r'''{
     ],
     "fields": {
       "legId": {
+        "type": "text",
+        "max": 100
+      },
+      "draftId": {
         "type": "text",
         "max": 100
       },
@@ -1094,6 +1182,25 @@ SCHEMA = json.loads(r'''{
           "op": "archiveDrop",
           "keys": [
             "changeSets"
+          ]
+        }
+      ]
+    },
+    "5": {
+      "up": [],
+      "down": [
+        {
+          "op": "collectionDrop",
+          "collection": "drafts",
+          "keys": [
+            "operatingCarrierHints",
+            "cabin",
+            "bookingClass",
+            "seat",
+            "registration",
+            "proposedStatus",
+            "changeSetId",
+            "provenance"
           ]
         }
       ]

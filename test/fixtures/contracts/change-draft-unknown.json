@@ -1,0 +1,60 @@
+{
+  "name": "change-draft-unknown",
+  "expect": "reject",
+  "code": "change_draft_unknown",
+  "archive": {
+    "version": 6,
+    "flights": [],
+    "missions": [],
+    "wishes": [],
+    "artifacts": [
+      {
+        "id": "text-2c26b46b68ffc68ff99b453c1d304134",
+        "kind": "text",
+        "origin": "粘贴的行程文本",
+        "receivedAt": "2026-01-01T00:00:00.000Z",
+        "contentSha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+        "bytes": 24,
+        "retention": "device"
+      }
+    ],
+    "drafts": [],
+    "changeSets": [
+      {
+        "id": "cs1",
+        "author": "import",
+        "status": "proposed",
+        "source": {
+          "kind": "import",
+          "ref": "text-2c26b46b68ffc68ff99b453c1d304134"
+        },
+        "idempotencyKey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z",
+        "items": [
+          {
+            "row": 1,
+            "draftId": "ingest-2c26b46b68ff-1",
+            "evidenceIds": [
+              "text-2c26b46b68ffc68ff99b453c1d304134"
+            ],
+            "changes": [
+              {
+                "field": "date",
+                "to": "2025-03-01"
+              },
+              {
+                "field": "from",
+                "to": "PVG"
+              },
+              {
+                "field": "to",
+                "to": "PEK"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

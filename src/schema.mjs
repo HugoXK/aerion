@@ -272,12 +272,25 @@ function applyFacts(flight) {
 // A draft is an unconfirmed memory, so it needs no date, no airports and no
 // flight number. Normalising it never moves a timestamp: `updatedAt` is written
 // by the caller that edits the draft, which keeps a re-read of the archive
-// byte-stable.
+// byte-stable. A structured draft also carries its provenance: one span per
+// extracted field, naming the artefact and the offsets it was read from.
 export function normalizeDraft(input, options = {}) {
   const draft = normalizeRecord('draft', input, { ...options, generateId: true });
   const at = options.now || new Date().toISOString();
   if (!draft.createdAt) draft.createdAt = at;
   if (!draft.updatedAt) draft.updatedAt = at;
+  if (Array.isArray(input.provenance)) {
+    if (input.provenance.length > spec.draft.fields.provenance.max) {
+      throw new SchemaError('archive_limit', 'Too many provenance spans in a draft');
+    }
+    draft.provenance = input.provenance.map((span, index) => {
+      const row = normalizeRecord('draftSpan', span, {});
+      if (row.end < row.start) throw fieldError(`provenance.${index}`, 'span', 'A provenance span ends before it starts');
+      return row;
+    });
+  } else {
+    delete draft.provenance;
+  }
   return draft;
 }
 
@@ -429,6 +442,16 @@ function applyStep(archive, step, today) {
   }
   if (step.op === 'archiveDrop') {
     for (const key of step.keys) delete archive[key];
+    return archive;
+  }
+  // A field a newer version added to the records of one collection. A build
+  // that predates the version would drop it silently, so the export leaves it
+  // out on purpose.
+  if (step.op === 'collectionDrop') {
+    const rows = Array.isArray(archive[step.collection]) ? archive[step.collection] : [];
+    for (const row of rows) {
+      if (object(row)) for (const key of step.keys) delete row[key];
+    }
     return archive;
   }
   const flights = Array.isArray(archive.flights) ? archive.flights : [];
@@ -609,6 +632,13 @@ export function normalizeArchive(input, airports, options = {}) {
         throw new SchemaError('draft_artifact_unknown', `Draft ${draft.id} cites unknown evidence record ${id}`, { id, draft: draft.id });
       }
     }
+    // A span is provenance: it must point into an artefact the same archive
+    // holds, or it is a claim nobody can check.
+    for (const span of draft.provenance || []) {
+      if (!artifactIds.has(span.artifactId)) {
+        throw new SchemaError('draft_span_unknown_artifact', `Draft ${draft.id} cites a span in unknown evidence record ${span.artifactId}`, { id: span.artifactId, draft: draft.id });
+      }
+    }
     drafts.push(draft);
   }
 
@@ -660,6 +690,11 @@ export function normalizeArchive(input, airports, options = {}) {
         if (!artifactIds.has(id)) {
           throw new SchemaError('change_evidence_unknown', `Change set ${set.id} cites unknown evidence record ${id}`, { id, changeSet: set.id });
         }
+      }
+      // An item proposed from a structured draft names it, so the draft can be
+      // marked promoted once the leg is written. The draft must be here too.
+      if (item.draftId && !draftIds.has(item.draftId)) {
+        throw new SchemaError('change_draft_unknown', `Change set ${set.id} proposes an item from unknown draft ${item.draftId}`, { id: item.draftId, changeSet: set.id });
       }
     }
     changeSets.push(set);

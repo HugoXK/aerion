@@ -1,5 +1,5 @@
 {
-  "version": 5,
+  "version": 6,
   "migrations": {
     "1": {
       "up": [
@@ -135,6 +135,25 @@
           "op": "archiveDrop",
           "keys": [
             "changeSets"
+          ]
+        }
+      ]
+    },
+    "5": {
+      "up": [],
+      "down": [
+        {
+          "op": "collectionDrop",
+          "collection": "drafts",
+          "keys": [
+            "operatingCarrierHints",
+            "cabin",
+            "bookingClass",
+            "seat",
+            "registration",
+            "proposedStatus",
+            "changeSetId",
+            "provenance"
           ]
         }
       ]

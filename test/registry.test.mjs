@@ -287,6 +287,51 @@ test('airlines: curated data the evidence never uses fails the build', () => {
   assert.throws(() => airlines([part('2026-01', [row('PD', '622', 10, 1200)], { PD: 'Porter Airlines' })], [porter], { ZZ: { name: 'Nobody', basis: 'x' } }), /curated airline data is not used by the evidence: ZZ/);
 });
 
+// -------------------------------------------------------- carrier lifecycle
+const lifecycle = (over = {}) => ({ status: 'ceased', date: '2026-12-16', into: 'PD', basis: '测试依据', sources: ['https://example.test/news'], ...over });
+const ceasedParts = () => [part('2026-01', [
+  row('PD', '622', 10, 1200),
+  row('AD', '622', 20, 2400),
+], { PD: 'Porter Airlines Limited (PACL)', AD: 'Air Paradise International' })];
+
+test('airlines: a carrier that ceased operating keeps its place in the denominator and carries the fact', () => {
+  const plain = airlines(ceasedParts(), [porter, paradise]).pack;
+  const { pack } = airlines(ceasedParts(), [porter, paradise], { AD: { lifecycle: lifecycle(), basis: 'x' } });
+  const ceased = pack.airlines.find(airline => airline.code === 'AD');
+  assert.equal(ceased.included, true);
+  assert.equal(ceased.active, false);
+  assert.deepEqual(ceased.lifecycle, { status: 'ceased', date: '2026-12-16', into: 'PD', intoName: 'Porter Airlines', basis: '测试依据', sources: ['https://example.test/news'] });
+  assert.equal(pack.airlines.find(airline => airline.code === 'PD').active, true);
+  assert.equal(pack.airlines.find(airline => airline.code === 'PD').lifecycle, undefined);
+  // The fact never changes what is counted: same carriers, same denominator.
+  assert.deepEqual(pack.airlines.map(airline => airline.code), plain.airlines.map(airline => airline.code));
+  assert.deepEqual(pack.airlines.map(airline => airline.included), plain.airlines.map(airline => airline.included));
+  assert.deepEqual(ceased.evidence, plain.airlines.find(airline => airline.code === 'AD').evidence);
+  assert.match(pack.scope, /lifecycle/);
+});
+
+test('airlines: a lifecycle fact that cannot be read fails the build', () => {
+  const carriers = over => ({ AD: { lifecycle: lifecycle(over), basis: 'x' } });
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], { AD: { lifecycle: 'ceased', basis: 'x' } }), /AD: lifecycle must be an object/);
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], carriers({ status: 'merged' })), /AD: lifecycle: status must be ceased/);
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], carriers({ date: '2026-02-30' })), /AD: lifecycle: date must be a real YYYY-MM-DD date/);
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], carriers({ date: '16 December 2026' })), /AD: lifecycle: date must be a real YYYY-MM-DD date/);
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], carriers({ basis: ' ' })), /AD: lifecycle: a lifecycle fact needs a basis/);
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], carriers({ sources: ['http://example.test/news'] })), /AD: lifecycle: sources must be a list of https URLs/);
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], carriers({ sources: [] })), /AD: lifecycle: sources must be a list of https URLs/);
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], carriers({ into: 'Porter' })), /AD: lifecycle: into must be a carrier code/);
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], carriers({ note: 'x' })), /AD: lifecycle: unknown field note/);
+});
+
+test('airlines: a lifecycle fact names a carrier the pack publishes and cannot ride on a merge', () => {
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], { AD: { lifecycle: lifecycle({ into: 'ZZ' }), basis: 'x' } }), /lifecycle for AD points at ZZ, which this pack does not publish/);
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], { AD: { lifecycle: lifecycle({ into: 'AD' }), basis: 'x' } }), /lifecycle for AD says it ceased into itself/);
+  assert.throws(() => airlines(ceasedParts(), [porter, paradise], { AD: { sameAs: 'PD', lifecycle: lifecycle(), basis: 'x' } }), /sameAs only folds a reporting code into a carrier; it cannot also rename, re-point or date it/);
+  // A carrier without a successor is a fact too; the sentence then says so.
+  const { pack } = airlines(ceasedParts(), [porter, paradise], { AD: { lifecycle: lifecycle({ into: undefined }), basis: 'x' } });
+  assert.deepEqual(pack.airlines.find(airline => airline.code === 'AD').lifecycle, { status: 'ceased', date: '2026-12-16', basis: '测试依据', sources: ['https://example.test/news'] });
+});
+
 test('resolveEntity: two items that share a name are never collapsed into one', () => {
   const current = { id: 'Q15840489', iata: 'US', icao: 'PDT', names: { en: 'Piedmont Airlines' }, aliases: { en: ['Henson Airlines'] }, countries: [{ id: 'Q30', label: 'United States' }] };
   const historic = { id: 'Q677831', iata: 'PI', icao: 'PDT', names: { en: 'Piedmont Airlines' }, aliases: { en: [] }, countries: [{ id: 'Q30', label: 'United States' }] };
@@ -302,6 +347,15 @@ test('registry: the packs on disk are exactly what the pinned inputs produce', (
   for (const [path, text] of Object.entries(generated.files)) assert.equal(readFileSync(path, 'utf8'), text, `${path} is stale; run npm run registry:build`);
   assert.equal(generated.index.packs.aircraft.sha256, sha256(generated.files['data/registry/aircraft.json']));
   assert.equal(generated.index.packs.airlines.sha256, sha256(generated.files['data/registry/airlines.json']));
+});
+
+test('registry: the generated module carries exactly the pack\'s lifecycle facts', () => {
+  const module = generated.files['src/lifecycle-data.mjs'];
+  assert.match(module, /^\/\/ Generated by scripts\/build-registry\.mjs from data\/curation\/airlines\.json\. Do not edit by hand\.$/m);
+  assert.match(module, /export const LIFECYCLE_VERSION = "2026\.12\.17";/);
+  const facts = new Function(`${module.replace(/export const /g, 'const ')}; return LIFECYCLE;`)();
+  assert.deepEqual(Object.keys(facts), airlinePack.airlines.filter(airline => airline.lifecycle).map(airline => airline.code));
+  assert.deepEqual(facts.OZ, airlinePack.airlines.find(airline => airline.code === 'OZ').lifecycle);
 });
 
 test('registry: the index pins the window and every input it was built from', () => {
@@ -360,6 +414,22 @@ test('registry: the airline pack names every carrier and keeps the reporting cod
   for (const airline of airlinePack.airlines) {
     if (airline.identity) assert.ok(known.has(airline.identity.entity), `${airline.code} points at an entity outside the pinned pack`);
   }
+});
+
+test('registry: the published pack records the carrier that ceased after the window without changing the denominator', () => {
+  const asiana = airlinePack.airlines.find(airline => airline.code === 'OZ');
+  assert.equal(asiana.included, true);
+  assert.equal(asiana.active, false);
+  assert.equal(asiana.lifecycle.status, 'ceased');
+  assert.equal(asiana.lifecycle.date, '2026-12-16');
+  assert.equal(asiana.lifecycle.into, 'KE');
+  assert.equal(asiana.lifecycle.intoName, 'Korean Air');
+  assert.deepEqual(asiana.lifecycle.sources, ['https://m.koreaherald.com/article/10971566', 'https://news.rthk.hk/rthk/ch/component/k2/1881799-20261216.htm']);
+  assert.ok(asiana.lifecycle.basis.includes('OZ1073'));
+  // A lifecycle fact is a fact, not a filter: the denominator is unchanged.
+  assert.equal(airlinePack.airlines.filter(airline => airline.included !== false).length, 135);
+  assert.equal(airlinePack.airlines.filter(airline => airline.lifecycle).length, 1);
+  assert.equal(validatePack(airlinePack, 'airlines'), true);
 });
 
 test('registry: the runtime accepts the generated packs and resolves every alternative code', () => {

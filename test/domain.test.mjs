@@ -18,7 +18,7 @@ import {
   plannedAircraft,
 } from '../src/domain/semantics.mjs';
 import { arc, distance, legCountry, legDistance } from '../src/domain/geo.mjs';
-import { HEADLINE_FIELDS, collection, firsts, groupStates, headline, passport, rarity, stats, tally } from '../src/domain/collection.mjs';
+import { HEADLINE_FIELDS, collection, firsts, groupStates, headline, lifecycleSentence, passport, rarity, stats, tally } from '../src/domain/collection.mjs';
 import {
   PACK_FORMAT,
   activeAircraftRegistry,
@@ -27,6 +27,8 @@ import {
   airlineRegistry,
   airportRegistry,
   coreRegistry,
+  lifecycleFacts,
+  lifecycleFor,
   loadRegistries,
   registryStatus,
   resetRegistryCache,
@@ -206,6 +208,69 @@ test('the airline registry can count the operator or the booked brand, never bot
   assert.equal(operating.states.find(state => state.code === 'MU').state, 'missing');
 });
 
+// A carrier that ceased operating after the window stays collectable: the
+// state, the denominator and the leg evidence are exactly what they were.
+const ceasedPack = {
+  ...airlinePack,
+  airlines: [
+    ...airlinePack.airlines,
+    {
+      code: 'OZ',
+      name: 'Asiana Airlines',
+      icao: 'AAR',
+      country: 'South Korea',
+      included: true,
+      lifecycle: { status: 'ceased', date: '2026-12-16', into: 'MU', intoName: 'China Eastern', basis: '测试依据', sources: ['https://example.test/news'] },
+    },
+  ],
+};
+
+test('a carrier that ceased operating stays in the denominator and a leg flown before that date still lights it', () => {
+  assert.equal(validatePack(ceasedPack, 'airlines'), true);
+  const registry = airlineRegistry(ceasedPack);
+  // The same carrier without the fact is the control: the fact may only change
+  // a sentence, never a state, a count or the denominator.
+  const withoutFact = { ...ceasedPack, airlines: ceasedPack.airlines.map(airline => (airline.code === 'OZ' ? { code: 'OZ', name: 'Asiana Airlines', icao: 'AAR', country: 'South Korea', included: true } : airline)) };
+  const control = airlineRegistry(withoutFact);
+  const shape = view => view.states.map(state => [state.code, state.state, state.legs, state.firstDate]);
+  const before = collection([leg({ operatingCarrier: 'OZ', date: '2026-12-10' })], registry);
+  assert.equal(before.denominator, 3);
+  assert.equal(before.flown, 1);
+  assert.deepEqual(shape(before), shape(collection([leg({ operatingCarrier: 'OZ', date: '2026-12-10' })], control)));
+  assert.equal(before.completion.percent, collection([leg({ operatingCarrier: 'OZ', date: '2026-12-10' })], control).completion.percent);
+  const flown = before.states.find(state => state.code === 'OZ');
+  assert.equal(flown.state, 'flown');
+  assert.equal(flown.reason, '');
+  assert.equal(flown.legs, 1);
+  assert.equal(flown.firstDate, '2026-12-10');
+  assert.equal(flown.lifecycle.status, 'ceased');
+  // A leg dated after the cease date is still the traveller's record; nothing
+  // here re-judges it, and the pending state is the same as for any carrier.
+  const after = collection([leg({ operatingCarrier: 'OZ', date: '2026-12-20', status: 'unknown' })], registry);
+  assert.equal(after.states.find(state => state.code === 'OZ').state, 'pending');
+  assert.equal(after.denominator, 3);
+  assert.deepEqual(shape(after), shape(collection([leg({ operatingCarrier: 'OZ', date: '2026-12-20', status: 'unknown' })], control)));
+  const missing = collection([], registry).states.find(state => state.code === 'OZ');
+  assert.equal(missing.state, 'missing');
+  assert.equal(missing.reason, '已停止运营：2026-12-16 之后并入 China Eastern（MU）；历史航段仍可点亮');
+  assert.equal(collection([], control).states.find(state => state.code === 'OZ').reason, '属于当前机库范围但尚未记录');
+  assert.equal(lifecycleSentence({ status: 'ceased', date: '2026-12-16' }), '已停止运营：2026-12-16 之后不再以本名承运');
+  assert.equal(lifecycleSentence(undefined), '');
+});
+
+test('a pack whose lifecycle fact cannot be read is refused instead of being shown with a guess', () => {
+  const withLifecycle = lifecycle => ({ ...airlinePack, airlines: [{ code: 'OZ', name: 'Asiana Airlines', included: true, lifecycle }] });
+  const valid = { status: 'ceased', date: '2026-12-16', basis: '测试依据', sources: ['https://example.test/news'] };
+  assert.equal(validatePack(withLifecycle(valid), 'airlines'), true);
+  assert.equal(validatePack(withLifecycle({ ...valid, status: 'merged' }), 'airlines'), false);
+  assert.equal(validatePack(withLifecycle({ ...valid, date: '2026-13-01' }), 'airlines'), false);
+  assert.equal(validatePack(withLifecycle({ ...valid, basis: '' }), 'airlines'), false);
+  assert.equal(validatePack(withLifecycle({ ...valid, sources: [] }), 'airlines'), false);
+  assert.equal(validatePack(withLifecycle({ ...valid, sources: ['http://example.test'] }), 'airlines'), false);
+  assert.equal(validatePack(withLifecycle({ ...valid, into: 'Korean Air' }), 'airlines'), false);
+  assert.equal(validatePack(withLifecycle('ceased'), 'airlines'), false);
+});
+
 test('group states ignore excluded entities and sort by what was flown', () => {
   const view = collection([leg({ aircraftActual: 'A359' })], aircraftRegistry(aircraftPack));
   const families = groupStates(view.states, state => state.manufacturer);
@@ -331,6 +396,31 @@ test('a fetched pack becomes the active registry', async () => {
     assert.equal(activeAirlineRegistry().airline('FM').name, 'Shanghai Airlines');
   } finally {
     globalThis.fetch = original;
+    resetRegistryCache();
+  }
+});
+
+test('the lifecycle fact is available under the curated core and is the pack\'s own fact', () => {
+  resetRegistryCache();
+  try {
+    // The curated core is the default registry and does not carry OZ, so the
+    // fact comes from the generated curation module.
+    assert.equal(activeAirlineRegistry().airline('OZ'), null);
+    const fact = lifecycleFor('OZ');
+    assert.equal(fact.status, 'ceased');
+    assert.equal(fact.date, '2026-12-16');
+    assert.equal(fact.into, 'KE');
+    assert.equal(fact.intoName, 'Korean Air');
+    assert.deepEqual(Object.keys(lifecycleFacts()), ['OZ']);
+    assert.equal(lifecycleFor('MU'), null);
+    assert.equal(lifecycleFor(''), null);
+    assert.equal(lifecycleFor('constructor'), null);
+    const pack = JSON.parse(readFileSync('data/registry/airlines.json', 'utf8'));
+    assert.deepEqual(pack.airlines.find(airline => airline.code === 'OZ').lifecycle, { ...fact });
+    // With the pack active the registry's own copy is the one that answers.
+    setActivePacks({ airlines: pack });
+    assert.equal(lifecycleFor('OZ'), activeAirlineRegistry().airline('OZ').lifecycle);
+  } finally {
     resetRegistryCache();
   }
 });

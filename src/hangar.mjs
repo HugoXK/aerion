@@ -9,10 +9,11 @@
 // A missing mark never hides an entity and never blocks a collection; a
 // collection unlocks only from a confirmed leg; a code the registry does not
 // know stays unknown. Nothing here writes to the ledger.
-import { collection as collect } from './domain/collection.mjs';
+import { collection as collect, lifecycleSentence } from './domain/collection.mjs';
 import {
   activeAircraftRegistry,
   activeAirlineRegistry,
+  lifecycleFor,
   loadRegistries,
   registryStatus,
   useCoreRegistries,
@@ -254,6 +255,7 @@ export function hangarEntity(kind, code) {
         icao: entity.icao || '',
         tier: entity.tier || 'core',
         evidence: entity.evidence || null,
+        lifecycle: lifecycleFor(code),
         registry,
       };
     }
@@ -261,7 +263,7 @@ export function hangarEntity(kind, code) {
     // show its mark, and it says so instead of pretending the registry knows it.
     const row = catalogueAirline(code);
     if (row) {
-      return { kind, code: row.code, name: row.name, country: row.country || '', icao: row.icao || '', tier: 'catalogue', evidence: null, registry: null };
+      return { kind, code: row.code, name: row.name, country: row.country || '', icao: row.icao || '', tier: 'catalogue', evidence: null, lifecycle: lifecycleFor(code), registry: null };
     }
     // A code only the ledger knows is still an entity: it gets a detail page
     // that says so, instead of a route that pretends the code does not exist.
@@ -1188,6 +1190,10 @@ function markTile(row, experience) {
   if (experience.badge !== 'missing' && !experience.counted) {
     article.append(node('p', experience.reason ? '不计入完成度 · ' + experience.reason : '不在当前机库范围 · 不计入完成度', 'mark-note'));
   }
+  // A carrier that ceased operating keeps its tile and its state; the sentence
+  // says what happened, so a lit tile is never read as a flight still on sale.
+  const lifecycle = lifecycleFor(row.code);
+  if (lifecycle) article.append(node('p', lifecycleSentence(lifecycle), 'mark-note'));
   return article;
 }
 

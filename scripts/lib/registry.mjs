@@ -354,7 +354,32 @@ export function resolveEntity(reportedName, candidates) {
   return null;
 }
 
-const CURATED_KEYS = new Set(['name', 'iata', 'icao', 'entity', 'sameAs', 'country', 'allowMismatch', 'basis']);
+const CURATED_KEYS = new Set(['name', 'iata', 'icao', 'entity', 'sameAs', 'country', 'allowMismatch', 'basis', 'lifecycle']);
+const LIFECYCLE_KEYS = new Set(['status', 'date', 'into', 'basis', 'sources']);
+
+/**
+ * A lifecycle fact says what happened to a carrier after the pinned window:
+ * it ceased operating under its own name on `date`, and `into` names the
+ * carrier that took over when there is one. The fact never removes the carrier
+ * from the denominator — a traveller who flew it before that date still
+ * lights it — so it carries its own basis and sources like any other curated
+ * statement, and a date that is not a real calendar day is refused.
+ */
+function lifecycleErrors(code, value) {
+  const prefix = `${code}: lifecycle`;
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return [`${prefix} must be an object`];
+  const errors = [];
+  for (const key of Object.keys(value)) if (!LIFECYCLE_KEYS.has(key)) errors.push(`${prefix}: unknown field ${key}`);
+  if (value.status !== 'ceased') errors.push(`${prefix}: status must be ceased`);
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(value.date || '') ? new Date(`${value.date}T00:00:00Z`) : null;
+  if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== value.date) errors.push(`${prefix}: date must be a real YYYY-MM-DD date`);
+  if (value.into !== undefined && !/^[A-Z0-9]{2,3}$/.test(value.into)) errors.push(`${prefix}: into must be a carrier code`);
+  if (typeof value.basis !== 'string' || !value.basis.trim()) errors.push(`${prefix}: a lifecycle fact needs a basis`);
+  if (!Array.isArray(value.sources) || !value.sources.length || value.sources.some(url => typeof url !== 'string' || !url.startsWith('https://'))) {
+    errors.push(`${prefix}: sources must be a list of https URLs`);
+  }
+  return errors;
+}
 
 function curatedEntryErrors(code, entry) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return [`${code}: a curated carrier entry must be an object`];
@@ -368,12 +393,13 @@ function curatedEntryErrors(code, entry) {
   if (entry.sameAs !== undefined && !/^[A-Z0-9]{2,3}$/.test(entry.sameAs)) errors.push(`${code}: sameAs must be a carrier code this pack publishes`);
   const pointers = ['iata', 'icao', 'entity'].filter(key => entry[key] !== undefined);
   if (pointers.length > 1) errors.push(`${code}: point at one code or entity, not ${pointers.join(' and ')}`);
-  if (entry.sameAs && (entry.name || pointers.length || entry.country)) {
-    errors.push(`${code}: sameAs only folds a reporting code into a carrier; it cannot also rename or re-point it`);
+  if (entry.lifecycle !== undefined) errors.push(...lifecycleErrors(code, entry.lifecycle));
+  if (entry.sameAs && (entry.name || pointers.length || entry.country || entry.lifecycle)) {
+    errors.push(`${code}: sameAs only folds a reporting code into a carrier; it cannot also rename, re-point or date it`);
   }
   if (entry.country !== undefined && (typeof entry.country !== 'string' || !entry.country.trim())) errors.push(`${code}: country must be text`);
   if (entry.allowMismatch !== undefined && typeof entry.allowMismatch !== 'boolean') errors.push(`${code}: allowMismatch must be true or false`);
-  if (!entry.name && !pointers.length && !entry.sameAs) errors.push(`${code}: a curated carrier must set a name, a code, an entity or sameAs`);
+  if (!entry.name && !pointers.length && !entry.sameAs && entry.lifecycle === undefined) errors.push(`${code}: a curated carrier must set a name, a code, an entity, sameAs or lifecycle`);
   return errors;
 }
 
@@ -481,8 +507,19 @@ export function buildAirlinePack({ core, parts, entities, curation, datasetId, d
       ...(match?.entity.icao ? { icao: match.entity.icao } : {}),
       ...(curated?.country ? { country: curated.country, countrySource: 'curated' } : countries.length === 1 ? { country: countries[0], countrySource: 'wikidata' } : {}),
       ...(countries.length > 1 ? { countries } : {}),
-      active: true,
+      active: !curated?.lifecycle,
       included: true,
+      ...(curated?.lifecycle
+        ? {
+            lifecycle: {
+              status: 'ceased',
+              date: curated.lifecycle.date,
+              ...(curated.lifecycle.into ? { into: curated.lifecycle.into } : {}),
+              basis: curated.lifecycle.basis,
+              sources: [...curated.lifecycle.sources],
+            },
+          }
+        : {}),
       tier: 'observed',
       evidence: evidence(datasetId, datasetVersion, totals),
     };
@@ -536,6 +573,17 @@ export function buildAirlinePack({ core, parts, entities, curation, datasetId, d
     decisions.push({ code: target.code, btsCode, decision: 'merged', departures: source.totals.departures, name: source.reportedName });
   }
 
+  // A lifecycle fact names the carrier that took over. The pack publishes that
+  // name only when the carrier is one this pack publishes, so a surface can
+  // print the sentence without a second lookup and a typo fails the build.
+  for (const airline of airlines) {
+    if (!airline.lifecycle?.into) continue;
+    const target = byCode.get(airline.lifecycle.into);
+    if (target === airline) throw new Error(`registry: lifecycle for ${airline.code} says it ceased into itself`);
+    if (!target) throw new Error(`registry: lifecycle for ${airline.code} points at ${airline.lifecycle.into}, which this pack does not publish`);
+    airline.lifecycle.intoName = target.name;
+  }
+
   const orphans = Object.keys(curation.carriers || {}).filter(code => !usedCurated.has(code));
   if (orphans.length) throw new Error(`registry: curated airline data is not used by the evidence: ${orphans.join(', ')}`);
   assertNoAliasCollisions(airlines, 'airlines');
@@ -545,7 +593,7 @@ export function buildAirlinePack({ core, parts, entities, curation, datasetId, d
     format: REGISTRY_FORMAT,
     kind: 'airlines',
     version,
-    scope: `Aerion 精选核心，合并固定窗口 ${window.firstMonth} 至 ${window.lastMonth} 内 BTS T-100 国际航段（至少一端在美国）定期客运中观测到的承运人；承运人以承运人向 BTS 报告的代码为键，无法对应 IATA 代码时保留 BTS 代码；同一承运人以多个 BTS 代码报告时合并为一个承运人，所有报告代码都保留可查`,
+    scope: `Aerion 精选核心，合并固定窗口 ${window.firstMonth} 至 ${window.lastMonth} 内 BTS T-100 国际航段（至少一端在美国）定期客运中观测到的承运人；承运人以承运人向 BTS 报告的代码为键，无法对应 IATA 代码时保留 BTS 代码；同一承运人以多个 BTS 代码报告时合并为一个承运人，所有报告代码都保留可查；窗口内承运、此后停止以本名运营的承运人仍计入分母，以 lifecycle 记录停止日期与承接方，历史航段仍可点亮`,
     exclusions: [
       ...(core.exclusions || []),
       '只覆盖至少一端在美国的国际航段，不包含外国国内航线承运人',
@@ -555,12 +603,31 @@ export function buildAirlinePack({ core, parts, entities, curation, datasetId, d
       { id: 'aerion-taxonomy', version: core.version, role: 'curated core' },
       { id: datasetId, version: datasetVersion, role: 'observed window' },
       { id: 'wikidata-entities', version: curation.wikidataVersion, role: 'identity for reported names' },
-      { id: 'aerion-registry', version: curation.version, role: 'curated display names, code mappings and merges' },
+      { id: 'aerion-registry', version: curation.version, role: 'curated display names, code mappings, merges and lifecycle facts' },
     ],
     window: { datasetId, datasetVersion, ...window, serviceClass: SERVICE_CLASS },
     airlines,
   };
   return { pack, decisions: decisions.sort((a, b) => a.code.localeCompare(b.code)), window };
+}
+
+/**
+ * The lifecycle facts as a module the app imports. The curated core is the
+ * default registry and the packs are fetched on demand, so without this a
+ * carrier that ceased would be unlabelled for every traveller who never
+ * switched to the extended catalogue. The module is generated from the same
+ * validated pack the registry publishes, so the two cannot disagree.
+ */
+export function buildLifecycleModule(airlinePack, version) {
+  const facts = {};
+  for (const airline of airlinePack.airlines) if (airline.lifecycle) facts[airline.code] = airline.lifecycle;
+  return [
+    '// Generated by scripts/build-registry.mjs from data/curation/airlines.json. Do not edit by hand.',
+    '// Run npm run registry:build after changing a lifecycle fact.',
+    `export const LIFECYCLE_VERSION = ${JSON.stringify(version)};`,
+    `export const LIFECYCLE = ${JSON.stringify(facts, null, 2)};`,
+    '',
+  ].join('\n');
 }
 
 /** Index that pins both packs and the inputs they were built from. */

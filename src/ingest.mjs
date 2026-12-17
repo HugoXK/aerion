@@ -698,6 +698,18 @@ function parseSegment(range, ctx) {
     }
   }
 
+  // A carrier that ceased operating is a fact the traveller may not have in
+  // front of them. A leg dated after the last day it operated under its own
+  // name is flagged, never re-judged: the draft keeps every field it read and
+  // the fact comes from the caller, so the parser reads no file for it.
+  for (const code of new Set([fields.marketingCarrier, fields.operatingCarrier].filter(Boolean))) {
+    const ceased = Object.hasOwn(ctx.ceased, code) ? ctx.ceased[code] : null;
+    if (ceased?.status === 'ceased' && typeof ceased.date === 'string' && fields.date && fields.date > ceased.date) {
+      const into = ceased.into ? `，已并入 ${ceased.intoName || ceased.into}（${ceased.into}）` : '';
+      warnings.push(`航司 ${code} 在 ${ceased.date} 之后已停止以本名运营${into}；这一段的日期是 ${fields.date}，请确认日期或承运人。`);
+    }
+  }
+
   // Equipment: a labelled code states which of the two facts it is; a bare
   // token only says what the traveller saw, so it stays a hint. Nothing here
   // decides that an equipment code was the aircraft that actually flew.
@@ -854,6 +866,10 @@ function parseSegment(range, ctx) {
  * Parse pasted itinerary text into structured drafts. No model, no network: a
  * segment becomes a draft with the fields that were read, the candidates that
  * were not resolved and the span every field came from.
+ *
+ * `options.ceased` is what the caller knows about carriers that stopped
+ * operating under their own name, keyed by carrier code. It only ever adds a
+ * warning to a leg dated after that day.
  */
 export function parseItinerary(raw, options = {}) {
   const now = options.now || new Date().toISOString();
@@ -888,6 +904,7 @@ export function parseItinerary(raw, options = {}) {
     places,
     carriers: codeSet(options.carriers),
     aircraft: codeSet(options.aircraft),
+    ceased: options.ceased && typeof options.ceased === 'object' ? options.ceased : {},
   };
   const warnings = [];
   if (!places.rows.length) warnings.push('没有读到机场名称索引：只能按三字码识别机场。');

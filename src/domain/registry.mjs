@@ -8,6 +8,7 @@
 // guesses: a pack that does not validate is ignored and the surface says it is
 // showing the curated core.
 import core from '../taxonomy-data.mjs';
+import { LIFECYCLE } from '../lifecycle-data.mjs';
 import { experiencedCarrier, bookedCarriers } from './semantics.mjs';
 import { groupStates } from './collection.mjs';
 import { registryFreshness } from './freshness.mjs';
@@ -71,8 +72,30 @@ export const carriers = coreRegistry.carrierLabels;
 export const variant = coreRegistry.type;
 export const airline = coreRegistry.airline;
 
+// A lifecycle date is printed as written, so it has to be a day that exists:
+// the format is checked and then the day is round-tripped through UTC.
+const realDate = value => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
+};
+
+function validLifecycle(lifecycle) {
+  if (lifecycle === undefined) return true;
+  if (!lifecycle || typeof lifecycle !== 'object' || Array.isArray(lifecycle)) return false;
+  if (lifecycle.status !== 'ceased') return false;
+  if (!realDate(lifecycle.date)) return false;
+  if (typeof lifecycle.basis !== 'string' || !lifecycle.basis.trim()) return false;
+  if (!Array.isArray(lifecycle.sources) || !lifecycle.sources.length || lifecycle.sources.some(url => typeof url !== 'string' || !url.startsWith('https://'))) return false;
+  if (lifecycle.into !== undefined && !/^[A-Z0-9]{2,3}$/.test(lifecycle.into)) return false;
+  return true;
+}
+
 function validEntity(entity) {
   if (!entity || typeof entity.code !== 'string' || !entity.code) return false;
+  // A lifecycle fact is printed as written, so a pack that carries one the
+  // product cannot read is refused rather than shown with a guess.
+  if (!validLifecycle(entity.lifecycle)) return false;
   // An entity outside the denominator must say why.
   return entity.included !== false || Boolean(entity.excludedReason);
 }
@@ -224,6 +247,20 @@ export function activeAircraftRegistry() {
 export function activeAirlineRegistry(dimension = 'operating') {
   return airlineRegistry(active.airlines || core, { dimension });
 }
+
+/**
+ * The lifecycle fact for a carrier code. The active registry's own fact wins;
+ * the generated curation facts answer for a carrier the active registry does
+ * not carry, so a carrier that ceased operating is labelled under the curated
+ * core and in the asset catalogue too. The fact never changes a state.
+ */
+export function lifecycleFor(code) {
+  const own = code ? activeAirlineRegistry().airline(code)?.lifecycle : null;
+  return own || (Object.hasOwn(LIFECYCLE, code) ? LIFECYCLE[code] : null) || null;
+}
+
+/** Every lifecycle fact the product knows, keyed by the published carrier code. */
+export const lifecycleFacts = () => LIFECYCLE;
 
 export function registryStatus() {
   const describe = (registry, state) => ({

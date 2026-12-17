@@ -10,6 +10,19 @@ const pct = (count, denominator) => (denominator ? Math.round((count / denominat
 const byDateThenId = (a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id);
 
 /**
+ * The sentence a carrier's lifecycle fact reads as. The date is the last day
+ * the carrier operated under its own name, so the sentence says what happened
+ * after it. A carrier that ceased operating keeps its place in the denominator
+ * and its state — a traveller who flew it before that date still lights it —
+ * so the sentence only says what happened and when, and never changes a number.
+ */
+export function lifecycleSentence(lifecycle) {
+  if (lifecycle?.status !== 'ceased') return '';
+  const into = lifecycle.into ? '并入 ' + (lifecycle.intoName ? lifecycle.intoName + '（' + lifecycle.into + '）' : lifecycle.into) : '不再以本名承运';
+  return `已停止运营：${lifecycle.date} 之后${into}`;
+}
+
+/**
  * Collection state for one dimension of the ledger.
  *
  * registry = {
@@ -25,7 +38,10 @@ const byDateThenId = (a, b) => a.date.localeCompare(b.date) || a.id.localeCompar
  * unlocks when one is confirmed), `missing` (in the denominator, not recorded),
  * `excluded` (in the registry but outside the denominator, with a reason).
  * A ledger code the registry does not know is reported under `unknown`; it is
- * never dropped and never silently added to the denominator.
+ * never dropped and never silently added to the denominator. A carrier that
+ * ceased operating after the window keeps its state and its place in the
+ * denominator; its `lifecycle` says what happened, and only the sentence of a
+ * `missing` row changes.
  */
 export function collection(flights, registry) {
   const resolve = registry.resolve || (code => code);
@@ -64,7 +80,8 @@ export function collection(flights, registry) {
       reason = '只有待确认的航段；确认其中一段后解锁';
     } else {
       state = 'missing';
-      reason = '属于当前机库范围但尚未记录';
+      const ceased = lifecycleSentence(entity.lifecycle);
+      reason = ceased ? ceased + '；历史航段仍可点亮' : '属于当前机库范围但尚未记录';
     }
     return {
       ...entity,

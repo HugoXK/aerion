@@ -17,6 +17,7 @@ import {
   buildAircraftPack,
   buildAirlinePack,
   buildIndex,
+  buildLifecycleModule,
   canonicalJson,
   sha256,
 } from './lib/registry.mjs';
@@ -38,6 +39,7 @@ const OUTPUTS = {
   aircraft: 'data/registry/aircraft.json',
   airlines: 'data/registry/airlines.json',
   index: 'data/registry/index.json',
+  lifecycle: 'src/lifecycle-data.mjs',
 };
 
 async function readJson(path) {
@@ -116,7 +118,17 @@ export async function buildRegistry() {
     inputs: input.inputs,
     coreVersion: input.taxonomy.version,
   });
-  return { aircraft, airlines, index, files: { [OUTPUTS.aircraft]: aircraftText, [OUTPUTS.airlines]: airlinesText, [OUTPUTS.index]: canonicalJson(index) } };
+  return {
+    aircraft,
+    airlines,
+    index,
+    files: {
+      [OUTPUTS.aircraft]: aircraftText,
+      [OUTPUTS.airlines]: airlinesText,
+      [OUTPUTS.index]: canonicalJson(index),
+      [OUTPUTS.lifecycle]: buildLifecycleModule(airlines.pack, input.curation.version),
+    },
+  };
 }
 
 function tally(list, key) {
@@ -149,7 +161,7 @@ async function main() {
       for (const path of stale) console.error(`registry:check: ${path} is stale; run npm run registry:build`);
       process.exit(1);
     }
-    console.log(`registry:check: ${Object.keys(result.files).length} pack(s) match the pinned inputs`);
+    console.log(`registry:check: ${Object.keys(result.files).length} generated file(s) match the pinned inputs`);
     return;
   }
   for (const [path, text] of Object.entries(result.files)) {

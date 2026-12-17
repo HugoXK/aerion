@@ -2,14 +2,36 @@
 
 How Aerion turns the plan in this directory into shipped, verifiable work.
 
+## 0. Precedence
+
+When two documents disagree, the higher row wins. A lower document may not
+contradict a higher one; when it does, the higher one is amended in the same
+pull request.
+
+| # | What | Where | Why it wins |
+|---|---|---|---|
+| 1 | A contract a gate enforces | `schema/`, `design/*.json`, `data/` manifests | The machine is the judge: `npm test` and the `*:check` scripts fail on drift |
+| 2 | An accepted decision of record | `docs/adr/*.md` | A decision the machine cannot check; dated, with a revisit trigger |
+| 3 | What was measured | `docs/VERIFY.md` | It names the commands, the date and what is still open |
+| 4 | Meaning and intent | `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/BRAND.md`, `docs/DATA.md`, `docs/THREAT_MODEL.md`, `docs/DEPLOY.md`, `docs/WORKSPACE.md`, `docs/MIGRATIONS.md` | What the product is for and how it is built |
+| 5 | What is planned | `docs/ROADMAP.md`, `docs/plan/*` | Not a statement about today |
+| 6 | Dated snapshots | `docs/AUDIT.md`, `docs/DATA_FEASIBILITY.md`, `docs/plan/release-report.md` | True on the date they name, never current |
+
+Every top-level document in `docs/` opens with a `Status:` line that says
+whether it is current for the release in `package.json` or a snapshot dated
+`YYYY-MM-DD`, and links back to this section. `test/docs.test.mjs` fails when a
+document has no status line, when a current document names an older release,
+when a snapshot is dated in the future, or when a status line does not link
+here.
+
 ## 1. Artefacts
 
 | File | Purpose |
 |---|---|
 | `v1-scope.md` | What v1.0 is and is not; success metrics; kill criteria |
-| `issues/*.md` | The backlog, grouped by milestone. Machine-filable |
+| `issues/*.md` | The M0–M4 backlog that seeded the first issues, grouped by milestone. Machine-filable; a dated plan, not the backlog of record |
 | `prs.md` | The stacked PR plan and review gates |
-| `../AUDIT.md` | Evidence-based current state |
+| `../AUDIT.md` | Evidence-based snapshot of 2026-12-13 |
 | `../DATA_FEASIBILITY.md` | Source feasibility, coverage, licence policy |
 | `../adr/*.md` | Durable decisions |
 | `release-report.md` | Release gate, commands, data inventory and known limitations for the tagged beta |
@@ -18,11 +40,10 @@ How Aerion turns the plan in this directory into shipped, verifiable work.
 
 | Group | Values |
 |---|---|
-| Type | `type/feature`, `type/bug`, `type/audit`, `type/adr`, `type/data`, `type/test`, `type/ops` |
-| Area | `area/ledger`, `area/atlas`, `area/collection`, `area/agent`, `area/data`, `area/ui`, `area/runtime`, `area/privacy`, `area/platform` |
-| Priority | `P0`, `P1`, `P2` |
-| Status | `status/blocked`, `status/needs-spike`, `status/ready` |
-| Gate | `gate/release-blocker` |
+| Type | `bug`, `enhancement`, `documentation`, `accessibility`, `question`, `epic` |
+| Area | `area:agent`, `area:data`, `area:release`, `area:architecture`, `area:capture`, `area:verify`, `area:tools`, `area:runtime`, `area:discover`, `area:memory`, `area:sentinel`, `area:growth`, `area:business` |
+| Priority | `priority:P0`, `priority:P1`, `priority:P2` |
+| Status | `state:planned`, `state:in-review`, `blocked` |
 
 ## 3. Milestones
 
@@ -74,7 +95,8 @@ The `meta` block is the machine-readable part. Everything after it becomes the i
 
 ## 7. Filing the backlog
 
-The backlog is the source of truth. To create the issues on GitHub:
+The M0–M4 backlog in `docs/plan/issues/*.md` seeded the first issues; the open
+GitHub issues are the backlog of record. To create the seeded issues on GitHub:
 
 ```sh
 # dry run: print what would be created

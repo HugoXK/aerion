@@ -3,7 +3,8 @@
 Status: the **shipped** section describes `v1.1.0-beta.1` and can be verified in
 this repository, including the opt-in local identity layer. The **target**
 section describes the hosted, multi-tenant service; it is a design, not a
-claim, and every item there is marked planned.
+claim: it marks what is already shipped locally, and §3 lists what is not
+built. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 ## 1. Shipped topology
 
@@ -327,7 +328,7 @@ is still shipped as a container and as `npm run workspace`.
 | Item | State |
 | --- | --- |
 | Local accounts, sessions, roles, invites, audit | Shipped behind `--tenancy`; invite/session revocation and ownership transfer included |
-| Sign in with GitHub | Shipped behind `--tenancy` with the two client variables; backend only, no sign-in button yet |
+| Sign in with GitHub | Shipped behind `--tenancy` with the two client variables; the session gate shows the sign-in and link buttons when the node reports GitHub as configured (`src/session-gate.mjs:146`, `:40`) |
 | Other OIDC providers, magic links, passkeys | Planned |
 | Postgres, RLS, migrations | Planned |
 | Multi-device sync and conflict UI | Shipped locally (JSON bundles) |
@@ -336,8 +337,9 @@ is still shipped as a container and as `npm run workspace`.
 | Payment processor, checkout, tax and hosted billing database | Planned |
 | Offline write queue and background sync | Planned (reads already work offline) |
 | Native mobile apps | Planned (installable PWA first) |
-| Hosted deployment | Not available |
+| Hosted deployment | Not deployed; [#106](https://github.com/HugoXK/aerion/issues/106) tracks the go-live |
 
-Nothing in this section is implied by the current release. The beta remains a
-loopback-only service with no telemetry and no paid API; identity is local and
-opt-in, and the hosted account system is still a design.
+Nothing in section 2 is implied by the current release. The beta has no
+telemetry and no paid API; identity is local and opt-in, and the hosted
+account system is merged and not deployed
+([#106](https://github.com/HugoXK/aerion/issues/106)).

@@ -229,17 +229,11 @@ npm run brand
 
 ## 贡献
 
+改动前请读 [`CONTRIBUTING.md`](CONTRIBUTING.md)；智能体还要读
+[`AGENTS.md`](AGENTS.md)。两份文档说法不一致时，以
+[`docs/plan/README.md`](docs/plan/README.md#0-precedence) 里的优先级为准。
 产品定位、受众、竞争框架与商业模型见 [`docs/PRODUCT.md`](docs/PRODUCT.md)；
-当前能力矩阵见 [`docs/AUDIT.md`](docs/AUDIT.md)。
-
-Aerion 是公开预览。较大的改动请先开 issue，写清问题、范围与验收标准。
-保持改动小而可验证：
-
-- 为领域不变量补一条回归检查。
-- 没有来源片段与通过的检查，绝不把结论标成 `verified`。
-- 公开主页必须独立于原始档案。
-- 未经明确决策，不引入付费接口、遥测或运行时 npm 依赖。
-- 记录你运行过的命令，以及你没有测试到的边界。
+带日期的能力快照见 [`docs/AUDIT.md`](docs/AUDIT.md)。
 
 ## 许可
 

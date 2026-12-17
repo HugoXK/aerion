@@ -1,5 +1,7 @@
 # Archive migrations
 
+Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+
 Aerion stores a versioned archive in JSON and in the local SQLite workspace.
 `schema/archive.json` is the single source of truth; the runtimes in
 `src/schema.mjs` and `server/schema_runtime.py` consume generated data and

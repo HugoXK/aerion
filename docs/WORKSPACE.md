@@ -1,5 +1,7 @@
 # Aerion Studio reconstruction
 
+Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+
 Author: HugoXK.
 
 ## Start

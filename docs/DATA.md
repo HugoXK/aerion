@@ -1,5 +1,7 @@
 # Data policy
 
+Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+
 | Dataset | Source | Status |
 |---|---|---|
 | World polygons | Natural Earth / world.geo.json, as derived in the existing HugoXK homepage countries-geo.js | Reused polygons only; no personal travel data. Natural Earth public domain: https://www.naturalearthdata.com/about/terms-of-use/. Manifest: data/sources/natural-earth-world.json. |

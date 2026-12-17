@@ -1,9 +1,11 @@
 # Product position
 
-Status: `v1.1.0-beta.1`. The product described here runs locally today; the
-multi-tenant and social layers are the next horizon and are marked as planned
-wherever they appear. Architecture details live in
+Status: current for `v1.1.0-beta.1`. The product described here runs locally
+today. The hosted multi-tenant node is merged and is not deployed
+([#106](https://github.com/HugoXK/aerion/issues/106)); the social layer is a
+local file exchange, not a hosted network. Architecture details live in
 [`ARCHITECTURE.md`](ARCHITECTURE.md); identity rules in [`BRAND.md`](BRAND.md).
+Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 ## 1. The problem
 
@@ -137,8 +139,9 @@ the API and never enters a backup.
 
 The current service is local: by default it is single-user and stores one SQLite
 file; with `--tenancy` it stores one workspace file per workspace plus an
-identity control database on the same machine. It has no hosted accounts. The
-cloud changes the deployment, not the domain:
+identity control database on the same machine. The hosted node adds GitHub
+sign-in, an operator console, a launch kit and export-then-delete recovery; it
+is merged and not deployed. The cloud changes the deployment, not the domain:
 
 - **Workspace is the tenant.** A personal workspace by default; a crew workspace
   is shared. Every row carries `workspace_id`; Postgres row-level security is the
@@ -156,8 +159,15 @@ cloud changes the deployment, not the domain:
 - **Social is a layer, not the product.** Following someone never grants access
   to their ledger. There are no direct messages in the first release, which
   removes the main harassment surface.
-- **Deletion is real.** Per-workspace encryption keys are destroyed on deletion,
-  backups expire within 30 days, and the export endpoint always works.
+- **Deletion is export-then-delete.** An owner exports the workspace and then
+  deletes it: the decision is taken twice, the export is written without
+  overwriting anything, every session of the workspace is revoked, its
+  identities are unbound, the workspace file and its model key are removed and
+  the control database keeps a tombstone with the export path. There is no
+  per-workspace encryption in this release, and a backup that already holds the
+  workspace keeps it until the operator prunes it. Per-tenant envelope
+  encryption is planned; see the target topology in
+  [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
 ## 8. Success metrics
 

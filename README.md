@@ -241,7 +241,7 @@ Details, gates and kill criteria: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 | `brand/` | Generated logo, symbol, app icon, favicon and social card |
 | `scripts/` | Build, data, brand, quality gates |
 | `test/` | Domain, storage, worker and design contracts |
-| `docs/` | Product, architecture, brand, data, workspace, deployment, verification |
+| `docs/` | Product, architecture, brand, data, workspace, deployment, verification; the order of precedence is in [`docs/plan/README.md`](docs/plan/README.md#0-precedence) |
 
 ## Brand
 
@@ -260,20 +260,12 @@ npm run brand
 
 ## Contributing
 
+Read [`CONTRIBUTING.md`](CONTRIBUTING.md) before a change; an agent reads
+[`AGENTS.md`](AGENTS.md) as well. When two documents disagree, the order of
+precedence is in [`docs/plan/README.md`](docs/plan/README.md#0-precedence).
 The position, audience, competitive frame and business model are in
-[`docs/PRODUCT.md`](docs/PRODUCT.md); the current capability matrix is in
+[`docs/PRODUCT.md`](docs/PRODUCT.md); the dated capability snapshot is in
 [`docs/AUDIT.md`](docs/AUDIT.md).
-
-Aerion is a public preview. Before a large change, open an issue with the
-problem, the scope and the acceptance criteria. Keep changes small and
-evidence-based:
-
-- Add a regression check for a domain invariant.
-- Never mark a claim `verified` without a source span and a passing check.
-- Keep the passport independent of the raw archive.
-- Do not add a paid API, telemetry or a runtime npm dependency without an
-  explicit decision.
-- Record the commands you ran and the limits you did not test.
 
 ## Licence
 

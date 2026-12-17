@@ -1,5 +1,7 @@
 # Deployment
 
+Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+
 Aerion runs in three shapes, and all three are in this repository:
 
 | Shape | What it is | Start |

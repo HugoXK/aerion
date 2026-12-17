@@ -1,5 +1,7 @@
 # Roadmap
 
+Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+
 Aerion ships in gates, not dates. A gate closes only when its acceptance
 criteria and verification record are complete; a missed gate does not move the
 next one.
@@ -19,9 +21,10 @@ next one.
 The local product is complete enough to use, one machine can hold several
 workspaces with real roles, two copies of a workspace can exchange a file
 without a server, and two people can now exchange a signed passport and an
-opt-in shared logbook. What it still lacks is reach: no hosted accounts, no
-hosted replication, no discovery server, and no way for a friend to open your
-map without installing anything. That is the next chapter.
+opt-in shared logbook. The hosted node is merged and is not deployed
+([#106](https://github.com/HugoXK/aerion/issues/106)). What it still lacks is
+reach: no hosted replication, no discovery server, and no way for a friend to
+open your map without installing anything. That is the next chapter.
 
 ## 2. Horizons
 
@@ -132,7 +135,7 @@ losing usefulness.
 
 | Document | Purpose |
 | --- | --- |
-| [`AUDIT.md`](AUDIT.md) | Current capability matrix with evidence |
+| [`AUDIT.md`](AUDIT.md) | Capability snapshot of 2026-12-13 with evidence; not current |
 | [`PRODUCT.md`](PRODUCT.md) | Position, audience, model, metrics, risks |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | Shipped topology and target multi-tenant design |
 | [`BRAND.md`](BRAND.md) | Identity, logo system, voice, naming, governance |
@@ -140,7 +143,7 @@ losing usefulness.
 | [`DATA.md`](DATA.md) | Sources, licences, transformations, freshness |
 | [`DATA_FEASIBILITY.md`](DATA_FEASIBILITY.md) | What open data can and cannot support |
 | [`WORKSPACE.md`](WORKSPACE.md) | Local workspace, research runtime and recovery |
-| [`DEPLOY.md`](DEPLOY.md) | Local and widget deployment; no hosted claim |
+| [`DEPLOY.md`](DEPLOY.md) | Local, container, hosted-node and widget deployment |
 | [`VERIFY.md`](VERIFY.md) | Checks that ran and checks still open |
 | [`plan/prs.md`](plan/prs.md) | PR stack, merge order and review gates |
 | [`plan/release-report.md`](plan/release-report.md) | Release gate evidence for the beta |

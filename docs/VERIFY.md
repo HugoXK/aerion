@@ -1,5 +1,7 @@
 # Verification
 
+Status: current for `v1.1.0-beta.1`; the table records the run of 2026-12-13, and later changes are noted in the paragraph below it and in the pull request that made them. Precedence: [plan/README.md](plan/README.md#0-precedence).
+
 ## Current release — 2026-12-13
 
 `v1.1.0-beta.1`, PR-54 (`feat/hangar`) on top of `main` after PR-53 (merged as #50).
@@ -86,7 +88,11 @@ cannot return as an icon. The Circle twin direction avatar is covered by that
 gate and by code, not by a screenshot. The Docker image build is
 verified by the CI `container` job, not locally (no daemon); the two-reviewer
 evidence admission and the production security review (#4) remain open; the
-hosted multi-tenant service does not exist.
+hosted multi-tenant node is merged and is not deployed
+([#106](https://github.com/HugoXK/aerion/issues/106)). Every top-level document
+carries a status line and one order of precedence (`docs/plan/README.md` §0);
+`test/docs.test.mjs` fails when a document has no status line, names an older
+release or is dated in the future.
 
 ## Historical log
 

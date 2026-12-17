@@ -1,3 +1,5 @@
+import { journeyCamera, landMask, paintLand } from './earth.mjs';
+let cachedWorld, mask;
 import { camera, moveCamera, Scope } from './experience.mjs';
 // Orthographic projection of actual repository geographic data; not a real-time track.
 const rad = Math.PI / 180;
@@ -11,11 +13,19 @@ export function project(lon, lat, c) {
     Math.sin(p) * Math.sin(a) + Math.cos(p) * Math.cos(d) * Math.cos(a),
   ];
 }
-export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed }) {
+export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed, today }) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return () => {};
   const scope = new Scope();
-  let c = camera(),
+  const home = journeyCamera(flights, airports, today, isConfirmed);
+  if (home) canvas.dataset.focus = home.code;
+  if (world !== cachedWorld) {
+    mask = landMask(world);
+    cachedWorld = world;
+  }
+  const surface = document.createElement('canvas');
+  const reset = () => camera(home || {});
+  let c = reset(),
     raf = 0,
     drag = null,
     disposed = false;
@@ -67,9 +77,9 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed 
     ctx.clearRect(0, 0, w, h);
     ctx.save();
     ctx.translate(x, y);
-    const glow = ctx.createRadialGradient(0, 0, r * 0.8, 0, 0, r * 1.13);
+    const glow = ctx.createRadialGradient(0, 0, r * 0.8, 0, 0, r * 1.09);
     glow.addColorStop(0, '#1b507c');
-    glow.addColorStop(0.82, '#327fa9');
+    glow.addColorStop(0.69, '#71c0ea');
     glow.addColorStop(1, 'rgba(42,117,171,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(-r * 1.14, -r * 1.14, r * 2.28, r * 2.28);
@@ -82,6 +92,9 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed 
     ocean.addColorStop(1, '#071829');
     ctx.fillStyle = ocean;
     ctx.fillRect(-r, -r, 2 * r, 2 * r);
+    const resolution = drag ? 160 : Math.min(720, Math.ceil(r * 2 * dpr));
+    if (paintLand(surface, mask, c, resolution, document.body.dataset.scene))
+      ctx.drawImage(surface, -r, -r, r * 2, r * 2);
     function trace(points) {
       let last = null;
       for (const point of points) {
@@ -104,18 +117,36 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed 
     ctx.strokeStyle = '#60929f';
     ctx.lineWidth = 0.65;
     ctx.beginPath();
-    for (const ring of ringPaths) trace(ring);
+    if (!drag) for (const ring of ringPaths) trace(ring);
     ctx.stroke();
+    const shade = ctx.createLinearGradient(-r, -r, r, r);
+    shade.addColorStop(0, 'rgba(134,213,255,.18)');
+    shade.addColorStop(0.46, 'transparent');
+    shade.addColorStop(0.85, 'rgba(1,8,23,.83)');
+    ctx.fillStyle = shade;
+    ctx.fillRect(-r, -r, 2 * r, 2 * r);
     ctx.strokeStyle = '#e8bf80';
     ctx.lineWidth = 1.1;
     ctx.globalAlpha = 0.8;
     ctx.beginPath();
     for (const route of routes.slice(0, routeLimit)) for (const segment of route) trace(segment);
     ctx.stroke();
+    if (home) {
+      const [a, b, z] = project(home.lon, home.lat, c);
+      if (z > 0) {
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#ffe5a9';
+        ctx.beginPath();
+        ctx.arc(a * r, -b * r, 3, 0, 2 * Math.PI);
+        ctx.fill();
+        ctx.font = 'bold 12px monospace';
+        ctx.fillText(home.code, a * r + 7, -b * r - 5);
+      }
+    }
     ctx.restore();
   }
   const schedule = () => {
-    if (!raf && !disposed) raf = requestAnimationFrame(draw);
+    if (!document.hidden && !raf && !disposed) raf = requestAnimationFrame(draw);
   };
   const shift = (x, y, f = 1) => {
     c = moveCamera(c, x, y, f);
@@ -131,7 +162,10 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed 
     drag = [e.clientX, e.clientY];
   });
   for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'])
-    scope.listen(canvas, event, () => (drag = null));
+    scope.listen(canvas, event, () => {
+      drag = null;
+      schedule();
+    });
   scope.listen(canvas, 'keydown', (e) => {
     const action = {
       ArrowLeft: [-12, 0],
@@ -146,7 +180,7 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed 
       shift(...action);
     } else if (e.key === 'Home') {
       e.preventDefault();
-      c = camera();
+      c = reset();
       schedule();
     }
   });
@@ -160,6 +194,8 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed 
     },
     { passive: false },
   );
+  scope.listen(document, 'visibilitychange', schedule);
+  scope.listen(document, 'aerion-scene', schedule);
   const observer = new ResizeObserver(schedule);
   observer.observe(canvas);
   scope.add(() => observer.disconnect());

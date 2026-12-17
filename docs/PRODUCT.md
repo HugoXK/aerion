@@ -217,6 +217,11 @@ The timeline reads node events. A changed session or uncertain save calls for
 a fresh load. No private offline copy is made. The root application remains
 the entry for full editing, publishing, account management and offline use.
 
+Atelier centres its globe on the next scheduled departure or most recent
+confirmed arrival with coordinates. Home resets the camera. The land layer
+uses the shipped world polygons and illustrative lighting from the device
+clock or the selected scene. Only confirmed routes appear on the globe.
+
 In Atelier Capture, choose one boarding-pass image on a device that supports
 native barcode detection. Supply each departure year from the ticket. The
 review shows the operating designator, flight, airports, seat and coded

@@ -212,6 +212,11 @@ or inference endpoint was configured. The route check covers navigation
 and overflow, not full parity or a mobile device. Run `npm run test:tenancy`
 for mismatched workspace and session checks on state reads and writes.
 
+Atelier scene checks on 2026-12-17 used Chromium and the SQLite node.
+The Next smoke selected day, dusk and night under reduced motion, then
+compared the actual globe pixels before rotation, after rotation and after
+Home. This covers the Canvas path only. No mobile GPU claim is made.
+
 On 2026-12-17, macOS Chromium 145 decoded the PDF417 test vector in
 `test/fixtures/capture/bcbp.png` during `node scripts/next-smoke.mjs`.
 This is a Core Image encoding of the existing ingestion test route with

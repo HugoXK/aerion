@@ -186,3 +186,16 @@ test('orthographic projection and lifecycle', () => {
   assert.equal(count, 1);
   assert.equal(s.signal.aborted, true);
 });
+
+import { journeyCamera } from '../src/next/earth.mjs';
+import { readFileSync } from 'node:fs';
+test('camera follows upcoming departure then last confirmed arrival and skips missing locations', () => {
+  const airports = new Map(JSON.parse(readFileSync('data/airports.json')).map((row) => [row[0], row]));
+  const booked = { date: '2025-03-01', from: 'PVG', to: 'PEK', status: 'scheduled' };
+  const past = { ...booked, date: '2024-03-01', status: 'flown' };
+  const focus = (rows, day) => journeyCamera(rows, airports, day, (r) => r === past);
+  assert.equal(focus([past, booked], '2025-03-01').code, 'PVG');
+  assert.equal(focus([past, booked], '2025-03-02').code, 'PEK');
+  assert.equal(focus([{ ...booked, from: 'ZZZ' }], '2025-03-01'), null);
+  assert.equal(focus([], '2025-03-01'), null);
+});

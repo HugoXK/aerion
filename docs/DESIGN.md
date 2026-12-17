@@ -294,6 +294,7 @@ column.
 9. The chart follows the theme — a paper chart by day, a night chart on request — and every overlay on the chart reads its colours from the map family.
 10. The product opens on the paper theme; a night flight is asked for, never imposed.
 11. A readout that counts to its value always ends on the exact number, and the state it shows is written in text.
+12. A character is never an icon: every affordance in the chrome is an inline SVG from `src/icons.mjs`; a route such as `PVG → SFO` and a key cap stay text.
 
 ## Verification
 
@@ -309,4 +310,7 @@ motion entry resolves to a token, and that every component contract has a
 gallery renderer. `test/design-language.test.mjs` checks that every state,
 semantic, typography role and scale in the language resolves to a real token,
 that labels and patterns match, and that this document names every principle,
-rule and state.
+rule and state. `test/icons.test.mjs` keeps rule 12 true: no symbol outside a
+written allow-list may appear in `src/`, every icon is a drawable path inside
+the 24 grid, every icon is used, the sprite and `src/icons.mjs` draw the same
+paths, and no path is drawn by hand outside that table.

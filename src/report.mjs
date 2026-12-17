@@ -4,11 +4,13 @@
 // page, and the block says so in words.
 import { REPORT_NOTE_LIMIT, REPORT_REASONS, buildReport } from './domain/report.mjs';
 import { byId } from './shell/dom.mjs';
+import { icon } from './icons.mjs';
 
-const node = (tag, text, cls) => {
+const node = (tag, text, cls, glyph) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
   if (cls) element.className = cls;
+  if (glyph) element.append(icon(glyph, 'glyph-trail'));
   return element;
 };
 
@@ -39,7 +41,7 @@ export function reportBlock({ kind = '', code = '', name = '', asOf = '', tier =
   note.placeholder = '例如：这家公司 2026 年已停航；这个型号的最大座位数应为 156。';
   noteLabel.append(note);
   const preview = node('pre', undefined, 'data-report-preview');
-  const open = node('a', '在 GitHub 提交问题单 ↗');
+  const open = node('a', '在 GitHub 提交问题单', undefined, 'arrow-up-right');
   open.target = '_blank';
   open.rel = 'noopener noreferrer';
   const copy = node('button', '复制内容', 'secondary');

@@ -10,6 +10,10 @@
 
 [hidden] { display: none !important; }
 
+/* The console's one icon: an inline SVG that takes the colour of its link. */
+.glyph { width: 1em; height: 1em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; vertical-align: -.14em; }
+.glyph-lead { margin-inline-end: .3em; stroke-width: 2; }
+
 body {
   margin: 0;
   padding: 0 var(--space-10) var(--space-14);

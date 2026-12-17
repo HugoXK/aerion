@@ -179,18 +179,30 @@ docker compose -f deploy/hosted/docker-compose.yml cp aerion:/data/backup ./back
 - The archive is `aerion-backup-<UTC stamp>.tar.gz`, mode `0600`, and every
   member is `0600`. It holds the whole data directory: the control database,
   every workspace database, `exports/` and anything else the node wrote there.
-- Each database is copied with SQLite's online backup, so the node keeps
-  running. The control database is copied first and checked against the
-  workspace files that follow; if a workspace was deleted in between, the
+  It is written under a `.<name>.partial-<pid>` name and gets its name only when
+  the last byte is on disk, so a process killed half way leaves nothing that
+  looks like a backup.
+- Each database is copied with SQLite's online backup from a connection opened
+  read-only, so the node keeps running and a file that vanished between the
+  directory walk and the copy is an error rather than a new empty database in
+  the live directory. The control database is copied first and checked against
+  the workspace files that follow; if a workspace was deleted in between, the
   attempt is discarded and retried, and the script exits non-zero rather than
   writing an archive that cannot be restored. A non-zero exit is the signal for
   the scheduler to alert on.
+- The last member is `MANIFEST.sha256`: the SHA-256 of every other member in
+  `sha256sum -c` format, under the format line `# aerion-backup-manifest 1`. It
+  is what lets a verification see a changed file, a repeated member or a file
+  that is not there.
 - Model keys (`<db-stem>.model.key`) are credentials and are left out unless
   `--with-model-keys` is given. A restored node asks the owner for the key
   again, or the owner rotates it.
-- `sh deploy/hosted/backup.sh --verify <archive>` reopens every database,
-  runs `PRAGMA integrity_check`, checks that no member is group- or
-  world-readable and that every live workspace has a database.
+- `sh deploy/hosted/backup.sh --verify <archive>` reopens every database, runs
+  `PRAGMA integrity_check`, checks that no member is group- or world-readable,
+  that no name is listed twice, that every live workspace has a database and
+  that every file matches the manifest. An archive written before the manifest
+  existed still verifies its databases and says that the other files were not
+  checked.
 - The archive on the same disk is not a backup. Copy `./backups` to another
   machine on a schedule; the files are private, and a directory that holds them
   is ignored by git (`/backups/`).
@@ -201,6 +213,18 @@ The control database stores the absolute path of every workspace and the
 service opens exactly that path, so a restore goes to the same path — `/data`
 in the container. `--restore` refuses a different one, and refuses a directory
 that is not empty.
+
+A restore writes into a staging directory inside the target, checks every file
+against the manifest and every database for integrity there, and only then
+moves the files into place. `.aerion-restore-incomplete` is in the directory
+from the first byte written until the last: the service refuses to start on a
+directory that still carries it, and the backup script refuses to back one up.
+
+A restored node has no live credential. Every session and every unused invite
+in the control database is revoked, and every sync peer in the workspace
+databases is revoked, so every member signs in again and every paired device
+pairs again. Nothing else changes: the flights, the notes and the Circle
+documents are what they were.
 
 ```sh
 docker compose -f deploy/hosted/docker-compose.yml stop
@@ -452,12 +476,17 @@ python3 server/service.py --tenancy
   flight, note, seat, registration or member address is returned.
 - **Suspend** (optional reason) revokes every session of the workspace and
   refuses sign-in, invites, switching, pairing tokens and the published
-  `/profile.json` and `/passport.json` until it is resumed. Nothing is deleted
-  and the workspace keeps counting against both caps.
+  `/profile.json` and `/passport.json` until it is resumed. Its background jobs
+  stop at the next tick. Nothing is deleted and the workspace keeps counting
+  against both caps.
 - **Resume** opens the ways in again; the sessions the suspension ended stay
   ended and members sign in again.
 - **Delete** needs the exact workspace name, writes the full export to
-  `exports/` first and refuses the last workspace (409).
+  `exports/` first and refuses the last workspace (409). The export is private
+  from its first byte and complete before it has a name. The name, the role and
+  the last-workspace rule are read again after the export is written, so a
+  deletion that lost a race changes nothing and its answer names the export
+  file that was written.
 - The log records one coarse line per request with a fixed route label and
   status. The token never reaches a log line, the audit table or a response.
 - A traveller whose workspace is suspended is told so on the gate

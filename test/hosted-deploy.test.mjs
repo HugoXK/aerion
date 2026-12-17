@@ -8,6 +8,7 @@ const compose = await read('deploy/hosted/docker-compose.yml');
 const example = await read('deploy/hosted/aerion.env.example');
 const nginx = await read('deploy/hosted/nginx.conf.example');
 const backup = await read('deploy/hosted/backup.sh');
+const service = await read('server/service.py');
 const deploy = await read('docs/DEPLOY.md');
 const ci = await read('.github/workflows/ci.yml');
 const ignore = await read('.gitignore');
@@ -81,26 +82,43 @@ test('the proxy example preserves the Host, overwrites X-Forwarded-For and never
   assert.doesNotMatch(nginx, /proxy_cache\s+\w+;/, 'no cache zone is defined');
 });
 
-test('the backup script writes a private archive, keeps model keys out and can verify and restore', () => {
+test('the backup script writes a private, complete archive with a manifest and restores without a live credential', () => {
   assert.match(backup, /^#!/, 'it is a script');
   assert.match(backup, /os\.umask\(0o077\)/);
   assert.match(backup, /O_CREAT \| os\.O_EXCL, 0o600/, 'the archive is created private and never overwrites');
   assert.match(backup, /info\.mode = 0o600/, 'every member is private');
   assert.match(backup, /source_db\.backup\(target_db\)/, 'databases are copied online, not as files');
+  assert.match(backup, /mode=ro/, 'the source is opened read-only, so a vanished file is never created again');
   assert.match(backup, /not item\[0\]\.endswith\("\.control\.db"\)/, 'the control database is copied first');
+  assert.match(backup, /\.partial/, 'an unfinished archive never gets a backup\'s name');
+  assert.match(backup, /MANIFEST\.sha256/, 'the archive carries a manifest');
+  assert.match(backup, /"%s  %s" % \(digest, relative\)/, 'the manifest is in sha256sum -c format');
   assert.match(backup, /--with-model-keys/);
   assert.match(backup, /--verify/);
   assert.match(backup, /--restore/);
   assert.match(backup, /--self-test/);
+  assert.match(backup, /def revoke_credentials/, 'a restored node has no live credential');
+  assert.match(backup, /UPDATE sessions SET revoked=/);
+  assert.match(backup, /UPDATE sync_peers SET revoked=1/);
+  assert.match(backup, /prefix="\.aerion-restore-", dir=str\(data\)/, 'a restore is staged inside the target');
   const imported = [...backup.matchAll(/^import (\w+)/gm)].map(match => match[1]).sort();
-  assert.deepEqual(imported, ['os', 'shutil', 'sqlite3', 'sys', 'tarfile', 'tempfile', 'time'], 'standard library only');
+  assert.deepEqual(imported, ['hashlib', 'io', 'os', 'shutil', 'sqlite3', 'sys', 'tarfile', 'tempfile', 'time', 'urllib'],
+    'standard library only');
+});
+
+test('the service refuses a data directory a restore did not finish', () => {
+  const marker = '.aerion-restore-incomplete';
+  assert.ok(backup.includes(marker), 'the restore script marks the directory');
+  assert.match(service, new RegExp(`RESTORE_MARKER="${marker.replace('.', '\\.')}"`));
+  assert.match(service, /def refuse_incomplete_restore\(database\):/);
+  assert.match(service, /refuse_incomplete_restore\(database\)\n    log=log or emit/, 'the check runs before anything is served');
 });
 
 test('the runbook, CI and ignore files use the kit', () => {
   for (const fragment of [
     'deploy/hosted/docker-compose.yml', 'aerion.env.example', 'nginx.conf.example', 'backup.sh',
     '/healthz', '/api/session', 'AERION_BOOTSTRAP_TOKEN', 'AERION_ADMIN_TOKEN', '--restore', '/backups/',
-    'chmod 711', 'chmod 644', 'uid 10001',
+    'chmod 711', 'chmod 644', 'uid 10001', 'MANIFEST.sha256', '.aerion-restore-incomplete',
   ]) {
     assert.ok(deploy.includes(fragment), `docs/DEPLOY.md must mention ${fragment}`);
   }

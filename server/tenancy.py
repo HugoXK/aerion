@@ -1180,21 +1180,51 @@ class Registry:
     def workspace_path(self, workspace_id):
         return self._workspace(workspace_id)["path"]
 
+    def _owner_deletion_checks(self, actor, workspace_id, confirm):
+        """Everything an owner deletion depends on, decided in one place.
+
+        Returns (actor_member, workspace). It runs twice: once before the
+        export and once inside the transaction that marks the workspace
+        deleted. The export is written without the lock, so between the two a
+        second request can delete another workspace, end a membership, suspend
+        the actor's own workspace or rename this one. Each of those is read
+        again rather than assumed.
+        """
+        actor_member = self._membership_for(actor, workspace_id)
+        if actor_member["role"] != "owner":
+            raise TenancyError("Only an owner can delete a workspace", 403)
+        workspace = self._workspace(workspace_id)
+        if confirm != workspace["name"]:
+            raise TenancyError("Type the workspace name exactly to confirm deletion")
+        if self._active_workspace_count() <= 1:
+            raise TenancyError("The last workspace cannot be deleted", 409)
+        if actor["workspace"]["id"] == workspace_id:
+            raise TenancyError("Switch to another workspace before deleting this one", 409)
+        return actor_member, workspace
+
+    def _session_still_live(self, actor):
+        """The actor's session as it is now, not as it was when the request began."""
+        row = self.db.execute("SELECT revoked,expires FROM sessions WHERE id=?",
+                              (actor["session"]["id"],)).fetchone()
+        if row is None or row["revoked"] is not None or float(row["expires"]) <= self._now():
+            raise TenancyError("Session is invalid or revoked", 401)
+        self._refuse_suspended(self._workspace(actor["workspace"]["id"]))
+
     def delete_workspace(self, actor, workspace_id, confirm, export, cleanup=None):
         """Export, then delete one workspace. Never removes the last workspace."""
         with self.lock, self._tx():
-            actor_member = self._membership_for(actor, workspace_id)
-            if actor_member["role"] != "owner":
-                raise TenancyError("Only an owner can delete a workspace", 403)
-            workspace = self._workspace(workspace_id)
-            if confirm != workspace["name"]:
-                raise TenancyError("Type the workspace name exactly to confirm deletion")
-            if self._active_workspace_count() <= 1:
-                raise TenancyError("The last workspace cannot be deleted", 409)
-            if actor["workspace"]["id"] == workspace_id:
-                raise TenancyError("Switch to another workspace before deleting this one", 409)
+            self._owner_deletion_checks(actor, workspace_id, confirm)
         path = export(workspace_id)
         with self.lock, self._tx():
+            try:
+                actor_member, workspace = self._owner_deletion_checks(actor, workspace_id, confirm)
+                self._session_still_live(actor)
+            except TenancyError as error:
+                # Nothing is marked and no session is revoked. The export was
+                # written before this refusal; it stays on disk and the caller
+                # is told which file it is.
+                error.details = {**error.details, "export": Path(path).name}
+                raise
             epoch = _stamp(self._now())
             self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
                             (epoch, workspace_id))
@@ -1367,7 +1397,20 @@ class Registry:
         # leaves the workspace exactly as it was.
         path = export(workspace_id)
         with self.lock, self._tx():
-            self._workspace(workspace_id)
+            # The export ran without the lock, so what the first check
+            # established is read again before anything is marked: the workspace
+            # is still there under the name that was typed, and it is still not
+            # the last one.
+            try:
+                workspace = self._workspace(workspace_id)
+                if confirm != workspace["name"]:
+                    raise TenancyError("Type the workspace name exactly to confirm deletion", 400,
+                                       {"code": "confirm_mismatch"})
+                if self._active_workspace_count() <= 1:
+                    raise TenancyError("The last workspace cannot be deleted", 409, {"code": "last_workspace"})
+            except TenancyError as error:
+                error.details = {**error.details, "export": Path(path).name}
+                raise
             epoch = _stamp(self._now())
             self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
                             (epoch, workspace_id))

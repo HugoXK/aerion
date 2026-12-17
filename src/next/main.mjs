@@ -298,6 +298,15 @@ function flights(s) {
 }
 const illustrations = new Map([
   ['A359', 'aircraft'],
+  ['A21N', 'A21N'],
+  ['A339', 'A339'],
+  ['A35K', 'A35K'],
+  ['B39M', 'B39M'],
+  ['B788', 'B788'],
+  ['B78X', 'B78X'],
+  ['BCS1', 'BCS1'],
+  ['BCS3', 'BCS3'],
+
   ['A20N', 'A20N'],
   ['B789', 'B789'],
   ['B38M', 'B38M'],
@@ -367,6 +376,15 @@ function hangar(s) {
   filter.placeholder = t('搜索展品');
   filter.setAttribute('aria-label', t('搜索展品'));
   filter.value = hangarQuery;
+  let illustrated = false;
+  const gallery = button(t('插图展厅'), () => {
+    illustrated = !illustrated;
+    gallery.setAttribute('aria-pressed', String(illustrated));
+    gallery.textContent = illustrated ? t('全部机型') : t('插图展厅');
+    hangarPage = 0;
+    update();
+  });
+  gallery.setAttribute('aria-pressed', 'false');
   const kind = el('select');
   for (const [v, label] of [
     ['aircraft', t('机型')],
@@ -383,6 +401,8 @@ function hangar(s) {
   kind.setAttribute('aria-label', t('收藏维度'));
   function update() {
     hangarKind = kind.value;
+    gallery.hidden = hangarKind !== 'aircraft';
+    root.classList.toggle('gallery-mode', illustrated && !gallery.hidden);
     hangarQuery = filter.value;
     if (['airport', 'cabin'].includes(hangarKind)) {
       const counts = new Map();
@@ -420,10 +440,12 @@ function hangar(s) {
           : activeAirlineRegistry(hangarKind === 'marketing' ? 'marketing' : 'operating'),
       c = collection(s.flights, reg);
     const q = hangarQuery.toUpperCase(),
-      rows = [...c.states, ...c.unknown].filter((x) =>
-        String(x.code + ' ' + x.name)
-          .toUpperCase()
-          .includes(q),
+      rows = [...c.states, ...c.unknown].filter(
+        (x) =>
+          (!illustrated || gallery.hidden || illustrations.has(x.code)) &&
+          String(x.code + ' ' + x.name)
+            .toUpperCase()
+            .includes(q),
       );
     rows.sort((a, b) => (b.legs || 0) - (a.legs || 0) || a.code.localeCompare(b.code));
     hangarPage = Math.min(hangarPage, Math.max(0, Math.ceil(rows.length / 32) - 1));
@@ -479,14 +501,15 @@ function hangar(s) {
         el('div', undefined, 'action-row'),
         kind,
         filter,
+        gallery,
         link(t('完整目录与资产来源'), legacy('hangar')),
       ),
       root,
     ),
   );
   if (!hangarReady) {
-    hangarReady = true;
     Promise.allSettled([loadRegistries(), loadAssetManifest()]).then(() => {
+      hangarReady = true;
       if (root.isConnected) update();
     });
   }

@@ -1,0 +1,130 @@
+// No DOM, browser storage, synthetic data or external providers.
+// The repository and all domain mutations are injected by production bootstrap.
+export class ArchiveController {
+  #state = null;
+  #epoch = 0;
+  #generation = 0;
+  #busy = false;
+  #preview = null;
+  #parseNonce = 0;
+  constructor({ repository, domain, canWrite, onChange = () => {}, onInvalidate = () => {} }) {
+    Object.assign(this, { repository, domain, canWrite, onChange, onInvalidate });
+  }
+  get state() {
+    return this.#state;
+  }
+  get busy() {
+    return this.#busy;
+  }
+  get epoch() {
+    return this.#epoch;
+  }
+  get preview() {
+    return this.#preview;
+  }
+  #emit() {
+    this.onChange();
+  }
+  invalidate() {
+    this.#generation++;
+    this.#parseNonce++;
+    this.#state = null;
+    this.#preview = null;
+    this.#epoch++;
+    this.onInvalidate();
+    this.#emit();
+  }
+  async load() {
+    if (this.#busy) throw new Error('An archive operation is in progress.');
+    const generation = this.#generation;
+    this.#busy = true;
+    this.#emit();
+    try {
+      const state = await this.repository.load();
+      if (generation !== this.#generation) throw new Error('Session changed.');
+      this.#state = state;
+      this.#preview = null;
+      this.#epoch++;
+      return state;
+    } finally {
+      this.#busy = false;
+      this.#emit();
+    }
+  }
+  #assertWrite() {
+    if (!this.#state) throw new Error('Archive is not available.');
+    if (!this.canWrite()) throw new Error('Read-only or signed out.');
+    if (this.#busy) throw new Error('An archive operation is in progress.');
+  }
+  async parse(text) {
+    this.#assertWrite();
+    const epoch = this.#epoch,
+      generation = this.#generation,
+      nonce = ++this.#parseNonce;
+    const parsed = await this.domain.parse(text);
+    if (nonce !== this.#parseNonce || epoch !== this.#epoch || generation !== this.#generation || this.#busy)
+      throw new Error('Archive changed; parse again.');
+    this.#preview = { parsed, plan: this.domain.plan(this.#state, parsed), epoch };
+    this.#emit();
+    return this.#preview;
+  }
+  choose(index, field, value) {
+    this.#assertWrite();
+    if (!this.#preview || this.#preview.epoch !== this.#epoch) throw new Error('Preview expired.');
+    if (!this.domain.choose(this.#preview.parsed, index, field, value)) throw new Error('Invalid candidate.');
+    this.#preview = { ...this.#preview, plan: this.domain.plan(this.#state, this.#preview.parsed) };
+    this.#emit();
+  }
+  clearPreview() {
+    this.#parseNonce++;
+    if (this.#preview) {
+      this.#preview = null;
+      this.#emit();
+    }
+  }
+  async #mutate(expectedEpoch, operation) {
+    this.#assertWrite();
+    if (expectedEpoch !== this.#epoch) throw new Error('Archive changed; review again.');
+    const generation = this.#generation,
+      previous = this.#state;
+    this.#busy = true;
+    this.#emit();
+    try {
+      const result = await operation(previous);
+      if (generation !== this.#generation || expectedEpoch !== this.#epoch || !this.canWrite())
+        throw new Error('Session or archive changed.');
+      if (result.state === previous) return result;
+      const next = this.domain.finalize(previous, result.state);
+      let committed;
+      try {
+        committed = await this.repository.saveLocked(next);
+      } catch (error) {
+        // Ambiguous network outcome: never automatically retry a mutation.
+        // A fresh read is required, even when the server actually committed.
+        this.invalidate();
+        throw new Error('Save not confirmed. Reload the archive before retrying. ' + error.message);
+      }
+      if (generation !== this.#generation) throw new Error('Session changed after saving.');
+      this.#state = committed;
+      this.#epoch++;
+      this.#preview = null;
+      return result;
+    } finally {
+      this.#busy = false;
+      this.#emit();
+    }
+  }
+  async file(expectedEpoch) {
+    const preview = this.#preview;
+    if (!preview || preview.epoch !== expectedEpoch) throw new Error('Preview expired.');
+    return this.#mutate(expectedEpoch, (state) => this.domain.file(state, preview.plan));
+  }
+  async decide(id, action, expectedEpoch) {
+    if (!['approve', 'reject', 'rebase'].includes(action)) throw new Error('Unsupported decision.');
+    return this.#mutate(expectedEpoch, (state) => this.domain.decide(state, id, action));
+  }
+  async setItem(id, index, status, expectedEpoch) {
+    if (!['proposed', 'rejected'].includes(status)) throw new Error('Unsupported item status.');
+    return this.#mutate(expectedEpoch, (state) => this.domain.setItem(state, id, index, status));
+  }
+}

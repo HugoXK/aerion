@@ -3780,13 +3780,18 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                       "deployment":"cloud" if cloud else "self-hosted",
                                       "localModel":local_model.status()})
             if path.startswith("/api/"):
+                from next_session import binding_matches
                 if registry is None:
                     if not secrets.compare_digest(self.headers.get("Authorization",""),"Bearer "+token):
                         raise DomainError("Unauthorized",401)
+                    if not binding_matches(self.headers,None):
+                        return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
                     active=workspace
                 else:
                     principal=registry.authenticate(self.session_token())
                     require_role(principal,"viewer" if self.command=="GET" else "editor")
+                    if not binding_matches(self.headers,principal):
+                        return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
                     active=registry.open(principal["workspace"]["id"])
                 body=self.read_body()
                 if path=="/api/sync/status" and self.command=="GET":
@@ -3936,6 +3941,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if path=="/api/billing/key/revoke" and self.command=="POST":
                     if registry is not None:require_role(principal,"owner")
                     return self.send(200,active.billing_revoke_key())
+                if path=="/api/next/session-check" and self.command=="GET":return self.send(200,{"bindingVersion":1})
                 if path=="/api/state":
                     return self.send(200,active.state() if self.command=="GET" else active.save(body.get("state"),body.get("revision")))
                 if path=="/api/restore" and self.command=="POST":

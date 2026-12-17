@@ -1,0 +1,123 @@
+// Real-node test. Run from repository root after npm run build.
+// Uses only an isolated temporary local-single-user SQLite database.
+import { chromium } from 'playwright';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createServer } from 'node:net';
+import { setTimeout as delay } from 'node:timers/promises';
+import assert from 'node:assert/strict';
+const free = createServer();
+await new Promise((resolve, reject) => {
+  free.once('error', reject);
+  free.listen(0, '127.0.0.1', resolve);
+});
+const port = free.address().port;
+await new Promise((resolve) => free.close(resolve));
+const temp = await mkdtemp(join(tmpdir(), 'aerion-next-'));
+// Do not send user data or use a configured model from the environment.
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.startsWith('AERION_')));
+const server = spawn(
+  'python3',
+  ['server/service.py', '--port', String(port), '--db', join(temp, 'workspace.db')],
+  { stdio: 'inherit', env },
+);
+const url = 'http://127.0.0.1:' + port;
+let browser;
+try {
+  let ready = false;
+  for (let i = 0; i < 100; i++) {
+    try {
+      if ((await fetch(url + '/readyz')).ok) {
+        ready = true;
+        break;
+      }
+    } catch {}
+    await delay(150);
+  }
+  assert.ok(ready, 'isolated node must be ready');
+  browser = await chromium.launch({
+    headless: true,
+    ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
+  });
+  const page = await browser.newPage({
+    viewport: { width: 1440, height: 1000 },
+    ...(process.env.NEXT_RECORD ? { recordVideo: { dir: '.tmp', size: { width: 1440, height: 1000 } } } : {}),
+  });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('dialog', (d) => d.accept());
+  await page.goto(url + '/next.html');
+  await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+  await page.getByRole('link', { name: '录入与复核 Capture', exact: true }).click();
+  await page.getByRole('textbox', { name: '待解析行程' }).fill('2024-03-01 PVG → HKG MU501');
+  await page.getByRole('button', { name: '解析预览' }).click();
+  await page.getByRole('button', { name: '保存草稿与待审批提案' }).click();
+  await page.getByRole('button', { name: '批准并写入' }).waitFor();
+  // Verify directly against the isolated node, never against client state.
+  const session = await (await fetch(url + '/api/session')).json();
+  const auth = { Authorization: 'Bearer ' + session.token };
+  const read = async () => (await fetch(url + '/api/state', { headers: auth })).json();
+  await page.getByText('查看字段来源').click();
+  assert.match(await page.locator('#view details[open]').innerText(), /PVG/);
+  const proposed = await read();
+  assert.equal(proposed.state.flights.length, 0);
+  assert.equal(proposed.state.changeSets.length, 1);
+  await page.getByRole('button', { name: '批准并写入' }).click();
+  await page.locator('#status').filter({ hasText: '审批结果：applied' }).waitFor();
+  const committed = await read();
+  assert.equal(committed.state.flights.length, 1);
+  assert.ok(committed.revision > proposed.revision);
+  assert.notEqual(committed.state.flights[0].experience, 'confirmed_by_traveller');
+  await page.reload();
+  await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+  await page.getByRole('link', { name: '飞行档案 Flights', exact: true }).click();
+  await page.getByText('PVG → HKG', { exact: true }).waitFor();
+  await page.locator('#nav a[href="#/explore"]').click();
+  await page.getByLabel('研究目标').fill('我的宽体机探索');
+  await page.getByLabel('始发机场').fill('PVG HGH');
+  await page.getByRole('button', { name: '生成计划草稿' }).click();
+  await page.getByRole('button', { name: '提交研究任务' }).click();
+  await page.locator('.event-kind').first().waitFor();
+  const jobs = await (await fetch(url + '/api/research', { headers: auth })).json();
+  assert.equal(jobs.length, 1);
+  const timeline = await (
+    await fetch(url + '/api/research/' + jobs[0].id + '/events', { headers: auth })
+  ).json();
+  assert.equal(await page.locator('.event-kind').first().innerText(), timeline.events[0].kind);
+  for (const width of [390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 950 });
+    for (const route of [
+      'today',
+      'flights',
+      'atlas',
+      'hangar',
+      'capture',
+      'explore',
+      'passport',
+      'settings',
+    ]) {
+      await page.evaluate((r) => (location.hash = '/' + r), route);
+      await page.locator('#nav a[aria-current="page"][href="#/' + route + '"]').waitFor();
+      await page.locator('#view[aria-busy=false] > :first-child').waitFor();
+      if (process.env.NEXT_RECORD && route === 'today')
+        await page.screenshot({ path: '.tmp/today-' + width + '.png', fullPage: true });
+      assert.ok(
+        await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1),
+        route + ' overflows ' + width,
+      );
+    }
+  }
+  await page.close();
+  assert.deepEqual(errors, []);
+  console.log('PASS: real node capture/proposal/approval/reload, 8 routes × 4 widths');
+} finally {
+  await browser?.close();
+  server.kill();
+  await new Promise((resolve) => {
+    if (server.exitCode !== null || server.signalCode !== null) resolve();
+    else server.once('exit', resolve);
+  });
+  await rm(temp, { recursive: true, force: true });
+}

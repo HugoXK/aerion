@@ -41,8 +41,8 @@ const hostedServer = spawn('python3', ['server/service.py', '--port', '4196', '-
   },
 });
 
-async function call(path, {token, body, method} = {}) {
-  const headers = {Accept: 'application/json'};
+async function call(path, {token, body, method, binding} = {}) {
+  const headers = {Accept: 'application/json', ...binding};
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(base + path, {
@@ -154,6 +154,19 @@ try {
 
   const clubState = (await call('/api/state', {token: clubSession})).data;
   assert.equal(clubState.revision, 0, 'each workspace starts at its own revision');
+  // The cookie may now name another workspace with exactly the same revision.
+  const stale = {'X-Aerion-Workspace': main.id, 'X-Aerion-Session': browserSession.session.id};
+  const live = {'X-Aerion-Workspace': club.id, 'X-Aerion-Session': response.data.session.id};
+  assert.equal((await call('/api/next/session-check',{token:clubSession,binding:live})).data.bindingVersion,1);
+  for (const binding of [stale, {...stale,'X-Aerion-Workspace':club.id}, {...live,'X-Aerion-Workspace':main.id}]) {
+    for (const body of [undefined, {revision:0,state:clubState.state}]) {
+      const result = await call('/api/state',{token:clubSession,binding,body});
+      assert.equal(result.status,409);
+      assert.equal(result.data.code,'session_binding_changed');
+      assert.equal(result.data.state,undefined);
+    }
+  }
+  assert.equal((await call('/api/state',{token:clubSession,binding:live})).data.revision,0);
   response = await call('/api/state', {token: clubSession, body: {revision: clubState.revision, state: clubState.state}});
   assert.equal(response.status, 200);
   assert.equal(response.data.revision, 1);

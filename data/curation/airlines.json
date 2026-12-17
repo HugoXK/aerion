@@ -1,8 +1,8 @@
 {
   "format": "aerion-airline-curation-v1",
-  "version": "2026.12.13",
+  "version": "2026.12.17",
   "wikidataVersion": "2026.12.11",
-  "semantics": "Curated display names, identity pointers and reporting-code merges for carriers the pinned BTS T-100 window reports. A name here is published instead of the pinned Wikidata label or the BTS-reported name. `iata` points at the IATA code the carrier is collected under and must be the IATA code of the pinned entity; `icao` and `entity` add identity only and keep the BTS code. A pointer, and a curated name that is not a name of the pinned entity, must share a word or a number with the BTS-reported name unless `allowMismatch` is set. `sameAs` folds a BTS reporting code into the carrier published under another code, because one carrier can hold more than one certificate; it cannot be combined with any other field. Every entry needs a `basis`.",
+  "semantics": "Curated display names, identity pointers and reporting-code merges for carriers the pinned BTS T-100 window reports. A name here is published instead of the pinned Wikidata label or the BTS-reported name. `iata` points at the IATA code the carrier is collected under and must be the IATA code of the pinned entity; `icao` and `entity` add identity only and keep the BTS code. A pointer, and a curated name that is not a name of the pinned entity, must share a word or a number with the BTS-reported name unless `allowMismatch` is set. `sameAs` folds a BTS reporting code into the carrier published under another code, because one carrier can hold more than one certificate; it cannot be combined with any other field. `lifecycle` records that a carrier ceased operating under its own name after the pinned window: `status` is `ceased`, `date` is the last day it did, `into` names the carrier that took over when there is one, and `basis` and `sources` say why. A lifecycle fact never removes the carrier from the denominator, because a traveller who flew it before that date still lights it. Every entry needs a `basis`.",
   "carriers": {
     "07Q": {
       "iata": "F8",
@@ -69,6 +69,19 @@
     "OH": {
       "icao": "JIA",
       "basis": "BTS 报告 PSA Airlines Inc.；固定实体包中 IATA 代码 OH 对应已停业的 Comair，按 ICAO 代码 JIA 唯一对应 PSA Airlines"
+    },
+    "OZ": {
+      "lifecycle": {
+        "status": "ceased",
+        "date": "2026-12-16",
+        "into": "KE",
+        "basis": "韩亚航空以本名承运的最后一班客运航班 OZ1073（东京成田 → 首尔仁川）于 2026-12-16 22:30 落地；2026-12-17 起原 OZ 航班改用大韩航空 KE 航班号，同日退出星空联盟。2026-12-17 核对。",
+        "sources": [
+          "https://m.koreaherald.com/article/10971566",
+          "https://news.rthk.hk/rthk/ch/component/k2/1881799-20261216.htm"
+        ]
+      },
+      "basis": "BTS 以代码 OZ 报告 Asiana Airlines Inc.；固定实体包中 IATA 代码 OZ 同时对应 Asiana Airlines（Q211165）与 Ozark Air Lines（Q7116474），报告名称与 Q211165 的别名完全一致，因此按 Q211165 收录；停止以本名运营后仍留在分母中，历史航段仍可点亮"
     },
     "P3": {
       "sameAs": "PD",

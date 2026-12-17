@@ -34,7 +34,7 @@
     },
     {
       "path": "data/curation/airlines.json",
-      "sha256": "1c29763d80624251c62b088dda97d77c72e8093d841663ff54624146d03ffc98"
+      "sha256": "78e098778d3901bdda1699edb2805aa2cc3db3e4fa5a0140f99ff7496d00dbb5"
     },
     {
       "path": "data/observations/bts-t100-intl/2025-10.json",
@@ -95,7 +95,7 @@
     },
     "airlines": {
       "path": "data/registry/airlines.json",
-      "sha256": "0fbd839070e105d44b34aada3efc74524e05c277ff486e7d42e7b7657a319ab7",
+      "sha256": "291ce29afea2b5c6331598ab2a5df61fad834687537e8287a22cc72ffc0f90e5",
       "airlines": 136,
       "included": 135
     }

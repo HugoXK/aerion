@@ -71,8 +71,30 @@ export const carriers = coreRegistry.carrierLabels;
 export const variant = coreRegistry.type;
 export const airline = coreRegistry.airline;
 
+// A lifecycle date is printed as written, so it has to be a day that exists:
+// the format is checked and then the day is round-tripped through UTC.
+const realDate = value => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return false;
+  const day = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().slice(0, 10) === value;
+};
+
+function validLifecycle(lifecycle) {
+  if (lifecycle === undefined) return true;
+  if (!lifecycle || typeof lifecycle !== 'object' || Array.isArray(lifecycle)) return false;
+  if (lifecycle.status !== 'ceased') return false;
+  if (!realDate(lifecycle.date)) return false;
+  if (typeof lifecycle.basis !== 'string' || !lifecycle.basis.trim()) return false;
+  if (!Array.isArray(lifecycle.sources) || !lifecycle.sources.length || lifecycle.sources.some(url => typeof url !== 'string' || !url.startsWith('https://'))) return false;
+  if (lifecycle.into !== undefined && !/^[A-Z0-9]{2,3}$/.test(lifecycle.into)) return false;
+  return true;
+}
+
 function validEntity(entity) {
   if (!entity || typeof entity.code !== 'string' || !entity.code) return false;
+  // A lifecycle fact is printed as written, so a pack that carries one the
+  // product cannot read is refused rather than shown with a guess.
+  if (!validLifecycle(entity.lifecycle)) return false;
   // An entity outside the denominator must say why.
   return entity.included !== false || Boolean(entity.excludedReason);
 }

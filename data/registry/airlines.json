@@ -2,7 +2,7 @@
   "format": "aerion-registry-v1",
   "kind": "airlines",
   "version": "2026.12.1+bts-t100-intl.2026-09",
-  "scope": "Aerion 精选核心，合并固定窗口 2025-10 至 2026-09 内 BTS T-100 国际航段（至少一端在美国）定期客运中观测到的承运人；承运人以承运人向 BTS 报告的代码为键，无法对应 IATA 代码时保留 BTS 代码；同一承运人以多个 BTS 代码报告时合并为一个承运人，所有报告代码都保留可查",
+  "scope": "Aerion 精选核心，合并固定窗口 2025-10 至 2026-09 内 BTS T-100 国际航段（至少一端在美国）定期客运中观测到的承运人；承运人以承运人向 BTS 报告的代码为键，无法对应 IATA 代码时保留 BTS 代码；同一承运人以多个 BTS 代码报告时合并为一个承运人，所有报告代码都保留可查；窗口内承运、此后停止以本名运营的承运人仍计入分母，以 lifecycle 记录停止日期与承接方，历史航段仍可点亮",
   "exclusions": [
     "已退役或仅货运/军用的机型不进入完成度分母，单独标记为 excluded",
     "航司目录只覆盖在营定期客运航司，不声称全球完整",
@@ -27,8 +27,8 @@
     },
     {
       "id": "aerion-registry",
-      "version": "2026.12.13",
-      "role": "curated display names, code mappings and merges"
+      "version": "2026.12.17",
+      "role": "curated display names, code mappings, merges and lifecycle facts"
     }
   ],
   "window": {
@@ -2382,8 +2382,19 @@
       "icao": "AAR",
       "country": "South Korea",
       "countrySource": "wikidata",
-      "active": true,
+      "active": false,
       "included": true,
+      "lifecycle": {
+        "status": "ceased",
+        "date": "2026-12-16",
+        "into": "KE",
+        "basis": "韩亚航空以本名承运的最后一班客运航班 OZ1073（东京成田 → 首尔仁川）于 2026-12-16 22:30 落地；2026-12-17 起原 OZ 航班改用大韩航空 KE 航班号，同日退出星空联盟。2026-12-17 核对。",
+        "sources": [
+          "https://m.koreaherald.com/article/10971566",
+          "https://news.rthk.hk/rthk/ch/component/k2/1881799-20261216.htm"
+        ],
+        "intoName": "Korean Air"
+      },
       "tier": "observed",
       "evidence": {
         "datasetId": "bts-t100-intl",

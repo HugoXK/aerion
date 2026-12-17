@@ -9,7 +9,7 @@
 // A missing mark never hides an entity and never blocks a collection; a
 // collection unlocks only from a confirmed leg; a code the registry does not
 // know stays unknown. Nothing here writes to the ledger.
-import { collection as collect } from './domain/collection.mjs';
+import { collection as collect, lifecycleSentence } from './domain/collection.mjs';
 import {
   activeAircraftRegistry,
   activeAirlineRegistry,
@@ -254,6 +254,7 @@ export function hangarEntity(kind, code) {
         icao: entity.icao || '',
         tier: entity.tier || 'core',
         evidence: entity.evidence || null,
+        lifecycle: entity.lifecycle || null,
         registry,
       };
     }
@@ -1188,6 +1189,10 @@ function markTile(row, experience) {
   if (experience.badge !== 'missing' && !experience.counted) {
     article.append(node('p', experience.reason ? '不计入完成度 · ' + experience.reason : '不在当前机库范围 · 不计入完成度', 'mark-note'));
   }
+  // A carrier that ceased operating keeps its tile and its state; the sentence
+  // says what happened, so a lit tile is never read as a flight still on sale.
+  const lifecycle = activeAirlineRegistry(airlineDimension()).airline(row.code)?.lifecycle;
+  if (lifecycle) article.append(node('p', lifecycleSentence(lifecycle), 'mark-note'));
   return article;
 }
 

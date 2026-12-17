@@ -1,7 +1,7 @@
 import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switchWorkspace} from './workspace-api.mjs';
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {collection} from './discovery.mjs';
-import {collection as collect} from './domain/collection.mjs';
+import {collection as collect,lifecycleSentence} from './domain/collection.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry,airportRegistry} from './domain/registry.mjs';
 import {assetFor,assetManifestState,loadAssetManifest} from './domain/assets.mjs';
 import {datasetCopy} from './domain/copy.mjs';
@@ -795,6 +795,12 @@ async function detail(kind,code){
  }
  if(kind==='airline'){
   root.append(node('p',[entity.country,entity.icao?'ICAO '+entity.icao:''].filter(Boolean).join(' · '),'muted'));
+  // A carrier that ceased operating stays collectable: the sentence says what
+  // happened, and the basis and the sources are printed beside it.
+  if(entity.lifecycle?.status==='ceased'){
+   const hosts=entity.lifecycle.sources.map(url=>{try{return new URL(url).hostname}catch{return url}});
+   root.append(node('p',lifecycleSentence(entity.lifecycle)+'；历史航段仍可点亮','muted'),node('p','依据：'+entity.lifecycle.basis+' · 来源：'+hosts.join('、'),'muted'));
+  }
   if(library)root.append(node('p',ledgerOnly?'这个代码只出现在你的档案里：素材目录与机库都不认识它，状态以你的航段为准。':'素材目录条目：产品能够命名并展示这家航司的标志，但它不在当前机库范围内；目录不证明它当前在营，也不进入任何完成度。','muted'));
   if(!library){
    const intel=node('section',undefined,'observed-block');

@@ -1,0 +1,174 @@
+import { icon } from '../icons.mjs';
+const paths = {
+  today: 'M2 11 12 3 22 11 M5 10V21H10V15H14V21H19V10',
+  atlas: 'M22 12A10 10 0 1 1 2 12A10 10 0 1 1 22 12 M2 12H22 M12 2C5 7 5 17 12 22C19 17 19 7 12 2',
+  hangar: 'M2 10 12 3 22 10V21H2Z M6 21V11H18V21 M6 15H18',
+  explore: 'M12 1Q13 11 23 12Q13 13 12 23Q11 13 1 12Q11 11 12 1Z',
+  passport: 'M5 2H20V22H5Q3 22 3 20V4Q3 2 5 2 M16 10A4 4 0 1 1 8 10A4 4 0 1 1 16 10 M8 18H16',
+  settings: 'M12 2 21 7V17L12 22 3 17V7Z M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12',
+  capture: 'M4 3H16L20 7V21H4Z M8 11H16M8 16H14',
+  image: 'M3 3H21V21H3Z M3 18 9 11 13 15 18 10 21 14 M10 7A1 1 0 1 1 8 7A1 1 0 1 1 10 7',
+  layers: 'M2 8 12 3 22 8 12 13Z M2 12 12 17 22 12 M2 16 12 21 22 16',
+  seat: 'M4 4Q3 2 7 2L11 13H19Q22 13 22 17H9Q6 17 4 4 M10 17 8 22 M18 17 20 22',
+  tower: 'M3 4H21L18 10H6Z M9 10 7 22H17L15 10 M12 1V4 M5 22H19',
+  send: 'M2 10 22 2 14 22 11 13Z M11 13 22 2',
+  mic: 'M9 6A3 3 0 0 1 15 6V12A3 3 0 0 1 9 12Z M5 11A7 7 0 0 0 19 11M12 18V22M8 22H16',
+  favorites: 'M12 21 3 12C-2 4 8 0 12 7C16 0 26 4 21 12Z',
+  sync: 'M3 11A9 9 0 0 1 19 6L21 9M21 3V9H15M21 13A9 9 0 0 1 5 18L3 15M3 21V15H9',
+};
+export function glyph(name) {
+  const svg = icon(paths[name] ? 'circle' : name === 'flights' ? 'plane' : name);
+  if (paths[name]) svg.firstChild.setAttribute('d', paths[name]);
+  return svg;
+}
+export function lounge({ s, upcoming, globe, el, link, append, scope, openResearch, openHall, canWrite }) {
+  const block = (cls, ...nodes) => append(el('div', undefined, cls), ...nodes);
+  const action = (name, label, fn) => {
+    const b = el('button');
+    b.type = 'button';
+    b.title = label;
+    b.setAttribute('aria-label', label);
+    b.append(glyph(name));
+    b.onclick = fn;
+    return b;
+  };
+  const jump = (label, href, name) => {
+    const a = link('', href);
+    a.append(glyph(name), el('span', label));
+    return a;
+  };
+  const date = el('time'),
+    stamp = el('span');
+  const tick = () => {
+    const now = new Date();
+    date.textContent = now
+      .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+      .toUpperCase();
+    stamp.textContent =
+      Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ') +
+      '  ' +
+      now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+  };
+  tick();
+  const timer = setInterval(tick, 15000);
+  scope.add(() => clearInterval(timer));
+  const welcome = block(
+    'welcome',
+    date,
+    stamp,
+    el('h1', '欢迎回到你的航空世界'),
+    el('em', 'The world, through flight.'),
+  );
+  const earth = globe(s),
+    canvas = earth.querySelector('canvas');
+  const key = (key) => canvas.dispatchEvent(new KeyboardEvent('keydown', { key }));
+  const controls = block(
+    'camera-tools',
+    action('target', '重置视角', () => key('Home')),
+    action('plus', '放大', () => key('+')),
+    action('minus', '缩小', () => key('-')),
+    jump('航空地图', '#/atlas', 'atlas'),
+  );
+  const layer = action('layers', '机场图层 · 目录中的机场，不代表到访', () => {
+    canvas.dispatchEvent(new Event('toggle-airports'));
+    layer.setAttribute('aria-pressed', canvas.dataset.airports);
+  });
+  layer.setAttribute('aria-pressed', 'true');
+  controls.children[1].before(layer);
+  const pedestal = block('plinth', el('span', 'AERION'));
+  const orbit = block(
+    'orb',
+    pedestal,
+    earth,
+    controls,
+    block(
+      'hint',
+      glyph('target'),
+      el('span', '拖动旋转'),
+      glyph('search'),
+      el('span', '滚轮缩放'),
+      jump('轨道浏览', '#/atlas', 'atlas'),
+    ),
+  );
+  const flight = block(
+    'boarding',
+    block('boarding-title', glyph('plane'), el('strong', '下一段飞行'), el('em', 'Next Flight')),
+  );
+  if (upcoming) {
+    const f = upcoming;
+    flight.append(
+      el(
+        'strong',
+        [f.marketingCarrier || f.operatingCarrier, f.flightNumber].filter(Boolean).join('') || '航班号待补充',
+      ),
+      block('leg', el('span', f.from), glyph('arrow-right'), el('span', f.to)),
+      el('p', [f.date, f.aircraftPlanned, f.cabin].filter(Boolean).join(' · ')),
+    );
+  } else flight.append(el('strong', '下一站，去哪里？'), el('p', '还没有计划中的航班。'));
+  flight.append(
+    block(
+      'flight-actions',
+      jump('录入行程', '#/capture', 'capture'),
+      jump('飞行档案', '#/flights', 'plane'),
+      jump('探索航线', '#/explore', 'explore'),
+    ),
+  );
+  const title = (name, zh, en) => block('hall-title', glyph(name), el('h2', zh), el('em', en));
+  const cards = block('halls');
+  for (const [kind, name, en, pic] of [
+    ['aircraft', '飞机机型', 'Aircraft', 'plane'],
+    ['airline', '航空公司', 'Airlines', 'layers'],
+    ['airport', '机场', 'Airports', 'tower'],
+    ['cabin', '客舱体验', 'Cabin Experience', 'seat'],
+  ]) {
+    const card = el('button', undefined, 'hall ' + kind);
+    card.onclick = () => openHall(kind);
+    card.append(glyph(pic), block('caption', el('strong', name), el('em', en)), glyph('arrow-right'));
+    cards.append(card);
+  }
+  const collection = block(
+    'museum',
+    block(
+      'hall-line',
+      title('layers', '你的收藏', 'Collections'),
+      jump('进入图鉴', '#/hangar', 'arrow-right'),
+    ),
+    cards,
+  );
+  const input = el('input');
+  input.setAttribute('aria-label', '航空研究问题');
+  input.placeholder = '例如，帮我规划一次上海到伦敦的宽体机旅行。';
+  input.maxLength = 160;
+  const send = () => {
+    if (input.value.trim()) openResearch(input.value.trim());
+    else input.focus();
+  };
+  input.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.isComposing) send();
+  };
+  const voice = action('mic', '未配置本机语音识别', () => {});
+  voice.disabled = true;
+  const composer = block(
+    'composer',
+    voice,
+    jump('登机牌图片', '#/capture', 'image'),
+    jump('行程文字', '#/capture', 'capture'),
+    input,
+    action('send', '准备研究计划', send),
+  );
+  if (!canWrite) {
+    input.disabled = true;
+    composer.lastChild.disabled = true;
+  }
+  const assistant = block('copilot', title('explore', '航空助手', 'Aerion Agent'), composer);
+  const ask = el('button', undefined, 'ask');
+  ask.append(glyph('explore'), el('span', '向 Aerion 提出你的航空问题…'), el('kbd', 'Ctrl / Cmd K'));
+  ask.onclick = () => input.focus();
+  scope.listen(window, 'keydown', (e) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      input.focus();
+    }
+  });
+  return block('lounge', ask, block('panorama', welcome, orbit, flight), collection, assistant);
+}

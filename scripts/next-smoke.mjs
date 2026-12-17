@@ -100,11 +100,51 @@ try {
         animations: 'disabled',
       });
   }
-  const before = await globe.screenshot();
+  await page.locator('canvas[data-surface="texture"]').waitFor();
+  await globe.focus();
+  const pixels = () => globe.evaluate((node) => node.toDataURL());
+  const before = await pixels();
   await globe.press('ArrowRight');
-  assert.ok(!before.equals(await globe.screenshot()));
+  await page.waitForFunction(
+    () =>
+      document.querySelector('canvas').dataset.longitude !== document.querySelector('canvas').dataset.home,
+  );
+  assert.ok(before !== (await pixels()));
   await globe.press('Home');
-  assert.ok(before.equals(await globe.screenshot()));
+  await page.waitForFunction(
+    () =>
+      document.querySelector('canvas').dataset.longitude === document.querySelector('canvas').dataset.home,
+  );
+  assert.ok(before === (await pixels()));
+  for (const [width, height] of [
+    [1672, 941],
+    [1366, 768],
+    [390, 844],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await page.selectOption('#scene', 'dusk');
+    await page.locator('.ask').click();
+    assert.ok(await page.getByLabel('航空研究问题').evaluate((el) => el === document.activeElement));
+    if (width > 1000)
+      assert.ok(
+        await page.locator('.composer').evaluate((el) => el.getBoundingClientRect().bottom <= innerHeight),
+      );
+    await page.evaluate(() => {
+      document.activeElement.blur();
+      window.scrollTo(0, 0);
+    });
+    if (process.env.NEXT_RECORD)
+      await page.screenshot({ path: '.tmp/atelier-' + width + '.png', fullPage: true });
+  }
+  for (const kind of ['aircraft', 'airline', 'airport', 'cabin']) {
+    await page.locator('.hall.' + kind).click();
+    assert.equal(await page.getByLabel('收藏维度').inputValue(), kind);
+    await page.locator('#nav a[href="#/today"]').click();
+  }
+  await page.getByLabel('航空研究问题').fill('我的宽体机探索');
+  await page.getByRole('button', { name: '准备研究计划' }).click();
+  assert.equal(await page.getByLabel('研究目标').inputValue(), '我的宽体机探索');
+  await page.locator('#nav a[href="#/today"]').click();
   await page.selectOption('#scene', 'auto');
   for (const width of [390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 950 });
@@ -116,11 +156,14 @@ try {
       'capture',
       'explore',
       'passport',
+      'favorites',
+      'sync',
       'settings',
     ]) {
       await page.evaluate((r) => (location.hash = '/' + r), route);
       await page.locator('#nav a[aria-current="page"][href="#/' + route + '"]').waitFor();
       await page.locator('#view[aria-busy=false] > :first-child').waitFor();
+      if (route === 'sync') await page.getByText(/条记录 · .*次变更/).waitFor();
       if (process.env.NEXT_RECORD && route === 'today')
         await page.screenshot({ path: '.tmp/today-' + width + '.png', fullPage: true });
       assert.ok(
@@ -152,7 +195,7 @@ try {
   await page.getByText(/设备不支持登机牌条码/).waitFor();
   await page.close();
   assert.deepEqual(errors, []);
-  console.log('PASS: real node capture/proposal/approval/reload, 8 routes × 4 widths');
+  console.log('PASS: real node capture/proposal/approval/reload, 10 routes × 4 widths');
 } finally {
   await browser?.close();
   server.kill();

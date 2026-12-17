@@ -1,3 +1,4 @@
+import { glyph, lounge } from './lounge.mjs';
 import { bootstrap, api, ServerStore } from '../workspace-api.mjs';
 import { restore, ledgerStats, isConfirmed, arc } from '../core.mjs';
 import { collection } from '../domain/collection.mjs';
@@ -64,6 +65,8 @@ const routes = [
   ['capture', '录入与复核', 'Capture'],
   ['explore', '探索研究', 'Explore'],
   ['passport', '航空护照', 'Passport'],
+  ['favorites', '收藏夹', 'Favorites'],
+  ['sync', '同步与设备', 'Sync'],
   ['settings', '设置', 'Settings'],
 ];
 const aliases = {
@@ -81,6 +84,7 @@ const oldRoutes = new Set(['annual', 'circle', 'coverage', 'knowledge', 'billing
 let scope = new Scope(),
   pageScope = new Scope(),
   archive,
+  nodeRequest,
   session,
   research,
   airports,
@@ -110,7 +114,7 @@ function nav() {
   $('nav').replaceChildren(
     ...routes.map(([id, title, en]) => {
       const a = link('', '#/' + id);
-      a.append(el('span', title), el('small', en));
+      a.append(glyph(id), el('span', title), el('small', en));
       if (r.name === id) a.setAttribute('aria-current', 'page');
       return a;
     }),
@@ -187,86 +191,32 @@ function flightRow(f) {
   );
 }
 function today(s) {
-  const totals = ledgerStats(s.flights, airports),
-    metrics = el('div', undefined, 'metrics');
-  for (const [n, v] of [
-    ['实际乘坐', totals.flights],
-    [
-      '已记录距离',
-      totals.unlocated && totals.unlocated === totals.flights ? '未知' : number(totals.km) + ' km',
-    ],
-    ['到访机场', totals.airports],
-  ])
-    metrics.append(
-      append(
-        el('div', undefined, 'metric'),
-        el('strong', typeof v === 'number' ? number(v) : v),
-        el('small', n),
-      ),
-    );
   const upcoming = s.flights
     .filter((f) => f.status === 'scheduled' && !isConfirmed(f) && f.date >= localDay())
     .sort((a, b) => a.date.localeCompare(b.date))[0];
-  const upcomingCard = panel(
-    '下一段飞行',
-    upcoming
-      ? append(
-          el('div'),
-          el('small', upcoming.flightNumber || '航班号未知'),
-          append(
-            el('div', undefined, 'route'),
-            el('span', upcoming.from),
-            el('span', '→'),
-            el('span', upcoming.to),
-          ),
-          el('p', upcoming.date + ' · ' + (upcoming.aircraftPlanned || '计划机型未知')),
-          link('打开正式飞行档案', legacy('ledger')),
-        )
-      : append(el('div'), el('p', '暂无已记录的未来航班。', 'muted'), link('添加行程', '#/capture')),
-  );
-  const hero = append(
-    el('section', undefined, 'panel hero'),
-    append(
-      el('div'),
-      el('div', 'PERSONAL FLIGHT ATLAS', 'eyebrow'),
-      el('h2', '飞行足迹'),
-      metrics,
-      el(
-        'small',
-        totals.unlocated
-          ? `${totals.unlocated} 段距离未知，累计距离仅含可定位航段。`
-          : '基于正式档案的已确认经历。',
-      ),
-    ),
-    globe(s),
-  );
-  upcomingCard.append(el('div', 'FLIGHT LOUNGE', 'eyebrow'), link('查看航空图鉴', '#/hangar'));
   view.append(
-    append(el('div', undefined, 'grid'), hero, upcomingCard),
-    append(
-      el('section', undefined, 'section'),
-      panel(
-        '开始下一次航空体验',
-        append(
-          el('div', undefined, 'action-row'),
-          link('录入航空记忆', '#/capture'),
-          link('核验与审批', '#/capture'),
-          link('探索研究', '#/explore'),
-          link('航空图鉴', '#/hangar'),
-        ),
-      ),
-    ),
-    append(
-      el('div', undefined, 'section'),
-      panel(
-        '最近飞行',
-        ...[...s.flights]
-          .sort((a, b) => b.date.localeCompare(a.date))
-          .slice(0, 6)
-          .map(flightRow),
-        ...(!s.flights.length ? [el('p', '档案为空，导入第一段行程后开始收藏。', 'empty')] : []),
-      ),
-    ),
+    lounge({
+      s,
+      upcoming,
+      globe,
+      el,
+      link,
+      append,
+      scope: pageScope,
+      canWrite: writable(),
+      openResearch(text) {
+        researchText = text;
+        researchDraft = null;
+        research.invalidate();
+        location.hash = '/explore';
+      },
+      openHall(kind) {
+        hangarKind = kind;
+        hangarQuery = '';
+        hangarPage = 0;
+        location.hash = '/hangar';
+      },
+    }),
   );
 }
 function flights(s) {
@@ -381,6 +331,8 @@ function hangar(s) {
     ['aircraft', '机型'],
     ['airline', '承运航司'],
     ['marketing', '营销航司'],
+    ['airport', '到访机场'],
+    ['cabin', '客舱体验'],
   ]) {
     const o = el('option', t);
     o.value = v;
@@ -391,6 +343,35 @@ function hangar(s) {
   function update() {
     hangarKind = kind.value;
     hangarQuery = filter.value;
+    if (['airport', 'cabin'].includes(hangarKind)) {
+      const counts = new Map();
+      for (const f of s.flights.filter(isConfirmed)) {
+        for (const code of hangarKind === 'airport' ? [f.from, f.to] : [f.cabin]) {
+          if (code) counts.set(code, (counts.get(code) || 0) + 1);
+        }
+      }
+      const rows = [...counts]
+        .map(([code, n]) => [
+          code,
+          hangarKind === 'airport'
+            ? airports.get(code)?.[1]
+            : { Y: '经济舱', W: '超级经济舱', J: '商务舱', F: '头等舱' }[code],
+          n,
+        ])
+        .filter((row) => row.join(' ').toUpperCase().includes(hangarQuery.toUpperCase()));
+      root.replaceChildren(
+        el('p', '仅展示已确认乘坐记录中的已知项目。'),
+        ...rows.map(([code, name, n]) =>
+          append(
+            el('div', undefined, 'row'),
+            el('strong', code + ' · ' + (name || '名称未知')),
+            el('span', n + ' 次'),
+          ),
+        ),
+      );
+      if (!rows.length) root.append(el('p', '暂无匹配的已确认经历。'), link('查看飞行档案', '#/flights'));
+      return;
+    }
     const reg =
         hangarKind === 'aircraft'
           ? activeAircraftRegistry()
@@ -847,7 +828,7 @@ function render() {
     pageScope = new Scope();
     nav();
     const route = getRoute();
-    document.body.dataset.route = route.name || 'legacy';
+    document.body.dataset.route = archive?.state ? route.name || 'legacy' : 'connect';
     view.replaceChildren();
     view.setAttribute('aria-busy', String(!!archive?.busy));
     const title = routes.find((r) => r[0] === route.name);
@@ -897,6 +878,44 @@ function render() {
           ),
         );
         break;
+      case 'favorites': {
+        const wishes = panel('我的心愿');
+        for (const wish of s.wishes) {
+          wishes.append(
+            append(
+              el('div', undefined, 'row'),
+              el('strong', wish.code),
+              el('span', wish.note || ''),
+              button('研究这个目标', () => {
+                researchText = wish.code;
+                researchDraft = null;
+                research.invalidate();
+                location.hash = '/explore';
+              }),
+            ),
+          );
+        }
+        if (!s.wishes.length) wishes.append(el('p', '还没有收藏的心愿。'));
+        wishes.append(link('管理心愿', legacy('collections')));
+        view.append(wishes);
+        break;
+      }
+      case 'sync': {
+        const summary = el('p', '正在读取同步状态…');
+        const sync = panel('设备同步', summary, link('管理同步包、冲突与设备令牌', legacy('settings')));
+        view.append(sync);
+        nodeRequest('sync/status')
+          .then((data) => {
+            if (!sync.isConnected) return;
+            summary.textContent =
+              data.flights + ' 条记录 · ' + data.ops + ' 次变更 · ' + data.conflicts.length + ' 项冲突';
+            sync.append(el('p', '设备 ' + data.deviceId.slice(0, 16) + ' · 游标 ' + data.cursor));
+          })
+          .catch(() => {
+            summary.textContent = '暂时无法读取同步状态，请检查连接。';
+          });
+        break;
+      }
       case 'settings':
         view.append(
           panel(
@@ -937,6 +956,7 @@ async function start() {
         : null;
     if (binding && (!binding.workspace || !binding.session)) throw Error('Session binding is missing.');
     const bound = (path, body) => api(path, body, { binding });
+    nodeRequest = bound;
     const check = await bound('next/session-check');
     if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
     let checking = false;

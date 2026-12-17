@@ -225,3 +225,11 @@ barcode artifact back from SQLite before approval and removes the detector
 on reload to exercise fallback. Other native formats and physical cameras
 have not been measured. The decoder follows the mandatory fields in the
 [IATA BCBP guide](https://www.iata.org/contentassets/1dccc9ed041b4f3bbdcf8ee8682e75c4/2021_03_02-bcbp-implementation-guide-version-7-.pdf).
+
+On 2026-12-17 the Atelier node smoke checked 10 routes at four widths,
+all four room selectors, device sync status, keyboard camera reset by
+canvas pixel equality, research handoff and the desktop composer within
+1672 × 941 and 1366 × 768. NEXT_RECORD=1 writes browser captures under
+.tmp/. The optional background and texture add 327,520 bytes before
+transport compression. The root performance gate does not measure those
+assets. Physical phones, full keyboard and screen reader parity are open.

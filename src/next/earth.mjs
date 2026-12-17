@@ -47,7 +47,7 @@ export function journeyCamera(flights, airports, today, confirmed) {
   return Number.isFinite(lat) && Number.isFinite(lon) ? { code, lat, lon } : null;
 }
 
-export function paintLand(surface, mask, c, size, scene) {
+export function paintLand(surface, mask, c, size, scene, texture) {
   const ctx = surface.getContext('2d');
   if (!ctx || !mask) return false;
   surface.width = surface.height = size;
@@ -72,9 +72,19 @@ export function paintLand(surface, mask, c, size, scene) {
         Math.max(0, Math.floor(360 - Math.asin(Math.min(1, Math.max(-1, y * cos + z * sin))) * scale)),
       );
       const a = mask[(v * 1440 + u) * 4 + 3];
-      if (!a) continue;
+      if (!a && !texture) continue;
       const light = Math.max(0, 0.45 * z + 0.48 * y - 0.67 * x);
       const k = 4 * (row * size + col);
+      if (texture) {
+        const offset = 4 * (1440 * v + u);
+        const gain = 0.47 + light * (day ? 1.22 : 1);
+        const rim = Math.pow(1 - z, 3);
+        data[k] = texture[offset] * gain + 45 * rim;
+        data[k + 1] = texture[offset + 1] * gain + 11 + 155 * rim;
+        data[k + 2] = texture[offset + 2] * gain + 33 + 230 * rim;
+        data[k + 3] = 255;
+        continue;
+      }
       data[k] = 18 + light * (warm ? 172 : day ? 90 : 55);
       data[k + 1] = 47 + light * (day ? 127 : 96);
       data[k + 2] = 66 + light * (warm ? 46 : 85);

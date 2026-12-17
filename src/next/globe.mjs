@@ -1,5 +1,16 @@
 import { journeyCamera, landMask, paintLand } from './earth.mjs';
-let cachedWorld, mask;
+let cachedWorld, mask, texture, loading;
+async function loadTexture() {
+  const image = new Image();
+  image.src = new URL('./earth.webp', import.meta.url).href;
+  await image.decode();
+  const map = document.createElement('canvas');
+  map.width = 1440;
+  map.height = 720;
+  const ctx = map.getContext('2d');
+  ctx.drawImage(image, 0, 0, 1440, 720);
+  texture = ctx.getImageData(0, 0, 1440, 720).data;
+}
 import { camera, moveCamera, Scope } from './experience.mjs';
 // Orthographic projection of actual repository geographic data; not a real-time track.
 const rad = Math.PI / 180;
@@ -42,6 +53,9 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
         if (ring.length > 1) ringPaths.push(ring);
       }
   }
+  let displayAirports = true;
+  canvas.dataset.airports = 'true';
+  const locations = [...airports.values()].filter((p) => Number.isFinite(p[2]) && Number.isFinite(p[3]));
   const pairs = new Map();
   let omitted = 0;
   for (const f of flights) {
@@ -93,7 +107,7 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     ctx.fillStyle = ocean;
     ctx.fillRect(-r, -r, 2 * r, 2 * r);
     const resolution = drag ? 160 : Math.min(720, Math.ceil(r * 2 * dpr));
-    if (paintLand(surface, mask, c, resolution, document.body.dataset.scene))
+    if (paintLand(surface, mask, c, resolution, document.body.dataset.scene, texture))
       ctx.drawImage(surface, -r, -r, r * 2, r * 2);
     function trace(points) {
       let last = null;
@@ -117,7 +131,7 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     ctx.strokeStyle = '#60929f';
     ctx.lineWidth = 0.65;
     ctx.beginPath();
-    if (!drag) for (const ring of ringPaths) trace(ring);
+    if (!drag && !texture) for (const ring of ringPaths) trace(ring);
     ctx.stroke();
     const shade = ctx.createLinearGradient(-r, -r, r, r);
     shade.addColorStop(0, 'rgba(134,213,255,.18)');
@@ -125,7 +139,26 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     shade.addColorStop(0.85, 'rgba(1,8,23,.83)');
     ctx.fillStyle = shade;
     ctx.fillRect(-r, -r, 2 * r, 2 * r);
-    ctx.strokeStyle = '#e8bf80';
+    if (displayAirports && !drag) {
+      ctx.save();
+      ctx.fillStyle = '#ffdf93';
+      for (const [, , lat, lon, , type] of locations) {
+        const [a, b, z] = project(lon, lat, c);
+        if (z <= 0) continue;
+        const major = type === 'large_airport',
+          radius = major ? 1.15 : 0.58;
+        ctx.globalAlpha = (major ? 0.94 : 0.64) * Math.min(1, z * 4);
+        ctx.fillRect(a * r - radius, -b * r - radius, radius * 2, radius * 2);
+        if (major) {
+          ctx.globalAlpha *= 0.17;
+          ctx.beginPath();
+          ctx.arc(a * r, -b * r, 3.5, 0, 2 * Math.PI);
+          ctx.fill();
+        }
+      }
+      ctx.restore();
+    }
+    ctx.strokeStyle = '#ffce7d';
     ctx.lineWidth = 1.1;
     ctx.globalAlpha = 0.8;
     ctx.beginPath();
@@ -144,10 +177,26 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
       }
     }
     ctx.restore();
+    canvas.dataset.longitude = String(c.lon);
+    canvas.dataset.home = String(reset().lon);
   }
   const schedule = () => {
     if (!document.hidden && !raf && !disposed) raf = requestAnimationFrame(draw);
   };
+  if (!texture) {
+    loading ||= loadTexture().catch(() => {
+      loading = null;
+    });
+    loading.then(() => {
+      canvas.dataset.surface = texture ? 'texture' : 'vector';
+      schedule();
+    });
+  } else canvas.dataset.surface = 'texture';
+  scope.listen(canvas, 'toggle-airports', () => {
+    displayAirports = !displayAirports;
+    canvas.dataset.airports = String(displayAirports);
+    schedule();
+  });
   const shift = (x, y, f = 1) => {
     c = moveCamera(c, x, y, f);
     schedule();

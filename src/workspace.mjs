@@ -53,11 +53,16 @@ const roleNames={owner:'所有者',editor:'编辑',viewer:'只读'};
 const labels={...PAGE_LABELS};
 let jobs=[],active='',routeEpoch=0,lastJob='';
 const UNKNOWN_ROUTE_NOTICE='没有这个页面，已回到飞行桌面。';
+// A scroll that belongs to a route change lands at once: the stylesheet scrolls smoothly, which is right for a jump inside
+// a page and wrong for a new world, where the scroll would animate through the cross-fade and then show as a jump. A
+// smooth scroll that is still in flight can add its last step to an instant scroll, so the target is asserted once more
+// on the next frame.
+const atOnce=fn=>{fn();requestAnimationFrame(fn)};
 function focusFlightForm(){
  const form=$('flight-form');
  if(!form?.isConnected)return;
  form.elements.date.focus({preventScroll:true});
- $('add').scrollIntoView({block:'start'});
+ atOnce(()=>$('add').scrollIntoView({block:'start',behavior:'instant'}));
 }
 document.querySelector('.record-button')?.addEventListener('click',()=>{
  if(location.hash==='#/add')focusFlightForm();
@@ -85,7 +90,7 @@ function route(){
   if(page==='billing')loadBillingPanel();
   if(page==='settings'){loadWorkspacePanel();loadSyncPanel()}
   if(page==='ledger' && ['#/add','#add'].includes(location.hash))focusFlightForm();
-  else window.scrollTo(0,0);
+  else atOnce(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
  });
 }
 async function loadContext(){

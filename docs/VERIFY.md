@@ -75,7 +75,11 @@ as private as the workspace directory, and a gateway that ignores the Bearer
 header is outside this boundary. The committed browser smoke is timing-sensitive in CI: run `49063223750`
 timed out at `scripts/smoke.mjs:25` while waiting for the atlas zoom, and
 passed unchanged on rerun, so a single red browser step is retried before it
-is treated as a regression. The Docker image build is
+is treated as a regression. The mission-evidence step failed the same way until
+2026-12-17, when it was found to race the scroll reveal (48 failures in 204
+probe rounds on `230211a`); the journey now runs with scroll animation off and
+asserts the product's own scroll behaviour in a separate context
+([ADR-0024](adr/0024-route-scroll-and-journey.md)). The Docker image build is
 verified by the CI `container` job, not locally (no daemon); the two-reviewer
 evidence admission and the production security review (#4) remain open; the
 hosted multi-tenant service does not exist.

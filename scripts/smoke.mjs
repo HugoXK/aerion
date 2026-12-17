@@ -12,6 +12,12 @@ try{
  for(let i=0;i<30;i++){try{if((await fetch(url)).ok)break}catch{}await delay(100)}
  browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
  temp=await mkdtemp(join(tmpdir(),'aerion-browser-'));const context=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});const page=await context.newPage();const errors=[];page.on('pageerror',e=>errors.push(e.message));
+ // A sheet rises 12px into place while it enters the viewport (aerion-rise, animation-timeline: view()) and the stylesheet scrolls smoothly. A pointer action
+ // that has to scroll first measures its target while that reveal is still moving: the evidence summary is 24px tall, so a point computed 12px early lands
+ // on its last pixel row, the hit test answers the mission card and the <details> does not open. The journey therefore runs with scroll animation off; the
+ // product's own scroll behaviour is asserted at the end, in a context that keeps it.
+ const calmScroll=target=>target.route('**/*.css*',async route=>{const response=await route.fetch();const body=await response.text();await route.fulfill({status:200,contentType:'text/css; charset=utf-8',body:body+'\nhtml { scroll-behavior: auto !important; }\n'})});
+ await calmScroll(context);
  // A route change runs inside a view transition, so the new world is mounted a frame later: wait for it instead of racing it. A fresh document carries
  // every world until the first route mounts one, so "the first section is this page" is not enough — the document must carry this page and only this page.
  const mounted=name=>page.waitForFunction(n=>{const sections=[...document.querySelectorAll('main [data-page]')];return sections.length===1&&sections[0].dataset.page.split(' ').includes(n)},name);
@@ -229,6 +235,7 @@ try{
  assert.deepEqual(drawn.emoji,[],'an emoji-capable arrow is rendered as text');assert.ok(drawn.count>0,'the page draws its icons');assert.equal(drawn.broken,0,'every drawn icon has a box');
  // An operator outside the curated registry still lights up exactly once.
  const journal=await browser.newPage({viewport:{width:375,height:840}});
+ await calmScroll(journal.context());
  await journal.goto(url+'#/add');
  const flightForm=journal.locator('#flight-form');
  for(const [i,date] of ['2025-07-02','2025-06-01'].entries()){
@@ -261,5 +268,23 @@ try{
  await journal.close();
  // Without JavaScript the markup must still read as static pages: the noscript stylesheet reveals every page the router would otherwise mount on demand.
  const plainContext=await browser.newContext({viewport:{width:1440,height:1000},javaScriptEnabled:false});const plain=await plainContext.newPage();await plain.goto(url);assert.equal(await plain.locator('main [data-page]').count(),13);assert.equal(await plain.locator('#knowledge').isVisible(),true);await plainContext.close();
+ // Scroll behaviour itself, in a context that keeps the product's own stylesheet: smooth by default, instant when the traveller asks for less motion, and a
+ // route change lands at the top in the frame that mounts the new world — a view transition cross-fades two still frames, so a scroll that animated inside
+ // it would only show as a jump when the fade ended.
+ const motionContext=await browser.newContext({viewport:{width:1440,height:1000}});const motion=await motionContext.newPage();await motion.goto(url+'#/research');
+ assert.equal(await motion.evaluate(()=>getComputedStyle(document.documentElement).scrollBehavior),'smooth');
+ const motionForm=motion.locator('#explore-form');await motionForm.locator('[name=anchor]').fill('PVG');await motionForm.getByRole('button').click();await motion.waitForSelector('#gap-list article');
+ const motionMounted=name=>motion.waitForFunction(n=>{const sections=[...document.querySelectorAll('main [data-page]')];return sections.length===1&&sections[0].dataset.page.split(' ').includes(n)},name);
+ const motionTop=()=>motion.evaluate(()=>window.scrollY);
+ await motion.evaluate(()=>window.scrollTo({top:600,behavior:'instant'}));assert.equal(await motionTop(),600);
+ await motion.evaluate(()=>{location.hash='#/ledger'});await motionMounted('ledger');
+ assert.equal(await motionTop(),0,'a route change from a settled position starts at the top at once');
+ // While a smooth jump is still in flight the same must hold; one frame later is when a running animation would otherwise add its last step to the new position.
+ await motion.evaluate(()=>window.scrollTo({top:900}));await motion.evaluate(()=>{location.hash='#/research'});await motionMounted('research');
+ await motion.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ assert.equal(await motionTop(),0,'a route change during a smooth jump starts at the top at once');
+ await motion.emulateMedia({reducedMotion:'reduce'});
+ assert.equal(await motion.evaluate(()=>getComputedStyle(document.documentElement).scrollBehavior),'auto');
+ await motionContext.close();
  console.log('PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, zero page errors.');
 }finally{await browser?.close();server.kill();if(temp)await rm(temp,{recursive:true,force:true})}

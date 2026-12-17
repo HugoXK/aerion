@@ -253,6 +253,9 @@ The issues, in dependency order:
 | #92 | `feat/first-visit-budget` | First-visit bundle accounting shipped in #91 |
 | #88 | `feat/operator-console` | Operator console in #92 ([ADR-0020](../adr/0020-operator-console.md)) |
 | #89 | `feat/launch-kit` | Hosted kit shipped in #93: `deploy/hosted/` compose, environment, nginx and backup; `docs/DEPLOY.md` rewritten as a hosted runbook; hosted boot, backup and restore in CI ([ADR-0021](../adr/0021-hosted-launch-kit.md)) |
+| #97 | `feat/carrier-lifecycle` | Carrier lifecycle shipped in #98 ([ADR-0022](../adr/0022-carrier-lifecycle.md)): a carrier that stopped operating under its own name stays in the denominator, a leg flown before its last day still lights the collection, and a pasted leg dated after that day is flagged |
+| #99 | `fix/hosted-recovery` | Open, P0: the deletion transaction re-reads what it depends on, the export is complete before it has a name, the worker ticks only live workspaces, and a backup carries a manifest and restores into staging with every credential revoked |
+| #100 | — | Open, P1: the operator token has no lifetime, no identity and no loud failure; four questions for the maintainer are in the issue |
 
 What is still blocked on the maintainer, as measured on 2026-12-16: SSH access
 to the server (every key on the build machine is refused), the GitHub OAuth App

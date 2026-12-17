@@ -1,5 +1,7 @@
 # Aerion design language
 
+Status: current for `v1.1.0-beta.1`; the design language version is 3.0.0. Precedence: [plan/README.md](plan/README.md#0-precedence).
+
 Version 3.0.0 — **Midnight Aviation**. The machine-readable contracts are
 `design/language.json` (meaning and rules), `design/tokens.json` (values),
 `design/surfaces.json` (scenario surfaces), `design/motion.json` (motion) and

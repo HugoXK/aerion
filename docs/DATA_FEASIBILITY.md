@@ -1,7 +1,7 @@
 # Open data feasibility and coverage
 
 Date: 2026-12-10 (T-100 status updated 2026-12-12)
-Status: **feasibility assessment with one implemented source**: the BTS T-100 observed pack (AER-025). Other rows remain pre-ingestion.
+Status: snapshot dated 2026-12-10 (the T-100 row was updated 2026-12-12); a feasibility assessment with one implemented source, the BTS T-100 observed pack (AER-025); other rows remain pre-ingestion. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 ## 0. Verification legend
 

@@ -1,5 +1,7 @@
 # Aerion brand system
 
+Status: current for `v1.1.0-beta.1`; the brand system version is 2.0.0. Precedence: [plan/README.md](plan/README.md#0-precedence).
+
 Version 2.0.0. The machine-readable sources are `design/tokens.json` (the nine
 named brand colours, type and space), `design/wordmark.json` (outlined
 wordmark) and `design/surfaces.json` (the six scenario surfaces). Every

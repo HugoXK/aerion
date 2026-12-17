@@ -1,5 +1,7 @@
 # Repository audit
 
+Status: snapshot dated 2026-12-13; it describes `v1.1.0-beta.1` at PR-44 and is not current. Precedence: [plan/README.md](plan/README.md#0-precedence).
+
 Date: 2026-12-13 · Release: `v1.1.0-beta.1` · PR-44 review
 (`feat/identity-tenancy`) on top of `main`, after PR-43 and the chart-table
 redesign (#40). This audit supersedes the 2026-12-12 pass, which described the

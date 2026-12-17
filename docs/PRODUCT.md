@@ -236,8 +236,8 @@ Atelier's overview combines the device clock, upcoming flight, globe,
 collection rooms and a research composer. The displayed time zone is the
 device setting. Gold points mark catalogue airports. Toggle the layer to
 isolate personal routes. A scheduled flight can position the camera but
-cannot unlock an exhibit. The aircraft and airline cover images are
-catalogue examples. Only confirmed legs populate the airport and cabin
+cannot unlock an exhibit. The aircraft and airline cover images are illustrative
+examples. Only confirmed legs populate the airport and cabin
 rooms. The composer stages a question in research for review before any
 submission. Favorites reads the archive wishes and Sync reads node status.
 
@@ -247,3 +247,9 @@ Studio conversion of NASA Blue Marble via basemap_data. Imagery credit
 [NASA Earth Observatory, Reto Stöckli](https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/).
 Lighting and airport overlay are local visual treatments. No endorsement
 or current weather is implied.
+
+The four Atelier room covers and selected aircraft illustrations are
+AI illustrations. A per-card toggle reveals the original catalogue plate.
+A failed illustration falls back to the original plate or the entity code.
+Illustrations are independent of the registry and cannot verify aircraft,
+liveries, cabins, operators or travel.

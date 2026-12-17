@@ -16,7 +16,7 @@ or a document behind it; if a change needs to cross one, stop and say so.
   was on it" ([ADR-0013](docs/adr/0013-schema-v4-flight-facts.md)).
 - **Never turn unknown into a number.** A percentage names its denominator; a
   missing value is shown as missing, not as zero.
-- **Never generate entity artwork with AI**, and never let a missing image hide
+- **Never let** a missing image hide
   an entity or block a collection.
 - **Never send a traveller's data off the node**, and never add an egress host
   without a decision ([ADR-0015](docs/adr/0015-tool-egress.md)).

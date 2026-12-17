@@ -122,6 +122,11 @@ export function lounge({ s, upcoming, globe, el, link, append, scope, openResear
     ['cabin', '客舱体验', 'Cabin Experience', 'seat'],
   ]) {
     const card = el('button', undefined, 'hall ' + kind);
+    card.title='AI 展馆插图';
+    const artwork=el('img',undefined,'cover');
+    artwork.alt='';artwork.onerror=()=>artwork.remove();
+    artwork.src='next/art/'+kind+'.webp';
+    card.append(artwork);
     card.onclick = () => openHall(kind);
     card.append(glyph(pic), block('caption', el('strong', name), el('em', en)), glyph('arrow-right'));
     cards.append(card);

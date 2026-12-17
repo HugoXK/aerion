@@ -22,7 +22,7 @@ These are the product's invariants. Each one has a gate or a document behind it.
 | A leg has four reported states plus `Unknown`; unknown is never rendered as zero or an empty list | `docs/DESIGN.md`, `test/design-language.test.mjs` |
 | A collection unlocks only from a confirmed passenger experience; a planned type or an unconfirmed leg never lights it | [ADR-0013](docs/adr/0013-schema-v4-flight-facts.md), `src/domain/semantics.mjs` |
 | Nothing is fabricated: no flight, aircraft, fare, source, price, invoice, date, secret, host key or address that is not known | `docs/DATA.md`, `docs/THREAT_MODEL.md` |
-| Entity artwork is never AI-generated, and a missing image never hides an entity | `docs/BRAND.md`, `docs/DATA.md` |
+| Illustrations are labelled, original sources stay available, and missing images never hide an entity | `docs/BRAND.md`, `docs/DATA.md` |
 | The browser never calls a third party; the node's egress is allow-listed | [ADR-0015](docs/adr/0015-tool-egress.md), `server/net_guard.py` |
 | The service worker never caches a private API response; a shared workspace is never mirrored into browser storage | `src/sw.js`, `src/offline.mjs`, `npm run test:pwa` |
 | The first visit stays within 200 KB gzip | `npm run test:perf` |

@@ -233,3 +233,8 @@ canvas pixel equality, research handoff and the desktop composer within
 .tmp/. The optional background and texture add 327,520 bytes before
 transport compression. The root performance gate does not measure those
 assets. Physical phones, full keyboard and screen reader parity are open.
+
+The 2026-12-17 Atelier smoke loaded the A359 illustration, switched to
+the catalogue plate and back, and decoded the visible illustration. The
+test does not certify geometric fidelity. Generated covers and illustrations
+are presentation assets and do not replace the upstream asset manifest.

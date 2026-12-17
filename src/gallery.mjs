@@ -1,18 +1,21 @@
+import { icon } from './icons.mjs';
+
 const $ = id => document.getElementById(id);
 let unique = 0;
-const el = (tag, text, cls) => {
+const el = (tag, text, cls, glyph) => {
   const node = document.createElement(tag);
   if (text !== undefined) node.textContent = text;
   if (cls) node.className = cls;
+  if (glyph) node.append(icon(glyph, 'glyph-trail'));
   return node;
 };
-const link = (text, href, cls) => {
-  const node = el('a', text, cls);
+const link = (text, href, cls, glyph) => {
+  const node = el('a', text, cls, glyph);
   node.href = href;
   return node;
 };
-const button = (text, cls = 'secondary') => {
-  const node = el('button', text, cls);
+const button = (text, cls = 'secondary', glyph) => {
+  const node = el('button', text, cls, glyph);
   node.type = 'button';
   return node;
 };
@@ -35,9 +38,9 @@ const select = options => {
 
 export const RENDERERS = {
   brand: () => {
-    const node = el('a', '✳ AERION ', 'brand');
+    const node = el('a', undefined, 'brand');
     node.href = '#/overview';
-    node.append(el('small', 'STUDIO'));
+    node.append(icon('plane', 'glyph-lead'), 'AERION ', el('small', 'STUDIO'));
     return node;
   },
   'world-nav': () => {
@@ -123,7 +126,9 @@ export const RENDERERS = {
     const node = el('div', undefined, 'section-head');
     const copy = el('div');
     copy.append(el('p', '02 / LOGBOOK', 'eyebrow'), el('h3', '飞行档案'));
-    node.append(copy, button('＋ 记录飞行', 'button'));
+    const add = button('记录飞行', 'button');
+    add.prepend(icon('plus', 'glyph-lead'));
+    node.append(copy, add);
     return node;
   },
   'button-primary': () => button('保存飞行', ''),
@@ -147,7 +152,7 @@ export const RENDERERS = {
   },
   'onboarding-step': () => {
     const node = el('div', undefined, 'journey-step');
-    node.append(el('span', '1', 'step-mark'), el('h3', '建立档案'), el('p', '先记录一段真实飞行。', 'muted'), link('前往档案 →', '#/ledger'));
+    node.append(el('span', '1', 'step-mark'), el('h3', '建立档案'), el('p', '先记录一段真实飞行。', 'muted'), link('前往档案', '#/ledger', undefined, 'arrow-right'));
     return node;
   },
   filters: () => {
@@ -186,7 +191,9 @@ export const RENDERERS = {
     time.dateTime = '2025-01-01';
     const body = el('div', undefined, 'journey-body');
     const route = el('strong', undefined, 'journey-route');
-    route.append(el('b', 'PVG'), el('span', '→', 'journey-arrow'), el('b', 'SFO'));
+    const arrow = el('span', undefined, 'journey-arrow');
+    arrow.append(icon('plane', 'glyph-em'));
+    route.append(el('b', 'PVG'), arrow, el('b', 'SFO'));
     body.append(route, status('flown', '已飞'), el('small', 'MU589 · MU · B789', 'journey-meta'));
     const actions = el('div', undefined, 'journey-actions');
     actions.append(button('编辑'), button('分享卡'), button('删除'));
@@ -259,7 +266,7 @@ export const RENDERERS = {
   },
   'evidence-item': () => {
     const node = el('div', undefined, 'evidence-item');
-    node.append(el('strong', '航空公司公告'), el('p', '来源为用户提供，尚未自动核验。'), link('查看来源 ↗', 'https://example.org/'));
+    node.append(el('strong', '航空公司公告'), el('p', '来源为用户提供，尚未自动核验。'), link('查看来源', 'https://example.org/', undefined, 'arrow-up-right'));
     return node;
   },
   'empty-state': () => {
@@ -573,7 +580,7 @@ export const RENDERERS = {
     const status = el('p', undefined, 'context-status');
     status.setAttribute('role', 'status');
     status.append(el('span', '静态档案', 'context-mode'), el('span', '无服务端观测数据'), el('span', '研究、覆盖与时间判定需要本地工作区服务'));
-    node.append(status, button('刷新状态'), link('数据覆盖 →', '#/gallery'));
+    node.append(status, button('刷新状态'), link('数据覆盖', '#/gallery', undefined, 'arrow-right'));
     return node;
   },
   'wish-card': () => {

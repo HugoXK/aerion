@@ -10,6 +10,7 @@
 // collection unlocks only from a confirmed leg; a code the registry does not
 // know stays unknown. Nothing here writes to the ledger.
 import { collection as collect, lifecycleSentence } from './domain/collection.mjs';
+import { icon } from './icons.mjs';
 import {
   activeAircraftRegistry,
   activeAirlineRegistry,
@@ -86,14 +87,15 @@ const SOURCE_ROLES = Object.freeze({
   'airport table': '机场目录',
 });
 
-const node = (tag, text, cls) => {
+const node = (tag, text, cls, glyph) => {
   const element = document.createElement(tag);
   if (text !== undefined) element.textContent = text;
   if (cls) element.className = cls;
+  if (glyph) element.append(icon(glyph, 'glyph-trail'));
   return element;
 };
-const link = (text, href) => {
-  const anchor = node('a', text);
+const link = (text, href, glyph) => {
+  const anchor = node('a', text, undefined, glyph);
   anchor.href = href;
   return anchor;
 };
@@ -623,7 +625,7 @@ function stageFigure(row) {
     title,
     node('span', STATE_LABELS[state] || state, 'state state-' + state),
     facts,
-    link('查看详情 →', '#/detail/aircraft/' + encodeURIComponent(row.code)),
+    link('查看详情', '#/detail/aircraft/' + encodeURIComponent(row.code), 'arrow-right'),
   );
   figure.append(stagePlate('aircraft', row, lit), caption);
   return figure;
@@ -660,7 +662,7 @@ function stageEmpty() {
 
     node('p', '第一架飞机，等你揭幕', 'stage-empty-title'),
     node('p', '填写实际机型并确认已飞，该机型就会出现在这里。', 'muted'),
-    link('记录一段飞行 →', '#/add'),
+    link('记录一段飞行', '#/add', 'arrow-right'),
   );
   return box;
 }

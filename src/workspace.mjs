@@ -1,4 +1,5 @@
 import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switchWorkspace} from './workspace-api.mjs';
+import {icon} from './icons.mjs';
 import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {collection} from './discovery.mjs';
 import {collection as collect,lifecycleSentence} from './domain/collection.mjs';
@@ -20,8 +21,8 @@ import {withViewTransition} from './motion.mjs';
 import {addWish,applyPendingGoal,prefillResearch,renderWishlist} from './explore.mjs';
 import {WISH_CABIN_LABELS,WISH_KIND_LABELS,WISH_STATE_LABELS,findWish,wishState,wishStateText} from './domain/wishes.mjs';
 const $=byId;
-const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-const link=(text,href)=>{const a=node('a',text);a.href=href;return a};
+const node=(tag,text,cls,glyph)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;if(glyph)e.append(icon(glyph,'glyph-trail'));return e};
+const link=(text,href,glyph)=>{const a=node('a',text,undefined,glyph);a.href=href;return a};
 const button=(text,run)=>{const b=node('button',text,'secondary');b.type='button';b.onclick=async()=>{b.disabled=true;try{await run()}catch(e){notice(e.message)}finally{b.disabled=false}};return b};
 const notice=s=>{$('status').textContent=s};
 const download=(name,data)=>{const a=link('',URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'})));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)};
@@ -188,7 +189,7 @@ async function loadCoverage(){
   const manifestRows=(data.datasets||[]).map(dataset=>{
    const tr=node('tr'),name=node('th');
    name.scope='row';
-   if(dataset.sourceUrl){const a=link(dataset.id+' ↗',dataset.sourceUrl);a.target='_blank';a.rel='noreferrer noopener';name.append(a)}
+   if(dataset.sourceUrl){const a=link(dataset.id,dataset.sourceUrl,'arrow-up-right');a.target='_blank';a.rel='noreferrer noopener';name.append(a)}
    else name.append(node('span',dataset.id||'未知数据集'));
    const declared=(dataset.coverage||[]).length?(dataset.coverage||[]).map(entry=>entry.region+' · '+((entry.capabilities||[]).map(item=>(capabilityLabels[item.capability]||item.capability)+(item.status==='unknown'?'（待确认）':'')).join('、')||'无能力')).join('；'):'无能力声明';
    tr.append(name,node('td',dataset.version||'—'),node('td',declared),node('td',dataset.rowCount==null?'—':numberText(dataset.rowCount)),node('td',dataset.updatedAt?formatDateTime(dataset.updatedAt):'—'),node('td',dataset.licence||'—'));
@@ -206,7 +207,7 @@ const ENTITY_COLUMNS=5;
 const entityStatus={mapped:'已映射',ambiguous:'有歧义',unmapped:'未映射'};
 const entityTier={name:'名称',alias:'别名',designator:'短代码'};
 function entityMessage(text){const tr=node('tr'),td=node('td',text,'muted');td.colSpan=ENTITY_COLUMNS;tr.append(td);return tr}
-function qidLink(id){const a=link(id+' ↗','https://www.wikidata.org/wiki/'+id);a.target='_blank';a.rel='noreferrer noopener';return a}
+function qidLink(id){const a=link(id,'https://www.wikidata.org/wiki/'+id,'arrow-up-right');a.target='_blank';a.rel='noreferrer noopener';return a}
 function qidList(ids){const wrap=node('span');(ids||[]).forEach((id,index)=>{if(index)wrap.append('、');wrap.append(qidLink(id))});return wrap}
 function entityReason(row){
  if(row.status==='mapped'&&row.matchedOn)return (entityTier[row.matchedOn.kind]||row.matchedOn.kind)+'「'+row.matchedOn.value+'」';
@@ -490,7 +491,7 @@ function showCollection(flights) {
   if(picks.length===4)break;
  }
  shelf.replaceChildren(...picks);
- if(!picks.length)shelf.append(link('浏览机型与航司图鉴 →','#/hangar'));
+ if(!picks.length)shelf.append(link('浏览机型与航司图鉴','#/hangar','arrow-right'));
  if(picks.length&&assetManifestState().state==='idle'&&!previewLoading){
   previewLoading=loadAssetManifest().then(()=>{
    if(document.documentElement.dataset.edition==='museum')overview();
@@ -511,7 +512,7 @@ function editionOverview(flights){
  const title=$('edition-title');
  title.textContent=text[1];
  if(edition==='journal'&&latest){
-  const plane=node('span','✈︎','journal-plane');
+  const plane=node('span',undefined,'journal-plane');plane.append(icon('plane','glyph-em'));
   title.replaceChildren(latest.from,plane,latest.to);
  }
  $('journey-caption').textContent=text[2];
@@ -531,7 +532,7 @@ function overview(){
  s.flights.length?['你的机库','看看哪些航司已亮起，还有哪些机型等你揭幕。','查看收藏','#/hangar']:
  ['点亮第一家航司','填写航司和实际机型，保存已飞记录后就能看到首批收藏。','记录飞行','#/add'];
  box.append(node('h2',next[0]),node('p',next[1]));
- const a=link(next[2]+' →',next[3]);a.className='button';box.append(a);
+ const a=link(next[2],next[3],'arrow-right');a.className='button';box.append(a);
  // The three stages of the product, with what the archive already proves. The
  // last one is never checked from here: publishing is a decision the traveller
  // takes on the profile page, and this list does not read it back.
@@ -539,17 +540,17 @@ function overview(){
  if(checklist){
   checklist.replaceChildren();
   for(const [done,title,desc,url] of [[s.flights.length>0,'建立档案','导入 CSV 或逐次记录','#/ledger'],[jobs.length>0,'开始探索','定义出发地与体验目标','#/research'],[false,'展示航空身份','审核公开数据并导出','#/profile']]){
-   const item=node('article',undefined,'journey-step');item.append(node('span',done?'✓':'○','step-mark'),node('h3',title),node('p',desc),link('前往 →',url));checklist.append(item)}
+   const item=node('article',undefined,'journey-step'),mark=node('span',undefined,'step-mark');mark.append(icon(done?'check':'circle','glyph-em'));item.append(mark,node('h3',title),node('p',desc),link('前往',url,'arrow-right'));checklist.append(item)}
  }
  const flown=s.flights.filter(isConfirmed).sort((a,b)=>b.date.localeCompare(a.date));
  editionOverview(flown);
  const rec=$('recent-flights');rec.replaceChildren(...s.flights.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,3).map(f=>{
  const row=link(undefined,'#/ledger');row.className='mini-pass';
- row.append(node('small',f.date+'   /   '+(f.flightNumber||f.operatingCarrier||f.marketingCarrier||'—')),flightBadge(f.status),node('strong',f.from+'   ✈︎   '+f.to),node('b',f.aircraftActual||'—'));
+ const route=node('strong');route.append(f.from,icon('plane','glyph-sep'),f.to);row.append(node('small',f.date+'   /   '+(f.flightNumber||f.operatingCarrier||f.marketingCarrier||'—')),flightBadge(f.status),route,node('b',f.aircraftActual||'—'));
  return row
  }));if(!s.flights.length){
  const empty=link(undefined,'#/add');empty.className='ticket-empty';
- empty.append(node('strong','收藏第一张登机牌'),node('span','记录飞行后自动生成　↗'));rec.append(empty);
+ empty.append(node('strong','收藏第一张登机牌'),node('span','记录飞行后自动生成',undefined,'arrow-up-right'));rec.append(empty);
  }
 }
 async function loadDetailObserved(kind,code,root,epoch){
@@ -733,7 +734,7 @@ async function detail(kind,code){
  // A passenger-library row is addressed by its Wikidata id and by nothing else.
  if(/^Q\d+$/.test(code)){await loadLibrary();const row=libraryEntity(kind,code);if(row)return libraryDetail(kind,row)}
  const epoch=++detailEpoch;
- const root=$('entity-detail');root.replaceChildren(link('← 返回机库','#/hangar'));
+ const back=link('返回机库','#/hangar');back.prepend(icon('arrow-left','glyph-lead'));const root=$('entity-detail');root.replaceChildren(back);
  const entity=await resolveEntity(kind,code);
  if(epoch!==detailEpoch)return;
  if(!entity){root.append(node('h2','未找到该条目'));return}
@@ -784,7 +785,7 @@ async function detail(kind,code){
  root.append(node('p',stateText+(cutoff?' · 数据截止 '+cutoff:''),'muted'));
 
  if(kind==='airport'){
-  root.append(node('p',(entity.country||'—')+' · '+entity.lat.toFixed(3)+', '+entity.lon.toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据 ↗','https://ourairports.com/data/'));
+  root.append(node('p',(entity.country||'—')+' · '+entity.lat.toFixed(3)+', '+entity.lon.toFixed(3)),node('p','来源：OurAirports 数据快照。机场运营与航班信息需另行核验。'),link('查阅开放数据','https://ourairports.com/data/','arrow-up-right'));
   const intel=node('section',undefined,'observed-block');
   root.append(intel);
   loadAirportIntelligence(entity.code,intel,epoch);
@@ -846,7 +847,7 @@ async function detail(kind,code){
  }
  // One hand-off path for every surface: the goal is written into the research
  // form, and the traveller still creates the task.
- const begin=link('带着这个兴趣开始探索 →','#/research');
+ const begin=link('带着这个兴趣开始探索','#/research','arrow-right');
  begin.onclick=event=>{
   if(!['airport','aircraft','airline'].includes(kind))return;
   if(prefillResearch({kind,code:entity.code,name:entity.name}))event.preventDefault();
@@ -859,7 +860,7 @@ async function detail(kind,code){
 const whyUnlit=(kind,row)=>kind==='airline'?'它的代码被多家航司共用，无法凭代码确定这一家':{ambiguous:'候选代号被多个机型共用',unverified:'候选代号未经产品目录核对',none:'库中没有它的代号'}[row.designatorState];
 async function libraryDetail(kind,row){
  const epoch=++detailEpoch;
- const root=$('entity-detail');root.replaceChildren(link('← 返回机库','#/hangar'));
+ const back=link('返回机库','#/hangar');back.prepend(icon('arrow-left','glyph-lead'));const root=$('entity-detail');root.replaceChildren(back);
  if(assetManifestState().state==='idle'){await loadAssetManifest();if(epoch!==detailEpoch)return}
  const flights=state().flights,index=experienceIndex(flights);
  const codes=libraryAddresses(kind,row);
@@ -889,7 +890,7 @@ async function libraryDetail(kind,row){
  if(code){
   const twin=await resolveEntity(kind,code);
   if(epoch!==detailEpoch)return;
-  if(twin)root.append(link('按代码查看 '+code+' →','#/detail/'+kind+'/'+encodeURIComponent(code)));
+  if(twin)root.append(link('按代码查看 '+code,'#/detail/'+kind+'/'+encodeURIComponent(code),'arrow-right'));
  }
  root.append(reportBlock({kind,code:row.id,name:label,asOf:lib.retrievedAt,tier:'客运库'}));
 }
@@ -1223,12 +1224,12 @@ function renderJob(job){
   if(observed.available)renderObserved(observed,targets);
   else root.append(node('p','暂无历史航班数据，本任务只提供机场距离候选。','muted'));
  }
- root.append(node('h3','资料与待核实项'),link('OurAirports 来源 ↗',job.result.source.source),node('p','数据快照：'+job.result.source.retrieved+' · SHA-256 '+job.result.source.sha256,'muted'));
+ root.append(node('h3','资料与待核实项'),link('OurAirports 来源',job.result.source.source,'arrow-up-right'),node('p','数据快照：'+job.result.source.retrieved+' · SHA-256 '+job.result.source.sha256,'muted'));
  const unknown=node('ul');job.result.unknown.forEach(x=>unknown.append(node('li',x)));root.append(unknown);
  }
  }
  root.append(node('h3','研究证据'));
- for(const e of job.evidence||[]){const item=node('article',undefined,'evidence-item');item.append(node('p',e.claim),link('查看原文 ↗',e.url),node('small',' · 用户提供 · '+e.observed));root.append(item)}
+ for(const e of job.evidence||[]){const item=node('article',undefined,'evidence-item');item.append(node('p',e.claim),link('查看原文',e.url,'arrow-up-right'),node('small',' · 用户提供 · '+e.observed));root.append(item)}
  const form=node('form');form.className='evidence-form';
  for(const [name,label,type] of [['url','来源 URL','url'],['claim','核验摘要','text']]){const l=node('label',label),i=node('input');i.name=name;i.type=type;i.required=true;l.append(i);form.append(l)}
  const submit=node('button','保存证据');form.append(submit);
@@ -1237,7 +1238,7 @@ function renderJob(job){
  const conditions=['日期不早于任务创建（'+(job.created||'').slice(0,10)+'）','状态为已飞或备降','涉及 '+job.selected];
  if(targets.variant)conditions.push('实际机型为 '+targets.variant);
  if(targets.airline)conditions.push('营销或实际承运航司为 '+targets.airline);
- root.append(node('h3','飞行后复盘'),node('p','复盘条件：档案中存在一段'+conditions.join('、')+'的真实航程。缺少实际机型或航司时，系统会拒绝复盘，而不是猜测。','muted'),link('记录飞行 →','#/ledger'));
+ root.append(node('h3','飞行后复盘'),node('p','复盘条件：档案中存在一段'+conditions.join('、')+'的真实航程。缺少实际机型或航司时，系统会拒绝复盘，而不是猜测。','muted'),link('记录飞行','#/ledger','arrow-right'));
  const review=node('form'),text=node('textarea');text.name='review';text.required=true;text.maxLength=2000;text.value=job.review||'';text.setAttribute('aria-label','飞行体验复盘');review.append(text,node('button','保存复盘'));
  review.onsubmit=async e=>{e.preventDefault();try{await mutate(job.id,{action:'review',review:text.value})}catch(err){notice(err.message)}};root.append(review)
  }
@@ -1662,7 +1663,7 @@ const circleDirectionNames={in:'对方请求',out:'我的请求'};
 const circleReportNames={spam:'垃圾信息',harassment:'骚扰',impersonation:'冒用身份',privacy:'隐私',other:'其他'};
 const circleFlown=flight=>isConfirmed(flight);
 function circleAvatar(avatar){
- const span=node('span',avatar?.initials||'AE','circle-avatar');
+ const span=node('span',avatar?.icon?undefined:avatar?.initials||'AE','circle-avatar');if(avatar?.icon)span.append(icon(avatar.icon,'glyph-em'));
  span.dataset.tone=avatar?.tone||'signal';span.setAttribute('aria-hidden','true');return span;
 }
 function circlePerson(avatar,name,meta,actions,state){
@@ -1746,7 +1747,7 @@ function paintCircleShares(status,editable){
    }));
   }
   const audience=row.direction==='out'?'共享给 '+row.audience.join('、'):'来自 '+row.handle;
-  box.append(circlePerson({initials:row.direction==='out'?'↗':'↙',tone:row.direction==='out'?'signal':'ink'},
+  box.append(circlePerson({icon:row.direction==='out'?'arrow-up-right':'arrow-down-left',tone:row.direction==='out'?'signal':'ink'},
    audience,row.flights+' 段 · '+formatDateTime(new Date(row.created))+(row.revokedAt?' · 已撤销':''),action,
    row.revokedAt?'revoked':'accepted'));
  }
@@ -2157,7 +2158,7 @@ function init(){
     const e=data.entity;card.append(node('p',e.kind+' · '+data.canonicalId,'eyebrow'),node('h3',(e.names?.zh||e.names?.en||data.query)+' · '+(e.iata||e.icao||data.canonicalId)));
     const codes=[e.iata?'IATA '+e.iata:'',e.icao?'ICAO '+e.icao:''].filter(Boolean).join(' · ');
     if(codes)card.append(node('p',codes));
-    card.append(link('Wikidata ↗',e.wikidata));
+    card.append(link('Wikidata',e.wikidata,'arrow-up-right'));
    }else if(data.status==='ambiguous'){
     const list=node('ul');for(const c of data.candidates)list.append(node('li',(c.label||c.id)+' · '+[c.iata,c.icao].filter(Boolean).join(' / ')+' · '+c.id));
     card.append(node('p',data.reason,'eyebrow'),list);

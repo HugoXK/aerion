@@ -40,6 +40,8 @@ try{
  const seed=[['2024-12-01','SFO','PVG','UA','B77W','UA857'],['2025-03-01','PVG','SZX','MU','A320','MU0001'],['2025-05-01','SZX','SIN','SQ','B789','SQ0001'],['2025-07-01','SIN','HND','NH','B789','NH0001']];const seedForm=page.locator('#flight-form');
  for(const [index,[date,from,to,airline,aircraft,number]] of seed.entries()){for(const [k,v] of Object.entries({date,from,to,airline,aircraft,number}))await seedForm.locator('[name='+k+']').fill(v);await seedForm.getByRole('button',{name:'保存飞行'}).click();await page.waitForFunction(n=>document.querySelectorAll('#flights .record').length===n,index+1);}
  await page.locator('#unlocked .reveal[data-kind=airline]').waitFor();
+ // An affordance is an inline SVG, never a character: the north east arrow and the airplane are emoji-capable code points that a phone paints from its colour emoji font.
+ assert.ok(await page.locator('#unlocked svg.glyph').count()>=2,'the toast draws its arrow and its close mark as icons');
  assert.equal(await page.locator('#unlocked .reveal[data-kind=aircraft]').count(),0,'a second B789 must not unlock again');
  await page.getByRole('button',{name:'关闭收藏提示'}).click();
  await page.goto(url+'#/hangar');
@@ -228,6 +230,9 @@ try{
  assert.deepEqual(race.sort(),['conflict','saved']);
  await peer.close();
  await page.setViewportSize({width:375,height:800});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);assert.deepEqual(errors,[]);
+ // On the phone: nothing emoji-capable is rendered as text, and every icon that is drawn has a box.
+ const drawn=await page.evaluate(()=>{const text=document.body.innerText;const icons=[...document.querySelectorAll('svg.glyph')].filter(svg=>svg.getClientRects().length>0);return{emoji:['\u2197','\u2199','\u2708'].filter(ch=>text.includes(ch)),count:icons.length,broken:icons.filter(svg=>{const box=svg.getBoundingClientRect();return box.width===0||box.height===0||!svg.querySelector('path,use')}).length}});
+ assert.deepEqual(drawn.emoji,[],'an emoji-capable arrow is rendered as text');assert.ok(drawn.count>0,'the page draws its icons');assert.equal(drawn.broken,0,'every drawn icon has a box');
  // An operator outside the curated registry still lights up exactly once.
  const journal=await browser.newPage({viewport:{width:375,height:840}});
  await calmScroll(journal.context());

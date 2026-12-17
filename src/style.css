@@ -1333,6 +1333,8 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   background: transparent;
   color: var(--map-panel-muted);
   font: 400 var(--text-md-size)/1 var(--font-mono);
+  display: grid;
+  place-items: center;
 }
 .map-tools button:last-child { border-bottom: 0; }
 .map-tools button:hover { background: var(--map-panel-line); color: var(--map-panel-ink); }
@@ -1671,9 +1673,28 @@ progress::-webkit-progress-value { background: var(--color-accent); }
   font: 400 var(--text-2xs-size)/1.4 var(--font-mono);
   letter-spacing: .05em;
   color: var(--color-muted);
+  /* The plus and minus below are the one mark of open and closed; the
+     platform's own triangle beside them would be a second, different one. */
+  list-style: none;
 }
-.journey-details summary::before { content: "＋ "; color: var(--color-accent); }
-.journey-details[open] summary::before { content: "− "; }
+.journey-details summary::-webkit-details-marker { display: none; }
+.journey-details summary::marker { content: ""; }
+/* The open and closed marks are the plus and minus icons, painted in the text colour through a mask: a pseudo-element cannot hold an element. */
+.journey-details summary::before {
+  content: "";
+  display: inline-block;
+  width: 1em;
+  height: 1em;
+  margin-right: 4px;
+  color: var(--color-accent);
+  background: currentColor;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5V19M5 12H19'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 5V19M5 12H19'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.journey-details[open] summary::before {
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12H19'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 12H19'/%3E%3C/svg%3E");
+}
 .journey-fields {
   position: relative;
   grid-column: 1 / -1;
@@ -3909,6 +3930,11 @@ body:not(:has(.page[data-page=coverage]:not([hidden]))) .workspace-context[data-
 /* Journal navigation and controls */
 .icon-set { position:absolute; pointer-events:none; }
 .glyph { width:19px; height:19px; flex:none; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linecap:round; stroke-linejoin:round; }
+/* An affordance icon: the size and the colour of the text it sits in. */
+.glyph-em, .glyph-lead, .glyph-trail, .glyph-sep { width:1em; height:1em; stroke-width:2; vertical-align:-.14em; }
+.glyph-lead { margin-inline-end:.3em; }
+.glyph-trail { margin-inline-start:.3em; }
+.glyph-sep { margin-inline:.6em; }
 .world-nav a { display:flex; align-items:center; justify-content:center; gap:7px; }
 .world-nav a[aria-current=page] { color:var(--color-accent); }
 .top :is(.record-button,.search-trigger,.account summary) { border-radius:22px; }

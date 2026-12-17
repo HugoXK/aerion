@@ -242,6 +242,7 @@
     "A card is a paper sheet with radius and elevation; a rule stays for dense tables and registers.",
     "The chart follows the theme — a paper chart by day, a night chart on request — and every overlay on the chart reads its colours from the map family.",
     "The product opens on the paper theme; a night flight is asked for, never imposed.",
-    "A readout that counts to its value always ends on the exact number, and the state it shows is written in text."
+    "A readout that counts to its value always ends on the exact number, and the state it shows is written in text.",
+    "A character is never an icon: every affordance in the chrome is an inline SVG from `src/icons.mjs`; a route such as `PVG → SFO` and a key cap stay text."
   ]
 }

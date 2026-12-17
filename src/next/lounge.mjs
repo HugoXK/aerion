@@ -1,3 +1,4 @@
+import { t, locale } from './messages.mjs';
 import { icon } from '../icons.mjs';
 const paths = {
   today: 'M2 11 12 3 22 11 M5 10V21H10V15H14V21H19V10',
@@ -21,7 +22,20 @@ export function glyph(name) {
   if (paths[name]) svg.firstChild.setAttribute('d', paths[name]);
   return svg;
 }
-export function lounge({ s, upcoming, globe, el, link, append, scope, openResearch, openHall, canWrite }) {
+export function lounge({
+  s,
+  upcoming,
+  globe,
+  el,
+  link,
+  append,
+  scope,
+  question,
+  onQuestion,
+  openResearch,
+  openHall,
+  canWrite,
+}) {
   const block = (cls, ...nodes) => append(el('div', undefined, cls), ...nodes);
   const action = (name, label, fn) => {
     const b = el('button');
@@ -42,12 +56,12 @@ export function lounge({ s, upcoming, globe, el, link, append, scope, openResear
   const tick = () => {
     const now = new Date();
     date.textContent = now
-      .toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+      .toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' })
       .toUpperCase();
     stamp.textContent =
       Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ') +
       '  ' +
-      now.toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' });
+      now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   };
   tick();
   const timer = setInterval(tick, 15000);
@@ -56,20 +70,20 @@ export function lounge({ s, upcoming, globe, el, link, append, scope, openResear
     'welcome',
     date,
     stamp,
-    el('h1', '欢迎回到你的航空世界'),
-    el('em', 'The world, through flight.'),
+    el('h1', t('欢迎回到你的航空世界')),
+    el('em', t('从这里，飞向世界。')),
   );
   const earth = globe(s),
     canvas = earth.querySelector('canvas');
   const key = (key) => canvas.dispatchEvent(new KeyboardEvent('keydown', { key }));
   const controls = block(
     'camera-tools',
-    action('target', '重置视角', () => key('Home')),
-    action('plus', '放大', () => key('+')),
-    action('minus', '缩小', () => key('-')),
-    jump('航空地图', '#/atlas', 'atlas'),
+    action('target', t('重置视角'), () => key('Home')),
+    action('plus', t('放大'), () => key('+')),
+    action('minus', t('缩小'), () => key('-')),
+    jump(t('航空地图'), '#/atlas', 'atlas'),
   );
-  const layer = action('layers', '机场图层 · 目录中的机场，不代表到访', () => {
+  const layer = action('layers', t('机场图层 · 目录中的机场，不代表到访'), () => {
     canvas.dispatchEvent(new Event('toggle-airports'));
     layer.setAttribute('aria-pressed', canvas.dataset.airports);
   });
@@ -84,66 +98,67 @@ export function lounge({ s, upcoming, globe, el, link, append, scope, openResear
     block(
       'hint',
       glyph('target'),
-      el('span', '拖动旋转'),
+      el('span', t('拖动旋转')),
       glyph('search'),
-      el('span', '滚轮缩放'),
-      jump('轨道浏览', '#/atlas', 'atlas'),
+      el('span', t('滚轮缩放')),
+      jump(t('轨道浏览'), '#/atlas', 'atlas'),
     ),
   );
-  const flight = block(
-    'boarding',
-    block('boarding-title', glyph('plane'), el('strong', '下一段飞行'), el('em', 'Next Flight')),
-  );
+  const flight = block('boarding', block('boarding-title', glyph('plane'), el('strong', t('下一段飞行'))));
   if (upcoming) {
     const f = upcoming;
     flight.append(
       el(
         'strong',
-        [f.marketingCarrier || f.operatingCarrier, f.flightNumber].filter(Boolean).join('') || '航班号待补充',
+        [f.marketingCarrier || f.operatingCarrier, f.flightNumber].filter(Boolean).join('') ||
+          t('航班号待补充'),
       ),
       block('leg', el('span', f.from), glyph('arrow-right'), el('span', f.to)),
       el('p', [f.date, f.aircraftPlanned, f.cabin].filter(Boolean).join(' · ')),
     );
-  } else flight.append(el('strong', '下一站，去哪里？'), el('p', '还没有计划中的航班。'));
+  } else flight.append(el('strong', t('下一站，去哪里？')), el('p', t('还没有计划中的航班。')));
   flight.append(
     block(
       'flight-actions',
-      jump('录入行程', '#/capture', 'capture'),
-      jump('飞行档案', '#/flights', 'plane'),
-      jump('探索航线', '#/explore', 'explore'),
+      jump(t('录入行程'), '#/capture', 'capture'),
+      jump(t('飞行档案'), '#/flights', 'plane'),
+      jump(t('探索航线'), '#/explore', 'explore'),
     ),
   );
-  const title = (name, zh, en) => block('hall-title', glyph(name), el('h2', zh), el('em', en));
+  const title = (name, zh, en) => block('hall-title', glyph(name), el('h2', zh));
   const cards = block('halls');
   for (const [kind, name, en, pic] of [
-    ['aircraft', '飞机机型', 'Aircraft', 'plane'],
-    ['airline', '航空公司', 'Airlines', 'layers'],
-    ['airport', '机场', 'Airports', 'tower'],
-    ['cabin', '客舱体验', 'Cabin Experience', 'seat'],
+    ['aircraft', t('飞机机型'), 'Aircraft', 'plane'],
+    ['airline', t('航空公司'), 'Airlines', 'layers'],
+    ['airport', t('机场'), 'Airports', 'tower'],
+    ['cabin', t('客舱体验'), 'Cabin Experience', 'seat'],
   ]) {
     const card = el('button', undefined, 'hall ' + kind);
-    card.title='AI 展馆插图';
-    const artwork=el('img',undefined,'cover');
-    artwork.alt='';artwork.onerror=()=>artwork.remove();
-    artwork.src='next/art/'+kind+'.webp';
+    card.title = t('AI 展馆插图');
+    const artwork = el('img', undefined, 'cover');
+    artwork.alt = '';
+    artwork.onerror = () => artwork.remove();
+    artwork.src = 'next/art/' + kind + '.webp';
     card.append(artwork);
     card.onclick = () => openHall(kind);
-    card.append(glyph(pic), block('caption', el('strong', name), el('em', en)), glyph('arrow-right'));
+    card.append(glyph(pic), block('caption', el('strong', name)), glyph('arrow-right'));
     cards.append(card);
   }
   const collection = block(
     'museum',
     block(
       'hall-line',
-      title('layers', '你的收藏', 'Collections'),
-      jump('进入图鉴', '#/hangar', 'arrow-right'),
+      title('layers', t('你的收藏'), 'Collections'),
+      jump(t('进入图鉴'), '#/hangar', 'arrow-right'),
     ),
     cards,
   );
   const input = el('input');
-  input.setAttribute('aria-label', '航空研究问题');
-  input.placeholder = '例如，帮我规划一次上海到伦敦的宽体机旅行。';
+  input.setAttribute('aria-label', t('航空研究问题'));
+  input.placeholder = t('例如，帮我规划一次上海到伦敦的宽体机旅行。');
   input.maxLength = 160;
+  input.value = question;
+  input.oninput = () => onQuestion(input.value);
   const send = () => {
     if (input.value.trim()) openResearch(input.value.trim());
     else input.focus();
@@ -151,23 +166,23 @@ export function lounge({ s, upcoming, globe, el, link, append, scope, openResear
   input.onkeydown = (e) => {
     if (e.key === 'Enter' && !e.isComposing) send();
   };
-  const voice = action('mic', '未配置本机语音识别', () => {});
+  const voice = action('mic', t('未配置本机语音识别'), () => {});
   voice.disabled = true;
   const composer = block(
     'composer',
     voice,
-    jump('登机牌图片', '#/capture', 'image'),
-    jump('行程文字', '#/capture', 'capture'),
+    jump(t('登机牌图片'), '#/capture', 'image'),
+    jump(t('行程文字'), '#/capture', 'capture'),
     input,
-    action('send', '准备研究计划', send),
+    action('send', t('准备研究计划'), send),
   );
   if (!canWrite) {
     input.disabled = true;
     composer.lastChild.disabled = true;
   }
-  const assistant = block('copilot', title('explore', '航空助手', 'Aerion Agent'), composer);
+  const assistant = block('copilot', title('explore', t('航空助手'), 'Aerion Agent'), composer);
   const ask = el('button', undefined, 'ask');
-  ask.append(glyph('explore'), el('span', '向 Aerion 提出你的航空问题…'), el('kbd', 'Ctrl / Cmd K'));
+  ask.append(glyph('explore'), el('span', t('向 Aerion 提出你的航空问题…')), el('kbd', 'Ctrl / Cmd K'));
   ask.onclick = () => input.focus();
   scope.listen(window, 'keydown', (e) => {
     if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {

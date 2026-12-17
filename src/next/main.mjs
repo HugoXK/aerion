@@ -1,3 +1,4 @@
+import { t, locale, selectLanguage, preference } from './messages.mjs';
 import { glyph, lounge } from './lounge.mjs';
 import { bootstrap, api, ServerStore } from '../workspace-api.mjs';
 import { restore, ledgerStats, isConfirmed, arc } from '../core.mjs';
@@ -47,7 +48,7 @@ const status = (s, error = false) => {
   $('status').textContent = s;
   $('status').dataset.error = String(error);
 };
-const number = (v) => (Number.isFinite(v) ? new Intl.NumberFormat('zh-CN').format(v) : '未知');
+const number = (v) => (Number.isFinite(v) ? new Intl.NumberFormat(locale).format(v) : t('未知'));
 const localDay = () => {
   const d = new Date();
   return [
@@ -57,17 +58,17 @@ const localDay = () => {
   ].join('-');
 };
 const legacy = (route) => './#/' + route;
-const routes = [
-  ['today', '总览', 'Today'],
-  ['flights', '飞行档案', 'Flights'],
-  ['atlas', '航空地图', 'Atlas'],
-  ['hangar', '航空图鉴', 'Hangar'],
-  ['capture', '录入与复核', 'Capture'],
-  ['explore', '探索研究', 'Explore'],
-  ['passport', '航空护照', 'Passport'],
-  ['favorites', '收藏夹', 'Favorites'],
-  ['sync', '同步与设备', 'Sync'],
-  ['settings', '设置', 'Settings'],
+const routes = () => [
+  ['today', t('总览'), 'Today'],
+  ['flights', t('飞行档案'), 'Flights'],
+  ['atlas', t('航空地图'), 'Atlas'],
+  ['hangar', t('航空图鉴'), 'Hangar'],
+  ['capture', t('录入与复核'), 'Capture'],
+  ['explore', t('探索研究'), 'Explore'],
+  ['passport', t('航空护照'), 'Passport'],
+  ['favorites', t('收藏夹'), 'Favorites'],
+  ['sync', t('同步与设备'), 'Sync'],
+  ['settings', t('设置'), 'Settings'],
 ];
 const aliases = {
   journey: 'today',
@@ -81,6 +82,7 @@ const aliases = {
   profile: 'passport',
 };
 const oldRoutes = new Set(['annual', 'circle', 'coverage', 'knowledge', 'billing', 'detail']);
+let question = '';
 let scope = new Scope(),
   pageScope = new Scope(),
   archive,
@@ -107,14 +109,14 @@ function getRoute() {
   const first = raw.split('/')[0];
   if (oldRoutes.has(first)) return { old: raw };
   const name = aliases[first] || first || 'today';
-  return { name: routes.some((r) => r[0] === name) ? name : 'not-found' };
+  return { name: routes().some((r) => r[0] === name) ? name : 'not-found' };
 }
 function nav() {
   const r = getRoute();
   $('nav').replaceChildren(
-    ...routes.map(([id, title, en]) => {
+    ...routes().map(([id, title, en]) => {
       const a = link('', '#/' + id);
-      a.append(glyph(id), el('span', title), el('small', en));
+      a.append(glyph(id), el('span', title));
       if (r.name === id) a.setAttribute('aria-current', 'page');
       return a;
     }),
@@ -130,6 +132,7 @@ function writable() {
 }
 // Do not use cached private state after an auth failure. No fallback to demo.
 function invalidate(message) {
+  question = '';
   session = null;
   research?.invalidate();
   researchDraft = null;
@@ -140,23 +143,23 @@ function invalidate(message) {
   researchText = '';
   researchOrigin = '';
   archive?.invalidate();
-  $('identity').textContent = '未连接';
-  $('role').textContent = '请重新认证';
+  $('identity').textContent = t('未连接');
+  $('role').textContent = t('请重新认证');
   status(message, true);
   render();
 }
 const fetchJSON = async (url) => {
   const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
-  if (!response.ok) throw Error('无法读取 ' + url);
+  if (!response.ok) throw Error(t('无法读取 ') + url);
   return response.json();
 };
 function globe(state) {
   const canvas = el('canvas');
   canvas.tabIndex = 0;
-  canvas.setAttribute('aria-label', '个人航空地球，方向键旋转，正负键缩放，Home 重置');
+  canvas.setAttribute('aria-label', t('个人航空地球，方向键旋转，正负键缩放，Home 重置'));
   const label = el(
     'small',
-    (world ? '' : '底图未加载 · ') + '拖动旋转 · 聚焦后滚轮缩放 · 大圆航线，并非实际飞行轨迹',
+    (world ? '' : t('底图未加载 · ')) + t('拖动旋转 · 聚焦后滚轮缩放 · 大圆航线，并非实际飞行轨迹'),
   );
   const box = append(el('div'), canvas, label);
   pageScope.add(
@@ -165,7 +168,7 @@ function globe(state) {
   requestAnimationFrame(() => {
     if (canvas.isConnected)
       label.textContent +=
-        ' · 展示最多1000条独立航线；' + (canvas.dataset.unlocated || '0') + '段缺少机场坐标。';
+        t(' · 展示最多1000条独立航线；') + (canvas.dataset.unlocated || '0') + t('段缺少机场坐标。');
   });
   return box;
 }
@@ -175,17 +178,20 @@ function flightRow(f) {
     append(
       el('div'),
       el('strong', `${f.from} → ${f.to}`),
-      el('small', `${f.date} · ${f.flightNumber || '航班号未知'} · ${f.aircraftActual || '实际机型未知'}`),
+      el(
+        'small',
+        `${f.date} · ${f.flightNumber || t('航班号未知')} · ${f.aircraftActual || t('实际机型未知')}`,
+      ),
     ),
     el(
       'span',
       isConfirmed(f)
         ? f.experience === 'evidenced'
-          ? '证据支持'
-          : '旅客确认'
+          ? t('证据支持')
+          : t('旅客确认')
         : f.status === 'scheduled'
-          ? '计划'
-          : '待确认',
+          ? t('计划')
+          : t('待确认'),
       'pill',
     ),
   );
@@ -203,6 +209,8 @@ function today(s) {
       link,
       append,
       scope: pageScope,
+      question,
+      onQuestion: (value) => (question = value),
       canWrite: writable(),
       openResearch(text) {
         researchText = text;
@@ -222,9 +230,9 @@ function today(s) {
 function flights(s) {
   const input = el('input');
   input.type = 'search';
-  input.placeholder = '航班号、机场、日期、机型';
+  input.placeholder = t('航班号、机场、日期、机型');
   input.value = flightQuery;
-  input.setAttribute('aria-label', '搜索飞行档案');
+  input.setAttribute('aria-label', t('搜索飞行档案'));
   const list = el('div');
   const update = () => {
     flightQuery = input.value;
@@ -242,11 +250,17 @@ function flights(s) {
     flightPage = page;
     list.replaceChildren(
       ...rows.slice(page * 30, (page + 1) * 30).map(flightRow),
-      el('p', `${rows.length} 条 · 第 ${page + 1} 页`, 'muted'),
+      el(
+        'p',
+        locale === 'en'
+          ? `${rows.length} flights · Page ${page + 1}`
+          : `${rows.length} 条 · 第 ${page + 1} 页`,
+        'muted',
+      ),
       append(
         el('div', undefined, 'action-row'),
         button(
-          '上一页',
+          t('上一页'),
           () => {
             flightPage--;
             update();
@@ -254,7 +268,7 @@ function flights(s) {
           { disabled: page === 0 },
         ),
         button(
-          '下一页',
+          t('下一页'),
           () => {
             flightPage++;
             update();
@@ -271,18 +285,23 @@ function flights(s) {
   update();
   view.append(
     panel(
-      '飞行档案',
+      t('飞行档案'),
       append(
         el('div', undefined, 'action-row'),
         input,
-        link('录入', '#/capture'),
-        link('完整编辑、导入与备份', legacy('ledger')),
+        link(t('录入'), '#/capture'),
+        link(t('完整编辑、导入与备份'), legacy('ledger')),
       ),
       list,
     ),
   );
 }
-const illustrations=new Map([['A359','aircraft'],['A20N','A20N'],['B789','B789'],['B38M','B38M']]);
+const illustrations = new Map([
+  ['A359', 'aircraft'],
+  ['A20N', 'A20N'],
+  ['B789', 'B789'],
+  ['B38M', 'B38M'],
+]);
 function exhibit(kind, row) {
   const asset = assetFor(kind, row.code),
     plate = el('div', undefined, 'plate');
@@ -294,23 +313,29 @@ function exhibit(kind, row) {
     img.loading = 'lazy';
     img.alt = '';
     img.src = asset.src;
-    img.onerror = () => plate.replaceChildren(el('span', row.code + ' · 素材不可用'));
+    img.onerror = () => plate.replaceChildren(el('span', row.code + t(' · 素材不可用')));
     plate.append(img);
-  } else plate.append(el('span', row.code + ' · 素材待补'));
-  const art=kind==='aircraft' && illustrations.get(row.code);
-  const frame=el('div',undefined,'exhibit-frame');
+  } else plate.append(el('span', row.code + t(' · 素材待补')));
+  const art = kind === 'aircraft' && illustrations.get(row.code);
+  const frame = el('div', undefined, 'exhibit-frame');
   frame.append(plate);
-  if(art){
-    const cover=el('img',undefined,'illustration');
-    cover.alt='AI 示意图';cover.loading='lazy';
-    const toggle=button('AI 示意图 · 查看原图',()=>{
-      cover.hidden=!cover.hidden;plate.hidden=!cover.hidden;
-      toggle.textContent=cover.hidden?'显示 AI 示意图':'AI 示意图 · 查看原图';
+  if (art) {
+    const cover = el('img', undefined, 'illustration');
+    cover.alt = t('AI 示意图');
+    cover.loading = 'lazy';
+    const toggle = button(t('AI 示意图 · 查看原图'), () => {
+      cover.hidden = !cover.hidden;
+      plate.hidden = !cover.hidden;
+      toggle.textContent = cover.hidden ? t('显示 AI 示意图') : t('AI 示意图 · 查看原图');
     });
-    cover.onerror=()=>{cover.remove();toggle.remove();plate.hidden=false};
-    plate.hidden=true;
-    cover.src='next/art/'+art+'.webp';
-    frame.append(cover,toggle);
+    cover.onerror = () => {
+      cover.remove();
+      toggle.remove();
+      plate.hidden = false;
+    };
+    plate.hidden = true;
+    cover.src = 'next/art/' + art + '.webp';
+    frame.append(cover, toggle);
   }
   return append(
     el('article', undefined, 'exhibit'),
@@ -321,41 +346,41 @@ function exhibit(kind, row) {
       row.code +
         ' · ' +
         (row.state === 'flown'
-          ? '已体验'
+          ? t('已体验')
           : row.state === 'pending'
-            ? '待确认'
+            ? t('待确认')
             : row.state === 'unknown'
-              ? '未归类'
+              ? t('未归类')
               : row.state === 'excluded'
-                ? '不计入'
-                : '尚未体验') +
-        (row.assumedLegs ? ' · 含推定承运' : '') +
-        (row.legs ? ' · ' + row.legs + ' 次' : ''),
+                ? t('不计入')
+                : t('尚未体验')) +
+        (row.assumedLegs ? t(' · 含推定承运') : '') +
+        (row.legs ? ' · ' + row.legs + t(' 次') : ''),
     ),
-    link('展品详情', legacy('detail/' + kind + '/' + encodeURIComponent(row.code))),
+    link(t('展品详情'), legacy('detail/' + kind + '/' + encodeURIComponent(row.code))),
   );
 }
 function hangar(s) {
   const root = el('div'),
     filter = el('input');
   filter.type = 'search';
-  filter.placeholder = '搜索展品';
-  filter.setAttribute('aria-label', '搜索展品');
+  filter.placeholder = t('搜索展品');
+  filter.setAttribute('aria-label', t('搜索展品'));
   filter.value = hangarQuery;
   const kind = el('select');
-  for (const [v, t] of [
-    ['aircraft', '机型'],
-    ['airline', '承运航司'],
-    ['marketing', '营销航司'],
-    ['airport', '到访机场'],
-    ['cabin', '客舱体验'],
+  for (const [v, label] of [
+    ['aircraft', t('机型')],
+    ['airline', t('承运航司')],
+    ['marketing', t('营销航司')],
+    ['airport', t('到访机场')],
+    ['cabin', t('客舱体验')],
   ]) {
-    const o = el('option', t);
+    const o = el('option', label);
     o.value = v;
     kind.append(o);
   }
   kind.value = hangarKind;
-  kind.setAttribute('aria-label', '收藏维度');
+  kind.setAttribute('aria-label', t('收藏维度'));
   function update() {
     hangarKind = kind.value;
     hangarQuery = filter.value;
@@ -371,21 +396,22 @@ function hangar(s) {
           code,
           hangarKind === 'airport'
             ? airports.get(code)?.[1]
-            : { Y: '经济舱', W: '超级经济舱', J: '商务舱', F: '头等舱' }[code],
+            : { Y: t('经济舱'), W: t('超级经济舱'), J: t('商务舱'), F: t('头等舱') }[code],
           n,
         ])
         .filter((row) => row.join(' ').toUpperCase().includes(hangarQuery.toUpperCase()));
       root.replaceChildren(
-        el('p', '仅展示已确认乘坐记录中的已知项目。'),
+        el('p', t('仅展示已确认乘坐记录中的已知项目。')),
         ...rows.map(([code, name, n]) =>
           append(
             el('div', undefined, 'row'),
-            el('strong', code + ' · ' + (name || '名称未知')),
-            el('span', n + ' 次'),
+            el('strong', code + ' · ' + (name || t('名称未知'))),
+            el('span', n + t(' 次')),
           ),
         ),
       );
-      if (!rows.length) root.append(el('p', '暂无匹配的已确认经历。'), link('查看飞行档案', '#/flights'));
+      if (!rows.length)
+        root.append(el('p', t('暂无匹配的已确认经历。')), link(t('查看飞行档案'), '#/flights'));
       return;
     }
     const reg =
@@ -405,7 +431,9 @@ function hangar(s) {
     root.replaceChildren(
       el(
         'p',
-        `已体验 ${c.flown} / ${c.denominator}（当前目录范围）；${c.unknown.length} 项未归类。`,
+        locale === 'en'
+          ? `Experienced ${c.flown} / ${c.denominator} in catalogue · ${c.unknown.length} unclassified.`
+          : `已体验 ${c.flown} / ${c.denominator}（当前目录范围）；${c.unknown.length} 项未归类。`,
         'muted',
       ),
       append(
@@ -417,7 +445,7 @@ function hangar(s) {
       append(
         el('div', undefined, 'action-row'),
         button(
-          '上一页',
+          t('上一页'),
           () => {
             hangarPage--;
             update();
@@ -425,7 +453,7 @@ function hangar(s) {
           { disabled: p === 0 },
         ),
         button(
-          '下一页',
+          t('下一页'),
           () => {
             hangarPage++;
             update();
@@ -446,8 +474,13 @@ function hangar(s) {
   update();
   view.append(
     panel(
-      '航空图鉴',
-      append(el('div', undefined, 'action-row'), kind, filter, link('完整目录与资产来源', legacy('hangar'))),
+      t('航空图鉴'),
+      append(
+        el('div', undefined, 'action-row'),
+        kind,
+        filter,
+        link(t('完整目录与资产来源'), legacy('hangar')),
+      ),
       root,
     ),
   );
@@ -459,35 +492,36 @@ function hangar(s) {
   }
 }
 function boardingPass(can, signal) {
-  const box = panel('登机牌条码');
-  const message = el('p', '正在检查设备支持…', 'muted');
+  const box = panel(t('登机牌条码'));
+  const message = el('p', t('正在检查设备支持…'), 'muted');
   message.setAttribute('role', 'status');
   box.append(message);
   if (!can) {
-    message.textContent = '当前无法编辑档案。';
+    message.textContent = t('当前无法编辑档案。');
     return box;
   }
   const manual = () => {
-    message.textContent = '设备不支持登机牌条码，请粘贴行程或手动录入。';
+    message.textContent = t('设备不支持登机牌条码，请粘贴行程或手动录入。');
   };
   import('./boarding-pass.mjs')
     .then(async (mod) => {
       const supported = await mod.formats();
       if (signal.aborted) return;
       if (!supported.length) return manual();
-      message.textContent = '仅在设备上识别 ' + supported.join('、') + '。图片、姓名和订座记录编号不会保存。';
+      message.textContent =
+        t('仅在设备上识别 ') + supported.join('、') + t('。图片、姓名和订座记录编号不会保存。');
       const file = el('input'),
         result = el('div');
       file.type = 'file';
       file.accept = 'image/png,image/jpeg,image/webp';
-      file.setAttribute('aria-label', '登机牌图片');
+      file.setAttribute('aria-label', t('登机牌图片'));
       box.append(file, result);
       file.onchange = async () => {
         const image = file.files[0];
         file.value = '';
         if (!image) return;
         file.disabled = true;
-        result.replaceChildren(el('p', '正在读取条码…'));
+        result.replaceChildren(el('p', t('正在读取条码…')));
         try {
           const pass = await mod.scan(image, supported);
           if (signal.aborted) return;
@@ -496,19 +530,19 @@ function boardingPass(can, signal) {
             const year = el('input');
             year.inputMode = 'numeric';
             year.maxLength = 4;
-            result.append(append(el('label', '第 ' + (i + 1) + ' 段出发年份'), year));
+            result.append(append(el('label', t('第 ') + (i + 1) + t(' 段出发年份')), year));
             return year;
           });
           result.append(
-            button('核对登机牌', async () => {
+            button(t('核对登机牌'), async () => {
               await archive.parse({ pass, years: years.map((y) => y.value) });
-              status('请逐段核对年份、航班及座位，尚未写入档案。');
+              status(t('请逐段核对年份、航班及座位，尚未写入档案。'));
             }),
-            button('清除图片识别结果', () => result.replaceChildren()),
+            button(t('清除图片识别结果'), () => result.replaceChildren()),
           );
         } catch (e) {
           result.replaceChildren(
-            el('p', e.name === 'Error' ? e.message : '识别失败，请裁剪图片或手动录入。'),
+            el('p', e.name === 'Error' ? e.message : t('识别失败，请裁剪图片或手动录入。')),
           );
         } finally {
           file.disabled = false;
@@ -522,8 +556,8 @@ function capture(s) {
   const epoch = archive.epoch,
     can = writable(),
     input = el('textarea');
-  input.placeholder = '粘贴航班行程、订票邮件文本或航空记忆';
-  input.setAttribute('aria-label', '待解析行程');
+  input.placeholder = t('粘贴航班行程、订票邮件文本或航空记忆');
+  input.setAttribute('aria-label', t('待解析行程'));
   input.value = captureText;
   input.disabled = !can;
   input.maxLength = 20000;
@@ -533,20 +567,20 @@ function capture(s) {
   };
   const parsed = archive.preview;
   const capturePanel = panel(
-    '航空记忆录入',
-    el('p', '粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字、语音或 PDF。', 'muted'),
+    t('航空记忆录入'),
+    el('p', t('粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字、语音或 PDF。'), 'muted'),
     input,
     append(
       el('div', undefined, 'action-row'),
       button(
-        '解析预览',
+        t('解析预览'),
         async () => {
           await archive.parse(captureText);
-          status('已生成预览，未写入档案。');
+          status(t('已生成预览，未写入档案。'));
         },
         { disabled: !can, primary: true },
       ),
-      link('CSV / JSON 导入及手工编辑', legacy('ledger')),
+      link(t('CSV / JSON 导入及手工编辑'), legacy('ledger')),
     ),
   );
   if (parsed) {
@@ -554,14 +588,14 @@ function capture(s) {
     if (parsed.parsed.format === 'barcode') {
       input.disabled = true;
       previews.append(
-        el('p', '来源 · 登机牌条码（已脱敏）'),
-        button('清除条码预览', () => archive.clearPreview()),
+        el('p', t('来源 · 登机牌条码（已脱敏）')),
+        button(t('清除条码预览'), () => archive.clearPreview()),
       );
     }
     for (const [i, seg] of parsed.parsed.segments.entries()) {
       const p = append(
         el('div', undefined, 'section'),
-        el('h3', `第 ${seg.index} 段 · ${seg.status}`),
+        el('h3', locale === 'en' ? `Leg ${seg.index} · ${seg.status}` : `第 ${seg.index} 段 · ${seg.status}`),
         el('p', seg.text),
         el('pre', JSON.stringify(seg.fields, null, 2)),
       );
@@ -575,11 +609,11 @@ function capture(s) {
     capturePanel.append(
       previews,
       button(
-        '保存草稿与待审批提案',
+        t('保存草稿与待审批提案'),
         async () => {
           const result = await archive.file(epoch);
           captureText = '';
-          status('提案处理结果：' + result.outcome + '；尚未批准的航段不会写入。');
+          status(t('提案处理结果：') + result.outcome + t('；尚未批准的航段不会写入。'));
           render();
         },
         { disabled: !can, primary: true },
@@ -589,30 +623,40 @@ function capture(s) {
   if (!parsed) view.append(boardingPass(can, pageScope.signal));
   view.append(capturePanel);
   const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status));
-  const queue = panel('待处理变更');
+  const queue = panel(t('待处理变更'));
   const drafts = new Map(s.drafts.map((d) => [d.id, d]));
   const artifacts = new Map(s.artifacts.map((a) => [a.id, a]));
-  if (sets.length > 30) queue.append(link('查看全部 ' + sets.length + ' 份提案', legacy('ledger')));
+  if (sets.length > 30) queue.append(link(t('查看全部 ') + sets.length + t(' 份提案'), legacy('ledger')));
   for (const set of sets.slice(0, 30)) {
     const block = append(
       el('div', undefined, 'section'),
-      el('h3', `${set.author} · ${set.status} · ${set.items.length} 项`),
+      el(
+        'h3',
+        locale === 'en'
+          ? `${set.author} · ${set.status} · ${set.items.length} items`
+          : `${set.author} · ${set.status} · ${set.items.length} 项`,
+      ),
     );
     for (const [i, item] of set.items.slice(0, 20).entries()) {
       const itemRow = append(
         el('div', undefined, 'row'),
         append(
           el('div'),
-          el('strong', `第 ${i + 1} 项 · ${item.status || 'proposed'}`),
+          el(
+            'strong',
+            locale === 'en'
+              ? `Item ${i + 1} · ${item.status || 'proposed'}`
+              : `第 ${i + 1} 项 · ${item.status || 'proposed'}`,
+          ),
           el(
             'pre',
-            item.changes.map((f) => `${f.field}: ${f.from || '未知'} → ${f.to || '未知'}`).join('\n'),
+            item.changes.map((f) => `${f.field}: ${f.from || t('未知')} → ${f.to || t('未知')}`).join('\n'),
           ),
         ),
       );
       const draft = drafts.get(item.draftId);
       if (draft?.provenance?.length) {
-        const details = append(el('details'), el('summary', '查看字段来源'));
+        const details = append(el('details'), el('summary', t('查看字段来源')));
         const list = el('ul');
         for (const span of draft.provenance) {
           const source = artifacts.get(span.artifactId);
@@ -621,7 +665,7 @@ function capture(s) {
               el('li'),
               el('strong', span.field + ' · ' + span.value),
               el('p', '“' + span.quote + '”'),
-              el('small', (source?.origin || '来源未知') + ' · ' + (source?.receivedAt || '时间未知')),
+              el('small', (source?.origin || t('来源未知')) + ' · ' + (source?.receivedAt || t('时间未知'))),
               el('small', span.artifactId + ' [' + span.start + ', ' + span.end + ')'),
             ),
           );
@@ -632,7 +676,7 @@ function capture(s) {
       if (set.status === 'proposed')
         itemRow.append(
           button(
-            item.status === 'rejected' ? '恢复项目' : '排除项目',
+            item.status === 'rejected' ? t('恢复项目') : t('排除项目'),
             () => archive.setItem(set.id, i, item.status === 'rejected' ? 'proposed' : 'rejected', epoch),
             { disabled: !can },
           ),
@@ -640,36 +684,40 @@ function capture(s) {
       block.append(itemRow);
     }
     if (set.items.length > 20)
-      block.append(el('p', '本页仅展示前20项。请在完整审批页核对全部内容。', 'muted'));
+      block.append(el('p', t('本页仅展示前20项。请在完整审批页核对全部内容。'), 'muted'));
     const actions = el('div', undefined, 'action-row');
     if (set.status === 'proposed' && set.items.length <= 20)
       actions.append(
         button(
-          '批准并写入',
+          t('批准并写入'),
           async () => {
-            if (!confirm('确认上述全部未排除的变更？')) return;
+            if (!confirm(t('确认上述全部未排除的变更？'))) return;
             const r = await archive.decide(set.id, 'approve', epoch);
-            status('审批结果：' + r.outcome);
+            status(t('审批结果：') + r.outcome);
           },
           { disabled: !can, primary: true },
         ),
       );
     if (set.status === 'conflicted')
-      actions.append(button('重新计算', () => archive.decide(set.id, 'rebase', epoch), { disabled: !can }));
+      actions.append(
+        button(t('重新计算'), () => archive.decide(set.id, 'rebase', epoch), { disabled: !can }),
+      );
     actions.append(
-      button('拒绝提案', () => archive.decide(set.id, 'reject', epoch), { disabled: !can }),
-      link('完整审批', legacy('ledger')),
+      button(t('拒绝提案'), () => archive.decide(set.id, 'reject', epoch), { disabled: !can }),
+      link(t('完整审批'), legacy('ledger')),
     );
     block.append(actions);
     queue.append(block);
   }
-  if (!sets.length) queue.append(el('p', '没有待审批提案。', 'empty'));
+  if (!sets.length) queue.append(el('p', t('没有待审批提案。'), 'empty'));
   view.append(append(el('div', undefined, 'section'), queue));
   const facts = panel(
-    '字段级证据',
+    t('字段级证据'),
     el(
       'p',
-      `档案含 ${(s.assertions || []).length} 条断言和 ${(s.artifacts || []).length} 个证据记录。`,
+      locale === 'en'
+        ? `Archive: ${(s.assertions || []).length} assertions and ${(s.artifacts || []).length} artifacts.`
+        : `档案含 ${(s.assertions || []).length} 条断言和 ${(s.artifacts || []).length} 个证据记录。`,
       'muted',
     ),
   );
@@ -681,7 +729,7 @@ function capture(s) {
           el('div'),
           el('strong', x.field + ' · ' + x.verdict),
           el('small', x.value),
-          el('small', x.source?.ref || '来源未记录'),
+          el('small', x.source?.ref || t('来源未记录')),
         ),
         el('small', x.retrievedAt || ''),
       ),
@@ -694,7 +742,7 @@ function explore() {
     origin = el('input'),
     dist = el('input');
   title.value = researchText;
-  title.placeholder = '例如：研究新机型体验';
+  title.placeholder = t('例如：研究新机型体验');
   title.maxLength = 160;
   origin.value = researchOrigin;
   origin.placeholder = 'HGH, PVG';
@@ -720,13 +768,13 @@ function explore() {
     draftBox.replaceChildren();
     if (!researchDraft) return;
     draftBox.append(
-      el('h3', '待确认研究计划'),
+      el('h3', t('待确认研究计划')),
       el('pre', JSON.stringify(researchDraft.body, null, 2)),
-      el('small', '计划来源：' + researchDraft.response.source),
+      el('small', t('计划来源：') + researchDraft.response.source),
       button(
-        '提交研究任务',
+        t('提交研究任务'),
         async () => {
-          if (!confirm('确认提交此研究计划？')) return;
+          if (!confirm(t('确认提交此研究计划？'))) return;
           const job = await research.submit();
           researchDraft = null;
           selectedJob = job.id;
@@ -740,14 +788,14 @@ function explore() {
   view.append(
     panel(
       'Aerion Research',
-      el('p', '使用正式研究运行时与已有观测数据；不是实时航空报价，也不会虚构外部供应商结果。', 'muted'),
+      el('p', t('使用正式研究运行时与已有观测数据；不是实时航空报价，也不会虚构外部供应商结果。'), 'muted'),
       append(
         el('div', undefined, 'form'),
-        append(el('label', '研究目标'), title),
-        append(el('label', '始发机场（最多5个）'), origin),
-        append(el('label', '距离范围（km）'), dist),
+        append(el('label', t('研究目标')), title),
+        append(el('label', t('始发机场（最多5个）')), origin),
+        append(el('label', t('距离范围（km）')), dist),
         button(
-          '生成计划草稿',
+          t('生成计划草稿'),
           async () => {
             const origins = [
               ...new Set(
@@ -758,10 +806,10 @@ function explore() {
               ),
             ];
             if (!origins.length || origins.length > 5 || origins.some((c) => !airports.has(c)))
-              throw Error('请输入有效的始发机场代码。');
+              throw Error(t('请输入有效的始发机场代码。'));
             const maxKm = Number(dist.value);
             if (!Number.isInteger(maxKm) || maxKm < 100 || maxKm > 20000)
-              throw Error('距离需为100–20000 km。');
+              throw Error(t('距离需为100–20000 km。'));
             researchDraft = await research.preview({ title: title.value.trim(), origins, maxKm });
             if (draftBox.isConnected) showDraft();
           },
@@ -771,7 +819,7 @@ function explore() {
       ),
     ),
   );
-  const jobs = panel('研究任务及执行事件');
+  const jobs = panel(t('研究任务及执行事件'));
   view.append(append(el('div', undefined, 'section'), jobs));
   let active = true,
     busy = false;
@@ -788,7 +836,7 @@ function explore() {
           append(
             el('div', undefined, 'row'),
             append(el('div'), el('strong', job.title), el('small', job.status)),
-            button('查看事件', () => {
+            button(t('查看事件'), () => {
               selectedJob = job.id;
               refresh();
             }),
@@ -805,29 +853,33 @@ function explore() {
           );
         if (job.result)
           body.append(
-            append(el('details'), el('summary', '研究结果'), el('pre', JSON.stringify(job.result, null, 2))),
+            append(
+              el('details'),
+              el('summary', t('研究结果')),
+              el('pre', JSON.stringify(job.result, null, 2)),
+            ),
           );
         if (job.evidence)
-          body.append(el('h3', '返回的证据'), el('pre', JSON.stringify(job.evidence, null, 2)));
+          body.append(el('h3', t('返回的证据')), el('pre', JSON.stringify(job.evidence, null, 2)));
         if (can && ['queued', 'running', 'failed'].includes(job.status))
           body.append(
-            button('取消任务', async () => {
+            button(t('取消任务'), async () => {
               await research.action(job.id, 'cancel');
               refresh();
             }),
           );
         if (can && ['failed', 'cancelled', 'no_covered_path', 'budget_exhausted'].includes(job.status))
           body.append(
-            button('重试', async () => {
+            button(t('重试'), async () => {
               await research.action(job.id, 'retry');
               refresh();
             }),
           );
       }
-      jobs.replaceChildren(el('h2', '研究任务及执行事件'), body);
-      if (!rows.length) jobs.append(el('p', '尚无研究任务。', 'empty'));
+      jobs.replaceChildren(el('h2', t('研究任务及执行事件')), body);
+      if (!rows.length) jobs.append(el('p', t('尚无研究任务。'), 'empty'));
     } catch (e) {
-      if (active) jobs.replaceChildren(el('h2', '研究任务及执行事件'), el('p', e.message, 'muted'));
+      if (active) jobs.replaceChildren(el('h2', t('研究任务及执行事件')), el('p', e.message, 'muted'));
     } finally {
       busy = false;
     }
@@ -847,18 +899,18 @@ function render() {
     document.body.dataset.route = archive?.state ? route.name || 'legacy' : 'connect';
     view.replaceChildren();
     view.setAttribute('aria-busy', String(!!archive?.busy));
-    const title = routes.find((r) => r[0] === route.name);
-    $('heading').textContent = title?.[1] || '页面导航';
+    const title = routes().find((r) => r[0] === route.name);
+    $('heading').textContent = title?.[1] || t('页面导航');
     if (route.old) {
-      view.append(panel('此功能保留正式版入口', link('打开 ' + route.old, legacy(route.old))));
+      view.append(panel(t('此功能保留正式版入口'), link(t('打开 ') + route.old, legacy(route.old))));
       return;
     }
     if (!archive?.state) {
       view.append(
         panel(
-          '连接正式航空档案',
-          el('p', '没有已连接的档案。不会加载示例航班或缓存其他工作区。', 'muted'),
-          link('打开正式账户入口', legacy('settings')),
+          t('连接正式航空档案'),
+          el('p', t('没有已连接的档案。不会加载示例航班或缓存其他工作区。'), 'muted'),
+          link(t('打开正式账户入口'), legacy('settings')),
         ),
       );
       return;
@@ -872,7 +924,7 @@ function render() {
         flights(s);
         break;
       case 'atlas':
-        view.append(panel('航空地图', globe(s), link('完整航图、筛选及观测网络', legacy('atlas'))));
+        view.append(panel(t('航空地图'), globe(s), link(t('完整航图、筛选及观测网络'), legacy('atlas'))));
         break;
       case 'hangar':
         hangar(s);
@@ -886,23 +938,23 @@ function render() {
       case 'passport':
         view.append(
           panel(
-            '个人航空护照',
+            t('个人航空护照'),
             el('pre', JSON.stringify(ledgerStats(s.flights, airports), null, 2)),
-            link('正式护照发布及撤销', legacy('profile')),
-            el('p', '公开内容必须通过正式隐私预览。'),
-            link('年度回顾', legacy('annual')),
+            link(t('正式护照发布及撤销'), legacy('profile')),
+            el('p', t('公开内容必须通过正式隐私预览。')),
+            link(t('年度回顾'), legacy('annual')),
           ),
         );
         break;
       case 'favorites': {
-        const wishes = panel('我的心愿');
+        const wishes = panel(t('我的心愿'));
         for (const wish of s.wishes) {
           wishes.append(
             append(
               el('div', undefined, 'row'),
               el('strong', wish.code),
               el('span', wish.note || ''),
-              button('研究这个目标', () => {
+              button(t('研究这个目标'), () => {
                 researchText = wish.code;
                 researchDraft = null;
                 research.invalidate();
@@ -911,41 +963,46 @@ function render() {
             ),
           );
         }
-        if (!s.wishes.length) wishes.append(el('p', '还没有收藏的心愿。'));
-        wishes.append(link('管理心愿', legacy('collections')));
+        if (!s.wishes.length) wishes.append(el('p', t('还没有收藏的心愿。')));
+        wishes.append(link(t('管理心愿'), legacy('collections')));
         view.append(wishes);
         break;
       }
       case 'sync': {
-        const summary = el('p', '正在读取同步状态…');
-        const sync = panel('设备同步', summary, link('管理同步包、冲突与设备令牌', legacy('settings')));
+        const summary = el('p', t('正在读取同步状态…'));
+        const sync = panel(t('设备同步'), summary, link(t('管理同步包、冲突与设备令牌'), legacy('settings')));
         view.append(sync);
         nodeRequest('sync/status')
           .then((data) => {
             if (!sync.isConnected) return;
             summary.textContent =
-              data.flights + ' 条记录 · ' + data.ops + ' 次变更 · ' + data.conflicts.length + ' 项冲突';
-            sync.append(el('p', '设备 ' + data.deviceId.slice(0, 16) + ' · 游标 ' + data.cursor));
+              data.flights +
+              t(' 条记录 · ') +
+              data.ops +
+              t(' 次变更 · ') +
+              data.conflicts.length +
+              t(' 项冲突');
+            sync.append(el('p', t('设备 ') + data.deviceId.slice(0, 16) + t(' · 游标 ') + data.cursor));
           })
           .catch(() => {
-            summary.textContent = '暂时无法读取同步状态，请检查连接。';
+            summary.textContent = t('暂时无法读取同步状态，请检查连接。');
           });
         break;
       }
       case 'settings':
         view.append(
           panel(
-            '工作区与设置',
+            t('工作区与设置'),
             ...['settings', 'billing', 'coverage', 'knowledge', 'circle'].map((x) =>
               append(
                 el('p'),
                 link(
                   {
-                    settings: '账户及同步',
-                    billing: '账单及预算',
-                    coverage: '数据覆盖',
-                    knowledge: '知识库',
-                    circle: '航空圈子',
+                    settings: t('账户及同步'),
+                    billing: t('账单及预算'),
+                    coverage: t('数据覆盖'),
+                    knowledge: t('知识库'),
+                    circle: t('航空圈子'),
                   }[x],
                   legacy(x),
                 ),
@@ -955,7 +1012,7 @@ function render() {
         );
         break;
       default:
-        view.append(panel('未找到页面', link('返回总览', '#/today')));
+        view.append(panel(t('未找到页面'), link(t('返回总览'), '#/today')));
     }
   } finally {
     rendering = false;
@@ -963,7 +1020,7 @@ function render() {
 }
 async function start() {
   try {
-    status('连接正式节点…');
+    status(t('连接正式节点…'));
     session = await bootstrap();
     if (!['workspace', 'local-single-user'].includes(session.mode)) throw Error('Unsupported session mode.');
     const binding =
@@ -982,7 +1039,7 @@ async function start() {
       try {
         await bound('next/session-check');
       } catch (e) {
-        if (session) invalidate('连接或会话失效，请重新载入。');
+        if (session) invalidate(t('连接或会话失效，请重新载入。'));
       } finally {
         checking = false;
       }
@@ -1007,10 +1064,10 @@ async function start() {
       onChange: render,
     });
     research = new ResearchController(bound, () => writable());
-    $('identity').textContent = session.member?.name || session.workspace?.name || '本机飞行档案';
-    $('role').textContent = session.role || '本机用户';
+    $('identity').textContent = session.member?.name || session.workspace?.name || t('本机飞行档案');
+    $('role').textContent = session.role || t('本机用户');
     await archive.load();
-    status('已连接正式档案。');
+    status(t('已连接正式档案。'));
   } catch (e) {
     invalidate(e.message);
   }
@@ -1019,8 +1076,9 @@ scope.listen(window, 'hashchange', () => {
   render();
   window.scrollTo(0, 0);
 });
-scope.listen(window, 'aerion-auth-required', (e) => invalidate(e.detail?.message || '会话失效。'));
+scope.listen(window, 'aerion-auth-required', (e) => invalidate(e.detail?.message || t('会话失效。')));
 window.addEventListener('pagehide', () => {
+  question = '';
   session = null;
   archive?.invalidate();
   research?.invalidate();
@@ -1032,6 +1090,43 @@ window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload();
 });
 $('reload').onclick = () => location.reload();
+const picker = $('language');
+function translateShell() {
+  document.documentElement.lang = locale;
+  picker.value = preference;
+  picker.setAttribute('aria-label', t('语言'));
+  $('nav').setAttribute('aria-label', t('主导航'));
+  view.setAttribute('aria-label', t('当前页面'));
+  picker.options[0].textContent = t('跟随浏览器');
+  picker.options[1].textContent = locale === 'en' ? 'Chinese' : '中文';
+  picker.options[2].textContent = locale === 'en' ? 'English' : '英语';
+  for (const [i, key] of ['自动', '日间', '晨昏', '夜航'].entries())
+    $('scene').options[i].textContent = t(key);
+  document.querySelector('label[for=scene]').textContent = t('场景');
+  document.querySelector('.identity a').textContent = t('账户');
+  document.querySelector('.notice a').textContent = t('更多工作区功能');
+  $('reload').textContent = t('重新载入');
+  $('identity').textContent = session
+    ? session.member?.name || session.workspace?.name || t('本机飞行档案')
+    : t('未连接');
+  $('role').textContent = session ? session.role || t('本机用户') : t('正式工作区');
+}
+function changeLocale() {
+  translateShell();
+  if (archive?.state) status(t('已连接正式档案。'));
+  render();
+}
+picker.onchange = () => {
+  selectLanguage(picker.value);
+  changeLocale();
+};
+scope.listen(window, 'languagechange', () => {
+  if (preference === 'auto') {
+    selectLanguage('auto');
+    changeLocale();
+  }
+});
+translateShell();
 environmentClock(document.body, $('clock'), $('scene'), scope);
 nav();
 start();

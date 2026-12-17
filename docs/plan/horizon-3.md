@@ -200,7 +200,7 @@ instruction is that the 40 items must not be implemented unordered.
 | #63 | `feat/flight-facts` | AER-001, AER-002, AER-003 | 0 | Schema v4 shipped in #85 |
 | #64 | `feat/change-sets` | AER-004, AER-005 | 0 | Schema v5 and the approval queue shipped in #86 |
 | #84 | — | — | 0 | Follow-up to #63 and #64: sync of drafts, assertions, artifacts and change sets |
-| #65 | `feat/ingestion` | AER-006, AER-008, AER-010, AER-011 | 1 | In review as #96 |
+| #65 | `feat/ingestion` | AER-006, AER-008, AER-010, AER-011 | 1 | Schema v6 and the paste channel shipped in #96 ([ADR-0019](../adr/0019-pasted-itinerary-ingestion.md)) |
 | #66 | `feat/boarding-pass` | AER-007 (barcode) | 1 | Planned |
 | #67 | `feat/tool-registry` | AER-014 | 1–2 | Planned |
 | #68 | `feat/provider-validation` | AER-015, AER-016, AER-017 | 1 | Blocked on accounts |

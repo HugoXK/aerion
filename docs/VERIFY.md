@@ -211,3 +211,12 @@ approval, reload and research events, then checked eight routes at 390,
 or inference endpoint was configured. The route check covers navigation
 and overflow, not full parity or a mobile device. Run `npm run test:tenancy`
 for mismatched workspace and session checks on state reads and writes.
+
+On 2026-12-17, macOS Chromium 145 decoded the PDF417 test vector in
+`test/fixtures/capture/bcbp.png` during `node scripts/next-smoke.mjs`.
+This is a Core Image encoding of the existing ingestion test route with
+blank name and locator, never a travel document. The smoke reads the new
+barcode artifact back from SQLite before approval and removes the detector
+on reload to exercise fallback. Other native formats and physical cameras
+have not been measured. The decoder follows the mandatory fields in the
+[IATA BCBP guide](https://www.iata.org/contentassets/1dccc9ed041b4f3bbdcf8ee8682e75c4/2021_03_02-bcbp-implementation-guide-version-7-.pdf).

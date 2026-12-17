@@ -8,6 +8,7 @@ export function createDomain(airports, index) {
   const opts = { airports };
   return {
     parse(text) {
+      if (typeof text !== 'string') return text.pass.parse(text.years, airports);
       return ingest.parseItinerary(text, {
         airports,
         index: index.airports || [],

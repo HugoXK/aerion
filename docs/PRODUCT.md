@@ -216,3 +216,11 @@ without certifying boarding. Research plans require separate confirmation.
 The timeline reads node events. A changed session or uncertain save calls for
 a fresh load. No private offline copy is made. The root application remains
 the entry for full editing, publishing, account management and offline use.
+
+In Atelier Capture, choose one boarding-pass image on a device that supports
+native barcode detection. Supply each departure year from the ticket. The
+review shows the operating designator, flight, airports, seat and coded
+compartment and sequence where present. The compartment is not converted
+to a flown cabin. Only the selected fields and supplied years enter the
+proposal. No photo, raw barcode, name or record locator is uploaded.
+Use pasted text or the ledger form when detection is unavailable.

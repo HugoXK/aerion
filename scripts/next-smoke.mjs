@@ -139,6 +139,13 @@ try {
   for (const kind of ['aircraft', 'airline', 'airport', 'cabin']) {
     await page.locator('.hall.' + kind).click();
     assert.equal(await page.getByLabel('收藏维度').inputValue(), kind);
+    if(kind==='aircraft'){
+      await page.getByLabel('搜索展品').fill('A359');
+      const swap=page.getByRole('button',{name:'AI 示意图 · 查看原图'}).first();
+      await swap.click();
+      await page.getByRole('button',{name:'显示 AI 示意图'}).first().click();
+      await page.locator('.illustration').first().evaluate(image=>image.decode());
+    }
     await page.locator('#nav a[href="#/today"]').click();
   }
   await page.getByLabel('航空研究问题').fill('我的宽体机探索');

@@ -282,6 +282,7 @@ function flights(s) {
     ),
   );
 }
+const illustrations=new Map([['A359','aircraft'],['A20N','A20N'],['B789','B789'],['B38M','B38M']]);
 function exhibit(kind, row) {
   const asset = assetFor(kind, row.code),
     plate = el('div', undefined, 'plate');
@@ -296,9 +297,24 @@ function exhibit(kind, row) {
     img.onerror = () => plate.replaceChildren(el('span', row.code + ' · 素材不可用'));
     plate.append(img);
   } else plate.append(el('span', row.code + ' · 素材待补'));
+  const art=kind==='aircraft' && illustrations.get(row.code);
+  const frame=el('div',undefined,'exhibit-frame');
+  frame.append(plate);
+  if(art){
+    const cover=el('img',undefined,'illustration');
+    cover.alt='AI 示意图';cover.loading='lazy';
+    const toggle=button('AI 示意图 · 查看原图',()=>{
+      cover.hidden=!cover.hidden;plate.hidden=!cover.hidden;
+      toggle.textContent=cover.hidden?'显示 AI 示意图':'AI 示意图 · 查看原图';
+    });
+    cover.onerror=()=>{cover.remove();toggle.remove();plate.hidden=false};
+    plate.hidden=true;
+    cover.src='next/art/'+art+'.webp';
+    frame.append(cover,toggle);
+  }
   return append(
     el('article', undefined, 'exhibit'),
-    plate,
+    frame,
     el('strong', row.name || row.code),
     el(
       'small',

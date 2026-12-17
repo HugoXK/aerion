@@ -66,6 +66,7 @@ the database, its `-wal` and `-shm` files.
 | `src/app.mjs` | Routed Studio, interaction, filters, text-safe SVG/DOM rendering, import confirmation |
 | `src/atlas.mjs` | Projection, layers, status mapping, antimeridian-safe paths, camera zoom/pan/restore, clustering; 5k-leg budget |
 | `src/import.mjs` | Adapter registry (`aerion-v2`, `aerion-v1`, `openflights`, `generic-profile`), alias resolution, dry-run planning, apply, report |
+| `src/ingest.mjs` | Pasted itinerary text: privacy filter, format detection, segments with a provenance span per field, place resolution against the airport table and the bilingual name index, planning against the archive, filing drafts and one proposal ([ADR-0019](adr/0019-pasted-itinerary-ingestion.md)) |
 | `src/taxonomy*.mjs` | Compatibility surface over `src/domain/registry.mjs`: curated core, lookups, four-state resolver |
 | `src/domain/*` | Pure domain layer: flight semantics, geodesy, collection states and denominators, registry, asset and catalogue contracts, the lit/unlit experience index, data-cutoff dates, report text and the dataset wording map; no DOM, no I/O |
 | `src/discovery.mjs` | Compatibility surface over `src/domain/collection.mjs`: completion, family rollup, gaps, firsts, passport, rarity with `taxonomyVersion` |

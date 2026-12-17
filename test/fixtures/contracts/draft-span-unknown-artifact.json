@@ -1,0 +1,44 @@
+{
+  "name": "draft-span-unknown-artifact",
+  "expect": "reject",
+  "code": "draft_span_unknown_artifact",
+  "archive": {
+    "version": 6,
+    "flights": [],
+    "missions": [],
+    "wishes": [],
+    "artifacts": [
+      {
+        "id": "text-2c26b46b68ffc68ff99b453c1d304134",
+        "kind": "text",
+        "origin": "粘贴的行程文本",
+        "receivedAt": "2026-01-01T00:00:00.000Z",
+        "contentSha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+        "bytes": 24,
+        "retention": "device"
+      }
+    ],
+    "drafts": [
+      {
+        "id": "ingest-2c26b46b68ff-1",
+        "status": "ready",
+        "dateHint": "2025-03-01",
+        "artifactIds": [
+          "text-2c26b46b68ffc68ff99b453c1d304134"
+        ],
+        "provenance": [
+          {
+            "field": "date",
+            "value": "2025-03-01",
+            "artifactId": "text-00000000000000000000000000000000",
+            "start": 0,
+            "end": 10,
+            "quote": "2025-03-01"
+          }
+        ],
+        "createdAt": "2026-01-01T00:00:00.000Z",
+        "updatedAt": "2026-01-01T00:00:00.000Z"
+      }
+    ]
+  }
+}

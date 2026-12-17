@@ -27,6 +27,8 @@ import {
   airlineRegistry,
   airportRegistry,
   coreRegistry,
+  lifecycleFacts,
+  lifecycleFor,
   loadRegistries,
   registryStatus,
   resetRegistryCache,
@@ -394,6 +396,31 @@ test('a fetched pack becomes the active registry', async () => {
     assert.equal(activeAirlineRegistry().airline('FM').name, 'Shanghai Airlines');
   } finally {
     globalThis.fetch = original;
+    resetRegistryCache();
+  }
+});
+
+test('the lifecycle fact is available under the curated core and is the pack\'s own fact', () => {
+  resetRegistryCache();
+  try {
+    // The curated core is the default registry and does not carry OZ, so the
+    // fact comes from the generated curation module.
+    assert.equal(activeAirlineRegistry().airline('OZ'), null);
+    const fact = lifecycleFor('OZ');
+    assert.equal(fact.status, 'ceased');
+    assert.equal(fact.date, '2026-12-16');
+    assert.equal(fact.into, 'KE');
+    assert.equal(fact.intoName, 'Korean Air');
+    assert.deepEqual(Object.keys(lifecycleFacts()), ['OZ']);
+    assert.equal(lifecycleFor('MU'), null);
+    assert.equal(lifecycleFor(''), null);
+    assert.equal(lifecycleFor('constructor'), null);
+    const pack = JSON.parse(readFileSync('data/registry/airlines.json', 'utf8'));
+    assert.deepEqual(pack.airlines.find(airline => airline.code === 'OZ').lifecycle, { ...fact });
+    // With the pack active the registry's own copy is the one that answers.
+    setActivePacks({ airlines: pack });
+    assert.equal(lifecycleFor('OZ'), activeAirlineRegistry().airline('OZ').lifecycle);
+  } finally {
     resetRegistryCache();
   }
 });

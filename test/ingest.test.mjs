@@ -398,3 +398,59 @@ test('a paste with no flight in it proposes nothing and writes nothing', () => {
   assert.equal(filed.state.changeSets.length, 0);
   assert.equal(filed.state.artifacts.length, 1, 'the artefact is still recorded, so the paste is traceable');
 });
+
+// ------------------------------------------- carriers that ceased operating
+const CEASED = { OZ: { status: 'ceased', date: '2026-12-16', into: 'KE', intoName: 'Korean Air' } };
+const ceasedWarnings = segment => segment.warnings.filter(warning => warning.includes('停止以本名运营'));
+
+test('a leg dated after a carrier ceased operating is flagged and left exactly as it was read', () => {
+  const parsed = parse('2026-12-20 OZ1073 NRT → ICN', { ceased: CEASED });
+  const segment = parsed.segments[0];
+  assert.equal(segment.status, 'ready');
+  assert.deepEqual(segment.blockers, []);
+  assert.equal(segment.fields.date, '2026-12-20');
+  assert.equal(segment.fields.marketingCarrier, 'OZ');
+  assert.equal(segment.fields.flightNumber, '1073');
+  assert.equal(segment.fields.from, 'NRT');
+  assert.equal(segment.fields.to, 'ICN');
+  const warnings = ceasedWarnings(segment);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /2026-12-16/);
+  assert.match(warnings[0], /Korean Air（KE）/);
+  assert.match(warnings[0], /2026-12-20/);
+  // The warning reaches the preview and the report; nothing about the draft moves.
+  const preview = plan(blank(), parsed);
+  assert.ok(preview.warnings.some(warning => warning.includes('第 1 段：') && warning.includes('停止以本名运营')));
+  assert.equal(ingestReport(preview, { now: NOW }).warnings.some(warning => warning.includes('停止以本名运营')), true);
+  const filed = fileIngest(blank(), preview, { now: NOW });
+  assert.equal(filed.state.flights.length, 0, 'a warning never writes a leg');
+  const proposed = Object.fromEntries(filed.changeSet.items[0].changes.map(change => [change.field, change.to]));
+  assert.equal(proposed.date, '2026-12-20');
+  assert.equal(proposed.marketingCarrier, 'OZ');
+  assert.equal(filed.state.drafts[0].dateHint, '2026-12-20');
+});
+
+test('the last day under its own name and every day before it are not flagged', () => {
+  for (const date of ['2026-12-16', '2026-12-15', '2019-05-05']) {
+    const segment = parse(`${date} OZ1073 NRT → ICN`, { ceased: CEASED }).segments[0];
+    assert.deepEqual(ceasedWarnings(segment), [], date);
+  }
+});
+
+test('without the fact the parser says nothing, and a leg with two carriers is flagged once', () => {
+  assert.deepEqual(ceasedWarnings(parse('2026-12-20 OZ1073 NRT → ICN').segments[0]), []);
+  const operated = parse('2026-12-20 OZ1073 实际承运 KE123 NRT → ICN', { ceased: CEASED }).segments[0];
+  assert.equal(operated.fields.marketingCarrier, 'OZ');
+  assert.equal(operated.fields.operatingCarrier, 'KE');
+  assert.equal(ceasedWarnings(operated).length, 1);
+  // A carrier that did not cease, a fact the parser cannot read and a carrier
+  // with no successor are each handled without a guess.
+  assert.deepEqual(ceasedWarnings(parse('2026-12-20 KE123 NRT → ICN', { ceased: CEASED }).segments[0]), []);
+  assert.deepEqual(ceasedWarnings(parse('2026-12-20 OZ1073 NRT → ICN', { ceased: { OZ: { status: 'merged', date: '2026-12-16' } } }).segments[0]), []);
+  assert.deepEqual(ceasedWarnings(parse('2026-12-20 OZ1073 NRT → ICN', { ceased: null }).segments[0]), []);
+  const alone = parse('2026-12-20 OZ1073 NRT → ICN', { ceased: { OZ: { status: 'ceased', date: '2026-12-16' } } }).segments[0];
+  assert.equal(ceasedWarnings(alone).length, 1);
+  assert.doesNotMatch(ceasedWarnings(alone)[0], /并入/);
+  // A prototype key is not a carrier.
+  assert.deepEqual(ceasedWarnings(parse('2026-12-20 ABC123 NRT → ICN', { ceased: {} }).segments[0]), []);
+});

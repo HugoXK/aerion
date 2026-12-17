@@ -198,6 +198,15 @@ try{
   await page.locator('#ingest-parse').click();await page.locator('#ingest-file').click();
   await page.waitForFunction(()=>document.querySelector('#ingest-status')?.textContent.includes('没有可提案的变更'));
   assert.equal(await page.locator('#change-list .change-set').count(),1,'a replay files no second proposal');assert.equal(await page.locator('#change-list .change-set[data-change-status=proposed]').count(),0);assert.equal(await page.locator('#flights .record').count(),4);
+  // A carrier that ceased operating: a pasted leg dated after its last day under its own name is flagged in the preview, and nothing about the leg changes.
+  await page.locator('#ingest-text').fill('2026-12-20 OZ1073 NRT → ICN');
+  await page.locator('#ingest-parse').click();
+  await page.waitForFunction(()=>document.querySelector('#ingest-preview')?.textContent.includes('停止以本名运营'));
+  const ceasedText=await page.locator('#ingest-preview').innerText();
+  assert.match(ceasedText,/2026-12-16/);assert.match(ceasedText,/Korean Air（KE）/);assert.match(ceasedText,/2026-12-20/);
+  assert.equal(await page.locator('#flights .record').count(),4,'the warning writes no leg');assert.equal(await page.locator('#change-list .change-set').count(),1,'and files no proposal');
+  await page.locator('#ingest-clear').click();
+  assert.equal(await page.locator('#ingest-text').inputValue(),'');
   await page.setViewportSize({width:375,height:800});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375,'the paste panel does not overflow at 375 px');await page.setViewportSize({width:1440,height:1000});
  // Two independent tabs race to save the same snapshot; exactly one succeeds.
  const peer=await context.newPage();await peer.goto(url);

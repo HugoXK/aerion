@@ -8,6 +8,7 @@
 // guesses: a pack that does not validate is ignored and the surface says it is
 // showing the curated core.
 import core from '../taxonomy-data.mjs';
+import { LIFECYCLE } from '../lifecycle-data.mjs';
 import { experiencedCarrier, bookedCarriers } from './semantics.mjs';
 import { groupStates } from './collection.mjs';
 import { registryFreshness } from './freshness.mjs';
@@ -246,6 +247,20 @@ export function activeAircraftRegistry() {
 export function activeAirlineRegistry(dimension = 'operating') {
   return airlineRegistry(active.airlines || core, { dimension });
 }
+
+/**
+ * The lifecycle fact for a carrier code. The active registry's own fact wins;
+ * the generated curation facts answer for a carrier the active registry does
+ * not carry, so a carrier that ceased operating is labelled under the curated
+ * core and in the asset catalogue too. The fact never changes a state.
+ */
+export function lifecycleFor(code) {
+  const own = code ? activeAirlineRegistry().airline(code)?.lifecycle : null;
+  return own || (Object.hasOwn(LIFECYCLE, code) ? LIFECYCLE[code] : null) || null;
+}
+
+/** Every lifecycle fact the product knows, keyed by the published carrier code. */
+export const lifecycleFacts = () => LIFECYCLE;
 
 export function registryStatus() {
   const describe = (registry, state) => ({

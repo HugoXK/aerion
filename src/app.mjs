@@ -20,7 +20,7 @@ import {showSessionGate} from './session-gate.mjs';
 import {StateStore} from './storage.mjs';
 import {gaps,passport,rarity,TAXONOMY_VERSION} from './discovery.mjs';
 import {versionLabel} from './domain/freshness.mjs';
-import {activeAircraftRegistry,activeAirlineRegistry} from './domain/registry.mjs';
+import {activeAircraftRegistry,activeAirlineRegistry,lifecycleFacts} from './domain/registry.mjs';
 import {airportAliases,airportSuggestionRows,airlineSuggestionRows,aircraftSuggestionRows,ensureAirportAliases} from './domain/suggestions.mjs';
 import {attachEntityCombobox,createSuggestionIndex} from './shell/entity-combobox.mjs';
 import {annualReview,years as annualYears} from './annual.mjs';
@@ -557,7 +557,8 @@ async function parseIngest(){
  // reads codes, and the preview says so instead of failing.
  let index=[];
  try{index=(await loadSearchIndex()).airports||[]}catch{index=[]}
- ingestParsed=mod.parseItinerary(text,{index,airports,carriers:activeAirlineRegistry().entities,aircraft:activeAircraftRegistry().entities});
+ // `ceased` carries what the product knows about carriers that stopped operating under their own name, so a leg dated after that day is flagged for the traveller to confirm — never re-judged.
+ ingestParsed=mod.parseItinerary(text,{index,airports,carriers:activeAirlineRegistry().entities,aircraft:activeAircraftRegistry().entities,ceased:lifecycleFacts()});
  refreshIngest();
  const ready=ingestParsed.segments.filter(segment=>segment.status==='ready').length;
  $('ingest-status').textContent='识别到 '+ingestParsed.segments.length+' 段，其中 '+ready+' 段可以提案。尚未写入任何航段。';

@@ -1,9 +1,10 @@
+import { t, locale } from './messages.mjs';
 import { sha256Hex } from '../profile-schema.mjs';
 
 // IATA BCBP Implementation Guide v7, mandatory fields only. Never retain
 // the original string, PNR, passenger name, conditional or security data.
 const invalid = () => {
-  throw Error('条码结构不完整或格式不支持，请手动录入。');
+  throw Error(t('条码结构不完整或格式不支持，请手动录入。'));
 };
 export function readLegs(raw) {
   if (typeof raw !== 'string' || raw.length > 4096 || !/^M[1-4][ -~]{20}[E ]/.test(raw)) invalid();
@@ -46,12 +47,12 @@ export function parsePass(raw, years, airports) {
 function fromLegs(legs, years, airports) {
   const segments = legs.map((leg, i) => {
     const year = years[i];
-    if (!/^(19|20)\d{2}$/.test(year)) throw Error('请按票面逐段填写四位出发年份。');
+    if (!/^(19|20)\d{2}$/.test(year)) throw Error(t('请按票面逐段填写四位出发年份。'));
     const date = new Date(Date.UTC(+year, 0, +leg.day)).toISOString().slice(0, 10);
-    if (!date.startsWith(String(year))) throw Error('该年份没有第 366 天，请核对年份。');
+    if (!date.startsWith(String(year))) throw Error(t('该年份没有第 366 天，请核对年份。'));
     const { from, to, carrier, number, seat, sequence, compartment } = leg;
     if (!airports.has(from) || !airports.has(to) || from === to)
-      throw Error('机场代码无法确认，请手动核对。');
+      throw Error(t('机场代码无法确认，请手动核对。'));
     const fields = {
       date,
       from,
@@ -88,7 +89,7 @@ function fromLegs(legs, years, airports) {
       choices: {},
       blockers: [],
       problems: [],
-      warnings: ['年份由你提供。条码不证明实际乘坐、实际舱位或航班执行。'],
+      warnings: [t('年份由你提供。条码不证明实际乘坐、实际舱位或航班执行。')],
       status: 'ready',
       hints: {
         dateHint: date,
@@ -130,12 +131,12 @@ export async function formats() {
 
 export async function scan(file, supported) {
   if (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)
-    throw Error('请选择 8 MB 以内的 PNG、JPEG 或 WebP。');
+    throw Error(t('请选择 8 MB 以内的 PNG、JPEG 或 WebP。'));
   const image = await createImageBitmap(file);
   try {
-    if (image.width * image.height > 16000000) throw Error('图片过大，请裁剪到条码区域。');
+    if (image.width * image.height > 16000000) throw Error(t('图片过大，请裁剪到条码区域。'));
     const codes = await new BarcodeDetector({ formats: supported }).detect(image);
-    if (codes.length !== 1) throw Error('请裁剪至一个清晰的登机牌条码，或手动录入。');
+    if (codes.length !== 1) throw Error(t('请裁剪至一个清晰的登机牌条码，或手动录入。'));
     const raw = codes[0].rawValue;
     const legs = readLegs(raw);
     return { count: legs.length, parse: (years, airports) => fromLegs(legs, years, airports) };

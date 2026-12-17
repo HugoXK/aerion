@@ -253,3 +253,10 @@ AI illustrations. A per-card toggle reveals the original catalogue plate.
 A failed illustration falls back to the original plate or the entity code.
 Illustrations are independent of the registry and cannot verify aircraft,
 liveries, cabins, operators or travel.
+
+Atelier uses the browser language by default (Chinese for zh locales,
+English otherwise). The language control changes the interface in place.
+An explicit language is stored on this device under aerion.language;
+returning to the browser setting clears it. If storage is unavailable the
+selection lasts for the page. The setting is independent of archive data.
+Source quotations, registry names and user input retain their own language.

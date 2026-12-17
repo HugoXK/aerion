@@ -42,6 +42,7 @@ try {
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
   });
   const page = await browser.newPage({
+    locale: 'zh-CN',
     viewport: { width: 1440, height: 1000 },
     ...(process.env.NEXT_RECORD ? { recordVideo: { dir: '.tmp', size: { width: 1440, height: 1000 } } } : {}),
   });
@@ -50,7 +51,7 @@ try {
   page.on('dialog', (d) => d.accept());
   await page.goto(url + '/next.html');
   await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
-  await page.getByRole('link', { name: '录入与复核 Capture', exact: true }).click();
+  await page.getByRole('link', { name: '录入与复核', exact: true }).click();
   await page.getByRole('textbox', { name: '待解析行程' }).fill('2024-03-01 PVG → HKG MU501');
   await page.getByRole('button', { name: '解析预览' }).click();
   await page.getByRole('button', { name: '保存草稿与待审批提案' }).click();
@@ -72,7 +73,7 @@ try {
   assert.notEqual(committed.state.flights[0].experience, 'confirmed_by_traveller');
   await page.reload();
   await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
-  await page.getByRole('link', { name: '飞行档案 Flights', exact: true }).click();
+  await page.getByRole('link', { name: '飞行档案', exact: true }).click();
   await page.getByText('PVG → HKG', { exact: true }).waitFor();
   await page.locator('#nav a[href="#/explore"]').click();
   await page.getByLabel('研究目标').fill('我的宽体机探索');
@@ -139,12 +140,15 @@ try {
   for (const kind of ['aircraft', 'airline', 'airport', 'cabin']) {
     await page.locator('.hall.' + kind).click();
     assert.equal(await page.getByLabel('收藏维度').inputValue(), kind);
-    if(kind==='aircraft'){
+    if (kind === 'aircraft') {
       await page.getByLabel('搜索展品').fill('A359');
-      const swap=page.getByRole('button',{name:'AI 示意图 · 查看原图'}).first();
+      const swap = page.getByRole('button', { name: 'AI 示意图 · 查看原图' }).first();
       await swap.click();
-      await page.getByRole('button',{name:'显示 AI 示意图'}).first().click();
-      await page.locator('.illustration').first().evaluate(image=>image.decode());
+      await page.getByRole('button', { name: '显示 AI 示意图' }).first().click();
+      await page
+        .locator('.illustration')
+        .first()
+        .evaluate((image) => image.decode());
     }
     await page.locator('#nav a[href="#/today"]').click();
   }
@@ -200,6 +204,21 @@ try {
   });
   await page.reload();
   await page.getByText(/设备不支持登机牌条码/).waitFor();
+  const english = await browser.newPage({ locale: 'en-US', viewport: { width: 1366, height: 768 } });
+  await english.goto(url + '/next.html');
+  await english.locator('.lounge').waitFor();
+  assert.equal(await english.locator('html').getAttribute('lang'), 'en');
+  assert.doesNotMatch(await english.locator('body').innerText(), /[一-龥]/);
+  await english.getByLabel('Research question').fill('PVG');
+  await english.selectOption('#language', 'zh');
+  assert.equal(await english.getByLabel('航空研究问题').inputValue(), 'PVG');
+  await english.reload();
+  await english.getByLabel('航空研究问题').waitFor();
+  await english.selectOption('#language', 'auto');
+  await english.getByLabel('Research question').waitFor();
+  if (process.env.NEXT_RECORD)
+    await english.screenshot({ path: '.tmp/english.png', fullPage: true, animations: 'disabled' });
+  await english.close();
   await page.close();
   assert.deepEqual(errors, []);
   console.log('PASS: real node capture/proposal/approval/reload, 10 routes × 4 widths');

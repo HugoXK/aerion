@@ -238,3 +238,8 @@ The 2026-12-17 Atelier smoke loaded the A359 illustration, switched to
 the catalogue plate and back, and decoded the visible illustration. The
 test does not certify geometric fidelity. Generated covers and illustrations
 are presentation assets and do not replace the upstream asset manifest.
+
+The Next smoke uses separate zh-CN and en-US contexts. It checks automatic
+selection, a manual override, a reload, switching back to browser language
+and preservation of the research input. It does not verify cross-device
+preferences, translation of service diagnostics or the original root UI.

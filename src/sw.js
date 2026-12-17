@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v19';
+const VERSION = 'aerion-shell-v20';
 
 const SHELL = [
   './',
@@ -29,6 +29,7 @@ const SHELL = [
   './core.mjs',
   './discovery.mjs',
   './domain/assets.mjs',
+  './domain/archive-audit.mjs',
   './domain/catalogue.mjs',
   './domain/collection.mjs',
   './domain/copy.mjs',
@@ -95,6 +96,7 @@ const NETWORK_ONLY = pathname =>
 // The operator console is not part of the shell and is never stored: a copy in
 // a browser cache would outlive the operator's session.
 const NEVER_CACHED = pathname =>
+  pathname === '/next.html' || pathname.startsWith('/next/') ||
   pathname === '/admin.html' ||
   pathname === '/admin.mjs' ||
   pathname === '/admin.css';

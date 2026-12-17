@@ -206,3 +206,13 @@ Vanity metrics (page views, follower counts, time in feed) are not targets.
 The current capability matrix, test counts and known limitations are recorded in
 [`AUDIT.md`](AUDIT.md) and [`VERIFY.md`](VERIFY.md). Market observations above
 are hypotheses to test with real enthusiasts, not proven facts.
+
+### Atelier on a running node
+
+Open `/next.html` on the same origin after signing in. The entry is optional.
+It uses the node archive and approval queue. A pasted itinerary produces a
+masked draft with inspectable source spans. Approval writes the proposed legs
+without certifying boarding. Research plans require separate confirmation.
+The timeline reads node events. A changed session or uncertain save calls for
+a fresh load. No private offline copy is made. The root application remains
+the entry for full editing, publishing, account management and offline use.

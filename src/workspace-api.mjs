@@ -76,11 +76,11 @@ export function currentSession() {
   return info;
 }
 
-export async function api(path, body) {
+export async function api(path, body, {binding = null} = {}) {
   await bootstrap();
   const response = await fetch('/api/' + path, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: authHeaders(body === undefined ? {} : { 'Content-Type': 'application/json' }),
+    headers: authHeaders({ ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(binding ? {'X-Aerion-Workspace': binding.workspace, 'X-Aerion-Session': binding.session} : {}) }),
     credentials: 'same-origin',
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
@@ -92,6 +92,12 @@ export async function api(path, body) {
   }
   if (response.status === 403 && data.code === 'workspace_suspended') {
     const error = new WorkspaceSuspendedError(info || {});
+    window.dispatchEvent(new CustomEvent('aerion-auth-required', { detail: error }));
+    throw error;
+  }
+  if (binding && (data.code === 'session_binding_changed' || response.status === 401 || response.status === 403)) {
+    const error = new AuthRequiredError(false, info || {});
+    reset();
     window.dispatchEvent(new CustomEvent('aerion-auth-required', { detail: error }));
     throw error;
   }
@@ -159,25 +165,26 @@ export async function resetSession() {
 }
 
 export class ServerStore {
-  constructor(validate) {
+  constructor(validate, {binding = null} = {}) {
     this.validate = validate;
+    this.binding = binding;
     this.revision = 0;
     this.previous = null;
   }
   async load() {
-    const data = await api('state');
+    const data = await api('state', undefined, {binding: this.binding});
     this.revision = data.revision;
     return this.validate(data.state);
   }
   async saveLocked(state) {
-    const data = await api('state', { revision: this.revision, state: this.validate(state) });
+    const data = await api('state', { revision: this.revision, state: this.validate(state) }, {binding: this.binding});
     this.previous = this.snapshot;
     this.snapshot = state;
     this.revision = data.revision;
     return this.validate(data.state);
   }
   async recoverLocked() {
-    const prior = await api('previous');
+    const prior = await api('previous', undefined, {binding: this.binding});
     return this.saveLocked(prior.state);
   }
 }

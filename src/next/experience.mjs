@@ -1,0 +1,58 @@
+export function sceneFor(date, preference = 'auto') {
+  if (['day', 'dusk', 'night'].includes(preference)) return preference;
+  const h = date.getHours();
+  return h >= 7 && h < 17 ? 'day' : h >= 5 && h < 19 ? 'dusk' : 'night';
+}
+export class Scope {
+  #abort = new AbortController();
+  #cleanups = [];
+  #closed = false;
+  get signal() {
+    return this.#abort.signal;
+  }
+  add(fn) {
+    if (this.#closed) fn();
+    else this.#cleanups.push(fn);
+    return fn;
+  }
+  listen(target, event, fn, options = {}) {
+    target.addEventListener(event, fn, { ...options, signal: this.signal });
+  }
+  close() {
+    if (this.#closed) return;
+    this.#closed = true;
+    this.#abort.abort();
+    for (const fn of this.#cleanups.reverse()) {
+      try {
+        fn();
+      } catch (e) {
+        console.error(e);
+      }
+    }
+    this.#cleanups = [];
+  }
+}
+export function environmentClock(root, label, select, scope) {
+  const update = () => {
+    const now = new Date();
+    root.dataset.scene = sceneFor(now, select.value);
+    label.textContent = new Intl.DateTimeFormat(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    }).format(now);
+  };
+  update();
+  scope.listen(select, 'change', update);
+  scope.listen(document, 'visibilitychange', update);
+  const timer = setInterval(update, 15000);
+  scope.add(() => clearInterval(timer));
+}
+export function camera({ lon = 110, lat = 24, zoom = 1 } = {}) {
+  const normalize = (x) => ((((x + 180) % 360) + 360) % 360) - 180;
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  return { lon: normalize(lon), lat: clamp(lat, -85, 85), zoom: clamp(zoom, 0.7, 1.6) };
+}
+export function moveCamera(c, dlon, dlat, factor = 1) {
+  return camera({ lon: c.lon + dlon, lat: c.lat + dlat, zoom: c.zoom * factor });
+}

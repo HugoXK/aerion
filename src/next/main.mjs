@@ -1,0 +1,932 @@
+import { bootstrap, api, ServerStore } from '../workspace-api.mjs';
+import { restore, ledgerStats, isConfirmed, arc } from '../core.mjs';
+import { collection } from '../domain/collection.mjs';
+import { activeAircraftRegistry, activeAirlineRegistry, loadRegistries } from '../domain/registry.mjs';
+import { assetFor, loadAssetManifest } from '../domain/assets.mjs';
+import { ArchiveController } from './controller.mjs';
+import { createDomain } from './production-domain.mjs';
+import { ResearchController } from './research.mjs';
+import { Scope, environmentClock } from './experience.mjs';
+import { mountGlobe } from './globe.mjs';
+const $ = (id) => document.getElementById(id),
+  view = $('view');
+const el = (tag, text, cls) => {
+  const n = document.createElement(tag);
+  if (text !== undefined) n.textContent = String(text);
+  if (cls) n.className = cls;
+  return n;
+};
+const append = (n, ...children) => {
+  n.append(...children);
+  return n;
+};
+const link = (text, href) => {
+  const a = el('a', text);
+  a.href = href;
+  return a;
+};
+const panel = (title, ...children) => append(el('section', undefined, 'panel'), el('h2', title), ...children);
+const button = (label, run, { disabled = false, primary = false } = {}) => {
+  const b = el('button', label, primary ? 'primary' : '');
+  b.type = 'button';
+  b.disabled = disabled;
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      await run();
+    } catch (e) {
+      status(e.message, true);
+    } finally {
+      if (b.isConnected) b.disabled = disabled;
+    }
+  };
+  return b;
+};
+const status = (s, error = false) => {
+  $('status').textContent = s;
+  $('status').dataset.error = String(error);
+};
+const number = (v) => (Number.isFinite(v) ? new Intl.NumberFormat('zh-CN').format(v) : '未知');
+const localDay = () => {
+  const d = new Date();
+  return [
+    d.getFullYear(),
+    String(d.getMonth() + 1).padStart(2, '0'),
+    String(d.getDate()).padStart(2, '0'),
+  ].join('-');
+};
+const legacy = (route) => './#/' + route;
+const routes = [
+  ['today', '总览', 'Today'],
+  ['flights', '飞行档案', 'Flights'],
+  ['atlas', '航空地图', 'Atlas'],
+  ['hangar', '航空图鉴', 'Hangar'],
+  ['capture', '录入与复核', 'Capture'],
+  ['explore', '探索研究', 'Explore'],
+  ['passport', '航空护照', 'Passport'],
+  ['settings', '设置', 'Settings'],
+];
+const aliases = {
+  journey: 'today',
+  overview: 'today',
+  ledger: 'flights',
+  logbook: 'flights',
+  add: 'capture',
+  collections: 'hangar',
+  research: 'explore',
+  missions: 'explore',
+  profile: 'passport',
+};
+const oldRoutes = new Set(['annual', 'circle', 'coverage', 'knowledge', 'billing', 'detail']);
+let scope = new Scope(),
+  pageScope = new Scope(),
+  archive,
+  session,
+  research,
+  airports,
+  world,
+  selectedJob = '',
+  captureText = '',
+  flightQuery = '',
+  flightPage = 0,
+  hangarKind = 'aircraft',
+  hangarPage = 0,
+  hangarQuery = '',
+  hangarReady = false;
+let researchText = '',
+  researchOrigin = '',
+  researchDistance = '5000',
+  researchDraft = null,
+  rendering = false;
+function getRoute() {
+  const raw = location.hash.replace(/^#\/?/, '');
+  const first = raw.split('/')[0];
+  if (oldRoutes.has(first)) return { old: raw };
+  const name = aliases[first] || first || 'today';
+  return { name: routes.some((r) => r[0] === name) ? name : 'not-found' };
+}
+function nav() {
+  const r = getRoute();
+  $('nav').replaceChildren(
+    ...routes.map(([id, title, en]) => {
+      const a = link('', '#/' + id);
+      a.append(el('span', title), el('small', en));
+      if (r.name === id) a.setAttribute('aria-current', 'page');
+      return a;
+    }),
+  );
+}
+function writable() {
+  return (
+    !!archive?.state &&
+    !archive.busy &&
+    !!session &&
+    (session.mode === 'local-single-user' || ['owner', 'editor'].includes(session.role))
+  );
+}
+// Do not use cached private state after an auth failure. No fallback to demo.
+function invalidate(message) {
+  session = null;
+  research?.invalidate();
+  researchDraft = null;
+  selectedJob = '';
+  captureText = '';
+  flightQuery = '';
+  hangarQuery = '';
+  researchText = '';
+  researchOrigin = '';
+  archive?.invalidate();
+  $('identity').textContent = '未连接';
+  $('role').textContent = '请重新认证';
+  status(message, true);
+  render();
+}
+const fetchJSON = async (url) => {
+  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+  if (!response.ok) throw Error('无法读取 ' + url);
+  return response.json();
+};
+function globe(state) {
+  const canvas = el('canvas');
+  canvas.tabIndex = 0;
+  canvas.setAttribute('aria-label', '个人航空地球，方向键旋转，正负键缩放，Home 重置');
+  const label = el(
+    'small',
+    (world ? '' : '底图未加载 · ') + '拖动旋转 · 聚焦后滚轮缩放 · 大圆航线，并非实际飞行轨迹',
+  );
+  const box = append(el('div'), canvas, label);
+  pageScope.add(mountGlobe(canvas, { world, flights: state.flights, airports, arc, isConfirmed }));
+  requestAnimationFrame(() => {
+    if (canvas.isConnected)
+      label.textContent +=
+        ' · 展示最多1000条独立航线；' + (canvas.dataset.unlocated || '0') + '段缺少机场坐标。';
+  });
+  return box;
+}
+function flightRow(f) {
+  return append(
+    el('div', undefined, 'row'),
+    append(
+      el('div'),
+      el('strong', `${f.from} → ${f.to}`),
+      el('small', `${f.date} · ${f.flightNumber || '航班号未知'} · ${f.aircraftActual || '实际机型未知'}`),
+    ),
+    el(
+      'span',
+      isConfirmed(f)
+        ? f.experience === 'evidenced'
+          ? '证据支持'
+          : '旅客确认'
+        : f.status === 'scheduled'
+          ? '计划'
+          : '待确认',
+      'pill',
+    ),
+  );
+}
+function today(s) {
+  const totals = ledgerStats(s.flights, airports),
+    metrics = el('div', undefined, 'metrics');
+  for (const [n, v] of [
+    ['实际乘坐', totals.flights],
+    [
+      '已记录距离',
+      totals.unlocated && totals.unlocated === totals.flights ? '未知' : number(totals.km) + ' km',
+    ],
+    ['到访机场', totals.airports],
+  ])
+    metrics.append(
+      append(
+        el('div', undefined, 'metric'),
+        el('strong', typeof v === 'number' ? number(v) : v),
+        el('small', n),
+      ),
+    );
+  const upcoming = s.flights
+    .filter((f) => f.status === 'scheduled' && !isConfirmed(f) && f.date >= localDay())
+    .sort((a, b) => a.date.localeCompare(b.date))[0];
+  const upcomingCard = panel(
+    '下一段飞行',
+    upcoming
+      ? append(
+          el('div'),
+          el('small', upcoming.flightNumber || '航班号未知'),
+          append(
+            el('div', undefined, 'route'),
+            el('span', upcoming.from),
+            el('span', '→'),
+            el('span', upcoming.to),
+          ),
+          el('p', upcoming.date + ' · ' + (upcoming.aircraftPlanned || '计划机型未知')),
+          link('打开正式飞行档案', legacy('ledger')),
+        )
+      : append(el('div'), el('p', '暂无已记录的未来航班。', 'muted'), link('添加行程', '#/capture')),
+  );
+  const hero = append(
+    el('section', undefined, 'panel hero'),
+    append(
+      el('div'),
+      el('div', 'PERSONAL FLIGHT ATLAS', 'eyebrow'),
+      el('h2', '属于你的航空世界'),
+      metrics,
+      el(
+        'small',
+        totals.unlocated
+          ? `${totals.unlocated} 段距离未知，累计距离仅含可定位航段。`
+          : '基于正式档案的已确认经历。',
+      ),
+    ),
+    globe(s),
+  );
+  view.append(
+    append(el('div', undefined, 'grid'), hero, upcomingCard),
+    append(
+      el('section', undefined, 'section'),
+      panel(
+        '开始下一次航空体验',
+        append(
+          el('div', undefined, 'action-row'),
+          link('录入航空记忆', '#/capture'),
+          link('核验与审批', '#/capture'),
+          link('探索研究', '#/explore'),
+          link('航空图鉴', '#/hangar'),
+        ),
+      ),
+    ),
+    append(
+      el('div', undefined, 'section'),
+      panel(
+        '最近飞行',
+        ...[...s.flights]
+          .sort((a, b) => b.date.localeCompare(a.date))
+          .slice(0, 6)
+          .map(flightRow),
+        ...(!s.flights.length ? [el('p', '档案为空，导入第一段行程后开始收藏。', 'empty')] : []),
+      ),
+    ),
+  );
+}
+function flights(s) {
+  const input = el('input');
+  input.type = 'search';
+  input.placeholder = '航班号、机场、日期、机型';
+  input.value = flightQuery;
+  input.setAttribute('aria-label', '搜索飞行档案');
+  const list = el('div');
+  const update = () => {
+    flightQuery = input.value;
+    const q = flightQuery.toUpperCase();
+    const rows = s.flights
+      .filter((f) =>
+        [f.from, f.to, f.date, f.flightNumber, f.aircraftActual, f.operatingCarrier].some((x) =>
+          String(x || '')
+            .toUpperCase()
+            .includes(q),
+        ),
+      )
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const page = Math.min(flightPage, Math.max(0, Math.ceil(rows.length / 30) - 1));
+    flightPage = page;
+    list.replaceChildren(
+      ...rows.slice(page * 30, (page + 1) * 30).map(flightRow),
+      el('p', `${rows.length} 条 · 第 ${page + 1} 页`, 'muted'),
+      append(
+        el('div', undefined, 'action-row'),
+        button(
+          '上一页',
+          () => {
+            flightPage--;
+            update();
+          },
+          { disabled: page === 0 },
+        ),
+        button(
+          '下一页',
+          () => {
+            flightPage++;
+            update();
+          },
+          { disabled: (page + 1) * 30 >= rows.length },
+        ),
+      ),
+    );
+  };
+  input.oninput = () => {
+    flightPage = 0;
+    update();
+  };
+  update();
+  view.append(
+    panel(
+      '飞行档案',
+      append(
+        el('div', undefined, 'action-row'),
+        input,
+        link('录入', '#/capture'),
+        link('完整编辑、导入与备份', legacy('ledger')),
+      ),
+      list,
+    ),
+  );
+}
+function exhibit(kind, row) {
+  const asset = assetFor(kind, row.code),
+    plate = el('div', undefined, 'plate');
+  if (row.state !== 'flown' && !(row.state === 'excluded' && row.legs > 0)) plate.classList.add('unlit');
+  if (asset.mirror) plate.classList.add('mirror');
+  if (asset.tone === 'light') plate.classList.add('inverse');
+  if (asset.state === 'ready' && typeof asset.src === 'string' && asset.src.startsWith('assets/')) {
+    const img = el('img');
+    img.loading = 'lazy';
+    img.alt = '';
+    img.src = asset.src;
+    img.onerror = () => plate.replaceChildren(el('span', row.code + ' · 素材不可用'));
+    plate.append(img);
+  } else plate.append(el('span', row.code + ' · 素材待补'));
+  return append(
+    el('article', undefined, 'exhibit'),
+    plate,
+    el('strong', row.name || row.code),
+    el(
+      'small',
+      row.code +
+        ' · ' +
+        (row.state === 'flown'
+          ? '已体验'
+          : row.state === 'pending'
+            ? '待确认'
+            : row.state === 'unknown'
+              ? '未归类'
+              : row.state === 'excluded'
+                ? '不计入'
+                : '尚未体验') +
+        (row.assumedLegs ? ' · 含推定承运' : '') +
+        (row.legs ? ' · ' + row.legs + ' 次' : ''),
+    ),
+    link('展品详情', legacy('detail/' + kind + '/' + encodeURIComponent(row.code))),
+  );
+}
+function hangar(s) {
+  const root = el('div'),
+    filter = el('input');
+  filter.type = 'search';
+  filter.placeholder = '搜索展品';
+  filter.setAttribute('aria-label', '搜索展品');
+  filter.value = hangarQuery;
+  const kind = el('select');
+  for (const [v, t] of [
+    ['aircraft', '机型'],
+    ['airline', '承运航司'],
+    ['marketing', '营销航司'],
+  ]) {
+    const o = el('option', t);
+    o.value = v;
+    kind.append(o);
+  }
+  kind.value = hangarKind;
+  kind.setAttribute('aria-label', '收藏维度');
+  function update() {
+    hangarKind = kind.value;
+    hangarQuery = filter.value;
+    const reg =
+        hangarKind === 'aircraft'
+          ? activeAircraftRegistry()
+          : activeAirlineRegistry(hangarKind === 'marketing' ? 'marketing' : 'operating'),
+      c = collection(s.flights, reg);
+    const q = hangarQuery.toUpperCase(),
+      rows = [...c.states, ...c.unknown].filter((x) =>
+        String(x.code + ' ' + x.name)
+          .toUpperCase()
+          .includes(q),
+      );
+    rows.sort((a, b) => (b.legs || 0) - (a.legs || 0) || a.code.localeCompare(b.code));
+    hangarPage = Math.min(hangarPage, Math.max(0, Math.ceil(rows.length / 32) - 1));
+    const p = hangarPage;
+    root.replaceChildren(
+      el(
+        'p',
+        `已体验 ${c.flown} / ${c.denominator}（当前目录范围）；${c.unknown.length} 项未归类。`,
+        'muted',
+      ),
+      append(
+        el('div', undefined, 'collection'),
+        ...rows
+          .slice(p * 32, (p + 1) * 32)
+          .map((x) => exhibit(hangarKind === 'aircraft' ? 'aircraft' : 'airline', x)),
+      ),
+      append(
+        el('div', undefined, 'action-row'),
+        button(
+          '上一页',
+          () => {
+            hangarPage--;
+            update();
+          },
+          { disabled: p === 0 },
+        ),
+        button(
+          '下一页',
+          () => {
+            hangarPage++;
+            update();
+          },
+          { disabled: (p + 1) * 32 >= rows.length },
+        ),
+      ),
+    );
+  }
+  kind.onchange = () => {
+    hangarPage = 0;
+    update();
+  };
+  filter.oninput = () => {
+    hangarPage = 0;
+    update();
+  };
+  update();
+  view.append(
+    panel(
+      '航空图鉴',
+      append(el('div', undefined, 'action-row'), kind, filter, link('完整目录与资产来源', legacy('hangar'))),
+      root,
+    ),
+  );
+  if (!hangarReady) {
+    hangarReady = true;
+    Promise.allSettled([loadRegistries(), loadAssetManifest()]).then(() => {
+      if (root.isConnected) update();
+    });
+  }
+}
+function capture(s) {
+  const epoch = archive.epoch,
+    can = writable(),
+    input = el('textarea');
+  input.placeholder = '粘贴航班行程、订票邮件文本或航空记忆';
+  input.setAttribute('aria-label', '待解析行程');
+  input.value = captureText;
+  input.disabled = !can;
+  input.maxLength = 20000;
+  input.oninput = () => {
+    captureText = input.value;
+    archive.clearPreview();
+  };
+  const parsed = archive.preview;
+  const capturePanel = panel(
+    '航空记忆录入',
+    el(
+      'p',
+      '沿用正式文本提取、脱敏及草稿契约。图片、语音、PDF 内容识别未接入正式模型，暂不接受上传。',
+      'muted',
+    ),
+    input,
+    append(
+      el('div', undefined, 'action-row'),
+      button(
+        '解析预览',
+        async () => {
+          await archive.parse(captureText);
+          status('已生成预览，未写入档案。');
+        },
+        { disabled: !can, primary: true },
+      ),
+      link('CSV / JSON 导入及手工编辑', legacy('ledger')),
+    ),
+  );
+  if (parsed) {
+    const previews = el('div');
+    for (const [i, seg] of parsed.parsed.segments.entries()) {
+      const p = append(
+        el('div', undefined, 'section'),
+        el('h3', `第 ${seg.index} 段 · ${seg.status}`),
+        el('p', seg.text),
+        el('pre', JSON.stringify(seg.fields, null, 2)),
+      );
+      for (const f of ['date', 'from', 'to'])
+        for (const value of seg.choices?.[f] || [])
+          p.append(button(`${f}: ${value}`, () => archive.choose(i, f, value), { disabled: !can }));
+      for (const w of [...(seg.problems || []), ...(seg.warnings || [])]) p.append(el('p', w, 'muted'));
+      previews.append(p);
+    }
+    capturePanel.append(
+      previews,
+      button(
+        '保存草稿与待审批提案',
+        async () => {
+          const result = await archive.file(epoch);
+          captureText = '';
+          status('提案处理结果：' + result.outcome + '；尚未批准的航段不会写入。');
+          render();
+        },
+        { disabled: !can, primary: true },
+      ),
+    );
+  }
+  view.append(capturePanel);
+  const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status));
+  const queue = panel('待处理变更');
+  const drafts = new Map(s.drafts.map((d) => [d.id, d]));
+  const artifacts = new Map(s.artifacts.map((a) => [a.id, a]));
+  if (sets.length > 30) queue.append(link('查看全部 ' + sets.length + ' 份提案', legacy('ledger')));
+  for (const set of sets.slice(0, 30)) {
+    const block = append(
+      el('div', undefined, 'section'),
+      el('h3', `${set.author} · ${set.status} · ${set.items.length} 项`),
+    );
+    for (const [i, item] of set.items.slice(0, 20).entries()) {
+      const itemRow = append(
+        el('div', undefined, 'row'),
+        append(
+          el('div'),
+          el('strong', `第 ${i + 1} 项 · ${item.status || 'proposed'}`),
+          el(
+            'pre',
+            item.changes.map((f) => `${f.field}: ${f.from || '未知'} → ${f.to || '未知'}`).join('\n'),
+          ),
+        ),
+      );
+      const draft = drafts.get(item.draftId);
+      if (draft?.provenance?.length) {
+        const details = append(el('details'), el('summary', '查看字段来源'));
+        const list = el('ul');
+        for (const span of draft.provenance) {
+          const source = artifacts.get(span.artifactId);
+          list.append(
+            append(
+              el('li'),
+              el('strong', span.field + ' · ' + span.value),
+              el('p', '“' + span.quote + '”'),
+              el('small', (source?.origin || '来源未知') + ' · ' + (source?.receivedAt || '时间未知')),
+              el('small', span.artifactId + ' [' + span.start + ', ' + span.end + ')'),
+            ),
+          );
+        }
+        details.append(list);
+        itemRow.firstChild.append(details);
+      }
+      if (set.status === 'proposed')
+        itemRow.append(
+          button(
+            item.status === 'rejected' ? '恢复项目' : '排除项目',
+            () => archive.setItem(set.id, i, item.status === 'rejected' ? 'proposed' : 'rejected', epoch),
+            { disabled: !can },
+          ),
+        );
+      block.append(itemRow);
+    }
+    if (set.items.length > 20)
+      block.append(el('p', '本页仅展示前20项。请在完整审批页核对全部内容。', 'muted'));
+    const actions = el('div', undefined, 'action-row');
+    if (set.status === 'proposed' && set.items.length <= 20)
+      actions.append(
+        button(
+          '批准并写入',
+          async () => {
+            if (!confirm('确认上述全部未排除的变更？')) return;
+            const r = await archive.decide(set.id, 'approve', epoch);
+            status('审批结果：' + r.outcome);
+          },
+          { disabled: !can, primary: true },
+        ),
+      );
+    if (set.status === 'conflicted')
+      actions.append(button('重新计算', () => archive.decide(set.id, 'rebase', epoch), { disabled: !can }));
+    actions.append(
+      button('拒绝提案', () => archive.decide(set.id, 'reject', epoch), { disabled: !can }),
+      link('完整审批', legacy('ledger')),
+    );
+    block.append(actions);
+    queue.append(block);
+  }
+  if (!sets.length) queue.append(el('p', '没有待审批提案。', 'empty'));
+  view.append(append(el('div', undefined, 'section'), queue));
+  const facts = panel(
+    '字段级证据',
+    el(
+      'p',
+      `档案含 ${(s.assertions || []).length} 条断言和 ${(s.artifacts || []).length} 个证据记录。`,
+      'muted',
+    ),
+  );
+  for (const x of (s.assertions || []).slice(-20).reverse())
+    facts.append(
+      append(
+        el('div', undefined, 'row'),
+        append(
+          el('div'),
+          el('strong', x.field + ' · ' + x.verdict),
+          el('small', x.value),
+          el('small', x.source?.ref || '来源未记录'),
+        ),
+        el('small', x.retrievedAt || ''),
+      ),
+    );
+  view.append(append(el('div', undefined, 'section'), facts));
+}
+function explore() {
+  const can = writable(),
+    title = el('input'),
+    origin = el('input'),
+    dist = el('input');
+  title.value = researchText;
+  title.placeholder = '例如：研究新机型体验';
+  title.maxLength = 160;
+  origin.value = researchOrigin;
+  origin.placeholder = 'HGH, PVG';
+  dist.type = 'number';
+  dist.min = '100';
+  dist.max = '20000';
+  dist.value = researchDistance;
+  for (const [input, key] of [
+    [title, 'title'],
+    [origin, 'origin'],
+    [dist, 'distance'],
+  ])
+    input.oninput = () => {
+      if (key === 'title') researchText = input.value;
+      else if (key === 'origin') researchOrigin = input.value;
+      else researchDistance = input.value;
+      research?.invalidate();
+      researchDraft = null;
+      draftBox.replaceChildren();
+    };
+  const draftBox = el('div');
+  function showDraft() {
+    draftBox.replaceChildren();
+    if (!researchDraft) return;
+    draftBox.append(
+      el('h3', '待确认研究计划'),
+      el('pre', JSON.stringify(researchDraft.body, null, 2)),
+      el('small', '计划来源：' + researchDraft.response.source),
+      button(
+        '提交研究任务',
+        async () => {
+          if (!confirm('确认提交此研究计划？')) return;
+          const job = await research.submit();
+          researchDraft = null;
+          selectedJob = job.id;
+          render();
+        },
+        { disabled: !can || !!researchDraft.response.draft.unresolvedEntities?.length, primary: true },
+      ),
+    );
+  }
+  showDraft();
+  view.append(
+    panel(
+      'Aerion Research',
+      el('p', '使用正式研究运行时与已有观测数据；不是实时航空报价，也不会虚构外部供应商结果。', 'muted'),
+      append(
+        el('div', undefined, 'form'),
+        append(el('label', '研究目标'), title),
+        append(el('label', '始发机场（最多5个）'), origin),
+        append(el('label', '距离范围（km）'), dist),
+        button(
+          '生成计划草稿',
+          async () => {
+            const origins = [
+              ...new Set(
+                origin.value
+                  .toUpperCase()
+                  .split(/[ ,，]+/)
+                  .filter(Boolean),
+              ),
+            ];
+            if (!origins.length || origins.length > 5 || origins.some((c) => !airports.has(c)))
+              throw Error('请输入有效的始发机场代码。');
+            const maxKm = Number(dist.value);
+            if (!Number.isInteger(maxKm) || maxKm < 100 || maxKm > 20000)
+              throw Error('距离需为100–20000 km。');
+            researchDraft = await research.preview({ title: title.value.trim(), origins, maxKm });
+            if (draftBox.isConnected) showDraft();
+          },
+          { disabled: !can, primary: true },
+        ),
+        draftBox,
+      ),
+    ),
+  );
+  const jobs = panel('研究任务及执行事件');
+  view.append(append(el('div', undefined, 'section'), jobs));
+  let active = true,
+    busy = false;
+  pageScope.add(() => (active = false));
+  async function refresh() {
+    if (!active || busy || document.hidden) return;
+    busy = true;
+    try {
+      const rows = await research.list();
+      if (!active) return;
+      const body = el('div');
+      for (const job of rows.slice(0, 30))
+        body.append(
+          append(
+            el('div', undefined, 'row'),
+            append(el('div'), el('strong', job.title), el('small', job.status)),
+            button('查看事件', () => {
+              selectedJob = job.id;
+              refresh();
+            }),
+          ),
+        );
+      if (selectedJob) {
+        const id = selectedJob;
+        const [job, eventResult] = await Promise.all([research.get(id), research.events(id)]);
+        if (!active || id !== selectedJob) return;
+        body.append(el('h3', job.title + ' · ' + job.status));
+        for (const event of eventResult.events || [])
+          body.append(
+            append(el('div', undefined, 'row'), el('span', event.kind, 'event-kind'), el('small', event.at)),
+          );
+        if (job.result)
+          body.append(
+            append(el('details'), el('summary', '研究结果'), el('pre', JSON.stringify(job.result, null, 2))),
+          );
+        if (job.evidence)
+          body.append(el('h3', '返回的证据'), el('pre', JSON.stringify(job.evidence, null, 2)));
+        if (can && ['queued', 'running', 'failed'].includes(job.status))
+          body.append(
+            button('取消任务', async () => {
+              await research.action(job.id, 'cancel');
+              refresh();
+            }),
+          );
+        if (can && ['failed', 'cancelled', 'no_covered_path', 'budget_exhausted'].includes(job.status))
+          body.append(
+            button('重试', async () => {
+              await research.action(job.id, 'retry');
+              refresh();
+            }),
+          );
+      }
+      jobs.replaceChildren(el('h2', '研究任务及执行事件'), body);
+      if (!rows.length) jobs.append(el('p', '尚无研究任务。', 'empty'));
+    } catch (e) {
+      if (active) jobs.replaceChildren(el('h2', '研究任务及执行事件'), el('p', e.message, 'muted'));
+    } finally {
+      busy = false;
+    }
+  }
+  refresh();
+  const interval = setInterval(refresh, 6000);
+  pageScope.add(() => clearInterval(interval));
+}
+function render() {
+  if (rendering) return;
+  rendering = true;
+  try {
+    pageScope.close();
+    pageScope = new Scope();
+    nav();
+    const route = getRoute();
+    view.replaceChildren();
+    view.setAttribute('aria-busy', String(!!archive?.busy));
+    const title = routes.find((r) => r[0] === route.name);
+    $('heading').textContent = title?.[1] || '页面导航';
+    if (route.old) {
+      view.append(panel('此功能保留正式版入口', link('打开 ' + route.old, legacy(route.old))));
+      return;
+    }
+    if (!archive?.state) {
+      view.append(
+        panel(
+          '连接正式航空档案',
+          el('p', '没有已连接的档案。不会加载示例航班或缓存其他工作区。', 'muted'),
+          link('打开正式账户入口', legacy('settings')),
+        ),
+      );
+      return;
+    }
+    const s = archive.state;
+    switch (route.name) {
+      case 'today':
+        today(s);
+        break;
+      case 'flights':
+        flights(s);
+        break;
+      case 'atlas':
+        view.append(panel('航空地图', globe(s), link('完整航图、筛选及观测网络', legacy('atlas'))));
+        break;
+      case 'hangar':
+        hangar(s);
+        break;
+      case 'capture':
+        capture(s);
+        break;
+      case 'explore':
+        explore();
+        break;
+      case 'passport':
+        view.append(
+          panel(
+            '个人航空护照',
+            el('pre', JSON.stringify(ledgerStats(s.flights, airports), null, 2)),
+            link('正式护照发布及撤销', legacy('profile')),
+            el('p', '公开内容必须通过正式隐私预览。'),
+            link('年度回顾', legacy('annual')),
+          ),
+        );
+        break;
+      case 'settings':
+        view.append(
+          panel(
+            '工作区与设置',
+            ...['settings', 'billing', 'coverage', 'knowledge', 'circle'].map((x) =>
+              append(
+                el('p'),
+                link(
+                  {
+                    settings: '账户及同步',
+                    billing: '账单及预算',
+                    coverage: '数据覆盖',
+                    knowledge: '知识库',
+                    circle: '航空圈子',
+                  }[x],
+                  legacy(x),
+                ),
+              ),
+            ),
+          ),
+        );
+        break;
+      default:
+        view.append(panel('未找到页面', link('返回总览', '#/today')));
+    }
+  } finally {
+    rendering = false;
+  }
+}
+async function start() {
+  try {
+    status('连接正式节点…');
+    session = await bootstrap();
+    if (!['workspace', 'local-single-user'].includes(session.mode)) throw Error('Unsupported session mode.');
+    const binding =
+      session.mode === 'workspace'
+        ? { workspace: session.workspace?.id, session: session.session?.id }
+        : null;
+    if (binding && (!binding.workspace || !binding.session)) throw Error('Session binding is missing.');
+    const bound = (path, body) => api(path, body, { binding });
+    const check = await bound('next/session-check');
+    if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
+    let checking = false;
+    async function verifySession() {
+      if (document.hidden || checking || !session) return;
+      checking = true;
+      try {
+        await bound('next/session-check');
+      } catch (e) {
+        if (session) invalidate('连接或会话失效，请重新载入。');
+      } finally {
+        checking = false;
+      }
+    }
+    scope.listen(document, 'visibilitychange', verifySession);
+    const sessionTimer = setInterval(verifySession, 30000);
+    scope.add(() => clearInterval(sessionTimer));
+    const [rows, w, index] = await Promise.all([
+      fetchJSON('data/airports.json'),
+      fetchJSON('data/world.json').catch(() => null),
+      fetchJSON('data/search-index.json').catch(() => ({})),
+    ]);
+    if (!session || scope.signal.aborted) throw Error('Session changed during startup.');
+    airports = new Map(rows.map((x) => [x[0], x]));
+    world = w;
+    const store = new ServerStore((s) => restore(s, airports), { binding });
+    archive = new ArchiveController({
+      repository: store,
+      domain: createDomain(airports, index),
+      canWrite: () =>
+        !!session && (session.mode === 'local-single-user' || ['owner', 'editor'].includes(session.role)),
+      onChange: render,
+    });
+    research = new ResearchController(bound, () => writable());
+    $('identity').textContent = session.member?.name || session.workspace?.name || '本机飞行档案';
+    $('role').textContent = session.role || '本机用户';
+    await archive.load();
+    status('已连接正式档案。');
+  } catch (e) {
+    invalidate(e.message);
+  }
+}
+scope.listen(window, 'hashchange', () => {
+  render();
+  window.scrollTo(0, 0);
+});
+scope.listen(window, 'aerion-auth-required', (e) => invalidate(e.detail?.message || '会话失效。'));
+window.addEventListener('pagehide', () => {
+  session = null;
+  archive?.invalidate();
+  research?.invalidate();
+  pageScope.close();
+  scope.close();
+  view.replaceChildren();
+});
+window.addEventListener('pageshow', (e) => {
+  if (e.persisted) location.reload();
+});
+$('reload').onclick = () => location.reload();
+environmentClock(document.body, $('clock'), $('scene'), scope);
+nav();
+start();

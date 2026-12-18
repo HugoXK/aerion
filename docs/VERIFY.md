@@ -590,3 +590,27 @@ no model, provider, network, paid API or new egress host is involved. Routing
 is not yet wired to the existing research execution path or the UI; L4 and all
 skill files expose no write or external action, and external actions still
 require approval. Budget caps remain unset until the owner configures them.
+
+Locale formatting gate (2026-12-18). Stage 1's first half shipped in #139; this
+change closes the remaining gate and test gaps without changing copy, state,
+denominators or the viewer-time-zone decision. `test/i18n.test.mjs` reads every
+file under `src/` and rejects `.toLocaleString()`, `.toLocaleDateString()` and
+`.toLocaleTimeString()` that omit the locale, pass `undefined`, or pass only an
+options object, and rejects `Intl` number, date, relative-time, collation, list
+and plural formatters without an explicit locale. `src/share-card.mjs` is the
+one declared English exception (`CARD_LOCALE = 'en-US'`); the test names it and
+keeps checking that its pin is explicit. `src/next/lounge.mjs` passes the
+selected `locale` when it reads the resolved time zone. A node test runs the
+route-table expressions in a German host in `Europe/Berlin` and a Chinese host
+in `Asia/Shanghai` and asserts identical route values (`9,877` km, `10,428`
+observations, recorded date string) while the two hosts print different number
+formats; the browser locale smoke now runs the two contexts in `Asia/Shanghai`
+and `America/Los_Angeles` and compares the whole route row, route detail and
+passport card. Measured on 2026-12-18: `npm test` 567/567 pass, `npm run
+test:locale` PASS (route table, route detail and passport card read `9,877` in
+both contexts), `npm run test:browser` PASS, `npm run build` 77 files,
+`npm run secrets:check` 1,684 tracked files clean, `npm run verify:eval:check`
+0 violations. Limits: `formatDateTime` and `formatClock` still render an
+instant in the viewer's time zone, which is a pending maintainer decision (UTC
+versus an airport zone); `localeCompare` calls that sort codes and dates are
+not covered by this gate.

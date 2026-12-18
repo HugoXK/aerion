@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from agent_result import AgentResultError, build_agent_result
+from aviation_tools import AviationToolRegistry, ToolError
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
 from readiness import Readiness
@@ -3278,7 +3279,7 @@ def refresh_targets(registry,log=emit):
     return targets
 
 
-def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False,github=None,on_listening=None):
+def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False,github=None,on_listening=None,tools=None):
     refuse_incomplete_restore(database)
     log=log or emit
     if tenancy and database==":memory:":
@@ -3327,6 +3328,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     limiter=RateLimiter()
     auth_limiter=RateLimiter(limit=20,window=60.0)
     admin_limiter=RateLimiter(limit=60,window=60.0)
+    # The aviation tool registry ships no provider: every tool answers
+    # not_configured until an adapter is registered and a traveller enables it.
+    tools=tools if tools is not None else AviationToolRegistry()
     trusted_hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     trusted_hosts.update(allowed_hosts or ())
     origins={"http://127.0.0.1:"+str(port),"http://localhost:"+str(port)}
@@ -3794,6 +3798,32 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
                     active=registry.open(principal["workspace"]["id"])
                 body=self.read_body()
+                if path=="/api/tools" and self.command=="GET":
+                    # Capability discovery: the contract, the providers that exist
+                    # and what this traveller has enabled. No tool is callable here.
+                    scope=("local","local") if registry is None else (principal["workspace"]["id"],principal["member"]["id"])
+                    return self.send(200,tools.describe(*scope))
+                if path in ("/api/tools/enable","/api/tools/revoke") and self.command=="POST":
+                    # Consent is the owner's decision: it decides what may leave.
+                    if registry is not None:require_role(principal,"owner")
+                    provider=body.get("provider")
+                    if not isinstance(provider,str) or not provider.strip():
+                        raise DomainError("A provider id is required")
+                    provider=provider.strip()
+                    scope=("local","local") if registry is None else (principal["workspace"]["id"],principal["member"]["id"])
+                    try:
+                        if path.endswith("/enable"):
+                            record=tools.enable(scope[0],scope[1],provider,body.get("tools"))
+                            action="tools.enable"
+                        else:
+                            record={"revoked":tools.revoke(scope[0],scope[1],provider)}
+                            action="tools.revoke"
+                    except ToolError as error:
+                        return self.send(400 if error.code=="invalid_input" else 409,
+                                         {"error":str(error),"code":error.code})
+                    if registry is not None:
+                        registry.note(scope[0],scope[1],action,dict(record,provider=provider))
+                    return self.send(200,dict(record,provider=provider))
                 if path=="/api/sync/status" and self.command=="GET":
                     return self.send(200,active.sync_status())
                 if path=="/api/sync/changes" and self.command=="GET":

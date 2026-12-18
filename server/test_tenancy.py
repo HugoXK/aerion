@@ -1238,6 +1238,23 @@ class ArtefactTenancyTests(unittest.TestCase):
             self.assertNotIn(secret, text)
         self.assertIn("artefact.uploaded", text, "the operator still sees the action kind")
 
+    def test_deleting_a_workspace_purges_its_artefacts_and_keeps_another_tenant(self):
+        keep = self.upload()
+        gone = self.upload(token=self.token_b, marker=b"TENANT-B-PRIVATE-MARKER")
+        self.assertTrue((self.node.dir / "artefacts" / self.ws_b / gone).is_file())
+        admin = {"Authorization": "Bearer " + self.ADMIN, "Content-Type": "application/json"}
+        deleted = self.raw_call(self.node, "POST",
+                                "/api/admin/workspaces/" + self.ws_b + "/delete",
+                                body=json.dumps({"confirm": "Beta"}).encode(), headers=admin)
+        self.assertEqual(deleted.status, 200, deleted.raw)
+        self.assertEqual(deleted.json()["deleted"], self.ws_b)
+        self.assertFalse((self.node.dir / "artefacts" / self.ws_b).exists(),
+                         "deleting a workspace removes its artefact prefix")
+        self.assertTrue((self.node.dir / "artefacts" / self.ws_a / keep).is_file(),
+                        "another tenant's artefacts are untouched")
+        self.assertEqual(self.raw_call(self.node, "GET", "/api/uploads/" + keep,
+                                       token=self.token_a).status, 200)
+
     def test_sync_routes_are_scoped_to_the_authenticated_workspace(self):
         ident = self.upload()
         changes_a = self.raw_call(self.node, "GET", "/api/sync/changes", token=self.token_a)

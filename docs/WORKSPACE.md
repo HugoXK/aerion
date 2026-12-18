@@ -169,21 +169,43 @@ two copies of one workspace exchange a JSON file, or one copy reads the other
 over loopback with a read-only pairing token.
 
 - **What is recorded.** Every save (browser or API) and every backup restore
-  appends one operation per changed flight. Unchanged fields are not written;
-  deleting a leg appends a tombstone rather than forgetting it. The first time a
-  pre-sync database opens, each existing flight is bootstrapped once with its
-  own timestamp.
+  appends one operation per changed row in flights, `drafts`, `assertions`,
+  `artifacts` and `changeSets` (field lists are derived from the schema). Only
+  changed fields are written; deleting a leg, draft, assertion, artifact or
+  change set appends a tombstone rather than forgetting it. The first time a
+  pre-sync database opens, existing rows are bootstrapped once per collection
+  with their own timestamp, so an upgraded database also gains the four newer
+  collections without dropping existing flight operations.
 - **Bundle.** `GET /api/sync/changes?since=<cursor>` returns
-  `aerion-sync-v1`: format, workspace epoch, device id, cursor, `more`, and the
-  operations after `since`. The settings panel exports the same object as a
-  file; `POST /api/sync/merge` accepts `{bundle}`.
-- **Merge.** Operations are idempotent by `opId`. Flights with the same natural
-  identity (`date, from, to, marketing carrier, flight number`, fallback
-  `date, from, to`) fold onto one entity, even when two devices created
+  `aerion-sync-v1`: format, workspace epoch, device id, cursor, `more`,
+  `collections` (live counts for the four collections), and the operations after
+  `since`. Each operation names its `collection`; flight operations keep
+  `flightId`/`flightKey`, the other four use `itemId`/`itemKey`. The settings
+  panel exports the same object as a file; `POST /api/sync/merge` accepts
+  `{bundle}`.
+- **Merge.** Operations are idempotent by `opId`. They apply in collection order
+  — artifacts, flights, drafts, assertions, change sets — so a bundle can cite
+  an artifact or leg that appears later in the same file. Flights with the same
+  natural identity (`date, from, to, marketing carrier, flight number`,
+  fallback `date, from, to`) fold onto one entity, even when two devices created
   different ids offline. Fields resolve last-writer-wins with
   `(at, deviceId)`; the losing value is stored as a conflict and can be
-  restored, which is recorded as a new local edit. Revisions, `createdAt`,
-  `updatedAt` and the merge log are rebuilt; missions and audit are untouched.
+  restored for a flight field, which is recorded as a new local edit. Revisions,
+  `createdAt`, `updatedAt` and the merge log are rebuilt for flights; the four
+  newer collections carry their own timestamps and fields through unchanged.
+  Missions, wishes, audit, memory and entity facts are still carried over
+  untouched.
+- **References and proposals.** A draft's `artifactIds` and provenance spans, an
+  assertion's `evidenceIds`, and a change item's `evidenceIds` and `draftId`
+  must resolve in the archive. A row whose reference has not arrived is kept in
+  the sync store and reported as a `__reference__` conflict; it is left out of
+  the materialised archive so the archive still loads, and appears once the
+  referenced artifact or draft arrives (the conflict is then marked resolved).
+  A change set syncs as a proposal and never writes a leg; each device decides
+  it against its own leg revisions. If an arriving open proposal's `base`
+  revision differs from the local leg's revision (or the leg is absent), a
+  `__base__` conflict is reported and the proposal is kept for a local decision.
+  These reference and base conflicts are reported, not auto-restored.
 - **Epoch.** A bundle from another workspace is refused with `409` once this
   node has data, so two unrelated archives cannot be mixed by accident. A fresh
   empty node adopts the bundle's epoch.
@@ -197,19 +219,24 @@ over loopback with a read-only pairing token.
 | `/api/sync/status` | GET | viewer |
 | `/api/sync/changes?since=` | GET | viewer, or `aer1p_` token |
 | `/api/sync/merge` | POST | editor |
-| `/api/sync/conflicts/<id>` | POST | editor (`keep` or `restore`) |
+| `/api/sync/conflicts/<id>` | POST | editor (`keep` or `restore` for flight fields) |
 | `/api/sync/peers`, `/api/sync/peers/<id>/revoke` | GET / POST | viewer / owner |
 
 The panel in `#/settings` shows this device id, epoch, cursor, operation count,
-recent conflicts and pairing tokens, with export, import, keep, restore and
-revoke actions. A viewer sees the state but no write control.
+the four collection counts, recent conflicts and pairing tokens, with export,
+import, keep, restore and revoke actions. A viewer sees the state but no write
+control.
 
 **Limits.** Clocks are wall clocks, so a badly skewed device can win a field; the
 losing value is preserved but the ordering is not causal. Bundles are capped at
-1,000 operations and 5 MB per import. A backup restore is recorded as ordinary
-sync operations, so other devices see it as edits and tombstones rather than a
-silent rewrite. This is a workflow boundary for one person's devices, not an
-availability, encryption or hosted replication guarantee.
+1,000 operations and 5 MB per import; per-field JSON value caps are 4 KiB for
+flights and artifacts, 16 KiB for assertions, 64 KiB for drafts and 512 KiB for
+change sets. Artifact bytes never cross devices through sync, only artifact
+metadata; bytes stay device-local or node-store work (#116 / #73). A backup
+restore is recorded as ordinary sync operations, so other devices see it as
+edits and tombstones rather than a silent rewrite. This is a workflow boundary
+for one person's devices, not an availability, encryption or hosted replication
+guarantee.
 
 ## Circle (local passports and shared logbooks)
 

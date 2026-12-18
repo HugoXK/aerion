@@ -260,21 +260,32 @@ same per-workspace SQLite file. There is no background replication and no
 server authority.
 
 - Every local save and restore writes only the fields that changed into
-  `sync_ops`, plus one last-writer register per field in `sync_fields`. Entity
-  rows carry the natural key and a tombstone.
+  `sync_ops` (tagged with its `collection`), plus one last-writer register per
+  field: flights keep `sync_fields`/`sync_entities`, while drafts, assertions,
+  artifacts and change sets use the additive `sync_item_fields`/`sync_items`
+  tables. Entity rows carry the natural key (or item id) and a tombstone.
 - A bundle is a plain JSON file (`aerion-sync-v1`) of operations after a cursor.
   Two devices exchange files; `GET /api/sync/changes` can also be read with an
-  optional `aer1p_` pairing token, which is read-only and revocable.
+  optional `aer1p_` pairing token, which is read-only and revocable. Operations
+  are ordered artifacts, flights, drafts, assertions, change sets on merge.
 - Flights merge on the natural identity (`date, from, to, marketing carrier,
   flight number`, fallback `date, from, to`). Two offline-created ids for one
   identity converge on the smaller id instead of failing the archive's
-  duplicate-key rule.
+  duplicate-key rule. The four newer collections merge per field on item id with
+  the same last-writer-wins rule and tombstones.
 - Field conflicts resolve last-writer-wins with `(timestamp, device id)`. The
-  losing value is kept in `sync_conflicts`; the UI can restore it, which becomes
-  a new local edit. Deletions are tombstones and beat older edits.
+  losing value is kept in `sync_conflicts`; the UI can restore a flight field,
+  which becomes a new local edit. Deletions are tombstones and beat older edits.
+  A dangling draft/assertion/change-set reference is kept in the sync store,
+  reported as a `__reference__` conflict and withheld from the materialised
+  archive until the artifact or draft arrives; a change set syncs only as a
+  proposal, and a stale `base` revision against the local leg is reported as a
+  `__base__` conflict without writing a leg.
 - A bundle from another workspace epoch is refused once the local node has
   data; an empty node adopts the epoch. After a bundle merges, the server
-  materialises only the touched flights and keeps missions and audit.
+  materialises the touched flights and the four synced collections (with
+  artifacts before their dependants) while keeping missions, wishes, audit,
+  memory and entity facts.
 - Research runs do not sync while running; a finished run syncs its report and
   evidence as immutable records (hosted, planned).
 

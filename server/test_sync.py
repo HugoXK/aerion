@@ -130,6 +130,7 @@ class SyncTests(unittest.TestCase):
         right.merge_sync(left.sync_bundle(0))
         current = right.state()
         self.assertEqual(current["state"]["flights"][0]["id"], "f1")
+        self.tick(right, 1002.0)
         right.save(dict(current["state"], flights=[dict(current["state"]["flights"][0], note="right edit")],
                         memory=[{"id": "m2", "kind": "budget", "value": "5000", "source": {"kind": "user"},
                                  "updatedAt": "2026-12-18T10:01:00Z"}]), current["revision"])

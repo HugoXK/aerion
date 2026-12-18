@@ -421,10 +421,10 @@ injected over all 48 cases: `provider_timeout` (coverage 0.000, precision null),
 precision 1.000) and `restart_mid_run` (coverage 1.000, precision 1.000); every
 fault reports 0 fabricated unknowns, 0 wrong claims and unknown preservation
 1.000. `npm run aviation:eval:check` passes the fixture check and the contract
-gate; `npm run test:bench` 49/49, `npm test` 540/540, `npm run test:service`
+gate; `npm run test:bench` 50/50, `npm test` 540/540, `npm run test:service`
 480/480, `npm run bench:check` 48 cases, `npm run agent:eval:check`,
 `npm run plan:eval:check` and `npm run verify:eval:check` hold, `npm run build`
-75 files, and `npm run secrets:check` 1,652 tracked files with no credential
+75 files, and `npm run secrets:check` 1,656 tracked files with no credential
 patterns. Limits: the evaluation scores the harness adapter at the provider
 boundary, not a live hosted model or the durable runtime of #71; codeshare,
 rebooking and diversion event facts are synthetic fixtures on real routes,

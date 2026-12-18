@@ -60,18 +60,21 @@ The extract retrieved 2026-12-15 lists 985 aircraft types and 2,569 airlines, an
 ## Personal aviation memory
 
 Personal aviation memory is traveller-owned data. It lives in the archive's
-`memory` collection (schema v8) and therefore in the node's SQLite relation
-storage and its FTS index only: there is no graph database, embedding service
-or model call, and no memory item is sent off the node by default. Every item
-records `kind`, `value`, `source` and `updatedAt`; the fifteen kinds cover home
-airports, positioning range, cabin/seat/alliance/carrier preferences,
-experienced and wished types and cabins, budget, holidays, connection time,
-trade-offs and past research (including whether its result was adopted). Each
-item is editable, exportable as `aerion-memory-v1` and deletable; deletion
-removes it from the archive and no residual copy is kept. Items are
-`permanent` by default; an item imported with `scope: trip` is excluded from
-preferences, and the API refuses a one-off trip request (`oneOff: true`) so a
-single trip never becomes a permanent preference.
+`memory` collection (schema v8) and therefore in the node's SQLite archive
+storage only: there is no archive full-text index, graph database, embedding
+service or model call, and no memory item is sent off the node by default (the
+airport search uses a separate static `data/search-index.json`, not an archive
+index). Every item records `kind`, `value`, `source` and `updatedAt`; the
+fifteen kinds cover home airports, positioning range,
+cabin/seat/alliance/carrier preferences, experienced and wished types and
+cabins, budget, holidays, connection time, trade-offs and past research
+(including whether its result was adopted). Each item is editable, exportable
+as `aerion-memory-v1` and deletable; deletion removes it from the archive, node
+snapshots (`GET /api/previous`) and the browser's `.previous` backup retain no
+memory or entity facts, and no residual copy is kept. Items are `permanent` by
+default; an item imported with `scope: trip` is excluded from preferences, and
+the API refuses a one-off trip request (`oneOff: true`) so a single trip never
+becomes a permanent preference.
 
 ## Time-versioned entity facts
 

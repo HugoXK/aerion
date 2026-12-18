@@ -294,9 +294,11 @@ try{
  const memReload=await page.evaluate(()=>window.aerionState().memory?.[0]);assert.equal(memReload.value,'SHA');assert.match(await page.locator('#memory-list').innerText(),/常用出发机场 · SHA/);
  page.once('dialog',dialog=>dialog.accept());await page.locator('#memory-list li').first().getByRole('button',{name:'删除'}).click();
  await page.waitForFunction(()=>window.aerionState().memory?.length===0);assert.match(await page.locator('#memory-list').innerText(),/尚未保存任何个人记忆/);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('aerion.v1.previous')?.includes('SHA')),false,'deleted memory is not retained in localStorage previous backup');
  await page.selectOption('#memory-kind','research_history');await page.fill('#memory-value','ANA award research');await page.check('#memory-adopted');await page.click('#memory-submit');
  await page.waitForFunction(()=>window.aerionState().memory?.length===1);assert.equal(await page.evaluate(()=>window.aerionState().memory[0].adopted),true);
  page.once('dialog',dialog=>dialog.accept());await page.click('#memory-clear');await page.waitForFunction(()=>window.aerionState().memory?.length===0);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('aerion.v1.previous')?.includes('ANA award research')),false,'cleared memory is not retained in localStorage previous backup');
  await page.setViewportSize({width:1440,height:1000});
  // Two independent tabs race to save the same snapshot; exactly one succeeds.
  const peer=await context.newPage();await peer.goto(url);

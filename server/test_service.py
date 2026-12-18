@@ -290,6 +290,46 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(workspace.db.execute("SELECT MAX(version) FROM schema_version").fetchone()[0],SCHEMA_VERSION)
         finally:
             workspace.close()
+    def test_save_persists_memory_and_time_versioned_entity_facts(self):
+        saved=self.ws.save({"version":8,"missions":[],"flights":[],
+            "memory":[{"id":"m1","kind":"home_airport","value":"PVG","source":{"kind":"user","ref":"settings"},"updatedAt":"2026-12-18T10:00:00Z"}],
+            "entityFacts":[{"id":"f1","kind":"airline","entity":"QT","field":"alliance","value":"SkyTeam",
+                "validFrom":"2010-01-01","validTo":"2019-12-31","source":{"kind":"evidence","ref":"https://example.test/fact"}}]
+        },0)
+        state=saved["state"]
+        self.assertEqual(state["version"],SCHEMA_VERSION)
+        self.assertEqual(state["memory"][0]["kind"],"home_airport")
+        self.assertEqual(state["memory"][0]["source"],{"kind":"user","ref":"settings"})
+        self.assertEqual(state["memory"][0]["updatedAt"],"2026-12-18T10:00:00Z")
+        fact=state["entityFacts"][0]
+        self.assertEqual((fact["validFrom"],fact["validTo"]),( "2010-01-01","2019-12-31"))
+        self.assertEqual(fact["source"]["kind"],"evidence")
+        reloaded=Workspace(self.path)
+        try:
+            again=reloaded.state()["state"]
+            self.assertEqual(again["memory"],state["memory"])
+            self.assertEqual(again["entityFacts"],state["entityFacts"])
+        finally:
+            reloaded.close()
+        revision=self.ws.state()["revision"]
+        with self.assertRaises(DomainError) as error:
+            self.ws.save({"version":8,"missions":[],"flights":[],
+                "memory":[{"id":"m2","kind":"budget","value":"5000","source":{"kind":"user"}}]},revision)
+        self.assertIn("updatedAt",str(error.exception))
+        with self.assertRaises(DomainError) as facts_error:
+            self.ws.save({"version":8,"missions":[],"flights":[],
+                "entityFacts":[{"id":"f2","kind":"airline","entity":"QT","field":"alliance","value":"X",
+                    "validFrom":"2020-01-01","validTo":"2019-01-01","source":{"kind":"user"}}]},revision)
+        self.assertIn("validTo",str(facts_error.exception))
+        self.assertEqual(self.ws.state()["state"]["memory"],state["memory"])
+        self.assertEqual(self.ws.state()["revision"],revision)
+
+    def test_v7_archive_without_memory_migrates_to_empty_collections(self):
+        saved=self.ws.save({"version":7,"missions":[],"flights":[]},0)["state"]
+        self.assertEqual(saved["version"],SCHEMA_VERSION)
+        self.assertEqual(saved["memory"],[])
+        self.assertEqual(saved["entityFacts"],[])
+
     def test_coverage_matrix_from_manifests(self):
         with tempfile.TemporaryDirectory() as directory:
             def write(name, payload): (Path(directory) / name).write_text(json.dumps(payload))

@@ -552,3 +552,41 @@ bytes are in the data-directory backup and deletion purge but not in the JSON
 workspace export or the per-collection sync routes (#84); the upload routes are
 not yet called by the product UI or archive ingestion, and these gates ran on
 loopback nodes, not the deployed host.
+
+Conditional agent team (2026-12-18). `server/agent_team.py` adds the
+deterministic L0-L4 level router, a strict skill-file loader and an additive
+`agent_runs` table; `skills/*.json` holds one structured skill per level with
+input/output schema, allowed tools, coverage constraints, a budget reference, an
+error policy and an eval reference. Every routed run persists its chosen level
+and a non-empty reason; a database CHECK rejects L2, L3 or L4 without one. The
+router picks L0 for a complete draft, L1 for an image, incomplete fields or
+unknowns, L2 for codeshare or duplicate flight numbers, L3 for a years-old
+fuzzy memory, and L4 for a conflict or coverage gap (human confirmation or
+unknown, no tools). Per-level budgets come only from optional configuration;
+there are no default caps, and an unset level refuses tool execution without
+calling the executor. Tool results are stored as untrusted data; control-looking
+keys are stripped, and an injected instruction inside a tool result leaves
+level, reason, budget, permissions and approval unchanged. `server/service.py`
+adds `ensure_agent_schema` and `Workspace.agent_team(principal, config)` with
+the tenant derived from the authenticated principal (`local` in single-user
+mode). Measured shipped result on 2026-12-18: `server/test_agent_team.py` 13/13
+pass (skill validation and injection inertness, router precedence, persisted
+L2+ reason, no default caps, unset budget refuses, per-level call/unit budget,
+tool-result injection inertness, tenant isolation, additive schema).
+`bench/route_eval.py --check` routes 13 frozen cases (levels L0-L4, including
+adversarial case RT-13) and the 16 agent/model eval-set briefs: all route cases
+match their expected level and reason code, all costs equal `fixtureConfig`,
+the injection case executed once and changed nothing, and the combined level
+distribution is L0=2, L1=20, L2=2, L3=1, L4=4 with total fixture cost maxCalls
+21 / maxUnits 21 (fixture data only, not product defaults). Gates: `npm test`
+567/567 pass, `npm run test:service` 525/525 tests OK, `npm run test:bench`
+55/55 tests OK, `npm run bench:check` 48 cases and 48 gold cases match,
+`npm run plan:eval:check` 8/8 cases and contract holds, `npm run
+agent:eval:check` holds including `route:eval --check`, `npm run
+verify:eval:check` holds (0 violations), `npm run build` 77 files,
+`npm run secrets:check` 1,684 tracked files with no credential patterns. Limits:
+the router and skill runner are exercised offline with an in-process executor;
+no model, provider, network, paid API or new egress host is involved. Routing
+is not yet wired to the existing research execution path or the UI; L4 and all
+skill files expose no write or external action, and external actions still
+require approval. Budget caps remain unset until the owner configures them.

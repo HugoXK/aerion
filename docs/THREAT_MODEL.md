@@ -301,3 +301,54 @@ here:
   the browser gates assert that upload metadata and bytes never enter a cache;
   a shared workspace never mirrors its archive into `localStorage`. Tests:
   `scripts/pwa-smoke.mjs`, `scripts/tenancy-smoke.mjs`.
+
+## Conditional agent team boundary (PR-75)
+
+`server/agent_team.py` adds the L0-L4 level router, the skill-file loader and
+the additive `agent_runs` table; `skills/*.json` holds one skill per level.
+This implements ADR-0014 rule 6 without widening the model or egress boundary:
+no new external input, provider, paid API or egress host is added. Boundaries
+registered here:
+
+- **Skill definitions are data.** Each skill file is strict JSON with input and
+  output schema, allowed tools, coverage constraints, a budget reference, an
+  error policy and an eval reference. Unknown top-level keys (for example an
+  `instructions` field), tools outside the declared catalog and numeric budget
+  defaults are rejected at load. A string in a skill description is never
+  interpreted as an instruction. Tests:
+  `SkillFilesTests.test_skill_extras_and_unknown_tools_are_rejected`,
+  `SkillFilesTests.test_injection_inside_a_skill_description_is_inert_data`,
+  `SkillFilesTests.test_five_structured_skill_files_load`.
+- **Tool results are untrusted data.** `sanitize_observation` strips
+  control-looking top-level keys (`level`, `reason`, `budget`, `allowedTools`,
+  `permissions`, `actions`, `approval`, `approved`, `instructions`, `writes`,
+  `tools`) and stores the rest as data under `trust: data`. A result never
+  changes the run's level, reason, budget, permissions or approval state and
+  never triggers an action. Test:
+  `BudgetAndTrustTests.test_injected_instruction_in_tool_result_changes_nothing`
+  and the adversarial bench case `RT-13`.
+- **Level and reason are recorded.** Every route persists its chosen level and
+  non-empty reason in `agent_runs`; the table's CHECK rejects an L2, L3 or L4
+  row with an empty reason or reason code. Tests:
+  `LevelRouterTests.test_route_cases_choose_level_and_persist_reason`,
+  `LevelRouterTests.test_l2_or_higher_cannot_be_stored_without_a_reason`.
+- **Per-level budgets are optional and fail closed.** Budgets come only from
+  explicit configuration (`levelBudgets`); there are no default caps. A level
+  with no configured budget refuses every tool call without invoking the
+  executor, and a configured budget is spent atomically per call/unit. Tests:
+  `LevelRouterTests.test_budget_configuration_has_no_default_caps`,
+  `BudgetAndTrustTests.test_unset_budget_means_agents_cannot_spend`,
+  `BudgetAndTrustTests.test_per_level_budget_is_atomic_and_only_from_config`.
+- **Tenant and approval boundaries.** The tenant is derived from the
+  authenticated principal as in `Workspace.workflow` (single-user mode is
+  `local`); cross-tenant reads and writes are `not_found`. L4 has no tools and
+  hands conflicts or coverage gaps to human confirmation or `unknown`; no
+  external or write tool is exposed by the skill files. Test:
+  `BudgetAndTrustTests.test_tenant_is_derived_from_the_principal` and the route
+  cases `RT-09`..`RT-12`.
+- **Additive storage.** Start-up creates only the `agent_runs` table; existing
+  tables and rows (including `research*` and `workflow_*`) are unchanged. Test:
+  `LevelRouterTests.test_agent_schema_is_additive_and_keeps_old_rows`.
+
+The model remains a drafter/explainer, never the authority for evidence, claims
+or writes (ADR-0014). Routing is deterministic and does not call a model.

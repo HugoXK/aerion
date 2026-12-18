@@ -707,6 +707,19 @@ def normalize_archive(value, airports=None, now=None):
                                   "Change set %s proposes an item from unknown draft %s" % (change_set["id"], draft_id),
                                   {"id": draft_id, "changeSet": change_set["id"]})
         change_sets.append(change_set)
+
+    # Settings are the traveller's own interface choices and never a ledger
+    # fact: nothing that counts reads them. The key is optional, so an archive
+    # without one normalises to an empty object, and a value this build cannot
+    # read is dropped instead of refusing the archive — a preference must never
+    # cost a traveller the ledger.
+    settings = {}
+    raw_settings = archive.get("settings")
+    if raw_settings is not None:
+        try:
+            settings = _normalize_record("settings", raw_settings)
+        except SchemaError:
+            settings = {}
     return {"version": SCHEMA_VERSION, "flights": flights, "missions": missions, "wishes": wishes,
             "audit": audit, "drafts": drafts, "assertions": assertions, "artifacts": artifacts,
-            "changeSets": change_sets}
+            "changeSets": change_sets, "settings": settings}

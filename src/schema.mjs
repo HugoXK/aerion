@@ -699,7 +699,21 @@ export function normalizeArchive(input, airports, options = {}) {
     }
     changeSets.push(set);
   }
-  return { version: SCHEMA_VERSION, flights, missions, wishes, audit, drafts, assertions, artifacts, changeSets };
+
+  // Settings are the traveller's own interface choices and never a ledger
+  // fact: nothing that counts reads them. The key is optional, so an archive
+  // without one normalises to an empty object, and a value this build cannot
+  // read is dropped instead of refusing the archive — a preference must never
+  // cost a traveller the ledger.
+  let settings = {};
+  if (archive.settings !== undefined && archive.settings !== null) {
+    try {
+      settings = normalizeRecord('settings', archive.settings);
+    } catch {
+      settings = {};
+    }
+  }
+  return { version: SCHEMA_VERSION, flights, missions, wishes, audit, drafts, assertions, artifacts, changeSets, settings };
 }
 
 const META_FIELDS = new Set(['revision', 'updatedAt', 'mergeLog', 'source']);

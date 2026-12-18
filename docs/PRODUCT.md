@@ -59,6 +59,7 @@ research the next airport → fly it → write the review → record the real fl
 | Accounts and sync | Local identity/workspaces with invite and session revocation and ownership transfer; file-based device sync shipped; hosted identity and sharing scopes | Hosted planned |
 | Circle | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Shipped locally (signed JSON files) |
 | Offline shell | Installable PWA, cached interface, read-only archive when the node is unreachable, explicit reconnect state | Shipped for a single-user node; background sync and an offline write queue are planned |
+| First run | Three doors from an empty archive to the first lit collection — paste, import, add — and a first confirmed leg named from its own data | Shipped ([ADR-0029](adr/0029-first-run-and-settings.md)) |
 
 ## 4. Who it is for
 

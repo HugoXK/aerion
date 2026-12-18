@@ -104,6 +104,13 @@ SELECTORS.push(
   '.phase-list',
   '.phase-name',
 );
+// The first-run cards on an empty archive.
+SELECTORS.push(
+  '.first-run',
+  '.first-run-lead',
+  '.first-run-card',
+  '.first-run-card h3',
+);
 const PROPERTIES = [
   'color', 'backgroundColor', 'backgroundImage', 'borderColor', 'borderStyle', 'borderWidth',
   'borderRadius', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',

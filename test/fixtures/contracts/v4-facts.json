@@ -278,6 +278,7 @@
         "retention": "device"
       }
     ],
-    "changeSets": []
+    "changeSets": [],
+    "settings": {}
   }
 }

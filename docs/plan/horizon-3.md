@@ -294,6 +294,10 @@ it is not charged. The build strips comments and indentation from the shipped
 copy, which is worth about 27 KB gzip; the budget is not raised to make room
 for a feature.
 
+The first-run cards are part of a first visit and are charged: `first-run.mjs`
+adds 1,775 B and the entry graph measures 50 files and 202,186 gzip bytes, so
+2,614 bytes of headroom remain.
+
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a
 way to hide a defect.

@@ -38,6 +38,7 @@ import {byId,queryAll} from './shell/dom.mjs';
 import {countUp} from './motion.mjs';
 import {WISH_KINDS,findWish} from './domain/wishes.mjs';
 import {addWish,mountWishlist,prefillResearch,renderWishlist} from './explore.mjs';
+import {firstConfirmedLeg,firstLegSummary} from './first-run.mjs';
 registerServiceWorker();
 const $=byId, el=(tag,t,cls,glyph)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;if(glyph)e.append(icon(glyph,'glyph-trail'));return e}, svg=(tag,attrs)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));return e};const link=(text,href,glyph)=>{const a=el('a',text,undefined,glyph);a.href=href;return a};
 const storage='aerion.v1';let state=blank(),editing=null,world,airports;let repository;
@@ -61,7 +62,10 @@ async function showUnlocks(before, after) {
    if (row.experienced && !previous[kind].get(code)?.experienced) fresh.push({kind, code});
   }
  }
- if (!fresh.length) return;
+ // The leg that turned an archive with no confirmed flight into one that has
+ // one is named from its own data, whatever else this change lit.
+ const leg = firstConfirmedLeg(before, after);
+ if (!fresh.length && !leg) return;
  // A live region is announced when its content changes while it is rendered,
  // so the panel is shown first and filled in a later task. A manifest that
  // cannot be read only changes the pictures: every card then says 素材待补.
@@ -79,6 +83,11 @@ async function showUnlocks(before, after) {
  close.append(icon('close','glyph-em'));
  close.setAttribute('aria-label','关闭收藏提示');
  content.append(close);
+ if (leg) {
+  const summary = firstLegSummary(leg, { airportName: code => airports?.get(code)?.[1] || '' });
+  content.append(el('p', summary.text, 'unlock-first'));
+  if (!fresh.length) content.append(el('p', '这段航程还没有可以点亮的航司或机型：补充实际承运航司或实际机型后，收藏才会亮起。', 'unlock-first'));
+ }
  const preview = [fresh[0], fresh.find(item=>item.kind!==fresh[0].kind) || fresh[1]].filter(Boolean);
  for (const {kind,code} of preview) {
   const card = link(undefined,'#/detail/'+kind+'/'+encodeURIComponent(code));
@@ -97,7 +106,8 @@ async function showUnlocks(before, after) {
  }
  if (fresh.length > 2) content.append(link('查看全部 '+fresh.length+' 项新收藏','#/hangar','arrow-right'));
  panel.replaceChildren(content);
- unlockTimer = setTimeout(dismissUnlock, 6500);
+ // The first-leg sentence is longer than a card, so it stays up longer.
+ unlockTimer = setTimeout(dismissUnlock, leg ? 12000 : 6500);
 }
 async function persist(next){if(offlineReadOnly){status('离线只读：重新连接后即可保存；当前表单内容仍在页面中。');return false}if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return false}if(saving){status('正在保存，请稍候');return false}saving=true;try{const flightsChanged=next.flights!==state.flights;if(flightsChanged)next={...next,missions:next.missions.map(m=>runMission(m,next.flights,airports))};next={...next,audit:auditChanges(state,next)};const before=state.flights;state=await repository.saveLocked(next);render();if(flightsChanged)void showUnlocks(before,state.flights).catch(error=>console.warn('[aerion] 收藏提示未显示：'+error.message));window.dispatchEvent(new Event('aerion-change'));return true}catch(e){status('无法保存：'+e.message+'。请备份后处理浏览器储存。');return false}finally{saving=false}}
 // The wishlist is the one place the traveller writes down an intention. It is
@@ -1020,7 +1030,12 @@ if(server){
   if(!navigator.onLine)offlineBanner('离线 · 更改仅保存在此浏览器。',false);
  }
 }
-window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=render;window.aerionRenderAnnual=renderAnnual;if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
+window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=render;window.aerionRenderAnnual=renderAnnual;
+// Dismissing the first-run cards is the traveller's own choice about the
+// interface, so it is stored as an optional settings key: no schema version
+// moves, no leg, fact, collection or denominator is touched, and an older
+// build simply does not see it.
+window.aerionDismissFirstRun=async()=>{const saved=await persist({...state,settings:{...(state.settings||{}),firstRunDismissedAt:new Date().toISOString()}});if(saved)status('已不再提示这条引导。');return saved};if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
 attachEntityInputs();wire();wireConnectivity();render();window.aerionBooted=true;window.dispatchEvent(new Event('aerion-ready'))
 }catch(e){if(offlineMode==='static'){$('recovery').hidden=false;
 $('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');

@@ -174,6 +174,36 @@ longer rebuilt while its page is detached, which
 [ADR-0008](adr/0008-lazy-view-mounting.md) records as the behaviour of every
 page; no other request in the first-visit graph changed.
 
+The first run opens three real doors (2026-12-18). An archive with no flight
+shows three cards on the overview — paste, import, add — and hides the single
+call to action they replace. Each card opens a channel that already exists, and
+`npm run test:browser` walks all three in a fresh browser context per door: the
+paste door opens `#ingest`, focuses its text box and files a proposal without
+writing a leg; the import door opens the real file chooser and previews one CSV
+row; the add door opens `#/add`, focuses the form and writes a leg. The rules
+live in `src/first-run.mjs`: the cards disappear for an archive with any flight
+of any status, any draft, a proposal waiting for a decision, a read-only member,
+an offline read-only archive or a dismissal, and `test/first-run.test.mjs`
+proves that the copy and the static section carry no digit, date, flight number
+or code. When a change turns an archive with no confirmed flight into one that
+has one, the unlock panel names that leg from its own data, states a missing
+field as missing and says so when the marketing carrier is shown in place of an
+unrecorded operator. A dismissal is an optional `settings.firstRunDismissedAt`
+written without a schema bump ([ADR-0029](adr/0029-first-run-and-settings.md)).
+Measured on 2026-12-18: the 36-gate battery all exit 0, `npm test` 540 / 540,
+`npm run build` 75 files, `npm run test:perf` 197.4 KB of the 200.0 KB
+first-visit budget (202,186 of 204,800 bytes, 50 files, 2,614 bytes of
+headroom), first contentful paint 120 ms, atlas build (5k) 73 ms, 392 DOM
+nodes, 42.6 MB heap, `npm run test:a11y` 278 audits, `npm run test:visual` 278
+snapshots, `npm run test:browser` pass with zero page errors, `npm run
+test:workspace` and `npm run test:tenancy` pass with the first-run checks added,
+and `npm run test:pwa` passes on `aerion-shell-v22`. Its limits: a dismissal in
+a shared workspace is archive-wide and cannot be undone; the cards are
+Chinese-only and are on the app shell, not on `next.html`; the sentence about
+the first route holds under the default atlas filters only; the ledger page's
+own paste copy still says “不联网、不调用模型” while the parser loads the search
+index from the node; only Chromium was measured.
+
 ## Historical log
 
 The entries below are the running record from the v0.9 foundation to the beta.

@@ -997,6 +997,14 @@ SCHEMA = json.loads(r'''{
       }
     }
   },
+  "settings": {
+    "required": [],
+    "fields": {
+      "firstRunDismissedAt": {
+        "type": "datetime"
+      }
+    }
+  },
   "archive": {
     "required": [
       "version",
@@ -1044,6 +1052,9 @@ SCHEMA = json.loads(r'''{
         "type": "array",
         "item": "changeSet",
         "max": 2000
+      },
+      "settings": {
+        "type": "object"
       }
     }
   },
@@ -1201,6 +1212,12 @@ SCHEMA = json.loads(r'''{
             "proposedStatus",
             "changeSetId",
             "provenance"
+          ]
+        },
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "settings"
           ]
         }
       ]

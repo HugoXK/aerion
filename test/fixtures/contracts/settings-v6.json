@@ -1,0 +1,27 @@
+{
+  "name": "settings-v6",
+  "expect": "accept",
+  "archive": {
+    "version": 6,
+    "flights": [],
+    "missions": [],
+    "settings": {
+      "firstRunDismissedAt": "2026-12-18T08:00:00.000Z",
+      "unknownPreference": "kept by nobody"
+    }
+  },
+  "normalized": {
+    "version": 6,
+    "flights": [],
+    "missions": [],
+    "wishes": [],
+    "audit": [],
+    "drafts": [],
+    "assertions": [],
+    "artifacts": [],
+    "changeSets": [],
+    "settings": {
+      "firstRunDismissedAt": "2026-12-18T08:00:00.000Z"
+    }
+  }
+}

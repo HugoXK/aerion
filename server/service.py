@@ -50,6 +50,13 @@ from tenancy import Registry, TenancyError, SESSION_TTL, require as require_role
 from sync import SyncError, SyncStore
 from circle import CircleError, CircleStore
 from billing import BillingError, BillingStore
+from workflow_runtime import (
+    LOCAL_TENANT,
+    WorkflowError,
+    WorkflowRuntime,
+    ensure_schema as ensure_workflow_schema,
+    principal_tenant,
+)
 from research_runtime import (
     ApprovalRequired,
     Deadline,
@@ -1890,6 +1897,7 @@ class Workspace:
         CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL);
         """)
         self._ensure_research_schema()
+        ensure_workflow_schema(self.db)
         try:
             if migrate:
                 self.migrate()
@@ -2349,6 +2357,17 @@ class Workspace:
         if epoch is None:
             return None
         return dt.datetime.fromtimestamp(float(epoch), dt.timezone.utc).isoformat()
+
+    def workflow(self, principal=None):
+        """Return the durable workflow kernel scoped to the authenticated principal.
+
+        In single-user mode the bearer token already authenticated the local
+        principal, whose tenant is ``local``.  With tenancy enabled the caller
+        passes the principal resolved from the session, and the tenant is its
+        workspace id; a principal without a workspace is refused.
+        """
+        tenant = LOCAL_TENANT if principal is None else principal_tenant(principal)
+        return WorkflowRuntime(self.db, self.lock, tenant)
 
     def _append_event(self, research_id, kind, payload=None, run_id=None, at=None):
         """Append one bounded event. The newest 200 events per brief are kept."""

@@ -358,3 +358,44 @@ On 2026-12-18 the real-node Next smoke opened the aircraft gallery,
 decoded all twelve illustrated cards and their twelve original profiles,
 then restored the full catalogue. This covers availability and interaction,
 not the accuracy of the illustrations.
+
+Aviation agent evaluation (2026-12-18). `bench/aviation_eval.py` adds a
+stratified evaluation over 48 frozen cases in `bench/aviation-cases.json`
+(fixture version `1.0.0`, provenance and month hashes recorded in the file):
+30 observed cases derived from eligible rows of the pinned BTS T-100 pack across
+all 12 months (24 covered route cases plus 6 uncovered foreign-to-foreign
+routes), 6 codeshare, 6 rebooking and 6 diversion cases on real BTS routes,
+carriers and months with synthetic event facts labelled
+`aviation-scenario-v1`. Every case declares expected facts and acceptable
+unknowns; the provider world never carries gold labels. The adapter runs at a
+local provider boundary with no network, no real provider, no paid API and no
+telemetry. Measured shipped result: precision 1.000, coverage 1.000,
+unknownPreservation 1.000 and missionSuccess 1.000 over 90 expected facts and
+90 claims (0 fabricated, 0 wrong). The `always_unknown` baseline has null
+precision, 0.000 coverage and 0.125 mission success, so abstention cannot buy a
+precision score; the `fabricator` baseline has 0.385 precision, 0.000 unknown
+preservation, 144 fabricated claims and 0.000 mission success; the `wrong_fact`
+baseline has 0.533 precision and 0.533 coverage. Strata cover the seven regions
+(africa 6, asia 9, europe 7, middle_east 7, north_america 7, oceania 6,
+south_america 6), both years (2025 12, 2026 36), 16 carriers, source coverage
+(covered 42, uncovered 6) and scenario (observed 30, codeshare 6, rebooking 6,
+diversion 6); the covered stratum scores precision 1.000 and coverage 1.000,
+while the uncovered stratum has 0 expected facts and reports null precision and
+coverage with unknown preservation 1.000. Five provider-boundary faults were
+injected over all 48 cases: `provider_timeout` (coverage 0.000, precision null),
+`partial_response` (coverage 0.467, precision 1.000), `stale_cache`
+(coverage 0.000, precision null), `conflicting_sources` (coverage 0.533,
+precision 1.000) and `restart_mid_run` (coverage 1.000, precision 1.000); every
+fault reports 0 fabricated unknowns, 0 wrong claims and unknown preservation
+1.000. `npm run aviation:eval:check` passes the fixture check and the contract
+gate; `npm run test:bench` 49/49, `npm test` 540/540, `npm run test:service`
+480/480, `npm run bench:check` 48 cases, `npm run agent:eval:check`,
+`npm run plan:eval:check` and `npm run verify:eval:check` hold, `npm run build`
+75 files, and `npm run secrets:check` 1,652 tracked files with no credential
+patterns. Limits: the evaluation scores the harness adapter at the provider
+boundary, not a live hosted model or the durable runtime of #71; codeshare,
+rebooking and diversion event facts are synthetic fixtures on real routes,
+carriers and months, and human adjudication of sampled claims still needs two
+reviewers; plan numeric targets are recorded as `targets-not-measured` and stay
+targets until measured. No new runtime input or boundary was added, so
+`docs/THREAT_MODEL.md` is unchanged.

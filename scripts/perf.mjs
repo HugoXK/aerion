@@ -144,6 +144,21 @@ try {
     ['DOM nodes', measured.domNodes, BUDGETS.domNodes, value => String(value)],
     ['JS heap', measured.heap, BUDGETS.heapBytes, value => value == null ? 'not reported' : `${(value / 1024 / 1024).toFixed(1)} MB`]
   ];
+  // The verification workbench with the 500-leg fixture must render inside the
+  // same DOM budget: its module is loaded on demand and the queue paginates
+  // each group, so the whole archive never becomes DOM nodes at once.
+  const fixture = JSON.parse(await readFile('test/fixtures/verification-workbench/legs-500.json', 'utf8'));
+  await page.evaluate(archive => localStorage.setItem('aerion.v1', JSON.stringify(archive)), fixture);
+  await page.goto(url + '#/verify', { waitUntil: 'load' });
+  await page.reload();
+  await page.locator('#verify-summary[data-ready=true]').waitFor();
+  const workbench = await page.evaluate(() => ({
+    domNodes: document.querySelectorAll('*').length,
+    groups: document.querySelectorAll('#verify-groups .verify-group').length,
+    items: document.querySelectorAll('#verify-groups .verify-item').length,
+    summary: document.querySelector('#verify-summary')?.textContent || ''
+  }));
+  checks.push(['workbench DOM nodes (500 legs)', workbench.domNodes, BUDGETS.domNodes, value => String(value)]);
   for (const [label, value, budget, format] of checks) {
     const skipped = value == null && (label.startsWith('atlas') || label === 'JS heap');
     const ok = skipped ? true : value == null ? label !== 'first contentful paint' : value <= budget;
@@ -155,6 +170,11 @@ try {
     failure = true;
     console.error(`FAIL atlas routes: ${measured.atlas.routes} < 4000`);
   }
+  if (workbench.groups !== 4 || workbench.items === 0 || workbench.items > 40) {
+    failure = true;
+    console.error(`FAIL workbench render: ${workbench.groups} groups and ${workbench.items} rendered items for the 500-leg fixture (${workbench.summary})`);
+  }
+  console.log(`perf: workbench — ${workbench.groups} groups, ${workbench.items} rendered items, ${workbench.summary}`);
   if (errors.length) {
     failure = true;
     console.error(`FAIL page errors: ${errors.join('; ')}`);

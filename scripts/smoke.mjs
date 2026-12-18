@@ -221,6 +221,61 @@ try{
   await page.locator('#ingest-clear').click();
   assert.equal(await page.locator('#ingest-text').inputValue(),'');
   await page.setViewportSize({width:375,height:800});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375,'the paste panel does not overflow at 375 px');await page.setViewportSize({width:1440,height:1000});
+ // The verification workbench reviews persisted or supplied ADR-0027 reports, writes nothing on load or navigation, and persists every decision as a change set with its base revision, evidence ids and audit.
+ await page.goto(url+'#/verify');
+ await page.locator('#verify-summary[data-ready=true]').waitFor();
+ const verifyBefore=await page.evaluate(()=>({flights:JSON.stringify(window.aerionState().flights),sets:window.aerionState().changeSets.length,audit:window.aerionState().audit.length,raw:localStorage.getItem('aerion.v1')}));
+ assert.match(await page.locator('#verify-summary').innerText(),/4 段航程/);
+ assert.equal(await page.locator('#verify-groups .verify-group').count(),4,'the room has the four kind groups');
+ assert.ok(await page.locator('#verify-groups .verify-item[data-kind=unconfirmed_experience]').count()>=2);
+ const verifyAfterOpen=await page.evaluate(()=>({flights:JSON.stringify(window.aerionState().flights),sets:window.aerionState().changeSets.length,audit:window.aerionState().audit.length,raw:localStorage.getItem('aerion.v1')}));
+ assert.deepEqual(verifyAfterOpen,verifyBefore,'opening the room writes nothing');
+ const verifyLegs=await page.evaluate(()=>window.aerionState().flights.map(f=>({id:f.id,date:f.date,from:f.from,to:f.to,marketingCarrier:f.marketingCarrier,flightNumber:f.flightNumber,status:f.status,aircraftActual:f.aircraftActual,revision:f.revision})));
+ const wbBase=new Map(verifyLegs.map(f=>[f.id,f.revision]));
+ const pasted=verifyLegs.find(f=>f.date==='2025-06-01');const other=verifyLegs.find(f=>f.id!==pasted.id&&f.date==='2025-01-01')||verifyLegs.find(f=>f.id!==pasted.id);
+ const wbArtifact=(id,hex)=>({id,kind:'text',origin:'fixture://verification-workbench',receivedAt:'2026-12-18T00:00:00.000Z',contentSha256:hex.repeat(64),excerpt:'Synthetic fixture evidence for the workbench browser check.'});
+ const wbReport=(leg,artifactId,hex,value)=>({version:1,outcome:'partial',subject:{kind:'leg',id:leg.id,key:null},stated:{kind:'leg',id:leg.id,date:leg.date,origin:leg.from,destination:leg.to,marketingCarrier:leg.marketingCarrier,flightNumber:leg.flightNumber,status:leg.status},dimensions:{flight_exists:{state:'verified',value:'yes',field:null,evidenceIds:[artifactId],sources:[],basis:'the fixture states the flight exists'},flight_operated:{state:'verified',value:'yes',field:null,evidenceIds:[artifactId],sources:[],basis:'the fixture states the flight operated'},traveller_flew:{state:'unknown',value:null,field:null,evidenceIds:[],sources:[],basis:'only the traveller can confirm they were on a flight'},operating_carrier:{state:'unknown',value:null,field:'operatingCarrier',evidenceIds:[],sources:[],basis:'no source states the operator'},registration:{state:'unknown',value:null,field:'registration',evidenceIds:[],sources:[],basis:'no source states a registration'},actual_type:{state:'unknown',value:null,field:'aircraftActual',evidenceIds:[],sources:[],basis:'no source states the aircraft type'}},conflicts:[],proposals:[{field:'aircraftActual',to:value,evidenceIds:[artifactId],writable:true,reason:''}],artifacts:[wbArtifact(artifactId,hex)],evidence:[],assertions:[],changeSet:null,unknowns:[{dimension:'traveller_flew',reason:'never_concluded'}],limits:[],generatedAt:'2026-12-18T00:00:00.000Z',error:null});
+ const wbReports=[wbReport(pasted,'art_wb_1','c','B789'),wbReport(other,'art_wb_2','d','A359')];
+ const wbRawBeforeLoad=await page.evaluate(()=>localStorage.getItem('aerion.v1'));
+ await page.locator('#verify-report-file').setInputFiles({name:'verification-reports.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(wbReports))});
+ await page.waitForFunction(()=>document.querySelectorAll('#verify-groups .verify-item[data-kind=unknown_type]').length===2);
+ assert.match(await page.locator('#verify-status').innerText(),/尚未写入任何记录/);
+ const wbAfterLoad=await page.evaluate(()=>({sets:window.aerionState().changeSets.length,audit:window.aerionState().audit.length,raw:localStorage.getItem('aerion.v1')}));
+ assert.equal(wbAfterLoad.sets,verifyBefore.sets,'loading a supplied report files no change set');assert.equal(wbAfterLoad.audit,verifyBefore.audit);assert.equal(wbAfterLoad.raw,wbRawBeforeLoad,'loading a supplied report writes nothing to storage');
+ const wbBulk=page.locator('#verify-groups .verify-group[data-kind=unknown_type] .verify-bulk');
+ assert.match(await wbBulk.innerText(),/文本/);
+ await page.setViewportSize({width:390,height:844});
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),390,'the workbench does not overflow at 390 px');
+ await wbBulk.getByRole('button',{name:/批量采纳本组/}).focus();
+ await page.keyboard.press('Enter');
+ await page.waitForFunction(()=>window.aerionState().changeSets.filter(set=>String(set.source?.ref||'').startsWith('verification:')).length===1);
+ const wbBulkState=await page.evaluate(()=>{const state=window.aerionState();return {set:state.changeSets.find(set=>String(set.source?.ref||'').startsWith('verification:')),pasted:state.flights.find(f=>f.date==='2025-06-01'),other:state.flights.find(f=>f.date==='2025-01-01'),audit:state.audit.map(entry=>entry.kind),artifacts:state.artifacts.map(artifact=>artifact.id)}});
+ assert.equal(wbBulkState.set.status,'applied');assert.equal(wbBulkState.set.items.length,2);
+ assert.ok(wbBulkState.set.items.every(item=>item.base===wbBase.get(item.legId)&&item.evidenceIds.length===1&&['art_wb_1','art_wb_2'].includes(item.evidenceIds[0])));
+ assert.equal(wbBulkState.pasted.aircraftActual,'B789');assert.equal(wbBulkState.other.aircraftActual,'A359');
+ assert.ok(wbBulkState.audit.includes('change.propose')&&wbBulkState.audit.includes('change.approve'));
+ assert.ok(wbBulkState.artifacts.includes('art_wb_1')&&wbBulkState.artifacts.includes('art_wb_2'));
+ await page.setViewportSize({width:1440,height:1000});
+ await page.reload();
+ await page.locator('#verify-summary[data-ready=true]').waitFor();
+ assert.equal(await page.locator('#verify-decisions .change-set[data-change-status=applied]').count(),1,'the bulk decision persists in the archive');
+ assert.equal(await page.locator('#verify-decisions .change-set').first().getByText('verification:bulk').count(),1);
+ assert.equal(await page.evaluate(()=>window.aerionState().flights.find(f=>f.date==='2025-06-01').aircraftActual),'B789','the written field survives a reload');
+ const wbOperator=wbReport(pasted,'art_wb_3','e','CA');
+ wbOperator.proposals=[{field:'operatingCarrier',to:'CA',evidenceIds:['art_wb_3'],writable:true,reason:''}];
+ await page.locator('#verify-report-file').setInputFiles({name:'verification-operator.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(wbOperator))});
+ await page.locator('#verify-groups .verify-item[data-kind=codeshare_conflict]').waitFor();
+ const codeshare=page.locator('#verify-groups .verify-item[data-kind=codeshare_conflict]');
+ await codeshare.locator('input').fill('MU');
+ await codeshare.getByRole('button',{name:'保存修改'}).click();
+ await page.waitForFunction(()=>window.aerionState().changeSets.filter(set=>String(set.source?.ref||'').startsWith('verification:')).length===2);
+ const wbEdited=await page.evaluate(()=>{const state=window.aerionState();const set=state.changeSets.filter(row=>String(row.source?.ref||'').startsWith('verification:')).at(-1);return {status:set.status,change:set.items[0].changes[0],operator:state.flights.find(f=>f.date==='2025-06-01').operatingCarrier,audit:state.audit.map(entry=>entry.kind)}});
+ assert.equal(wbEdited.status,'applied');assert.equal(wbEdited.change.to,'MU');assert.equal(wbEdited.change.edited,true);assert.equal(wbEdited.operator,'MU');assert.ok(wbEdited.audit.includes('change.edit'));
+ const codeshareAgain=page.locator('#verify-groups .verify-item[data-kind=codeshare_conflict]');
+ await codeshareAgain.getByRole('button',{name:'不更改'}).click();
+ await page.waitForFunction(()=>window.aerionState().changeSets.filter(set=>String(set.source?.ref||'').startsWith('verification:')).length===3);
+ const wbRejected=await page.evaluate(()=>{const state=window.aerionState();const set=state.changeSets.filter(row=>String(row.source?.ref||'').startsWith('verification:')).at(-1);return {status:set.status,operator:state.flights.find(f=>f.date==='2025-06-01').operatingCarrier,evidence:set.items[0].evidenceIds,base:set.items[0].base,audit:state.audit.map(entry=>entry.kind)}});
+ assert.equal(wbRejected.status,'rejected');assert.equal(wbRejected.operator,'MU','a rejected decision writes no leg');assert.ok(wbRejected.audit.includes('change.reject'));assert.ok(wbRejected.evidence.includes('art_wb_3'));assert.equal(wbRejected.base,3);
  // Two independent tabs race to save the same snapshot; exactly one succeeds.
  const peer=await context.newPage();await peer.goto(url);
  const prepare=async p=>p.evaluate(async()=>{
@@ -272,7 +327,7 @@ try{
  assert.doesNotMatch(await journal.locator('#collections').innerText(),/航司.*\/ 26|未飞 26 家航司/);
  await journal.close();
  // Without JavaScript the markup must still read as static pages: the noscript stylesheet reveals every page the router would otherwise mount on demand.
- const plainContext=await browser.newContext({viewport:{width:1440,height:1000},javaScriptEnabled:false});const plain=await plainContext.newPage();await plain.goto(url);assert.equal(await plain.locator('main [data-page]').count(),13);assert.equal(await plain.locator('#knowledge').isVisible(),true);await plainContext.close();
+ const plainContext=await browser.newContext({viewport:{width:1440,height:1000},javaScriptEnabled:false});const plain=await plainContext.newPage();await plain.goto(url);assert.equal(await plain.locator('main [data-page]').count(),14);assert.equal(await plain.locator('#knowledge').isVisible(),true);await plainContext.close();
  // Scroll behaviour itself, in a context that keeps the product's own stylesheet: smooth by default, instant when the traveller asks for less motion, and a
  // route change lands at the top in the frame that mounts the new world — a view transition cross-fades two still frames, so a scroll that animated inside
  // it would only show as a jump when the fade ended.

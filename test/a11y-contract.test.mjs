@@ -11,7 +11,7 @@ const css = await readFile('src/style.css', 'utf8');
 
 test('the accessibility audit covers the full workspace, not only the landing pages', () => {
   const pages = PAGES.map(([name]) => name);
-  for (const page of ['overview', 'atlas', 'ledger', 'collections', 'coverage', 'profile', 'annual', 'research', 'circle', 'settings', 'gallery']) {
+  for (const page of ['overview', 'atlas', 'ledger', 'verify', 'collections', 'coverage', 'profile', 'annual', 'research', 'circle', 'settings', 'gallery']) {
     assert.ok(pages.includes(page), `audit must visit ${page}`);
     assert.ok(READY[page], `audit must wait for ${page}`);
   }
@@ -19,6 +19,7 @@ test('the accessibility audit covers the full workspace, not only the landing pa
   assert.equal(READY.research, '#research-form');
   assert.equal(READY.circle, '#circle-passport');
   assert.equal(READY.settings, '#data-center');
+  assert.equal(READY.verify, '#verify-summary[data-ready=true]');
 });
 
 test('both gates audit the same matrix: every edition, every room, both themes', () => {

@@ -360,6 +360,30 @@
 </aside>
 </section>
 
+<section class="page verify-page" id="verify" data-page="verify" hidden>
+<div class="sheet verify-sheet" id="verify-workbench">
+<div class="sheet-head">
+<div><p class="kicker">Verification</p><h2>核验工作台</h2></div>
+<p class="sheet-meta">只读报告 · 不联网 · 不触发核验</p>
+</div>
+<p class="muted">这里只审阅已保存或由你提供的 ADR-0027 核验报告。房间不会调用核验引擎、不会联网，也不会在载入报告或切换页面时写入任何记录；只有你的决定才会作为变更提案写入档案并留下审计。</p>
+<div class="tools verify-tools">
+<label class="button secondary" for="verify-report-file">载入核验报告（JSON）</label>
+<input id="verify-report-file" type="file" accept=".json,application/json" multiple hidden>
+<button type="button" id="verify-clear-reports" class="secondary">清空已载入报告</button>
+</div>
+<p id="verify-summary" class="muted" role="status" aria-live="polite" data-ready="false">正在读取核验报告…</p>
+<p id="verify-status" class="muted" role="status" aria-live="polite"></p>
+<p id="verify-errors" class="muted"></p>
+<div id="verify-groups" class="verify-groups"></div>
+<section class="verify-decisions" aria-labelledby="verify-decisions-title">
+<h3 id="verify-decisions-title">已保存的核验决定</h3>
+<p class="muted">这些是档案里已有的核验变更提案；批准与撤销仍按变更队列的规则处理，并留下审计。</p>
+<ul id="verify-decisions" class="change-list"></ul>
+</section>
+</div>
+</section>
+
 <section class="page collections-page" data-page="collections" hidden>
 <header class="hangar-banner">
 <p> AERION &nbsp; / &nbsp; PRIVATE HANGAR </p>

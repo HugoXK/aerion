@@ -1539,6 +1539,32 @@ progress::-webkit-progress-value { background: var(--color-accent); }
 .change-conflicts { margin: 8px 0 0; padding-left: 18px; overflow-wrap: anywhere; }
 .change-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
 
+/* Verification workbench: a queue grouped by kind, with text-only evidence
+   and field-by-field decisions. Nothing here is a new visual language; it
+   reuses the sheet, change-set and change-item grammar. */
+.verify-sheet { display: grid; gap: 12px; }
+.verify-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.verify-groups { display: grid; gap: 16px; }
+.verify-group { padding: 12px 14px; border: 1px solid var(--color-line-strong); border-radius: var(--radius-sm); }
+.verify-group-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between; }
+.verify-group-head h3 { margin: 0; font: 400 18px/1.2 var(--font-serif); }
+.verify-bulk { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+.verify-bulk p { flex: 1 1 220px; margin: 0; }
+.verify-items { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 10px; }
+.verify-item { padding: 10px 12px; border: 1px dashed var(--color-line); border-radius: var(--radius-sm); display: grid; gap: 6px; overflow-wrap: anywhere; }
+.verify-item-head { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: baseline; justify-content: space-between; }
+.verify-item-head strong { overflow-wrap: anywhere; }
+.verify-values { margin: 0; }
+.verify-evidence { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.verify-evidence li { padding: 6px 8px; border: 1px solid var(--color-line); border-radius: var(--radius-sm); background: var(--surface-paper, transparent); }
+.verify-evidence p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.verify-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-top: 4px; }
+.verify-actions label { display: grid; gap: 4px; flex: 1 1 180px; min-width: 0; }
+.verify-actions input { min-width: 0; width: 100%; }
+.verify-pager { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.verify-decisions { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--color-line); }
+.verify-decisions h3 { margin: 2px 0 6px; font: 400 18px/1.2 var(--font-serif); }
+
 .journey { display: block; }
 .journey-year { margin: 0; }
 .journey-year-title {
@@ -3639,7 +3665,7 @@ html[data-offline=readonly] .save { opacity: .55; }
   .subtabs a[aria-current=page],
   .tabbar a[aria-current=page] { border-bottom-color: CanvasText; border-top-color: CanvasText; }
   .account-panel nav a[aria-current=page] { box-shadow: none; outline: 2px solid CanvasText; outline-offset: -2px; }
-  .status,.badge,.semantics-observed,.semantics-scheduled,.semantics-announced,.semantics-inferred,.semantics-unknown,.experience-mark,.draft-row,.change-set,.change-item{border:1px solid CanvasText;
+  .status,.badge,.semantics-observed,.semantics-scheduled,.semantics-announced,.semantics-inferred,.semantics-unknown,.experience-mark,.draft-row,.change-set,.change-item,.verify-group,.verify-item,.verify-evidence li{border:1px solid CanvasText;
     background: Canvas;
     color: CanvasText;
   }

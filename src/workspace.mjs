@@ -21,6 +21,10 @@ import {withViewTransition} from './motion.mjs';
 import {addWish,applyPendingGoal,prefillResearch,renderWishlist} from './explore.mjs';
 import {firstRunView} from './first-run.mjs';
 import {WISH_CABIN_LABELS,WISH_KIND_LABELS,WISH_STATE_LABELS,findWish,wishState,wishStateText} from './domain/wishes.mjs';
+// The verification workbench is reached only when the traveller opens it, so
+// its module is loaded on demand like the approval queue.
+let verifyModule=null;
+const loadVerify=async()=>verifyModule||(verifyModule=await import('./verify.mjs'));
 const $=byId;
 const node=(tag,text,cls,glyph)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;if(glyph)e.append(icon(glyph,'glyph-trail'));return e};
 const link=(text,href,glyph)=>{const a=node('a',text,undefined,glyph);a.href=href;return a};
@@ -91,6 +95,7 @@ function route(){
   if(page==='circle')loadCirclePanel();
   if(page==='billing')loadBillingPanel();
   if(page==='settings'){loadWorkspacePanel();loadSyncPanel()}
+  if(page==='verify')loadVerify().then(mod=>mod.mountVerify()).catch(error=>notice('无法加载核验工作台：'+error.message));
   if(page==='ledger' && ['#/add','#add'].includes(location.hash))focusFlightForm();
   else atOnce(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
  });

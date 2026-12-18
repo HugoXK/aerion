@@ -200,3 +200,52 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 - 新增供应商适配器：必须先在本文件登记该供应商的条款（覆盖范围、留存、缓存、再分发）与威胁，再写代码；条款禁止长生命周期个人档案的供应商不接入。
 - 新增公开字段：必须同时更新允许列表和泄露测试。
 - 限流、CSP、Host/Origin/token 校验不得为了本地便利而移除；如确需调整，在 PR 中记录理由与回滚方式。
+
+## Workflow runtime boundary (PR-71)
+
+`server/workflow_runtime.py` is a tenant-scoped durable execution kernel and
+`server/verification_workflow.py` is its verification adapter. No new external
+input or egress host is added: the adapter reaches only the injected tool
+registry, whose existing egress rules are unchanged (ADR-0015). Boundaries
+registered here:
+
+- **Tenant scope from the authenticated principal.** `Workspace.workflow(principal)`
+  derives the tenant from `principal["workspace"]["id"]`; a principal without a
+  workspace raises `unauthenticated`; single-user local mode uses tenant `local`.
+  Every run/task/event/approval/budget read and write is filtered by tenant and
+  cross-tenant access returns `not_found`. Test:
+  `ApprovalAndTenantTests.test_tenant_scope_is_derived_from_the_principal_and_blocks_cross_tenant_writes`.
+- **Fence on every mutation.** `start`, `claim`, `cancel`, `finish`, `checkpoint`,
+  `complete_task`, `fail_task`, `request_approval`, `decide_approval`, `spend`,
+  `refund` and `event` require the current tenant; owner mutations also require
+  the current fence. Cancellation, approval pause and lease takeover advance the
+  fence, so a late worker cannot overwrite a newer result. Tests:
+  `RestartAndFencingTests.test_stale_worker_cannot_overwrite_a_newer_result`,
+  `RestartAndFencingTests.test_100_leg_verification_survives_restart_without_duplicate_writes`,
+  `CancellationAndBudgetTests.test_cancel_stops_spending_within_one_step`.
+- **Bounded fan-out and no duplicate writes.** Verification batches are bounded
+  by `max_concurrency`; each leg is checkpointed and completed with an
+  idempotency key; a replay returns recorded results without new tool calls and
+  a repeated commit returns `changed: False`. Tests:
+  `ConcurrencyAndMigrationTests.test_fan_out_is_bounded_by_max_concurrency`,
+  `RestartAndFencingTests.test_100_leg_verification_survives_restart_without_duplicate_writes`,
+  `ApprovalAndTenantTests.test_commit_waits_for_traveller_approval_and_is_idempotent`.
+- **Atomic budget, unset means no spend.** Per-task and per-traveller budget is
+  reserved under the kernel lock before every tool call; allowed scopes are
+  `task` and `traveller`, limits are non-negative `maxCalls`/`maxUnits`. An
+  unset budget refuses spending and the adapter makes 0 registry calls; an
+  exhausted budget records `budget.exhausted` and yields a `partial` run, not a
+  failure. Tests:
+  `CancellationAndBudgetTests.test_unset_budget_means_agents_cannot_spend`,
+  `CancellationAndBudgetTests.test_task_budget_exhaustion_yields_partial_not_failure`,
+  `CancellationAndBudgetTests.test_traveller_budget_stops_fan_out_and_returns_partial`.
+- **Approval fails closed.** A run that reaches the verification commit stage
+  pauses (`paused`, fence advanced) until a traveller decision for action
+  `verification.commit` is approved; change sets remain unapplied and no archive
+  write happens while paused or after denial. A denied approval cancels the run
+  and advances the fence. Tests:
+  `ApprovalAndTenantTests.test_commit_waits_for_traveller_approval_and_is_idempotent`,
+  `RestartAndFencingTests.test_100_leg_verification_survives_restart_without_duplicate_writes`.
+- **Additive schema.** Start-up creates the five `workflow_*` tables on old and
+  new databases without changing `research*` tables or rows. Test:
+  `ConcurrencyAndMigrationTests.test_old_database_gains_workflow_tables_without_losing_rows`.

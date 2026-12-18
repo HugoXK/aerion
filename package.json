@@ -60,6 +60,7 @@
     "test:circle": "node scripts/circle-smoke.mjs",
     "test:billing": "node scripts/billing-smoke.mjs",
     "test:pwa": "node scripts/pwa-smoke.mjs",
+    "check:go-live": "node scripts/go-live.mjs",
     "secrets:check": "node scripts/secrets.mjs",
     "drill:restore": "python3 scripts/restore_drill.py --self-test",
     "bench": "python3 bench/runner.py",

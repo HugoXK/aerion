@@ -102,6 +102,23 @@ These checks prove that the public origin really reaches Aerion:
 | `curl -sS -o /dev/null -w '%{http_code}' https://aerion.example/admin.html` | `200` |
 | `curl -sS -o /dev/null -w '%{http_code}' https://aerion.example/api/admin/overview` | `401` when the operator token is set, `404` when it is not |
 
+One command runs that table against an origin and names the hop that fails:
+
+```sh
+npm run check:go-live                                   # $AERION_ORIGIN, or https://aerion.hugoxk.online
+npm run check:go-live -- https://aerion.example
+npm run check:go-live -- http://127.0.0.1:4174 --host aerion.example   # the node on this machine
+```
+
+It sends no credential and never follows a redirect, so a portal or a sign-in
+wall in front of the node is reported with the `Location` it answered instead
+of being followed into a page that looks like a product. It also reports what
+the node says about itself and no page shows: whether GitHub sign-in is
+configured, and whether an owner has claimed it. Exit status is `0` when every
+check passes and `1` when one fails; `--json` prints the same report as JSON.
+The probe is not run in CI: CI checks the node on loopback, and the public
+origin is the operator's to check.
+
 On the machine itself, the `Host` rule:
 
 ```sh

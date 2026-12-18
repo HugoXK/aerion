@@ -70,6 +70,7 @@ the database, its `-wal` and `-shm` files.
 | `src/ingest.mjs` | Pasted itinerary text: privacy filter, format detection, segments with a provenance span per field, place resolution against the airport table and the bilingual name index, planning against the archive, filing drafts and one proposal ([ADR-0019](adr/0019-pasted-itinerary-ingestion.md)) |
 | `src/taxonomy*.mjs` | Compatibility surface over `src/domain/registry.mjs`: curated core, lookups, four-state resolver |
 | `src/domain/*` | Pure domain layer: flight semantics, geodesy, collection states and denominators, registry, asset and catalogue contracts, the lit/unlit experience index, data-cutoff dates, report text and the dataset wording map; no DOM, no I/O |
+| `src/domain/memory.mjs`, `src/domain/temporal.mjs`, `src/domain/dimensions.mjs` | Traveller-owned aviation memory (source, updated-at, per-item edit/export/delete, permanent vs trip scope, one-off refusal); dated entity facts with validity windows and date-specific leg resolution; the ten collection dimensions with explicit sample source and `not_assessed` rarity below the sample floor; no DOM, no I/O |
 | `src/discovery.mjs` | Compatibility surface over `src/domain/collection.mjs`: completion, family rollup, gaps, firsts, passport, rarity with `taxonomyVersion` |
 | `src/annual.mjs` | Deterministic annual review; confirmed-only totals, explicit pending counts, firsts against prior years, month and distance arithmetic |
 | `src/share-card.mjs` | Self-contained 1200×630 SVG for a year or one confirmed flight; token-only colours, outlined wordmark, opt-in airport detail |
@@ -113,6 +114,7 @@ the database, its `-wal` and `-shm` files.
   rejected. `coverage` is `{seen, total}` per entity class. The signature is a
   SHA-256 hash over the canonical payload, verified identically in Node and the
   browser. Revocation re-signs with `revokedAt`.
+- **Memory and dated facts.** Schema v8 adds `memory` and `entityFacts` to the archive (and to the SQLite relations) with additive migration from v7; items store source and updated time, exports use `aerion-memory-v1`, and deletion removes the item. `data/curation/temporal.json` pins curated entity facts with `validFrom`/`validTo`; resolution at a date never falls back to today's value, and a missing fact is `unknown`. Rarity for fact-backed dimensions is `not_assessed` below the sample floor.
 - **Four states.** `OBSERVED`, `SCHEDULED`, `ANNOUNCED`, `INFERRED` are never
   merged; `Unknown` is a visible value. A great-circle estimate is never
   rendered as a schedule or an operated aircraft.

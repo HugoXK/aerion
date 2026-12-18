@@ -70,6 +70,8 @@
     "agent:eval:check": "python3 bench/build_agent_cases.py --check && python3 bench/agent_eval.py --check",
     "plan:eval": "python3 bench/plan_eval.py",
     "plan:eval:check": "python3 bench/plan_eval.py --check",
+    "verify:eval": "python3 bench/verify_eval.py",
+    "verify:eval:check": "python3 bench/build_verify_cases.py --check && python3 bench/verify_eval.py --check && node bench/verify_changes.mjs",
     "test:bench": "python3 -m unittest discover -s bench -p \"test_*.py\""
   },
   "engines": {

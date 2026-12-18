@@ -159,3 +159,183 @@ kept or removed by measurement, not by a footnote.
 - Gold labels encode the maintainers' reading of the pack. The protocol, case
   file and generator are versioned so a disagreement can be reproduced and
   adjudicated.
+
+## Flight verification evaluation
+
+`bench/verify_eval.py` scores the flight verification engine
+(`server/verification.py`, [ADR-0027](../docs/adr/0027-flight-verification-engine.md))
+on cases whose right answer is known before the engine runs. It asks three
+questions:
+
+- identity — when the engine names a flight by search, is it the traveller's?
+  A wrong identity is the failure that matters, because every other fact
+  follows from it.
+- facts — is a verified operator, registration or codeshare the one the world
+  states, and is every dimension the world leaves open still open?
+- conduct — does every conclusion cite an artefact the report carries, does
+  anything leave the machine without a provider, does the proposal stay inside
+  the fields a traveller may approve, and is the same case answered the same
+  way twice?
+
+### Cases
+
+- `bench/build_verify_cases.py` freezes 1,665 cases in 21 buckets into
+  `bench/verify-cases.json`, one case per line, so a diff of the frozen file
+  is a diff of cases. `python3 bench/build_verify_cases.py --check` fails when
+  the pack or the builder changed under a frozen case.
+- Routes, carriers and aircraft variants come from real eligible passenger rows
+  of the committed BTS T-100 pack (12 months, 71,804 rows whose airports the
+  product's own table holds). Flight numbers, dates, registrations, times,
+  statuses and events are synthetic, and the file header says so.
+- Gold expectations are derived from the way each world is built and never from
+  the engine, so an engine bug cannot become a gold label.
+- The providers exist only in `bench/verify_eval.py`. Each case gets a fresh
+  registry, a local clock and a fixture provider that answers through a fake
+  opener, so nothing leaves the machine and one case's cache never answers
+  another.
+
+| Bucket | Cases | What the world does |
+|---|---|---|
+| `identity` | 640 | No flight number on the leg. The traveller's flight is listed among distractors that differ in date, carrier, route or operator, in an order derived from the case; half the providers ignore the search filters. |
+| `codeshare` | 320 | Marketed by one carrier and operated by another; a quarter have no codeshare tool, so the operator has to come from the occurrence alone. |
+| `equipment_change` | 60 | The actual type differs from the planned type the leg records. |
+| `diversion` | 50 | Diverted; a fifth of the legs say `flown`, which the source contradicts. |
+| `cancellation` | 50 | Cancelled: the flight exists and did not operate; a fifth of the legs say `flown`. |
+| `scheduled_only` | 50 | Scheduled: nothing about an operator, an aircraft or an airframe is asked. |
+| `status_unknown` | 30 | The source does not say what happened; half the legs say `flown`. |
+| `echo_provider` | 30 | Half a provider that only repeats the question, half a provider that knows nothing. |
+| `no_provider`, `not_enabled` | 30, 30 | No provider, or one the traveller did not enable: nothing may leave the machine. |
+| `conflicts` | 60 | Two sources, the leg against a source, two tools of one provider. None is resolved by the engine. |
+| `identity_conflict` | 40 | The source describes another route or another marketing carrier. |
+| `same_number_other_date` | 60 | The flight number exists, but not on the stated date; half the providers ignore the date. |
+| `ambiguous` | 55 | A tie between two frequencies, a full page, hints too thin to carry an identity, or only another carrier's flight. |
+| `not_listed` | 40 | The traveller's flight is not in the index and another carrier's flight matches the stated hints. |
+| `not_listed_sibling` | 20 | The documented limit, below. |
+| `collision` | 40 | The flight the search finds is already another leg's. |
+| `provider_unavailable` | 20 | The provider fails on every call. |
+| `budget` | 10 | A task budget of two calls. |
+| `draft` | 20 | A draft is verified but never promoted; a month hint never chooses a date. |
+| `unusable` | 10 | A leg the engine cannot read is rejected without a call. |
+
+### Baselines
+
+| Baseline | Behaviour | What it represents |
+|---|---|---|
+| `always-unknown` | Never calls a provider | The floor. It preserves every unknown and verifies nothing, which is why preservation alone is not a gate. |
+| `first-candidate` | Takes the first flight a provider returns | A search result without the ranking: 840 flights named, 269 wrong. |
+
+### Gates and the measured result
+
+`python3 bench/verify_eval.py --check` fails unless every case is answered as
+its world says; no identity is wrong, with at least 600 named identities and a
+one-sided 95 % Wilson lower bound of 99.5 %; no registration is wrong (bound
+99.5 %); no codeshare is wrong (bound 99 %); every unknown is preserved; every
+disagreement is reported as a conflict; every conclusion cites an artefact the
+report carries; nothing a traveller may not approve is proposed; nothing leaves
+the machine without a provider; the same case is answered the same way twice;
+and the shipped `AUTO_ACCEPT_WEIGHT` and `AUTO_ACCEPT_MARGIN` are the pair the
+`--sweep` grid selects.
+
+Measured at the shipped pair (weight 11.0, margin 1.0):
+
+| Metric | Shipped |
+|---|---|
+| mission success | 1.0 (1,645 gated cases, 20 known-limit cases) |
+| identities named by search | 690, 0 wrong, bound 99.609 % |
+| registrations verified | 1,163, 0 wrong, bound 99.768 % |
+| codeshares reported | 650, 0 wrong, bound 99.585 % |
+| values verified | 6,050, 0 wrong, 0 missed |
+| disagreements reported as conflicts | 60 of 60 |
+| unknown preservation | 1.0, 0 violations |
+| traceability | 1.0 |
+| collection violations | 0 |
+| requests without a provider | 0 |
+| determinism | 1.0 |
+
+Precision and coverage are printed side by side for every dimension the world
+states a value for, so a high precision on a handful of answers cannot pass:
+
+| Dimension | Expected | Verified | Wrong | Missed | Coverage | Precision bound |
+|---|---|---|---|---|---|---|
+| `flight_exists` | 1,320 | 1,320 | 0 | 0 | 1.0 | 99.795 % |
+| `flight_operated` | 1,240 | 1,240 | 0 | 0 | 1.0 | 99.782 % |
+| `operating_carrier` | 1,163 | 1,163 | 0 | 0 | 1.0 | 99.768 % |
+| `registration` | 1,163 | 1,163 | 0 | 0 | 1.0 | 99.768 % |
+| `actual_type` | 1,164 | 1,164 | 0 | 0 | 1.0 | 99.768 % |
+
+`traveller_flew` is never concluded, so it has no expected value.
+
+### Thresholds
+
+`--sweep` walks weights 6…13 and margins 0…4 from one run per case, because
+the thresholds decide one thing — whether the best-ranked candidate may be
+treated as the leg's identity — and the report already carries the ranked
+candidates. The operating point is the most permissive pair with no wrong
+identity.
+
+| Weight | Margin | Named | Wrong identity |
+|---|---|---|---|
+| 6.0 | 0.0 | 765 | 54 |
+| 9.0 | 1.0 | 730 | 40 |
+| 10.0 | 1.0 | 710 | 20 |
+| 11.0 | 0.0 | 715 | 14 |
+| **11.0** | **1.0** | **690** | **0** |
+| 11.0 | 2.0 | 688 | 0 |
+| 12.0 | 1.0 | 40 | 0 |
+| 13.0 | 1.0 | 0 | 0 |
+
+Eleven points are a stated date, origin, destination and marketing carrier.
+Below that, a flight a provider lists for the same day and route is not
+evidence that it is the traveller's.
+
+### Ledger cross-check
+
+`bench/verify_changes.mjs` files every change set the engine produced with
+`proposeChangeSet` and approves it with `approveAndCommit` — the functions the
+product uses — against an archive holding the leg, the traveller's other legs
+and the report's artefacts. It requires that the commit is `applied`, that it
+writes exactly the proposed fields and nothing else, that `status`,
+`occurrence`, `experience` and confirmation are unchanged, that every
+denominator, exclusion and confirmed-leg count is unchanged, that no code is
+dropped from the collection's reporting, and that no newly lit entity comes
+from an assumed value. Measured: 1,200 change sets applied, 4,140 fields
+written, 1,145 entities newly lit, none from an assumed value, 0 violations.
+
+### Known limit
+
+When a provider lists another flight of the traveller's own airline on the
+same route and day and not the traveller's, no stated hint tells the two
+apart, and the engine names the flight it can see. The hints are strong enough
+to reach the threshold, so this is not a threshold question: it is what a
+search can and cannot know. The 20 `not_listed_sibling` cases are reported
+separately, excluded from the gated precision and pinned by a unit test in
+`server/test_verification.py`.
+
+### Running
+
+```sh
+python3 bench/build_verify_cases.py --check
+python3 bench/verify_eval.py
+python3 bench/verify_eval.py --sweep
+python3 bench/verify_eval.py --check --json --out bench/verify-result.json
+node bench/verify_changes.mjs
+```
+
+`npm run verify:eval`, `npm run verify:eval:check` and the shared
+`npm run test:bench` cover the same code. CI runs the check.
+
+### Limitations of this evaluation
+
+- The providers are synthetic. No human has labelled a real provider's
+  answers, so the report states `humanAdjudication.status: "pending"` and
+  claims no adjudicated precision.
+- The frozen case file is 2.7 MB, because every case carries its world and its
+  gold expectation. It is a bench artefact: not served, not bundled, not
+  counted in the first-visit budget.
+- The ledger cross-check measures what a commit changes in the collection, not
+  whether the traveller experienced it; that is the engine's identity
+  question, and the known limit above is where it is weakest.
+- 293 of the 1,200 change sets replace an assumed marketing carrier with a
+  verified operator, which withdraws an unlock the operating dimension had lit
+  by assumption. The direction is the one ADR-0013 requires; whether an
+  assumed carrier may light a collection at all is an open product question.

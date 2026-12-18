@@ -105,7 +105,22 @@ refuses `undefined` as well as an omitted argument. 32 `localeCompare`
 calls in `src/` still follow the host collation and `formatDateTime` /
 `formatClock` still render in the viewer's time zone — both are open in #114.
 The Circle twin direction avatar is covered by that
-gate and by code, not by a screenshot. The Docker image build is
+gate and by code, not by a screenshot. The flight verification engine
+([ADR-0027](adr/0027-flight-verification-engine.md)) verifies one leg against
+the gateway's tools in `server/verification.py` — identity before facts, six
+separate dimensions, a proposal that fills only a blank field — and abstains
+without a single call while no provider is configured, so the node's outbound
+hosts are still unchanged. Its evaluation (`bench/verify_eval.py`, 1,665 frozen
+cases) reports 690 identities named by search with none wrong (Wilson lower
+bound 99.609 %), 1,163 registrations and 650 codeshares verified with none
+wrong, 6,050 values verified with none wrong or missed, 60 of 60 disagreements
+reported as conflicts, unknown preservation 1.0, traceability 1.0 and
+determinism 1.0, against a first-candidate baseline that gets 269 of 840
+identities wrong; `bench/verify_changes.mjs` applied all 1,200 change sets to
+the real ledger with no state, denominator or assumed-value violation. Its 56
+unit tests and the evaluation's 14 brought `npm run test:service` to 448 / 448
+and `npm run test:bench` to 31 / 31 on 2026-12-18, with `npm test` at
+516 / 516. The Docker image build is
 verified by the CI `container` job, not locally (no daemon); the two-reviewer
 evidence admission and the production security review (#4) remain open; the
 hosted multi-tenant node is merged and is not deployed

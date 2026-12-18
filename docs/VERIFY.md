@@ -97,7 +97,11 @@ count in `src/workspace.mjs` now go through `formatNumber` and `APP_LOCALE`
 one long leg in a `zh-CN` browser and in a `de-DE` browser and requires the
 route table, the route detail and the passport card to read the same in both
 while the host itself formats the number differently; the share card keeps
-`en-US`, the locale of its own copy, in one named constant. 32 `localeCompare`
+`en-US`, the locale of its own copy, in one named constant. The Atelier
+environment clock rendered in the browser's own locale
+(`Intl.DateTimeFormat(undefined, …)`); it now takes the interface language the
+shell selected and redraws when that language changes, and the source scan
+refuses `undefined` as well as an omitted argument. 32 `localeCompare`
 calls in `src/` still follow the host collation and `formatDateTime` /
 `formatClock` still render in the viewer's time zone — both are open in #114.
 The Circle twin direction avatar is covered by that

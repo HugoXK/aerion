@@ -56,31 +56,42 @@ async function sourceFiles(dir = 'src') {
 
 test('no file in src/ formats a value with the host locale', async () => {
   const files = await sourceFiles();
-  for (const expected of ['src/app.mjs', 'src/i18n.mjs', 'src/share-card.mjs', 'src/sw.js', 'src/workspace.mjs']) {
+  for (const expected of ['src/app.mjs', 'src/i18n.mjs', 'src/next/experience.mjs', 'src/next/main.mjs', 'src/share-card.mjs', 'src/sw.js', 'src/workspace.mjs']) {
     assert.ok(files.includes(expected), `the scan does not read ${expected}`);
   }
   for (const file of files) {
     const source = await readFile(file, 'utf8');
     assert.doesNotMatch(source, /\.toLocale(?:String|DateString|TimeString)\(\s*\)/, `${file} formats a value with the host locale`);
-    assert.doesNotMatch(source, /new Intl\.(?:NumberFormat|DateTimeFormat|RelativeTimeFormat|Collator|ListFormat|PluralRules)\(\s*(?:\)|\{)/, `${file} builds a formatter without a locale`);
+    // `undefined` is the host locale in disguise: Intl reads it exactly as an
+    // omitted argument, so a formatter that takes it renders per machine.
+    assert.doesNotMatch(source, /new Intl\.(?:NumberFormat|DateTimeFormat|RelativeTimeFormat|Collator|ListFormat|PluralRules)\(\s*(?:\)|\{|undefined\b)/, `${file} builds a formatter without a locale`);
   }
 });
 
-test('every formatter outside the locale module takes APP_LOCALE, with one named exception', async () => {
+test('every formatter outside the locale module takes an explicit locale, and only the share card pins another', async () => {
   const users = [];
   for (const file of await sourceFiles()) {
     if (file === 'src/i18n.mjs') continue;
     if (/new Intl\.(?:NumberFormat|DateTimeFormat)\(/.test(await readFile(file, 'utf8'))) users.push(file);
   }
-  assert.deepEqual(users, ['src/share-card.mjs', 'src/workspace.mjs']);
+  assert.deepEqual(users, ['src/next/experience.mjs', 'src/next/main.mjs', 'src/share-card.mjs', 'src/workspace.mjs']);
   const workspace = await readFile('src/workspace.mjs', 'utf8');
   assert.match(workspace, /new Intl\.NumberFormat\(APP_LOCALE,/);
+  // The Atelier shell selects one interface language for itself (#114), so its
+  // two formatters take that language; the clock redraws when it changes.
+  const shell = await readFile('src/next/main.mjs', 'utf8');
+  assert.match(shell, /import \{ t, locale, selectLanguage, preference \} from '\.\/messages\.mjs'/);
+  assert.match(shell, /new Intl\.NumberFormat\(locale\)/);
+  assert.match(shell, /clock = environmentClock\(/);
+  const experience = await readFile('src/next/experience.mjs', 'utf8');
+  assert.match(experience, /import \{ locale \} from '\.\/messages\.mjs'/);
+  assert.match(experience, /new Intl\.DateTimeFormat\(locale, \{/);
   // The share card is the one exception: its copy is English, so it pins
   // en-US on purpose until the copy moves into the catalogue (#114, stage 2).
   const card = await readFile('src/share-card.mjs', 'utf8');
   assert.match(card, /const CARD_LOCALE = 'en-US';/);
   assert.match(card, /new Intl\.NumberFormat\(CARD_LOCALE,/);
-  assert.match(card, /the one render site that does not take APP_LOCALE/);
+  assert.match(card, /the one render site that pins a locale other than the product's/);
 });
 
 test('workspace formatting does not fall back to the host locale', async () => {

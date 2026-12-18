@@ -255,6 +255,7 @@ The issues, in dependency order:
 | #89 | `feat/launch-kit` | Hosted kit shipped in #93: `deploy/hosted/` compose, environment, nginx and backup; `docs/DEPLOY.md` rewritten as a hosted runbook; hosted boot, backup and restore in CI ([ADR-0021](../adr/0021-hosted-launch-kit.md)) |
 | #97 | `feat/carrier-lifecycle` | Carrier lifecycle shipped in #98 ([ADR-0022](../adr/0022-carrier-lifecycle.md)): a carrier that stopped operating under its own name stays in the denominator, a leg flown before its last day still lights the collection, and a pasted leg dated after that day is flagged |
 | #99 | `fix/hosted-recovery` | Shipped in #101 ([ADR-0023](../adr/0023-hosted-recovery.md)): a deletion decides twice, an export is complete before it has a name, the worker ticks only live workspaces, and a backup carries a manifest and restores into staging with every credential revoked |
+| #112 | `feat/hosted-ops` | Hosted operations shipped in #142 ([ADR-0028](../adr/0028-hosted-operations.md)): `GET /api/admin/metrics` behind the operator token, a request id the node makes on every response and writes to that request's log line, the operator's own support and status links on the gate and on a server error, the daily verified backup and the five-minute check with their timer units, a static status page the operator publishes, and runbook sections 12 and 13 |
 | #100 | — | Open, P1: the operator token has no lifetime, no identity and no loud failure; four questions for the maintainer are in the issue |
 
 What is still blocked on the maintainer, as measured on 2026-12-16: SSH access
@@ -262,6 +263,16 @@ to the server (every key on the build machine is refused), the GitHub OAuth App
 (callback `https://aerion.hugoxk.online/api/auth/github/callback`), and the
 origin gateway, which redirects every path but `/healthz`, `/readyz` and
 `/api/session` to the portal.
+
+Measured again on 2026-12-18 from the build machine: the origin no longer
+redirects to the portal. `https://aerion.hugoxk.online` answers as an Aerion
+node — `/healthz` and `/readyz` ok, `/api/session` hosted and invite-only with
+`github: unconfigured`, `/api/next/session-check` and `/api/admin/overview`
+guarded, `/admin.html` and `/next.html` present — but the path is intermittent:
+several responses did not finish within 20 to 40 seconds and one TLS handshake
+was reset, so the go-live probe's verdict is about the path, not the node. The
+GitHub OAuth App is still not configured on the node, and the address of the
+machine that runs it has not been given.
 
 ## Gates for every PR
 

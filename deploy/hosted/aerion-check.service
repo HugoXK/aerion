@@ -1,0 +1,21 @@
+# Is the node ready, and is its newest backup one that restores?
+#
+# Copy this file and aerion-check.timer to /etc/systemd/system/, write
+# AERION_REPO into /etc/aerion/hosted-ops.env, then:
+#
+#   systemctl daemon-reload
+#   systemctl enable --now aerion-check.timer
+#
+# A non-zero exit means one of four things: /readyz did not answer 200 with
+# {"status":"ready"}, the newest archive does not verify, it is older than
+# --max-age, or the last scheduled backup failed. systemd marks the unit failed
+# and the runbook (docs/DEPLOY.md, 节点未就绪 and 备份失败) names the next step.
+# Change --origin if the node publishes on another loopback port.
+[Unit]
+Description=Aerion hosted node: readiness and backup check
+After=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/aerion/hosted-ops.env
+ExecStart=/bin/sh ${AERION_REPO}/deploy/hosted/hosted-check.sh --compose ${AERION_REPO}/deploy/hosted/docker-compose.yml --origin http://127.0.0.1:4174 --dest-dir /data/backup

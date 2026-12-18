@@ -2258,6 +2258,17 @@ td[data-status=not_covered], td[data-status=unmapped], td[data-status=ineligible
   letter-spacing: .03em;
   color: var(--color-muted);
 }
+/* The id of a failed request and the operator's own links: text and links only. */
+#support-line,
+#gate-support {
+  margin: 8px 0 0;
+  font: 400 var(--text-2xs-size)/1.6 var(--font-mono);
+  letter-spacing: .03em;
+  color: var(--color-muted);
+  overflow-wrap: anywhere;
+}
+#support-line a,
+#gate-support a { color: var(--color-accent-strong); }
 #gate-status:not(:empty) {
   margin: 14px 0 0;
   padding-left: 10px;

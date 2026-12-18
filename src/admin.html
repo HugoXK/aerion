@@ -39,6 +39,21 @@
 <p class="admin-note" id="admin-node"></p>
 </section>
 
+<section class="admin-panel" id="admin-health" hidden aria-labelledby="admin-health-title">
+<h2 id="admin-health-title">运行状况</h2>
+<ul class="admin-metrics" id="admin-health-metrics"></ul>
+<p class="admin-note" id="admin-backup"></p>
+<p class="admin-note" id="admin-links"></p>
+<h3>各路由请求</h3>
+<div class="admin-scroll">
+<table class="admin-table" id="admin-routes">
+<thead><tr><th scope="col">路由</th><th scope="col">请求</th><th scope="col">5xx</th><th scope="col">p50</th><th scope="col">p95</th><th scope="col">最大</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+<p class="admin-note" id="admin-requests"></p>
+</section>
+
 <section class="admin-panel" id="admin-workspaces" hidden aria-labelledby="admin-workspaces-title">
 <h2 id="admin-workspaces-title">工作区</h2>
 <div class="admin-scroll">

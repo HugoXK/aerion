@@ -164,7 +164,11 @@ class AdminRouteTests(Flow, unittest.TestCase):
         self.assertEqual(overview.status, 200)
         self.assertEqual(overview.header("cache-control"), "no-store")
         body = overview.json()
-        self.assertEqual(body["node"], {"hosted": False, "signup": "invite", "maxWorkspaces": 5, "maxTenants": 0})
+        # The operator's own links are metadata about the node, and a node
+        # without them says so rather than naming a contact nobody set.
+        self.assertEqual(body["node"], {"hosted": False, "signup": "invite", "maxWorkspaces": 5, "maxTenants": 0,
+                                        "support": {"configured": False, "url": ""},
+                                        "statusPage": {"configured": False, "url": ""}})
         self.assertEqual(body["counts"], {"workspaces": 2, "active": 2, "suspended": 0, "deleted": 0,
                                           "members": 2, "sessions": 1, "identities": 1, "pendingInvites": 1})
         self.assertGreater(body["bytes"], 0)

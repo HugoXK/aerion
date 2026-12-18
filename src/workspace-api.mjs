@@ -1,5 +1,38 @@
 let sessionToken = null;
 let info = null;
+// The operator's own links, as the node last stated them. They are shown when
+// a request fails; the node never lets the product invent one.
+let nodeLinks = {};
+// Requests are numbered as they start, and a failure is numbered again when it
+// is announced: only a request that began after the failure can clear its line.
+let sequence = 0;
+
+const text = value => typeof value === 'string' ? value : '';
+
+/** The links a node stated, on /healthz or in a session answer. */
+export function setNodeLinks(data) {
+  if (data) for (const key of ['support', 'statusPage']) nodeLinks[key] = text(data[key]);
+}
+
+// The id the node made for this answer. It is only ever shown as text, and
+// only after src/support.mjs has checked its shape.
+const requestId = response => response?.headers?.get?.('X-Request-Id') || '';
+const emit = (name, detail) => globalThis.window?.dispatchEvent?.(new CustomEvent(name, { detail }));
+
+// A failed request the traveller may need help with: the network is gone or
+// the node answered 5xx. A 4xx is the product's own business and says so.
+const announce = error => emit('aerion-problem', { requestId: error.requestId || '', ...nodeLinks, sequence: ++sequence });
+const recovered = started => emit('aerion-recovered', { sequence: started });
+
+async function send(url, init) {
+  try {
+    return await fetch(url, init);
+  } catch {
+    const error = Error('无法连接节点，请检查网络后重试。');
+    announce(error);
+    throw error;
+  }
+}
 
 /** Raised when the local node is in workspace mode and no session exists. */
 export class AuthRequiredError extends Error {
@@ -11,6 +44,9 @@ export class AuthRequiredError extends Error {
     this.hosted = details.hosted === true;
     this.github = details.github?.configured === true;
     this.signup = details.signup === 'open' ? 'open' : 'invite';
+    this.support = text(details.support);
+    this.statusPage = text(details.statusPage);
+    this.requestId = text(details.requestId);
   }
 }
 
@@ -24,6 +60,9 @@ export class WorkspaceSuspendedError extends Error {
     this.hosted = details.hosted === true;
     this.github = details.github?.configured === true;
     this.signup = details.signup === 'open' ? 'open' : 'invite';
+    this.support = text(details.support);
+    this.statusPage = text(details.statusPage);
+    this.requestId = text(details.requestId);
   }
 }
 
@@ -50,21 +89,29 @@ function authHeaders(extra = {}) {
 
 export async function bootstrap() {
   if (info) return info;
-  const response = await fetch('/api/session', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  const started = ++sequence;
+  const response = await send('/api/session', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
   if (response.status === 401) {
     const data = await json(response);
-    throw new AuthRequiredError(data.claim, data);
+    throw new AuthRequiredError(data.claim, { ...data, requestId: requestId(response) });
   }
   if (response.status === 403) {
     // The workspace was suspended while this session was alive: say what
     // happened instead of asking for a sign-in that would be refused.
     const data = await json(response);
-    if (data.code === 'workspace_suspended') throw new WorkspaceSuspendedError(data);
+    if (data.code === 'workspace_suspended') throw new WorkspaceSuspendedError({ ...data, requestId: requestId(response) });
   }
-  if (!response.ok) throw Error('研究服务未启动：请运行 npm run workspace');
+  if (!response.ok) {
+    const error = Error('研究服务未启动：请运行 npm run workspace');
+    error.requestId = requestId(response);
+    announce(error);
+    throw error;
+  }
   info = await json(response);
+  setNodeLinks(info);
   if (!info || (!info.token && !info.mode)) throw Error('研究服务不可用');
   if (info.token) sessionToken = info.token;
+  recovered(started);
   return info;
 }
 
@@ -78,35 +125,43 @@ export function currentSession() {
 
 export async function api(path, body, {binding = null} = {}) {
   await bootstrap();
-  const response = await fetch('/api/' + path, {
+  const started = ++sequence;
+  const response = await send('/api/' + path, {
     method: body === undefined ? 'GET' : 'POST',
     headers: authHeaders({ ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(binding ? {'X-Aerion-Workspace': binding.workspace, 'X-Aerion-Session': binding.session} : {}) }),
     credentials: 'same-origin',
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const data = await json(response);
+  const id = requestId(response);
   if (response.status === 401 && data.code === 'auth_required') {
-    const error = new AuthRequiredError(false, info || {});
-    window.dispatchEvent(new CustomEvent('aerion-auth-required', { detail: error }));
+    const error = new AuthRequiredError(false, { ...(info || {}), requestId: id });
+    emit('aerion-auth-required', error);
     throw error;
   }
   if (response.status === 403 && data.code === 'workspace_suspended') {
-    const error = new WorkspaceSuspendedError(info || {});
-    window.dispatchEvent(new CustomEvent('aerion-auth-required', { detail: error }));
+    const error = new WorkspaceSuspendedError({ ...(info || {}), requestId: id });
+    emit('aerion-auth-required', error);
     throw error;
   }
   if (binding && (data.code === 'session_binding_changed' || response.status === 401 || response.status === 403)) {
-    const error = new AuthRequiredError(false, info || {});
+    const error = new AuthRequiredError(false, { ...(info || {}), requestId: id });
     reset();
-    window.dispatchEvent(new CustomEvent('aerion-auth-required', { detail: error }));
+    emit('aerion-auth-required', error);
     throw error;
   }
-  if (!response.ok) throw Error(data.error || '服务请求失败');
+  if (!response.ok) {
+    const error = Error(data.error || '服务请求失败');
+    error.requestId = id;
+    if (response.status >= 500) announce(error);
+    throw error;
+  }
+  recovered(started);
   return data;
 }
 
 async function identify(path, body) {
-  const response = await fetch('/api/' + path, {
+  const response = await send('/api/' + path, {
     method: 'POST',
     headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
     credentials: 'same-origin',
@@ -115,8 +170,9 @@ async function identify(path, body) {
   const data = await json(response);
   if (!response.ok) {
     const error = Error(data.error || '无法打开飞行档案');
-    error.status = response.status;
     error.details = data;
+    error.requestId = requestId(response);
+    if (response.status >= 500) announce(error);
     throw error;
   }
   reset();

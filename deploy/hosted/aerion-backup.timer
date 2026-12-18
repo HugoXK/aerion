@@ -1,0 +1,15 @@
+# The daily backup. Times are the host's own; change OnCalendar if 03:17 is a
+# busy hour for your node. Persistent=true runs a missed backup after a reboot
+# instead of skipping it, and RandomizedDelaySec keeps several nodes from
+# starting at the same second.
+[Unit]
+Description=Aerion hosted node: daily verified backup
+
+[Timer]
+OnCalendar=*-*-* 03:17:00
+RandomizedDelaySec=10min
+Persistent=true
+Unit=aerion-backup.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,25 @@
+# One scheduled backup of a hosted node: archive, verify, record.
+#
+# Copy this file and aerion-backup.timer to /etc/systemd/system/, write
+# AERION_REPO into /etc/aerion/hosted-ops.env, then:
+#
+#   systemctl daemon-reload
+#   systemctl enable --now aerion-backup.timer
+#   systemctl start aerion-backup.service      # one run now, to see it work
+#
+# The data lives in the container's volume, so the script pipes backup.sh into
+# the running container: the image needs no copy of it and the node keeps
+# serving. It exits non-zero when the archive is missing, does not verify, or
+# the result could not be recorded, and systemd then marks the unit failed.
+#
+# Model keys are credentials and are not archived. Add --with-model-keys to
+# ExecStart only if a restored node must come back with the same keys.
+[Unit]
+Description=Aerion hosted node: one verified backup
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=-/etc/aerion/hosted-ops.env
+ExecStart=/bin/sh ${AERION_REPO}/deploy/hosted/scheduled-backup.sh --compose ${AERION_REPO}/deploy/hosted/docker-compose.yml /data /data/backup

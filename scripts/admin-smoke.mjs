@@ -1,6 +1,6 @@
 import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
-import {mkdtemp, readdir, readFile, rm} from 'node:fs/promises';
+import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
@@ -25,7 +25,10 @@ const env = {
 };
 const server = spawn('python3', ['server/service.py', '--port', String(PORT), '--tenancy', '--db', join(temp, 'workspace.db')], {
   stdio: 'inherit',
-  env: {...env, AERION_ADMIN_TOKEN: ADMIN},
+  // The operator's own links, as a hosted node publishes them. The second
+  // node has none, so the product's answer without them is exercised too.
+  env: {...env, AERION_ADMIN_TOKEN: ADMIN, AERION_SUPPORT_URL: 'https://support.example/aerion',
+    AERION_STATUS_URL: 'https://status.example/'},
 });
 const plain = spawn('python3', ['server/service.py', '--port', String(PLAIN_PORT), '--tenancy', '--db', join(plainTemp, 'workspace.db')], {
   stdio: 'inherit',
@@ -91,6 +94,7 @@ try {
   response = await call(`/api/workspaces/${main}/invites`, {token: mainOwner,
     body: {email: 'pending@example.com', name: '待接受', role: 'viewer'}});
   assert.equal(response.status, 200);
+  const pendingInvite = response.data.token;
 
   // --- the routes answer the admin token and nothing else ------------------
   for (const headers of [{}, {token: owner}, {token: 'wrong-' + '0'.repeat(40)}]) {
@@ -135,6 +139,21 @@ try {
   assert.match(await page.locator('#admin-node').innerText(), /自建节点 · 注册策略：仅邀请/);
   assert.equal(await page.locator('#admin-detail').isVisible(), false, 'no workspace is selected yet');
 
+  // --- the health panel: what the node measured, never a traveller's value --
+  await page.locator('#admin-health').waitFor();
+  const linkText = await page.locator('#admin-links').innerText();
+  assert.match(linkText, /支持链接：https:\/\/support\.example\/aerion/);
+  assert.match(linkText, /状态页：https:\/\/status\.example\//);
+  assert.equal(await page.locator('#admin-links a').count(), 2);
+  assert.match(await page.locator('#admin-health-metrics').innerText(), /就绪/);
+  assert.match(await page.locator('#admin-backup').innerText(), /最近一次备份：未知（调度器还没有写入结果）/);
+  const routeText = await page.locator('#admin-routes').innerText();
+  assert.match(routeText, /\/api\/session/);
+  assert.match(routeText, /\/api\/state/);
+  assert.match(routeText, /\/api\/admin\/workspaces/);
+  assert.equal(routeText.includes('ws_'), false, 'an id never becomes a route label');
+  assert.match(await page.locator('#admin-requests').innerText(), /百分位是延迟桶的上界/);
+
   // The token is in memory only: no storage, no cookie, no address bar, no markup.
   const leaks = await page.evaluate(secret => ({
     local: Object.values(localStorage).join('|'),
@@ -155,6 +174,21 @@ try {
   for (const secret of [NOTE, 'admin-flight', 'MU1', 'B789', 'PVG', 'owner@example.com', 'viewer@example.com', 'aer1']) {
     assert.equal(shown.includes(secret), false, secret);
   }
+
+  // --- the scheduler's result reaches the console as the node reads it ------
+  await mkdir(join(temp, 'backup'), {recursive: true});
+  const archiveName = 'aerion-backup-20261218T101500Z.tar.gz';
+  await writeFile(join(temp, 'backup', archiveName), 'not really an archive');
+  await writeFile(join(temp, 'backup', 'last-backup.json'), JSON.stringify({
+    result: 'ok', verified: true, at: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    archive: archiveName, bytes: 19,
+  }));
+  await page.locator('#admin-forget').click();
+  await page.locator('#admin-token').fill(ADMIN);
+  await page.locator('#admin-connect button[type=submit]').click();
+  await page.locator('#admin-backup').filter({hasText: '成功，校验通过'}).waitFor();
+  assert.match(await page.locator('#admin-backup').innerText(), /aerion-backup-20261218T101500Z\.tar\.gz/);
+  assert.match(await page.locator('#admin-backup').innerText(), /19 B/);
 
   // --- one workspace in detail --------------------------------------------
   const mainRow = page.locator('#admin-workspace-table tbody tr').filter({hasText: '主档案'});
@@ -253,6 +287,7 @@ try {
   await page.locator('#admin-forget').click();
   await page.locator('#admin-status').filter({hasText: '已断开'}).waitFor();
   assert.equal(await page.locator('#admin-overview').isVisible(), false);
+  assert.equal(await page.locator('#admin-health').isVisible(), false);
   await page.reload();
   await page.locator('#admin-connect-panel').waitFor();
   assert.equal(await page.locator('#admin-overview').isVisible(), false, 'a reload asks for the token again');
@@ -283,27 +318,119 @@ try {
     'the token is never sent to a host that is not a node');
   assert.equal(await staticPage.locator('#admin-overview').isVisible(), false);
 
-  // --- a suspended workspace tells the traveller what happened -------------
+  // --- a suspended workspace tells the traveller what happened, and where to
+  //     turn: the id of the request that failed and the operator's own links --
   const gateContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
   const gatePage = await gateContext.newPage();
   gatePage.on('pageerror', error => errors.push(error.message));
-  await gatePage.route('**/api/session', route => route.fulfill({
+  // The route belongs to the context: the callback page below opens the same
+  // origin again and must meet the same suspended answer.
+  await gateContext.route('**/api/session', route => route.fulfill({
     status: 403,
     contentType: 'application/json',
+    headers: {'X-Request-Id': '0123456789abcdef'},
     body: JSON.stringify({error: 'This workspace is suspended', code: 'workspace_suspended', hosted: false,
-      claim: false, signup: 'invite', github: {configured: false}}),
+      claim: false, signup: 'invite', github: {configured: false},
+      support: 'https://support.example/aerion', statusPage: 'https://status.example/'}),
   }));
   await gatePage.goto(base + '/');
   await gatePage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.match(await gatePage.locator('#gate-status').innerText(), /已被运营方暂停/);
+  const gateSupport = await gatePage.locator('#gate-support').innerText();
+  assert.match(gateSupport, /请求编号：0123456789abcdef/);
+  assert.match(gateSupport, /联系支持/);
+  assert.match(gateSupport, /服务状态/);
+  assert.equal(await gatePage.locator('#gate-support a').count(), 2);
+  for (const anchor of await gatePage.locator('#gate-support a').all()) {
+    assert.equal(await anchor.getAttribute('rel'), 'noopener noreferrer');
+  }
   const callbackPage = await gateContext.newPage();
   callbackPage.on('pageerror', error => errors.push(error.message));
   await callbackPage.goto(base + '/?github_error=workspace_suspended');
   await callbackPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.match(await callbackPage.locator('#gate-status').innerText(), /已被运营方暂停/);
+  assert.match(await callbackPage.locator('#gate-support').innerText(), /请求编号：0123456789abcdef/);
+
+  // A GitHub sign-in that came back as a redirect failed in a request this
+  // page never saw, and the routine 401 of /api/session is not that request:
+  // the reason and the links, and no id that would point the operator at the
+  // wrong line of the log.
+  const deniedContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const deniedPage = await deniedContext.newPage();
+  deniedPage.on('pageerror', error => errors.push(error.message));
+  await deniedPage.route('**/api/session', route => route.fulfill({
+    status: 401,
+    contentType: 'application/json',
+    headers: {'X-Request-Id': '1111222233334444'},
+    body: JSON.stringify({error: 'Sign in required', code: 'auth_required', hosted: true, claim: false,
+      signup: 'invite', github: {configured: true},
+      support: 'https://support.example/aerion', statusPage: 'https://status.example/'}),
+  }));
+  await deniedPage.goto(base + '/?github_error=denied');
+  await deniedPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.match(await deniedPage.locator('#gate-status').innerText(), /已取消 GitHub 授权/);
+  const deniedSupport = await deniedPage.locator('#gate-support').innerText();
+  assert.match(deniedSupport, /联系支持/);
+  assert.match(deniedSupport, /服务状态/);
+  assert.doesNotMatch(deniedSupport, /请求编号/);
+  assert.equal(deniedPage.url().includes('github_error'), false, 'the address bar is cleaned');
+
+  // --- a node without links: a gate that only asks for a sign-in says
+  //     nothing, and a failure says that there is no support link ------------
+  await plainPage.goto(plainBase + '/');
+  await plainPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(await plainPage.locator('#gate-support').isVisible(), false);
+  const bareContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const barePage = await bareContext.newPage();
+  barePage.on('pageerror', error => errors.push(error.message));
+  await barePage.route('**/api/session', route => route.fulfill({
+    status: 503,
+    contentType: 'application/json',
+    headers: {'X-Request-Id': 'fedcba9876543210'},
+    body: JSON.stringify({error: 'Service unavailable'}),
+  }));
+  await barePage.goto(plainBase + '/');
+  await barePage.locator('#support-line').filter({hasText: '请求编号：fedcba9876543210'}).waitFor();
+  assert.match(await barePage.locator('#support-line').innerText(), /这个节点没有配置支持链接/);
+
+  // --- a server error in the app: the id and the links, until the node
+  //     answers a request that began after the failure -----------------------
+  const appContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const appPage = await appContext.newPage();
+  appPage.on('pageerror', error => errors.push(error.message));
+  appPage.on('dialog', dialog => dialog.accept());
+  await appPage.goto(base + '/');
+  await appPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  // Nothing failed: the gate shows the links alone, without a request id.
+  assert.match(await appPage.locator('#gate-support').innerText(), /联系支持/);
+  assert.doesNotMatch(await appPage.locator('#gate-support').innerText(), /请求编号/);
+  await appPage.locator('#accept-form input[name=token]').fill(pendingInvite);
+  await appPage.locator('#accept-form button[type=submit]').click();
+  await appPage.waitForFunction(() => window.aerionBooted === true);
+  await appPage.goto(base + '/#/settings');
+  await appPage.waitForLoadState('networkidle');
+  await appPage.route('**/api/state', route => route.fulfill({
+    status: 500,
+    contentType: 'application/json',
+    headers: {'X-Request-Id': 'abcdef0123456789'},
+    body: JSON.stringify({error: 'Internal error'}),
+  }));
+  await appPage.locator('#refresh-state').click();
+  await appPage.locator('#support-line').filter({hasText: '请求编号：abcdef0123456789'}).waitFor();
+  assert.match(await appPage.locator('#support-line').innerText(), /联系支持/);
+  assert.match(await appPage.locator('#status').innerText(), /Internal error/);
+  // A request that was already on its way when the other one failed proves
+  // nothing about the node, so the line stays.
+  await appPage.evaluate(() => window.dispatchEvent(new CustomEvent('aerion-recovered', {detail: {sequence: 1}})));
+  await appPage.waitForTimeout(100);
+  assert.equal(await appPage.locator('#support-line').isVisible(), true);
+  await appPage.unroute('**/api/state');
+  await appPage.locator('#refresh-state').click();
+  await appPage.locator('#support-line').waitFor({state: 'hidden'});
+  assert.match(await appPage.locator('#status').innerText(), /已载入最新档案/);
 
   assert.deepEqual(errors, []);
-  console.log('PASS admin: token-only routes, memory-only token, metadata only, suspend and resume, export-before-delete, audit, phone layout, no-console node, non-node origin, suspended gate.');
+  console.log('PASS admin: token-only routes, memory-only token, metadata only, suspend and resume, export-before-delete, audit, health panel, support links, phone layout, no-console node, non-node origin, suspended gate, server-error line.');
 } finally {
   await browser?.close();
   server.kill();

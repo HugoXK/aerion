@@ -1320,6 +1320,15 @@ class Registry:
                 "bytes": sum(row["bytes"] for row in workspaces) + self._storage_bytes(self.control_path),
             }
 
+    def admin_storage(self):
+        """Database sizes by role: bytes only, never a path or a name."""
+        with self.lock:
+            rows = self.db.execute("SELECT path FROM workspaces").fetchall()
+            workspace_bytes = sum(self._storage_bytes(row["path"]) for row in rows)
+            control_bytes = self._storage_bytes(self.control_path)
+        return {"controlBytes": control_bytes, "workspaceBytes": workspace_bytes,
+                "totalBytes": control_bytes + workspace_bytes}
+
     def admin_workspaces(self):
         """Every workspace the node ever had, deleted ones included."""
         with self.lock:

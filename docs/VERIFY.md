@@ -590,3 +590,26 @@ no model, provider, network, paid API or new egress host is involved. Routing
 is not yet wired to the existing research execution path or the UI; L4 and all
 skill files expose no write or external action, and external actions still
 require approval. Budget caps remain unset until the owner configures them.
+
+First-visit headroom (2026-12-18). `src/app.mjs` no longer statically imports
+the public snapshot builder (`src/profile.mjs`) or its schema
+(`src/profile-schema.mjs`): exporting, publishing and revoking load them with a
+dynamic import, and the preview those actions render awaits them, so a first
+visit carries neither (684 B and 3,506 B gzip). Both modules stay in the
+service-worker shell (`aerion-shell-v24`), so an export still works offline.
+Measured on 2026-12-18: on `cc36f88` the entry graph was 50 files and 204,685
+gzip bytes (115 bytes of headroom); with this change, on the tree it merges
+into (`052b21f`, which leaves the entry graph as it was), it is 48 files and
+200,530 gzip bytes (4,270 bytes of headroom). `npm run test:perf` reports
+195.8 KB of the 200.0 KB budget, first contentful paint 60 ms, 392 DOM nodes
+and a 23.4 MB heap. Full gates on the pinned toolchain (Playwright 1.58.2,
+Chromium 145.0.7632.6): the 36-gate battery with every gate exit 0, `npm test`
+567/567, `npm run test:service` 525 tests OK, `npm run test:bench` 55 tests OK,
+`npm run route:eval:check` and `npm run aviation:eval:check` holding, `npm run
+test:a11y` 288 audits, `npm run test:visual` 288 snapshots with the self-test
+passing, `npm run build` 77 files, `npm run drill:restore` ok with 1 recovery
+file, `npm run secrets:check` 1,684 tracked files. Limits: the first click on 「导出公开档案」, 「发布」 or 「撤销」
+waits for two same-origin module fetches, which the shell precaches, so a second
+visit and an offline visit pay nothing; a session that publishes still fetches
+the two modules and only a session that never publishes is lighter; no state,
+denominator, collection, audit row or string changes.

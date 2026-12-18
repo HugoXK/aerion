@@ -153,6 +153,10 @@ export async function api(path, body, {binding = null} = {}) {
   if (!response.ok) {
     const error = Error(data.error || '服务请求失败');
     error.requestId = id;
+    // The node's own code and status, so a caller can say what happened in
+    // the product's words instead of repeating the node's sentence.
+    error.code = text(data.code);
+    error.status = response.status;
     if (response.status >= 500) announce(error);
     throw error;
   }

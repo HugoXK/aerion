@@ -97,7 +97,8 @@ body {
 }
 .admin-field { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .admin-field label { color: var(--color-muted); font-size: var(--text-sm-size); }
-.admin-field input {
+.admin-field input,
+.admin-field select {
   min-width: min(320px, 100%);
   min-height: var(--size-touch);
   padding: 0 var(--space-6);
@@ -205,5 +206,6 @@ body {
   body { padding: 0 var(--space-8) var(--space-13); }
   .admin-panel { padding: var(--space-8); }
   .admin-audit li { grid-template-columns: 1fr; gap: var(--space-2); }
-  .admin-field input { min-width: 0; width: 100%; }
+  .admin-field input,
+.admin-field select { min-width: 0; width: 100%; }
 }

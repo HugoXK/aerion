@@ -14,7 +14,7 @@
 <header class="admin-top">
 <div>
 <h1>运营控制台</h1>
-<p>只显示租户的元数据：名称、数量、体积与时间。航段、备注、座位与注册号永远不会出现在这里。</p>
+<p>显示租户的元数据：名称、数量、体积与时间；以及在你读取报告队列时，旅行者在这个节点上提交的数据问题原文。航段、备注、座位与注册号不会由产品放进任何一条报告。</p>
 </div>
 <a href="index.html"><svg class="glyph glyph-lead" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4M10 6L4 12L10 18"/></svg>返回应用</a>
 </header>
@@ -109,12 +109,61 @@
 </div>
 </section>
 
+<section class="admin-panel" id="admin-reports" hidden aria-labelledby="admin-reports-title">
+<h2 id="admin-reports-title">数据问题报告</h2>
+<p class="admin-note">旅行者写下的数据问题原文，以及你的处理记录。报告只保存在这个节点，不会转发给任何人；处理只记录结论，不删除任何一条。原文只在你点击「读取报告」之后才会取到本页。</p>
+<p class="admin-note" id="admin-report-hint"></p>
+<button class="admin-button" type="button" id="admin-report-load">读取报告</button>
+<div id="admin-report-body" hidden>
+<ul class="admin-metrics" id="admin-report-metrics"></ul>
+<p class="admin-note" id="admin-report-capacity"></p>
+<div class="admin-field">
+<label for="admin-report-filter">显示哪些报告</label>
+<select id="admin-report-filter">
+<option value="open">待处理</option>
+<option value="all">全部</option>
+<option value="accepted">已采纳</option>
+<option value="rejected">已拒绝</option>
+<option value="duplicate">重复</option>
+</select>
+</div>
+<div class="admin-scroll">
+<table class="admin-table" id="admin-report-table">
+<thead><tr><th scope="col">收到</th><th scope="col">条目</th><th scope="col">问题</th><th scope="col">数据截止</th><th scope="col">说明</th><th scope="col">状态</th><th scope="col">操作</th></tr></thead>
+<tbody></tbody>
+</table>
+</div>
+</div>
+</section>
+
+<section class="admin-panel" id="admin-report-detail" hidden aria-labelledby="admin-report-detail-title">
+<h2 id="admin-report-detail-title">报告详情</h2>
+<p class="admin-note" id="admin-report-summary"></p>
+<h3>处理记录</h3>
+<ul class="admin-audit" id="admin-report-history"></ul>
+<form class="admin-form" id="admin-report-form">
+<div class="admin-field">
+<label for="admin-report-status">处理结果</label>
+<select id="admin-report-status">
+<option value="accepted">已采纳</option>
+<option value="rejected">已拒绝</option>
+<option value="duplicate">重复</option>
+</select>
+</div>
+<div class="admin-field">
+<label for="admin-report-note">处理说明（可选）</label>
+<input id="admin-report-note" type="text" maxlength="200" autocomplete="off">
+</div>
+<button class="admin-button" type="submit">保存处理</button>
+</form>
+</section>
+
 <section class="admin-panel" id="admin-audit" hidden aria-labelledby="admin-audit-title">
 <h2 id="admin-audit-title">审计</h2>
 <ul class="admin-audit" id="admin-audit-list"></ul>
 </section>
 </main>
-<footer class="admin-foot">Aerion 运营控制台 · 仅显示元数据 · 不缓存、不外发</footer>
+<footer class="admin-foot">Aerion 运营控制台 · 元数据与数据问题报告 · 不缓存、不外发</footer>
 </div>
 <script type="module" src="admin.mjs"></script>
 </body>

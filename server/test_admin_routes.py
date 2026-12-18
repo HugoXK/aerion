@@ -397,7 +397,8 @@ class AdminRouteTests(Flow, unittest.TestCase):
         self.assertIn('"event": "boot.admin"', logged)
         events = [record for record in self.node.records if record["event"] == "admin.request"]
         self.assertTrue(events)
-        self.assertLessEqual({record["route"] for record in events}, {"overview", "workspaces", "audit", "other"})
+        self.assertLessEqual({record["route"] for record in events},
+                             {"overview", "workspaces", "audit", "metrics", "reports", "other"})
         self.assertIn("unauthorized", {record["status"] for record in events})
         self.assertIn("suspend", {record["status"] for record in events})
         for record in self.node.records:

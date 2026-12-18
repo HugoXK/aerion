@@ -1,7 +1,7 @@
 // Generated from schema/archive.json by scripts/build-schema.mjs. Do not edit by hand.
 // Run `npm run schema:build` after changing the schema.
 export default {
-  "version": 7,
+  "version": 8,
   "limits": {
     "flights": 50000,
     "missions": 2000,
@@ -9,7 +9,9 @@ export default {
     "drafts": 5000,
     "assertions": 20000,
     "artifacts": 2000,
-    "changeSets": 2000
+    "changeSets": 2000,
+    "memory": 1000,
+    "entityFacts": 5000
   },
   "csv": [
     "date",
@@ -1026,6 +1028,131 @@ export default {
       }
     }
   },
+  "memory": {
+    "required": [
+      "id",
+      "kind",
+      "value",
+      "source",
+      "updatedAt"
+    ],
+    "fields": {
+      "id": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "kind": {
+        "type": "enum",
+        "values": [
+          "home_airport",
+          "positioning_range",
+          "cabin_preference",
+          "seat_preference",
+          "alliance_preference",
+          "carrier_preference",
+          "experienced_type",
+          "wished_type",
+          "experienced_cabin",
+          "wished_cabin",
+          "budget",
+          "holiday",
+          "connection_time",
+          "tradeoff",
+          "research_history"
+        ]
+      },
+      "value": {
+        "type": "text",
+        "min": 1,
+        "max": 500
+      },
+      "number": {
+        "type": "int",
+        "min": 0,
+        "max": 1000000
+      },
+      "adopted": {
+        "type": "boolean"
+      },
+      "scope": {
+        "type": "enum",
+        "values": [
+          "permanent",
+          "trip"
+        ],
+        "default": "permanent"
+      },
+      "source": {
+        "type": "source"
+      },
+      "createdAt": {
+        "type": "datetime"
+      },
+      "updatedAt": {
+        "type": "datetime"
+      }
+    }
+  },
+  "entityFact": {
+    "required": [
+      "id",
+      "kind",
+      "entity",
+      "field",
+      "value",
+      "validFrom",
+      "source"
+    ],
+    "fields": {
+      "id": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "kind": {
+        "type": "enum",
+        "values": [
+          "airline",
+          "aircraft",
+          "airport",
+          "route",
+          "milestone"
+        ]
+      },
+      "entity": {
+        "type": "text",
+        "min": 1,
+        "max": 100
+      },
+      "field": {
+        "type": "text",
+        "min": 1,
+        "max": 60
+      },
+      "value": {
+        "type": "text",
+        "min": 1,
+        "max": 500
+      },
+      "validFrom": {
+        "type": "date"
+      },
+      "validTo": {
+        "type": "date"
+      },
+      "source": {
+        "type": "source"
+      },
+      "basis": {
+        "type": "text",
+        "max": 500
+      },
+      "recordedAt": {
+        "type": "datetime"
+      }
+    }
+  },
   "archive": {
     "required": [
       "version",
@@ -1073,6 +1200,16 @@ export default {
         "type": "array",
         "item": "changeSet",
         "max": 2000
+      },
+      "memory": {
+        "type": "array",
+        "item": "memory",
+        "max": 1000
+      },
+      "entityFacts": {
+        "type": "array",
+        "item": "entityFact",
+        "max": 5000
       },
       "settings": {
         "type": "object"
@@ -1254,6 +1391,26 @@ export default {
             "arrivalDate",
             "departureZone",
             "arrivalZone"
+          ]
+        }
+      ]
+    },
+    "7": {
+      "up": [
+        {
+          "op": "archiveDefault",
+          "values": {
+            "memory": [],
+            "entityFacts": []
+          }
+        }
+      ],
+      "down": [
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "memory",
+            "entityFacts"
           ]
         }
       ]

@@ -1,10 +1,10 @@
 {
-  "name": "future-version",
-  "expect": "reject",
-  "code": "unsupported_future_version",
-  "archive": {
-    "version": 8,
-    "flights": [],
-    "missions": []
-  }
+ "name": "future-version",
+ "expect": "reject",
+ "code": "unsupported_future_version",
+ "archive": {
+  "version": 9,
+  "flights": [],
+  "missions": []
+ }
 }

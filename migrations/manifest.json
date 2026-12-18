@@ -1,5 +1,5 @@
 {
-  "version": 7,
+  "version": 8,
   "migrations": {
     "1": {
       "up": [
@@ -175,6 +175,26 @@
             "arrivalDate",
             "departureZone",
             "arrivalZone"
+          ]
+        }
+      ]
+    },
+    "7": {
+      "up": [
+        {
+          "op": "archiveDefault",
+          "values": {
+            "memory": [],
+            "entityFacts": []
+          }
+        }
+      ],
+      "down": [
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "memory",
+            "entityFacts"
           ]
         }
       ]

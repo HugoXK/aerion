@@ -1,0 +1,22 @@
+{
+ "name": "memory-v8",
+ "expect": "accept",
+ "archive": {
+  "version": 8,
+  "flights": [],
+  "missions": [],
+  "memory": [
+   {
+    "id": "m1",
+    "kind": "home_airport",
+    "value": "PVG",
+    "number": 30,
+    "source": {
+     "kind": "user",
+     "ref": "settings"
+    },
+    "updatedAt": "2026-12-18T10:00:00Z"
+   }
+  ]
+ }
+}

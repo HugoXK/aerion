@@ -72,7 +72,7 @@ test('v3 migrates to the current archive with identical collection states, denom
   // v4 added the facts and their three collections; v5 added the change-set
   // queue; v6 made a draft structured; v7 added the clock of a leg. A v3 file
   // migrates straight through to the current version.
-  assert.equal(migrated.version, 7);
+  assert.equal(migrated.version, 8);
   assert.deepEqual(surfaces(migrated.flights), before);
   // The five statuses become five pairs of facts, and the pairs are exactly
   // what the old gate counted.

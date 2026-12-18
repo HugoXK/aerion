@@ -254,6 +254,9 @@ function normalizeRecord(name, input, options = {}) {
       delete result.airport;
     }
   }
+  if (name === 'entityFact' && result.validFrom && result.validTo && result.validTo < result.validFrom) {
+    throw fieldError('validTo', 'before_valid_from', 'validTo must not be before validFrom');
+  }
   return result;
 }
 
@@ -739,6 +742,34 @@ export function normalizeArchive(input, airports, options = {}) {
     changeSets.push(set);
   }
 
+  // Personal memory is the traveller's own authorised preference store. It is
+  // never a ledger fact: nothing that counts reads it, every item names its
+  // source and updatedAt, and a one-off trip item (scope "trip") is kept apart
+  // from permanent preferences.
+  const memory = [];
+  const memoryIds = new Set();
+  for (const row of collection('memory', LIMITS.memory)) {
+    const item = normalizeRecord('memory', row);
+    if (memoryIds.has(item.id)) {
+      throw new SchemaError('duplicate_memory_id', `Duplicate memory id ${item.id}`, { id: item.id });
+    }
+    memoryIds.add(item.id);
+    memory.push(item);
+  }
+
+  // Time-versioned entity facts carry their own validity window and source.
+  // A lookup never falls back to a fact outside the leg's date.
+  const entityFacts = [];
+  const factIds = new Set();
+  for (const row of collection('entityFacts', LIMITS.entityFacts)) {
+    const fact = normalizeRecord('entityFact', row);
+    if (factIds.has(fact.id)) {
+      throw new SchemaError('duplicate_entity_fact_id', `Duplicate entity fact id ${fact.id}`, { id: fact.id });
+    }
+    factIds.add(fact.id);
+    entityFacts.push(fact);
+  }
+
   // Settings are the traveller's own interface choices and never a ledger
   // fact: nothing that counts reads them. The key is optional, so an archive
   // without one normalises to an empty object, and a value this build cannot
@@ -752,7 +783,7 @@ export function normalizeArchive(input, airports, options = {}) {
       settings = {};
     }
   }
-  return { version: SCHEMA_VERSION, flights, missions, wishes, audit, drafts, assertions, artifacts, changeSets, settings };
+  return { version: SCHEMA_VERSION, flights, missions, wishes, audit, drafts, assertions, artifacts, changeSets, memory, entityFacts, settings };
 }
 
 const META_FIELDS = new Set(['revision', 'updatedAt', 'mergeLog', 'source']);

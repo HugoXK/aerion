@@ -1224,6 +1224,9 @@ class ArtefactTenancyTests(unittest.TestCase):
         ident = self.upload()
         artifact = self.raw_call(self.node, "GET", "/api/uploads/" + ident,
                                  token=self.token_a).json()["artifact"]
+        deleted = self.raw_call(self.node, "POST", "/api/uploads/%s/delete" % ident,
+                                token=self.token_a)
+        self.assertEqual(deleted.status, 200, deleted.raw)
         admin = {"Authorization": "Bearer " + self.ADMIN}
         paths = ("/api/admin/overview", "/api/admin/workspaces",
                  "/api/admin/workspaces/" + self.ws_a, "/api/admin/audit?limit=200")
@@ -1237,6 +1240,7 @@ class ArtefactTenancyTests(unittest.TestCase):
                        self.MARKER.decode("utf-8")):
             self.assertNotIn(secret, text)
         self.assertIn("artefact.uploaded", text, "the operator still sees the action kind")
+        self.assertIn("artefact.deleted", text, "the operator still sees the action kind")
 
     def test_deleting_a_workspace_purges_its_artefacts_and_keeps_another_tenant(self):
         keep = self.upload()

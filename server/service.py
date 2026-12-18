@@ -3706,7 +3706,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if view is None:raise DomainError("Not found",404)
                 if registry is not None:
                     registry.note(tenant,principal["member"]["id"],"artefact.deleted",
-                                  {"id":view["artifact"]["id"],"kind":view["artifact"]["kind"],
+                                  {"kind":view["artifact"]["kind"],
                                    "bytes":view["artifact"]["bytes"]})
                 return self.send(200,{"deleted":view["artifact"]["id"]})
             raise DomainError("Not found",404)

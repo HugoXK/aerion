@@ -285,13 +285,14 @@ machine that runs it has not been given.
 The bundle budget is 200 KB gzip for the **first visit**: the entry document,
 the stylesheets it links and every module the entry scripts reach by a static
 import. What the traveller loads on demand — the import pipeline, the approval
-queue — is printed by the performance gate but not charged, because the first
-paint does not wait for it; the service worker still fetches the rest of the
-shell in the background once the page is up. The component gallery is a design
-reference no page of the product links to; it still ships and the visual and
-accessibility gates still audit it, and it is not charged. The build strips
-comments and indentation from the shipped copy, which is worth about 27 KB
-gzip; the budget is not raised to make room for a feature.
+queue, the annual review, the share cards — is printed by the performance gate
+but not charged, because the first paint does not wait for it; the service
+worker still fetches the rest of the shell in the background once the page is
+up. The component gallery is a design reference no page of the product links
+to; it still ships and the visual and accessibility gates still audit it, and
+it is not charged. The build strips comments and indentation from the shipped
+copy, which is worth about 27 KB gzip; the budget is not raised to make room
+for a feature.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

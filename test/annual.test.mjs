@@ -219,3 +219,16 @@ test('a codeshare lights only the operating airline in the annual review', () =>
   assert.equal(review.airlines, 1);
   assert.deepEqual(review.newAirlineCodes, ['FR']);
 });
+
+test('the annual review and the share cards are not part of a first visit', () => {
+  const app = readFileSync('src/app.mjs', 'utf8');
+  const workspace = readFileSync('src/workspace.mjs', 'utf8');
+  // A static import would put both modules in the entry graph the bundle gate charges.
+  assert.doesNotMatch(app, /^import\s[^\n]*from\s+'\.\/annual\.mjs';/m);
+  assert.doesNotMatch(app, /^import\s[^\n]*from\s+'\.\/share-card\.mjs';/m);
+  assert.match(app, /import\('\.\/annual\.mjs'\)/);
+  assert.match(app, /import\('\.\/share-card\.mjs'\)/);
+  // The page is rendered when the router opens it, never while it is detached.
+  assert.match(app, /if\(!page\|\|page\.hidden\)return;/);
+  assert.match(workspace, /if\(page==='annual'\)window\.aerionRenderAnnual\?\.\(\);/);
+});

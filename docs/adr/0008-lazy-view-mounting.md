@@ -59,7 +59,9 @@ Measured on 2026-12-14 with `npm run test:perf`, `npm run test:visual`,
 - A detached page still renders in the background, because the global
   `render()` writes to every page. That keeps a page current when it is
   re-attached; splitting `render()` per view is a later step, not a
-  prerequisite.
+  prerequisite. Since 2026-12-18 the annual review is the first exception: its
+  module is loaded on demand, so the view is built when the router opens its
+  page and not while the page is detached.
 - An overflow container inside a page loses its scroll position when the page
   is detached and re-attached.
 - Cross-page DOM access must go through `byId` or `queryAll`;

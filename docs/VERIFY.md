@@ -432,3 +432,29 @@ carriers and months, and human adjudication of sampled claims still needs two
 reviewers; plan numeric targets are recorded as `targets-not-measured` and stay
 targets until measured. No new runtime input or boundary was added, so
 `docs/THREAT_MODEL.md` is unchanged.
+
+Durable workflow runtime (2026-12-18). `server/workflow_runtime.py` adds a
+tenant-scoped durable kernel with five additive `workflow_*` tables (runs,
+tasks, events, approvals, budget), fence-checked mutations, lease takeover,
+checkpoints, pause/approve, atomic per-task and per-traveller budgets (`unset`
+refuses spending), replay and trace. `server/verification_workflow.py` is the
+verification adapter: bounded fan-out, a budget-gated registry proxy, a pause
+before any archive write and an idempotent change-set commit after a traveller
+approval. `server/service.py` creates the schema on start and exposes
+`Workspace.workflow(principal)`, deriving the tenant from the authenticated
+principal (`local` in single-user mode). Import, discovery and watch adapters
+are not part of this change. Measured shipped result on 2026-12-18:
+`server/test_workflow.py` 11/11 pass, including a 100-leg forced restart with
+no lost or duplicate writes, stale-fence rejection, cancel stopping spend at
+one tool call, `partial` runs on task and traveller budget exhaustion, zero
+registry calls with an unset budget, fail-closed traveller approval, tenant
+isolation, bounded concurrency (max active 2), idempotent start and an old
+database gaining the tables without losing rows. Full gates: `npm test`
+554/554 pass, `npm run test:service` 491/491 tests OK, `npm run test:bench`
+50/50 tests OK, `npm run bench:check` 48 cases and 48 gold cases match,
+`npm run verify:eval:check` holds (0 violations), `npm run build` 75 files,
+`npm run drill:restore` ok with 1 recovery file, `npm run test:browser` PASS
+and `npm run test:workspace` PASS. Limits: the kernel and adapter are exercised
+with an in-process fake registry and do not add a network provider, queue or
+egress host; import, discovery and watch adapters remain future issues; only
+the verification adapter is wired to the kernel.

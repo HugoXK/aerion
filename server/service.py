@@ -58,6 +58,7 @@ from workflow_runtime import (
     ensure_schema as ensure_workflow_schema,
     principal_tenant,
 )
+from agent_team import AgentTeam, ensure_schema as ensure_agent_schema
 from reports import ReportError, ReportStore, parts as report_parts, report_session_key
 from research_runtime import (
     ApprovalRequired,
@@ -1900,6 +1901,7 @@ class Workspace:
         """)
         self._ensure_research_schema()
         ensure_workflow_schema(self.db)
+        ensure_agent_schema(self.db)
         try:
             if migrate:
                 self.migrate()
@@ -2394,6 +2396,15 @@ class Workspace:
         """
         tenant = LOCAL_TENANT if principal is None else principal_tenant(principal)
         return WorkflowRuntime(self.db, self.lock, tenant)
+
+    def agent_team(self, principal=None, config=None):
+        """Return the L0-L4 level router scoped to the authenticated principal.
+
+        The tenant is derived exactly as for :meth:`workflow`; per-level
+        budgets come only from ``config`` and stay unset when not supplied.
+        """
+        tenant = LOCAL_TENANT if principal is None else principal_tenant(principal)
+        return AgentTeam(self.db, self.lock, tenant, config=config)
 
     def _append_event(self, research_id, kind, payload=None, run_id=None, at=None):
         """Append one bounded event. The newest 200 events per brief are kept."""

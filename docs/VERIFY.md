@@ -553,3 +553,41 @@ workspace export or the per-collection sync routes (#84); the upload routes are
 not yet called by the product UI or archive ingestion, and these gates ran on
 loopback nodes, not the deployed host.
 Personal aviation memory and time-versioned entity facts (2026-12-18). Schema v8 adds the `memory` and `entityFacts` archive collections with additive migration from v7; `server/service.py` needs no route change because the existing state, backup, restore and export paths carry both collections. `src/domain/memory.mjs` implements fifteen memory kinds with source, updated-at, edit, local `aerion-memory-v1` export, per-item delete and clear, permanent versus trip scope and refusal of a one-off request. `src/domain/temporal.mjs` resolves dated entity facts by `validFrom`/`validTo` (`fieldAt`, `entityAt`, `legAt`), so a 2015 leg uses the 2015 view and an uncovered field stays unknown. `data/curation/temporal.json` pins two curated facts with HTTP(S) sources, valid from 2026-12-17 (Asiana operating ceased, alliance none), mirrored in `src/temporal-data.mjs` and checked by tests. `src/domain/dimensions.mjs` adds ten collection dimensions over confirmed legs only, records each sample's source and denominator, and reports rarity as `not_assessed` below the 20-leg floor or when no dated fact resolves. The settings page gains a personal-memory panel with keyboard-reachable controls, 390 px layout, local export and confirmed deletion; the archive UI performs no memory egress. Measured shipped result on 2026-12-18: `npm test` 580/580 pass, `npm run test:service` 493/493 tests OK, `npm run schema:check` schema v8 generated files match, `npm run data:check` 7 sources and 605 assets verify with attribution matching, `npm run test:browser` PASS including the memory add/edit/export/reload/delete/clear flow at 390 px with zero page errors, `npm run test:a11y` PASS 288 audits (14 pages × 5 viewports × 2 themes in the journal edition, two edition pages in three editions, every Hangar room), `npm run test:visual` PASS 288 page snapshots and 160 tokens × 2 themes (the baseline is unchanged because the snapshot sampler does not select the new memory panel classes), `npm run test:workspace` PASS, `npm run build` 81 files shipped, and `npm run secrets:check` 1679 tracked files with no credential patterns. Limits: the curated temporal pack currently covers only the two Asiana facts; the memory panel is local-archive UI and is not a hosted sync surface; fact-backed dimensions remain `not_assessed` without dated facts; no graph database, embedding service, new egress host, paid API or new licensed source was added, and collection denominators and the confirmed-experience rule are unchanged.
+
+Conditional agent team (2026-12-18). `server/agent_team.py` adds the
+deterministic L0-L4 level router, a strict skill-file loader and an additive
+`agent_runs` table; `skills/*.json` holds one structured skill per level with
+input/output schema, allowed tools, coverage constraints, a budget reference, an
+error policy and an eval reference. Every routed run persists its chosen level
+and a non-empty reason; a database CHECK rejects L2, L3 or L4 without one. The
+router picks L0 for a complete draft, L1 for an image, incomplete fields or
+unknowns, L2 for codeshare or duplicate flight numbers, L3 for a years-old
+fuzzy memory, and L4 for a conflict or coverage gap (human confirmation or
+unknown, no tools). Per-level budgets come only from optional configuration;
+there are no default caps, and an unset level refuses tool execution without
+calling the executor. Tool results are stored as untrusted data; control-looking
+keys are stripped, and an injected instruction inside a tool result leaves
+level, reason, budget, permissions and approval unchanged. `server/service.py`
+adds `ensure_agent_schema` and `Workspace.agent_team(principal, config)` with
+the tenant derived from the authenticated principal (`local` in single-user
+mode). Measured shipped result on 2026-12-18: `server/test_agent_team.py` 13/13
+pass (skill validation and injection inertness, router precedence, persisted
+L2+ reason, no default caps, unset budget refuses, per-level call/unit budget,
+tool-result injection inertness, tenant isolation, additive schema).
+`bench/route_eval.py --check` routes 13 frozen cases (levels L0-L4, including
+adversarial case RT-13) and the 16 agent/model eval-set briefs: all route cases
+match their expected level and reason code, all costs equal `fixtureConfig`,
+the injection case executed once and changed nothing, and the combined level
+distribution is L0=2, L1=20, L2=2, L3=1, L4=4 with total fixture cost maxCalls
+21 / maxUnits 21 (fixture data only, not product defaults). Gates: `npm test`
+567/567 pass, `npm run test:service` 525/525 tests OK, `npm run test:bench`
+55/55 tests OK, `npm run bench:check` 48 cases and 48 gold cases match,
+`npm run plan:eval:check` 8/8 cases and contract holds, `npm run
+agent:eval:check` holds including `route:eval --check`, `npm run
+verify:eval:check` holds (0 violations), `npm run build` 77 files,
+`npm run secrets:check` 1,684 tracked files with no credential patterns. Limits:
+the router and skill runner are exercised offline with an in-process executor;
+no model, provider, network, paid API or new egress host is involved. Routing
+is not yet wired to the existing research execution path or the UI; L4 and all
+skill files expose no write or external action, and external actions still
+require approval. Budget caps remain unset until the owner configures them.

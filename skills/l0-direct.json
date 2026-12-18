@@ -1,0 +1,155 @@
+{
+  "id": "l0-direct",
+  "name": "Deterministic direct lookup",
+  "level": "L0",
+  "description": "A complete draft goes straight to deterministic tools; no agent step and no model authority.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "flightNumber": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string"
+      },
+      "image": {
+        "type": "string"
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "aircraft",
+          "airline",
+          "airport",
+          "route",
+          "fleet"
+        ]
+      },
+      "origins": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "destination": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "maxKm": {
+        "type": "integer"
+      },
+      "targetVariant": {
+        "type": "string"
+      },
+      "targetAirline": {
+        "type": "string"
+      },
+      "cabin": {
+        "type": "string"
+      },
+      "target": {
+        "type": "integer"
+      },
+      "text": {
+        "type": "string"
+      },
+      "unknowns": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "confidence": {
+        "type": "number"
+      },
+      "codeshare": {
+        "type": "boolean"
+      },
+      "duplicateFlightNumbers": {
+        "type": "boolean"
+      },
+      "memoryAgeYears": {
+        "type": "number"
+      },
+      "fuzzy": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "type": "string",
+        "enum": [
+          "L0",
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ]
+      },
+      "conclusion": {
+        "type": "string",
+        "enum": [
+          "observed",
+          "scheduled",
+          "announced",
+          "inferred",
+          "unknown",
+          "conflict"
+        ]
+      },
+      "evidence": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "unknowns": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "requiresApproval": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "level",
+      "conclusion",
+      "evidence",
+      "unknowns"
+    ]
+  },
+  "allowedTools": [
+    "get_flight_occurrence",
+    "route.observed"
+  ],
+  "coverageConstraints": {
+    "requireEvidence": true,
+    "missingValue": "unknown",
+    "maxSources": 1
+  },
+  "budget": {
+    "source": "config",
+    "key": "levelBudgets.L0",
+    "unset": "refuse"
+  },
+  "errorPolicy": {
+    "onToolError": "abstain",
+    "onInvalidOutput": "unknown",
+    "maxRetries": 0
+  },
+  "eval": {
+    "suite": "bench/route-cases.json",
+    "cases": [
+      "RT-01",
+      "RT-02"
+    ]
+  }
+}

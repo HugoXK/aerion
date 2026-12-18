@@ -91,8 +91,9 @@ Curated facts are pinned in `data/curation/temporal.json`
 basis per fact; `src/temporal-data.mjs` is the generated runtime mirror checked
 by the test suite. The first facts record Asiana Airlines' cessation of
 operating under its own name and its alliance exit, both valid from 2026-12-17.
-Archive-specific `entityFacts` (schema v8) are added on top; a curated fact
-wins a tie on the same `validFrom`. Facts are evidence only and do not change
+Archive-specific `entityFacts` (schema v8) are added on top; an archive fact
+wins a same-day tie on the same `validFrom` (curated facts come first, archive
+facts after them). Facts are evidence only and do not change
 collection denominators or the confirmed-experience rule. New collections over
 these facts (maker, family, sub-type, individual aircraft, livery, alliance,
 cabin product, airport experience, special route, milestone) record their

@@ -103,3 +103,15 @@ test('archive entity facts are additive and resolve on the leg date; schema vali
     error => error.code === 'invalid_field' && error.details.path === 'validTo',
   );
 });
+
+test('a same-day tie resolves to the archive fact over the curated fact', () => {
+  const override = {
+    id: 'archive-tie', kind: 'airline', entity: 'OZ', field: 'alliance', value: 'Archive Alliance',
+    validFrom: '2026-12-17', source: { kind: 'user', ref: 'settings' },
+  };
+  const facts = activeTemporalFacts({ entityFacts: [override] });
+  const resolved = factsAt(facts, { kind: 'airline', entity: 'OZ', field: 'alliance', date: '2026-12-18' });
+  assert.equal(resolved.id, 'archive-tie');
+  assert.equal(resolved.value, 'Archive Alliance');
+  assert.equal(factsAt([{ id: 'curated', kind: 'airline', entity: 'QT', field: 'alliance', value: 'Curated', validFrom: '2020-01-01', source: { kind: 'evidence', ref: 'https://example.test/a' } }, { id: 'archive', kind: 'airline', entity: 'QT', field: 'alliance', value: 'Archive', validFrom: '2020-01-01', source: { kind: 'user' } }], { kind: 'airline', entity: 'QT', field: 'alliance', date: '2020-01-02' }).value, 'Archive');
+});

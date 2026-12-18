@@ -17,6 +17,14 @@ let importModule=null,changesModule=null,ingestModule=null;
 const loadImport=async()=>importModule||(importModule=await import('./import.mjs'));
 const loadChanges=async()=>changesModule||(changesModule=await import('./changes.mjs'));
 const loadIngest=async()=>ingestModule||(ingestModule=await import('./ingest.mjs'));
+// The annual review and the share cards are reached only when the traveller
+// opens the annual page or asks for a card, so they are loaded on demand too,
+// and the annual page is rendered when the router opens it. A first visit does
+// not fetch them; the service worker still precaches them, so an offline
+// annual review keeps working.
+let annualModule=null,cardModule=null;
+const loadAnnual=async()=>annualModule||(annualModule=await import('./annual.mjs'));
+const loadCard=async()=>cardModule||(cardModule=await import('./share-card.mjs'));
 import {api,ServerStore,bootstrap,setNodeLinks} from './workspace-api.mjs';
 import {showSessionGate} from './session-gate.mjs';
 import {StateStore} from './storage.mjs';
@@ -25,8 +33,6 @@ import {versionLabel} from './domain/freshness.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry,lifecycleFacts} from './domain/registry.mjs';
 import {airportAliases,airportSuggestionRows,airlineSuggestionRows,aircraftSuggestionRows,ensureAirportAliases} from './domain/suggestions.mjs';
 import {attachEntityCombobox,createSuggestionIndex} from './shell/entity-combobox.mjs';
-import {annualReview,years as annualYears} from './annual.mjs';
-import {annualCard,flightCard} from './share-card.mjs';
 import {readServerFlag,writeServerFlag,readMirror,writeMirror,registerServiceWorker} from './offline.mjs';
 import {byId,queryAll} from './shell/dom.mjs';
 import {countUp} from './motion.mjs';
@@ -680,8 +686,8 @@ async function loadCardAssets(){
  if(!cardAssets)cardAssets=Promise.all([fetch('design/wordmark.json').then(r=>{if(!r.ok)throw Error('无法读取字标');return r.json()}),fetch('design/tokens.json').then(r=>{if(!r.ok)throw Error('无法读取设计 token');return r.json()})]).then(([wordmark,tokens])=>({wordmark,colors:tokens.color}),error=>{cardAssets=null;throw error});
  return cardAssets;
 }
-function annualYear(){
- const select=$('annual-year'),available=annualYears(state.flights);
+function annualYear(years){
+ const select=$('annual-year'),available=years(state.flights);
  if(!available.length)available.push(String(new Date().getFullYear()));
  if(select.dataset.values!==available.join(',')){
   select.replaceChildren(...available.map(year=>new Option(year,year)));
@@ -724,8 +730,20 @@ async function renderAnnualPreview(){
   if(token===annualPreviewToken)img.hidden=true;
  }
 }
-function renderAnnual(){
- const year=annualYear(),review=annualReview(state.flights,airports,year);
+// The annual page is rendered when it is the open page: the review and the
+// card are loaded on demand, and a page the traveller is not looking at is not
+// rebuilt in the background. The router asks for it when the page opens.
+let annualRenderToken=0;
+async function renderAnnual(){
+ const page=$('annual');
+ if(!page||page.hidden)return;
+ const token=++annualRenderToken;
+ if(!annualModule)$('annual-status').textContent='正在加载年度回顾…';
+ let mod;
+ try{mod=await loadAnnual()}
+ catch(error){if(token===annualRenderToken)$('annual-status').textContent='无法加载年度回顾：'+error.message;return}
+ if(token!==annualRenderToken)return;
+ const year=annualYear(mod.years),review=mod.annualReview(state.flights,airports,year);
  drawAnnualMap(year);renderAnnualPreview();
  const metric=(label,value)=>{const d=el('div',undefined,'metric');const strong=el('strong');countUp(strong,value,'annual:'+label);d.append(el('span',label),strong);return d};
  $('annual-metrics').replaceChildren(
@@ -765,7 +783,8 @@ function renderAnnual(){
  $('annual-status').textContent=empty?year+' 年没有已飞航段；年度卡不会用计划或待确认记录填充。':year+' 年 · '+formatNumber(review.flights)+' 段已飞 · '+formatNumber(review.km)+' km 估算距离';
 }
 async function annualSvg(){
- const year=annualYear(),review=annualReview(state.flights,airports,year),{wordmark,colors}=await loadCardAssets();
+ const [{annualReview,years},{annualCard},{wordmark,colors}]=await Promise.all([loadAnnual(),loadCard(),loadCardAssets()]);
+ const year=annualYear(years),review=annualReview(state.flights,airports,year);
  return {review,svg:annualCard(review,{wordmark,colors,includeAirports:$('annual-include-airports').checked})};
 }
 function savePng(svg,name){
@@ -792,7 +811,7 @@ async function downloadAnnual(format){
 }
 async function shareFlight(row){
  try{
-  const {wordmark,colors}=await loadCardAssets();
+  const [{flightCard},{wordmark,colors}]=await Promise.all([loadCard(),loadCardAssets()]);
   const svg=flightCard(row,airports,{wordmark,colors});
   await savePng(svg,'aerion-'+row.from+'-'+row.to+'.png');
   status('分享卡已生成：只含航线、月份、航司、机型与估算距离；不含完整日期、注册号、座位或备注。');
@@ -1001,7 +1020,7 @@ if(server){
   if(!navigator.onLine)offlineBanner('离线 · 更改仅保存在此浏览器。',false);
  }
 }
-window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=render;if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
+window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=render;window.aerionRenderAnnual=renderAnnual;if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
 attachEntityInputs();wire();wireConnectivity();render();window.aerionBooted=true;window.dispatchEvent(new Event('aerion-ready'))
 }catch(e){if(offlineMode==='static'){$('recovery').hidden=false;
 $('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');

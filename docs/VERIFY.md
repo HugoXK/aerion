@@ -149,6 +149,31 @@ loaded anywhere and `status.html` has not been published; the `--compose` path
 of the two scripts runs in the CI container job, not on the machine that
 measured this (no Docker daemon).
 
+The annual review and the share cards load on demand (2026-12-18). `src/app.mjs`
+reaches `./annual.mjs` and `./share-card.mjs` with a dynamic `import()` only
+when the traveller opens the annual page or asks for a card, and the annual view
+is built when the router opens its page rather than on every `render()`. The
+first-visit set measured by `npm run test:perf` falls from 52 files and 204,561
+gzip bytes to 49 files and 199,121 bytes (194.5 KB of the 200.0 KB budget,
+5,679 bytes of headroom): `annual.mjs` (2,138 B), `share-card.mjs` (3,277 B)
+and `taxonomy.mjs` (208 B, reached only through the review) leave the entry
+graph, while `app.mjs` grows by 163 B and `workspace.mjs` by 20 B.
+`npm run test:browser` asserts that a first visit does not fetch the two modules
+and that opening `#/annual` does; `test/annual.test.mjs` pins the dynamic
+imports, the visibility gate and the router hook. Measured on 2026-12-18: the
+36-gate battery all exit 0, `npm test` 527 / 527, `npm run build` 74 files,
+`npm run test:perf` first contentful paint 88 ms, atlas build (5k) 72 ms, 374
+DOM nodes, 42.6 MB heap, `npm run test:a11y` 278 audits, `npm run test:visual`
+278 snapshots, `npm audit --omit=dev` 0 vulnerabilities. Its limits: the
+service worker still precaches both modules, so the bytes are fetched in the
+background after the first paint and the first-visit figure is not the total
+download; the first open of the annual page waits for the module and shows
+“正在加载年度回顾…” until it arrives, and a failed load is shown as
+“无法加载年度回顾：…” rather than as an empty page; the annual view is no
+longer rebuilt while its page is detached, which
+[ADR-0008](adr/0008-lazy-view-mounting.md) records as the behaviour of every
+page; no other request in the first-visit graph changed.
+
 ## Historical log
 
 The entries below are the running record from the v0.9 foundation to the beta.

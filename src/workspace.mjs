@@ -85,6 +85,7 @@ function route(){
   if(page==='research'){lastJob='';loadResearch();renderWishlist();applyPendingGoal()}
   if(page==='coverage')loadCoverage();
   if(page==='profile')preview();
+  if(page==='annual')window.aerionRenderAnnual?.();
   if(page==='collections')renderHangar();
   if(page==='circle')loadCirclePanel();
   if(page==='billing')loadBillingPanel();

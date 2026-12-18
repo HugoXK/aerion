@@ -237,6 +237,38 @@ yet is stored unvalidated and the approval is lost, which every field does
 today ([#145](https://github.com/HugoXK/aerion/issues/145)); only Chromium was
 measured.
 
+Verification workbench (2026-12-18). `#/verify` adds a keyboard-first room
+that reviews the archive's verification findings — missing date, unknown
+aircraft type, codeshare/operating-carrier conflict and unconfirmed passenger
+experience — together with reports supplied by the traveller from local files.
+The workbench opens no HTTP route and fetches nothing: reports are validated
+in the browser, evidence is kept text-only (no links, images or HTML), and
+loading or navigating to the room writes nothing. Every accept, edit, reject
+or bulk decision creates a persisted change set through the existing
+`proposeChangeSet`/`approveAndCommit` path, with evidence ids, the leg's base
+revision and audit entries (`change.propose`, `change.approve`, `change.edit`,
+`change.reject`); a stale base or duplicate decision follows the existing
+change-set conflict and idempotency rules, and a bulk decision is refused
+unless every item cites the same single evidence kind. The room is in
+`scripts/design-matrix.mjs` (`#verify-summary[data-ready=true]`) and is
+mounted lazily. Measured on 2026-12-18: `npm test` 565 / 565, `node --test
+test/verification-workbench.test.mjs` 11 / 11, `npm run test:service`
+480 / 480, `npm run test:workspace` pass (runtime, evidence, coverage, auth,
+mobile), `npm run test:browser` pass (zero page errors, workbench at 390 px
+with keyboard bulk accept, reload persistence, edit/reject, base=3, evidence
+ids and audit kinds; no write on open/load), `npm run test:a11y` 288 audits
+(14 pages, the new verify room included), `npm run test:visual` 288 page
+snapshots on Chromium 145.0.7632.6 plus the mutation self-test after adding
+the verify baseline, `npm run build` pass (77 files shipped), `npm run
+test:perf` pass (first visit 197.5 KB of the 200.0 KB budget, FCP 184 ms,
+atlas build 340 ms, 392 DOM nodes, workbench DOM 698 / 1500 for 500 legs —
+4 groups, 30 rendered items, 917 findings, 0 reports), `npm run secrets:check`
+1,666 tracked files with no credential patterns. Its limits: a supplied report
+is a local JSON file and is not signed or authenticated; evidence text is
+whatever the report carries; only the four named finding kinds are grouped;
+finding suggestions are proposals until committed; the room is keyboard-first
+and tested at 390 px, and only Chromium was measured.
+
 ## Historical log
 
 The entries below are the running record from the v0.9 foundation to the beta.

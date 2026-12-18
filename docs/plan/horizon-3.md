@@ -205,7 +205,7 @@ instruction is that the 40 items must not be implemented unordered.
 | #67 | `feat/tool-registry` | AER-014 | 1–2 | Contract and registry shipped in #138 ([ADR-0026](../adr/0026-aviation-tool-gateway.md)) |
 | #68 | `feat/provider-validation` | AER-015, AER-016, AER-017 | 1 | Blocked on accounts |
 | #69 | `feat/verification-engine` | AER-018, AER-019, AER-020, AER-021 | 1 | Engine, evaluation and ledger cross-check shipped in #141 ([ADR-0027](../adr/0027-flight-verification-engine.md)) |
-| #70 | `feat/verification-workbench` | AER-022 | 1 | Planned |
+| #70 | `feat/verification-workbench` | AER-022 | 1 | In review in #151 |
 | #71 | `feat/workflow-runtime` | AER-023, AER-025 | 2 | Planned |
 | #72 | `feat/agent-eval` | AER-026 | 2 | Planned |
 | #73 | `feat/platform-uploads` | AER-027 | 2 | Planned |

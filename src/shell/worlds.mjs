@@ -9,7 +9,7 @@
 export const WORLDS = Object.freeze([
   Object.freeze({ id: 'journey', label: '旅程', labelEn: 'Journey', surface: 'flight-deck', home: 'overview', pages: ['overview'], mobile: true }),
   Object.freeze({ id: 'atlas', label: '地图', labelEn: 'Atlas', surface: 'navigation', home: 'atlas', pages: ['atlas'], mobile: true }),
-  Object.freeze({ id: 'logbook', label: '档案', labelEn: 'Logbook', surface: 'archive', home: 'ledger', pages: ['ledger'], mobile: true }),
+  Object.freeze({ id: 'logbook', label: '档案', labelEn: 'Logbook', surface: 'archive', home: 'ledger', pages: ['ledger', 'verify'], mobile: true }),
   Object.freeze({ id: 'hangar', label: '机库', labelEn: 'Hangar', surface: 'hangar', home: 'collections', pages: ['collections', 'detail'], mobile: true }),
   Object.freeze({ id: 'explore', label: '探索', labelEn: 'Explore', surface: 'flight-deck', home: 'research', pages: ['research'], mobile: false }),
   Object.freeze({ id: 'passport', label: '护照', labelEn: 'Passport', surface: 'passport', home: 'profile', pages: ['profile', 'annual', 'circle'], mobile: true })
@@ -25,12 +25,12 @@ export const ACCOUNT = Object.freeze({
 export const PAGE_LABELS = Object.freeze({
   overview: '飞行桌面', atlas: '航空地图', ledger: '飞行档案', collections: '航空图鉴', coverage: '数据覆盖',
   research: '探索工作台', profile: '航空主页', annual: '年度回顾', settings: '数据与设置', knowledge: '航空知识',
-  circle: '航空圈子', billing: '用量与结算', detail: '图鉴详情'
+  circle: '航空圈子', billing: '用量与结算', detail: '图鉴详情', verify: '核验工作台'
 });
 
 // Short labels for a world's sub-tabs. A sub-tab names the page inside the
 // world, so it is shorter than the page title.
-export const SUBTABS = Object.freeze({ profile: '主页', annual: '年度', circle: '圈子' });
+export const SUBTABS = Object.freeze({ profile: '主页', annual: '年度', circle: '圈子', verify: '核验工作台' });
 
 export const FLIGHT_STATUS_LABELS = Object.freeze({ flown: '已飞', scheduled: '计划', cancelled: '取消', diverted: '备降', unknown: '待确认' });
 
@@ -41,7 +41,7 @@ export const DEFAULT_PAGE = 'overview';
 export const ROUTES = Object.freeze({
   journey: 'overview', overview: 'overview',
   atlas: 'atlas',
-  logbook: 'ledger', ledger: 'ledger', add: 'ledger',
+  logbook: 'ledger', ledger: 'ledger', add: 'ledger', verify: 'verify',
   hangar: 'collections', collections: 'collections', detail: 'detail',
   explore: 'research', research: 'research', missions: 'research',
   passport: 'profile', profile: 'profile', annual: 'annual', circle: 'circle',

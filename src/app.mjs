@@ -1043,7 +1043,7 @@ if(server){
   if(!navigator.onLine)offlineBanner('离线 · 更改仅保存在此浏览器。',false);
  }
 }
-window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=render;window.aerionRenderAnnual=renderAnnual;
+window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=render;window.aerionRenderAnnual=renderAnnual;window.aerionPersist=persist;
 // Dismissing the first-run cards is the traveller's own choice about the
 // interface, so it is stored as an optional settings key: no schema version
 // moves, no leg, fact, collection or denominator is touched, and an older

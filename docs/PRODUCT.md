@@ -51,6 +51,7 @@ research the next airport → fly it → write the review → record the real fl
 | Surface | Job | State |
 | --- | --- | --- |
 | Journal | Validated CRUD, status semantics, year-grouped journey, CSV import/export | Shipped |
+| Verification workbench | Review persisted verification findings for the archive in a keyboard-first room; accept, edit, reject or bulk-decide each finding, and every action becomes a persisted change set with evidence ids, base revision and audit through the existing proposal path; supplied reports are read locally and evidence is text-only | Shipped (local; no network fetch) |
 | Atlas | Great-circle routes, personal layers, observed-network overlay | Shipped |
 | Hangar | The entity library, the collection and the picture coverage kept apart; six rooms — aircraft, airlines, airports, families, mark wall, whole-library search — with four states, explicit gaps and a gap strip that hands a goal to the agent | Shipped |
 | Research | Aviation goals (a wishlist whose state is derived from confirmed legs), research briefs, phases derived from the validated result, deterministic candidates, observed evidence, review gate | Shipped |

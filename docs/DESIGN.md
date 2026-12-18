@@ -316,3 +316,12 @@ rule and state. `test/icons.test.mjs` keeps rule 12 true: no symbol outside a
 written allow-list may appear in `src/`, every icon is a drawable path inside
 the 24 grid, every icon is used, the sprite and `src/icons.mjs` draw the same
 paths, and no path is drawn by hand outside that table.
+
+The verification room (`#/verify`) keeps the dense-register grammar at 390 px:
+findings are grouped by kind (missing date, unknown type, codeshare conflict,
+unconfirmed experience), ten items per page, with every evidence entry shown
+as text only — no links, remote images or HTML. A bulk action appears only when
+every item in a group cites the same single evidence kind. The room is listed
+in `scripts/design-matrix.mjs` with ready selector
+`#verify-summary[data-ready=true]`, so its visual snapshots and accessibility
+audits are part of the gates, and opening or navigating to it writes nothing.

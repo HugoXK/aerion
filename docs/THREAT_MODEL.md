@@ -56,6 +56,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 13. **浏览器 → 身份绑定端点**：`GET /api/session/identity` 只读本人绑定（provider、GitHub 数字 id、登录名、绑定与最近使用时间）与当前会话的认证方式；`POST /api/session/identity/github/unlink` 只解绑本人。两者都要求有效会话、校验 Origin，不接受任何回调参数；托管节点上最后一个 owner 解绑返回 409。
 14. **运营控制台 → `/api/admin/*`**：只接受 `Authorization: Bearer <运营令牌>`，常量时间比较，不接受会话或 cookie；跨站请求 403；每个客户端 IP 每分钟 60 次；响应只含元数据，不含航段、备注、座位、注册号、成员邮箱或令牌。
 15. **服务 → 航空数据供应商**：产品**不携带任何供应商适配器**，所以今天这条边界上没有出站请求，节点的出站主机仍然只有 GitHub 的两个。只有 `server/aviation_tools.py` 里的工具可以发起出站请求，且必须同时满足：工具在十二个工具的契约内；供应商已注册；该旅行者已对该供应商开启（默认关闭，可按工具收窄，可撤销）；请求只含该工具输入契约里的字段，未知字段在出站前被拒绝；主机在该供应商的白名单内（先比白名单再解析，禁用代理与重定向，10 秒超时，响应上限 1 MB）。返回的一切都变成档案里的证据：一条 `artifact`（链接、SHA-256、字节数、留存期）与一条 `evidence`（声明、URL、时间、`pending`、来源）；请求头从不存储，凭据形状的查询参数在写入档案前脱敏。节点只暴露能力发现与开关（`GET /api/tools`、`POST /api/tools/enable|revoke`，后者仅 owner 并写审计），**没有任何调用工具的 HTTP 路由**。
+16. **本地核验报告文件 → 浏览器核验工作台**：报告只由旅行者在本机通过文件选择器读取（JSON），工作台不发起任何 HTTP 请求、不调用供应商或模型，也没有触发核验或出站的 HTTP 路由；报告字段经过结构校验，证据只以文本节点渲染，不渲染链接、图片或 HTML。加载或切换页面不写入；接受、编辑、拒绝和批量决定都只经现有 `proposeChangeSet`/`approveAndCommit` 路径写为变更集，携带证据 id、基础 revision 与审计；证据类型不一致时拒绝批量决定。
 
 ## 威胁与缓解
 
@@ -96,6 +97,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 依赖高危漏洞 | CI 执行 `npm audit --omit=dev` | `.github/workflows/ci.yml` |
 | 仓库中的凭据 | `npm run secrets:check` 扫描受版本控制文件 | `scripts/secrets.mjs`、CI |
 | API 被本地循环或误用打满 | 进程内固定窗口限流（240 次/分钟/IP），超限返回 429 | `server/test_net_guard.py` |
+| 核验报告注入 HTML、链接或图片触发外连或污染档案 | 报告只在浏览器本地读取且不发网络请求；字段结构校验；证据与建议只用 `textContent` 文本渲染，不解析链接/图片；动作只经现有变更集路径 | `test/verification-workbench.test.mjs`、`scripts/smoke.mjs` |
 | Prompt injection：未来抓取内容进入模型 | 抓取内容只作为数据，不能扩大工具/权限；不自动执行其中指令。当前不抓取外部内容 | 设计约束，新增抓取器时补测试 |
 | 私有飞行档案发送给本地模型 | `server/local_model.py` 只序列化用户填写的 title/origins/destination/maxKm/targetVariant/targetAirline/cabin/notes/category/text；ledger、profile、航班号、日期、注册号与备注永不进入请求 | `server/test_local_model.py` 的私有账本排除测试 |
 | 本地模型端点被配置成公网或重定向到公网 | 端点必须是 `http` + `127.0.0.1`/`::1`（`localhost` 归一化为数字回环）；拒绝凭据、查询、片段、非 `/v1` 路径；禁用代理与重定向；超时与响应字节上限 | `server/test_local_model.py` 的端点校验、重定向、超时与超限测试 |

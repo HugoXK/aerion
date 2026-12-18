@@ -130,6 +130,9 @@ an operator reading the log had nothing the traveller could quote.
 - The metrics live in the process. A restart clears them, nothing is written to
   disk, and there is no history: the operator sees the node as it is now, not a
   trend.
+- A response is flushed before the node records it, so a client that has just
+  read a response can be a moment ahead of the log line and of the counters.
+  The tests wait for the line of the ids they read instead of assuming it.
 - A p95 from the node is an upper bound of a bucket, never smaller than the true
   value and up to one bucket larger.
 - A route added later is counted under its parent until it is added to

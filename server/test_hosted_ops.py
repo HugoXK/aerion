@@ -12,6 +12,7 @@ import os
 import re
 import socket
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -49,6 +50,23 @@ class OperatorNode(unittest.TestCase):
     def seed(self, token):
         saved = self.node.call("POST", "/api/state", body={"revision": 0, "state": STATE}, token=token)
         self.assertEqual(saved.status, 200, saved.raw)
+
+    def wait_logged(self, request_ids, timeout=5.0):
+        """Wait until the node has recorded the `request` line of every id.
+
+        The node flushes a response and records it right after, so a caller
+        that has just read a response waits for the line instead of assuming
+        it was already written.
+        """
+        pending = set(request_ids)
+        deadline = time.monotonic() + timeout
+        while pending:
+            pending -= {record.get("requestId") for record in self.node.records if record["event"] == "request"}
+            if not pending:
+                return
+            if time.monotonic() >= deadline:
+                self.fail("no log line carries %s" % ", ".join(sorted(pending)))
+            time.sleep(0.01)
 
 
 class MetricsRouteTests(OperatorNode):
@@ -133,12 +151,20 @@ class MetricsRouteTests(OperatorNode):
 
     def test_the_metrics_count_the_requests_the_node_answered(self):
         owner, _ = self.owner()
-        before = self.admin("GET", "/api/admin/metrics").json()
+        seen = []
+        before = self.admin("GET", "/api/admin/metrics")
+        seen.append(before.header("x-request-id"))
+        before = before.json()
         for _ in range(3):
-            self.assertEqual(self.node.call("GET", "/api/state", token=owner).status, 200)
-        self.assertEqual(self.node.call("GET", "/api/state").status, 401)
-        self.assertEqual(self.node.call("GET", "/api/nowhere", token=owner).status, 404)
-        self.assertEqual(self.node.call("GET", "/readyz").status, 200)
+            response = self.node.call("GET", "/api/state", token=owner)
+            seen.append(response.header("x-request-id"))
+            self.assertEqual(response.status, 200)
+        for path, token, status in (("/api/state", None, 401), ("/api/nowhere", owner, 404), ("/readyz", None, 200)):
+            response = self.node.call("GET", path, token=token)
+            seen.append(response.header("x-request-id"))
+            self.assertEqual(response.status, status)
+        # `before` and the six requests that followed it are all recorded.
+        self.wait_logged(seen)
         after = self.admin("GET", "/api/admin/metrics").json()
         routes = {row["route"]: row for row in after["routes"]}
         self.assertEqual(routes["/api/state"]["requests"] - {row["route"]: row for row in before["routes"]}
@@ -237,6 +263,7 @@ class MetricsRouteTests(OperatorNode):
 
 class RequestIdTests(OperatorNode):
     def log_line(self, request_id):
+        self.wait_logged([request_id])
         return [record for record in self.node.records if record.get("requestId") == request_id]
 
     def test_every_response_carries_an_id_that_is_in_that_request_s_log_line(self):

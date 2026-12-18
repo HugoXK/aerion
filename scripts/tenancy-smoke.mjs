@@ -371,6 +371,48 @@ try {
   await ownerPage.locator('#reenter-form button[type=submit]').click();
   await ownerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
   assert.match(await ownerPage.locator('#context-mode').innerText(), /主档案 · 所有者/);
+  // A shared workspace never mirrors its archive into browser storage, and a
+  // private upload is served only to the signed-in workspace: neither its
+  // metadata nor its bytes enter the service worker cache.
+  const ownerUpload = await ownerPage.evaluate(async () => {
+    const marker = 'TENANCY-PRIVATE-UPLOAD-MARKER';
+    const created = await fetch('/api/uploads?kind=text&retention=workspace', {
+      method: 'POST', headers: {'Content-Type': 'text/plain'}, body: marker,
+    });
+    const view = await created.json();
+    const id = view.artifact?.id;
+    const metadata = await fetch('/api/uploads/' + id);
+    const content = await fetch('/api/uploads/' + id + '/content');
+    const body = await content.text();
+    const cached = [];
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) cached.push(request.url);
+    }
+    const removed = await fetch('/api/uploads/' + id + '/delete', {method: 'POST'});
+    return {
+      statuses: [created.status, metadata.status, content.status, removed.status],
+      id, marker, body, metadata: await metadata.json(),
+      disposition: content.headers.get('content-disposition'),
+      cacheControl: content.headers.get('cache-control'),
+      cached, mirror: localStorage.getItem('aerion.server.mirror.v1'),
+      flag: JSON.parse(localStorage.getItem('aerion.server.v1') || 'null'),
+      stored: Object.values(localStorage),
+    };
+  });
+  assert.deepEqual(ownerUpload.statuses, [200, 200, 200, 200], 'the browser reaches its own uploads');
+  assert.match(ownerUpload.id, /^art_[a-f0-9]{32}$/);
+  assert.equal(ownerUpload.body, ownerUpload.marker);
+  assert.deepEqual(Object.keys(ownerUpload.metadata).sort(), ['artifact', 'contentType', 'expiresAt']);
+  assert.match(ownerUpload.disposition, /^attachment; filename="art_[a-f0-9]{32}"$/);
+  assert.equal(ownerUpload.cacheControl, 'no-store');
+  assert.equal(ownerUpload.mirror, null, 'a shared workspace must never mirror its archive into browser storage');
+  assert.equal(ownerUpload.flag.mode, 'workspace');
+  assert.equal(ownerUpload.stored.some(value => String(value).includes(ownerUpload.marker)
+    || String(value).includes(ownerUpload.id)), false, 'upload metadata must stay out of browser storage');
+  assert.equal(ownerUpload.cached.some(url => url.includes('/api/uploads')
+    || url.includes(ownerUpload.id) || url.includes(ownerUpload.marker)), false,
+    'private upload responses must never enter a browser cache');
   // An empty workspace shows the first-run cards, and they speak for the workspace rather than for this browser.
   await ownerPage.locator('#first-run').waitFor();
   assert.equal(await ownerPage.evaluate(() => window.aerionSession?.mode), 'workspace');

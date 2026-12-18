@@ -61,6 +61,7 @@ ROUTES = {
     "sync": {"changes": {}, "conflicts": {}, "merge": {}, "peers": {}, "status": {}},
     "temporal": {},
     "tools": {"enable": {}, "revoke": {}},
+    "uploads": {},
     "workspaces": {"import": {}},
 }
 

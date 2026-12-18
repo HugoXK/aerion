@@ -1,0 +1,249 @@
+"""Tests for the hosted artefact upload store and its HTTP routes.
+
+The store keeps bytes under a per-tenant prefix with an opaque id, validates
+content type and the schema's 100,000,000-byte bound, and expires records by
+retention. The HTTP tests run a real service on loopback: authentication is
+required, the body is streamed, the download is an attachment with no-store,
+and no path or public URL is returned.
+
+Author: HugoXK. Python standard library only.
+"""
+
+import hashlib
+import http.client
+import io
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+from artefacts import ARTIFACT, ArtefactError, ArtefactStore, KINDS, MAX_BYTES
+from schema_data import SCHEMA
+from test_github_routes import Node, Response
+
+LOCAL = "local"
+WS_A = "ws_" + "a" * 32
+
+
+def raw_call(node, method, path, body=b"", headers=None, token=None):
+    head = {"Accept": "application/json", **(headers or {})}
+    if token:
+        head["Authorization"] = "Bearer " + token
+    connection = http.client.HTTPConnection("127.0.0.1", node.port, timeout=15)
+    try:
+        connection.request(method, path, body=body, headers=head)
+        response = connection.getresponse()
+        return Response(response.status, response.getheaders(), response.read())
+    finally:
+        connection.close()
+
+
+class StoreTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "artefacts"
+        self.db = sqlite3.connect(":memory:", check_same_thread=False, isolation_level=None)
+        self.db.row_factory = sqlite3.Row
+        self.addCleanup(self.db.close)
+        self.clock = [1_000.0]
+        self.store = ArtefactStore(self.db, root=self.root, clock=lambda: self.clock[0])
+
+    def create(self, tenant=LOCAL, kind="text", content_type="text/plain", data=b"hello",
+               retention="workspace", **kwargs):
+        return self.store.create(tenant, kind=kind, content_type=content_type,
+                                 source=io.BytesIO(data), length=len(data),
+                                 retention=retention, **kwargs)
+
+    def test_round_trip_metadata_shape_hash_mode_and_tenant_prefix(self):
+        view = self.create()
+        artifact = view["artifact"]
+        self.assertRegex(artifact["id"], r"^art_[a-f0-9]{32}$")
+        self.assertEqual(sorted(artifact), sorted(
+            ["id", "kind", "receivedAt", "contentSha256", "bytes", "retention"]))
+        self.assertTrue(set(artifact) <= set(ARTIFACT["fields"]))
+        self.assertEqual(artifact["kind"], "text")
+        self.assertEqual(artifact["bytes"], 5)
+        self.assertEqual(artifact["contentSha256"], hashlib.sha256(b"hello").hexdigest())
+        self.assertEqual(artifact["retention"], "workspace")
+        self.assertEqual(view["contentType"], "text/plain")
+        self.assertIsNone(view["expiresAt"])
+        self.assertTrue(set(KINDS) == set(ARTIFACT["fields"]["kind"]["values"]))
+        path = self.root / LOCAL / artifact["id"]
+        self.assertEqual(path.read_bytes(), b"hello")
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.parent.stat().st_mode & 0o777, 0o700)
+        self.assertEqual(self.store.get(LOCAL, artifact["id"]), view)
+        self.assertEqual(self.store.list(LOCAL), [view])
+        self.assertEqual(self.store.get(WS_A, artifact["id"]), None)
+        self.assertEqual(self.store.get(LOCAL, "../" + artifact["id"]), None)
+        self.assertEqual(self.store.content(LOCAL, artifact["id"])[0], path)
+        self.assertEqual(self.store.delete(LOCAL, artifact["id"]), view)
+        self.assertFalse(path.exists())
+        self.assertIsNone(self.store.delete(LOCAL, artifact["id"]))
+
+    def test_content_type_and_kind_validation(self):
+        good = [("image", "image/png"), ("barcode", "image/png"), ("pdf", "application/pdf"),
+                ("text", "text/plain; charset=utf-8"), ("audio", "audio/mpeg"),
+                ("email", "message/rfc822"), ("file", "application/octet-stream")]
+        for kind, content_type in good:
+            view = self.create(kind=kind, content_type=content_type, data=b"x")
+            self.assertEqual(view["artifact"]["kind"], kind)
+        bad = [("unknown", "text/plain", "invalid_kind"),
+               ("link", "text/plain", "kind_not_uploadable"),
+               ("text", "", "content_type_required"),
+               ("text", "not a type", "invalid_content_type"),
+               ("text", "text/html", "content_type_not_allowed"),
+               ("file", "image/svg+xml", "content_type_not_allowed"),
+               ("file", "application/javascript", "content_type_not_allowed"),
+               ("pdf", "text/plain", "content_type_mismatch"),
+               ("image", "application/pdf", "content_type_mismatch")]
+        before = len(self.store.list(LOCAL))
+        for kind, content_type, code in bad:
+            with self.assertRaises(ArtefactError, msg=(kind, content_type)) as refused:
+                self.create(kind=kind, content_type=content_type)
+            self.assertEqual(refused.exception.code, code, (kind, content_type))
+        self.assertEqual(len(self.store.list(LOCAL)), before, "a refused upload writes no record")
+
+    def test_size_bound_is_the_schema_bound_and_partial_upload_cleans_up(self):
+        self.assertEqual(MAX_BYTES, SCHEMA["artifact"]["fields"]["bytes"]["max"])
+        self.assertEqual(MAX_BYTES, 100_000_000)
+        with self.assertRaises(ArtefactError) as too_large:
+            self.store.create(LOCAL, kind="text", content_type="text/plain",
+                              source=io.BytesIO(b"x"), length=MAX_BYTES + 1,
+                              retention="workspace")
+        self.assertEqual((too_large.exception.status, too_large.exception.code), (413, "too_large"))
+        with self.assertRaises(ArtefactError) as short:
+            self.store.create(LOCAL, kind="text", content_type="text/plain",
+                              source=io.BytesIO(b"abc"), length=10, retention="workspace")
+        self.assertEqual((short.exception.status, short.exception.code), (400, "incomplete_upload"))
+        self.assertEqual(self.store.list(LOCAL), [])
+        self.assertEqual(list((self.root / LOCAL).iterdir()), [])
+
+    def test_retention_and_expiry_remove_bytes_and_metadata(self):
+        session = self.create(retention="session", session_expires=1_030.0)
+        workspace = self.create(retention="workspace")
+        self.assertEqual(session["expiresAt"], "1970-01-01T00:17:10+00:00")
+        self.assertIsNone(workspace["expiresAt"])
+        self.clock[0] = 1_030.0
+        self.assertIsNone(self.store.get(LOCAL, session["artifact"]["id"]))
+        self.assertFalse((self.root / LOCAL / session["artifact"]["id"]).exists())
+        self.assertEqual([item["artifact"]["id"] for item in self.store.list(LOCAL)],
+                         [workspace["artifact"]["id"]])
+        with self.assertRaises(ArtefactError) as device:
+            self.create(retention="device")
+        self.assertEqual(device.exception.code, "device_retention_is_local")
+        with self.assertRaises(ArtefactError) as no_session:
+            self.create(retention="session")
+        self.assertEqual(no_session.exception.code, "session_retention_unavailable")
+
+    def test_purge_and_bad_tenant_never_escape_the_root(self):
+        view = self.create()
+        other = self.create(tenant=WS_A)
+        for bad in ("../", "ws_short", "local/../ws_" + "a" * 32, "", None):
+            with self.assertRaises(ArtefactError):
+                self.store.list(bad)
+        self.store.purge(LOCAL)
+        self.assertFalse((self.root / LOCAL).exists())
+        self.assertEqual(self.store.list(LOCAL), [])
+        self.assertEqual(self.store.get(WS_A, other["artifact"]["id"])["artifact"]["id"],
+                         other["artifact"]["id"])
+        self.assertTrue((self.root / WS_A).is_dir())
+        self.assertEqual(self.store.get(LOCAL, view["artifact"]["id"]), None)
+
+
+class UploadRouteTests(unittest.TestCase):
+    """The HTTP surface in single-user mode: a real node on loopback."""
+
+    def setUp(self):
+        self.node = Node(self, tenancy=False)
+        session = self.node.call("GET", "/api/session")
+        self.assertEqual(session.status, 200)
+        self.token = session.json()["token"]
+
+    MARKER = b"private-artefact-marker"
+
+    def upload(self, body=MARKER, query="kind=text&retention=workspace",
+               content_type="text/plain; charset=utf-8", **kwargs):
+        return raw_call(self.node, "POST", "/api/uploads?" + query, body=body,
+                        headers={"Content-Type": content_type}, token=self.token, **kwargs)
+
+    def test_upload_metadata_content_and_delete_round_trip(self):
+        uploaded = self.upload()
+        self.assertEqual(uploaded.status, 200)
+        data = uploaded.json()
+        artifact = data["artifact"]
+        ident = artifact["id"]
+        self.assertEqual(data["contentType"], "text/plain")
+        self.assertEqual(artifact["bytes"], len(self.MARKER))
+        self.assertNotIn("url", data)
+        self.assertNotIn("path", data)
+        self.assertNotIn(str(self.node.dir), uploaded.raw.decode("utf-8"))
+        self.assertNotIn("private-artefact-marker", uploaded.raw.decode("utf-8"))
+        raw = (self.node.dir / "artefacts" / LOCAL / ident).read_bytes()
+        self.assertEqual(raw, self.MARKER)
+
+        listed = raw_call(self.node, "GET", "/api/uploads", token=self.token)
+        self.assertEqual(listed.status, 200)
+        self.assertEqual([item["artifact"]["id"] for item in listed.json()["uploads"]], [ident])
+        meta = raw_call(self.node, "GET", "/api/uploads/" + ident, token=self.token)
+        self.assertEqual(meta.status, 200)
+        self.assertEqual(meta.json(), data)
+
+        content = raw_call(self.node, "GET", "/api/uploads/%s/content" % ident, token=self.token)
+        self.assertEqual(content.status, 200)
+        self.assertEqual(content.raw, self.MARKER)
+        self.assertEqual(content.header("Content-Type"), "text/plain")
+        self.assertEqual(content.header("Content-Disposition"), 'attachment; filename="%s"' % ident)
+        self.assertEqual(content.header("Cache-Control"), "no-store")
+        self.assertEqual(content.header("X-Content-Type-Options"), "nosniff")
+        self.assertIsNone(content.header("Location"))
+
+        anonymous = raw_call(self.node, "GET", "/api/uploads/%s/content" % ident)
+        self.assertEqual(anonymous.status, 401)
+        deleted = raw_call(self.node, "POST", "/api/uploads/%s/delete" % ident, token=self.token)
+        self.assertEqual(deleted.status, 200)
+        self.assertEqual(deleted.json(), {"deleted": ident})
+        self.assertFalse((self.node.dir / "artefacts" / LOCAL / ident).exists())
+        for path in ("/api/uploads/" + ident, "/api/uploads/%s/content" % ident):
+            self.assertEqual(raw_call(self.node, "GET", path, token=self.token).status, 404)
+        self.assertEqual(raw_call(self.node, "GET", "/api/uploads", token=self.token).json(),
+                         {"uploads": []})
+
+    def test_validation_errors_and_body_limit(self):
+        cases = [
+            ("kind=text", "text/plain", 400, "invalid_retention"),
+            ("kind=text&retention=device", "text/plain", 400, "device_retention_is_local"),
+            ("kind=link&retention=workspace", "text/plain", 400, "kind_not_uploadable"),
+            ("kind=unknown&retention=workspace", "text/plain", 400, "invalid_kind"),
+            ("kind=text&retention=workspace", "text/html", 400, "content_type_not_allowed"),
+            ("kind=pdf&retention=workspace", "text/plain", 400, "content_type_mismatch"),
+            ("kind=text&retention=workspace", "", 400, "content_type_required"),
+        ]
+        for query, content_type, status, code in cases:
+            response = self.upload(query=query, content_type=content_type)
+            self.assertEqual(response.status, status, (query, content_type))
+            self.assertEqual(response.json()["code"], code, (query, content_type))
+        no_session = raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace",
+                              body=b"x", headers={"Content-Type": "text/plain"})
+        self.assertEqual(no_session.status, 401)
+        too_large = raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace",
+                             body=b"", headers={"Content-Type": "text/plain",
+                                                "Content-Length": str(MAX_BYTES + 1)},
+                             token=self.token)
+        self.assertEqual(too_large.status, 413)
+        self.assertEqual(too_large.json()["code"], "too_large")
+        self.assertEqual(raw_call(self.node, "GET", "/api/uploads", token=self.token).json(),
+                         {"uploads": []})
+        bad_origin = raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace",
+                              body=b"x", headers={"Content-Type": "text/plain",
+                                                  "Origin": "http://evil.example"}, token=self.token)
+        self.assertEqual(bad_origin.status, 403)
+        cross_site = raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace",
+                              body=b"x", headers={"Content-Type": "text/plain",
+                                                  "Sec-Fetch-Site": "cross-site"}, token=self.token)
+        self.assertEqual(cross_site.status, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

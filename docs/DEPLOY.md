@@ -392,6 +392,34 @@ the same proxy — and its address goes into `AERION_STATUS_URL`. Replace every
 【】 placeholder before publishing. The page has no script, no external resource
 and no live data, and the node never serves it.
 
+### 14. Private artefact uploads
+
+Uploaded artefact bytes are stored under `AERION_ARTEFACT_DIR`, defaulting to
+the `artefacts` directory beside the database (`/data/artefacts` in the
+container). It holds one `0700` prefix per tenant; files are `0600`. Leave the
+variable empty unless the data volume needs another location: a custom path
+outside `/data` is not covered by the directory backup or the restore drill.
+
+- The service exposes `POST /api/uploads?kind=&retention=`, `GET /api/uploads`,
+  `GET /api/uploads/<id>`, `GET /api/uploads/<id>/content` and
+  `POST /api/uploads/<id>/delete` behind the same session gate as the rest of
+  `/api/`; viewers can read, editors can write. The tenant comes from the
+  authenticated principal, never from the URL. There is no public URL.
+- `kind` is an archive kind other than `link`; `retention` is `session` or
+  `workspace`; `device` is refused. Active content (HTML, XHTML, SVG and script
+  types) is refused. The code enforces the schema bound of 100,000,000 bytes;
+  the nginx example's `client_max_body_size 8m` is lower, so a larger proxied
+  upload is refused by the proxy until the operator raises it deliberately.
+- Downloads are `Content-Disposition: attachment`, `Cache-Control: no-store`
+  and `X-Content-Type-Options: nosniff`. The service worker never caches an
+  `/api/` answer.
+- The backup script includes `/data/artefacts` because it is inside `/data`; a
+  restore brings the bytes and the `uploads` metadata back. Deleting a workspace
+  purges that tenant's prefix. The JSON workspace export and `GET /api/backup`
+  contain the archive and research, not artefact files.
+- `/api/admin/*` stays metadata only and exposes no upload id, hash, byte or
+  storage path.
+
 ### What has not been verified
 
 - The real GitHub path. CI boots the image in hosted mode with a client id that

@@ -24,6 +24,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from agent_result import AgentResultError, build_agent_result
+from artefacts import ArtefactError, ArtefactStore, MAX_BYTES, purge_tenant
 from aviation_tools import AviationToolRegistry, ToolError
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
@@ -1856,7 +1857,7 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
     }
 
 class Workspace:
-    def __init__(self, path, readiness=None, migrate=True, cloud=False):
+    def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None):
         self.path = str(path)
         self.cloud = bool(cloud)
         if self.path != ":memory:":
@@ -1907,6 +1908,9 @@ class Workspace:
         self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
         self.sync=SyncStore(self.db)
         self.circle=CircleStore(self.db, validate_snapshot=self._public_snapshot_body)
+        if artefacts_dir is None and self.path != ":memory:":
+            artefacts_dir=Path(self.path).parent/"artefacts"
+        self.artefacts=ArtefactStore(self.db, root=artefacts_dir)
         key_path = (None if self.path == ":memory:" else
                     Path(self.path).with_name(Path(self.path).stem + ".model.key"))
         self.billing=BillingStore(self.db, key_path=key_path, cloud=self.cloud)
@@ -2042,6 +2046,7 @@ class Workspace:
                     raise
         return self.migrations_applied
     def close(self):
+        self.artefacts.close()
         self.db.close()
     def state(self):
         with self.lock:
@@ -3438,8 +3443,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     support_url=_operator_link("AERION_SUPPORT_URL")
     status_url=_operator_link("AERION_STATUS_URL")
     backup_dir=os.environ.get("AERION_BACKUP_DIR","").strip() or str(Path(database).parent/"backup")
+    artefacts_dir=(os.environ.get("AERION_ARTEFACT_DIR","").strip() or
+                   (None if database==":memory:" else str(Path(database).parent/"artefacts")))
     readiness=Readiness()
-    workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud)
+    workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud,artefacts_dir=artefacts_dir)
     local_model=LocalModel.from_env()
     token=secrets.token_urlsafe(32)
     limiter=RateLimiter()
@@ -3466,7 +3473,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             database_path.with_name(database_path.name+".control.db"),
             workspace_dir=database_path.parent/"workspaces",
             exports_dir=database_path.parent/"exports",
-            factory=lambda path: Workspace(path,migrate=True,cloud=cloud),
+            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir),
             hosted=hosted,
             signup=signup_mode,
             max_workspaces=max_workspaces,
@@ -3486,6 +3493,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         key=Path(path).with_name(Path(path).stem+".model.key")
         try:key.unlink()
         except FileNotFoundError:pass
+        if registry is not None:
+            ident=registry.workspace_id_for_path(path)
+            if ident:
+                purge_tenant(artefacts_dir,ident)
     stop=threading.Event()
     failure={"exit":1}
     def worker():
@@ -3551,22 +3562,36 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 BaseHTTPRequestHandler.send_error(self,code,message,explain)
             finally:
                 self.settle(code)
-        def send(self,status,data,content_type="application/json",headers=None):
-            if self.request_id is None:self.begin()
-            payload=json.dumps(data,ensure_ascii=False).encode() if content_type=="application/json" and not isinstance(data,bytes) else data
-            self.send_response(status)
-            extra={"Content-Type":content_type,"Content-Length":str(len(payload)),"Cache-Control":"no-store",
+        def _extra_headers(self,content_type,length,headers=None):
+            extra={"Content-Type":content_type,"Content-Length":str(length),"Cache-Control":"no-store",
                    "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
                    "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
             if hosted:extra["Strict-Transport-Security"]="max-age=31536000"
             extra.update(headers or {})
             # The id is the node's own, whatever a caller passed in `headers`.
             extra.pop("X-Request-Id",None)
-            for key,value in extra.items():
+            return extra
+        def _write_headers(self,status,content_type,length,headers=None):
+            self.send_response(status)
+            for key,value in self._extra_headers(content_type,length,headers).items():
                 for item in (value if isinstance(value,(list,tuple)) else (value,)):
                     self.send_header(key,item)
             self.end_headers()
+        def send(self,status,data,content_type="application/json",headers=None):
+            if self.request_id is None:self.begin()
+            payload=json.dumps(data,ensure_ascii=False).encode() if content_type=="application/json" and not isinstance(data,bytes) else data
+            self._write_headers(status,content_type,len(payload),headers)
             self.wfile.write(payload)
+            self.settle(status)
+        def send_file(self,status,path,content_type,headers=None):
+            if self.request_id is None:self.begin()
+            size=path.stat().st_size
+            self._write_headers(status,content_type,size,headers)
+            with path.open("rb") as stream:
+                while True:
+                    chunk=stream.read(65536)
+                    if not chunk:break
+                    self.wfile.write(chunk)
             self.settle(status)
         def redirect(self,location,headers=None):
             # A redirect carries no body: nothing about the request is echoed.
@@ -3620,6 +3645,71 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         return self.send(200, candidate.sync_bundle(query.get("since", ["0"])[0]))
                     raise DomainError("Sync tokens can only read a changes bundle", 403)
             raise DomainError("Unauthorized",401)
+        def upload_route(self,path,query,active,principal):
+            """Artefact bytes and metadata for the authenticated tenant only.
+
+            The tenant is derived from the authenticated principal (or the local
+            single-user tenant), never from the path or query; every lookup
+            filters by that tenant. No public URL and no storage path is returned.
+            """
+            tenant=LOCAL_TENANT if registry is None else principal["workspace"]["id"]
+            store=active.artefacts
+            parts=[part for part in path.strip("/").split("/") if part]
+            if self.command=="GET":
+                if path=="/api/uploads":
+                    return self.send(200,{"uploads":store.list(tenant)})
+                if len(parts)==3 and parts[2]:
+                    view=store.get(tenant,parts[2])
+                    if view is None:raise DomainError("Not found",404)
+                    return self.send(200,view)
+                if len(parts)==4 and parts[3]=="content":
+                    found=store.content(tenant,parts[2])
+                    if found is None:raise DomainError("Not found",404)
+                    target,view=found
+                    ident=view["artifact"]["id"]
+                    return self.send_file(200,target,view["contentType"],
+                                          headers={"Content-Disposition":'attachment; filename="%s"' % ident})
+                raise DomainError("Not found",404)
+            if path=="/api/uploads":
+                if self.headers.get("Origin") not in [None,*origins]:raise DomainError("Invalid origin",403)
+                if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
+                if self.headers.get("Transfer-Encoding"):
+                    raise ArtefactError("Content-Length is required",400,"length_required")
+                raw=self.headers.get("Content-Length")
+                if raw is None:
+                    raise ArtefactError("Content-Length is required",400,"length_required")
+                try:length=int(raw)
+                except (TypeError,ValueError):
+                    raise ArtefactError("Invalid Content-Length",400,"invalid_length")
+                if length<0 or length>MAX_BYTES:
+                    raise ArtefactError("Upload exceeds the schema size bound",413,"too_large")
+                session_expires=None
+                if registry is not None:
+                    try:
+                        session_expires=dt.datetime.fromisoformat(
+                            principal["session"]["expiresAt"].replace("Z","+00:00")).timestamp()
+                    except (KeyError,TypeError,ValueError):
+                        session_expires=None
+                view=store.create(tenant,kind=query.get("kind",[""])[0],
+                                  content_type=self.headers.get("Content-Type",""),
+                                  source=self.rfile,length=length,
+                                  retention=query.get("retention",[""])[0],
+                                  session_expires=session_expires)
+                if registry is not None:
+                    registry.note(tenant,principal["member"]["id"],"artefact.uploaded",
+                                  {"kind":view["artifact"]["kind"],"bytes":view["artifact"]["bytes"]})
+                return self.send(200,view)
+            if len(parts)==4 and parts[3]=="delete":
+                if self.headers.get("Origin") not in [None,*origins]:raise DomainError("Invalid origin",403)
+                if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
+                view=store.delete(tenant,parts[2])
+                if view is None:raise DomainError("Not found",404)
+                if registry is not None:
+                    registry.note(tenant,principal["member"]["id"],"artefact.deleted",
+                                  {"kind":view["artifact"]["kind"],
+                                   "bytes":view["artifact"]["bytes"]})
+                return self.send(200,{"deleted":view["artifact"]["id"]})
+            raise DomainError("Not found",404)
         def read_body(self):
             if self.command!="POST":return {}
             if self.headers.get("Origin") not in [None,*origins]:raise DomainError("Invalid origin",403)
@@ -3993,12 +4083,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     if not binding_matches(self.headers,None):
                         return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
                     active=workspace
+                    principal=None
                 else:
                     principal=registry.authenticate(self.session_token())
                     require_role(principal,"viewer" if self.command=="GET" else "editor")
                     if not binding_matches(self.headers,principal):
                         return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
                     active=registry.open(principal["workspace"]["id"])
+                if path=="/api/uploads" or path.startswith("/api/uploads/"):
+                    return self.upload_route(path,query,active,principal)
                 body=self.read_body()
                 if path=="/api/tools" and self.command=="GET":
                     # Capability discovery: the contract, the providers that exist
@@ -4319,6 +4412,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             except CircleError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})
+            except ArtefactError as e:
+                log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
+                self.send(e.status,{"error":str(e),"code":e.code})
             except BillingError as e:
                 log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e),"code":e.code})

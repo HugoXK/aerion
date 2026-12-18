@@ -251,3 +251,53 @@ registered here:
 - **Additive schema.** Start-up creates the five `workflow_*` tables on old and
   new databases without changing `research*` tables or rows. Test:
   `ConcurrencyAndMigrationTests.test_old_database_gains_workflow_tables_without_losing_rows`.
+
+## Hosted artefact uploads (PR-73)
+
+`server/artefacts.py` stores uploaded artefact bytes under a per-tenant prefix
+with an additive `uploads` table in each workspace database; `server/service.py`
+exposes the routes. No new egress host or runtime dependency is added, and no
+public URL exists: bytes leave only through an authenticated same-origin route.
+The upload routes accept new external input, so their boundaries are registered
+here:
+
+- **Tenant scope comes from the authenticated principal.** The tenant is
+  `principal["workspace"]["id"]` in a shared node and `local` in single-user
+  mode; no id, query or path selects a tenant. Every list/get/content/delete
+  query filters by tenant and returns 401 without a session or 404 for another
+  workspace's opaque id. Tests:
+  `ArtefactTenancyTests.test_every_upload_route_refuses_another_workspace`,
+  `StoreTests.test_round_trip_metadata_shape_hash_mode_and_tenant_prefix`.
+- **Opaque storage layout.** Files live at `<root>/<tenant>/<art_...>`; tenant
+  and id are validated against fixed patterns, directories are `0700` and files
+  are `0600`, and no route or operator response returns a storage path, public
+  URL or another tenant's id or hash. Tests:
+  `StoreTests.test_purge_and_bad_tenant_never_escape_the_root`,
+  `ArtefactTenancyTests.test_operator_metadata_never_exposes_upload_bytes_ids_hashes_or_paths`,
+  `UploadRouteTests.test_upload_metadata_content_and_delete_round_trip`.
+- **Active content is refused.** Kinds and the 100,000,000-byte bound come from
+  `schema/archive.json`; a kind/type pair must match, and HTML, XHTML, SVG and
+  script media types are rejected. Downloads are `attachment`, `no-store`,
+  `nosniff`, carry the node CSP and send no `Location`. Tests:
+  `StoreTests.test_content_type_and_kind_validation`,
+  `UploadRouteTests.test_validation_errors_and_body_limit`,
+  `UploadRouteTests.test_upload_metadata_content_and_delete_round_trip`.
+- **Size and partial writes fail closed.** `Content-Length` is required, a body
+  over the schema bound returns 413, and a short body or failed insert removes
+  the temporary file and leaves no row. Tests:
+  `StoreTests.test_size_bound_is_the_schema_bound_and_partial_upload_cleans_up`,
+  `UploadRouteTests.test_validation_errors_and_body_limit`.
+- **Cross-site writes are refused.** Upload and delete accept only the node's
+  allowed origins and refuse `Sec-Fetch-Site: cross-site`. Test:
+  `UploadRouteTests.test_validation_errors_and_body_limit`.
+- **Retention is explicit.** `session` expires at the uploading session's
+  `expiresAt`; `workspace` lives for the workspace lifetime; `device` is
+  refused because device bytes stay local; expired records and bytes are
+  removed lazily on list/read. Deleting a workspace purges its tenant prefix.
+  Tests: `StoreTests.test_retention_and_expiry_remove_bytes_and_metadata`,
+  `StoreTests.test_purge_and_bad_tenant_never_escape_the_root`,
+  `ArtefactTenancyTests.test_deleting_a_workspace_purges_its_artefacts_and_keeps_another_tenant`.
+- **No browser copy.** The service worker treats `/api/` as network-only and
+  the browser gates assert that upload metadata and bytes never enter a cache;
+  a shared workspace never mirrors its archive into `localStorage`. Tests:
+  `scripts/pwa-smoke.mjs`, `scripts/tenancy-smoke.mjs`.

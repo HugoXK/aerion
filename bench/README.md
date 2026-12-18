@@ -461,6 +461,8 @@ wrap the same commands. CI runs the check.
   live hosted model or the durable runtime of #71. No model endpoint exists.
 - Codeshare, rebooking and diversion event facts are synthetic fixtures on real
   BTS routes, carriers and months; they are not observed facts. Human
-  adjudication of sampled claims remains pending two reviewers.
+  adjudication of sampled claims remains pending two reviewers; the report
+  states `humanAdjudication.status: "pending"` and claims no adjudicated
+  precision.
 - 48 cases cover one 12-month pack; region is derived from the non-US endpoint
   country. No private traveller data is used.

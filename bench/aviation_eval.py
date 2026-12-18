@@ -423,6 +423,7 @@ def run():
         "faults": faults,
         "checks": checks,
         "decision": decide(checks),
+        "humanAdjudication": {"status": "pending"},
     }
     return report
 

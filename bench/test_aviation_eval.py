@@ -305,6 +305,9 @@ class AviationEvalTests(unittest.TestCase):
         self.assertIsNone(pattern.search(report_text))
         self.assertIsNone(pattern.search(fixture_text))
 
+    def test_report_marks_human_adjudication_pending(self):
+        self.assertEqual(self.report["humanAdjudication"], {"status": "pending"})
+
     def test_decision_and_checks_keep_the_contract(self):
         report = self.report
         self.assertEqual(report["decision"], aviation_eval.KEEP)

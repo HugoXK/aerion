@@ -1440,6 +1440,16 @@ class Registry:
             cleanup(workspace["path"])
         return {"deleted": workspace_id, "export": str(path)}
 
+    def record_operator_action(self, action, detail=None):
+        """An operator's own action that belongs to no tenant.
+
+        The audit row carries no workspace, no member and no text: the detail
+        is the caller's own small object of identifiers, and the console shows
+        it as the node stored it.
+        """
+        with self.lock:
+            self._audit(None, None, action, detail)
+
     def admin_audit(self, limit=100, workspace_id=None):
         """Audit events across tenants, newest first. Bounded, and never a token."""
         try:

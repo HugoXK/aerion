@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-12-15
+Amended by: [ADR-0031](0031-node-report-queue.md) (a node with an operator may receive the same five words)
 
 ## Context
 
@@ -49,7 +50,10 @@ pack. A traveller looking at a wrong or stale entry had no way to say so.
    a pre-filled issue link from the entity, the reason, the note and the cutoff
    of the data on screen. It calls no network, keeps no local record and
    carries no flight data. A cutoff that is not a date is dropped rather than
-   printed.
+   printed. On a node that has an operator console the block also offers to
+   hand those same words to the node, with a receipt
+   ([ADR-0031](0031-node-report-queue.md)); the words, the absence of flight
+   data and the two ways out are unchanged.
 
 ## Consequences
 

@@ -35,7 +35,7 @@ RESERVED = (OTHER, STATIC)
 # that is not in this tree is counted under the longest prefix that is, so a
 # route added later is counted under its parent until it is added here.
 ROUTES = {
-    "admin": {"audit": {}, "metrics": {}, "overview": {}, "workspaces": {}},
+    "admin": {"audit": {}, "metrics": {}, "overview": {}, "reports": {}, "workspaces": {}},
     "audit": {},
     "auth": {"github": {"callback": {}, "start": {}}},
     "backup": {},
@@ -54,6 +54,7 @@ ROUTES = {
     "previous": {},
     "profile": {"publish": {}, "snapshot": {}},
     "research": {"draft": {}},
+    "reports": {},
     "restore": {},
     "session": {"accept": {}, "claim": {}, "identity": {"github": {}}, "leave": {}, "logout": {}, "reenter": {},
                 "rotate": {}, "switch": {}},

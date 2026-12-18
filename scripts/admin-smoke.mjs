@@ -4,6 +4,7 @@ import {mkdir, mkdtemp, readdir, readFile, rm, writeFile} from 'node:fs/promises
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
+import {once} from 'node:events';
 import {setTimeout as delay} from 'node:timers/promises';
 
 // The operator console in a real browser against a real node. The node has an
@@ -23,7 +24,7 @@ const env = {
   AERION_PUBLIC_ORIGIN: '',
   AERION_BOOTSTRAP_TOKEN: '',
 };
-const server = spawn('python3', ['server/service.py', '--port', String(PORT), '--tenancy', '--db', join(temp, 'workspace.db')], {
+let server = spawn('python3', ['server/service.py', '--port', String(PORT), '--tenancy', '--db', join(temp, 'workspace.db')], {
   stdio: 'inherit',
   // The operator's own links, as a hosted node publishes them. The second
   // node has none, so the product's answer without them is exercised too.
@@ -89,6 +90,20 @@ try {
   response = await call('/api/session/accept', {body: {token: response.data.token}});
   assert.equal(response.status, 200);
   const viewer = response.data.token;
+  // A read-only member files a data report: the five words the page builds,
+  // and nothing else. The node answers with a receipt.
+  const REPORT = {subject: '机型 B741 · 747-400', reason: 'wrong', note: '这个型号的最大座位数应为 416',
+    asOf: '2026-09', tier: '证据包'};
+  response = await call('/api/reports', {token: viewer, body: REPORT});
+  assert.equal(response.status, 201);
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  assert.match(response.data.report.id, /^rp_[0-9a-f]{16}$/);
+  assert.equal(response.data.report.status, 'open');
+  // Anything but the five words is refused whole, and nothing is stored.
+  response = await call('/api/reports', {token: viewer, body: {...REPORT, flightNumber: 'MU1'}});
+  assert.equal(response.status, 400);
+  assert.equal(response.data.code, 'report_invalid');
+  assert.equal((await call('/api/reports', {body: REPORT})).status, 401, 'a report needs a session');
   response = await call('/api/session/switch', {token: clubOwner, body: {workspaceId: main}});
   const mainOwner = response.data.token;
   response = await call(`/api/workspaces/${main}/invites`, {token: mainOwner,
@@ -175,6 +190,14 @@ try {
     assert.equal(shown.includes(secret), false, secret);
   }
 
+  // --- the queue of data reports: the overview carries the count, and the
+  //     travellers' words are read only when the operator asks for them ------
+  await page.locator('#admin-reports').waitFor();
+  assert.match(await page.locator('#admin-report-hint').innerText(), /有 1 条待处理的报告。/);
+  assert.equal(await page.locator('#admin-report-body').isVisible(), false, 'the words are not read until asked for');
+  assert.equal(await page.locator('#admin-report-table tbody tr').count(), 0);
+  assert.equal(await page.locator('#admin-report-detail').isVisible(), false);
+
   // --- the scheduler's result reaches the console as the node reads it ------
   await mkdir(join(temp, 'backup'), {recursive: true});
   const archiveName = 'aerion-backup-20261218T101500Z.tar.gz';
@@ -207,7 +230,8 @@ try {
   const structure = await page.evaluate(() => ({
     headings: document.querySelectorAll('h1').length,
     main: document.querySelectorAll('main').length,
-    unlabelled: [...document.querySelectorAll('input')].filter(input => !input.labels?.length).map(input => input.id),
+    unlabelled: [...document.querySelectorAll('input,select,textarea')]
+      .filter(control => !control.labels?.length).map(control => control.id),
     namelessButtons: [...document.querySelectorAll('button')]
       .filter(button => !(button.textContent || '').trim() && !button.getAttribute('aria-label')).length,
     headerScopes: [...document.querySelectorAll('th')].every(cell => cell.getAttribute('scope') === 'col'),
@@ -288,9 +312,116 @@ try {
   await page.locator('#admin-status').filter({hasText: '已断开'}).waitFor();
   assert.equal(await page.locator('#admin-overview').isVisible(), false);
   assert.equal(await page.locator('#admin-health').isVisible(), false);
+  assert.equal(await page.locator('#admin-reports').isVisible(), false, 'the queue leaves with the token');
+  assert.equal(await page.locator('#admin-report-detail').isVisible(), false);
+  assert.equal(await page.locator('#admin-report-table tbody tr').count(), 0, 'the traveller\'s words leave with the token');
   await page.reload();
   await page.locator('#admin-connect-panel').waitFor();
   assert.equal(await page.locator('#admin-overview').isVisible(), false, 'a reload asks for the token again');
+
+  // --- the node restarts: the queue is durable, and the limiter's window is
+  //     in memory, so the console's own request budget starts again ----------
+  server.kill();
+  await once(server, 'exit');
+  server = spawn('python3', ['server/service.py', '--port', String(PORT), '--tenancy', '--db', join(temp, 'workspace.db')], {
+    stdio: 'inherit',
+    env: {...env, AERION_ADMIN_TOKEN: ADMIN, AERION_SUPPORT_URL: 'https://support.example/aerion',
+      AERION_STATUS_URL: 'https://status.example/'},
+  });
+  await ready(base);
+
+  // --- the queue of data reports: the traveller's own words, and the
+  //     operator's decisions on them ----------------------------------------
+  await page.locator('#admin-token').fill(ADMIN);
+  await page.locator('#admin-connect button[type=submit]').click();
+  await page.locator('#admin-overview').waitFor();
+  // The report a member of the deleted workspace filed is still here: the
+  // queue belongs to the node, and it survived the restart.
+  assert.match(await page.locator('#admin-report-hint').innerText(), /有 1 条待处理的报告。/);
+  assert.equal(await page.locator('#admin-report-body').isVisible(), false);
+
+  // Reading the words is the operator's own act: the list appears only then.
+  await page.locator('#admin-report-load').click();
+  await page.locator('#admin-report-body').waitFor();
+  assert.match(await page.locator('#admin-report-metrics').innerText(), /1\s*待处理/);
+  assert.match(await page.locator('#admin-report-capacity').innerText(),
+    /队列里共 1 条（上限 5000 条），其中 1 条待处理（上限 500 条）。处理只记录结论，不会删除任何一条。/);
+  assert.equal(await page.locator('#admin-report-table tbody tr').count(), 1);
+  const reportRow = page.locator('#admin-report-table tbody tr').first();
+  const reportText = await reportRow.innerText();
+  assert.match(reportText, /机型 B741 · 747-400/);
+  assert.match(reportText, /数据有误/);
+  assert.match(reportText, /2026-09（证据包）/);
+  assert.match(reportText, /这个型号的最大座位数应为 416/);
+  assert.match(reportText, /待处理/);
+  assert.equal(await page.locator('#admin-report-detail').isVisible(), false);
+
+  await reportRow.getByRole('button', {name: '处理'}).click();
+  await page.locator('#admin-report-detail').waitFor();
+  const summary = await page.locator('#admin-report-summary').innerText();
+  assert.match(summary, /机型 B741 · 747-400 · 数据有误/);
+  assert.match(summary, /数据截止：2026-09（证据包）/);
+  assert.match(summary, /状态：待处理/);
+  assert.match(summary, /回执 rp_[0-9a-f]{16}/);
+  assert.match(await page.locator('#admin-report-history').innerText(), /还没有处理记录。/);
+
+  // A decision is a record: it is appended, the words are untouched, and a
+  // second decision keeps the first.
+  await page.locator('#admin-report-status').selectOption('accepted');
+  await page.locator('#admin-report-note').fill('已核对目录，下一版修正');
+  await page.locator('#admin-report-form button[type=submit]').click();
+  await page.locator('#admin-status').filter({hasText: '已保存处理：已采纳。报告和它的历史都保留着。'}).waitFor();
+  assert.match(await page.locator('#admin-report-table tbody').innerText(), /没有待处理的报告。/);
+  assert.match(await page.locator('#admin-report-hint').innerText(), /没有待处理的报告。/);
+  assert.match(await page.locator('#admin-report-summary').innerText(), /状态：已采纳/);
+  const history = page.locator('#admin-report-history');
+  assert.equal(await history.locator('li').count(), 1);
+  assert.match(await history.innerText(), /已采纳/);
+  assert.match(await history.innerText(), /已核对目录，下一版修正/);
+  await page.locator('#admin-report-status').selectOption('duplicate');
+  await page.locator('#admin-report-form button[type=submit]').click();
+  await page.locator('#admin-status').filter({hasText: '已保存处理：重复。'}).waitFor();
+  assert.equal(await history.locator('li').count(), 2);
+  assert.match(await history.innerText(), /（无说明）/);
+  assert.equal(await page.locator('#admin-report-note').inputValue(), '', 'the note field is cleared');
+  assert.match(await page.locator('#admin-audit-list').innerText(), /report\.triaged/);
+
+  await page.locator('#admin-report-filter').selectOption('all');
+  await page.locator('#admin-report-table tbody tr').filter({hasText: '重复'}).waitFor();
+  assert.equal(await page.locator('#admin-report-table tbody tr').count(), 1);
+  assert.match(await page.locator('#admin-report-metrics').innerText(), /0\s*待处理/);
+  assert.match(await page.locator('#admin-report-metrics').innerText(), /1\s*重复/);
+
+  // The traveller's words are on the page; nothing from an archive is.
+  const withQueue = await page.content();
+  assert.equal(withQueue.includes(REPORT.note), true, 'the report is shown');
+  for (const secret of [NOTE, 'admin-flight', 'MU1', 'B789', 'PVG', 'owner@example.com', 'viewer@example.com', 'aer1']) {
+    assert.equal(withQueue.includes(secret), false, secret);
+  }
+  // The queue answers the operator's token and no member's session.
+  const queue = await call('/api/admin/reports', {token: ADMIN});
+  assert.deepEqual(queue.data.counts, {open: 0, accepted: 0, rejected: 0, duplicate: 1});
+  assert.equal(queue.data.reports[0].note, REPORT.note);
+  assert.equal(queue.data.reports[0].history.length, 2);
+  assert.equal((await call('/api/admin/reports', {token: owner})).status, 401, 'a member session reads nothing');
+  assert.equal((await call('/api/admin/reports/' + queue.data.reports[0].id + '/resolve',
+    {token: owner, body: {status: 'accepted'}})).status, 401, 'a member session decides nothing');
+  assert.equal((await call('/api/admin/reports', {token: ADMIN, origin: plainBase})).status, 404,
+    'a node without the token has no queue');
+
+  // --- a phone: the queue's table scrolls inside its own panel ------------
+  await page.setViewportSize({width: 390, height: 900});
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+    'the queue must not scroll the console sideways on a phone');
+  await page.setViewportSize({width: 1440, height: 1000});
+
+  // --- disconnect: the travellers' words leave the page with the token -----
+  await page.locator('#admin-forget').click();
+  await page.locator('#admin-status').filter({hasText: '已断开'}).waitFor();
+  assert.equal(await page.locator('#admin-reports').isVisible(), false);
+  assert.equal(await page.locator('#admin-report-detail').isVisible(), false);
+  assert.equal(await page.locator('#admin-report-table tbody tr').count(), 0, 'no row stays in the document');
+  assert.equal((await page.content()).includes(REPORT.note), false, 'no word of a report stays in the document');
 
   // --- a node without the token says so ------------------------------------
   const plainContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
@@ -407,6 +538,34 @@ try {
   await appPage.locator('#accept-form input[name=token]').fill(pendingInvite);
   await appPage.locator('#accept-form button[type=submit]').click();
   await appPage.waitForFunction(() => window.aerionBooted === true);
+
+  // --- the traveller's side: on a node with an operator the block offers the
+  //     node the same words the preview shows, and the node answers with a
+  //     receipt. A read-only member may file: a report changes no archive.
+  await appPage.goto(base + '/#/detail/aircraft/B789');
+  const block = appPage.locator('details.data-report');
+  await block.waitFor();
+  await block.locator('summary').click();
+  assert.equal(await block.getByRole('button', {name: '提交给节点运营方'}).isVisible(), true);
+  await block.locator('select').selectOption('wrong');
+  await block.locator('textarea').fill('这个机型的最大座位数应为 416');
+  const preview = (await block.locator('.data-report-preview').innerText()).split('\n');
+  await block.getByRole('button', {name: '提交给节点运营方'}).click();
+  await appPage.locator('#status').filter({hasText: /已提交给节点运营方，回执 rp_[0-9a-f]{16}；内容里没有你的飞行记录。/}).waitFor();
+  assert.equal(await block.getByRole('button', {name: '已提交'}).isVisible(), true);
+  // The node keeps the words the preview showed: the subject and the cutoff
+  // are read back from the preview itself, not from a second guess.
+  const cutoff = preview[4].replace(/数据截止：/, '');
+  const marked = /^(.*)（(.*)）$/.exec(cutoff);
+  const filed = await call('/api/admin/reports?status=open', {token: ADMIN});
+  assert.equal(filed.data.reports.length, 1);
+  assert.deepEqual(
+    [filed.data.reports[0].subject, filed.data.reports[0].reason, filed.data.reports[0].note,
+      filed.data.reports[0].asOf, filed.data.reports[0].tier],
+    [preview[2].replace('条目：', ''), 'wrong', '这个机型的最大座位数应为 416',
+      marked ? marked[1] : (cutoff === '未标注' ? '' : cutoff), marked ? marked[2] : '']);
+  assert.equal(filed.data.reports[0].status, 'open');
+
   await appPage.goto(base + '/#/settings');
   await appPage.waitForLoadState('networkidle');
   await appPage.route('**/api/state', route => route.fulfill({
@@ -430,7 +589,7 @@ try {
   assert.match(await appPage.locator('#status').innerText(), /已载入最新档案/);
 
   assert.deepEqual(errors, []);
-  console.log('PASS admin: token-only routes, memory-only token, metadata only, suspend and resume, export-before-delete, audit, health panel, support links, phone layout, no-console node, non-node origin, suspended gate, server-error line.');
+  console.log('PASS admin: token-only routes, memory-only token, metadata only, suspend and resume, export-before-delete, audit, health panel, support links, phone layout, no-console node, non-node origin, suspended gate, server-error line, report queue read on demand, a traveller report with a receipt.');
 } finally {
   await browser?.close();
   server.kill();

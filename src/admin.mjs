@@ -1,11 +1,15 @@
 // Operator console. The token lives in this module's memory and nowhere else:
 // no storage, no cookie, no address bar. Everything the node answers is
-// rendered as text, never as markup, and only metadata ever arrives here.
+// rendered as text, never as markup. What arrives here is metadata about the
+// node and its tenants, and — in the report queue — the words a traveller
+// wrote about the catalogue. Nothing from an archive ever arrives.
 
 const $ = id => document.getElementById(id);
 const STATE_LABEL = {active: '运行中', suspended: '已暂停', deleted: '已删除'};
 const KIND_LABEL = {personal: '个人', shared: '共享'};
 const ROLE_LABEL = {owner: '所有者', editor: '编辑者', viewer: '只读'};
+const REPORT_REASON = {stale: '数据过时', wrong: '数据有误', missing: '应有而没有', artwork: '素材有误或缺失'};
+const REPORT_STATE = {open: '待处理', accepted: '已采纳', rejected: '已拒绝', duplicate: '重复'};
 const REFUSALS = {
   401: '令牌无效或已失效，请重新连接。',
   403: '拒绝跨站请求。',
@@ -26,6 +30,12 @@ const BACKUP_REASON = {
 let token = null;
 let selected = null;
 let workspaces = [];
+let selectedReport = null;
+let reportFilter = 'open';
+// The travellers' words are read only when the operator asks for them, and
+// from then on the console keeps them current.
+let reportsLoaded = false;
+let reportRows = [];
 
 function el(tag, text) {
   const node = document.createElement(tag);
@@ -124,24 +134,43 @@ function forget() {
   token = null;
   selected = null;
   workspaces = [];
-  for (const id of ['admin-overview', 'admin-health', 'admin-workspaces', 'admin-detail', 'admin-audit']) $(id).hidden = true;
+  selectedReport = null;
+  reportFilter = 'open';
+  reportsLoaded = false;
+  reportRows = [];
+  $('admin-report-filter').value = 'open';
+  // The traveller's words leave the page with the token: nothing of a report
+  // stays in the document, hidden or not.
+  $('admin-report-table').tBodies[0].replaceChildren();
+  $('admin-report-metrics').replaceChildren();
+  $('admin-report-capacity').textContent = '';
+  $('admin-report-hint').textContent = '';
+  $('admin-report-summary').textContent = '';
+  $('admin-report-history').replaceChildren();
+  $('admin-report-note').value = '';
+  $('admin-report-body').hidden = true;
+  for (const id of ['admin-overview', 'admin-health', 'admin-workspaces', 'admin-detail', 'admin-audit',
+    'admin-reports', 'admin-report-detail']) $(id).hidden = true;
   $('admin-forget').hidden = true;
   $('admin-token').value = '';
   $('admin-token').focus();
 }
 
+function emptyRow(table, text) {
+  const cell = el('td', text);
+  cell.colSpan = table.tHead.rows[0].cells.length;
+  cell.className = 'admin-empty';
+  const row = el('tr');
+  row.append(cell);
+  table.tBodies[0].replaceChildren(row);
+}
+
 function fill(table, rows, empty) {
-  const body = table.tBodies[0];
   if (!rows.length) {
-    const cell = el('td', empty);
-    cell.colSpan = table.tHead.rows[0].cells.length;
-    cell.className = 'admin-empty';
-    const row = el('tr');
-    row.append(cell);
-    body.replaceChildren(row);
+    emptyRow(table, empty);
     return;
   }
-  body.replaceChildren(...rows.map(cells => {
+  table.tBodies[0].replaceChildren(...rows.map(cells => {
     const row = el('tr');
     for (const text of cells) row.append(el('td', text));
     return row;
@@ -315,6 +344,121 @@ function renderAudit(events) {
   }));
 }
 
+// A report's state wears the console's own badge vocabulary: waiting is the
+// dashed attention style, accepted the accent, and the two closed states the
+// dotted one.
+function reportBadge(state) {
+  const badge = el('span', REPORT_STATE[state] || state);
+  badge.className = 'admin-state';
+  badge.dataset.state = state === 'open' ? 'suspended' : state === 'accepted' ? 'active' : 'deleted';
+  return badge;
+}
+
+function reportCutoff(report) {
+  return report.asOf ? report.asOf + (report.tier ? `（${report.tier}）` : '') : '未标注';
+}
+
+// The count the overview carries: a number, never a word. A node that does not
+// answer it says so instead of showing a zero nobody measured.
+function renderReportHint(counts) {
+  if (!counts || typeof counts.open !== 'number') {
+    $('admin-report-hint').textContent = '这个节点没有报告队列（节点版本较旧）。';
+    return;
+  }
+  $('admin-report-hint').textContent = counts.open ? `有 ${counts.open} 条待处理的报告。` : '没有待处理的报告。';
+}
+
+// The queue is its own route, so a node that cannot answer it says so in its
+// own panel instead of emptying the console. A failed read leaves the words
+// unread and says why; the operator can ask again.
+async function refreshReports() {
+  let data;
+  try {
+    data = await call('/api/admin/reports' + (reportFilter === 'all' ? '' : '?status=' + reportFilter));
+  } catch (error) {
+    if (error.status === 401) throw error;
+    reportsLoaded = false;
+    reportRows = [];
+    $('admin-report-body').hidden = true;
+    $('admin-report-hint').textContent = `报告队列读取失败：${error.message}`;
+    return null;
+  }
+  reportsLoaded = true;
+  reportRows = data.reports;
+  $('admin-report-body').hidden = false;
+  renderReports(data);
+  renderReportHint(data.counts);
+  return data;
+}
+
+// The queue as the node states it: counts, the size of the queue, and the
+// words of every report in the chosen state. A full backlog is said plainly.
+function renderReports(data) {
+  const counts = data.counts;
+  $('admin-report-metrics').replaceChildren(
+    metric(String(counts.open), '待处理'),
+    metric(String(counts.accepted), '已采纳'),
+    metric(String(counts.rejected), '已拒绝'),
+    metric(String(counts.duplicate), '重复'),
+  );
+  const capacity = data.capacity;
+  const parts = [
+    `队列里共 ${capacity.stored} 条（上限 ${capacity.max} 条），其中 ${capacity.open} 条待处理（上限 ${capacity.maxOpen} 条）。`,
+    '处理只记录结论，不会删除任何一条。',
+  ];
+  if (capacity.open >= capacity.maxOpen) parts.push('待处理已满：新的报告会收到「队列已满」的答复，旅行者仍可复制内容或提交 GitHub 问题单。');
+  if (capacity.stored >= capacity.max) parts.push('队列已满：这个节点不再接收新的报告，直到它扩容或迁移。');
+  $('admin-report-capacity').textContent = parts.join('');
+  const table = $('admin-report-table');
+  if (!data.reports.length) {
+    emptyRow(table, reportFilter === 'open' ? '没有待处理的报告。' : '没有符合条件的报告。');
+    return;
+  }
+  table.tBodies[0].replaceChildren(...data.reports.map(report => {
+    const row = el('tr');
+    row.dataset.id = report.id;
+    row.dataset.selected = String(report.id === selectedReport);
+    const subject = el('td', report.subject);
+    subject.className = 'wrap';
+    const note = el('td', report.note || '（未填写）');
+    note.className = 'wrap';
+    const state = el('td');
+    state.append(reportBadge(report.status));
+    const view = el('button', '处理');
+    view.type = 'button';
+    view.className = 'admin-button';
+    view.dataset.id = report.id;
+    const actions = el('td');
+    actions.append(view);
+    row.append(el('td', fmtTime(report.receivedAt)), subject, el('td', REPORT_REASON[report.reason] || report.reason),
+      el('td', reportCutoff(report)), note, state, actions);
+    return row;
+  }));
+}
+
+function renderReportDetail(report) {
+  $('admin-report-summary').textContent = [
+    `${report.subject} · ${REPORT_REASON[report.reason] || report.reason}`,
+    `收到于 ${fmtTime(report.receivedAt)}`,
+    `数据截止：${reportCutoff(report)}`,
+    `状态：${REPORT_STATE[report.status] || report.status}`,
+    `回执 ${report.id}`,
+  ].join(' · ');
+  const list = $('admin-report-history');
+  if (!report.history.length) {
+    list.replaceChildren(el('li', '还没有处理记录。'));
+  } else {
+    list.replaceChildren(...report.history.map(event => {
+      const item = el('li');
+      const time = el('time', fmtTime(event.at));
+      if (event.at) time.dateTime = event.at;
+      item.append(time, el('code', REPORT_STATE[event.status] || event.status), el('span', event.note || '（无说明）'));
+      return item;
+    }));
+  }
+  $('admin-report-detail').hidden = false;
+}
+
 function syncDeleteButton() {
   const workspace = workspaces.find(item => item.id === selected);
   $('admin-delete-button').disabled = !workspace || $('admin-delete-confirm').value !== workspace.name;
@@ -355,6 +499,22 @@ async function refresh() {
     $('admin-requests').textContent = '';
   }
   $('admin-workspaces').hidden = false;
+  // The overview carries the count of the reports waiting. The words behind
+  // that count are read only when the operator has asked for them; once read,
+  // they are kept current with the rest of the console.
+  $('admin-reports').hidden = false;
+  if (reportsLoaded) {
+    await refreshReports();
+  } else {
+    renderReportHint(overview.reports);
+  }
+  const shown = reportRows.find(report => report.id === selectedReport);
+  if (shown) {
+    renderReportDetail(shown);
+  } else {
+    selectedReport = null;
+    $('admin-report-detail').hidden = true;
+  }
   $('admin-audit').hidden = false;
   $('admin-detail').hidden = !selected;
 }
@@ -404,6 +564,49 @@ $('admin-workspace-table').addEventListener('click', event => {
 });
 
 $('admin-delete-confirm').addEventListener('input', syncDeleteButton);
+
+$('admin-report-load').addEventListener('click', () => run(refreshReports));
+
+// A row is opened from the listing the console already holds, so reading one
+// report costs the node nothing.
+$('admin-report-table').addEventListener('click', event => {
+  const button = event.target.closest('button[data-id]');
+  if (!button) return;
+  const report = reportRows.find(item => item.id === button.dataset.id);
+  if (!report) return;
+  selectedReport = report.id;
+  for (const row of $('admin-report-table').tBodies[0].rows) {
+    row.dataset.selected = String(row.dataset.id === selectedReport);
+  }
+  renderReportDetail(report);
+  $('admin-report-detail-title').tabIndex = -1;
+  $('admin-report-detail-title').focus();
+});
+
+// A decision is a record. The report the node answered with is shown as it now
+// stands, the list is read again, and the audit panel shows the operator's own
+// action: nothing on the page is left behind the node.
+$('admin-report-form').addEventListener('submit', event => {
+  event.preventDefault();
+  if (!selectedReport) return;
+  const status = $('admin-report-status').value;
+  const note = $('admin-report-note').value.trim();
+  run(async () => {
+    const result = await call(`/api/admin/reports/${selectedReport}/resolve`, note ? {status, note} : {status});
+    $('admin-report-note').value = '';
+    renderReportDetail(result.report);
+    await refreshReports();
+    renderAudit((await call('/api/admin/audit?limit=100')).events);
+    setStatus(`已保存处理：${REPORT_STATE[status]}。报告和它的历史都保留着。`);
+  });
+});
+
+$('admin-report-filter').addEventListener('change', () => {
+  reportFilter = $('admin-report-filter').value;
+  selectedReport = null;
+  $('admin-report-detail').hidden = true;
+  run(refreshReports);
+});
 
 $('admin-suspend-form').addEventListener('submit', event => {
   event.preventDefault();

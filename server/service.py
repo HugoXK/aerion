@@ -57,6 +57,7 @@ from workflow_runtime import (
     ensure_schema as ensure_workflow_schema,
     principal_tenant,
 )
+from reports import ReportError, ReportStore, parts as report_parts, report_session_key
 from research_runtime import (
     ApprovalRequired,
     Deadline,
@@ -3445,6 +3446,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     limiter=RateLimiter()
     auth_limiter=RateLimiter(limit=20,window=60.0)
     admin_limiter=RateLimiter(limit=60,window=60.0)
+    # A report is a deliberate act: five a minute from one session is plenty,
+    # and the key is a digest of the session id, never the id itself.
+    report_limiter=RateLimiter(limit=5,window=60.0)
+    # The queue of data reports, opened with the control database below.
+    reports=None
     # Counts and latency buckets since the process started: fixed memory, no
     # history, nothing written anywhere.
     metrics=Metrics()
@@ -3474,6 +3480,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         )
         adopted=registry.adopt(database,"私人航空档案")
         registry.attach(adopted["id"],workspace)
+        # The queue exists only where an operator can read it: without the
+        # operator's token nothing could ever answer a report.
+        reports=ReportStore(registry.db,registry.lock) if admin_token else None
     def export_workspace(workspace_id):
         instance=registry.open(workspace_id)
         archive=instance.backup()
@@ -3639,7 +3648,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                      "signup":registry.signup_mode,
                      "localModel":local_model.status(),
                      "github":github.status(),
-                     "support":support_url or None,"statusPage":status_url or None}
+                     "support":support_url or None,"statusPage":status_url or None,
+                     # Whether an operator console exists on this node. A
+                     # traveller's report is handed to an operator, so the
+                     # page offers that button only when there is one.
+                     "operator":bool(admin_token)}
             if self.expose_token():payload["token"]=principal["token"]
             return payload
         def github_route(self,path,query):
@@ -3732,7 +3745,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             """
             parts=[part for part in path.strip("/").split("/") if part]
             # The log gets a fixed vocabulary, never a caller-supplied string.
-            label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit","metrics") else "other"
+            label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit","metrics","reports") else "other"
             if self.headers.get("Sec-Fetch-Site")=="cross-site":
                 log("admin.request",route=label,method=self.command,status="cross_site",requestId=self.request_id)
                 raise DomainError("Forbidden",403)
@@ -3749,6 +3762,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 overview=registry.admin_overview()
                 overview["node"]["support"]={"configured":bool(support_url),"url":support_url}
                 overview["node"]["statusPage"]={"configured":bool(status_url),"url":status_url}
+                # A count of the reports waiting, never a traveller's words:
+                # the console shows the backlog without reading the queue.
+                overview["reports"]=reports.summary()
                 return self.send(200,overview)
             if path=="/api/admin/metrics" and self.command=="GET":
                 log("admin.request",route="metrics",method=self.command,status="ok",requestId=self.request_id)
@@ -3760,6 +3776,22 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 log("admin.request",route="audit",method=self.command,status="ok",requestId=self.request_id)
                 return self.send(200,{"events":registry.admin_audit(query.get("limit",["100"])[0],
                                                                      query.get("workspace",[""])[0] or None)})
+            if parts[2:3]==["reports"]:
+                # The queue of data reports: the words a traveller wrote about
+                # the catalogue, and the operator's decisions on them. The text
+                # is the report; nothing from any archive is in this table.
+                if path=="/api/admin/reports" and self.command=="GET":
+                    log("admin.request",route="reports",method=self.command,status="ok",requestId=self.request_id)
+                    return self.send(200,reports.listing(query.get("status",[""])[0],query.get("limit",["100"])[0]))
+                if len(parts)==4 and self.command=="GET":
+                    log("admin.request",route="reports",method=self.command,status="ok",requestId=self.request_id)
+                    return self.send(200,{"report":reports.get(parts[3])})
+                if len(parts)==5 and parts[4]=="resolve" and self.command=="POST":
+                    body=self.read_body()
+                    result=reports.resolve(parts[3],body.get("status"),body.get("note"))
+                    registry.record_operator_action("report.triaged",{"report":parts[3],"status":result["status"]})
+                    log("admin.request",route="reports",method=self.command,status="resolve",requestId=self.request_id)
+                    return self.send(200,{"report":result})
             if len(parts)>=4 and parts[2]=="workspaces":
                 ident=parts[3]
                 if len(parts)==4 and self.command=="GET":
@@ -3948,6 +3980,29 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         link="/#/join/"+invite["token"]))
                 raise DomainError("Not found",404)
             return False
+        def report_route(self):
+            """A traveller hands the node the report the page built.
+
+            Only the words the page previewed are stored, and the answer is a
+            receipt: the id the node made, the time it took the report and the
+            state the report starts in. A report changes nothing in an archive,
+            so the read-only role may file one.
+            """
+            if self.command!="POST" or reports is None:raise DomainError("Not found",404)
+            from next_session import binding_matches
+            principal=registry.authenticate(self.session_token())
+            require_role(principal,"viewer")
+            if not binding_matches(self.headers,principal):
+                return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
+            body=self.read_body()
+            # The words are checked before the limiter, so a report the node
+            # refuses never uses up the session's allowance.
+            values=report_parts(body)
+            if not report_limiter.allow(report_session_key(principal)):
+                raise ReportError("Too many reports from this session",429,"report_rate_limited")
+            receipt=reports.add(values)
+            log("report.received",status="ok",requestId=self.request_id)
+            return self.send(201,{"report":receipt})
         def route(self):
             if self.headers.get("Host") not in trusted_hosts:
                 raise DomainError("Invalid host",403)
@@ -3979,6 +4034,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if registry is not None:
                 if self.identity_route(path,query) is not False:
                     return None
+                if path=="/api/reports":
+                    return self.report_route()
             if path=="/api/session" and self.command=="GET":
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
                 return self.send(200,{"token":token,"mode":"local-single-user",
@@ -4320,6 +4377,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})
             except BillingError as e:
+                log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
+                self.send(e.status,{"error":str(e),"code":e.code})
+            except ReportError as e:
                 log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e),"code":e.code})
             except Exception:

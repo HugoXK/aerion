@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-12-16
+Amended by: [ADR-0031](0031-node-report-queue.md) (the queue of data reports: the traveller's own words, read on request)
 
 ## Context
 
@@ -80,7 +81,10 @@ never a caller-supplied string, never the token.
 Every answer is metadata: names, counts, sizes, timestamps, ids and audit
 actions. No archive row, note, seat, registration, member address or token is
 read or returned. Deletion answers with the export's file name, not a server
-path.
+path. The queue of data reports is the one exception, and it is read only when
+the operator asks for it ([ADR-0031](0031-node-report-queue.md)): its answers
+carry the words a traveller wrote about the catalogue, and nothing from any
+archive.
 
 ### Suspension
 

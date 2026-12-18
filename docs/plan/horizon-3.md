@@ -296,7 +296,9 @@ for a feature.
 
 The first-run cards are part of a first visit and are charged: `first-run.mjs`
 adds 1,775 B and the entry graph measures 50 files and 202,186 gzip bytes, so
-2,614 bytes of headroom remain.
+2,614 bytes of headroom remain. A leg's clock (#108, 2026-12-18) adds 896 B to
+the same graph — 50 files and 203,082 gzip bytes — so 1,718 bytes of headroom
+remain.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

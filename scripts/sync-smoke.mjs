@@ -4,12 +4,15 @@ import {mkdtemp, mkdir, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
+import {readFileSync} from 'node:fs';
 import {chromium} from 'playwright';
+import {approveAndCommit} from '../src/changes.mjs';
 
 const PORT_A = Number(process.env.SYNC_PORT_A || 4302);
 const PORT_B = Number(process.env.SYNC_PORT_B || 4303);
 const PORT_C = Number(process.env.SYNC_PORT_C || 4304);
 const root = new URL('..', import.meta.url).pathname;
+const airports = new Map(JSON.parse(readFileSync(join(root, 'data/airports.json'))).map(row => [row[0], row]));
 const temp = await mkdtemp(join(tmpdir(), 'aerion-sync-'));
 const servers = [];
 
@@ -54,6 +57,29 @@ function archive(flights) {
 function leg(note, extra = {}) {
   return {id: 'flight-sync-1', date: '2025-03-01', from: 'SFO', to: 'PVG',
     status: 'flown', seat: '1A', note, ...extra};
+}
+
+function withCollections(flights, collections = {}) {
+  return {...archive(flights), artifacts: [], drafts: [], assertions: [], changeSets: [],
+    ...collections};
+}
+
+const artifact = (id, extra = {}) => ({id, kind: 'text',
+  receivedAt: '2026-06-01T09:00:00.000Z', note: 'receipt', ...extra});
+const draft = (id, extra = {}) => ({id, status: 'draft', text: 'PVG to HND',
+  createdAt: '2026-06-01T10:00:00.000Z', updatedAt: '2026-06-02T11:30:00.000Z', ...extra});
+const assertion = (id, evidence, extra = {}) => ({id, subject: 'flight:1', field: 'seat',
+  value: '1A', verdict: 'user_confirmed', evidenceIds: evidence, ...extra});
+const changeSet = (id, key, items, extra = {}) => ({id, author: 'traveller', status: 'proposed',
+  idempotencyKey: key.repeat(64), createdAt: '2026-06-01T10:00:00.000Z',
+  updatedAt: '2026-06-01T10:00:00.000Z', items, ...extra});
+
+async function saveState(base, token, state) {
+  const current = (await call(base, '/api/state', {token})).data;
+  const response = await call(base, '/api/state', {token,
+    body: {revision: current.revision, state}});
+  assert.equal(response.status, 200, 'state save failed: ' + JSON.stringify(response.data));
+  return response.data;
 }
 
 const baseA = start('a', PORT_A);
@@ -203,7 +229,204 @@ try {
   assert.equal(backup.format, 'aerion-workspace-v1');
   assert.deepEqual(backup.state.flights, []);
 
-  console.log('PASS sync: base bundle, idempotent replay, field conflicts + restore, field-level merge, read-only token, tombstones, epoch refusal, cross-site refusal, browser panel and export.');
+  // 10. A draft and the other three collections cross devices with timestamps.
+  await saveState(baseA, tokenA, withCollections([], {
+    artifacts: [artifact('art10')],
+    drafts: [draft('draft10', {artifactIds: ['art10']})],
+    assertions: [assertion('as10', ['art10'])],
+    changeSets: [changeSet('cs10', 'c', [
+      {changes: [{field: 'seat', to: '2B'}], evidenceIds: ['art10']}])],
+  }));
+  let bundle = (await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data;
+  assert.deepEqual(Object.keys(bundle.collections).sort(),
+    ['artifacts', 'assertions', 'changeSets', 'drafts']);
+  for (const collection of ['drafts', 'assertions', 'artifacts', 'changeSets']) {
+    assert.ok(bundle.ops.some(op => op.collection === collection),
+      'export lists ' + collection);
+  }
+  assert.equal((await call(baseB, '/api/sync/merge', {token: tokenB, body: {bundle}})).status, 200);
+  let collectionsB = (await call(baseB, '/api/state', {token: tokenB})).data.state;
+  assert.equal(collectionsB.drafts.length, 1);
+  assert.equal(collectionsB.drafts[0].createdAt, '2026-06-01T10:00:00.000Z');
+  assert.equal(collectionsB.drafts[0].updatedAt, '2026-06-02T11:30:00.000Z');
+  assert.equal(collectionsB.artifacts.length, 1);
+  assert.equal(collectionsB.assertions.length, 1);
+  assert.equal(collectionsB.changeSets.length, 1);
+  const statusB = (await call(baseB, '/api/sync/status', {token: tokenB})).data;
+  assert.deepEqual(statusB.collections,
+    {drafts: 1, assertions: 1, artifacts: 1, changeSets: 1});
+
+  // 11. A draft edit merges, then a tombstone removes each collection.
+  let currentA = (await call(baseA, '/api/state', {token: tokenA})).data.state;
+  await saveState(baseA, tokenA, {...currentA, drafts: currentA.drafts.map(row =>
+    row.id === 'draft10' ? {...row, text: 'edited on A',
+      updatedAt: '2026-06-03T12:00:00.000Z'} : row)});
+  await call(baseB, '/api/sync/merge', {token: tokenB,
+    body: {bundle: (await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data}});
+  collectionsB = (await call(baseB, '/api/state', {token: tokenB})).data.state;
+  assert.equal(collectionsB.drafts[0].text, 'edited on A');
+  assert.equal(collectionsB.drafts[0].updatedAt, '2026-06-03T12:00:00.000Z');
+  for (const collection of ['changeSets', 'assertions', 'drafts', 'artifacts']) {
+    currentA = (await call(baseA, '/api/state', {token: tokenA})).data.state;
+    await saveState(baseA, tokenA, {...currentA, [collection]: []});
+    const merged = await call(baseB, '/api/sync/merge', {token: tokenB,
+      body: {bundle: (await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data}});
+    assert.equal(merged.status, 200);
+    collectionsB = (await call(baseB, '/api/state', {token: tokenB})).data.state;
+    assert.deepEqual(collectionsB[collection], [], 'tombstone clears ' + collection);
+  }
+
+  // 12. A dangling reference is reported while the archive still loads, then
+  // resolves once the artifact arrives or the bundle is ordered correctly.
+  await saveState(baseA, tokenA, withCollections([], {
+    artifacts: [artifact('art11')],
+    drafts: [draft('draft11', {artifactIds: ['art11']})],
+    assertions: [assertion('as11', ['art11'])],
+    changeSets: [changeSet('cs11', 'd', [
+      {draftId: 'draft11', changes: [{field: 'seat', to: '2B'}],
+       evidenceIds: ['art11']}])],
+  }));
+  const fullBundle = (await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data;
+  const withoutArtifacts = {...fullBundle,
+    ops: fullBundle.ops.filter(op => op.collection !== 'artifacts')};
+  const dangling = await call(baseB, '/api/sync/merge', {token: tokenB,
+    body: {bundle: withoutArtifacts}});
+  assert.equal(dangling.status, 200);
+  assert.ok(dangling.data.conflicts >= 3, 'dangling references are reported');
+  const loaded = await call(baseB, '/api/state', {token: tokenB});
+  assert.equal(loaded.status, 200, 'the archive still loads');
+  assert.deepEqual(loaded.data.state.drafts, []);
+  assert.deepEqual(loaded.data.state.assertions, []);
+  assert.deepEqual(loaded.data.state.changeSets, []);
+  let unresolved = (await call(baseB, '/api/sync/status', {token: tokenB})).data.conflicts
+    .filter(row => row.field === '__reference__' && !row.resolved);
+  assert.ok(unresolved.length >= 4);
+  assert.ok(unresolved.every(row => row.restorable === false));
+  const onlyArtifacts = {...fullBundle,
+    ops: fullBundle.ops.filter(op => op.collection === 'artifacts')};
+  assert.equal((await call(baseB, '/api/sync/merge', {token: tokenB,
+    body: {bundle: onlyArtifacts}})).status, 200);
+  collectionsB = (await call(baseB, '/api/state', {token: tokenB})).data.state;
+  assert.deepEqual(collectionsB.artifacts.map(row => row.id), ['art11']);
+  assert.deepEqual(collectionsB.drafts.map(row => row.id), ['draft11']);
+  assert.deepEqual(collectionsB.assertions.map(row => row.id), ['as11']);
+  assert.deepEqual(collectionsB.changeSets.map(row => row.id), ['cs11']);
+  unresolved = (await call(baseB, '/api/sync/status', {token: tokenB})).data.conflicts
+    .filter(row => row.field === '__reference__' && !row.resolved);
+  assert.deepEqual(unresolved, []);
+  await saveState(baseA, tokenA, withCollections([], {
+    artifacts: [artifact('art12')],
+    drafts: [draft('draft12', {artifactIds: ['art12']})],
+    assertions: [assertion('as12', ['art12'])],
+    changeSets: [changeSet('cs12', 'e', [
+      {draftId: 'draft12', changes: [{field: 'seat', to: '2B'}],
+       evidenceIds: ['art12']}])],
+  }));
+  const reversed = {...(await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data};
+  reversed.ops = [...reversed.ops].reverse();
+  assert.equal((await call(baseB, '/api/sync/merge', {token: tokenB,
+    body: {bundle: reversed}})).status, 200);
+  collectionsB = (await call(baseB, '/api/state', {token: tokenB})).data.state;
+  assert.ok(collectionsB.artifacts.some(row => row.id === 'art12'));
+  assert.ok(collectionsB.drafts.some(row => row.id === 'draft12'));
+  assert.ok(collectionsB.assertions.some(row => row.id === 'as12'));
+  assert.ok(collectionsB.changeSets.some(row => row.id === 'cs12'));
+
+  // 13. A change set arrives as a proposal, writes nothing until approved on
+  // the second device, and a stale base revision is reported as a conflict.
+  currentA = (await call(baseA, '/api/state', {token: tokenA})).data.state;
+  const leg84 = {id: 'f84', date: '2026-07-01', from: 'SFO', to: 'PVG',
+    status: 'flown', seat: '1A', note: 'baseline'};
+  await saveState(baseA, tokenA, {...currentA, flights: [leg84]});
+  await call(baseB, '/api/sync/merge', {token: tokenB,
+    body: {bundle: (await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data}});
+  let collectionsBRecord = (await call(baseB, '/api/state', {token: tokenB})).data;
+  assert.equal(collectionsBRecord.state.flights[0].revision, 1);
+  currentA = (await call(baseA, '/api/state', {token: tokenA})).data.state;
+  await saveState(baseA, tokenA, {...currentA, changeSets: [...currentA.changeSets,
+    changeSet('cs13', 'f', [{legId: 'f84', base: 1,
+      changes: [{field: 'seat', to: '2B', edited: true}]}])]});
+  let proposalResult = await call(baseB, '/api/sync/merge', {token: tokenB,
+    body: {bundle: (await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data}});
+  assert.equal(proposalResult.status, 200);
+  collectionsB = (await call(baseB, '/api/state', {token: tokenB})).data.state;
+  assert.equal(collectionsB.flights.find(row => row.id === 'f84').seat, '1A',
+    'a synced proposal never writes a leg');
+  assert.equal(collectionsB.changeSets.find(row => row.id === 'cs13').status, 'proposed');
+  collectionsBRecord = (await call(baseB, '/api/state', {token: tokenB})).data;
+  const committed = approveAndCommit(collectionsBRecord.state, 'cs13',
+    {now: '2026-07-02T00:00:00.000Z', airports});
+  assert.equal(committed.outcome, 'applied');
+  assert.equal(committed.state.flights.find(row => row.id === 'f84').seat, '2B');
+  assert.equal(committed.state.flights.find(row => row.id === 'f84').revision, 2);
+  const approvedSave = await call(baseB, '/api/state', {token: tokenB,
+    body: {revision: collectionsBRecord.revision, state: committed.state}});
+  assert.equal(approvedSave.status, 200);
+  currentA = (await call(baseA, '/api/state', {token: tokenA})).data.state;
+  await saveState(baseA, tokenA, {...currentA, changeSets: [...currentA.changeSets,
+    changeSet('cs14', 'g', [{legId: 'f84', base: 1,
+      changes: [{field: 'seat', to: '3C'}]}])]});
+  const staleBase = await call(baseB, '/api/sync/merge', {token: tokenB,
+    body: {bundle: (await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data}});
+  assert.equal(staleBase.status, 200);
+  assert.ok(staleBase.data.conflicts >= 1, 'a stale base is reported');
+  collectionsB = (await call(baseB, '/api/state', {token: tokenB})).data.state;
+  assert.equal(collectionsB.flights.find(row => row.id === 'f84').seat, '2B');
+  assert.ok(collectionsB.changeSets.some(row => row.id === 'cs14' && row.status === 'proposed'));
+  const baseConflicts = (await call(baseB, '/api/sync/status', {token: tokenB})).data.conflicts
+    .filter(row => row.field === '__base__' && !row.resolved);
+  assert.ok(baseConflicts.length >= 1);
+  assert.deepEqual(baseConflicts[0].local, {legId: 'f84', revision: 2});
+  assert.deepEqual(baseConflicts[0].remote, {legId: 'f84', base: 1});
+
+  // 14. Two-device replay never drops any of the four collections.
+  currentA = (await call(baseA, '/api/state', {token: tokenA})).data.state;
+  await saveState(baseA, tokenA, {...currentA,
+    artifacts: [...currentA.artifacts, artifact('art14')],
+    drafts: [...currentA.drafts, draft('draft14', {artifactIds: ['art14']})],
+    assertions: [...currentA.assertions, assertion('as14', ['art14'])],
+    changeSets: [...currentA.changeSets, changeSet('cs15', 'h', [
+      {draftId: 'draft14', changes: [{field: 'seat', to: '2B'}],
+       evidenceIds: ['art14']}])]});
+  assert.equal((await call(baseB, '/api/sync/merge', {token: tokenB,
+    body: {bundle: (await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data}})).status, 200);
+  let currentB = (await call(baseB, '/api/state', {token: tokenB})).data.state;
+  await saveState(baseB, tokenB, {...currentB,
+    artifacts: [...currentB.artifacts, artifact('art15')],
+    drafts: [...currentB.drafts, draft('draft15', {artifactIds: ['art15']})],
+    assertions: [...currentB.assertions, assertion('as15', ['art15'])],
+    changeSets: [...currentB.changeSets, changeSet('cs16', 'i', [
+      {draftId: 'draft15', changes: [{field: 'seat', to: '2B'}],
+       evidenceIds: ['art15']}])]});
+  for (let round = 0; round < 2; round += 1) {
+    await call(baseA, '/api/sync/merge', {token: tokenA,
+      body: {bundle: (await call(baseB, '/api/sync/changes?since=0', {token: tokenB})).data}});
+    await call(baseB, '/api/sync/merge', {token: tokenB,
+      body: {bundle: (await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data}});
+  }
+  const expected = {
+    artifacts: ['art12', 'art14', 'art15'],
+    drafts: ['draft12', 'draft14', 'draft15'],
+    assertions: ['as12', 'as14', 'as15'],
+  };
+  for (const [base, token] of [[baseA, tokenA], [baseB, tokenB]]) {
+    const state = (await call(base, '/api/state', {token})).data.state;
+    for (const collection of ['artifacts', 'drafts', 'assertions']) {
+      const ids = state[collection].map(row => row.id);
+      for (const ident of expected[collection]) assert.ok(ids.includes(ident),
+        collection + ' keeps ' + ident);
+      assert.ok(!ids.includes('art11') && !ids.includes('draft11') && !ids.includes('as11'),
+        collection + ' does not resurrect a tombstoned member');
+    }
+    assert.ok(state.changeSets.some(row => row.id === 'cs15'));
+    assert.ok(state.changeSets.some(row => row.id === 'cs16'));
+  }
+  const replayBundle = (await call(baseA, '/api/sync/changes?since=0', {token: tokenA})).data;
+  const idempotent = await call(baseB, '/api/sync/merge', {token: tokenB,
+    body: {bundle: replayBundle}});
+  assert.equal(idempotent.data.applied, 0);
+
+  console.log('PASS sync: base bundle, idempotent replay, field conflicts + restore, field-level merge, read-only token, tombstones, epoch refusal, cross-site refusal, browser panel and export, collection sync (drafts, assertions, artifacts, changeSets), dangling-reference reporting and resolution, proposal approval and stale-base conflict, two-device replay.');
 } finally {
   if (browser) await browser.close();
   for (const process of servers) process.kill('SIGTERM');

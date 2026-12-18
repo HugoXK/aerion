@@ -1,7 +1,7 @@
 import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:http';
-import {mkdtemp,rm} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import assert from 'node:assert/strict';
@@ -353,8 +353,23 @@ try{
  await page.waitForFunction(()=>/周期研究 · 未启用/.test(document.querySelector('#research-detail')?.textContent||''));
  assert.equal(await page.locator('#research-detail').getByRole('button',{name:/启用周期研究/}).count(),1);
  if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW,fullPage:true});
+ const syncState=await (await fetch('http://127.0.0.1:4198/api/state',{headers:{Authorization:'Bearer '+token}})).json();
+ const syncSaved=await fetch('http://127.0.0.1:4198/api/state',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({revision:syncState.revision,state:{...syncState.state,
+  artifacts:[{id:'art-smoke',kind:'text',receivedAt:'2026-06-01T09:00:00.000Z',note:'receipt'}],
+  drafts:[{id:'draft-smoke',status:'draft',text:'PVG to HND',artifactIds:['art-smoke'],createdAt:'2026-06-01T10:00:00.000Z',updatedAt:'2026-06-02T11:30:00.000Z'}],
+  assertions:[{id:'as-smoke',subject:'flight:1',field:'seat',value:'1A',verdict:'user_confirmed',evidenceIds:['art-smoke']}],
+  changeSets:[{id:'cs-smoke',author:'traveller',status:'proposed',idempotencyKey:'s'.repeat(64),createdAt:'2026-06-01T10:00:00.000Z',updatedAt:'2026-06-01T10:00:00.000Z',items:[{draftId:'draft-smoke',changes:[{field:'seat',to:'2B'}],evidenceIds:['art-smoke']}]}]}})});
+ assert.equal(syncSaved.status,200);
+ await page.goto('http://127.0.0.1:4198/#/settings');
+ await page.locator('#sync-panel').waitFor({state:'visible'});
+ await page.waitForFunction(()=>document.querySelector('#sync-summary')?.textContent.includes('草稿 1'));
+ assert.match(await page.locator('#sync-summary').innerText(),/草稿 1 · 断言 1 · 证据 1 · 提案 1/);
+ const [syncDownload]=await Promise.all([page.waitForEvent('download'),page.click('#sync-export')]);
+ const syncExport=JSON.parse(await readFile(await syncDownload.path(),'utf8'));
+ assert.deepEqual(Object.keys(syncExport.collections).sort(),['artifacts','assertions','changeSets','drafts']);
+ for(const collection of ['drafts','assertions','artifacts','changeSets'])assert.ok(syncExport.ops.some(op=>op.collection===collection),'export lists '+collection);
  await page.setViewportSize({width:375,height:800});
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth),375);
  assert.deepEqual(errors,[]);
- console.log('PASS workspace: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, BTS observations, scheduled runtime history and pause, authentication, mobile.');
+ console.log('PASS workspace: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, BTS observations, scheduled runtime history and pause, authentication, sync panel collections/export, mobile.');
 }finally{await browser?.close();server.kill();modelServer.close();await rm(temp,{recursive:true,force:true})}

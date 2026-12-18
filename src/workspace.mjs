@@ -1597,7 +1597,8 @@ function wireWorkspacePanel(){
  };
 }
 
-const syncFieldLabels={status:'状态',date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'市场承运人',operatingCarrier:'实际承运人',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',registration:'注册号',seat:'座位',note:'备注',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期',departureZone:'出发时区',arrivalZone:'到达时区',source:'来源','__record__':'整条记录'};
+const syncFieldLabels={status:'状态',date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'市场承运人',operatingCarrier:'实际承运人',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',registration:'注册号',seat:'座位',note:'备注',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期',departureZone:'出发时区',arrivalZone:'到达时区',source:'来源','__record__':'整条记录','__reference__':'未解析引用','__base__':'提案基线'};
+const syncCollectionLabels={drafts:'草稿',assertions:'断言',artifacts:'证据',changeSets:'提案'};
 const syncValue=value=>value===null||value===undefined?'未设置':typeof value==='string'?value:JSON.stringify(value);
 function paintSyncConflicts(conflicts){
  const box=$('sync-conflicts');if(!box)return;
@@ -1608,14 +1609,15 @@ function paintSyncConflicts(conflicts){
  for(const conflict of conflicts){
   const item=node('li');
   const editable=window.aerionRole!=='viewer';
-  const label=syncFieldLabels[conflict.field]||conflict.field;
+  const label=(conflict.collection&&conflict.collection!=='flights'?(syncCollectionLabels[conflict.collection]||conflict.collection)+' · ':'')+(syncFieldLabels[conflict.field]||conflict.field);
   item.append(node('time',formatDateTime(new Date(conflict.at))));
   const detail=node('div');
   detail.append(node('strong',label+' · '+(conflict.winner==='remote'?'采用对方值':'保留此设备的值')));
   detail.append(node('div','此设备 '+syncValue(conflict.local),'muted sync-value'));
   detail.append(node('div','对方 '+syncValue(conflict.remote),'muted sync-value'));
   item.append(detail);
-  if(!conflict.resolved&&conflict.field!=='__record__'&&editable){
+  const restorable=conflict.restorable===undefined?conflict.field!=='__record__':conflict.restorable;
+  if(!conflict.resolved&&restorable&&editable){
    const actions=node('div',undefined,'sync-actions');
    actions.append(button('保留当前值',async()=>{
     await api('sync/conflicts/'+conflict.id,{action:'keep'});
@@ -1665,9 +1667,11 @@ async function loadSyncPanel(){
  $('sync-peer').hidden=!editable;
  try{
   const status=await api('sync/status');
+  const collections=status.collections||{};
+  const count=value=>value===undefined?'—':value;
   $('sync-badge').textContent=status.flights+' 条记录 · '+status.ops+' 次变更';
   $('sync-badge').title='设备 '+status.deviceId;
-  $('sync-summary').textContent='设备 '+status.deviceId.slice(0,16)+' · 工作区版本 '+status.epoch.slice(0,13)+' · 游标 '+status.cursor+' · '+(status.peers.filter(peer=>!peer.revoked).length)+' 个可用的只读令牌';
+  $('sync-summary').textContent='设备 '+status.deviceId.slice(0,16)+' · 工作区版本 '+status.epoch.slice(0,13)+' · 游标 '+status.cursor+' · 草稿 '+count(collections.drafts)+' · 断言 '+count(collections.assertions)+' · 证据 '+count(collections.artifacts)+' · 提案 '+count(collections.changeSets)+' · '+(status.peers.filter(peer=>!peer.revoked).length)+' 个可用的只读令牌';
   paintSyncConflicts(status.conflicts);
   paintSyncPeers(status.peers);
  }catch(error){notice('同步状态读取失败：'+error.message)}

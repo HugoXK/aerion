@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "limits": { "flights": 50000, "missions": 2000, "wishes": 500, "drafts": 5000, "assertions": 20000, "artifacts": 2000, "changeSets": 2000 },
   "csv": [
     "date",
@@ -14,7 +14,12 @@
     "seat",
     "registration",
     "note",
-    "status"
+    "status",
+    "departureTime",
+    "arrivalTime",
+    "arrivalDate",
+    "departureZone",
+    "arrivalZone"
   ],
   "flight": {
     "required": ["id", "date", "from", "to"],
@@ -44,6 +49,11 @@
       },
       "from": { "type": "airport" },
       "to": { "type": "airport" },
+      "departureTime": { "type": "time" },
+      "arrivalTime": { "type": "time" },
+      "arrivalDate": { "type": "date" },
+      "departureZone": { "type": "zone", "max": 64 },
+      "arrivalZone": { "type": "zone", "max": 64 },
       "marketingCarrier": { "type": "code", "min": 2, "max": 3 },
       "operatingCarrier": { "type": "code", "min": 2, "max": 3 },
       "flightNumber": { "type": "code", "min": 2, "max": 10 },
@@ -430,6 +440,21 @@
           ]
         },
         { "op": "archiveDrop", "keys": ["settings"] }
+      ]
+    },
+    "6": {
+      "up": [],
+      "down": [
+        {
+          "op": "drop",
+          "keys": [
+            "departureTime",
+            "arrivalTime",
+            "arrivalDate",
+            "departureZone",
+            "arrivalZone"
+          ]
+        }
       ]
     }
   }

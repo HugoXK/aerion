@@ -10,7 +10,7 @@ const AUTHOR_KIND = { traveller: 'user', import: 'import', agent: 'agent' };
 // Fields a proposal may never carry: the identity of the record and the
 // bookkeeping the engine owns (revision, timestamps, merge log, provenance).
 const META = new Set(['revision', 'updatedAt', 'mergeLog', 'source', 'createdAt']);
-const CHANGED_FIELDS = new Set(['date', 'status', 'occurrence', 'experience', 'from', 'to', 'marketingCarrier', 'operatingCarrier', 'flightNumber', 'aircraftPlanned', 'aircraftActual', 'cabin', 'registration', 'seat', 'note']);
+const CHANGED_FIELDS = new Set(['date', 'status', 'occurrence', 'experience', 'from', 'to', 'marketingCarrier', 'operatingCarrier', 'flightNumber', 'aircraftPlanned', 'aircraftActual', 'cabin', 'registration', 'seat', 'note', 'departureTime', 'arrivalTime', 'arrivalDate', 'departureZone', 'arrivalZone']);
 const text = value => (present(value) ? String(value) : '');
 
 function copyLegs(flights) {

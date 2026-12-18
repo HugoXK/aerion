@@ -115,3 +115,39 @@ v5 adds the approval queue: a proposal is not a leg
 - The `down` path drops `changeSets`. It is lossless for every v4 field, and a
   v4 build can therefore never write a proposal it cannot read.
 
+## v5 → v6
+
+v6 gives a draft the fields the paste channel writes
+([ADR-0019](../docs/adr/0019-pasted-itinerary-ingestion.md)).
+
+- `up` is empty: the new draft fields — `operatingCarrierHints`, `cabin`,
+  `bookingClass`, `seat`, `registration`, `proposedStatus`, `changeSetId`,
+  `provenance` — are optional, so a draft written before v6 normalises
+  unchanged and a v6 archive normalises with the fields absent when they were
+  never written.
+- The `down` path drops those draft fields from every draft; no leg, fact or
+  collection is touched.
+
+## v6 → v7
+
+v7 adds the clock of a leg ([ADR-0030](../docs/adr/0030-leg-times.md)).
+
+- Five optional flight fields: `departureTime`, `arrivalTime`, `arrivalDate`,
+  `departureZone`, `arrivalZone`, and two new field types. `time` accepts
+  `H:MM` and `HH:MM` and stores `HH:MM`; seconds, a 24th hour, a meridiem
+  word and a zone offset are refused. `zone` accepts an IANA-shaped name — at
+  most three segments, each starting with a letter, with a `+` only where the
+  IANA database writes one (`Etc/GMT+8`) — and never looks it up, so an offset
+  such as `UTC+8` is refused rather than stored as a zone.
+- `up` is empty: the fields are optional, so a v6 archive needs no data step
+  and a v6 leg normalises with all five absent. The identity key stays
+  `date|from|to|marketingCarrier|flightNumber`, so `flightKey` is byte-identical
+  with and without a clock and a leg that gains a time stays the same leg.
+- An `arrivalDate` that precedes `date` is refused (`before_departure`); one
+  equal to `date` is dropped, because it says nothing a missing field does not.
+- The CSV contract gains the five columns at the end, so an old CSV imports
+  unchanged and a new export round-trips.
+- The `down` path drops the five fields. It is lossless for every v6 field, and
+  a v6 build reads a v7 file by dropping the keys it cannot place.
+- Nothing else moves: no collection, denominator, wall tile, passport or share
+  field reads a clock, and a time never confirms a leg.

@@ -30,6 +30,7 @@ newer build is rejected before it can be modified.
 | 4 | Two facts on every leg — `occurrence` (what happened to the flight) and `experience` (whether the traveller was on it) — plus the `drafts`, `assertions` and `artifacts` collections ([ADR-0013](adr/0013-schema-v4-flight-facts.md)) |
 | 5 | The `changeSets` collection — a proposal with the leg revisions it was computed against — plus the `boolean` field type and the `change.*` audit kinds ([ADR-0017](adr/0017-ledger-change-sets.md)) |
 | 6 | The draft fields the paste channel writes — `operatingCarrierHints`, `cabin`, `bookingClass`, `seat`, `registration`, `proposedStatus`, `changeSetId`, `provenance` ([ADR-0019](adr/0019-pasted-itinerary-ingestion.md)) — and the optional archive `settings` key |
+| 7 | The clock of a leg — `departureTime`, `arrivalTime`, `arrivalDate`, `departureZone`, `arrivalZone`, and the `time` and `zone` field types ([ADR-0030](adr/0030-leg-times.md)) |
 
 A v2 archive migrates to v3 by adding an empty wishlist; no ledger row changes.
 An archive without `wishes` normalises to an empty list, so a v3 build reads a
@@ -76,6 +77,23 @@ this build cannot read is dropped rather than refusing the archive. The v3
 compatible export drops it, so a v3 file carries no interface preference. If a
 later contract ever needs a setting to be authoritative, that setting moves to
 a new version on its own.
+
+A v6 archive migrates to v7 without a data step: the five clock fields are
+optional, so a v6 leg normalises with all five absent and a leg that never
+stated a clock renders exactly as it did before. The identity key stays
+`date|from|to|marketingCarrier|flightNumber`, so `flightKey` is byte-identical
+with and without a clock and a leg that gains a time stays the same leg. A
+`time` is a clock reading to the minute — `H:MM` or `HH:MM`, stored as `HH:MM`;
+seconds, a 24th hour, a meridiem word and a zone offset are refused — and a
+`zone` is an IANA-shaped name that is never looked up, so an offset such as
+`UTC+8` is refused rather than stored. An `arrivalDate` that precedes `date` is
+refused (`before_departure`); one equal to `date` is dropped, because it says
+nothing a missing field does not. The CSV contract gains the five columns at
+the end, so an old CSV imports unchanged and a new export round-trips. The
+`down` path drops the five fields: it is lossless for every v6 field, and a v6
+build reads a v7 file by dropping the keys it cannot place. No collection,
+denominator, wall tile, passport or share field reads a clock, and a time never
+confirms a leg.
 
 ## Boot, lock and readiness
 

@@ -204,6 +204,39 @@ the first route holds under the default atlas filters only; the ledger page's
 own paste copy still says “不联网、不调用模型” while the parser loads the search
 index from the node; only Chromium was measured.
 
+A leg states the clock someone wrote (2026-12-18). Schema v7 adds five optional
+fields to `flight` — `departureTime`, `arrivalTime`, `arrivalDate`,
+`departureZone`, `arrivalZone` — and two field types: `time` stores `H:MM` or
+`HH:MM` as `HH:MM` and refuses seconds, a 24th hour, a meridiem word and an
+offset; `zone` accepts an IANA-shaped name and refuses `UTC+8` and `+08:00`,
+and no name is ever looked up ([ADR-0030](adr/0030-leg-times.md)). `identity`,
+`identityFallback` and `conflictFields` are untouched, so `flightKey` is
+byte-identical with and without a clock, and `migrations["6"]` declares
+`up: []`. The paste channel proposes a time only where a clock can be written,
+with a span, and reports rather than guesses: a reading with seconds or an
+offset, or behind a duration or boarding label, is not proposed; an unanchored
+time is read in the order it was written, with a warning; an arrival date is
+proposed only from a second stated date. The ledger shows `时刻` and `时区` rows
+only when the leg states them, with `时间未记录` for a missing half and `(+N)`
+from the two stated dates; the form gains two `type=time` inputs, an arrival
+date and two zone inputs. Measured on 2026-12-18: the 33-gate battery all
+exit 0 (`npm run test:visual` on `VISUAL_PORT=4205`, because another process
+held port 4200 on that machine), `npm test` 554 / 554, `node --test
+test/leg-times.test.mjs` 10 / 10, `npm run test:service` 480 / 480, `npm run
+test:bench` 31 / 31, `npm run schema:check` green for JavaScript and Python,
+`npm run test:perf` 198.3 KB of the 200.0 KB first-visit budget (203,082 of
+204,800 bytes, 50 files, 1,718 bytes of headroom), first contentful paint
+64 ms, atlas build (5k) 85 ms, 392 DOM nodes, 45.2 MB heap, `npm run test:a11y`
+278 audits, `npm run test:visual` 278 snapshots on Chromium 145.0.7632.6, `npm
+run secrets:check` 1,657 tracked files. Its limits: a zone is checked for shape
+only and nothing resolves one; a time is a clock reading and not an instant, so
+no duration and no comparison across zones exists anywhere; the paste channel
+proposes no zone; the journal row and the share card do not show the clock; the
+labels are Chinese; an edited value on a proposal for a leg that does not exist
+yet is stored unvalidated and the approval is lost, which every field does
+today ([#145](https://github.com/HugoXK/aerion/issues/145)); only Chromium was
+measured.
+
 ## Historical log
 
 The entries below are the running record from the v0.9 foundation to the beta.

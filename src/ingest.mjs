@@ -387,6 +387,152 @@ export function findDates(text) {
   return found.sort((a, b) => a.start - b.start);
 }
 
+// --- Times ------------------------------------------------------------------
+// A clock time is read only where a time can be written: never glued to a word
+// or a number, and never with seconds. The one exception is an ISO instant,
+// where a date is followed by T and the clock.
+const TIME_TOKEN = /(?<![0-9:.])([0-9]{1,2}):([0-9]{2})(?![0-9:])/g;
+// A reading that carries seconds states a clock this archive cannot hold. It
+// is reported rather than silently rounded to the minute.
+const TIME_SECONDS_TOKEN = /(?<![0-9:.])([0-9]{1,2}):([0-9]{2}):([0-9]{2})(?![0-9:])/g;
+const TIME_DEPARTURE_LABEL = /(?:出发|始发|起飞|离港|(?:^|[^A-Za-z])dep(?:arture)?(?:\s*time)?)\s*(?:时间)?\s*[:#：]?\s*$/i;
+const TIME_ARRIVAL_LABEL = /(?:到达|抵达|降落|落地|(?:^|[^A-Za-z])arr(?:ival)?(?:\s*time)?)\s*(?:时间)?\s*[:#：]?\s*$/i;
+// A clock reading behind one of these labels is a duration or a boarding time,
+// never the time the leg departed or landed.
+const TIME_OTHER_LABEL = /(?:飞行时间|航程时间|航程|时长|历时|登机时间|登机|(?:^|[^A-Za-z])(?:duration|flight\s*time|elapsed|boarding(?:\s*time)?))\s*(?:时间)?\s*[:#：]?\s*$/i;
+
+/**
+ * Every clock time in a segment with its offsets. A time is a local clock
+ * reading: `8:30 AM` is 08:30 and `8:30 PM` is 20:30, while a reading that
+ * carries a zone offset or an impossible hour is reported as unreadable rather
+ * than silently turned into something the traveller never wrote.
+ */
+export function findTimes(text) {
+  const rows = [];
+  const skipped = [];
+  for (const m of text.matchAll(TIME_SECONDS_TOKEN)) {
+    const start = m.index;
+    let end = start + m[0].length;
+    // A zone offset behind the seconds holds a clock of its own; it belongs to
+    // this reading and is never a second time.
+    const offset = /^(?:Z|[+-][0-9]{2}:?[0-9]{2})(?![0-9])/.exec(text.slice(end));
+    if (offset) end += offset[0].length;
+    skipped.push({ start, end, value: null, token: text.slice(start, end), why: 'seconds' });
+  }
+  for (const m of text.matchAll(TIME_TOKEN)) {
+    const start = m.index;
+    let end = start + m[0].length;
+    const before = text[start - 1] || '';
+    if (/[0-9A-Za-z_]/.test(before)) {
+      const iso = /^[Tt]$/.test(before) && /[0-9]{4}[-/.][0-9]{1,2}[-/.][0-9]{1,2}$/.test(text.slice(Math.max(0, start - 12), start - 1));
+      if (!iso) continue;
+    }
+    let hour = Number(m[1]);
+    if (hour > 23 || Number(m[2]) > 59) continue;
+    const offset = /^(?:Z|[+-][0-9]{2}:?[0-9]{2})(?![0-9])/.exec(text.slice(end));
+    if (offset) {
+      rows.push({ start, end: end + offset[0].length, value: null, token: text.slice(start, end + offset[0].length), why: 'offset' });
+      continue;
+    }
+    const marker = /^[ \t]*(am|pm|a\.m\.|p\.m\.)(?![A-Za-z])/i.exec(text.slice(end));
+    if (marker) {
+      end += marker[0].length;
+      const pm = /^p/i.test(marker[1]);
+      if (hour > 12) {
+        rows.push({ start, end, value: null, token: text.slice(start, end), why: 'meridiem' });
+        continue;
+      }
+      if (pm && hour < 12) hour += 12;
+      if (!pm && hour === 12) hour = 0;
+    }
+    rows.push({ start, end, value: `${String(hour).padStart(2, '0')}:${m[2]}`, token: text.slice(start, end) });
+  }
+  // A reading that carries a zone offset holds a clock time of its own
+  // ("+08:00"); that clock belongs to the offset and is never a second time.
+  const found = [];
+  for (const row of rows) {
+    if (skipped.some(other => row.start < other.end && row.end > other.start)) continue;
+    if (row.value) found.push(row);
+    else skipped.push(row);
+  }
+  return { found, skipped };
+}
+
+/**
+ * Which role each time plays. A time written right after a date belongs to
+ * that date, a time behind a departure or arrival label belongs to that label,
+ * and anything else is read in the order it was written — with a warning, so
+ * the traveller sees that the parser chose rather than read. Nothing here
+ * invents an arrival date: one is proposed only when the text states a second
+ * date after the departure date.
+ */
+function assignTimes(text, dates, rows, options = {}) {
+  const warnings = [];
+  const slots = { departure: null, arrival: null };
+  let arrivalAnchor = null;
+  const bare = [];
+  const fill = (role, row) => {
+    if (slots[role]) {
+      warnings.push(`这一段有多个${role === 'departure' ? '出发' : '到达'}时间，只保留第一个（${slots[role].value}）。`);
+      return;
+    }
+    slots[role] = row;
+  };
+  for (const row of rows) {
+    const before = text.slice(Math.max(0, row.start - 16), row.start);
+    if (TIME_OTHER_LABEL.test(before)) {
+      warnings.push(`时间 ${row.token} 前面写的是时长或登机时间，未提议。`);
+      continue;
+    }
+    if (TIME_DEPARTURE_LABEL.test(before)) {
+      fill('departure', row);
+      continue;
+    }
+    if (TIME_ARRIVAL_LABEL.test(before)) {
+      fill('arrival', row);
+      continue;
+    }
+    let anchor = null;
+    for (const date of dates) {
+      if (date.end <= row.start && /^\s*[Tt]?\s*$/.test(text.slice(date.end, row.start))) anchor = date;
+    }
+    if (!anchor) {
+      bare.push(row);
+      continue;
+    }
+    if (dates.indexOf(anchor) === 0) {
+      fill('departure', row);
+    } else {
+      fill('arrival', row);
+      if (!arrivalAnchor) arrivalAnchor = anchor;
+    }
+  }
+  for (const row of bare) {
+    const role = !slots.departure ? 'departure' : !slots.arrival ? 'arrival' : null;
+    if (!role) {
+      warnings.push(`这一段还有时间 ${row.token}，只保留前两个。`);
+      continue;
+    }
+    fill(role, row);
+    warnings.push(`时间 ${row.token} 旁边没有日期或标签，按${role === 'departure' ? '出发' : '到达'}时间填写：请确认它是时刻而不是时长。`);
+  }
+  let arrivalDate = null;
+  if (arrivalAnchor) {
+    const value = arrivalAnchor.value;
+    if (!value) {
+      warnings.push('第二个日期有多种读法，未提议到达日期。');
+    } else if (!options.date || value > options.date) {
+      arrivalDate = { value, start: arrivalAnchor.start, end: arrivalAnchor.end, token: text.slice(arrivalAnchor.start, arrivalAnchor.end) };
+    } else {
+      warnings.push('第二个日期不是出发日之后的日期，未提议到达日期。');
+    }
+  }
+  if (slots.departure && slots.arrival && !arrivalDate && slots.arrival.value < slots.departure.value) {
+    warnings.push(`到达时间 ${slots.arrival.value} 早于出发时间 ${slots.departure.value}：如果跨日，请在表单里补充到达日期。`);
+  }
+  return { departureTime: slots.departure, arrivalTime: slots.arrival, arrivalDate, warnings };
+}
+
 // --- Flight numbers and equipment -------------------------------------------
 const FLIGHT_TOKEN = /\b([A-Z][A-Z0-9]|[A-Z0-9][A-Z]|[A-Z]{3})\s?-?\s?(\d{1,4}[A-Z]?)(?![-–—]\d)\b/g;
 // A single letter followed by three or four digits is an equipment designator
@@ -654,7 +800,6 @@ function parseSegment(range, ctx) {
   // Dates.
   const dates = findDates(local);
   for (const row of dates) claim(row.start, row.end);
-  if (dates.length > 1) warnings.push('这一段有多个日期，提案使用第一个（出发日）。');
   if (dates.length) {
     const date = dates[0];
     if (date.ambiguous) {
@@ -668,8 +813,35 @@ function parseSegment(range, ctx) {
     }
   }
 
-  // Flight numbers and equipment.
-  const flights = findFlights(local, ctx);
+  // Times. A time is a fact about the leg, like a seat: each one is proposed
+  // with the words it was read from, and nothing is written until the traveller
+  // approves the proposal.
+  const { found: times, skipped: unreadableTimes } = findTimes(local);
+  for (const row of [...times, ...unreadableTimes]) claim(row.start, row.end);
+  for (const row of unreadableTimes) {
+    warnings.push(row.why === 'offset'
+      ? `时间 ${row.token} 带着时区偏移，未提议：档案只记录机场当地时间。`
+      : row.why === 'seconds'
+        ? `时间 ${row.token} 带秒，档案只记录到分钟，未提议。`
+        : `时间 ${row.token} 的读法不明，未提议。`);
+  }
+  const clock = assignTimes(local, dates, times, { date: fields.date });
+  for (const warning of clock.warnings) warnings.push(warning);
+  for (const [field, row] of [['departureTime', clock.departureTime], ['arrivalTime', clock.arrivalTime], ['arrivalDate', clock.arrivalDate]]) {
+    if (!row) continue;
+    fields[field] = row.value;
+    addSpan(field, row.value, row.start, row.end);
+  }
+  if (dates.length > 1) {
+    warnings.push(fields.arrivalDate
+      ? `这一段有多个日期：出发日取第一个，${fields.arrivalDate} 作为到达日期提议。`
+      : '这一段有多个日期，提案使用第一个（出发日）。');
+  }
+
+  // Flight numbers and equipment. A token that overlaps a time is part of that
+  // time, never a flight number read out of it.
+  const clocks = [...times, ...unreadableTimes];
+  const flights = findFlights(local, ctx).filter(row => !clocks.some(time => row.start < time.end && row.end > time.start));
   const labelled = findLabelledAircraft(local);
   for (const row of labelled) claim(row.matchStart, row.matchEnd);
   for (const row of flights) claim(row.start, row.end);
@@ -836,7 +1008,7 @@ function parseSegment(range, ctx) {
 
   const hasDate = Boolean(fields.date || choices.date);
   const hasPlaces = places.length > 0;
-  const detail = Boolean(fields.marketingCarrier || fields.flightNumber || fields.cabin || fields.bookingClass || fields.seat || fields.registration || fields.aircraftActual || fields.aircraftPlanned || fields.operatingCarrier);
+  const detail = Boolean(fields.marketingCarrier || fields.flightNumber || fields.cabin || fields.bookingClass || fields.seat || fields.registration || fields.aircraftActual || fields.aircraftPlanned || fields.operatingCarrier || fields.departureTime || fields.arrivalTime || fields.arrivalDate);
   const facts = hasDate || hasPlaces || detail;
   const segment = {
     start: range.start,
@@ -980,11 +1152,19 @@ export function chooseCandidate(parsed, index, field, value) {
   segment.fields[field] = picked;
   segment.choices[field] = [picked];
   segment.spans = segment.spans.map(span => (span.field === field ? { ...span, value: picked } : span));
+  // An arrival date was proposed against the date as it was read then. A date
+  // the traveller now picks can put the arrival before the departure, and a
+  // fact that would be refused is withdrawn rather than proposed.
+  if (field === 'date' && segment.fields.arrivalDate && !(segment.fields.arrivalDate > picked)) {
+    delete segment.fields.arrivalDate;
+    segment.spans = segment.spans.filter(span => span.field !== 'arrivalDate');
+    segment.warnings.push('到达日期不在出发日之后，已撤回。');
+  }
   return recompute(segment);
 }
 
 // --- Planning and filing ----------------------------------------------------
-const ROW_FIELDS = ['date', 'from', 'to', 'marketingCarrier', 'operatingCarrier', 'flightNumber', 'aircraftPlanned', 'aircraftActual', 'cabin', 'seat', 'registration'];
+const ROW_FIELDS = ['date', 'from', 'to', 'marketingCarrier', 'operatingCarrier', 'flightNumber', 'aircraftPlanned', 'aircraftActual', 'cabin', 'seat', 'registration', 'departureTime', 'arrivalTime', 'arrivalDate'];
 
 /**
  * Plan the drafts against the archive: what would be proposed, what would

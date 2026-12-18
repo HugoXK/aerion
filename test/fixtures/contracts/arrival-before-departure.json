@@ -1,0 +1,18 @@
+{
+  "name": "arrival-before-departure",
+  "expect": "reject",
+  "code": "invalid_field",
+  "archive": {
+    "version": 7,
+    "flights": [
+      {
+        "id": "a",
+        "date": "2025-03-02",
+        "from": "PVG",
+        "to": "SFO",
+        "arrivalDate": "2025-03-01"
+      }
+    ],
+    "missions": []
+  }
+}

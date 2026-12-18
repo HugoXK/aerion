@@ -1587,7 +1587,7 @@ function wireWorkspacePanel(){
  };
 }
 
-const syncFieldLabels={status:'状态',date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'市场承运人',operatingCarrier:'实际承运人',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',registration:'注册号',seat:'座位',note:'备注',source:'来源','__record__':'整条记录'};
+const syncFieldLabels={status:'状态',date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'市场承运人',operatingCarrier:'实际承运人',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',registration:'注册号',seat:'座位',note:'备注',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期',departureZone:'出发时区',arrivalZone:'到达时区',source:'来源','__record__':'整条记录'};
 const syncValue=value=>value===null||value===undefined?'未设置':typeof value==='string'?value:JSON.stringify(value);
 function paintSyncConflicts(conflicts){
  const box=$('sync-conflicts');if(!box)return;

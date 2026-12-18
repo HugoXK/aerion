@@ -223,7 +223,7 @@ instruction is that the 40 items must not be implemented unordered.
 
 | Row | What happens |
 | --- | --- |
-| PR-59 `feat/logbook` | Its timeline, trip and quick-entry scope is still wanted, but a form is not how a hundred flights are entered: quick entry is superseded by the capture pipeline (#65) and the row is re-planned after it. The quick sheet and the share target of #110 shipped as a second door to the same form and a hand-off into the paste channel ([ADR-0032](../adr/0032-quick-entry-and-share-target.md)); the rest of the row is unchanged |
+| PR-59 `feat/logbook` | Its timeline, trip and quick-entry scope is still wanted, but a form is not how a hundred flights are entered: quick entry is superseded by the capture pipeline (#65) and the row is re-planned after it. The quick sheet and the share target of #110 shipped in #152 as a second door to the same form and a hand-off into the paste channel ([ADR-0032](../adr/0032-quick-entry-and-share-target.md)); the offline queue the issue also asks for is still the maintainer's decision, and the rest of the row is unchanged |
 | PR-60 `feat/passport` | Largely absorbed: milestones and the annual story stay, the Circle stays as it is, and the signature work is #79 |
 | PR-61 `feat/utility-release` | Unchanged |
 | PR-62 `feat/hangar-compare` | Still blocked: it needs a licensed dimension source with provenance |

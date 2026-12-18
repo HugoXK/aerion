@@ -308,8 +308,8 @@ files and 204,685 gzip bytes and 115 bytes of headroom remained.
 The public snapshot builder and its schema are loaded on demand (2026-12-18):
 `profile.mjs` and `profile-schema.mjs` leave the entry graph, which measures 48
 files and 200,530 gzip bytes, so 4,270 bytes of headroom remain.
-The quick sheet and the share target (#110, 2026-12-18) add 277 B to the same
-graph — 50 files and 203,359 gzip bytes — so 1,441 bytes of headroom remain.
+The quick sheet and the share target (#110, 2026-12-18) add 273 B to that
+graph — 48 files and 200,803 gzip bytes — so 3,997 bytes of headroom remain.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

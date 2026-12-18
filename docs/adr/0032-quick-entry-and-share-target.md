@@ -77,9 +77,10 @@ than queued, and the issue stays open for that half.
   import, the record button's handler, `saveFlight` as the one save, and
   `formHasUnsavedContent` with the two listeners that feed it;
   `src/workspace.mjs` loses the record button's old focus-the-form handler. The
-  first-visit graph measured on `aa17732` goes from 203,082 to 203,359 gzip
-  bytes (50 files, 1,441 bytes of headroom).
-- The service worker is `aerion-shell-v23`: it precaches `./quick.mjs`, answers
+  first-visit graph measured on the tree it merges into (`main` with the
+  first-visit headroom change, #155) goes from 200,530 to 200,803 gzip bytes
+  (48 files, 3,997 bytes of headroom).
+- The service worker is `aerion-shell-v25`: it precaches `./quick.mjs`, answers
   `POST /share`, and leaves every other request as it was. A GET share target
   was not chosen: its query string would carry the words to the node's access
   log and into the browser's history.

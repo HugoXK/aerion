@@ -106,6 +106,60 @@ A member can bind a GitHub account to their membership. The node is an OAuth web
 - **Suspension is not deletion.** A suspended workspace refuses every session, sign-in, invite, switch, pairing token and its published `/profile.json` and `/passport.json` until it is resumed, and it still counts against `AERION_MAX_WORKSPACES` and `AERION_MAX_TENANTS`.
 - **Upgrading.** On first start an existing control database gains the additive `suspended_at` and `suspended_reason` columns on `workspaces`; existing workspaces, members and sessions are unchanged.
 
+## Private artefact uploads
+
+The node can hold artefact bytes (images, PDFs, text, audio, email) for ledger
+evidence. It is not a public file host: no URL is minted, and bytes leave the
+node only through an authenticated same-origin route.
+
+- **Storage.** Bytes live at `<artefact root>/<tenant>/<art_<32hex>>`. The root
+  is `AERION_ARTEFACT_DIR` when set, otherwise the `artefacts` directory beside
+  the database (`.aerion/artefacts` locally, `/data/artefacts` in the hosted
+  container). Directories are `0700` and files `0600`, written to a temporary
+  name and renamed into place. The tenant is `ws_<32hex>` in a shared node and
+  `local` in single-user mode. Metadata is the additive `uploads` table in that
+  workspace database.
+- **Validation.** `kind` is one of the archive schema kinds except `link` (a
+  link has no bytes); `retention` is `session` or `workspace` (`device` is
+  refused because device bytes stay on the device); `Content-Type` must match
+  the kind. HTML, XHTML, SVG and script media types are refused. The size bound
+  is the schema `artifact.bytes.max` of 100,000,000 bytes; `Content-Length` is
+  required and a short body leaves no row or file.
+- **Routes.** Every route is scoped to the session's current workspace (or the
+  single-user tenant): `401` without a session, `404` for another tenant's id.
+  A `viewer` may list, read metadata and download; an `editor` may upload and
+  delete.
+
+| Route | Method | Role |
+|---|---|---|
+| `/api/uploads?kind=&retention=` | POST | editor |
+| `/api/uploads` | GET | viewer |
+| `/api/uploads/<id>` | GET | viewer |
+| `/api/uploads/<id>/content` | GET | viewer |
+| `/api/uploads/<id>/delete` | POST | editor |
+
+- **Retention.** `session` expires at the uploading session's expiry;
+  `workspace` lasts for the workspace lifetime. Expired rows and bytes are
+  removed lazily on list/read. Deleting an upload removes its bytes and row, and
+  deleting a workspace purges that tenant's prefix. The metadata answer is the
+  schema artifact record plus `contentType` and `expiresAt`; no path or public
+  URL is returned.
+- **Downloads.** `Content-Disposition: attachment`, `Cache-Control: no-store`
+  and `X-Content-Type-Options: nosniff`. The service worker treats `/api/` as
+  network-only, and a shared workspace never mirrors its archive into browser
+  storage.
+- **Upgrading and rollback.** First start creates the `uploads` table with
+  `CREATE TABLE IF NOT EXISTS` and creates the artefact root on demand; existing
+  databases and archive rows are unchanged. An older build ignores the extra
+  table and files; stop the node before switching builds.
+- **Limits and open decisions.** No timed workspace retention duration exists
+  yet; the schema and [ADR-0013](adr/0013-schema-v4-flight-facts.md) leave "how
+  long an artefact is kept" open, and no smaller product attachment cap has been
+  chosen beyond the schema bound. Uploaded bytes are not included in the JSON
+  workspace export or in the per-collection sync routes (#84); a directory
+  backup contains both the SQLite databases and the artefact files. The hosted
+  nginx example's `client_max_body_size 8m` is below the 100 MB schema bound.
+
 ## Device sync (local bundles)
 
 Sync is part of the same opt-in workspace service; it never uploads anything and

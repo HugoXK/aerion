@@ -159,6 +159,7 @@ node only through an authenticated same-origin route.
   workspace export or in the per-collection sync routes (#84); a directory
   backup contains both the SQLite databases and the artefact files. The hosted
   nginx example's `client_max_body_size 8m` is below the 100 MB schema bound.
+  The routes are not yet called by the product UI or archive ingestion.
 
 ## Device sync (local bundles)
 

@@ -55,6 +55,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 12. **GitHub → 回调端点**：`GET /api/auth/github/callback` 是跨站顶层导航，`SameSite=Strict` 的会话 cookie 不会被发送，所以回调不依赖会话。它依赖一次性 `state` 与 HttpOnly `SameSite=Lax` 的 `aerion_oauth` cookie（`state.nonce`）：两者必须同时匹配，取出即销毁。
 13. **浏览器 → 身份绑定端点**：`GET /api/session/identity` 只读本人绑定（provider、GitHub 数字 id、登录名、绑定与最近使用时间）与当前会话的认证方式；`POST /api/session/identity/github/unlink` 只解绑本人。两者都要求有效会话、校验 Origin，不接受任何回调参数；托管节点上最后一个 owner 解绑返回 409。
 14. **运营控制台 → `/api/admin/*`**：只接受 `Authorization: Bearer <运营令牌>`，常量时间比较，不接受会话或 cookie；跨站请求 403；每个客户端 IP 每分钟 60 次；响应只含元数据，不含航段、备注、座位、注册号、成员邮箱或令牌。
+15. **服务 → 航空数据供应商**：产品**不携带任何供应商适配器**，所以今天这条边界上没有出站请求，节点的出站主机仍然只有 GitHub 的两个。只有 `server/aviation_tools.py` 里的工具可以发起出站请求，且必须同时满足：工具在十二个工具的契约内；供应商已注册；该旅行者已对该供应商开启（默认关闭，可按工具收窄，可撤销）；请求只含该工具输入契约里的字段，未知字段在出站前被拒绝；主机在该供应商的白名单内（先比白名单再解析，禁用代理与重定向，10 秒超时，响应上限 1 MB）。返回的一切都变成档案里的证据：一条 `artifact`（链接、SHA-256、字节数、留存期）与一条 `evidence`（声明、URL、时间、`pending`、来源）；请求头从不存储，凭据形状的查询参数在写入档案前脱敏。节点只暴露能力发现与开关（`GET /api/tools`、`POST /api/tools/enable|revoke`，后者仅 owner 并写审计），**没有任何调用工具的 HTTP 路由**。
 
 ## 威胁与缓解
 
@@ -134,6 +135,11 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 被暂停的租户继续读写、登录、被切换进入或继续对外发布 | 暂停在一个事务里撤销该工作区全部会话；`authenticate`、`switch`、`sign_in`/`sign_up`、邀请、接受、重新进入、配对令牌与已发布的 `/profile.json`、`/passport.json` 全部拒绝（403 `workspace_suspended`）；暂停的工作区仍计入账号与节点配额 | `server/test_tenancy.py` 的 `SuspensionTests`、`server/test_admin_routes.py`、`scripts/admin-smoke.mjs` |
 | 运营方删除导致数据丢失 | 删除必须输入工作区全名；先写完整导出到 `exports/`（`0600`），成功后才撤销会话并删除文件；最后一个工作区拒绝（409），且拒绝时不写导出 | `server/test_admin_routes.py`、`server/test_tenancy.py` 的 `OperatorTests` |
 | 运营视图泄露租户私密数据 | 运营接口只返回名称、数量、体积、时间与审计动作；不返回航段、备注、座位、注册号、成员邮箱或任何令牌 | `scripts/admin-smoke.mjs` 的"页面不含私密标记"断言、`server/test_admin_routes.py` |
+| 供应商适配器把档案里的东西发出去，或把凭据写进档案 | 适配器只拿到通过输入契约校验的请求：未知字段在出站前被拒绝，备注、姓名、PNR、常旅客号不在任何工具的契约里；请求头从不存储，凭据形状的查询参数写入档案前脱敏；每个结果都带 `sentFields` | `server/test_aviation_tools.py` 的契约、未知字段、脱敏与"供应商未被调用"断言 |
+| 旅行者没同意就出站，或撤销后仍在用缓存 | 开关按（工作区、旅行者、供应商）记录并可按工具收窄，未开启即 `not_enabled`；撤销同时删除该供应商的缓存；预算与缓存同样按旅行者隔离；进程重启后一切回到关闭 | `server/test_aviation_tools.py` 的撤销、跨旅行者缓存与预算隔离测试；`server/test_tool_routes.py` 的角色矩阵 |
+| 供应商返回脏数据被当成事实 | 输出契约校验（未知字段、类型、枚举、长度）；覆盖不足（字段、历史深度、区域）时回答 `unsupported`；任何失败都是十二类错误之一，调用方必须弃权；断言必须引用证据记录，`commit` 用档案自己的规范化器把关 | `server/test_aviation_tools.py` 的输出契约、覆盖、断言与提交门禁测试 |
+| Agent 幻觉出一个工具名，或适配器自身崩溃，把节点带下线 | `call` 永远返回分类答案（`unknown_tool`、`invalid_input`、`invalid_output` 等），不抛异常；适配器的异常被映射成答案并记录阶段 | `server/test_aviation_tools.py` 的未知工具与适配器异常测试 |
+| 预算或限流被并发绕过 | 预算在出站前在同一把锁内预留，20 个并发调用者无法超支；每个（供应商、工具）固定窗口限流；退避有界（5/20/80/300 秒）；看不懂的预算（未知作用域、没有任务 id 的任务预算、不是整数的上限）在出站前按 `invalid_input` 拒绝，绝不静默忽略 | `server/test_aviation_tools.py` 的并发、限流、退避与预算形状测试 |
 
 ## 已知限制（本机身份层）
 
@@ -159,6 +165,15 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 - 注册时写入的 noreply 地址没有验证，也不可投递；本产品不发邮件。
 - 服务本身不终止 TLS。反向代理必须保留原始 `Host`、覆盖 `X-Forwarded-For`，并且只经过一跳可信代理；否则 Host 校验与限流会失效。
 
+## 已知限制（航空工具网关）
+
+- 产品不携带任何供应商适配器，十二个工具今天全部回答 `not_configured`；真实数据要等供应商接入（#68），本文件为它预留了边界与威胁行。
+- 开关、预算、缓存与追踪都在进程内存里：节点重启后所有供应商回到关闭状态（失败方向是安全的）。第一个适配器上线前必须补持久化的开关记录与审计测试。
+- 覆盖范围里的"区域"只在工具层面强制；只覆盖部分世界的供应商必须实现 `covers(request)`，否则一律 `unsupported`。
+- 同一工具由多个供应商实现时没有回退，也没有按工具的偏好：按 id 第一个已开启的供应商回答，它不覆盖的请求是 `unsupported`；发现接口会列出实现该工具的全部供应商。
+- 出站预算由进程内调用方给出，节点没有为 HTTP 调用设置预算策略——这也是没有调用路由的原因。
+- 追踪记录只保留最近 500 条，不落盘。
+
 ## 已知限制（本地同步）
 
 - 时钟是墙钟，不是因果时钟：一台系统时间严重偏移的设备可能赢得字段；落选值仍会保留，但顺序不代表真实因果。
@@ -182,5 +197,6 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 
 - 新增对外输入：先在本文件登记威胁与测试，再写代码。
 - 新增网络能力：必须调用 `net_guard`，并补 DNS rebinding、私网字面量、重定向链测试。
+- 新增供应商适配器：必须先在本文件登记该供应商的条款（覆盖范围、留存、缓存、再分发）与威胁，再写代码；条款禁止长生命周期个人档案的供应商不接入。
 - 新增公开字段：必须同时更新允许列表和泄露测试。
 - 限流、CSP、Host/Origin/token 校验不得为了本地便利而移除；如确需调整，在 PR 中记录理由与回滚方式。

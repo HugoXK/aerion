@@ -202,7 +202,7 @@ instruction is that the 40 items must not be implemented unordered.
 | #84 | — | — | 0 | Follow-up to #63 and #64: sync of drafts, assertions, artifacts and change sets |
 | #65 | `feat/ingestion` | AER-006, AER-008, AER-010, AER-011 | 1 | Schema v6 and the paste channel shipped in #96 ([ADR-0019](../adr/0019-pasted-itinerary-ingestion.md)) |
 | #66 | `feat/boarding-pass` | AER-007 (barcode) | 1 | Planned |
-| #67 | `feat/tool-registry` | AER-014 | 1–2 | Planned |
+| #67 | `feat/tool-registry` | AER-014 | 1–2 | Contract and registry shipped in #138 ([ADR-0026](../adr/0026-aviation-tool-gateway.md)) |
 | #68 | `feat/provider-validation` | AER-015, AER-016, AER-017 | 1 | Blocked on accounts |
 | #69 | `feat/verification-engine` | AER-018, AER-019, AER-020, AER-021 | 1 | Planned |
 | #70 | `feat/verification-workbench` | AER-022 | 1 | Planned |

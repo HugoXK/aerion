@@ -84,7 +84,13 @@ asserts the product's own scroll behaviour in a separate context
 ([ADR-0024](adr/0024-route-scroll-and-journey.md)). Interface icons are inline
 SVG from one table ([ADR-0025](adr/0025-interface-icons.md)); `test/icons.test.mjs`
 refuses any symbol in `src/` that is not on a written allow-list, so a character
-cannot return as an icon. The Circle twin direction avatar is covered by that
+cannot return as an icon. The aviation tool gateway
+([ADR-0026](adr/0026-aviation-tool-gateway.md)) declares twelve tools in
+`server/aviation_tools.py` and registers no provider, so `GET /api/tools`
+answers `not_configured` for every tool on a node with no adapter and the
+node's outbound hosts are unchanged; its 57 unit tests (no network) and 12
+route tests over a real loopback node brought `npm run test:service` to
+392 / 392 on 2026-12-18. The Circle twin direction avatar is covered by that
 gate and by code, not by a screenshot. The Docker image build is
 verified by the CI `container` job, not locally (no daemon); the two-reviewer
 evidence admission and the production security review (#4) remain open; the

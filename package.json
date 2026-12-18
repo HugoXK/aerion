@@ -68,6 +68,8 @@
     "bench:check": "python3 bench/build_cases.py --check && python3 bench/runner.py --check",
     "agent:eval": "python3 bench/agent_eval.py",
     "agent:eval:check": "python3 bench/build_agent_cases.py --check && python3 bench/agent_eval.py --check",
+    "aviation:eval": "python3 bench/aviation_eval.py",
+    "aviation:eval:check": "python3 bench/build_aviation_cases.py --check && python3 bench/aviation_eval.py --check",
     "plan:eval": "python3 bench/plan_eval.py",
     "plan:eval:check": "python3 bench/plan_eval.py --check",
     "verify:eval": "python3 bench/verify_eval.py",

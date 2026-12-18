@@ -29,6 +29,7 @@ jobs:
       - run: npm run secrets:check
       - run: npm run bench:check
       - run: npm run agent:eval:check
+      - run: npm run aviation:eval:check
       - run: npm run plan:eval:check
       - run: npm run verify:eval:check
       - run: npm run test:bench

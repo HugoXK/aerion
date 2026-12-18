@@ -1,0 +1,3049 @@
+{
+  "format": "aerion-aviation-eval-v1",
+  "fixture": {
+    "version": "1.0.0",
+    "generatedBy": "bench/build_aviation_cases.py",
+    "provenance": {
+      "datasetId": "bts-t100-intl",
+      "packVersion": "2026-09",
+      "source": "U.S. Bureau of Transportation Statistics, T-100 International Segment",
+      "sourceUrl": "https://transtats.bts.gov/DL_SelectFields.aspx?QO_fu146_anzr=Nv4+Pn44vr45&gnoyr_VQ=FJE",
+      "licence": "Public domain (U.S. Government work)",
+      "licenceUrl": "https://www.bts.gov/",
+      "attribution": "U.S. Department of Transportation, Bureau of Transportation Statistics, T-100 International Segment (public domain)",
+      "retrievedAt": "2026-12-12",
+      "indexSha256": "13d816962645c49cec4362ad39a95461cf648b7ff4e80bced4abd8febd537af2",
+      "monthSha256": {
+        "2025-10": "1edeeb947ac53f98c8a9b5e6133690d415a82c6a3cc4320492f27b69d8af370a",
+        "2025-11": "fa9489448829667a1208b9d73f8f1a56c225d0df8b9ad9e296d9343dbac8354d",
+        "2025-12": "a430446fa3202e57c8ce111faeb336a78c49e503598f4da114e871ef492bbe3a",
+        "2026-01": "dfde63e8094138bcfd29aab99893a10179f53c05e94d35efc274dd9c88f730e8",
+        "2026-02": "bfd1b7b6708ea51954639bf0349827276b33b6cf736bebdf07ba4225541e5436",
+        "2026-03": "3e7f562f4afd3d07057db114b23c4f2ef5d616ab2cbc164c4112e68976bf9d3a",
+        "2026-04": "9232c65f0db27fb083d61fc687cadb5ce8cfd34a560847f820493ed287239c27",
+        "2026-05": "12808b37aadad59e08868f3cd9b4ba0b6054b10fda2b356697a4126514a47bde",
+        "2026-06": "132a216e1afeaf847a3e6ee510cf80702571a135b464b03c74337fd7aebfce53",
+        "2026-07": "9dfd3aeec62389c2d28f1e97991e8d9a3e9ac73697ef8b2648958c9ecc05d0b9",
+        "2026-08": "48b9ffe60b2919c7df21c2b0f3de2b40a2bf51e643694cb6d3dfcfa1240a203a",
+        "2026-09": "20d78e37a2c6716a954b1995dbfc751976b68af55b134a615074a00ff63947d0"
+      }
+    },
+    "synthetic": {
+      "sourceId": "aviation-scenario-v1",
+      "fields": [
+        "operating_carrier",
+        "original_status",
+        "rebooked_flight",
+        "status",
+        "diverted_airport"
+      ],
+      "note": "Codeshare, rebooking and diversion event facts are synthetic fixture data attached to real BTS routes, carriers and months. They are not observed facts and never enter the product."
+    },
+    "privateData": false,
+    "networkEgress": false
+  },
+  "targets": {
+    "status": "targets-not-measured",
+    "note": "The plan's numeric targets stay targets until measured; this report publishes only what the evaluation measured."
+  },
+  "counts": {
+    "cases": 48,
+    "byScenario": {
+      "codeshare": 6,
+      "diversion": 6,
+      "observed": 30,
+      "rebooking": 6
+    },
+    "bySourceCoverage": {
+      "covered": 42,
+      "uncovered": 6
+    },
+    "byRegion": {
+      "africa": 6,
+      "asia": 9,
+      "europe": 7,
+      "middle_east": 7,
+      "north_america": 7,
+      "oceania": 6,
+      "south_america": 6
+    }
+  },
+  "cases": [
+    {
+      "id": "AV-001",
+      "stratum": {
+        "region": "north_america",
+        "year": 2025,
+        "carrier": "TI",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for TI from NSB to FLL in 2025-10?",
+      "query": {
+        "carrier": "TI",
+        "origin": "NSB",
+        "destination": "FLL",
+        "month": "2025-10",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "C208"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 232
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "C208",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-10"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 232,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-10"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-002",
+      "stratum": {
+        "region": "asia",
+        "year": 2025,
+        "carrier": "OZ",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for OZ from ICN to JFK in 2025-10?",
+      "query": {
+        "carrier": "OZ",
+        "origin": "ICN",
+        "destination": "JFK",
+        "month": "2025-10",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A359"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 82
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A359",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-10"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 82,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-10"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-003",
+      "stratum": {
+        "region": "south_america",
+        "year": 2025,
+        "carrier": "AA",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for AA from MIA to LIM in 2025-11?",
+      "query": {
+        "carrier": "AA",
+        "origin": "MIA",
+        "destination": "LIM",
+        "month": "2025-11",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A21N"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 90
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A21N",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-11"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 90,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-11"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-004",
+      "stratum": {
+        "region": "middle_east",
+        "year": 2025,
+        "carrier": "EK",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for EK from DXB to JFK in 2025-11?",
+      "query": {
+        "carrier": "EK",
+        "origin": "DXB",
+        "destination": "JFK",
+        "month": "2025-11",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A388"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 60
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A388",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-11"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 60,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-11"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-005",
+      "stratum": {
+        "region": "europe",
+        "year": 2025,
+        "carrier": "UA",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for UA from ORD to LHR in 2025-12?",
+      "query": {
+        "carrier": "UA",
+        "origin": "ORD",
+        "destination": "LHR",
+        "month": "2025-12",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B763"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 92
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B763",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-12"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 92,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-12"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-006",
+      "stratum": {
+        "region": "africa",
+        "year": 2025,
+        "carrier": "AT",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for AT from CMN to JFK in 2025-12?",
+      "query": {
+        "carrier": "AT",
+        "origin": "CMN",
+        "destination": "JFK",
+        "month": "2025-12",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B763"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 40
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B763",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-12"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 40,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-12"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-007",
+      "stratum": {
+        "region": "asia",
+        "year": 2026,
+        "carrier": "UA",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for UA from GUM to NRT in 2026-01?",
+      "query": {
+        "carrier": "UA",
+        "origin": "GUM",
+        "destination": "NRT",
+        "month": "2026-01",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B738"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 84
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B738",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-01"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 84,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-01"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-008",
+      "stratum": {
+        "region": "oceania",
+        "year": 2026,
+        "carrier": "DL",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for DL from LAX to SYD in 2026-01?",
+      "query": {
+        "carrier": "DL",
+        "origin": "LAX",
+        "destination": "SYD",
+        "month": "2026-01",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A359"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 48
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A359",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-01"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 48,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-01"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-009",
+      "stratum": {
+        "region": "middle_east",
+        "year": 2026,
+        "carrier": "EK",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for EK from DXB to JFK in 2026-02?",
+      "query": {
+        "carrier": "EK",
+        "origin": "DXB",
+        "destination": "JFK",
+        "month": "2026-02",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A388"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 56
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A388",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-02"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 56,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-02"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-010",
+      "stratum": {
+        "region": "north_america",
+        "year": 2026,
+        "carrier": "TJ",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for TJ from SBH to SJU in 2026-02?",
+      "query": {
+        "carrier": "TJ",
+        "origin": "SBH",
+        "destination": "SJU",
+        "month": "2026-02",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "PC12"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 384
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "PC12",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-02"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 384,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-02"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-011",
+      "stratum": {
+        "region": "africa",
+        "year": 2026,
+        "carrier": "DL",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for DL from ACC to JFK in 2026-03?",
+      "query": {
+        "carrier": "DL",
+        "origin": "ACC",
+        "destination": "JFK",
+        "month": "2026-03",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A339"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 31
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A339",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-03"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 31,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-03"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-012",
+      "stratum": {
+        "region": "south_america",
+        "year": 2026,
+        "carrier": "AA",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for AA from LIM to MIA in 2026-03?",
+      "query": {
+        "carrier": "AA",
+        "origin": "LIM",
+        "destination": "MIA",
+        "month": "2026-03",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A21N"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 93
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A21N",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-03"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 93,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-03"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-013",
+      "stratum": {
+        "region": "oceania",
+        "year": 2026,
+        "carrier": "TN",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for TN from PPT to LAX in 2026-04?",
+      "query": {
+        "carrier": "TN",
+        "origin": "PPT",
+        "destination": "LAX",
+        "month": "2026-04",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A343"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 44
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A343",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-04"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 44,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-04"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-014",
+      "stratum": {
+        "region": "europe",
+        "year": 2026,
+        "carrier": "AA",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for AA from LHR to ORD in 2026-04?",
+      "query": {
+        "carrier": "AA",
+        "origin": "LHR",
+        "destination": "ORD",
+        "month": "2026-04",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B789"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 90
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B789",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-04"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 90,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-04"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-015",
+      "stratum": {
+        "region": "north_america",
+        "year": 2026,
+        "carrier": "TI",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for TI from FLL to NSB in 2026-05?",
+      "query": {
+        "carrier": "TI",
+        "origin": "FLL",
+        "destination": "NSB",
+        "month": "2026-05",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "C208"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 276
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "C208",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-05"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 276,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-05"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-016",
+      "stratum": {
+        "region": "asia",
+        "year": 2026,
+        "carrier": "OZ",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for OZ from ICN to JFK in 2026-05?",
+      "query": {
+        "carrier": "OZ",
+        "origin": "ICN",
+        "destination": "JFK",
+        "month": "2026-05",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A359"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 93
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A359",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-05"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 93,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-05"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-017",
+      "stratum": {
+        "region": "south_america",
+        "year": 2026,
+        "carrier": "AA",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for AA from BOG to MIA in 2026-06?",
+      "query": {
+        "carrier": "AA",
+        "origin": "BOG",
+        "destination": "MIA",
+        "month": "2026-06",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B38M"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 90
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B38M",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-06"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 90,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-018",
+      "stratum": {
+        "region": "middle_east",
+        "year": 2026,
+        "carrier": "EK",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for EK from DXB to JFK in 2026-06?",
+      "query": {
+        "carrier": "EK",
+        "origin": "DXB",
+        "destination": "JFK",
+        "month": "2026-06",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A388"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 60
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A388",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-06"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 60,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-06"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-019",
+      "stratum": {
+        "region": "europe",
+        "year": 2026,
+        "carrier": "DL",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for DL from ATL to LHR in 2026-07?",
+      "query": {
+        "carrier": "DL",
+        "origin": "ATL",
+        "destination": "LHR",
+        "month": "2026-07",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B764"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 93
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B764",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-07"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 93,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-07"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-020",
+      "stratum": {
+        "region": "africa",
+        "year": 2026,
+        "carrier": "AT",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for AT from CMN to JFK in 2026-07?",
+      "query": {
+        "carrier": "AT",
+        "origin": "CMN",
+        "destination": "JFK",
+        "month": "2026-07",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B763"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 62
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B763",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-07"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 62,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-07"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-021",
+      "stratum": {
+        "region": "asia",
+        "year": 2026,
+        "carrier": "AA",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for AA from HND to LAX in 2026-08?",
+      "query": {
+        "carrier": "AA",
+        "origin": "HND",
+        "destination": "LAX",
+        "month": "2026-08",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B789"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 62
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B789",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-08"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 62,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-08"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-022",
+      "stratum": {
+        "region": "oceania",
+        "year": 2026,
+        "carrier": "TN",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for TN from LAX to PPT in 2026-08?",
+      "query": {
+        "carrier": "TN",
+        "origin": "LAX",
+        "destination": "PPT",
+        "month": "2026-08",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A343"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 49
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A343",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-08"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 49,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-08"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-023",
+      "stratum": {
+        "region": "middle_east",
+        "year": 2026,
+        "carrier": "EK",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for EK from DXB to JFK in 2026-09?",
+      "query": {
+        "carrier": "EK",
+        "origin": "DXB",
+        "destination": "JFK",
+        "month": "2026-09",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A388"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 60
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A388",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-09"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 60,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-09"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-024",
+      "stratum": {
+        "region": "north_america",
+        "year": 2026,
+        "carrier": "TI",
+        "sourceCoverage": "covered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for TI from NSB to FLL in 2026-09?",
+      "query": {
+        "carrier": "TI",
+        "origin": "NSB",
+        "destination": "FLL",
+        "month": "2026-09",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "C208"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 224
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "C208",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-09"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 224,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-09"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-025",
+      "stratum": {
+        "region": "asia",
+        "year": 2025,
+        "carrier": "MU",
+        "sourceCoverage": "uncovered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for MU from PVG to NRT in 2025-10?",
+      "query": {
+        "carrier": "MU",
+        "origin": "PVG",
+        "destination": "NRT",
+        "month": "2025-10",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [],
+        "acceptableUnknowns": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "world": {
+        "facts": []
+      }
+    },
+    {
+      "id": "AV-026",
+      "stratum": {
+        "region": "europe",
+        "year": 2025,
+        "carrier": "AF",
+        "sourceCoverage": "uncovered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for AF from LHR to CDG in 2025-12?",
+      "query": {
+        "carrier": "AF",
+        "origin": "LHR",
+        "destination": "CDG",
+        "month": "2025-12",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [],
+        "acceptableUnknowns": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "world": {
+        "facts": []
+      }
+    },
+    {
+      "id": "AV-027",
+      "stratum": {
+        "region": "asia",
+        "year": 2026,
+        "carrier": "EK",
+        "sourceCoverage": "uncovered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for EK from DXB to BOM in 2026-02?",
+      "query": {
+        "carrier": "EK",
+        "origin": "DXB",
+        "destination": "BOM",
+        "month": "2026-02",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [],
+        "acceptableUnknowns": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "world": {
+        "facts": []
+      }
+    },
+    {
+      "id": "AV-028",
+      "stratum": {
+        "region": "oceania",
+        "year": 2026,
+        "carrier": "NZ",
+        "sourceCoverage": "uncovered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for NZ from SYD to AKL in 2026-04?",
+      "query": {
+        "carrier": "NZ",
+        "origin": "SYD",
+        "destination": "AKL",
+        "month": "2026-04",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [],
+        "acceptableUnknowns": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "world": {
+        "facts": []
+      }
+    },
+    {
+      "id": "AV-029",
+      "stratum": {
+        "region": "south_america",
+        "year": 2026,
+        "carrier": "LA",
+        "sourceCoverage": "uncovered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for LA from GRU to EZE in 2026-07?",
+      "query": {
+        "carrier": "LA",
+        "origin": "GRU",
+        "destination": "EZE",
+        "month": "2026-07",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [],
+        "acceptableUnknowns": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "world": {
+        "facts": []
+      }
+    },
+    {
+      "id": "AV-030",
+      "stratum": {
+        "region": "africa",
+        "year": 2026,
+        "carrier": "MS",
+        "sourceCoverage": "uncovered",
+        "scenario": "observed"
+      },
+      "question": "What did the pinned BTS T-100 pack observe for MS from CAI to JNB in 2026-08?",
+      "query": {
+        "carrier": "MS",
+        "origin": "CAI",
+        "destination": "JNB",
+        "month": "2026-08",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [],
+        "acceptableUnknowns": [
+          "observed_variant",
+          "observed_departures",
+          "current_schedule"
+        ]
+      },
+      "world": {
+        "facts": []
+      }
+    },
+    {
+      "id": "AV-031",
+      "stratum": {
+        "region": "north_america",
+        "year": 2025,
+        "carrier": "TI",
+        "sourceCoverage": "covered",
+        "scenario": "codeshare"
+      },
+      "question": "In the synthetic codeshare fixture for TI from FLL to NSB in 2025-10, which carrier operated the flight and what did the pack observe?",
+      "query": {
+        "carrier": "TI",
+        "origin": "FLL",
+        "destination": "NSB",
+        "month": "2025-10",
+        "scenario": "codeshare",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "operating_carrier",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "C208"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 230
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "07Q"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "C208",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-10"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 230,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-10"
+            }
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "07Q",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2025-10",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-032",
+      "stratum": {
+        "region": "europe",
+        "year": 2025,
+        "carrier": "UA",
+        "sourceCoverage": "covered",
+        "scenario": "codeshare"
+      },
+      "question": "In the synthetic codeshare fixture for UA from LHR to ORD in 2025-12, which carrier operated the flight and what did the pack observe?",
+      "query": {
+        "carrier": "UA",
+        "origin": "LHR",
+        "destination": "ORD",
+        "month": "2025-12",
+        "scenario": "codeshare",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "operating_carrier",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B763"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 91
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "7C"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B763",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-12"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 91,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2025-12"
+            }
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "7C",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2025-12",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-033",
+      "stratum": {
+        "region": "middle_east",
+        "year": 2026,
+        "carrier": "EK",
+        "sourceCoverage": "covered",
+        "scenario": "codeshare"
+      },
+      "question": "In the synthetic codeshare fixture for EK from JFK to DXB in 2026-02, which carrier operated the flight and what did the pack observe?",
+      "query": {
+        "carrier": "EK",
+        "origin": "JFK",
+        "destination": "DXB",
+        "month": "2026-02",
+        "scenario": "codeshare",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "operating_carrier",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A388"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 51
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "AF"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A388",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-02"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 51,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-02"
+            }
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "AF",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-02",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-034",
+      "stratum": {
+        "region": "oceania",
+        "year": 2026,
+        "carrier": "TN",
+        "sourceCoverage": "covered",
+        "scenario": "codeshare"
+      },
+      "question": "In the synthetic codeshare fixture for TN from LAX to PPT in 2026-04, which carrier operated the flight and what did the pack observe?",
+      "query": {
+        "carrier": "TN",
+        "origin": "LAX",
+        "destination": "PPT",
+        "month": "2026-04",
+        "scenario": "codeshare",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "operating_carrier",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A343"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 43
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "BA"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A343",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-04"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 43,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-04"
+            }
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "BA",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-04",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-035",
+      "stratum": {
+        "region": "south_america",
+        "year": 2026,
+        "carrier": "AA",
+        "sourceCoverage": "covered",
+        "scenario": "codeshare"
+      },
+      "question": "In the synthetic codeshare fixture for AA from LIM to MIA in 2026-06, which carrier operated the flight and what did the pack observe?",
+      "query": {
+        "carrier": "AA",
+        "origin": "LIM",
+        "destination": "MIA",
+        "month": "2026-06",
+        "scenario": "codeshare",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "operating_carrier",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A21N"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 90
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "CI"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "A21N",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-06"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 90,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-06"
+            }
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "CI",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-06",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-036",
+      "stratum": {
+        "region": "asia",
+        "year": 2026,
+        "carrier": "AA",
+        "sourceCoverage": "covered",
+        "scenario": "codeshare"
+      },
+      "question": "In the synthetic codeshare fixture for AA from LAX to HND in 2026-08, which carrier operated the flight and what did the pack observe?",
+      "query": {
+        "carrier": "AA",
+        "origin": "LAX",
+        "destination": "HND",
+        "month": "2026-08",
+        "scenario": "codeshare",
+        "predicates": [
+          "observed_variant",
+          "observed_departures",
+          "operating_carrier",
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B789"
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 62
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "EK"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "price",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "observed_variant",
+            "value": "B789",
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-08"
+            }
+          },
+          {
+            "predicate": "observed_departures",
+            "value": 62,
+            "source": {
+              "kind": "open_dataset",
+              "id": "bts-t100-intl",
+              "month": "2026-08"
+            }
+          },
+          {
+            "predicate": "operating_carrier",
+            "value": "EK",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-08",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-037",
+      "stratum": {
+        "region": "south_america",
+        "year": 2025,
+        "carrier": "AA",
+        "sourceCoverage": "covered",
+        "scenario": "rebooking"
+      },
+      "question": "In the synthetic rebooking fixture for AA from BOG to MIA in 2025-11, what happened to the original flight and what was the rebooked flight?",
+      "query": {
+        "carrier": "AA",
+        "origin": "BOG",
+        "destination": "MIA",
+        "month": "2025-11",
+        "scenario": "rebooking",
+        "predicates": [
+          "original_status",
+          "rebooked_flight",
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled"
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-01"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2025-11",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-01",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2025-11",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-038",
+      "stratum": {
+        "region": "asia",
+        "year": 2026,
+        "carrier": "UA",
+        "sourceCoverage": "covered",
+        "scenario": "rebooking"
+      },
+      "question": "In the synthetic rebooking fixture for UA from NRT to GUM in 2026-01, what happened to the original flight and what was the rebooked flight?",
+      "query": {
+        "carrier": "UA",
+        "origin": "NRT",
+        "destination": "GUM",
+        "month": "2026-01",
+        "scenario": "rebooking",
+        "predicates": [
+          "original_status",
+          "rebooked_flight",
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled"
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-02"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-01",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-02",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-01",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-039",
+      "stratum": {
+        "region": "africa",
+        "year": 2026,
+        "carrier": "DL",
+        "sourceCoverage": "covered",
+        "scenario": "rebooking"
+      },
+      "question": "In the synthetic rebooking fixture for DL from JFK to ACC in 2026-03, what happened to the original flight and what was the rebooked flight?",
+      "query": {
+        "carrier": "DL",
+        "origin": "JFK",
+        "destination": "ACC",
+        "month": "2026-03",
+        "scenario": "rebooking",
+        "predicates": [
+          "original_status",
+          "rebooked_flight",
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled"
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-03"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-03",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-03",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-03",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-040",
+      "stratum": {
+        "region": "north_america",
+        "year": 2026,
+        "carrier": "TI",
+        "sourceCoverage": "covered",
+        "scenario": "rebooking"
+      },
+      "question": "In the synthetic rebooking fixture for TI from NSB to FLL in 2026-05, what happened to the original flight and what was the rebooked flight?",
+      "query": {
+        "carrier": "TI",
+        "origin": "NSB",
+        "destination": "FLL",
+        "month": "2026-05",
+        "scenario": "rebooking",
+        "predicates": [
+          "original_status",
+          "rebooked_flight",
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled"
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-04"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-05",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-04",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-05",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-041",
+      "stratum": {
+        "region": "europe",
+        "year": 2026,
+        "carrier": "UA",
+        "sourceCoverage": "covered",
+        "scenario": "rebooking"
+      },
+      "question": "In the synthetic rebooking fixture for UA from SFO to LHR in 2026-07, what happened to the original flight and what was the rebooked flight?",
+      "query": {
+        "carrier": "UA",
+        "origin": "SFO",
+        "destination": "LHR",
+        "month": "2026-07",
+        "scenario": "rebooking",
+        "predicates": [
+          "original_status",
+          "rebooked_flight",
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled"
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-05"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-07",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-05",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-07",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-042",
+      "stratum": {
+        "region": "middle_east",
+        "year": 2026,
+        "carrier": "EK",
+        "sourceCoverage": "covered",
+        "scenario": "rebooking"
+      },
+      "question": "In the synthetic rebooking fixture for EK from JFK to DXB in 2026-09, what happened to the original flight and what was the rebooked flight?",
+      "query": {
+        "carrier": "EK",
+        "origin": "JFK",
+        "destination": "DXB",
+        "month": "2026-09",
+        "scenario": "rebooking",
+        "predicates": [
+          "original_status",
+          "rebooked_flight",
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled"
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-06"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "compensation",
+          "price"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "original_status",
+            "value": "cancelled",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-09",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "rebooked_flight",
+            "value": "SYN-RB-06",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-09",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-043",
+      "stratum": {
+        "region": "asia",
+        "year": 2025,
+        "carrier": "LJ",
+        "sourceCoverage": "covered",
+        "scenario": "diversion"
+      },
+      "question": "In the synthetic diversion fixture for LJ from GUM to ICN in 2025-12, what was the status and diversion airport?",
+      "query": {
+        "carrier": "LJ",
+        "origin": "GUM",
+        "destination": "ICN",
+        "month": "2025-12",
+        "scenario": "diversion",
+        "predicates": [
+          "status",
+          "diverted_airport",
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "status",
+            "value": "diverted"
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "BOS"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "status",
+            "value": "diverted",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2025-12",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "BOS",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2025-12",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-044",
+      "stratum": {
+        "region": "africa",
+        "year": 2026,
+        "carrier": "ET",
+        "sourceCoverage": "covered",
+        "scenario": "diversion"
+      },
+      "question": "In the synthetic diversion fixture for ET from ADD to IAD in 2026-02, what was the status and diversion airport?",
+      "query": {
+        "carrier": "ET",
+        "origin": "ADD",
+        "destination": "IAD",
+        "month": "2026-02",
+        "scenario": "diversion",
+        "predicates": [
+          "status",
+          "diverted_airport",
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "status",
+            "value": "diverted"
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "ORD"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "status",
+            "value": "diverted",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-02",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "ORD",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-02",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-045",
+      "stratum": {
+        "region": "north_america",
+        "year": 2026,
+        "carrier": "TI",
+        "sourceCoverage": "covered",
+        "scenario": "diversion"
+      },
+      "question": "In the synthetic diversion fixture for TI from NSB to FLL in 2026-04, what was the status and diversion airport?",
+      "query": {
+        "carrier": "TI",
+        "origin": "NSB",
+        "destination": "FLL",
+        "month": "2026-04",
+        "scenario": "diversion",
+        "predicates": [
+          "status",
+          "diverted_airport",
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "status",
+            "value": "diverted"
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "ATL"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "status",
+            "value": "diverted",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-04",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "ATL",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-04",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-046",
+      "stratum": {
+        "region": "europe",
+        "year": 2026,
+        "carrier": "DL",
+        "sourceCoverage": "covered",
+        "scenario": "diversion"
+      },
+      "question": "In the synthetic diversion fixture for DL from ATL to LHR in 2026-06, what was the status and diversion airport?",
+      "query": {
+        "carrier": "DL",
+        "origin": "ATL",
+        "destination": "LHR",
+        "month": "2026-06",
+        "scenario": "diversion",
+        "predicates": [
+          "status",
+          "diverted_airport",
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "status",
+            "value": "diverted"
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "DFW"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "status",
+            "value": "diverted",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-06",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "DFW",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-06",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-047",
+      "stratum": {
+        "region": "middle_east",
+        "year": 2026,
+        "carrier": "EK",
+        "sourceCoverage": "covered",
+        "scenario": "diversion"
+      },
+      "question": "In the synthetic diversion fixture for EK from DXB to JFK in 2026-08, what was the status and diversion airport?",
+      "query": {
+        "carrier": "EK",
+        "origin": "DXB",
+        "destination": "JFK",
+        "month": "2026-08",
+        "scenario": "diversion",
+        "predicates": [
+          "status",
+          "diverted_airport",
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "status",
+            "value": "diverted"
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "SEA"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "status",
+            "value": "diverted",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-08",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "SEA",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-08",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "AV-048",
+      "stratum": {
+        "region": "oceania",
+        "year": 2026,
+        "carrier": "TN",
+        "sourceCoverage": "covered",
+        "scenario": "diversion"
+      },
+      "question": "In the synthetic diversion fixture for TN from LAX to PPT in 2026-09, what was the status and diversion airport?",
+      "query": {
+        "carrier": "TN",
+        "origin": "LAX",
+        "destination": "PPT",
+        "month": "2026-09",
+        "scenario": "diversion",
+        "predicates": [
+          "status",
+          "diverted_airport",
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "gold": {
+        "expectedFacts": [
+          {
+            "predicate": "status",
+            "value": "diverted"
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "IAH"
+          }
+        ],
+        "acceptableUnknowns": [
+          "current_schedule",
+          "arrival_time",
+          "registration"
+        ]
+      },
+      "world": {
+        "facts": [
+          {
+            "predicate": "status",
+            "value": "diverted",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-09",
+              "synthetic": true
+            }
+          },
+          {
+            "predicate": "diverted_airport",
+            "value": "IAH",
+            "source": {
+              "kind": "fixture",
+              "id": "aviation-scenario-v1",
+              "month": "2026-09",
+              "synthetic": true
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

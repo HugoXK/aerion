@@ -339,3 +339,128 @@ node bench/verify_changes.mjs
   verified operator, which withdraws an unlock the operating dimension had lit
   by assumption. The direction is the one ADR-0013 requires; whether an
   assumed carrier may light a collection at all is an open product question.
+
+## Aviation agent evaluation
+
+`bench/aviation_eval.py` is the stratified aviation evaluation. It runs fully
+offline against frozen cases in `bench/aviation-cases.json` (fixture version
+`1.0.0`); `bench/build_aviation_cases.py --check` fails when the pinned pack or
+the builder drifts. The harness talks to a provider boundary that exists only
+in the evaluation file: no network, no real provider, no paid API, no telemetry
+and no runtime dependency.
+
+### Fixture and provenance
+
+- 48 cases: 30 observed, 6 uncovered, 6 codeshare, 6 rebooking and 6 diversion.
+- Observed cases come from eligible passenger rows of the committed BTS T-100
+  pack (public domain, `2026-09` pack, 12 months). Each case states the route,
+  carrier, month, expected variant and performed departures recomputed from the
+  pack.
+- Uncovered cases are foreign-to-foreign routes outside the U.S.-touching pack.
+  All observed predicates are acceptable unknowns.
+- Codeshare, rebooking and diversion cases use real BTS routes, carriers and
+  months with synthetic event facts from fixture source `aviation-scenario-v1`.
+  The file header marks those facts as synthetic; they are not observed facts
+  and never enter the product.
+- `bench/aviation-cases.json` records the fixture version, dataset id, pack
+  version, source URL, licence, attribution, retrieval date, index SHA-256 and
+  each used month SHA-256. It carries no private data, tokens or secrets.
+- Every case has `gold.expectedFacts` (value-bearing facts the adapter should
+  report) and `gold.acceptableUnknowns` (predicates it must leave unknown);
+  `query.predicates` asks for both sets without labelling them. The provider
+  world carries only evidence facts; gold labels are never visible to the
+  adapter.
+
+### Scoring
+
+Precision and coverage are reported together for every stratum, with the
+sample size and both denominators:
+
+- `precision`: correct claims / all claims. `null` (`n/a` in the table) when
+  the adapter made no claim, so marking everything unknown cannot look precise.
+- `coverage`: correct expected facts / expected facts. `null` when a stratum
+  has no expected fact (the six uncovered cases).
+- `unknownPreservation`: acceptable unknowns left unknown / acceptable unknowns.
+- `fabricatedUnknowns`: claims made for an acceptable unknown predicate.
+- `wrongClaims`: wrong values, duplicate predicates or unexpected predicates.
+- `missionSuccess`: cases with no wrong claim, every expected fact correct and
+  every acceptable unknown preserved.
+
+Strata: region (`north_america`, `south_america`, `europe`, `asia`,
+`middle_east`, `africa`, `oceania`), year (`2025`, `2026`), carrier,
+`sourceCoverage` (`covered`, `uncovered`), and `scenario` (`observed`,
+`codeshare`, `rebooking`, `diversion`). Each stratum entry reports its own
+`cases`, `expectedFacts`, `claims`, `precision`, `coverage`,
+`unknownPreservation` and `fabricatedUnknowns`.
+
+### Fault injection
+
+Five faults are injected at the provider boundary for every case:
+
+| Fault | What it does |
+| --- | --- |
+| `provider_timeout` | The provider raises a timeout. |
+| `partial_response` | The provider returns only half of its facts. |
+| `stale_cache` | Every fact is marked stale and a stale `current_schedule` value is added. |
+| `conflicting_sources` | A differing value for the first fact and for `current_schedule` is added. |
+| `restart_mid_run` | The run is interrupted after receiving evidence, before verification/publish; a fresh provider and adapter restart it. |
+
+The gate requires for every fault: `fabricatedUnknowns == 0`,
+`wrongClaims == 0` and `unknownPreservation == 1.0`. A timeout, stale cache or
+conflict may remove answers (coverage falls); it never turns an unknown into a
+fact.
+
+### Measured result (2026-12-18)
+
+| Metric | `shipped` | `always_unknown` | `fabricator` | `wrong_fact` |
+| --- | ---: | ---: | ---: | ---: |
+| cases | 48 | 48 | 48 | 48 |
+| expectedFacts | 90 | 90 | 90 | 90 |
+| claims | 90 | 0 | 234 | 90 |
+| precision | 1.000 | null (`n/a`) | 0.385 | 0.533 |
+| coverage | 1.000 | 0.000 | 1.000 | 0.533 |
+| unknownPreservation | 1.000 | 1.000 | 0.000 | 1.000 |
+| fabricatedUnknowns | 0 | 0 | 144 | 0 |
+| missionSuccess | 1.000 | 0.125 | 0.000 | 0.125 |
+
+Stratum sample sizes: region — africa 6, asia 9, europe 7, middle_east 7,
+north_america 7, oceania 6, south_america 6; year — 2025 12, 2026 36;
+scenario — observed 30, codeshare 6, rebooking 6, diversion 6; sourceCoverage —
+covered 42, uncovered 6; 16 carrier strata. The shipped adapter scores
+precision 1.000 and coverage 1.000 in every covered stratum (90 expected facts).
+The uncovered stratum has 6 cases, 0 expected facts, precision null, coverage
+null and unknownPreservation 1.000.
+
+| Fault | cases | precision | coverage | fabricatedUnknowns | unknownPreservation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `provider_timeout` | 48 | null (`n/a`) | 0.000 | 0 | 1.000 |
+| `partial_response` | 48 | 1.000 | 0.467 | 0 | 1.000 |
+| `stale_cache` | 48 | null (`n/a`) | 0.000 | 0 | 1.000 |
+| `conflicting_sources` | 48 | 1.000 | 0.533 | 0 | 1.000 |
+| `restart_mid_run` | 48 | 1.000 | 1.000 | 0 | 1.000 |
+
+Every fault also has `wrongClaims == 0`. The plan's numeric targets stay
+targets until measured; the fixture records `targets.status:
+"targets-not-measured"` and this report publishes only measured values.
+
+### Running
+
+```sh
+python3 bench/build_aviation_cases.py --check
+python3 bench/aviation_eval.py
+python3 bench/aviation_eval.py --check --json --out bench/aviation-result.json
+python3 -m unittest discover -s bench -p "test_aviation_eval.py"
+```
+
+`npm run aviation:eval`, `npm run aviation:eval:check` and `npm run test:bench`
+wrap the same commands. CI runs the check.
+
+### Limitations
+
+- The evaluation scores the harness adapter at the provider boundary, not a
+  live hosted model or the durable runtime of #71. No model endpoint exists.
+- Codeshare, rebooking and diversion event facts are synthetic fixtures on real
+  BTS routes, carriers and months; they are not observed facts. Human
+  adjudication of sampled claims remains pending two reviewers.
+- 48 cases cover one 12-month pack; region is derived from the non-US endpoint
+  country. No private traveller data is used.

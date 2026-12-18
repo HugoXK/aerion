@@ -18,7 +18,7 @@ test('the accessibility audit covers the full workspace, not only the landing pa
   assert.equal(READY.profile, '#profile');
   assert.equal(READY.research, '#research-form');
   assert.equal(READY.circle, '#circle-passport');
-  assert.equal(READY.settings, '#data-center');
+  assert.equal(READY.settings, '#memory-panel');
   assert.equal(READY.verify, '#verify-summary[data-ready=true]');
 });
 

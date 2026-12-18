@@ -491,4 +491,31 @@ with an in-process fake registry and do not add a network provider, queue or
 egress host; import, discovery and watch adapters remain future issues; only
 the verification adapter is wired to the kernel.
 
+Hosted artefact uploads (2026-12-18). `server/artefacts.py` adds a tenant-scoped
+byte store and `server/service.py` exposes `POST /api/uploads`,
+`GET /api/uploads`, `GET /api/uploads/<id>`, `GET /api/uploads/<id>/content`
+and `POST /api/uploads/<id>/delete`. The store validates archive-schema kinds
+and content types (refusing HTML, XHTML, SVG and script media), the
+100,000,000-byte schema bound and `session`/`workspace` retention, writes files
+under `<root>/<tenant>/<art_...>` with `0700` directories and `0600` files, and
+records metadata in an additive `uploads` table. Tenant scope comes from the
+authenticated principal: 401 without a session, 404 for another workspace's id.
+No public URL is minted and no new egress host or runtime dependency is added.
+`server/test_uploads.py` and `server/test_tenancy.py::ArtefactTenancyTests`
+cover the store, every upload route across two workspaces, operator metadata
+non-disclosure, deletion purge and sync scope. The browser gates assert that no
+upload metadata or bytes enter a service-worker cache and that a shared
+workspace never writes the archive mirror into browser storage. Measured on
+2026-12-18: `npm test` 565/565 pass, `npm run test:service` 502 tests OK,
+`npm run test:tenancy` PASS, `npm run test:pwa` PASS, `npm run test:sync` PASS,
+`npm run test:workspace` PASS, `npm run test:browser` PASS, `npm run build`
+77 files, `npm run drill:restore` ok with 1 recovery file, and
+`npm run secrets:check` 1,671 tracked files with no credential patterns.
+Limits: no timed workspace retention duration or smaller product attachment cap
+has been decided (the schema bound is used; ADR-0013 leaves retention open);
+the hosted nginx example's 8 MB body cap is below the schema bound; artefact
+bytes are in the data-directory backup and deletion purge but not in the JSON
+workspace export or the per-collection sync routes (#84); the upload routes are
+not yet called by the product UI or archive ingestion, and these gates ran on
+loopback nodes, not the deployed host.
 Personal aviation memory and time-versioned entity facts (2026-12-18). Schema v8 adds the `memory` and `entityFacts` archive collections with additive migration from v7; `server/service.py` needs no route change because the existing state, backup, restore and export paths carry both collections. `src/domain/memory.mjs` implements fifteen memory kinds with source, updated-at, edit, local `aerion-memory-v1` export, per-item delete and clear, permanent versus trip scope and refusal of a one-off request. `src/domain/temporal.mjs` resolves dated entity facts by `validFrom`/`validTo` (`fieldAt`, `entityAt`, `legAt`), so a 2015 leg uses the 2015 view and an uncovered field stays unknown. `data/curation/temporal.json` pins two curated facts with HTTP(S) sources, valid from 2026-12-17 (Asiana operating ceased, alliance none), mirrored in `src/temporal-data.mjs` and checked by tests. `src/domain/dimensions.mjs` adds ten collection dimensions over confirmed legs only, records each sample's source and denominator, and reports rarity as `not_assessed` below the 20-leg floor or when no dated fact resolves. The settings page gains a personal-memory panel with keyboard-reachable controls, 390 px layout, local export and confirmed deletion; the archive UI performs no memory egress. Measured shipped result on 2026-12-18: `npm test` 580/580 pass, `npm run test:service` 493/493 tests OK, `npm run schema:check` schema v8 generated files match, `npm run data:check` 7 sources and 605 assets verify with attribution matching, `npm run test:browser` PASS including the memory add/edit/export/reload/delete/clear flow at 390 px with zero page errors, `npm run test:a11y` PASS 288 audits (14 pages × 5 viewports × 2 themes in the journal edition, two edition pages in three editions, every Hangar room), `npm run test:visual` PASS 288 page snapshots and 160 tokens × 2 themes (the baseline is unchanged because the snapshot sampler does not select the new memory panel classes), `npm run test:workspace` PASS, `npm run build` 81 files shipped, and `npm run secrets:check` 1679 tracked files with no credential patterns. Limits: the curated temporal pack currently covers only the two Asiana facts; the memory panel is local-archive UI and is not a hosted sync surface; fact-backed dimensions remain `not_assessed` without dated facts; no graph database, embedding service, new egress host, paid API or new licensed source was added, and collection denominators and the confirmed-experience rule are unchanged.

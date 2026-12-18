@@ -139,7 +139,48 @@ try {
   // to fetch, so the rule itself is what is checked.
   assert.match(worker, /pathname === '\/passport\.json'/, 'a published passport must be network-only');
 
-  // 7. The operator console is not part of the shell and is never stored: a
+  // 7. Private uploads are served by the node alone: the download is an
+  // authenticated attachment, and neither the metadata nor the bytes enter a
+  // browser cache. The local tenant is scoped by the node, never by the URL.
+  const uploadState = await page.evaluate(async () => {
+    const session = await fetch('/api/session', {cache: 'no-store'}).then(response => response.json());
+    const auth = {Authorization: 'Bearer ' + session.token};
+    const marker = 'PWA-PRIVATE-ARTEFACT-MARKER';
+    const created = await fetch('/api/uploads?kind=text&retention=workspace', {
+      method: 'POST', headers: {...auth, 'Content-Type': 'text/plain'}, body: marker,
+    });
+    const view = await created.json();
+    const id = view.artifact?.id;
+    const metadata = await fetch('/api/uploads/' + id, {headers: auth});
+    const content = await fetch('/api/uploads/' + id + '/content', {headers: auth});
+    const cached = [];
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) cached.push(request.url);
+    }
+    return {
+      statuses: [created.status, metadata.status, content.status],
+      id, view, metadata: await metadata.json(), content: await content.text(),
+      contentType: content.headers.get('content-type'),
+      disposition: content.headers.get('content-disposition'),
+      cacheControl: content.headers.get('cache-control'),
+      cached, marker,
+    };
+  });
+  assert.deepEqual(uploadState.statuses, [200, 200, 200], 'the local node serves the private upload routes');
+  assert.match(uploadState.id, /^art_[a-f0-9]{32}$/);
+  assert.equal(uploadState.view.artifact.bytes, Buffer.byteLength(uploadState.marker));
+  assert.equal(uploadState.content, uploadState.marker);
+  assert.match(uploadState.contentType, /^text\/plain/);
+  assert.match(uploadState.disposition, /^attachment; filename="art_[a-f0-9]{32}"$/);
+  assert.equal(uploadState.cacheControl, 'no-store');
+  assert.deepEqual(Object.keys(uploadState.metadata).sort(), ['artifact', 'contentType', 'expiresAt'],
+    'upload metadata carries no public URL or storage path');
+  const cachedUpload = uploadState.cached.find(url =>
+    url.includes('/api/uploads') || url.includes(uploadState.id) || url.includes(uploadState.marker));
+  assert.equal(cachedUpload, undefined, 'private upload responses must never enter a browser cache');
+
+  // 8. The operator console is not part of the shell and is never stored: a
   // copy in a browser cache would outlive the operator's session.
   await page.goto(base + '/admin.html', {waitUntil: 'load'});
   await page.locator('#admin-connect-panel').waitFor();
@@ -153,7 +194,7 @@ try {
     'the operator console must never reach a browser cache');
   assert.deepEqual(errors, []);
 
-  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API and published documents not cached, operator console not cached, reconnect.');
+  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API, private uploads and published documents not cached, operator console not cached, reconnect.');
 } finally {
   await browser?.close();
   server.kill('SIGTERM');

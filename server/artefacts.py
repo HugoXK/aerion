@@ -1,0 +1,297 @@
+"""Tenant-scoped artefact bytes store for the node.
+
+The archive keeps artefact metadata only (``schema/archive.json``); this module
+stores the bytes under a per-tenant prefix outside the archive and records the
+small amount of metadata needed to serve them: an opaque id, validated content
+type, byte count, SHA-256, retention and expiry. No path or content is ever
+returned by an operator route, and there is no public URL.
+
+Python standard library only. Author: HugoXK.
+"""
+
+import datetime as dt
+import hashlib
+import os
+import re
+import shutil
+import tempfile
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from schema_data import SCHEMA
+
+ARTEFACT_ID = re.compile(r"^art_[a-f0-9]{32}$")
+TENANT = re.compile(r"^(?:ws_[a-f0-9]{32}|local)$")
+ARTIFACT = SCHEMA["artifact"]
+MAX_BYTES = int(ARTIFACT["fields"]["bytes"]["max"])
+KINDS = tuple(ARTIFACT["fields"]["kind"]["values"])
+HOSTED_RETENTIONS = ("session", "workspace")
+ACTIVE_TYPES = frozenset((
+    "text/html", "application/xhtml+xml", "image/svg+xml",
+    "text/javascript", "application/javascript", "application/x-javascript",
+    "application/ecmascript", "text/ecmascript",
+))
+KIND_TYPES = {
+    "image": ("image/",),
+    "barcode": ("image/", "text/plain"),
+    "pdf": ("application/pdf",),
+    "text": ("text/",),
+    "audio": ("audio/",),
+    "email": ("message/rfc822", "text/plain"),
+    "file": None,
+}
+TYPE_PATTERN = re.compile(r"^[a-z0-9][a-z0-9!#$&^_.+-]{0,62}/[a-z0-9][a-z0-9!#$&^_.+-]{0,62}$")
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS uploads(
+  id TEXT PRIMARY KEY,
+  tenant TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  content_type TEXT NOT NULL,
+  bytes INTEGER NOT NULL,
+  sha256 TEXT NOT NULL,
+  retention TEXT NOT NULL,
+  created REAL NOT NULL,
+  expires REAL
+);
+CREATE INDEX IF NOT EXISTS uploads_tenant ON uploads(tenant, created);
+"""
+
+
+class ArtefactError(Exception):
+    def __init__(self, message, status=400, code="invalid_upload"):
+        super().__init__(message)
+        self.status = status
+        self.code = code
+
+
+def _stamp(epoch):
+    return dt.datetime.fromtimestamp(float(epoch), dt.timezone.utc).isoformat()
+
+
+def validate_tenant(tenant):
+    if not isinstance(tenant, str) or not TENANT.match(tenant):
+        raise ArtefactError("Invalid tenant", 404, "not_found")
+    return tenant
+
+
+def validate_content_type(content_type, kind):
+    """Return the base media type, or refuse a kind/type pair that is not safe.
+
+    The artefact schema's kind list is the source of truth for kinds and its
+    byte bound is the source of truth for size. This function adds the
+    content-type guard: a well-formed media type matching the kind, and never
+    active web content that could execute if a browser ever opened it.
+    """
+    if not isinstance(kind, str) or kind not in KINDS:
+        raise ArtefactError("Unknown artefact kind", 400, "invalid_kind")
+    if kind == "link":
+        raise ArtefactError("A link artefact has no bytes to upload", 400, "kind_not_uploadable")
+    if not isinstance(content_type, str) or not content_type.strip():
+        raise ArtefactError("Content-Type is required", 400, "content_type_required")
+    base = content_type.split(";", 1)[0].strip().lower()
+    if not TYPE_PATTERN.match(base):
+        raise ArtefactError("Invalid Content-Type", 400, "invalid_content_type")
+    if base in ACTIVE_TYPES:
+        raise ArtefactError("Active content is not accepted", 400, "content_type_not_allowed")
+    allowed = KIND_TYPES.get(kind)
+    if allowed is None:
+        return base
+    for prefix in allowed:
+        if (prefix.endswith("/") and base.startswith(prefix)) or base == prefix:
+            return base
+    raise ArtefactError("Content-Type does not match artefact kind", 400, "content_type_mismatch")
+
+
+def validate_retention(retention, session_expires=None):
+    if retention not in HOSTED_RETENTIONS:
+        if retention == "device":
+            raise ArtefactError("Device retention bytes stay on the device", 400, "device_retention_is_local")
+        raise ArtefactError("Unknown retention", 400, "invalid_retention")
+    if retention == "session" and session_expires is None:
+        raise ArtefactError("Session retention needs an active session", 400, "session_retention_unavailable")
+    return retention
+
+
+def purge_tenant(root, tenant):
+    """Remove one tenant's prefix; used when a workspace is deleted."""
+    if root is None:
+        return
+    validate_tenant(tenant)
+    base = Path(root)
+    target = base / tenant
+    try:
+        if target.is_symlink():
+            target.unlink()
+        elif target.is_dir():
+            shutil.rmtree(str(target))
+    except OSError:
+        pass
+
+
+class ArtefactStore:
+    """Byte store plus upload metadata for one workspace database."""
+
+    def __init__(self, db, root=None, clock=None):
+        self.db = db
+        self.clock = clock or time.time
+        self.lock = threading.RLock()
+        if root is None:
+            self.root = Path(tempfile.mkdtemp(prefix="aerion-artefacts-"))
+            self.ephemeral = True
+        else:
+            self.root = Path(root)
+            self.ephemeral = False
+        self.db.executescript(SCHEMA_SQL)
+
+    def close(self):
+        if self.ephemeral:
+            shutil.rmtree(str(self.root), ignore_errors=True)
+
+    def _prefix(self, tenant, create=False):
+        validate_tenant(tenant)
+        prefix = self.root / tenant
+        if create:
+            self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                os.chmod(str(self.root), 0o700)
+            except OSError:
+                pass
+            prefix.mkdir(mode=0o700, parents=True, exist_ok=True)
+            try:
+                os.chmod(str(prefix), 0o700)
+            except OSError:
+                pass
+        return prefix
+
+    def _view(self, row):
+        artifact = {
+            "id": row["id"],
+            "kind": row["kind"],
+            "receivedAt": _stamp(row["created"]),
+            "contentSha256": row["sha256"],
+            "bytes": int(row["bytes"]),
+            "retention": row["retention"],
+        }
+        return {
+            "artifact": artifact,
+            "contentType": row["content_type"],
+            "expiresAt": None if row["expires"] is None else _stamp(row["expires"]),
+        }
+
+    def _expired(self, row):
+        return row["expires"] is not None and float(row["expires"]) <= float(self.clock())
+
+    def _drop(self, row):
+        path = self.root / row["tenant"] / row["id"]
+        try:
+            path.unlink()
+        except (FileNotFoundError, OSError):
+            pass
+        self.db.execute("DELETE FROM uploads WHERE id=? AND tenant=?", (row["id"], row["tenant"]))
+
+    def _live(self, tenant, ident):
+        validate_tenant(tenant)
+        if not isinstance(ident, str) or not ARTEFACT_ID.match(ident):
+            return None
+        row = self.db.execute("SELECT * FROM uploads WHERE id=? AND tenant=?", (ident, tenant)).fetchone()
+        if row is None:
+            return None
+        if self._expired(row):
+            with self.lock:
+                self._drop(row)
+            return None
+        return row
+
+    def create(self, tenant, *, kind, content_type, source, length, retention, session_expires=None):
+        validate_tenant(tenant)
+        if isinstance(length, bool) or not isinstance(length, int) or length < 0:
+            raise ArtefactError("Invalid upload length", 400, "invalid_length")
+        if length > MAX_BYTES:
+            raise ArtefactError("Upload exceeds the schema size bound", 413, "too_large")
+        content_type = validate_content_type(content_type, kind)
+        validate_retention(retention, session_expires)
+        ident = "art_" + uuid.uuid4().hex
+        now = float(self.clock())
+        expires = float(session_expires) if retention == "session" else None
+        prefix = self._prefix(tenant, create=True)
+        temp = prefix / (".tmp-" + ident)
+        target = prefix / ident
+        digest = hashlib.sha256()
+        total = 0
+        try:
+            fd = os.open(str(temp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as out:
+                while total < length:
+                    chunk = source.read(min(65536, length - total))
+                    if not chunk:
+                        raise ArtefactError("Upload is shorter than Content-Length", 400, "incomplete_upload")
+                    out.write(chunk)
+                    digest.update(chunk)
+                    total += len(chunk)
+            os.chmod(str(temp), 0o600)
+            os.replace(str(temp), str(target))
+        except Exception:
+            try:
+                temp.unlink()
+            except OSError:
+                pass
+            raise
+        try:
+            with self.lock:
+                self.db.execute(
+                    "INSERT INTO uploads(id,tenant,kind,content_type,bytes,sha256,retention,created,expires) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    (ident, tenant, kind, content_type, length, digest.hexdigest(), retention, now, expires))
+                row = self.db.execute("SELECT * FROM uploads WHERE id=? AND tenant=?", (ident, tenant)).fetchone()
+        except Exception:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            raise
+        return self._view(row)
+
+    def list(self, tenant):
+        validate_tenant(tenant)
+        with self.lock:
+            expired = self.db.execute(
+                "SELECT * FROM uploads WHERE tenant=? AND expires IS NOT NULL AND expires<=?",
+                (tenant, float(self.clock()))).fetchall()
+            for row in expired:
+                self._drop(row)
+            rows = self.db.execute(
+                "SELECT * FROM uploads WHERE tenant=? ORDER BY created,id", (tenant,)).fetchall()
+        return [self._view(row) for row in rows]
+
+    def get(self, tenant, ident):
+        row = self._live(tenant, ident)
+        return None if row is None else self._view(row)
+
+    def content(self, tenant, ident):
+        row = self._live(tenant, ident)
+        if row is None:
+            return None
+        path = self.root / row["tenant"] / row["id"]
+        if not path.is_file():
+            with self.lock:
+                self.db.execute("DELETE FROM uploads WHERE id=? AND tenant=?",
+                                (row["id"], row["tenant"]))
+            return None
+        return path, self._view(row)
+
+    def delete(self, tenant, ident):
+        row = self._live(tenant, ident)
+        if row is None:
+            return None
+        with self.lock:
+            self._drop(row)
+        return self._view(row)
+
+    def purge(self, tenant):
+        validate_tenant(tenant)
+        with self.lock:
+            self.db.execute("DELETE FROM uploads WHERE tenant=?", (tenant,))
+        purge_tenant(self.root, tenant)

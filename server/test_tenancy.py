@@ -1153,3 +1153,122 @@ class OperatorTests(IdentityBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ArtefactTenancyTests(unittest.TestCase):
+    """Cross-tenant coverage for every hosted upload route over real HTTP."""
+
+    ADMIN = "admin-" + "0123456789abcdef" * 2
+    MARKER = b"TENANT-A-PRIVATE-MARKER"
+
+    def setUp(self):
+        from test_github_routes import Node
+        from test_uploads import raw_call
+        self.raw_call = raw_call
+        self.node = Node(self, environment={"AERION_ADMIN_TOKEN": self.ADMIN})
+        claimed = self.node.call("POST", "/api/session/claim",
+                                 body={"name": "Hugo", "email": "owner@example.com",
+                                       "workspaceName": "Alpha"})
+        self.assertEqual(claimed.status, 200)
+        self.ws_a = claimed.json()["workspace"]["id"]
+        self.ws_b = self.node.call("POST", "/api/workspaces", body={"name": "Beta"},
+                                   token=claimed.json()["token"]).json()["workspace"]["id"]
+        switched = self.node.call("POST", "/api/session/switch",
+                                  body={"workspaceId": self.ws_b}, token=claimed.json()["token"])
+        self.assertEqual(switched.status, 200)
+        self.token_b = switched.json()["token"]
+        reentered = self.node.call("POST", "/api/session/reenter",
+                                   body={"email": "owner@example.com", "workspaceId": self.ws_a})
+        self.assertEqual(reentered.status, 200)
+        self.token_a = reentered.json()["token"]
+
+    def upload(self, token=None, marker=MARKER, query="kind=text&retention=workspace"):
+        token = token or self.token_a
+        response = self.raw_call(self.node, "POST", "/api/uploads?" + query, body=marker,
+                                 headers={"Content-Type": "text/plain"}, token=token)
+        self.assertEqual(response.status, 200)
+        return response.json()["artifact"]["id"]
+
+    def test_every_upload_route_refuses_another_workspace(self):
+        ident = self.upload()
+        self.assertTrue((self.node.dir / "artefacts" / self.ws_a / ident).is_file())
+        self.assertFalse((self.node.dir / "artefacts" / self.ws_b / ident).exists())
+        self.assertEqual(self.raw_call(self.node, "GET", "/api/uploads", token=self.token_a).json()
+                         ["uploads"][0]["artifact"]["id"], ident)
+        listed_b = self.raw_call(self.node, "GET", "/api/uploads", token=self.token_b)
+        self.assertEqual(listed_b.status, 200)
+        self.assertEqual(listed_b.json(), {"uploads": []})
+        for path in ("/api/uploads/" + ident, "/api/uploads/%s/content" % ident):
+            response = self.raw_call(self.node, "GET", path, token=self.token_b)
+            self.assertEqual(response.status, 404, path)
+            self.assertNotIn(self.MARKER, response.raw)
+        refused = self.raw_call(self.node, "POST", "/api/uploads/%s/delete" % ident,
+                                token=self.token_b)
+        self.assertEqual(refused.status, 404)
+        self.assertTrue((self.node.dir / "artefacts" / self.ws_a / ident).is_file(),
+                        "another workspace cannot delete the bytes")
+        other = self.upload(token=self.token_b, marker=b"TENANT-B-PRIVATE-MARKER")
+        self.assertEqual(self.raw_call(self.node, "GET", "/api/uploads/" + other,
+                                       token=self.token_a).status, 404)
+        self.assertEqual(self.raw_call(self.node, "GET", "/api/uploads/%s/content" % other,
+                                       token=self.token_a).status, 404)
+        self.assertEqual(self.raw_call(self.node, "POST", "/api/uploads/%s/delete" % other,
+                                       token=self.token_a).status, 404)
+        anonymous = self.raw_call(self.node, "GET", "/api/uploads/%s/content" % ident)
+        self.assertEqual(anonymous.status, 401)
+        denied = self.raw_call(self.node, "DELETE", "/api/uploads/%s/content" % ident,
+                               token=self.token_a)
+        self.assertEqual(denied.status, 405)
+
+    def test_operator_metadata_never_exposes_upload_bytes_ids_hashes_or_paths(self):
+        ident = self.upload()
+        artifact = self.raw_call(self.node, "GET", "/api/uploads/" + ident,
+                                 token=self.token_a).json()["artifact"]
+        deleted = self.raw_call(self.node, "POST", "/api/uploads/%s/delete" % ident,
+                                token=self.token_a)
+        self.assertEqual(deleted.status, 200, deleted.raw)
+        admin = {"Authorization": "Bearer " + self.ADMIN}
+        paths = ("/api/admin/overview", "/api/admin/workspaces",
+                 "/api/admin/workspaces/" + self.ws_a, "/api/admin/audit?limit=200")
+        blob = b""
+        for path in paths:
+            response = self.raw_call(self.node, "GET", path, headers=admin)
+            self.assertEqual(response.status, 200, path)
+            blob += response.raw
+        text = blob.decode("utf-8")
+        for secret in (ident, artifact["contentSha256"], str(self.node.dir), "/artefacts",
+                       self.MARKER.decode("utf-8")):
+            self.assertNotIn(secret, text)
+        self.assertIn("artefact.uploaded", text, "the operator still sees the action kind")
+        self.assertIn("artefact.deleted", text, "the operator still sees the action kind")
+
+    def test_deleting_a_workspace_purges_its_artefacts_and_keeps_another_tenant(self):
+        keep = self.upload()
+        gone = self.upload(token=self.token_b, marker=b"TENANT-B-PRIVATE-MARKER")
+        self.assertTrue((self.node.dir / "artefacts" / self.ws_b / gone).is_file())
+        admin = {"Authorization": "Bearer " + self.ADMIN, "Content-Type": "application/json"}
+        deleted = self.raw_call(self.node, "POST",
+                                "/api/admin/workspaces/" + self.ws_b + "/delete",
+                                body=json.dumps({"confirm": "Beta"}).encode(), headers=admin)
+        self.assertEqual(deleted.status, 200, deleted.raw)
+        self.assertEqual(deleted.json()["deleted"], self.ws_b)
+        self.assertFalse((self.node.dir / "artefacts" / self.ws_b).exists(),
+                         "deleting a workspace removes its artefact prefix")
+        self.assertTrue((self.node.dir / "artefacts" / self.ws_a / keep).is_file(),
+                        "another tenant's artefacts are untouched")
+        self.assertEqual(self.raw_call(self.node, "GET", "/api/uploads/" + keep,
+                                       token=self.token_a).status, 200)
+
+    def test_sync_routes_are_scoped_to_the_authenticated_workspace(self):
+        ident = self.upload()
+        changes_a = self.raw_call(self.node, "GET", "/api/sync/changes", token=self.token_a)
+        changes_b = self.raw_call(self.node, "GET", "/api/sync/changes", token=self.token_b)
+        self.assertEqual((changes_a.status, changes_b.status), (200, 200))
+        self.assertNotEqual(changes_a.json().get("epoch"), changes_b.json().get("epoch"))
+        self.assertNotIn(ident, changes_a.raw.decode("utf-8"))
+        self.assertNotIn(ident, changes_b.raw.decode("utf-8"))
+        merged = self.raw_call(self.node, "POST", "/api/sync/merge",
+                               body=json.dumps(changes_b.json()).encode(),
+                               headers={"Content-Type": "application/json"},
+                               token=self.token_b)
+        self.assertEqual(merged.status, 200)

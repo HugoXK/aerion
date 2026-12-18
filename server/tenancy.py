@@ -1180,6 +1180,12 @@ class Registry:
     def workspace_path(self, workspace_id):
         return self._workspace(workspace_id)["path"]
 
+    def workspace_id_for_path(self, path):
+        """The tenant id of the workspace recorded at one database path, or None."""
+        with self.lock:
+            row = self.db.execute("SELECT id FROM workspaces WHERE path=?", (str(path),)).fetchone()
+        return row["id"] if row is not None else None
+
     def _owner_deletion_checks(self, actor, workspace_id, confirm):
         """Everything an owner deletion depends on, decided in one place.
 

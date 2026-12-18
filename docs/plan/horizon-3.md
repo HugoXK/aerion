@@ -301,7 +301,13 @@ adds 1,775 B and the entry graph measures 50 files and 202,186 gzip bytes, so
 the same graph — 50 files and 203,082 gzip bytes — so 1,718 bytes of headroom
 remain.
 The node report queue (#115, 2026-12-18) adds 733 B to the same graph — 50
-files and 203,815 gzip bytes — so 985 bytes of headroom remain.
+files and 203,815 gzip bytes on its own base. Between that base and the tree it
+merged into the entry graph grew by a further 870 B (the verification workbench
+and the workflow runtime landed in between), so the merged graph measured 50
+files and 204,685 gzip bytes and 115 bytes of headroom remained.
+The public snapshot builder and its schema are loaded on demand (2026-12-18):
+`profile.mjs` and `profile-schema.mjs` leave the entry graph, which measures 48
+files and 200,530 gzip bytes, so 4,270 bytes of headroom remain.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

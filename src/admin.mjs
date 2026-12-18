@@ -16,6 +16,12 @@ const CODES = {
   last_workspace: '不能删除最后一个工作区。',
   confirm_mismatch: '工作区名称不一致，没有删除。',
 };
+const LINK = /^(?:https:\/\/|mailto:)/i;
+const BACKUP_REASON = {
+  no_result: '调度器还没有写入结果',
+  result_unreadable: '结果文件无法读取',
+  directory_not_readable: '备份目录无法读取',
+};
 
 let token = null;
 let selected = null;
@@ -49,6 +55,27 @@ function fmtBytes(value) {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+// A duration the node measured, or a dash: nothing is rounded up into a number
+// that was never observed.
+function fmtDuration(seconds) {
+  const value = Number(seconds);
+  if (!Number.isFinite(value) || value < 0) return '—';
+  if (value < 60) return `${Math.round(value)} 秒`;
+  if (value < 3600) return `${Math.round(value / 60)} 分钟`;
+  if (value < 86400) return `${(value / 3600).toFixed(1)} 小时`;
+  return `${(value / 86400).toFixed(1)} 天`;
+}
+
+function fmtMs(value) {
+  return typeof value === 'number' && Number.isFinite(value) ? `${value} ms` : '—';
+}
+
+function metric(value, label) {
+  const item = el('li');
+  item.append(el('b', value), el('span', label));
+  return item;
 }
 
 // The operator's routes take the node's admin token and nothing else, so the
@@ -97,7 +124,7 @@ function forget() {
   token = null;
   selected = null;
   workspaces = [];
-  for (const id of ['admin-overview', 'admin-workspaces', 'admin-detail', 'admin-audit']) $(id).hidden = true;
+  for (const id of ['admin-overview', 'admin-health', 'admin-workspaces', 'admin-detail', 'admin-audit']) $(id).hidden = true;
   $('admin-forget').hidden = true;
   $('admin-token').value = '';
   $('admin-token').focus();
@@ -141,11 +168,7 @@ function renderOverview(overview) {
     [counts.pendingInvites, '待接受邀请'],
     [fmtBytes(overview.bytes), '占用'],
   ];
-  $('admin-metrics').replaceChildren(...metrics.map(([value, label]) => {
-    const item = el('li');
-    item.append(el('b', value), el('span', label));
-    return item;
-  }));
+  $('admin-metrics').replaceChildren(...metrics.map(([value, label]) => metric(value, label)));
   const node = overview.node;
   $('admin-node').textContent = [
     node.hosted ? '托管节点' : '自建节点',
@@ -154,6 +177,68 @@ function renderOverview(overview) {
     `节点上限：${node.maxTenants || '不限'}`,
     `生成于 ${fmtTime(overview.generatedAt)}`,
   ].join(' · ');
+}
+
+// The operator's own links, as the node holds them: a link is only made
+// clickable when it is an https or mailto address, and a node without one says
+// so instead of naming a contact nobody set.
+function renderLinks(node) {
+  const target = $('admin-links');
+  const shown = [['支持链接', node.support], ['状态页', node.statusPage]]
+    .filter(([, link]) => link?.configured && LINK.test(link.url));
+  if (!shown.length) {
+    target.textContent = '这个节点没有配置支持链接或状态页：产品遇到登录失败或服务错误时不会显示任何联系方式。';
+    return;
+  }
+  const parts = [];
+  for (const [label, link] of shown) {
+    const anchor = el('a', link.url);
+    anchor.href = link.url;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    parts.push(document.createTextNode(`${label}：`), anchor, document.createTextNode(' · '));
+  }
+  parts.pop();
+  target.replaceChildren(...parts);
+}
+
+function backupText(backup) {
+  const archives = `目录里有 ${Number(backup.archives) || 0} 个归档`;
+  if (!backup.known) {
+    const why = BACKUP_REASON[backup.reason] || '结果不可读';
+    const newest = backup.newestArchiveAt ? `，最新归档写于 ${fmtTime(backup.newestArchiveAt)}` : '';
+    return `最近一次备份：未知（${why}）。${archives}${newest}。`;
+  }
+  const outcome = backup.result === 'ok' ? '成功' : '失败';
+  const checked = backup.verified === true ? '校验通过' : backup.verified === false ? '校验未通过' : '未记录校验';
+  const parts = [`最近一次备份：${outcome}，${checked}，于 ${fmtTime(backup.at)}（${fmtDuration(backup.ageSeconds)}前）`];
+  if (backup.archive) {
+    parts.push(`归档 ${backup.archive}${typeof backup.bytes === 'number' ? `（${fmtBytes(backup.bytes)}）` : ''}`);
+  }
+  if (backup.error) parts.push(`错误码 ${backup.error}`);
+  return `${parts.join('，')}。${archives}。`;
+}
+
+// Counts, buckets and the backup result: what the node measured, never a
+// traveller's value. A node that has answered nothing shows a dash, not a zero.
+function renderHealth(health) {
+  const ready = health.readiness || {};
+  const requests = health.requests || {};
+  const rate = requests.errorRate;
+  $('admin-health-metrics').replaceChildren(
+    metric(ready.ready ? '就绪' : `未就绪（${ready.stage || '未知阶段'}）`, '就绪状态'),
+    metric(fmtDuration(health.uptimeSeconds), '运行时间'),
+    metric(String(requests.requests ?? 0), '请求数'),
+    metric(typeof rate === 'number' ? `${(rate * 100).toFixed(2)}%` : '—', '5xx 比例'),
+    metric(fmtMs(requests.p95Ms), 'p95'),
+    metric(fmtBytes(health.storage?.totalBytes), '占用'),
+  );
+  $('admin-backup').textContent = backupText(health.backup || {});
+  fill($('admin-routes'), (health.routes || []).map(row => [
+    row.route, row.requests, row.errors, fmtMs(row.p50Ms), fmtMs(row.p95Ms), fmtMs(row.maxMs),
+  ]), '这个进程还没有回答任何请求。');
+  $('admin-requests').textContent = `统计自进程启动以来，重启后清零；百分位是延迟桶的上界，不是精确值。已记录 ${health.labels} 个路由标签`
+    + (health.overflow ? `，另有 ${health.overflow} 次请求没能记在自己的标签下。` : '。');
 }
 
 function renderWorkspaces() {
@@ -243,6 +328,7 @@ async function refresh() {
   ]);
   workspaces = list.workspaces;
   renderOverview(overview);
+  renderLinks(overview.node);
   renderAudit(audit.events);
   if (selected && !workspaces.some(item => item.id === selected)) selected = null;
   if (selected) {
@@ -255,6 +341,19 @@ async function refresh() {
   }
   renderWorkspaces();
   $('admin-overview').hidden = false;
+  $('admin-health').hidden = false;
+  try {
+    renderHealth(await call('/api/admin/metrics'));
+  } catch (error) {
+    // The console's own work is done. A health panel that cannot be read says
+    // so instead of hiding the failure; a refused token still ends the session.
+    if (error.status === 401) throw error;
+    $('admin-health-metrics').replaceChildren();
+    fill($('admin-routes'), [], '没有可显示的路由。');
+    $('admin-backup').textContent = error.status === 404 ? '这个节点没有运行状况接口（节点版本较旧）。'
+      : `运行状况读取失败：${error.message}`;
+    $('admin-requests').textContent = '';
+  }
   $('admin-workspaces').hidden = false;
   $('admin-audit').hidden = false;
   $('admin-detail').hidden = !selected;

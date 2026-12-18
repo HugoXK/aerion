@@ -30,6 +30,9 @@ The kit is `deploy/hosted/`:
 | `aerion.env.example` | every setting the node reads; copy it to `aerion.env` |
 | `nginx.conf.example` | the one proxy hop the service trusts |
 | `backup.sh` | online backup, verification and restore of the whole data directory |
+| `scheduled-backup.sh`, `hosted-check.sh`, `hosted_ops.py` | the daily backup and the five-minute check, and the result file the node reads |
+| `aerion-backup.service`, `aerion-backup.timer`, `aerion-check.service`, `aerion-check.timer` | systemd units that run the two scripts |
+| `status.html` | a static status page you publish yourself; the node never serves it |
 
 The service is one process: a GitHub sign-in that starts on it must finish on
 it (the flow state is in memory), and the rate limiters are per process. Do not
@@ -290,6 +293,105 @@ For a node that runs without a container, restore into the directory the
 service was started with (`--db`), or start it with `--db` pointing at the
 restored one.
 
+### 12. Scheduled backup and checks
+
+`backup.sh` (step 10) is one archive. `scheduled-backup.sh` runs it, verifies
+the archive it wrote and records the outcome in `/data/backup/last-backup.json`.
+The node reads that file: the "运行状况" panel of the operator console and
+`GET /api/admin/metrics` report the last backup as the scheduler recorded it. A
+result the node cannot read is reported as unknown — never as a success and
+never as "no backup".
+
+`hosted-check.sh` asks four questions and exits non-zero unless all four pass:
+`/readyz` answered 200 with a readable readiness body, the newest archive
+verifies, it is younger than `--max-age` (48 hours by default), and the recorded
+result says `ok` and verified. It sends no credential and follows no redirect, so
+a proxy that answers instead of the node is a failure, not a pass.
+
+Both run on the host. With `--compose` the data lives in the running container's
+volume: `backup.sh` is piped into the container, so the image needs no copy of
+it and the node keeps serving. Without it the data directory is on this machine.
+They need `python3` on the host and nothing else.
+
+```sh
+sh deploy/hosted/scheduled-backup.sh --self-test     # a throwaway node, end to end
+sh deploy/hosted/hosted-check.sh --self-test
+sudo install -d /etc/aerion
+echo "AERION_REPO=$PWD" | sudo tee /etc/aerion/hosted-ops.env
+sudo cp deploy/hosted/aerion-backup.service deploy/hosted/aerion-backup.timer \
+  deploy/hosted/aerion-check.service deploy/hosted/aerion-check.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now aerion-backup.timer aerion-check.timer
+sudo systemctl start aerion-backup.service           # one run now, to see it work
+sudo systemctl start aerion-check.service
+systemctl list-timers 'aerion-*'
+journalctl -u aerion-backup.service -n 50
+```
+
+The node reads `/data/backup` by default, the `backup` directory beside its
+database; `AERION_BACKUP_DIR` names another one, and the units' destination has
+to be the same directory.
+
+`/etc/aerion/hosted-ops.env` holds one line, the repository path. The units read
+nothing else from the environment and carry no credential. The backup timer is
+`Persistent=true`, so a run missed while the machine was off happens at the next
+start. Model keys are not archived (step 10); add `--with-model-keys` to
+`ExecStart` only if a restored node must come back with the same keys.
+
+#### 节点未就绪 (node not ready)
+
+`hosted-check.sh` prints `readyz FAIL`. The node is not serving, or something in
+front of it is answering instead: read its log and wait for `/readyz`.
+
+```sh
+docker compose -f deploy/hosted/docker-compose.yml logs --tail 100
+curl -i http://127.0.0.1:4174/readyz
+```
+
+A 503 names the stage it is in — `starting`, `migrating` or `failed`, the last
+with an `error` code. A failed migration stops the process instead of serving a
+partial schema, and step 9 says what to do with a schema an image cannot read.
+A redirect or an HTML body is not the node: check the proxy and the
+`AERION_HOST_PORT` the container publishes.
+
+#### 备份失败 (backup failed)
+
+`hosted-check.sh` prints `backup FAIL`, `age FAIL` or `result FAIL`. Run the
+backup by hand and read what it says:
+
+```sh
+sh deploy/hosted/scheduled-backup.sh --compose deploy/hosted/docker-compose.yml /data /data/backup
+docker compose -f deploy/hosted/docker-compose.yml exec -T aerion cat /data/backup/last-backup.json
+```
+
+`error` is one of three codes: `backup_failed` (the archive was not written —
+the disk, the volume or the data directory), `no_new_archive` (the run reported
+success but wrote nothing new) and `verify_failed` (the archive does not
+restore). An archive older than `--max-age` means the timer did not run: check
+`systemctl list-timers 'aerion-*'`. Copy archives off the machine (step 10); an
+archive on the same disk is not a backup.
+
+### 13. The traveller's support path
+
+`AERION_SUPPORT_URL` and `AERION_STATUS_URL` are the only addresses the product
+shows a traveller when something fails. Each is one `https` or `mailto` link of
+at most 200 characters, without credentials or a fragment; any other value stops
+the node at start. With neither set the product says that the node has no
+support link instead of naming a contact nobody set.
+
+When a request fails, the product shows the id of that request beside the links.
+The id is `X-Request-Id`: the node makes it, sends it on every response and
+writes it to its log, so a traveller can quote it and the operator can find the
+line. A sign-in gate that only asks for a sign-in shows the links alone. A
+GitHub sign-in that comes back as a redirect failed in a request the page never
+saw, so there is no id to quote there; the reason is shown instead, and the
+node's `auth.github` log line has the rest.
+
+`status.html` is a static page you publish yourself — on another host, or behind
+the same proxy — and its address goes into `AERION_STATUS_URL`. Replace every
+【】 placeholder before publishing. The page has no script, no external resource
+and no live data, and the node never serves it.
+
 ### What has not been verified
 
 - The real GitHub path. CI boots the image in hosted mode with a client id that
@@ -298,6 +400,9 @@ restored one.
 - The kit on the server that will run it. CI boots it on `ubuntu-24.04`; the
   machine behind `aerion.hugoxk.online` has not run it, and its Docker and
   Compose versions are not known here.
+- The systemd units. CI runs the two scripts — the self-tests on a throwaway
+  node, and the `--compose` path against the restored node — but nothing has
+  loaded the units with systemd, and `status.html` has not been published.
 - The edge. The proxy example is written against the service's rules, not
   against any particular tunnel or CDN; the variant of `X-Forwarded-For`
   depends on what the edge sends, and the checks above are what proves it.

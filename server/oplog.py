@@ -10,7 +10,7 @@ import sys
 import time
 
 ALLOWED = frozenset({
-    "event", "status", "stage", "route", "method", "code", "durationMs",
+    "event", "status", "stage", "route", "method", "code", "durationMs", "requestId",
     "schema", "migrations", "port", "host", "version",
 })
 MAX_VALUE = 80

@@ -1,0 +1,13 @@
+# The check runs two minutes after boot and then every five minutes. A failed
+# run does not stop the timer: the next run reports again, so one transient
+# failure is visible once and a real outage is visible every five minutes.
+[Unit]
+Description=Aerion hosted node: check every five minutes
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+Unit=aerion-check.service
+
+[Install]
+WantedBy=timers.target

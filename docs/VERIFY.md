@@ -127,7 +127,27 @@ hosted multi-tenant node is merged and is not deployed
 ([#106](https://github.com/HugoXK/aerion/issues/106)). Every top-level document
 carries a status line and one order of precedence (`docs/plan/README.md` §0);
 `test/docs.test.mjs` fails when a document has no status line, names an older
-release or is dated in the future.
+release or is dated in the future. Hosted operations
+([ADR-0028](adr/0028-hosted-operations.md)) adds what an operator needs once the
+node runs: `GET /api/admin/metrics` behind the operator token (counts and status
+classes per route label, seventeen latency buckets, storage, the scheduler's
+backup result), a request id the node makes on every response and writes to that
+request's log line, `AERION_SUPPORT_URL` and `AERION_STATUS_URL` shown to a
+traveller on a sign-in failure and on a server error,
+`deploy/hosted/scheduled-backup.sh` and `hosted-check.sh` with their timer
+units, a static operator status page and sections 12 and 13 of `docs/DEPLOY.md`.
+Measured on 2026-12-18: `server/test_metrics.py` 17 tests and
+`server/test_hosted_ops.py` 15 tests over a real loopback node,
+`npm run test:service` 480 / 480, `npm test` 526 / 526, `npm run test:admin`
+pass, `npm run test:perf` 199.8 KB gzip of the 200.0 KB first-visit budget
+(204,561 of 204,800 bytes; `src/support.mjs` is loaded on demand and is not
+charged), `npm run secrets:check` 1,647 tracked files. Its limits: the metrics
+live in the process, so a restart clears them and there is no history; a p50 or
+p95 is the upper bound of a bucket; a failed GitHub sign-in has no request id to
+quote; the support line is not on `next.html`; the systemd units have not been
+loaded anywhere and `status.html` has not been published; the `--compose` path
+of the two scripts runs in the CI container job, not on the machine that
+measured this (no Docker daemon).
 
 ## Historical log
 

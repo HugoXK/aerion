@@ -1,0 +1,67 @@
+<!doctype html>
+<!--
+  Aerion 服务状态页（静态、纯手工）。
+
+  发布前必须替换本页所有【】占位符：未替换的链接不是有效地址，页面会明确
+  不可用。本页不含脚本、不引用任何外部资源、不收集任何数据；它不是实时
+  状态，节点是否可用以节点自身的 /readyz 为准。
+
+  发布后把地址写进 deploy/hosted/aerion.env 的 AERION_STATUS_URL，产品的
+  登录失败与服务错误状态会显示它。改状态时只改文字和最后更新时间。
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Aerion 服务状态</title>
+<style>
+:root { color-scheme: light dark; --ink: #0b1524; --paper: #f6f9fd; --line: #c9d6e6; --muted: #51627a; --accent: #1f6feb; }
+@media (prefers-color-scheme: dark) { :root { --ink: #e8eef8; --paper: #0b1524; --line: #2a3b55; --muted: #9fb0c8; --accent: #7fb0ff; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 32px 20px 64px; background: var(--paper); color: var(--ink);
+  font: 400 16px/1.7 -apple-system, "PingFang SC", "Noto Sans CJK SC", "Microsoft YaHei", system-ui, sans-serif; }
+main { max-width: 44rem; margin: 0 auto; }
+h1 { font-size: 1.6rem; margin: 0 0 4px; letter-spacing: .01em; }
+h2 { font-size: 1.05rem; margin: 32px 0 8px; }
+p { margin: 8px 0; }
+.note { border-left: 3px solid var(--accent); padding: 2px 0 2px 12px; color: var(--muted); }
+table { width: 100%; border-collapse: collapse; margin: 16px 0 0; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-size: .85rem; color: var(--muted); font-weight: 600; }
+td:first-child { white-space: nowrap; }
+code { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .92em; }
+a { color: var(--accent); }
+ul { margin: 8px 0 0; padding-left: 1.2rem; }
+footer { margin-top: 40px; color: var(--muted); font-size: .85rem; }
+</style>
+</head>
+<body>
+<main>
+<h1>Aerion 服务状态</h1>
+<p class="note">本页由运营方手工更新，不是实时数据：节点是否可用以节点自身的 <code>/readyz</code> 为准，本页只写运营方已经知道的情况。没有脚本，没有统计，不收集任何数据。</p>
+
+<p>最后更新：<time datetime="【年-月-日T时:分:秒Z】">【年-月-日 时:分 UTC】</time></p>
+
+<h2>组件</h2>
+<table>
+<thead><tr><th scope="col">组件</th><th scope="col">状态</th><th scope="col">说明</th></tr></thead>
+<tbody>
+<tr><td>登录</td><td>【运营中 / 降级 / 中断】</td><td>【说明】</td></tr>
+<tr><td>档案读取与保存</td><td>【运营中 / 降级 / 中断】</td><td>【说明】</td></tr>
+<tr><td>备份</td><td>【运营中 / 降级 / 中断】</td><td>【说明】</td></tr>
+</tbody>
+</table>
+
+<h2>最近事件</h2>
+<ul>
+<li>【时间】 【事件：发生了什么、影响了谁、现在怎么办】</li>
+</ul>
+
+<h2>联系</h2>
+<p>遇到登录失败或服务错误时，请把页面上显示的<strong>请求编号</strong>一起发来：<a href="【支持链接】">【支持链接】</a></p>
+
+<footer>Aerion · 运营方发布 · 静态页面</footer>
+</main>
+</body>
+</html>

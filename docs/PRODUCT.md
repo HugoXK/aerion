@@ -182,6 +182,14 @@ is merged and not deployed. The cloud changes the deployment, not the domain:
 
 Vanity metrics (page views, follower counts, time in feed) are not targets.
 
+The three quality targets are measured by the node itself, and none of them has
+been measured in production yet. `GET /api/admin/metrics` (operator token)
+reports p95 latency — as the upper bound of a latency bucket — and the 5xx rate
+since the process started, and `deploy/hosted/hosted-check.sh` verifies the
+newest backup archive on a timer, which is what "restore success" can mean
+before a restore is needed. No hosted node has run long enough to report a
+number, so they are still targets ([ADR-0028](adr/0028-hosted-operations.md)).
+
 ## 9. Non-goals
 
 - Live flight status, fares, availability or booking.

@@ -27,6 +27,7 @@ from agent_result import AgentResultError, build_agent_result
 from aviation_tools import AviationToolRegistry, ToolError
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
+from metrics import Metrics, route_label
 from readiness import Readiness
 from github_auth import (CALLBACK_PATH as GITHUB_CALLBACK, CODE as GITHUB_CODE, START_PATH as GITHUB_START,
                          STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError)
@@ -3279,6 +3280,97 @@ def refresh_targets(registry,log=emit):
     return targets
 
 
+def _operator_link(name):
+    """An operator-supplied link the product may show a traveller, or "".
+
+    A hosted node shows it on a sign-in failure and on a server error, so a
+    traveller has something to quote besides a request id. It is the operator's
+    own address: the repository never supplies one, and a node without the
+    setting says so instead of inventing a contact. Only `https` and `mailto`
+    are accepted, so a configured value can never become a script or a
+    `data:` address in the page.
+    """
+    raw=os.environ.get(name,"").strip()
+    if not raw:
+        return ""
+    parts=urlparse(raw)
+    usable=(len(raw)<=200 and not any(ord(ch)<33 or ord(ch)==127 for ch in raw)
+            and not parts.fragment and not parts.username and not parts.password)
+    if usable and parts.scheme=="https":
+        usable=bool(parts.netloc)
+    elif usable and parts.scheme=="mailto":
+        usable=not parts.netloc and "@" in parts.path
+    else:
+        usable=False
+    if not usable:
+        raise SystemExit("%s must be one https or mailto link of at most 200 characters, "
+                         "without credentials or a fragment" % name)
+    return raw
+
+
+BACKUP_RESULT="last-backup.json"
+_ARCHIVE_NAME=re.compile(r"^aerion-backup-\d{8}T\d{6}Z(-\d+)?\.tar\.gz$")
+_RESULT_CODE=re.compile(r"^[a-z_]{1,40}$")
+
+
+def _iso(epoch):
+    return dt.datetime.fromtimestamp(epoch,dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]+"Z"
+
+
+def _backup_state(directory):
+    """What the node can see of its backups: the scheduler's last result.
+
+    `deploy/hosted/scheduled-backup.sh` writes one small file beside the
+    archives after each run; this reads it and adds the age. A file that is
+    missing, unreadable or not the shape the scheduler writes is reported as
+    unknown — never as "no backup" and never as a success — and the archive
+    name, the error code and the byte count are the scheduler's own fixed
+    vocabulary, so nothing a file contains can reach the operator as a path.
+    """
+    base=Path(directory)
+    try:
+        archives=[item for item in base.iterdir()
+                  if item.is_file() and item.name.startswith("aerion-backup-") and item.name.endswith(".tar.gz")]
+    except FileNotFoundError:
+        # The scheduler has not run yet: no directory, no archive, no result.
+        return {"known":False,"reason":"no_result","archives":0}
+    except OSError:
+        return {"known":False,"reason":"directory_not_readable"}
+    state={"known":False,"reason":"no_result","archives":len(archives)}
+    if archives:
+        newest=max(archives,key=lambda item:item.stat().st_mtime)
+        state["newestArchiveAt"]=_iso(newest.stat().st_mtime)
+    try:
+        raw=json.loads((base/BACKUP_RESULT).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return state
+    except (OSError,ValueError):
+        state["reason"]="result_unreadable"
+        return state
+    if not isinstance(raw,dict) or raw.get("result") not in ("ok","failed"):
+        state["reason"]="result_unreadable"
+        return state
+    try:
+        moment=dt.datetime.strptime(str(raw.get("at")),"%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc)
+    except (TypeError,ValueError):
+        state["reason"]="result_unreadable"
+        return state
+    verified=raw.get("verified")
+    size=raw.get("bytes")
+    state.update({
+        "known":True,
+        "reason":None,
+        "result":raw["result"],
+        "verified":verified if isinstance(verified,bool) else None,
+        "at":_iso(moment.timestamp()),
+        "ageSeconds":round(max(0.0,time.time()-moment.timestamp()),3),
+        "error":raw.get("error") if isinstance(raw.get("error"),str) and _RESULT_CODE.match(raw["error"]) else None,
+        "archive":raw.get("archive") if isinstance(raw.get("archive"),str) and _ARCHIVE_NAME.match(raw["archive"]) else None,
+        "bytes":size if isinstance(size,int) and not isinstance(size,bool) and size>=0 else None,
+    })
+    return state
+
+
 def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False,github=None,on_listening=None,tools=None):
     refuse_incomplete_restore(database)
     log=log or emit
@@ -3321,6 +3413,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             raise SystemExit("AERION_ADMIN_TOKEN needs the identity layer: start with --tenancy")
         if len(admin_token)<32:
             raise SystemExit("AERION_ADMIN_TOKEN must be at least 32 characters")
+    # The traveller's support path and the directory the node looks into for the
+    # newest backup. Both are read before the database is opened, so a value
+    # the node cannot use is a refusal and not a half-configured node.
+    support_url=_operator_link("AERION_SUPPORT_URL")
+    status_url=_operator_link("AERION_STATUS_URL")
+    backup_dir=os.environ.get("AERION_BACKUP_DIR","").strip() or str(Path(database).parent/"backup")
     readiness=Readiness()
     workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud)
     local_model=LocalModel.from_env()
@@ -3328,6 +3426,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     limiter=RateLimiter()
     auth_limiter=RateLimiter(limit=20,window=60.0)
     admin_limiter=RateLimiter(limit=60,window=60.0)
+    # Counts and latency buckets since the process started: fixed memory, no
+    # history, nothing written anywhere.
+    metrics=Metrics()
     # The aviation tool registry ships no provider: every tool answers
     # not_configured until an adapter is registered and a traveller enables it.
     tools=tools if tools is not None else AviationToolRegistry()
@@ -3379,8 +3480,60 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 except Exception:
                     log("worker.error", code="tick_failed")
     class Handler(BaseHTTPRequestHandler):
+        # Per request, set in begin(); the class attributes are what a response
+        # sees if the base class asks for one before a handler runs.
+        request_id=None
+        started=None
+        label="other"
+        settled=False
         def log_message(self,fmt,*args): pass
+        def begin(self):
+            # One id per request, made here and never taken from the caller, so
+            # an id in a log line can never be a string somebody sent. The
+            # label is derived from the path alone, so a request that never
+            # reaches a route is still counted under a fixed name.
+            self.request_id=secrets.token_hex(8)
+            self.started=time.monotonic()
+            self.settled=False
+            self.label=route_label(urlparse(getattr(self,"path","") or "").path)
+            if getattr(self,"request_version","HTTP/1.0")=="HTTP/0.9":
+                # A request line the standard library could not read has no
+                # version yet, and an HTTP/0.9 answer carries no header at all.
+                # The node answers HTTP/1.0, so every response — including a
+                # refusal of a line it could not parse — can carry the id.
+                self.request_version="HTTP/1.0"
+        def settle(self,status=None):
+            """Record the one response of this request: one metric, one log line.
+
+            Called by `send` with the status it wrote and by `do_GET`'s finally
+            with none, so a request whose response never left the process is
+            still counted — as status 0, the `other` class — instead of being
+            dropped. A second call is ignored: one request is one response.
+            """
+            if self.settled:return
+            self.settled=True
+            if status is None:status=0
+            duration=(time.monotonic()-self.started)*1000.0
+            metrics.record(self.label,status,duration)
+            log("request",route=self.label,method=getattr(self,"command",None) or "",status=status,
+                durationMs=round(duration,1),requestId=self.request_id)
+        def end_headers(self):
+            # Every response the process writes — a route's answer, a redirect,
+            # or a protocol-level refusal from the standard library — carries
+            # the id of the request that caused it.
+            if self.request_id is None:self.begin()
+            self.send_header("X-Request-Id",self.request_id)
+            BaseHTTPRequestHandler.end_headers(self)
+        def send_error(self,code,message=None,explain=None):
+            # A malformed request line or an unknown HTTP version is answered
+            # before any route runs; it gets the same id, metric and log line.
+            if self.request_id is None:self.begin()
+            try:
+                BaseHTTPRequestHandler.send_error(self,code,message,explain)
+            finally:
+                self.settle(code)
         def send(self,status,data,content_type="application/json",headers=None):
+            if self.request_id is None:self.begin()
             payload=json.dumps(data,ensure_ascii=False).encode() if content_type=="application/json" and not isinstance(data,bytes) else data
             self.send_response(status)
             extra={"Content-Type":content_type,"Content-Length":str(len(payload)),"Cache-Control":"no-store",
@@ -3388,11 +3541,14 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                    "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
             if hosted:extra["Strict-Transport-Security"]="max-age=31536000"
             extra.update(headers or {})
+            # The id is the node's own, whatever a caller passed in `headers`.
+            extra.pop("X-Request-Id",None)
             for key,value in extra.items():
                 for item in (value if isinstance(value,(list,tuple)) else (value,)):
                     self.send_header(key,item)
             self.end_headers()
             self.wfile.write(payload)
+            self.settle(status)
         def redirect(self,location,headers=None):
             # A redirect carries no body: nothing about the request is echoed.
             self.send(302,b"",content_type="text/plain; charset=utf-8",headers=dict(headers or {},Location=location))
@@ -3463,7 +3619,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                      "hosted":hosted,
                      "signup":registry.signup_mode,
                      "localModel":local_model.status(),
-                     "github":github.status()}
+                     "github":github.status(),
+                     "support":support_url or None,"statusPage":status_url or None}
             if self.expose_token():payload["token"]=principal["token"]
             return payload
         def github_route(self,path,query):
@@ -3533,6 +3690,20 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 return self.redirect("/?github="+status,
                                      headers={"Set-Cookie":[self.oauth_cookie("",0),self.cookie(principal["token"],SESSION_TTL)]})
             raise DomainError("Not found",404)
+        def metrics_payload(self):
+            """Counts, buckets and node facts: metadata only, never a ledger value."""
+            status,body=readiness.probe()
+            payload=metrics.snapshot()
+            payload["generatedAt"]=dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%f")[:-3]+"Z"
+            payload["readiness"]={"stage":body["stage"],"ready":readiness.is_ready,
+                                  "uptimeSeconds":body["uptimeSeconds"],"readySeconds":body.get("readySeconds")}
+            payload["node"]={"schema":SCHEMA_VERSION,"hosted":hosted,"cloud":cloud}
+            counts=registry.admin_overview()["counts"]
+            payload["workspaces"]={name:counts[name] for name in
+                                   ("active","suspended","deleted","members","sessions","identities","pendingInvites")}
+            payload["storage"]=registry.admin_storage()
+            payload["backup"]=_backup_state(backup_dir)
+            return payload
         def admin_route(self,path,query):
             """The operator's routes: metadata about tenants, never tenant data.
 
@@ -3542,32 +3713,38 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             """
             parts=[part for part in path.strip("/").split("/") if part]
             # The log gets a fixed vocabulary, never a caller-supplied string.
-            label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit") else "other"
+            label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit","metrics") else "other"
             if self.headers.get("Sec-Fetch-Site")=="cross-site":
-                log("admin.request",route=label,method=self.command,status="cross_site")
+                log("admin.request",route=label,method=self.command,status="cross_site",requestId=self.request_id)
                 raise DomainError("Forbidden",403)
             if not admin_limiter.allow(self.client_ip()):
-                log("admin.request",route=label,method=self.command,status="rate_limited")
+                log("admin.request",route=label,method=self.command,status="rate_limited",requestId=self.request_id)
                 raise DomainError("Too many requests",429)
             header=self.headers.get("Authorization","")
             offered=header[7:].encode("utf-8") if header.startswith("Bearer ") else b""
             if not secrets.compare_digest(offered,admin_token.encode("utf-8")):
-                log("admin.request",route=label,method=self.command,status="unauthorized")
+                log("admin.request",route=label,method=self.command,status="unauthorized",requestId=self.request_id)
                 return self.send(401,{"error":"Unauthorized","code":"admin_unauthorized"})
             if path=="/api/admin/overview" and self.command=="GET":
-                log("admin.request",route="overview",method=self.command,status="ok")
-                return self.send(200,registry.admin_overview())
+                log("admin.request",route="overview",method=self.command,status="ok",requestId=self.request_id)
+                overview=registry.admin_overview()
+                overview["node"]["support"]={"configured":bool(support_url),"url":support_url}
+                overview["node"]["statusPage"]={"configured":bool(status_url),"url":status_url}
+                return self.send(200,overview)
+            if path=="/api/admin/metrics" and self.command=="GET":
+                log("admin.request",route="metrics",method=self.command,status="ok",requestId=self.request_id)
+                return self.send(200,self.metrics_payload())
             if path=="/api/admin/workspaces" and self.command=="GET":
-                log("admin.request",route="workspaces",method=self.command,status="ok")
+                log("admin.request",route="workspaces",method=self.command,status="ok",requestId=self.request_id)
                 return self.send(200,{"workspaces":registry.admin_workspaces()})
             if path=="/api/admin/audit" and self.command=="GET":
-                log("admin.request",route="audit",method=self.command,status="ok")
+                log("admin.request",route="audit",method=self.command,status="ok",requestId=self.request_id)
                 return self.send(200,{"events":registry.admin_audit(query.get("limit",["100"])[0],
                                                                      query.get("workspace",[""])[0] or None)})
             if len(parts)>=4 and parts[2]=="workspaces":
                 ident=parts[3]
                 if len(parts)==4 and self.command=="GET":
-                    log("admin.request",route="workspaces",method=self.command,status="ok")
+                    log("admin.request",route="workspaces",method=self.command,status="ok",requestId=self.request_id)
                     return self.send(200,registry.admin_workspace(ident))
                 if len(parts)==5 and self.command=="POST" and parts[4] in ("suspend","resume","delete"):
                     body=self.read_body()
@@ -3595,11 +3772,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         return self.send(403,{"error":str(error),"code":"workspace_suspended",
                                               "hosted":hosted,"claim":not registry.has_owner(),
                                               "signup":registry.signup_mode,
-                                              "github":github.status()})
+                                              "github":github.status(),
+                                              "support":support_url or None,"statusPage":status_url or None})
                     return self.send(401,{"error":"Authentication required","code":"auth_required",
                                           "hosted":hosted,"claim":not registry.has_owner(),
                                           "signup":registry.signup_mode,
-                                          "github":github.status()})
+                                          "github":github.status(),
+                                          "support":support_url or None,"statusPage":status_url or None})
                 return self.send(200,self.session_payload(principal))
             if path=="/api/session/claim":
                 if self.command!="POST":raise DomainError("Not found",404)
@@ -3756,7 +3935,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             path=urlparse(self.path).path
             query=parse_qs(urlparse(self.path).query, keep_blank_values=True)
             if path=="/healthz":
-                return self.send(200,{"status":"ok","author":"HugoXK","schema":SCHEMA_VERSION})
+                # The two links the operator published, so a client that has no
+                # session yet can still show them when a request fails.
+                return self.send(200,{"status":"ok","author":"HugoXK","schema":SCHEMA_VERSION,
+                                      "support":support_url or None,"statusPage":status_url or None})
             if path=="/readyz":
                 status,body=readiness.probe()
                 return self.send(status,body)
@@ -3782,7 +3964,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
                 return self.send(200,{"token":token,"mode":"local-single-user",
                                       "deployment":"cloud" if cloud else "self-hosted",
-                                      "localModel":local_model.status()})
+                                      "localModel":local_model.status(),
+                                      "support":support_url or None,"statusPage":status_url or None})
             if path.startswith("/api/"):
                 from next_session import binding_matches
                 if registry is None:
@@ -4096,28 +4279,48 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".webmanifest":"application/manifest+json; charset=utf-8",".md":"text/markdown; charset=utf-8",".svg":"image/svg+xml",".webp":"image/webp",".png":"image/png"}
             self.send(200,file.read_bytes(),mime.get(file.suffix,"application/octet-stream"))
         def do_GET(self):
+            self.begin()
+            try:
+                self.dispatch()
+            finally:
+                self.settle()
+        def dispatch(self):
             try:self.route()
             except TenancyError as e:
-                log("request.error", status=e.status, method=self.command)
+                log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 body={"error":str(e),**e.details}
                 if e.status==401:body["code"]="auth_required"
                 self.send(e.status,body)
             except DomainError as e:
-                log("request.error", status=e.status, method=self.command)
+                log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})
             except SyncError as e:
-                log("request.error", status=e.status, method=self.command)
+                log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})
             except CircleError as e:
-                log("request.error", status=e.status, method=self.command)
+                log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})
             except BillingError as e:
-                log("request.error", status=e.status, method=self.command, code=e.code)
+                log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e),"code":e.code})
             except Exception:
-                log("request.error", status=500, method=self.command)
+                log("request.error", status=500, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(500,{"error":"Workspace operation failed"})
         do_POST=do_GET
+        def __getattr__(self,name):
+            # Every other method is refused the same way, with the same id and
+            # the same log line, so "every response carries a request id" holds
+            # for the node's whole HTTP surface and not only for its routes.
+            if name.startswith("do_"):
+                return self.not_allowed
+            raise AttributeError(name)
+        def not_allowed(self):
+            self.begin()
+            log("request.error", status=405, method=self.command, route=self.label, requestId=self.request_id)
+            try:
+                self.send(405,{"error":"Method not allowed"},headers={"Allow":"GET, POST"})
+            finally:
+                self.settle()
     server=ThreadingHTTPServer((host,port),Handler)
     if on_listening is not None:
         on_listening(server)

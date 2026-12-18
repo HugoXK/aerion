@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v20';
+const VERSION = 'aerion-shell-v21';
 
 const SHELL = [
   './',
@@ -64,6 +64,7 @@ const SHELL = [
   './shell/nav.mjs',
   './shell/worlds.mjs',
   './storage.mjs',
+  './support.mjs',
   './taxonomy.mjs',
   './taxonomy-data.mjs',
   './theme.mjs',

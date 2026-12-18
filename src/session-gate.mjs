@@ -4,6 +4,12 @@ const $ = id => document.getElementById(id);
 let canClaim = true;
 let allowReentry = false;
 let hostedNode = true;
+// The operator's own links, as the node stated them when the gate was opened.
+let links = {};
+// The support line is loaded on demand: it is only needed when something failed.
+function showSupport(requestId, failed) {
+  import('./support.mjs').then(module => module.renderSupport($('gate-support'), { requestId, failed, ...links })).catch(() => {});
+}
 const callback = new URL(location.href);
 const result = callback.searchParams.get('github');
 const failure = callback.searchParams.get('github_error');
@@ -136,8 +142,17 @@ function deckText(github, open) {
     : '使用已关联的 GitHub 账户登录，或凭邀请加入工作区。';
 }
 
-export function showSessionGate({ claimable = true, reason = '', github = false, hosted = true, signup = 'invite', suspended = false } = {}) {
+export function showSessionGate({ claimable = true, reason = '', github = false, hosted = true, signup = 'invite', suspended = false } = {}, error = null) {
   document.documentElement.dataset.auth = 'required';
+  links = { support: error?.support || links.support, statusPage: error?.statusPage || links.statusPage };
+  // A gate that only asks for a sign-in shows the links and nothing else. When
+  // something failed it also shows the id of the request that failed — but only
+  // of a request this page saw fail. A GitHub sign-in that came back as a
+  // redirect failed in a request this page never saw, and the routine answer
+  // of /api/session is not that request: then there is no id to quote, and the
+  // links still show.
+  const failed = Boolean(message || reason || suspended);
+  showSupport(reason || suspended ? error?.requestId : '', failed);
   canClaim = Boolean(claimable);
   hostedNode = hosted !== false;
   allowReentry = !hostedNode && !canClaim;
@@ -192,6 +207,7 @@ export function initSessionGate() {
       // The proof is single-use and never kept: drop it from the page on any failure.
       if (token) token.value = '';
       status(claimMessage(error.message));
+      showSupport(error.requestId, true);
       if (/already has an owner/i.test(error.message)) {
         canClaim = false;
         syncClaimToken();
@@ -212,6 +228,7 @@ export function initSessionGate() {
       location.reload();
     } catch (error) {
       status(inviteMessage(error.message));
+      showSupport(error.requestId, true);
     } finally {
       button.disabled = false;
     }
@@ -238,6 +255,7 @@ export function initSessionGate() {
       } else {
         status(reenterMessage(error.message));
       }
+      showSupport(error.requestId, true);
     } finally {
       button.disabled = false;
     }

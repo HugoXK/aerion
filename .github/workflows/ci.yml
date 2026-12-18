@@ -35,6 +35,8 @@ jobs:
       - run: npm run test:service
       - run: npm run drill:restore
       - run: sh deploy/hosted/backup.sh --self-test
+      - run: sh deploy/hosted/scheduled-backup.sh --self-test
+      - run: sh deploy/hosted/hosted-check.sh --self-test
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
@@ -179,6 +181,37 @@ jobs:
           test "$code" = "200"
           curl -s http://127.0.0.1:4174/api/session | python3 -c "import json,sys; body=json.load(sys.stdin); assert body['hosted'] is True and body['claim'] is False, body"
           $compose logs > hosted-restore.log
+      - name: The scheduled backup and the check run against the running node
+        run: |
+          set -eu
+          # The volume the previous step switched the restored node to.
+          export AERION_DATA_VOLUME=aerion-hosted-restore-host
+          # The host path the operators use: backup.sh is piped into the running
+          # container, the archive is verified, and the result is written where
+          # the node reads it. This node is the restored one.
+          sh deploy/hosted/scheduled-backup.sh --compose deploy/hosted/docker-compose.yml /data /data/backup
+          sh deploy/hosted/hosted-check.sh --compose deploy/hosted/docker-compose.yml \
+            --origin http://127.0.0.1:4174 --dest-dir /data/backup
+          # A node that does not answer fails the check; it never passes by default.
+          if sh deploy/hosted/hosted-check.sh --compose deploy/hosted/docker-compose.yml \
+               --origin http://127.0.0.1:1 --dest-dir /data/backup; then
+            echo "a node that does not answer must fail the check"
+            exit 1
+          fi
+          # The node reports what the scheduler recorded, as the console shows it.
+          curl -fsS -H 'Authorization: Bearer ci-operator-0123456789abcdef0123456789abcdef' \
+            http://127.0.0.1:4174/api/admin/metrics > hosted-metrics.json
+          python3 - <<'PY'
+          import json
+          body = json.load(open("hosted-metrics.json"))
+          backup = body["backup"]
+          assert backup["known"] is True and backup["reason"] is None, backup
+          assert backup["result"] == "ok" and backup["verified"] is True, backup
+          assert backup["error"] is None and backup["archives"] >= 1, backup
+          assert backup["archive"].startswith("aerion-backup-"), backup
+          assert body["requests"]["requests"] > 0 and body["labels"] > 0, body["requests"]
+          print(backup)
+          PY
       - name: Hosted logs contain no private data
         run: |
           cat hosted-boot.log hosted-restore-volume.log hosted-restore.log > hosted.log

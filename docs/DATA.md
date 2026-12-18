@@ -71,7 +71,8 @@ cabins, budget, holidays, connection time, trade-offs and past research
 (including whether its result was adopted). Each item is editable, exportable
 as `aerion-memory-v1` and deletable; deletion removes it from the archive, node
 snapshots (`GET /api/previous`) and the browser's `.previous` backup retain no
-memory or entity facts, and no residual copy is kept. Items are `permanent` by
+memory or entity facts, and no residual copy is kept apart from explicit
+backups or exports the traveller makes or requests. Items are `permanent` by
 default; an item imported with `scope: trip` is excluded from preferences, and
 the API refuses a one-off trip request (`oneOff: true`) so a single trip never
 becomes a permanent preference.

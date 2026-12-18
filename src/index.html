@@ -878,24 +878,6 @@
 </section>
 
 <section class="page settings-page" data-page="settings" hidden>
-<section class="sheet-block" id="memory-panel">
-<div class="section-head"><div><p class="kicker">Personal memory</p><h2>个人航空记忆</h2></div><span class="badge" id="memory-count">0 项</span></div>
-<p class="muted">只保存你明确留下的长期偏好和已采纳的研究结论；一次性的行程请求不会写成偏好。每项都带来源与更新时间，可编辑、导出或删除；这里的内容不参与收藏、统计、护照或分享卡。</p>
-<form id="memory-form" class="inline-form">
-<label>类型<select id="memory-kind" name="kind"></select></label>
-<label>内容<input id="memory-value" name="value" maxlength="500" required placeholder="例如 PVG、靠窗、5000"></label>
-<label>数值（可选）<input id="memory-number" name="number" type="number" min="0" max="1000000" step="1" placeholder="预算、定位范围或衔接分钟数"></label>
-<label class="memory-check"><input type="checkbox" id="memory-adopted" name="adopted"> 研究结果已采纳</label>
-<button type="submit" id="memory-submit">保存记忆</button>
-<button type="button" id="memory-cancel" class="secondary" hidden>取消编辑</button>
-</form>
-<p id="memory-status" class="muted" role="status" aria-live="polite"></p>
-<div class="tools">
-<button id="memory-export" type="button" class="secondary">导出记忆 JSON</button>
-<button id="memory-clear" type="button" class="secondary">删除全部记忆</button>
-</div>
-<div id="memory-list" class="memory-list" aria-label="个人记忆"></div>
-</section>
 <section class="sheet-block" id="data-center">
 <div class="section-head"><div><p class="kicker">Settings</p><h2>数据与备份</h2></div><span class="badge">私人档案</span></div>
 <p id="data-health"></p>

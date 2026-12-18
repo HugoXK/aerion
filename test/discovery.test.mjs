@@ -226,10 +226,10 @@ test('airport gaps are distance-sorted with deterministic tie-breaking', () => {
   assert.equal(result.some(item => ['PVG', 'SFO'].includes(item.code)), false);
 });
 
-test('new collection dimensions state their sample source and never score rarity without one', () => {
+test('new collection dimensions state their sample source and never score rarity without one', async () => {
   const day = (year, i) => `${year}-01-${String(i + 1).padStart(2, '0')}`;
   const nineteen = Array.from({ length: 19 }, (_, i) => row(day(2024, i), 'PVG', 'SFO', 'A359', 'MU'));
-  const low = dimensions(nineteen);
+  const low = await dimensions(nineteen);
   assert.deepEqual(low.dimensions.map(item => item.id), ['maker', 'family', 'sub_type', 'individual_aircraft', 'livery', 'alliance', 'cabin_product', 'airport_experience', 'special_route', 'milestone']);
   for (const item of low.dimensions) {
     assert.ok(item.sample.source && item.sample.source.length > 0, `${item.id} has no sample source`);
@@ -238,7 +238,7 @@ test('new collection dimensions state their sample source and never score rarity
     assert.doesNotMatch(JSON.stringify(item), /"rare"|globally rare|"share"/i);
   }
   const twenty = Array.from({ length: 20 }, (_, i) => row(day(2024, i), 'PVG', 'SFO', 'A359', 'MU'));
-  const full = dimensions(twenty);
+  const full = await dimensions(twenty);
   const byId = Object.fromEntries(full.dimensions.map(item => [item.id, item]));
   for (const id of ['maker', 'family', 'sub_type']) {
     assert.equal(byId[id].rarity.state, 'assessed', id);
@@ -257,7 +257,7 @@ test('new collection dimensions state their sample source and never score rarity
   }
 });
 
-test('fact-backed dimensions resolve on the leg date and keep the sample source', () => {
+test('fact-backed dimensions resolve on the leg date and keep the sample source', async () => {
   const facts = [
     { id: 'al-old', kind: 'airline', entity: 'MU', field: 'alliance', value: 'SkyTeam', validFrom: '2010-01-01', validTo: '2019-12-31', source: { kind: 'evidence', ref: 'https://example.test/al-old' } },
     { id: 'al-new', kind: 'airline', entity: 'MU', field: 'alliance', value: 'Oneworld', validFrom: '2020-01-01', source: { kind: 'evidence', ref: 'https://example.test/al-new' } },
@@ -269,7 +269,7 @@ test('fact-backed dimensions resolve on the leg date and keep the sample source'
     { id: 'ms-old', kind: 'milestone', entity: 'A359', field: 'milestone', value: 'A350 milestone', validFrom: '2010-01-01', validTo: '2019-12-31', source: { kind: 'evidence', ref: 'https://example.test/ms-old' } },
   ];
   const oldLegs = Array.from({ length: 20 }, (_, i) => row(`2015-01-${String(i + 1).padStart(2, '0')}`, 'PVG', 'SFO', 'A359', 'MU'));
-  const oldView = dimensions(oldLegs, { facts });
+  const oldView = await dimensions(oldLegs, { facts });
   const oldIds = Object.fromEntries(oldView.dimensions.map(item => [item.id, item]));
   for (const [id, value] of [
     ['livery', 'Old livery'],
@@ -287,15 +287,15 @@ test('fact-backed dimensions resolve on the leg date and keep the sample source'
   }
   assert.equal(oldIds.alliance.rarity.items.some(item => item.key === 'Oneworld'), false);
   const newLegs = Array.from({ length: 20 }, (_, i) => row(`2024-01-${String(i + 1).padStart(2, '0')}`, 'PVG', 'SFO', 'A359', 'MU'));
-  const newView = dimensions(newLegs, { facts });
+  const newView = await dimensions(newLegs, { facts });
   const newAlliance = newView.dimensions.find(item => item.id === 'alliance');
   assert.equal(newAlliance.rarity.items[0].key, 'Oneworld');
   // Newer facts must not be used to assess an old leg.
-  const emptyOld = dimensions(oldLegs, { facts: facts.filter(fact => fact.validFrom >= '2020-01-01') });
+  const emptyOld = await dimensions(oldLegs, { facts: facts.filter(fact => fact.validFrom >= '2020-01-01') });
   assert.equal(emptyOld.dimensions.find(item => item.id === 'alliance').rarity.state, 'not_assessed');
   // Pending/scheduled legs never count toward a dimension sample.
   const pending = Array.from({ length: 20 }, (_, i) => flight({ date: `2015-02-${String(i + 1).padStart(2, '0')}`, from: 'PVG', to: 'SFO', aircraftActual: 'A359', marketingCarrier: 'MU', status: 'scheduled' }, airports));
-  const none = dimensions(pending, { facts });
+  const none = await dimensions(pending, { facts });
   assert.equal(none.confirmedLegs, 0);
   assert.ok(none.dimensions.every(item => item.rarity.state === 'not_assessed'));
 });

@@ -21,7 +21,6 @@ import {withViewTransition} from './motion.mjs';
 import {addWish,applyPendingGoal,prefillResearch,renderWishlist} from './explore.mjs';
 import {firstRunView} from './first-run.mjs';
 import {WISH_CABIN_LABELS,WISH_KIND_LABELS,WISH_STATE_LABELS,findWish,wishState,wishStateText} from './domain/wishes.mjs';
-import {MEMORY_KINDS,MEMORY_LABELS,addMemory,clearMemory,exportMemory,listMemory,removeMemory,updateMemory} from './domain/memory.mjs';
 // The verification workbench is reached only when the traveller opens it, so
 // its module is loaded on demand like the approval queue.
 let verifyModule=null;
@@ -1495,61 +1494,8 @@ function paintWorkspaceAudit(events,names){
  box.append(list);
 }
 
-const memorySourceLabels={user:'用户',import:'导入',evidence:'证据',agent:'代理'};
-const memorySourceText=source=>{const kind=memorySourceLabels[source?.kind]||source?.kind||'未标注';return kind+(source?.ref?'（'+source.ref+'）':'')};
-let memoryEditing=null,memoryWired=false;
-function resetMemoryForm(){memoryEditing=null;const form=$('memory-form');form?.reset();const submit=$('memory-submit'),cancel=$('memory-cancel');if(submit)submit.textContent='保存记忆';if(cancel)cancel.hidden=true}
-async function saveMemory(next,message){
- if(typeof window.aerionPersist!=='function')throw Error('当前环境无法保存档案。');
- const saved=await window.aerionPersist(next);
- if(!saved)throw Error('记忆未保存；请检查只读状态或连接。');
- renderMemoryPanel();$('memory-status').textContent=message;notice(message);
-}
-function renderMemoryPanel(){
- const panel=$('memory-panel');if(!panel)return;
- const items=listMemory(state());
- $('memory-count').textContent=items.length+' 项';
- const box=$('memory-list');box.replaceChildren();
- if(!items.length){box.append(node('p','尚未保存任何个人记忆。','muted'));return}
- const list=node('ul');
- for(const item of items){
-  const li=node('li'),main=node('div',undefined,'memory-main');
-  main.append(node('strong',(MEMORY_LABELS[item.kind]||item.kind)+' · '+item.value));
-  const bits=['范围 '+(item.scope==='trip'?'单次行程':'长期'),'来源 '+memorySourceText(item.source)];
-  if(item.number!==undefined)bits.push('数值 '+formatNumber(item.number));
-  if(item.adopted===true)bits.push('研究结果已采纳');
-  bits.push('更新于 '+formatDateTime(new Date(item.updatedAt)));
-  main.append(node('small',bits.join(' · ')));
-  const actions=node('div',undefined,'memory-actions');
-  const edit=node('button','编辑','secondary');edit.type='button';edit.onclick=()=>{memoryEditing=item.id;$('memory-kind').value=item.kind;$('memory-value').value=item.value;$('memory-number').value=item.number??'';$('memory-adopted').checked=item.adopted===true;$('memory-submit').textContent='保存修改';$('memory-cancel').hidden=false;$('memory-status').textContent='正在编辑这项记忆。';$('memory-value').focus()};
-  const del=node('button','删除','secondary');del.type='button';del.onclick=async()=>{if(!confirm('删除这项记忆？'))return;try{await saveMemory(removeMemory(state(),item.id),'记忆已删除。');if(memoryEditing===item.id)resetMemoryForm()}catch(e){$('memory-status').textContent=e.message}};
-  actions.append(edit,del);li.append(main,actions);list.append(li);
- }
- box.append(list);
-}
-function loadMemoryPanel(){
- const panel=$('memory-panel');if(!panel)return;
- const select=$('memory-kind');
- if(select&&!select.options.length){for(const kind of MEMORY_KINDS)select.append(new Option(kind.label,kind.id,false,kind.id==='home_airport'))}
- if(!memoryWired){
-  memoryWired=true;
-  $('memory-form').onsubmit=async event=>{
-   event.preventDefault();
-   const kind=$('memory-kind').value,value=$('memory-value').value,number=$('memory-number').value,adopted=$('memory-adopted').checked,now=new Date().toISOString();
-   try{
-    let next;
-    if(memoryEditing)next=updateMemory(state(),memoryEditing,{kind,value,number:number===''?null:number,adopted,source:{kind:'user',ref:'settings:edit'}},{now});
-    else next=addMemory(state(),{kind,value,number:number===''?undefined:number,...(adopted?{adopted:true}:{}),source:{kind:'user',ref:'settings'}},{now});
-    await saveMemory(next,memoryEditing?'记忆已更新。':'记忆已保存。');
-    resetMemoryForm();
-   }catch(e){$('memory-status').textContent=e.message}
-  };
-  $('memory-cancel').onclick=()=>{resetMemoryForm();$('memory-status').textContent='已取消编辑。'};
-  $('memory-export').onclick=()=>{const data=exportMemory(state(),{now:new Date().toISOString()});download('aerion-memory.private.json',data);$('memory-status').textContent='已导出 '+data.items.length+' 项记忆。'};
-  $('memory-clear').onclick=async()=>{if(!confirm('删除全部个人记忆？此操作不会影响航段。'))return;try{await saveMemory(clearMemory(state()),'已删除全部个人记忆。');resetMemoryForm()}catch(e){$('memory-status').textContent=e.message}};
- }
- renderMemoryPanel();
-}
+let memoryPanelModule=null;
+const loadMemoryPanel=async()=>{try{memoryPanelModule||=await import('./memory-panel.mjs');memoryPanelModule.mountMemoryPanel()}catch(error){notice('无法加载个人记忆：'+error.message)}};
 async function loadWorkspacePanel(){
  const panel=$('workspace-panel');if(!panel)return;
  const session=window.aerionSession;

@@ -20,7 +20,6 @@ approvals, cancellation and the event trace.
 """
 import datetime as dt
 import json
-import sqlite3
 import time
 import uuid
 

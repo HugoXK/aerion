@@ -268,6 +268,37 @@ is a local JSON file and is not signed or authenticated; evidence text is
 whatever the report carries; only the four named finding kinds are grouped;
 finding suggestions are proposals until committed; the room is keyboard-first
 and tested at 390 px, and only Chromium was measured.
+A node with an operator receives data reports (2026-12-18). A traveller's report
+about an entity page had two ways out — copy it, or open a pre-filled GitHub
+issue — and the operator of a hosted node never saw it. `buildReport` now also
+returns the five parts the page already previews (`subject`, `reason`, `note`,
+`asOf`, `tier`, clipped per code point), and a 「提交给节点运营方」 button
+appears only when the node says the session is a workspace session of an
+operator; the receipt is shown only when its id matches `^rp_[0-9a-f]{16}$`
+([ADR-0031](adr/0031-node-report-queue.md)). `POST /api/reports` stores exactly
+those five parts with no identity column, rate-limits per session through a
+SHA-256 digest of the session id (5 a minute, checked after validation), refuses
+at 500 open or 5,000 stored, and answers `201 {"report": {id, receivedAt,
+status}}`; it is 404 without the identity layer and without an operator token on
+the node. The console carries counts in its overview and fetches the
+traveller's words only when the operator clicks 「读取报告」; triage writes
+`accepted`, `rejected` or `duplicate` with a note into an append-only
+`report_events` and a text-free `report.triaged` audit row. Measured on
+2026-12-18 on the branch rebased on `aa17732`: the 33-gate battery all exit 0,
+`npm test` 556 / 556, `server/test_reports.py` 10 / 10, `npm run test:service`
+490 / 490, `npm run test:bench` 50 / 50, `npm run aviation:eval:check` holding, `npm run test:perf` 199.0 KB of
+the 200.0 KB first-visit budget (203,815 of 204,800 bytes, 50 files, 985 bytes of
+headroom), first contentful paint 48 ms, 392 DOM nodes, 48.1 MB heap, `npm run
+test:a11y` 278 audits, `npm run test:visual` 278 snapshots on Chromium
+145.0.7632.6, `npm run test:admin` 78 admin requests across two node lifetimes
+with 0 × 429, `npm run secrets:check` 1,665 tracked files. Its limits: any
+member, a viewer included, may file a report because a report writes no archive
+state, which is the maintainer's call to confirm; the traveller cannot learn the
+outcome, since the receipt is an id and nothing reads a status back; reports
+live in the control database with no identity column, so they are not deleted
+with a workspace and no route deletes one; the queue is per node, with no mail
+and no forwarding; the console's text is fetched only on request; no container
+step ran on this machine and only Chromium was measured.
 
 ## Historical log
 

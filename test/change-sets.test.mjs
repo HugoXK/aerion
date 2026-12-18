@@ -324,5 +324,5 @@ test('the archive keeps every proposal it is given, and blank() starts with none
   assert.deepEqual(blank().changeSets, []);
   const state = normalizeArchive(blank(), airports);
   assert.deepEqual(state.changeSets, []);
-  assert.equal(state.version, 6);
+  assert.equal(state.version, 7);
 });

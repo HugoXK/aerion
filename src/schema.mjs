@@ -75,6 +75,15 @@ function codeValue(path, raw, rule, required) {
   return code;
 }
 
+// An IANA zone name has at most three segments and each one starts with a
+// letter. A `+` is allowed only where the IANA database itself writes one
+// (`Etc/GMT+8`), so an offset such as `UTC+8` is refused instead of being
+// stored as a zone: this archive records a name someone stated, never an
+// offset it would have to interpret.
+const ZONE_NAME = /^[A-Za-z][A-Za-z0-9_-]*(?:\/[A-Za-z][A-Za-z0-9_+-]*){0,2}$/;
+const ZONE_WITH_PLUS = /^Etc\/GMT[+-][0-9]{1,2}$/;
+const isZoneName = value => ZONE_NAME.test(value) && (!value.includes('+') || ZONE_WITH_PLUS.test(value));
+
 function normalizeValue(name, path, rule, raw, options) {
   const required = options.required;
   const key = path.split('.').at(-1);
@@ -96,6 +105,27 @@ function normalizeValue(name, path, rule, raw, options) {
       if (value !== undefined && Number.isNaN(Date.parse(value))) {
         throw fieldError(path, 'datetime', `${path} must be an ISO timestamp`);
       }
+      return value;
+    }
+    // A clock time as the traveller or a source wrote it, local to the airport
+    // it belongs to. `8:30` is stored as `08:30`; seconds, a 24th hour and a
+    // zone offset are not a clock time this archive can state.
+    case 'time': {
+      const value = textValue(path, raw, rule, required);
+      if (value === undefined) return undefined;
+      const match = /^([0-9]{1,2}):([0-9]{2})$/.exec(value);
+      if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) {
+        throw fieldError(path, 'time', `${path} must be a HH:MM clock time`);
+      }
+      return `${match[1].padStart(2, '0')}:${match[2]}`;
+    }
+    // An IANA zone name, stored only when someone stated it. The shape is
+    // checked; the name is not looked up, because the repository has no zone
+    // table and nothing in this build derives an instant from a zone.
+    case 'zone': {
+      const value = textValue(path, raw, rule, required);
+      if (value === undefined) return undefined;
+      if (!isZoneName(value)) throw fieldError(path, 'zone', `${path} must be an IANA time zone name`);
       return value;
     }
     case 'sha256': {
@@ -206,6 +236,15 @@ function normalizeRecord(name, input, options = {}) {
   }
   if (name === 'flight') {
     if (result.from === result.to) throw fieldError('to', 'same_airport', 'from and to must differ');
+    // An arrival date is stated only when the leg lands on another day. One
+    // that repeats the departure date says nothing a missing field does not,
+    // and one before it is a typo rather than a fact to store.
+    if (result.arrivalDate && result.date) {
+      if (result.arrivalDate < result.date) {
+        throw fieldError('arrivalDate', 'before_departure', 'arrivalDate must not be before date');
+      }
+      if (result.arrivalDate === result.date) delete result.arrivalDate;
+    }
   }
   if (name === 'mission') {
     if (result.category === 'airport') {

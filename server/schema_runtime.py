@@ -96,6 +96,21 @@ def _datetime_ok(value):
         return False
 
 
+# An IANA zone name has at most three segments and each one starts with a
+# letter. A "+" is allowed only where the IANA database itself writes one
+# ("Etc/GMT+8"), so an offset such as "UTC+8" is refused instead of being
+# stored as a zone: this archive records a name someone stated, never an
+# offset it would have to interpret.
+_ZONE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9_-]*(?:/[A-Za-z][A-Za-z0-9_+-]*){0,2}")
+_ZONE_WITH_PLUS = re.compile(r"Etc/GMT[+-][0-9]{1,2}")
+
+
+def _is_zone_name(value):
+    if not _ZONE_NAME.fullmatch(value):
+        return False
+    return "+" not in value or _ZONE_WITH_PLUS.fullmatch(value) is not None
+
+
 def _normalize_value(path, rule, raw, required, airports=None, generate_id=False):
     kind = rule["type"]
     key = path.split(".")[-1]
@@ -114,6 +129,27 @@ def _normalize_value(path, rule, raw, required, airports=None, generate_id=False
         value = _text(path, raw, rule, required)
         if value is not None and not _datetime_ok(value):
             raise _field_error(path, "datetime", path + " must be an ISO timestamp")
+        return value
+    # A clock time as the traveller or a source wrote it, local to the airport
+    # it belongs to. "8:30" is stored as "08:30"; seconds, a 24th hour and a
+    # zone offset are not a clock time this archive can state.
+    if kind == "time":
+        value = _text(path, raw, rule, required)
+        if value is None:
+            return None
+        match = re.fullmatch(r"([0-9]{1,2}):([0-9]{2})", value)
+        if not match or int(match.group(1)) > 23 or int(match.group(2)) > 59:
+            raise _field_error(path, "time", path + " must be a HH:MM clock time")
+        return "%02d:%s" % (int(match.group(1)), match.group(2))
+    # An IANA zone name, stored only when someone stated it. The shape is
+    # checked; the name is not looked up, because the repository has no zone
+    # table and nothing in this build derives an instant from a zone.
+    if kind == "zone":
+        value = _text(path, raw, rule, required)
+        if value is None:
+            return None
+        if not _is_zone_name(value):
+            raise _field_error(path, "zone", path + " must be an IANA time zone name")
         return value
     if kind == "sha256":
         value = _text(path, raw, {"min": 64, "max": 64}, required)
@@ -220,6 +256,14 @@ def _normalize_record(name, value, airports=None, generate_id=False):
             result[key] = normalized
     if name == "flight" and result.get("from") == result.get("to"):
         raise _field_error("to", "same_airport", "from and to must differ")
+    if name == "flight" and result.get("arrivalDate") and result.get("date"):
+        # An arrival date is stated only when the leg lands on another day. One
+        # that repeats the departure date says nothing a missing field does not,
+        # and one before it is a typo rather than a fact to store.
+        if result["arrivalDate"] < result["date"]:
+            raise _field_error("arrivalDate", "before_departure", "arrivalDate must not be before date")
+        if result["arrivalDate"] == result["date"]:
+            result.pop("arrivalDate", None)
     if name == "mission":
         if result.get("category") == "airport":
             if not result.get("airport"):

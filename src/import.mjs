@@ -19,6 +19,11 @@ const FIELDS = [
   'registration',
   'note',
   'status',
+  'departureTime',
+  'arrivalTime',
+  'arrivalDate',
+  'departureZone',
+  'arrivalZone',
   'id',
 ];
 export const IMPORT_FIELDS = FIELDS;
@@ -38,6 +43,14 @@ const ALIASES = {
   registration: ['registration', 'reg', 'tail', 'tailnumber', '注册号'],
   note: ['note', 'notes', 'remark', 'remarks', '备注'],
   status: ['status', '状态'],
+  // Times and zones are leg facts like a seat: a column that is absent maps to
+  // nothing, and a column that is present is validated by the schema, never
+  // guessed here.
+  departureTime: ['departuretime', 'deptime', 'departurelocal', '出发时间', '起飞时间'],
+  arrivalTime: ['arrivaltime', 'arrtime', 'arrivallocal', '到达时间', '落地时间'],
+  arrivalDate: ['arrivaldate', 'arrdate', '到达日期'],
+  departureZone: ['departurezone', 'depzone', 'deptimezone', '出发时区'],
+  arrivalZone: ['arrivalzone', 'arrzone', 'arrtimezone', '到达时区'],
   id: ['id', 'uuid'],
 };
 

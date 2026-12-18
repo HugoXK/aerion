@@ -2,7 +2,7 @@
 import json
 
 SCHEMA = json.loads(r'''{
-  "version": 6,
+  "version": 7,
   "limits": {
     "flights": 50000,
     "missions": 2000,
@@ -25,7 +25,12 @@ SCHEMA = json.loads(r'''{
     "seat",
     "registration",
     "note",
-    "status"
+    "status",
+    "departureTime",
+    "arrivalTime",
+    "arrivalDate",
+    "departureZone",
+    "arrivalZone"
   ],
   "flight": {
     "required": [
@@ -98,6 +103,23 @@ SCHEMA = json.loads(r'''{
       },
       "to": {
         "type": "airport"
+      },
+      "departureTime": {
+        "type": "time"
+      },
+      "arrivalTime": {
+        "type": "time"
+      },
+      "arrivalDate": {
+        "type": "date"
+      },
+      "departureZone": {
+        "type": "zone",
+        "max": 64
+      },
+      "arrivalZone": {
+        "type": "zone",
+        "max": 64
       },
       "marketingCarrier": {
         "type": "code",
@@ -1218,6 +1240,21 @@ SCHEMA = json.loads(r'''{
           "op": "archiveDrop",
           "keys": [
             "settings"
+          ]
+        }
+      ]
+    },
+    "6": {
+      "up": [],
+      "down": [
+        {
+          "op": "drop",
+          "keys": [
+            "departureTime",
+            "arrivalTime",
+            "arrivalDate",
+            "departureZone",
+            "arrivalZone"
           ]
         }
       ]

@@ -1,7 +1,7 @@
 // Generated from schema/archive.json by scripts/build-schema.mjs. Do not edit by hand.
 // Run `npm run schema:build` after changing the schema.
 export default {
-  "version": 6,
+  "version": 7,
   "limits": {
     "flights": 50000,
     "missions": 2000,
@@ -24,7 +24,12 @@ export default {
     "seat",
     "registration",
     "note",
-    "status"
+    "status",
+    "departureTime",
+    "arrivalTime",
+    "arrivalDate",
+    "departureZone",
+    "arrivalZone"
   ],
   "flight": {
     "required": [
@@ -97,6 +102,23 @@ export default {
       },
       "to": {
         "type": "airport"
+      },
+      "departureTime": {
+        "type": "time"
+      },
+      "arrivalTime": {
+        "type": "time"
+      },
+      "arrivalDate": {
+        "type": "date"
+      },
+      "departureZone": {
+        "type": "zone",
+        "max": 64
+      },
+      "arrivalZone": {
+        "type": "zone",
+        "max": 64
       },
       "marketingCarrier": {
         "type": "code",
@@ -1217,6 +1239,21 @@ export default {
           "op": "archiveDrop",
           "keys": [
             "settings"
+          ]
+        }
+      ]
+    },
+    "6": {
+      "up": [],
+      "down": [
+        {
+          "op": "drop",
+          "keys": [
+            "departureTime",
+            "arrivalTime",
+            "arrivalDate",
+            "departureZone",
+            "arrivalZone"
           ]
         }
       ]

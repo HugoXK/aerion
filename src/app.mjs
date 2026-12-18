@@ -329,10 +329,23 @@ const sourceNames={user:'手动记录',import:'导入',evidence:'证据补充'};
 // the traveller being on it.
 const occurrenceNames={exists:'航班存在',operated:'已执飞',cancelled:'已取消',diverted:'已备降',unknown:'未知'};
 const experienceNames={confirmed_by_traveller:'乘客已确认',evidenced:'有证据表明乘客在场',unconfirmed:'未确认',disputed:'有争议'};
+// The clock of a leg, shown only when the leg states one. A missing half reads
+// as "时间未记录"; nothing is inferred from a schedule, and a zone is never
+// derived from an airport. The day gap is arithmetic on two stated dates.
+const dayGap=(from,to)=>Math.round((Date.parse(to+'T00:00:00Z')-Date.parse(from+'T00:00:00Z'))/864e5);
+function legClock(r){
+  const dep=r.departureTime,arr=r.arrivalTime,gap=r.arrivalDate&&r.date?dayGap(r.date,r.arrivalDate):0;
+  const plus=gap>0?' (+'+gap+')':'';
+  if(!dep&&!arr)return r.arrivalDate?'到达日期 '+r.arrivalDate+plus:'';
+  return (dep||'时间未记录')+' → '+(arr||'时间未记录')+plus;
+}
 function journeyFields(r){
  const rows=[];
  const flight=[r.marketingCarrier,r.flightNumber].filter(Boolean).join(' ');
  rows.push(['航班',flight||'未记录']);
+ const clock=legClock(r);
+ if(clock)rows.push(['时刻',clock]);
+ if(r.departureZone||r.arrivalZone)rows.push(['时区',[r.departureZone&&'出发 '+r.departureZone,r.arrivalZone&&'到达 '+r.arrivalZone].filter(Boolean).join(' · ')]);
  if(r.operatingCarrier&&r.operatingCarrier!==r.marketingCarrier)rows.push(['实际承运',r.operatingCarrier]);
  rows.push(['机型',equipmentChanged(r)?'计划 '+r.aircraftPlanned+' → 实际 '+r.aircraftActual:(r.aircraftActual||r.aircraftPlanned||'未记录')]);
  rows.push(['舱位',r.cabin?cabinNames[r.cabin]+' '+r.cabin:'未记录']);
@@ -500,7 +513,7 @@ async function saveDraft(form){
 // was read from.
 let ingestParsed=null,ingestPreview=null,searchIndexPromise=null;
 const loadSearchIndex=()=>searchIndexPromise||(searchIndexPromise=load('search-index').catch(error=>{searchIndexPromise=null;throw error}));
-const ingestFieldLabels={date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',bookingClass:'订座舱位',seat:'座位',registration:'注册号',status:'状态'};
+const ingestFieldLabels={date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',bookingClass:'订座舱位',seat:'座位',registration:'注册号',status:'状态',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期'};
 const ingestHowNames={code:'按代码',name:'按全名',substring:'按名称片段',words:'按名称词','words-minus-one':'按名称词（缺一词）'};
 function renderIngestRoot(){const root=$('ingest');if(root)root.hidden=window.aerionRole==='viewer'}
 function resetIngest(){ingestParsed=null;ingestPreview=null;$('ingest-text').value='';$('ingest-preview').replaceChildren();$('ingest-status').textContent=''}
@@ -568,7 +581,7 @@ async function fileIngest(){
 // proposal names the leg revision it was computed against, and the commit is a
 // compare-and-swap, so a set that has gone stale can never overwrite a newer
 // manual edit. A rejected or excluded item is never written.
-const changeFieldLabels={date:'日期',status:'状态',occurrence:'航班事实',experience:'乘客经历',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',registration:'注册号',seat:'座位',note:'备注'};
+const changeFieldLabels={date:'日期',status:'状态',occurrence:'航班事实',experience:'乘客经历',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',registration:'注册号',seat:'座位',note:'备注',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期',departureZone:'出发时区',arrivalZone:'到达时区'};
 const changeAuthorNames={traveller:'你',import:'导入',agent:'Agent'};
 const changeStatusNames={proposed:'待批准',approved:'已批准',rejected:'已拒绝',applied:'已写入',conflicted:'有冲突'};
 const changeReasonNames={stale_revision:'航段在这之后被改过',leg_missing:'航段已不在档案里',leg_exists:'会与已有航段重复',invalid:'值不合法'};
@@ -837,7 +850,7 @@ function publishCurrentProfile(){const published=publishSnapshot(buildSnapshot(s
 async function publishProfileToService(){if(!window.aerionService)throw Error('暂时无法发布，请稍后重试。');const published=publishSnapshot(buildSnapshot(state.flights,airports));const result=await api('profile/publish',{snapshot:JSON.parse(serializeSnapshot(published))});localStorage.setItem(profileKey,serializeSnapshot(published));renderProfilePreview(published);$('publish-state').textContent='公开档案已发布 · 签名 '+result.signature.slice(0,12)+'… · 发布于 '+result.publishedAt}
 async function revokeCurrentProfile(){try{if(window.aerionService){const current=await api('profile/snapshot');const revoked=revokeSnapshot(current,{now:new Date().toISOString()});const result=await api('profile/publish',{snapshot:JSON.parse(serializeSnapshot(revoked))});$('publish-state').textContent='公开档案已撤销 · '+(result.revokedAt||'')+' · 旧快照会被组件拒绝';return}const last=readPublished();if(!last){status('尚无已导出的公开快照');return}const revoked=revokeSnapshot(last,{now:new Date().toISOString()});localStorage.setItem(profileKey,serializeSnapshot(revoked));renderProfilePreview(revoked);download('profile.json',serializeSnapshot(revoked));status('已下载撤销文件，请替换之前分享的文件。')}catch(e){status('撤销失败：'+e.message)}}
 let pendingImport=null,lastImportReport=null;
-const importFieldLabels={date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftActual:'实际机型',aircraftPlanned:'计划机型',cabin:'舱位',seat:'座位',registration:'注册号',note:'备注',status:'状态',id:'ID'};
+const importFieldLabels={date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftActual:'实际机型',aircraftPlanned:'计划机型',cabin:'舱位',seat:'座位',registration:'注册号',note:'备注',status:'状态',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期',departureZone:'出发时区',arrivalZone:'到达时区',id:'ID'};
 function resetImport(){pendingImport=null;lastImportReport=null;$('import-panel').hidden=true;$('import-actions').hidden=true;$('import-summary').replaceChildren();$('import-invalid').replaceChildren();$('import-warnings').replaceChildren();$('import-detected').textContent='';$('import-mapping').replaceChildren()}
 function renderMapping(mod,headers,mapping){$('import-mapping').replaceChildren(...mod.IMPORT_FIELDS.map(field=>{const label=el('label',importFieldLabels[field]+(mod.REQUIRED_FIELDS.includes(field)?' *':''));const select=el('select');select.name=field;select.append(new Option('未映射',''),...headers.map(h=>new Option(h,h)));if(mapping[field])select.value=mapping[field];label.append(select);return label}))}
 function mappingFromForm(){const mapping={};for(const select of $('import-mapping').querySelectorAll('select'))if(select.value)mapping[select.name]=select.value;return mapping}

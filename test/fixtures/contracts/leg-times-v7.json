@@ -1,0 +1,79 @@
+{
+  "name": "leg-times-v7",
+  "expect": "accept",
+  "archive": {
+    "version": 7,
+    "flights": [
+      {
+        "id": "a",
+        "date": "2025-03-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "SFO",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU1",
+        "departureTime": "8:30",
+        "arrivalTime": "11:05",
+        "arrivalDate": "2025-03-02",
+        "departureZone": "Asia/Shanghai",
+        "arrivalZone": "America/Los_Angeles"
+      },
+      {
+        "id": "b",
+        "date": "2025-04-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "HND",
+        "departureTime": "09:00",
+        "arrivalDate": "2025-04-01"
+      }
+    ],
+    "missions": []
+  },
+  "normalized": {
+    "version": 7,
+    "flights": [
+      {
+        "id": "a",
+        "date": "2025-03-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "SFO",
+        "departureTime": "08:30",
+        "arrivalTime": "11:05",
+        "arrivalDate": "2025-03-02",
+        "departureZone": "Asia/Shanghai",
+        "arrivalZone": "America/Los_Angeles",
+        "marketingCarrier": "MU",
+        "flightNumber": "MU1",
+        "revision": 1,
+        "occurrence": "operated",
+        "experience": "confirmed_by_traveller",
+        "source": {
+          "kind": "user"
+        }
+      },
+      {
+        "id": "b",
+        "date": "2025-04-01",
+        "status": "flown",
+        "from": "PVG",
+        "to": "HND",
+        "departureTime": "09:00",
+        "revision": 1,
+        "occurrence": "operated",
+        "experience": "confirmed_by_traveller",
+        "source": {
+          "kind": "user"
+        }
+      }
+    ],
+    "missions": [],
+    "wishes": [],
+    "audit": [],
+    "drafts": [],
+    "assertions": [],
+    "artifacts": [],
+    "changeSets": []
+  }
+}

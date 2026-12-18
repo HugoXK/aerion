@@ -1,5 +1,5 @@
 {
-  "version": 6,
+  "version": 7,
   "migrations": {
     "1": {
       "up": [
@@ -160,6 +160,21 @@
           "op": "archiveDrop",
           "keys": [
             "settings"
+          ]
+        }
+      ]
+    },
+    "6": {
+      "up": [],
+      "down": [
+        {
+          "op": "drop",
+          "keys": [
+            "departureTime",
+            "arrivalTime",
+            "arrivalDate",
+            "departureZone",
+            "arrivalZone"
           ]
         }
       ]

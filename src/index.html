@@ -320,6 +320,16 @@
 <form id="flight-form">
 <div class="field"><label>日期<input type="date" name="date" required></label></div>
 <div class="field-row">
+<div class="field"><label>出发时间<input type="time" name="departureTime"></label></div>
+<div class="field"><label>到达时间<input type="time" name="arrivalTime"></label></div>
+</div>
+<div class="field-row">
+<div class="field"><label>到达日期（跨日时填写）<input type="date" name="arrivalDate"></label></div>
+<div class="field"><label>出发时区<input name="departureZone" maxlength="64" placeholder="Asia/Shanghai"></label></div>
+</div>
+<div class="field"><label>到达时区<input name="arrivalZone" maxlength="64" placeholder="America/New_York"></label></div>
+<p class="muted">时间按机场当地时间记录；没有时区就不推算 UTC。</p>
+<div class="field-row">
 <div class="field"><label>出发机场<input name="from" data-entity="airport" maxlength="40" required placeholder="PVG 或 Shanghai Pudong"></label></div>
 <div class="field"><label>到达机场<input name="to" data-entity="airport" maxlength="40" required placeholder="SFO 或 San Francisco"></label></div>
 </div>

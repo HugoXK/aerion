@@ -1,0 +1,18 @@
+{
+  "name": "invalid-time",
+  "expect": "reject",
+  "code": "invalid_field",
+  "archive": {
+    "version": 7,
+    "flights": [
+      {
+        "id": "a",
+        "date": "2025-03-01",
+        "from": "PVG",
+        "to": "SFO",
+        "departureTime": "08:30:00"
+      }
+    ],
+    "missions": []
+  }
+}

@@ -59,7 +59,7 @@ export function lounge({
       .toLocaleDateString(locale, { weekday: 'short', month: 'short', day: 'numeric' })
       .toUpperCase();
     stamp.textContent =
-      Intl.DateTimeFormat().resolvedOptions().timeZone.replaceAll('_', ' ') +
+      Intl.DateTimeFormat(locale).resolvedOptions().timeZone.replaceAll('_', ' ') +
       '  ' +
       now.toLocaleTimeString(locale, { hour: '2-digit', minute: '2-digit' });
   };

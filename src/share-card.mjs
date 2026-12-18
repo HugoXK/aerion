@@ -11,7 +11,11 @@ const esc = value => String(value ?? '')
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&apos;');
 
-const num = value => new Intl.NumberFormat('en-US', {maximumFractionDigits: 0}).format(Number(value) || 0);
+// The card's copy is English, so its numbers are formatted for English. This
+// is the one render site that pins a locale other than the product's; the
+// second stage of #114 moves the copy into the catalogue and the locale with it.
+const CARD_LOCALE = 'en-US';
+const num = value => new Intl.NumberFormat(CARD_LOCALE, {maximumFractionDigits: 0}).format(Number(value) || 0);
 const truncate = (value, limit) => {
   const text = String(value ?? '');
   return text.length > limit ? text.slice(0, limit - 1) + '…' : text;

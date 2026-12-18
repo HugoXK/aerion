@@ -1,3 +1,5 @@
+import { locale } from './messages.mjs';
+
 export function sceneFor(date, preference = 'auto') {
   if (['day', 'dusk', 'night'].includes(preference)) return preference;
   const h = date.getHours();
@@ -32,6 +34,10 @@ export class Scope {
     this.#cleanups = [];
   }
 }
+// The clock follows the interface language the shell selected, never the
+// browser's own locale, so the same archive reads the same on any machine.
+// `update` is returned so a language change redraws the label at once instead
+// of waiting for the next tick.
 export function environmentClock(root, label, select, scope) {
   const update = () => {
     const now = new Date();
@@ -40,7 +46,7 @@ export function environmentClock(root, label, select, scope) {
       root.dataset.scene = scene;
       document.dispatchEvent(new Event('aerion-scene'));
     }
-    label.textContent = new Intl.DateTimeFormat(undefined, {
+    label.textContent = new Intl.DateTimeFormat(locale, {
       hour: '2-digit',
       minute: '2-digit',
       timeZoneName: 'short',
@@ -51,6 +57,7 @@ export function environmentClock(root, label, select, scope) {
   scope.listen(document, 'visibilitychange', update);
   const timer = setInterval(update, 15000);
   scope.add(() => clearInterval(timer));
+  return update;
 }
 export function camera({ lon = 110, lat = 24, zoom = 1 } = {}) {
   const normalize = (x) => ((((x + 180) % 360) + 360) % 360) - 180;

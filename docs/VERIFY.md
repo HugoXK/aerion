@@ -90,7 +90,21 @@ cannot return as an icon. The aviation tool gateway
 answers `not_configured` for every tool on a node with no adapter and the
 node's outbound hosts are unchanged; its 57 unit tests (no network) and 12
 route tests over a real loopback node brought `npm run test:service` to
-392 / 392 on 2026-12-18. The Circle twin direction avatar is covered by that
+392 / 392 on 2026-12-18. Number formatting follows the product locale,
+not the host: the fifteen host-locale calls in `src/app.mjs` and the compact
+count in `src/workspace.mjs` now go through `formatNumber` and `APP_LOCALE`
+(`zh-CN`), and `npm run test:locale` (port `LOCALE_PORT`, default 4193) records
+one long leg in a `zh-CN` browser and in a `de-DE` browser and requires the
+route table, the route detail and the passport card to read the same in both
+while the host itself formats the number differently; the share card keeps
+`en-US`, the locale of its own copy, in one named constant. The Atelier
+environment clock rendered in the browser's own locale
+(`Intl.DateTimeFormat(undefined, …)`); it now takes the interface language the
+shell selected and redraws when that language changes, and the source scan
+refuses `undefined` as well as an omitted argument. 32 `localeCompare`
+calls in `src/` still follow the host collation and `formatDateTime` /
+`formatClock` still render in the viewer's time zone — both are open in #114.
+The Circle twin direction avatar is covered by that
 gate and by code, not by a screenshot. The Docker image build is
 verified by the CI `container` job, not locally (no daemon); the two-reviewer
 evidence admission and the production security review (#4) remain open; the

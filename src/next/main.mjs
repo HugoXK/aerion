@@ -1134,8 +1134,10 @@ function translateShell() {
     : t('未连接');
   $('role').textContent = session ? session.role || t('本机用户') : t('正式工作区');
 }
+let clock = () => {};
 function changeLocale() {
   translateShell();
+  clock();
   if (archive?.state) status(t('已连接正式档案。'));
   render();
 }
@@ -1150,6 +1152,6 @@ scope.listen(window, 'languagechange', () => {
   }
 });
 translateShell();
-environmentClock(document.body, $('clock'), $('scene'), scope);
+clock = environmentClock(document.body, $('clock'), $('scene'), scope);
 nav();
 start();

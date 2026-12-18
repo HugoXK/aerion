@@ -42,6 +42,7 @@ jobs:
       - run: npm run test:perf
       - run: npm run test:browser
       - run: node scripts/next-smoke.mjs
+      - run: npm run test:locale
       - run: npm run test:workspace
       - run: npm run test:tenancy
       - run: npm run test:admin

@@ -12,7 +12,7 @@ import {versionLabel} from './domain/freshness.mjs';
 import {reportBlock} from './report.mjs';
 import {STATE_LABELS,airlineDimension,airportStates,exhibitPlate,mountHangar,renderHangar,resolveEntity,restoreRegistrySource} from './hangar.mjs';
 import {experiencedCarrier,isConfirmed,matchesEntity,experiencedEntity,equipmentChanged} from './core.mjs';
-import {formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
+import {APP_LOCALE,formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 import {FLIGHT_STATUS_LABELS,PAGE_LABELS,resolveRoute} from './shell/worlds.mjs';
 import {applyWorld,mountAccountMenu} from './shell/nav.mjs';
 import {createPalette} from './shell/command-palette.mjs';
@@ -727,7 +727,7 @@ async function loadAirportIntelligence(code,root,epoch){
   root.replaceChildren(node('h3','机场情报 · 承运人与对端'),node('p','机场情报暂不可用：'+error.message,'muted'));
  }
 }
-const compactNumber=value=>value==null?'—':new Intl.NumberFormat('zh-CN',{notation:'compact',maximumFractionDigits:1}).format(value);
+const compactNumber=value=>value==null?'—':new Intl.NumberFormat(APP_LOCALE,{notation:'compact',maximumFractionDigits:1}).format(value);
 let detailEpoch=0;
 const KIND_LABELS={airport:'AIRPORT',aircraft:'AIRCRAFT',airline:'AIRLINE'};
 async function detail(kind,code){

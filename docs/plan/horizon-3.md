@@ -256,6 +256,7 @@ The issues, in dependency order:
 | #97 | `feat/carrier-lifecycle` | Carrier lifecycle shipped in #98 ([ADR-0022](../adr/0022-carrier-lifecycle.md)): a carrier that stopped operating under its own name stays in the denominator, a leg flown before its last day still lights the collection, and a pasted leg dated after that day is flagged |
 | #99 | `fix/hosted-recovery` | Shipped in #101 ([ADR-0023](../adr/0023-hosted-recovery.md)): a deletion decides twice, an export is complete before it has a name, the worker ticks only live workspaces, and a backup carries a manifest and restores into staging with every credential revoked |
 | #112 | `feat/hosted-ops` | Hosted operations shipped in #142 ([ADR-0028](../adr/0028-hosted-operations.md)): `GET /api/admin/metrics` behind the operator token, a request id the node makes on every response and writes to that request's log line, the operator's own support and status links on the gate and on a server error, the daily verified backup and the five-minute check with their timer units, a static status page the operator publishes, and runbook sections 12 and 13 |
+| #115 | `feat/node-reports` | Node report queue shipped in #149 ([ADR-0031](../adr/0031-node-report-queue.md)): a traveller's five-word data report reaches the node's own operator, who triages it in the console; nothing is forwarded anywhere. Open question for the maintainer: whether a viewer may file one |
 | #100 | — | Open, P1: the operator token has no lifetime, no identity and no loud failure; four questions for the maintainer are in the issue |
 
 What is still blocked on the maintainer, as measured on 2026-12-16: SSH access
@@ -299,6 +300,8 @@ adds 1,775 B and the entry graph measures 50 files and 202,186 gzip bytes, so
 2,614 bytes of headroom remain. A leg's clock (#108, 2026-12-18) adds 896 B to
 the same graph — 50 files and 203,082 gzip bytes — so 1,718 bytes of headroom
 remain.
+The node report queue (#115, 2026-12-18) adds 733 B to the same graph — 50
+files and 203,815 gzip bytes — so 985 bytes of headroom remain.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

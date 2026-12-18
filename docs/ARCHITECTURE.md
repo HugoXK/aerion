@@ -83,6 +83,8 @@ the database, its `-wal` and `-shm` files.
 | `server/service.py` | SQLite workspace, revision CAS, job transitions, leases, fencing, checkpoints, snapshots, backup/restore, coverage and entity APIs, request-scoped session and role enforcement |
 | `server/tenancy.py` | Control database, opaque session and invite tokens (SHA-256 digest at rest), role matrix, member and workspace lifecycle, invite/session revocation, ownership transfer, identity bindings, hosted-node rules, bounded audit, export-then-delete |
 | `server/github_auth.py` | GitHub OAuth client: authorize URL, single-use state bound to a browser nonce cookie, PKCE S256, two-host egress allow-list, public-origin validation; the access token lives for one callback ([ADR-0012](adr/0012-github-identity.md)) |
+| `server/workflow_runtime.py` | Tenant-scoped durable workflow kernel: runs, tasks, fence-checked mutations, leases, checkpoints, approvals, atomic per-task/traveller budget, events, replay and trace |
+| `server/verification_workflow.py` | Verification adapter: bounded fan-out, budget-gated tool registry proxy, pause for traveller approval, idempotent change-set commit ([ADR-0004](adr/0004-durable-mission-runtime.md)) |
 | `server/net_guard.py` | URL validation for evidence links and for the two GitHub endpoints (allow-list before DNS, public addresses only), and the in-process fixed-window rate limiter |
 | `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |
 | `src/offline.mjs`, `src/sw.js`, `src/manifest.webmanifest` | Installable shell, versioned asset cache, server-only API policy, single-user read-only mirror, workspace flag without secrets |
@@ -102,6 +104,11 @@ the database, its `-wal` and `-shm` files.
   the same fence, run id and `running` status. A checkpoint after every
   observation window allows resume; tool calls carry an idempotency key so a
   replay returns the recorded value.
+- **Workflow runtime.** The generic kernel stores runs, tasks, events,
+  approvals and per-task/traveller budget in `workflow_*` tables. Every
+  mutation checks the tenant from the authenticated principal and the
+  fence; the verification adapter pauses for traveller approval before
+  any archive write and commits change sets idempotently with CAS.
 - **Public snapshot.** `SNAPSHOT_FIELDS` is the allow-list; anything else is
   rejected. `coverage` is `{seen, total}` per entity class. The signature is a
   SHA-256 hash over the canonical payload, verified identically in Node and the

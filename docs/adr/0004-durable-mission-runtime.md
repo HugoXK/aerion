@@ -67,3 +67,33 @@ The durable runtime is now implemented for the deterministic research executor:
 - **Scheduling.** `mission.schedule` (`intervalSeconds` 60–86400) is compiled into the brief. The first run starts immediately; a completed run sets `next_run_at = now + interval`. A due scheduled brief may re-enter `running` from `ready`, `no_covered_path` or `budget_exhausted`. Selecting a candidate or saving a post-flight review pauses scheduling so reviewed evidence is never overwritten. Restoring a backup imports queued/running rows as cancelled with scheduling disabled.
 
 The scheduler tick remains single-writer inside one process; the fence is what makes a second process or a zombie worker safe. The mission state machine in this ADR is represented by the existing research statuses (`queued/running/ready/selected/reviewed/failed/cancelled/no_covered_path/budget_exhausted`) rather than a separate `draft/active/paused/completed/archived` column; mapping the user-visible lifecycle to a dedicated mission table is not required for the current single-user build.
+
+## Implementation note (PR-71)
+
+The generic kernel and the verification adapter are shipped, with import,
+discovery and watch adapters still owned by their own issues:
+
+- **Kernel.** `server/workflow_runtime.py` adds the additive tables
+  `workflow_runs`, `workflow_tasks`, `workflow_events`, `workflow_approvals`
+  and `workflow_budget`. `Workspace.workflow(principal)` binds a tenant from the
+  authenticated principal (`local` in single-user mode). Runs support
+  idempotent `start`, lease `claim` with fence increment, `recover`, `cancel`,
+  `finish`, per-task `checkpoint`/`complete_task`/`fail_task`, ordered `event`
+  timeline, `request_approval`/`decide_approval`, and `spend`/`refund` against
+  per-task and per-traveller limits. Every mutation checks tenant and fence;
+  cross-tenant access is `not_found`; a stale fence raises `StaleFence`.
+- **Budget.** A budget that is unset or empty refuses spending, so an agent
+  cannot call tools without an explicit allowance. Reservation is atomic under
+  the kernel lock; an exhausted budget produces `budget.exhausted` events and a
+  `partial` run rather than a hard failure.
+- **Verification adapter.** `server/verification_workflow.py` fans out over
+  legs with `max_concurrency`, verifies each batch through a budget-gated
+  registry proxy, checkpoints `verify` → `awaiting_approval` → `commit`,
+  pauses before any archive write, and after a traveller approval commits
+  reports through the existing verification file/report/apply path with
+  base-revision CAS. Commit is idempotent (`changed: False` on repeat).
+- **Tests.** `server/test_workflow.py` covers 100-leg restart without lost or
+  duplicate writes, fence rejection, cancel within one step, task and traveller
+  budget `partial` results, unset-budget refusal, approval/deny and idempotent
+  commit, tenant isolation, bounded concurrency, idempotent start and schema
+  migration. The research runtime in PR-39 is unchanged.

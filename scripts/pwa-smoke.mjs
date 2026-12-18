@@ -108,6 +108,22 @@ try {
   const apiOffline = await page.evaluate(() =>
     fetch('/api/state').then(() => 'ok').catch(() => 'blocked'));
   assert.equal(apiOffline, 'blocked', 'live state must not be served from cache');
+  // The lazily loaded memory panel and dimensions chain must still come from the shell cache offline.
+  const shellModules = await page.evaluate(async () => {
+    const names = ['/memory-panel.mjs', '/domain/memory.mjs', '/domain/dimensions.mjs', '/domain/temporal.mjs', '/temporal-data.mjs'];
+    const cached = {};
+    for (const name of names) cached[name] = Boolean(await caches.match(name));
+    return cached;
+  });
+  assert.deepEqual(Object.values(shellModules), [true, true, true, true, true], JSON.stringify(shellModules));
+  await page.evaluate(() => { location.hash = '#/settings'; });
+  await page.locator('#memory-panel').waitFor();
+  assert.match(await page.locator('#memory-panel').innerText(), /个人航空记忆/);
+  const offlineDimensions = await page.evaluate(async () => {
+    const mod = await import('/discovery.mjs');
+    return (await mod.dimensions([], {})).dimensions.length;
+  });
+  assert.equal(offlineDimensions, 10, 'dimensions load offline from the shell cache');
 
   const before = await page.evaluate(() => window.aerionState().flights.length);
   await addFlight(page, {date: '2026-02-05', from: 'SZX', to: 'SIN', number: 'SQ0001'}, false);

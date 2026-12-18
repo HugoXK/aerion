@@ -70,6 +70,10 @@ export function collectionGaps(flights) {
 export const aircraftFamilies = flights => familiesOf(flights, activeAircraftRegistry());
 export const gaps = (flights, airports, anchor, maxKm, limit) => gapsOf(flights, airports, anchor, { maxKm, limit });
 export const rarity = (flights, options) => rarityOf(flights, options);
+export async function dimensions(flights, options) {
+  const { dimensionIndex } = await import('./domain/dimensions.mjs');
+  return dimensionIndex(flights, options);
+}
 
 export function firsts(flights, airports) {
   return { ...firstsOf(flights, airports, activeAircraftRegistry()), taxonomyVersion: activeAircraftRegistry().version };

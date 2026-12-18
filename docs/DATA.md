@@ -56,3 +56,48 @@ A carrier that operated inside the window and then ceased operating under its ow
 `data/library/query/*.rq` contains the exact SPARQL text and `npm run library:fetch` is the only network command; its output is committed under `data/library/raw/` with a `.meta.json` sidecar per result that binds the endpoint, the query hash, the fetch time, the row count and the result hash. The scope is the whole subclass tree of "airliner" with a label, and every airline with an IATA designator and a label. `npm run library:build` writes the pack and `data/sources/library.json`; `npm run library:verify` recomputes the query, cache and pack hashes; `npm run library:check` fails when the committed pack differs from a rebuild; `npm run library:report` prints the counts and the known gaps. The pack is data only: it is not copied into `dist/`, and no surface reads it yet.
 
 The extract retrieved 2026-12-15 lists 985 aircraft types and 2,569 airlines, and leaves out 831 types (557 military, 85 freighter, 61 not built, 57 classes of airliner, 50 private, 21 special-purpose) and 212 airlines (195 cargo, 9 helicopter, 8 private) with a kind, a signal and a reason each; 5 airlines are out of scope for want of a valid IATA designator. The mirror publishes no dump date, so the pack's date is the retrieval day and nothing claims a newer one.
+
+## Personal aviation memory
+
+Personal aviation memory is traveller-owned data. It lives in the archive's
+`memory` collection (schema v8) and therefore in the node's SQLite archive
+storage only: there is no archive full-text index, graph database, embedding
+service or model call, and no memory item is sent off the node by default (the
+airport search uses a separate static `data/search-index.json`, not an archive
+index). Every item records `kind`, `value`, `source` and `updatedAt`; the
+fifteen kinds cover home airports, positioning range,
+cabin/seat/alliance/carrier preferences, experienced and wished types and
+cabins, budget, holidays, connection time, trade-offs and past research
+(including whether its result was adopted). Each item is editable, exportable
+as `aerion-memory-v1` and deletable; deletion removes it from the archive, node
+snapshots (`GET /api/previous`) and the browser's `.previous` backup retain no
+memory or entity facts, and no residual copy is kept apart from explicit
+backups or exports the traveller makes or requests. Items are `permanent` by
+default; an item imported with `scope: trip` is excluded from preferences, and
+the API refuses a one-off trip request (`oneOff: true`) so a single trip never
+becomes a permanent preference.
+
+## Time-versioned entity facts
+
+Entity facts are dated claims, not timeless attributes. A fact has an entity
+(`airline`, `aircraft`, `airport`, `route` or `milestone`), a `field`, a
+`value`, `validFrom`, an optional `validTo` and a `source`; `validTo` before
+`validFrom` is rejected. Resolution at a date picks the latest `validFrom`
+inside the window and returns `unknown` when no fact covers it, so a 2015 leg
+resolves against the facts valid in 2015 and today's value never explains an
+old flight.
+
+Curated facts are pinned in `data/curation/temporal.json`
+(`aerion-temporal-facts-v1`, version `2026.12.18`) with an HTTP(S) source and
+basis per fact; `src/temporal-data.mjs` is the generated runtime mirror checked
+by the test suite. The first facts record Asiana Airlines' cessation of
+operating under its own name and its alliance exit, both valid from 2026-12-17.
+Archive-specific `entityFacts` (schema v8) are added on top; an archive fact
+wins a same-day tie on the same `validFrom` (curated facts come first, archive
+facts after them). Facts are evidence only and do not change
+collection denominators or the confirmed-experience rule. New collections over
+these facts (maker, family, sub-type, individual aircraft, livery, alliance,
+cabin product, airport experience, special route, milestone) record their
+sample source and sample floor; rarity is reported as `not_assessed` when the
+sample is below the floor or no dated fact resolves, and no share or rare label
+is fabricated.

@@ -1,24 +1,26 @@
 {
-  "name": "settings-unreadable",
-  "expect": "accept",
-  "archive": {
-    "version": 6,
-    "flights": [],
-    "missions": [],
-    "settings": {
-      "firstRunDismissedAt": "yesterday"
-    }
-  },
-  "normalized": {
-    "version": 7,
-    "flights": [],
-    "missions": [],
-    "wishes": [],
-    "audit": [],
-    "drafts": [],
-    "assertions": [],
-    "artifacts": [],
-    "changeSets": [],
-    "settings": {}
+ "name": "settings-unreadable",
+ "expect": "accept",
+ "archive": {
+  "version": 6,
+  "flights": [],
+  "missions": [],
+  "settings": {
+   "firstRunDismissedAt": "yesterday"
   }
+ },
+ "normalized": {
+  "version": 8,
+  "flights": [],
+  "missions": [],
+  "wishes": [],
+  "audit": [],
+  "drafts": [],
+  "assertions": [],
+  "artifacts": [],
+  "changeSets": [],
+  "memory": [],
+  "entityFacts": [],
+  "settings": {}
+ }
 }

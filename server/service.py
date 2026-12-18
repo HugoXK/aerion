@@ -2055,6 +2055,28 @@ class Workspace:
         with self.lock:
             r = self.db.execute("SELECT * FROM state").fetchone()
             return {"revision":r["revision"],"state":json.loads(r["body"])}
+    @staticmethod
+    def _snapshot_body(body):
+        data = json.loads(body) if isinstance(body,str) else body
+        if isinstance(data,dict):
+            data = dict(data)
+            data["memory"] = []
+            data["entityFacts"] = []
+        return json.dumps(data)
+    def _remember_snapshot(self, body):
+        self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(self._snapshot_body(body),now()))
+        self.db.execute("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT 20)")
+        for row in self.db.execute("SELECT id,body FROM snapshots").fetchall():
+            try:
+                data = json.loads(row["body"])
+            except (TypeError,ValueError):
+                continue
+            if not isinstance(data,dict) or (not data.get("memory") and not data.get("entityFacts")):
+                continue
+            cleaned = dict(data)
+            cleaned["memory"] = []
+            cleaned["entityFacts"] = []
+            self.db.execute("UPDATE snapshots SET body=? WHERE id=?",(json.dumps(cleaned),row["id"]))
     def save(self, state, revision):
         state = validate_state(state)
         with self.lock:
@@ -2063,8 +2085,7 @@ class Workspace:
                 old = self.db.execute("SELECT * FROM state").fetchone()
                 if revision != old["revision"]:
                     raise DomainError("Workspace changed. Reload before saving.",409)
-                self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
-                self.db.execute("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT 20)")
+                self._remember_snapshot(old["body"])
                 self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(state),))
                 self.sync.record(json.loads(old["body"]),state)
                 self.db.execute("INSERT INTO audit(event,created) VALUES('state.saved',?)",(now(),))
@@ -2095,8 +2116,7 @@ class Workspace:
                         body=json.dumps(merged)
                         old=self.db.execute("SELECT body FROM state WHERE id=1").fetchone()
                         if body!=old["body"]:
-                            self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
-                            self.db.execute("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT 20)")
+                            self._remember_snapshot(old["body"])
                             self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(body,))
                             self.db.execute("INSERT INTO audit(event,created) VALUES('sync.merged',?)",(now(),))
                             state_changed=True
@@ -2340,7 +2360,7 @@ class Workspace:
                 recovery=Path(self.path).with_name("before-restore-"+str(time.time_ns())+".private.json")
                 with open(recovery,"x",encoding="utf-8") as out:json.dump(self.backup(),out,ensure_ascii=False)
                 os.chmod(recovery,0o600)
-                self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
+                self._remember_snapshot(old["body"])
                 self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(state),))
                 self.sync.record(json.loads(old["body"]),state)
                 self.db.execute("DELETE FROM research")
@@ -4343,7 +4363,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     with active.lock:
                         row=active.db.execute("SELECT body FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
                         if row is None:raise DomainError("No previous snapshot",404)
-                        return self.send(200,{"state":json.loads(row[0])})
+                        return self.send(200,{"state":json.loads(active._snapshot_body(row[0]))})
                 if path=="/api/backup" and self.command=="GET":return self.send(200,active.backup())
                 if path=="/api/coverage" and self.command=="GET":return self.send(200,build_coverage())
                 if path=="/api/profile" and self.command=="GET":return self.send(200,active.profile_state())

@@ -255,6 +255,7 @@ try {
           const worn = await page.evaluate(() => document.documentElement.dataset.edition);
           if (wearsEdition(name) && worn !== edition) fail(scope, `edition: expected ${edition}, the page wears ${worn}`);
           await page.locator(READY[name]).first().waitFor({ state: 'visible' });
+          if (name === 'settings') await page.locator('#memory-panel').waitFor({ state: 'visible' });
           if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
           await audit(page, scope, width);
           if (name !== 'collections' || !roomViewports(edition).includes(width)) continue;

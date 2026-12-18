@@ -1,6 +1,5 @@
 import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switchWorkspace} from './workspace-api.mjs';
 import {icon} from './icons.mjs';
-import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {collection} from './discovery.mjs';
 import {collection as collect,lifecycleSentence} from './domain/collection.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry,airportRegistry} from './domain/registry.mjs';
@@ -9,7 +8,6 @@ import {datasetCopy} from './domain/copy.mjs';
 import {libraryAddresses, libraryEntity, libraryLabel, libraryState, loadLibrary} from './domain/library.mjs';
 import {airlineExperience,experienceFor,experienceIndex,isLit,shownState} from './domain/experience.mjs';
 import {versionLabel} from './domain/freshness.mjs';
-import {reportBlock} from './report.mjs';
 import {STATE_LABELS,airlineDimension,airportStates,exhibitPlate,mountHangar,renderHangar,resolveEntity,restoreRegistrySource} from './hangar.mjs';
 import {experiencedCarrier,isConfirmed,matchesEntity,experiencedEntity,equipmentChanged} from './core.mjs';
 import {APP_LOCALE,formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
@@ -94,7 +92,7 @@ function route(){
   if(page==='collections')renderHangar();
   if(page==='circle')loadCirclePanel();
   if(page==='billing')loadBillingPanel();
-  if(page==='settings'){loadWorkspacePanel();loadSyncPanel()}
+  if(page==='settings'){loadMemoryPanel();loadWorkspacePanel();loadSyncPanel()}
   if(page==='verify')loadVerify().then(mod=>mod.mountVerify()).catch(error=>notice('无法加载核验工作台：'+error.message));
   if(page==='ledger' && ['#/add','#add'].includes(location.hash))focusFlightForm();
   else atOnce(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
@@ -889,7 +887,7 @@ async function detail(kind,code){
  if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
  // The way to say that this entry is stale or wrong, with the cutoff of the
  // data the traveller was looking at. Nothing is uploaded from the page.
- root.append(reportBlock({kind,code:entity.code,name:entity.name,asOf:cutoff,tier:ledgerOnly?'仅见于档案':library?'素材目录':entity.registry?.complete?'证据包':'精选核心'}));
+ {const {reportBlock}=await import('./report.mjs');root.append(reportBlock({kind,code:entity.code,name:entity.name,asOf:cutoff,tier:ledgerOnly?'仅见于档案':library?'素材目录':entity.registry?.complete?'证据包':'精选核心'}))}
  if(library){
   // A library entry has no observation to load, and saying so is the point:
   // the mark is an identity, never evidence of current service.
@@ -948,7 +946,7 @@ async function libraryDetail(kind,row){
   if(epoch!==detailEpoch)return;
   if(twin)root.append(link('按代码查看 '+code,'#/detail/'+kind+'/'+encodeURIComponent(code),'arrow-right'));
  }
- root.append(reportBlock({kind,code:row.id,name:label,asOf:lib.retrievedAt,tier:'客运库'}));
+ {const {reportBlock}=await import('./report.mjs');root.append(reportBlock({kind,code:row.id,name:label,asOf:lib.retrievedAt,tier:'客运库'}))}
 }
 const statusNames={queued:'排队中',running:'研究中',ready:'待你审核',selected:'已选候选',reviewed:'已复盘',failed:'执行失败',cancelled:'已取消',no_covered_path:'无覆盖路径',budget_exhausted:'预算耗尽'};
 const runStatusNames={running:'运行中',ready:'已完成',failed:'失败',retry_wait:'等待重试',discarded:'已丢弃',cancelled:'已取消',budget_exhausted:'预算耗尽',no_covered_path:'无覆盖路径'};
@@ -1215,6 +1213,9 @@ function renderAgentResult(job,agent){
  }
  select('candidates');
 }
+function agentErrorPanel(error,root){
+ const panel=node('div',undefined,'agent-error');panel.setAttribute('role','alert');panel.append(node('h3','结果契约校验失败'),node('p','这次运行的结果不符合 AgentResult v1，已整体拒绝渲染，避免展示半截错误信息。','muted'));const list=node('ul');(error.errors||[error.message]).slice(0,12).forEach(message=>list.append(node('li',message)));panel.append(list);root.append(panel);
+}
 function renderJob(job){
  const stamp=job.id+job.updated;if(stamp===lastJob)return;lastJob=stamp;
  const root=$('research-detail');root.replaceChildren();root.hidden=false;
@@ -1237,8 +1238,10 @@ function renderJob(job){
  if(job.result){
  const agent=job.result.agentResult;
  if(agent){
-  try{renderAgentResult(job,validateAgentResult(agent))}
-  catch(error){const panel=node('div',undefined,'agent-error');panel.setAttribute('role','alert');panel.append(node('h3','结果契约校验失败'),node('p','这次运行的结果不符合 AgentResult v1，已整体拒绝渲染，避免展示半截错误信息。','muted'));const list=node('ul');(error.errors||[error.message]).slice(0,12).forEach(message=>list.append(node('li',message)));panel.append(list);root.append(panel);if(!(error instanceof AgentResultError))throw error}
+  import('./agent-result.mjs').then(({AgentResultError,validateAgentResult})=>{
+   try{renderAgentResult(job,validateAgentResult(agent))}
+   catch(error){agentErrorPanel(error,root);if(!(error instanceof AgentResultError))console.error(error)}
+  }).catch(error=>agentErrorPanel(error,root));
  } else {
  if(job.result.plan){
   const plan=job.result.plan;
@@ -1494,6 +1497,8 @@ function paintWorkspaceAudit(events,names){
  box.append(list);
 }
 
+let memoryPanelModule=null;
+const loadMemoryPanel=async()=>{try{memoryPanelModule||=await import('./memory-panel.mjs');memoryPanelModule.mountMemoryPanel()}catch(error){notice('无法加载个人记忆：'+error.message)}};
 async function loadWorkspacePanel(){
  const panel=$('workspace-panel');if(!panel)return;
  const session=window.aerionSession;

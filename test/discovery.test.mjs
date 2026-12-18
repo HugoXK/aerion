@@ -10,6 +10,7 @@ import {
   passport,
   rarity,
   gaps,
+  dimensions,
 } from '../src/discovery.mjs';
 import data from '../src/taxonomy-data.mjs';
 
@@ -223,4 +224,78 @@ test('airport gaps are distance-sorted with deterministic tie-breaking', () => {
     assert.ok(previous.km < current.km || (previous.km === current.km && previous.code.localeCompare(current.code) <= 0));
   }
   assert.equal(result.some(item => ['PVG', 'SFO'].includes(item.code)), false);
+});
+
+test('new collection dimensions state their sample source and never score rarity without one', async () => {
+  const day = (year, i) => `${year}-01-${String(i + 1).padStart(2, '0')}`;
+  const nineteen = Array.from({ length: 19 }, (_, i) => row(day(2024, i), 'PVG', 'SFO', 'A359', 'MU'));
+  const low = await dimensions(nineteen);
+  assert.deepEqual(low.dimensions.map(item => item.id), ['maker', 'family', 'sub_type', 'individual_aircraft', 'livery', 'alliance', 'cabin_product', 'airport_experience', 'special_route', 'milestone']);
+  for (const item of low.dimensions) {
+    assert.ok(item.sample.source && item.sample.source.length > 0, `${item.id} has no sample source`);
+    assert.equal(item.rarity.state, 'not_assessed', `${item.id} should not be assessed at 19 legs`);
+    assert.deepEqual(item.rarity.items, []);
+    assert.doesNotMatch(JSON.stringify(item), /"rare"|globally rare|"share"/i);
+  }
+  const twenty = Array.from({ length: 20 }, (_, i) => row(day(2024, i), 'PVG', 'SFO', 'A359', 'MU'));
+  const full = await dimensions(twenty);
+  const byId = Object.fromEntries(full.dimensions.map(item => [item.id, item]));
+  for (const id of ['maker', 'family', 'sub_type']) {
+    assert.equal(byId[id].rarity.state, 'assessed', id);
+    assert.equal(byId[id].sample.denominator, 20);
+    assert.equal(byId[id].rarity.items[0].count, 20);
+    assert.equal(byId[id].rarity.items[0].share, 100);
+  }
+  assert.equal(byId.maker.rarity.items[0].key, 'Airbus');
+  assert.equal(byId.family.rarity.items[0].key, 'A350');
+  assert.equal(byId.sub_type.rarity.items[0].key, 'A359');
+  assert.equal(byId.individual_aircraft.rarity.state, 'not_assessed');
+  assert.equal(byId.individual_aircraft.sample.denominator, 0);
+  for (const id of ['livery', 'alliance', 'cabin_product', 'airport_experience', 'special_route', 'milestone']) {
+    assert.equal(byId[id].rarity.state, 'not_assessed', `${id} needs dated facts`);
+    assert.equal(byId[id].sample.denominator, 0);
+  }
+});
+
+test('fact-backed dimensions resolve on the leg date and keep the sample source', async () => {
+  const facts = [
+    { id: 'al-old', kind: 'airline', entity: 'MU', field: 'alliance', value: 'SkyTeam', validFrom: '2010-01-01', validTo: '2019-12-31', source: { kind: 'evidence', ref: 'https://example.test/al-old' } },
+    { id: 'al-new', kind: 'airline', entity: 'MU', field: 'alliance', value: 'Oneworld', validFrom: '2020-01-01', source: { kind: 'evidence', ref: 'https://example.test/al-new' } },
+    { id: 'lv-old', kind: 'aircraft', entity: 'A359', field: 'livery', value: 'Old livery', validFrom: '2010-01-01', validTo: '2019-12-31', source: { kind: 'evidence', ref: 'https://example.test/lv-old' } },
+    { id: 'cp-old', kind: 'airline', entity: 'MU', field: 'cabinProduct', value: 'Business 2015', validFrom: '2010-01-01', validTo: '2019-12-31', source: { kind: 'evidence', ref: 'https://example.test/cp-old' } },
+    { id: 'ap-old', kind: 'airport', entity: 'PVG', field: 'experience', value: 'Old terminal', validFrom: '2010-01-01', validTo: '2019-12-31', source: { kind: 'evidence', ref: 'https://example.test/ap-old' } },
+    { id: 'ap-old-sfo', kind: 'airport', entity: 'SFO', field: 'experience', value: 'Old terminal', validFrom: '2010-01-01', validTo: '2019-12-31', source: { kind: 'evidence', ref: 'https://example.test/ap-old-sfo' } },
+    { id: 'sr-old', kind: 'route', entity: 'PVG-SFO', field: 'specialRoute', value: 'Transpacific', validFrom: '2010-01-01', validTo: '2019-12-31', source: { kind: 'evidence', ref: 'https://example.test/sr-old' } },
+    { id: 'ms-old', kind: 'milestone', entity: 'A359', field: 'milestone', value: 'A350 milestone', validFrom: '2010-01-01', validTo: '2019-12-31', source: { kind: 'evidence', ref: 'https://example.test/ms-old' } },
+  ];
+  const oldLegs = Array.from({ length: 20 }, (_, i) => row(`2015-01-${String(i + 1).padStart(2, '0')}`, 'PVG', 'SFO', 'A359', 'MU'));
+  const oldView = await dimensions(oldLegs, { facts });
+  const oldIds = Object.fromEntries(oldView.dimensions.map(item => [item.id, item]));
+  for (const [id, value] of [
+    ['livery', 'Old livery'],
+    ['alliance', 'SkyTeam'],
+    ['cabin_product', 'Business 2015'],
+    ['airport_experience', 'Old terminal'],
+    ['special_route', 'Transpacific'],
+    ['milestone', 'A350 milestone'],
+  ]) {
+    assert.equal(oldIds[id].rarity.state, 'assessed', `${id} should be assessed with dated facts`);
+    assert.equal(oldIds[id].rarity.items[0].key, value, id);
+    assert.equal(oldIds[id].sample.denominator, id === 'airport_experience' ? 40 : 20, id);
+    assert.match(oldIds[id].sample.source, /time-versioned entity facts/);
+    assert.ok(oldIds[id].sample.evidence.length > 0, id + ' records its evidence');
+  }
+  assert.equal(oldIds.alliance.rarity.items.some(item => item.key === 'Oneworld'), false);
+  const newLegs = Array.from({ length: 20 }, (_, i) => row(`2024-01-${String(i + 1).padStart(2, '0')}`, 'PVG', 'SFO', 'A359', 'MU'));
+  const newView = await dimensions(newLegs, { facts });
+  const newAlliance = newView.dimensions.find(item => item.id === 'alliance');
+  assert.equal(newAlliance.rarity.items[0].key, 'Oneworld');
+  // Newer facts must not be used to assess an old leg.
+  const emptyOld = await dimensions(oldLegs, { facts: facts.filter(fact => fact.validFrom >= '2020-01-01') });
+  assert.equal(emptyOld.dimensions.find(item => item.id === 'alliance').rarity.state, 'not_assessed');
+  // Pending/scheduled legs never count toward a dimension sample.
+  const pending = Array.from({ length: 20 }, (_, i) => flight({ date: `2015-02-${String(i + 1).padStart(2, '0')}`, from: 'PVG', to: 'SFO', aircraftActual: 'A359', marketingCarrier: 'MU', status: 'scheduled' }, airports));
+  const none = await dimensions(pending, { facts });
+  assert.equal(none.confirmedLegs, 0);
+  assert.ok(none.dimensions.every(item => item.rarity.state === 'not_assessed'));
 });

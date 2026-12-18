@@ -1,50 +1,52 @@
 {
-  "name": "valid-v2",
-  "expect": "accept",
-  "archive": {
-    "version": 2,
-    "flights": [
-      {
-        "id": "a",
-        "date": "2020-01-01",
-        "status": "flown",
-        "from": "PVG",
-        "to": "SFO",
-        "marketingCarrier": "MU",
-        "flightNumber": "MU1",
-        "aircraftActual": "B789",
-        "revision": 1
-      }
-    ],
-    "missions": []
-  },
-  "normalized": {
-    "version": 7,
-    "flights": [
-      {
-        "id": "a",
-        "date": "2020-01-01",
-        "status": "flown",
-        "occurrence": "operated",
-        "experience": "confirmed_by_traveller",
-        "from": "PVG",
-        "to": "SFO",
-        "marketingCarrier": "MU",
-        "flightNumber": "MU1",
-        "aircraftActual": "B789",
-        "revision": 1,
-        "source": {
-          "kind": "user"
-        }
-      }
-    ],
-    "missions": [],
-    "wishes": [],
-    "audit": [],
-    "drafts": [],
-    "assertions": [],
-    "artifacts": [],
-    "changeSets": [],
-    "settings": {}
-  }
+ "name": "valid-v2",
+ "expect": "accept",
+ "archive": {
+  "version": 2,
+  "flights": [
+   {
+    "id": "a",
+    "date": "2020-01-01",
+    "status": "flown",
+    "from": "PVG",
+    "to": "SFO",
+    "marketingCarrier": "MU",
+    "flightNumber": "MU1",
+    "aircraftActual": "B789",
+    "revision": 1
+   }
+  ],
+  "missions": []
+ },
+ "normalized": {
+  "version": 8,
+  "flights": [
+   {
+    "id": "a",
+    "date": "2020-01-01",
+    "status": "flown",
+    "occurrence": "operated",
+    "experience": "confirmed_by_traveller",
+    "from": "PVG",
+    "to": "SFO",
+    "marketingCarrier": "MU",
+    "flightNumber": "MU1",
+    "aircraftActual": "B789",
+    "revision": 1,
+    "source": {
+     "kind": "user"
+    }
+   }
+  ],
+  "missions": [],
+  "wishes": [],
+  "audit": [],
+  "drafts": [],
+  "assertions": [],
+  "artifacts": [],
+  "changeSets": [],
+  "memory": [],
+  "entityFacts": [],
+  "settings": {}
+ }
 }

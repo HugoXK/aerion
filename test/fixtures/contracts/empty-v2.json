@@ -1,21 +1,23 @@
 {
-  "name": "empty-v2",
-  "expect": "accept",
-  "archive": {
-    "version": 2,
-    "flights": [],
-    "missions": []
-  },
-  "normalized": {
-    "version": 7,
-    "flights": [],
-    "missions": [],
-    "wishes": [],
-    "audit": [],
-    "drafts": [],
-    "assertions": [],
-    "artifacts": [],
-    "changeSets": [],
-    "settings": {}
-  }
+ "name": "empty-v2",
+ "expect": "accept",
+ "archive": {
+  "version": 2,
+  "flights": [],
+  "missions": []
+ },
+ "normalized": {
+  "version": 8,
+  "flights": [],
+  "missions": [],
+  "wishes": [],
+  "audit": [],
+  "drafts": [],
+  "assertions": [],
+  "artifacts": [],
+  "changeSets": [],
+  "memory": [],
+  "entityFacts": [],
+  "settings": {}
+ }
 }

@@ -276,6 +276,30 @@ try{
  await page.waitForFunction(()=>window.aerionState().changeSets.filter(set=>String(set.source?.ref||'').startsWith('verification:')).length===3);
  const wbRejected=await page.evaluate(()=>{const state=window.aerionState();const set=state.changeSets.filter(row=>String(row.source?.ref||'').startsWith('verification:')).at(-1);return {status:set.status,operator:state.flights.find(f=>f.date==='2025-06-01').operatingCarrier,evidence:set.items[0].evidenceIds,base:set.items[0].base,audit:state.audit.map(entry=>entry.kind)}});
  assert.equal(wbRejected.status,'rejected');assert.equal(wbRejected.operator,'MU','a rejected decision writes no leg');assert.ok(wbRejected.audit.includes('change.reject'));assert.ok(wbRejected.evidence.includes('art_wb_3'));assert.equal(wbRejected.base,3);
+ // Personal memory: source and updated time are stored, edits and local export stay on the device, deletion leaves no entry, and 390px does not overflow.
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(url+'#/settings');await page.locator('#memory-panel').waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'memory panel fits a 390px viewport');
+ await page.selectOption('#memory-kind','home_airport');await page.fill('#memory-value','PVG');await page.fill('#memory-number','30');await page.click('#memory-submit');
+ await page.waitForFunction(()=>window.aerionState().memory?.length===1);
+ const mem1=await page.evaluate(()=>window.aerionState().memory[0]);
+ assert.equal(mem1.kind,'home_airport');assert.equal(mem1.value,'PVG');assert.equal(mem1.number,30);assert.equal(mem1.scope,'permanent');assert.equal(mem1.source.kind,'user');assert.equal(mem1.source.ref,'settings');assert.ok(mem1.updatedAt);
+ const memText1=await page.locator('#memory-list').innerText();assert.match(memText1,/常用出发机场 · PVG/);assert.match(memText1,/来源 用户（settings）/);assert.match(memText1,/更新于/);assert.match(await page.locator('#memory-status').innerText(),/记忆已保存/);
+ await page.locator('#memory-list li').first().getByRole('button',{name:'编辑'}).click();await page.fill('#memory-value','MEMORY-SECRET-76');await page.click('#memory-submit');
+ await page.waitForFunction(()=>window.aerionState().memory?.[0]?.value==='MEMORY-SECRET-76');
+ const mem2=await page.evaluate(()=>window.aerionState().memory[0]);assert.equal(mem2.number,30);assert.equal(mem2.source.ref,'settings:edit');assert.ok(mem2.updatedAt);assert.match(await page.locator('#memory-list').innerText(),/常用出发机场 · MEMORY-SECRET-76/);
+ const memoryDownload=page.waitForEvent('download');await page.click('#memory-export');const memoryExport=await memoryDownload;const exportPath=join(temp,'memory-export.json');await memoryExport.saveAs(exportPath);
+ const exportedMemory=JSON.parse(await readFile(exportPath,'utf8'));assert.equal(exportedMemory.format,'aerion-memory-v1');assert.equal(exportedMemory.items.length,1);assert.equal(exportedMemory.items[0].value,'MEMORY-SECRET-76');assert.equal(exportedMemory.items[0].source.ref,'settings:edit');assert.equal(exportedMemory.items[0].updatedAt,mem2.updatedAt);
+ await page.reload();await page.locator('#memory-panel').waitFor();
+ const memReload=await page.evaluate(()=>window.aerionState().memory?.[0]);assert.equal(memReload.value,'MEMORY-SECRET-76');assert.match(await page.locator('#memory-list').innerText(),/常用出发机场 · MEMORY-SECRET-76/);
+ page.once('dialog',dialog=>dialog.accept());await page.locator('#memory-list li').first().getByRole('button',{name:'删除'}).click();
+ await page.waitForFunction(()=>window.aerionState().memory?.length===0);assert.match(await page.locator('#memory-list').innerText(),/尚未保存任何个人记忆/);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('aerion.v1.previous')?.includes('MEMORY-SECRET-76')),false,'deleted memory is not retained in localStorage previous backup');
+ await page.selectOption('#memory-kind','research_history');await page.fill('#memory-value','ANA award research');await page.check('#memory-adopted');await page.click('#memory-submit');
+ await page.waitForFunction(()=>window.aerionState().memory?.length===1);assert.equal(await page.evaluate(()=>window.aerionState().memory[0].adopted),true);
+ page.once('dialog',dialog=>dialog.accept());await page.click('#memory-clear');await page.waitForFunction(()=>window.aerionState().memory?.length===0);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('aerion.v1.previous')?.includes('ANA award research')),false,'cleared memory is not retained in localStorage previous backup');
+ await page.setViewportSize({width:1440,height:1000});
  // Two independent tabs race to save the same snapshot; exactly one succeeds.
  const peer=await context.newPage();await peer.goto(url);
  const prepare=async p=>p.evaluate(async()=>{

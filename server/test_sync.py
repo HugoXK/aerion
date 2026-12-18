@@ -117,6 +117,31 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(len(right.state()["state"]["flights"]), 1)
 
     # ------------------------------------------------------------- merging
+    def test_merge_preserves_memory_and_entity_facts(self):
+        left, right = self.pair()
+        self.tick(left, 1000.0)
+        self.tick(right, 1000.0)
+        initial = dict(archive([leg()]), memory=[
+            {"id": "m1", "kind": "home_airport", "value": "PVG", "source": {"kind": "user"},
+             "updatedAt": "2026-12-18T10:00:00Z"}], entityFacts=[
+            {"id": "ef1", "kind": "airline", "entity": "QT", "field": "alliance", "value": "SkyTeam",
+             "validFrom": "2010-01-01", "validTo": "2019-12-31", "source": {"kind": "user"}}])
+        first = left.save(initial, 0)
+        right.merge_sync(left.sync_bundle(0))
+        current = right.state()
+        self.assertEqual(current["state"]["flights"][0]["id"], "f1")
+        self.tick(right, 1002.0)
+        right.save(dict(current["state"], flights=[dict(current["state"]["flights"][0], note="right edit")],
+                        memory=[{"id": "m2", "kind": "budget", "value": "5000", "source": {"kind": "user"},
+                                 "updatedAt": "2026-12-18T10:01:00Z"}]), current["revision"])
+        self.tick(left, 1001.0)
+        left.merge_sync(right.sync_bundle(0))
+        for workspace, memory_id in ((left, "m1"), (right, "m2")):
+            final = workspace.state()["state"]
+            self.assertEqual(final["flights"][0]["note"], "right edit")
+            self.assertEqual([item["id"] for item in final["memory"]], [memory_id])
+            self.assertEqual([item["id"] for item in final["entityFacts"]], ["ef1"] if workspace is left else [])
+
     def test_two_devices_merge_independent_fields(self):
         left, right = self.pair()
         self.tick(left, 1000.0)

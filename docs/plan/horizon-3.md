@@ -211,7 +211,7 @@ instruction is that the 40 items must not be implemented unordered.
 | #73 | `feat/platform-uploads` | AER-027 | 2 | Planned |
 | #74 | `feat/capture-channels` | AER-009, AER-012, AER-013 | 1–2 | Wallet and calendar planned; voice and mailbox blocked |
 | #75 | `feat/agent-team` | AER-024 | 2–3 | Planned |
-| #76 | `feat/memory` | AER-028, AER-029, AER-030 | 3 | Planned |
+| #76 | `feat/memory` | AER-028, AER-029, AER-030 | 3 | In review in #154 |
 | #77 | `feat/discover` | AER-031, AER-032, AER-033, AER-034 | 3 | Planned; real offers blocked on a provider |
 | #78 | `feat/sentinel` | AER-035, AER-036, AER-037 | 4 | Planned |
 | #79 | `feat/passport-signature` | AER-038 | 5 | Planned |

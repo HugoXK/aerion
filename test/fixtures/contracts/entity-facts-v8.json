@@ -1,0 +1,24 @@
+{
+ "name": "entity-facts-v8",
+ "expect": "accept",
+ "archive": {
+  "version": 8,
+  "flights": [],
+  "missions": [],
+  "entityFacts": [
+   {
+    "id": "fact1",
+    "kind": "airline",
+    "entity": "QT",
+    "field": "alliance",
+    "value": "SkyTeam",
+    "validFrom": "2010-01-01",
+    "validTo": "2019-12-31",
+    "source": {
+     "kind": "evidence",
+     "ref": "https://example.test/fact"
+    }
+   }
+  ]
+ }
+}

@@ -400,5 +400,73 @@ try{
  assert.equal(await dismiss.locator('#first-run').isVisible(),false,'a dismissal survives a reload');
  assert.ok(await dismiss.evaluate(()=>JSON.parse(localStorage.getItem('aerion.v1')).settings.firstRunDismissedAt),'the dismissal is stored in the archive');
  await dismissContext.close();
- console.log('PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors.');
+ // Quick entry: the record button opens a sheet that fills the full form's own fields and hands the save to it, so the record it writes is the record the full form writes.
+ const quickContext=await browser.newContext({viewport:{width:375,height:800}});await calmScroll(quickContext);const quick=await quickContext.newPage();quick.on('pageerror',e=>errors.push(e.message));
+ await quick.goto(url);await quick.locator('#metrics .metric').first().waitFor();
+ const fetchedQuick=()=>quick.evaluate(()=>performance.getEntriesByType('resource').some(entry=>new URL(entry.name).pathname==='/quick.mjs'));
+ assert.equal(await fetchedQuick(),false,'a first visit does not fetch the quick sheet');
+ const today=await quick.evaluate(()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')});
+ const ledgerMounted=()=>quick.waitForFunction(()=>{const s=[...document.querySelectorAll('main [data-page]')];return s.length===1&&s[0].dataset.page.includes('ledger')});
+ let taps=0;
+ // Tap 1 — the record button. The sheet is modal, dated today, and the flight number has the focus.
+ await quick.locator('.record-button').click();taps++;
+ const sheet=quick.locator('#quick');await sheet.waitFor();
+ assert.equal(await fetchedQuick(),true,'the sheet is fetched when the traveller asks for it');
+ assert.equal(await quick.evaluate(()=>document.querySelector('#quick').open),true);
+ assert.equal(await sheet.locator('[name=date]').inputValue(),today,'the sheet is dated today');
+ assert.equal(await quick.evaluate(()=>document.activeElement?.name),'number','the flight number has the focus');
+ assert.equal(await quick.evaluate(()=>document.documentElement.scrollWidth),375,'the sheet does not scroll the page sideways');
+ assert.equal(await sheet.evaluate(node=>node.scrollWidth<=node.clientWidth),true,'and nothing inside it does either');
+ assert.equal(await sheet.locator('input').evaluateAll(nodes=>nodes.every(node=>node.labels?.length===1)),true,'every field is labelled');
+ for(const [name,width,height] of await sheet.locator('input,button').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return [n.name||n.textContent,r.width,r.height]})))assert.ok(width>=24&&height>=24,name+' is at least 24×24 px');
+ // Typing is not a tap; choosing an airport from the list is.
+ await sheet.locator('[name=number]').fill('MU5101');
+ await sheet.locator('[name=from]').fill('PVG');await sheet.locator('.entity-suggestions:not([hidden]) .entity-option[data-code=PVG]').first().click();taps++;
+ await sheet.locator('[name=to]').fill('PEK');await sheet.locator('.entity-suggestions:not([hidden]) .entity-option[data-code=PEK]').first().click();taps++;
+ // With the keyboard closed the save button is still on screen.
+ await quick.evaluate(()=>document.activeElement?.blur());
+ const saveBox=await sheet.getByRole('button',{name:'保存飞行'}).boundingBox();
+ assert.ok(saveBox&&saveBox.y>=0&&saveBox.y+saveBox.height<=800,'the save button is on screen with the keyboard closed');
+ await sheet.getByRole('button',{name:'保存飞行'}).click();taps++;
+ assert.ok(taps<=5,'a flight is recorded in '+taps+' taps');
+ await quick.locator('#status').filter({hasText:'飞行已保存'}).waitFor({state:'attached'});
+ assert.equal(await quick.evaluate(()=>document.querySelector('#quick').open),false,'the sheet closes when the leg is saved');
+ // Identity and the two timestamps are generated per write; everything else must be the same record.
+ const legOf=page=>page.evaluate(()=>{const {id,createdAt,updatedAt,...rest}=window.aerionState().flights[0];return rest});
+ const quickLeg=await legOf(quick);
+ // The same four fields through the full form write the same record.
+ const formContext=await browser.newContext({viewport:{width:375,height:800}});await calmScroll(formContext);const formPage=await formContext.newPage();formPage.on('pageerror',e=>errors.push(e.message));
+ await formPage.goto(url+'#/add');await formPage.locator('#flight-form').waitFor();
+ for(const [k,v] of Object.entries({date:today,number:'MU5101',from:'PVG',to:'PEK'}))await formPage.locator('#flight-form [name='+k+']').fill(v);
+ await formPage.locator('#flight-form button[type=submit]').click();
+ await formPage.locator('#status').filter({hasText:'飞行已保存'}).waitFor({state:'attached'});
+ const formLeg=await legOf(formPage);
+ assert.deepEqual(quickLeg,formLeg,'the sheet writes the record the full form writes');
+ await formContext.close();
+ // The sheet never saves over something the traveller typed in the full form: it opens, says so, and hands them the full form.
+ await quick.evaluate(()=>{location.hash='#/add'});await ledgerMounted();
+ await quick.locator('#flight-form [name=note]').fill('未保存的备注');
+ await quick.locator('.record-button').click();await sheet.waitFor();
+ assert.equal(await sheet.locator('#quick-stale').isVisible(),true,'the sheet says the full form holds unsaved content');
+ assert.equal(await sheet.getByRole('button',{name:'保存飞行'}).isDisabled(),true,'and refuses to save over it');
+ await sheet.locator('[name=number]').fill('MU5102');
+ await sheet.locator('[name=number]').press('Enter');
+ assert.equal(await quick.evaluate(()=>window.aerionState().flights.length),1,'Enter in a field saves nothing while the form is unsaved');
+ assert.equal(await quick.evaluate(()=>document.querySelector('#quick').open),true);
+ await sheet.getByRole('button',{name:'完整表单'}).click();
+ assert.equal(await quick.evaluate(()=>document.querySelector('#quick').open),false,'the sheet closes and hands over the full form');
+ assert.equal(await quick.evaluate(()=>location.hash),'#/add');
+ assert.equal(await quick.locator('#flight-form [name=note]').inputValue(),'未保存的备注','with the typed note untouched');
+ // A cleared form is a clean form again; a refused save keeps the sheet open with its words and leaves the full form as it was.
+ await quick.locator('#flight-form [name=note]').fill('');
+ await quick.locator('.record-button').click();await sheet.waitFor();
+ for(const [k,v] of Object.entries({number:'MU5101',from:'PVG',to:'PEK'}))await sheet.locator('[name='+k+']').fill(v);
+ await sheet.getByRole('button',{name:'保存飞行'}).click();
+ await sheet.locator('#quick-status').filter({hasText:'重复飞行'}).waitFor();
+ assert.equal(await quick.evaluate(()=>document.querySelector('#quick').open),true,'the sheet stays open on a refused save');
+ assert.equal(await quick.locator('#flight-form [name=number]').inputValue(),'','and the full form is left as it was');
+ await sheet.getByRole('button',{name:'取消'}).click();
+ assert.equal(await quick.evaluate(()=>window.aerionState().flights.length),1);
+ await quickContext.close();
+ console.log('PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, quick entry, zero page errors.');
 }finally{await browser?.close();server.kill();if(temp)await rm(temp,{recursive:true,force:true})}

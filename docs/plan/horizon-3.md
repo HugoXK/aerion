@@ -223,7 +223,7 @@ instruction is that the 40 items must not be implemented unordered.
 
 | Row | What happens |
 | --- | --- |
-| PR-59 `feat/logbook` | Its timeline, trip and quick-entry scope is still wanted, but a form is not how a hundred flights are entered: quick entry is superseded by the capture pipeline (#65) and the row is re-planned after it |
+| PR-59 `feat/logbook` | Its timeline, trip and quick-entry scope is still wanted, but a form is not how a hundred flights are entered: quick entry is superseded by the capture pipeline (#65) and the row is re-planned after it. The quick sheet and the share target of #110 shipped as a second door to the same form and a hand-off into the paste channel ([ADR-0032](../adr/0032-quick-entry-and-share-target.md)); the rest of the row is unchanged |
 | PR-60 `feat/passport` | Largely absorbed: milestones and the annual story stay, the Circle stays as it is, and the signature work is #79 |
 | PR-61 `feat/utility-release` | Unchanged |
 | PR-62 `feat/hangar-compare` | Still blocked: it needs a licensed dimension source with provenance |
@@ -308,6 +308,8 @@ files and 204,685 gzip bytes and 115 bytes of headroom remained.
 The public snapshot builder and its schema are loaded on demand (2026-12-18):
 `profile.mjs` and `profile-schema.mjs` leave the entry graph, which measures 48
 files and 200,530 gzip bytes, so 4,270 bytes of headroom remain.
+The quick sheet and the share target (#110, 2026-12-18) add 277 B to the same
+graph — 50 files and 203,359 gzip bytes — so 1,441 bytes of headroom remain.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

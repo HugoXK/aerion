@@ -192,9 +192,74 @@ try {
   }));
   assert.deepEqual(adminCache, {html: false, script: false, style: false, api: false},
     'the operator console must never reach a browser cache');
+  // 8. The share target: words another app shared arrive through the worker,
+  //    in the paste channel, parsed on this device and stored nowhere.
+  await page.goto(base + '/', {waitUntil: 'load'});
+  await page.waitForFunction(() => window.aerionService === true && navigator.serviceWorker.controller !== null);
+  assert.equal((await page.evaluate(() => fetch('/manifest.webmanifest').then(r => r.json()))).shortcuts
+    .find(shortcut => shortcut.name === '记录飞行').url, '/#/add', 'the shortcut opens the form');
+  const flightsBefore = await page.evaluate(() => window.aerionState().flights.length);
+  const shared = {
+    title: '行程确认',
+    text: '2026-03-01 MU5101 上海浦东国际机场 → 北京首都国际机场\n乘客 张三 预订号 ABC123',
+    url: 'https://example.com/itinerary',
+  };
+  const share = fields => page.evaluate(values => {
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/share';
+    for (const [name, value] of Object.entries(values)) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = value;
+      form.append(input);
+    }
+    document.body.append(form);
+    form.submit();
+  }, fields).catch(() => {});
+  await Promise.all([page.waitForNavigation({waitUntil: 'load'}), share(shared)]);
+  await page.waitForFunction(() => window.aerionBooted === true && location.pathname === '/' && location.hash === '#/logbook');
+  assert.equal(await page.evaluate(() => document.querySelector('#ingest').open), true, 'the paste panel is open');
+  assert.match(await page.locator('#ingest-text').inputValue(), /乘客 张三/, 'the words are in the box');
+  await page.locator('#ingest-preview').getByText(/已遮蔽/).waitFor();
+  const preview = await page.locator('#ingest-preview').innerText();
+  assert.doesNotMatch(preview, /张三/, 'the preview shows the masked text, not the name');
+  assert.match(preview, /日期：2026-03-01 ← “2026-03-01”/, 'and the words every field was read from');
+  assert.match(preview, /营销航司：MU ← “MU”/, 'the carrier is read from the words');
+  assert.match(preview, /航班号：5101 ← “5101”/, 'and so is the number');
+  assert.match(preview, /出发机场：PVG ← “上海浦东国际机场”/, 'and the airport, from its full name');
+  assert.match(await page.locator('#ingest-status').innerText(), /识别到 1 段/, 'the shared lines are one segment');
+  assert.equal(await page.evaluate(() => window.aerionState().flights.length), flightsBefore, 'a share writes no leg');
+  assert.equal(await page.evaluate(() => (window.aerionState().changeSets || []).length), 0, 'and no proposal');
+  const shareCache = await page.evaluate(async needle => {
+    const urls = [];
+    for (const key of await caches.keys()) {
+      const cache = await caches.open(key);
+      for (const request of await cache.keys()) {
+        urls.push(request.url);
+        const stored = await cache.match(request);
+        if (stored && (await stored.clone().text()).includes(needle)) return {url: request.url, body: true};
+      }
+    }
+    return {urls};
+  }, '张三');
+  assert.equal(shareCache.body, undefined, 'no cache entry holds the shared words');
+  assert.equal(shareCache.urls.some(url => new URL(url).pathname === '/share'), false, 'the share action is never cached');
+  assert.equal(await page.evaluate(() => localStorage.getItem('aerion.server.mirror.v1').includes('张三')), false,
+    'and the mirror holds no word of it');
+
+  // A read-only member may read the page but not file a proposal: the words
+  // are dropped and the page says so.
+  await context.addInitScript(() => { window.aerionRole = 'viewer'; });
+  await Promise.all([page.waitForNavigation({waitUntil: 'load'}), share(shared)]);
+  await page.waitForFunction(() => window.aerionBooted === true && location.pathname === '/');
+  await page.locator('#status').filter({hasText: '只读成员不能提交提案'}).waitFor();
+  assert.equal(await page.locator('#ingest-text').inputValue(), '', 'a viewer keeps no shared words');
+
   assert.deepEqual(errors, []);
 
-  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API, private uploads and published documents not cached, operator console not cached, reconnect.');
+  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API, private uploads and published documents not cached, operator console not cached, reconnect, share target.');
 } finally {
   await browser?.close();
   server.kill('SIGTERM');

@@ -69,9 +69,8 @@ function focusFlightForm(){
  form.elements.date.focus({preventScroll:true});
  atOnce(()=>$('add').scrollIntoView({block:'start',behavior:'instant'}));
 }
-document.querySelector('.record-button')?.addEventListener('click',()=>{
- if(location.hash==='#/add')focusFlightForm();
-});
+// The record button opens the quick sheet (src/quick.mjs, loaded on demand);
+// without JavaScript it is still a link to the full form at #/add.
 function route(){
  const {page,kind,code,known}=resolveRoute(location.hash);
  // The whole synchronous switch happens inside one view transition, so the

@@ -39,8 +39,8 @@ import {addWish,mountWishlist,prefillResearch,renderWishlist} from './explore.mj
 import {firstConfirmedLeg,firstLegSummary} from './first-run.mjs';
 registerServiceWorker();
 const $=byId, el=(tag,t,cls,glyph)=>{const e=document.createElement(tag);if(t!==undefined)e.textContent=t;if(cls)e.className=cls;if(glyph)e.append(icon(glyph,'glyph-trail'));return e}, svg=(tag,attrs)=>{const e=document.createElementNS('http://www.w3.org/2000/svg',tag);Object.entries(attrs).forEach(([k,v])=>e.setAttribute(k,v));return e};const link=(text,href,glyph)=>{const a=el('a',text,undefined,glyph);a.href=href;return a};
-const storage='aerion.v1';let state=blank(),editing=null,world,airports;let repository;
-const status=t=>{$('status').textContent=t};
+const storage='aerion.v1';let state=blank(),world,airports;export let editing=null;let repository;
+export const status=t=>{$('status').textContent=t};
 const statusNames={flown:'已飞',scheduled:'计划',cancelled:'取消',diverted:'备降',unknown:'待确认'};
 const statusText=(s)=>statusNames[s]||statusNames.unknown;
 const statusBadge=(s)=>{const key=statusNames[s]?s:'unknown';return el('span',statusText(key),'status status-'+key)};
@@ -514,7 +514,7 @@ const loadSearchIndex=()=>searchIndexPromise||(searchIndexPromise=load('search-i
 const ingestFieldLabels={date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',bookingClass:'订座舱位',seat:'座位',registration:'注册号',status:'状态',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期'};
 const ingestHowNames={code:'按代码',name:'按全名',substring:'按名称片段',words:'按名称词','words-minus-one':'按名称词（缺一词）'};
 function renderIngestRoot(){const root=$('ingest');if(root)root.hidden=window.aerionRole==='viewer'}
-function resetIngest(){ingestParsed=null;ingestPreview=null;$('ingest-text').value='';$('ingest-preview').replaceChildren();$('ingest-status').textContent=''}
+export function resetIngest(){ingestParsed=null;ingestPreview=null;$('ingest-text').value='';$('ingest-preview').replaceChildren();$('ingest-status').textContent=''}
 function renderIngest(){
  const box=$('ingest-preview');box.replaceChildren();
  const parsed=ingestParsed;if(!parsed)return;
@@ -548,7 +548,7 @@ function refreshIngest(){
  ingestPreview=ingestModule.planIngest(state,ingestParsed,{airports});
  renderIngest();
 }
-async function parseIngest(){
+export async function parseIngest(){
  const text=$('ingest-text').value;
  if(!text.trim()){status('请先粘贴行程文字。');return}
  const mod=await loadIngest();
@@ -839,7 +839,7 @@ async function shareFlight(row){
  }catch(error){status('无法生成分享卡：'+error.message)}
 }
 function edit(r){editing=r.id;const form=$('flight-form'),names={marketingCarrier:'airline',aircraftActual:'aircraft',flightNumber:'number'};for(const [k,v] of Object.entries(r)){const field=form.elements.namedItem(names[k]||k);if(field)field.value=v}statusManual=true;equipmentNote();$('cancel-edit').hidden=false;form.elements.date.focus({preventScroll:true});form.parentElement.scrollIntoView({block:'start'})}
-function resetEdit(){editing=null;statusManual=false;$('flight-form').reset();$('flight-form').elements.status.value='flown';$('equipment-note').hidden=true;$('cancel-edit').hidden=true}
+function resetEdit(){editing=null;statusManual=false;$('flight-form').reset();$('flight-form').elements.status.value='flown';$('equipment-note').hidden=true;$('cancel-edit').hidden=true;snapshotForm()}
 function download(name,data,type='application/json'){const a=el('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 const profileKey='aerion.profile.published';
 // The public snapshot is built, sealed and rendered on demand: a first visit
@@ -859,7 +859,7 @@ function showImportPreview(preview){$('import-detected').textContent='已识别 
 async function previewPending(){const mod=await loadImport();const mapping=mappingFromForm(),preview=mod.previewImport(state.flights,pendingImport.table,airports,{mapping,adapter:pendingImport.adapter,source:pendingImport.file.name});pendingImport.preview=preview;showImportPreview(preview)}
 async function sha256(buffer){try{const digest=await crypto.subtle.digest('SHA-256',buffer);return [...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch{return null}}
 let statusManual=false,airportIndex=null,airlineIndex=null,aircraftIndex=null;
-const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
+export const todayISO=()=>{const d=new Date();return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0')};
 function buildLabelIndex(map){const index=new Map();for(const [code,text] of map)for(const value of [code,text]){const key=String(value||'').trim().toLowerCase();if(!key)continue;const hits=index.get(key)||[];if(!hits.includes(code))hits.push(code);index.set(key,hits)}return index}
 function ambiguous(label,value,hits){throw Error(label+'“'+value+'”匹配到多个条目：'+hits.join('、')+'。请填写代码。')}
 function resolveEntity(raw,slot,strict=true,max=0){
@@ -925,7 +925,7 @@ async function prepareAirlineSuggestions(){
  if(catalogueState().state!=='ready')await loadCatalogue();
  return registryVersion()!==before;
 }
-function attachEntityInputs(){
+export function attachEntityInputs(){
  for(const input of queryAll('[data-entity="airport"]'))attachEntityCombobox(input,{getIndex:airportSuggestionIndexNow,prepare:prepareAirportSuggestions});
  for(const input of queryAll('[data-entity="airline"]'))attachEntityCombobox(input,{getIndex:airlineSuggestionIndexNow,prepare:prepareAirlineSuggestions});
  for(const input of queryAll('[data-entity="aircraft"]'))attachEntityCombobox(input,{getIndex:aircraftSuggestionIndexNow});
@@ -943,6 +943,24 @@ function equipmentNote(){
  const actual=(form.elements.aircraft.value||'').trim().toUpperCase();
  if(planned&&actual&&planned!==actual){note.hidden=false;note.textContent='机型变更：计划 '+planned+'，实际 '+actual+'。档案会同时保留两者，并在经历中标注。'}
  else{note.hidden=true;note.textContent=''}
+}
+// One save for every door into the form: the full form, and the quick sheet
+// that fills the same fields and hands them here.
+// What the full form holds right after its last reset, and whether the
+// traveller has typed in it since. The quick sheet reads both: it must never
+// save a flight over content the traveller wrote and has not saved.
+let formTouched=false,formBaseline='';
+const formState=()=>JSON.stringify([...new FormData($('flight-form'))]);
+function snapshotForm(){formBaseline=formState();formTouched=false}
+export const formHasUnsavedContent=()=>formTouched&&formState()!==formBaseline;
+export async function saveFlight(form){
+ const raw=normalizeFlightInput(Object.fromEntries(new FormData(form))),input={...raw,id:editing};
+ if(!input.status)input.status=input.date<=todayISO()?'flown':'scheduled';
+ const f=flight(input,airports),old=state.flights.filter(x=>x.id!==editing);
+ if(old.some(x=>key(x)===key(f)))throw Error('重复飞行');
+ let saved=f;if(editing){const previous=state.flights.find(x=>x.id===editing);if(previous)saved=applyUserEdit(previous,{...f,occurrence:undefined,experience:undefined},airports)}
+ if(!await persist({...state,flights:[...old,saved]}))return false;
+ resetEdit();status('飞行已保存');return true;
 }
 function normalizeFlightInput(raw){
  const slots=entitySlots();
@@ -968,7 +986,9 @@ function wire(){
  // The form states no fact of its own: applyUserEdit keeps what evidence
  // recorded unless the traveller changed the status, and derives them again
  // when they did.
- $('flight-form').onsubmit=async e=>{e.preventDefault();try{const raw=normalizeFlightInput(Object.fromEntries(new FormData(e.target))),input={...raw,id:editing};if(!input.status)input.status=input.date<=todayISO()?'flown':'scheduled';const f=flight(input,airports),old=state.flights.filter(x=>x.id!==editing);if(old.some(x=>key(x)===key(f)))throw Error('重复飞行');let saved=f;if(editing){const previous=state.flights.find(x=>x.id===editing);if(previous)saved=applyUserEdit(previous,{...f,occurrence:undefined,experience:undefined},airports)}if(await persist({...state,flights:[...old,saved]})){resetEdit();status('飞行已保存')}}catch(e){status(e.message)}};$('cancel-edit').onclick=resetEdit;
+ $('flight-form').onsubmit=async e=>{e.preventDefault();try{await saveFlight(e.target)}catch(error){status(error.message)}};$('cancel-edit').onclick=resetEdit;$('flight-form').addEventListener('input',()=>{formTouched=true});$('flight-form').addEventListener('change',()=>{formTouched=true});
+ // The record button opens the quick sheet, which is loaded on demand: a first visit does not wait for it.
+ document.querySelector('.record-button')?.addEventListener('click',event=>{event.preventDefault();import('./quick.mjs').then(module=>module.openQuick()).catch(error=>status('无法打开快速记录：'+error.message))});
  $('flight-form').elements.date.addEventListener('input',syncStatusFromDate);$('flight-form').elements.date.addEventListener('change',syncStatusFromDate);$('flight-form').elements.status.addEventListener('change',()=>{statusManual=true});for(const name of ['aircraft','aircraftPlanned'])$('flight-form').elements[name].addEventListener('input',equipmentNote);
  $('draft-add').onclick=()=>{const form=$('draft-form');if(!form.hidden){resetDraft();return}draftEditing=null;form.reset();form.hidden=false;form.elements.dateHint.focus()};
  $('draft-cancel').onclick=resetDraft;
@@ -1050,7 +1070,11 @@ window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=
 // moves, no leg, fact, collection or denominator is touched, and an older
 // build simply does not see it.
 window.aerionDismissFirstRun=async()=>{const saved=await persist({...state,settings:{...(state.settings||{}),firstRunDismissedAt:new Date().toISOString()}});if(saved)status('已不再提示这条引导。');return saved};if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
-attachEntityInputs();wire();wireConnectivity();render();window.aerionBooted=true;window.dispatchEvent(new Event('aerion-ready'))
+attachEntityInputs();wire();wireConnectivity();render();snapshotForm();
+// A Web Share Target: the worker answered the POST with this shell and the shared words already in the paste box. They are parsed on this device and
+// nothing is written until the traveller files the proposal.
+if(location.pathname==='/share')import('./quick.mjs').then(module=>module.receiveShare()).catch(error=>status('无法读取分享的文字：'+error.message));
+window.aerionBooted=true;window.dispatchEvent(new Event('aerion-ready'))
 }catch(e){if(offlineMode==='static'){$('recovery').hidden=false;
 $('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');
 $('restore-previous').onclick=async()=>{try{await repository.recoverLocked();location.reload()}catch(err){status(err.message)}};}

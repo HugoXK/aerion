@@ -574,3 +574,37 @@ waits for two same-origin module fetches, which the shell precaches, so a second
 visit and an offline visit pay nothing; a session that publishes still fetches
 the two modules and only a session that never publishes is lighter; no state,
 denominator, collection, audit row or string changes.
+
+A quick sheet and a share target (2026-12-18). The record control on the masthead
+opens a compact sheet with four fields — date, flight number, departure and
+arrival airport — loaded on demand as `src/quick.mjs`; it copies them into the
+full form's own fields and calls the same `saveFlight`, so the record equals the
+one the full form writes for the same four fields, which `npm run test:browser`
+asserts by comparing the two ([ADR-0032](adr/0032-quick-entry-and-share-target.md)).
+The sheet refuses for a read-only member, for an offline read-only archive and
+while a leg is being edited, and never saves over content the traveller typed in
+the full form: it opens, says so and disables its save until that content is
+saved or cleared. The installed shortcut 记录飞行 opens `#/add`. A Web Share
+Target posts `title`, `text` and `url` to `/share`, which the service worker
+(`aerion-shell-v23`) answers itself with the shell and the words in the paste
+box — escaped, clipped to 20,000 characters, `Cache-Control: no-store`, nothing
+cached — and the page then parses them locally through the paste channel; a
+read-only member's share is dropped with a sentence. Measured on 2026-12-18 on
+`aa17732`: the 34-gate battery with every gate exit 0 except the visual gate,
+which refused to compare computed styles across browser builds because that run
+used Playwright 1.64.1 (Chromium 156) from the main checkout's `node_modules`;
+the thirteen browser-dependent gates were then re-run on the Playwright the
+repository pins, 1.58.2 (Chromium 145.0.7632.6), and every one exited 0. `npm
+test` 561 / 561, `npm run test:service` 480 / 480, `npm run test:bench` 50 / 50,
+`npm run test:perf` 198.6 KB of the 200.0 KB first-visit budget (203,359 of
+204,800 bytes, 50 files, 1,441 bytes of headroom), first contentful paint 52 ms,
+392 DOM nodes, 24.8 MB heap, `npm run test:a11y` 278 audits, `npm run test:visual`
+278 snapshots, `npm run test:pwa` including the share target, `npm run
+secrets:check` 1,662 tracked files. Its limits: the offline write queue that
+issue #110 also asks for is neither decided nor built, so the issue stays open
+for that half; the sheet opens from the masthead's record control rather than
+from the phone's bottom bar, which keeps its five items; a share needs the worker
+to be installed, and a share that arrives while the sign-in gate is showing is
+lost; the paste channel's existing sentence says parsing is local and offline
+while `parseIngest` fetches the same-origin `data/search-index.json`; the sheet
+is Chinese-only; only Chromium was measured.

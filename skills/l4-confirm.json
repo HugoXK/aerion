@@ -1,0 +1,155 @@
+{
+  "id": "l4-confirm",
+  "name": "Human confirmation or unknown",
+  "level": "L4",
+  "description": "A conflict or coverage gap stops automatic work and hands the decision to the traveller or returns unknown.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "flightNumber": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string"
+      },
+      "image": {
+        "type": "string"
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "aircraft",
+          "airline",
+          "airport",
+          "route",
+          "fleet"
+        ]
+      },
+      "origins": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "destination": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "maxKm": {
+        "type": "integer"
+      },
+      "targetVariant": {
+        "type": "string"
+      },
+      "targetAirline": {
+        "type": "string"
+      },
+      "cabin": {
+        "type": "string"
+      },
+      "target": {
+        "type": "integer"
+      },
+      "text": {
+        "type": "string"
+      },
+      "unknowns": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "confidence": {
+        "type": "number"
+      },
+      "codeshare": {
+        "type": "boolean"
+      },
+      "duplicateFlightNumbers": {
+        "type": "boolean"
+      },
+      "memoryAgeYears": {
+        "type": "number"
+      },
+      "fuzzy": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "type": "string",
+        "enum": [
+          "L0",
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ]
+      },
+      "conclusion": {
+        "type": "string",
+        "enum": [
+          "observed",
+          "scheduled",
+          "announced",
+          "inferred",
+          "unknown",
+          "conflict"
+        ]
+      },
+      "evidence": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "unknowns": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "requiresApproval": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "level",
+      "conclusion",
+      "evidence",
+      "unknowns"
+    ]
+  },
+  "allowedTools": [],
+  "coverageConstraints": {
+    "requireEvidence": true,
+    "missingValue": "unknown",
+    "requireHumanConfirmation": true
+  },
+  "budget": {
+    "source": "config",
+    "key": "levelBudgets.L4",
+    "unset": "refuse"
+  },
+  "errorPolicy": {
+    "onToolError": "abstain",
+    "onInvalidOutput": "unknown",
+    "onConflict": "human_confirmation",
+    "maxRetries": 0
+  },
+  "eval": {
+    "suite": "bench/route-cases.json",
+    "cases": [
+      "RT-09",
+      "RT-10",
+      "RT-11",
+      "RT-12"
+    ]
+  }
+}

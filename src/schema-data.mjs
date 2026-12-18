@@ -996,6 +996,14 @@ export default {
       }
     }
   },
+  "settings": {
+    "required": [],
+    "fields": {
+      "firstRunDismissedAt": {
+        "type": "datetime"
+      }
+    }
+  },
   "archive": {
     "required": [
       "version",
@@ -1043,6 +1051,9 @@ export default {
         "type": "array",
         "item": "changeSet",
         "max": 2000
+      },
+      "settings": {
+        "type": "object"
       }
     }
   },
@@ -1200,6 +1211,12 @@ export default {
             "proposedStatus",
             "changeSetId",
             "provenance"
+          ]
+        },
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "settings"
           ]
         }
       ]

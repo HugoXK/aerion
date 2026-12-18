@@ -341,6 +341,12 @@
       "ref": { "type": "text", "max": 200 }
     }
   },
+  "settings": {
+    "required": [],
+    "fields": {
+      "firstRunDismissedAt": { "type": "datetime" }
+    }
+  },
   "archive": {
     "required": ["version", "flights", "missions"],
     "fields": {
@@ -352,7 +358,8 @@
       "drafts": { "type": "array", "item": "draft", "max": 5000 },
       "assertions": { "type": "array", "item": "assertion", "max": 20000 },
       "artifacts": { "type": "array", "item": "artifact", "max": 2000 },
-      "changeSets": { "type": "array", "item": "changeSet", "max": 2000 }
+      "changeSets": { "type": "array", "item": "changeSet", "max": 2000 },
+      "settings": { "type": "object" }
     }
   },
   "migrations": {
@@ -421,7 +428,8 @@
             "changeSetId",
             "provenance"
           ]
-        }
+        },
+        { "op": "archiveDrop", "keys": ["settings"] }
       ]
     }
   }

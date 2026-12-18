@@ -598,15 +598,16 @@ class SyncStore:
             if key in seen:
                 raise SyncError("Sync would create duplicate flight identity %s" % key, 409)
             seen.add(key)
-        # Drafts, assertions, artefacts and change sets are not synced yet (they
-        # have no operation log of their own), so they are carried over
+        # Drafts, assertions, artefacts, change sets and settings are not synced
+        # yet (they have no operation log of their own), so they are carried over
         # untouched: a merge must never drop a collection the local archive
         # still holds.
         return {"version": SCHEMA_VERSION, "flights": flights,
                 "missions": current.get("missions") or [], "wishes": current.get("wishes") or [],
                 "audit": current.get("audit") or [],
                 "drafts": current.get("drafts") or [], "assertions": current.get("assertions") or [],
-                "artifacts": current.get("artifacts") or [], "changeSets": current.get("changeSets") or []}
+                "artifacts": current.get("artifacts") or [], "changeSets": current.get("changeSets") or [],
+                "settings": current.get("settings") or {}}
 
     # --------------------------------------------------------------- status
     def status(self, conflict_limit=20):

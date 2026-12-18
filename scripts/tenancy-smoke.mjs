@@ -371,6 +371,11 @@ try {
   await ownerPage.locator('#reenter-form button[type=submit]').click();
   await ownerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
   assert.match(await ownerPage.locator('#context-mode').innerText(), /主档案 · 所有者/);
+  // An empty workspace shows the first-run cards, and they speak for the workspace rather than for this browser.
+  await ownerPage.locator('#first-run').waitFor();
+  assert.equal(await ownerPage.evaluate(() => window.aerionSession?.mode), 'workspace');
+  assert.equal(await ownerPage.locator('.first-run-card').count(), 3);
+  assert.match(await ownerPage.locator('#first-run-lead').innerText(), /工作区成员都能看到/);
   await ownerPage.locator('#github-link:not([hidden])').waitFor({state:'attached'});
   assert.equal(await ownerPage.locator('#github-link').getAttribute('href'), '/api/auth/github/start?intent=link');
   await ownerPage.goto(base + '/#/settings');
@@ -435,6 +440,10 @@ try {
   assert.match(await viewerPage.locator('#context-mode').innerText(), /俱乐部档案 · 只读/);
   assert.equal(await viewerPage.evaluate(() => document.documentElement.dataset.role), 'viewer');
   assert.equal(await viewerPage.evaluate(() => window.aerionRole), 'viewer');
+  // A read-only member is never asked to start a collection, whatever the archive holds.
+  await viewerPage.goto(base + '/');
+  await viewerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
+  assert.equal(await viewerPage.locator('#first-run').isVisible(), false, 'a read-only member is never shown the first-run cards');
   await viewerPage.goto(base + '/#/settings');
   await viewerPage.locator('#workspace-panel').waitFor({state: 'visible'});
   assert.equal(await viewerPage.locator('#workspace-role').innerText(), '只读');

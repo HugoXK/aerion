@@ -19,6 +19,7 @@ import {createPalette} from './shell/command-palette.mjs';
 import {byId,showPage} from './shell/dom.mjs';
 import {withViewTransition} from './motion.mjs';
 import {addWish,applyPendingGoal,prefillResearch,renderWishlist} from './explore.mjs';
+import {firstRunView} from './first-run.mjs';
 import {WISH_CABIN_LABELS,WISH_KIND_LABELS,WISH_STATE_LABELS,findWish,wishState,wishStateText} from './domain/wishes.mjs';
 const $=byId;
 const node=(tag,text,cls,glyph)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;if(glyph)e.append(icon(glyph,'glyph-trail'));return e};
@@ -524,8 +525,57 @@ function editionOverview(flights){
 }
 window.addEventListener('aerion-edition',()=>{if(window.aerionState)overview()});
 
+// The first-run cards open channels that already exist; they never implement a
+// flow of their own. A door that belongs to another world waits for the router
+// to mount that world first, because every other page is detached until then.
+const mountedIn=async selector=>{for(let i=0;i<150;i++){const found=document.querySelector(selector);if(found?.isConnected)return found;await new Promise(resolve=>setTimeout(resolve,16))}return null};
+async function openFirstRunDoor(door){
+ if(door==='add'){location.hash='#/add';return}
+ if(!location.hash.startsWith('#/ledger'))location.hash='#/ledger';
+ if(door==='ingest'){
+  const details=await mountedIn('#ingest');
+  if(!details){notice('无法打开粘贴面板，请前往档案页。');return}
+  details.open=true;
+  details.querySelector('#ingest-text')?.focus({preventScroll:true});
+  atOnce(()=>details.scrollIntoView({block:'start',behavior:'instant'}));
+  return;
+ }
+ if(door==='import'){
+  const input=await mountedIn('#import');
+  if(!input){notice('无法打开导入，请前往档案页。');return}
+  input.click();
+ }
+}
+function renderFirstRun(){
+ const root=$('first-run');
+ if(!root)return;
+ const next=$('next-action');
+ // Before the archive is loaded there is nothing to judge, so the section
+ // stays closed rather than guessing that the archive is empty.
+ if(!window.aerionState){root.hidden=true;return}
+ const mode=window.aerionService?(window.aerionSession?.mode==='workspace'?'workspace':'node'):'browser';
+ const view=firstRunView(state(),{mode,readOnly:window.aerionRole==='viewer'||window.aerionOffline===true});
+ if(!view.visible){root.hidden=true;if(next)next.hidden=false;return}
+ $('first-run-title').textContent=view.title;
+ $('first-run-lead').textContent=view.lead+' '+view.storage;
+ $('first-run-cards').replaceChildren(...view.cards.map(card=>{
+  const item=node('article',undefined,'first-run-card');
+  const door=node('button',card.action,'button');
+  door.type='button';
+  door.dataset.door=card.door;
+  door.onclick=()=>{openFirstRunDoor(card.door).catch(error=>notice(error.message))};
+  item.append(node('h3',card.title),node('p',card.body),door);
+  return item;
+ }));
+ $('first-run-dismiss').onclick=()=>{window.aerionDismissFirstRun?.()};
+ root.hidden=false;
+ // The single-CTA box further down says what the cards already say.
+ if(next)next.hidden=true;
+}
+
 function overview(){
  const s=state(),box=$('next-action');box.replaceChildren();
+ renderFirstRun();
  // The same predicate the ledger's pending bar uses: a flight dated in the
  // future is scheduled, not waiting to be confirmed.
  const pending=s.flights.filter(f=>f.status==='unknown'&&f.date<=todayISO()).length;

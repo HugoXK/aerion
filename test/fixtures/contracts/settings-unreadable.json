@@ -1,0 +1,24 @@
+{
+  "name": "settings-unreadable",
+  "expect": "accept",
+  "archive": {
+    "version": 6,
+    "flights": [],
+    "missions": [],
+    "settings": {
+      "firstRunDismissedAt": "yesterday"
+    }
+  },
+  "normalized": {
+    "version": 6,
+    "flights": [],
+    "missions": [],
+    "wishes": [],
+    "audit": [],
+    "drafts": [],
+    "assertions": [],
+    "artifacts": [],
+    "changeSets": [],
+    "settings": {}
+  }
+}

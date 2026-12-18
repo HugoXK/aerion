@@ -5,7 +5,7 @@ import { headline, stats as ledgerStats, tally } from './domain/collection.mjs';
 
 export const VERSION = SCHEMA_VERSION;
 export const fields = CSV_FIELDS;
-export const blank = () => ({ version: VERSION, flights: [], missions: [], wishes: [], audit: [], drafts: [], assertions: [], artifacts: [], changeSets: [] });
+export const blank = () => ({ version: VERSION, flights: [], missions: [], wishes: [], audit: [], drafts: [], assertions: [], artifacts: [], changeSets: [], settings: {} });
 const text = (v, max = 120) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
 export function flight(input, airports) {
   return normalizeFlight(input, airports, { generateId: true });

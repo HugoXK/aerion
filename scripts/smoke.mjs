@@ -290,5 +290,59 @@ try{
  await motion.emulateMedia({reducedMotion:'reduce'});
  assert.equal(await motion.evaluate(()=>getComputedStyle(document.documentElement).scrollBehavior),'auto');
  await motionContext.close();
- console.log('PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, zero page errors.');
+ // The first-run path, each door in its own empty archive: three cards that carry no sample flight, three real channels, a dismissal that survives a reload,
+ // and a first confirmed leg named from its own data.
+ const firstRunContext=await browser.newContext({viewport:{width:375,height:800}});await calmScroll(firstRunContext);const firstRun=await firstRunContext.newPage();firstRun.on('pageerror',e=>errors.push(e.message));
+ await firstRun.goto(url);await firstRun.locator('#first-run').waitFor();
+ assert.equal(await firstRun.locator('.first-run-card').count(),3);
+ assert.equal(await firstRun.evaluate(()=>document.documentElement.scrollWidth),375,'the first-run cards do not overflow at 375 px');
+ assert.doesNotMatch(await firstRun.locator('#first-run').innerText(),/[0-9]/,'the cards carry no sample flight, number or date');
+ assert.equal(await firstRun.locator('#next-action').isHidden(),true,'the cards replace the single call to action');
+ for(const [width,height] of await firstRun.locator('.first-run-card .button, #first-run-dismiss').evaluateAll(nodes=>nodes.map(n=>{const r=n.getBoundingClientRect();return [r.width,r.height]})))assert.ok(width>=24&&height>=24,'every door is at least 24×24 px');
+ // The paste door opens the real channel: the ledger world mounts, the panel opens and the text box has the focus.
+ await firstRun.locator('.first-run-card .button[data-door=ingest]').click();
+ await firstRun.waitForFunction(()=>{const s=[...document.querySelectorAll('main [data-page]')];return s.length===1&&s[0].dataset.page.includes('ledger')&&document.querySelector('#ingest')?.open===true&&document.activeElement?.id==='ingest-text'});
+ await firstRun.locator('#ingest-text').fill('乘客 张三 预订号 ABC123\n2025-06-01 MU5101 PVG → PEK 经济舱 座位 12A');
+ await firstRun.locator('#ingest-parse').click();await firstRun.waitForFunction(()=>document.querySelector('#ingest-status').textContent.includes('可以提案'));
+ await firstRun.locator('#ingest-file').click();await firstRun.waitForFunction(()=>document.querySelectorAll('#change-list .change-set').length===1);
+ assert.equal(await firstRun.locator('#flights .record').count(),0,'a proposal is not a leg');
+ await firstRun.goto(url);await firstRun.locator('#metrics .metric').first().waitFor();
+ assert.equal(await firstRun.locator('#first-run').isVisible(),false,'an archive that has started never shows the cards');
+ await firstRunContext.close();
+ // The import door opens the real file chooser.
+ const importDoorContext=await browser.newContext({viewport:{width:1440,height:1000}});await calmScroll(importDoorContext);const importDoor=await importDoorContext.newPage();importDoor.on('pageerror',e=>errors.push(e.message));
+ await importDoor.goto(url);await importDoor.locator('#first-run').waitFor();
+ const doorChooser=importDoor.waitForEvent('filechooser');await importDoor.locator('.first-run-card .button[data-door=import]').click();
+ await (await doorChooser).setFiles({name:'door.csv',mimeType:'text/csv',buffer:Buffer.from('Day,Departure,Arrival,AirlineCode,FlightNo,Equipment\n2025-01-05,PVG,HKG,CX,A359,CX1')});
+ await importDoor.locator('#import-summary').getByText(/共 1 行/).waitFor();
+ await importDoorContext.close();
+ // The form door opens the real form, and the first confirmed leg is named from its own data.
+ const formDoorContext=await browser.newContext({viewport:{width:1440,height:1000}});await calmScroll(formDoorContext);const formDoor=await formDoorContext.newPage();formDoor.on('pageerror',e=>errors.push(e.message));
+ await formDoor.goto(url);await formDoor.locator('#first-run').waitFor();
+ await formDoor.locator('.first-run-card .button[data-door=add]').click();
+ await formDoor.waitForFunction(()=>{const s=[...document.querySelectorAll('main [data-page]')];return s.length===1&&s[0].dataset.page.includes('ledger')&&document.activeElement?.name==='date'});
+ const doorForm=formDoor.locator('#flight-form');
+ for(const [k,v] of Object.entries({date:'2024-12-01',from:'SFO',to:'PVG',airline:'UA',aircraft:'B77W',number:'UA857'}))await doorForm.locator('[name='+k+']').fill(v);
+ await doorForm.getByRole('button',{name:'保存飞行'}).click();
+ await formDoor.locator('#unlocked .unlock-first').waitFor();
+ const firstLeg=await formDoor.locator('#unlocked .unlock-first').innerText();
+ for(const part of ['SFO → PVG','2024-12-01','按票面航司 UA','机型 B77W','SFO–PVG'])assert.ok(firstLeg.includes(part),'the first leg is named from its own data: '+firstLeg);
+ for(const [k,v] of Object.entries({date:'2025-03-01',from:'PVG',to:'SZX',airline:'MU',aircraft:'A320',number:'MU0001'}))await doorForm.locator('[name='+k+']').fill(v);
+ await doorForm.getByRole('button',{name:'保存飞行'}).click();
+ await formDoor.waitForFunction(()=>document.querySelectorAll('#flights .record').length===2&&document.querySelector('#unlocked')?.textContent.includes('MU'));
+ assert.equal(await formDoor.locator('#unlocked .unlock-first').count(),0,'the first-leg sentence is shown once');
+ await formDoor.goto(url);await formDoor.locator('#metrics .metric').first().waitFor();
+ assert.equal(await formDoor.locator('#first-run').isVisible(),false,'an archive with a leg never shows the cards');
+ await formDoorContext.close();
+ // A dismissal is the traveller's own choice, and it survives a reload.
+ const dismissContext=await browser.newContext({viewport:{width:1440,height:1000}});await calmScroll(dismissContext);const dismiss=await dismissContext.newPage();dismiss.on('pageerror',e=>errors.push(e.message));
+ await dismiss.goto(url);await dismiss.locator('#first-run').waitFor();
+ await dismiss.locator('#first-run-dismiss').click();
+ await dismiss.waitForFunction(()=>document.querySelector('#first-run')?.hidden===true);
+ assert.equal(await dismiss.locator('#next-action').isVisible(),true,'the single call to action returns');
+ await dismiss.reload();await dismiss.locator('#metrics .metric').first().waitFor();
+ assert.equal(await dismiss.locator('#first-run').isVisible(),false,'a dismissal survives a reload');
+ assert.ok(await dismiss.evaluate(()=>JSON.parse(localStorage.getItem('aerion.v1')).settings.firstRunDismissedAt),'the dismissal is stored in the archive');
+ await dismissContext.close();
+ console.log('PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors.');
 }finally{await browser?.close();server.kill();if(temp)await rm(temp,{recursive:true,force:true})}

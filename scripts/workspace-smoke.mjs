@@ -25,7 +25,18 @@ try{
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto('http://127.0.0.1:4198/');
+ // An empty archive on a node opens on the first-run cards, in the words of the session the node reports, and hides the single call to action they replace.
+ // Dismissing them is the traveller's own choice: it is stored on the node, so it survives a reload and gives the call to action back.
+ await page.locator('#first-run').waitFor();
+ assert.equal(await page.evaluate(()=>window.aerionSession?.mode),'local-single-user');
+ assert.equal(await page.locator('.first-run-card').count(),3);
+ assert.match(await page.locator('#first-run-lead').innerText(),/保存在你连接的节点上/);
+ assert.equal(await page.locator('#next-action').isHidden(),true);
+ await page.locator('#first-run-dismiss').click();
+ await page.waitForFunction(()=>document.querySelector('#first-run')?.hidden===true);
+ await page.reload();
  await page.getByRole('heading',{name:'点亮第一家航司'}).waitFor();
+ assert.equal(await page.locator('#first-run').isVisible(),false,'the dismissal is stored on the node');
  await page.goto('http://127.0.0.1:4198/#/coverage');
  await page.locator('#workspace-context[data-state=ready]').waitFor();
  assert.equal(await page.locator('#context-mode').innerText(),'个人工作区');

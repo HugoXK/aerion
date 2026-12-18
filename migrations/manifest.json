@@ -155,6 +155,12 @@
             "changeSetId",
             "provenance"
           ]
+        },
+        {
+          "op": "archiveDrop",
+          "keys": [
+            "settings"
+          ]
         }
       ]
     }

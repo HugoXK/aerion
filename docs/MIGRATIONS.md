@@ -29,6 +29,7 @@ newer build is rejected before it can be modified.
 | 3 | The `wishes` collection — a goal, never a collection ([ADR-0010](adr/0010-wishlist-goals.md)) |
 | 4 | Two facts on every leg — `occurrence` (what happened to the flight) and `experience` (whether the traveller was on it) — plus the `drafts`, `assertions` and `artifacts` collections ([ADR-0013](adr/0013-schema-v4-flight-facts.md)) |
 | 5 | The `changeSets` collection — a proposal with the leg revisions it was computed against — plus the `boolean` field type and the `change.*` audit kinds ([ADR-0017](adr/0017-ledger-change-sets.md)) |
+| 6 | The draft fields the paste channel writes — `operatingCarrierHints`, `cabin`, `bookingClass`, `seat`, `registration`, `proposedStatus`, `changeSetId`, `provenance` ([ADR-0019](adr/0019-pasted-itinerary-ingestion.md)) — and the optional archive `settings` key |
 
 A v2 archive migrates to v3 by adding an empty wishlist; no ledger row changes.
 An archive without `wishes` normalises to an empty list, so a v3 build reads a
@@ -59,6 +60,22 @@ revision, so a set that has gone stale cannot overwrite a newer manual edit.
 
 The `down` path drops `changeSets`, so a v4 file exported from a v5 archive
 carries no queue at all.
+
+A v5 archive migrates to v6 without a data step: the new draft fields are
+optional, so a draft written before v6 normalises unchanged and a v6 archive
+normalises with the fields absent when they were never written. The `down` path
+drops those draft fields.
+
+`settings` is an optional top-level key that holds the traveller's own
+interface choices — today only `firstRunDismissedAt`, the moment the first-run
+cards were dismissed. It is not a ledger fact: no collection, statistic,
+passport or share card reads it, and writing it adds no audit entry. The key
+was added to v6 without a version bump, because an additive optional key costs
+an older build nothing: a build that does not know it ignores it, and a value
+this build cannot read is dropped rather than refusing the archive. The v3
+compatible export drops it, so a v3 file carries no interface preference. If a
+later contract ever needs a setting to be authoritative, that setting moves to
+a new version on its own.
 
 ## Boot, lock and readiness
 

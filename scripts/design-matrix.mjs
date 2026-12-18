@@ -63,7 +63,7 @@ export const READY = Object.freeze({
   profile: '#profile',
   annual: '#annual-metrics .metric',
   research: '#research-form',
-  settings: '#memory-panel',
+  settings: '#data-center',
   knowledge: '#knowledge',
   circle: '#circle-passport',
   billing: '#billing-overview',

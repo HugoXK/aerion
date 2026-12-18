@@ -145,6 +145,7 @@ function compare(actual, expected) {
 
 async function snapshot(page, name, selector = READY[name]) {
   await page.locator(selector).first().waitFor({ state: 'visible' });
+  if (name === 'settings') await page.locator('#memory-panel').waitFor({ state: 'visible' });
   if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
   // A click on a room leaves the pointer over that room, and the next page can
   // put a link under it: the cover map is a link, so its hover colour is

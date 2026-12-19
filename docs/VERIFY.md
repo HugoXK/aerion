@@ -1225,24 +1225,26 @@ and exact draft handoff, button submit, three home/Atlas round trips and one
 focus call) and a real tenancy viewer journey; `scripts/smoke.mjs` static
 journey checks the home has no Ask bar and the local workspace link works.
 
-Measured on head `6c69ddb` (code head before the visual selector/baseline and
-docs commit): focused `node --test test/atelier-composer.test.mjs
+Measured on final code head `2fe3ab8`: `npm test` 653/653 pass; `npm run
+test:a11y` PASS 378 audits; `npm run test:visual` PASS 378 snapshots plus
+self-test PASS after removing the stale `.ask` selector, adding `.composer
+kbd` and `.composer button[type=submit]`, and regenerating the baseline.
+Measured on code head `6c69ddb` (identical product code; `2fe3ab8` changes
+only visual selectors/baseline, the static smoke assertion and docs):
+focused `node --test test/atelier-composer.test.mjs
 test/atelier-locale.test.mjs test/i18n.test.mjs test/next-flight.test.mjs`
-24/24 pass; `npm test` 653/653 pass (18.008 s); `npm run test:service` 587
-tests OK (139.245 s); `npm run build` 97 files; `node scripts/next-smoke.mjs`
-PASS including `PASS home composer` and `PASS: real tenancy viewer sees the
-read-only explanation...`; `npm run test:browser` PASS (after correcting the
-new static assertion to check the home before navigating); `npm run
-test:workspace` PASS; `npm run test:a11y` PASS 378 audits; `npm run
-test:visual` PASS 378 snapshots after removing the stale `.ask` selector,
-adding `.composer kbd` and `.composer button[type=submit]`, and regenerating
-the baseline; `npm run test:perf` PASS first visit 38 files 323.9 KB raw ->
-102.5 KB gzip, on demand 65 files 885.8 KB -> 257.1 KB gzip; `npm run
-test:locale` PASS; parity/schema/secrets/diff checks PASS. Real-browser
-captures live in `.tmp/composer-184/` (not committed; 34 PNGs plus
-`observations.json`): zh and en at 390/768/1024/1440 for empty, normal,
-loading and error states, plus keyboard focus at 1440; every capture had no
-horizontal overflow and no page error. Offline-stale is not applicable:
-Atelier keeps no private offline archive copy and its `next/` assets are
-network-only; loading/error are the connect panel states. Limits: only
-Chromium was measured.
+24/24 pass; `npm run test:service` 587 tests OK (139.245 s); `npm run
+build` 97 files; `node scripts/next-smoke.mjs` PASS including `PASS home
+composer` and `PASS: real tenancy viewer sees the read-only explanation...`;
+`npm run test:browser` PASS on the final `scripts/smoke.mjs` (after
+correcting the new static assertion to check the home before navigating);
+`npm run test:workspace` PASS; `npm run test:perf` PASS first visit 38
+files 323.9 KB raw -> 102.5 KB gzip, on demand 65 files 885.8 KB -> 257.1
+KB gzip; `npm run test:locale` PASS; parity/schema/secrets/diff checks
+PASS. Real-browser captures live in `.tmp/composer-184/` (not committed; 34
+PNGs plus `observations.json`): zh and en at 390/768/1024/1440 for empty,
+normal, loading and error states, plus keyboard focus at 1440; every
+capture had no horizontal overflow and no page error. Offline-stale is not
+applicable: Atelier keeps no private offline archive copy and its `next/`
+assets are network-only; loading/error are the connect panel states. Limits:
+only Chromium was measured.

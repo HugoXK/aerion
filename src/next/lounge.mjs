@@ -1,4 +1,5 @@
 import { t, locale } from './messages.mjs';
+import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
 import { nextFlightFacts } from './next-flight.mjs';
 import { icon } from '../icons.mjs';
@@ -319,9 +320,9 @@ export function lounge({
     return attachNextFlight(block('lounge', block('panorama', welcome, orbit, flight, apron), collection,
       block('copilot', title('flights', t('浏览器档案'), 'Archive'),
         block('composer local-tools',
-          jump(t('打开本地工作区'), './classic.html#/journey', 'flights'),
-          jump(t('CSV / JSON 导入及手工编辑'), './classic.html#/ledger', 'capture'),
-          jump(t('账户及同步'), './classic.html#/settings', 'settings')))));
+          jump(t('打开本地工作区'), classicExitHref('legacy.journey'), 'flights'),
+          jump(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import'), 'capture'),
+          jump(t('账户及同步'), classicExitHref('settings.account'), 'settings')))));
   }
   const input = el('input');
   input.type = 'search';

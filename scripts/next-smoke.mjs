@@ -905,6 +905,189 @@ async function nextFlightSyncJourney(browser, url) {
   );
 }
 
+// Scoped journey for #200: route ownership, aliases, history, entity-detail
+// bridges and the classic fallback run on their own disposable node so their
+// API requests do not share the capture journey node's 240 requests / 60 s
+// rate-limit budget in CI.
+async function routeOwnershipJourney(browser, url) {
+  const errors = [];
+  const classicDocuments = [];
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('dialog', (d) => d.accept());
+  page.on('request', (request) => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      classicDocuments.push(request.url());
+    }
+  });
+  try {
+    for (const path of ['/#/journey', '/index.html', '/#/overview', '/?github=signed_in', '/?github=created']) {
+      await page.goto(url + path);
+      await page.locator('.lounge').waitFor();
+      assert.equal(new URL(page.url()).search, '');
+    }
+    await page.goto(url + '/classic.html#/ledger');
+    await page.locator('#flight-form').waitFor();
+    await page.locator('a.brand').click();
+    await page.locator('.lounge').waitFor();
+    const rootResponse = await page.goto(url + '/');
+    assert.equal(new URL(rootResponse.url()).pathname, '/');
+    await page.locator('.lounge').waitFor();
+    assert.equal(await page.title(), 'Aerion · Atelier');
+    await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+    assert.equal(await page.locator('.ask').count(), 0, 'no duplicate Ask bar');
+    assert.equal(await page.locator('form.composer').count(), 1);
+    // Shared, bookmarked and history-navigated Atelier routes and aliases enter
+    // Atelier directly from the built root; no classic document is requested.
+    const atelierRoutes = [
+      ['today', '总览'],
+      ['flights', '飞行档案'],
+      ['atlas', '航空地图'],
+      ['hangar', '航空图鉴'],
+      ['capture', '录入与复核'],
+      ['explore', '探索研究'],
+      ['passport', '航空护照'],
+      ['favorites', '收藏夹'],
+      ['sync', '同步与设备'],
+      ['settings', '设置'],
+    ];
+    const onAtelierRoute = async (name, title) => {
+      await page.locator('#nav a[aria-current="page"][href="#/' + name + '"]').waitFor();
+      await page.locator('#view[aria-busy=false] > :first-child').waitFor();
+      assert.equal(await page.locator('#heading').innerText(), title);
+    };
+    classicDocuments.length = 0;
+    for (const [name, title] of atelierRoutes) {
+      await page.goto(url + '/#/' + name);
+      await onAtelierRoute(name, title);
+      assert.equal(new URL(page.url()).pathname, '/next.html');
+      assert.equal(new URL(page.url()).hash, '#/' + name);
+    }
+    // Direct loads and reloads of every Atelier route resolve to that route and
+    // never fall into the unknown-route panel.
+    for (const [name, title] of atelierRoutes) {
+      await page.goto(url + '/next.html#/' + name);
+      await onAtelierRoute(name, title);
+      assert.equal(new URL(page.url()).pathname, '/next.html');
+      assert.equal(new URL(page.url()).hash, '#/' + name);
+      assert.doesNotMatch(await page.locator('#view').innerText(), /未找到页面/);
+      await page.reload();
+      await onAtelierRoute(name, title);
+      assert.equal(new URL(page.url()).pathname, '/next.html');
+      assert.equal(new URL(page.url()).hash, '#/' + name);
+    }
+    // Every route alias reaches its owning Atelier route from the root and keeps
+    // the shared fragment; ledger and add also survive reload.
+    for (const [alias, name, title] of [
+      ['journey', 'today', '总览'],
+      ['overview', 'today', '总览'],
+      ['ledger', 'flights', '飞行档案'],
+      ['logbook', 'flights', '飞行档案'],
+      ['add', 'capture', '录入与复核'],
+      ['collections', 'hangar', '航空图鉴'],
+      ['research', 'explore', '探索研究'],
+      ['missions', 'explore', '探索研究'],
+      ['profile', 'passport', '航空护照'],
+    ]) {
+      await page.goto(url + '/#/' + alias);
+      await onAtelierRoute(name, title);
+      assert.equal(new URL(page.url()).pathname, '/next.html');
+      // Home aliases keep the existing strip-to-home choice; every other alias
+      // stays in the shared fragment instead of being renamed.
+      const expectedHash = alias === 'journey' || alias === 'overview' ? '' : '#/' + alias;
+      assert.equal(new URL(page.url()).hash, expectedHash);
+      assert.doesNotMatch(await page.locator('#view').innerText(), /未找到页面/);
+      if (alias === 'ledger' || alias === 'add') {
+        await page.reload();
+        await onAtelierRoute(name, title);
+        assert.equal(new URL(page.url()).pathname, '/next.html');
+        assert.equal(new URL(page.url()).hash, '#/' + alias);
+      }
+    }
+    assert.deepEqual(classicDocuments, [], 'supported routes and aliases must not request classic.html');
+    // An unknown Atelier fragment is an explicit not-found panel with a way
+    // back to the home route, not a dead end.
+    await page.goto(url + '/next.html#/not-a-route');
+    await page.getByText('未找到页面').waitFor();
+    await page.getByRole('link', { name: '返回总览' }).click();
+    await onAtelierRoute('today', '总览');
+    assert.equal(new URL(page.url()).hash, '#/today');
+    // Back and forward across all hash routes restore the route each entry
+    // names, including the home route at the bottom of the stack.
+    await page.goto(url + '/next.html#/today');
+    await onAtelierRoute('today', '总览');
+    const chain = atelierRoutes.slice(1);
+    for (const [name, title] of chain) {
+      await page.locator('#nav a[href="#/' + name + '"]').click();
+      await onAtelierRoute(name, title);
+    }
+    for (let i = chain.length - 1; i >= 0; i--) {
+      await page.goBack();
+      if (i > 0) await onAtelierRoute(chain[i - 1][0], chain[i - 1][1]);
+      else await onAtelierRoute('today', '总览');
+    }
+    await page.goForward();
+    await onAtelierRoute('flights', '飞行档案');
+    // Exact entity ids survive reload and Back/Forward without changing shape.
+    await page.goto(url + '/next.html#/ledger');
+    await onAtelierRoute('flights', '飞行档案');
+    await page.goto(url + '/next.html#/detail/aircraft/B789');
+    const detailBridge = page.locator('#view a[href="./classic.html#/detail/aircraft/B789"]');
+    await detailBridge.waitFor();
+    assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+    await page.reload();
+    await detailBridge.waitFor();
+    assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+    await page.goBack();
+    await onAtelierRoute('flights', '飞行档案');
+    assert.equal(new URL(page.url()).hash, '#/ledger');
+    await page.goForward();
+    await detailBridge.waitFor();
+    assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+    assert.deepEqual(classicDocuments, [], 'history navigation across supported routes must not request classic.html');
+    // #/verify is a safe bridge to the classic workbench from Atelier, and the
+    // root fragment resolves to the classic page instead of a not-found page.
+    await page.goto(url + '/next.html#/verify');
+    const bridge = page.locator('#view a[href="./classic.html#/verify"]');
+    await bridge.waitFor();
+    assert.match(await page.locator('#view').innerText(), /此功能保留正式版入口/);
+    assert.doesNotMatch(await page.locator('#view').innerText(), /未找到页面/);
+    await bridge.click();
+    await page.locator('#verify').waitFor();
+    await page.locator('#verify-summary').waitFor();
+    await page.goto(url + '/#/verify');
+    await page.locator('#verify').waitFor();
+    await page.locator('#verify-summary').waitFor();
+    // Classic-only pages, unknown and malformed root fragments keep the
+    // registered classic fallback; malformed fragments never redirect externally.
+    await page.goto(url + '/#/not-a-route');
+    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
+    await page.locator('#metrics .metric').first().waitFor();
+    await page.goto(url + '/#/bad%2Fhash');
+    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
+    assert.equal(new URL(page.url()).origin, new URL(url).origin);
+    assert.equal(new URL(page.url()).pathname, '/classic.html');
+    assert.equal(new URL(page.url()).hash, '#/bad%2Fhash');
+    await page.locator('#main-content').waitFor();
+    await page.goto(url + '/next.html#/bad%2Fhash');
+    await page.getByText('未找到页面').waitFor();
+    assert.equal(new URL(page.url()).origin, new URL(url).origin);
+    assert.equal(new URL(page.url()).pathname, '/next.html');
+    await page.goto(url + '/#/detail/aircraft/B789');
+    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
+    assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+    await page.waitForFunction(() => (document.querySelector('#entity-detail')?.innerText || '').includes('B789'));
+    await page.reload();
+    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
+    assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+    await page.waitForFunction(() => (document.querySelector('#entity-detail')?.innerText || '').includes('B789'));
+  } finally {
+    await page.close();
+  }
+  console.log('PASS: route ownership, aliases, detail history and classic fallbacks');
+  return errors;
+}
+
 const url = 'http://127.0.0.1:' + port;
 let browser;
 try {
@@ -923,134 +1106,24 @@ try {
     headless: true,
     ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}),
   });
+  // The #200 route-ownership journey runs on its own disposable node so its
+  // API requests do not share the capture journey node's 240 requests / 60 s
+  // rate-limit budget in CI.
+  const routeNode = await startAtelierNode();
+  let routeErrors;
+  try {
+    routeErrors = await routeOwnershipJourney(browser, routeNode.url);
+  } finally {
+    await routeNode.close();
+  }
+  const errors = routeErrors;
   const page = await browser.newPage({
     locale: 'zh-CN',
     viewport: { width: 1440, height: 1000 },
     ...(process.env.NEXT_RECORD ? { recordVideo: { dir: '.tmp', size: { width: 1440, height: 1000 } } } : {}),
   });
-  const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('dialog', (d) => d.accept());
-  for (const path of ['/#/journey', '/index.html', '/#/overview', '/?github=signed_in', '/?github=created']) {
-    await page.goto(url + path);
-    await page.locator('.lounge').waitFor();
-    assert.equal(new URL(page.url()).search, '');
-  }
-  await page.goto(url + '/#/ledger');
-  await page.locator('#flight-form').waitFor();
-  await page.locator('a.brand').click();
-  await page.locator('.lounge').waitFor();
-  const rootResponse = await page.goto(url + '/');
-  assert.equal(new URL(rootResponse.url()).pathname, '/');
-  await page.locator('.lounge').waitFor();
-  assert.equal(await page.title(), 'Aerion · Atelier');
-  await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
-  assert.equal(await page.locator('.ask').count(), 0, 'no duplicate Ask bar');
-  assert.equal(await page.locator('form.composer').count(), 1);
-  // Shared, bookmarked and history-navigated Atelier fragments must reach the
-  // Atelier route instead of falling through to the classic overview. The
-  // classic bookmark (#/ledger) and fallback pages stay classic (checked above
-  // and in the ledger form below).
-  const atelierRoutes = [
-    ['today', '总览'],
-    ['flights', '飞行档案'],
-    ['atlas', '航空地图'],
-    ['hangar', '航空图鉴'],
-    ['capture', '录入与复核'],
-    ['explore', '探索研究'],
-    ['passport', '航空护照'],
-    ['favorites', '收藏夹'],
-    ['sync', '同步与设备'],
-    ['settings', '设置'],
-  ];
-  const onAtelierRoute = async (name, title) => {
-    await page.locator('#nav a[aria-current="page"][href="#/' + name + '"]').waitFor();
-    await page.locator('#view[aria-busy=false] > :first-child').waitFor();
-    assert.equal(await page.locator('#heading').innerText(), title);
-  };
-  // The five route names only Atelier owns stay in Atelier from the built
-  // root; the classic-owned root fragments keep the classic fallback.
-  for (const [name, title] of atelierRoutes.filter(([name]) => ['today', 'flights', 'capture', 'favorites', 'sync'].includes(name))) {
-    await page.goto(url + '/#/' + name);
-    await onAtelierRoute(name, title);
-    assert.equal(new URL(page.url()).pathname, '/next.html');
-    assert.equal(new URL(page.url()).hash, '#/' + name);
-  }
-  for (const name of ['atlas', 'hangar', 'explore', 'passport', 'settings']) {
-    await page.goto(url + '/#/' + name);
-    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
-    assert.equal(new URL(page.url()).pathname, '/classic.html');
-  }
-  await page.goto(url + '/#/not-a-route');
-  await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
-  await page.locator('#metrics .metric').first().waitFor();
-  // Direct loads and reloads of every Atelier route resolve to that route and
-  // never fall into the unknown-route panel.
-  for (const [name, title] of atelierRoutes) {
-    await page.goto(url + '/next.html#/' + name);
-    await onAtelierRoute(name, title);
-    assert.equal(new URL(page.url()).pathname, '/next.html');
-    assert.equal(new URL(page.url()).hash, '#/' + name);
-    assert.doesNotMatch(await page.locator('#view').innerText(), /未找到页面/);
-    await page.reload();
-    await onAtelierRoute(name, title);
-    assert.equal(new URL(page.url()).pathname, '/next.html');
-    assert.equal(new URL(page.url()).hash, '#/' + name);
-  }
-  // Every route alias resolves to its owning Atelier route without a
-  // not-found page; the alias remains the shared fragment.
-  for (const [alias, name, title] of [
-    ['journey', 'today', '总览'],
-    ['overview', 'today', '总览'],
-    ['ledger', 'flights', '飞行档案'],
-    ['logbook', 'flights', '飞行档案'],
-    ['add', 'capture', '录入与复核'],
-    ['collections', 'hangar', '航空图鉴'],
-    ['research', 'explore', '探索研究'],
-    ['missions', 'explore', '探索研究'],
-    ['profile', 'passport', '航空护照'],
-  ]) {
-    await page.goto(url + '/next.html#/' + alias);
-    await onAtelierRoute(name, title);
-    assert.equal(new URL(page.url()).hash, '#/' + alias);
-    assert.doesNotMatch(await page.locator('#view').innerText(), /未找到页面/);
-  }
-  // An unknown Atelier fragment is an explicit not-found panel with a way
-  // back to the home route, not a dead end.
-  await page.goto(url + '/next.html#/not-a-route');
-  await page.getByText('未找到页面').waitFor();
-  await page.getByRole('link', { name: '返回总览' }).click();
-  await onAtelierRoute('today', '总览');
-  assert.equal(new URL(page.url()).hash, '#/today');
-  // Back and forward across all hash routes restore the route each entry
-  // names, including the home route at the bottom of the stack.
-  await page.goto(url + '/next.html#/today');
-  await onAtelierRoute('today', '总览');
-  const chain = atelierRoutes.slice(1);
-  for (const [name, title] of chain) {
-    await page.locator('#nav a[href="#/' + name + '"]').click();
-    await onAtelierRoute(name, title);
-  }
-  for (let i = chain.length - 1; i >= 0; i--) {
-    await page.goBack();
-    if (i > 0) await onAtelierRoute(chain[i - 1][0], chain[i - 1][1]);
-    else await onAtelierRoute('today', '总览');
-  }
-  await page.goForward();
-  await onAtelierRoute('flights', '飞行档案');
-  // #/verify is a safe bridge to the classic workbench from Atelier, and the
-  // root fragment resolves to the classic page instead of a not-found page.
-  await page.goto(url + '/next.html#/verify');
-  const bridge = page.locator('#view a[href="./classic.html#/verify"]');
-  await bridge.waitFor();
-  assert.match(await page.locator('#view').innerText(), /此功能保留正式版入口/);
-  assert.doesNotMatch(await page.locator('#view').innerText(), /未找到页面/);
-  await bridge.click();
-  await page.locator('#verify').waitFor();
-  await page.locator('#verify-summary').waitFor();
-  await page.goto(url + '/#/verify');
-  await page.locator('#verify').waitFor();
-  await page.locator('#verify-summary').waitFor();
   // Return to the Atelier home for the capture journey below.
   await page.goto(url + '/');
   await page.locator('.lounge').waitFor();
@@ -1373,39 +1446,49 @@ try {
   }
   await enRoutePage.close();
   console.log('PASS: 10 Atelier routes in zh and en at 390/768/1024/1440');
-  // This test is deliberately separate from recorded product journeys.
-  // Exercise the actual ledger form and SQLite store in the disposable node.
-  const ledger = await browser.newPage({locale:'zh-CN'});
-  ledger.setDefaultTimeout(10000);
-  await ledger.goto(url + '/');
-  await ledger.locator('.lounge').waitFor();
-  await ledger.locator('.apron:empty[hidden]').waitFor({state:'attached'});
-  await ledger.goto(url + '/classic.html#/ledger');
-  const form = ledger.locator('#flight-form');
-  const date = new Date(Date.now() + 7 * 86400000).toISOString().slice(0,10);
-  for (const [field,value] of Object.entries({date,from:'PVG',to:'HKG',aircraftPlanned:'B789',operatingCarrier:'MU'})) {
-    await form.locator('[name=' + field + ']').fill(value);
+  // The saved scheduled leg and four-width reload journey runs on its own
+  // disposable node so its API requests do not share the capture journey
+  // node's 240 requests / 60 s rate-limit budget in CI.
+  const savedLegNode = await startAtelierNode();
+  try {
+    const ledger = await browser.newPage({locale:'zh-CN'});
+    try {
+      ledger.setDefaultTimeout(10000);
+      await ledger.goto(savedLegNode.url + '/');
+      await ledger.locator('.lounge').waitFor();
+      await ledger.locator('.apron:empty[hidden]').waitFor({state:'attached'});
+      await ledger.goto(savedLegNode.url + '/classic.html#/ledger');
+      const form = ledger.locator('#flight-form');
+      const date = new Date(Date.now() + 7 * 86400000).toISOString().slice(0,10);
+      for (const [field,value] of Object.entries({date,from:'PVG',to:'HKG',aircraftPlanned:'B789',operatingCarrier:'MU'})) {
+        await form.locator('[name=' + field + ']').fill(value);
+      }
+      await form.locator('[name=status]').selectOption('scheduled');
+      const saved = ledger.waitForResponse(r => r.url() === savedLegNode.url + '/api/state' && r.request().method() === 'POST');
+      await form.locator('button[type=submit]').click();
+      assert.ok((await saved).ok());
+      await ledger.goto(savedLegNode.url + '/');
+      for (const width of [1440,1024,768,390]) {
+        await ledger.setViewportSize({width,height:900});
+        await ledger.reload();
+        const plane = ledger.locator('.panorama .apron canvas[data-finish=MU]');
+        await plane.waitFor();
+        assert.match(await ledger.locator('.boarding').innerText(), /B789/);
+        assert.ok(await plane.evaluate(el => {
+          const r = el.getBoundingClientRect();
+          const card = document.querySelector('.boarding').getBoundingClientRect();
+          return r.width > 100 && r.height > 20 && r.left >= 0 && r.right <= innerWidth &&
+            (r.right <= card.left || r.bottom <= card.top);
+        }), 'visible apron clear of flight card at ' + width);
+      }
+    } finally {
+      await ledger.close();
+    }
+    console.log('PASS: empty apron, saved scheduled leg, operator profile and reload at four widths');
+    await globeGuidanceJourney(browser, savedLegNode.url);
+  } finally {
+    await savedLegNode.close();
   }
-  await form.locator('[name=status]').selectOption('scheduled');
-  const saved = ledger.waitForResponse(r => r.url() === url + '/api/state' && r.request().method() === 'POST');
-  await form.locator('button[type=submit]').click();
-  assert.ok((await saved).ok());
-  await ledger.goto(url + '/');
-  for (const width of [1440,1024,768,390]) {
-    await ledger.setViewportSize({width,height:900});
-    await ledger.reload();
-    const plane = ledger.locator('.panorama .apron canvas[data-finish=MU]');
-    await plane.waitFor();
-    assert.match(await ledger.locator('.boarding').innerText(), /B789/);
-    assert.ok(await plane.evaluate(el => {
-      const r = el.getBoundingClientRect();
-      const card = document.querySelector('.boarding').getBoundingClientRect();
-      return r.width > 100 && r.height > 20 && r.left >= 0 && r.right <= innerWidth &&
-        (r.right <= card.left || r.bottom <= card.top);
-    }), 'visible apron clear of flight card at ' + width);
-  }
-  await ledger.close();
-  console.log('PASS: empty apron, saved scheduled leg, operator profile and reload at four widths');
   // auth_required from Atelier must reach the classic account gate with the
   // requested fragment carried along, from /next.html and from the root entry.
   const gate = await browser.newPage({ locale: 'zh-CN' });
@@ -1612,7 +1695,6 @@ try {
   } finally {
     await nextNode.close();
   }
-  await globeGuidanceJourney(browser, url);
   await page.close();
   assert.deepEqual(errors, []);
   console.log('PASS: real node capture/proposal/approval/reload, 10 routes × 4 widths');

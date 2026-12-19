@@ -1,12 +1,13 @@
 // Parity ledger v2 validation.
 //
 // The checked-in ledger is the contract; the human table in docs/DEPLOY.md is
-// rendered from it and checked for drift. The gate reads the Atelier source to
-// find every classic exit, so a new exit or a classic page without a ledger
-// row fails until the gap is recorded.
+// rendered from it and checked for drift. The gate reads the Atelier source and
+// the temporary classic-exit registry to find every classic exit, so a new
+// exit or a classic page without a retained-gap row fails until it is recorded.
 import { readFile } from 'node:fs/promises';
 import { ACCOUNT, WORLDS, ROUTES } from '../src/shell/worlds.mjs';
-import { ATELIER_OLD_ROUTES, ATELIER_ROUTE_NAMES } from '../src/next/entry-routes.mjs';
+import { CLASSIC_EXITS } from '../src/next/classic-exits.mjs';
+import { ATELIER_ROUTE_NAMES } from '../src/next/entry-routes.mjs';
 
 export const LEDGER_PATH = 'schema/parity-ledger.json';
 export const DEPLOY_PATH = 'docs/DEPLOY.md';
@@ -34,97 +35,62 @@ function classicPageForTarget(target, pages) {
   return pages.has(page) ? page : null;
 }
 
-// Walk a source string and return the expression inside every `name(...)` call.
-function callExpressions(source, name) {
-  const needle = name + '(';
-  const expressions = [];
-  let index = 0;
-  while (index < source.length) {
-    const found = source.indexOf(needle, index);
-    if (found < 0) break;
-    let depth = 0;
-    let quote = null;
-    let end = -1;
-    for (let i = found + needle.length; i < source.length; i++) {
-      const ch = source[i];
-      if (quote) {
-        if (ch === '\\') {
-          i++;
-          continue;
-        }
-        if (ch === quote) quote = null;
-        continue;
-      }
-      if (ch === "'" || ch === '"' || ch === '`') {
-        quote = ch;
-        continue;
-      }
-      if (ch === '(') depth++;
-      else if (ch === ')') {
-        if (depth === 0) {
-          end = i;
-          break;
-        }
-        depth--;
-      }
-    }
-    if (end < 0) break;
-    expressions.push(source.slice(found + needle.length, end).trim());
-    index = end + 1;
-  }
-  return expressions;
+function rawClassicTargets(source) {
+  const targets = [];
+  const pattern = /classic\.html(?:#\/([A-Za-z0-9._~!$&()*+,;=:@/?%-]*))?/g;
+  for (const match of String(source || '').matchAll(pattern)) targets.push(match[1] || '');
+  return targets;
 }
 
-// The Atelier entry has three dynamic legacy() calls. They are accepted only
-// through these explicit maps; a new dynamic form must be added here with its
-// pages in the ledger.
-function dynamicLegacyTargets(expression, pages) {
-  if (expression === 'route.old') {
-    return [...ATELIER_OLD_ROUTES];
-  }
-  if (expression === 'tools[route.name]') {
-    return ['ledger', 'research', 'settings'];
-  }
-  if (expression === 'x') {
-    return ['settings', 'billing', 'coverage', 'knowledge', 'circle'];
-  }
-  return null;
-}
-
-export function collectClassicExits(sources) {
+// Collect classic exits from the temporary registry calls and any raw classic
+// URL left in source. A dynamic classicExitHref() call is never accepted.
+export function collectClassicExits(sources, registry = CLASSIC_EXITS) {
   const pages = classicPages();
   const exits = [];
   const errors = [];
-  const add = (source, target) => {
-    const page = classicPageForTarget(target, pages);
-    if (!page) {
+  const add = (source, target, page = null) => {
+    const resolved = page || classicPageForTarget(target, pages);
+    if (!resolved) {
       errors.push(`${source}: classic exit target "${target || '(root)'}" is not a known classic page`);
       return;
     }
-    exits.push({ source, target: String(target || ''), page });
+    exits.push({ source, target: String(target || ''), page: resolved });
   };
 
-  const main = sources['src/next/main.mjs'] || '';
-  for (const expression of callExpressions(main, 'legacy')) {
-    const literal = /^(['"])(.*?)\1/.exec(expression);
-    if (literal) {
-      add('src/next/main.mjs legacy()', literal[2].split('/')[0]);
-      continue;
+  for (const [file, raw] of Object.entries(sources || {})) {
+    if (file === 'src/next/classic-exits.mjs') continue;
+    const source = String(raw || '');
+    for (const target of rawClassicTargets(source)) {
+      add(`${file} classic.html reference`, target);
     }
-    const targets = dynamicLegacyTargets(expression, pages);
-    if (!targets) {
-      errors.push(`src/next/main.mjs: unregistered dynamic classic exit legacy(${expression})`);
-      continue;
+    for (const match of source.matchAll(/classicExitHref\(\s*(['"])([^'"]+)\1\s*\)/g)) {
+      const id = match[2];
+      const entry = Object.hasOwn(registry, id) ? registry[id] : null;
+      if (!entry) {
+        errors.push(`${file}: unregistered classic exit classicExitHref("${id}")`);
+        continue;
+      }
+      add(`${file} classicExitHref("${id}")`, entry.target, entry.page);
     }
-    for (const target of targets) add('src/next/main.mjs legacy(' + expression + ')', target);
-  }
-
-  for (const source of ['src/next/lounge.mjs', 'src/next.html']) {
-    const text = sources[source] || '';
-    const pattern = /classic\.html(?:#\/([A-Za-z0-9._~!$&()*+,;=:@/?%-]*))?/g;
-    for (const match of text.matchAll(pattern)) {
-      const target = match[1] || '';
-      add(source + ' classic.html link', target.split('/')[0]);
+    if (/classicExitHref\(\s*(?!['"])[^)]*\)/.test(source)) {
+      errors.push(`${file}: unregistered dynamic classic exit classicExitHref(...)`);
+    }
+    if (/classicOldHref\(/.test(source)) {
+      for (const [id, entry] of Object.entries(registry)) {
+        if (entry.oldRoute) add(`${file} classicOldHref()`, entry.target, entry.page);
+      }
+    }
+    if (/classicDetailHref\(/.test(source)) {
+      const entry = registry['page.detail'];
+      if (entry) add(`${file} classicDetailHref()`, entry.target, entry.page);
+    }
+    if (/classicFallbackHref\(/.test(source)) {
+      const entry = registry['entry.classic-fallback'];
+      if (entry) add(`${file} classicFallbackHref()`, entry.target, entry.page);
+    }
+    if (/classicGateHref\(/.test(source)) {
+      const entry = registry['account.auth-gate'];
+      if (entry) add(`${file} classicGateHref()`, entry.target, entry.page);
     }
   }
   return { exits, errors };
@@ -279,7 +245,9 @@ export async function loadRepositoryParity() {
   const sources = {
     'src/next/main.mjs': await readFile('src/next/main.mjs', 'utf8'),
     'src/next/lounge.mjs': await readFile('src/next/lounge.mjs', 'utf8'),
+    'src/next/entry-routes.mjs': await readFile('src/next/entry-routes.mjs', 'utf8'),
     'src/next.html': await readFile('src/next.html', 'utf8'),
+    'src/sw.js': await readFile('src/sw.js', 'utf8'),
   };
   return { ledger, deploy, sources };
 }

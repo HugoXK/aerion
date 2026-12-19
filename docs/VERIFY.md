@@ -669,3 +669,39 @@ atlas build 322 ms / 1500, DOM nodes 392 / 1500, heap 28.0 MB / 150 MB;
 `PWA_PORT=4481 npm run test:pwa` PASS, `npm run test:workspace` PASS,
 `npm run test:service` 534 tests OK (105.987 s), `npm run secrets:check`
 1,699 tracked files clean.
+
+## Operator token lifecycle, identities and failure counter (2026-12-19)
+
+Issue #100 implements the four Owner decisions of 2026-12-19 06:34Z.
+`server/admin_auth.py` adds `AERION_ADMIN_TOKEN_FILE` (regular file owned by the
+node user, mode no looser than `0600`, re-read on every admin request) with
+`AERION_ADMIN_TOKEN` as the fallback only when no file is configured. A file
+holds one token per line as `<label>:<token>` or a bare token (label
+`operator`), so adding a line and then removing the retired line rotates
+tokens without a restart or a dropped tenant session. An unusable file fails
+closed: startup refuses before opening the database, and a file that becomes
+invalid during rotation makes admin routes answer `503 admin_unavailable`.
+Every `admin.request` log line carries `operator` (matched label or
+`unidentified`); operator audit entries (`workspace.suspended`,
+`workspace.resumed`, `workspace.deleted`, `report.triaged`) carry the label in
+`detail.operator` and in `/api/admin/audit`'s top-level `operator`. Unauthorized
+attempts are counted in memory; a consecutive run reaching
+`AERION_ADMIN_FAILURE_THRESHOLD` (default 10) emits one
+`admin.failure.threshold` log line per run, and the counters plus
+`thresholdReached` appear on `/api/admin/overview` under `admin` and in
+`/admin.html`. The 60-per-minute per-address rate limit and constant-time
+comparison are unchanged; no new egress, dependency or schema change was
+added (`src/sw.js` stays `aerion-shell-v28`).
+
+Measured on `31da361`: `npm test` 596/596 pass (17.28 s), `npm run
+test:service` 562 tests OK (126.464 s), `npm run test:admin` PASS, `npm run
+test:tenancy` PASS, `npm run test:workspace` PASS, `npm run test:browser`
+PASS, `npm run build` Static build complete: dist/ (85 files shipped
+without comments), `npm run schema:check` schema v8, `npm run secrets:check`
+1,708 tracked files clean. Browser gates used Chromium
+`chromium_headless_shell-1208`. `test:perf` was not rerun for #100 because the
+first-visit entry graph is unchanged (only `admin.html`/`admin.mjs`, on demand,
+and server code changed). Known limits: the failed-attempt counter and latch
+are per-process and reset on restart; there is no lockout beyond the existing
+rate limit, because the chosen channel is logs plus the admin surface; token
+file rotation relies on an atomic rename by the operator.

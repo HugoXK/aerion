@@ -772,7 +772,7 @@
 <section class="page circle-page" id="circle" data-page="circle" hidden>
 <section class="sheet-block" id="circle-passport">
 <div class="section-head"><div><p class="kicker">Circle</p><h2>航空护照 · 圈子</h2></div><span class="badge" id="circle-passport-badge">私人档案</span></div>
-<p>护照公开用户名、头像、月份和汇总统计。双方确认关注后，你可以逐段选择要分享的航程。</p>
+<p>护照公开用户名、头像、月份和汇总统计。v4 护照用本机 Ed25519 密钥签名；对方导入时需确认密钥指纹。双方确认关注后，你可以逐段选择要分享的航程。</p>
 <form id="circle-identity-form" class="inline-form">
 <label>用户名<input name="handle" maxlength="24" pattern="[a-z][a-z0-9_-]{2,23}" placeholder="例如 northwind" autocomplete="off" required></label>
 <label>显示名<input name="displayName" maxlength="60" placeholder="例如 North Wind" autocomplete="off"></label>
@@ -783,6 +783,7 @@
 <button id="circle-publish" type="button">发布护照</button>
 <button id="circle-export" type="button" class="secondary">导出护照</button>
 <button id="circle-revoke" type="button" class="secondary">撤销护照</button>
+<button id="circle-rotate" type="button" class="secondary">更换密钥并重签</button>
 <a href="/passport.json" class="button secondary" target="_blank" rel="noopener">打开 passport.json<svg class="glyph glyph-trail" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
 </div>
 <p id="circle-passport-status" class="muted" role="status" aria-live="polite"></p>

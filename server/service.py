@@ -2185,13 +2185,23 @@ class Workspace:
             result=self.circle.revoke_passport()
             self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.revoked',?)",(now(),))
             return result
+    def circle_rotate_key(self):
+        with self.lock:
+            result=self.circle.rotate_key()
+            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.rotated',?)",(now(),))
+            return result
     def circle_passport(self):
         with self.lock:
             return self.circle.passport_document()
-    def circle_import_passport(self,document):
+    def circle_import_passport(self,document,confirm_pin=False):
         with self.lock:
-            result=self.circle.import_passport(document)
+            result=self.circle.import_passport(document,confirm_pin=bool(confirm_pin))
             self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.imported',?)",(now(),))
+            return result
+    def circle_delist_passport(self,peer_id):
+        with self.lock:
+            result=self.circle.delist_passport(peer_id)
+            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.delisted',?)",(now(),))
             return result
     def circle_passports(self):
         with self.lock:
@@ -4264,13 +4274,17 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     return self.send(200,active.circle_publish(body.get("snapshot")))
                 if path=="/api/circle/passport/revoke" and self.command=="POST":
                     return self.send(200,active.circle_revoke_passport())
+                if path=="/api/circle/passport/rotate" and self.command=="POST":
+                    return self.send(200,active.circle_rotate_key())
                 if path=="/api/circle/passports":
                     if self.command=="GET":return self.send(200,active.circle_passports())
                     if self.command=="POST":
-                        return self.send(200,active.circle_import_passport(body.get("document",body)))
+                        return self.send(200,active.circle_import_passport(body.get("document",body),body.get("confirmPin")))
                     raise DomainError("Not found",404)
                 if path=="/api/circle/passports/import" and self.command=="POST":
-                    return self.send(200,active.circle_import_passport(body.get("document",body)))
+                    return self.send(200,active.circle_import_passport(body.get("document",body),body.get("confirmPin")))
+                if path=="/api/circle/passports/delist" and self.command=="POST":
+                    return self.send(200,active.circle_delist_passport(body.get("peerId")))
                 if path=="/api/circle/follows":
                     if self.command!="GET":raise DomainError("Not found",404)
                     return self.send(200,active.circle_follows())
@@ -4547,7 +4561,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 self.send(e.status,{"error":str(e)})
             except CircleError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
-                self.send(e.status,{"error":str(e)})
+                payload={"error":str(e),**e.details}
+                if e.code:payload["code"]=e.code
+                self.send(e.status,payload)
             except ArtefactError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e),"code":e.code})

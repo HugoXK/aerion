@@ -24,7 +24,7 @@
 ---
 
 > **Status.** `v1.1.0-beta.1` is the current release. The journal, atlas,
-> catalogue, durable research workspace, coverage console, public passport with a content-consistency hash,
+> catalogue, durable research workspace, coverage console, public passport (v4 signed with a device-local Ed25519 key; v3 content-consistency hash documents still accepted),
 > local identity/workspaces (invite and session revocation, ownership transfer),
 > file-based device sync, the local Circle (passport
 > v3, follows, shared logbooks, twins, moderation), cloud subscription accounting,

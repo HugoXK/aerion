@@ -1,17 +1,21 @@
 """Local-first Circle: passports, follows, blocks, reports and shared logbooks.
 
 The Circle is a file-exchange protocol that lives entirely inside one
-workspace database. A passport is a public document sealed with a content-consistency hash
-(handle, avatar, month-level aggregates and the existing public snapshot). A
-follow is a two-sided handshake of two hash-sealed documents, so an unreviewed
-request grants nothing. A shared logbook is a hash-sealed allow-list of
-explicitly chosen flights and never a view onto the ledger: importing one
-only writes to the Circle tables, never to `state`.
+workspace database. A passport is a public document (handle, avatar,
+month-level aggregates and the existing public snapshot). A v4 passport is
+signed with the traveller's device-local Ed25519 key and identifies its
+issuer key; a v3 passport remains readable as an unsigned content-consistency
+hash document. A follow is a two-sided handshake of two hash-sealed documents,
+so an unreviewed request grants nothing. A shared logbook is a hash-sealed
+allow-list of explicitly chosen flights and never a view onto the ledger:
+importing one only writes to the Circle tables, never to `state`.
 
 There is no server, no account, no direct message and no global ranking. The
-content-consistency hash protects a document from silent edits; it is not a
-proof of human identity, because the local node has no asymmetric key store.
-Trust is the out-of-band exchange itself. See docs/THREAT_MODEL.md.
+content-consistency hash protects a document from silent edits and is not a
+proof of human identity; the v4 Ed25519 signature binds a passport to a device
+key whose fingerprint the peer pins only after explicit confirmation. The node
+never escrows, rotates automatically or recovers that key. Trust is the
+out-of-band exchange itself. See docs/THREAT_MODEL.md.
 """
 import datetime as dt
 import hashlib
@@ -20,16 +24,21 @@ import re
 import time
 import uuid
 
+import ed25519
 from schema_runtime import flight_key, is_confirmed
 
-PASSPORT_FORMAT = "aerion-passport-v3"
-PASSPORT_VERSION = 3
+PASSPORT_FORMAT = "aerion-passport-v4"
+PASSPORT_VERSION = 4
+PASSPORT_FORMAT_V3 = "aerion-passport-v3"
+PASSPORT_VERSION_V3 = 3
 FOLLOW_FORMAT = "aerion-follow-v1"
 LOGBOOK_FORMAT = "aerion-logbook-v1"
 PASSPORT_ID = re.compile(r"^pp_[a-f0-9]{32}$")
 HANDLE = re.compile(r"^[a-z][a-z0-9_-]{2,23}$")
 MONTH = re.compile(r"^\d{4}-\d{2}$")
 HEX64 = re.compile(r"^[0-9a-f]{64}$")
+HEX128 = re.compile(r"^[0-9a-f]{128}$")
+KEY_ID = re.compile(r"^pk_[0-9a-f]{32}$")
 INITIALS = re.compile(r"^[A-Z0-9]{1,2}$")
 ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$")
 AIRPORT = re.compile(r"^[A-Z0-9]{3}$")
@@ -76,6 +85,20 @@ CREATE TABLE IF NOT EXISTS circle_passports(
   revoked INTEGER NOT NULL DEFAULT 0,
   created TEXT NOT NULL,
   updated TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS circle_keys(
+  passport_id TEXT NOT NULL,
+  key_id TEXT NOT NULL,
+  public_key TEXT NOT NULL,
+  fingerprint TEXT NOT NULL,
+  pinned_at TEXT NOT NULL,
+  PRIMARY KEY(passport_id, key_id)
+);
+CREATE TABLE IF NOT EXISTS circle_revocations(
+  passport_id TEXT PRIMARY KEY,
+  revoked_at TEXT NOT NULL,
+  key_id TEXT,
+  recorded_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS circle_follows(
   peer_id TEXT NOT NULL,
@@ -127,6 +150,13 @@ CREATE TABLE IF NOT EXISTS circle_shares(
 PASSPORT_KEYS = ("format", "passportVersion", "passportId", "handle",
                  "displayName", "avatar", "months", "snapshot",
                  "publishedAt", "revokedAt")
+PASSPORT_KEYS_V4 = PASSPORT_KEYS + ("issuer",)
+ISSUER_KEYS = ("keyId", "algorithm", "publicKey")
+SNAPSHOT_KEYS = ("snapshotVersion", "kind", "generatedAt", "taxonomyVersion",
+                 "aggregates", "coverage", "airlines", "aircraft", "revokedAt",
+                 "signature")
+AGGREGATE_KEYS = ("flights", "airports", "airlines", "aircraft", "km")
+COVERAGE_KEYS = ("airlines", "aircraft", "families")
 FOLLOW_KEYS = ("format", "kind", "fromPassport", "to", "at", "nonce", "request")
 LOGBOOK_KEYS = ("format", "shareId", "fromPassport", "to", "flights",
                 "created", "revokedAt")
@@ -137,9 +167,11 @@ PEER_KEYS = ("passportId", "handle")
 
 
 class CircleError(Exception):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, code=None, details=None):
         super().__init__(message)
         self.status = status
+        self.code = code
+        self.details = details or {}
 
 
 def _iso(value=None):
@@ -260,9 +292,12 @@ def _peer(value):
 class CircleStore:
     """Owns the Circle tables of one workspace database.
 
-    The caller holds the workspace lock. Documents carry a plain SHA-256
-    content-consistency hash; this proves integrity and revocation, not human
-    identity.
+    The caller holds the workspace lock. A v4 passport is signed with the
+    traveller's device-local Ed25519 key; a v3 passport and the follow and
+    logbook documents carry a plain SHA-256 content-consistency hash. Neither
+    proves human identity. Peers pin an issuer key fingerprint only after
+    explicit confirmation, and the node never escrows, rotates automatically
+    or recovers a key.
     """
 
     def __init__(self, db, validate_snapshot=None, clock=None):
@@ -301,9 +336,141 @@ class CircleStore:
     def _initials(self):
         return self._meta("initials") or _initials(self._display(), self._handle() or "ae")
 
+    # ------------------------------------------------------------- keyring
+    def _own_key(self):
+        seed_hex = self._meta("passport_key_seed")
+        if not seed_hex:
+            return None
+        seed = bytes.fromhex(seed_hex)
+        public = ed25519.public_key(seed)
+        return {
+            "seed": seed_hex,
+            "publicKey": public.hex(),
+            "fingerprint": ed25519.fingerprint(public),
+            "keyId": ed25519.key_id(public),
+            "created": self._meta("passport_key_created"),
+        }
+
+    def _new_key(self):
+        seed = ed25519.generate_seed()
+        public = ed25519.public_key(seed)
+        self._set_meta("passport_key_seed", seed.hex())
+        self._set_meta("passport_key_created", self._now())
+        return self._own_key()
+
+    def _ensure_key(self):
+        return self._own_key() or self._new_key()
+
+    @staticmethod
+    def _key_view(key):
+        if key is None:
+            return None
+        return {
+            "keyId": key["keyId"],
+            "algorithm": "Ed25519",
+            "publicKey": key["publicKey"],
+            "fingerprint": key["fingerprint"],
+            "createdAt": key.get("created"),
+        }
+
+    def _pin_key(self, passport_id, key_id, public_key, fingerprint):
+        self.db.execute(
+            "INSERT INTO circle_keys(passport_id,key_id,public_key,fingerprint,pinned_at) "
+            "VALUES(?,?,?,?,?) ON CONFLICT(passport_id,key_id) DO UPDATE SET "
+            "public_key=excluded.public_key, fingerprint=excluded.fingerprint, "
+            "pinned_at=excluded.pinned_at",
+            (passport_id, key_id, public_key, fingerprint, self._now()))
+
+    def key_pins(self):
+        rows = self.db.execute("SELECT * FROM circle_keys ORDER BY passport_id, pinned_at").fetchall()
+        return [{"passportId": row["passport_id"], "keyId": row["key_id"],
+                 "publicKey": row["public_key"], "fingerprint": row["fingerprint"],
+                 "pinnedAt": row["pinned_at"]} for row in rows]
+
+    def _pin_rows(self, passport_id):
+        return self.db.execute(
+            "SELECT * FROM circle_keys WHERE passport_id=? ORDER BY pinned_at",
+            (passport_id,)).fetchall()
+
+    @staticmethod
+    def _issuer_matches_pin(rows, issuer):
+        if not isinstance(issuer, dict):
+            return False
+        for row in rows:
+            if (row["key_id"] == issuer.get("keyId")
+                    and row["public_key"] == issuer.get("publicKey")):
+                return True
+        return False
+
+    def _unknown_issuer_error(self, issuer, rotation, message=None):
+        public_hex = issuer.get("publicKey")
+        fingerprint = ed25519.fingerprint(bytes.fromhex(public_hex)) \
+            if isinstance(public_hex, str) and HEX64.match(public_hex) else None
+        return CircleError(
+            message or "Passport issuer key is not pinned; confirm the key fingerprint before importing",
+            409, code="unknown_issuer",
+            details={"keyId": issuer.get("keyId"), "fingerprint": fingerprint,
+                     "rotation": rotation, "requiresConfirmation": True})
+
+    def _revocation(self, passport_id):
+        return self.db.execute(
+            "SELECT * FROM circle_revocations WHERE passport_id=?",
+            (passport_id,)).fetchone()
+
+    def _record_revocation(self, document):
+        ident = document["passportId"]
+        revoked = document["revokedAt"]
+        key_id = (document.get("issuer") or {}).get("keyId")
+        existing = self._revocation(ident)
+        stamp = self._now()
+        if existing is None:
+            self.db.execute(
+                "INSERT INTO circle_revocations(passport_id,revoked_at,key_id,recorded_at) "
+                "VALUES(?,?,?,?)", (ident, revoked, key_id, stamp))
+        elif dt.datetime.fromisoformat(_iso(revoked)) > dt.datetime.fromisoformat(existing["revoked_at"]):
+            self.db.execute(
+                "UPDATE circle_revocations SET revoked_at=?, key_id=?, recorded_at=? "
+                "WHERE passport_id=?", (revoked, key_id, stamp, ident))
+
+    def _remember_stored_revocation(self, row):
+        if row is None or not row["revoked"]:
+            return
+        stored = json.loads(row["document"])
+        if stored.get("revokedAt"):
+            self._record_revocation(stored)
+
+    def _check_embedded_sender(self, sender):
+        ident = sender["passportId"]
+        pins = self._pin_rows(ident)
+        if not pins:
+            return
+        if sender.get("format") != PASSPORT_FORMAT:
+            raise CircleError(
+                "This passport is pinned to a signed issuer; an unsigned v3 document cannot replace it",
+                409, code="invalid_passport")
+        issuer = sender.get("issuer") or {}
+        if not self._issuer_matches_pin(pins, issuer):
+            raise self._unknown_issuer_error(
+                issuer, True, "Passport issuer key does not match the pinned key")
+
+    def _guard_pinned_document(self, document):
+        ident = document["passportId"]
+        pins = self._pin_rows(ident)
+        if not pins:
+            return
+        if document.get("format") != PASSPORT_FORMAT:
+            raise CircleError(
+                "This passport is pinned to a signed issuer; an unsigned v3 document cannot replace it",
+                409, code="invalid_passport")
+        issuer = document.get("issuer") or {}
+        if not self._issuer_matches_pin(pins, issuer):
+            raise self._unknown_issuer_error(
+                issuer, True, "Passport issuer key does not match the pinned key")
+
     # ------------------------------------------------------------ identity
     def identity(self):
         document = self._own_document()
+        key = self._own_key()
         return {
             "passportId": self.passport_id,
             "handle": self._handle(),
@@ -312,6 +479,10 @@ class CircleStore:
             "published": document is not None,
             "publishedAt": document.get("publishedAt") if document else None,
             "revokedAt": document.get("revokedAt") if document else None,
+            "format": document.get("format") if document else None,
+            "signed": bool(document and document.get("format") == PASSPORT_FORMAT),
+            "issuer": document.get("issuer") if document else None,
+            "key": self._key_view(key),
             "signature": document.get("signature") if document else None,
             "months": document.get("months") if document else [],
         }
@@ -332,16 +503,58 @@ class CircleStore:
         return self.identity()
 
     # ------------------------------------------------------------ passport
-    def _passport_canonical(self, document):
+    @staticmethod
+    def _canonical_snapshot(snapshot):
+        if not isinstance(snapshot, dict):
+            return snapshot
+
+        def ordered(source, keys):
+            if not isinstance(source, dict):
+                return source
+            return {key: source.get(key) for key in keys}
+
+        coverage = snapshot.get("coverage")
+        if isinstance(coverage, dict):
+            coverage = {key: ordered(coverage.get(key), ("seen", "total"))
+                        for key in COVERAGE_KEYS}
+        return {
+            "snapshotVersion": snapshot.get("snapshotVersion"),
+            "kind": snapshot.get("kind"),
+            "generatedAt": snapshot.get("generatedAt"),
+            "taxonomyVersion": snapshot.get("taxonomyVersion"),
+            "aggregates": ordered(snapshot.get("aggregates"), AGGREGATE_KEYS),
+            "coverage": coverage,
+            "airlines": snapshot.get("airlines"),
+            "aircraft": snapshot.get("aircraft"),
+            "revokedAt": snapshot.get("revokedAt"),
+            "signature": snapshot.get("signature"),
+        }
+
+    def _passport_canonical(self, document, keys, structured=False):
         canonical = {}
-        for key in PASSPORT_KEYS:
+        for key in keys:
             if key == "signature":
                 continue
-            canonical[key] = document.get(key)
+            value = document.get(key)
+            if key == "snapshot" and structured:
+                value = self._canonical_snapshot(value)
+            elif key == "avatar" and structured and isinstance(value, dict):
+                value = {name: value.get(name) for name in AVATAR_KEYS}
+            elif key == "months" and structured and isinstance(value, list):
+                value = [{name: item.get(name) for name in MONTH_KEYS}
+                         if isinstance(item, dict) else item for item in value]
+            elif key == "issuer" and structured and isinstance(value, dict):
+                value = {name: value.get(name) for name in ISSUER_KEYS}
+            canonical[key] = value
         return canonical
 
-    def _sign_passport(self, document):
-        return _sign(self._passport_canonical(document))
+    def _passport_payload(self, document):
+        payload = json.dumps(self._passport_canonical(document, PASSPORT_KEYS_V4, structured=True),
+                             ensure_ascii=False, separators=(",", ":"))
+        return payload.encode("utf-8")
+
+    def _sign_passport_v3(self, document):
+        return _sign(self._passport_canonical(document, PASSPORT_KEYS))
 
     def _validate_snapshot(self, snapshot):
         if self.validate_snapshot is None:
@@ -351,48 +564,34 @@ class CircleStore:
         except CircleError:
             raise
         except Exception as error:
-            raise CircleError("Passport snapshot is invalid: %s" % error)
+            raise CircleError("Passport snapshot is invalid: %s" % error, code="invalid_passport")
         if snapshot.get("revokedAt"):
-            raise CircleError("A revoked public snapshot cannot be embedded in a passport", 410)
+            raise CircleError("A revoked public snapshot cannot be embedded in a passport", 410,
+                              code="revoked_passport")
 
-    def _validate_passport(self, value, allow_revoked=False):
-        document = _document(value, "passport")
-        _exact(document, tuple(PASSPORT_KEYS) + ("signature",), "passport")
-        if document.get("format") != PASSPORT_FORMAT:
-            raise CircleError("Unsupported passport format")
-        if document.get("passportVersion") != PASSPORT_VERSION:
-            raise CircleError("Unsupported passport version")
+    def _validate_passport_fields(self, document):
         ident = document.get("passportId")
         if not isinstance(ident, str) or not PASSPORT_ID.match(ident):
-            raise CircleError("Passport id is invalid")
+            raise CircleError("Passport id is invalid", code="invalid_passport")
         handle = _single(document.get("handle"), "handle", MAX_HANDLE)
         if not HANDLE.match(handle) or handle in RESERVED:
-            raise CircleError("Passport handle is invalid")
+            raise CircleError("Passport handle is invalid", code="invalid_passport")
         display = _single(document.get("displayName"), "display name", MAX_DISPLAY)
         avatar = document.get("avatar")
         if not isinstance(avatar, dict):
-            raise CircleError("Passport avatar is invalid")
+            raise CircleError("Passport avatar is invalid", code="invalid_passport")
         _exact(avatar, AVATAR_KEYS, "passport avatar")
         avatar = _avatar(avatar.get("initials"), avatar.get("tone"))
         months = _months(document.get("months"))
         snapshot = document.get("snapshot")
         if not isinstance(snapshot, dict):
-            raise CircleError("Passport snapshot is missing")
+            raise CircleError("Passport snapshot is missing", code="invalid_passport")
         self._validate_snapshot(snapshot)
         published = _iso(document.get("publishedAt"))
         revoked = document.get("revokedAt")
         if revoked is not None:
-            if not allow_revoked:
-                raise CircleError("Passport has been revoked", 410)
             revoked = _iso(revoked)
-        signature = document.get("signature")
-        if not isinstance(signature, str) or not HEX64.match(signature):
-            raise CircleError("Passport consistency hash is missing")
-        if self._sign_passport(document) != signature:
-            raise CircleError("Passport consistency hash does not match its content")
         return {
-            "format": PASSPORT_FORMAT,
-            "passportVersion": PASSPORT_VERSION,
             "passportId": ident,
             "handle": handle,
             "displayName": display,
@@ -401,10 +600,73 @@ class CircleStore:
             "snapshot": snapshot,
             "publishedAt": published,
             "revokedAt": revoked,
+        }
+
+    def _validate_v3(self, document, allow_revoked=False):
+        _exact(document, tuple(PASSPORT_KEYS) + ("signature",), "passport")
+        if document.get("passportVersion") != PASSPORT_VERSION_V3:
+            raise CircleError("Unsupported passport version", code="invalid_passport")
+        signature = document.get("signature")
+        if not isinstance(signature, str) or not HEX64.match(signature):
+            raise CircleError("Passport consistency hash is missing", code="invalid_passport")
+        if self._sign_passport_v3(document) != signature:
+            raise CircleError("Passport consistency hash does not match its content", 400,
+                              code="tampered_content")
+        fields = self._validate_passport_fields(document)
+        if fields["revokedAt"] is not None and not allow_revoked:
+            raise CircleError("Passport has been revoked", 410, code="revoked_passport")
+        return {"format": PASSPORT_FORMAT_V3, "passportVersion": PASSPORT_VERSION_V3,
+                **fields, "signature": signature}
+
+    def _validate_v4(self, document, allow_revoked=False):
+        _exact(document, PASSPORT_KEYS_V4 + ("signature",), "passport")
+        if document.get("passportVersion") != PASSPORT_VERSION:
+            raise CircleError("Unsupported passport version", code="invalid_passport")
+        ident = document.get("passportId")
+        if not isinstance(ident, str) or not PASSPORT_ID.match(ident):
+            raise CircleError("Passport id is invalid", code="invalid_passport")
+        issuer = document.get("issuer")
+        if not isinstance(issuer, dict):
+            raise CircleError("Passport issuer is missing", code="invalid_passport")
+        _exact(issuer, ISSUER_KEYS, "passport issuer")
+        if issuer.get("algorithm") != "Ed25519":
+            raise CircleError("Passport issuer algorithm is unsupported", code="invalid_passport")
+        public_hex = issuer.get("publicKey")
+        key_id = issuer.get("keyId")
+        if (not isinstance(public_hex, str) or not HEX64.match(public_hex)
+                or not isinstance(key_id, str) or not KEY_ID.match(key_id)):
+            raise CircleError("Passport issuer key is invalid", code="invalid_passport")
+        public = bytes.fromhex(public_hex)
+        if ed25519.key_id(public) != key_id:
+            raise CircleError("Passport key id does not match its public key", code="invalid_passport")
+        signature = document.get("signature")
+        if not isinstance(signature, str) or not HEX128.match(signature):
+            raise CircleError("Passport signature is missing", code="invalid_passport")
+        if not ed25519.verify(public, self._passport_payload(document), bytes.fromhex(signature)):
+            raise CircleError("Passport signature does not match its content", 400,
+                              code="tampered_content")
+        fields = self._validate_passport_fields(document)
+        if fields["revokedAt"] is not None and not allow_revoked:
+            raise CircleError("Passport has been revoked", 410, code="revoked_passport")
+        return {
+            "format": PASSPORT_FORMAT,
+            "passportVersion": PASSPORT_VERSION,
+            **fields,
+            "issuer": {"keyId": key_id, "algorithm": "Ed25519", "publicKey": public_hex},
             "signature": signature,
         }
 
-    def _seal_passport(self, snapshot, months, published_at=None, revoked_at=None):
+    def _validate_passport(self, value, allow_revoked=False):
+        document = _document(value, "passport")
+        fmt = document.get("format")
+        if fmt == PASSPORT_FORMAT_V3:
+            return self._validate_v3(document, allow_revoked=allow_revoked)
+        if fmt == PASSPORT_FORMAT:
+            return self._validate_v4(document, allow_revoked=allow_revoked)
+        raise CircleError("Unsupported passport format", code="invalid_passport")
+
+    def _seal_passport(self, snapshot, months, key=None, published_at=None, revoked_at=None):
+        key = key or self._ensure_key()
         document = {
             "format": PASSPORT_FORMAT,
             "passportVersion": PASSPORT_VERSION,
@@ -413,11 +675,14 @@ class CircleStore:
             "displayName": self._display(),
             "avatar": {"initials": self._initials(), "tone": self._tone()},
             "months": months,
-            "snapshot": snapshot,
+            "snapshot": self._canonical_snapshot(snapshot),
             "publishedAt": published_at or self._now(),
             "revokedAt": revoked_at,
+            "issuer": {"keyId": key["keyId"], "algorithm": "Ed25519",
+                       "publicKey": key["publicKey"]},
         }
-        document["signature"] = self._sign_passport(document)
+        document["signature"] = ed25519.sign(
+            bytes.fromhex(key["seed"]), self._passport_payload(document)).hex()
         return document
 
     def _own_document(self):
@@ -428,6 +693,7 @@ class CircleStore:
     def _store_document(self, document, imported):
         stamp = self._now()
         if imported:
+            self._guard_pinned_document(document)
             existing = self.db.execute("SELECT 1 FROM circle_passports WHERE passport_id=?",
                                        (document["passportId"],)).fetchone()
             if existing is None:
@@ -452,6 +718,23 @@ class CircleStore:
         self._store_document(document, imported=False)
         return {"passport": document, "identity": self.identity()}
 
+    def rotate_key(self):
+        """Create a new device key id and re-sign the traveller's own passport.
+
+        Rotation is traveller-initiated; there is no automatic period or expiry.
+        Peers must explicitly confirm the new key id/fingerprint on import.
+        """
+        key = self._new_key()
+        document = self._own_document()
+        if document is not None:
+            self._validate_snapshot(document["snapshot"])
+            document = self._seal_passport(
+                document["snapshot"], _months(document.get("months")), key=key,
+                published_at=document.get("publishedAt"),
+                revoked_at=document.get("revokedAt"))
+            self._store_document(document, imported=False)
+        return {"rotated": True, "passport": document, "identity": self.identity()}
+
     def revoke_passport(self):
         document = self._own_document()
         if document is None:
@@ -460,7 +743,14 @@ class CircleStore:
             return {"passport": document, "identity": self.identity()}
         revoked = dict(document)
         revoked["revokedAt"] = self._now()
-        revoked["signature"] = self._sign_passport(revoked)
+        if document.get("format") == PASSPORT_FORMAT:
+            key = self._own_key()
+            if key is None or key["keyId"] != document.get("issuer", {}).get("keyId"):
+                raise CircleError("Passport signing key is unavailable", 409, code="unknown_issuer")
+            revoked["signature"] = ed25519.sign(
+                bytes.fromhex(key["seed"]), self._passport_payload(revoked)).hex()
+        else:
+            revoked["signature"] = self._sign_passport_v3(revoked)
         self._store_document(revoked, imported=False)
         self.db.execute("UPDATE circle_follows SET state='revoked', updated=? "
                         "WHERE state IN ('pending','accepted')", (self._now(),))
@@ -487,6 +777,9 @@ class CircleStore:
             "avatar": document.get("avatar"),
             "publishedAt": document.get("publishedAt"),
             "revokedAt": document.get("revokedAt"),
+            "format": document.get("format"),
+            "signed": document.get("format") == PASSPORT_FORMAT,
+            "issuer": document.get("issuer"),
             "importedAt": row["created"],
             "blocked": block is not None,
             "follow": {"in": follows.get("in"), "out": follows.get("out")},
@@ -518,25 +811,77 @@ class CircleStore:
         return self.db.execute("SELECT 1 FROM circle_blocks WHERE peer_id=?",
                                (peer_id,)).fetchone() is not None
 
-    def import_passport(self, value):
+    def import_passport(self, value, confirm_pin=False):
         document = self._validate_passport(value, allow_revoked=True)
-        if document["passportId"] == self.passport_id:
+        ident = document["passportId"]
+        if ident == self.passport_id:
             raise CircleError("That is your own passport")
-        if self._blocked(document["passportId"]):
+        if self._blocked(ident):
             raise CircleError("This passport is blocked on this device", 403)
-        existing = self.db.execute("SELECT 1 FROM circle_passports WHERE passport_id=?",
-                                   (document["passportId"],)).fetchone()
+        existing = self.db.execute("SELECT * FROM circle_passports WHERE passport_id=?",
+                                   (ident,)).fetchone()
+        self._remember_stored_revocation(existing)
+        pins = self._pin_rows(ident)
+        if document["format"] != PASSPORT_FORMAT and pins:
+            raise CircleError(
+                "This passport is pinned to a signed issuer; an unsigned v3 document cannot replace it",
+                409, code="invalid_passport")
         if document["revokedAt"]:
-            if existing:
-                self._store_document(document, imported=True)
-                self.db.execute("UPDATE circle_follows SET state='revoked', updated=? "
-                                "WHERE peer_id=?", (self._now(), document["passportId"]))
-                self._hide_shares_from(document["passportId"])
-            raise CircleError("That passport has been revoked", 410)
+            # A revocation is trusted only when authenticated by an existing
+            # matching pin. Unknown/unpinned or mismatched issuers (and
+            # unsigned v3 documents) cannot poison revocation memory, replace
+            # a peer row or mutate follows/shares.
+            trusted = (document["format"] == PASSPORT_FORMAT and bool(pins)
+                       and self._issuer_matches_pin(pins, document.get("issuer")))
+            if trusted:
+                self._record_revocation(document)
+                if existing:
+                    self._store_document(document, imported=True)
+                    self.db.execute("UPDATE circle_follows SET state='revoked', updated=? "
+                                    "WHERE peer_id=?", (self._now(), ident))
+                    self._hide_shares_from(ident)
+            raise CircleError("That passport has been revoked", 410, code="revoked_passport")
+        tombstone = self._revocation(ident)
+        if (tombstone is not None
+                and dt.datetime.fromisoformat(document["publishedAt"])
+                <= dt.datetime.fromisoformat(tombstone["revoked_at"])):
+            raise CircleError(
+                "That passport has been revoked on this device; an older document cannot restore it",
+                410, code="revoked_passport")
+        if document["format"] == PASSPORT_FORMAT:
+            issuer = document.get("issuer") or {}
+            if pins and self._issuer_matches_pin(pins, issuer):
+                pass
+            elif pins:
+                key_id = issuer.get("keyId")
+                same = [row for row in pins if row["key_id"] == key_id]
+                public_hex = issuer.get("publicKey")
+                fingerprint = ed25519.fingerprint(bytes.fromhex(public_hex))
+                if same and (same[0]["public_key"] != public_hex
+                             or same[0]["fingerprint"] != fingerprint):
+                    raise self._unknown_issuer_error(
+                        issuer, True, "Passport issuer key does not match the pinned key")
+                if not confirm_pin:
+                    raise self._unknown_issuer_error(issuer, True)
+                self._pin_key(ident, key_id, public_hex, fingerprint)
+            else:
+                if not confirm_pin:
+                    raise self._unknown_issuer_error(issuer, False)
+                self._pin_key(ident, issuer["keyId"], issuer["publicKey"],
+                              ed25519.fingerprint(bytes.fromhex(issuer["publicKey"])))
         self._store_document(document, imported=True)
         row = self.db.execute("SELECT * FROM circle_passports WHERE passport_id=?",
-                              (document["passportId"],)).fetchone()
+                              (ident,)).fetchone()
         return {"imported": True, "passport": self._peer_summary(row)}
+
+    def delist_passport(self, peer_id):
+        """Remove an imported passport locally without forging a revocation."""
+        row = self._peer_row(peer_id)
+        handle = json.loads(row["document"]).get("handle")
+        self.db.execute("DELETE FROM circle_passports WHERE passport_id=? AND imported=1", (peer_id,))
+        self.db.execute("DELETE FROM circle_follows WHERE peer_id=?", (peer_id,))
+        self._hide_shares_from(peer_id)
+        return {"peerId": peer_id, "handle": handle, "delisted": True}
 
     # -------------------------------------------------------------- follows
     def _follow_row(self, peer_id, direction):
@@ -571,7 +916,11 @@ class CircleStore:
         kind = document.get("kind")
         if kind not in ("request", "accept"):
             raise CircleError("Follow document kind must be request or accept")
+        # The embedded sender passport is verified for integrity and
+        # revocation, and must match an existing pin; importing a follow
+        # document never creates a pin of its own.
         sender = self._validate_passport(document.get("fromPassport"))
+        self._check_embedded_sender(sender)
         target = _peer(document.get("to"))
         at = _iso(document.get("at"))
         nonce = _single(document.get("nonce"), "follow nonce", 64)
@@ -991,7 +1340,11 @@ class CircleStore:
         _exact(document, LOGBOOK_KEYS + ("signature",), "shared logbook")
         if document.get("format") != LOGBOOK_FORMAT:
             raise CircleError("Unsupported shared logbook format")
+        # The embedded sender passport is verified for integrity and
+        # revocation, and must match an existing pin; importing a share never
+        # creates a pin of its own.
         sender = self._validate_passport(document.get("fromPassport"))
+        self._check_embedded_sender(sender)
         audience = document.get("to")
         if not isinstance(audience, list) or not audience or len(audience) > MAX_PEOPLE:
             raise CircleError("Shared logbook audience is invalid")

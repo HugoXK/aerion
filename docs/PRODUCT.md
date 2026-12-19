@@ -254,6 +254,16 @@ examples. Only confirmed legs populate the airport and cabin
 rooms. The composer stages a question in research for review before any
 submission. Favorites reads the archive wishes and Sync reads node status.
 
+The home globe keeps one Atlas link in its camera controls; the floating
+hint is non-interactive guidance and is hidden at rest. A fine pointer reveals
+it over the globe canvas on hover, explaining that a click enables wheel zoom.
+After pointer focus it explains drag and wheel; keyboard focus explains the
+arrow keys, plus and minus, and Home. Escape dismisses the hint until the next
+pointer entry or focus. Touch shows a one-time brief tip with drag and the zoom
+buttons, never wheel instructions. The canvas refers to the hint through
+aria-describedby. The full Atlas page keeps its own separate help and no
+persistent onboarding preference is stored.
+
 The background is decorative, generated for this interface. It depicts no
 specific airport, carrier or aircraft. The globe uses the supplied Flight
 Studio conversion of NASA Blue Marble via basemap_data. Imagery credit

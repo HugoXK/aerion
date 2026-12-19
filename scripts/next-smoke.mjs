@@ -394,18 +394,18 @@ async function nextFlightSyncJourney(browser, url) {
     time: '2030-06-01T05:00:00+08:00',
     tag: 'zh-missing-asset',
   });
-  page = missingAsset.page;
-  await page.locator('.boarding').filter({ hasText: 'MU5100' }).waitFor();
-  assert.match(await page.locator('.boarding').innerText(), /B77W/);
+  const missingPage = missingAsset.page;
+  await missingPage.locator('.boarding').filter({ hasText: 'MU5100' }).waitFor();
+  assert.match(await missingPage.locator('.boarding').innerText(), /B77W/);
   assert.equal(
-    await page.locator('.apron').evaluate((el) => el.hidden && el.childElementCount === 0),
+    await missingPage.locator('.apron').evaluate((el) => el.hidden && el.childElementCount === 0),
     true,
   );
-  await page
+  await missingPage
     .locator('.boarding .equipment-status')
     .filter({ hasText: '该机型暂无可用侧视图' })
     .waitFor();
-  await capture(page, 'zh', 'missing-asset');
+  await capture(missingPage, 'zh', 'missing-asset');
   await missingAsset.context.close();
 
   // 11:59 in Asia/Shanghai: the 08:00 leg is past, CX3901 at 12:00 is next.

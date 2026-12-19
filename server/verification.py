@@ -203,6 +203,36 @@ def _same_code(left, right):
     return bool(left) and bool(right) and str(left).strip().upper() == str(right).strip().upper()
 
 
+def _group_sources(sources):
+    """Group source rows by the value they state, preserving first-seen order."""
+    groups = []
+    for source in sources:
+        value = source.get("value")
+        for group in groups:
+            if _same_code(value, group[0].get("value")):
+                group.append(source)
+                break
+        else:
+            groups.append([source])
+    return groups
+
+
+def rank_source_groups(groups):
+    """The adopted #140 rule for a source-versus-source conflict.
+
+    Prefer the answer that states a basis; when both or neither answer states
+    one, no ranking is proposed. A source states a basis only when its own
+    answer carried one (recorded as ``basisStated``); the engine's provenance
+    labels are not a stated basis. Returns ``(preferred_group, reason)``.
+    """
+    stated = [group for group in groups if any(source.get("basisStated") for source in group)]
+    if len(stated) == 1:
+        return stated[0], "only one answer states a basis"
+    if len(stated) == len(groups):
+        return None, "both answers state a basis, so no ranking is proposed"
+    return None, "neither answer states a basis, so no ranking is proposed"
+
+
 def _only_date_differs(stated, candidate):
     """Is this the flight the leg names, on another date?
 
@@ -601,13 +631,13 @@ class VerificationEngine:
                 self._evidence_keys.add(key)
                 self.evidence.append(evidence)
 
-    def _source(self, result, value, basis=None):
+    def _source(self, result, value, basis=None, basis_stated=False):
         """One source row for a dimension: the tool, the provider, the artefact."""
         artifact = (result or {}).get("artifact") or {}
         trace = (result or {}).get("trace") or {}
         return {"tool": (result or {}).get("tool"), "provider": (result or {}).get("provider"),
                 "value": value, "evidenceId": artifact.get("id"), "basis": basis,
-                "retrievedAt": trace.get("retrievedAt")}
+                "basisStated": bool(basis_stated), "retrievedAt": trace.get("retrievedAt")}
 
     # -- identity ------------------------------------------------------------
     def _search_payload(self, stated, by_number=False):
@@ -813,7 +843,8 @@ class VerificationEngine:
             data = codeshare_result.get("data") or {}
             carrier = _code(data.get("operatingCarrier"), 2, 3)
             if carrier:
-                sources.append(self._source(codeshare_result, carrier, _text(data.get("basis"), 300)))
+                basis = _text(data.get("basis"), 300)
+                sources.append(self._source(codeshare_result, carrier, basis, basis_stated=bool(basis)))
         self._adjudicate(report, "operating_carrier", "operatingCarrier", stated["operatingCarrier"], sources,
                          "no source states which carrier operated the flight")
         if report["dimensions"]["operating_carrier"]["state"] == VERIFIED:
@@ -844,9 +875,11 @@ class VerificationEngine:
             data = aircraft_result.get("data") or {}
             basis = _text(data.get("basis"), 300)
             if _code(data.get("aircraftType"), 2, 4):
-                type_sources.append(self._source(aircraft_result, _code(data.get("aircraftType"), 2, 4), basis))
+                type_sources.append(self._source(aircraft_result, _code(data.get("aircraftType"), 2, 4), basis,
+                                                 basis_stated=bool(basis)))
             if _text(data.get("registration"), 20):
-                registration_sources.append(self._source(aircraft_result, _text(data.get("registration"), 20), basis))
+                registration_sources.append(self._source(aircraft_result, _text(data.get("registration"), 20), basis,
+                                                          basis_stated=bool(basis)))
         if registration_result is not None:
             data = registration_result.get("data") or {}
             observed = _text(data.get("observedAt"), 40)
@@ -867,16 +900,23 @@ class VerificationEngine:
 
     def _adjudicate(self, report, dimension, field, leg_value, sources, unknown_basis):
         """One dimension from its sources: verified, conflict or unknown."""
-        distinct = []
-        for source in sources:
-            if not any(_same_code(source["value"], item["value"]) for item in distinct):
-                distinct.append(source)
-        if len(distinct) > 1:
+        groups = _group_sources(sources)
+        distinct = [group[0] for group in groups]
+        if len(groups) > 1:
+            preferred, why = rank_source_groups(groups)
+            proposed = None
+            if preferred is not None:
+                value = preferred[0]["value"]
+                proposed = {"to": value,
+                            "reason": "the answer that states a basis says %s; %s" % (value, why)}
+                basis = "two sources disagree; the engine suggests the answer that states a basis"
+            else:
+                basis = "two sources disagree; %s" % why
             self.conflicts.append(self._conflict(
-                "source_vs_source", field, leg_value, distinct, None,
-                "two answers from the provider state different %s values: %s" % (
-                    field, " and ".join(str(item["value"]) for item in distinct))))
-            self._set(report, dimension, CONFLICT, None, distinct, "two sources disagree; the engine does not rank them")
+                "source_vs_source", field, leg_value, distinct, proposed,
+                "two answers from the provider state different %s values: %s; %s" % (
+                    field, " and ".join(str(item["value"]) for item in distinct), why)))
+            self._set(report, dimension, CONFLICT, None, distinct, basis)
             return
         if not distinct:
             self._set(report, dimension, UNKNOWN, basis=unknown_basis)
@@ -1158,6 +1198,26 @@ def validate_report(report):
         ids = conflict.get("evidenceIds") or []
         if not ids or any(ident not in artifact_ids for ident in ids):
             raise VerificationError("report_invalid", "a conflict carries no evidence the report holds")
+        kind, proposed = conflict.get("kind"), conflict.get("proposed")
+        if kind == "identity" and proposed is not None:
+            raise VerificationError("report_invalid", "an identity conflict proposes a resolution")
+        if kind == "source_vs_source":
+            groups = _group_sources(conflict.get("sources") or [])
+            if len(groups) < 2:
+                raise VerificationError("report_invalid", "a source-versus-source conflict does not state two answers")
+            preferred, _ = rank_source_groups(groups)
+            if proposed is None:
+                if preferred is not None:
+                    raise VerificationError("report_invalid",
+                                            "a source-versus-source conflict with a stated basis carries no suggestion")
+            elif not isinstance(proposed, dict) or not proposed.get("to") or not proposed.get("reason"):
+                raise VerificationError("report_invalid", "a suggested resolution carries no value or reason")
+            elif preferred is None:
+                raise VerificationError("report_invalid",
+                                        "a suggested resolution ranks answers the rule does not rank")
+            elif not any(_same_code(proposed.get("to"), item.get("value")) for item in preferred):
+                raise VerificationError("report_invalid",
+                                        "a suggested resolution names an answer the rule does not prefer")
     for assertion in report.get("assertions") or []:
         ids = assertion.get("evidenceIds") or []
         if not ids or any(ident not in artifact_ids for ident in ids):

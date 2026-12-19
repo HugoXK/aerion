@@ -1,0 +1,69 @@
+{
+  "format": "aerion-planner-eval-v1",
+  "dataset": {
+    "id": "experience-goal-planner-contract",
+    "note": "Deterministic contracts over the pinned BTS T-100 pack; the offer provider exists only in the evaluation fixture."
+  },
+  "cases": [
+    {
+      "id": "PG-01",
+      "bucket": "local_only",
+      "kind": "local",
+      "goal": {"origin": "FLL", "destination": "JFK", "dateFrom": "2026-09-01", "dateTo": "2026-09-30", "budget": 1200, "currency": "CNY", "maxConnections": 1},
+      "expect": {"minCandidates": 1, "offersStatus": "not_configured", "noPrice": true, "constraintStatus": {"budget": "unknown"}, "anyConstraintStatus": {"connection_time": "unknown"}, "scheduleSemantics": "observed"}
+    },
+    {
+      "id": "PG-02",
+      "bucket": "uncovered_dates",
+      "kind": "local",
+      "goal": {"origin": "CLT", "destination": "LHR", "dateFrom": "2015-01-01", "dateTo": "2015-01-31"},
+      "expect": {"candidateCount": 0, "offersStatus": "not_configured", "noPrice": true, "constraintStatus": {"date": "violated"}}
+    },
+    {
+      "id": "PG-03",
+      "bucket": "memory_preferences",
+      "kind": "local",
+      "goal": {"destination": "LHR", "maxConnections": 0},
+      "memory": [
+        {"id": "m1", "kind": "home_airport", "value": "CLT", "scope": "permanent"},
+        {"id": "m2", "kind": "budget", "value": "CNY 1500", "number": 1500, "scope": "permanent"},
+        {"id": "m3", "kind": "holiday", "value": "2026-09-01..2026-09-30", "scope": "permanent"},
+        {"id": "m4", "kind": "connection_time", "value": "75", "number": 75, "scope": "permanent"},
+        {"id": "m5", "kind": "budget", "value": "CNY 1", "scope": "trip"}
+      ],
+      "expect": {"minCandidates": 1, "noPrice": true, "goal": {"origin": "CLT", "dateFrom": "2026-09-01", "dateTo": "2026-09-30", "budget": 1500.0, "currency": "CNY", "minConnectionMinutes": 75}, "preferencesApplied": true}
+    },
+    {
+      "id": "PG-04",
+      "bucket": "pareto_front",
+      "kind": "pareto",
+      "candidates": [
+        {"id": "a", "connections": 1, "observedDepartures": 100, "newCarrier": 0, "price": {"status": "ok", "amount": 100}},
+        {"id": "b", "connections": 2, "observedDepartures": 100, "newCarrier": 0, "price": {"status": "ok", "amount": 100}},
+        {"id": "c", "connections": 2, "observedDepartures": 100, "newCarrier": 1, "price": {"status": "ok", "amount": 80}},
+        {"id": "d", "connections": 2, "observedDepartures": 90, "newCarrier": 0, "price": {"status": "ok", "amount": 120}}
+      ],
+      "expect": {"front": ["a", "c"], "dominated": ["b", "d"]}
+    },
+    {
+      "id": "PG-05",
+      "bucket": "fixture_offer",
+      "kind": "offers",
+      "goal": {"origin": "CLT", "destination": "LHR", "dateFrom": "2026-09-01", "dateTo": "2026-09-30", "budget": 1200, "currency": "CNY"},
+      "now": "2026-12-18T11:00:00+00:00",
+      "search": {"offers": [{"offerId": "off_1", "amount": 980.0, "currency": "CNY", "validUntil": "2026-12-18T12:00:00+00:00", "cabin": "Y"}]},
+      "reprice": {"offerId": "off_1", "amount": 980.0, "currency": "CNY", "validUntil": "2026-12-18T12:00:00+00:00", "stillAvailable": true},
+      "expect": {"available": true, "price": {"status": "ok", "amount": 980.0, "source": "fixture", "retrievedAt": "2026-12-18T11:00:00+00:00", "expiresAt": "2026-12-18T12:00:00+00:00"}, "constraintStatus": {"budget": "satisfied"}}
+    },
+    {
+      "id": "PG-06",
+      "bucket": "expired_offer",
+      "kind": "offers",
+      "goal": {"origin": "CLT", "destination": "LHR", "dateFrom": "2026-09-01", "dateTo": "2026-09-30", "budget": 1200, "currency": "CNY"},
+      "now": "2026-12-18T11:00:00+00:00",
+      "search": {"offers": [{"offerId": "off_1", "amount": 980.0, "currency": "CNY", "validUntil": "2026-12-18T10:00:00+00:00", "cabin": "Y"}]},
+      "reprice": {"offerId": "off_1", "amount": 980.0, "currency": "CNY", "validUntil": "2026-12-18T10:00:00+00:00", "stillAvailable": true},
+      "expect": {"available": false, "price": {"status": "expired", "amount": null, "available": false}, "constraintStatus": {"budget": "unknown"}}
+    }
+  ]
+}

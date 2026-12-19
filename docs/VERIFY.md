@@ -1007,7 +1007,11 @@ missing apron asset keeps the card visible and explains the absence
 (`仅日期` precision labels are shown on the card for day-only selection).
 
 The overview reevaluates on the selected departure boundary or local date
-rollover, on returning to a visible tab and on archive state refresh. The
+rollover, on returning to a visible tab and on archive state refresh. Each
+timer delay is capped at `2^31-1` ms by `timerDelayFor`; the callback evaluates
+at the real wall clock and reschedules until the boundary, so a leg more than
+about 24.85 days away is not dropped by timer overflow or early firing and a
+wall-clock rollback cannot advance the selection. The
 single timer is cleared on route change, locale change and `pagehide`; stale
 apron requests are aborted; only a changed selection or changed rendered facts
 writes the card, apron or camera. The research question, input focus, globe
@@ -1054,3 +1058,23 @@ updates selection, card, apron and camera focus but route arcs refresh on the
 next render; offline-stale is not applicable because Atelier keeps no private
 offline archive copy and its `next/` assets are network-only; only Chromium was
 measured.
+
+Follow-up F1 fix measured on head `38d6fe1` (timer delay capped and callback
+rechecks the real wall clock): `test/next-flight.test.mjs` adds a
+long-horizon date-only/timed case checking boundaries above `2^31-1` ms and
+the capped delay; `scripts/next-smoke.mjs` adds a long-horizon browser journey
+against the disposable node: a 42-day date-only leg and a 30.5-day timed leg
+each keep the card, apron and camera focus after 150 ms, every requested
+`setTimeout` delay is <= `2147483647` ms and includes the cap. Focused
+`node --test test/next-flight.test.mjs` 11/11 pass; `npm test` 650/650 pass
+(20.161 s); `npm run test:service` 587 tests OK (162.942 s); `npm run build`
+97 files; `node scripts/next-smoke.mjs` PASS (including both long-horizon
+legs); `npm run test:workspace` PASS; `npm run test:a11y` PASS 298 audits;
+`npm run test:visual` PASS 298 snapshots, self-test PASS; `npm run test:perf`
+PASS first visit 38 files 322.4 KB raw -> 101.9 KB gzip under the 200.0 KB
+budget; `npm run test:locale` PASS; `npm run parity:check`,
+`schema:check`, `secrets:check` and `git diff --check` PASS. `npm run
+test:browser` passed on the fourth attempt: earlier attempts hit the known
+smooth-scroll timing assertion at `scripts/smoke.mjs:442` (`603 !== 600`,
+`621 !== 600`) and one `EADDRINUSE` on port 4197 from another concurrent run;
+none touches this change. Screenshots were not recaptured for the F1 fix.

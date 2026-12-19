@@ -527,7 +527,9 @@ try{
  const restorePage=await restoreContext.newPage();restorePage.on('pageerror',e=>errors.push(e.message));
  await restorePage.goto(url);await restorePage.locator('#first-run').waitFor();
  restorePage.once('dialog',d=>d.accept());
- await restorePage.locator('#import').setInputFiles({name:'aerion.private.with-files.zip',mimeType:'application/zip',buffer:zipBuffer});
+ const restoreChooser=restorePage.waitForEvent('filechooser');
+ await restorePage.locator('.first-run-card .button[data-door=import]').click();
+ await (await restoreChooser).setFiles({name:'aerion.private.with-files.zip',mimeType:'application/zip',buffer:zipBuffer});
  await restorePage.locator('#status').getByText(/备份与附件已恢复/).waitFor();
  await restorePage.goto(url+'#/ledger');await restorePage.locator('#flights .record').first().waitFor();
  const restoredRecord=restorePage.locator('#flights .record').first();await restoredRecord.locator('details summary').click();

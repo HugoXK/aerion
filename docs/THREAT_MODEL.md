@@ -352,3 +352,30 @@ registered here:
 
 The model remains a drafter/explainer, never the authority for evidence, claims
 or writes (ADR-0014). Routing is deterministic and does not call a model.
+
+
+## Private attachment files in the browser (#116)
+
+A leg attachment adds one new external input in the browser: a local image or
+PDF chosen through the attach input, and a zip chosen through import. The
+attach input accepts only `image/jpeg`, `image/png`, `image/webp`, `image/gif`
+and `application/pdf`; the media type is taken from the file type or a known
+extension, active web content such as HTML or SVG is refused, and only the
+schema `artifact.bytes.max` bound is enforced. Bytes never enter the archive,
+`localStorage`, the service-worker cache, or any outbound request: static and
+local modes keep them in device-local IndexedDB keyed by artefact id, hosted
+workspaces upload them to the tenant's `/api/uploads` store, and a hosted
+browser writes no artefact bytes to `localStorage`, IndexedDB or the cache.
+Every read recomputes SHA-256 against `contentSha256`; a missing or corrupted
+blob is shown as `文件缺失` with its hash, never as an empty image, and a
+thumbnail is painted from a same-origin `blob:` URL only after that check
+(`img-src` allows `blob:` for this preview, no `script-src` change). The
+export-with-files zip is parsed with bounds checks, STORE-only entries, CRC
+verification and a manifest SHA-256 per file; a tampered file is refused
+before restore, and hosted import re-uploads bytes to the tenant store rather
+than writing browser storage. Deletion removes bytes and metadata together
+and records `artifact.delete`; no new egress host, telemetry or runtime
+dependency is added. Tests: `test/artefacts.test.mjs`,
+`test/import.test.mjs`, the static attach/list/download/corrupt/delete/zip
+round trip in `scripts/smoke.mjs`, and the hosted no-browser-storage checks in
+`scripts/pwa-smoke.mjs`.

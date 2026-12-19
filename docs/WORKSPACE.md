@@ -159,7 +159,37 @@ node only through an authenticated same-origin route.
   workspace export or in the per-collection sync routes (#84); a directory
   backup contains both the SQLite databases and the artefact files. The hosted
   nginx example's `client_max_body_size 8m` is below the 100 MB schema bound.
-  The routes are not yet called by the product UI or archive ingestion.
+  The hosted client uses these routes for image and PDF leg attachments (#116);
+  other kinds remain unused by the product UI and archive ingestion.
+
+### Leg attachments in the browser
+
+The attach UI exposes image and PDF only; the other schema kinds stay out of
+it. The product attachment size limit is still pending an Owner decision: only
+the schema bound is enforced, and it is not presented as a product cap.
+
+- **Archive metadata only.** The existing `artifact` record stores `id`, `kind`,
+  `origin`, `receivedAt`, `contentSha256`, `bytes` and `retention`; the origin
+  is `leg:<flightId>|<media-type>` so a record belongs to one leg and keeps its
+  declared type without a schema field change. No byte payload enters the
+  archive, so `localStorage` size is flat with respect to the file.
+- **Bytes.** Static and local modes store verified bytes in the device-local
+  IndexedDB database `aerion-artefacts-v1` (store `blobs`), keyed by artefact
+  id. Reading recomputes the SHA-256 and compares it with `contentSha256`; a
+  missing or corrupted blob renders `文件缺失` together with that hash, never
+  an empty image. In a shared hosted workspace the bytes live in the tenant
+  upload store instead, and the client writes no artefact bytes to
+  `localStorage`, IndexedDB or the service-worker cache.
+- **Export and import.** The JSON backup carries metadata only. "导出（含附件文件）"
+  writes a zip with `manifest.json` (artefact id → file name → sha256),
+  `archive.json` (metadata only) and `artefacts/<id>.<ext>` files. Importing
+  that zip verifies every file hash, writes device blobs locally, or uploads
+  them to the hosted tenant store and remaps ids through archive references,
+  then restores the archive. A tampered file is refused.
+- **Deletion and audit.** Deleting an attachment removes bytes and metadata
+  together and records `artifact.delete`; adding records `artifact.add`.
+  Deleting a leg removes its attachments with it. Clearing browser site data
+  still loses device-local blobs (the zip export is the backup).
 
 ## Device sync (local bundles)
 

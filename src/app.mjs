@@ -424,6 +424,27 @@ async function deleteAttachment(artifact){
   }catch(error){if(record)await artefacts.putDeviceBlob(record.id,record.bytes,record.contentType).catch(()=>{});throw error}
  }catch(error){status('删除附件失败：'+error.message)}
 }
+async function deleteLegWithAttachments(leg){
+ const bound=artefacts.artifactsForLeg(state,leg.id);
+ if(offlineReadOnly){status('离线只读：重新连接后即可删除。');return}
+ if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return}
+ if(!confirm(bound.length?'删除这条飞行及其 '+bound.length+' 个附件？':'删除这条飞行？'))return;
+ const records=new Map();
+ if(!hostedWorkspace()&&bound.length)for(const artifact of bound){const record=await artefacts.getDeviceBlob(artifact.id);if(record)records.set(artifact.id,record)}
+ try{
+  for(const artifact of bound){
+   if(hostedWorkspace())await deleteHostedArtefact(artifact.id);
+   else await artefacts.deleteDeviceBlob(artifact.id);
+  }
+  let next={...state,flights:state.flights.filter(x=>x.id!==leg.id)};
+  for(const artifact of bound)next=artefacts.withoutAttachment(next,artifact.id);
+  const saved=await persist(next);
+  if(!saved){if(!hostedWorkspace())for(const [id,record] of records)await artefacts.putDeviceBlob(id,record.bytes,record.contentType).catch(()=>{});status('无法保存删除。');}
+ }catch(error){
+  if(!hostedWorkspace())for(const [id,record] of records)await artefacts.putDeviceBlob(id,record.bytes,record.contentType).catch(()=>{});
+  status('删除飞行失败：'+error.message);
+ }
+}
 function attachmentSection(leg){
  const section=el('section',undefined,'attachments');
  const head=el('div',undefined,'attachment-head');
@@ -507,7 +528,7 @@ function journeyRecord(r){
  actions.append(stripes);
  const share=isConfirmed(r)?btn('分享卡',()=>shareFlight(r)):null;if(share)share.className='secondary';
  const mark=r.status==='unknown'?btn('确认已飞',()=>confirmFlown([r])):null;
- actions.append(btn('编辑',()=>edit(r)),...(share?[share]:[]),...(mark?[mark]:[]),btn('删除',async()=>{if(confirm('删除这条飞行？'))await persist({...state,flights:state.flights.filter(x=>x.id!==r.id)})}));
+ actions.append(btn('编辑',()=>edit(r)),...(share?[share]:[]),...(mark?[mark]:[]),btn('删除',()=>deleteLegWithAttachments(r)));
  item.append(time,body,actions,details);
  return item;
 }

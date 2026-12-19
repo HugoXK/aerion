@@ -28,6 +28,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 同步包文件 | 用户选择的本机路径 | 包含档案差异，交给另一台设备前由用户负责保管 |
 | 圈子护照与共享包 | SQLite `circle_*` 表、`/passport.json`、用户导出的 JSON | 主动公开的聚合、用户名、头像与逐段勾选的航段；不包含私人字段 |
 | 圈子关注/屏蔽/举报 | SQLite `circle_follows`/`circle_blocks`/`circle_reports` | 社交关系、被屏蔽对象与本机审核记录 |
+| 关注与通知 | SQLite `watch_specs`/`watch_runs`/`watch_events`/`sentinel_notifications`/`sentinel_push_subscriptions`/`sentinel_vapid` | 关注目标、通知内容与推送端点可泄露行程意图或触发浏览器通知；VAPID 私钥只留在节点 SQLite 中，API 只返回公钥 |
 | 圈子签名 | 文档内 SHA-256 内容哈希 | 只证明完整性/撤销，不证明真实身份 |
 | 本地模型访问 key | `<db-parent>/<db-stem>.model.key`（`0600`） | 可代表本机向回环模型网关鉴权；不进入 SQLite、备份、日志或 API 响应 |
 | 身份控制库 | `<db>.control.db` | 成员邮箱、角色、会话与审计元数据泄露 |
@@ -57,6 +58,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 14. **运营控制台 → `/api/admin/*`**：只接受 `Authorization: Bearer <运营令牌>`，常量时间比较，不接受会话或 cookie；跨站请求 403；每个客户端 IP 每分钟 60 次；响应只含元数据，不含航段、备注、座位、注册号、成员邮箱或令牌。
 15. **服务 → 航空数据供应商**：产品**不携带任何供应商适配器**，所以今天这条边界上没有出站请求，节点的出站主机仍然只有 GitHub 的两个。只有 `server/aviation_tools.py` 里的工具可以发起出站请求，且必须同时满足：工具在十二个工具的契约内；供应商已注册；该旅行者已对该供应商开启（默认关闭，可按工具收窄，可撤销）；请求只含该工具输入契约里的字段，未知字段在出站前被拒绝；主机在该供应商的白名单内（先比白名单再解析，禁用代理与重定向，10 秒超时，响应上限 1 MB）。返回的一切都变成档案里的证据：一条 `artifact`（链接、SHA-256、字节数、留存期）与一条 `evidence`（声明、URL、时间、`pending`、来源）；请求头从不存储，凭据形状的查询参数在写入档案前脱敏。节点只暴露能力发现与开关（`GET /api/tools`、`POST /api/tools/enable|revoke`，后者仅 owner 并写审计），**没有任何调用工具的 HTTP 路由**。
 16. **本地核验报告文件 → 浏览器核验工作台**：报告只由旅行者在本机通过文件选择器读取（JSON），工作台不发起任何 HTTP 请求、不调用供应商或模型，也没有触发核验或出站的 HTTP 路由；报告字段经过结构校验，证据只以文本节点渲染，不渲染链接、图片或 HTML。加载或切换页面不写入；接受、编辑、拒绝和批量决定都只经现有 `proposeChangeSet`/`approveAndCommit` 路径写为变更集，携带证据 id、基础 revision 与审计；证据类型不一致时拒绝批量决定。
+17. **服务 → 浏览器推送端点**：只向用户在本机注册的 Web Push 订阅端点发送（默认禁止代理与重定向，10 秒超时，响应上限 64 KB）；每次发送前用 `net_guard.validate_https_url` 校验 HTTPS、无凭据与所有解析地址为公网；推送载荷用订阅密钥按 RFC 8291（aes128gcm）加密，并用节点自生成的 VAPID 密钥（RFC 8292）签名。没有第三方通知服务、邮件或固定新增出站主机；`AERION_VAPID_SUBJECT` 可选的只是 JWT `sub` 声明。API 只返回 VAPID 公钥，私钥不出节点、不入日志或响应；全局仅生成一对密钥并持久化在 `sentinel_vapid`。
 
 ## 威胁与缓解
 
@@ -108,6 +110,13 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 账单被改写或把用量伪装成收费 | 每月只签发一次，正文含 SHA-256 内容哈希、计划快照、用量快照与固定行项目；`charge` 必须为 `none` 且金额为空；对账同时校验哈希、数量与总额，篡改即失败 | `server/test_billing.py` 的不可变、篡改与对账测试、`scripts/billing-smoke.mjs` |
 | 计划配额或自限把档案锁死 | 云端计划配额只拦截“新建研究任务”；自限只能收紧且默认关闭；已有研究、周期运行、档案、地图与护照不受影响；owner 才能修改计划或自限 | `server/test_billing.py` 的 0/计划配额/自限/关闭测试、`scripts/tenancy-smoke.mjs` |
 | 未接入支付却假装已订阅或已收款 | 默认 provider 为 `none`，付费计划变更返回 `409 payment_provider_unavailable`；账单固定 `pricing: unpublished`、`collection: not_collected`、金额为空 | `server/test_billing.py` 的 provider 拒绝与降级测试、`scripts/billing-smoke.mjs` |
+| 关注通知重复打扰或形成通知风暴 | 稳定去重键保证一次实质变化只通知一次，重复相同结果不再通知；静默时段 22:00–08:00、6 小时冷却、每关注每本地日最多 3 条（摘要计 1 条）、24 小时 TTL；超出额度或被冷却的变更合并等待下一允许时段 | `server/test_sentinel.py` 的去重、静默时段、摘要、冷却、TTL 与预算测试 |
+| 过期、下架或未重新核验的报价被通知 | 过期或不可用报价不生成通知；投递前再次调用报价网关重新核验，过期、下架、价格变化或提供方缺失时丢弃并记录原因 | `server/test_sentinel.py` 的报价关注与投递前重核测试 |
+| 推送订阅端点被替换成私网或重定向（SSRF） | 注册时拒绝非 HTTPS、带凭据、私有 IP 与非法密钥；每次发送前重新解析并校验公网地址，禁用代理与重定向，限制超时与响应字节；端点失效（404/410）立即移除订阅 | `server/test_sentinel.py` 的端点/订阅校验、推送发送与失效移除测试、`server/test_net_guard.py` |
+| 向第三方推送服务或邮件泄露关注内容 | 仅自托管 Web Push：节点自生成 VAPID 密钥、本地加密并直连订阅端点；不接入第三方推送服务、不发送邮件；浏览器面板与 service worker 不发起第三方请求 | `server/test_sentinel.py` 的 RFC 8291/8292 向量与 VAPID 测试、`scripts/pwa-smoke.mjs` 的无第三方请求断言、`scripts/smoke.mjs` |
+| 推送订阅元数据长期留存或泄露通知历史 | 订阅表只保存端点、密钥、创建/最近成功/最近失败时间与失败次数，不保存通知历史；端点失效立即移除，90 天无成功投递自动清理，用户可随时移除；订阅列表 API 不返回端点或密钥 | `server/test_sentinel.py` 的元数据、移除与 90 天清理测试 |
+| VAPID 私钥外泄或被伪造推送 | 密钥只由节点在本地生成并保存在工作区 SQLite；API 只返回公钥与主体；JWT 由节点签名，浏览器订阅时只拿到公钥；私钥不进入日志或响应 | `server/test_sentinel.py` 的密钥稳定与 VAPID 声明/签名测试 |
+| 未配置报价提供方仍发起出站请求 | 报价关注在 `registry_provider` 未配置时返回 `not_configured`，不生成通知、不调用工具、不出站 | `server/test_sentinel.py` 的无提供方测试、`server/test_aviation_tools.py` |
 | 研究运行时越权调用工具 | `server/research_runtime.py` 使用 allow-list；未注册工具直接拒绝；`write`/`external` 工具必须存在已批准的 `research_approvals` 记录，否则 fail closed | `server/test_scheduler.py` 的未知工具、写入/外部工具审批与预算测试 |
 | 旧运行覆盖新结果（僵尸 worker） | 每次运行递增 `fence`，结果、检查点与重试写入同时校验 `fence`、`run_id` 与 `status='running'`；迟到写入记为 `discarded` | `server/test_scheduler.py` 的 fence、取消与过期租约测试 |
 | 重试风暴或无限执行 | 每份简报有 `maxAttempts`（1–5）与工具调用预算；退避固定为 5/20/80/300 秒；超时为类型化失败 | `server/test_scheduler.py` 的超时与有界重试测试 |

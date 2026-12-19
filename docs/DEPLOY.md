@@ -695,7 +695,7 @@ Operational notes:
   refused (`410`) and existing follows become `revoked`. Re-publish to create a
   new valid passport.
 - Documents are capped at 512 KB, and each table has a row cap. There is no
-  background sync, discovery server or push notification.
+  background sync or discovery server in this release.
 - The signature is a content hash, not proof of human identity. Trust comes from
   the out-of-band exchange; see `docs/THREAT_MODEL.md`.
 - In a multi-workspace node, `/passport.json` needs `?workspace=<id>` unless the
@@ -745,6 +745,45 @@ Operational notes:
 - The provider adapter is deliberately disconnected. Wiring Stripe, Paddle or an
   internal billing service must add checkout, webhook verification, tax and
   collection before any paid plan is offered; none of that is claimed here.
+
+### Sentinel watches and self-hosted Web Push
+
+Sentinel watches are stored per workspace and run from the node scheduler
+(`SentinelService.tick`). The notification channel is Web Push only: the node
+generates one VAPID key pair on first use and stores it in the workspace
+database; it never calls a third-party push service and there is no mail
+provider. Existing workspaces upgrade additively; no archive rows are rewritten.
+
+- **Routes** (all require the normal session or local bearer token):
+  `GET/POST /api/sentinel/settings`, `GET/POST /api/sentinel/watches`,
+  `GET /api/sentinel/watches/<id>`, `POST /api/sentinel/watches/<id>/update`,
+  `POST /api/sentinel/watches/<id>/delete`, `POST /api/sentinel/watches/<id>/run`,
+  `GET /api/sentinel/notifications`,
+  `GET /api/sentinel/push/key`, `GET/POST /api/sentinel/push/subscriptions`,
+  `POST /api/sentinel/push/subscriptions/<id>/delete`. All are under `/api/`,
+  so the service worker never caches them.
+- **Browser registration.** Open `#/settings` in a workspace or single-user
+  node over HTTPS (or `localhost`), press **启用 Web Push 通知** and grant
+  notification permission. The panel loads the node's VAPID public key and
+  sends the browser subscription to the node. The subscription list shows
+  metadata only (created, last success, last failure, failure count) and can be
+  removed at any time. The service worker's `push` and `notificationclick`
+  handlers display the payload and focus or open a same-origin route.
+- **Egress.** The only outbound request is a direct HTTPS POST to the push
+  endpoint the browser subscription carries. Each send validates the URL
+  (HTTPS, public IP only, no credentials, no proxy, no redirects, 10 s timeout,
+  64 KB response cap) and payloads are encrypted with the subscription keys and
+  signed with the node's VAPID key. A 404/410 from the push endpoint removes
+  that subscription immediately; subscriptions with no successful delivery for
+  90 days are pruned. No fixed third-party host is added.
+- **Optional setting.** `AERION_VAPID_SUBJECT` sets the VAPID JWT `sub` claim
+  (for example `mailto:operator@example.org`); the default is
+  `https://localhost`. The private key is never returned by the API or logged.
+- **Policy defaults** (editable through `/api/sentinel/settings` or per watch):
+  quiet hours 22:00–08:00 local, digest off by default at 09:00 local,
+  minimum interval 1 h/default 6 h, 3 notifications per watch per local day,
+  6 h cooldown, 24 h TTL. An expired or un-revalidated offer is dropped before
+  delivery and never notified.
 
 ### Installable shell and offline reading
 

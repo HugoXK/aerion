@@ -85,7 +85,7 @@ function route(){
   $('page-title').textContent=labels[page];document.title=labels[page]+' · Aerion';
   if(page==='detail')detail(kind,code);
   if(page==='overview')overview();
-  if(page==='research'){lastJob='';loadResearch();renderWishlist();applyPendingGoal()}
+  if(page==='research'){lastJob='';loadResearch();renderWishlist();applyPendingGoal();loadGoalPlanner()}
   if(page==='coverage')loadCoverage();
   if(page==='profile')preview();
   if(page==='annual')window.aerionRenderAnnual?.();
@@ -1499,6 +1499,7 @@ function paintWorkspaceAudit(events,names){
 
 let memoryPanelModule=null;
 const loadMemoryPanel=async()=>{try{memoryPanelModule||=await import('./memory-panel.mjs');memoryPanelModule.mountMemoryPanel()}catch(error){notice('无法加载个人记忆：'+error.message)}};
+let goalPlannerModule;const loadGoalPlanner=async()=>{try{goalPlannerModule||=await import('./goal-planner.mjs');goalPlannerModule.mountGoalPlanner()}catch(error){notice('无法加载目标规划：'+error.message)}};
 async function loadWorkspacePanel(){
  const panel=$('workspace-panel');if(!panel)return;
  const session=window.aerionSession;

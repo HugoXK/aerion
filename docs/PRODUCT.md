@@ -174,6 +174,20 @@ is merged and not deployed. The cloud changes the deployment, not the domain:
   encryption is planned; see the target topology in
   [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
+Attachment writes follow the same boundary. The classic page sends the
+workspace and session identifiers on hosted upload, content read and delete
+requests; the node validates the pair before reading, writing or deleting bytes
+and refuses a stale pair with `409 session_binding_changed`, while callers that
+send no pair keep working. The shared lazy attachment service
+(`src/attachment-save.mjs`) validates that the target leg still exists and the
+caller may write, checks the schema bound and the upload bound the node
+advertises, hashes the selected bytes, stores hosted content on the node or an
+eligible device blob in IndexedDB, and keeps the committed revision and audit
+path. A definite refusal never reports success; a possible commit is reconciled
+against the archive before cleanup; an unclear outcome retains the object and
+asks for a reload instead of deleting a blob that already existed or was
+deduplicated.
+
 ## 8. Success metrics
 
 | Stage | Metric | Target |

@@ -47,6 +47,7 @@ export class AuthRequiredError extends Error {
     this.support = text(details.support);
     this.statusPage = text(details.statusPage);
     this.requestId = text(details.requestId);
+    this.status = Number.isInteger(details.status) ? details.status : null;
   }
 }
 
@@ -63,6 +64,7 @@ export class WorkspaceSuspendedError extends Error {
     this.support = text(details.support);
     this.statusPage = text(details.statusPage);
     this.requestId = text(details.requestId);
+    this.status = Number.isInteger(details.status) ? details.status : null;
   }
 }
 
@@ -85,6 +87,12 @@ function authHeaders(extra = {}) {
   // bearer token from /api/session and keep it in memory only.
   if (sessionToken) headers.Authorization = 'Bearer ' + sessionToken;
   return headers;
+}
+
+function bindingHeaders(binding) {
+  return binding
+    ? { 'X-Aerion-Workspace': binding.workspace, 'X-Aerion-Session': binding.session }
+    : {};
 }
 
 export async function bootstrap() {
@@ -128,24 +136,24 @@ export async function api(path, body, {binding = null} = {}) {
   const started = ++sequence;
   const response = await send('/api/' + path, {
     method: body === undefined ? 'GET' : 'POST',
-    headers: authHeaders({ ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(binding ? {'X-Aerion-Workspace': binding.workspace, 'X-Aerion-Session': binding.session} : {}) }),
+    headers: authHeaders({ ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...bindingHeaders(binding) }),
     credentials: 'same-origin',
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const data = await json(response);
   const id = requestId(response);
   if (response.status === 401 && data.code === 'auth_required') {
-    const error = new AuthRequiredError(false, { ...(info || {}), requestId: id });
+    const error = new AuthRequiredError(false, { ...(info || {}), requestId: id, status: response.status });
     emit('aerion-auth-required', error);
     throw error;
   }
   if (response.status === 403 && data.code === 'workspace_suspended') {
-    const error = new WorkspaceSuspendedError({ ...(info || {}), requestId: id });
+    const error = new WorkspaceSuspendedError({ ...(info || {}), requestId: id, status: response.status });
     emit('aerion-auth-required', error);
     throw error;
   }
   if (binding && (data.code === 'session_binding_changed' || response.status === 401 || response.status === 403)) {
-    const error = new AuthRequiredError(false, { ...(info || {}), requestId: id });
+    const error = new AuthRequiredError(false, { ...(info || {}), requestId: id, status: response.status });
     reset();
     emit('aerion-auth-required', error);
     throw error;
@@ -167,12 +175,12 @@ export async function api(path, body, {binding = null} = {}) {
 
 // Raw authenticated request for private artefact bytes. The service worker
 // never caches /api/*; these calls are network-only and keep no browser copy.
-async function artefactRequest(path, { method = 'GET', headers = {}, body } = {}) {
+async function artefactRequest(path, { method = 'GET', headers = {}, body, binding = null } = {}) {
   await bootstrap();
   const startedAt = ++sequence;
   const response = await send('/api/' + path, {
     method,
-    headers: authHeaders(headers),
+    headers: authHeaders({ ...headers, ...bindingHeaders(binding) }),
     credentials: 'same-origin',
     cache: 'no-store',
     ...(body === undefined ? {} : { body }),
@@ -181,12 +189,18 @@ async function artefactRequest(path, { method = 'GET', headers = {}, body } = {}
     const data = await json(response);
     const id = requestId(response);
     if (response.status === 401 && data.code === 'auth_required') {
-      const error = new AuthRequiredError(false, { ...(info || {}), requestId: id });
+      const error = new AuthRequiredError(false, { ...(info || {}), requestId: id, status: response.status });
       emit('aerion-auth-required', error);
       throw error;
     }
     if (response.status === 403 && data.code === 'workspace_suspended') {
-      const error = new WorkspaceSuspendedError({ ...(info || {}), requestId: id });
+      const error = new WorkspaceSuspendedError({ ...(info || {}), requestId: id, status: response.status });
+      emit('aerion-auth-required', error);
+      throw error;
+    }
+    if (binding && (data.code === 'session_binding_changed' || response.status === 401 || response.status === 403)) {
+      const error = new AuthRequiredError(false, { ...(info || {}), requestId: id, status: response.status });
+      reset();
       emit('aerion-auth-required', error);
       throw error;
     }
@@ -202,25 +216,25 @@ async function artefactRequest(path, { method = 'GET', headers = {}, body } = {}
   return response;
 }
 
-export async function uploadHostedArtefact(body, { kind, contentType, retention = 'workspace' }) {
+export async function uploadHostedArtefact(body, { kind, contentType, retention = 'workspace', binding = null } = {}) {
   const response = await artefactRequest(
     'uploads?kind=' + encodeURIComponent(kind) + '&retention=' + encodeURIComponent(retention),
-    { method: 'POST', headers: { 'Content-Type': contentType }, body });
+    { method: 'POST', headers: { 'Content-Type': contentType }, body, binding });
   return response.json();
 }
 
-export async function hostedArtefactContent(id) {
+export async function hostedArtefactContent(id, { binding = null } = {}) {
   const response = await artefactRequest('uploads/' + encodeURIComponent(id) + '/content',
-    { method: 'GET', headers: { Accept: '*/*' } });
+    { method: 'GET', headers: { Accept: '*/*' }, binding });
   return {
     bytes: new Uint8Array(await response.arrayBuffer()),
     contentType: (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase(),
   };
 }
 
-export async function deleteHostedArtefact(id) {
+export async function deleteHostedArtefact(id, { binding = null } = {}) {
   const response = await artefactRequest('uploads/' + encodeURIComponent(id) + '/delete',
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', binding });
   return response.json();
 }
 

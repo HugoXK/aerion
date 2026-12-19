@@ -368,11 +368,41 @@ function journeyFields(r){
  return rows;
 }
 const hostedWorkspace=()=>window.aerionService===true&&window.aerionSession?.mode==='workspace';
+const classicBinding=()=>hostedWorkspace()&&window.aerionSession?.workspace?.id&&window.aerionSession?.session?.id?{workspace:window.aerionSession.workspace.id,session:window.aerionSession.session.id}:null;
+const classicAttachmentRepository=()=>({
+ load:async()=>repository.load(),
+ saveLocked:async next=>{
+  if(saving)throw Error('正在保存，请稍候');
+  saving=true;
+  try{
+   const flightsChanged=next.flights!==state.flights;
+   if(flightsChanged)next={...next,missions:next.missions.map(m=>runMission(m,next.flights,airports))};
+   next={...next,audit:auditChanges(state,next)};
+   return await repository.saveLocked(next);
+  }finally{saving=false}
+ }
+});
+function attachmentSaveMessage(error){
+ if(!error)return '未知错误';
+ switch(error.code){
+  case 'leg_missing':return '所选航段已不存在，请刷新档案后重试。';
+  case 'read_only':return '只读成员不能修改档案。请让所有者或编辑成员操作。';
+  case 'binding_required':return '会话已变更，请重新载入档案。';
+  case 'too_large':case 'unsupported_type':case 'invalid_size':case 'invalid_file':case 'file_read_failed':return error.message;
+  case 'checksum_mismatch':return '附件上传后校验失败'+(error.recovery?'，无法清理已上传文件，请刷新后检查。':'');
+  case 'attachment_exists':return '附件已经存在。';
+  case 'upload_rejected':case 'save_rejected':return (error.message||'附件保存失败')+(error.cause?.message?'：'+error.cause.message:'');
+  case 'save_not_committed':return '无法保存档案：'+(error.cause?.message||error.message);
+  case 'upload_uncertain':case 'save_uncertain':return '保存结果未确认，请重新载入档案确认后再重试。';
+  case 'device_store_failed':return '无法保存本地附件文件：'+(error.cause?.message||error.message);
+  default:return error.message||'附件添加失败';
+ }
+}
 async function loadVerifiedAttachment(artifact){
  const artefacts=await loadArtefacts();
  let bytes=null,contentType=artefacts.legBinding(artifact)?.contentType||'';
  try{
-  if(hostedWorkspace()){const got=await hostedArtefactContent(artifact.id);bytes=got.bytes;contentType=got.contentType||contentType}
+  if(hostedWorkspace()){const got=await hostedArtefactContent(artifact.id,{binding:classicBinding()});bytes=got.bytes;contentType=got.contentType||contentType}
   else{const record=await artefacts.getDeviceBlob(artifact.id);bytes=record?.bytes||null;contentType=record?.contentType||contentType}
  }catch{bytes=null}
  const verified=artefacts.verifyBlob(artifact,bytes);
@@ -383,27 +413,21 @@ async function attachFileToLeg(leg,input){
  try{
   if(offlineReadOnly){status('离线只读：重新连接后即可添加附件。');return}
   if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return}
-  const artefacts=await loadArtefacts();
-  const contentType=artefacts.mediaTypeFor(file);
-  artefacts.validateAttachment({bytes:file.size,contentType});
-  const buffer=new Uint8Array(await file.arrayBuffer());
-  const sha256=sha256Hex(buffer);
-  const now=new Date().toISOString();
-  if(hostedWorkspace()){
-   const view=await uploadHostedArtefact(buffer,{kind:artefacts.kindFor(contentType),contentType});
-   const metadata=artefacts.makeHostedMetadata({legId:leg.id,contentType,view});
-   if(metadata.contentSha256!==sha256){try{await deleteHostedArtefact(metadata.id)}catch{}throw Error('附件上传后校验失败')}
-   try{if(!(await persist(artefacts.withAttachment(state,metadata,now)))){await deleteHostedArtefact(metadata.id).catch(()=>{})}}
-   catch(error){await deleteHostedArtefact(metadata.id).catch(()=>{});throw error}
-   status('附件已上传到工作区。');return;
-  }
-  const id=artefacts.randomArtefactId();
-  const metadata=artefacts.makeLocalMetadata({id,legId:leg.id,contentType,bytes:buffer.length,sha256,now});
-  await artefacts.putDeviceBlob(id,buffer,contentType);
-  try{if(!(await persist(artefacts.withAttachment(state,metadata,now)))){await artefacts.deleteDeviceBlob(id);return}}
-  catch(error){await artefacts.deleteDeviceBlob(id).catch(()=>{});throw error}
-  status('附件已保存在此设备；档案只保留元数据。');
- }catch(error){status('附件添加失败：'+error.message)}
+  const hosted=hostedWorkspace();
+  const {saveLegAttachment}=await import('./attachment-save.mjs');
+  const result=await saveLegAttachment({
+   repository:classicAttachmentRepository(),
+   state,
+   mode:hosted?'hosted':'device',
+   role:hosted?(window.aerionRole||window.aerionSession?.role||'viewer'):'local',
+   binding:hosted?classicBinding():null,
+   legId:leg.id,
+   file,
+   uploadBound:hosted?window.aerionSession?.uploadMaxBytes:undefined,
+  });
+  state=result.state;render();window.dispatchEvent(new Event('aerion-change'));
+  status(hosted?'附件已上传到工作区。':'附件已保存在此设备；档案只保留元数据。');
+ }catch(error){status('附件添加失败：'+attachmentSaveMessage(error))}
 }
 async function downloadAttachment(artifact){
  try{
@@ -420,7 +444,7 @@ async function deleteAttachment(artifact){
  try{
   const artefacts=await loadArtefacts();
   if(hostedWorkspace()){
-   await deleteHostedArtefact(artifact.id);
+   await deleteHostedArtefact(artifact.id,{binding:classicBinding()});
    if(!(await persist(artefacts.withoutAttachment(state,artifact.id))))status('无法保存档案删除。');
    else status('附件与文件已删除。');
    return;
@@ -444,7 +468,7 @@ async function deleteLegWithAttachments(leg){
  if(!hostedWorkspace()&&bound.length)for(const artifact of bound){const record=await artefacts.getDeviceBlob(artifact.id);if(record)records.set(artifact.id,record)}
  try{
   for(const artifact of bound){
-   if(hostedWorkspace())await deleteHostedArtefact(artifact.id);
+   if(hostedWorkspace())await deleteHostedArtefact(artifact.id,{binding:classicBinding()});
    else await artefacts.deleteDeviceBlob(artifact.id);
   }
   let next={...state,flights:state.flights.filter(x=>x.id!==leg.id)};
@@ -1012,7 +1036,7 @@ async function restoreExportZip(file){
   for(const artifact of restored.artifacts||[]){
    const data=parsed.files.get(artifact.id);if(!data)continue;
    const binding=artefacts.legBinding(artifact);if(!binding)continue;
-   const view=await uploadHostedArtefact(data.bytes,{kind:artifact.kind,contentType:binding.contentType});
+   const view=await uploadHostedArtefact(data.bytes,{kind:artifact.kind,contentType:binding.contentType,binding:classicBinding()});
    const metadata=artefacts.makeHostedMetadata({legId:binding.legId,contentType:binding.contentType,view});
    mapping.set(artifact.id,metadata.id);replacements.set(artifact.id,metadata);
   }

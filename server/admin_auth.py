@@ -12,10 +12,12 @@ labelled tokens are allowed so two operators (or two tools) can be told apart in
 audit entries and logs. Every token is at least 32 characters and compared in
 constant time. The token value itself is never logged, audited or returned.
 
-Failed admin attempts are counted in memory. When a consecutive run reaches the
-configured threshold (``AERION_ADMIN_FAILURE_THRESHOLD``, default 10), a single
+Failed admin attempts are counted in memory. When the operator sets
+``AERION_ADMIN_FAILURE_THRESHOLD`` and a consecutive run reaches it, a single
 ``admin.failure.threshold`` log event is emitted and the latch is surfaced on
-the admin overview. The existing per-address rate limit is unchanged.
+the admin overview. There is no built-in threshold: with the variable unset the
+counter and failure log lines still work, but no threshold event fires. The
+existing per-address rate limit is unchanged.
 
 A file that is missing, unreadable, looser than 0600, not a regular file, owned
 by another user, or has an invalid/duplicate/short token fails closed: at
@@ -32,7 +34,6 @@ import threading
 TOKEN_MIN = 32
 DEFAULT_LABEL = "operator"
 UNIDENTIFIED = "unidentified"
-DEFAULT_FAILURE_THRESHOLD = 10
 LABEL_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,32}$")
 MAX_FILE_BYTES = 65536
 
@@ -44,7 +45,7 @@ class AdminAuthError(Exception):
 def _threshold(raw):
     raw = (raw or "").strip()
     if not raw:
-        return DEFAULT_FAILURE_THRESHOLD
+        return None
     try:
         value = int(raw)
     except ValueError:
@@ -173,6 +174,8 @@ class AdminAuth:
         with self._lock:
             self.failed_attempts += 1
             self.failure_run += 1
+            if self.failure_threshold is None:
+                return False, self.failure_run
             fired = self.failure_run == self.failure_threshold and not self._run_alerted
             if self.failure_run >= self.failure_threshold:
                 self._run_alerted = True

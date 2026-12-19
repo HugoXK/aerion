@@ -203,7 +203,7 @@ function renderOverview(overview) {
   const admin = overview.admin;
   $('admin-security').textContent = admin ? [
     `令牌来源：${admin.source === 'file' ? '0600 令牌文件' : admin.source === 'env' ? '环境变量' : '未配置'}`,
-    `连续失败 ${admin.consecutiveFailures} 次（阈值 ${admin.threshold}）`,
+    `连续失败 ${admin.consecutiveFailures} 次（${admin.threshold == null ? '未配置告警阈值' : `阈值 ${admin.threshold}`}）`,
     ...(admin.thresholdReached ? ['已触发失败告警，请检查节点日志和令牌文件'] : []),
   ].join(' · ') : '';
   const node = overview.node;

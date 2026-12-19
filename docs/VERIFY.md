@@ -685,11 +685,12 @@ Every `admin.request` log line carries `operator` (matched label or
 `unidentified`); operator audit entries (`workspace.suspended`,
 `workspace.resumed`, `workspace.deleted`, `report.triaged`) carry the label in
 `detail.operator` and in `/api/admin/audit`'s top-level `operator`. Unauthorized
-attempts are counted in memory; a consecutive run reaching
-`AERION_ADMIN_FAILURE_THRESHOLD` (default 10) emits one
-`admin.failure.threshold` log line per run, and the counters plus
-`thresholdReached` appear on `/api/admin/overview` under `admin` and in
-`/admin.html`. The 60-per-minute per-address rate limit and constant-time
+attempts are counted in memory; when the operator sets
+`AERION_ADMIN_FAILURE_THRESHOLD` (whole number >= 1), a consecutive run
+reaching it emits one `admin.failure.threshold` log line per run. There is no
+built-in threshold: unset disables only that log event, while the counters,
+`thresholdReached` and the `/admin.html` disabled state appear on
+`/api/admin/overview` under `admin`. The 60-per-minute per-address rate limit and constant-time
 comparison are unchanged; no new egress, dependency or schema change was
 added (`src/sw.js` stays `aerion-shell-v28`).
 

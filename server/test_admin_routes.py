@@ -610,6 +610,19 @@ class TokenFileTests(unittest.TestCase):
         alerts = [record for record in node.records if record["event"] == "admin.failure.threshold"]
         self.assertEqual(len(alerts), 2)
 
+    def test_unset_threshold_keeps_the_counter_but_disables_the_threshold_log(self):
+        node = Node(self, environment={"AERION_ADMIN_TOKEN": ADMIN})
+        for _ in range(12):
+            self.assertEqual(node.call("GET", "/api/admin/overview", token="wrong-" + "0" * 40).status, 401)
+        alerts = [record for record in node.records if record["event"] == "admin.failure.threshold"]
+        self.assertEqual(alerts, [])
+        overview = node.call("GET", "/api/admin/overview", token=ADMIN)
+        self.assertEqual(overview.status, 200)
+        admin = overview.json()["admin"]
+        self.assertEqual((admin["failedAttempts"], admin["consecutiveFailures"], admin["threshold"], admin["source"]),
+                         (12, 0, None, "env"))
+        self.assertIs(admin["thresholdReached"], False)
+
     def test_failed_attempts_stay_rate_limited(self):
         node = Node(self, environment={"AERION_ADMIN_TOKEN": ADMIN, "AERION_ADMIN_FAILURE_THRESHOLD": "2"})
         statuses = [node.call("GET", "/api/admin/overview", token="wrong-" + "0" * 40).status for _ in range(61)]

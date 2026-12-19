@@ -656,13 +656,14 @@ python3 server/service.py --tenancy
   `/api/admin/audit` exposes it as `operator` as well. A token value never
   appears in a response, log line, audit row or the database.
 - Failed admin attempts (401 `admin_unauthorized`) are counted in memory per
-  process. When a consecutive run reaches `AERION_ADMIN_FAILURE_THRESHOLD`
-  (default 10, a whole number >= 1), one `admin.failure.threshold` log event is
-  emitted for that run; the counter lives on `/api/admin/overview` under
-  `admin` (`source`, `failedAttempts`, `consecutiveFailures`, `threshold`,
-  `thresholdReached`) and is shown in `/admin.html`. The 60-requests-per-minute
-  per-address rate limit still applies; no lockout beyond it and no egress are
-  added.
+  process. When the operator sets `AERION_ADMIN_FAILURE_THRESHOLD` (a whole
+  number >= 1) and a consecutive run reaches it, one `admin.failure.threshold`
+  log event is emitted for that run; there is no built-in threshold, so an
+  unset variable only disables that log event. The counter lives on
+  `/api/admin/overview` under `admin` (`source`, `failedAttempts`,
+  `consecutiveFailures`, `threshold`, `thresholdReached`) and is shown in
+  `/admin.html`. The 60-requests-per-minute per-address rate limit still
+  applies; no lockout beyond it and no egress are added.
 - Open `/admin.html`. It is a standalone page: the app does not link to it and
   the service worker never caches it. The token stays in the page's memory —
   not in storage, a cookie or the address bar — the input is cleared on every

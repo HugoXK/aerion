@@ -159,7 +159,7 @@ export function lounge({
     'welcome',
     date,
     stamp,
-    el('h1', t('欢迎回到你的航空世界')),
+    el('h2', t('欢迎回到你的航空世界')),
     el('em', t('从这里，飞向世界。')),
   );
   const earth = globe(s),

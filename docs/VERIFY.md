@@ -978,3 +978,115 @@ scans the static classic exits in `src/next/main.mjs`, `src/next/lounge.mjs`
 and `src/next.html`; a URL assembled elsewhere at runtime is not discovered
 until registered. No `src/next/` or style files changed in this slice, so
 browser smoke, a11y, visual and perf suites were not rerun.
+
+## Verification: Atelier route matrix, keyboard access and baseline gates (#196 slice)
+
+This slice covers the test and gate work permitted for #196 while its six
+prerequisite features (#185, #188, #190, #193, #194, #195) stay `blocked`:
+expanded route coverage in `scripts/next-smoke.mjs`, the built-root and real
+tenancy session boundaries, keyboard-access fixes, and Atelier coverage inside
+the existing accessibility and visual gates. It does not implement or unblock a
+prerequisite feature; the prerequisite paths remain follow-ups on #196.
+
+- `scripts/design-matrix.mjs` now owns the ten Atelier routes, their ready
+  selectors, four viewports, the dark theme and both languages, and a shared
+  `useAtelier()` setup. `scripts/a11y.mjs` runs an isolated local node
+  (`scripts/atelier-node.mjs`) and audits those ten routes at 390/768/1024/1440
+  in zh and en with token contrast, painted Atelier text contrast, keyboard
+  focus and reflow. `scripts/visual.mjs` snapshots the same routes and
+  viewports/locales into the existing baseline (288 → 368 pages: +80 Atelier
+  entries, no classic page changed or removed) after normalizing port-bearing
+  absolute URLs to relative `./` values.
+- Keyboard fixes in Atelier: `src/next.html` adds the skip link to `#main-content`
+  and the main landmark, `src/next/shell.css` reveals the skip link on focus,
+  `src/next/lounge.mjs` promotes the welcome heading to `h2` so every route has
+  one `h1`, and `src/next/lounge.css` raises the composer input focus ring to
+  2px. `test/a11y-contract.test.mjs` and `test/design-system.test.mjs` require
+  the Atelier matrix, baseline keys, contrast check and skip link.
+- `scripts/next-smoke.mjs` covers direct load and reload of all ten Atelier
+  fragments, back/forward across them, aliases, unknown-fragment not-found with
+  a link back to overview, classic fallback for root classic-owned fragments,
+  the classic `/classic.html` ownership boundary, root built-home rendering,
+  picker cancellation preserving the fragment, zh/en titles at four widths, and
+  an isolated `--tenancy` node reaching the classic account gate with the
+  Atelier fragment preserved. The existing GitHub callback return leg is
+  unchanged.
+
+Measured on `986cb81` (the final code commit only adds the painted text-contrast
+check to `scripts/a11y.mjs`, updates the smoke expected titles, and extends its
+contract test): `npm test` 632/632 pass (18.9 s), `npm run test:service` 587
+tests OK (158.934 s), `npm run build` 92 files, `npm run schema:check` schema
+v8, `npm run secrets:check` 1,730 tracked files clean, `git diff --check`
+clean, `node scripts/next-smoke.mjs` PASS (including `PASS: 10 Atelier routes
+in zh and en at 390/768/1024/1440`, the real tenancy session boundary and the
+GitHub callback return), `npm run test:a11y` PASS (368 audits; 10 Atelier routes
+× 4 viewports × 1 theme × 2 locales; token contrast, Atelier text contrast,
+keyboard focus and reflow), `npm run test:visual` PASS (368 page snapshots on
+Chromium 145.0.7632.6, 160 tokens × 2 themes; self-test PASS), `npm run
+test:perf` PASS (first visit 37 files 310.0 KB raw → 98.2 KB gzip; on demand 60
+files 855.6 KB raw → 245.9 KB gzip; everything 344.1 KB gzip), `npm run
+test:workspace` PASS (all journey summary), and `npm run test:browser` PASS on
+rerun after one hit of the known `scripts/smoke.mjs:386` smooth-scroll timing
+assertion (actual 619, expected 600); the assertion was not changed and the
+rerun passed in full.
+
+Gate integration: CI already executes `npm run test:a11y`, `npm run
+test:visual`, `npm run test:browser` and `node scripts/next-smoke.mjs` in
+`.github/workflows/ci.yml`; no new CI step is needed because the existing gates
+now include Atelier through the shared matrix, and the checked-in baseline plus
+contract tests fail if Atelier coverage or a snapshot disappears.
+
+Limits: the six prerequisite feature paths remain unimplemented and `#196`
+stays `blocked`; they are registered as follow-ups on the issue. Atelier
+baseline snapshots use the dark theme and day scene (scene changes and the day
+theme are exercised by `next-smoke`, not by a separate baseline). The painted
+text-contrast check measures visible text over solid backgrounds and skips
+gradient/image backgrounds and SVG; the hosted GitHub OAuth round-trip is still
+stubbed at the provider hop as before. `scripts/smoke.mjs:386`'s smooth-scroll
+flake is tracked separately and not weakened here. `.tmp/196-shots/` holds ten
+local screenshots (zh/en at 390/768/1024/1440 plus skip-link focus and classic
+fallback) as analysis evidence, not committed.
+
+## Verification: Atelier baseline portability and main merge (#196 F1)
+
+CI `verification` on `7b4735a` failed `npm run test:visual` with 40 changed
+snapshots. Every difference was the new Atelier `.identity` margin
+(`margin-top: auto` resolving to the remaining flex space in pixels), which
+shifted by 1–2px with the runner's font metrics. `scripts/visual.mjs` now
+records `.identity`'s declared margin as `auto 0px 0px` instead of the
+layout-dependent resolved value, and the 80 Atelier baseline entries were
+normalized to that value; `test/design-system.test.mjs` requires the
+normalized value for every Atelier baseline key and `test/a11y-contract.test.mjs`
+requires the normalization in the gate. The branch was updated with a normal
+merge of `origin/main` (`a5de5d8`, #232) at `9c7e5a4`; the two gate-script
+conflicts (`scripts/a11y.mjs`, `scripts/visual.mjs`) kept both sides: the
+Atelier matrix/node plus the passport embed additions (`pagePath`,
+`PIN_STORAGE_KEY`, passport selectors and fixture).
+
+Measured on merged head `9c7e5a4`: `npm test` 640/640 pass (19.8 s), `npm run
+test:service` 587 tests OK (164.921 s), `npm run build` 96 files, `npm run
+schema:check` schema v8, `npm run parity:check` 45 capabilities on 14 classic
+pages, 35 retained gaps, 35 classic exits mapped, `npm run secrets:check`
+1,740 tracked files clean, `git diff --check` clean, `node
+scripts/next-smoke.mjs` PASS (including the ten Atelier routes at four widths,
+the real tenancy boundary and the GitHub callback return), `npm run test:a11y`
+PASS (378 audits: 15 pages × 5 viewports × 2 themes in the journal edition,
+the edition pages, Hangar rooms, and 10 Atelier routes × 4 viewports × 1 theme
+× 2 locales with token contrast, Atelier painted text contrast, keyboard focus
+and reflow), `npm run test:visual` PASS (378 page snapshots on Chromium
+145.0.7632.6, 160 tokens × 2 themes; self-test PASS; the baseline adds 80
+Atelier keys on top of main's 298 classic/passport keys (288 classic and 10
+passport), with the `.identity` margin normalized), `npm run test:perf` PASS
+(first visit 37 files 311.3 KB raw → 98.5 KB gzip; on demand 65 files 885.8 KB
+raw → 257.1 KB gzip; everything
+355.6 KB gzip), and `npm run test:workspace` PASS (all journey summary).
+
+CI on `9c7e5a4`: both `verification` runs (pull_request run `50530026804`, push
+run `50530020388`) completed `SUCCESS`, including `npm run test:visual` and
+`npm run test:browser`. Locally `npm run test:browser` first hit port 4197
+occupied by another concurrent gate run, then hit the known smooth-scroll
+timing assertion (now `scripts/smoke.mjs:442`, same assertion moved by main;
+actual 607 and 603, expected 600) twice, and the next run passed in full. The
+assertion was not changed; the flake is tracked separately. Limits remain as
+recorded in the previous section, and the six prerequisite feature paths stay
+`blocked` and registered on #196.

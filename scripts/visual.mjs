@@ -3,7 +3,8 @@ import { dirname } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { EDITIONS, READY, ROOMS, THEMES, VIEWPORTS, pageKey, pagePath, pagesFor, roomKey, roomViewports, useEdition, wearsEdition } from './design-matrix.mjs';
+import { ATELIER_LOCALES, ATELIER_PAGES, ATELIER_READY, ATELIER_THEMES, ATELIER_VIEWPORTS, EDITIONS, READY, ROOMS, THEMES, VIEWPORTS, atelierKey, pageKey, pagePath, pagesFor, roomKey, roomViewports, useAtelier, useEdition, wearsEdition } from './design-matrix.mjs';
+import { startAtelierNode } from './atelier-node.mjs';
 import { PIN_STORAGE_KEY } from '../src/passport-view.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -112,6 +113,46 @@ SELECTORS.push(
   '.first-run-card',
   '.first-run-card h3',
 );
+// The Atelier selectors are kept separate so adding them cannot change the
+// recorded classic baselines; both sets are measured through one sampler.
+const ATELIER_SELECTORS = [
+  'body',
+  '.app',
+  'aside',
+  '.brand',
+  '#nav',
+  '#nav a',
+  '#nav a[aria-current=page]',
+  '.identity',
+  'main',
+  'header',
+  '#heading',
+  '.tools',
+  '.preference',
+  '.notice',
+  '#status',
+  '#view',
+  '.lounge',
+  '.panorama',
+  '.welcome',
+  '.welcome h2',
+  '.museum',
+  '.museum .hall',
+  '.copilot',
+  '.composer',
+  '.composer input',
+  '.ask',
+  '.camera-tools',
+  '.orb canvas',
+  '.hint',
+  '.boarding',
+  '.panel',
+  'button',
+  'select',
+  'input',
+  'textarea'
+];
+
 // The public passport embed page.
 SELECTORS.push(
   '.passport-avatar',
@@ -155,10 +196,10 @@ function compare(actual, expected) {
   return differences;
 }
 
-async function snapshot(page, name, selector = READY[name]) {
+async function snapshot(page, name, selector = READY[name], selectors = SELECTORS, classic = true) {
   await page.locator(selector).first().waitFor({ state: 'visible' });
-  if (name === 'settings') await page.locator('#memory-panel').waitFor({ state: 'visible' });
-  if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
+  if (classic && name === 'settings') await page.locator('#memory-panel').waitFor({ state: 'visible' });
+  if (classic && name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
   // A click on a room leaves the pointer over that room, and the next page can
   // put a link under it: the cover map is a link, so its hover colour is
   // inherited by the map and by the land path inside it, and the snapshot would
@@ -184,7 +225,15 @@ async function snapshot(page, name, selector = READY[name]) {
       });
       if (!node) continue;
       const style = getComputedStyle(node);
-      const values = Object.fromEntries(properties.map(property => [property, style[property]]));
+      const origin = location.origin + '/';
+      const normalize = value => typeof value === 'string' ? value.replaceAll('url("' + origin, 'url("./') : value;
+      const values = Object.fromEntries(properties.map(property => [property, normalize(style[property])]));
+      // `.identity` closes the sidebar with `margin-top: auto`. Chromium
+      // resolves that auto margin to the remaining free space in pixels, which
+      // shifts by 1–2px with the runner's font metrics. Record the declared
+      // auto margin instead of the layout-dependent pixel value so the same
+      // baseline holds locally and in CI.
+      if (selector === '.identity') values.margin = 'auto 0px 0px';
       // Chromium reports the initial `medium` outline width (3px) on some platforms and 0px on others; only the ring that is actually painted is meaningful.
       if (values.outlineStyle === 'none') values.outlineWidth = 'none';
       // Chromium builds serialize the authored flex-end alignment differently.
@@ -192,7 +241,7 @@ async function snapshot(page, name, selector = READY[name]) {
       styles[selector] = values;
     }
     return { tokens, styles };
-  }, { selectors: SELECTORS, properties: PROPERTIES, tokenNames: TOKEN_NAMES });
+  }, { selectors, properties: PROPERTIES, tokenNames: TOKEN_NAMES });
 }
 
 const server = spawn(process.execPath, ['scripts/serve.mjs'], {
@@ -200,11 +249,13 @@ const server = spawn(process.execPath, ['scripts/serve.mjs'], {
   stdio: 'ignore'
 });
 let browser;
+let atelier;
 try {
   for (let i = 0; i < 40; i++) {
     try { if ((await fetch(url)).ok) break; } catch {}
     await delay(100);
   }
+  atelier = await startAtelierNode();
   browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   // Computed styles are only comparable between the same browser build, so
   // the baseline records the build it was taken on and a run on another build
@@ -251,6 +302,36 @@ try {
             await page.locator('#' + room).waitFor({ state: 'visible' });
             actual.pages[roomKey(room, width, edition, theme)] = (await snapshot(page, name, '#' + room)).styles;
           }
+        }
+      }
+      await context.close();
+    }
+  }
+
+  for (const locale of ATELIER_LOCALES) {
+    for (const width of ATELIER_VIEWPORTS) {
+      const context = await browser.newContext({
+        viewport: { width, height: 900 },
+        locale: locale === 'zh' ? 'zh-CN' : 'en-US',
+        reducedMotion: 'reduce',
+      });
+      await useAtelier(context, locale);
+      const page = await context.newPage();
+      for (const theme of ATELIER_THEMES) {
+        await page.emulateMedia({ colorScheme: theme });
+        for (const [name, hash] of ATELIER_PAGES) {
+          await page.goto(atelier.url + '/next.html' + hash, { waitUntil: 'load' });
+          await page.waitForFunction(() => document.querySelector('#view')?.getAttribute('aria-busy') === 'false');
+          await page.locator(ATELIER_READY[name]).first().waitFor({ state: 'visible' });
+          const state = await page.evaluate(() => ({
+            route: document.body.dataset.route,
+            lang: document.documentElement.lang,
+          }));
+          if (state.route !== name) throw new Error(`visual: expected Atelier route ${name}, rendered ${state.route}`);
+          if (state.lang !== locale) throw new Error(`visual: expected Atelier lang ${locale}, rendered ${state.lang}`);
+          actual.pages[atelierKey(name, width, theme, locale)] = (
+            await snapshot(page, 'atelier:' + name, ATELIER_READY[name], ATELIER_SELECTORS, false)
+          ).styles;
         }
       }
       await context.close();
@@ -323,4 +404,5 @@ try {
 } finally {
   await browser?.close();
   server.kill();
+  await atelier?.close();
 }

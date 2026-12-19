@@ -1046,3 +1046,46 @@ stubbed at the provider hop as before. `scripts/smoke.mjs:386`'s smooth-scroll
 flake is tracked separately and not weakened here. `.tmp/196-shots/` holds ten
 local screenshots (zh/en at 390/768/1024/1440 plus skip-link focus and classic
 fallback) as analysis evidence, not committed.
+
+## Verification: Atelier baseline portability and main merge (#196 F1)
+
+CI `verification` on `7b4735a` failed `npm run test:visual` with 40 changed
+snapshots. Every difference was the new Atelier `.identity` margin
+(`margin-top: auto` resolving to the remaining flex space in pixels), which
+shifted by 1–2px with the runner's font metrics. `scripts/visual.mjs` now
+records `.identity`'s declared margin as `auto 0px 0px` instead of the
+layout-dependent resolved value, and the 80 Atelier baseline entries were
+normalized to that value; `test/design-system.test.mjs` requires the
+normalized value for every Atelier baseline key and `test/a11y-contract.test.mjs`
+requires the normalization in the gate. The branch was updated with a normal
+merge of `origin/main` (`a5de5d8`, #232) at `9c7e5a4`; the two gate-script
+conflicts (`scripts/a11y.mjs`, `scripts/visual.mjs`) kept both sides: the
+Atelier matrix/node plus the passport embed additions (`pagePath`,
+`PIN_STORAGE_KEY`, passport selectors and fixture).
+
+Measured on merged head `9c7e5a4`: `npm test` 640/640 pass (19.8 s), `npm run
+test:service` 587 tests OK (164.921 s), `npm run build` 96 files, `npm run
+schema:check` schema v8, `npm run parity:check` 45 capabilities on 14 classic
+pages, 35 retained gaps, 35 classic exits mapped, `npm run secrets:check`
+1,740 tracked files clean, `git diff --check` clean, `node
+scripts/next-smoke.mjs` PASS (including the ten Atelier routes at four widths,
+the real tenancy boundary and the GitHub callback return), `npm run test:a11y`
+PASS (378 audits: 15 pages × 5 viewports × 2 themes in the journal edition,
+the edition pages, Hangar rooms, and 10 Atelier routes × 4 viewports × 1 theme
+× 2 locales with token contrast, Atelier painted text contrast, keyboard focus
+and reflow), `npm run test:visual` PASS (378 page snapshots on Chromium
+145.0.7632.6, 160 tokens × 2 themes; self-test PASS; the baseline adds 80
+Atelier keys on top of main's 288 classic/passport keys, with the `.identity`
+margin normalized), `npm run test:perf` PASS (first visit 37 files 311.3 KB raw
+→ 98.5 KB gzip; on demand 65 files 885.8 KB raw → 257.1 KB gzip; everything
+355.6 KB gzip), and `npm run test:workspace` PASS (all journey summary).
+
+CI on `9c7e5a4`: both `verification` runs (pull_request run `50530026804`, push
+run `50530020388`) completed `SUCCESS`, including `npm run test:visual` and
+`npm run test:browser`. Locally `npm run test:browser` first hit port 4197
+occupied by another concurrent gate run, then hit the known smooth-scroll
+timing assertion (now `scripts/smoke.mjs:442`, same assertion moved by main;
+actual 607 and 603, expected 600) twice, and the next run passed in full. The
+assertion was not changed; the flake is tracked separately. Limits remain as
+recorded in the previous section, and the six prerequisite feature paths stay
+`blocked` and registered on #196.

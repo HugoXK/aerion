@@ -774,7 +774,7 @@ revocation document. Typed errors: `invalid_passport`, `tampered_content`,
 `unknown_issuer` (409), `revoked_passport` (410). Embed validation checks
 integrity and revocation without pinning. No schema, archive format, egress
 host, runtime dependency or service-worker cache change (`src/sw.js` stays
-`aerion-shell-v28`). Known limits: key pinning is trust-on-first-use with
+`aerion-shell-v29`). Known limits: key pinning is trust-on-first-use with
 explicit confirmation and no revocation-distribution or timestamp/expiry
 checking; a rotated key must be re-confirmed on each peer; v3 documents remain
 unsigned; the browser smoke test's smooth-scroll assertion is timing-sensitive

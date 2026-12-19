@@ -75,7 +75,7 @@ the database, its `-wal` and `-shm` files.
 | `src/discovery.mjs` | Compatibility surface over `src/domain/collection.mjs`: completion, family rollup, gaps, firsts, passport, rarity with `taxonomyVersion` |
 | `src/annual.mjs` | Deterministic annual review; confirmed-only totals, explicit pending counts, firsts against prior years, month and distance arithmetic |
 | `src/share-card.mjs` | Self-contained 1200×630 SVG for a year or one confirmed flight; token-only colours, outlined wordmark, opt-in airport detail |
-| `src/profile.mjs`, `src/profile-schema.mjs` | `ProfileSnapshot` builder, allow-list, SHA-256 signature, strict validator, publish and revoke |
+| `src/profile.mjs`, `src/profile-schema.mjs` | `ProfileSnapshot` builder, allow-list, SHA-256 content-consistency hash, strict validator, publish and revoke |
 | `src/widget.mjs` | Validates a separately published aggregate; no private access |
 | `src/mission.mjs` | Offline deterministic mission execution, interval mode, lock, atomic replace |
 | `src/workspace.mjs` | Research UI, candidates, evidence, review |
@@ -122,9 +122,9 @@ the database, its `-wal` and `-shm` files.
   Tool results are untrusted data and cannot change permissions or trigger
   actions.
 - **Public snapshot.** `SNAPSHOT_FIELDS` is the allow-list; anything else is
-  rejected. `coverage` is `{seen, total}` per entity class. The signature is a
-  SHA-256 hash over the canonical payload, verified identically in Node and the
-  browser. Revocation re-signs with `revokedAt`.
+  rejected. `coverage` is `{seen, total}` per entity class. The content-consistency
+  hash is a SHA-256 hash over the canonical payload, verified identically in
+  Node and the browser. Revocation recomputes it with `revokedAt`.
 - **Memory and dated facts.** Schema v8 adds `memory` and `entityFacts` to the archive (and to the SQLite relations) with additive migration from v7; items store source and updated time, exports use `aerion-memory-v1`, and deletion removes the item. `data/curation/temporal.json` pins curated entity facts with `validFrom`/`validTo`; resolution at a date never falls back to today's value, and a missing fact is `unknown`. Rarity for fact-backed dimensions is `not_assessed` below the sample floor.
 - **Four states.** `OBSERVED`, `SCHEDULED`, `ANNOUNCED`, `INFERRED` are never
   merged; `Unknown` is a visible value. A great-circle estimate is never
@@ -300,7 +300,7 @@ availability or confidentiality guarantee; see `docs/THREAT_MODEL.md`.
 
 Shipped locally (PR-46) in `server/circle.py`, in the same per-workspace
 database. It is a file-exchange protocol, not a hosted social network: every
-document is a signed JSON file the user moves by hand.
+document is a JSON file sealed with a content-consistency hash that the user moves by hand.
 
 | Scope | Visible to | Default |
 | --- | --- | --- |
@@ -308,13 +308,14 @@ document is a signed JSON file the user moves by hand.
 | `passport` | Anyone with the file or `/passport.json` | Handle, avatar, month-level aggregates, public snapshot |
 | `followers` | Accepted follows, per selected leg | Allow-listed flight fields and an explicit trip report |
 
-- A **passport** (`aerion-passport-v3`) embeds the existing signed public
-  snapshot v3 and adds a stable `pp_<32hex>` id, handle, display name, initials
+- A **passport** (`aerion-passport-v3`) embeds the existing public snapshot v3
+  (with its content-consistency hash) and adds a stable `pp_<32hex>` id, handle, display name, initials
   avatar and month-level `{month, flights, km}` aggregates. The server derives
   months from `flown` and `diverted` legs only; scheduled, cancelled and unknown
   legs never enter the document. Dates, routes, flight numbers, registrations,
   seats and notes are absent.
-- A **follow** is a two-sided handshake of signed `aerion-follow-v1` documents:
+- A **follow** is a two-sided handshake of `aerion-follow-v1` documents, each
+  sealed with a content-consistency hash:
   request → import → accept → import. A pending request grants nothing, and a
   follow never grants ledger access. Both sides must hold an accepted state
   before either can share.
@@ -332,8 +333,8 @@ document is a signed JSON file the user moves by hand.
   shared logbook and the local flown legs on the same flight identity. It is
   bound to one accepted, non-blocked, non-revoked peer and is never aggregated
   across peers, so it cannot become a leaderboard.
-- The signature is a SHA-256 content hash. It proves integrity and revocation,
-  not human identity; trust is the out-of-band exchange itself. See
+- The content-consistency hash is a SHA-256 hash. It proves integrity and
+  revocation, not human identity; trust is the out-of-band exchange itself. See
   `docs/THREAT_MODEL.md` for that limit.
 - Still planned for the hosted service: server-side identity, discovery,
   follower counts, push notifications, encrypted transport and a published

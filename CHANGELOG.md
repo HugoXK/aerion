@@ -39,6 +39,11 @@ not a promise of hosted availability.
 
 ### Changed
 
+- **Passport wording (#174).** The canonical SHA-256 over the public snapshot
+  and Circle documents is called a content-consistency hash in the UI, widget,
+  server messages and documentation; it proves consistency only, not issuer or
+  human identity. The v3 `signature` wire field, error codes and verification
+  behaviour are unchanged.
 - Research responses add `schedule`, `nextRunAt`, `lastRunAt`, `finishedAt`,
   `failureKind`, `maxAttempts`, `checkpointStage`, `runCount`, `runs`,
   `events` and `approvals`; existing fields are unchanged.
@@ -136,12 +141,12 @@ not a promise of hosted availability.
 
 - **Passport v3.** `server/circle.py` adds a stable `pp_<32hex>` passport,
   handle, display name, initials avatar and month-level aggregates, embedding
-  the existing signed public snapshot v3. Months are derived from `flown` and
+  the existing public snapshot v3 with its content-consistency hash. Months are derived from `flown` and
   `diverted` legs only; dates, routes, flight numbers, registration, seat and
-  note never enter the document. Publishing signs it and serves it at
-  `/passport.json`; revoking re-signs with `revokedAt` and invalidates follows.
+  note never enter the document. Publishing computes its content-consistency hash and serves it at
+  `/passport.json`; revoking recomputes it with `revokedAt` and invalidates follows.
   New flown legs mark the panel stale until the passport is republished.
-- **Two-sided follows.** A follow is a signed request and a signed acceptance,
+- **Two-sided follows.** A follow is a request and an acceptance, each carrying a content-consistency hash,
   both imported by hand. A pending request grants nothing, and a follow never
   grants ledger access. Blocks remove follows and reject new documents.
 - **Allow-listed shared logbooks.** A share contains only the selected legs and
@@ -153,8 +158,8 @@ not a promise of hosted availability.
   non-blocked, non-revoked peer and never aggregates into a leaderboard.
 - **Safety.** Local reports (`spam`, `harassment`, `impersonation`, `privacy`,
   `other`) feed an owner-only moderation queue; `remove` also blocks the peer.
-  Documents are capped at 512 KB with per-table row caps; the signature is a
-  content hash, not proof of human identity.
+  Documents are capped at 512 KB with per-table row caps; the content-consistency
+  hash is a SHA-256 hash, not proof of human identity.
 - **Surface and tests.** `#/circle` adds the passport, month aggregates,
   imports, follow states, share builder, trips, twins and safety queue; a
   viewer sees no write control. `server/test_circle.py` covers the protocol and
@@ -366,7 +371,7 @@ this entry covers the whole product.
 - **Public profile v2.** Snapshot contract version 3 adds taxonomy-scoped
   coverage for airlines, aircraft variants and manufacturer families. The
   workspace preview and the standalone widget render one `snapshotView` with
-  coverage meters, privacy notes, a generation time and a short signature.
+  coverage meters, privacy notes, a generation time and a short content-consistency hash.
 
 ### Changed
 
@@ -394,7 +399,7 @@ this entry covers the whole product.
 ### Security
 
 - Bearer-token authentication, loopback-only defaults, strict public-snapshot
-  allow-list with a SHA-256 content signature and revocation, no telemetry and
+  allow-list with a SHA-256 content-consistency hash and revocation, no telemetry and
   no paid API. `npm audit --omit=dev`, `secrets:check` and the container log scan
   run in CI.
 

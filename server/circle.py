@@ -1,17 +1,17 @@
 """Local-first Circle: passports, follows, blocks, reports and shared logbooks.
 
 The Circle is a file-exchange protocol that lives entirely inside one
-workspace database. A passport is a signed public document (handle, avatar,
-month-level aggregates and the existing public snapshot). A follow is a
-two-sided handshake of two signed documents, so an unreviewed request grants
-nothing. A shared logbook is a signed allow-list of explicitly chosen flights
-and never a view onto the ledger: importing one only writes to the Circle
-tables, never to `state`.
+workspace database. A passport is a public document sealed with a content-consistency hash
+(handle, avatar, month-level aggregates and the existing public snapshot). A
+follow is a two-sided handshake of two hash-sealed documents, so an unreviewed
+request grants nothing. A shared logbook is a hash-sealed allow-list of
+explicitly chosen flights and never a view onto the ledger: importing one
+only writes to the Circle tables, never to `state`.
 
 There is no server, no account, no direct message and no global ranking. The
-signature protects a document from silent edits; it is not a proof of human
-identity, because the local node has no asymmetric key store. Trust is the
-out-of-band exchange itself. See docs/THREAT_MODEL.md.
+content-consistency hash protects a document from silent edits; it is not a
+proof of human identity, because the local node has no asymmetric key store.
+Trust is the out-of-band exchange itself. See docs/THREAT_MODEL.md.
 """
 import datetime as dt
 import hashlib
@@ -260,8 +260,9 @@ def _peer(value):
 class CircleStore:
     """Owns the Circle tables of one workspace database.
 
-    The caller holds the workspace lock. Documents are signed with a plain
-    content hash; this proves integrity and revocation, not human identity.
+    The caller holds the workspace lock. Documents carry a plain SHA-256
+    content-consistency hash; this proves integrity and revocation, not human
+    identity.
     """
 
     def __init__(self, db, validate_snapshot=None, clock=None):
@@ -386,9 +387,9 @@ class CircleStore:
             revoked = _iso(revoked)
         signature = document.get("signature")
         if not isinstance(signature, str) or not HEX64.match(signature):
-            raise CircleError("Passport signature is missing")
+            raise CircleError("Passport consistency hash is missing")
         if self._sign_passport(document) != signature:
-            raise CircleError("Passport signature does not match its content")
+            raise CircleError("Passport consistency hash does not match its content")
         return {
             "format": PASSPORT_FORMAT,
             "passportVersion": PASSPORT_VERSION,
@@ -584,10 +585,10 @@ class CircleStore:
             raise CircleError("A follow acceptance must reference a request")
         signature = document.get("signature")
         if not isinstance(signature, str) or not HEX64.match(signature):
-            raise CircleError("Follow document signature is missing")
+            raise CircleError("Follow document consistency hash is missing")
         canonical = {key: document.get(key) for key in FOLLOW_KEYS}
         if _sign(canonical) != signature:
-            raise CircleError("Follow document signature does not match its content")
+            raise CircleError("Follow document consistency hash does not match its content")
         return dict(document, fromPassport=sender, to=target, at=at, nonce=nonce,
                     request=request, signature=signature)
 
@@ -1020,10 +1021,10 @@ class CircleStore:
             revoked = _iso(revoked)
         signature = document.get("signature")
         if not isinstance(signature, str) or not HEX64.match(signature):
-            raise CircleError("Shared logbook signature is missing")
+            raise CircleError("Shared logbook consistency hash is missing")
         canonical = {key: document.get(key) for key in LOGBOOK_KEYS}
         if _sign(canonical) != signature:
-            raise CircleError("Shared logbook signature does not match its content")
+            raise CircleError("Shared logbook consistency hash does not match its content")
         return dict(document, fromPassport=sender, to=peers, flights=clean_flights,
                     created=created, revokedAt=revoked, signature=signature)
 

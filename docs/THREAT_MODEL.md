@@ -28,7 +28,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 同步包文件 | 用户选择的本机路径 | 包含档案差异，交给另一台设备前由用户负责保管 |
 | 圈子护照与共享包 | SQLite `circle_*` 表、`/passport.json`、用户导出的 JSON | 主动公开的聚合、用户名、头像与逐段勾选的航段；不包含私人字段 |
 | 圈子关注/屏蔽/举报 | SQLite `circle_follows`/`circle_blocks`/`circle_reports` | 社交关系、被屏蔽对象与本机审核记录 |
-| 圈子签名 | 文档内 SHA-256 内容哈希 | 只证明完整性/撤销，不证明真实身份 |
+| 圈子内容一致性哈希 | 文档内 SHA-256 内容一致性哈希 | 只证明完整性/撤销，不证明真实身份 |
 | 本地模型访问 key | `<db-parent>/<db-stem>.model.key`（`0600`） | 可代表本机向回环模型网关鉴权；不进入 SQLite、备份、日志或 API 响应 |
 | 身份控制库 | `<db>.control.db` | 成员邮箱、角色、会话与审计元数据泄露 |
 | 身份绑定 | 控制库 `identities`（provider、GitHub 数字 id、成员 id、登录名）与 `sessions.auth_subject`（该会话证明过的 provider + 数字 id） | 可代表该成员进入其工作区 |
@@ -46,7 +46,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 3. **本地 API → 文件系统**：`dist` 路径必须落在构建目录内；数据库、控制库与导出目录由启动参数决定。
 4. **服务 → 外部 URL**：当前**不在请求时抓取**任何证据 URL；只校验并存储。未来若增加抓取器，必须复用 `server/net_guard.py` 的逐跳校验。
 5. **同步包/配对令牌 → 工作区**：合并只接受 `aerion-sync-v1`、校验 epoch、操作 id、设备 id、字段名与字段值上限；配对令牌只能读取 `GET /api/sync/changes`，不能读写档案。
-6. **圈子文档 → 工作区**：护照、关注和共享包分别只接受 `aerion-passport-v3`、`aerion-follow-v1`、`aerion-logbook-v1`；校验固定格式、签名、允许列表、尺寸/数量上限、收件人与撤销状态。共享包导入只写 `circle_*`，永不修改 `state`。
+6. **圈子文档 → 工作区**：护照、关注和共享包分别只接受 `aerion-passport-v3`、`aerion-follow-v1`、`aerion-logbook-v1`；校验固定格式、内容一致性哈希、允许列表、尺寸/数量上限、收件人与撤销状态。共享包导入只写 `circle_*`，永不修改 `state`。
 7. **公网/局域网 → `/passport.json`**：只返回用户已发布且未撤销的护照文档；未发布返回 `404`；多工作区节点必须显式指定 `?workspace=`。该端点是主动公开面，不能返回档案、备注或成员信息。
 8. **服务 → 回环模型网关**：只允许 `http` + `127.0.0.1`/`::1`，禁用代理与重定向；访问 key 只从数据库旁的 `0600` 文件读取，作为 Bearer 头发送，绝不回显、写库、写日志或进入备份。轮换后旧 key 立即不再使用。
 9. **本地模型端点 → 服务**：只在显式配置时启用，仅允许回环 HTTP；请求不带飞行档案，返回的草案必须通过严格 JSON allow-list 与 Mission DSL 校验。
@@ -78,14 +78,14 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 用旧同步包复活已删除航段 | 删除是 tombstone，并带时间与设备 id；比删除旧的编辑只记为冲突，不重建记录 | `server/test_sync.py` 的 tombstone 测试、`scripts/sync-smoke.mjs` |
 | 两台设备离线创建同一航班（自然身份相同、id 不同） | 合并按自然身份归并，并确定性收敛到较小 id；物化后仍校验重复自然身份，冲突则整包回滚 | `server/test_sync.py` 的离线重复身份测试 |
 | 同步配对令牌越权或长期有效 | 令牌为 `aer1p_<id>.<secret>`，只存 SHA-256 digest，只能 `GET /api/sync/changes`；读写档案返回 `401`；owner 才能创建/撤销，撤销立即生效 | `server/test_sync.py` 的 digest/作用域/撤销测试、`scripts/sync-smoke.mjs` |
-| 伪造/篡改圈子护照、关注或共享包 | 每种文档固定 `format` 与精确允许列表；字段类型、长度、id/句柄/日期/机场/航司格式全部校验；SHA-256 内容签名不匹配即整包拒绝 | `server/test_circle.py` 的篡改矩阵、`scripts/circle-smoke.mjs` |
-| 已撤销护照或共享包被重放 | 撤销会重新签名并写入 `revokedAt`；导入已撤销护照/共享包返回 `410`；撤销护照立即使现有双向关注失效，撤销共享立即让旧文件失效 | `server/test_circle.py` 的撤销/重放测试、`scripts/circle-smoke.mjs` |
-| 单向请求被当成已关注 | 关注是两次签名文档的握手；请求只产生 `pending`，未接受前不能共享航段；接受文件必须引用请求 nonce、目标护照和本地护照 | `server/test_circle.py` 的 pending/nonce/伪造接受测试 |
+| 伪造/篡改圈子护照、关注或共享包 | 每种文档固定 `format` 与精确允许列表；字段类型、长度、id/句柄/日期/机场/航司格式全部校验；SHA-256 内容一致性哈希不匹配即整包拒绝 | `server/test_circle.py` 的篡改矩阵、`scripts/circle-smoke.mjs` |
+| 已撤销护照或共享包被重放 | 撤销会重新计算内容一致性哈希并写入 `revokedAt`；导入已撤销护照/共享包返回 `410`；撤销护照立即使现有双向关注失效，撤销共享立即让旧文件失效 | `server/test_circle.py` 的撤销/重放测试、`scripts/circle-smoke.mjs` |
+| 单向请求被当成已关注 | 关注是两次带内容一致性哈希的文档的握手；请求只产生 `pending`，未接受前不能共享航段；接受文件必须引用请求 nonce、目标护照和本地护照 | `server/test_circle.py` 的 pending/nonce/伪造接受测试 |
 | 共享包泄露座位、注册号或备注 | 共享文档只允许航段日期、机场、承运人、航班号、实际机型、状态与用户显式手记；导入端再次执行允许列表，出现额外字段整包拒绝 | `server/test_circle.py` 的私有字段拒绝测试、`scripts/circle-smoke.mjs` 的 `12A`/`B-2022`/备注断言 |
 | 导入共享包修改本机档案 | `import_share` 只写 `circle_shares`/`circle_passports`；导入前后对 `/api/state` 做深比较 | `server/test_circle.py` 的 no-ledger-access 测试、`scripts/circle-smoke.mjs` |
 | 屏蔽后仍能看到对方或继续共享 | 屏蔽删除关注、拒绝该护照的所有新文档、撤销收到的共享与发给该对象的出站共享；双生计算跳过被屏蔽/撤销/未接受对象 | `server/test_circle.py` 的 block/twin 测试 |
 | 举报内容或审核队列越权 | 举报原因固定枚举，说明 ≤500 字符且拒绝控制字符；队列仅 owner 可读/处理；`remove` 只在本地屏蔽，不对外发布 | `server/test_circle.py` 的举报/角色测试 |
-| 圈子签名被冒充为真实身份 | 签名是内容哈希，不是非对称身份证明；本机没有证书或账号体系，信任来自线下交换。文档只展示“签名/已发布”，不声明已认证 | `docs/THREAT_MODEL.md`、`server/test_circle.py`、`scripts/circle-smoke.mjs` |
+| 圈子内容一致性哈希被冒充为真实身份 | 内容一致性哈希是 SHA-256 内容哈希，不是非对称身份证明；本机没有证书或账号体系，信任来自线下交换。文档只展示“内容一致性哈希/已发布”，不声明已认证 | `docs/THREAT_MODEL.md`、`server/test_circle.py`、`scripts/circle-smoke.mjs` |
 | 超大或畸形圈子文件耗尽资源 | 单文档 ≤512 KB；护照/航段/关注/屏蔽/举报/共享均有数量上限；字段长度与月份范围受限 | `server/test_circle.py` 的边界测试 |
 | 公开护照端点泄露工作区信息 | `/passport.json` 只返回已发布护照；未发布 `404`；多工作区必须显式 `?workspace=`；不返回成员、成员邮箱或档案 | `server/test_circle.py`、`scripts/circle-smoke.mjs` |
 | 浏览器脚本读取会话令牌 | 浏览器只收到 HttpOnly cookie；只有不带 Fetch Metadata 的请求（CLI/测试）才在 JSON 返回 token | `scripts/tenancy-smoke.mjs` 断言带 `Sec-Fetch-Site` 的响应无 `token` |

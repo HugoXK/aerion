@@ -81,7 +81,7 @@ try {
   await call(baseA, '/api/state', {token: tokenA, body: {revision: 0, state: archive([leg('a1', 'private A')])}});
   await call(baseB, '/api/state', {token: tokenB, body: {revision: 0, state: archive([leg('b1', 'private B')])}});
 
-  // 1. Local identity and signed passport.
+  // 1. Local identity and consistency-hash passport.
   const unpublished = await call(baseA, '/passport.json');
   assert.equal(unpublished.status, 404, 'an unpublished passport must not be served');
   await call(baseA, '/api/circle/identity', {token: tokenA,

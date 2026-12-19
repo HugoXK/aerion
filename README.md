@@ -24,7 +24,7 @@
 ---
 
 > **Status.** `v1.1.0-beta.1` is the current release. The journal, atlas,
-> catalogue, durable research workspace, coverage console, signed passport,
+> catalogue, durable research workspace, coverage console, public passport with a content-consistency hash,
 > local identity/workspaces (invite and session revocation, ownership transfer),
 > file-based device sync, the local Circle (passport
 > v3, follows, shared logbooks, twins, moderation), cloud subscription accounting,
@@ -67,8 +67,8 @@ aircraft. When the evidence is missing, Aerion says **unknown**.
 | **Catalogue** | 34 variants, 27 airlines and 16 families with four states, gaps and exclusions | Curated taxonomy, not a global registry |
 | **Research** | Durable runs, checkpoints, fencing, candidates, observed evidence, review gate | Does not verify live schedules or fares |
 | **Coverage** | Region × capability matrix derived from source manifests | Declared coverage is not completeness |
-| **Passport** | Signed, revocable public profile with aggregates only | Publication is manual and reviewed |
-| **Circle** | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Local signed JSON files; no DMs, no ledger access, no leaderboard |
+| **Passport** | Public profile with a content-consistency hash, revocation and aggregates only | Publication is manual and reviewed |
+| **Circle** | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Local content-consistency-hash JSON files; no DMs, no ledger access, no leaderboard |
 | **Billing** | Cloud tenant subscription, plan quotas, usage readout, monthly unpriced invoices with reconciliation, loopback model key | Provider-neutral; no payment processor, price or currency yet; self-hosted nodes are not cloud tenants |
 | **Access review** | Owner/editor/viewer roles, one-time invites, pending-invite revocation, active-session review and revocation, explicit ownership transfer, bounded audit | Local workflow boundary for one machine; no password, OIDC or hosted identity |
 | **App shell** | Installable PWA, cached interface, offline read-only archive for a single-user node, explicit reconnection state | No offline write queue or background sync; a shared workspace is never mirrored into the browser |

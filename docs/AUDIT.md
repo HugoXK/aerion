@@ -31,7 +31,7 @@ a stated gap; `Planned` means it is specified but absent.
 | Optional loopback Mission DSL draft, disabled by default | `server/local_model.py`; `server/test_local_model.py` |
 | Local identity: control DB, per-workspace SQLite, opaque sessions, invites, roles, audit | `server/tenancy.py`, `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
 | Access review: invite and session revocation, ownership transfer, atomic audit | `server/tenancy.py`, `server/test_tenancy.py`, `scripts/tenancy-smoke.mjs` |
-| Circle: signed passport v3, two-sided follows, allow-listed shares, twins, moderation queue | `server/circle.py`, `server/test_circle.py`, `scripts/circle-smoke.mjs` |
+| Circle: passport v3 sealed with a content-consistency hash, two-sided follows, allow-listed shares, twins, moderation queue | `server/circle.py`, `server/test_circle.py`, `scripts/circle-smoke.mjs` |
 | Tests: 196 JS, 219 Python | `npm test`, `npm run test:service` |
 | Quality gates: a11y, visual, browser, workspace, tenancy, sync, circle, billing, PWA, perf, secrets | `scripts/a11y.mjs`, `scripts/visual.mjs`, `scripts/smoke.mjs`, `scripts/workspace-smoke.mjs`, `scripts/tenancy-smoke.mjs`, `scripts/sync-smoke.mjs`, `scripts/circle-smoke.mjs`, `scripts/billing-smoke.mjs`, `scripts/pwa-smoke.mjs`, `scripts/perf.mjs`, `scripts/secrets.mjs` |
 | Brand assets generated and checked | `scripts/brand.mjs`; `npm run brand:check` |
@@ -52,7 +52,7 @@ a stated gap; `Planned` means it is specified but absent.
 | Coverage console | Done | `GET /api/coverage`; `#/coverage`; matrix from manifests |
 | Research runtime | Done | Fence, checkpoint, resume, retry, cancel, terminal `budget_exhausted` |
 | Local-model draft | Done, opt-in | Loopback only, strict URL/shape checks, no ledger access |
-| Public passport and widget | Done (local publish) | Allow-list, SHA-256 signature, revoke; `src/widget.mjs` |
+| Public passport and widget | Done (local publish) | Allow-list, SHA-256 content-consistency hash, revoke; `src/widget.mjs` |
 | Annual review and share cards | Done (local sharing) | Confirmed-only totals; token-only SVG; opt-in airport codes; `test/annual.test.mjs` |
 | Experience shell and a11y gate | Done | 13 pages × 4 viewports × 2 themes; `npm run test:a11y` |
 | Chart-table shell and page grammar | Done | Numbered masthead index, cover plate, ledger rows, annual poster; `src/index.html`, `src/style.css`; 104 visual snapshots |
@@ -76,7 +76,7 @@ These must not regress. Each has a check.
 2. `Unknown` is never rendered as zero, empty or an error.
 3. A research review requires a confirmed ledger flight that matches the target.
 4. A public passport contains only allow-listed aggregates.
-5. A signed snapshot is rejected when tampered with or revoked.
+5. A snapshot with a mismatched content-consistency hash is rejected, as is a revoked one.
 6. A late worker cannot publish under an old fence.
 7. A model draft can never become evidence, a ledger row or a narrative.
 8. Page CSS contains no raw colour; every token resolves.
@@ -96,8 +96,8 @@ These must not regress. Each has a check.
   There is no hosted deployment.
 - The optional local model drafts Mission DSL fields only. It is not an agent and
   cannot produce evidence, narrative or writes.
-- Circle is a local file-exchange protocol, not a hosted network. A passport
-  signature is a SHA-256 content hash, so it proves integrity and revocation but
+- Circle is a local file-exchange protocol, not a hosted network. A passport's
+  content-consistency hash is a SHA-256 hash, so it proves integrity and revocation but
   not that a handle belongs to a person; trust comes from the out-of-band
   exchange. There is no discovery service, follower ranking, DM, push
   notification or transparency report.

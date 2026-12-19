@@ -723,7 +723,7 @@ trust.
    **发布护照**. The service signs the passport and serves it at
    `/passport.json`; **导出护照** downloads the same object.
 2. Import the other passport with **导入护照 / 关注文件**. Send a follow
-   request; the peer imports it, accepts, and returns the signed acceptance.
+   request; the peer imports it, accepts, and returns the acceptance carrying the content-consistency hash.
    Import that file to complete the two-sided handshake.
 3. Select individual flown legs and **生成共享包**. The peer imports the
    `aerion-logbook-v1` file; it appears in their twins and never changes their
@@ -734,15 +734,15 @@ trust.
 Operational notes:
 
 - The passport document contains only handle, display name, initials avatar,
-  month aggregates and the signed public snapshot. Shared legs contain only the
+  month aggregates and the public snapshot with its content-consistency hash. Shared legs contain only the
   documented allow-list plus an explicit trip report; registration, seat and
   note are never copied.
-- Revoking a passport re-signs it with `revokedAt`; importing that file is
+- Revoking a passport recomputes its content-consistency hash with `revokedAt`; importing that file is
   refused (`410`) and existing follows become `revoked`. Re-publish to create a
   new valid passport.
 - Documents are capped at 512 KB, and each table has a row cap. There is no
   background sync, discovery server or push notification.
-- The signature is a content hash, not proof of human identity. Trust comes from
+- The content-consistency hash is a SHA-256 hash, not proof of human identity. Trust comes from
   the out-of-band exchange; see `docs/THREAT_MODEL.md`.
 - In a multi-workspace node, `/passport.json` needs `?workspace=<id>` unless the
   node has exactly one live workspace; a suspended workspace is not served.
@@ -823,8 +823,8 @@ cannot outlive itself in a cache.
 Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. The source repository is public; never publish a workspace backup or `.private.json` file. GitHub Pages can serve `dist/` from a public repository; a private repository would need a paid plan. No hosting deployment is claimed. `dist/` also contains `admin.html`; it only ever talks to its own origin and refuses to send a token to a host that does not answer `/healthz` like a node, so a static publication may keep or delete it.
 
 ## I am an aviation enthusiast on hugoxk.github.io
-1. In Aerion choose **导出公开档案 JSON**. The downloaded snapshot contains only aggregate counts, collection coverage, airline/aircraft code counts, the taxonomy version, a generation time and a content signature; no date, route, flight number, seat, registration or note. In the local workspace service, **发布到本地服务** instead stores the same snapshot and serves it at `/profile.json`; both paths produce the same signed bytes.
-2. Place the reviewed profile.json alongside widget.html, widget.mjs, profile-schema.mjs, i18n.mjs, style.css, tokens.css and brand/logo.svg + brand/favicon.svg on the static host. Re-publish after each update. The widget validates the snapshot version, allow-list and signature before rendering. A contract version 3 snapshot is required; a version 2 file is refused and must be republished from the current build.
+1. In Aerion choose **导出公开档案 JSON**. The downloaded snapshot contains only aggregate counts, collection coverage, airline/aircraft code counts, the taxonomy version, a generation time and a content-consistency hash; no date, route, flight number, seat, registration or note. In the local workspace service, **发布到本地服务** instead stores the same snapshot and serves it at `/profile.json`; both paths produce the same snapshot bytes and content-consistency hash.
+2. Place the reviewed profile.json alongside widget.html, widget.mjs, profile-schema.mjs, i18n.mjs, style.css, tokens.css and brand/logo.svg + brand/favicon.svg on the static host. Re-publish after each update. The widget validates the snapshot version, allow-list and content-consistency hash before rendering. A contract version 3 snapshot is required; a version 2 file is refused and must be republished from the current build.
 3. To withdraw a published identity, choose **撤销发布** and replace the hosted profile.json with the newly downloaded revoked file (or publish the revoked snapshot through the local service). The widget then refuses the snapshot with the revocation time. Revocation is local: the old file remains readable if it is still hosted, so overwrite or remove it on the static host.
 4. After verifying the widget URL, add the following separately to the homepage (not modified in this work):
 

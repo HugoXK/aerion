@@ -4,10 +4,12 @@ import {
   rememberAtelierReturn,
   takeAtelierReturn,
   githubSignInReturn,
+  decodeRouteSegment,
+  joinTokenFromHash,
 } from '../shell/worlds.mjs';
 import { classicGateHref } from './classic-exits.mjs';
 
-export { safeReturnHash, rememberAtelierReturn, takeAtelierReturn, githubSignInReturn };
+export { safeReturnHash, rememberAtelierReturn, takeAtelierReturn, githubSignInReturn, joinTokenFromHash };
 
 const ATELIER_PAGE_NAMES = Object.freeze([
   'today',
@@ -60,22 +62,7 @@ export const ATELIER_ONLY_ROUTES = new Set(
   [...ATELIER_ROUTE_NAMES].filter((name) => !CLASSIC_ROUTE_NAMES.has(name)),
 );
 
-const SAFE_SEGMENT = /^[A-Za-z0-9._~!$&'()*+,;=:@%-]*$/;
 const DETAIL_KINDS = new Set(['aircraft', 'airline', 'airport']);
-
-function decodeSegment(raw) {
-  if (!SAFE_SEGMENT.test(raw)) return null;
-  if (/%(?![0-9A-Fa-f]{2})/.test(raw)) return null;
-  let decoded;
-  try {
-    decoded = decodeURIComponent(raw);
-  } catch {
-    return null;
-  }
-  if (/[\/\\\u0000-\u001f\u007f]/.test(decoded)) return null;
-  if (decoded === '.' || decoded === '..') return null;
-  return decoded;
-}
 
 function splitHash(hash) {
   const raw = String(hash || '');
@@ -84,7 +71,7 @@ function splitHash(hash) {
   const segments = [];
   const rawSegments = raw.slice(2).split('/');
   for (const segment of rawSegments) {
-    const decoded = decodeSegment(segment);
+    const decoded = decodeRouteSegment(segment);
     if (decoded === null) return { malformed: true };
     segments.push(decoded);
   }
@@ -176,11 +163,6 @@ export function parseEntryContext({ hash = '', search = '' } = {}) {
     return Object.freeze({ context: 'return', kind: 'github-signin', github, route });
   }
   return route;
-}
-
-export function joinTokenFromHash(hash = '') {
-  const route = parseAtelierRoute(hash);
-  return route.context === 'return' && route.kind === 'join' ? route.token : '';
 }
 
 export function hashName(hash) {

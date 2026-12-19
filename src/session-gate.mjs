@@ -1,6 +1,5 @@
 import { accept, api, claim, reenter } from './workspace-api.mjs';
-import { atelierReturnTarget, rememberAtelierReturn } from './shell/worlds.mjs';
-import { joinTokenFromHash } from './next/entry-routes.mjs';
+import { atelierReturnTarget, joinTokenFromHash, rememberAtelierReturn } from './shell/worlds.mjs';
 
 const $ = id => document.getElementById(id);
 let canClaim = true;

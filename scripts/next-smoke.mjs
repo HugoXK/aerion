@@ -102,8 +102,20 @@ try {
   const globe = page.locator('canvas');
   await globe.waitFor();
   await page.emulateMedia({ reducedMotion: 'reduce' });
+  async function choose(tab, key, value) {
+    await tab.locator('#' + key + '-trigger').click();
+    await tab.locator('#' + key + '-choices button[data-value="' + value + '"]').click();
+    await tab.locator('#' + key + '-choices').waitFor({state:'hidden'});
+    if (key === 'scene' && value !== 'auto') {
+      await tab.locator('body[data-backdrop="' + value + '"]').waitFor();
+    }
+  }
+  const plates = new Set();
   for (const scene of ['day', 'dusk', 'night']) {
-    await page.selectOption('#scene', scene);
+    await choose(page, 'scene', scene);
+    const plate = await page.evaluate(() => getComputedStyle(document.body, '::before').backgroundImage);
+    assert.equal(plate, 'url("' + url + '/next/' + (scene === 'dusk' ? 'lounge' : scene) + '.webp")');
+    plates.add(plate);
     await page.locator('body[data-scene="' + scene + '"]').waitFor();
     if (process.env.NEXT_RECORD)
       await page.screenshot({
@@ -112,6 +124,7 @@ try {
         animations: 'disabled',
       });
   }
+  assert.equal(plates.size, 3);
   await page.locator('canvas[data-surface="texture"]').waitFor();
   await globe.focus();
   const pixels = () => globe.evaluate((node) => node.toDataURL());
@@ -134,7 +147,7 @@ try {
     [390, 844],
   ]) {
     await page.setViewportSize({ width, height });
-    await page.selectOption('#scene', 'dusk');
+    await choose(page, 'scene', 'dusk');
     await page.locator('.ask').click();
     assert.ok(await page.getByLabel('航空研究问题').evaluate((el) => el === document.activeElement));
     if (width > 1000)
@@ -178,7 +191,7 @@ try {
   await page.getByRole('button', { name: '准备研究计划' }).click();
   assert.equal(await page.getByLabel('研究目标').inputValue(), '我的宽体机探索');
   await page.locator('#nav a[href="#/today"]').click();
-  await page.selectOption('#scene', 'auto');
+  await choose(page, 'scene', 'auto');
   for (const width of [390, 768, 1024, 1440]) {
     await page.setViewportSize({ width, height: 950 });
     for (const route of [
@@ -232,11 +245,11 @@ try {
   assert.equal(await english.locator('html').getAttribute('lang'), 'en');
   assert.doesNotMatch(await english.locator('body').innerText(), /[一-龥]/);
   await english.getByLabel('Research question').fill('PVG');
-  await english.selectOption('#language', 'zh');
+  await choose(english, 'language', 'zh');
   assert.equal(await english.getByLabel('航空研究问题').inputValue(), 'PVG');
   await english.reload();
   await english.getByLabel('航空研究问题').waitFor();
-  await english.selectOption('#language', 'auto');
+  await choose(english, 'language', 'auto');
   await english.getByLabel('Research question').waitFor();
   if (process.env.NEXT_RECORD)
     await english.screenshot({ path: '.tmp/english.png', fullPage: true, animations: 'disabled' });

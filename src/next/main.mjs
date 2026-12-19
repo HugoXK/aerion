@@ -1,4 +1,5 @@
 import { t, locale, selectLanguage, preference } from './messages.mjs';
+import { preferences } from './preferences.mjs';
 import { glyph, lounge } from './lounge.mjs';
 import { bootstrap, api, ServerStore } from '../workspace-api.mjs';
 import { readServerFlag, writeServerFlag, writeMirror, registerServiceWorker } from '../offline.mjs';
@@ -1194,10 +1195,12 @@ function translateShell() {
     : t('未连接');
   $('role').textContent = session ? session.role || t('本机用户') : t('正式工作区');
 }
+const refreshPreferences = preferences(scope);
 let clock = () => {};
 function changeLocale() {
   translateShell();
   clock();
+  refreshPreferences();
   if (archive?.state) connectedStatus();
   render();
 }
@@ -1214,5 +1217,6 @@ scope.listen(window, 'languagechange', () => {
 registerServiceWorker();
 translateShell();
 clock = environmentClock(document.body, $('clock'), $('scene'), scope);
+refreshPreferences();
 nav();
 start();

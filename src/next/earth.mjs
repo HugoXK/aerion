@@ -77,7 +77,7 @@ export function paintLand(surface, mask, c, size, scene, texture) {
       const k = 4 * (row * size + col);
       if (texture) {
         const offset = 4 * (1440 * v + u);
-        const gain = 0.47 + light * (day ? 1.22 : 1);
+        const gain = day ? 0.68 + light * 1.12 : warm ? 0.43 + light : 0.23 + light * 0.74;
         const rim = Math.pow(1 - z, 3);
         data[k] = texture[offset] * gain + 45 * rim;
         data[k + 1] = texture[offset + 1] * gain + 11 + 155 * rim;

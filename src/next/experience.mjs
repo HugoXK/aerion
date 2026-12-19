@@ -39,11 +39,29 @@ export class Scope {
 // `update` is returned so a language change redraws the label at once instead
 // of waiting for the next tick.
 export function environmentClock(root, label, select, scope) {
+  let generation = 0;
+  scope.add(() => generation++);
+  function load(scene) {
+    const request = ++generation;
+    const image = new Image();
+    const path = 'next/' + (scene === 'dusk' ? 'lounge' : scene) + '.webp';
+    image.src = path;
+    image.decode().then(() => {
+      if (request !== generation) return;
+      root.style.setProperty('--terminal', 'url("' + image.src + '")');
+      root.dataset.backdrop = scene;
+    }).catch(() => {
+      if (request !== generation) return;
+      root.style.removeProperty('--terminal');
+      root.dataset.backdrop = 'fallback';
+    });
+  }
   const update = () => {
     const now = new Date();
     const scene = sceneFor(now, select.value);
     if (root.dataset.scene !== scene) {
       root.dataset.scene = scene;
+      load(scene);
       document.dispatchEvent(new Event('aerion-scene'));
     }
     label.textContent = new Intl.DateTimeFormat(locale, {

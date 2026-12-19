@@ -754,12 +754,12 @@ try {
   await enRoutePage.goto(url + '/next.html#/today');
   await enRoutePage.locator('.lounge').waitFor();
   const enRoutes = [
-    ['today', 'Today'],
+    ['today', 'Overview'],
     ['flights', 'Flights'],
     ['atlas', 'Atlas'],
-    ['hangar', 'Hangar'],
+    ['hangar', 'Collections'],
     ['capture', 'Capture'],
-    ['explore', 'Explore'],
+    ['explore', 'Research'],
     ['passport', 'Passport'],
     ['favorites', 'Favorites'],
     ['sync', 'Sync & devices'],

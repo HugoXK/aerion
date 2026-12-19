@@ -64,6 +64,8 @@ test('the audit keeps the structural contract explicit', () => {
   assert.match(audit, /positive tabindex/);
   assert.match(audit, /skip link target/);
   assert.match(audit, /target-size/);
+  assert.match(audit, /text-contrast/);
+  assert.match(audit, /await audit\(page, scope, width, locale, true\)/);
 });
 
 test('both gates audit every Atelier route against an isolated node at both languages', () => {

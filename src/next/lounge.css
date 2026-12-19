@@ -1206,3 +1206,29 @@ body[data-scene='night']:after {
   .apron { position: static; width: min(92%,380px); grid-column: 1/-1; margin: 16px auto; }
   .apron::before { display: none; }
 }
+
+.decision {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  margin: 16px 0;
+  padding: clamp(12px, 2vw, 26px);
+  border: var(--rim);
+  border-radius: 18px;
+  background: linear-gradient(140deg, #1d364c, #081a2c);
+}
+.decision h3, .decision-fact strong { color: var(--gold); }
+.decision-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 10px;
+  margin: 18px 0;
+}
+.decision-compare :is(select,button) { min-width: 0; min-height: 44px; width: 100%; }
+.decision-compare :is(button,table) { grid-column: 1/-1; }
+.decision-compare [aria-pressed=true] { background: var(--gold); color: #091d31; }
+.decision-compare table { table-layout: fixed; width: 100%; border-collapse: collapse; }
+.decision-compare :is(th,td) { padding: 10px 5px; border-bottom: 1px solid #c5dbee38; text-align: left; }
+.decision-compare th { color: #ffdfaa; }
+.decision summary { padding: 12px 0; cursor: pointer; }
+.decision-fact { border-left: 2px solid var(--gold); padding: 6px 14px; margin: 14px 0; }
+.decision-fact small { display: block; margin-top: 5px; }

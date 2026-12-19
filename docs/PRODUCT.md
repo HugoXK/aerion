@@ -316,3 +316,14 @@ The clock chooses day, dusk or night in device time. The scene button
 stores an override in aerion.scene until Auto is selected. Three decorative
 AI lounge backgrounds share the same viewpoint. These are independent of
 airport identity, current weather and scheduled aircraft.
+
+### Comparing research candidates in Atelier
+
+Explore compares two candidate airports against the same research brief.
+The comparison is local to the report. Switching either column or showing
+only differences does not select a candidate or send another research job.
+A criteria match can be based on geography alone. Current service requires
+separate evidence. Expand an airport pair to inspect its constraints,
+historical observations, source identifiers, time bounds and missing facts.
+Unchanged polls preserve the open evidence and comparison. Older or
+invalid reports without a usable AgentResult cannot support comparison.

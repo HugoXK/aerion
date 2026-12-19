@@ -1194,6 +1194,7 @@ function translateShell() {
   picker.setAttribute('aria-label', t('语言'));
   $('nav').setAttribute('aria-label', t('主导航'));
   view.setAttribute('aria-label', t('当前页面'));
+  $('skip').textContent = t('跳到主要内容');
   picker.options[0].textContent = t('跟随浏览器');
   picker.options[1].textContent = locale === 'en' ? 'Chinese' : '中文';
   picker.options[2].textContent = locale === 'en' ? 'English' : '英语';

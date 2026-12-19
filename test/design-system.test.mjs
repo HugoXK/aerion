@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile, access } from 'node:fs/promises';
 import { render, flatten, flattenDark } from '../scripts/build-tokens.mjs';
 import { COMPONENT_IDS } from '../src/gallery.mjs';
+import { ATELIER_LOCALES, ATELIER_PAGES, ATELIER_THEMES, ATELIER_VIEWPORTS, atelierKey } from '../scripts/design-matrix.mjs';
 
 const tokens = JSON.parse(await readFile('design/tokens.json', 'utf8'));
 const components = JSON.parse(await readFile('design/components.json', 'utf8'));
@@ -207,6 +208,18 @@ test('the visual baseline is present for every page, viewport and theme', async 
     for (const width of [390, 768, 1024, 1440]) {
       for (const theme of ['light', 'dark']) {
         assert.ok(baseline.pages?.[`${page}@${width}/${theme}`], `missing ${page}@${width}/${theme}`);
+      }
+    }
+  }
+  // Every Atelier route in the same baseline: both languages, the issue
+  // widths, and the fixed dark theme, keyed exactly as the gate records them.
+  for (const [name] of ATELIER_PAGES) {
+    for (const width of ATELIER_VIEWPORTS) {
+      for (const theme of ATELIER_THEMES) {
+        for (const locale of ATELIER_LOCALES) {
+          const key = atelierKey(name, width, theme, locale);
+          assert.ok(baseline.pages?.[key], `missing ${key}`);
+        }
       }
     }
   }

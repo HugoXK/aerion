@@ -98,3 +98,51 @@ export function useEdition(context, edition) {
     try { localStorage.setItem('aerion.edition', value); } catch { /* storage refused: the gates then fail their edition assertion instead of auditing the wrong edition */ }
   }, edition);
 }
+
+// Atelier is the second built entry. It has its own routes, a fixed dark
+// theme and scene preferences, so its matrix is separate from the classic
+// edition/room matrix while both gates still read it from this one file.
+export const ATELIER_PAGES = Object.freeze([
+  ['today', '#/today'],
+  ['flights', '#/flights'],
+  ['atlas', '#/atlas'],
+  ['hangar', '#/hangar'],
+  ['capture', '#/capture'],
+  ['explore', '#/explore'],
+  ['passport', '#/passport'],
+  ['favorites', '#/favorites'],
+  ['sync', '#/sync'],
+  ['settings', '#/settings']
+]);
+
+export const ATELIER_READY = Object.freeze({
+  today: '.lounge',
+  flights: '#view input[type=search]',
+  atlas: '#view canvas',
+  hangar: '#view select',
+  capture: '#view textarea',
+  explore: '#view input',
+  passport: '#view pre',
+  favorites: '#view .panel',
+  sync: '#view .panel',
+  settings: '#view .panel'
+});
+
+export const ATELIER_VIEWPORTS = Object.freeze([390, 768, 1024, 1440]);
+export const ATELIER_THEMES = Object.freeze(['dark']);
+export const ATELIER_LOCALES = Object.freeze(['zh', 'en']);
+
+export function atelierKey(name, width, theme, locale) {
+  return `atelier:${name}@${width}/${theme}/${locale}`;
+}
+
+// Set the language and scene before the first script runs so the gates audit
+// the same Atelier surface at any time of day instead of racing the clock.
+export function useAtelier(context, locale, scene = 'day') {
+  return context.addInitScript(({ locale, scene }) => {
+    try {
+      localStorage.setItem('aerion.language', locale);
+      localStorage.setItem('aerion.scene', scene);
+    } catch { /* storage refused: the gates then fail their lang/scene assertions instead of auditing defaults */ }
+  }, { locale, scene });
+}

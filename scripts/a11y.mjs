@@ -2,7 +2,8 @@ import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { EDITIONS, PAGES, READY, ROOMS, ROOM_VIEWPORTS, THEMES, VIEWPORTS, pageKey, pagesFor, roomKey, roomViewports, useEdition, wearsEdition } from './design-matrix.mjs';
+import { ATELIER_LOCALES, ATELIER_PAGES, ATELIER_READY, ATELIER_THEMES, ATELIER_VIEWPORTS, EDITIONS, PAGES, READY, ROOMS, ROOM_VIEWPORTS, THEMES, VIEWPORTS, atelierKey, pageKey, pagesFor, roomKey, roomViewports, useAtelier, useEdition, wearsEdition } from './design-matrix.mjs';
+import { startAtelierNode } from './atelier-node.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const tokens = JSON.parse(await readFile('design/tokens.json', 'utf8'));
 const PORT = process.env.A11Y_PORT || '4199';
@@ -77,10 +78,10 @@ for (const theme of THEMES) {
 // One audit of the page as it stands: the static checks first, then the
 // keyboard walk. A room is audited exactly like a page, because a room is
 // what the traveller is looking at when it is open.
-async function audit(page, scope, width) {
+async function audit(page, scope, width, expectedLang = 'zh-CN') {
   audits++;
   await page.waitForTimeout(60);
-  const result = await page.evaluate(() => {
+  const result = await page.evaluate((expectedLang) => {
     const issues = [];
     const visible = node => {
       if (!node || !node.getBoundingClientRect) return false;
@@ -91,7 +92,7 @@ async function audit(page, scope, width) {
     const name = node => (node.getAttribute('aria-label') || node.getAttribute('title') || node.textContent || '').trim();
     const report = (rule, detail) => issues.push(`${rule}: ${detail}`);
 
-    if (document.documentElement.lang !== 'zh-CN') report('html-lang', `expected lang="zh-CN", found "${document.documentElement.lang}"`);
+    if (document.documentElement.lang !== expectedLang) report('html-lang', `expected lang="${expectedLang}", found "${document.documentElement.lang}"`);
     if (document.querySelectorAll('main').length !== 1) report('landmark', `expected one main landmark, found ${document.querySelectorAll('main').length}`);
     if (!document.querySelector('[aria-live]')) report('live-region', 'no aria-live region for status updates');
     // Reflow: at every accepted width the document must fit the viewport,
@@ -194,7 +195,7 @@ async function audit(page, scope, width) {
       if (rect.width < 24 || rect.height < 24) report('target-size', `checkbox target is ${Math.round(rect.width)}×${Math.round(rect.height)}`);
     }
     return issues;
-  });
+  }, expectedLang);
   for (const issue of result) fail(scope, issue);
 
   const tabs = width >= 768 ? 40 : 24;
@@ -229,12 +230,14 @@ const server = spawn(process.execPath, ['scripts/serve.mjs'], {
   stdio: 'ignore'
 });
 let browser;
+let atelier;
 let audits = 0;
 try {
   for (let i = 0; i < 40; i++) {
     try { if ((await fetch(url)).ok) break; } catch {}
     await delay(100);
   }
+  atelier = await startAtelierNode();
   browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   for (const width of VIEWPORTS) {
     for (const edition of EDITIONS) {
@@ -269,9 +272,40 @@ try {
       await context.close();
     }
   }
+  // Atelier is a separate built entry with its own routes, languages and
+  // scene preference. It runs against an isolated local-single-user node so
+  // every route mounts its real view instead of the browser-archive fallback.
+  for (const locale of ATELIER_LOCALES) {
+    for (const width of ATELIER_VIEWPORTS) {
+      const context = await browser.newContext({
+        viewport: { width, height: 900 },
+        locale: locale === 'zh' ? 'zh-CN' : 'en-US',
+      });
+      await useAtelier(context, locale);
+      const page = await context.newPage();
+      for (const theme of ATELIER_THEMES) {
+        await page.emulateMedia({ colorScheme: theme });
+        for (const [name, hash] of ATELIER_PAGES) {
+          const scope = atelierKey(name, width, theme, locale);
+          await page.goto(atelier.url + '/next.html' + hash, { waitUntil: 'load' });
+          await page.waitForFunction(() => document.querySelector('#view')?.getAttribute('aria-busy') === 'false');
+          await page.locator(ATELIER_READY[name]).first().waitFor({ state: 'visible' });
+          const state = await page.evaluate(() => ({
+            route: document.body.dataset.route,
+            lang: document.documentElement.lang,
+          }));
+          if (state.route !== name) fail(scope, `route: expected ${name}, rendered ${state.route}`);
+          if (state.lang !== locale) fail(scope, `lang: expected ${locale}, rendered ${state.lang}`);
+          await audit(page, scope, width, locale);
+        }
+      }
+      await context.close();
+    }
+  }
 } finally {
   await browser?.close();
   server.kill();
+  await atelier?.close();
 }
 
 if (violations.length) {
@@ -280,4 +314,4 @@ if (violations.length) {
   if (violations.length > 80) console.error(`  … ${violations.length - 80} more`);
   process.exit(1);
 }
-console.log(`a11y: PASS (${audits} audits: ${PAGES.length} pages × ${VIEWPORTS.length} viewports × ${THEMES.length} themes in the journal edition, the two edition pages in ${EDITIONS.length} editions, every Hangar room at every viewport in the journal edition and at ${ROOM_VIEWPORTS.join(' and ')} in the other two; token contrast, keyboard focus and reflow)`);
+console.log(`a11y: PASS (${audits} audits: ${PAGES.length} pages × ${VIEWPORTS.length} viewports × ${THEMES.length} themes in the journal edition, the two edition pages in ${EDITIONS.length} editions, every Hangar room at every viewport in the journal edition and at ${ROOM_VIEWPORTS.join(' and ')} in the other two; ${ATELIER_PAGES.length} Atelier routes × ${ATELIER_VIEWPORTS.length} viewports × ${ATELIER_THEMES.length} theme × ${ATELIER_LOCALES.length} locales; token contrast, keyboard focus and reflow)`);

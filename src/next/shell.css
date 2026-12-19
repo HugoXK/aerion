@@ -21,6 +21,21 @@ body {
   margin: 0;
   min-width: 320px;
 }
+.skip-link {
+  position: fixed;
+  left: 16px;
+  top: -60px;
+  z-index: 100;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #edc58e;
+  color: #071522;
+  font: 600 12px/1 system-ui, sans-serif;
+  letter-spacing: 0.06em;
+}
+.skip-link:focus {
+  top: 10px;
+}
 body[data-scene='day'] {
   --sky: #285b80;
   --panel: #19364e;

@@ -164,6 +164,64 @@ export async function api(path, body, {binding = null} = {}) {
   return data;
 }
 
+// Raw authenticated request for private artefact bytes. The service worker
+// never caches /api/*; these calls are network-only and keep no browser copy.
+async function artefactRequest(path, { method = 'GET', headers = {}, body } = {}) {
+  await bootstrap();
+  const startedAt = ++sequence;
+  const response = await send('/api/' + path, {
+    method,
+    headers: authHeaders(headers),
+    credentials: 'same-origin',
+    cache: 'no-store',
+    ...(body === undefined ? {} : { body }),
+  });
+  if (!response.ok) {
+    const data = await json(response);
+    const id = requestId(response);
+    if (response.status === 401 && data.code === 'auth_required') {
+      const error = new AuthRequiredError(false, { ...(info || {}), requestId: id });
+      emit('aerion-auth-required', error);
+      throw error;
+    }
+    if (response.status === 403 && data.code === 'workspace_suspended') {
+      const error = new WorkspaceSuspendedError({ ...(info || {}), requestId: id });
+      emit('aerion-auth-required', error);
+      throw error;
+    }
+    const error = Error(data.error || '附件服务请求失败');
+    error.requestId = id;
+    error.code = text(data.code);
+    error.status = response.status;
+    if (response.status >= 500) announce(error);
+    throw error;
+  }
+  recovered(startedAt);
+  return response;
+}
+
+export async function uploadHostedArtefact(body, { kind, contentType, retention = 'workspace' }) {
+  const response = await artefactRequest(
+    'uploads?kind=' + encodeURIComponent(kind) + '&retention=' + encodeURIComponent(retention),
+    { method: 'POST', headers: { 'Content-Type': contentType }, body });
+  return response.json();
+}
+
+export async function hostedArtefactContent(id) {
+  const response = await artefactRequest('uploads/' + encodeURIComponent(id) + '/content',
+    { method: 'GET', headers: { Accept: '*/*' } });
+  return {
+    bytes: new Uint8Array(await response.arrayBuffer()),
+    contentType: (response.headers.get('content-type') || '').split(';', 1)[0].trim().toLowerCase(),
+  };
+}
+
+export async function deleteHostedArtefact(id) {
+  const response = await artefactRequest('uploads/' + encodeURIComponent(id) + '/delete',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' });
+  return response.json();
+}
+
 async function identify(path, body) {
   const response = await send('/api/' + path, {
     method: 'POST',

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
 <title>Aerion · 飞行图鉴</title>
 <link rel="canonical" href="https://aerion.hugoxk.online/">
 <meta property="og:url" content="https://aerion.hugoxk.online/">
@@ -291,9 +291,10 @@
 </details>
 <div class="tools export-tools">
 <button id="backup" class="secondary">JSON 备份</button>
+<button id="backup-files" class="secondary">导出（含附件文件）</button>
 <button id="backup-v3" class="secondary">JSON 备份（v3 兼容）</button>
 <button id="csv" class="secondary">CSV 导出</button>
-<label class="button secondary">导入 CSV / JSON<input id="import" type="file" accept=".csv,.json" hidden></label>
+<label class="button secondary">导入 CSV / JSON<input id="import" type="file" accept=".csv,.json,.zip" hidden></label>
 </div>
 <div id="import-panel" class="import-panel" hidden>
 <p class="kicker">Import preview</p>

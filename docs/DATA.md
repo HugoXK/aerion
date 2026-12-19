@@ -107,3 +107,21 @@ cabin product, airport experience, special route, milestone) record their
 sample source and sample floor; rarity is reported as `not_assessed` when the
 sample is below the floor or no dated fact resolves, and no share or rare label
 is fabricated.
+
+
+## Private artefact attachments
+
+Private attachments reuse the existing `artifact` schema record and add no
+collection, kind or field. The archive stores metadata only; the existing
+`origin` field binds an attachment to its leg and media type as
+`leg:<flightId>|<media-type>`. Image and PDF are the only kinds the attach UI
+exposes; the product size limit remains a pending Owner decision and only the
+schema `artifact.bytes.max` bound is enforced. In static and local modes the
+bytes live in device-local IndexedDB keyed by artefact id and are verified
+against `contentSha256` on every read; in a hosted workspace they live in the
+tenant upload store and are never written to browser storage. The audit kinds
+`artifact.add` and `artifact.delete` are additive enum values: an older build
+ignores them on load, and no migration is needed for existing archives. The
+export-with-files zip carries `manifest.json` (artefact id → file name →
+sha256), `archive.json` (metadata only) and `artefacts/<id>.<ext>`; import
+verifies hashes before restoring metadata and files.

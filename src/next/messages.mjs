@@ -1,4 +1,6 @@
 export const english = {
+  该机型暂无可用侧视图: 'Aircraft profile unavailable',
+  机型待确认: 'Aircraft type pending',
   浏览器档案: 'Browser archive',
   本地浏览: 'Local view',
   在此浏览器中查看档案: 'Viewing the browser archive',

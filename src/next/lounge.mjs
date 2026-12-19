@@ -118,7 +118,13 @@ export function lounge({
   apron.hidden = true;
   if (upcoming) {
     const plan = planFor(upcoming);
-    if (plan) park(apron, plan, scope.signal);
+    const note = el('small', '', 'equipment-status');
+    note.hidden = true;
+    park(apron, plan, scope.signal).then((visible) => {
+      if (scope.signal.aborted || visible) return;
+      note.textContent = plan ? t('该机型暂无可用侧视图') : t('机型待确认');
+      note.hidden = false;
+    });
     const f = upcoming;
     flight.append(
       el(
@@ -127,7 +133,8 @@ export function lounge({
           t('航班号待补充'),
       ),
       block('leg', el('span', f.from), glyph('arrow-right'), el('span', f.to)),
-      el('p', [f.date, f.departureTime, f.aircraftPlanned, f.cabin].filter(Boolean).join(' · ')),
+      el('p', [f.date, f.departureTime, plan?.type, f.cabin].filter(Boolean).join(' · ')),
+      note,
     );
   } else flight.append(el('strong', t('下一站，去哪里？')), el('p', t('还没有计划中的航班。')));
   flight.append(

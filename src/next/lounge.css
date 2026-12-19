@@ -1181,6 +1181,14 @@ body[data-scene='night']:after {
   filter: blur(6px);
   z-index: -1;
 }
+@media(max-width:940px) {
+  .panorama .apron { grid-row: 2; }
+  .panorama .boarding { grid-row: 3; }
+}
+@media(max-width:680px) {
+  .panorama:has(.apron:not([hidden])) { display: flex; flex-direction: column; align-items: stretch; }
+  .panorama .boarding { order: 1; }
+}
 @media(max-width:940px), (max-height:680px) {
   .apron { position: static; width: min(92%,380px); grid-column: 1/-1; margin: 16px auto; }
   .apron::before { display: none; }

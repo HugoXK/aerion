@@ -790,7 +790,7 @@ delist are covered by `server/test_circle.py`, and `scripts/circle-smoke.mjs`
 covers v4 import with the pin-confirmation dialog); the browser smoke test's
 smooth-scroll assertion is timing-sensitive on this machine.
 
-Measured on the security-fix head (this paragraph adds docs only): `npm test`
+Measured on `4e3c955`: `npm test`
 608/608 pass (22.931 s), `npm run test:service` 581 tests OK (191.569 s;
 includes 4 Ed25519 tests and 32 Circle tests), `npm run build` 90 files,
 `npm run schema:check` schema v8, `npm run secrets:check` 1,721 tracked files

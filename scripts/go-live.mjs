@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: node scripts/go-live.mjs [origin] [--host <host>] [--json]
+// Usage: node scripts/go-live.mjs [origin] [--host <host>] [--json] [--atelier]
 //                                  [--timeout <ms>] [--attempts <n>]
 //
 // Answers one question: does this public origin reach Aerion? The default
@@ -10,10 +10,11 @@
 import {probeOrigin, formatReport} from './lib/go-live.mjs';
 
 const DEFAULT_ORIGIN = process.env.AERION_ORIGIN || 'https://aerion.hugoxk.online';
-const USAGE = `Usage: node scripts/go-live.mjs [origin] [--host <host>] [--json] [--timeout <ms>] [--attempts <n>]
+const USAGE = `Usage: node scripts/go-live.mjs [origin] [--host <host>] [--json] [--atelier] [--timeout <ms>] [--attempts <n>]
 
   origin      the public origin to check (default: $AERION_ORIGIN, or ${DEFAULT_ORIGIN})
   --host      send this Host header, for a node reached on loopback
+  --atelier   require the Atelier home and matching local dist entry modules
   --json      print the report as JSON instead of text
   --timeout   milliseconds per request (default 10000)
   --attempts  attempts for a network error (default 3; an HTTP answer is never retried)
@@ -25,6 +26,7 @@ function parse(argv) {
   for (let index = 0; index < argv.length; index++) {
     const argument = argv[index];
     if (argument === '--help' || argument === '-h') options.help = true;
+    else if (argument === '--atelier') options.atelier = true;
     else if (argument === '--json') options.json = true;
     else if (argument === '--host') options.host = argv[++index] ?? null;
     else if (argument === '--timeout') options.timeout = Number(argv[++index]);
@@ -70,6 +72,20 @@ try {
   process.exit(2);
 }
 
-const report = await probeOrigin(origin, {host: options.host, timeout: options.timeout, attempts: options.attempts});
+let bundle;
+if (options.atelier) {
+  const {readFile} = await import('node:fs/promises');
+  const paths = ['index.html','classic.html','next.html','next/main.mjs','next/lounge.mjs',
+    'next/airframe.mjs','next/preferences.mjs','next/lounge.css','next/experience.mjs','sw.js'];
+  try {
+    bundle = Object.fromEntries(await Promise.all(paths.map(async file =>
+      [file === 'index.html' ? '/' : '/' + file, await readFile(new URL('../dist/' + file, import.meta.url), 'utf8')])));
+    if (bundle['/'] !== bundle['/next.html']) throw Error('The local build selects classic.');
+  } catch (error) {
+    console.error(error.message, 'Run npm run build with AERION_ENTRY=atelier before checking the release.');
+    process.exit(2);
+  }
+}
+const report = await probeOrigin(origin, {bundle, host: options.host, timeout: options.timeout, attempts: options.attempts});
 console.log(options.json ? JSON.stringify(report, null, 2) : formatReport(report));
 process.exit(report.ok ? 0 : 1);

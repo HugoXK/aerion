@@ -1,5 +1,5 @@
 import { accept, api, claim, reenter } from './workspace-api.mjs';
-import { atelierReturnTarget } from './shell/worlds.mjs';
+import { atelierReturnTarget, rememberAtelierReturn } from './shell/worlds.mjs';
 
 const $ = id => document.getElementById(id);
 let canClaim = true;
@@ -264,6 +264,12 @@ export function initSessionGate() {
     } finally {
       button.disabled = false;
     }
+  });
+  // The GitHub sign-in is a full navigation through the provider; keep the
+  // validated Atelier fragment for the callback to restore on this tab.
+  const githubSignin = $('github-signin');
+  githubSignin?.addEventListener('click', () => {
+    try { rememberAtelierReturn(sessionStorage, location.search); } catch {}
   });
   if (joinToken()) showSessionGate({ claimable: false });
 }

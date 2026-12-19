@@ -1,6 +1,12 @@
-import { ROUTES as CLASSIC_ROUTES, safeReturnHash } from '../shell/worlds.mjs';
+import {
+  ROUTES as CLASSIC_ROUTES,
+  safeReturnHash,
+  rememberAtelierReturn,
+  takeAtelierReturn,
+  githubSignInReturn,
+} from '../shell/worlds.mjs';
 
-export { safeReturnHash };
+export { safeReturnHash, rememberAtelierReturn, takeAtelierReturn, githubSignInReturn };
 
 export const ATELIER_ALIASES = Object.freeze({
   journey: 'today',

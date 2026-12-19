@@ -1,7 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {ACCOUNT, WORLDS, ROUTES, atelierReturnTarget, safeReturnHash} from '../src/shell/worlds.mjs';
+import {
+  ACCOUNT,
+  ATELIER_RETURN_KEY,
+  WORLDS,
+  ROUTES,
+  atelierReturnTarget,
+  githubSignInReturn,
+  rememberAtelierReturn,
+  safeReturnHash,
+  takeAtelierReturn,
+} from '../src/shell/worlds.mjs';
 import {
   ATELIER_OLD_ROUTES,
   ATELIER_ONLY_ROUTES,
@@ -71,4 +81,49 @@ test('auth_required redirects to the classic gate and returns to the requested A
   assert.equal(atelierReturnTarget('?return=atelier'), './next.html');
   assert.equal(atelierReturnTarget('?return=atelier&returnHash=javascript%3Aalert(1)'), './next.html');
   assert.equal(atelierReturnTarget('?return=classic'), null);
+});
+
+function memoryStorage() {
+  const values = new Map();
+  return {
+    getItem: (key) => (values.has(key) ? values.get(key) : null),
+    setItem: (key, value) => values.set(key, String(value)),
+    removeItem: (key) => values.delete(key),
+  };
+}
+
+test('GitHub OAuth return keeps only a validated Atelier fragment in tab-scoped storage', () => {
+  const storage = memoryStorage();
+  assert.equal(rememberAtelierReturn(storage, '?return=atelier&returnHash=%23%2Fflights'), '#/flights');
+  assert.equal(storage.getItem(ATELIER_RETURN_KEY), '#/flights');
+  assert.equal(takeAtelierReturn(storage), './next.html#/flights');
+  assert.equal(storage.getItem(ATELIER_RETURN_KEY), null);
+  // A new sign-in from a non-Atelier gate clears an earlier remembered route.
+  assert.equal(rememberAtelierReturn(storage, '?return=atelier&returnHash=%23%2Fcapture'), '#/capture');
+  assert.equal(rememberAtelierReturn(storage, '?return=classic'), '');
+  assert.equal(storage.getItem(ATELIER_RETURN_KEY), null);
+  // Unsafe URL values are neither stored nor returned, even if storage was
+  // written by hand; the callback falls back to the Atelier home.
+  for (const value of ['javascript:alert(1)', '//evil.example/x', 'https://evil.example', '#/bad hash', '#/x\n']) {
+    rememberAtelierReturn(storage, '?return=atelier&returnHash=' + encodeURIComponent(value));
+    assert.equal(storage.getItem(ATELIER_RETURN_KEY), null, value);
+    storage.setItem(ATELIER_RETURN_KEY, value);
+    assert.equal(takeAtelierReturn(storage), '', value);
+    assert.equal(storage.getItem(ATELIER_RETURN_KEY), null, value);
+  }
+  // Storage can be unavailable; the return still falls back safely.
+  const blocked = {
+    getItem() { throw new Error('blocked'); },
+    setItem() { throw new Error('blocked'); },
+    removeItem() { throw new Error('blocked'); },
+  };
+  assert.equal(rememberAtelierReturn(blocked, '?return=atelier&returnHash=%23%2Fflights'), '#/flights');
+  assert.equal(takeAtelierReturn(blocked), '');
+  // Only a successful GitHub callback consumes the remembered route.
+  for (const search of ['?github=signed_in', '?github=created']) {
+    assert.equal(githubSignInReturn(search), true, search);
+  }
+  for (const search of ['', '?github=linked', '?github_error=denied', '?github=state', '?github=']) {
+    assert.equal(githubSignInReturn(search), false, search);
+  }
 });

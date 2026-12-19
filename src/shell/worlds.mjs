@@ -100,3 +100,33 @@ export function atelierReturnTarget(search) {
   if (params.get('return') !== 'atelier') return null;
   return './next.html' + safeReturnHash(params.get('returnHash'));
 }
+
+// A hosted GitHub sign-in leaves the app for the provider and comes back at
+// the node root without the query that named the return. Remember the
+// validated fragment in tab-scoped storage before leaving; the callback
+// consumes and clears it. Only a same-origin fragment that passes the same
+// validation can be stored or read back, and a storage failure falls back to
+// the Atelier home.
+export const ATELIER_RETURN_KEY = 'aerion.atelier.returnHash';
+export function rememberAtelierReturn(storage, search) {
+  const params = new URLSearchParams(search);
+  const hash = params.get('return') === 'atelier' ? safeReturnHash(params.get('returnHash')) : '';
+  try {
+    if (hash) storage.setItem(ATELIER_RETURN_KEY, hash);
+    else storage.removeItem(ATELIER_RETURN_KEY);
+  } catch { /* storage may be unavailable; fall back to the Atelier home */ }
+  return hash;
+}
+export function takeAtelierReturn(storage) {
+  let raw = '';
+  try {
+    raw = storage.getItem(ATELIER_RETURN_KEY) || '';
+    storage.removeItem(ATELIER_RETURN_KEY);
+  } catch { /* storage may be unavailable; fall back to the Atelier home */ }
+  const hash = safeReturnHash(raw);
+  return hash ? './next.html' + hash : '';
+}
+export function githubSignInReturn(search) {
+  const status = new URLSearchParams(search).get('github');
+  return status === 'signed_in' || status === 'created';
+}

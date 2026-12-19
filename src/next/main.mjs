@@ -15,7 +15,13 @@ import { ResearchController } from './research.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { compareDepartures } from './earth.mjs';
 import { mountGlobe } from './globe.mjs';
-import { resolveAtelierRoute, entryTarget, atelierAuthRedirect } from './entry-routes.mjs';
+import {
+  resolveAtelierRoute,
+  entryTarget,
+  atelierAuthRedirect,
+  githubSignInReturn,
+  takeAtelierReturn,
+} from './entry-routes.mjs';
 const $ = (id) => document.getElementById(id),
   view = $('view');
 const el = (tag, text, cls) => {
@@ -1064,6 +1070,14 @@ async function start() {
   if (target.mode === 'classic') {
     location.replace('./classic.html' + location.search + location.hash);
     return;
+  }
+  if (!atNext && githubSignInReturn(location.search)) {
+    let returnTarget = '';
+    try { returnTarget = takeAtelierReturn(sessionStorage); } catch {}
+    if (returnTarget) {
+      location.replace(returnTarget);
+      return;
+    }
   }
   if (!atNext && (target.stripHome || target.stripGithub)) {
     callback.delete('github');

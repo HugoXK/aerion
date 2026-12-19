@@ -742,6 +742,48 @@ try {
   }
   await gate.close();
   console.log('PASS: auth_required reaches the classic gate with the Atelier fragment preserved');
+  // A hosted GitHub sign-in returns at the root with ?github=signed_in and no
+  // fragment. The gate keeps the validated Atelier fragment in tab-scoped
+  // storage when the sign-in link is clicked; the callback consumes and clears
+  // it and lands on the requested route. The provider hop at
+  // /api/auth/github/start is stubbed here; no real GitHub round-trip runs.
+  const returnGate = await browser.newPage({ locale: 'zh-CN' });
+  await returnGate.route('**/api/session', (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: 'Authentication required',
+        code: 'auth_required',
+        hosted: true,
+        claim: false,
+        signup: 'invite',
+        github: { configured: true },
+      }),
+    }),
+  );
+  await returnGate.goto(url + '/classic.html?return=atelier&returnHash=%23%2Fflights');
+  await returnGate.getByRole('heading', { name: '打开飞行档案' }).waitFor();
+  assert.equal(
+    await returnGate.locator('#github-signin').getAttribute('href'),
+    '/api/auth/github/start?intent=signin',
+  );
+  await returnGate.route(
+    (u) => u.pathname === '/api/auth/github/start' && u.searchParams.get('intent') === 'signin',
+    (route) => route.fulfill({ status: 302, headers: { location: '/?github=signed_in' } }),
+  );
+  await returnGate.unroute('**/api/session');
+  await Promise.all([
+    returnGate.waitForURL((u) => u.pathname === '/next.html' && u.hash === '#/flights'),
+    returnGate.locator('#github-signin').click(),
+  ]);
+  await returnGate.locator('#nav a[aria-current="page"][href="#/flights"]').waitFor();
+  await returnGate.locator('#heading').filter({ hasText: '飞行档案' }).waitFor();
+  assert.equal(await returnGate.locator('#heading').innerText(), '飞行档案');
+  assert.equal(new URL(returnGate.url()).search, '');
+  assert.equal(await returnGate.evaluate(() => sessionStorage.getItem('aerion.atelier.returnHash')), null);
+  await returnGate.close();
+  console.log('PASS: GitHub sign-in callback restores and clears the validated Atelier fragment');
   await globeGuidanceJourney(browser, url);
   await page.close();
   assert.deepEqual(errors, []);

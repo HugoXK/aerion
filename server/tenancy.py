@@ -1368,7 +1368,7 @@ class Registry:
             return {"workspace": self._admin_summary(dict(row)), "members": members,
                     "identities": identities, "sessions": sessions}
 
-    def suspend(self, workspace_id, reason=None):
+    def suspend(self, workspace_id, reason=None, operator=None):
         """Stop serving one workspace. Every session ends; nothing is deleted."""
         reason = clean_text(reason, "Reason", 200, required=False)
         with self.lock, self._tx():
@@ -1383,11 +1383,14 @@ class Registry:
                             (stamp, reason, workspace_id))
             self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
                             (stamp, workspace_id))
-            self._audit(workspace_id, None, "workspace.suspended", {"reason": reason} if reason else {})
+            detail = {"reason": reason} if reason else {}
+            if operator:
+                detail["operator"] = operator
+            self._audit(workspace_id, None, "workspace.suspended", detail)
             summary = self._admin_summary(self._workspace(workspace_id))
         return {"workspace": summary, "changed": True, "revokedSessions": revoked}
 
-    def resume(self, workspace_id):
+    def resume(self, workspace_id, operator=None):
         """Lift a suspension. The sessions it ended stay ended: members sign in again."""
         with self.lock, self._tx():
             workspace = self._workspace(workspace_id)
@@ -1395,11 +1398,11 @@ class Registry:
                 return {"workspace": self._admin_summary(workspace), "changed": False}
             self.db.execute("UPDATE workspaces SET suspended_at=NULL,suspended_reason=NULL WHERE id=?",
                             (workspace_id,))
-            self._audit(workspace_id, None, "workspace.resumed", {})
+            self._audit(workspace_id, None, "workspace.resumed", {"operator": operator} if operator else {})
             summary = self._admin_summary(self._workspace(workspace_id))
         return {"workspace": summary, "changed": True}
 
-    def admin_delete(self, workspace_id, confirm, export, cleanup=None):
+    def admin_delete(self, workspace_id, confirm, export, cleanup=None, operator=None):
         """Operator deletion: write the export, then remove the database. Never the last workspace."""
         with self.lock:
             workspace = self._workspace(workspace_id)
@@ -1433,8 +1436,10 @@ class Registry:
             self.db.execute("UPDATE workspaces SET deleted_at=?,deleted_reason='operator_request',export_path=?,"
                             "suspended_at=NULL,suspended_reason=NULL WHERE id=?",
                             (epoch, str(path), workspace_id))
-            self._audit(workspace_id, None, "workspace.deleted",
-                        {"export": Path(path).name, "via": "operator"})
+            detail = {"export": Path(path).name, "via": "operator"}
+            if operator:
+                detail["operator"] = operator
+            self._audit(workspace_id, None, "workspace.deleted", detail)
         self.close(workspace_id)
         for suffix in ("", "-wal", "-shm"):
             target = Path(workspace["path"] + suffix)
@@ -1446,13 +1451,18 @@ class Registry:
             cleanup(workspace["path"])
         return {"deleted": workspace_id, "export": str(path)}
 
-    def record_operator_action(self, action, detail=None):
+    def record_operator_action(self, action, detail=None, operator=None):
         """An operator's own action that belongs to no tenant.
 
         The audit row carries no workspace, no member and no text: the detail
         is the caller's own small object of identifiers, and the console shows
-        it as the node stored it.
+        it as the node stored it. An operator label, when known, is recorded in
+        the detail; the token value never is.
         """
+        if operator and detail is not None:
+            detail = {**detail, "operator": operator}
+        elif operator:
+            detail = {"operator": operator}
         with self.lock:
             self._audit(None, None, action, detail)
 
@@ -1469,8 +1479,13 @@ class Registry:
                                        (workspace_id, limit)).fetchall()
             else:
                 rows = self.db.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-        return [{"at": row["created"], "action": row["action"], "workspaceId": row["workspace_id"],
-                 "memberId": row["member_id"], "detail": json.loads(row["detail"])} for row in rows]
+        events = []
+        for row in rows:
+            detail = json.loads(row["detail"])
+            events.append({"at": row["created"], "action": row["action"], "workspaceId": row["workspace_id"],
+                           "memberId": row["member_id"], "detail": detail,
+                           "operator": detail.get("operator") if isinstance(detail, dict) else None})
+        return events
 
     # ------------------------------------------------------------ audit + open
     def audit(self, workspace_id, limit=100):

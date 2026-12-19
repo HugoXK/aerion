@@ -197,9 +197,11 @@ node refuses sign-ups until it has an owner, and `AERION_MAX_WORKSPACES` /
 ([ADR-0018](adr/0018-cloud-sign-up.md)).
 
 Shipped locally: an operator console for tenants behind `AERION_ADMIN_TOKEN`
-([ADR-0020](adr/0020-operator-console.md)). `/api/admin/*` exists only when the
-token is set, takes the token as a bearer header and never a session, and
-returns metadata only. Suspension revokes a workspace's sessions and refuses
+or a mode-checked `0600` token file (`AERION_ADMIN_TOKEN_FILE`, re-read per
+request for rotation and labelled identities)
+([ADR-0020](adr/0020-operator-console.md)). `/api/admin/*` exists only when a
+token source is configured, takes the token as a bearer header and never a
+session, and returns metadata only. Suspension revokes a workspace's sessions and refuses
 every way in until it is resumed; deletion exports first and refuses the last
 workspace. The console is a standalone page the app does not link to and the
 service worker never caches.

@@ -671,3 +671,43 @@ atlas build 322 ms / 1500, DOM nodes 392 / 1500, heap 28.0 MB / 150 MB;
 1,699 tracked files clean.
 
 Sentinel watches and self-hosted Web Push (2026-12-19, branch `feat/78-sentinel-watches` from main `418769a`, first PR slice of #78). `server/sentinel.py` adds additive watch storage (`watch_specs`, `watch_runs`, `watch_events`, `sentinel_notifications`, `sentinel_push_subscriptions`, `sentinel_vapid`), deterministic change detection for observed aircraft type/new carrier over the pinned BTS T-100 pack and re-priced offers through the offer gateway, notification policy, scheduler tick with leases/fences and bounded backoff, node-generated VAPID keys and direct RFC 8291/8292 Web Push delivery. Owner-approved defaults (2026-12-19 06:34Z): quiet hours 22:00–08:00 local editable/disableable, digest opt-in at 09:00 local with immediate default, minimum interval 1 h/default 6 h, budget 3 per watch per local day (digest counts once), cooldown 6 h, TTL 24 h with expired/unrevalidated offers dropped before delivery, subscription removal on invalid endpoint and prune after 90 days with metadata-only storage; Web Push only, self-generated VAPID, no mail and no third-party service. The settings route gains a lazily imported `src/sentinel-panel.mjs` (VAPID-keyed subscription registration, metadata-only list, removal, watch list with run/delete) and `src/sw.js` gains `push`/`notificationclick` handlers; `/api/sentinel/*` stays network-only and is named in the metrics vocabulary. `server/test_sentinel.py` holds 43 tests with an injected clock and fixture provider/recording push opener. Measured on 2026-12-19: `npm test` 596/596 pass, `npm run test:service` 598 tests OK (43 sentinel tests), `npm run build` 86 files shipped, `npm run test:browser` PASS (static settings panel says push needs the node), `npm run test:pwa` PASS (self-hosted subscription registered with the node's VAPID public key, no third-party request), `npm run test:workspace` PASS, `npm run test:a11y` PASS 288 audits, `npm run test:visual` PASS 288 snapshots, `npm run test:perf` PASS first-visit 198.2 KB gzip under the 200.0 KB budget (47 files, 726.4 KB raw; on-demand 44 files, 395.7 KB raw → 131.9 KB gzip; sentinel-panel 3.1 KB on demand), `npm run secrets:check` 1710 tracked files with no credential patterns. Limits: the observation pack is monthly historical evidence; no offer provider is configured so offer watches report `not_configured` and never egress; watch creation UI is not in this slice (the node API creates watches); the remaining watch target types stay tracked on #78; Chromium push registration stubs the browser push endpoint because headless Chromium has no push service; only Chromium was measured.
+## Operator token lifecycle, identities and failure counter (2026-12-19)
+
+Issue #100 implements the four Owner decisions of 2026-12-19 06:34Z.
+`server/admin_auth.py` adds `AERION_ADMIN_TOKEN_FILE` (regular file owned by the
+node user, mode no looser than `0600`, re-read on every admin request) with
+`AERION_ADMIN_TOKEN` as the fallback only when no file is configured. A file
+holds one token per line as `<label>:<token>` or a bare token (label
+`operator`), so adding a line and then removing the retired line rotates
+tokens without a restart or a dropped tenant session. An unusable file fails
+closed: startup refuses before opening the database, and a file that becomes
+invalid during rotation makes admin routes answer `503 admin_unavailable`.
+Every `admin.request` log line carries `operator` (matched label or
+`unidentified`); operator audit entries (`workspace.suspended`,
+`workspace.resumed`, `workspace.deleted`, `report.triaged`) carry the label in
+`detail.operator` and in `/api/admin/audit`'s top-level `operator`. Unauthorized
+attempts are counted in memory; when the operator sets
+`AERION_ADMIN_FAILURE_THRESHOLD` (whole number >= 1), a consecutive run
+reaching it emits one `admin.failure.threshold` log line per run. There is no
+built-in threshold: unset disables only that log event, while the counters,
+`thresholdReached` and the `/admin.html` disabled state appear on
+`/api/admin/overview` under `admin`. The 60-per-minute per-address rate limit and constant-time
+comparison are unchanged; no new egress, dependency or schema change was
+added (`src/sw.js` stays `aerion-shell-v28`).
+
+Measured on `b35ea71`: `npm test` 596/596 pass (16.77 s), `npm run
+test:service` 563 tests OK (135.412 s), `npm run test:admin` PASS, `npm run
+test:tenancy` PASS, `npm run test:workspace` PASS, `npm run test:browser`
+PASS, `npm run build` Static build complete: dist/ (85 files shipped
+without comments), `npm run schema:check` schema v8, `npm run secrets:check`
+1,708 tracked files clean. Browser gates used Chromium
+`chromium_headless_shell-1208`; the browser gate passed on its third run after
+its first two runs hit the scroll assertion at `scripts/smoke.mjs:376` (619 and
+607 against 600) on unchanged main-app code. `test:perf` was not rerun for
+#100 because the first-visit entry graph is unchanged (only
+`admin.html`/`admin.mjs`, on demand, and server code changed). Known limits:
+the failed-attempt counter and latch are per-process and reset on restart; the
+threshold log exists only when the operator sets `AERION_ADMIN_FAILURE_THRESHOLD`;
+there is no lockout beyond the existing rate limit, because the chosen channel
+is logs plus the admin surface; token file rotation relies on an atomic rename
+by the operator.

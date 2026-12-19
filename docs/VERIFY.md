@@ -617,3 +617,36 @@ versus an airport zone); `localeCompare` calls that sort codes and dates are
 not covered by this gate.
 
 Collection sync for drafts, assertions, artifacts and change sets (#84) measured on 2026-12-18. `server/sync.py` extends the operation log with a `collection` column and additive tables `sync_items`/`sync_item_fields`, reuses schema-derived per-collection field lists and bounds, orders merge application artifacts → flights → drafts → assertions → change sets, and materialises only valid rows so a dangling reference is reported as a `__reference__` conflict while the archive still loads; the row appears once the artifact or draft arrives and the conflict is marked resolved. Change sets sync as proposals only: a stale `base` revision against the local leg is reported as a `__base__` conflict and no leg is written by sync. The status response and bundle carry the four collection counts, the settings sync panel shows them, and the export ops name their collection. Five new `server/test_sync.py` cases cover draft arrival with timestamps, tombstones for all four collections, dangling-reference reporting plus ordering resolution, proposal approval/no-write and stale-base conflict, and two-device replay never dropping a collection; `scripts/sync-smoke.mjs` exercises the same five cases against three services and Chromium, and `scripts/workspace-smoke.mjs` checks the panel summary and exported collections. Recorded in the same run: `npm test` 584/584 pass (19.95 s), `npm run test:service` 534 tests OK (128.1 s), `npm run test:sync` PASS, `npm run test:workspace` PASS, `npm run build` 82 files, `npm run test:browser` PASS, `npm run secrets:check` 1,696 tracked files clean, `npm run verify:eval:check` 0 violations. Limits: artifact bytes (not metadata) still do not cross devices; reference and base conflicts are reported, not auto-adjudicated, and only flight field conflicts can be restored; missions, wishes, audit, memory and entity facts remain carry-over-only; runs and captures were on this Linux machine with SQLite and Chromium, not on a second physical device.
+
+Private artefact attachments (#116) measured on 2026-12-19. The attach UI
+exposes image and PDF only (the other schema kinds stay out of the attach UI);
+the archive keeps metadata only, with the existing `origin` field binding a
+record to its leg and media type as `leg:<flightId>|<media-type>`, and the
+supported audit kinds add `artifact.add` and `artifact.delete` without a schema
+version change. Static and local modes store bytes in device-local IndexedDB
+`aerion-artefacts-v1` (store `blobs`) keyed by artefact id and verify
+`contentSha256` on read; a missing or corrupted blob renders `文件缺失` with its
+hash rather than an empty image. The leg detail lists attachments (image
+thumbnail, download for PDF), attaches and deletes them with bytes and metadata
+together, and falls back to the hosted tenant upload store in a shared
+workspace without writing bytes to `localStorage`, IndexedDB or the
+service-worker cache. Export-with-files writes a zip with `manifest.json`
+(artefact id → file name → sha256), `archive.json` (metadata only) and
+`artefacts/<id>.<ext>`; import verifies every file hash and restores metadata
+and bytes. `test/artefacts.test.mjs` adds 7 tests and one `test/import.test.mjs`
+case covers the zip round trip; `scripts/smoke.mjs` exercises static
+attach/list/open/download/corrupt/missing/atomic delete/audit/zip restore on a
+fresh profile, and `scripts/pwa-smoke.mjs` checks a hosted workspace keeps
+artefact metadata and bytes out of browser storage and caches. Measured on
+`a68e130`: `npm test` 592/592 pass (19.65 s), `npm run build` 84 files,
+`npm run schema:check` schema v8, `npm run test:browser` PASS,
+`npm run test:pwa` PASS (including hosted no-browser-storage), `npm run
+test:workspace` PASS, `npm run test:service` 534 tests OK (117.024 s),
+`npm run secrets:check` 1,699 tracked files with no credential patterns.
+Limits: the product attachment size limit remains a pending Owner decision
+(only the schema `artifact.bytes.max` bound is enforced, not stated as a
+product cap); a device-local blob is lost if browser site data is cleared (the
+zip export is the backup); the fresh-profile restore was exercised on the same
+Linux machine, not a second physical device; the hosted import-with-files path
+is covered by unit remap tests, not a browser gate; OCR, barcode, camera UI and
+syncing bytes remain out of scope (#66/#84).

@@ -93,12 +93,48 @@ export function subtabsFor(page) {
 const RETURN_HASH = /^#\/[A-Za-z0-9._~!$&'()*+,;=:@/?%-]*$/;
 export function safeReturnHash(value) {
   const hash = String(value || '');
-  return RETURN_HASH.test(hash) ? hash : '';
+  if (!RETURN_HASH.test(hash)) return '';
+  // A return fragment is decoded by the Atelier parser. Reject malformed
+  // percent escapes, encoded path separators, backslashes and dot segments
+  // here as well, so a tampered query cannot smuggle a path or host.
+  const body = hash.slice(2);
+  for (const segment of body.split('/')) {
+    if (segment === '.' || segment === '..') return '';
+    if (/%(?![0-9A-Fa-f]{2})/.test(segment)) return '';
+    let decoded;
+    try { decoded = decodeURIComponent(segment); } catch { return ''; }
+    if (decoded === '.' || decoded === '..') return '';
+    if (/[\/\\\u0000-\u001f\u007f]/.test(decoded)) return '';
+  }
+  return hash;
 }
 export function atelierReturnTarget(search) {
   const params = new URLSearchParams(search);
   if (params.get('return') !== 'atelier') return null;
   return './next.html' + safeReturnHash(params.get('returnHash'));
+}
+
+// Shared route-segment validation. It lives in the cached shell module because
+// the classic account gate and the Atelier entry parser both validate join and
+// return fragments, and classic offline boot cannot load the network-only
+// /next/ modules.
+const ROUTE_SEGMENT = /^[A-Za-z0-9._~!$&'()*+,;=:@%-]*$/;
+export function decodeRouteSegment(raw) {
+  const value = String(raw ?? '');
+  if (!ROUTE_SEGMENT.test(value)) return null;
+  if (/%(?![0-9A-Fa-f]{2})/.test(value)) return null;
+  let decoded;
+  try { decoded = decodeURIComponent(value); } catch { return null; }
+  if (decoded === '.' || decoded === '..') return null;
+  if (/[\/\\\u0000-\u001f\u007f]/.test(decoded)) return null;
+  return decoded;
+}
+export function joinTokenFromHash(hash = '') {
+  const raw = String(hash || '');
+  if (!raw.startsWith('#/join/')) return '';
+  const rest = raw.slice('#/join/'.length);
+  if (!rest || rest.includes('/')) return '';
+  return decodeRouteSegment(rest) || '';
 }
 
 // A hosted GitHub sign-in leaves the app for the provider and comes back at

@@ -76,19 +76,26 @@ test('a classic exit without a ledger row or a retained gap fails the gate', asy
 
 test('source scanning finds new classic exits and rejects an unregistered dynamic exit', () => {
   const exits = collectClassicExits({
-    'src/next/main.mjs': "const legacy = (r) => './classic.html#/' + r;\nlegacy('billing');\nlegacy('detail/' + code);\n",
-    'src/next/lounge.mjs': "jump('x', './classic.html#/hangar');",
+    'src/next/main.mjs': "classicExitHref('ledger.editing');\nclassicDetailHref(kind, code);\n",
+    'src/next/lounge.mjs': "classicExitHref('collections.catalogue');",
     'src/next.html': '<a href="./classic.html#/journey">x</a><a href="./classic.html">x</a>',
   });
   assert.deepEqual(exits.errors, []);
-  assert.deepEqual(exits.exits.map((exit) => exit.page), ['billing', 'detail', 'collections', 'overview', 'overview']);
+  assert.deepEqual(exits.exits.map((exit) => exit.page), ['ledger', 'detail', 'collections', 'overview', 'overview']);
 
   const unknown = collectClassicExits({
-    'src/next/main.mjs': 'legacy(route.other);',
+    'src/next/main.mjs': 'classicExitHref(route.other);',
     'src/next/lounge.mjs': '',
     'src/next.html': '',
   });
-  assert.match(unknown.errors.join('\n'), /unregistered dynamic classic exit legacy\(route\.other\)/);
+  assert.match(unknown.errors.join('\n'), /unregistered dynamic classic exit/);
+
+  const invented = collectClassicExits({
+    'src/next/main.mjs': "classicExitHref('invented.exit');",
+    'src/next/lounge.mjs': '',
+    'src/next.html': '',
+  });
+  assert.match(invented.errors.join('\n'), /unregistered classic exit classicExitHref\("invented\.exit"\)/);
 });
 
 test('the DEPLOY table must match the checked-in ledger', async () => {

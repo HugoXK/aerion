@@ -700,7 +700,7 @@ limits; [ADR-0012](adr/0012-github-identity.md) records the decision.
 
 Device sync is built into the workspace service and works in both the default single-user mode and the opt-in identity mode. Nothing is uploaded.
 
-1. On device A open `#/settings` and choose **导出同步包**. The file is `aerion-sync-v1` JSON containing the operations after cursor 0.
+1. On device A open the classic settings workspace at `/classic.html#/settings` (from Atelier, follow **Account and sync** in Settings or **Manage bundles, conflicts and device tokens** in Sync) and choose **导出同步包**. The file is `aerion-sync-v1` JSON containing the operations after cursor 0.
 2. Copy it to device B by any means you already trust, then choose **导入同步包** in the same panel. B merges, materialises only the touched flights and lists any field conflicts with both values.
 3. Keep the newer value or restore the losing one. Restoring is a normal local edit, so the next export carries it back to A.
 4. Optionally create a read-only pairing token (`aer1p_…`) on the serving device and read `GET /api/sync/changes?since=<cursor>` over loopback from the other device. The token cannot write; revoke it in the same panel.
@@ -923,14 +923,20 @@ Both named entries remain available. The switch only changes the frontend.
 
 ### Route parity ledger
 
-Old root fragments retain their classic destination except for the two home
-aliases and the route names only Atelier owns (`#/today`, `#/flights`,
-`#/capture`, `#/favorites`, `#/sync`), which stay in Atelier instead of landing
-on the classic overview. `#/verify` on Atelier reaches the classic verification
-workbench through the legacy bridge, and the classic account gate returns to
-the requested Atelier fragment after sign-in. The classic brand link returns to
-Atelier. Shared data stays on the node. Offline navigation uses the existing
-workspace recovery rules.
+Every Atelier route and classic-world alias that Atelier already serves,
+including root fragments such as `#/ledger`, `#/add`, `#/atlas` and
+`#/settings`, enters Atelier directly and keeps the shared fragment. The two
+home aliases and the bare root keep the existing strip-to-home behaviour.
+Classic-only pages, account and invitation returns, and unknown or malformed
+fragments keep the classic fallback. Atelier Settings reaches the classic sync
+panel through the registered `settings.account` exit and Atelier Sync through
+`settings.device-tokens`, so the retained sync panel is never a dead end.
+`#/verify` and `#/detail/<kind>/<id>`
+reach the classic workbench or entity detail through the registered legacy
+bridge, preserving the detail kind and exact entity id, and the classic
+account gate returns to the requested Atelier fragment after sign-in. The
+classic brand link returns to Atelier. Shared data stays on the node. Offline
+navigation uses the existing workspace recovery rules.
 
 The checked-in source of truth is [`schema/parity-ledger.json`](../schema/parity-ledger.json).
 Each row is a capability with a stable id, its classic page, its Atelier
@@ -993,3 +999,23 @@ static shell, and fails when this table drifts from the JSON. Run
 Invitation fragments, OAuth errors and identity linking stay with the account
 gate. Successful sign-in and account creation open Atelier. Widget, operator
 console and public documents keep their own URLs.
+
+### Action ledger and classic-exit ratchet
+
+The checked-in source of truth for action ownership is
+[`schema/action-ledger.json`](../schema/action-ledger.json). Each entry is
+keyed by a stable capability id and records its kind, source symbol, mode,
+required permission, destination, maturity, owner issue, regression id and
+retirement condition; shipped capabilities are tracked separately from planned
+ones still served by the classic fallback. Every remaining classic exit is
+declared in `src/next/classic-exits.mjs` with its capability id, target and
+retirement condition. No other source file may contain a raw `classic.html`
+reference, a redirect to an unregistered classic exit or a dynamic exit
+builder call.
+
+`npm run action-ledger:check` validates the ledger, the exit registry and the
+source scan, and the same negative tests run under `npm test`. A new classic
+reference or an unused registry exception fails the check, so a feature pull
+request that replaces an exception removes it from both the registry and the
+ledger instead of leaving it behind. The parity table above remains the
+page-level summary of classic capabilities and retained gaps.

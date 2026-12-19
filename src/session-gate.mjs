@@ -1,5 +1,5 @@
 import { accept, api, claim, reenter } from './workspace-api.mjs';
-import { atelierReturnTarget, rememberAtelierReturn } from './shell/worlds.mjs';
+import { atelierReturnTarget, joinTokenFromHash, rememberAtelierReturn } from './shell/worlds.mjs';
 
 const $ = id => document.getElementById(id);
 let canClaim = true;
@@ -54,8 +54,7 @@ function status(message) {
 }
 
 function joinToken() {
-  const match = /^#\/join\/(.+)$/.exec(location.hash);
-  return match ? decodeURIComponent(match[1]) : '';
+  return joinTokenFromHash(location.hash);
 }
 
 function fillWorkspaces(choices) {

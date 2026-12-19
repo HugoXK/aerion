@@ -244,14 +244,26 @@ The timeline reads node events. A changed session or uncertain save calls for
 a fresh load. No private offline copy is made. The root application remains
 the entry for full editing, publishing, account management and offline use.
 
-The built root `/` opens Atelier for its own fragments and home aliases, while
-classic fragments and unknown root fragments keep the classic fallback. A
-direct or shared `/next.html` fragment opens its Atelier route, reload and
-history restore it, and an unknown Atelier fragment shows a not-found panel
-with a link back to the overview. Atelier has one visible h1 for the current
-route, a skip link to its main content, and keyboard focus rings of at least
-2 px; its accessibility and visual baselines run against an isolated local
-node in CI.
+The built root `/` opens Atelier for every route and classic-world alias it
+already serves (`#/today` through `#/settings`, including `#/ledger`, `#/add`
+and `#/profile`), keeping the shared alias in the fragment; the two home
+aliases and the bare root keep their existing strip-to-home behaviour.
+Classic-only pages, account and invitation returns, and unknown or malformed
+root fragments keep the classic fallback. Atelier Settings keeps a visible
+**Account and sync** link through the registered `settings.account` classic
+exit, and Atelier Sync keeps **Manage bundles, conflicts and device tokens**
+through `settings.device-tokens`, so the classic sync panel stays reachable
+from the new frontend. A direct or shared `/next.html`
+fragment opens its Atelier route, reload and history restore it, and an
+unknown Atelier fragment shows a not-found panel with a link back to the
+overview. Fragments are decoded once; malformed percent escapes, encoded path
+separators and unknown detail kinds are rejected without redirecting
+off-origin, and no personal payload is placed in a URL. Route ownership and
+every remaining classic exit are recorded in the action ledger
+(`schema/action-ledger.json`); an unregistered new classic reference fails the
+test suite. Atelier has one visible h1 for the current route, a skip link to
+its main content, and keyboard focus rings of at least 2 px; its accessibility
+and visual baselines run against an isolated local node in CI.
 
 Atelier centres its globe on the next scheduled departure or most recent
 confirmed arrival with coordinates. Home resets the camera. The land layer

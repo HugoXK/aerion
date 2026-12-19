@@ -1200,3 +1200,57 @@ timed-leg seed, leaving main-node API requests in a measured 60 s window at
 159 (limit 240). Three consecutive local `node scripts/next-smoke.mjs` runs
 passed with exit 0, including both #192 journeys. The product rate limiter and
 `scripts/smoke.mjs` were not changed.
+
+## Verification: route ownership and action-ledger ratchet (#200, 2026-12-19)
+
+The Atelier entry now owns every route and classic-world alias it already
+serves from the built root, including `#/ledger`, `#/add`, `#/atlas` and
+`#/settings`; classic-only pages, account and join returns, unknown and
+malformed fragments keep the temporary classic fallback. `parseAtelierRoute`,
+`serializeAtelierRoute` and `parseEntryContext` are pure, decode once, reject
+encoded separators, dot segments, malformed percent escapes and unknown detail
+kinds, and preserve add intent, detail kind/id, join and OAuth return
+contexts. Shared segment and join-token validation lives in the cached
+`src/shell/worlds.mjs` so the classic account gate keeps booting offline
+without loading network-only `/next/` modules.
+
+The checked-in action ledger is `schema/action-ledger.json` (JSON, version 1)
+with separate `shipped` and `planned` arrays keyed by stable capability id.
+Every row records kind, source symbol, mode, permission, destination,
+maturity, owner issue, regression id and retirement condition; it covers
+pages, actions, forms, commands, rooms, shortcuts and account actions. Every
+remaining classic exit is declared in `src/next/classic-exits.mjs`, and
+`npm run action-ledger:check` validates the ledger, registry and source scan,
+failing on an unregistered raw or bare classic URL, an unregistered builder
+call, an unused exception or a missing ledger row. Negative tests live in
+`test/atelier-routes.test.mjs`. `docs/PRODUCT.md` records the user-visible
+routing behaviour; `docs/DEPLOY.md` records the operator contract separately.
+
+Measured on code head `f42961d` (this record adds docs only): focused
+`node --test test/atelier-routes.test.mjs test/atelier-entry.test.mjs
+test/parity-ledger.test.mjs test/docs.test.mjs` 20/20 pass (1.34 s);
+`npm test` 659/659 pass (17.129 s); `npm run test:service` 587 tests OK
+(127.005 s); `npm run build` 98 files; `node scripts/next-smoke.mjs` PASS
+(including every route and alias from the root, `#/detail/aircraft/B789`
+reload and Back/Forward, malformed hashes without off-origin redirect and the
+classic fallback, with no classic document request on supported links);
+`npm run test:workspace` PASS; `npm run test:pwa` PASS on `PWA_PORT=4370`
+(the default port 4321 was held by another concurrent process), covering the
+worker shell cache, offline read-only classic mirror, refusal to cache API or
+operator console; `npm run action-ledger:check` 14 shipped, 151 planned
+capabilities (17 page, 3 action, 15 account, 90 command, 26 form, 7 room, 7
+shortcut), 21 ROUTES destinations, 20 classic exits registered;
+`npm run parity:check` 45 capabilities on 14 classic pages, 35 retained gaps,
+39 classic exits mapped; `npm run schema:check` schema v8; `npm run
+secrets:check` 1,747 tracked files clean; `git diff --check` clean.
+`npm run test:browser` passed after retries: earlier runs hit the known
+smooth-scroll timing assertion at `scripts/smoke.mjs:442`, one port-4197
+collision with another concurrent run and one entity-suggestion timeout; the
+scroll assertion and entity suggestion code were not changed by this issue.
+Limits: `#/journey` and `#/overview` keep the existing strip-to-home choice
+instead of staying in the fragment; Atelier's `/next/` assets stay
+network-only, so the offline mirror is the classic fallback and Atelier
+offline-stale is not applicable; the routing change alters link targets and
+bridges without changing visual layout, so no new screenshots were captured
+and the browser smoke covers zh-CN at the existing widths; only Chromium was
+measured.

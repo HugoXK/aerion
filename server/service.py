@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - Windows
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
+from admin_auth import AdminAuth, AdminAuthError, UNIDENTIFIED
 from agent_result import AgentResultError, build_agent_result
 from artefacts import ArtefactError, ArtefactStore, MAX_BYTES, purge_tenant
 from aviation_tools import AviationToolRegistry, ToolError
@@ -3460,16 +3461,18 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             return value
         max_workspaces=env_count("AERION_MAX_WORKSPACES",5)
         max_tenants=env_count("AERION_MAX_TENANTS",0)
-    # The operator's token enables /api/admin/*. Without it the routes do not
-    # exist; with it they are the only way to suspend, resume or delete a
-    # tenant. Surrounding whitespace is ignored so a secret read from a file
-    # works unchanged.
-    admin_token=os.environ.get("AERION_ADMIN_TOKEN","").strip()
-    if admin_token:
-        if not tenancy:
-            raise SystemExit("AERION_ADMIN_TOKEN needs the identity layer: start with --tenancy")
-        if len(admin_token)<32:
-            raise SystemExit("AERION_ADMIN_TOKEN must be at least 32 characters")
+    # The operator's tokens enable /api/admin/*. Without a configured token
+    # source the routes do not exist; with one they are the only way to
+    # suspend, resume or delete a tenant. A mode-checked 0600 file is re-read
+    # on every request (rotation without restart); AERION_ADMIN_TOKEN is the
+    # fallback when no file is configured. An unusable configuration fails
+    # closed before the database is opened.
+    try:
+        admin_auth=AdminAuth()
+    except AdminAuthError as error:
+        raise SystemExit(str(error))
+    if admin_auth.enabled and not tenancy:
+        raise SystemExit("operator token configuration needs the identity layer: start with --tenancy")
     # The traveller's support path and the directory the node looks into for the
     # newest backup. Both are read before the database is opened, so a value
     # the node cannot use is a refusal and not a half-configured node.
@@ -3521,7 +3524,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         registry.attach(adopted["id"],workspace)
         # The queue exists only where an operator can read it: without the
         # operator's token nothing could ever answer a report.
-        reports=ReportStore(registry.db,registry.lock) if admin_token else None
+        reports=ReportStore(registry.db,registry.lock) if admin_auth.enabled else None
     def export_workspace(workspace_id):
         instance=registry.open(workspace_id)
         archive=instance.backup()
@@ -3774,7 +3777,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                      # Whether an operator console exists on this node. A
                      # traveller's report is handed to an operator, so the
                      # page offers that button only when there is one.
-                     "operator":bool(admin_token)}
+                     "operator":admin_auth.enabled}
             if self.expose_token():payload["token"]=principal["token"]
             return payload
         def github_route(self,path,query):
@@ -3861,41 +3864,61 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         def admin_route(self,path,query):
             """The operator's routes: metadata about tenants, never tenant data.
 
-            They are reached with the node's admin token and nothing else. A
-            session is never consulted, a cookie is never accepted, and the
-            token is compared in constant time and never written anywhere.
+            They are reached with a configured operator token and nothing else.
+            A session is never consulted, a cookie is never accepted, and the
+            tokens are compared in constant time and never written anywhere.
+            Every request log line carries the authenticated operator label, or
+            ``unidentified`` when the request did not authenticate.
             """
             parts=[part for part in path.strip("/").split("/") if part]
             # The log gets a fixed vocabulary, never a caller-supplied string.
             label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit","metrics","reports") else "other"
+            def request_log(status,operator=UNIDENTIFIED,route=label,**fields):
+                log("admin.request",route=route,method=self.command,status=status,operator=operator,
+                    requestId=self.request_id,**fields)
             if self.headers.get("Sec-Fetch-Site")=="cross-site":
-                log("admin.request",route=label,method=self.command,status="cross_site",requestId=self.request_id)
+                request_log("cross_site")
                 raise DomainError("Forbidden",403)
             if not admin_limiter.allow(self.client_ip()):
-                log("admin.request",route=label,method=self.command,status="rate_limited",requestId=self.request_id)
+                request_log("rate_limited")
                 raise DomainError("Too many requests",429)
             header=self.headers.get("Authorization","")
             offered=header[7:].encode("utf-8") if header.startswith("Bearer ") else b""
-            if not secrets.compare_digest(offered,admin_token.encode("utf-8")):
-                log("admin.request",route=label,method=self.command,status="unauthorized",requestId=self.request_id)
+            try:
+                operator=admin_auth.authenticate(offered)
+            except AdminAuthError:
+                # Fail closed: a token file that became unreadable or looser
+                # stops serving instead of falling back to anything else.
+                request_log("config_invalid")
+                return self.send(503,{"error":"Admin authentication unavailable","code":"admin_unavailable"})
+            if operator is None:
+                request_log("unauthorized")
+                fired,run=admin_auth.record_failure()
+                if fired:
+                    log("admin.failure.threshold",route=label,method=self.command,status="threshold",
+                        operator=UNIDENTIFIED,failedAttempts=run,threshold=admin_auth.failure_threshold,
+                        requestId=self.request_id)
                 return self.send(401,{"error":"Unauthorized","code":"admin_unauthorized"})
             if path=="/api/admin/overview" and self.command=="GET":
-                log("admin.request",route="overview",method=self.command,status="ok",requestId=self.request_id)
+                request_log("ok",operator=operator,route="overview")
                 overview=registry.admin_overview()
                 overview["node"]["support"]={"configured":bool(support_url),"url":support_url}
                 overview["node"]["statusPage"]={"configured":bool(status_url),"url":status_url}
                 # A count of the reports waiting, never a traveller's words:
                 # the console shows the backlog without reading the queue.
                 overview["reports"]=reports.summary()
+                # Token source and failed-attempt counter: never a token value,
+                # and nothing leaves this node.
+                overview["admin"]=admin_auth.snapshot()
                 return self.send(200,overview)
             if path=="/api/admin/metrics" and self.command=="GET":
-                log("admin.request",route="metrics",method=self.command,status="ok",requestId=self.request_id)
+                request_log("ok",operator=operator,route="metrics")
                 return self.send(200,self.metrics_payload())
             if path=="/api/admin/workspaces" and self.command=="GET":
-                log("admin.request",route="workspaces",method=self.command,status="ok",requestId=self.request_id)
+                request_log("ok",operator=operator,route="workspaces")
                 return self.send(200,{"workspaces":registry.admin_workspaces()})
             if path=="/api/admin/audit" and self.command=="GET":
-                log("admin.request",route="audit",method=self.command,status="ok",requestId=self.request_id)
+                request_log("ok",operator=operator,route="audit")
                 return self.send(200,{"events":registry.admin_audit(query.get("limit",["100"])[0],
                                                                      query.get("workspace",[""])[0] or None)})
             if parts[2:3]==["reports"]:
@@ -3903,33 +3926,33 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 # the catalogue, and the operator's decisions on them. The text
                 # is the report; nothing from any archive is in this table.
                 if path=="/api/admin/reports" and self.command=="GET":
-                    log("admin.request",route="reports",method=self.command,status="ok",requestId=self.request_id)
+                    request_log("ok",operator=operator,route="reports")
                     return self.send(200,reports.listing(query.get("status",[""])[0],query.get("limit",["100"])[0]))
                 if len(parts)==4 and self.command=="GET":
-                    log("admin.request",route="reports",method=self.command,status="ok",requestId=self.request_id)
+                    request_log("ok",operator=operator,route="reports")
                     return self.send(200,{"report":reports.get(parts[3])})
                 if len(parts)==5 and parts[4]=="resolve" and self.command=="POST":
                     body=self.read_body()
                     result=reports.resolve(parts[3],body.get("status"),body.get("note"))
-                    registry.record_operator_action("report.triaged",{"report":parts[3],"status":result["status"]})
-                    log("admin.request",route="reports",method=self.command,status="resolve",requestId=self.request_id)
+                    registry.record_operator_action("report.triaged",{"report":parts[3],"status":result["status"]},operator=operator)
+                    request_log("resolve",operator=operator,route="reports")
                     return self.send(200,{"report":result})
             if len(parts)>=4 and parts[2]=="workspaces":
                 ident=parts[3]
                 if len(parts)==4 and self.command=="GET":
-                    log("admin.request",route="workspaces",method=self.command,status="ok",requestId=self.request_id)
+                    request_log("ok",operator=operator,route="workspaces")
                     return self.send(200,registry.admin_workspace(ident))
                 if len(parts)==5 and self.command=="POST" and parts[4] in ("suspend","resume","delete"):
                     body=self.read_body()
                     if parts[4]=="suspend":
-                        result=registry.suspend(ident,body.get("reason"))
+                        result=registry.suspend(ident,body.get("reason"),operator=operator)
                     elif parts[4]=="resume":
-                        result=registry.resume(ident)
+                        result=registry.resume(ident,operator=operator)
                     else:
-                        deleted=registry.admin_delete(ident,body.get("confirm"),export_workspace,cleanup_workspace)
+                        deleted=registry.admin_delete(ident,body.get("confirm"),export_workspace,cleanup_workspace,operator=operator)
                         # The operator learns the export's name, never a server path.
                         result={"deleted":deleted["deleted"],"export":Path(deleted["export"]).name}
-                    log("admin.request",route="workspaces",method=self.command,status=parts[4])
+                    request_log(parts[4],operator=operator,route="workspaces")
                     return self.send(200,result)
             raise DomainError("Not found",404)
         def identity_route(self,path,query):
@@ -4148,8 +4171,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if registry is None:raise DomainError("Not found",404)
                 return self.github_route(path,query)
             if path=="/api/admin" or path.startswith("/api/admin/"):
-                # A node without an admin token does not have these routes at all.
-                if not admin_token:raise DomainError("Not found",404)
+                # A node without an admin token source does not have these routes at all.
+                if not admin_auth.enabled:raise DomainError("Not found",404)
                 return self.admin_route(path,query)
             if path.startswith("/api/sync/") and self.sync_peer_route(path,query) is not False:
                 return None
@@ -4574,9 +4597,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     migration_thread=threading.Thread(target=boot,daemon=True)
     migration_thread.start()
     log("boot.listening", port=port, host=host)
-    if admin_token:
-        # The line says that the operator routes are on; it never says with what.
-        log("boot.admin", status="enabled")
+    if admin_auth.enabled:
+        # The line says that the operator routes are on and from which source;
+        # it never says a token value.
+        log("boot.admin", status="enabled", source=admin_auth.source)
     try:server.serve_forever()
     finally:
         stop.set()

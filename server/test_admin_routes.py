@@ -13,6 +13,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from service import serve
@@ -370,7 +371,8 @@ class AdminRouteTests(Flow, unittest.TestCase):
                                     body={"confirm": "x"}).status, 404)
         events = self.admin("GET", "/api/admin/audit?workspace=" + other).json()["events"]
         self.assertEqual(events[0]["action"], "workspace.deleted")
-        self.assertEqual(events[0]["detail"], {"export": name, "via": "operator"})
+        self.assertEqual(events[0]["detail"], {"export": name, "via": "operator", "operator": "operator"})
+        self.assertEqual(events[0]["operator"], "operator")
 
     def test_nothing_secret_reaches_a_response_the_log_or_the_database(self):
         owner, workspace_id = self.owner()
@@ -450,6 +452,194 @@ class ConfigurationTests(unittest.TestCase):
                     with self.assertRaises(SystemExit, msg=environment):
                         serve(database, 1, tenancy=tenancy)
             self.assertFalse(os.path.exists(database), "a refused start must not touch the database")
+
+
+def install_token_file(path, text, mode=0o600):
+    """Write a token file atomically so a live rotation never exposes a partial file."""
+    staging = str(path) + ".new"
+    with open(staging, "w", encoding="utf-8") as handle:
+        handle.write(text)
+    os.chmod(staging, mode)
+    os.replace(staging, path)
+
+
+class TokenFileTests(unittest.TestCase):
+    """#100: mode-checked 0600 file, instant rotation, labels and failure counter."""
+
+    ALPHA = "alpha-" + "0123456789abcdef" * 2
+    BRAVO = "bravo-" + "fedcba9876543210" * 2
+
+    def token_file(self, text, mode=0o600):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        path = os.path.join(temp.name, "admin.tokens")
+        install_token_file(path, text, mode)
+        return path
+
+    def test_file_rotation_is_instant_and_never_drops_sessions(self):
+        path = self.token_file("alpha:" + self.ALPHA + "\n")
+        env_token = "env-" + "0" * 40
+        node = Node(self, environment={"AERION_ADMIN_TOKEN_FILE": path, "AERION_ADMIN_TOKEN": env_token})
+        # The file is the configured source; the environment token is not a fallback while it is set.
+        self.assertEqual(node.call("GET", "/api/admin/overview", token=env_token).status, 401)
+        claimed = node.call("POST", "/api/session/claim",
+                            body=dict(name="Hugo", email="owner@example.com", workspaceName="主档案"))
+        self.assertEqual(claimed.status, 200)
+        owner = claimed.json()["token"]
+        self.assertEqual(node.call("GET", "/api/state", token=owner).status, 200)
+        overview = node.call("GET", "/api/admin/overview", token=self.ALPHA)
+        self.assertEqual(overview.status, 200)
+        self.assertEqual(overview.json()["admin"]["source"], "file")
+        # Two-token changeover: add beta, then retire alpha.
+        install_token_file(path, "alpha:" + self.ALPHA + "\nbeta:" + self.BRAVO + "\n")
+        self.assertEqual(node.call("GET", "/api/admin/overview", token=self.ALPHA).status, 200)
+        self.assertEqual(node.call("GET", "/api/admin/overview", token=self.BRAVO).status, 200)
+        install_token_file(path, "beta:" + self.BRAVO + "\n")
+        self.assertEqual(node.call("GET", "/api/admin/overview", token=self.ALPHA).status, 401)
+        self.assertEqual(node.call("GET", "/api/admin/overview", token=self.BRAVO).status, 200)
+        self.assertEqual(node.call("GET", "/api/state", token=owner).status, 200,
+                         "token rotation never drops a tenant session")
+        # Every request log line carries a label (or unidentified) and never a token.
+        events = [record for record in node.records if record["event"] == "admin.request"]
+        self.assertTrue(events)
+        self.assertTrue(all("operator" in record for record in events))
+        self.assertIn("alpha", {record["operator"] for record in events})
+        self.assertIn("beta", {record["operator"] for record in events})
+        self.assertIn("unidentified", {record["operator"] for record in events})
+        logged = json.dumps(node.records, ensure_ascii=False)
+        for secret in (self.ALPHA, self.BRAVO, env_token):
+            self.assertNotIn(secret, logged)
+        self.assertNotIn(self.ALPHA.encode("ascii"), node.control_bytes())
+        self.assertNotIn(self.BRAVO.encode("ascii"), node.control_bytes())
+
+    def test_a_bare_file_token_uses_the_operator_label_in_audit_entries(self):
+        path = self.token_file(self.ALPHA + "\n")
+        node = Node(self, environment={"AERION_ADMIN_TOKEN_FILE": path})
+        claimed = node.call("POST", "/api/session/claim",
+                            body=dict(name="Hugo", email="owner@example.com", workspaceName="主档案"))
+        owner = claimed.json()["token"]
+        workspace_id = claimed.json()["workspace"]["id"]
+        other = node.call("POST", "/api/workspaces", body={"name": "第二个"}, token=owner).json()["workspace"]["id"]
+        suspended = node.call("POST", "/api/admin/workspaces/%s/suspend" % other,
+                              body={"reason": "check"}, token=self.ALPHA)
+        self.assertEqual(suspended.status, 200)
+        resumed = node.call("POST", "/api/admin/workspaces/%s/resume" % other, token=self.ALPHA)
+        self.assertEqual(resumed.status, 200)
+        deleted = node.call("POST", "/api/admin/workspaces/%s/delete" % other,
+                            body={"confirm": "第二个"}, token=self.ALPHA)
+        self.assertEqual(deleted.status, 200)
+        events = node.call("GET", "/api/admin/audit?limit=100", token=self.ALPHA).json()["events"]
+        operator_actions = {event["action"]: event for event in events
+                            if event["action"] in ("workspace.suspended", "workspace.resumed", "workspace.deleted")}
+        self.assertEqual(set(operator_actions), {"workspace.suspended", "workspace.resumed", "workspace.deleted"})
+        for action, event in operator_actions.items():
+            self.assertEqual(event["operator"], "operator", action)
+            self.assertEqual(event["detail"]["operator"], "operator", action)
+        blob = json.dumps(events)
+        self.assertNotIn(self.ALPHA, blob)
+        self.assertIn(workspace_id, [event.get("workspaceId") for event in events])
+
+    def test_labelled_tokens_record_each_label_on_actions(self):
+        path = self.token_file("alpha:" + self.ALPHA + "\nbeta:" + self.BRAVO + "\n")
+        node = Node(self, environment={"AERION_ADMIN_TOKEN_FILE": path})
+        claimed = node.call("POST", "/api/session/claim",
+                            body=dict(name="Hugo", email="owner@example.com", workspaceName="主档案"))
+        owner = claimed.json()["token"]
+        workspace_id = claimed.json()["workspace"]["id"]
+        other = node.call("POST", "/api/workspaces", body={"name": "第二个"}, token=owner).json()["workspace"]["id"]
+        self.assertEqual(node.call("POST", "/api/admin/workspaces/%s/suspend" % workspace_id,
+                                   body={"reason": "alpha did this"}, token=self.ALPHA).status, 200)
+        self.assertEqual(node.call("POST", "/api/admin/workspaces/%s/resume" % workspace_id,
+                                   token=self.BRAVO).status, 200)
+        self.assertEqual(node.call("POST", "/api/admin/workspaces/%s/delete" % other,
+                                   body={"confirm": "第二个"}, token=self.BRAVO).status, 200)
+        events = node.call("GET", "/api/admin/audit?limit=100", token=self.ALPHA).json()["events"]
+        by_action = {event["action"]: event for event in events}
+        self.assertEqual(by_action["workspace.suspended"]["operator"], "alpha")
+        self.assertEqual(by_action["workspace.suspended"]["detail"]["operator"], "alpha")
+        self.assertEqual(by_action["workspace.resumed"]["operator"], "beta")
+        self.assertEqual(by_action["workspace.deleted"]["operator"], "beta")
+        logs = [record for record in node.records if record["event"] == "admin.request"]
+        self.assertIn(("suspend", "alpha"), {(record["status"], record["operator"]) for record in logs})
+        self.assertIn(("resume", "beta"), {(record["status"], record["operator"]) for record in logs})
+        blob = json.dumps([events, node.records], ensure_ascii=False)
+        self.assertNotIn(self.ALPHA, blob)
+        self.assertNotIn(self.BRAVO, blob)
+
+    def test_a_loosened_or_missing_file_fails_closed_at_runtime(self):
+        path = self.token_file("alpha:" + self.ALPHA + "\n")
+        node = Node(self, environment={"AERION_ADMIN_TOKEN_FILE": path})
+        self.assertEqual(node.call("GET", "/api/admin/overview", token=self.ALPHA).status, 200)
+        os.chmod(path, 0o644)
+        loose = node.call("GET", "/api/admin/overview", token=self.ALPHA)
+        self.assertEqual(loose.status, 503)
+        self.assertEqual(loose.json()["code"], "admin_unavailable")
+        self.assertNotIn(self.ALPHA, loose.raw.decode("utf-8"))
+        os.chmod(path, 0o600)
+        self.assertEqual(node.call("GET", "/api/admin/overview", token=self.ALPHA).status, 200)
+        os.unlink(path)
+        missing = node.call("GET", "/api/admin/overview", token=self.ALPHA)
+        self.assertEqual(missing.status, 503)
+        self.assertEqual(missing.json()["code"], "admin_unavailable")
+        install_token_file(path, "too-short\n")
+        short = node.call("GET", "/api/admin/overview", token=self.ALPHA)
+        self.assertEqual(short.status, 503)
+        self.assertEqual(short.json()["code"], "admin_unavailable")
+        records = [record for record in node.records if record["event"] == "admin.request"]
+        self.assertEqual([record["status"] for record in records].count("config_invalid"), 3)
+        self.assertTrue(all(record["operator"] == "unidentified" for record in records
+                            if record["status"] == "config_invalid"))
+
+    def test_failed_attempts_are_counted_and_the_threshold_fires_once_per_run(self):
+        node = Node(self, environment={"AERION_ADMIN_TOKEN": ADMIN, "AERION_ADMIN_FAILURE_THRESHOLD": "3"})
+        for _ in range(4):
+            self.assertEqual(node.call("GET", "/api/admin/overview", token="wrong-" + "0" * 40).status, 401)
+        alerts = [record for record in node.records if record["event"] == "admin.failure.threshold"]
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual((alerts[0]["failedAttempts"], alerts[0]["threshold"], alerts[0]["operator"]),
+                         (3, 3, "unidentified"))
+        overview = node.call("GET", "/api/admin/overview", token=ADMIN)
+        self.assertEqual(overview.status, 200)
+        admin = overview.json()["admin"]
+        self.assertEqual((admin["failedAttempts"], admin["threshold"], admin["source"]), (4, 3, "env"))
+        self.assertIs(admin["thresholdReached"], True)
+        self.assertNotIn("wrong-", json.dumps(overview.json()))
+        # A new consecutive run after a successful request can alert again, once.
+        for _ in range(3):
+            node.call("GET", "/api/admin/overview", token="wrong-" + "1" * 40)
+        alerts = [record for record in node.records if record["event"] == "admin.failure.threshold"]
+        self.assertEqual(len(alerts), 2)
+
+    def test_failed_attempts_stay_rate_limited(self):
+        node = Node(self, environment={"AERION_ADMIN_TOKEN": ADMIN, "AERION_ADMIN_FAILURE_THRESHOLD": "2"})
+        statuses = [node.call("GET", "/api/admin/overview", token="wrong-" + "0" * 40).status for _ in range(61)]
+        self.assertEqual(statuses[:60], [401] * 60)
+        self.assertEqual(statuses[60], 429)
+        alerts = [record for record in node.records if record["event"] == "admin.failure.threshold"]
+        self.assertEqual(len(alerts), 1)
+
+    def test_unusable_token_configuration_refuses_to_start(self):
+        long_token = "x" * 40
+        with tempfile.TemporaryDirectory() as temp:
+            tokens = Path(temp) / "admin.tokens"
+            cases = []
+            cases.append({"AERION_ADMIN_TOKEN_FILE": os.path.join(temp, "missing.tokens")})
+            install_token_file(tokens, "too-short\n")
+            cases.append({"AERION_ADMIN_TOKEN_FILE": str(tokens)})
+            install_token_file(tokens, long_token + "\n", mode=0o644)
+            cases.append({"AERION_ADMIN_TOKEN_FILE": str(tokens)})
+            install_token_file(tokens, "alpha:" + long_token + "\nalpha:" + "y" * 40 + "\n")
+            cases.append({"AERION_ADMIN_TOKEN_FILE": str(tokens)})
+            install_token_file(tokens, "# only a comment\n")
+            cases.append({"AERION_ADMIN_TOKEN_FILE": str(tokens)})
+            cases.append({"AERION_ADMIN_TOKEN": ADMIN, "AERION_ADMIN_FAILURE_THRESHOLD": "0"})
+            cases.append({"AERION_ADMIN_TOKEN_FILE": temp})
+            for index, environment in enumerate(cases):
+                database = os.path.join(temp, "workspace-%d.db" % index)
+                with mock.patch.dict(os.environ, {**environment, "AERION_ADMIN_TOKEN": environment.get("AERION_ADMIN_TOKEN", "")}):
+                    with self.assertRaises(SystemExit, msg=environment):
+                        serve(database, 1, tenancy=True)
+                self.assertFalse(os.path.exists(database), "a refused start must not touch the database")
 
 
 if __name__ == "__main__":

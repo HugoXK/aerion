@@ -605,19 +605,64 @@ export AERION_MAX_TENANTS=0        # per node; 0 = unlimited (default)
 
 #### Operator console (opt-in)
 
-`AERION_ADMIN_TOKEN` (at least 32 characters) enables the operator's own
-routes. Without it those routes do not exist and answer `404`; with the
-identity layer off, setting it refuses to start.
+`AERION_ADMIN_TOKEN` (at least 32 characters) or `AERION_ADMIN_TOKEN_FILE` (a
+mode-checked `0600` token file, the rotation path) enables the operator's own
+routes. Without either those routes do not exist and answer `404`; with the
+identity layer off, setting either refuses to start. When the file variable is
+set, the file is the only token source; `AERION_ADMIN_TOKEN` is the fallback
+when no file is configured.
 
 ```sh
-export AERION_ADMIN_TOKEN="$(openssl rand -hex 32)"
+export AERION_ADMIN_TOKEN="$(openssl rand -hex 32)"   # env fallback
+# Or, for rotation and several labelled operators:
+export AERION_ADMIN_TOKEN_FILE=/run/aerion/admin.tokens
 python3 server/service.py --tenancy
 ```
 
+#### Operator token file, rotation and identities
+
+- The file must be a regular file owned by the node's user and must not be
+  readable or writable by group/other (`chmod 600`; any looser mode is
+  rejected). It is read on every admin request, so changing it needs no
+  restart and never drops tenant sessions.
+- Format: one token per non-empty, non-`#` line. A line is
+  `<label>:<token>` or a bare `<token>` (label `operator`). Labels match
+  `[A-Za-z0-9._-]{1,32}`, are unique and may not be `unidentified`; tokens are
+  at least 32 characters, contain no whitespace and are unique. Several lines
+  give several tokens with distinct labels in the audit trail and logs.
+- Rotation (two-token changeover): write the new file to a staging path with
+  mode `0600`, list both the old and the new token (for example `alpha:…` and
+  `beta:…`), then rename it over the live path. Both tokens work during the
+  changeover; remove the retired line the same way and the retiring token is
+  rejected on the next request.
+  ```sh
+  umask 077
+  printf 'alpha:%s\nbeta:%s\n' "$OLD" "$NEW" > /run/aerion/admin.tokens.new
+  mv /run/aerion/admin.tokens.new /run/aerion/admin.tokens
+  ```
+- Fail closed: a missing, unreadable, non-regular, foreign-owned, looser-than-
+  `0600` or malformed file refuses to start. If a configured file becomes
+  invalid during rotation, admin routes answer `503` with code
+  `admin_unavailable` and log `admin.request status=config_invalid` instead of
+  serving or falling back to the environment token.
 - The routes take the token as `Authorization: Bearer <token>` and nothing
   else: the comparison is constant-time, a member session or cookie is refused
   with 401 `admin_unauthorized`, a cross-site request with 403, and one client
   address is limited to 60 requests per minute (429).
+- Every `admin.request` log line carries `operator` set to the matched label,
+  or `unidentified` when the request did not authenticate. Operator audit
+  entries (`workspace.suspended`, `workspace.resumed`, `workspace.deleted`,
+  `report.triaged`) record the label in `detail.operator`, and
+  `/api/admin/audit` exposes it as `operator` as well. A token value never
+  appears in a response, log line, audit row or the database.
+- Failed admin attempts (401 `admin_unauthorized`) are counted in memory per
+  process. When a consecutive run reaches `AERION_ADMIN_FAILURE_THRESHOLD`
+  (default 10, a whole number >= 1), one `admin.failure.threshold` log event is
+  emitted for that run; the counter lives on `/api/admin/overview` under
+  `admin` (`source`, `failedAttempts`, `consecutiveFailures`, `threshold`,
+  `thresholdReached`) and is shown in `/admin.html`. The 60-requests-per-minute
+  per-address rate limit still applies; no lockout beyond it and no egress are
+  added.
 - Open `/admin.html`. It is a standalone page: the app does not link to it and
   the service worker never caches it. The token stays in the page's memory —
   not in storage, a cookie or the address bar — the input is cleared on every

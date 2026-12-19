@@ -978,3 +978,79 @@ scans the static classic exits in `src/next/main.mjs`, `src/next/lounge.mjs`
 and `src/next.html`; a URL assembled elsewhere at runtime is not discovered
 until registered. No `src/next/` or style files changed in this slice, so
 browser smoke, a11y, visual and perf suites were not rerun.
+
+## Verification: next-flight, apron and camera sync (2026-12-19)
+
+Issue #192 adds the pure selector `src/next/next-flight.mjs` and feeds one
+selected leg to the boarding card, `planFor` and the globe camera. Cancelled
+legs and confirmed passenger experiences are excluded. A leg with a stated
+date, `departureTime` and valid IANA `departureZone` is compared by its
+resolved local departure instant using `Intl.DateTimeFormat` parts in that
+zone; a date without a time, a time without a zone, an invalid zone or a local
+time in a DST spring-forward gap keeps the previous day-only eligibility
+(today or later on the device's local day). Missing times stay unknown and are
+never inferred from arrival times. A DST fall-back overlap is deterministic and
+uses the earlier occurrence; this policy choice is flagged in the pull request
+for maintainer confirmation. Ordering is deterministic: resolved instants compare
+by instant, unresolved candidates keep date then clock order, and an
+incomparable pair compares the stated local date then clock before preserving
+archive order for ties. The result carries `leg`, `id`, `precision`, `reason`
+and `nextReevaluation`.
+
+`focusForSelection` in `src/next/earth.mjs` resolves the camera from the same
+selection. If the selected scheduled leg has no airport coordinates, the
+camera does not substitute another upcoming leg; the documented most recent
+confirmed arrival fallback remains separate and is labelled
+`data-focus-source="last-confirmed"`. With no next flight the apron is empty,
+no paint is fetched, and the camera publishes no `next-flight` focus. A
+missing apron asset keeps the card visible and explains the absence
+(`仅日期` precision labels are shown on the card for day-only selection).
+
+The overview reevaluates on the selected departure boundary or local date
+rollover, on returning to a visible tab and on archive state refresh. The
+single timer is cleared on route change, locale change and `pagehide`; stale
+apron requests are aborted; only a changed selection or changed rendered facts
+writes the card, apron or camera. The research question, input focus, globe
+interaction and locale survive an in-place update, and no archive state is
+written. Tests: `test/next-flight.test.mjs` covers two same-day timed legs,
+cross-zone instant ordering, midnight rollover, missing time/zone, DST fall-back
+ambiguity, spring-forward gap, cancelled, confirmed, empty, incomparable order,
+rendered facts and camera fallback evidence; `test/i18n.test.mjs` records the
+explicit `en-US` numeric parts formatter in the pure module;
+`scripts/next-smoke.mjs` extends the disposable-node scheduled-form journey
+with deterministic 2030 legs and runs injected-clock journeys in
+`Asia/Shanghai` (zh-CN) and `America/Los_Angeles` (en-US): the card advances
+after the earlier instant, a hidden-tab resume past the boundary while typing
+preserves the question and focus, updates the apron and camera, and sends no
+`POST /api/state`; local date rollover empties the apron; date-only data shows
+the precision label in both locales; a missing aircraft profile keeps the card
+visible; loading and error states are exercised for both locales.
+
+Measured on head `37b7ba9` (code and tests; the following docs commit adds only
+this record): focused `node --test test/next-flight.test.mjs
+test/i18n.test.mjs test/atelier-locale.test.mjs test/next-controller.test.mjs
+test/atelier-airframe.test.mjs` 36/36 pass; `npm test` 649/649 pass (21.864 s);
+`npm run test:service` 587 tests OK (165.239 s); `npm run build` 97 files;
+`node scripts/next-smoke.mjs` PASS including the extended #192 journey;
+`npm run test:workspace` PASS; `npm run test:browser` PASS on the second
+attempt (first attempt hit the known timing-sensitive smooth-scroll assertion
+at `scripts/smoke.mjs:442`, `607 !== 600`, unrelated to this change and also
+seen before #176 merged); `npm run test:a11y` PASS (298 audits: 15 pages × 5
+viewports × 2 themes, two edition pages in 3 editions, every Hangar room);
+`npm run test:visual` PASS (298 page snapshots on Chromium 145.0.7632.6, 160
+tokens × 2 themes, self-test PASS); `npm run test:perf` PASS with first-visit
+bundle 101.8 KB gzip under the 200.0 KB budget (38 files, 322.1 KB raw;
+on-demand 65 files 885.7 KB raw → 257.0 KB gzip; the new pure module is in the
+Atelier first visit); `npm run schema:check` schema v8; `npm run secrets:check`
+1,741 tracked files clean; `git diff --check` clean. Real-browser captures
+under `.tmp/next-flight-192/` (not committed; 40 PNGs plus
+`observations.json`): zh-CN and en-US at 390/768/1024/1440 for normal,
+date-only, empty, loading and error states, and zh-CN missing-asset; every
+state and width had no horizontal overflow and zero page errors. Readback is
+DOM/layout observation, not pixel-by-pixel visual review. Limits: the DST
+fall-back occurrence choice is a policy ambiguity flagged in the pull request; confirmed
+route arcs are built when the overview mounts, so an in-place archive refresh
+updates selection, card, apron and camera focus but route arcs refresh on the
+next render; offline-stale is not applicable because Atelier keeps no private
+offline archive copy and its `next/` assets are network-only; only Chromium was
+measured.

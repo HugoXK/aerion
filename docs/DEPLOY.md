@@ -865,8 +865,10 @@ Compose project. Back up the database before upgrading the node.
 - For the local stack run `docker compose up -d --build`.
 - For static hosting run `npm run build` and replace the deployed bundle.
   Atelier reads the browser archive. Editing stays in the local workspace.
-- For a hosted release run `npm run check:go-live -- https://YOUR-ORIGIN`
-  and check for `entry=atelier` in the root response. A healthy classic node
+- For a hosted release run `npm run build` from the deployed revision and
+  `npm run check:go-live -- https://YOUR-ORIGIN --atelier`. A mismatch in
+  the home, classic fallback, essential Atelier modules or worker fails this
+  check. Use the exact build before any CDN rewriting. A healthy classic node
   also passes the connectivity probe. Verify sign-in, refresh and a saved
   bookmark in a browser. Purge stale HTML at the proxy if necessary.
 

@@ -306,6 +306,39 @@ try {
   if (process.env.NEXT_RECORD)
     await english.screenshot({ path: '.tmp/english.png', fullPage: true, animations: 'disabled' });
   await english.close();
+  // This test is deliberately separate from recorded product journeys.
+  // Exercise the actual ledger form and SQLite store in the disposable node.
+  const ledger = await browser.newPage({locale:'zh-CN'});
+  ledger.setDefaultTimeout(10000);
+  await ledger.goto(url + '/');
+  await ledger.locator('.lounge').waitFor();
+  await ledger.locator('.apron:empty[hidden]').waitFor({state:'attached'});
+  await ledger.goto(url + '/classic.html#/ledger');
+  const form = ledger.locator('#flight-form');
+  const date = new Date(Date.now() + 7 * 86400000).toISOString().slice(0,10);
+  for (const [field,value] of Object.entries({date,from:'PVG',to:'HKG',aircraftPlanned:'B789',operatingCarrier:'MU'})) {
+    await form.locator('[name=' + field + ']').fill(value);
+  }
+  await form.locator('[name=status]').selectOption('scheduled');
+  const saved = ledger.waitForResponse(r => r.url() === url + '/api/state' && r.request().method() === 'POST');
+  await form.locator('button[type=submit]').click();
+  assert.ok((await saved).ok());
+  await ledger.goto(url + '/');
+  for (const width of [1440,1024,768,390]) {
+    await ledger.setViewportSize({width,height:900});
+    await ledger.reload();
+    const plane = ledger.locator('.panorama .apron canvas[data-finish=MU]');
+    await plane.waitFor();
+    assert.match(await ledger.locator('.boarding').innerText(), /B789/);
+    assert.ok(await plane.evaluate(el => {
+      const r = el.getBoundingClientRect();
+      const card = document.querySelector('.boarding').getBoundingClientRect();
+      return r.width > 100 && r.height > 20 && r.left >= 0 && r.right <= innerWidth &&
+        (r.right <= card.left || r.bottom <= card.top);
+    }), 'visible apron clear of flight card at ' + width);
+  }
+  await ledger.close();
+  console.log('PASS: empty apron, saved scheduled leg, operator profile and reload at four widths');
   await page.close();
   assert.deepEqual(errors, []);
   console.log('PASS: real node capture/proposal/approval/reload, 10 routes × 4 widths');

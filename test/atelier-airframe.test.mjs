@@ -12,6 +12,9 @@ test('a codeshare does not determine paint and an unavailable finish retains the
   assert.equal(planFor({...leg, aircraftPlanned:''}), null);
   assert.equal(planFor({...leg, status:'cancelled'}), null);
   assert.equal(planFor(null), null);
+  assert.deepEqual(planFor({...leg, aircraftPlanned:'789', operatingCarrier:'CES'}), {type:'B789', finish:'MU'});
+  assert.deepEqual(planFor({...leg, aircraftPlanned:'', aircraftActual:'359'}), {type:'A359', finish:''});
+  assert.equal(planFor({...leg, aircraftActual:'A359'}).type, 'B789');
   assert.equal(flightLabel({...leg,flightNumber:'MU'}), 'MU');
   assert.ok(compareDepartures({date:'',departureTime:'08:00'},{date:'',departureTime:'11:00'}) < 0);
 });

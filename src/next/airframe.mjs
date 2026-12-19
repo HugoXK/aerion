@@ -1,4 +1,5 @@
 import { assetFor, assetManifestState, loadAssetManifest } from '../domain/assets.mjs';
+import { variant, airline } from '../domain/registry.mjs';
 import { t } from './messages.mjs';
 
 // Coordinates are measured on the source plate. Each mask belongs to one
@@ -29,9 +30,13 @@ export const finishes = new Map([
 ]);
 
 export function planFor(leg) {
-  if (!leg || leg.status !== 'scheduled' || !leg.aircraftPlanned) return null;
-  const type = leg.aircraftPlanned;
-  const operator = leg.operatingCarrier;
+  if (leg?.status !== 'scheduled') return null;
+  // Resolve only explicit equipment. The legacy form also accepts an
+  // aircraft in the actual slot on a scheduled leg. Never rewrite that leg.
+  const recorded = leg.aircraftPlanned || leg.aircraftActual;
+  if (!recorded) return null;
+  const type = variant(recorded)?.code || recorded;
+  const operator = airline(leg.operatingCarrier)?.code || leg.operatingCarrier;
   return { type, finish: masks.has(type) && finishes.has(operator) ? operator : '' };
 }
 
@@ -126,8 +131,11 @@ export async function profile(type, finish = '') {
 }
 
 export async function park(container, plan, signal) {
+  container.hidden = true;
+  container.replaceChildren();
+  if (!plan || signal.aborted) return false;
   await ensureAssets();
-  if (signal.aborted) return;
+  if (signal.aborted) return false;
   try {
     const plane = await profile(plan.type, plan.finish);
     if (signal.aborted) return;
@@ -136,5 +144,6 @@ export async function park(container, plan, signal) {
     caption.textContent = plan.type + ' · ' + (code ? code + ' · ' + t('航司配色示意') : t('原厂涂装'));
     container.replaceChildren(plane, caption);
     container.hidden = false;
-  } catch { /* The scheduled flight stays visible without an image. */ }
+    return true;
+  } catch { return false; }
 }

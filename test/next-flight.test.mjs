@@ -1,0 +1,184 @@
+// Deterministic unit tests for #192's pure next-flight selector.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  selectNextFlight,
+  resolveDeparture,
+  localDayOf,
+  nextFlightFacts,
+} from '../src/next/next-flight.mjs';
+
+const leg = (over = {}) => ({
+  id: 'f1',
+  date: '2025-03-01',
+  from: 'PVG',
+  to: 'HKG',
+  status: 'scheduled',
+  experience: 'unconfirmed',
+  ...over,
+});
+
+test('two same-day timed legs in known zones advance after the earlier scheduled instant', () => {
+  const a = leg({ id: 'a', departureTime: '08:00', departureZone: 'Asia/Shanghai' });
+  const b = leg({ id: 'b', departureTime: '10:00', departureZone: 'Asia/Shanghai' });
+  const before = selectNextFlight([b, a], { now: '2025-02-28T23:59:00Z', localDay: '2025-02-28' });
+  assert.equal(before.id, 'a');
+  assert.equal(before.precision, 'minute');
+  assert.equal(before.reason, 'instant');
+  assert.equal(before.nextReevaluation, Date.parse('2025-03-01T00:00:00Z'));
+  const after = selectNextFlight([b, a], { now: '2025-03-01T00:00:00Z', localDay: '2025-03-01' });
+  assert.equal(after.id, 'b', 'the earlier leg is no longer upcoming at its stated instant');
+  assert.equal(after.nextReevaluation, Date.parse('2025-03-01T02:00:00Z'));
+});
+
+test('resolved instants compare across zones, not by floating local time strings', () => {
+  const tokyo = leg({ id: 'tokyo', date: '2025-03-01', departureTime: '08:00', departureZone: 'Asia/Tokyo' });
+  const la = leg({ id: 'la', date: '2025-03-01', departureTime: '00:30', departureZone: 'America/Los_Angeles' });
+  // 08:00 in Tokyo is 2025-02-28T23:00Z; 00:30 in Los Angeles is 2025-03-01T08:30Z.
+  const selection = selectNextFlight([la, tokyo], { now: '2025-02-28T22:00:00Z', localDay: '2025-02-28' });
+  assert.equal(selection.id, 'tokyo');
+  assert.equal(selection.nextReevaluation, Date.parse('2025-02-28T23:00:00Z'));
+});
+
+test('a date-only leg keeps day eligibility and rolls over at local midnight', () => {
+  const only = leg({ id: 'date-only' });
+  const before = new Date(2025, 2, 1, 23, 59, 0, 0);
+  const selection = selectNextFlight([only], { now: before });
+  assert.equal(selection.id, 'date-only');
+  assert.equal(selection.precision, 'day');
+  assert.equal(selection.reason, 'date-only');
+  assert.equal(selection.nextReevaluation, new Date(2025, 2, 2, 0, 0, 0, 0).getTime());
+  const after = new Date(2025, 2, 2, 0, 0, 0, 0);
+  const next = selectNextFlight([only], { now: after });
+  assert.equal(next.leg, null);
+  assert.equal(next.precision, null);
+  assert.equal(next.reason, 'no-scheduled-flight');
+  assert.equal(next.nextReevaluation, null);
+  assert.equal(localDayOf(before), '2025-03-01');
+  assert.equal(localDayOf(after), '2025-03-02');
+});
+
+test('missing time or zone remains unknown and day-only', () => {
+  const noTime = leg({ id: 'no-time' });
+  const noZone = leg({ id: 'no-zone', departureTime: '08:00' });
+  const early = new Date(2025, 2, 1, 0, 30, 0, 0);
+  const late = new Date(2025, 2, 1, 23, 30, 0, 0);
+  assert.equal(selectNextFlight([noTime], { now: late }).reason, 'date-only');
+  const zoned = selectNextFlight([noZone], { now: late });
+  assert.equal(zoned.id, 'no-zone');
+  assert.equal(zoned.precision, 'day');
+  assert.equal(zoned.reason, 'missing-zone');
+  assert.equal(zoned.nextReevaluation, new Date(2025, 2, 2, 0, 0, 0, 0).getTime());
+  assert.equal(selectNextFlight([noZone], { now: early }).id, 'no-zone');
+  const offset = leg({ id: 'offset-zone', departureTime: '08:00', departureZone: '+08:00' });
+  const invalid = selectNextFlight([offset], { now: late });
+  assert.equal(invalid.precision, 'day');
+  assert.equal(invalid.reason, 'invalid-zone');
+});
+
+test('DST fall-back is ambiguous and resolves deterministically to the earlier instant', () => {
+  const ny = leg({
+    id: 'ny',
+    date: '2025-11-02',
+    departureTime: '01:30',
+    departureZone: 'America/New_York',
+  });
+  const resolved = resolveDeparture(ny);
+  assert.equal(resolved.precision, 'minute');
+  assert.equal(resolved.ambiguous, true);
+  assert.deepEqual(resolved.instants, [
+    Date.parse('2025-11-02T05:30:00Z'),
+    Date.parse('2025-11-02T06:30:00Z'),
+  ]);
+  assert.equal(resolved.instant, Date.parse('2025-11-02T05:30:00Z'));
+  // The earlier occurrence is the boundary: after the first 01:30 the leg is
+  // no longer upcoming, so it is not selected a second time.
+  assert.equal(selectNextFlight([ny], { now: '2025-11-02T05:29:00Z', localDay: '2025-11-02' }).id, 'ny');
+  assert.equal(selectNextFlight([ny], { now: '2025-11-02T05:30:00Z', localDay: '2025-11-02' }).leg, null);
+  assert.equal(selectNextFlight([ny], { now: '2025-11-02T06:00:00Z', localDay: '2025-11-02' }).leg, null);
+});
+
+test('DST spring-forward gap has no instant and falls back to day precision', () => {
+  const gap = leg({
+    id: 'gap',
+    date: '2025-03-09',
+    departureTime: '02:30',
+    departureZone: 'America/New_York',
+  });
+  const resolved = resolveDeparture(gap);
+  assert.equal(resolved.instants.length, 0);
+  assert.equal(resolved.precision, 'day');
+  const selection = selectNextFlight([gap], { now: '2025-03-09T12:00:00Z', localDay: '2025-03-09' });
+  assert.equal(selection.id, 'gap');
+  assert.equal(selection.precision, 'day');
+  assert.equal(selection.reason, 'unresolved-local-time');
+});
+
+test('cancelled, confirmed and malformed legs are excluded; empty has no plane', () => {
+  const confirmed = leg({ id: 'confirmed', experience: 'confirmed_by_traveller' });
+  const flown = leg({ id: 'flown', status: 'flown', experience: 'evidenced' });
+  const cancelled = leg({ id: 'cancelled', status: 'cancelled' });
+  const unknown = leg({ id: 'unknown', status: 'unknown' });
+  const badDate = leg({ id: 'bad-date', date: '2025-02-30' });
+  const selection = selectNextFlight([confirmed, flown, cancelled, unknown, badDate], {
+    now: new Date(2025, 2, 1, 12, 0, 0, 0),
+  });
+  assert.equal(selection.leg, null);
+  assert.equal(selection.id, null);
+  assert.equal(selection.reason, 'no-scheduled-flight');
+  assert.deepEqual(selectNextFlight([], { now: new Date() }), {
+    leg: null,
+    id: null,
+    precision: null,
+    reason: 'no-scheduled-flight',
+    nextReevaluation: null,
+    ambiguous: false,
+  });
+});
+
+test('incomparable candidates have a deterministic order and ties keep input order', () => {
+  const timed = leg({ id: 'timed', departureTime: '08:00', departureZone: 'Asia/Shanghai' });
+  const untimed = leg({ id: 'untimed', departureTime: '08:00' });
+  const dayOnly = leg({ id: 'day-only' });
+  const now = '2025-02-28T20:00:00Z';
+  // Same stated date and clock: the incomparable pair keeps archive order.
+  assert.equal(selectNextFlight([timed, untimed], { now, localDay: '2025-02-28' }).id, 'timed');
+  assert.equal(selectNextFlight([untimed, timed], { now, localDay: '2025-02-28' }).id, 'untimed');
+  // Earlier stated date wins between incomparable candidates.
+  const tomorrow = leg({ id: 'tomorrow', date: '2025-03-02' });
+  assert.equal(
+    selectNextFlight([untimed, tomorrow], { now, localDay: '2025-02-28' }).id,
+    'untimed',
+  );
+  // Earlier stated clock wins on the same day when neither resolves an instant.
+  const later = leg({ id: 'later', date: '2025-03-01' });
+  assert.equal(
+    selectNextFlight([dayOnly, later], { now, localDay: '2025-02-28' }).id,
+    'day-only',
+  );
+});
+
+test('rendered facts carry only the selected leg fields', () => {
+  const selection = selectNextFlight(
+    [leg({ id: 'a', departureTime: '08:00', departureZone: 'Asia/Shanghai' })],
+    { now: '2025-02-28T23:00:00Z', localDay: '2025-02-28' },
+  );
+  assert.deepEqual(nextFlightFacts(selection), {
+    id: 'a',
+    from: 'PVG',
+    to: 'HKG',
+    date: '2025-03-01',
+    departureTime: '08:00',
+    departureZone: 'Asia/Shanghai',
+    status: 'scheduled',
+    flightNumber: '',
+    marketingCarrier: '',
+    operatingCarrier: '',
+    aircraftPlanned: '',
+    aircraftActual: '',
+    cabin: '',
+    precision: 'minute',
+    reason: 'instant',
+  });
+  assert.equal(nextFlightFacts({ leg: null }), null);
+});

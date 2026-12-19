@@ -8,6 +8,22 @@ not a promise of hosted availability.
 
 ### Added
 
+- **Signed passport v4.** `aerion-passport-v4` adds a device-local Ed25519
+  key pair per traveller, `issuer: {keyId, algorithm, publicKey}` and a real
+  Ed25519 signature over canonical passport content, implemented with
+  stdlib-only `server/ed25519.py` on the node and WebCrypto verification in
+  `src/passport-crypto.mjs` (RFC 8032 vectors plus a Python→JS cross-check).
+  Peers pin a key by fingerprint only after explicit confirmation; a rotated
+  key requires confirmation again. Rotation is traveller-initiated via
+  `POST /api/circle/passport/rotate` (new key id + re-sign); there is no
+  automatic period, expiry, escrow or recovery. Revocation is re-signed by the
+  holder, and nodes may delist an imported passport locally without forging a
+  revocation. Typed errors are `invalid_passport`, `tampered_content`,
+  `unknown_issuer` and `revoked_passport`. Existing `aerion-passport-v3`
+  documents remain accepted as unsigned content-consistency-hash documents and
+  are labelled honestly with a re-publish-as-signed offer. No new egress,
+  npm dependency, schema/archive change or service-worker version bump. See
+  [ADR-0032](docs/adr/0032-signed-passport-v4.md).
 - **Durable research runtime (PR-39).** Every research execution now gets a
   fence token, a `research_runs` row and a checkpoint at the evidence stage. A
   cancelled, expired or replaced run cannot publish over the current result;

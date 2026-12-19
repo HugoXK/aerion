@@ -308,12 +308,21 @@ document is a JSON file sealed with a content-consistency hash that the user mov
 | `passport` | Anyone with the file or `/passport.json` | Handle, avatar, month-level aggregates, public snapshot |
 | `followers` | Accepted follows, per selected leg | Allow-listed flight fields and an explicit trip report |
 
-- A **passport** (`aerion-passport-v3`) embeds the existing public snapshot v3
-  (with its content-consistency hash) and adds a stable `pp_<32hex>` id, handle, display name, initials
-  avatar and month-level `{month, flights, km}` aggregates. The server derives
-  months from `flown` and `diverted` legs only; scheduled, cancelled and unknown
-  legs never enter the document. Dates, routes, flight numbers, registrations,
-  seats and notes are absent.
+- A **passport** embeds the existing public snapshot v3 (with its
+  content-consistency hash) and adds a stable `pp_<32hex>` id, handle,
+  display name, initials avatar and month-level `{month, flights, km}`
+  aggregates. The current format `aerion-passport-v4` adds an `issuer`
+  (`keyId`, `algorithm: "Ed25519"`, `publicKey`) and a real Ed25519
+  `signature` over the canonical passport content; a device-local key pair is
+  generated on first publish. Peers pin a key by fingerprint only after
+  explicit confirmation, rotation creates a new key id and re-signs, and the
+  holder signs revocation. Existing `aerion-passport-v3` documents remain
+  accepted as unsigned content-consistency-hash documents and are labelled
+  honestly with a re-publish-as-signed offer. See
+  [ADR-0032](adr/0032-signed-passport-v4.md). The server derives months from
+  `flown` and `diverted` legs only; scheduled, cancelled and unknown legs never
+  enter the document. Dates, routes, flight numbers, registrations, seats and
+  notes are absent.
 - A **follow** is a two-sided handshake of `aerion-follow-v1` documents, each
   sealed with a content-consistency hash:
   request → import → accept → import. A pending request grants nothing, and a

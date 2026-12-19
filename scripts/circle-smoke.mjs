@@ -81,7 +81,7 @@ try {
   await call(baseA, '/api/state', {token: tokenA, body: {revision: 0, state: archive([leg('a1', 'private A')])}});
   await call(baseB, '/api/state', {token: tokenB, body: {revision: 0, state: archive([leg('b1', 'private B')])}});
 
-  // 1. Local identity and consistency-hash passport.
+  // 1. Local identity and signed v4 passport.
   const unpublished = await call(baseA, '/passport.json');
   assert.equal(unpublished.status, 404, 'an unpublished passport must not be served');
   await call(baseA, '/api/circle/identity', {token: tokenA,
@@ -100,6 +100,8 @@ try {
   assert.equal(publicPassportB.data.handle, 'southstar');
   assert.ok(!JSON.stringify(publicPassportB.data).includes('private B'));
   assert.equal(passportB.handle, 'southstar');
+  assert.equal(passportB.format, 'aerion-passport-v4');
+  assert.equal(passportB.issuer.algorithm, 'Ed25519');
   assert.deepEqual(passportB.months, [{month: '2025-03', flights: 1, km: 9877}]);
   assert.ok(!JSON.stringify(passportB).includes('private B'));
   assert.ok(!JSON.stringify(passportB).includes('B-2022'));
@@ -111,6 +113,7 @@ try {
   const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  page.on('dialog', dialog => dialog.accept());
   await page.goto(baseA + '/#/circle');
   await page.locator('#circle-passport-badge').getByText('已发布').waitFor();
   await page.locator('#circle-months').getByText(/2025-03/).waitFor();

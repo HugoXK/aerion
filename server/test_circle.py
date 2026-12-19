@@ -250,7 +250,7 @@ class CircleTests(unittest.TestCase):
         self.assertEqual(caught.exception.code, "revoked_passport")
         self.assertIsNotNone(left.circle_passports()["passports"][0]["revokedAt"])
         failed = copy.deepcopy(revoked)
-        failed["signature"] = failed["signature"][:-2] + "00"
+        failed["signature"] = ("1" if failed["signature"][0] == "0" else "0") + failed["signature"][1:]
         with self.assertRaises(CircleError) as caught:
             left.circle_import_passport(failed)
         self.assertEqual(caught.exception.code, "tampered_content")

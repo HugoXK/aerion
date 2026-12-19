@@ -166,20 +166,72 @@ try {
     assert.equal(await page.getByLabel('收藏维度').inputValue(), kind);
     if (kind === 'aircraft') {
       await page.setViewportSize({ width: 1440, height: 980 });
-      await page.getByRole('button', { name: '插图展厅' }).click();
+      await page.getByRole('button', { name: '原厂图册' }).click();
       await page.locator('.gallery-mode .plate img').nth(11).waitFor({ state: 'attached' });
       const cards = page.locator('.gallery-mode article');
       assert.equal(await cards.count(), 12);
       for (const card of await cards.all()) {
         await card.scrollIntoViewIfNeeded();
-        await card.locator('.illustration').evaluate((image) => image.decode());
-        await card.getByRole('button', { name: 'AI 示意图 · 查看原图' }).click();
         const original = card.locator('.plate img');
         await original.waitFor();
         await original.evaluate((image) => image.decode());
         assert.match(await original.getAttribute('src'), /^assets\/aircraft\//);
-        await card.getByRole('button', { name: '显示 AI 示意图' }).click();
       }
+      // Exercise the shipped compositor with catalogue assets only, without
+      // inserting flights or claiming a particular type belongs to an airline.
+      const studies = await page.evaluate(async () => {
+        const { park, finishes } = await import('./next/airframe.mjs');
+        const frame = document.createElement('figure');
+        const scope = new AbortController();
+        let count = 0;
+        for (const image of document.querySelectorAll('.factory img')) {
+          const type = image.src.split('/').pop().split('.')[0];
+          for (const finish of finishes.keys()) {
+            frame.replaceChildren();
+            await park(frame, {type, finish}, scope.signal);
+            if (frame.querySelector('canvas')?.dataset.finish !== finish) throw Error(type + '/' + finish);
+            count++;
+          }
+        }
+        frame.replaceChildren();
+        await park(frame, {type:'B789', finish:''}, scope.signal);
+        if (!frame.querySelector('img')) throw Error('Expected manufacturer fallback');
+        scope.abort();
+        frame.replaceChildren();
+        await park(frame, {type:'B789', finish:'MU'}, scope.signal);
+        if (frame.childElementCount) throw Error('A stale arrival replaced the current aircraft');
+        return count;
+      });
+      assert.equal(studies, 36);
+      await page.getByRole('button', {name:'查看原厂涂装 B789'}).click();
+      const preview = page.locator('dialog.studio');
+      for (const code of ['MU', 'CZ', 'CX']) {
+        await preview.locator('button[data-finish="' + code + '"]').click();
+        await preview.locator('canvas[data-finish="' + code + '"]').waitFor();
+        const paint = preview.locator('canvas');
+        assert.ok(await paint.evaluate((canvas) => {
+          const box = canvas.getBoundingClientRect();
+          const frame = canvas.parentElement.getBoundingClientRect();
+          return box.top >= frame.top && box.bottom <= frame.bottom;
+        }));
+        // The engine on the B789 is part of the source profile, independent of the paint.
+        assert.ok(await paint.evaluate(async (canvas) => {
+          const base = new Image();
+          base.src = 'assets/aircraft/B789.png';
+          await base.decode();
+          const reference = document.createElement('canvas');
+          reference.width = canvas.width;
+          reference.height = canvas.height;
+          reference.getContext('2d').drawImage(base,0,0,canvas.width,canvas.height);
+          const sample = node => node.getContext('2d').getImageData(494,178,4,4).data;
+          const expected = sample(reference);
+          return sample(canvas).every((value, i) => Math.abs(value - expected[i]) <= 2);
+        }));
+        if (process.env.NEXT_RECORD) await page.screenshot({path:'.tmp/study-' + code + '.png'});
+      }
+      await preview.locator('button[data-finish=""]').click();
+      await preview.locator('img').waitFor();
+      await page.keyboard.press('Escape');
       await page.evaluate(()=>window.scrollTo(0,0));
       if (process.env.NEXT_RECORD) await page.screenshot({ path: '.tmp/gallery.png', fullPage: true });
       await page.getByRole('button', { name: '全部机型' }).click();

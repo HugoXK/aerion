@@ -28,6 +28,10 @@ export function landMask(world) {
   return ctx.getImageData(0, 0, 1440, 720).data;
 }
 
+export function compareDepartures(a, b) {
+  return a.date.localeCompare(b.date) || (a.departureTime || '24:00').localeCompare(b.departureTime || '24:00');
+}
+
 export function journeyCamera(flights, airports, today, confirmed) {
   let next, last;
   for (const leg of flights) {
@@ -36,7 +40,7 @@ export function journeyCamera(flights, airports, today, confirmed) {
       !confirmed(leg) &&
       leg.date >= today &&
       airports.has(leg.from) &&
-      (!next || leg.date < next.date)
+      (!next || compareDepartures(leg, next) < 0)
     )
       next = leg;
     if (confirmed(leg) && airports.has(leg.to) && (!last || leg.date > last.date)) last = leg;

@@ -14,6 +14,11 @@
     <link rel="stylesheet" href="next/lounge.css" />
   </head>
   <body>
+    <svg width="0" height="0" aria-hidden="true" class="profile-filter">
+      <filter id="profile-detail" color-interpolation-filters="sRGB">
+        <feConvolveMatrix order="3" kernelMatrix="0 -0.16 0 -0.16 1.64 -0.16 0 -0.16 0" preserveAlpha="true" />
+      </filter>
+    </svg>
     <div class="app">
       <aside>
         <a class="brand" href="#/today">AERION <em>Atelier</em></a>

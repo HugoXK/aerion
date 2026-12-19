@@ -853,15 +853,23 @@ function explore() {
   );
   const jobs = panel(t('研究任务及执行事件'));
   view.append(append(el('div', undefined, 'section'), jobs));
+  let previous = '', pendingRefresh = false;
   let active = true,
     busy = false;
   pageScope.add(() => (active = false));
   async function refresh() {
-    if (!active || busy || document.hidden) return;
+    if (!active || document.hidden) return;
+    if (busy) { pendingRefresh = true; return; }
     busy = true;
     try {
       const rows = await research.list();
       if (!active) return;
+      const id = selectedJob;
+      const [job, eventResult] = id ? await Promise.all([research.get(id), research.events(id)]) : [];
+      if (!active || id !== selectedJob) return;
+      // Preserve comparison state, disclosure focus and scroll on idle polls.
+      const signature = JSON.stringify([rows, id, job, eventResult]);
+      if (signature === previous) return;
       const body = el('div');
       for (const job of rows.slice(0, 30))
         body.append(
@@ -874,25 +882,17 @@ function explore() {
             }),
           ),
         );
-      if (selectedJob) {
-        const id = selectedJob;
-        const [job, eventResult] = await Promise.all([research.get(id), research.events(id)]);
-        if (!active || id !== selectedJob) return;
+      if (id) {
         body.append(el('h3', job.title + ' · ' + job.status));
+        if (job.result || job.evidence?.length) {
+          const { renderDecision } = await import('./decisions.mjs');
+          if (!active || id !== selectedJob) return;
+          body.append(renderDecision(job));
+        }
         for (const event of eventResult.events || [])
           body.append(
             append(el('div', undefined, 'row'), el('span', event.kind, 'event-kind'), el('small', event.at)),
           );
-        if (job.result)
-          body.append(
-            append(
-              el('details'),
-              el('summary', t('研究结果')),
-              el('pre', JSON.stringify(job.result, null, 2)),
-            ),
-          );
-        if (job.evidence)
-          body.append(el('h3', t('返回的证据')), el('pre', JSON.stringify(job.evidence, null, 2)));
         if (can && ['queued', 'running', 'failed'].includes(job.status))
           body.append(
             button(t('取消任务'), async () => {
@@ -908,12 +908,18 @@ function explore() {
             }),
           );
       }
+      previous = signature;
       jobs.replaceChildren(el('h2', t('研究任务及执行事件')), body);
       if (!rows.length) jobs.append(el('p', t('尚无研究任务。'), 'empty'));
     } catch (e) {
+      previous = '';
       if (active) jobs.replaceChildren(el('h2', t('研究任务及执行事件')), el('p', e.message, 'muted'));
     } finally {
       busy = false;
+      if (active && pendingRefresh) {
+        pendingRefresh = false;
+        refresh();
+      }
     }
   }
   refresh();

@@ -471,6 +471,37 @@ try {
     await fetch(url + '/api/research/' + jobs[0].id + '/events', { headers: auth })
   ).json();
   assert.equal(await page.locator('.event-kind').first().innerText(), timeline.events[0].kind);
+  const result = page.locator('.decision[data-state="ready"]');
+  await result.waitFor({timeout:30000});
+  const completed = await (await fetch(url + '/api/research/' + jobs[0].id, {headers:auth})).json();
+  const report = completed.result.agentResult;
+  assert.ok(report.candidates.length >= 2);
+  assert.equal(await result.locator('.decision-option').count(), report.candidates.length);
+  assert.equal(await result.locator('pre').count(), 0);
+  const compare = result.locator('.decision-compare');
+  if (process.env.NEXT_RECORD) await compare.screenshot({path:'.tmp/compare-all.png'});
+  assert.ok((await compare.innerText()).includes('当前班表'));
+  assert.ok(!(await compare.innerText()).includes('→'));
+  const beforeRows = await compare.locator('tbody tr').count();
+  await compare.locator('button').click();
+  assert.ok(await compare.locator('tbody tr').count() < beforeRows);
+  const first = result.locator('.decision-option').first();
+  await first.locator('summary').click();
+  await first.locator('.decision-fact').first().waitFor();
+  const observed = report.candidates[0].claims[0];
+  assert.ok((await first.innerText()).includes(observed.source.id));
+  await page.waitForResponse(r => r.url().includes('/events?limit=50'), {timeout:15000});
+  await page.waitForTimeout(250);
+  assert.ok(await first.evaluate(el => el.open && el.contains(document.activeElement)));
+  assert.equal(await compare.locator('button').getAttribute('aria-pressed'), 'true');
+  for (const width of [390,768,1024,1440]) {
+    await page.setViewportSize({width,height:940});
+    assert.ok(await result.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (process.env.NEXT_RECORD) await compare.screenshot({path:'.tmp/comparison-' + width + '.png'});
+  }
+  if (process.env.NEXT_RECORD) await first.screenshot({path:'.tmp/decision-evidence.png'});
+  await page.setViewportSize({width:1440,height:1000});
+  console.log('PASS: live research comparison, evidence and poll stability');
   await page.locator('#nav a[href="#/today"]').click();
   const globe = page.locator('canvas');
   await globe.waitFor();

@@ -78,6 +78,7 @@ const SHELL = [
   './workspace-api.mjs',
   './workspace.mjs',
   './memory-panel.mjs',
+  './goal-planner.mjs',
   './data/airports.json',
   './data/airports.metadata.json',
   './data/catalogue/airlines.json',

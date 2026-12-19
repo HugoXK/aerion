@@ -1190,3 +1190,13 @@ test:browser` passed on the fourth attempt: earlier attempts hit the known
 smooth-scroll timing assertion at `scripts/smoke.mjs:442` (`603 !== 600`,
 `621 !== 600`) and one `EADDRINUSE` on port 4197 from another concurrent run;
 none touches this change. Screenshots were not recaptured for the F1 fix.
+
+CI follow-up after merging #196 (`4f226e1`): the combined `next-smoke.mjs`
+journeys exceeded the product's 240 requests / 60 s API limiter on the shared
+disposable node (`429 Too many requests` while waiting for `.lounge`). Only the
+test infrastructure changed: `scripts/next-smoke.mjs` now starts a separate
+disposable node with `startAtelierNode()` for the #192 clock journeys and their
+timed-leg seed, leaving main-node API requests in a measured 60 s window at
+159 (limit 240). Three consecutive local `node scripts/next-smoke.mjs` runs
+passed with exit 0, including both #192 journeys. The product rate limiter and
+`scripts/smoke.mjs` were not changed.

@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { createServer } from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import assert from 'node:assert/strict';
+import { startAtelierNode } from './atelier-node.mjs';
 async function freePort() {
   const probe = createServer();
   await new Promise((resolve, reject) => {
@@ -27,6 +28,17 @@ const server = spawn(
   ['server/service.py', '--port', String(port), '--db', join(temp, 'workspace.db')],
   { stdio: 'inherit', env },
 );
+
+// Deterministic timed legs for the #192 clock journeys. They are seeded into
+// a separate disposable node below so the main journey node stays under the
+// product's 240 requests / 60 s rate limit in CI.
+const timedLegs = [
+  { date: '2030-06-01', departureTime: '06:00', departureZone: 'Asia/Shanghai', from: 'PVG', to: 'HKG', status: 'scheduled', number: 'MU5100', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B77W' },
+  { date: '2030-06-01', departureTime: '08:00', departureZone: 'Asia/Shanghai', from: 'PVG', to: 'PEK', status: 'scheduled', number: 'MU5101', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'A359' },
+  { date: '2030-06-01', departureTime: '12:00', departureZone: 'Asia/Shanghai', from: 'PEK', to: 'HKG', status: 'scheduled', number: 'CX3901', airline: 'CX', operatingCarrier: 'CX', aircraftPlanned: 'A339' },
+  { date: '2030-06-01', departureTime: '18:00', departureZone: 'Asia/Shanghai', from: 'HKG', to: 'PVG', status: 'scheduled', number: 'MU5102', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B789' },
+  { date: '2030-06-02', from: 'PVG', to: 'HKG', status: 'scheduled', number: 'MU5103', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B789' },
+];
 
 // F1 regression for #192: legs more than 2^31-1 ms (~24.85 days) ahead must
 // keep the card, apron and camera focus, with every requested timer delay
@@ -1186,29 +1198,6 @@ try {
         (r.right <= card.left || r.bottom <= card.top);
     }), 'visible apron clear of flight card at ' + width);
   }
-  // Extend the same isolated scheduled-form journey with deterministic timed
-  // legs for the #192 clock journeys. These rows live only in the disposable
-  // test database; no real archive or user data is changed.
-  await ledger.goto(url + '/classic.html#/ledger');
-  await ledger.locator('#flight-form').waitFor();
-  const timedLegs = [
-    { date: '2030-06-01', departureTime: '06:00', departureZone: 'Asia/Shanghai', from: 'PVG', to: 'HKG', status: 'scheduled', number: 'MU5100', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B77W' },
-    { date: '2030-06-01', departureTime: '08:00', departureZone: 'Asia/Shanghai', from: 'PVG', to: 'PEK', status: 'scheduled', number: 'MU5101', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'A359' },
-    { date: '2030-06-01', departureTime: '12:00', departureZone: 'Asia/Shanghai', from: 'PEK', to: 'HKG', status: 'scheduled', number: 'CX3901', airline: 'CX', operatingCarrier: 'CX', aircraftPlanned: 'A339' },
-    { date: '2030-06-01', departureTime: '18:00', departureZone: 'Asia/Shanghai', from: 'HKG', to: 'PVG', status: 'scheduled', number: 'MU5102', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B789' },
-    { date: '2030-06-02', from: 'PVG', to: 'HKG', status: 'scheduled', number: 'MU5103', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B789' },
-  ];
-  for (const leg of timedLegs) {
-    for (const [field, value] of Object.entries(leg)) {
-      if (field === 'status') continue;
-      await ledger.locator('#flight-form [name=' + field + ']').fill(value);
-    }
-    await ledger.locator('#flight-form [name=status]').selectOption('scheduled');
-    const savedTimed = ledger.waitForResponse((r) => r.url() === url + '/api/state' && r.request().method() === 'POST');
-    await ledger.locator('#flight-form button[type=submit]').click();
-    assert.ok((await savedTimed).ok());
-    await ledger.waitForFunction(() => document.querySelector('#flight-form [name=date]').value === '');
-  }
   await ledger.close();
   console.log('PASS: empty apron, saved scheduled leg, operator profile and reload at four widths');
   // auth_required from Atelier must reach the classic account gate with the
@@ -1337,8 +1326,33 @@ try {
   assert.equal(await returnGate.evaluate(() => sessionStorage.getItem('aerion.atelier.returnHash')), null);
   await returnGate.close();
   console.log('PASS: GitHub sign-in callback restores and clears the validated Atelier fragment');
-  await nextFlightSyncJourney(browser, url);
-  await nextFlightLongHorizonJourney(browser, url);
+  // The #192 clock journeys and their seeded rows run on their own
+  // disposable node, so their API requests do not share the main journey
+  // node's 240 requests / 60 s rate-limit budget with the route matrix.
+  const nextNode = await startAtelierNode();
+  try {
+    const seed = await browser.newPage({ locale: 'zh-CN' });
+    seed.setDefaultTimeout(10000);
+    await seed.goto(nextNode.url + '/classic.html#/ledger');
+    const seedForm = seed.locator('#flight-form');
+    await seedForm.waitFor();
+    for (const leg of timedLegs) {
+      for (const [field, value] of Object.entries(leg)) {
+        if (field === 'status') continue;
+        await seedForm.locator('[name=' + field + ']').fill(value);
+      }
+      await seedForm.locator('[name=status]').selectOption('scheduled');
+      const savedTimed = seed.waitForResponse((r) => r.url() === nextNode.url + '/api/state' && r.request().method() === 'POST');
+      await seedForm.locator('button[type=submit]').click();
+      assert.ok((await savedTimed).ok());
+      await seed.waitForFunction(() => document.querySelector('#flight-form [name=date]').value === '');
+    }
+    await seed.close();
+    await nextFlightSyncJourney(browser, nextNode.url);
+    await nextFlightLongHorizonJourney(browser, nextNode.url);
+  } finally {
+    await nextNode.close();
+  }
   await globeGuidanceJourney(browser, url);
   await page.close();
   assert.deepEqual(errors, []);

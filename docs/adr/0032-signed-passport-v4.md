@@ -83,15 +83,18 @@ registries are out of scope.
    by design: the traveller publishes under a new key id and peers re-pin.
 6. **Signed revocation.** `revoke_passport` adds `revokedAt` and re-signs the
    v4 document with the holder's key. A peer cannot forge `revokedAt` (the
-   signature check fails with `tampered_content`); a valid signed revocation
-   from a pinned key is accepted, records a local revocation tombstone, marks
+   signature check fails with `tampered_content`); a revocation is trusted
+   only when signed by a key matching an existing pin for that passport id.
+   Such a revocation is accepted, records a local revocation tombstone, marks
    existing follows revoked and hides affected shares, and the import request
    ends with typed `revoked_passport` (HTTP 410). Once a revocation has been
    seen for a passport id, re-importing a document whose signed `publishedAt`
    is not later than the recorded revocation is rejected with
-   `revoked_passport`, so an older captured file cannot undo it; a revoked
-   document signed by an unknown or rotated key is reported as
-   `revoked_passport` without pinning that key or replacing the pinned peer.
+   `revoked_passport`, so an older captured file cannot undo it. A revoked
+   document from an unknown, unpinned or mismatched key (including an unsigned
+   v3 document, which cannot authenticate a revocation) returns
+   `revoked_passport` without pinning the key, writing a tombstone, replacing
+   a peer row, or changing follows or shares.
    A later signed re-publish is accepted only when its `publishedAt` is later
    than the recorded revocation.
 7. **Typed verification errors.** Verification never silently accepts a
@@ -108,7 +111,10 @@ registries are out of scope.
    aerion-passport-v3` in identity and peer summaries). The UI says they are
    unsigned v3 content-consistency-hash documents; an existing own v3 document
    offers re-publishing, and the next publish produces a signed v4 passport.
-   Revocation of a legacy own v3 document keeps its v3 hash semantics.
+   Revocation of a legacy own v3 document keeps its v3 hash semantics on the
+   holder's node, but an unsigned v3 revocation cannot authenticate itself to
+   peers and is rejected with `revoked_passport` without mutating peer,
+   follow or share state; re-publishing as v4 supplies a trusted revocation.
 9. **No new egress or dependency.** No new host, npm dependency, paid API,
    telemetry or third-party identity service is introduced; `server/test_net_guard.py`
    stays green.

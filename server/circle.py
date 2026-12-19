@@ -827,9 +827,12 @@ class CircleStore:
                 "This passport is pinned to a signed issuer; an unsigned v3 document cannot replace it",
                 409, code="invalid_passport")
         if document["revokedAt"]:
-            trusted = True
-            if document["format"] == PASSPORT_FORMAT and pins:
-                trusted = self._issuer_matches_pin(pins, document.get("issuer"))
+            # A revocation is trusted only when authenticated by an existing
+            # matching pin. Unknown/unpinned or mismatched issuers (and
+            # unsigned v3 documents) cannot poison revocation memory, replace
+            # a peer row or mutate follows/shares.
+            trusted = (document["format"] == PASSPORT_FORMAT and bool(pins)
+                       and self._issuer_matches_pin(pins, document.get("issuer")))
             if trusted:
                 self._record_revocation(document)
                 if existing:

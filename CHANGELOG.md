@@ -21,7 +21,10 @@ not a promise of hosted availability.
   revocation. Pinned v4 identities cannot be downgraded by an unsigned v3
   document or replaced by a follow/share signed with another key, revocation
   memory rejects replay of an older document, and a rejected or revoked
-  document never pins its key. Typed errors are `invalid_passport`,
+  document never pins its key. A revocation is trusted only when signed by an
+  existing matching pin; unknown, unpinned or mismatched issuers (and unsigned
+  v3 revocations) return `revoked_passport` without mutating state. Typed
+  errors are `invalid_passport`,
   `tampered_content`, `unknown_issuer` and `revoked_passport`; Ed25519
   verification rejects small-order points. Existing `aerion-passport-v3`
   documents remain accepted as unsigned content-consistency-hash documents and

@@ -301,12 +301,15 @@ and a shared logbook are JSON documents sealed with a content-consistency hash t
 - **Publish and revoke.** Publishing signs the document and serves it at
   `GET /passport.json`; exporting downloads the same object. Revoking adds
   `revokedAt` and re-signs the document with the holder's key (or recomputes
-  the v3 consistency hash for a legacy own v3 document); a node remembers the
-  revocation locally, rejects re-import of any document whose signed
-  `publishedAt` is not later than it with `revoked_passport` (so the old file
-  stays unacceptable), and moves every existing follow to `revoked`. A revoked
-  document signed by an unknown or rotated key returns `revoked_passport`
-  without pinning that key or replacing the pinned peer. A node may delist an
+  the v3 consistency hash for a legacy own v3 document). A revocation is
+  trusted only when signed by a key matching an existing pin for that passport
+  id; such a node remembers the revocation locally, rejects re-import of any
+  document whose signed `publishedAt` is not later than it with
+  `revoked_passport` (so the old file stays unacceptable), and moves every
+  existing follow to `revoked`. A revoked document from an unknown, unpinned
+  or mismatched key (including an unsigned v3 document) returns
+  `revoked_passport` without pinning that key, recording a tombstone,
+  replacing a peer row, or changing follows or shares. A node may delist an
   imported passport locally (`POST /api/circle/passports/delist`) without
   forging a revocation; delisting keeps pin history and revocation memory.
   Verification errors are typed: `invalid_passport`, `tampered_content`,

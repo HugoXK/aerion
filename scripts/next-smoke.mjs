@@ -128,6 +128,211 @@ async function nextFlightLongHorizonJourney(browser, url) {
   console.log('PASS next-flight long-horizon (42-day date-only, 30-day timed, capped timers)');
 }
 
+
+// #184: one labelled home research composer, native form/keyboard paths and
+// the shortcut lifecycle across route changes on an isolated disposable node.
+async function homeComposerJourney(browser, url) {
+  const errors = [];
+  const posts = [];
+  const context = await browser.newContext({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('request', (r) => {
+    if (r.method() === 'POST') posts.push(new URL(r.url()).pathname);
+  });
+  try {
+    await page.goto(url + '/');
+    await page.locator('.lounge').waitFor();
+    await page.locator('.composer').waitFor();
+    assert.equal(await page.locator('.ask').count(), 0, 'no duplicate Ask bar on home');
+    assert.equal(await page.locator('.composer').evaluate((el) => el.tagName), 'FORM', 'composer is a form');
+    assert.equal(await page.locator('.composer').getAttribute('aria-label'), '航空研究问题');
+    assert.equal(await page.locator('.composer input').count(), 1);
+    const input = page.locator('.composer input');
+    assert.equal(await input.getAttribute('type'), 'search');
+    assert.equal(await input.getAttribute('aria-label'), '航空研究问题');
+    assert.equal(await input.getAttribute('maxlength'), '160');
+    assert.equal(await page.locator('.composer button[type=submit]').count(), 1);
+    assert.equal(await page.locator('.composer button[type=button]').count(), 2);
+    assert.deepEqual(
+      await page.locator('.composer button[type=button]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label'))),
+      ['登机牌图片', '行程文字'],
+    );
+    assert.equal(await page.locator('.composer button[title*="语音"]').count(), 0, 'no inert microphone');
+    assert.equal(await page.locator('.composer button .glyph').count(), 3, 'two attachments and one send');
+    assert.equal(await page.locator('.composer kbd').isVisible(), true, 'shortcut hint on desktop');
+    // Geometry at the issue widths: the first row is the panorama (no empty
+    // top strip), the welcome heading is not clipped, and brand/preferences
+    // never intersect it.
+    for (const [width, height] of [[390, 844], [768, 1024], [1024, 900], [1440, 900], [1366, 768]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(60);
+      const geo = await page.evaluate(() => {
+        const box = (node) => node.getBoundingClientRect();
+        const overlap = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom);
+        const h2 = document.querySelector('.welcome h2');
+        const welcome = box(h2);
+        return {
+          first: document.querySelector('.lounge > :first-child').className,
+          topGap: box(document.querySelector('.panorama')).top - box(document.querySelector('.lounge')).top,
+          clipped: h2.scrollWidth > h2.clientWidth + 1 || welcome.right > innerWidth + 1,
+          brand: overlap(welcome, box(document.querySelector('.brand'))),
+          preferences: [...document.querySelectorAll('.tools .preference')].some((node) => overlap(welcome, box(node))),
+          overflow: document.documentElement.scrollWidth > innerWidth + 1,
+        };
+      });
+      assert.match(geo.first, /panorama/, 'panorama is the first home row at ' + width);
+      assert.ok(geo.topGap <= 24, 'no empty top strip at ' + width + ': ' + geo.topGap);
+      assert.equal(geo.clipped, false, 'welcome heading clipped at ' + width);
+      assert.equal(geo.brand, false, 'brand intersects welcome heading at ' + width);
+      assert.equal(geo.preferences, false, 'preferences intersect welcome heading at ' + width);
+      assert.equal(geo.overflow, false, 'horizontal overflow at ' + width);
+      if (width <= 940) assert.equal(await page.locator('.composer kbd').isVisible(), false, 'shortcut hint hidden on narrow screens');
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Shortcut modifiers/composition/repeat/key and unrelated editable guards.
+    const focusBrand = () => page.locator('.brand').focus();
+    await focusBrand();
+    await page.keyboard.press('Control+K');
+    assert.equal(await input.evaluate((el) => el === document.activeElement), true, 'Ctrl+K focuses the field');
+    assert.equal(await input.evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      return r.top >= 0 && r.bottom <= innerHeight && r.left >= 0 && r.right <= innerWidth;
+    }), true, 'shortcut scrolls the field into view');
+    await focusBrand();
+    await page.keyboard.press('Meta+K');
+    assert.equal(await input.evaluate((el) => el === document.activeElement), true, 'Cmd+K focuses the field');
+    for (const patch of [
+      { repeat: true },
+      { isComposing: true },
+      { shiftKey: true },
+      { altKey: true },
+      { metaKey: true, ctrlKey: true },
+      { key: 'j' },
+    ]) {
+      await focusBrand();
+      await page.evaluate((extra) => {
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true, cancelable: true, ...extra }));
+      }, patch);
+      assert.equal(await input.evaluate((el) => el === document.activeElement), false, 'ignored shortcut: ' + JSON.stringify(patch));
+    }
+    await page.evaluate(() => {
+      const other = document.createElement('input');
+      other.id = 'unrelated-editable';
+      document.body.append(other);
+      other.focus();
+    });
+    await page.keyboard.press('Control+K');
+    assert.equal(await page.evaluate(() => document.activeElement?.id), 'unrelated-editable', 'shortcut ignores unrelated editable');
+    await page.evaluate(() => document.getElementById('unrelated-editable')?.remove());
+    await page.locator('#scene-trigger').click();
+    await page.locator('#scene-choices').waitFor({ state: 'visible' });
+    await page.keyboard.press('Control+K');
+    assert.equal(await input.evaluate((el) => el === document.activeElement), false, 'shortcut ignored while popover open');
+    assert.equal(await page.locator('#scene-choices').evaluate((el) => el.matches(':popover-open')), true, 'popover stays open');
+    await page.keyboard.press('Escape');
+    await page.locator('#scene-choices').waitFor({ state: 'hidden' });
+    await page.evaluate(() => {
+      const dialog = document.createElement('dialog');
+      dialog.id = 'shortcut-test-dialog';
+      dialog.innerHTML = '<p>dialog</p><button type="button">inside</button>';
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+    await page.locator('#shortcut-test-dialog button').focus();
+    await page.keyboard.press('Control+K');
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('#shortcut-test-dialog') !== null), true, 'shortcut ignored while dialog open');
+    await page.evaluate(() => {
+      const dialog = document.getElementById('shortcut-test-dialog');
+      dialog.close();
+      dialog.remove();
+    });
+    // Whitespace keeps focus and does not navigate; IME composition does not submit.
+    const beforeUrl = page.url();
+    await input.fill('   ');
+    await input.press('Enter');
+    await page.waitForTimeout(80);
+    assert.equal(page.url(), beforeUrl, 'whitespace does not navigate');
+    assert.equal(await input.evaluate((el) => el === document.activeElement), true, 'whitespace keeps focus');
+    await input.fill('');
+    await input.press('Enter');
+    assert.equal(page.url(), beforeUrl);
+    assert.equal(await input.evaluate((el) => el === document.activeElement), true);
+    const draft = '上海到伦敦宽体机旅行';
+    await input.fill(draft);
+    await page.evaluate(() => {
+      document.querySelector('.composer input').dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' }));
+    });
+    await input.press('Enter');
+    await page.waitForTimeout(80);
+    assert.equal(page.url(), beforeUrl, 'Enter during IME composition must not submit');
+    await page.evaluate(() => {
+      document.querySelector('.composer input').dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '上海到伦敦宽体机旅行' }));
+    });
+    // Language switch keeps the exact draft; one Enter yields one navigation
+    // to the existing research review with the exact draft text; no creation POST.
+    await page.locator('#language-trigger').click();
+    await page.locator('#language-choices button[data-value="en"]').click();
+    await page.locator('#language-choices').waitFor({ state: 'hidden' });
+    await page.getByLabel('Research question').waitFor();
+    assert.equal(await page.locator('.composer input').inputValue(), draft, 'draft survives language render');
+    assert.equal(await page.locator('.composer').getAttribute('aria-label'), 'Research question');
+    await page.evaluate(() => {
+      window.__hashChanges = 0;
+      addEventListener('hashchange', () => window.__hashChanges++);
+    });
+    await page.locator('.composer input').press('Enter');
+    await page.waitForFunction(() => location.hash === '#/explore');
+    assert.equal(await page.getByLabel('Research goal').inputValue(), draft, 'draft handed to review exactly');
+    assert.equal(await page.evaluate(() => window.__hashChanges), 1, 'exactly one navigation');
+    assert.deepEqual(posts.filter((p) => p.includes('research')), [], 'no research creation POST before confirmation');
+    // Three home/Atlas round trips: one shortcut focuses exactly one field.
+    for (let trip = 0; trip < 3; trip++) {
+      await page.locator('#nav a[href="#/today"]').click();
+      await page.locator('.lounge').waitFor();
+      await page.locator('#nav a[href="#/atlas"]').click();
+      await page.locator('#view .panel').waitFor();
+    }
+    await page.locator('#nav a[href="#/today"]').click();
+    await page.locator('.lounge').waitFor();
+    assert.equal(await page.locator('.composer input').count(), 1);
+    assert.equal(await page.locator('.ask').count(), 0);
+    await page.evaluate(() => {
+      window.__focusCalls = 0;
+      const original = HTMLInputElement.prototype.focus;
+      HTMLInputElement.prototype.focus = function (...args) {
+        if (this.matches('.composer input')) window.__focusCalls++;
+        return original.apply(this, args);
+      };
+    });
+    await page.locator('.brand').focus();
+    await page.keyboard.press('Control+K');
+    assert.equal(await page.locator('.composer input').evaluate((el) => el === document.activeElement), true);
+    assert.equal(await page.evaluate(() => window.__focusCalls), 1, 'one shortcut focuses one field after round trips');
+    // The send button uses the same single form handler; attachment controls
+    // are non-submitting type=button controls.
+    await page.getByLabel('Research question').fill('PVG to LHR widebody');
+    await page.evaluate(() => {
+      window.__hashChanges = 0;
+    });
+    await page.locator('.composer button[type=submit]').click();
+    await page.waitForFunction(() => location.hash === '#/explore');
+    assert.equal(await page.getByLabel('Research goal').inputValue(), 'PVG to LHR widebody');
+    assert.equal(await page.evaluate(() => window.__hashChanges), 1);
+    await page.locator('#nav a[href="#/today"]').click();
+    await page.locator('.lounge').waitFor();
+    await page.locator('.composer button[aria-label="登机牌图片"]').click();
+    await page.waitForFunction(() => location.hash === '#/capture');
+    assert.deepEqual(posts.filter((p) => p.includes('research')), [], 'no research creation POST on home or review handoff');
+    assert.deepEqual(errors, []);
+    console.log('PASS home composer: one form, native submit, IME/blank guards, dialog/popover shortcut guards, draft handoff, round trips');
+  } finally {
+    await context.close();
+  }
+}
 // Scoped journey for #183: the floating hint is hidden at rest, follows canvas
 // hover/focus/touch state, never covers the flight card and leaves one Atlas
 // action in the camera controls. Geometry and computed styles are asserted,
@@ -208,8 +413,8 @@ async function globeGuidanceJourney(browser, url) {
     assert.equal(await page.locator('.camera-tools a[href="#/atlas"]').count(), 1);
     assert.equal(await page.locator('.camera-tools').getByRole('link').count(), 1);
     assert.equal(await page.locator('.hint a').count(), 0);
-    assert.equal(await page.locator('.ask').count(), 1);
-    assert.equal(await page.locator('.composer').count(), 1);
+    assert.equal(await page.locator('.ask').count(), 0, 'no duplicate Ask bar');
+    assert.equal(await page.locator('form.composer').count(), 1);
     assert.equal(await page.locator('.camera-tools').getByRole('button', { name: '重置视角' }).count(), 1);
     assert.equal(await page.locator('.camera-tools').getByRole('button', { name: '放大' }).count(), 1);
     assert.equal(await page.locator('.camera-tools').getByRole('button', { name: '缩小' }).count(), 1);
@@ -255,7 +460,7 @@ async function globeGuidanceJourney(browser, url) {
     await waitHidden(page);
     assert.equal(await page.locator('.hint:visible').count(), 0, 'leaving canvas kept hint visible');
     await page.mouse.move(4, 4);
-    await page.locator('.ask').focus();
+    await page.locator('.tools .preference').last().focus();
     await page.keyboard.press('Tab');
     assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'CANVAS');
     await waitVisible(page);
@@ -270,7 +475,7 @@ async function globeGuidanceJourney(browser, url) {
     await waitHidden(page);
     assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'CANVAS');
     assert.equal(await page.locator('.hint:visible').count(), 0);
-    await page.locator('.ask').focus();
+    await page.locator('.tools .preference').last().focus();
     await page.keyboard.press('Tab');
     await waitVisible(page);
     assert.equal(await page.locator('.hint:visible').count(), 1, 'Escape did not clear on refocus');
@@ -398,7 +603,7 @@ async function globeGuidanceJourney(browser, url) {
     await touch.locator('.lounge').waitFor();
     await touch.locator('.orb canvas[data-surface="texture"]').waitFor();
     assert.equal(await touch.locator('.hint:visible').count(), 0);
-    await touch.locator('.ask').focus();
+    await touch.locator('.tools .preference').last().focus();
     await touch.keyboard.press('Tab');
     assert.equal(await touch.evaluate(() => document.activeElement?.tagName), 'CANVAS');
     await waitVisible(touch);
@@ -740,8 +945,8 @@ try {
   await page.locator('.lounge').waitFor();
   assert.equal(await page.title(), 'Aerion · Atelier');
   await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
-  assert.equal(await page.locator('.ask').count(), 1);
-  assert.equal(await page.locator('.composer').count(), 1);
+  assert.equal(await page.locator('.ask').count(), 0, 'no duplicate Ask bar');
+  assert.equal(await page.locator('form.composer').count(), 1);
   // Shared, bookmarked and history-navigated Atelier fragments must reach the
   // Atelier route instead of falling through to the classic overview. The
   // classic bookmark (#/ledger) and fallback pages stay classic (checked above
@@ -967,7 +1172,8 @@ try {
   ]) {
     await page.setViewportSize({ width, height });
     await choose(page, 'scene', 'dusk');
-    await page.locator('.ask').click();
+    await page.locator('.brand').focus();
+    await page.keyboard.press('Control+K');
     assert.ok(await page.getByLabel('航空研究问题').evaluate((el) => el === document.activeElement));
     if (width > 1000)
       assert.ok(
@@ -1276,6 +1482,58 @@ try {
     }
     await sessionGate.close();
     console.log('PASS: real tenancy session boundary reaches the classic gate with the Atelier fragment preserved');
+    // A real read-only viewer of the same tenancy node sees the explanation,
+    // cannot submit from the home composer and triggers no research write.
+    const claimResponse = await fetch(tenancyUrl + '/api/session/claim', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Owner', email: 'owner@example.com', workspaceName: 'Composer smoke' }),
+    });
+    assert.ok(claimResponse.ok, 'owner claim on isolated tenancy node');
+    const claim = await claimResponse.json();
+    const inviteResponse = await fetch(tenancyUrl + '/api/workspaces/' + claim.workspace.id + '/invites', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + claim.token },
+      body: JSON.stringify({ email: 'viewer@example.com', name: 'Viewer', role: 'viewer' }),
+    });
+    assert.ok(inviteResponse.ok, 'viewer invite on isolated tenancy node');
+    const invite = await inviteResponse.json();
+    const viewerContext = await browser.newContext({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
+    const viewerPage = await viewerContext.newPage();
+    const viewerPosts = [];
+    viewerPage.on('request', (r) => {
+      if (r.method() === 'POST') viewerPosts.push(new URL(r.url()).pathname);
+    });
+    const accepted = await viewerContext.request.post(tenancyUrl + '/api/session/accept', { data: { token: invite.token } });
+    assert.ok(accepted.ok(), 'viewer session accepted');
+    await viewerPage.goto(tenancyUrl + '/next.html#/today');
+    await viewerPage.locator('.lounge').waitFor();
+    await viewerPage.locator('.composer').waitFor();
+    const viewerInput = viewerPage.locator('.composer input');
+    assert.equal(await viewerInput.isDisabled(), true, 'viewer research input disabled');
+    assert.equal(await viewerPage.locator('.composer button[type=submit]').isDisabled(), true, 'viewer submit disabled');
+    assert.equal(
+      await viewerPage.locator('.composer-note').innerText(),
+      '只读成员无法提交研究问题。',
+      'viewer sees why submission is unavailable',
+    );
+    await viewerPage.locator('.brand').focus();
+    await viewerPage.keyboard.press('Control+K');
+    assert.equal(await viewerInput.evaluate((el) => el === document.activeElement), false, 'viewer shortcut is not a dead focus action');
+    await viewerPage.evaluate(() => document.querySelector('.composer').requestSubmit());
+    await viewerPage.waitForTimeout(80);
+    assert.equal(new URL(viewerPage.url()).hash, '#/today', 'viewer cannot submit the form');
+    assert.deepEqual(viewerPosts.filter((p) => p.includes('research')), [], 'viewer triggers no research POST');
+    await viewerPage.locator('#language-trigger').click();
+    await viewerPage.locator('#language-choices button[data-value="en"]').click();
+    await viewerPage.getByLabel('Research question').waitFor();
+    assert.equal(
+      await viewerPage.locator('.composer-note').innerText(),
+      'Read-only members cannot submit research questions.',
+      'viewer explanation is localized',
+    );
+    await viewerContext.close();
+    console.log('PASS: real tenancy viewer sees the read-only explanation and cannot submit the home composer');
   } finally {
     tenancy.kill();
     await new Promise((resolve) => {
@@ -1350,6 +1608,7 @@ try {
     await seed.close();
     await nextFlightSyncJourney(browser, nextNode.url);
     await nextFlightLongHorizonJourney(browser, nextNode.url);
+    await homeComposerJourney(browser, nextNode.url);
   } finally {
     await nextNode.close();
   }

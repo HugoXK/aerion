@@ -25,7 +25,8 @@ export const PAGES = Object.freeze([
   ['circle', '#/circle'],
   ['billing', '#/billing'],
   ['settings', '#/settings'],
-  ['gallery', 'gallery.html']
+  ['gallery', 'gallery.html'],
+  ['passport', 'passport.html']
 ]);
 
 // The pages that wear an edition. The others are the same document in every
@@ -67,7 +68,8 @@ export const READY = Object.freeze({
   knowledge: '#knowledge',
   circle: '#circle-passport',
   billing: '#billing-overview',
-  gallery: '#gallery-count'
+  gallery: '#gallery-count',
+  passport: '#passport-main[data-state="valid"]'
 });
 
 // The page keys of the default edition keep their original shape so a
@@ -80,11 +82,19 @@ export function roomKey(room, width, edition, theme) {
   return `collections:${room}@${width}/${edition}/${theme}`;
 }
 
-// The component gallery is a document of its own: it carries the design
-// tokens and follows the system colour scheme, and it wears no edition. A gate
-// must not expect one on it.
+// The component gallery and the public passport embed are documents of their
+// own: they carry the design tokens, follow the system colour scheme and wear
+// no edition. A gate must not expect one on them.
+export const STANDALONE_PAGES = Object.freeze(['gallery', 'passport']);
+
 export function wearsEdition(name) {
-  return name !== 'gallery';
+  return !STANDALONE_PAGES.includes(name);
+}
+
+// The path a gate opens for a matrix page: standalone documents are their own
+// file, everything else lives in the classic workspace shell.
+export function pagePath(name, suffix) {
+  return STANDALONE_PAGES.includes(name) ? suffix : 'classic.html' + suffix;
 }
 
 export function pagesFor(edition) {

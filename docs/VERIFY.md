@@ -650,3 +650,20 @@ zip export is the backup); the fresh-profile restore was exercised on the same
 Linux machine, not a second physical device; the hosted import-with-files path
 is covered by unit remap tests, not a browser gate; OCR, barcode, camera UI and
 syncing bytes remain out of scope (#66/#84).
+
+## Attachment bundle follow-up (2026-12-19)
+
+PR #160 first-visit bundle exceeded the 200.0 KB gzip budget because
+`src/app.mjs` statically imported `artefacts.mjs` and `zip.mjs`. On `c575f21`
+the attachment UI, metadata and zip export/import helpers load on demand via
+dynamic `import('./artefacts.mjs')`; both modules remain in the service worker
+precache (`aerion-shell-v27`). Measured on `c575f21` with Chromium
+`chromium_headless_shell-1208`: `npm run test:perf` PASS — first-visit bundle
+197.7 KB gzip / 200.0 KB budget (47 files, 724.6 KB raw; `artefacts.mjs`
+3.5 KB and `zip.mjs` 1.5 KB charged on demand), FCP 192 ms / 1500,
+atlas build 322 ms / 1500, DOM nodes 392 / 1500, heap 28.0 MB / 150 MB;
+`npm test` 592/592 pass (20.11 s), `npm run build` 84 files,
+`npm run schema:check` schema v8, `npm run test:browser` PASS,
+`PWA_PORT=4481 npm run test:pwa` PASS, `npm run test:workspace` PASS,
+`npm run test:service` 534 tests OK (105.987 s), `npm run secrets:check`
+1,699 tracked files clean.

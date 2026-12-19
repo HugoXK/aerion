@@ -1,12 +1,14 @@
 // Deterministic unit tests for #192's pure next-flight selector.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import {
   selectNextFlight,
   resolveDeparture,
   localDayOf,
   nextFlightFacts,
 } from '../src/next/next-flight.mjs';
+import { focusForSelection, journeyCamera } from '../src/next/earth.mjs';
 
 const leg = (over = {}) => ({
   id: 'f1',
@@ -181,4 +183,39 @@ test('rendered facts carry only the selected leg fields', () => {
     reason: 'instant',
   });
   assert.equal(nextFlightFacts({ leg: null }), null);
+});
+
+test('camera feeds from the selected leg and never substitutes another upcoming leg', () => {
+  const airports = new Map(
+    JSON.parse(readFileSync('data/airports.json', 'utf8')).map((row) => [row[0], row]),
+  );
+  const now = '2025-02-28T20:00:00Z';
+  const missing = leg({ id: 'missing', from: 'ZZZ', to: 'HKG', date: '2025-03-01' });
+  const other = leg({ id: 'other', from: 'PVG', to: 'PEK', date: '2025-03-02' });
+  const past = {
+    id: 'past',
+    from: 'PVG',
+    to: 'HKG',
+    date: '2024-01-01',
+    status: 'flown',
+    experience: 'evidenced',
+  };
+  const selection = selectNextFlight([missing, other], { now, localDay: '2025-02-28' });
+  assert.equal(selection.id, 'missing');
+  assert.equal(focusForSelection(selection, [missing, other], airports, () => false), null);
+  const fallback = focusForSelection(selection, [missing, other, past], airports, (row) => row === past);
+  assert.equal(fallback.code, 'HKG');
+  assert.equal(fallback.source, 'last-confirmed');
+  assert.equal(fallback.legId, 'past');
+  const located = { ...missing, from: 'PVG' };
+  const locatedSelection = selectNextFlight([located], { now, localDay: '2025-02-28' });
+  const focus = focusForSelection(locatedSelection, [located, past], airports, (row) => row === past);
+  assert.equal(focus.code, 'PVG');
+  assert.equal(focus.source, 'next-flight');
+  assert.equal(focus.legId, 'missing');
+  // The compatibility wrapper accepts the same selection.
+  assert.equal(
+    journeyCamera([located, past], airports, '2025-02-28', (row) => row === past, locatedSelection).code,
+    'PVG',
+  );
 });

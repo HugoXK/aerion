@@ -1,4 +1,4 @@
-import { journeyCamera, landMask, paintLand } from './earth.mjs';
+import { focusForSelection, journeyCamera, landMask, paintLand } from './earth.mjs';
 let cachedWorld, mask, texture, loading;
 async function loadTexture() {
   const image = new Image();
@@ -24,12 +24,29 @@ export function project(lon, lat, c) {
     Math.sin(p) * Math.sin(a) + Math.cos(p) * Math.cos(d) * Math.cos(a),
   ];
 }
-export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed, today }) {
+export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed, today, selection }) {
   const ctx = canvas.getContext('2d');
-  if (!ctx) return () => {};
+  if (!ctx) return { dispose() {}, update() { return false; } };
   const scope = new Scope();
-  const home = journeyCamera(flights, airports, today, isConfirmed);
-  if (home) canvas.dataset.focus = home.code;
+  let home = focusForSelection(
+    selection ?? journeyCamera(flights, airports, today, isConfirmed),
+    flights,
+    airports,
+    isConfirmed,
+  );
+  const applyFocus = () => {
+    if (home) {
+      canvas.dataset.focus = home.code;
+      canvas.dataset.focusSource = home.source;
+      if (home.legId) canvas.dataset.focusLeg = String(home.legId);
+      else delete canvas.dataset.focusLeg;
+    } else {
+      delete canvas.dataset.focus;
+      delete canvas.dataset.focusSource;
+      delete canvas.dataset.focusLeg;
+    }
+  };
+  applyFocus();
   if (world !== cachedWorld) {
     mask = landMask(world);
     cachedWorld = world;
@@ -249,9 +266,28 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
   observer.observe(canvas);
   scope.add(() => observer.disconnect());
   schedule();
-  return () => {
+  const dispose = () => {
     disposed = true;
     scope.close();
     cancelAnimationFrame(raf);
   };
+  const update = (nextSelection) => {
+    const next = focusForSelection(nextSelection, flights, airports, isConfirmed);
+    const same =
+      (!next && !home) ||
+      (next &&
+        home &&
+        next.code === home.code &&
+        next.source === home.source &&
+        next.legId === home.legId &&
+        next.lat === home.lat &&
+        next.lon === home.lon);
+    if (same) return false;
+    home = next;
+    applyFocus();
+    c = reset();
+    schedule();
+    return true;
+  };
+  return { dispose, update };
 }

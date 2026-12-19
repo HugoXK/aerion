@@ -1,5 +1,6 @@
 import { t, locale } from './messages.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
+import { nextFlightFacts } from './next-flight.mjs';
 import { icon } from '../icons.mjs';
 const paths = {
   language: 'M2 5H14M8 2V5M4 9Q6 13 11 15M12 5Q10 13 2 17M12 22L17 10L22 22M14 18H20',
@@ -112,6 +113,7 @@ export function glyph(name) {
 export function lounge({
   s,
   upcoming,
+  selection,
   globe,
   el,
   link,
@@ -182,38 +184,91 @@ export function lounge({
   const hint = block('hint', glyph('target'), el('span'));
   const orbit = block('orb', pedestal, earth, controls, hint);
   globeGuidance(orbit, canvas, hint, hint.lastChild, scope);
-  const flight = block('boarding', block('boarding-title', glyph('plane'), el('strong', t('下一段飞行'))));
+  let currentSelection = selection || {
+    leg: upcoming || null,
+    precision: upcoming ? 'day' : null,
+    reason: upcoming ? 'date-only' : 'no-scheduled-flight',
+  };
+  const flightTitle = block('boarding-title', glyph('plane'), el('strong', t('下一段飞行')));
+  const flightActions = block(
+    'flight-actions',
+    jump(t('录入行程'), '#/capture', 'capture'),
+    jump(t('飞行档案'), '#/flights', 'plane'),
+    jump(t('探索航线'), '#/explore', 'explore'),
+  );
+  const flight = block('boarding', flightTitle, flightActions);
   const apron = el('figure', undefined, 'apron');
   apron.hidden = true;
-  if (upcoming) {
-    const plan = planFor(upcoming);
-    const note = el('small', '', 'equipment-status');
-    note.hidden = true;
-    park(apron, plan, scope.signal).then((visible) => {
-      if (scope.signal.aborted || visible) return;
-      note.textContent = plan ? t('该机型暂无可用侧视图') : t('机型待确认');
-      note.hidden = false;
-    });
-    const f = upcoming;
-    flight.append(
-      el(
-        'strong',
-        flightLabel(f) ||
-          t('航班号待补充'),
-      ),
-      block('leg', el('span', f.from), glyph('arrow-right'), el('span', f.to)),
-      el('p', [f.date, f.departureTime, plan?.type, f.cabin].filter(Boolean).join(' · ')),
-      note,
-    );
-  } else flight.append(el('strong', t('下一站，去哪里？')), el('p', t('还没有计划中的航班。')));
-  flight.append(
-    block(
-      'flight-actions',
-      jump(t('录入行程'), '#/capture', 'capture'),
-      jump(t('飞行档案'), '#/flights', 'plane'),
-      jump(t('探索航线'), '#/explore', 'explore'),
-    ),
-  );
+  let parkAbort = null;
+  let renderedFacts = undefined;
+  let dynamicNodes = [];
+  const precisionNote = (sel) => {
+    if (!sel?.leg || sel.precision !== 'day') return null;
+    const text =
+      {
+        'date-only': t('仅日期 · 起飞时间未记录'),
+        'missing-zone': t('仅日期 · 未记录出发时区'),
+        'invalid-zone': t('仅日期 · 出发时区无法识别'),
+        'unresolved-local-time': t('仅日期 · 当地起飞时间无法确定'),
+      }[sel.reason] || t('仅日期 · 起飞时间未知');
+    return el('small', text, 'flight-precision');
+  };
+  // Replace only the dynamic leg nodes between the title and the actions, so
+  // the composer, focus and globe keep their listeners. An unchanged signature
+  // performs no DOM write and no paint fetch.
+  const renderFlight = (sel) => {
+    const signature = JSON.stringify(nextFlightFacts(sel));
+    if (signature === renderedFacts) return false;
+    renderedFacts = signature;
+    if (parkAbort) {
+      parkAbort.abort();
+      parkAbort = null;
+    }
+    for (const node of dynamicNodes) node.remove();
+    dynamicNodes = [];
+    const leg = sel?.leg;
+    const nodes = [];
+    if (leg) {
+      const plan = planFor(leg);
+      const note = el('small', '', 'equipment-status');
+      note.hidden = true;
+      nodes.push(
+        el('strong', flightLabel(leg) || t('航班号待补充')),
+        block('leg', el('span', leg.from), glyph('arrow-right'), el('span', leg.to)),
+        el('p', [leg.date, leg.departureTime, plan?.type, leg.cabin].filter(Boolean).join(' · ')),
+      );
+      const precision = precisionNote(sel);
+      if (precision) nodes.push(precision);
+      nodes.push(note);
+      const controller = new AbortController();
+      parkAbort = controller;
+      park(apron, plan, controller.signal).then((visible) => {
+        if (controller.signal.aborted || scope.signal.aborted || visible) return;
+        note.textContent = plan ? t('该机型暂无可用侧视图') : t('机型待确认');
+        note.hidden = false;
+      });
+    } else {
+      apron.hidden = true;
+      apron.replaceChildren();
+      nodes.push(el('strong', t('下一站，去哪里？')), el('p', t('还没有计划中的航班。')));
+    }
+    dynamicNodes = nodes;
+    for (const node of nodes) flightActions.before(node);
+    return true;
+  };
+  renderFlight(currentSelection);
+  const attachNextFlight = (root) => {
+    root.updateNextFlight = (nextSelection) => {
+      currentSelection = nextSelection;
+      return renderFlight(nextSelection);
+    };
+    root.currentNextFlight = () => currentSelection;
+    return root;
+  };
+  scope.add(() => {
+    if (parkAbort) parkAbort.abort();
+    parkAbort = null;
+  });
   const title = (name, zh, en) => block('hall-title', glyph(name), el('h2', zh));
   const cards = block('halls');
   for (const [kind, name, en, pic] of [
@@ -245,10 +300,10 @@ export function lounge({
   if (local) {
     const tools = jump(t('打开本地工作区'), './classic.html#/journey', 'flights');
     tools.classList.add('ask');
-    return block('lounge', tools, block('panorama', welcome, orbit, flight, apron), collection,
+    return attachNextFlight(block('lounge', tools, block('panorama', welcome, orbit, flight, apron), collection,
       block('copilot', title('flights', t('浏览器档案'), 'Archive'),
         block('composer local-tools', jump(t('CSV / JSON 导入及手工编辑'), './classic.html#/ledger', 'capture'),
-          jump(t('账户及同步'), './classic.html#/settings', 'settings'))));
+          jump(t('账户及同步'), './classic.html#/settings', 'settings')))));
   }
   const input = el('input');
   input.setAttribute('aria-label', t('航空研究问题'));
@@ -287,5 +342,5 @@ export function lounge({
       input.focus();
     }
   });
-  return block('lounge', ask, block('panorama', welcome, orbit, flight, apron), collection, assistant);
+  return attachNextFlight(block('lounge', ask, block('panorama', welcome, orbit, flight, apron), collection, assistant));
 }

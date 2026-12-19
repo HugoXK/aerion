@@ -750,3 +750,49 @@ changed.
 Passport wording (#174 `feat/174-consistency-hash-wording`): the canonical SHA-256 over the public snapshot and Circle documents is a content-consistency hash, not a cryptographic signature. UI and widget copy (`src/app.mjs`, `src/widget.mjs`, `src/widget.html`, `src/profile-schema.mjs`, `src/workspace.mjs`), server messages (`server/circle.py`, `server/service.py`), README, CHANGELOG and current documentation now say "content-consistency hash" / "内容一致性哈希". The v3 `signature` wire field, error codes, canonicalisation and verification behaviour are unchanged. Earlier entries in this append-only record used "signature" for the same hash; that term was inaccurate and is corrected here. `test/consistency-hash-wording.test.mjs` guards the wording and `test/profile.test.mjs` pins the v3 wire field.
 
 Measured on `544d4a8` (this paragraph adds docs only): `npm test` 600/600 pass (18.06 s), `npm run test:service` 570 tests OK (241.333 s), `npm run build` 85 files, `npm run schema:check` schema v8, `npm run secrets:check` 1,709 tracked files clean (re-measured after correction: 1,709 on both `544d4a8` and the docs-only `b1cc50a`, which included the new test file; the earlier 1,708 was an undercount), `npm run test:browser` PASS (first attempt hit a transient `EADDRINUSE` on port 4197, second the known scroll assertion at `scripts/smoke.mjs:376` (619 !== 600) on unchanged main-app code, third passed), `npm run test:workspace` PASS, `npm run test:a11y` PASS (288 audits: 14 pages × 5 viewports × 2 themes in the journal edition, the two edition pages in 3 editions, every Hangar room at every viewport in the journal edition and at 390 and 1440 in the other two; token contrast, keyboard focus and reflow), `npm run test:visual` PASS (288 page snapshots on Chromium 145.0.7632.6, 160 tokens × 2 themes; self-test PASS), `npm run test:circle` PASS. No schema, egress, dependency, service-worker (`aerion-shell-v28`) or v3 wire-format change.
+
+## Verification: signed passport v4 (2026-12-19)
+
+Issue #175 implements the Owner decision of 2026-12-19 14:17Z across
+`server/circle.py`, `server/ed25519.py`, `src/passport-crypto.mjs`, the Circle
+UI and API, and ADR-0032. Passports are `aerion-passport-v4`: each own passport
+carries an Ed25519 issuer block (`keyId`, `algorithm`, `publicKey`) and a
+signature over the canonical v4 document (fixed field order, structured
+avatar/months/issuer/snapshot; the SHA-256 content-consistency hash is
+unchanged for v3). Ed25519 is implemented in pure Python (RFC 8032) and
+verified in browsers with WebCrypto; RFC 8032 test vectors 1–3 and a
+Python-to-WebCrypto cross-check pass. Import pins a key only on explicit
+confirmation (`confirmPin`; `unknown_issuer` returns HTTP 409 with key ID,
+fingerprint, rotation flag and `requiresConfirmation`), verifies the signature
+before pinning or revocation checks, and keeps accepting unsigned v3 documents
+(re-publish upgrades an own v3 passport to v4). Rotation is traveller-initiated
+(`POST /api/circle/passport/rotate`), issues a new key and re-signs; there is no
+automatic rotation period/expiry and no key escrow/recovery in v1.1. Revocation
+is signed by the holder (or a v3 content-consistency hash for a legacy own v3
+passport); delisting removes an imported peer locally without forging a
+revocation document. Typed errors: `invalid_passport`, `tampered_content`,
+`unknown_issuer` (409), `revoked_passport` (410). Embed validation checks
+integrity and revocation without pinning. No schema, archive format, egress
+host, runtime dependency or service-worker cache change (`src/sw.js` stays
+`aerion-shell-v28`). Known limits: key pinning is trust-on-first-use with
+explicit confirmation and no revocation-distribution or timestamp/expiry
+checking; a rotated key must be re-confirmed on each peer; v3 documents remain
+unsigned; the browser smoke test's smooth-scroll assertion is timing-sensitive
+on this machine.
+
+Measured on `a86fafd` (this paragraph adds docs only): `npm test` 608/608 pass
+(19.600 s), `npm run test:service` 577 tests OK (166.168 s; includes 3 Ed25519
+vector tests and 29 Circle tests), `npm run build` 90 files,
+`npm run schema:check` schema v8, `npm run secrets:check` 1,721 tracked files
+clean, `npm run test:circle` PASS, `npm run test:workspace` PASS,
+`npm run test:browser` PASS on the fifth attempt (the four earlier attempts hit
+the known timing-sensitive smooth-scroll assertion at `scripts/smoke.mjs:386`
+with 609, 607, 621 and 619 !== 600; the test was not modified), `npm run
+test:a11y` PASS (288 audits: 14 pages × 5 viewports × 2 themes in the journal
+edition, the two edition pages in 3 editions, every Hangar room at every
+viewport in the journal edition and at 390 and 1440 in the other two; token
+contrast, keyboard focus and reflow), `npm run test:visual` PASS (288 page
+snapshots on Chromium 145.0.7632.6, 160 tokens × 2 themes; self-test PASS),
+`git diff --check` clean. The RFC 8032 vectors and Python/WebCrypto cross-check
+run inside `node --test test/passport-v4.test.mjs` (4 tests) and
+`python3 -m unittest server/test_ed25519.py` (3 tests).

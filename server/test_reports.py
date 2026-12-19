@@ -123,7 +123,8 @@ class ReportQueueTests(Flow, unittest.TestCase):
         # The operator's own action is in the node's audit, without any text.
         events = self.admin("GET", "/api/admin/audit?limit=2").json()["events"]
         self.assertEqual([event["action"] for event in events], ["report.triaged", "report.triaged"])
-        self.assertEqual(events[0]["detail"], {"report": receipt["id"], "status": "duplicate"})
+        self.assertEqual(events[0]["detail"], {"report": receipt["id"], "status": "duplicate", "operator": "operator"})
+        self.assertEqual(events[0]["operator"], "operator")
         self.assertIsNone(events[0]["workspaceId"])
         self.assertIsNone(events[0]["memberId"])
 

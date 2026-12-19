@@ -90,7 +90,7 @@ A member can bind a GitHub account to their membership. The node is an OAuth web
 
 ### Operator console (opt-in)
 
-`AERION_ADMIN_TOKEN` (at least 32 characters) adds the operator's own routes. Without it they are absent (`404`); with the identity layer off, setting it refuses to start. They take `Authorization: Bearer <token>` and nothing else — constant-time comparison, never a session or cookie — refuse a cross-site request and allow 60 requests per minute per client address. `/admin.html` is a standalone page the app does not link to and the service worker never caches; the token lives in the page's memory only.
+`AERION_ADMIN_TOKEN` (at least 32 characters) or `AERION_ADMIN_TOKEN_FILE` (mode-checked `0600` token file, re-read on every request for instant two-token rotation and labelled identities; env is the fallback when no file is configured) adds the operator's own routes. Without either they are absent (`404`); with the identity layer off, setting either refuses to start; an unusable file fails closed (refuses to start, or `503 admin_unavailable` if it becomes invalid during rotation). They take `Authorization: Bearer <token>` and nothing else — constant-time comparison, never a session or cookie — refuse a cross-site request and allow 60 requests per minute per client address. Log lines and operator audit entries carry the matched token label (`unidentified` for failed attempts) and never the token; failed attempts are counted and surfaced on `/api/admin/overview` (`admin`) and logs with no new egress. `/admin.html` is a standalone page the app does not link to and the service worker never caches; the token lives in the page's memory only.
 
 | Route | Method | What it does |
 |---|---|---|

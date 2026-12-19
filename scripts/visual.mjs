@@ -213,7 +213,9 @@ async function snapshot(page, name, selector = READY[name], selectors = SELECTOR
       });
       if (!node) continue;
       const style = getComputedStyle(node);
-      const values = Object.fromEntries(properties.map(property => [property, style[property]]));
+      const origin = location.origin + '/';
+      const normalize = value => typeof value === 'string' ? value.replaceAll('url("' + origin, 'url("./') : value;
+      const values = Object.fromEntries(properties.map(property => [property, normalize(style[property])]));
       // Chromium reports the initial `medium` outline width (3px) on some platforms and 0px on others; only the ring that is actually painted is meaningful.
       if (values.outlineStyle === 'none') values.outlineWidth = 'none';
       // Chromium builds serialize the authored flex-end alignment differently.

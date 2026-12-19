@@ -244,6 +244,15 @@ The timeline reads node events. A changed session or uncertain save calls for
 a fresh load. No private offline copy is made. The root application remains
 the entry for full editing, publishing, account management and offline use.
 
+The built root `/` opens Atelier for its own fragments and home aliases, while
+classic fragments and unknown root fragments keep the classic fallback. A
+direct or shared `/next.html` fragment opens its Atelier route, reload and
+history restore it, and an unknown Atelier fragment shows a not-found panel
+with a link back to the overview. Atelier has one visible h1 for the current
+route, a skip link to its main content, and keyboard focus rings of at least
+2 px; its accessibility and visual baselines run against an isolated local
+node in CI.
+
 Atelier centres its globe on the next scheduled departure or most recent
 confirmed arrival with coordinates. Home resets the camera. The land layer
 uses the shipped world polygons and illustrative lighting from the device

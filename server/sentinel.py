@@ -202,6 +202,27 @@ def _scalar_mult(scalar, point):
     return result
 
 
+def _signing_scalar(value):
+    if isinstance(value, str):
+        value = b64u_decode(value)
+    if isinstance(value, (bytes, bytearray)):
+        raw = bytes(value)
+        if len(raw) != 32:
+            raise ValueError("VAPID private key must be 32 bytes")
+        return int.from_bytes(raw, "big")
+    if isinstance(value, int):
+        return value
+    raise ValueError("VAPID private key must be bytes, base64url text or an integer")
+
+
+def _public_key_bytes(value):
+    if isinstance(value, str):
+        return b64u_decode(value)
+    if isinstance(value, (bytes, bytearray)):
+        return bytes(value)
+    raise ValueError("VAPID public key must be bytes or base64url text")
+
+
 def point_bytes(point):
     if point is None:
         raise ValueError("the point at infinity has no encoding")
@@ -478,6 +499,7 @@ class WebPushSender:
             urllib.request.ProxyHandler({}), _NoRedirect())
 
     def send(self, subscription, payload, vapid_private, vapid_public, subject, now=None):
+        subscription = dict(subscription)
         endpoint = str(subscription.get("endpoint") or "")
         resolver = self.resolver or net_guard.resolve_public
         try:
@@ -487,13 +509,15 @@ class WebPushSender:
         try:
             ua_public = b64u_decode(subscription.get("p256dh") or "")
             auth = b64u_decode(subscription.get("auth") or "")
-            public_bytes = b64u_decode(vapid_public)
+            private_scalar = _signing_scalar(vapid_private)
+            public_bytes = _public_key_bytes(vapid_public)
+            point_from_bytes(public_bytes)
             body = encrypt_web_push(ua_public, auth, payload)
-        except ValueError as error:
+        except (TypeError, ValueError) as error:
             raise PushError(str(error), kind="invalid_endpoint") from None
         stamp = float(self.clock() if now is None else now)
         headers = {
-            "Authorization": vapid_authorization(vapid_private, public_bytes, target, subject, stamp),
+            "Authorization": vapid_authorization(private_scalar, public_bytes, target, subject, stamp),
             "TTL": str(PUSH_TTL_SECONDS),
             "Content-Encoding": "aes128gcm",
             "Content-Type": "application/octet-stream",
@@ -1484,6 +1508,8 @@ class SentinelService:
             outcome = "ignored"
         elif created:
             outcome = "changed"
+        elif findings:
+            outcome = "unchanged"
         if not created and not findings:
             outcome = outcome or "empty"
         # Trim per-watch notification history so the table stays bounded.
@@ -1515,6 +1541,31 @@ class SentinelService:
             return self._evaluate(row, epoch, manual=manual)
 
     # -- scheduler tick -----------------------------------------------------
+    def _end_due_watches(self, epoch):
+        ended = False
+        rows = self.db.execute("SELECT id, policy FROM watch_specs WHERE enabled=1").fetchall()
+        for row in rows:
+            try:
+                overrides = json.loads(row["policy"] or "{}")
+            except (TypeError, ValueError):
+                continue
+            if overrides.get("endAt") is None:
+                continue
+            try:
+                end_epoch = self._parse_end(overrides["endAt"], self.timezone)
+            except SentinelError:
+                continue
+            if end_epoch is None or epoch < end_epoch:
+                continue
+            cursor = self.db.execute(
+                "UPDATE watch_specs SET enabled=0, next_run_at=NULL, lease=NULL, last_status='ended', "
+                "updated_at=? WHERE id=? AND enabled=1 AND (lease IS NULL OR lease<?)",
+                (epoch, row["id"], epoch - LEASE_SECONDS))
+            if cursor.rowcount:
+                self._event_locked(row["id"], None, "watch.ended", epoch, {"at": overrides["endAt"]})
+                ended = True
+        return ended
+
     def tick(self, now=None):
         epoch = float(self.clock() if now is None else now)
         changed = False
@@ -1523,6 +1574,8 @@ class SentinelService:
             self.db.execute("UPDATE sentinel_notifications SET state='expired', last_error='ttl_expired' "
                             "WHERE state='pending' AND expires_at<=?", (epoch,))
             self._cleanup_subscriptions(epoch)
+            if self._end_due_watches(epoch):
+                changed = True
             due = self.db.execute(
                 "SELECT * FROM watch_specs WHERE enabled=1 AND (next_run_at IS NULL OR next_run_at<=?) "
                 "AND (lease IS NULL OR lease<?) ORDER BY COALESCE(next_run_at,0), created_at LIMIT ?",

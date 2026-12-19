@@ -291,7 +291,8 @@ const gp=page.locator('#goal-planner');await gp.waitFor();
  assert.equal(wbRejected.status,'rejected');assert.equal(wbRejected.operator,'MU','a rejected decision writes no leg');assert.ok(wbRejected.audit.includes('change.reject'));assert.ok(wbRejected.evidence.includes('art_wb_3'));assert.equal(wbRejected.base,3);
  // Personal memory: source and updated time are stored, edits and local export stay on the device, deletion leaves no entry, and 390px does not overflow.
  await page.setViewportSize({width:390,height:844});
- await page.goto(url+'#/settings');await page.locator('#memory-panel').waitFor();
+ await page.goto(url+'#/settings');await page.locator('#memory-panel').waitFor();await page.locator('#sentinel-panel').waitFor();
+ assert.match(await page.locator('#sentinel-status').innerText(),/需要连接本地节点/);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'memory panel fits a 390px viewport');
  await page.selectOption('#memory-kind','home_airport');await page.fill('#memory-value','PVG');await page.fill('#memory-number','30');await page.click('#memory-submit');
  await page.waitForFunction(()=>window.aerionState().memory?.length===1);

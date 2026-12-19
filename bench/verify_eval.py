@@ -354,6 +354,42 @@ def judge(case, report, opener):
     conflict_fields = sorted(conflict.get("field") for conflict in report.get("conflicts") or [])
     if conflict_fields != sorted(expect.get("conflicts") or []):
         problems.append("conflicts %s, not %s" % (conflict_fields, expect.get("conflicts")))
+    expected_suggestions = expect.get("suggestions") or {}
+    source_conflicts = [conflict for conflict in report.get("conflicts") or []
+                        if conflict.get("kind") == "source_vs_source"]
+    suggestion_sample = suggestions_named = 0
+    suggestions_declined = suggestions_declined_correct = 0
+    for conflict in source_conflicts:
+        field = conflict.get("field")
+        if field not in expected_suggestions:
+            problems.append("a source-versus-source conflict for %s has no gold suggestion" % field)
+            continue
+        preferred_tool = expected_suggestions[field]
+        proposal = conflict.get("proposed")
+        if preferred_tool is None:
+            suggestions_declined += 1
+            if proposal is not None:
+                problems.append("a suggestion was proposed for %s where the rule proposes none" % field)
+            else:
+                suggestions_declined_correct += 1
+            continue
+        suggestion_sample += 1
+        preferred_source = next((source for source in conflict.get("sources") or []
+                                 if source.get("tool") == preferred_tool), None)
+        if preferred_source is None:
+            problems.append("the preferred source %s is not in the conflict" % preferred_tool)
+        elif not isinstance(proposal, dict):
+            problems.append("no suggestion names the preferred source %s (%s)" % (
+                preferred_tool, preferred_source.get("value")))
+        elif not same(proposal.get("to"), preferred_source.get("value")):
+            problems.append("suggestion names %s, not the preferred source %s (%s)" % (
+                proposal.get("to"), preferred_tool, preferred_source.get("value")))
+        else:
+            suggestions_named += 1
+    reported_source_fields = {conflict.get("field") for conflict in source_conflicts}
+    for field in expected_suggestions:
+        if field not in reported_source_fields:
+            problems.append("no source-versus-source conflict carries the gold suggestion for %s" % field)
     proposals = report.get("proposals") or []
     writable = sorted(item["field"] for item in proposals if item.get("writable"))
     if writable != sorted(expect.get("proposals") or []):
@@ -444,6 +480,8 @@ def judge(case, report, opener):
     return {
         "case": case["id"], "bucket": case["bucket"], "limit": bool(case.get("limit")), "truth": truth,
         "problems": problems, "success": not problems and traceable and collection_safe,
+        "suggestionsExpected": suggestion_sample, "suggestionsNamed": suggestions_named,
+        "suggestionsDeclined": suggestions_declined, "suggestionsDeclinedCorrect": suggestions_declined_correct,
         "verified": verified, "wrong": wrong, "missed": missed,
         "conflictedExpected": conflicted_expected, "conflictedFound": conflicted_found, "per": per,
         "unknownExpected": unknown_expected, "unknownPreserved": unknown_preserved, "fabricated": fabricated,
@@ -518,6 +556,10 @@ def summarize(records):
     unknown_expected = sum(row["unknownExpected"] for row in gated)
     unknown_preserved = sum(row["unknownPreserved"] for row in gated)
     limits = [row for row in records if row["limit"]]
+    suggestions_expected = sum(row["suggestionsExpected"] for row in gated)
+    suggestions_named = sum(row["suggestionsNamed"] for row in gated)
+    suggestions_declined = sum(row["suggestionsDeclined"] for row in gated)
+    suggestions_declined_correct = sum(row["suggestionsDeclinedCorrect"] for row in gated)
     dimensions = {}
     for name in verification.DIMENSIONS:
         expected = sum(row["per"][name]["expected"] for row in gated)
@@ -571,6 +613,13 @@ def summarize(records):
         "conflicts": {
             "expected": sum(row["conflictedExpected"] for row in gated),
             "reported": sum(row["conflictedFound"] for row in gated),
+            "preferredSource": {
+                "sample": suggestions_expected,
+                "named": suggestions_named,
+                "lowerBound": round(wilson_lower(suggestions_named, suggestions_expected), 5),
+                "declined": suggestions_declined,
+                "declinedCorrectly": suggestions_declined_correct,
+            },
         },
         "values": {
             "expected": sum(row["verified"] + row["wrong"] + row["missed"] for row in gated),
@@ -660,6 +709,10 @@ def decide(shipped, candidate, abstainer, thresholds, point):
         "unknown stays unknown": (shipped["unknown"]["violations"] == 0 and shipped["unknown"]["rate"] >= 0.99),
         "what the world states is verified": (shipped["values"]["wrong"] == 0 and shipped["values"]["missed"] == 0),
         "every disagreement is reported as one": shipped["conflicts"]["reported"] == shipped["conflicts"]["expected"],
+        "every suggestion names the preferred source": (
+            shipped["conflicts"]["preferredSource"]["named"] == shipped["conflicts"]["preferredSource"]["sample"]
+            and shipped["conflicts"]["preferredSource"]["declinedCorrectly"]
+            == shipped["conflicts"]["preferredSource"]["declined"]),
         "every conclusion cites its artefact": shipped["traceability"] == 1.0,
         "nothing a traveller may not approve": shipped["collectionViolations"] == 0,
         "nothing leaves without a provider": shipped["egressWithoutProvider"] == 0,
@@ -741,6 +794,10 @@ def main():
                              ("unknown violations", shipped["unknown"]["violations"]),
                              ("conflicts reported", "%d/%d" % (shipped["conflicts"]["reported"],
                                                                shipped["conflicts"]["expected"])),
+                             ("suggestions name preferred source", "%d/%d (lower bound %.5f)" % (
+                                 shipped["conflicts"]["preferredSource"]["named"],
+                                 shipped["conflicts"]["preferredSource"]["sample"],
+                                 shipped["conflicts"]["preferredSource"]["lowerBound"])),
                              ("values verified", shipped["values"]["verified"]),
                              ("values wrong", shipped["values"]["wrong"]),
                              ("values missed", shipped["values"]["missed"]),

@@ -4162,3 +4162,20 @@ body:has(#workspace-context[data-state=static]) .storage-note { display:block; }
 @media(min-width:1000px) {
   #unlocked { right:auto; left:24px; bottom:84px; }
 }
+
+/* Private artefact attachments in a leg's detail. A missing or corrupt blob
+   always prints text and its hash; the preview slot is never an empty image. */
+.attachments{margin-top:1rem;padding-top:.75rem;border-top:1px dashed currentColor}
+.attachment-head{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem 1rem}
+.attachment-head h4{margin:0}
+.attachment-note{font-size:.8rem}
+.attach-button{margin-left:auto}
+.attachment-list{list-style:none;margin:.75rem 0 0;padding:0;display:grid;gap:.75rem}
+.attachment{display:flex;flex-wrap:wrap;gap:.75rem;align-items:flex-start}
+.attachment-preview{min-width:120px;min-height:70px;display:flex;align-items:center;justify-content:center}
+.attachment-thumb{max-width:180px;max-height:130px;object-fit:contain;border-radius:6px}
+.attachment-pdf{font-weight:700;letter-spacing:.08em;padding:.5rem .75rem;border:1px solid currentColor;border-radius:6px}
+.attachment-missing{margin:0;font-weight:700;color:var(--color-danger)}
+.attachment-hash{display:block;max-width:260px;word-break:break-all;font-size:.72rem}
+.attachment-info{display:flex;flex-direction:column;gap:.35rem}
+.attachment-actions{display:flex;flex-wrap:wrap;gap:.5rem}

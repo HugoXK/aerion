@@ -4,6 +4,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {readFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {readZip} from '../src/zip.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const server=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'4197'},stdio:'inherit'});
 const url='http://127.0.0.1:4197/';
@@ -424,5 +426,129 @@ try{
  assert.equal(await dismiss.locator('#first-run').isVisible(),false,'a dismissal survives a reload');
  assert.ok(await dismiss.evaluate(()=>JSON.parse(localStorage.getItem('aerion.v1')).settings.firstRunDismissedAt),'the dismissal is stored in the archive');
  await dismissContext.close();
+ // Private artefacts: metadata only in the archive, bytes device-local in
+ // IndexedDB, verified on read, exported with files as a zip and restored on a
+ // fresh profile. The attach UI exposes image and PDF only.
+ const artefactContext=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});await calmScroll(artefactContext);
+ const artefactPage=await artefactContext.newPage();artefactPage.on('pageerror',e=>errors.push(e.message));
+ await artefactPage.goto(url);await artefactPage.locator('#first-run').waitFor();
+ await artefactPage.locator('.first-run-card .button[data-door=add]').click();
+ await artefactPage.waitForFunction(()=>document.activeElement?.name==='date');
+ const artefactForm=artefactPage.locator('#flight-form');
+ for(const [k,v] of Object.entries({date:'2026-03-01',from:'PVG',to:'SZX',airline:'MU',aircraft:'A320',number:'MU0001'}))await artefactForm.locator('[name='+k+']').fill(v);
+ await artefactForm.getByRole('button',{name:'保存飞行'}).click();
+ await artefactPage.locator('#flights .record').first().waitFor();
+ await artefactPage.goto(url+'#/ledger');await artefactPage.locator('#flights .record').first().waitFor();
+ const artefactRecord=artefactPage.locator('#flights .record').first();await artefactRecord.locator('details summary').click();
+ const attachmentInput=artefactRecord.locator('.attach-input');
+ assert.equal(await attachmentInput.getAttribute('accept'),'image/jpeg,image/png,image/webp,image/gif,application/pdf','the attach UI exposes image and PDF only');
+ const pngBytes=await readFile('brand/icon-192.png');
+ const pdfBytes=Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
+ const archiveBefore=await artefactPage.evaluate(()=>localStorage.getItem('aerion.v1')||'');
+ await attachmentInput.setInputFiles({name:'boarding.png',mimeType:'image/png',buffer:pngBytes});
+ await artefactRecord.locator('.attachment[data-state=ready]').waitFor({state:'attached'});
+ if(!(await artefactRecord.locator('details').evaluate(d=>d.open)))await artefactRecord.locator('details summary').click();
+ await artefactRecord.locator('.attachment[data-state=ready] img.attachment-thumb').waitFor();
+ const imageId=await artefactRecord.locator('.attachment').first().getAttribute('data-artifact-id');
+ assert.match(imageId,/^art_[a-f0-9]{32}$/);
+ assert.equal(await artefactRecord.locator('.attachment[data-state=ready] img.attachment-thumb').evaluate(img=>img.complete&&img.naturalWidth>0?true:new Promise(resolve=>{img.onload=()=>resolve(img.naturalWidth>0);img.onerror=()=>resolve(false)})),true,'the verified image paints a thumbnail');
+ const archiveAfter=await artefactPage.evaluate(()=>localStorage.getItem('aerion.v1')||'');
+ assert.ok(archiveAfter.length-archiveBefore.length<2000,'the archive grows by metadata only, not by the image bytes');
+ assert.equal(archiveAfter.includes(pngBytes.toString('base64').slice(0,40)),false,'image bytes never enter the archive JSON');
+ // A valid PNG download is verified against the metadata hash before download.
+ const pngDownloadWait=artefactPage.waitForEvent('download');await artefactRecord.getByRole('button',{name:'下载图片'}).click();
+ const pngDownload=await pngDownloadWait;assert.equal(pngDownload.suggestedFilename(),imageId+'.png');const pngPath=join(temp,imageId+'.png');await pngDownload.saveAs(pngPath);
+ const pngHash=createHash('sha256').update(await readFile(pngPath)).digest('hex');
+ assert.equal(await artefactPage.evaluate(id=>window.aerionState().artifacts.find(a=>a.id===id)?.contentSha256,imageId),pngHash);
+ // A PDF attaches beside the image and offers a download, not a thumbnail.
+ await attachmentInput.setInputFiles({name:'receipt.pdf',mimeType:'application/pdf',buffer:pdfBytes});
+ await artefactPage.locator('.attachment-list .attachment').nth(1).waitFor({state:'attached'});
+ if(!(await artefactRecord.locator('details').evaluate(d=>d.open)))await artefactRecord.locator('details summary').click();
+ await artefactPage.locator('.attachment-list .attachment').nth(1).waitFor();
+ assert.equal(await artefactPage.locator('.attachment-list .attachment').count(),2);
+ const pdfId=await artefactPage.locator('.attachment').nth(1).getAttribute('data-artifact-id');
+ assert.equal(await artefactPage.locator('.attachment').nth(1).getByRole('button',{name:'下载 PDF'}).count(),1);
+ const pdfDownloadWait=artefactPage.waitForEvent('download');await artefactPage.locator('.attachment').nth(1).getByRole('button',{name:'下载 PDF'}).click();
+ const pdfDownload=await pdfDownloadWait;assert.equal(pdfDownload.suggestedFilename(),pdfId+'.pdf');const pdfPath=join(temp,pdfId+'.pdf');await pdfDownload.saveAs(pdfPath);
+ assert.equal(createHash('sha256').update(await readFile(pdfPath)).digest('hex'),await artefactPage.evaluate(id=>window.aerionState().artifacts.find(a=>a.id===id)?.contentSha256,pdfId));
+ // Other schema kinds stay out of the attach UI.
+ await attachmentInput.setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('not an attachment')});
+ await artefactPage.locator('#status').getByText(/只支持图片和 PDF 附件/).waitFor();
+ assert.equal(await artefactPage.locator('.attachment-list .attachment').count(),2);
+ // Export with files: metadata JSON plus files and a manifest mapping id -> file name -> sha256.
+ const zipWait=artefactPage.waitForEvent('download');await artefactPage.click('#backup-files');const zipDownload=await zipWait;
+ assert.equal(zipDownload.suggestedFilename(),'aerion.private.with-files.zip');const zipPath=join(temp,'aerion.private.with-files.zip');await zipDownload.saveAs(zipPath);
+ const zipBuffer=await readFile(zipPath);const zipEntries=new Map(readZip(zipBuffer).map(entry=>[entry.name,entry.data]));
+ const zipManifest=JSON.parse(new TextDecoder().decode(zipEntries.get('manifest.json')));
+ const zipArchive=JSON.parse(new TextDecoder().decode(zipEntries.get('archive.json')));
+ assert.equal(zipManifest.kind,'aerion-artefacts');
+ assert.equal(zipManifest.files[imageId].fileName,'artefacts/'+imageId+'.png');
+ assert.equal(zipManifest.files[imageId].sha256,pngHash);
+ assert.equal(zipManifest.files[pdfId].sha256,createHash('sha256').update(pdfBytes).digest('hex'));
+ assert.equal(zipArchive.artifacts.length,2,'the archive in the zip holds metadata only');
+ assert.equal(JSON.stringify(zipArchive).includes(pngBytes.toString('base64').slice(0,40)),false);
+ // Missing and corrupted blobs show 文件缺失 with the metadata hash, never an empty image.
+ const pngHashInState=await artefactPage.evaluate(id=>window.aerionState().artifacts.find(a=>a.id===id)?.contentSha256,imageId);
+ await artefactPage.evaluate(async id=>{
+  await new Promise((resolve,reject)=>{const request=indexedDB.open('aerion-artefacts-v1',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const tx=db.transaction('blobs','readwrite');tx.objectStore('blobs').delete(id);tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>reject(tx.error)}});
+ },imageId);
+ await artefactPage.reload();await artefactPage.locator('#flights .record').first().waitFor();
+ const reloadedRecord=artefactPage.locator('#flights .record').first();await reloadedRecord.locator('details summary').click();
+ const missingImage=reloadedRecord.locator('.attachment[data-artifact-id='+imageId+']');
+ await missingImage.locator('.attachment-missing').waitFor();
+ assert.match(await missingImage.innerText(),/文件缺失/);assert.ok((await missingImage.innerText()).includes(pngHashInState),'the missing state names the metadata hash');
+ assert.equal(await missingImage.locator('img').count(),0,'a missing blob is never an empty image');
+ await artefactPage.evaluate(async id=>{
+  await new Promise((resolve,reject)=>{const request=indexedDB.open('aerion-artefacts-v1',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const tx=db.transaction('blobs','readwrite');const store=tx.objectStore('blobs');const get=store.get(id);get.onsuccess=()=>{store.put({...get.result,bytes:new Uint8Array([1,2,3])})};tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>reject(tx.error)}});
+ },pdfId);
+ await artefactPage.reload();await artefactPage.locator('#flights .record').first().waitFor();
+ const corruptRecord=artefactPage.locator('#flights .record').first();await corruptRecord.locator('details summary').click();
+ const corruptPdf=corruptRecord.locator('.attachment[data-artifact-id='+pdfId+']');
+ await corruptPdf.locator('.attachment-missing').waitFor();
+ assert.match(await corruptPdf.innerText(),/文件缺失/);
+ // Deleting removes bytes and metadata together and records the audit entry.
+ await artefactPage.evaluate(async id=>{
+  await new Promise((resolve,reject)=>{const request=indexedDB.open('aerion-artefacts-v1',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const tx=db.transaction('blobs','readwrite');const store=tx.objectStore('blobs');store.put({id,contentType:'image/png',bytes:new Uint8Array([9,9,9])});tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>reject(tx.error)}});
+ },imageId);
+ await artefactPage.reload();await artefactPage.locator('#flights .record').first().waitFor();
+ const deleteRecord=artefactPage.locator('#flights .record').first();await deleteRecord.locator('details summary').click();
+ const toDelete=deleteRecord.locator('.attachment[data-artifact-id='+imageId+']');await toDelete.waitFor();
+ artefactPage.once('dialog',d=>d.accept());await toDelete.getByRole('button',{name:'删除'}).click();
+ await deleteRecord.locator('.attachment[data-artifact-id='+imageId+']').waitFor({state:'detached'});
+ const afterDelete=await artefactPage.evaluate(async id=>{
+  const state=window.aerionState();const hasMetadata=state.artifacts.some(a=>a.id===id);
+  const hasAudit=state.audit.some(entry=>entry.kind==='artifact.delete'&&entry.ref===id);
+  const hasBlob=await new Promise((resolve,reject)=>{const request=indexedDB.open('aerion-artefacts-v1',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const get=db.transaction('blobs','readonly').objectStore('blobs').get(id);get.onsuccess=()=>{db.close();resolve(Boolean(get.result))};get.onerror=()=>reject(get.error)}});
+  return {hasMetadata,hasAudit,hasBlob};
+ },imageId);
+ assert.deepEqual(afterDelete,{hasMetadata:false,hasAudit:true,hasBlob:false});
+ // Importing the zip on a fresh profile restores both metadata and verified files.
+ const restoreContext=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});await calmScroll(restoreContext);
+ const restorePage=await restoreContext.newPage();restorePage.on('pageerror',e=>errors.push(e.message));
+ await restorePage.goto(url);await restorePage.locator('#first-run').waitFor();
+ restorePage.once('dialog',d=>d.accept());
+ await restorePage.locator('#import').setInputFiles({name:'aerion.private.with-files.zip',mimeType:'application/zip',buffer:zipBuffer});
+ await restorePage.locator('#status').getByText(/备份与附件已恢复/).waitFor();
+ await restorePage.goto(url+'#/ledger');await restorePage.locator('#flights .record').first().waitFor();
+ const restoredRecord=restorePage.locator('#flights .record').first();await restoredRecord.locator('details summary').click();
+ await restoredRecord.locator('.attachment[data-state=ready]').first().waitFor();
+ assert.equal(await restoredRecord.locator('.attachment-list .attachment').count(),2);
+ const restoredHashes=await restorePage.evaluate(async()=>{
+  const state=window.aerionState();const hashes={};
+  for(const artifact of state.artifacts){
+   const record=await new Promise((resolve,reject)=>{const request=indexedDB.open('aerion-artefacts-v1',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const get=db.transaction('blobs','readonly').objectStore('blobs').get(artifact.id);get.onsuccess=()=>{db.close();resolve(get.result)};get.onerror=()=>reject(get.error)}});
+   hashes[artifact.id]={stored:record?Array.from(record.bytes):null,expected:artifact.contentSha256};
+  }
+  return hashes;
+ });
+ assert.ok(restoredHashes[imageId].stored&&restoredHashes[pdfId].stored,'the files are restored on the fresh profile');
+ const restoredImageHash=createHash('sha256').update(Buffer.from(restoredHashes[imageId].stored)).digest('hex');
+ const restoredPdfHash=createHash('sha256').update(Buffer.from(restoredHashes[pdfId].stored)).digest('hex');
+ assert.equal(restoredImageHash,pngHash);assert.equal(restoredPdfHash,createHash('sha256').update(pdfBytes).digest('hex'));
+ await restoredRecord.locator('.attachment[data-artifact-id='+imageId+'] img.attachment-thumb').waitFor();
+ assert.equal(await restoredRecord.locator('.attachment[data-artifact-id='+imageId+'] img.attachment-thumb').evaluate(img=>img.complete&&img.naturalWidth>0?true:new Promise(resolve=>{img.onload=()=>resolve(img.naturalWidth>0);img.onerror=()=>resolve(false)})),true,'the restored image paints a thumbnail');
+ assert.equal(restoredHashes[imageId].expected,pngHash);assert.equal(restoredHashes[pdfId].expected,createHash('sha256').update(pdfBytes).digest('hex'));
+ await restoreContext.close();
+ await artefactContext.close();
  console.log('PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors.');
 }finally{await browser?.close();server.kill();if(temp)await rm(temp,{recursive:true,force:true})}

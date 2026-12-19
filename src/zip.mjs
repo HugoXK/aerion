@@ -1,0 +1,151 @@
+// Minimal ZIP writer and reader (STORE method, no dependency).
+//
+// The export-with-files archive is a plain zip so a traveller can open it with
+// any unzip tool. Entries are stored uncompressed: the browser has no portable
+// synchronous compressor, and the archive is a backup, not a distribution
+// format. Only method 0 is accepted on import; anything else is refused rather
+// than silently damaged.
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let i = 0; i < 256; i += 1) {
+    let c = i;
+    for (let k = 0; k < 8; k += 1) c = (c & 1) ? (0xedb88320 ^ (c >>> 1)) : (c >>> 1);
+    table[i] = c >>> 0;
+  }
+  return table;
+})();
+
+export function crc32(bytes) {
+  let c = 0xffffffff;
+  for (let i = 0; i < bytes.length; i += 1) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+
+export function bytesOf(input) {
+  if (input instanceof Uint8Array) return input;
+  if (input instanceof ArrayBuffer) return new Uint8Array(input);
+  if (ArrayBuffer.isView(input)) return new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
+  throw new TypeError('expected bytes');
+}
+
+function view(buffer) {
+  return new DataView(buffer instanceof Uint8Array ? buffer.buffer : buffer);
+}
+
+export function writeZip(entries) {
+  const files = (entries || []).map(entry => {
+    const name = encoder.encode(String(entry.name || ''));
+    const data = bytesOf(entry.data || new Uint8Array());
+    if (!name.length) throw new Error('a zip entry needs a name');
+    return { name, data, crc: crc32(data) };
+  });
+  if (!files.length) throw new Error('a zip archive needs at least one entry');
+  const names = new Set();
+  for (const file of files) {
+    const key = decoder.decode(file.name);
+    if (names.has(key)) throw new Error('duplicate zip entry ' + key);
+    names.add(key);
+  }
+  let localSize = 0, centralSize = 0;
+  for (const file of files) {
+    localSize += 30 + file.name.length + file.data.length;
+    centralSize += 46 + file.name.length;
+  }
+  const out = new Uint8Array(localSize + centralSize + 22);
+  const dv = new DataView(out.buffer);
+  let at = 0;
+  const offsets = [];
+  for (const file of files) {
+    offsets.push(at);
+    dv.setUint32(at, 0x04034b50, true); at += 4;
+    dv.setUint16(at, 20, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    dv.setUint16(at, 0x0021, true); at += 2;
+    dv.setUint32(at, file.crc, true); at += 4;
+    dv.setUint32(at, file.data.length, true); at += 4;
+    dv.setUint32(at, file.data.length, true); at += 4;
+    dv.setUint16(at, file.name.length, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    out.set(file.name, at); at += file.name.length;
+    out.set(file.data, at); at += file.data.length;
+  }
+  const centralAt = at;
+  for (let i = 0; i < files.length; i += 1) {
+    const file = files[i];
+    dv.setUint32(at, 0x02014b50, true); at += 4;
+    dv.setUint16(at, 20, true); at += 2;
+    dv.setUint16(at, 20, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    dv.setUint16(at, 0x0021, true); at += 2;
+    dv.setUint32(at, file.crc, true); at += 4;
+    dv.setUint32(at, file.data.length, true); at += 4;
+    dv.setUint32(at, file.data.length, true); at += 4;
+    dv.setUint16(at, file.name.length, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    dv.setUint16(at, 0, true); at += 2;
+    dv.setUint32(at, 0, true); at += 4;
+    dv.setUint32(at, offsets[i], true); at += 4;
+    out.set(file.name, at); at += file.name.length;
+  }
+  const centralEnd = at;
+  dv.setUint32(at, 0x06054b50, true); at += 4;
+  dv.setUint16(at, 0, true); at += 2;
+  dv.setUint16(at, 0, true); at += 2;
+  dv.setUint16(at, files.length, true); at += 2;
+  dv.setUint16(at, files.length, true); at += 2;
+  dv.setUint32(at, centralEnd - centralAt, true); at += 4;
+  dv.setUint32(at, centralAt, true); at += 4;
+  dv.setUint16(at, 0, true);
+  return out;
+}
+
+export function readZip(input) {
+  const bytes = bytesOf(input);
+  if (bytes.length < 22) throw new Error('not a zip archive');
+  const dv = view(bytes);
+  let eocd = -1;
+  for (let at = bytes.length - 22; at >= Math.max(0, bytes.length - 22 - 65535); at -= 1) {
+    if (dv.getUint32(at, true) === 0x06054b50) { eocd = at; break; }
+  }
+  if (eocd < 0) throw new Error('zip end-of-central-directory record not found');
+  const count = dv.getUint16(eocd + 10, true);
+  const centralSize = dv.getUint32(eocd + 12, true);
+  const centralAt = dv.getUint32(eocd + 16, true);
+  if (centralAt + centralSize > bytes.length) throw new Error('zip central directory exceeds the file');
+  const entries = [];
+  let at = centralAt;
+  for (let i = 0; i < count; i += 1) {
+    if (at + 46 > bytes.length || dv.getUint32(at, true) !== 0x02014b50) throw new Error('corrupt zip central directory');
+    const method = dv.getUint16(at + 10, true);
+    const expectedCrc = dv.getUint32(at + 16, true);
+    const compressed = dv.getUint32(at + 20, true);
+    const size = dv.getUint32(at + 24, true);
+    const nameLen = dv.getUint16(at + 28, true);
+    const extraLen = dv.getUint16(at + 30, true);
+    const commentLen = dv.getUint16(at + 32, true);
+    const localAt = dv.getUint32(at + 42, true);
+    const name = decoder.decode(bytes.subarray(at + 46, at + 46 + nameLen));
+    at += 46 + nameLen + extraLen + commentLen;
+    if (method !== 0) throw new Error('unsupported zip compression method ' + method + ' for ' + name);
+    if (compressed !== size) throw new Error('zip entry ' + name + ' has mismatched sizes');
+    if (localAt + 30 > bytes.length || dv.getUint32(localAt, true) !== 0x04034b50) throw new Error('corrupt zip local header for ' + name);
+    const localName = dv.getUint16(localAt + 26, true);
+    const localExtra = dv.getUint16(localAt + 28, true);
+    const dataAt = localAt + 30 + localName + localExtra;
+    if (dataAt + size > bytes.length) throw new Error('zip entry ' + name + ' exceeds the file');
+    const data = bytes.slice(dataAt, dataAt + size);
+    if (crc32(data) !== expectedCrc) throw new Error('zip entry ' + name + ' failed the CRC check');
+    entries.push({ name, data });
+  }
+  return entries;
+}

@@ -1004,6 +1004,8 @@ SCHEMA = json.loads(r'''{
           "draft.add",
           "draft.update",
           "draft.delete",
+          "artifact.add",
+          "artifact.delete",
           "change.propose",
           "change.approve",
           "change.reject",

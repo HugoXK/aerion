@@ -11,6 +11,7 @@ const root = new URL('..', import.meta.url).pathname;
 const temp = await mkdtemp(join(tmpdir(), 'aerion-pwa-'));
 const server = spawn('python3', ['server/service.py', '--port', String(PORT),
   '--db', join(temp, 'workspace.db')], {cwd: root, stdio: 'ignore'});
+let hostedServer;
 const base = 'http://127.0.0.1:' + PORT;
 
 async function ready() {
@@ -210,11 +211,94 @@ try {
     'the operator console must never reach a browser cache');
   assert.deepEqual(errors, []);
 
+  // 9. A hosted workspace keeps artefact bytes in the tenant store on the
+  // node, never in localStorage, IndexedDB or the service-worker cache. The
+  // attach UI works there too: upload, verified thumbnail and reload.
+  const hostedPort = PORT + 1;
+  const hostedBase = 'http://127.0.0.1:' + hostedPort;
+  hostedServer = spawn('python3', ['server/service.py', '--port', String(hostedPort),
+    '--tenancy', '--db', join(temp, 'hosted.db')], {cwd: root, stdio: 'ignore'});
+  for (let i = 0; i < 80; i++) {
+    try { if ((await fetch(hostedBase + '/readyz')).ok) break; } catch {}
+    await delay(100);
+  }
+  const claim = await fetch(hostedBase + '/api/session/claim', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name: 'Hugo', email: 'owner@example.com', workspaceName: '主档案'}),
+  });
+  assert.equal(claim.status, 200, 'the hosted node claims a workspace for the browser gate');
+  const setCookie = claim.headers.get('set-cookie') || '';
+  const cookie = setCookie.split(';', 1)[0].split('=').slice(1).join('=');
+  assert.equal(cookie.length > 0, true, 'claim returns the HttpOnly session cookie');
+  const hostedContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  await hostedContext.addCookies([{name: 'aerion_session', value: cookie, url: hostedBase, httpOnly: true, sameSite: 'Strict'}]);
+  const hostedPage = await hostedContext.newPage();
+  const hostedErrors = [];
+  hostedPage.on('pageerror', error => hostedErrors.push(error.message));
+  await hostedPage.goto(hostedBase + '/', {waitUntil: 'load'});
+  await hostedPage.waitForFunction(() => window.aerionService === true && window.aerionSession?.mode === 'workspace');
+  await hostedPage.locator('#first-run').waitFor();
+  await hostedPage.locator('.first-run-card .button[data-door=add]').click();
+  await hostedPage.waitForFunction(() => document.activeElement?.name === 'date');
+  const hostedForm = hostedPage.locator('#flight-form');
+  for (const [k, v] of Object.entries({date: '2026-04-01', from: 'PVG', to: 'SZX', airline: 'MU', aircraft: 'A320', number: 'MU1161'})) await hostedForm.locator('[name=' + k + ']').fill(v);
+  await hostedForm.getByRole('button', {name: '保存飞行'}).click();
+  await hostedPage.locator('#flights .record').first().waitFor();
+  await hostedPage.goto(hostedBase + '/#/ledger'); await hostedPage.locator('#flights .record').first().waitFor();
+  const hostedRecord = hostedPage.locator('#flights .record').first();
+  await hostedRecord.locator('details summary').click();
+  const hostedPng = await readFile(join(root, 'brand/icon-192.png'));
+  await hostedRecord.locator('.attach-input').setInputFiles({name: 'boarding.png', mimeType: 'image/png', buffer: hostedPng});
+  await hostedRecord.locator('.attachment[data-state=ready]').waitFor({state: 'attached'});
+  if (!(await hostedRecord.locator('details').evaluate(d => d.open))) await hostedRecord.locator('details summary').click();
+  await hostedRecord.locator('.attachment[data-state=ready] img.attachment-thumb').waitFor();
+  const hostedId = await hostedRecord.locator('.attachment').first().getAttribute('data-artifact-id');
+  assert.match(hostedId, /^art_[a-f0-9]{32}$/);
+  const hostedState = await hostedPage.evaluate(async () => {
+    const state = window.aerionState();
+    const dbs = typeof indexedDB.databases === 'function' ? await indexedDB.databases() : [];
+    const cached = [];
+    for (const name of await caches.keys()) {
+      const cache = await caches.open(name);
+      for (const request of await cache.keys()) cached.push(request.url);
+    }
+    const uploads = await fetch('/api/uploads', {cache: 'no-store'}).then(response => response.json());
+    return {
+      artifacts: state.artifacts, uploads: uploads.uploads,
+      mirror: localStorage.getItem('aerion.server.mirror.v1'),
+      flag: JSON.parse(localStorage.getItem('aerion.server.v1') || 'null'),
+      stored: Object.values(localStorage),
+      dbs: dbs.map(db => db.name), cached,
+    };
+  });
+  assert.equal(hostedState.artifacts.length, 1);
+  assert.equal(hostedState.artifacts[0].id, hostedId);
+  assert.equal(hostedState.artifacts[0].retention, 'workspace');
+  assert.match(hostedState.artifacts[0].origin, /^leg:.+\|image\/png$/);
+  assert.equal(hostedState.uploads.some(view => view.artifact?.id === hostedId), true, 'the bytes are in the tenant upload store');
+  assert.equal(hostedState.mirror, null, 'a shared workspace never mirrors its archive into browser storage');
+  assert.equal(hostedState.flag.mode, 'workspace');
+  const marker = hostedPng.toString('base64').slice(0, 40);
+  assert.equal(hostedState.stored.some(value => String(value).includes(hostedId) || String(value).includes(marker)), false, 'hosted artefact metadata and bytes stay out of localStorage');
+  assert.equal(hostedState.dbs.includes('aerion-artefacts-v1'), false, 'hosted artefact bytes never create the device IndexedDB store');
+  assert.equal(hostedState.cached.some(url => url.includes('/api/uploads') || url.includes(hostedId)), false, 'hosted upload responses never enter a service-worker cache');
+  await hostedPage.reload({waitUntil: 'load'});
+  await hostedPage.locator('#flights .record').first().waitFor();
+  await hostedPage.locator('#flights .record').first().locator('details summary').click();
+  const hostedThumb = hostedPage.locator('#flights .record').first().locator('.attachment[data-artifact-id=' + hostedId + '] img.attachment-thumb');
+  await hostedThumb.waitFor();
+  assert.equal(await hostedThumb.evaluate(img => img.complete && img.naturalWidth > 0 ? true : new Promise(resolve => { img.onload = () => resolve(img.naturalWidth > 0); img.onerror = () => resolve(false); })), true, 'the hosted attachment still opens from the node after reload');
+  assert.deepEqual(hostedErrors, []);
+  await hostedContext.close();
+  assert.deepEqual(errors, []);
+
   console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API, private uploads and published documents not cached, operator console not cached, reconnect.');
 } finally {
   await browser?.close();
+  hostedServer?.kill('SIGTERM');
   server.kill('SIGTERM');
   await delay(100);
   server.kill('SIGKILL');
+  hostedServer?.kill('SIGKILL');
   await rm(temp, {recursive: true, force: true});
 }

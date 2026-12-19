@@ -18,8 +18,12 @@ not a promise of hosted availability.
   `POST /api/circle/passport/rotate` (new key id + re-sign); there is no
   automatic period, expiry, escrow or recovery. Revocation is re-signed by the
   holder, and nodes may delist an imported passport locally without forging a
-  revocation. Typed errors are `invalid_passport`, `tampered_content`,
-  `unknown_issuer` and `revoked_passport`. Existing `aerion-passport-v3`
+  revocation. Pinned v4 identities cannot be downgraded by an unsigned v3
+  document or replaced by a follow/share signed with another key, revocation
+  memory rejects replay of an older document, and a rejected or revoked
+  document never pins its key. Typed errors are `invalid_passport`,
+  `tampered_content`, `unknown_issuer` and `revoked_passport`; Ed25519
+  verification rejects small-order points. Existing `aerion-passport-v3`
   documents remain accepted as unsigned content-consistency-hash documents and
   are labelled honestly with a re-publish-as-signed offer. No new egress,
   npm dependency, schema/archive change or service-worker version bump. See

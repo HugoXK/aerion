@@ -43,25 +43,37 @@ registries are out of scope.
    standard library only. `src/passport-crypto.mjs` canonicalises the same
    bytes and verifies with WebCrypto Ed25519. RFC 8032 vectors and a
    Python-signs/JS-verifies cross-check pin both implementations
-   (`server/test_ed25519.py`, `test/passport-v4.test.mjs`).
+   (`server/test_ed25519.py`, `test/passport-v4.test.mjs`). Verification
+   rejects small-order public keys and `R` points (including identity-key /
+   identity-`R` / `S=0` signatures). The `ed25519.py sign` CLI is a test helper
+   that takes a public RFC seed on the command line; real device seeds stay in
+   workspace metadata and are never passed as arguments.
 3. **Device-local key and storage.** A traveller's 32-byte seed is generated
    lazily on first publish (or explicit rotation) and stored in the workspace
    Circle metadata (`circle_meta`, `passport_key_seed`, `passport_key_created`).
    It never appears in a passport, identity response, export or log. Pinned
    peers' keys live in the additive local table `circle_keys(passport_id,
-   key_id, public_key, fingerprint, pinned_at)`; there is no archive schema
-   change.
+   key_id, public_key, fingerprint, pinned_at)` and revocation memory lives in
+   `circle_revocations(passport_id, revoked_at, key_id, recorded_at)`; both are
+   local Circle protocol state, not an archive schema change.
 4. **Pinning requires explicit confirmation.** Importing or embedding a v4
    passport from an unknown key id fails with typed `unknown_issuer` (HTTP 409)
    and details `{keyId, fingerprint, rotation, requiresConfirmation: true}`;
    the key is not pinned and no passport row is written. With
    `confirmPin: true` (the UI's confirmation dialog shows the key id and
    fingerprint) the key is pinned and the import continues. A rotated key
-   carries `rotation: true`. Follow and shared-logbook documents embed the
-   sender's passport for integrity and revocation checks but do not pin its
-   key. A node may `POST /api/circle/passports/delist` to remove an imported
-   passport locally; delisting revokes nothing and never writes a revoked
-   document in the holder's name.
+   carries `rotation: true`. Pins are written only after self, block,
+   downgrade, revocation and replay checks pass; a rejected or revoked
+   document never pins its key. An unsigned v3 document cannot replace a
+   passport id that has a pinned v4 key (`invalid_passport`, HTTP 409).
+   Follow and shared-logbook documents embed the sender's passport for
+   integrity and revocation checks; they do not create a pin, and when the
+   sender's passport id already has a pin the embedded v4 issuer must match a
+   pinned key (otherwise `unknown_issuer`) while an unsigned v3 sender is
+   refused. A node may `POST /api/circle/passports/delist` to remove an
+   imported passport locally; delisting revokes nothing, never writes a revoked
+   document in the holder's name, and keeps the pin history and revocation
+   memory.
 5. **Traveller-initiated rotation, no expiry.** `POST
    /api/circle/passport/rotate` creates a new key id and seed and re-signs the
    traveller's own passport content (same snapshot, months and timestamps).
@@ -71,16 +83,26 @@ registries are out of scope.
    by design: the traveller publishes under a new key id and peers re-pin.
 6. **Signed revocation.** `revoke_passport` adds `revokedAt` and re-signs the
    v4 document with the holder's key. A peer cannot forge `revokedAt` (the
-   signature check fails with `tampered_content`); a valid signed revocation is
-   accepted, marks existing follows revoked and hides affected shares, and the
-   import request ends with typed `revoked_passport` (HTTP 410). Import verifies
-   the signature before pinning and before accepting revocation.
+   signature check fails with `tampered_content`); a valid signed revocation
+   from a pinned key is accepted, records a local revocation tombstone, marks
+   existing follows revoked and hides affected shares, and the import request
+   ends with typed `revoked_passport` (HTTP 410). Once a revocation has been
+   seen for a passport id, re-importing a document whose signed `publishedAt`
+   is not later than the recorded revocation is rejected with
+   `revoked_passport`, so an older captured file cannot undo it; a revoked
+   document signed by an unknown or rotated key is reported as
+   `revoked_passport` without pinning that key or replacing the pinned peer.
+   A later signed re-publish is accepted only when its `publishedAt` is later
+   than the recorded revocation.
 7. **Typed verification errors.** Verification never silently accepts a
    problem: `invalid_passport`, `tampered_content` (signature or v3 hash
    mismatch), `unknown_issuer` (unpinned key or key mismatch, with confirmation
-   details) and `revoked_passport`. `src/passport-crypto.mjs` returns the same
-   typed results for an embed/import check against a list of pinned
-   fingerprints.
+   details) and `revoked_passport`. Verification order is structural and
+   signature checks, snapshot/fields, revocation, then pin state, in both node
+   and browser: a revoked document returns `revoked_passport` even when its
+   key is unknown, and the node does not write a pin for it.
+   `src/passport-crypto.mjs` returns the same typed results for an embed/import
+   check against a list of pinned fingerprints.
 8. **v3 compatibility.** Existing `aerion-passport-v3` documents remain valid
    inputs and are labelled unsigned (`signed: false`, `format:
    aerion-passport-v3` in identity and peer summaries). The UI says they are
@@ -100,6 +122,10 @@ registries are out of scope.
   peers; the product does not escrow or recover keys.
 - Existing v3 passports stay readable; new publishes are v4 and require peers
   to confirm the issuer key once (again after any rotation).
+- A pinned peer cannot be silently downgraded to v3 or replaced by a
+  follow/share signed with another key, and once revoked an older document
+  cannot be replayed; delisting does not erase pin history or revocation
+  memory. Old pinned keys remain trusted after rotation as recorded in §5.
 - The node runs pure-Python Ed25519, which is slower than a native library but
   only runs on publish, rotate, revoke, import and verify; the browser uses
   WebCrypto Ed25519 on a secure context or loopback.

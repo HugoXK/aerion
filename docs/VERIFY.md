@@ -765,34 +765,45 @@ Python-to-WebCrypto cross-check pass. Import pins a key only on explicit
 confirmation (`confirmPin`; `unknown_issuer` returns HTTP 409 with key ID,
 fingerprint, rotation flag and `requiresConfirmation`), verifies the signature
 before pinning or revocation checks, and keeps accepting unsigned v3 documents
-(re-publish upgrades an own v3 passport to v4). Rotation is traveller-initiated
+(re-publish upgrades an own v3 passport to v4). Pins are written only after
+self, block, downgrade, revocation and replay checks pass; a pinned v4
+identity cannot be replaced by an unsigned v3 document or by a follow/share
+signed with another key, and embedded senders in follow/share documents never
+create a pin. Rotation is traveller-initiated
 (`POST /api/circle/passport/rotate`), issues a new key and re-signs; there is no
 automatic rotation period/expiry and no key escrow/recovery in v1.1. Revocation
 is signed by the holder (or a v3 content-consistency hash for a legacy own v3
-passport); delisting removes an imported peer locally without forging a
-revocation document. Typed errors: `invalid_passport`, `tampered_content`,
-`unknown_issuer` (409), `revoked_passport` (410). Embed validation checks
-integrity and revocation without pinning. No schema, archive format, egress
-host, runtime dependency or service-worker cache change (`src/sw.js` stays
-`aerion-shell-v29`). Known limits: key pinning is trust-on-first-use with
-explicit confirmation and no revocation-distribution or timestamp/expiry
+passport); a node records a local revocation tombstone and rejects replay of a
+document whose signed `publishedAt` is not later than it with
+`revoked_passport`; delisting removes an imported peer locally without forging
+a revocation document while keeping pin history and revocation memory.
+Verification checks structural/signature fields, then revocation, then pin
+state, in both node and browser, and Ed25519 rejects small-order public keys
+and `R` points. Typed errors: `invalid_passport`, `tampered_content`,
+`unknown_issuer` (409), `revoked_passport` (410). No schema, archive format,
+egress host, runtime dependency or service-worker cache change (`src/sw.js`
+stays `aerion-shell-v29`). Known limits: key pinning is trust-on-first-use
+with explicit confirmation and no revocation-distribution or timestamp/expiry
 checking; a rotated key must be re-confirmed on each peer; v3 documents remain
-unsigned; the browser smoke test's smooth-scroll assertion is timing-sensitive
-on this machine.
+unsigned; no browser test clicks the new rotate or delist buttons (rotation and
+delist are covered by `server/test_circle.py`, and `scripts/circle-smoke.mjs`
+covers v4 import with the pin-confirmation dialog); the browser smoke test's
+smooth-scroll assertion is timing-sensitive on this machine.
 
-Measured on `a86fafd` (this paragraph adds docs only): `npm test` 608/608 pass
-(19.600 s), `npm run test:service` 577 tests OK (166.168 s; includes 3 Ed25519
-vector tests and 29 Circle tests), `npm run build` 90 files,
+Measured on the security-fix head (this paragraph adds docs only): `npm test`
+608/608 pass (22.931 s), `npm run test:service` 581 tests OK (191.569 s;
+includes 4 Ed25519 tests and 32 Circle tests), `npm run build` 90 files,
 `npm run schema:check` schema v8, `npm run secrets:check` 1,721 tracked files
-clean, `npm run test:circle` PASS, `npm run test:workspace` PASS,
-`npm run test:browser` PASS on the fifth attempt (the four earlier attempts hit
-the known timing-sensitive smooth-scroll assertion at `scripts/smoke.mjs:386`
-with 609, 607, 621 and 619 !== 600; the test was not modified), `npm run
-test:a11y` PASS (288 audits: 14 pages × 5 viewports × 2 themes in the journal
-edition, the two edition pages in 3 editions, every Hangar room at every
-viewport in the journal edition and at 390 and 1440 in the other two; token
-contrast, keyboard focus and reflow), `npm run test:visual` PASS (288 page
-snapshots on Chromium 145.0.7632.6, 160 tokens × 2 themes; self-test PASS),
-`git diff --check` clean. The RFC 8032 vectors and Python/WebCrypto cross-check
-run inside `node --test test/passport-v4.test.mjs` (4 tests) and
-`python3 -m unittest server/test_ed25519.py` (3 tests).
+clean, `npm run test:circle` PASS, `git diff --check` clean. The RFC 8032
+vectors and Python/WebCrypto cross-check run inside `node --test
+test/passport-v4.test.mjs` (4 tests) and `python3 -m unittest discover -s server
+-p 'test_ed25519.py'` (4 tests). Earlier on code head `a86fafd` (before the
+server-side security-fix delta): `npm run test:workspace` PASS, `npm run
+test:browser` PASS on the fifth attempt (the four earlier attempts hit the
+known timing-sensitive smooth-scroll assertion at `scripts/smoke.mjs:386` with
+609, 607, 621 and 619 !== 600; the test was not modified), `npm run test:a11y`
+PASS (288 audits: 14 pages × 5 viewports × 2 themes in the journal edition, the
+two edition pages in 3 editions, every Hangar room at every viewport in the
+journal edition and at 390 and 1440 in the other two; token contrast, keyboard
+focus and reflow), `npm run test:visual` PASS (288 page snapshots on Chromium
+145.0.7632.6, 160 tokens × 2 themes; self-test PASS).

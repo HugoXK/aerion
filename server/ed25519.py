@@ -120,6 +120,12 @@ def sign(seed, message):
     return r + s.to_bytes(32, "little")
 
 
+def _is_small_order(point):
+    # The eight torsion points satisfy 8*P = identity. Rejecting them rejects
+    # identity-key/identity-R signatures (S=0) that otherwise verify any message.
+    return _encode_point(_scalar_mult(point, 8)) == b"\x01" + b"\x00" * 31
+
+
 def verify(public, message, signature):
     """Verify a 64-byte Ed25519 signature; return True only when valid."""
     if not isinstance(public, (bytes, bytearray)) or len(public) != 32:
@@ -132,6 +138,8 @@ def verify(public, message, signature):
         a_point = _decode_point(bytes(public))
         r_point = _decode_point(bytes(signature[:32]))
     except ValueError:
+        return False
+    if _is_small_order(a_point) or _is_small_order(r_point):
         return False
     s = int.from_bytes(bytes(signature[32:]), "little")
     if s >= L:

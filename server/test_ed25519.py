@@ -54,6 +54,13 @@ class Ed25519Tests(unittest.TestCase):
         self.assertFalse(ed25519.verify(public, message, b"short"))
         self.assertFalse(ed25519.verify(public, message, signature[:32] + b"\xff" * 32))
 
+    def test_small_order_public_key_and_r_are_rejected(self):
+        identity = b"\x01" + b"\x00" * 31
+        signature = identity + b"\x00" * 32
+        self.assertFalse(ed25519.verify(identity, b"any message", signature))
+        public = bytes.fromhex(VECTORS[0][1])
+        self.assertFalse(ed25519.verify(public, b"any message", signature))
+
     def test_fingerprint_and_key_id_are_derived_from_the_public_key(self):
         public = bytes.fromhex(VECTORS[0][1])
         self.assertEqual(ed25519.fingerprint(public), "21fe31dfa154a261626bf854046fd2271"

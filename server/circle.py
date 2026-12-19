@@ -94,6 +94,12 @@ CREATE TABLE IF NOT EXISTS circle_keys(
   pinned_at TEXT NOT NULL,
   PRIMARY KEY(passport_id, key_id)
 );
+CREATE TABLE IF NOT EXISTS circle_revocations(
+  passport_id TEXT PRIMARY KEY,
+  revoked_at TEXT NOT NULL,
+  key_id TEXT,
+  recorded_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS circle_follows(
   peer_id TEXT NOT NULL,
   direction TEXT NOT NULL CHECK(direction IN ('in','out')),
@@ -381,6 +387,86 @@ class CircleStore:
                  "publicKey": row["public_key"], "fingerprint": row["fingerprint"],
                  "pinnedAt": row["pinned_at"]} for row in rows]
 
+    def _pin_rows(self, passport_id):
+        return self.db.execute(
+            "SELECT * FROM circle_keys WHERE passport_id=? ORDER BY pinned_at",
+            (passport_id,)).fetchall()
+
+    @staticmethod
+    def _issuer_matches_pin(rows, issuer):
+        if not isinstance(issuer, dict):
+            return False
+        for row in rows:
+            if (row["key_id"] == issuer.get("keyId")
+                    and row["public_key"] == issuer.get("publicKey")):
+                return True
+        return False
+
+    def _unknown_issuer_error(self, issuer, rotation, message=None):
+        public_hex = issuer.get("publicKey")
+        fingerprint = ed25519.fingerprint(bytes.fromhex(public_hex)) \
+            if isinstance(public_hex, str) and HEX64.match(public_hex) else None
+        return CircleError(
+            message or "Passport issuer key is not pinned; confirm the key fingerprint before importing",
+            409, code="unknown_issuer",
+            details={"keyId": issuer.get("keyId"), "fingerprint": fingerprint,
+                     "rotation": rotation, "requiresConfirmation": True})
+
+    def _revocation(self, passport_id):
+        return self.db.execute(
+            "SELECT * FROM circle_revocations WHERE passport_id=?",
+            (passport_id,)).fetchone()
+
+    def _record_revocation(self, document):
+        ident = document["passportId"]
+        revoked = document["revokedAt"]
+        key_id = (document.get("issuer") or {}).get("keyId")
+        existing = self._revocation(ident)
+        stamp = self._now()
+        if existing is None:
+            self.db.execute(
+                "INSERT INTO circle_revocations(passport_id,revoked_at,key_id,recorded_at) "
+                "VALUES(?,?,?,?)", (ident, revoked, key_id, stamp))
+        elif dt.datetime.fromisoformat(_iso(revoked)) > dt.datetime.fromisoformat(existing["revoked_at"]):
+            self.db.execute(
+                "UPDATE circle_revocations SET revoked_at=?, key_id=?, recorded_at=? "
+                "WHERE passport_id=?", (revoked, key_id, stamp, ident))
+
+    def _remember_stored_revocation(self, row):
+        if row is None or not row["revoked"]:
+            return
+        stored = json.loads(row["document"])
+        if stored.get("revokedAt"):
+            self._record_revocation(stored)
+
+    def _check_embedded_sender(self, sender):
+        ident = sender["passportId"]
+        pins = self._pin_rows(ident)
+        if not pins:
+            return
+        if sender.get("format") != PASSPORT_FORMAT:
+            raise CircleError(
+                "This passport is pinned to a signed issuer; an unsigned v3 document cannot replace it",
+                409, code="invalid_passport")
+        issuer = sender.get("issuer") or {}
+        if not self._issuer_matches_pin(pins, issuer):
+            raise self._unknown_issuer_error(
+                issuer, True, "Passport issuer key does not match the pinned key")
+
+    def _guard_pinned_document(self, document):
+        ident = document["passportId"]
+        pins = self._pin_rows(ident)
+        if not pins:
+            return
+        if document.get("format") != PASSPORT_FORMAT:
+            raise CircleError(
+                "This passport is pinned to a signed issuer; an unsigned v3 document cannot replace it",
+                409, code="invalid_passport")
+        issuer = document.get("issuer") or {}
+        if not self._issuer_matches_pin(pins, issuer):
+            raise self._unknown_issuer_error(
+                issuer, True, "Passport issuer key does not match the pinned key")
+
     # ------------------------------------------------------------ identity
     def identity(self):
         document = self._own_document()
@@ -532,7 +618,7 @@ class CircleStore:
         return {"format": PASSPORT_FORMAT_V3, "passportVersion": PASSPORT_VERSION_V3,
                 **fields, "signature": signature}
 
-    def _validate_v4(self, document, allow_revoked=False, confirm_pin=False, require_pin=True):
+    def _validate_v4(self, document, allow_revoked=False):
         _exact(document, PASSPORT_KEYS_V4 + ("signature",), "passport")
         if document.get("passportVersion") != PASSPORT_VERSION:
             raise CircleError("Unsupported passport version", code="invalid_passport")
@@ -559,28 +645,7 @@ class CircleStore:
         if not ed25519.verify(public, self._passport_payload(document), bytes.fromhex(signature)):
             raise CircleError("Passport signature does not match its content", 400,
                               code="tampered_content")
-        fingerprint = ed25519.fingerprint(public)
         fields = self._validate_passport_fields(document)
-        if ident != self.passport_id and require_pin:
-            pin = self.db.execute(
-                "SELECT * FROM circle_keys WHERE passport_id=? AND key_id=?",
-                (ident, key_id)).fetchone()
-            if pin is not None and (pin["public_key"] != public_hex
-                                    or pin["fingerprint"] != fingerprint):
-                raise CircleError("Passport issuer key does not match the pinned key", 409,
-                                  code="unknown_issuer",
-                                  details={"keyId": key_id, "fingerprint": fingerprint,
-                                           "requiresConfirmation": True})
-            if pin is None:
-                rotated = self.db.execute(
-                    "SELECT 1 FROM circle_keys WHERE passport_id=?", (ident,)).fetchone() is not None
-                if not confirm_pin:
-                    raise CircleError(
-                        "Passport issuer key is not pinned; confirm the key fingerprint before importing",
-                        409, code="unknown_issuer",
-                        details={"keyId": key_id, "fingerprint": fingerprint,
-                                 "rotation": rotated, "requiresConfirmation": True})
-                self._pin_key(ident, key_id, public_hex, fingerprint)
         if fields["revokedAt"] is not None and not allow_revoked:
             raise CircleError("Passport has been revoked", 410, code="revoked_passport")
         return {
@@ -591,14 +656,13 @@ class CircleStore:
             "signature": signature,
         }
 
-    def _validate_passport(self, value, allow_revoked=False, confirm_pin=False, require_pin=True):
+    def _validate_passport(self, value, allow_revoked=False):
         document = _document(value, "passport")
         fmt = document.get("format")
         if fmt == PASSPORT_FORMAT_V3:
             return self._validate_v3(document, allow_revoked=allow_revoked)
         if fmt == PASSPORT_FORMAT:
-            return self._validate_v4(document, allow_revoked=allow_revoked,
-                                     confirm_pin=confirm_pin, require_pin=require_pin)
+            return self._validate_v4(document, allow_revoked=allow_revoked)
         raise CircleError("Unsupported passport format", code="invalid_passport")
 
     def _seal_passport(self, snapshot, months, key=None, published_at=None, revoked_at=None):
@@ -629,6 +693,7 @@ class CircleStore:
     def _store_document(self, document, imported):
         stamp = self._now()
         if imported:
+            self._guard_pinned_document(document)
             existing = self.db.execute("SELECT 1 FROM circle_passports WHERE passport_id=?",
                                        (document["passportId"],)).fetchone()
             if existing is None:
@@ -747,23 +812,63 @@ class CircleStore:
                                (peer_id,)).fetchone() is not None
 
     def import_passport(self, value, confirm_pin=False):
-        document = self._validate_passport(value, allow_revoked=True, confirm_pin=confirm_pin)
-        if document["passportId"] == self.passport_id:
+        document = self._validate_passport(value, allow_revoked=True)
+        ident = document["passportId"]
+        if ident == self.passport_id:
             raise CircleError("That is your own passport")
-        if self._blocked(document["passportId"]):
+        if self._blocked(ident):
             raise CircleError("This passport is blocked on this device", 403)
-        existing = self.db.execute("SELECT 1 FROM circle_passports WHERE passport_id=?",
-                                   (document["passportId"],)).fetchone()
+        existing = self.db.execute("SELECT * FROM circle_passports WHERE passport_id=?",
+                                   (ident,)).fetchone()
+        self._remember_stored_revocation(existing)
+        pins = self._pin_rows(ident)
+        if document["format"] != PASSPORT_FORMAT and pins:
+            raise CircleError(
+                "This passport is pinned to a signed issuer; an unsigned v3 document cannot replace it",
+                409, code="invalid_passport")
         if document["revokedAt"]:
-            if existing:
-                self._store_document(document, imported=True)
-                self.db.execute("UPDATE circle_follows SET state='revoked', updated=? "
-                                "WHERE peer_id=?", (self._now(), document["passportId"]))
-                self._hide_shares_from(document["passportId"])
+            trusted = True
+            if document["format"] == PASSPORT_FORMAT and pins:
+                trusted = self._issuer_matches_pin(pins, document.get("issuer"))
+            if trusted:
+                self._record_revocation(document)
+                if existing:
+                    self._store_document(document, imported=True)
+                    self.db.execute("UPDATE circle_follows SET state='revoked', updated=? "
+                                    "WHERE peer_id=?", (self._now(), ident))
+                    self._hide_shares_from(ident)
             raise CircleError("That passport has been revoked", 410, code="revoked_passport")
+        tombstone = self._revocation(ident)
+        if (tombstone is not None
+                and dt.datetime.fromisoformat(document["publishedAt"])
+                <= dt.datetime.fromisoformat(tombstone["revoked_at"])):
+            raise CircleError(
+                "That passport has been revoked on this device; an older document cannot restore it",
+                410, code="revoked_passport")
+        if document["format"] == PASSPORT_FORMAT:
+            issuer = document.get("issuer") or {}
+            if pins and self._issuer_matches_pin(pins, issuer):
+                pass
+            elif pins:
+                key_id = issuer.get("keyId")
+                same = [row for row in pins if row["key_id"] == key_id]
+                public_hex = issuer.get("publicKey")
+                fingerprint = ed25519.fingerprint(bytes.fromhex(public_hex))
+                if same and (same[0]["public_key"] != public_hex
+                             or same[0]["fingerprint"] != fingerprint):
+                    raise self._unknown_issuer_error(
+                        issuer, True, "Passport issuer key does not match the pinned key")
+                if not confirm_pin:
+                    raise self._unknown_issuer_error(issuer, True)
+                self._pin_key(ident, key_id, public_hex, fingerprint)
+            else:
+                if not confirm_pin:
+                    raise self._unknown_issuer_error(issuer, False)
+                self._pin_key(ident, issuer["keyId"], issuer["publicKey"],
+                              ed25519.fingerprint(bytes.fromhex(issuer["publicKey"])))
         self._store_document(document, imported=True)
         row = self.db.execute("SELECT * FROM circle_passports WHERE passport_id=?",
-                              (document["passportId"],)).fetchone()
+                              (ident,)).fetchone()
         return {"imported": True, "passport": self._peer_summary(row)}
 
     def delist_passport(self, peer_id):
@@ -809,9 +914,10 @@ class CircleStore:
         if kind not in ("request", "accept"):
             raise CircleError("Follow document kind must be request or accept")
         # The embedded sender passport is verified for integrity and
-        # revocation but is not pinned by importing a follow document; the
-        # peer confirms a new key fingerprint only on passport import/embed.
-        sender = self._validate_passport(document.get("fromPassport"), require_pin=False)
+        # revocation, and must match an existing pin; importing a follow
+        # document never creates a pin of its own.
+        sender = self._validate_passport(document.get("fromPassport"))
+        self._check_embedded_sender(sender)
         target = _peer(document.get("to"))
         at = _iso(document.get("at"))
         nonce = _single(document.get("nonce"), "follow nonce", 64)
@@ -1232,9 +1338,10 @@ class CircleStore:
         if document.get("format") != LOGBOOK_FORMAT:
             raise CircleError("Unsupported shared logbook format")
         # The embedded sender passport is verified for integrity and
-        # revocation but is not pinned by importing a follow document; the
-        # peer confirms a new key fingerprint only on passport import/embed.
-        sender = self._validate_passport(document.get("fromPassport"), require_pin=False)
+        # revocation, and must match an existing pin; importing a share never
+        # creates a pin of its own.
+        sender = self._validate_passport(document.get("fromPassport"))
+        self._check_embedded_sender(sender)
         audience = document.get("to")
         if not isinstance(audience, list) or not audience or len(audience) > MAX_PEOPLE:
             raise CircleError("Shared logbook audience is invalid")

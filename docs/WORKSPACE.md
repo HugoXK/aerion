@@ -290,22 +290,31 @@ and a shared logbook are JSON documents sealed with a content-consistency hash t
   or served. Importing or embedding a v4 passport from an unknown key id fails
   with typed `unknown_issuer` and requires explicit confirmation of the key id
   and fingerprint before pinning (`confirmPin`); a rotated key is flagged
-  `rotation`. `POST /api/circle/passport/rotate` creates a new key id and
-  re-signs the traveller's own passport; rotation is traveller-initiated and
-  there is no automatic period, expiry, escrow or recovery. Peers re-pin after
-  rotation or key loss.
+  `rotation`. Pins are written only after every rejection check passes. An
+  unsigned v3 document cannot replace a passport id with a pinned v4 key
+  (`invalid_passport`, HTTP 409); follow and shared-logbook imports verify the
+  embedded sender against any existing pin (a forged issuer is `unknown_issuer`)
+  but never create a pin themselves. `POST /api/circle/passport/rotate` creates
+  a new key id and re-signs the traveller's own passport; rotation is
+  traveller-initiated and there is no automatic period, expiry, escrow or
+  recovery. Peers re-pin after rotation or key loss.
 - **Publish and revoke.** Publishing signs the document and serves it at
   `GET /passport.json`; exporting downloads the same object. Revoking adds
   `revokedAt` and re-signs the document with the holder's key (or recomputes
-  the v3 consistency hash for a legacy own v3 document), makes the old file
-  unacceptable and moves every existing follow to `revoked`. A node may delist
-  an imported passport locally (`POST /api/circle/passports/delist`) without
-  forging a revocation. Verification errors are typed: `invalid_passport`,
-  `tampered_content`, `unknown_issuer` and `revoked_passport`. Editing the
-  handle after publishing requires a new publish, so an old QR code or file
-  cannot silently change identity. Adding a flown leg marks the panel stale
-  until the passport is published again; the stored document never changes by
-  itself.
+  the v3 consistency hash for a legacy own v3 document); a node remembers the
+  revocation locally, rejects re-import of any document whose signed
+  `publishedAt` is not later than it with `revoked_passport` (so the old file
+  stays unacceptable), and moves every existing follow to `revoked`. A revoked
+  document signed by an unknown or rotated key returns `revoked_passport`
+  without pinning that key or replacing the pinned peer. A node may delist an
+  imported passport locally (`POST /api/circle/passports/delist`) without
+  forging a revocation; delisting keeps pin history and revocation memory.
+  Verification errors are typed: `invalid_passport`, `tampered_content`,
+  `unknown_issuer` and `revoked_passport`, in the order structural/signature,
+  revocation, then pin state (matching the browser helper). Editing the handle
+  after publishing requires a new publish, so an old QR code or file cannot
+  silently change identity. Adding a flown leg marks the panel stale until the
+  passport is published again; the stored document never changes by itself.
 - **Follows.** A follow is two documents sealed with a content-consistency hash, request then accept. Importing
   a request only creates a pending row; accepting generates the second
   document, and importing that completes the handshake. A pending request grants

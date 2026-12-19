@@ -26,7 +26,13 @@ let annualModule=null,cardModule=null;
 const loadAnnual=async()=>annualModule||(annualModule=await import('./annual.mjs'));
 const loadCard=async()=>cardModule||(cardModule=await import('./share-card.mjs'));
 import {api,ServerStore,bootstrap,setNodeLinks,uploadHostedArtefact,hostedArtefactContent,deleteHostedArtefact} from './workspace-api.mjs';
-import * as artefacts from './artefacts.mjs';
+// Attachment metadata, device storage and zip export/import are used only
+// when the traveller opens a leg's attachments or exports/imports with files,
+// so they are loaded on demand: the first paint does not wait for them, and
+// the bundle gate measures what the first paint needs. The service worker
+// still precaches both modules, so attaching and exporting keep working offline.
+let artefactsModule=null;
+const loadArtefacts=async()=>artefactsModule||(artefactsModule=await import('./artefacts.mjs'));
 import {showSessionGate} from './session-gate.mjs';
 import {StateStore} from './storage.mjs';
 import {gaps,passport,rarity,TAXONOMY_VERSION} from './discovery.mjs';
@@ -363,6 +369,7 @@ function journeyFields(r){
 }
 const hostedWorkspace=()=>window.aerionService===true&&window.aerionSession?.mode==='workspace';
 async function loadVerifiedAttachment(artifact){
+ const artefacts=await loadArtefacts();
  let bytes=null,contentType=artefacts.legBinding(artifact)?.contentType||'';
  try{
   if(hostedWorkspace()){const got=await hostedArtefactContent(artifact.id);bytes=got.bytes;contentType=got.contentType||contentType}
@@ -376,6 +383,7 @@ async function attachFileToLeg(leg,input){
  try{
   if(offlineReadOnly){status('离线只读：重新连接后即可添加附件。');return}
   if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return}
+  const artefacts=await loadArtefacts();
   const contentType=artefacts.mediaTypeFor(file);
   artefacts.validateAttachment({bytes:file.size,contentType});
   const buffer=new Uint8Array(await file.arrayBuffer());
@@ -399,6 +407,7 @@ async function attachFileToLeg(leg,input){
 }
 async function downloadAttachment(artifact){
  try{
+  const artefacts=await loadArtefacts();
   const loaded=await loadVerifiedAttachment(artifact);
   if(loaded.status!=='ok'){status('文件缺失 · SHA-256 '+loaded.hash);return}
   const ext=artefacts.extensionFor(loaded.contentType);
@@ -409,6 +418,7 @@ async function downloadAttachment(artifact){
 async function deleteAttachment(artifact){
  if(!confirm('删除这个附件及其文件？'))return;
  try{
+  const artefacts=await loadArtefacts();
   if(hostedWorkspace()){
    await deleteHostedArtefact(artifact.id);
    if(!(await persist(artefacts.withoutAttachment(state,artifact.id))))status('无法保存档案删除。');
@@ -425,6 +435,7 @@ async function deleteAttachment(artifact){
  }catch(error){status('删除附件失败：'+error.message)}
 }
 async function deleteLegWithAttachments(leg){
+ const artefacts=await loadArtefacts();
  const bound=artefacts.artifactsForLeg(state,leg.id);
  if(offlineReadOnly){status('离线只读：重新连接后即可删除。');return}
  if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return}
@@ -455,40 +466,42 @@ function attachmentSection(leg){
  label.append(input);
  head.append(label);
  section.append(head);
- const items=artefacts.artifactsForLeg(state,leg.id);
- if(!items.length){section.append(el('p','尚无附件。','muted attachment-empty'));return section}
- const list=el('ul',undefined,'attachment-list');
- for(const artifact of items){
-  const item=el('li',undefined,'attachment');item.dataset.artifactId=artifact.id;
-  const preview=el('div',undefined,'attachment-preview');
-  const info=el('div',undefined,'attachment-info');
-  const kind=artefacts.KIND_LABELS[artifact.kind]||artifact.kind;
-  info.append(el('strong',kind+' · '+formatNumber(artifact.bytes)+' 字节'),el('small',artifact.id,'attachment-id'));
-  const actions=el('div',undefined,'attachment-actions');
-  const dl=btn(artifact.kind==='image'?'下载图片':'下载 PDF',()=>downloadAttachment(artifact));dl.className='secondary';actions.append(dl,btn('删除',()=>deleteAttachment(artifact)));
-  info.append(actions);
-  item.append(preview,info);
-  list.append(item);
-  loadVerifiedAttachment(artifact).then(loaded=>{
-   if(!item.isConnected)return;
-   if(loaded.status!=='ok'){
-    preview.replaceChildren(el('p','文件缺失','attachment-missing'),el('code','SHA-256 '+loaded.hash,'attachment-hash'));
-    item.dataset.state='missing';
-    return;
-   }
-   item.dataset.state='ready';
-   if(artifact.kind==='image'){
-    const img=el('img',undefined,'attachment-thumb');img.alt='附件图片 '+artifact.id;
-    const url=URL.createObjectURL(new Blob([loaded.bytes],{type:loaded.contentType||'image/jpeg'}));
-    img.src=url;
-    img.onload=()=>URL.revokeObjectURL(url);
-    preview.append(img);
-   }else{
-    preview.append(el('span','PDF','attachment-pdf'));
-   }
-  }).catch(()=>{});
- }
- section.append(list);
+ loadArtefacts().then(artefacts=>{
+  const items=artefacts.artifactsForLeg(state,leg.id);
+  if(!items.length){section.append(el('p','尚无附件。','muted attachment-empty'));return}
+  const list=el('ul',undefined,'attachment-list');
+  for(const artifact of items){
+   const item=el('li',undefined,'attachment');item.dataset.artifactId=artifact.id;
+   const preview=el('div',undefined,'attachment-preview');
+   const info=el('div',undefined,'attachment-info');
+   const kind=artefacts.KIND_LABELS[artifact.kind]||artifact.kind;
+   info.append(el('strong',kind+' · '+formatNumber(artifact.bytes)+' 字节'),el('small',artifact.id,'attachment-id'));
+   const actions=el('div',undefined,'attachment-actions');
+   const dl=btn(artifact.kind==='image'?'下载图片':'下载 PDF',()=>downloadAttachment(artifact));dl.className='secondary';actions.append(dl,btn('删除',()=>deleteAttachment(artifact)));
+   info.append(actions);
+   item.append(preview,info);
+   list.append(item);
+   loadVerifiedAttachment(artifact).then(loaded=>{
+    if(!item.isConnected)return;
+    if(loaded.status!=='ok'){
+     preview.replaceChildren(el('p','文件缺失','attachment-missing'),el('code','SHA-256 '+loaded.hash,'attachment-hash'));
+     item.dataset.state='missing';
+     return;
+    }
+    item.dataset.state='ready';
+    if(artifact.kind==='image'){
+     const img=el('img',undefined,'attachment-thumb');img.alt='附件图片 '+artifact.id;
+     const url=URL.createObjectURL(new Blob([loaded.bytes],{type:loaded.contentType||'image/jpeg'}));
+     img.src=url;
+     img.onload=()=>URL.revokeObjectURL(url);
+     preview.append(img);
+    }else{
+     preview.append(el('span','PDF','attachment-pdf'));
+    }
+   }).catch(()=>{});
+  }
+  section.append(list);
+ }).catch(()=>{});
  return section;
 }
 function journeyRecord(r){
@@ -977,6 +990,7 @@ function resetEdit(){editing=null;statusManual=false;$('flight-form').reset();$(
 function download(name,data,type='application/json'){const a=el('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
 async function exportWithFiles(){
  try{
+  const artefacts=await loadArtefacts();
   const files=new Map();
   for(const artifact of state.artifacts||[]){
    if(!artefacts.legBinding(artifact))continue;
@@ -989,6 +1003,7 @@ async function exportWithFiles(){
  }catch(error){status('导出（含附件）失败：'+error.message)}
 }
 async function restoreExportZip(file){
+ const artefacts=await loadArtefacts();
  const parsed=artefacts.parseExportZip(new Uint8Array(await file.arrayBuffer()));
  if(!confirm('完整备份与附件文件将替换当前档案及任务，请先下载当前备份。继续？'))return false;
  const restored=restore(parsed.archive,airports);

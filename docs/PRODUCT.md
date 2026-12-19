@@ -277,3 +277,8 @@ Source quotations, registry names and user input retain their own language.
 The Illustrations filter in Aircraft shows the twelve types with original
 catalogue profiles and illustrated alternatives. All aircraft returns to
 the full index. Filtering the room leaves the registry denominator intact.
+
+The clock chooses day, dusk or night in device time. The scene button
+stores an override in aerion.scene until Auto is selected. Three decorative
+AI lounge backgrounds share the same viewpoint. These are independent of
+airport identity, current weather and scheduled aircraft.

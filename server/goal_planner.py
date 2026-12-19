@@ -45,6 +45,11 @@ ALLOWED_GOAL_KEYS = frozenset({
     "avoidCarriers", "flownCarriers", "newCarrier", "weights", "limit",
 })
 CABINS = ("F", "J", "W", "Y")
+# Bound the search work of one planner call. A legitimate 0- or 1-connection
+# goal over all 12 observed months stays well under this; an unreachable or
+# adversarial goal stops fast with PlanError("search_limit") instead of
+# exhausting every multi-segment path.
+MAX_SEARCH_EXPANSIONS = 500_000
 
 _PACK_CACHE = {}
 
@@ -220,6 +225,7 @@ def _pack(directory=None):
     }
     months = []
     adjacency = {}
+    destinations = {}
     for entry in index.get("months") or []:
         month = entry.get("month")
         try:
@@ -266,10 +272,12 @@ def _pack(directory=None):
                 "evidenceRef": "bts-t100-intl:%s:%s:%s:%s:%s" % (month, carrier, origin, destination, aircraft or "unknown"),
             }
             adjacency.setdefault(origin, []).append(segment)
+            destinations.setdefault(month, set()).add(destination)
     for origin in adjacency:
         adjacency[origin].sort(key=lambda item: (item["month"], item["destination"], item["carrier"],
                                                  item["aircraftType"] or "", item["serviceClass"]))
     pack = {"source": source, "months": months, "adjacency": adjacency,
+            "destinationsByMonth": destinations,
             "contentSha256": index.get("retrievedAt") and (index.get("source") or {}).get("contentSha256")}
     _PACK_CACHE.clear()
     _PACK_CACHE[key] = pack
@@ -315,7 +323,9 @@ def normalize_goal(goal, memory=None, flown_carriers=None):
         if not isinstance(currency, str) or not CURRENCY.match(currency.strip().upper()):
             raise PlanError("invalid_goal", "currency must be a 3-letter code")
         currency = currency.strip().upper()
-    max_connections = _as_int(merged.get("maxConnections", 1), "maxConnections", 0, 3)
+    # The UI offers direct (0) or one connection (1); do not accept larger
+    # values over the API (see the planner search work bound).
+    max_connections = _as_int(merged.get("maxConnections", 1), "maxConnections", 0, 1)
     min_connection = _as_int(merged.get("minConnectionMinutes", 90), "minConnectionMinutes", 0, 1440)
     cabin = merged.get("cabin")
     if cabin is not None:
@@ -501,16 +511,28 @@ def _verdict(checks):
 def _search_paths(goal, pack, months, limit):
     adjacency = pack["adjacency"]
     month_set = set(months)
-    allowed = {origin: [segment for segment in segments if segment["month"] in month_set]
-               for origin, segments in adjacency.items()}
+    # One observed month per itinerary; index by (origin, month) so a hop only
+    # scans segments from its own month.
+    allowed = {}
+    for origin, segments in adjacency.items():
+        for segment in segments:
+            if segment["month"] in month_set:
+                allowed.setdefault((origin, segment["month"]), []).append(segment)
     candidates = []
     seen = set()
+    expansions = [0]
+
+    def count_expansion():
+        expansions[0] += 1
+        if expansions[0] > MAX_SEARCH_EXPANSIONS:
+            raise PlanError("search_limit", "the planner search exceeded its work limit; narrow the goal")
 
     def extend(path, visited):
         if len(candidates) >= limit:
             return
         last = path[-1]
         end = last["destination"]
+        month = path[0]["month"]
         if goal["destination"] is None or end == goal["destination"]:
             if path:
                 key = tuple((segment["month"], segment["carrier"], segment["origin"],
@@ -524,29 +546,34 @@ def _search_paths(goal, pack, months, limit):
             return
         if goal["destination"] is not None and end == goal["destination"]:
             return
-        for segment in allowed.get(end, []):
+        for segment in allowed.get((end, month), ()):
+            count_expansion()
             if segment["destination"] in visited:
                 continue
             if segment["carrier"] in goal["avoidCarriers"]:
                 continue
-            if segment["month"] != path[0]["month"]:
-                continue  # one observed month per itinerary; monthly snapshots are not a schedule
             # Keep each hop on a distinct carrier unless maxConnections allows
             # self-transfer; repeated carriers still produce a valid itinerary.
             extend(path + [segment], visited | {segment["destination"]})
+            if len(candidates) >= limit:
+                return
 
-    for segment in allowed.get(goal["origin"], []):
-        if segment["carrier"] in goal["avoidCarriers"] or segment["destination"] == goal["origin"]:
-            continue
-        if goal["destination"] is not None and segment["destination"] == goal["destination"]:
-            if len(candidates) < limit:
-                candidates.append([segment])
-            continue
-        if goal["maxConnections"] == 0:
-            if goal["destination"] is None and len(candidates) < limit:
-                candidates.append([segment])
-            continue
-        extend([segment], {goal["origin"], segment["destination"]})
+    for month in sorted(month_set):
+        for segment in allowed.get((goal["origin"], month), ()):
+            count_expansion()
+            if segment["carrier"] in goal["avoidCarriers"] or segment["destination"] == goal["origin"]:
+                continue
+            if goal["destination"] is not None and segment["destination"] == goal["destination"]:
+                if len(candidates) < limit:
+                    candidates.append([segment])
+                continue
+            if goal["maxConnections"] == 0:
+                if goal["destination"] is None and len(candidates) < limit:
+                    candidates.append([segment])
+                continue
+            extend([segment], {goal["origin"], segment["destination"]})
+            if len(candidates) >= limit:
+                break
         if len(candidates) >= limit:
             break
     return candidates[:limit]
@@ -734,6 +761,13 @@ def plan_goal(goal, *, memory=None, flown_carriers=None, offers=None, pack_dir=N
                                              {"dateFrom": normalized["dateFrom"], "dateTo": normalized["dateTo"]})]
         result["notes"].append("no candidate can be produced from the local data for this date window")
         return result
+    if normalized["destination"] is not None:
+        observed = set()
+        for month in months:
+            observed |= pack["destinationsByMonth"].get(month, set())
+        if normalized["destination"] not in observed:
+            raise PlanError("invalid_goal",
+                            "destination is not present in the observation graph for the requested months")
     paths = _search_paths(normalized, pack, months, normalized["limit"])
     raw_candidates = []
     for path in paths:

@@ -5,10 +5,12 @@ exists only in this file and answers from a stub egress.
 """
 import datetime as dt
 import json
+import time
 import unittest
 
 from aviation_tools import AviationToolRegistry
-from goal_planner import PlanError, pareto_front, plan_goal, preferences_from_memory
+from goal_planner import (PlanError, _pack, _search_paths, pareto_front, plan_goal,
+                          preferences_from_memory)
 from offer_gateway import OfferGateway
 
 WS = "ws_a"
@@ -267,6 +269,34 @@ class GoalPlannerTests(unittest.TestCase):
             self.assertFalse(candidate["price"]["available"])
             self.assertIsNone(candidate["price"]["amount"])
             self.assertEqual(candidate["price"]["status"], "expired")
+
+    def test_unreachable_destination_and_excess_connections_are_refused_fast(self):
+        start = time.monotonic()
+        for connections in (2, 3):
+            with self.assertRaises(PlanError) as refused:
+                plan_goal(dict(GOAL, destination="ZZZ", maxConnections=connections))
+            self.assertEqual(refused.exception.code, "invalid_goal")
+        with self.assertRaises(PlanError) as refused:
+            plan_goal(dict(GOAL, destination="LHR", maxConnections=3))
+        self.assertEqual(refused.exception.code, "invalid_goal")
+        self.assertLess(time.monotonic() - start, 2.0)
+
+    def test_destination_absent_from_requested_month_graph_is_refused(self):
+        with self.assertRaises(PlanError) as refused:
+            plan_goal(dict(GOAL, destination="ZZZ"))
+        self.assertEqual(refused.exception.code, "invalid_goal")
+        self.assertIn("observation graph", refused.exception.message)
+
+    def test_search_work_is_bounded_for_adversarial_connections(self):
+        pack = _pack()
+        for connections in (2, 3):
+            goal = {"origin": "JFK", "destination": "ZZZ", "maxConnections": connections,
+                    "avoidCarriers": [], "limit": 200}
+            start = time.monotonic()
+            with self.assertRaises(PlanError) as refused:
+                _search_paths(goal, pack, ["2025-10"], 200)
+            self.assertEqual(refused.exception.code, "search_limit")
+            self.assertLess(time.monotonic() - start, 5.0)
 
 
 if __name__ == "__main__":

@@ -2,6 +2,7 @@
 
 Author: HugoXK. Python standard library only.
 """
+import time
 import unittest
 
 from test_tool_routes import Node
@@ -55,6 +56,16 @@ class PlannerRouteTests(unittest.TestCase):
         self.assertEqual(payload["pareto"], [])
         self.assertEqual(payload["constraints"][0]["kind"], "date")
         self.assertEqual(payload["constraints"][0]["status"], "violated")
+
+    def test_plan_refuses_unreachable_destinations_and_excess_connections_fast(self):
+        start = time.monotonic()
+        goals = (dict(GOAL, destination="ZZZ"),
+                 dict(GOAL, maxConnections=2),
+                 dict(GOAL, destination="ZZZ", maxConnections=3))
+        for goal in goals:
+            response = self.node.call("POST", "/api/plan", body={"goal": goal}, token=self.token)
+            self.assertEqual(response.status, 400)
+        self.assertLess(time.monotonic() - start, 3.0)
 
 
 if __name__ == "__main__":

@@ -74,18 +74,21 @@ try{
  const lounge=await context.newPage();
  await lounge.goto(root);
  await lounge.locator('.lounge .local-tools').waitFor();
+ assert.equal(await lounge.locator('.ask').count(),0,'static home has no duplicate Ask bar');
+ const localWorkspace=lounge.locator('.local-tools a[href="./classic.html#/journey"]');
+ await localWorkspace.waitFor();
+ assert.equal(await localWorkspace.getAttribute('href'),'./classic.html#/journey');
  await lounge.locator('#nav a[href="#/flights"]').click();
  await lounge.locator('#view .row').first().waitFor();
  assert.equal(await lounge.locator('#view .row').count(),seed.length,'Atelier reads the existing browser archive');
  await lounge.reload();
  await lounge.locator('#view .row').first().waitFor();
- assert.equal(await lounge.locator('.ask').count(),0,'static home has no duplicate Ask bar');
- const localWorkspace=lounge.locator('.local-tools a[aria-label="打开本地工作区"]');
- await localWorkspace.waitFor();
- assert.equal(await localWorkspace.getAttribute('href'),'./classic.html#/journey');
- await localWorkspace.click();
- await lounge.waitForURL(u=>u.pathname==='/classic.html'&&u.hash==='#/journey');
  await lounge.close();
+ const workspaceLink=await context.newPage();
+ await workspaceLink.goto(root);
+ await workspaceLink.locator('.local-tools a[href="./classic.html#/journey"]').click();
+ await workspaceLink.waitForURL(u=>u.pathname==='/classic.html'&&u.hash==='#/journey');
+ await workspaceLink.close();
  await page.goto(url+'#/annual');await page.waitForSelector('#annual-metrics .metric');assert.equal(await page.locator('#annual-metrics .metric').count(),6);assert.match(await page.locator('#annual-status').innerText(),/2025 年 · 3 段已飞/);assert.match(await page.locator('#annual-firsts').innerText(),/\+3 座机场/);assert.match(await page.locator('#annual-months').getAttribute('aria-label'),/3月 1 段/);assert.equal(await fetched('annual.mjs'),true,'opening the annual page fetches the review');assert.equal(await fetched('share-card.mjs'),true,'opening the annual page fetches the card');const annualDownload=page.waitForEvent('download');await page.click('#annual-download-svg');assert.equal((await annualDownload).suggestedFilename(),'aerion-annual-2025.svg');assert.match(await page.locator('#status').innerText(),/年度卡 SVG 已生成/);
  await page.goto(url+'#/ledger');await page.waitForSelector('#flights .record');const shareDownload=page.waitForEvent('download');await page.locator('.journey-record').first().getByRole('button',{name:'分享卡'}).click();assert.match((await shareDownload).suggestedFilename(),/^aerion-[A-Z]{3}-[A-Z]{3}\.png$/);assert.match(await page.locator('#status').innerText(),/不含完整日期、注册号、座位或备注/);
  // The view preference survives reloads without touching the ledger.

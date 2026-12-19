@@ -1200,3 +1200,49 @@ timed-leg seed, leaving main-node API requests in a measured 60 s window at
 159 (limit 240). Three consecutive local `node scripts/next-smoke.mjs` runs
 passed with exit 0, including both #192 journeys. The product rate limiter and
 `scripts/smoke.mjs` were not changed.
+
+
+## Verification: home research composer consolidation (2026-12-19)
+
+Issue #184 removes the duplicate connected-home `.ask` bar and its dedicated
+grid track at every `lounge.css` breakpoint, including short screens, and
+keeps one labelled `<form class="composer">` beneath the collections with one
+research input (`maxlength=160`, localized accessible label), one submit
+button and two `type=button` attachment controls. The inert microphone button
+is gone; the localized shortcut hint lives in the composer on desktop and the
+static archive link stays under local tools. Cmd/Ctrl+K is bound once per page
+Scope and ignores composition, repeated keys, modifier conflicts, open
+dialogs/popovers and unrelated editable elements; it focuses and scrolls the
+field into view. The submit handler is shared by Enter, native form submission
+and the send button, blocks whitespace navigation and IME composition, keeps
+the draft through render/language changes and keeps the explicit research
+handoff with zero research creation POSTs before confirmation. Read-only
+members see a localized explanation and cannot submit. `test/atelier-composer.test.mjs`
+covers the shortcut predicate and the removed Ask/composer contracts;
+`scripts/next-smoke.mjs` adds `homeComposerJourney` (form structure, geometry
+at 390/768/1024/1440 and 1366x768, blank/IME/shortcut guards, language switch
+and exact draft handoff, button submit, three home/Atlas round trips and one
+focus call) and a real tenancy viewer journey; `scripts/smoke.mjs` static
+journey checks the home has no Ask bar and the local workspace link works.
+
+Measured on head `6c69ddb` (code head before the visual selector/baseline and
+docs commit): focused `node --test test/atelier-composer.test.mjs
+test/atelier-locale.test.mjs test/i18n.test.mjs test/next-flight.test.mjs`
+24/24 pass; `npm test` 653/653 pass (18.008 s); `npm run test:service` 587
+tests OK (139.245 s); `npm run build` 97 files; `node scripts/next-smoke.mjs`
+PASS including `PASS home composer` and `PASS: real tenancy viewer sees the
+read-only explanation...`; `npm run test:browser` PASS (after correcting the
+new static assertion to check the home before navigating); `npm run
+test:workspace` PASS; `npm run test:a11y` PASS 378 audits; `npm run
+test:visual` PASS 378 snapshots after removing the stale `.ask` selector,
+adding `.composer kbd` and `.composer button[type=submit]`, and regenerating
+the baseline; `npm run test:perf` PASS first visit 38 files 323.9 KB raw ->
+102.5 KB gzip, on demand 65 files 885.8 KB -> 257.1 KB gzip; `npm run
+test:locale` PASS; parity/schema/secrets/diff checks PASS. Real-browser
+captures live in `.tmp/composer-184/` (not committed; 34 PNGs plus
+`observations.json`): zh and en at 390/768/1024/1440 for empty, normal,
+loading and error states, plus keyboard focus at 1440; every capture had no
+horizontal overflow and no page error. Offline-stale is not applicable:
+Atelier keeps no private offline archive copy and its `next/` assets are
+network-only; loading/error are the connect panel states. Limits: only
+Chromium was measured.

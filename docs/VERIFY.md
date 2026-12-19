@@ -474,9 +474,11 @@ keeping canvas focus, and refocusing shows it again; the wheel leaves the
 camera pixel-identical before focus and changes zoom after pointer focus;
 mouse focus alone does not keep the hint open after the pointer leaves; the
 Atlas control reaches `#/atlas`, browser Back returns home and the next mount
-uses a new hint id; touch tapping shows drag and `+ / -` guidance without any
-wheel or scroll wording, hides it after its 2.5 s tip, does not repeat per
-mount, and switching routes mid-tip leaves no stale hint or console error;
+uses a new hint id; in the touch context where fine-pointer hover is
+unavailable, Tab focus still reveals the keyboard guidance and Escape keeps
+focus; touch tapping shows drag and `+ / -` guidance without any wheel or
+scroll wording, hides it after its 2.5 s tip, does not repeat per mount, and
+switching routes mid-tip leaves no stale hint or console error;
 `prefers-reduced-motion: reduce` makes the hint transition duration `0s`.
 Gates: `npm test` 604/604; `npm run test:service` 570 tests OK (one earlier
 run failed `test_timeout_retry_uses_backoff_then_succeeds` under parallel

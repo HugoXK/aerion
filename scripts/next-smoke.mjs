@@ -292,6 +292,17 @@ async function globeGuidanceJourney(browser, url) {
     await touch.locator('.lounge').waitFor();
     await touch.locator('.orb canvas[data-surface="texture"]').waitFor();
     assert.equal(await touch.locator('.hint:visible').count(), 0);
+    await touch.locator('.ask').focus();
+    await touch.keyboard.press('Tab');
+    assert.equal(await touch.evaluate(() => document.activeElement?.tagName), 'CANVAS');
+    await waitVisible(touch);
+    const keyboardOnTouch = await state(touch);
+    assert.match(keyboardOnTouch.text, /方向键旋转/);
+    assert.doesNotMatch(keyboardOnTouch.text, /滚轮|wheel|scroll/i);
+    await touch.keyboard.press('Escape');
+    await waitHidden(touch);
+    assert.equal(await touch.evaluate(() => document.activeElement?.tagName), 'CANVAS');
+    await touch.evaluate(() => document.activeElement?.blur());
     const tap = async () => {
       const point = await centre(touch);
       await touch.touchscreen.tap(point.x, point.y);

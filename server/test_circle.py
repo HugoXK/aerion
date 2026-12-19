@@ -1,10 +1,12 @@
 import copy
+import hashlib
 import json
 import tempfile
 import unittest
 from pathlib import Path
 
-from circle import CircleError, FOLLOW_KEYS, LOGBOOK_KEYS, _sign
+import ed25519
+from circle import CircleError, FOLLOW_KEYS, LOGBOOK_KEYS, PASSPORT_KEYS, _sign
 from schema_runtime import SCHEMA_VERSION
 from service import Workspace
 
@@ -67,12 +69,36 @@ class CircleTests(unittest.TestCase):
         self.save(right, [leg("right", note="right outbound")])
         self.publish(left, "northwind", "North Wind")
         self.publish(right, "southstar", "South Star")
-        left.circle_import_passport(right.circle.passport_document())
+        left.circle_import_passport(right.circle.passport_document(), confirm_pin=True)
         request = left.circle_follow_request(right.circle.passport_id)
         right.circle_follow_import(request)
         accept = right.circle_follow_accept(left.circle.passport_id)
         left.circle_follow_import(accept)
         return left, right
+
+    def forged_v4_revocation(self, attacker, victim_document,
+                             revoked_at="2099-01-01T00:00:00+00:00"):
+        key = attacker.circle._own_key()
+        forged = copy.deepcopy(victim_document)
+        forged["issuer"] = {"keyId": key["keyId"], "algorithm": "Ed25519",
+                            "publicKey": key["publicKey"]}
+        forged["revokedAt"] = revoked_at
+        forged["signature"] = ed25519.sign(
+            bytes.fromhex(key["seed"]),
+            attacker.circle._passport_payload(forged)).hex()
+        return forged
+
+    def forged_v3_revocation(self, victim_document,
+                             revoked_at="2099-01-01T00:00:00+00:00"):
+        forged = copy.deepcopy(victim_document)
+        forged["format"] = "aerion-passport-v3"
+        forged["passportVersion"] = 3
+        forged.pop("issuer", None)
+        forged["revokedAt"] = revoked_at
+        forged["signature"] = hashlib.sha256(json.dumps(
+            {key: forged[key] for key in PASSPORT_KEYS},
+            ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+        return forged
 
     # ------------------------------------------------------------ passport
     def test_identity_and_passport_are_local_until_published(self):
@@ -86,12 +112,24 @@ class CircleTests(unittest.TestCase):
                          {"initials": "NW", "tone": "sky"})
         result = self.publish(workspace, "northwind", "North Wind", "sky")
         passport = result["passport"]
-        self.assertEqual(passport["format"], "aerion-passport-v3")
+        self.assertEqual(passport["format"], "aerion-passport-v4")
+        self.assertEqual(passport["passportVersion"], 4)
         self.assertEqual(passport["handle"], "northwind")
         self.assertEqual(passport["displayName"], "North Wind")
         self.assertEqual(passport["avatar"], {"initials": "NW", "tone": "sky"})
         self.assertEqual(passport["months"], [{"month": "2025-03", "flights": 1, "km": 9877}])
-        self.assertRegex(passport["signature"], r"^[0-9a-f]{64}$")
+        self.assertRegex(passport["signature"], r"^[0-9a-f]{128}$")
+        self.assertEqual(passport["issuer"]["algorithm"], "Ed25519")
+        self.assertRegex(passport["issuer"]["keyId"], r"^pk_[0-9a-f]{32}$")
+        self.assertRegex(passport["issuer"]["publicKey"], r"^[0-9a-f]{64}$")
+        self.assertTrue(result["identity"]["signed"])
+        self.assertEqual(result["identity"]["key"]["keyId"], passport["issuer"]["keyId"])
+        self.assertNotIn("seed", json.dumps(passport))
+        self.assertNotIn("seed", json.dumps(result["identity"]))
+        self.assertTrue(ed25519.verify(
+            bytes.fromhex(passport["issuer"]["publicKey"]),
+            workspace.circle._passport_payload(passport),
+            bytes.fromhex(passport["signature"])))
         self.assertEqual(workspace.circle_passport()["signature"], passport["signature"])
         self.assertFalse(workspace.circle_status()["monthsStale"])
         self.save(workspace, [leg(), leg("f2", date="2025-04-02")], revision=1)
@@ -134,8 +172,17 @@ class CircleTests(unittest.TestCase):
         good = right.circle_passport()
         changed = copy.deepcopy(good)
         changed["handle"] = "impostor"
-        with self.assertRaises(CircleError):
+        with self.assertRaises(CircleError) as caught:
             left.circle_import_passport(changed)
+        self.assertEqual(caught.exception.code, "tampered_content")
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(changed, confirm_pin=True)
+        self.assertEqual(caught.exception.code, "tampered_content")
+        tampered_snapshot = copy.deepcopy(good)
+        tampered_snapshot["snapshot"]["aggregates"]["flights"] = 99
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(tampered_snapshot, confirm_pin=True)
+        self.assertEqual(caught.exception.code, "tampered_content")
         extra = copy.deepcopy(good)
         extra["email"] = "leak@example.com"
         with self.assertRaises(CircleError):
@@ -144,10 +191,25 @@ class CircleTests(unittest.TestCase):
         wrong["passportVersion"] = 2
         with self.assertRaises(CircleError):
             left.circle_import_passport(wrong)
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(good)
+        self.assertEqual(caught.exception.code, "unknown_issuer")
+        self.assertEqual(caught.exception.status, 409)
+        self.assertTrue(caught.exception.details["requiresConfirmation"])
+        self.assertEqual(caught.exception.details["fingerprint"],
+                         ed25519.fingerprint(bytes.fromhex(good["issuer"]["publicKey"])))
+        self.assertEqual(caught.exception.details["keyId"], good["issuer"]["keyId"])
+        self.assertFalse(caught.exception.details["rotation"])
         self.assertEqual(left.circle.passports(), [])
-        imported = left.circle_import_passport(good)
+        self.assertEqual(left.circle.key_pins(), [])
+        imported = left.circle_import_passport(good, confirm_pin=True)
         self.assertTrue(imported["imported"])
         self.assertEqual(imported["passport"]["handle"], "southstar")
+        self.assertTrue(imported["passport"]["signed"])
+        self.assertEqual(len(left.circle.key_pins()), 1)
+        # The pinned key is trusted on the next import without a new prompt.
+        again = left.circle_import_passport(good)
+        self.assertTrue(again["imported"])
 
     def test_revoked_passport_is_rejected_and_invalidates_existing_follows(self):
         left, right = self.pair()
@@ -157,6 +219,7 @@ class CircleTests(unittest.TestCase):
         with self.assertRaises(CircleError) as caught:
             left.circle_import_passport(revoked)
         self.assertEqual(caught.exception.status, 410)
+        self.assertEqual(caught.exception.code, "revoked_passport")
         states = {row["direction"]: row["state"] for row in left.circle_follows()["follows"]}
         self.assertEqual(states, {"out": "revoked"})
         with self.assertRaises(CircleError):
@@ -166,6 +229,288 @@ class CircleTests(unittest.TestCase):
         with self.assertRaises(CircleError) as caught:
             left.circle_import_share(share)
         self.assertIn(caught.exception.status, (403, 410))
+
+    def test_v4_rotation_requires_explicit_confirmation_and_resigns(self):
+        left, right = self.pair()
+        old = right.circle_passport()
+        old_key = old["issuer"]["keyId"]
+        rotated = right.circle_rotate_key()
+        new = rotated["passport"]
+        self.assertNotEqual(new["issuer"]["keyId"], old_key)
+        self.assertNotEqual(ed25519.fingerprint(bytes.fromhex(new["issuer"]["publicKey"])),
+                            ed25519.fingerprint(bytes.fromhex(old["issuer"]["publicKey"])))
+        self.assertEqual(new["snapshot"], old["snapshot"])
+        self.assertTrue(ed25519.verify(
+            bytes.fromhex(new["issuer"]["publicKey"]),
+            right.circle._passport_payload(new),
+            bytes.fromhex(new["signature"])))
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(new)
+        self.assertEqual(caught.exception.code, "unknown_issuer")
+        self.assertTrue(caught.exception.details["rotation"])
+        self.assertEqual(caught.exception.details["keyId"], new["issuer"]["keyId"])
+        self.assertEqual(left.circle.passports()[0]["issuer"]["keyId"], old_key)
+        imported = left.circle_import_passport(new, confirm_pin=True)
+        self.assertEqual(imported["passport"]["issuer"]["keyId"], new["issuer"]["keyId"])
+        pins = {pin["keyId"] for pin in left.circle.key_pins()}
+        self.assertEqual(pins, {old_key, new["issuer"]["keyId"]})
+
+    def test_v4_revocation_is_signed_by_the_key_holder_and_tampering_is_typed(self):
+        left, right = self.pair()
+        good = right.circle_passport()
+        forged = copy.deepcopy(good)
+        forged["revokedAt"] = "2026-01-02T00:00:00+00:00"
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(forged, confirm_pin=True)
+        self.assertEqual(caught.exception.code, "tampered_content")
+        revoked = right.circle_revoke_passport()["passport"]
+        self.assertTrue(ed25519.verify(
+            bytes.fromhex(revoked["issuer"]["publicKey"]),
+            right.circle._passport_payload(revoked),
+            bytes.fromhex(revoked["signature"])))
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(revoked)
+        self.assertEqual(caught.exception.status, 410)
+        self.assertEqual(caught.exception.code, "revoked_passport")
+        self.assertIsNotNone(left.circle_passports()["passports"][0]["revokedAt"])
+        failed = copy.deepcopy(revoked)
+        failed["signature"] = ("1" if failed["signature"][0] == "0" else "0") + failed["signature"][1:]
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(failed)
+        self.assertEqual(caught.exception.code, "tampered_content")
+
+    def test_v3_passport_is_accepted_as_unsigned_and_can_be_republished_signed(self):
+        peer = self.workspace()
+        self.publish(peer, "legacy")
+        legacy = copy.deepcopy(peer.circle_passport())
+        legacy["format"] = "aerion-passport-v3"
+        legacy["passportVersion"] = 3
+        legacy.pop("issuer")
+        legacy["signature"] = hashlib.sha256(json.dumps(
+            {key: legacy[key] for key in PASSPORT_KEYS},
+            ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+        left = self.workspace()
+        imported = left.circle_import_passport(legacy)
+        self.assertFalse(imported["passport"]["signed"])
+        self.assertEqual(imported["passport"]["format"], "aerion-passport-v3")
+        self.assertEqual(left.circle.key_pins(), [])
+        # An existing own v3 document stays readable, then publish upgrades it.
+        own = self.workspace()
+        self.publish(own, "upgrader")
+        v3_doc = copy.deepcopy(own.circle_passport())
+        v3_doc["format"] = "aerion-passport-v3"
+        v3_doc["passportVersion"] = 3
+        v3_doc.pop("issuer")
+        v3_doc["signature"] = hashlib.sha256(json.dumps(
+            {key: v3_doc[key] for key in PASSPORT_KEYS},
+            ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+        own.db.execute("UPDATE circle_passports SET document=? WHERE passport_id=? AND imported=0",
+                       (json.dumps(v3_doc, ensure_ascii=False), own.circle.passport_id))
+        identity = own.circle_status()["identity"]
+        self.assertTrue(identity["published"])
+        self.assertFalse(identity["signed"])
+        self.assertEqual(identity["format"], "aerion-passport-v3")
+        upgraded = own.circle_publish(public_snapshot(1))
+        self.assertTrue(upgraded["identity"]["signed"])
+        self.assertEqual(upgraded["passport"]["format"], "aerion-passport-v4")
+        self.assertTrue(ed25519.verify(
+            bytes.fromhex(upgraded["passport"]["issuer"]["publicKey"]),
+            own.circle._passport_payload(upgraded["passport"]),
+            bytes.fromhex(upgraded["passport"]["signature"])))
+        self.assertNotIn("issuer", v3_doc)
+
+    def test_pinned_issuer_is_not_downgraded_or_replaced_by_v3_or_embedded_documents(self):
+        left, right = self.pair()
+        pins = left.circle.key_pins()
+        pinned_key = pins[0]["keyId"]
+        good = right.circle_passport()
+        legacy = copy.deepcopy(good)
+        legacy["format"] = "aerion-passport-v3"
+        legacy["passportVersion"] = 3
+        legacy.pop("issuer")
+        legacy["signature"] = hashlib.sha256(json.dumps(
+            {key: legacy[key] for key in PASSPORT_KEYS},
+            ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
+        for confirm in (False, True):
+            with self.assertRaises(CircleError) as caught:
+                left.circle_import_passport(legacy, confirm_pin=confirm)
+            self.assertEqual(caught.exception.code, "invalid_passport")
+            self.assertEqual(caught.exception.status, 409)
+        self.assertEqual(left.circle.key_pins(), pins)
+        peer = left.circle_passports()["passports"][0]
+        self.assertTrue(peer["signed"])
+        self.assertEqual(peer["format"], "aerion-passport-v4")
+        self.assertEqual(peer["issuer"]["keyId"], pinned_key)
+
+        # An attacker key claiming B's passport id is rejected on follow and
+        # share imports just as it is on direct passport import.
+        third = self.workspace("third.db")
+        self.publish(third, "thirdparty")
+        third.circle_import_passport(left.circle_passport(), confirm_pin=True)
+        attacker = third.circle._own_key()
+        forged_sender = copy.deepcopy(good)
+        forged_sender["issuer"] = {"keyId": attacker["keyId"], "algorithm": "Ed25519",
+                                   "publicKey": attacker["publicKey"]}
+        forged_sender["signature"] = ed25519.sign(
+            bytes.fromhex(attacker["seed"]),
+            third.circle._passport_payload(forged_sender)).hex()
+        request = third.circle_follow_request(left.circle.passport_id)
+        forged_request = copy.deepcopy(request)
+        forged_request["fromPassport"] = forged_sender
+        forged_request["signature"] = _sign({key: forged_request.get(key) for key in FOLLOW_KEYS})
+        with self.assertRaises(CircleError) as caught:
+            left.circle_follow_import(forged_request)
+        self.assertEqual(caught.exception.code, "unknown_issuer")
+        self.assertEqual(caught.exception.status, 409)
+        states = {(row["peerId"], row["direction"]): row["state"]
+                  for row in left.circle_follows()["follows"]}
+        self.assertNotIn((right.circle.passport_id, "in"), states)
+        self.assertEqual(left.circle_passports()["passports"][0]["issuer"]["keyId"], pinned_key)
+
+        share = right.circle_share([right.state()["state"]["flights"][0]["id"]])
+        forged_share = copy.deepcopy(share)
+        forged_share["fromPassport"] = forged_sender
+        forged_share["signature"] = _sign({key: forged_share.get(key) for key in LOGBOOK_KEYS})
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_share(forged_share)
+        self.assertEqual(caught.exception.code, "unknown_issuer")
+        self.assertEqual(caught.exception.status, 409)
+        self.assertEqual([row for row in left.circle_shares()["shares"]
+                          if row["direction"] == "in"], [])
+        self.assertEqual(left.circle_passports()["passports"][0]["issuer"]["keyId"], pinned_key)
+        self.assertEqual(left.circle.key_pins(), pins)
+
+    def test_revocation_cannot_be_undone_by_replaying_an_older_document(self):
+        left, right = self.pair()
+        old = right.circle_passport()
+        revoked = right.circle_revoke_passport()["passport"]
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(revoked)
+        self.assertEqual(caught.exception.code, "revoked_passport")
+        self.assertIsNotNone(left.circle_passports()["passports"][0]["revokedAt"])
+        pins = left.circle.key_pins()
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(old)
+        self.assertEqual(caught.exception.code, "revoked_passport")
+        self.assertEqual(caught.exception.status, 410)
+        self.assertIsNotNone(left.circle_passports()["passports"][0]["revokedAt"])
+        self.assertEqual(left.circle.key_pins(), pins)
+        # Delisting removes the peer row but keeps both the pin history and
+        # the revocation memory, so the same old document stays unacceptable.
+        left.circle_delist_passport(right.circle.passport_id)
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(old, confirm_pin=True)
+        self.assertEqual(caught.exception.code, "revoked_passport")
+        self.assertEqual(left.circle_passports()["passports"], [])
+        # A later signed re-publish (newer publishedAt) is accepted.
+        republished = right.circle_publish(public_snapshot(1))["passport"]
+        self.assertIsNone(republished["revokedAt"])
+        imported = left.circle_import_passport(republished)
+        self.assertTrue(imported["imported"])
+        self.assertIsNone(imported["passport"]["revokedAt"])
+        self.assertEqual(imported["passport"]["issuer"]["keyId"], pins[0]["keyId"])
+
+    def test_forged_revoked_document_from_unknown_key_does_not_poison_fresh_node(self):
+        left, right, attacker = self.workspace("a.db"), self.workspace("b.db"), self.workspace("c.db")
+        self.publish(left, "northwind")
+        self.publish(right, "southstar")
+        self.publish(attacker, "thirdparty")
+        forged = self.forged_v4_revocation(attacker, right.circle_passport())
+        for confirm in (False, True):
+            with self.assertRaises(CircleError) as caught:
+                left.circle_import_passport(forged, confirm_pin=confirm)
+            self.assertEqual(caught.exception.code, "revoked_passport")
+            self.assertEqual(caught.exception.status, 410)
+        self.assertEqual(left.circle.key_pins(), [])
+        self.assertIsNone(left.circle._revocation(right.circle.passport_id))
+        self.assertEqual(left.circle_passports()["passports"], [])
+        genuine = left.circle_import_passport(right.circle_passport(), confirm_pin=True)
+        self.assertTrue(genuine["imported"])
+        self.assertIsNone(genuine["passport"]["revokedAt"])
+
+    def test_forged_revoked_document_does_not_corrupt_unpinned_follow_or_share(self):
+        left, right, attacker = self.workspace("a.db"), self.workspace("b.db"), self.workspace("c.db")
+        self.save(left, [leg("left")])
+        self.save(right, [leg("right", note="right outbound")])
+        self.publish(left, "northwind")
+        self.publish(right, "southstar")
+        self.publish(attacker, "thirdparty")
+        right.circle_import_passport(left.circle_passport(), confirm_pin=True)
+        request = right.circle_follow_request(left.circle.passport_id)
+        left.circle_follow_import(request)
+        accept = left.circle_follow_accept(right.circle.passport_id)
+        right.circle_follow_import(accept)
+        share = right.circle_share([right.state()["state"]["flights"][0]["id"]])
+        left.circle_import_share(share)
+        self.assertEqual(left.circle.key_pins(), [])
+        peer_before = copy.deepcopy(left.circle_passports()["passports"])
+        follows_before = copy.deepcopy(left.circle_follows()["follows"])
+        shares_before = copy.deepcopy(left.circle_shares()["shares"])
+        forged = self.forged_v4_revocation(attacker, right.circle_passport())
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(forged, confirm_pin=True)
+        self.assertEqual(caught.exception.code, "revoked_passport")
+        self.assertEqual(caught.exception.status, 410)
+        self.assertEqual(left.circle.key_pins(), [])
+        self.assertIsNone(left.circle._revocation(right.circle.passport_id))
+        self.assertEqual(left.circle_passports()["passports"], peer_before)
+        self.assertEqual(left.circle_follows()["follows"], follows_before)
+        self.assertEqual(left.circle_shares()["shares"], shares_before)
+        genuine = left.circle_import_passport(right.circle_passport(), confirm_pin=True)
+        self.assertTrue(genuine["imported"])
+        self.assertIsNone(genuine["passport"]["revokedAt"])
+
+    def test_forged_revoked_v3_document_does_not_corrupt_unpinned_peer(self):
+        left, right, attacker = self.workspace("a.db"), self.workspace("b.db"), self.workspace("c.db")
+        self.publish(left, "northwind")
+        self.publish(right, "southstar")
+        self.publish(attacker, "thirdparty")
+        right.circle_import_passport(left.circle_passport(), confirm_pin=True)
+        request = right.circle_follow_request(left.circle.passport_id)
+        left.circle_follow_import(request)
+        peer_before = copy.deepcopy(left.circle_passports()["passports"])
+        follows_before = copy.deepcopy(left.circle_follows()["follows"])
+        forged = self.forged_v3_revocation(right.circle_passport())
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(forged, confirm_pin=True)
+        self.assertEqual(caught.exception.code, "revoked_passport")
+        self.assertEqual(caught.exception.status, 410)
+        self.assertEqual(left.circle.key_pins(), [])
+        self.assertIsNone(left.circle._revocation(right.circle.passport_id))
+        self.assertEqual(left.circle_passports()["passports"], peer_before)
+        self.assertEqual(left.circle_follows()["follows"], follows_before)
+        genuine = left.circle_import_passport(self.forged_v3_revocation(
+            right.circle_passport(), revoked_at=None))
+        self.assertTrue(genuine["imported"])
+        self.assertIsNone(genuine["passport"]["revokedAt"])
+
+    def test_revoked_rotated_document_returns_revoked_without_pinning(self):
+        left, right = self.pair()
+        pins = left.circle.key_pins()
+        right.circle_rotate_key()
+        revoked = right.circle_revoke_passport()["passport"]
+        with self.assertRaises(CircleError) as caught:
+            left.circle_import_passport(revoked, confirm_pin=True)
+        self.assertEqual(caught.exception.code, "revoked_passport")
+        self.assertEqual(caught.exception.status, 410)
+        self.assertEqual(left.circle.key_pins(), pins)
+        self.assertEqual(left.circle_passports()["passports"][0]["issuer"]["keyId"],
+                         pins[0]["keyId"])
+
+    def test_delist_removes_a_peer_without_forging_a_revocation(self):
+        left, right = self.pair()
+        peer = left.circle_passports()["passports"][0]
+        removed = left.circle_delist_passport(peer["passportId"])
+        self.assertTrue(removed["delisted"])
+        self.assertEqual(left.circle_passports()["passports"], [])
+        self.assertEqual(left.circle_follows()["follows"], [])
+        # The peer's own document is unchanged and still verifies; delisting
+        # never writes a revoked document in the holder's name.
+        original = right.circle_passport()
+        self.assertIsNone(original["revokedAt"])
+        again = left.circle_import_passport(original)
+        self.assertTrue(again["imported"])
+        self.assertIsNone(again["passport"]["revokedAt"])
 
     def test_own_passport_cannot_be_imported(self):
         workspace = self.workspace()
@@ -207,7 +552,7 @@ class CircleTests(unittest.TestCase):
         self.save(right, [leg("right")])
         self.publish(left, "northwind")
         self.publish(right, "southstar")
-        left.circle_import_passport(right.circle_passport())
+        left.circle_import_passport(right.circle_passport(), confirm_pin=True)
         request = left.circle_follow_request(right.circle.passport_id)
         right.circle_follow_import(request)
         self.assertEqual({row["direction"]: row["state"] for row in right.circle_follows()["follows"]},
@@ -226,7 +571,7 @@ class CircleTests(unittest.TestCase):
         self.publish(left, "northwind")
         self.publish(right, "southstar")
         self.publish(third, "thirdparty")
-        left.circle_import_passport(right.circle_passport())
+        left.circle_import_passport(right.circle_passport(), confirm_pin=True)
         request = left.circle_follow_request(right.circle.passport_id)
         tampered = copy.deepcopy(request)
         tampered["nonce"] = "flw_" + "0" * 32
@@ -241,7 +586,7 @@ class CircleTests(unittest.TestCase):
         self.save(right, [leg("right")])
         self.publish(left, "northwind")
         self.publish(right, "southstar")
-        left.circle_import_passport(right.circle_passport())
+        left.circle_import_passport(right.circle_passport(), confirm_pin=True)
         request = left.circle_follow_request(right.circle.passport_id)
         right.circle_follow_import(request)
         accept = right.circle_follow_accept(left.circle.passport_id)
@@ -270,9 +615,9 @@ class CircleTests(unittest.TestCase):
         self.assertEqual(left.circle.passports()[0]["blocked"], False)
         self.assertEqual(right.circle_status()["counts"]["blocks"], 1)
         with self.assertRaises(CircleError):
-            right.circle_import_passport(left.circle.passport_document())
+            right.circle_import_passport(left.circle.passport_document(), confirm_pin=True)
         right.circle_unblock(left.circle.passport_id)
-        right.circle_import_passport(left.circle.passport_document())
+        right.circle_import_passport(left.circle.passport_document(), confirm_pin=True)
         self.assertEqual(right.circle_status()["counts"]["blocks"], 0)
         self.assertEqual(right.circle_shares()["shares"][0]["revokedAt"] is not None, True)
 
@@ -296,7 +641,7 @@ class CircleTests(unittest.TestCase):
         left.circle_resolve_report(report["id"], "remove")
         self.assertEqual(left.circle_status()["counts"]["blocks"], 1)
         with self.assertRaises(CircleError):
-            left.circle_import_passport(right.circle_passport())
+            left.circle_import_passport(right.circle_passport(), confirm_pin=True)
 
     # ---------------------------------------------------------- logbooks
     def test_share_contains_only_the_allow_list_and_explicit_trip(self):
@@ -356,7 +701,7 @@ class CircleTests(unittest.TestCase):
         self.publish(third, "thirdparty")
         with self.assertRaises(CircleError):
             right.circle_share([right.state()["state"]["flights"][0]["id"]])
-        left.circle_import_passport(right.circle_passport())
+        left.circle_import_passport(right.circle_passport(), confirm_pin=True)
         request = left.circle_follow_request(right.circle.passport_id)
         right.circle_follow_import(request)
         accept = right.circle_follow_accept(left.circle.passport_id)

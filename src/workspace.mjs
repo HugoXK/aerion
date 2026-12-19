@@ -1770,9 +1770,14 @@ function paintCirclePassports(status,editable){
     if(!confirm('屏蔽 '+peer.handle+'？关注关系会被删除，已导入的共享航段会失效。'))return;
     await api('circle/blocks',{peerId:peer.passportId});notice('已屏蔽 '+peer.handle);await loadCirclePanel();
    }));
+   action.push(button('移出本机',async()=>{
+    if(!confirm('将 '+peer.handle+' 的护照从本机移出？不会伪造撤销；关注关系会被删除，已导入的共享航段会失效。'))return;
+    await api('circle/passports/delist',{peerId:peer.passportId});notice('已移出 '+peer.handle);await loadCirclePanel();
+   }));
   }
   const msg=peer.blocked?'已屏蔽':peer.follow.out==='pending'?'请求待确认':peer.follow.out==='accepted'?'已互相关注':peer.follow.in==='accepted'?'对方已关注你':peer.revokedAt?'护照已撤销':'';
-  box.append(circlePerson(peer.avatar,peer.displayName||peer.handle,peer.handle+' · '+msg,action,peer.blocked?'blocked':peer.revokedAt?'revoked':''));
+  const trust=peer.signed?'Ed25519 已签名':'未签名（v3 内容一致性哈希）';
+  box.append(circlePerson(peer.avatar,peer.displayName||peer.handle,peer.handle+' · '+trust+' · '+msg,action,peer.blocked?'blocked':peer.revokedAt?'revoked':''));
  }
 }
 function paintCircleFollows(status,editable){
@@ -1938,9 +1943,15 @@ async function loadCirclePanel(){
   if(form&&document.activeElement!==form.elements.displayName)form.elements.displayName.value=identity.displayName||'';
   if(form)form.elements.avatarTone.value=identity.avatar?.tone||'signal';
   $('circle-passport-badge').textContent=identity.revokedAt?'已撤销':identity.published?'已发布':'未发布';
+  const key=identity.key||identity.issuer||{};
   $('circle-passport-status').textContent=identity.published
-   ?'用户名 '+identity.handle+' · 护照 '+identity.passportId.slice(0,13)+'… · 内容一致性哈希 '+String(identity.signature||'').slice(0,12)+'… · '+(identity.revokedAt?'已于 '+formatDateTime(new Date(identity.revokedAt))+' 撤销':'生效中')
-   :'发布后可下载并分享你的护照。';
+   ?'用户名 '+identity.handle+' · 护照 '+identity.passportId.slice(0,13)+'… · '+
+    (identity.signed
+     ?'Ed25519 签名 · 密钥 '+String(key.keyId||'').replace(/^pk_/,'').slice(0,10)+'… · 指纹 '+String(key.fingerprint||'').slice(0,12)+'… · '
+     :'内容一致性哈希 '+String(identity.signature||'').slice(0,12)+'… · 未签名（v3 内容一致性哈希） · ')+
+    (identity.revokedAt?'已于 '+formatDateTime(new Date(identity.revokedAt))+' 撤销':'生效中')
+   :'发布后会用本机 Ed25519 密钥签名，可下载并分享你的护照。';
+  if(identity.published&&!identity.signed)$('circle-passport-status').textContent+=' · 重新发布可升级为已签名护照';
   if(identity.published&&identity.handle&&identity.handle!==identity.displayName)$('circle-passport-status').textContent+=' · 显示名 '+identity.displayName;
   if(status.monthsStale)$('circle-passport-status').textContent+=' · 有新的已飞航段，重新发布可更新月度聚合';
   paintCircleMonths(identity);
@@ -1969,7 +1980,7 @@ function wireCirclePanel(){
    const {buildSnapshot}=await import('./profile.mjs');
    const snapshot=buildSnapshot(state().flights,window.aerionAirports);
    const result=await api('circle/passport/publish',{snapshot});
-   notice('护照已发布；内容一致性哈希 '+result.passport.signature.slice(0,12)+'…，/passport.json 已更新。');
+   notice('护照已发布；Ed25519 签名 '+result.passport.signature.slice(0,12)+'…，/passport.json 已更新。');
    await loadCirclePanel();
   }catch(error){notice('发布失败：'+error.message)}
  };
@@ -1982,15 +1993,37 @@ function wireCirclePanel(){
   try{await api('circle/passport/revoke',{});notice('护照已撤销；重新发布可生成新的有效护照。');await loadCirclePanel()}
   catch(error){notice('撤销失败：'+error.message)}
  };
+ $('circle-rotate').onclick=async()=>{
+  if(!confirm('更换护照签名密钥并重新签名？新密钥会有新的密钥 ID 和指纹；对方导入新护照时需要重新确认，旧密钥不会自动轮换或恢复。'))return;
+  try{await api('circle/passport/rotate',{});notice('护照密钥已更换并重新签名；请重新导出护照，对方需确认新密钥指纹。');await loadCirclePanel()}
+  catch(error){notice('更换密钥失败：'+error.message)}
+ };
  $('circle-import').onchange=async event=>{
   const file=event.target.files[0];event.target.value='';
   if(!file)return;
   if(file.size>512*1024){notice('圈子文件超过 512 KB');return}
   try{
    const document=JSON.parse(await file.text());
-   if(document.format==='aerion-passport-v3'){
+   if(document.format==='aerion-passport-v4'){
+    const {verifyPassportSignature}=await import('./passport-crypto.mjs');
+    if(!(await verifyPassportSignature(document))){notice('导入失败：护照签名校验未通过，内容可能被修改。');return}
+    const importV4=async confirmPin=>{
+     try{return await api('circle/passports/import',{document,confirmPin})}
+     catch(error){
+      if(error.code==='unknown_issuer'&&!confirmPin){
+       const d=error.details||{};
+       const label=d.rotation?'更换':'固定';
+       if(confirm('确认'+label+'此护照的签名密钥？\n密钥 ID：'+(d.keyId||'')+'\n指纹：'+(d.fingerprint||'')+'\n确认后本机会固定该密钥；以后更换密钥会再次询问。'))return importV4(true);
+       notice('已取消导入：未固定新的护照密钥。');return null;
+      }
+      throw error;
+     }
+    };
+    const result=await importV4(false);
+    if(result)notice('已导入护照 '+result.passport.handle+'（Ed25519 已签名）；现在可以发送关注请求。');
+   }else if(document.format==='aerion-passport-v3'){
     const result=await api('circle/passports/import',{document});
-    notice('已导入护照 '+result.passport.handle+'；现在可以发送关注请求。');
+    notice('已导入护照 '+result.passport.handle+'（未签名 v3 内容一致性哈希）；现在可以发送关注请求。');
    }else if(document.format==='aerion-follow-v1'){
     const result=await api('circle/follows/import',{document});
     notice(result.kind==='request'?(result.state==='accepted'?'关注请求已在此前接受。':'已收到 '+result.peer.handle+' 的关注请求；请在下方接受并下载接受文件。'):'已导入 '+result.peer.handle+' 的接受文件，双向关注完成。');

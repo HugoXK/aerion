@@ -156,6 +156,7 @@ export async function api(path, body, {binding = null} = {}) {
     // The node's own code and status, so a caller can say what happened in
     // the product's words instead of repeating the node's sentence.
     error.code = text(data.code);
+    error.details = data;
     error.status = response.status;
     if (response.status >= 500) announce(error);
     throw error;
@@ -192,6 +193,7 @@ async function artefactRequest(path, { method = 'GET', headers = {}, body } = {}
     const error = Error(data.error || '附件服务请求失败');
     error.requestId = id;
     error.code = text(data.code);
+    error.details = data;
     error.status = response.status;
     if (response.status >= 500) announce(error);
     throw error;

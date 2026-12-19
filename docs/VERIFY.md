@@ -460,6 +460,37 @@ decoded all twelve illustrated cards and their twelve original profiles,
 then restored the full catalogue. This covers availability and interaction,
 not the accuracy of the illustrations.
 
+Atelier home globe guidance (2026-12-19, issue #183, branch
+`feat/183-atelier-globe-guidance` from main `5fd3d46`). The home globe keeps
+one Atlas action in `.camera-tools`; the floating hint is non-interactive
+(`pointer-events: none`, no link), hidden at rest at 390, 768, 1024 and 1440
+in Chinese and English, and connected to the canvas through a per-mount
+`aria-describedby` id. `node scripts/next-smoke.mjs` measured on the real
+SQLite node: hovering the flight card shows no hint; hovering the canvas
+reveals one hint inside the globe canvas bounds and clear of the flight card,
+without changing globe or collection bounding boxes; leaving hides it;
+Tab focus shows arrow keys, `+ / -` and Home, Escape hides the hint while
+keeping canvas focus, and refocusing shows it again; the wheel leaves the
+camera pixel-identical before focus and changes zoom after pointer focus;
+mouse focus alone does not keep the hint open after the pointer leaves; the
+Atlas control reaches `#/atlas`, browser Back returns home and the next mount
+uses a new hint id; in the touch context where fine-pointer hover is
+unavailable, Tab focus still reveals the keyboard guidance and Escape keeps
+focus; touch tapping shows drag and `+ / -` guidance without any wheel or
+scroll wording, hides it after its 2.5 s tip, does not repeat per mount, and
+switching routes mid-tip leaves no stale hint or console error;
+`prefers-reduced-motion: reduce` makes the hint transition duration `0s`.
+Gates: `npm test` 604/604; `npm run test:service` 570 tests OK (one earlier
+run failed `test_timeout_retry_uses_backoff_then_succeeds` under parallel
+load, isolated and full reruns passed); `npm run build` 89 files;
+`npm run test:browser` PASS; `npm run test:workspace` PASS;
+`node scripts/next-smoke.mjs` PASS (including the new globe guidance journey);
+`npm run test:perf` PASS first visit 302.0 KB raw → 95.3 KB gzip / 200.0 KB
+budget (on demand 837.6 KB raw → 241.4 KB gzip); `npm run schema:check` v8;
+`npm run secrets:check` 1716 tracked files clean. `test:a11y` and
+`test:visual` target the classic pages, not `next.html`, and were not rerun;
+screen-reader and physical touch devices were not tested.
+
 Aviation agent evaluation (2026-12-18). `bench/aviation_eval.py` adds a
 stratified evaluation over 48 frozen cases in `bench/aviation-cases.json`
 (fixture version `1.0.0`, provenance and month hashes recorded in the file):
@@ -750,3 +781,64 @@ changed.
 Passport wording (#174 `feat/174-consistency-hash-wording`): the canonical SHA-256 over the public snapshot and Circle documents is a content-consistency hash, not a cryptographic signature. UI and widget copy (`src/app.mjs`, `src/widget.mjs`, `src/widget.html`, `src/profile-schema.mjs`, `src/workspace.mjs`), server messages (`server/circle.py`, `server/service.py`), README, CHANGELOG and current documentation now say "content-consistency hash" / "内容一致性哈希". The v3 `signature` wire field, error codes, canonicalisation and verification behaviour are unchanged. Earlier entries in this append-only record used "signature" for the same hash; that term was inaccurate and is corrected here. `test/consistency-hash-wording.test.mjs` guards the wording and `test/profile.test.mjs` pins the v3 wire field.
 
 Measured on `544d4a8` (this paragraph adds docs only): `npm test` 600/600 pass (18.06 s), `npm run test:service` 570 tests OK (241.333 s), `npm run build` 85 files, `npm run schema:check` schema v8, `npm run secrets:check` 1,709 tracked files clean (re-measured after correction: 1,709 on both `544d4a8` and the docs-only `b1cc50a`, which included the new test file; the earlier 1,708 was an undercount), `npm run test:browser` PASS (first attempt hit a transient `EADDRINUSE` on port 4197, second the known scroll assertion at `scripts/smoke.mjs:376` (619 !== 600) on unchanged main-app code, third passed), `npm run test:workspace` PASS, `npm run test:a11y` PASS (288 audits: 14 pages × 5 viewports × 2 themes in the journal edition, the two edition pages in 3 editions, every Hangar room at every viewport in the journal edition and at 390 and 1440 in the other two; token contrast, keyboard focus and reflow), `npm run test:visual` PASS (288 page snapshots on Chromium 145.0.7632.6, 160 tokens × 2 themes; self-test PASS), `npm run test:circle` PASS. No schema, egress, dependency, service-worker (`aerion-shell-v28`) or v3 wire-format change.
+
+## Verification: signed passport v4 (2026-12-19)
+
+Issue #175 implements the Owner decision of 2026-12-19 14:17Z across
+`server/circle.py`, `server/ed25519.py`, `src/passport-crypto.mjs`, the Circle
+UI and API, and ADR-0032. Passports are `aerion-passport-v4`: each own passport
+carries an Ed25519 issuer block (`keyId`, `algorithm`, `publicKey`) and a
+signature over the canonical v4 document (fixed field order, structured
+avatar/months/issuer/snapshot; the SHA-256 content-consistency hash is
+unchanged for v3). Ed25519 is implemented in pure Python (RFC 8032) and
+verified in browsers with WebCrypto; RFC 8032 test vectors 1–3 and a
+Python-to-WebCrypto cross-check pass. Import pins a key only on explicit
+confirmation (`confirmPin`; `unknown_issuer` returns HTTP 409 with key ID,
+fingerprint, rotation flag and `requiresConfirmation`), verifies the signature
+before pinning or revocation checks, and keeps accepting unsigned v3 documents
+(re-publish upgrades an own v3 passport to v4). Pins are written only after
+self, block, downgrade, revocation and replay checks pass; a pinned v4
+identity cannot be replaced by an unsigned v3 document or by a follow/share
+signed with another key, and embedded senders in follow/share documents never
+create a pin. Rotation is traveller-initiated
+(`POST /api/circle/passport/rotate`), issues a new key and re-signs; there is no
+automatic rotation period/expiry and no key escrow/recovery in v1.1. Revocation
+is signed by the holder (or a v3 content-consistency hash for a legacy own v3
+passport); a node records a local revocation tombstone only when the
+revocation is signed by a key matching an existing pin, rejects replay of a
+document whose signed `publishedAt` is not later than it with
+`revoked_passport`, and a revoked document from an unknown, unpinned or
+mismatched key (including unsigned v3) returns `revoked_passport` without
+pinning, recording a tombstone or changing peer, follow or share state;
+delisting removes an imported peer locally without forging a revocation
+document while keeping pin history and revocation memory.
+Verification checks structural/signature fields, then revocation, then pin
+state, in both node and browser, and Ed25519 rejects small-order public keys
+and `R` points. Typed errors: `invalid_passport`, `tampered_content`,
+`unknown_issuer` (409), `revoked_passport` (410). No schema, archive format,
+egress host, runtime dependency or service-worker cache change (`src/sw.js`
+stays `aerion-shell-v29`). Known limits: key pinning is trust-on-first-use
+with explicit confirmation and no revocation-distribution or timestamp/expiry
+checking; a rotated key must be re-confirmed on each peer; v3 documents remain
+unsigned; no browser test clicks the new rotate or delist buttons (rotation and
+delist are covered by `server/test_circle.py`, and `scripts/circle-smoke.mjs`
+covers v4 import with the pin-confirmation dialog); the browser smoke test's
+smooth-scroll assertion is timing-sensitive on this machine.
+
+Measured on `1ba12c0`: `npm test` 608/608 pass (19.017 s), `npm run
+test:service` 584 tests OK (138.043 s; includes 4 Ed25519 tests and 35 Circle
+tests), `npm run build` 90 files, `npm run schema:check` schema v8, `npm run
+secrets:check` 1,721 tracked files clean, `npm run test:circle` PASS,
+`git diff --check` clean. The RFC 8032 vectors and Python/WebCrypto cross-check
+run inside `node --test test/passport-v4.test.mjs` (4 tests) and `python3 -m
+unittest discover -s server -p 'test_ed25519.py'` (4 tests). Earlier on code
+head `a86fafd` (before the server-side security-fix delta): `npm run
+test:workspace` PASS, `npm run
+test:browser` PASS on the fifth attempt (the four earlier attempts hit the
+known timing-sensitive smooth-scroll assertion at `scripts/smoke.mjs:386` with
+609, 607, 621 and 619 !== 600; the test was not modified), `npm run test:a11y`
+PASS (288 audits: 14 pages × 5 viewports × 2 themes in the journal edition, the
+two edition pages in 3 editions, every Hangar room at every viewport in the
+journal edition and at 390 and 1440 in the other two; token contrast, keyboard
+focus and reflow), `npm run test:visual` PASS (288 page snapshots on Chromium
+145.0.7632.6, 160 tokens × 2 themes; self-test PASS).

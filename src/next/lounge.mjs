@@ -24,6 +24,86 @@ const paths = {
   favorites: 'M12 21 3 12C-2 4 8 0 12 7C16 0 26 4 21 12Z',
   sync: 'M3 11A9 9 0 0 1 19 6L21 9M21 3V9H15M21 13A9 9 0 0 1 5 18L3 15M3 21V15H9',
 };
+let guidanceMounts = 0;
+function globeGuidance(orb, canvas, hint, text, scope) {
+  const id = 'globe-guidance-' + ++guidanceMounts;
+  hint.id = id;
+  hint.setAttribute('role', 'note');
+  canvas.setAttribute('aria-describedby', id);
+  let hovered = false,
+    keyboard = false,
+    dismissed = false,
+    pointerFocus = false,
+    touchTip = false,
+    touchShown = false,
+    touchTimer = 0,
+    lastPointer = '';
+  const fine = () => globalThis.matchMedia?.('(hover: hover) and (pointer: fine)').matches ?? false;
+  const shown = () => !dismissed && (keyboard || (hovered && fine()) || touchTip);
+  const update = () => {
+    orb.dataset.guidance = shown() ? 'visible' : 'hidden';
+    text.textContent = touchTip
+      ? t('拖动旋转 · 使用 + / - 缩放')
+      : keyboard
+        ? t('方向键旋转 · + / - 缩放 · Home 重置')
+        : hovered && document.activeElement === canvas
+          ? t('拖动旋转 · 滚轮缩放')
+          : t('点击地球启用滚轮缩放');
+  };
+  scope.listen(canvas, 'pointerenter', (e) => {
+    if (e.pointerType !== 'mouse' || !fine()) return;
+    hovered = true;
+    dismissed = false;
+    update();
+  });
+  scope.listen(canvas, 'pointerleave', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    hovered = false;
+    update();
+  });
+  scope.listen(canvas, 'pointerdown', (e) => {
+    lastPointer = e.pointerType;
+    if (e.pointerType === 'touch') {
+      if (!touchShown) {
+        touchShown = true;
+        touchTip = true;
+        dismissed = false;
+        update();
+        touchTimer = setTimeout(() => {
+          touchTip = false;
+          update();
+        }, 2500);
+      }
+      return;
+    }
+    dismissed = false;
+    pointerFocus = true;
+    if (document.activeElement !== canvas) canvas.focus({ preventScroll: true });
+    pointerFocus = false;
+    if (document.activeElement === canvas) keyboard = false;
+    update();
+  });
+  scope.add(() => clearTimeout(touchTimer));
+  scope.listen(canvas, 'focus', () => {
+    dismissed = false;
+    keyboard = !pointerFocus && lastPointer !== 'touch' && canvas.matches(':focus-visible');
+    update();
+  });
+  scope.listen(canvas, 'blur', () => {
+    keyboard = false;
+    update();
+  });
+  scope.listen(document, 'keydown', (e) => {
+    if (e.key === 'Tab') lastPointer = 'keyboard';
+    if (e.key !== 'Escape' || !shown()) return;
+    e.preventDefault();
+    dismissed = true;
+    touchTip = false;
+    hovered = false;
+    update();
+  });
+  update();
+}
 export function glyph(name) {
   const svg = icon(paths[name] ? 'circle' : name === 'flights' ? 'plane' : name);
   if (paths[name]) svg.firstChild.setAttribute('d', paths[name]);
@@ -99,20 +179,9 @@ export function lounge({
   layer.setAttribute('aria-pressed', 'true');
   controls.children[1].before(layer);
   const pedestal = block('plinth', el('span', 'AERION'));
-  const orbit = block(
-    'orb',
-    pedestal,
-    earth,
-    controls,
-    block(
-      'hint',
-      glyph('target'),
-      el('span', t('拖动旋转')),
-      glyph('search'),
-      el('span', t('滚轮缩放')),
-      jump(t('轨道浏览'), '#/atlas', 'atlas'),
-    ),
-  );
+  const hint = block('hint', glyph('target'), el('span'));
+  const orbit = block('orb', pedestal, earth, controls, hint);
+  globeGuidance(orbit, canvas, hint, hint.lastChild, scope);
   const flight = block('boarding', block('boarding-title', glyph('plane'), el('strong', t('下一段飞行'))));
   const apron = el('figure', undefined, 'apron');
   apron.hidden = true;

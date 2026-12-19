@@ -14,7 +14,7 @@ import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
-import { selectNextFlight, localDayOf } from './next-flight.mjs';
+import { selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
 import {
   resolveAtelierRoute,
   entryTarget,
@@ -204,19 +204,27 @@ function today(s) {
     root?.updateNextFlight(selection);
     globeUpdate(selection, currentState.flights);
   };
+  const tick = () => {
+    timer = 0;
+    if (disposed) return;
+    const now = new Date();
+    const boundary = selection.nextReevaluation;
+    // Timers longer than 2^31-1 ms are capped (and can fire early, or wrap);
+    // never advance the wall clock. Wait for the real boundary and recheck.
+    if (boundary !== null && boundary !== undefined && now.getTime() < boundary) {
+      schedule();
+      return;
+    }
+    apply(selectNextFlight(currentState.flights, { now, localDay: localDayOf(now) }));
+    schedule();
+  };
   const schedule = () => {
     if (disposed) return;
     if (timer) clearTimeout(timer);
     timer = 0;
     const boundary = selection.nextReevaluation;
     if (boundary === null || boundary === undefined) return;
-    timer = setTimeout(() => {
-      timer = 0;
-      // Evaluate at or after the boundary even if the timer fired early.
-      const at = new Date(Math.max(Date.now(), boundary));
-      apply(selectNextFlight(currentState.flights, { now: at, localDay: localDayOf(at) }));
-      schedule();
-    }, Math.max(0, boundary - Date.now()));
+    timer = setTimeout(tick, timerDelayFor(boundary, Date.now()));
   };
   const recompute = (now = new Date()) => {
     if (disposed) return;

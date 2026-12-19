@@ -242,3 +242,11 @@ export function nextFlightFacts(selection) {
     reason: selection.reason,
   };
 }
+
+// Oldest browsers and Node clamp setTimeout delays above 2^31-1 ms: some fire
+// immediately and larger delays wrap. Schedule in capped chunks and recheck
+// the wall clock instead of advancing time artificially.
+export const MAX_TIMER_DELAY = 2147483647;
+export function timerDelayFor(boundary, now) {
+  return Math.min(MAX_TIMER_DELAY, Math.max(0, boundary - now));
+}

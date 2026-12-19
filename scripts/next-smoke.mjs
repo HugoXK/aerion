@@ -24,6 +24,94 @@ const server = spawn(
   { stdio: 'inherit', env },
 );
 
+// F1 regression for #192: legs more than 2^31-1 ms (~24.85 days) ahead must
+// keep the card, apron and camera focus, with every requested timer delay
+// capped so neither Chromium nor Node fires the boundary timer immediately.
+async function nextFlightLongHorizonJourney(browser, url) {
+  const errors = [];
+  const ledger = await browser.newPage({ locale: 'zh-CN' });
+  ledger.setDefaultTimeout(10000);
+  await ledger.goto(url + '/classic.html#/ledger');
+  const form = ledger.locator('#flight-form');
+  await form.waitFor();
+  const legs = [
+    { date: '2030-07-15', from: 'PVG', to: 'HKG', status: 'scheduled', number: 'MU5201', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B789' },
+    { date: '2030-08-15', departureTime: '12:00', departureZone: 'Asia/Shanghai', from: 'HKG', to: 'PEK', status: 'scheduled', number: 'CX5202', airline: 'CX', operatingCarrier: 'CX', aircraftPlanned: 'A339' },
+  ];
+  for (const leg of legs) {
+    for (const [field, value] of Object.entries(leg)) {
+      if (field === 'status') continue;
+      await form.locator('[name=' + field + ']').fill(value);
+    }
+    await form.locator('[name=status]').selectOption('scheduled');
+    const saved = ledger.waitForResponse((r) => r.url() === url + '/api/state' && r.request().method() === 'POST');
+    await form.locator('button[type=submit]').click();
+    assert.ok((await saved).ok());
+    await ledger.waitForFunction(() => document.querySelector('#flight-form [name=date]').value === '');
+  }
+  await ledger.close();
+  const open = async (time, tag) => {
+    const context = await browser.newContext({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 1000 } });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(tag + ': ' + e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(tag + ': ' + m.text());
+    });
+    await page.clock.install({ time: new Date(time) });
+    await page.addInitScript(() => {
+      window.__scheduledDelays = [];
+      const original = window.setTimeout;
+      window.setTimeout = function (fn, delay, ...args) {
+        window.__scheduledDelays.push(Number(delay) || 0);
+        return original.call(this, fn, delay, ...args);
+      };
+    });
+    await page.goto(url + '/');
+    await page.locator('.lounge').waitFor();
+    await page.locator('.boarding').waitFor();
+    return { context, page };
+  };
+  // 2030-06-03 00:05 +08:00: the 2030-07-15 date-only leg is 42 days away.
+  const day = await open('2030-06-03T00:05:00+08:00', 'long-day-only');
+  let page = day.page;
+  await page.locator('.boarding').filter({ hasText: 'MU5201' }).waitFor();
+  assert.equal(await page.locator('.boarding .flight-precision').innerText(), '仅日期 · 起飞时间未记录');
+  assert.match(await page.locator('.boarding').innerText(), /B789/);
+  await page.locator('.apron canvas[data-finish="MU"]').waitFor();
+  let globe = page.locator('.orb canvas');
+  assert.equal(await globe.getAttribute('data-focus'), 'PVG');
+  assert.equal(await globe.getAttribute('data-focus-source'), 'next-flight');
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(await page.locator('.boarding').innerText(), /MU5201/, '42-day date-only leg survives immediate timer firing');
+  assert.equal(await page.locator('.apron').evaluate((el) => el.hidden), false);
+  let delays = await page.evaluate(() => window.__scheduledDelays);
+  assert.ok(delays.length > 0);
+  assert.ok(delays.every((d) => d <= 2147483647), 'all delays capped: ' + delays.join(','));
+  assert.ok(delays.includes(2147483647), '42-day boundary uses the capped delay: ' + delays.join(','));
+  await day.context.close();
+  // 2030-07-16 00:05 +08:00: the date-only leg expired at local midnight;
+  // the 2030-08-15 12:00 timed leg is 30.5 days away.
+  const timed = await open('2030-07-16T00:05:00+08:00', 'long-timed');
+  page = timed.page;
+  await page.locator('.boarding').filter({ hasText: 'CX5202' }).waitFor();
+  assert.equal(await page.locator('.boarding .flight-precision').count(), 0);
+  assert.match(await page.locator('.boarding').innerText(), /A339/);
+  await page.locator('.apron canvas[data-finish="CX"]').waitFor();
+  globe = page.locator('.orb canvas');
+  assert.equal(await globe.getAttribute('data-focus'), 'HKG');
+  assert.equal(await globe.getAttribute('data-focus-source'), 'next-flight');
+  await new Promise((resolve) => setTimeout(resolve, 150));
+  assert.match(await page.locator('.boarding').innerText(), /CX5202/, '30-day timed leg survives immediate timer firing');
+  assert.equal(await page.locator('.apron').evaluate((el) => el.hidden), false);
+  delays = await page.evaluate(() => window.__scheduledDelays);
+  assert.ok(delays.length > 0);
+  assert.ok(delays.every((d) => d <= 2147483647), 'all delays capped: ' + delays.join(','));
+  assert.ok(delays.includes(2147483647), '30-day boundary uses the capped delay: ' + delays.join(','));
+  await timed.context.close();
+  assert.deepEqual(errors, []);
+  console.log('PASS next-flight long-horizon (42-day date-only, 30-day timed, capped timers)');
+}
+
 // Scoped journey for #183: the floating hint is hidden at rest, follows canvas
 // hover/focus/touch state, never covers the flight card and leaves one Atlas
 // action in the camera controls. Geometry and computed styles are asserted,
@@ -1093,6 +1181,7 @@ try {
   await returnGate.close();
   console.log('PASS: GitHub sign-in callback restores and clears the validated Atelier fragment');
   await nextFlightSyncJourney(browser, url);
+  await nextFlightLongHorizonJourney(browser, url);
   await globeGuidanceJourney(browser, url);
   await page.close();
   assert.deepEqual(errors, []);

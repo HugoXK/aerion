@@ -7,6 +7,8 @@ import {
   resolveDeparture,
   localDayOf,
   nextFlightFacts,
+  timerDelayFor,
+  MAX_TIMER_DELAY,
 } from '../src/next/next-flight.mjs';
 import { focusForSelection, journeyCamera } from '../src/next/earth.mjs';
 
@@ -220,4 +222,25 @@ test('camera feeds from the selected leg and never substitutes another upcoming 
     journeyCamera([located, past], airports, '2025-02-28', (row) => row === past, locatedSelection).code,
     'PVG',
   );
+});
+
+test('long-horizon date-only and timed legs cap timer delays above 2^31-1 ms', () => {
+  const now = new Date('2026-12-19T12:00:00Z');
+  const dateOnly = leg({ id: 'far-day', date: '2027-01-18' });
+  const timed = leg({
+    id: 'far-time',
+    date: '2027-01-18',
+    departureTime: '12:00',
+    departureZone: 'Asia/Shanghai',
+  });
+  const daySelection = selectNextFlight([dateOnly], { now, localDay: '2026-12-19' });
+  assert.equal(daySelection.id, 'far-day');
+  assert.ok(daySelection.nextReevaluation - now.getTime() > MAX_TIMER_DELAY);
+  assert.equal(timerDelayFor(daySelection.nextReevaluation, now.getTime()), MAX_TIMER_DELAY);
+  const timedSelection = selectNextFlight([timed], { now, localDay: '2026-12-19' });
+  assert.equal(timedSelection.id, 'far-time');
+  assert.ok(timedSelection.nextReevaluation - now.getTime() > MAX_TIMER_DELAY);
+  assert.equal(timerDelayFor(timedSelection.nextReevaluation, now.getTime()), MAX_TIMER_DELAY);
+  assert.equal(timerDelayFor(now.getTime() + 5000, now.getTime()), 5000);
+  assert.equal(timerDelayFor(now.getTime() - 1, now.getTime()), 0);
 });

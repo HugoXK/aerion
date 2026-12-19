@@ -914,24 +914,25 @@ metadata; `scripts/circle-smoke.mjs` exercises the same page against a real node
 `scripts/visual.mjs` include `passport.html` through `scripts/design-matrix.mjs`
 using committed test fixtures (RFC 8032 test key only, no real key material).
 
-Measured on `851b21c`: focused `node --test test/passport-embed.test.mjs
+Measured on merged head `4b8c49d` (code `851b21c`, main `0a894cb` merged): focused `node --test test/passport-embed.test.mjs
 test/a11y-contract.test.mjs test/consistency-hash-wording.test.mjs` 14/14 pass;
-`npm test` 633/633 pass (20.694 s); `npm run test:service` 587 tests OK
-(164.938 s); `npm run build` 95 files; `npm run test:browser` PASS on the
-fourth attempt (first three hit the known smooth-scroll assertion at
-`scripts/smoke.mjs:442`, `607 !== 600` / `621 !== 600`, unchanged product code;
-the fourth passed including the new embed assertions); `npm run test:a11y` PASS
+`npm test` 639/639 pass (19.542 s); `npm run test:service` 587 tests OK
+(161.180 s); `npm run build` 96 files; `npm run test:browser` PASS on the first
+attempt on the merged head including the new embed assertions (on pre-merge
+`927a29a` it passed on the fourth attempt after three known smooth-scroll
+assertion hits at `scripts/smoke.mjs:442`, `607 !== 600` / `621 !== 600`,
+unchanged product code); `npm run test:a11y` PASS
 (298 audits: 15 pages × 5 viewports × 2 themes in the journal edition, the two
 edition pages in three editions, every Hangar room); `npm run test:visual` PASS
 (298 page snapshots on Chromium 145.0.7632.6, 160 tokens × 2 themes, self-test
 PASS; baseline added 3,620 lines and removed 0); `npm run test:perf` PASS with
-first-visit bundle 98.0 KB gzip under the 200.0 KB budget (37 files, 309.6 KB
-raw; on-demand 64 files 253.0 KB gzip including `passport.mjs` 3.2 KB,
+first-visit bundle 98.3 KB gzip under the 200.0 KB budget (37 files, 310.8 KB
+raw; on-demand 65 files 257.0 KB gzip including `passport.mjs` 3.2 KB,
 `passport-view.mjs` 1.8 KB, `passport.html` 1.3 KB and `passport.css` 0.8 KB);
 `npm run test:circle` PASS (including the real-node embed checks);
 `npm run test:workspace` PASS; `npm run schema:check` schema v8;
-`npm run secrets:check` 1,733 tracked files clean; `git diff --check` clean.
-Real-browser captures on 2026-12-19 under `.tmp/passport-176/` (not committed):
+`npm run secrets:check` 1,739 tracked files clean; `git diff --check` clean.
+Real-browser captures on 2026-12-19 under `.tmp/passport-176/` (not committed; captured on `927a29a` before merging main `0a894cb`, page assets unchanged by the merge):
 32 zh-CN screenshots (`zh-{unpublished,unknown-issuer,normal,loading,offline-error,
 tampered,unsigned-v3,revoked}-{390,768,1024,1440}.png`) and
 `observations.json`. Normal, unknown-issuer, confirmation, revoked and

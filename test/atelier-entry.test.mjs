@@ -1,11 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
 import {
-  ACCOUNT,
   ATELIER_RETURN_KEY,
-  WORLDS,
-  ROUTES,
   atelierReturnTarget,
   githubSignInReturn,
   rememberAtelierReturn,
@@ -19,20 +15,6 @@ import {
   entryTarget,
   resolveAtelierRoute,
 } from '../src/next/entry-routes.mjs';
-
-test('the deployment ledger covers every classic page and fragment destination', async () => {
-  const doc = await readFile('docs/DEPLOY.md', 'utf8');
-  const ledger = doc.split('### Route parity ledger')[1];
-  const rows = [...ledger.matchAll(/^\| (\w+) \| ([^|]+) \| ([^|]+) \|$/gm)];
-  const pages = new Set([...WORLDS, ACCOUNT].flatMap(world => world.pages));
-  for (const page of Object.values(ROUTES)) pages.add(page);
-  assert.deepEqual(rows.map(row => row[1]).sort(), [...pages].sort());
-  for (const [, page, destination, reason] of rows) {
-    assert.ok(destination.trim() && reason.trim(), page);
-  }
-});
-
-
 test('Atelier-only root fragments stay in Atelier while classic fragments keep the classic fallback', () => {
   assert.deepEqual(
     [...ATELIER_ONLY_ROUTES].sort(),

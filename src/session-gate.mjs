@@ -1,4 +1,5 @@
 import { accept, api, claim, reenter } from './workspace-api.mjs';
+import { atelierReturnTarget } from './shell/worlds.mjs';
 
 const $ = id => document.getElementById(id);
 let canClaim = true;
@@ -270,8 +271,9 @@ export function initSessionGate() {
 initSessionGate();
 
 function enterArchive() {
-  if (new URLSearchParams(location.search).get('return') === 'atelier') {
-    location.replace('./');
+  const target = atelierReturnTarget(location.search);
+  if (target) {
+    location.replace(target);
     return;
   }
   location.hash = '#/overview';

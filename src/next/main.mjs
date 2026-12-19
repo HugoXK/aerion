@@ -15,6 +15,7 @@ import { ResearchController } from './research.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { compareDepartures } from './earth.mjs';
 import { mountGlobe } from './globe.mjs';
+import { resolveAtelierRoute, entryTarget, atelierAuthRedirect } from './entry-routes.mjs';
 const $ = (id) => document.getElementById(id),
   view = $('view');
 const el = (tag, text, cls) => {
@@ -75,18 +76,6 @@ const routes = () => [
   ['sync', t('同步与设备'), 'Sync'],
   ['settings', t('设置'), 'Settings'],
 ];
-const aliases = {
-  journey: 'today',
-  overview: 'today',
-  ledger: 'flights',
-  logbook: 'flights',
-  add: 'capture',
-  collections: 'hangar',
-  research: 'explore',
-  missions: 'explore',
-  profile: 'passport',
-};
-const oldRoutes = new Set(['annual', 'circle', 'coverage', 'knowledge', 'billing', 'detail']);
 let question = '';
 let scope = new Scope(),
   pageScope = new Scope(),
@@ -110,11 +99,7 @@ let researchText = '',
   researchDraft = null,
   rendering = false;
 function getRoute() {
-  const raw = location.hash.replace(/^#\/?/, '');
-  const first = raw.split('/')[0];
-  if (oldRoutes.has(first)) return { old: raw };
-  const name = aliases[first] || first || 'today';
-  return { name: routes().some((r) => r[0] === name) ? name : 'not-found' };
+  return resolveAtelierRoute(location.hash);
 }
 function nav() {
   const r = getRoute();
@@ -1070,18 +1055,23 @@ function connectedStatus() {
   status(session?.mode === 'static' ? t('在此浏览器中查看档案') : t('已连接正式档案。'));
 }
 async function start() {
-  // Fragments never reach the HTTP server. Preserve old bookmarks (including
-  // invitations) before resolving overlapping names like atlas and settings.
-  const home = !location.pathname.endsWith('/next.html');
+  // Fragments never reach the HTTP server. Old root bookmarks (including
+  // invitations) keep their classic destination; Atelier-only routes and the
+  // two home aliases stay in Atelier so shared and reloaded links resolve.
+  const atNext = location.pathname.endsWith('/next.html');
+  const target = entryTarget({ hash: location.hash, search: location.search, atNext });
   const callback = new URLSearchParams(location.search);
-  const oldHome = ['#/journey', '#/overview'].includes(location.hash);
-  if (home && ((location.hash && !oldHome) || callback.has('github_error') || callback.get('github') === 'linked')) {
+  if (target.mode === 'classic') {
     location.replace('./classic.html' + location.search + location.hash);
     return;
   }
-  if (home && (oldHome || callback.has('github'))) {
+  if (!atNext && (target.stripHome || target.stripGithub)) {
     callback.delete('github');
-    history.replaceState(null, '', location.pathname + (callback.size ? '?' + callback : ''));
+    history.replaceState(
+      null,
+      '',
+      location.pathname + (callback.size ? '?' + callback : '') + (target.stripHome ? '' : location.hash),
+    );
   }
   try {
     status(t('连接正式节点…'));
@@ -1155,11 +1145,11 @@ async function start() {
     translateShell();
     await archive.load();
     // Give subsequent hash navigation an unambiguous, reloadable URL.
-    if (home) history.replaceState(null, '', './next.html' + location.search + location.hash);
+    if (!atNext) history.replaceState(null, '', './next.html' + location.search + location.hash);
     connectedStatus();
   } catch (e) {
-    if (home && ['auth_required', 'workspace_suspended'].includes(e.code)) {
-      location.replace('./classic.html?return=atelier');
+    if (['auth_required', 'workspace_suspended'].includes(e.code)) {
+      location.replace(atelierAuthRedirect(location.hash));
       return;
     }
     invalidate(e.message);

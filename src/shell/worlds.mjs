@@ -85,3 +85,18 @@ export function subtabsFor(page) {
   if (world === ACCOUNT || tabs.length < 2) return [];
   return tabs.map(item => ({ page: item, label: SUBTABS[item] || PAGE_LABELS[item], href: pageHref(item) }));
 }
+
+// An Atelier sign-in starts on the classic account gate (which stays reachable
+// without the Atelier modules) and returns to the route the traveller asked
+// for. Only a same-document fragment is carried across; anything else falls
+// back to the Atelier home rather than inventing a path.
+const RETURN_HASH = /^#\/[A-Za-z0-9._~!$&'()*+,;=:@/?%-]*$/;
+export function safeReturnHash(value) {
+  const hash = String(value || '');
+  return RETURN_HASH.test(hash) ? hash : '';
+}
+export function atelierReturnTarget(search) {
+  const params = new URLSearchParams(search);
+  if (params.get('return') !== 'atelier') return null;
+  return './next.html' + safeReturnHash(params.get('returnHash'));
+}

@@ -1254,3 +1254,16 @@ offline-stale is not applicable; the routing change alters link targets and
 bridges without changing visual layout, so no new screenshots were captured
 and the browser smoke covers zh-CN at the existing widths; only Chromium was
 measured.
+
+CI verification on `dc01d74` hit the product's 240 requests / 60 s API limiter
+while the new saved-leg reload journey shared the main smoke node: 429 on
+`/api/next/session-check` and `/api/session`, followed by a 10 s timeout
+waiting for the apron canvas. `scripts/next-smoke.mjs` now runs the #200
+route-ownership journey and the saved scheduled-leg reload plus globe-guidance
+journeys on their own disposable nodes via `startAtelierNode()`; the product
+limiter, assertions and journey steps are unchanged. `node
+scripts/next-smoke.mjs` passed three consecutive times with zero 429 responses
+and zero timeouts; an instrumented run counted 157 API requests on the
+route-ownership node, 65 on the capture journey phase, and 31 on the saved-leg
+node, so no node reaches the 240-request ceiling even if its requests fall in
+one 60 s window.

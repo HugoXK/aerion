@@ -457,7 +457,7 @@ function attachmentSection(leg){
    }
    item.dataset.state='ready';
    if(artifact.kind==='image'){
-    const img=el('img',undefined,'attachment-thumb');img.alt='附件图片 '+artifact.id;img.loading='lazy';
+    const img=el('img',undefined,'attachment-thumb');img.alt='附件图片 '+artifact.id;
     const url=URL.createObjectURL(new Blob([loaded.bytes],{type:loaded.contentType||'image/jpeg'}));
     img.src=url;
     img.onload=()=>URL.revokeObjectURL(url);

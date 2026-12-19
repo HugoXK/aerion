@@ -464,7 +464,7 @@ try {
       claim: false, signup: 'invite', github: {configured: false},
       support: 'https://support.example/aerion', statusPage: 'https://status.example/'}),
   }));
-  await gatePage.goto(base + '/');
+  await gatePage.goto(base + '/classic.html');
   await gatePage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.match(await gatePage.locator('#gate-status').innerText(), /已被运营方暂停/);
   const gateSupport = await gatePage.locator('#gate-support').innerText();
@@ -508,7 +508,7 @@ try {
 
   // --- a node without links: a gate that only asks for a sign-in says
   //     nothing, and a failure says that there is no support link ------------
-  await plainPage.goto(plainBase + '/');
+  await plainPage.goto(plainBase + '/classic.html');
   await plainPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.equal(await plainPage.locator('#gate-support').isVisible(), false);
   const bareContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
@@ -520,7 +520,7 @@ try {
     headers: {'X-Request-Id': 'fedcba9876543210'},
     body: JSON.stringify({error: 'Service unavailable'}),
   }));
-  await barePage.goto(plainBase + '/');
+  await barePage.goto(plainBase + '/classic.html');
   await barePage.locator('#support-line').filter({hasText: '请求编号：fedcba9876543210'}).waitFor();
   assert.match(await barePage.locator('#support-line').innerText(), /这个节点没有配置支持链接/);
 
@@ -530,7 +530,7 @@ try {
   const appPage = await appContext.newPage();
   appPage.on('pageerror', error => errors.push(error.message));
   appPage.on('dialog', dialog => dialog.accept());
-  await appPage.goto(base + '/');
+  await appPage.goto(base + '/classic.html');
   await appPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   // Nothing failed: the gate shows the links alone, without a request id.
   assert.match(await appPage.locator('#gate-support').innerText(), /联系支持/);
@@ -542,7 +542,7 @@ try {
   // --- the traveller's side: on a node with an operator the block offers the
   //     node the same words the preview shows, and the node answers with a
   //     receipt. A read-only member may file: a report changes no archive.
-  await appPage.goto(base + '/#/detail/aircraft/B789');
+  await appPage.goto(base + '/classic.html#/detail/aircraft/B789');
   const block = appPage.locator('details.data-report');
   await block.waitFor();
   await block.locator('summary').click();
@@ -566,7 +566,7 @@ try {
       marked ? marked[1] : (cutoff === '未标注' ? '' : cutoff), marked ? marked[2] : '']);
   assert.equal(filed.data.reports[0].status, 'open');
 
-  await appPage.goto(base + '/#/settings');
+  await appPage.goto(base + '/classic.html#/settings');
   await appPage.waitForLoadState('networkidle');
   await appPage.route('**/api/state', route => route.fulfill({
     status: 500,

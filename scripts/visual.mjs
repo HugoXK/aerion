@@ -204,7 +204,7 @@ try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     await page.emulateMedia({ colorScheme: theme });
-    await page.goto(url, { waitUntil: 'load' });
+    await page.goto(url + 'classic.html', { waitUntil: 'load' });
     await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
     actual.tokens[theme] = (await snapshot(page, 'overview')).tokens;
@@ -219,7 +219,7 @@ try {
       for (const theme of THEMES) {
         await page.emulateMedia({ colorScheme: theme });
         for (const [name, suffix] of pagesFor(edition)) {
-          await page.goto(url + suffix, { waitUntil: 'load' });
+          await page.goto(url + (name === 'gallery' ? suffix : 'classic.html' + suffix), { waitUntil: 'load' });
           await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
           await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
           // A gate that photographs the wrong edition proves nothing.

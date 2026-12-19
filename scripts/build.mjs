@@ -16,6 +16,12 @@ async function listFiles(dir, prefix = '') {
 await rm('dist', {recursive: true, force: true});
 await mkdir('dist/data', {recursive: true});
 await cp('src', 'dist', {recursive: true});
+// Keep the complete archive workspace addressable across cutovers.
+const entry = process.env.AERION_ENTRY || 'atelier';
+if (!['classic', 'atelier'].includes(entry)) throw Error('Expected AERION_ENTRY=atelier or classic');
+await cp('src/index.html', 'dist/classic.html');
+if (entry === 'atelier') await cp('src/next.html', 'dist/index.html');
+console.log('Aerion entry:', entry);
 await cp('design', 'dist/design', {recursive: true});
 await cp('brand', 'dist/brand', {recursive: true});
 await cp('ATTRIBUTION.md', 'dist/ATTRIBUTION.md');

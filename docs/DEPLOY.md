@@ -852,3 +852,53 @@ The URL must use `http` and loopback (`127.0.0.1` or `::1`); `localhost` is rewr
 
 ## Long-lived mission worker
 Export private JSON, store locally with restricted permissions, run `npm run mission -- /absolute/path/to/state.private.json`. Writes via restricted temporary file + rename with an exclusive lock. For a persistent process run `npm run mission -- /absolute/path/to/state.private.json --interval 3600` (seconds 60–86400; Ctrl-C to stop). After a crash a stale .lock file must be inspected and removed only when the original process is confirmed absent. A local scheduler can also invoke the one-shot command; set working directory to repository root. Import the resulting file into Aerion after backing up existing state. No continuous service or scheduler is installed by default, and browser and CLI do not automatically synchronize.
+
+## Atelier entry and rollback
+
+A fresh build serves Atelier at `/` and `/index.html`. The classic source
+template is still `src/index.html`. Publish the complete **dist/** directory,
+including `classic.html`, `next.html` and `next/`. A checkout alone does not
+replace a running image. Keep the existing data volume, environment and
+Compose project. Back up the database before upgrading the node.
+
+- For the hosted stack run `docker compose -f deploy/hosted/docker-compose.yml up -d --build`.
+- For the local stack run `docker compose up -d --build`.
+- For static hosting run `npm run build` and replace the deployed bundle.
+  Atelier reads the browser archive. Editing stays in the local workspace.
+- For a hosted release run `npm run check:go-live -- https://YOUR-ORIGIN`
+  and check for `entry=atelier` in the root response. A healthy classic node
+  also passes the connectivity probe. Verify sign-in, refresh and a saved
+  bookmark in a browser. Purge stale HTML at the proxy if necessary.
+
+To restore the previous home without changing data, rebuild with
+`AERION_ENTRY=classic npm run build` or use
+`docker compose -f deploy/hosted/docker-compose.yml build --build-arg AERION_ENTRY=classic aerion`
+and then `docker compose -f deploy/hosted/docker-compose.yml up -d --no-build`.
+Both named entries remain available. The switch only changes the frontend.
+
+### Route parity ledger
+
+Old root fragments retain their classic destination except for the two home
+aliases. The classic brand link returns to Atelier. Shared data stays on the
+node. Offline navigation uses the existing workspace recovery rules.
+
+| Classic page | Atelier destination | Retained capability and reason |
+| --- | --- | --- |
+| overview | today | Classic keeps first-run cards and edition controls |
+| atlas | atlas | Classic keeps filters and observation layers |
+| ledger | flights, capture | Classic keeps editing, attachments, import, recovery and full approval |
+| verify | classic | Verification reports and source conflicts |
+| collections | hangar, favorites | Classic keeps the full catalogue, sources and wish editing |
+| detail | classic | Entity identifiers, references and reports |
+| research | explore | Classic keeps planner, memory and mission tools |
+| profile | passport | Classic keeps publication, preview and revocation |
+| annual | classic | Annual story and exports |
+| circle | classic | Membership and sharing controls |
+| coverage | classic | Dataset coverage and observation reports |
+| knowledge | classic | Reference library and inspection |
+| billing | classic | Usage and quota management |
+| settings | sync, settings | Classic keeps account, conflicts, device tokens and backups |
+
+Invitation fragments, OAuth errors and identity linking stay with the account
+gate. Successful sign-in and account creation open Atelier. Widget, operator
+console and public documents keep their own URLs.

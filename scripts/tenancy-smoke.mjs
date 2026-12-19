@@ -360,6 +360,12 @@ try {
   await ownerPage.goto(base + '/');
   await ownerPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   await ownerPage.locator('#github-signin').waitFor();
+  await ownerPage.waitForFunction(() => document.querySelector('#atelier-gate')?.sheet);
+  for (const width of [390, 768, 1024, 1440]) {
+    await ownerPage.setViewportSize({width, height: 900});
+    assert.ok(await ownerPage.locator('#session-gate').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (process.env.NEXT_RECORD) await ownerPage.screenshot({path: '.tmp/gate-' + width + '.png'});
+  }
   assert.equal(await ownerPage.locator('#github-signin').getAttribute('href'), '/api/auth/github/start?intent=signin');
   assert.equal(await ownerPage.locator('#claim-form').isVisible(), false, 'a claimed node hides the claim form');
   assert.equal(await ownerPage.locator('#reenter-form').isVisible(), true);
@@ -369,6 +375,9 @@ try {
   await ownerPage.locator('#reenter-workspace').waitFor({state: 'visible'});
   await ownerPage.locator('#reenter-workspace').selectOption({label: '主档案'});
   await ownerPage.locator('#reenter-form button[type=submit]').click();
+  await ownerPage.locator('.lounge').waitFor();
+  assert.equal(await ownerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+  await ownerPage.goto(base + '/classic.html');
   await ownerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
   assert.match(await ownerPage.locator('#context-mode').innerText(), /主档案 · 所有者/);
   // A shared workspace never mirrors its archive into browser storage, and a
@@ -420,7 +429,7 @@ try {
   assert.match(await ownerPage.locator('#first-run-lead').innerText(), /工作区成员都能看到/);
   await ownerPage.locator('#github-link:not([hidden])').waitFor({state:'attached'});
   assert.equal(await ownerPage.locator('#github-link').getAttribute('href'), '/api/auth/github/start?intent=link');
-  await ownerPage.goto(base + '/#/settings');
+  await ownerPage.goto(base + '/classic.html#/settings');
   await ownerPage.locator('#workspace-panel').waitFor({state: 'visible'});
   await ownerPage.locator('#workspace-members tbody tr').first().waitFor();
   assert.equal(await ownerPage.locator('#workspace-role').innerText(), '所有者');
@@ -483,16 +492,16 @@ try {
   assert.equal(await viewerPage.evaluate(() => document.documentElement.dataset.role), 'viewer');
   assert.equal(await viewerPage.evaluate(() => window.aerionRole), 'viewer');
   // A read-only member is never asked to start a collection, whatever the archive holds.
-  await viewerPage.goto(base + '/');
+  await viewerPage.goto(base + '/classic.html');
   await viewerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
   assert.equal(await viewerPage.locator('#first-run').isVisible(), false, 'a read-only member is never shown the first-run cards');
-  await viewerPage.goto(base + '/#/settings');
+  await viewerPage.goto(base + '/classic.html#/settings');
   await viewerPage.locator('#workspace-panel').waitFor({state: 'visible'});
   assert.equal(await viewerPage.locator('#workspace-role').innerText(), '只读');
   assert.equal(await viewerPage.locator('#workspace-invite').isVisible(), false);
   assert.equal(await viewerPage.locator('#workspace-create').isVisible(), false);
   assert.match(await viewerPage.locator('#workspace-delete-note').innerText(), /只有所有者/);
-  await viewerPage.goto(base + '/#/billing');
+  await viewerPage.goto(base + '/classic.html#/billing');
   await viewerPage.locator('#billing-badge').getByText('云端 · Free').waitFor();
   await viewerPage.locator('#billing-metrics').getByText('本月新研究').waitFor();
   assert.equal(await viewerPage.locator('#billing-budget-form').isVisible(), false);
@@ -598,7 +607,7 @@ try {
   const hostedContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
   const hostedPage = await hostedContext.newPage();
   hostedPage.on('pageerror', error => errors.push(error.message));
-  await hostedPage.goto(hostedBase + '/');
+  await hostedPage.goto(hostedBase + '/classic.html');
   await hostedPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.equal(await hostedPage.locator('#claim-form').isVisible(), true);
   assert.equal(await hostedPage.locator('#claim-token-label').isVisible(), true);
@@ -648,7 +657,7 @@ try {
   const guestContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
   const guestPage = await guestContext.newPage();
   guestPage.on('pageerror', error => errors.push(error.message));
-  await guestPage.goto(hostedBase + '/');
+  await guestPage.goto(hostedBase + '/classic.html');
   await guestPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.equal(await guestPage.locator('#claim-form').isVisible(), false);
   assert.equal(await guestPage.locator('#claim-token-label').isVisible(), false);

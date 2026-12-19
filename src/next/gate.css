@@ -1,0 +1,45 @@
+/* Loaded only when authentication is required. The original gate retains
+   ownership of forms, focus, provider errors and recovery actions. */
+.session-gate {
+  --color-muted: #d2deeb;
+  --color-ink: #fff9ef;
+  --color-accent: #fbd492;
+  --color-accent-strong: #ffe3b2;
+  --color-line-strong: #e5cd9c55;
+  color-scheme: dark;
+  color: var(--color-ink);
+  background: linear-gradient(105deg, #04152b33, #031426b8), #07182b url(./lounge.webp) center/cover;
+}
+.gate-frame { width: min(510px, 100%); }
+@media (min-width: 1000px) {
+  .gate-frame { margin-right: 5vw; }
+}
+.session-gate .gate-mast { justify-content: center; gap: 12px; margin-bottom: 22px; }
+.session-gate .gate-mast .logo-light { display: none; }
+.session-gate .gate-mast .logo-dark { display: block; }
+.session-gate .gate-mast span {
+  display: block;
+  color: #ffda98;
+  font: italic 32px Georgia, serif;
+  letter-spacing: normal;
+}
+.gate-plate {
+  background: linear-gradient(135deg, #203955eb, #061426f5);
+  backdrop-filter: blur(20px);
+  border: 1px solid #ebcf9a99;
+  border-radius: 26px;
+  box-shadow: 0 24px 70px #0007, inset 0 1px 3px #ffe5ae44;
+}
+.gate-plate :is(.kicker, h2, label) { color: var(--color-ink); }
+.gate-plate .kicker { color: var(--color-accent); }
+.gate-plate :is(input, select, button.secondary) {
+  color: var(--color-ink);
+  border: 1px solid #cbdff17a;
+  background: #091b31;
+}
+.gate-plate :is(button[type=submit], #github-signin) {
+  color: #0a192b;
+  background: linear-gradient(105deg, #ffe1aa, #e2b779);
+  border-color: #ffe6c0;
+}
+.gate-plate :focus-visible { outline: 3px solid #ffe1aa; outline-offset: 3px; }

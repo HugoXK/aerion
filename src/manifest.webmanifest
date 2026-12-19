@@ -1,10 +1,10 @@
 {
-  "name": "Aerion · 飞行图鉴",
+  "name": "Aerion · Atelier",
   "short_name": "Aerion",
   "description": "记录飞行，收藏机型与航司，在地图上回顾每一段旅程。",
   "lang": "zh-CN",
   "id": "/",
-  "start_url": "/#/journey",
+  "start_url": "/",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

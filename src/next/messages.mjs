@@ -1,4 +1,8 @@
 export const english = {
+  浏览器档案: 'Browser archive',
+  本地浏览: 'Local view',
+  在此浏览器中查看档案: 'Viewing the browser archive',
+  打开本地工作区: 'Open local workspace',
   插图展厅: 'Illustrations',
   全部机型: 'All aircraft',
   未知: 'Unknown',

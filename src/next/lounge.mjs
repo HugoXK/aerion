@@ -35,6 +35,7 @@ export function lounge({
   openResearch,
   openHall,
   canWrite,
+  local,
 }) {
   const block = (cls, ...nodes) => append(el('div', undefined, cls), ...nodes);
   const action = (name, label, fn) => {
@@ -48,6 +49,7 @@ export function lounge({
   };
   const jump = (label, href, name) => {
     const a = link('', href);
+    a.setAttribute('aria-label', label);
     a.append(glyph(name), el('span', label));
     return a;
   };
@@ -153,6 +155,14 @@ export function lounge({
     ),
     cards,
   );
+  if (local) {
+    const tools = jump(t('打开本地工作区'), './classic.html#/journey', 'flights');
+    tools.classList.add('ask');
+    return block('lounge', tools, block('panorama', welcome, orbit, flight), collection,
+      block('copilot', title('flights', t('浏览器档案'), 'Archive'),
+        block('composer local-tools', jump(t('CSV / JSON 导入及手工编辑'), './classic.html#/ledger', 'capture'),
+          jump(t('账户及同步'), './classic.html#/settings', 'settings'))));
+  }
   const input = el('input');
   input.setAttribute('aria-label', t('航空研究问题'));
   input.placeholder = t('例如，帮我规划一次上海到伦敦的宽体机旅行。');

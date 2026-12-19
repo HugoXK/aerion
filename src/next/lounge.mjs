@@ -1,4 +1,5 @@
 import { t, locale } from './messages.mjs';
+import { flightLabel, park, planFor } from './airframe.mjs';
 import { icon } from '../icons.mjs';
 const paths = {
   language: 'M2 5H14M8 2V5M4 9Q6 13 11 15M12 5Q10 13 2 17M12 22L17 10L22 22M14 18H20',
@@ -113,16 +114,20 @@ export function lounge({
     ),
   );
   const flight = block('boarding', block('boarding-title', glyph('plane'), el('strong', t('下一段飞行'))));
+  const apron = el('figure', undefined, 'apron');
+  apron.hidden = true;
   if (upcoming) {
+    const plan = planFor(upcoming);
+    if (plan) park(apron, plan, scope.signal);
     const f = upcoming;
     flight.append(
       el(
         'strong',
-        [f.marketingCarrier || f.operatingCarrier, f.flightNumber].filter(Boolean).join('') ||
+        flightLabel(f) ||
           t('航班号待补充'),
       ),
       block('leg', el('span', f.from), glyph('arrow-right'), el('span', f.to)),
-      el('p', [f.date, f.aircraftPlanned, f.cabin].filter(Boolean).join(' · ')),
+      el('p', [f.date, f.departureTime, f.aircraftPlanned, f.cabin].filter(Boolean).join(' · ')),
     );
   } else flight.append(el('strong', t('下一站，去哪里？')), el('p', t('还没有计划中的航班。')));
   flight.append(
@@ -164,7 +169,7 @@ export function lounge({
   if (local) {
     const tools = jump(t('打开本地工作区'), './classic.html#/journey', 'flights');
     tools.classList.add('ask');
-    return block('lounge', tools, block('panorama', welcome, orbit, flight), collection,
+    return block('lounge', tools, block('panorama', welcome, orbit, flight, apron), collection,
       block('copilot', title('flights', t('浏览器档案'), 'Archive'),
         block('composer local-tools', jump(t('CSV / JSON 导入及手工编辑'), './classic.html#/ledger', 'capture'),
           jump(t('账户及同步'), './classic.html#/settings', 'settings'))));
@@ -206,5 +211,5 @@ export function lounge({
       input.focus();
     }
   });
-  return block('lounge', ask, block('panorama', welcome, orbit, flight), collection, assistant);
+  return block('lounge', ask, block('panorama', welcome, orbit, flight, apron), collection, assistant);
 }

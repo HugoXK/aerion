@@ -1,4 +1,5 @@
 import { t, locale, selectLanguage, preference } from './messages.mjs';
+import { ensureAssets, finishes, hasMask, profile } from './airframe.mjs';
 import { preferences } from './preferences.mjs';
 import { glyph, lounge } from './lounge.mjs';
 import { bootstrap, api, ServerStore } from '../workspace-api.mjs';
@@ -7,11 +8,12 @@ import { StateStore } from '../storage.mjs';
 import { blank, restore, ledgerStats, isConfirmed, arc } from '../core.mjs';
 import { collection } from '../domain/collection.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, loadRegistries } from '../domain/registry.mjs';
-import { assetFor, loadAssetManifest } from '../domain/assets.mjs';
+import { assetFor } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
 import { Scope, environmentClock } from './experience.mjs';
+import { compareDepartures } from './earth.mjs';
 import { mountGlobe } from './globe.mjs';
 const $ = (id) => document.getElementById(id),
   view = $('view');
@@ -202,7 +204,7 @@ function flightRow(f) {
 function today(s) {
   const upcoming = s.flights
     .filter((f) => f.status === 'scheduled' && !isConfirmed(f) && f.date >= localDay())
-    .sort((a, b) => a.date.localeCompare(b.date))[0];
+    .sort(compareDepartures)[0];
   view.append(
     lounge({
       s,
@@ -300,21 +302,42 @@ function flights(s) {
     ),
   );
 }
-const illustrations = new Map([
-  ['A359', 'aircraft'],
-  ['A21N', 'A21N'],
-  ['A339', 'A339'],
-  ['A35K', 'A35K'],
-  ['B39M', 'B39M'],
-  ['B788', 'B788'],
-  ['B78X', 'B78X'],
-  ['BCS1', 'BCS1'],
-  ['BCS3', 'BCS3'],
-
-  ['A20N', 'A20N'],
-  ['B789', 'B789'],
-  ['B38M', 'B38M'],
-]);
+function inspectProfile(row, original) {
+  const dialog = el('dialog', undefined, 'studio');
+  const title = el('h2', row.name || row.code);
+  dialog.setAttribute('aria-label', title.textContent);
+  const close = button(t('关闭'), () => dialog.close());
+  const display = el('div', undefined, 'profile-stage');
+  const choices = el('div', undefined, 'action-row');
+  const label = el('p', t('原厂涂装'));
+  const first = original.cloneNode();
+  first.loading = 'eager';
+  display.append(first);
+  let request = 0;
+  const options = hasMask(row.code) ? ['', ...finishes.keys()] : [''];
+  for (const code of options) {
+    const name = code ? code + ' · ' + ({MU:t('东方航空'), CZ:t('南方航空'), CX:t('国泰航空')})[code] : t('原厂涂装');
+    const choice = button(name, async () => {
+      const current = ++request;
+      const image = await profile(row.code, code);
+      if (current !== request || !dialog.open) return;
+      const applied = image.dataset.finish || '';
+      display.replaceChildren(image);
+      for (const tab of choices.children) tab.setAttribute('aria-pressed', String(tab.dataset.finish === applied));
+      label.textContent = applied ? t('航司配色示意') + ' · ' + t('不代表机队或实际执飞涂装') :
+        code ? t('配色不可用，显示原厂涂装') : t('原厂涂装');
+    });
+    choice.dataset.finish = code;
+    choice.setAttribute('aria-pressed', String(!code));
+    choices.append(choice);
+  }
+  label.setAttribute('aria-live', 'polite');
+  dialog.append(append(el('div', undefined, 'action-row'), title, close), display, label, choices,
+    el('small', assetFor('aircraft', row.code).attribution));
+  view.append(dialog);
+  dialog.addEventListener('close', () => dialog.remove(), {once:true});
+  dialog.showModal();
+}
 function exhibit(kind, row) {
   const asset = assetFor(kind, row.code),
     plate = el('div', undefined, 'plate');
@@ -329,27 +352,17 @@ function exhibit(kind, row) {
     img.onerror = () => plate.replaceChildren(el('span', row.code + t(' · 素材不可用')));
     plate.append(img);
   } else plate.append(el('span', row.code + t(' · 素材待补')));
-  const art = kind === 'aircraft' && illustrations.get(row.code);
   const frame = el('div', undefined, 'exhibit-frame');
-  frame.append(plate);
-  if (art) {
-    const cover = el('img', undefined, 'illustration');
-    cover.alt = t('AI 示意图');
-    cover.loading = 'lazy';
-    const toggle = button(t('AI 示意图 · 查看原图'), () => {
-      cover.hidden = !cover.hidden;
-      plate.hidden = !cover.hidden;
-      toggle.textContent = cover.hidden ? t('显示 AI 示意图') : t('AI 示意图 · 查看原图');
-    });
-    cover.onerror = () => {
-      cover.remove();
-      toggle.remove();
-      plate.hidden = false;
-    };
-    plate.hidden = true;
-    cover.src = 'next/art/' + art + '.webp';
-    frame.append(cover, toggle);
-  }
+  const original = plate.querySelector('img');
+  if (kind === 'aircraft' && original) {
+    plate.classList.add('factory');
+    original.alt = row.code + ' · ' + t('原厂涂装');
+    const zoom = button('', () => inspectProfile(row, original));
+    zoom.setAttribute('aria-label', t('查看原厂涂装') + ' ' + row.code);
+    zoom.append(plate);
+    frame.append(zoom);
+    original.onerror = () => frame.replaceChildren(el('span', row.code + t(' · 素材不可用')));
+  } else frame.append(plate);
   return append(
     el('article', undefined, 'exhibit'),
     frame,
@@ -380,11 +393,11 @@ function hangar(s) {
   filter.placeholder = t('搜索展品');
   filter.setAttribute('aria-label', t('搜索展品'));
   filter.value = hangarQuery;
-  let illustrated = false;
-  const gallery = button(t('插图展厅'), () => {
-    illustrated = !illustrated;
-    gallery.setAttribute('aria-pressed', String(illustrated));
-    gallery.textContent = illustrated ? t('全部机型') : t('插图展厅');
+  let factoryOnly = false;
+  const gallery = button(t('原厂图册'), () => {
+    factoryOnly = !factoryOnly;
+    gallery.setAttribute('aria-pressed', String(factoryOnly));
+    gallery.textContent = factoryOnly ? t('全部机型') : t('原厂图册');
     hangarPage = 0;
     update();
   });
@@ -406,7 +419,7 @@ function hangar(s) {
   function update() {
     hangarKind = kind.value;
     gallery.hidden = hangarKind !== 'aircraft';
-    root.classList.toggle('gallery-mode', illustrated && !gallery.hidden);
+    root.classList.toggle('gallery-mode', !gallery.hidden);
     hangarQuery = filter.value;
     if (['airport', 'cabin'].includes(hangarKind)) {
       const counts = new Map();
@@ -446,12 +459,13 @@ function hangar(s) {
     const q = hangarQuery.toUpperCase(),
       rows = [...c.states, ...c.unknown].filter(
         (x) =>
-          (!illustrated || gallery.hidden || illustrations.has(x.code)) &&
+          (!factoryOnly || gallery.hidden || assetFor('aircraft', x.code).state === 'ready') &&
           String(x.code + ' ' + x.name)
             .toUpperCase()
             .includes(q),
       );
-    rows.sort((a, b) => (b.legs || 0) - (a.legs || 0) || a.code.localeCompare(b.code));
+    const ready = (row) => !gallery.hidden && assetFor('aircraft', row.code).state === 'ready';
+    rows.sort((a, b) => (b.legs || 0) - (a.legs || 0) || Number(ready(b)) - Number(ready(a)) || a.code.localeCompare(b.code));
     hangarPage = Math.min(hangarPage, Math.max(0, Math.ceil(rows.length / 32) - 1));
     const p = hangarPage;
     root.replaceChildren(
@@ -512,7 +526,7 @@ function hangar(s) {
     ),
   );
   if (!hangarReady) {
-    Promise.allSettled([loadRegistries(), loadAssetManifest()]).then(() => {
+    Promise.allSettled([loadRegistries(), ensureAssets()]).then(() => {
       hangarReady = true;
       if (root.isConnected) update();
     });

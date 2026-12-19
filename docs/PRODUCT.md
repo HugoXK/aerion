@@ -261,11 +261,11 @@ Studio conversion of NASA Blue Marble via basemap_data. Imagery credit
 Lighting and airport overlay are local visual treatments. No endorsement
 or current weather is implied.
 
-The four Atelier room covers and selected aircraft illustrations are
-AI illustrations. A per-card toggle reveals the original catalogue plate.
-A failed illustration falls back to the original plate or the entity code.
-Illustrations are independent of the registry and cannot verify aircraft,
-liveries, cabins, operators or travel.
+Room covers are decorative AI illustrations. Aircraft exhibits show
+manufacturer profiles from the source manifest with mild edge enhancement.
+The original image, dimensions and markings are retained. Paint studies use
+the same silhouette and independent operator marks and colours. These
+previews say nothing about fleet membership or the actual paint on a leg.
 
 Atelier uses the browser language by default (Chinese for zh locales,
 English otherwise). The language control changes the interface in place.
@@ -274,9 +274,10 @@ returning to the browser setting clears it. If storage is unavailable the
 selection lasts for the page. The setting is independent of archive data.
 Source quotations, registry names and user input retain their own language.
 
-The Illustrations filter in Aircraft shows the twelve types with original
-catalogue profiles and illustrated alternatives. All aircraft returns to
-the full index. Filtering the room leaves the registry denominator intact.
+The factory profile filter narrows the catalogue without changing its
+denominator. The apron uses only the scheduled type and stated operating
+carrier. Missing paint or carrier falls back to the factory profile.
+Missing geometry leaves the flight visible with no substitute aircraft.
 
 The clock chooses day, dusk or night in device time. The scene button
 stores an override in aerion.scene until Auto is selected. Three decorative

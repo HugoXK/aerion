@@ -258,14 +258,14 @@ button:disabled {
 small {
   color: var(--muted);
 }
-canvas {
+canvas:not([data-finish]) {
   width: 100%;
   height: clamp(230px, 32vw, 410px);
   display: block;
   touch-action: none;
   cursor: grab;
 }
-canvas:active {
+canvas:not([data-finish]):active {
   cursor: grabbing;
 }
 .route {
@@ -414,7 +414,7 @@ pre {
   .metric strong {
     font-size: 22px;
   }
-  canvas {
+  canvas:not([data-finish]) {
     height: 320px;
   }
 }
@@ -476,7 +476,7 @@ pre {
   .route {
     font-size: 27px;
   }
-  canvas {
+  canvas:not([data-finish]) {
     height: 265px;
   }
   .collection {

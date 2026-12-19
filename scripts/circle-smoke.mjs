@@ -128,6 +128,23 @@ try {
   assert.equal(request.format, 'aerion-follow-v1');
   assert.equal(request.kind, 'request');
 
+  // 2b. The public embed page on the real node: explicit issuer confirmation first,
+  // then the allow-listed profile; private ledger fields never reach the page.
+  const embed = await browser.newPage({viewport: {width: 1440, height: 1000}});
+  embed.on('pageerror', error => errors.push(error.message));
+  await embed.goto(baseA + '/passport.html');
+  await embed.locator('#passport-main[data-state=unknown_issuer]').waitFor();
+  assert.equal(await embed.locator('#passport-body').isVisible(), false, 'unconfirmed issuer shows no profile');
+  await embed.getByRole('button', {name: '确认并记住此密钥'}).click();
+  await embed.locator('#passport-main[data-state=valid]').waitFor();
+  assert.equal(await embed.locator('#passport-title').innerText(), 'North Wind');
+  assert.equal(await embed.locator('#passport-handle').innerText(), '@northwind');
+  assert.match(await embed.locator('#passport-body').innerText(), /2025-03/);
+  const embedHtml = await embed.content();
+  assert.ok(!embedHtml.includes('private A'), 'no private ledger note on the embed page');
+  assert.ok(!embedHtml.includes('B-2022'), 'no registration on the embed page');
+  await embed.close();
+
   // 3. B receives and accepts through the API, then A imports the acceptance.
   const imported = await call(baseB, '/api/circle/follows/import', {token: tokenB, body: {document: request}});
   assert.equal(imported.status, 200, JSON.stringify(imported.data));
@@ -172,6 +189,12 @@ try {
   assert.equal(rejected.status, 410, JSON.stringify(rejected.data));
   const statusA = (await call(baseA, '/api/circle/status', {token: tokenA})).data;
   assert.equal(statusA.follows.find(row => row.direction === 'out').state, 'revoked');
+  const revokedEmbed = await browser.newPage({viewport: {width: 1440, height: 1000}});
+  revokedEmbed.on('pageerror', error => errors.push(error.message));
+  await revokedEmbed.goto(baseB + '/passport.html');
+  await revokedEmbed.locator('#passport-main[data-state=revoked_passport]').waitFor();
+  assert.equal(await revokedEmbed.locator('#passport-body').isVisible(), false, 'a revoked passport renders no profile');
+  await revokedEmbed.close();
 
   // 6. Blocking hides comparisons; reports stay in the local queue.
   const report = await call(baseA, '/api/circle/reports', {token: tokenA,

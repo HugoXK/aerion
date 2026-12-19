@@ -70,7 +70,7 @@ if (!shellList) throw new Error('src/sw.js must declare SHELL');
 const shell = [...shellList[1].matchAll(/'([^']+)'/g)]
   .map(entry => entry[1].replace(/^\.\//, ''))
   .filter(file => file !== '');
-const notPrecached = ['noscript.css', 'gallery.html', 'gallery.mjs', 'gallery.css', 'admin.html', 'admin.mjs', 'admin.css', 'widget.html', 'widget.mjs', 'assets/manifest.json', 'assets/manifest.sha256.json', 'design/tokens.json', 'design/components.json', 'design/surfaces.json', 'design/motion.json', 'data/search-index.json', 'data/registry/aircraft.json', 'data/registry/airlines.json', 'data/registry/index.json', 'data/library/passenger-library.json', 'ATTRIBUTION.md'];
+const notPrecached = ['noscript.css', 'gallery.html', 'gallery.mjs', 'gallery.css', 'admin.html', 'admin.mjs', 'admin.css', 'widget.html', 'widget.mjs', 'passport.html', 'passport.mjs', 'passport.css', 'passport-view.mjs', 'assets/manifest.json', 'assets/manifest.sha256.json', 'design/tokens.json', 'design/components.json', 'design/surfaces.json', 'design/motion.json', 'data/search-index.json', 'data/registry/aircraft.json', 'data/registry/airlines.json', 'data/registry/index.json', 'data/library/passenger-library.json', 'ATTRIBUTION.md'];
 for (const file of new Set([...shell, ...notPrecached])) await readFile(`dist/${file}`);
 const shipped = await listFiles('dist/data');
 const unexpected = shipped.filter(name => !runtimeData.includes(name));

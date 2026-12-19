@@ -880,6 +880,78 @@ hosted GitHub OAuth round-trip is not exercised end to end. Classic pages
 remain the destination for the retained capabilities listed in the
 `docs/DEPLOY.md` route parity ledger.
 
+## Verification: embeddable public passport page (2026-12-19)
+
+Issue #176 adds `src/passport.html`, `src/passport.mjs`, `src/passport.css` and
+the pure `src/passport-view.mjs` model. The page reads `/passport.json` from its
+own origin (forwarding a `?workspace=<id>` query when present), verifies an
+`aerion-passport-v4` document with `verifyPassport` from
+`src/passport-crypto.mjs` (WebCrypto Ed25519), and renders only allow-listed
+public fields: handle, display name, initials avatar, monthly aggregates, public
+snapshot aggregates/coverage/collections, publish time and the issuer key block.
+Extra fields on the document are never read; a snapshot with an unexpected field
+is refused. Typed states are `valid`, `unsigned` (v3 content-consistency hash
+only, labelled unsigned with no issuer block), `unknown_issuer` (key id and
+fingerprint shown, no profile content until explicit confirmation), `revoked_passport`,
+`tampered_content`, `invalid_passport`, `unpublished` and `error`; only `valid`
+and `unsigned` render profile content. Confirming an issuer fingerprint stores it
+per passport id in `localStorage` `aerion.passport.pins.v1`; pins are never
+written automatically, and a rotated or new key needs one explicit confirmation.
+The static document carries Open Graph/embed metadata (`og:type=profile`,
+`og:title`, `og:description`, `og:image` = local `brand/icon-512.png`,
+`twitter:card`, description); after verification the page updates title,
+description, `og:url` and `og:image` to the public profile. Assets are listed in
+`notPrecached` in `scripts/build.mjs` alongside `widget.html`; the service-worker
+shell cache stays `aerion-shell-v30` (no shell change, no cache bump) and the
+existing 200.0 KB first-visit budget is unchanged (`scripts/perf.mjs`). No schema,
+sharing allow-list, egress host or runtime npm dependency changed. Tests:
+`test/passport-embed.test.mjs` pins fixture verification, typed state mapping,
+allow-list/pin helpers and static metadata; `scripts/smoke.mjs` covers
+unknown-issuer withholding, explicit confirmation, private-field non-leak,
+tampered, revoked, unsigned v3, unpublished and error states plus Open Graph
+metadata; `scripts/circle-smoke.mjs` exercises the same page against a real node
+(publish → confirm → valid, then revoke → revoked state); `scripts/a11y.mjs` and
+`scripts/visual.mjs` include `passport.html` through `scripts/design-matrix.mjs`
+using committed test fixtures (RFC 8032 test key only, no real key material).
+
+Measured on merged head `4b8c49d` (code `851b21c`, main `0a894cb` merged): focused `node --test test/passport-embed.test.mjs
+test/a11y-contract.test.mjs test/consistency-hash-wording.test.mjs` 14/14 pass;
+`npm test` 639/639 pass (19.542 s); `npm run test:service` 587 tests OK
+(161.180 s); `npm run build` 96 files; `npm run test:browser` PASS on the first
+attempt on the merged head including the new embed assertions (on pre-merge
+`927a29a` it passed on the fourth attempt after three known smooth-scroll
+assertion hits at `scripts/smoke.mjs:442`, `607 !== 600` / `621 !== 600`,
+unchanged product code); `npm run test:a11y` PASS
+(298 audits: 15 pages × 5 viewports × 2 themes in the journal edition, the two
+edition pages in three editions, every Hangar room); `npm run test:visual` PASS
+(298 page snapshots on Chromium 145.0.7632.6, 160 tokens × 2 themes, self-test
+PASS; baseline added 3,620 lines and removed 0); `npm run test:perf` PASS with
+first-visit bundle 98.3 KB gzip under the 200.0 KB budget (37 files, 310.8 KB
+raw; on-demand 65 files 257.0 KB gzip including `passport.mjs` 3.2 KB,
+`passport-view.mjs` 1.8 KB, `passport.html` 1.3 KB and `passport.css` 0.8 KB);
+`npm run test:circle` PASS (including the real-node embed checks);
+`npm run test:workspace` PASS; `npm run schema:check` schema v8;
+`npm run secrets:check` 1,739 tracked files clean; `git diff --check` clean.
+Real-browser captures on 2026-12-19 under `.tmp/passport-176/` (not committed; captured on `927a29a` before merging main `0a894cb`, page assets unchanged by the merge):
+32 zh-CN screenshots (`zh-{unpublished,unknown-issuer,normal,loading,offline-error,
+tampered,unsigned-v3,revoked}-{390,768,1024,1440}.png`) and
+`observations.json`. Normal, unknown-issuer, confirmation, revoked and
+unpublished states came from real `server/service.py` nodes; tampered and
+unsigned v3 states from the real static server serving real fixture files;
+loading and offline/error from browser network conditions. Readback at every
+width: no horizontal overflow in any state; normal state renders 5 metrics and
+the issuer block with the profile visible; unknown-issuer, tampered, revoked,
+unpublished, loading and error withhold profile content; zero page errors.
+Keyboard walk: the skip link receives a 3 px focus ring, the confirmation
+button receives a 3 px focus ring, and Enter confirms the key and moves the page
+to `valid`. Limits: the page is zh-CN only like `widget.html`; English copy and
+English captures are not implemented and an English capture waiver is requested
+from the maintainer. The page is non-precached and network-only by design (a
+withdrawn document must stop being served), so there is no offline-stale state;
+a failed fetch shows the `error` state with a retry button. Open Graph metadata
+is generic before JavaScript runs and updated client-side after verification;
+crawlers that do not execute JavaScript see the generic card. The captures were
+read back as DOM/layout measurements, not reviewed as pixels.
 ## Verification: route parity ledger v2 and completeness gate (#136 A2)
 
 The route parity ledger behind Atelier is now a checked-in JSON source of

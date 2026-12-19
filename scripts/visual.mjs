@@ -3,8 +3,9 @@ import { dirname } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { ATELIER_LOCALES, ATELIER_PAGES, ATELIER_READY, ATELIER_THEMES, ATELIER_VIEWPORTS, EDITIONS, READY, ROOMS, THEMES, VIEWPORTS, atelierKey, pageKey, pagesFor, roomKey, roomViewports, useAtelier, useEdition, wearsEdition } from './design-matrix.mjs';
+import { ATELIER_LOCALES, ATELIER_PAGES, ATELIER_READY, ATELIER_THEMES, ATELIER_VIEWPORTS, EDITIONS, READY, ROOMS, THEMES, VIEWPORTS, atelierKey, pageKey, pagePath, pagesFor, roomKey, roomViewports, useAtelier, useEdition, wearsEdition } from './design-matrix.mjs';
 import { startAtelierNode } from './atelier-node.mjs';
+import { PIN_STORAGE_KEY } from '../src/passport-view.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const BASELINE = 'test/fixtures/design/visual-baseline.json';
@@ -152,6 +153,16 @@ const ATELIER_SELECTORS = [
   'textarea'
 ];
 
+// The public passport embed page.
+SELECTORS.push(
+  '.passport-avatar',
+  '.passport-status',
+  '.passport-verification',
+  '.passport-months',
+  '.passport-month',
+  '.passport-issuer',
+  '.passport-footer',
+);
 const PROPERTIES = [
   'color', 'backgroundColor', 'backgroundImage', 'borderColor', 'borderStyle', 'borderWidth',
   'borderRadius', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
@@ -160,6 +171,7 @@ const PROPERTIES = [
   'display', 'minHeight', 'justifyContent'
 ];
 
+const passportFixture = JSON.parse(await readFile('test/fixtures/passport/embed-v4.json', 'utf8'));
 const source = await readFile('src/tokens.css', 'utf8');
 const TOKEN_NAMES = [...new Set([...source.matchAll(/^\s*(--[\w-]+):/gm)].map(match => match[1]))];
 
@@ -266,11 +278,17 @@ try {
     for (const edition of EDITIONS) {
       const context = await browser.newContext({ viewport: { width, height: 900 } });
       await useEdition(context, edition);
+      await context.addInitScript(({ key, value }) => {
+        try { localStorage.setItem(key, value); } catch {}
+      }, { key: PIN_STORAGE_KEY, value: JSON.stringify(passportFixture.pins) });
       const page = await context.newPage();
+      await page.route(/\/passport\.json(\?.*)?$/, route => route.fulfill({
+        contentType: 'application/json', body: JSON.stringify(passportFixture.passport),
+      }));
       for (const theme of THEMES) {
         await page.emulateMedia({ colorScheme: theme });
         for (const [name, suffix] of pagesFor(edition)) {
-          await page.goto(url + (name === 'gallery' ? suffix : 'classic.html' + suffix), { waitUntil: 'load' });
+          await page.goto(url + pagePath(name, suffix), { waitUntil: 'load' });
           await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
           await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
           // A gate that photographs the wrong edition proves nothing.

@@ -12,7 +12,7 @@ const css = await readFile('src/style.css', 'utf8');
 
 test('the accessibility audit covers the full workspace, not only the landing pages', () => {
   const pages = PAGES.map(([name]) => name);
-  for (const page of ['overview', 'atlas', 'ledger', 'verify', 'collections', 'coverage', 'profile', 'annual', 'research', 'circle', 'settings', 'gallery']) {
+  for (const page of ['overview', 'atlas', 'ledger', 'verify', 'collections', 'coverage', 'profile', 'annual', 'research', 'circle', 'settings', 'gallery', 'passport']) {
     assert.ok(pages.includes(page), `audit must visit ${page}`);
     assert.ok(READY[page], `audit must wait for ${page}`);
   }
@@ -48,6 +48,7 @@ test('both gates audit the same matrix: every edition, every room, both themes',
   // The gallery is the one document that wears no edition, and both gates
   // must know it instead of failing on it.
   assert.equal(wearsEdition('gallery'), false);
+  assert.equal(wearsEdition('passport'), false);
   assert.equal(wearsEdition('overview'), true);
   for (const source of [audit, visual]) assert.match(source, /wearsEdition\(name\)/);
   // The visual gate records computed styles, so it must not measure the hover

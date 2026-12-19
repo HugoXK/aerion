@@ -747,6 +747,49 @@ Operational notes:
 - In a multi-workspace node, `/passport.json` needs `?workspace=<id>` unless the
   node has exactly one live workspace; a suspended workspace is not served.
 
+### Embeddable passport page (`passport.html`)
+
+The public passport embed page lives at `/passport.html` and reads
+`/passport.json` from the same origin; on a multi-workspace node open it as
+`/passport.html?workspace=<id>` and the page forwards the query. It is shipped in
+`dist/` but is not precached by the service worker (`notPrecached` in
+`scripts/build.mjs`), so there is no shell cache bump and no offline copy of a
+revocable document.
+
+- **Allow-listed rendering.** The page renders only public passport fields:
+  handle, display name, initials avatar, monthly aggregates, the public snapshot
+  (aggregates and collection counts), publish time and the issuer key block. Extra
+  or private fields on a document are never read or shown; a snapshot carrying an
+  unexpected field is refused.
+- **Client-side verification.** `passport.mjs` verifies an `aerion-passport-v4`
+  document with `verifyPassport` from `src/passport-crypto.mjs` (WebCrypto
+  Ed25519). A valid signature from a confirmed key renders the profile with
+  `valid`; a mismatched signature renders `tampered_content` and no profile; a
+  revoked document renders `revoked_passport` and no profile; an invalid or
+  missing document renders `invalid_passport`, `unpublished` or `error` and no
+  profile. An `aerion-passport-v3` document is verified only by its
+  content-consistency hash and is labelled unsigned; it cannot authenticate an
+  issuer and shows no issuer block.
+- **Explicit issuer confirmation.** A v4 document from a key this browser has not
+  confirmed returns `unknown_issuer` (key id and fingerprint shown) and no profile
+  content until the visitor confirms the fingerprint. Confirmation stores the
+  fingerprint per passport id under `localStorage` `aerion.passport.pins.v1`;
+  nothing is pinned automatically. A rotated key or a new device needs one
+  explicit confirmation.
+- **Open Graph and embed metadata.** The static document carries
+  `og:type=profile`, `og:title`, `og:description`, `og:image` (the local
+  `brand/icon-512.png`), `twitter:card` and a description; after verification the
+  page updates `og:title`, `og:description`, `og:url` and `og:image` to the
+  public profile title and stats. Crawlers that do not run JavaScript see the
+  generic card; no server-side rendering or additional egress host is added.
+- **Static hosting.** To publish on a static host, copy `dist/` or the minimal
+  set `passport.html`, `passport.mjs`, `passport-view.mjs`, `passport.css`,
+  `style.css`, `tokens.css`, `passport-crypto.mjs`, `profile-schema.mjs`,
+  `i18n.mjs`, `domain/freshness.mjs`, `freshness-data.mjs`, `brand/logo.svg`,
+  `brand/favicon.svg`, `brand/icon-512.png` and the reviewed `passport.json`.
+  `/passport.json` must never be served from a cache or a shared proxy: a
+  revoked or suspended document must stop being served.
+
 ### Cloud billing and model key
 
 Billing is tenant-scoped accounting for a cloud deployment. There is no payment

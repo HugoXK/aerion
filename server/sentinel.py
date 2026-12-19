@@ -25,6 +25,7 @@ import math
 import os
 import re
 import secrets
+import socket
 import sqlite3
 import threading
 import time
@@ -58,6 +59,8 @@ PUSH_TTL_SECONDS = 300
 PUSH_SUBJECT_DEFAULT = "https://localhost"
 MAX_RUNS_PER_TICK = 8
 LEASE_SECONDS = 120
+MAX_PUSH_SEND_ATTEMPTS_PER_TICK = 200
+PUSH_SEND_BUDGET_SECONDS = 25.0
 MAX_WATCHES = 100
 MAX_SUBSCRIPTIONS = 50
 MAX_NOTIFICATIONS_PER_WATCH = 200
@@ -114,6 +117,27 @@ class SentinelError(ValueError):
         super().__init__(message)
         self.status = status
         self.code = code
+
+
+def validate_vapid_subject(raw):
+    """The VAPID `sub` claim: one https or mailto link, at most 200 characters."""
+    text = str(raw or "").strip()
+    if not text:
+        return PUSH_SUBJECT_DEFAULT
+    usable = (len(text) <= 200 and not any(ord(ch) < 33 or ord(ch) == 127 for ch in text))
+    parts = urlsplit(text)
+    if parts.fragment or parts.username or parts.password:
+        usable = False
+    elif parts.scheme == "https":
+        usable = usable and bool(parts.netloc)
+    elif parts.scheme == "mailto":
+        usable = usable and not parts.netloc and "@" in parts.path
+    else:
+        usable = False
+    if not usable:
+        raise SentinelError("AERION_VAPID_SUBJECT must be one https or mailto link of at most "
+                            "200 characters, without credentials or a fragment")
+    return text
 
 
 def ensure_schema(db):
@@ -501,7 +525,7 @@ class WebPushSender:
     def send(self, subscription, payload, vapid_private, vapid_public, subject, now=None):
         subscription = dict(subscription)
         endpoint = str(subscription.get("endpoint") or "")
-        resolver = self.resolver or net_guard.resolve_public
+        resolver = self.resolver or socket.getaddrinfo
         try:
             target = net_guard.validate_https_url(endpoint, resolver)
         except net_guard.UnsafeURLError as error:
@@ -739,10 +763,14 @@ class SentinelService:
         self.timezone = timezone or dt.datetime.now().astimezone().tzinfo
         self.observation_provider = observation_provider
         self.registry_provider = registry_provider
-        self.vapid_subject = vapid_subject or os.environ.get("AERION_VAPID_SUBJECT", "").strip() or PUSH_SUBJECT_DEFAULT
+        self.vapid_subject = validate_vapid_subject(
+            vapid_subject if vapid_subject is not None else os.environ.get("AERION_VAPID_SUBJECT", ""))
         self.sender = sender or WebPushSender(clock=clock, resolver=resolver, opener=opener)
         self.log = log or (lambda event, **fields: None)
         self.max_runs_per_tick = MAX_RUNS_PER_TICK
+        self.max_push_send_attempts_per_tick = MAX_PUSH_SEND_ATTEMPTS_PER_TICK
+        self.push_send_budget_seconds = PUSH_SEND_BUDGET_SECONDS
+        self._tick_lock = threading.Lock()
         ensure_schema(self.db)
 
     # -- settings -----------------------------------------------------------
@@ -784,10 +812,10 @@ class SentinelService:
             merged["budget"] = _validate_budget(body["budget"], current["budget"])
         if "minimumIntervalSeconds" in body:
             merged["minimumIntervalSeconds"] = _int(body["minimumIntervalSeconds"],
-                                                     "minimumIntervalSeconds", 60, 86400)
+                                                     "minimumIntervalSeconds", 3600, 86400)
         if "defaultIntervalSeconds" in body:
             merged["defaultIntervalSeconds"] = _int(body["defaultIntervalSeconds"],
-                                                    "defaultIntervalSeconds", 60, 604800)
+                                                    "defaultIntervalSeconds", 3600, 604800)
         if "cooldownSeconds" in body:
             merged["cooldownSeconds"] = _int(body["cooldownSeconds"], "cooldownSeconds", 0, 604800)
         if "ttlSeconds" in body:
@@ -969,7 +997,7 @@ class SentinelService:
         with self.lock:
             count = self.db.execute("SELECT COUNT(*) AS n FROM watch_specs").fetchone()["n"]
             if count >= MAX_WATCHES:
-                raise SentinelError("this workspace already has the maximum of %d watches" % MAX_WATCHES, 409)
+                raise SentinelError("this workspace already has the maximum number of watches", 409)
             self.db.execute(
                 "INSERT INTO watch_specs(id, type, name, filter, mode, frequency_seconds, policy, "
                 "scope, enabled, created_at, updated_at, next_run_at, state) "
@@ -1191,8 +1219,7 @@ class SentinelService:
                 return self._serialize_subscription(row)
             count = self.db.execute("SELECT COUNT(*) AS n FROM sentinel_push_subscriptions").fetchone()["n"]
             if count >= MAX_SUBSCRIPTIONS:
-                raise SentinelError("this workspace already has the maximum of %d push subscriptions"
-                                    % MAX_SUBSCRIPTIONS, 409)
+                raise SentinelError("this workspace already has the maximum number of push subscriptions", 409)
             identifier = "ps_" + uuid.uuid4().hex[:16]
             self.db.execute(
                 "INSERT INTO sentinel_push_subscriptions(id, endpoint, p256dh, auth, user_agent, created) "
@@ -1569,27 +1596,44 @@ class SentinelService:
     def tick(self, now=None):
         epoch = float(self.clock() if now is None else now)
         changed = False
-        with self.lock:
-            # Expire held notifications whose TTL (or offer validity) has passed.
-            self.db.execute("UPDATE sentinel_notifications SET state='expired', last_error='ttl_expired' "
-                            "WHERE state='pending' AND expires_at<=?", (epoch,))
-            self._cleanup_subscriptions(epoch)
-            if self._end_due_watches(epoch):
-                changed = True
-            due = self.db.execute(
-                "SELECT * FROM watch_specs WHERE enabled=1 AND (next_run_at IS NULL OR next_run_at<=?) "
-                "AND (lease IS NULL OR lease<?) ORDER BY COALESCE(next_run_at,0), created_at LIMIT ?",
-                (epoch, epoch - LEASE_SECONDS, self.max_runs_per_tick)).fetchall()
-            for candidate in due:
-                try:
-                    row = self._acquire(candidate["id"], epoch)
-                except SentinelError:
-                    continue
-                self._evaluate(row, epoch, manual=False)
-                changed = True
-            if self._deliver_due(epoch):
-                changed = True
+        with self._tick_lock:
+            with self.lock:
+                # Expire held notifications whose TTL (or offer validity) has passed.
+                self.db.execute("UPDATE sentinel_notifications SET state='expired', last_error='ttl_expired' "
+                                "WHERE state='pending' AND expires_at<=?", (epoch,))
+                self._cleanup_subscriptions(epoch)
+                if self._end_due_watches(epoch):
+                    changed = True
+                due = self.db.execute(
+                    "SELECT * FROM watch_specs WHERE enabled=1 AND (next_run_at IS NULL OR next_run_at<=?) "
+                    "AND (lease IS NULL OR lease<?) ORDER BY COALESCE(next_run_at,0), created_at LIMIT ?",
+                    (epoch, epoch - LEASE_SECONDS, self.max_runs_per_tick)).fetchall()
+                for candidate in due:
+                    try:
+                        row = self._acquire(candidate["id"], epoch)
+                    except SentinelError:
+                        continue
+                    self._evaluate(row, epoch, manual=False)
+                    changed = True
+            # Push delivery performs network I/O outside the workspace lock, bounded
+            # by an internal time budget and attempt cap per tick.
+            deadline = time.monotonic() + float(self.push_send_budget_seconds)
+            attempts_used = 0
+            while attempts_used < int(self.max_push_send_attempts_per_tick):
+                if time.monotonic() >= deadline:
+                    break
+                with self.lock:
+                    job = self._claim_delivery_job(epoch)
+                if job is None:
+                    break
+                remaining = int(self.max_push_send_attempts_per_tick) - attempts_used
+                result = self._perform_delivery(job, epoch, deadline, remaining)
+                attempts_used += result["attempts"]
+                with self.lock:
+                    if self._apply_delivery_result(job, result, epoch):
+                        changed = True
         return changed
+
 
     def _revalidate_offer(self, data, epoch):
         offer = data.get("offer")
@@ -1630,39 +1674,53 @@ class SentinelService:
                 "watchId": batch[0]["watch_id"], "kind": "digest", "count": len(batch),
                 "url": "/#/settings"}
 
-    def _deliver_due(self, epoch):
-        delivered_any = False
+    def _claim_delivery_job(self, epoch):
+        """Under self.lock: choose and claim the next due delivery batch.
+
+        Quiet hours, cooldown, budget and TTL are applied here; no network I/O
+        runs while the workspace lock is held.
+        """
         rows = self.db.execute(
             "SELECT * FROM sentinel_notifications WHERE state='pending' ORDER BY deliver_at, created LIMIT 200"
         ).fetchall()
+        if not rows:
+            return None
         for row in rows:
             if float(row["expires_at"]) <= epoch:
                 self.db.execute("UPDATE sentinel_notifications SET state='expired', last_error='ttl_expired' "
-                                "WHERE id=?", (row["id"],))
-        due = [row for row in rows if row["state"] == "pending" and float(row["deliver_at"]) <= epoch
-               and float(row["expires_at"]) > epoch]
+                                "WHERE id=? AND state='pending'", (row["id"],))
+        due = [row for row in rows
+               if float(row["expires_at"]) > epoch and float(row["deliver_at"]) <= epoch]
         if not due:
-            return delivered_any
+            return None
         watches = {}
         for row in due:
             watches.setdefault(row["watch_id"], []).append(row)
         settings = self.settings()
+        claim_until = epoch + LEASE_SECONDS
         for watch_id, items in watches.items():
             watch = self.db.execute("SELECT * FROM watch_specs WHERE id=?", (watch_id,)).fetchone()
             if watch is None:
                 for row in items:
                     self.db.execute("UPDATE sentinel_notifications SET state='dropped', "
-                                    "last_error='watch removed' WHERE id=?", (row["id"],))
+                                    "last_error='watch removed' WHERE id=? AND state='pending'", (row["id"],))
                 continue
             mode = watch["mode"]
             policy = self.effective_policy(watch, settings)
-            batch = items if mode == "digest" else [items[0]]
+            if mode == "digest":
+                batch = items
+            else:
+                # Immediate changes that share one deferred delivery time (for
+                # example several changes found during cooldown or quiet hours)
+                # coalesce into the next notification.
+                earliest = float(items[0]["deliver_at"])
+                batch = [row for row in items if float(row["deliver_at"]) == earliest]
             quiet = policy.get("quietHours") or {}
             if quiet.get("enabled", False) and in_quiet_hours(epoch, quiet, self.timezone):
                 target = next_quiet_end(epoch, quiet, self.timezone)
                 for row in batch:
-                    self.db.execute("UPDATE sentinel_notifications SET deliver_at=?, last_error=? WHERE id=?",
-                                    (target, "quiet hours", row["id"]))
+                    self.db.execute("UPDATE sentinel_notifications SET deliver_at=?, last_error=? "
+                                    "WHERE id=? AND state='pending'", (target, "quiet hours", row["id"]))
                 continue
             base = epoch
             last = self._last_delivered(watch_id)
@@ -1675,75 +1733,120 @@ class SentinelService:
             if base > epoch:
                 target = next_delivery_time(base, mode, policy, self.timezone)
                 for row in batch:
-                    self.db.execute("UPDATE sentinel_notifications SET deliver_at=?, last_error=? WHERE id=?",
-                                    (target, "cooldown or budget", row["id"]))
+                    self.db.execute("UPDATE sentinel_notifications SET deliver_at=?, last_error=? "
+                                    "WHERE id=? AND state='pending'", (target, "cooldown or budget", row["id"]))
                 continue
-            valid_batch = []
             for row in batch:
-                data = json.loads(row["data"] or "{}")
-                if row["kind"] == "offer":
-                    ok, reason = self._revalidate_offer(data, epoch)
-                    if not ok:
-                        self.db.execute("UPDATE sentinel_notifications SET state='dropped', last_error=? "
-                                        "WHERE id=?", (str(reason)[:240], row["id"]))
-                        self._event_locked(watch_id, None, "notification.dropped", epoch,
-                                           {"notificationId": row["id"], "reason": reason})
-                        continue
-                valid_batch.append(row)
-            if not valid_batch:
-                continue
-            payload = self._notification_payload(valid_batch)
-            payload_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
-            subscriptions = self._active_subscriptions()
-            if not subscriptions:
-                for row in valid_batch:
-                    attempts = int(row["attempts"] or 0) + 1
-                    self.db.execute(
-                        "UPDATE sentinel_notifications SET attempts=?, deliver_at=?, last_error=? WHERE id=?",
-                        (attempts, epoch + retry_delay(min(attempts, 4)), "no push subscription", row["id"]))
-                continue
-            vapid = self.ensure_vapid()
-            successes = 0
-            errors = []
-            for subscription in subscriptions:
-                try:
-                    self.sender.send(subscription, payload_bytes, vapid["privateKey"], vapid["publicKey"],
-                                     vapid["subject"], now=epoch)
-                    self.db.execute(
-                        "UPDATE sentinel_push_subscriptions SET last_success_at=?, failure_count=0 WHERE id=?",
-                        (epoch, subscription["id"]))
-                    successes += 1
-                except PushError as error:
-                    if error.kind == "invalid_endpoint":
-                        self.db.execute("DELETE FROM sentinel_push_subscriptions WHERE id=?",
-                                        (subscription["id"],))
-                        self.log("sentinel.push.removed", reason="invalid_endpoint",
-                                 subscription=subscription["id"])
-                    else:
-                        self.db.execute(
-                            "UPDATE sentinel_push_subscriptions SET last_failure_at=?, "
-                            "failure_count=failure_count+1 WHERE id=?", (epoch, subscription["id"]))
-                        errors.append(str(error))
-                except Exception as error:
-                    errors.append(type(error).__name__)
-                    self.db.execute(
-                        "UPDATE sentinel_push_subscriptions SET last_failure_at=?, "
-                        "failure_count=failure_count+1 WHERE id=?", (epoch, subscription["id"]))
-            if successes:
-                batch_id = str(uuid.uuid4())
-                for row in valid_batch:
-                    self.db.execute(
-                        "UPDATE sentinel_notifications SET state='delivered', delivered_at=?, batch_id=?, "
-                        "attempts=attempts+1, last_error=NULL WHERE id=?", (epoch, batch_id, row["id"]))
-                self._event_locked(watch_id, None, "notification.delivered", epoch,
-                                   {"count": len(valid_batch), "batchId": batch_id,
-                                    "digest": mode == "digest"})
-                delivered_any = True
-            else:
-                first_error = (errors or ["no push subscription accepted the message"])[0][:200]
-                for row in valid_batch:
-                    attempts = int(row["attempts"] or 0) + 1
-                    self.db.execute(
-                        "UPDATE sentinel_notifications SET attempts=?, deliver_at=?, last_error=? WHERE id=?",
-                        (attempts, epoch + retry_delay(min(attempts, 4)), first_error, row["id"]))
-        return delivered_any
+                self.db.execute("UPDATE sentinel_notifications SET deliver_at=? WHERE id=? AND state='pending'",
+                                (claim_until, row["id"]))
+            subscriptions = [dict(sub) for sub in self._active_subscriptions()]
+            vapid = None
+            if subscriptions:
+                key = self.ensure_vapid()
+                vapid = {"privateKey": key["privateKey"], "publicKey": key["publicKey"],
+                         "subject": key["subject"]}
+            return {"watch_id": watch_id, "mode": mode, "rows": [dict(row) for row in batch],
+                    "subscriptions": subscriptions, "vapid": vapid}
+        return None
+
+    def _perform_delivery(self, job, epoch, deadline, max_attempts):
+        """Revalidate and send one claimed batch outside the workspace lock."""
+        valid_batch = []
+        dropped = []
+        for row in job["rows"]:
+            data = json.loads(row["data"] or "{}")
+            if row["kind"] == "offer":
+                ok, reason = self._revalidate_offer(data, epoch)
+                if not ok:
+                    dropped.append({"id": row["id"], "reason": str(reason)[:240]})
+                    continue
+            valid_batch.append(row)
+        result = {"dropped": dropped, "valid": valid_batch, "attempts": 0,
+                  "successes": [], "invalid": [], "failed": [], "errors": [],
+                  "outcome": "none"}
+        if not valid_batch:
+            result["outcome"] = "dropped"
+            return result
+        if not job["subscriptions"]:
+            result["outcome"] = "no_subscription"
+            return result
+        payload = self._notification_payload(valid_batch)
+        payload_bytes = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        for subscription in job["subscriptions"]:
+            if result["attempts"] >= max_attempts or time.monotonic() >= deadline:
+                break
+            result["attempts"] += 1
+            try:
+                self.sender.send(subscription, payload_bytes, job["vapid"]["privateKey"],
+                                 job["vapid"]["publicKey"], job["vapid"]["subject"], now=epoch)
+                result["successes"].append(subscription["id"])
+            except PushError as error:
+                if error.kind == "invalid_endpoint":
+                    result["invalid"].append(subscription["id"])
+                else:
+                    result["failed"].append(subscription["id"])
+                    result["errors"].append(str(error))
+            except Exception as error:
+                result["failed"].append(subscription["id"])
+                result["errors"].append(type(error).__name__)
+        if result["successes"]:
+            result["outcome"] = "delivered"
+        elif result["attempts"]:
+            result["outcome"] = "retry"
+        else:
+            result["outcome"] = "deferred"
+        return result
+
+    def _apply_delivery_result(self, job, result, epoch):
+        """Under self.lock: persist the outcome of one delivery batch."""
+        changed = False
+        for subscription_id in result["successes"]:
+            self.db.execute("UPDATE sentinel_push_subscriptions SET last_success_at=?, failure_count=0 WHERE id=?",
+                            (epoch, subscription_id))
+        for subscription_id in result["invalid"]:
+            self.db.execute("DELETE FROM sentinel_push_subscriptions WHERE id=?", (subscription_id,))
+            self.log("sentinel.push.removed", reason="invalid_endpoint", subscription=subscription_id)
+        for subscription_id in result["failed"]:
+            self.db.execute("UPDATE sentinel_push_subscriptions SET last_failure_at=?, "
+                            "failure_count=failure_count+1 WHERE id=?", (epoch, subscription_id))
+        for item in result["dropped"]:
+            cursor = self.db.execute("UPDATE sentinel_notifications SET state='dropped', last_error=? "
+                                     "WHERE id=? AND state='pending'", (item["reason"], item["id"]))
+            if cursor.rowcount:
+                self._event_locked(job["watch_id"], None, "notification.dropped", epoch,
+                                   {"notificationId": item["id"], "reason": item["reason"]})
+        outcome = result["outcome"]
+        if outcome == "delivered":
+            batch_id = str(uuid.uuid4())
+            delivered_count = 0
+            for row in result["valid"]:
+                cursor = self.db.execute(
+                    "UPDATE sentinel_notifications SET state='delivered', delivered_at=?, batch_id=?, "
+                    "attempts=attempts+1, last_error=NULL WHERE id=? AND state='pending'",
+                    (epoch, batch_id, row["id"]))
+                delivered_count += cursor.rowcount
+            if delivered_count:
+                changed = True
+                self._event_locked(job["watch_id"], None, "notification.delivered", epoch,
+                                   {"count": delivered_count, "batchId": batch_id,
+                                    "digest": job["mode"] == "digest"})
+        elif outcome == "no_subscription":
+            for row in result["valid"]:
+                attempts = int(row["attempts"] or 0) + 1
+                self.db.execute(
+                    "UPDATE sentinel_notifications SET attempts=?, deliver_at=?, last_error=? "
+                    "WHERE id=? AND state='pending'",
+                    (attempts, epoch + retry_delay(min(attempts, 4)), "no push subscription", row["id"]))
+        elif outcome == "retry":
+            first_error = (result["errors"] or ["no push subscription accepted the message"])[0][:200]
+            for row in result["valid"]:
+                attempts = int(row["attempts"] or 0) + 1
+                self.db.execute(
+                    "UPDATE sentinel_notifications SET attempts=?, deliver_at=?, last_error=? "
+                    "WHERE id=? AND state='pending'",
+                    (attempts, epoch + retry_delay(min(attempts, 4)), first_error, row["id"]))
+        elif outcome == "deferred":
+            for row in result["valid"]:
+                self.db.execute("UPDATE sentinel_notifications SET deliver_at=? WHERE id=? AND state='pending'",
+                                (epoch, row["id"]))
+        return changed

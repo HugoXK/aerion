@@ -824,12 +824,26 @@ provider. Existing workspaces upgrade additively; no archive rows are rewritten.
   90 days are pruned. No fixed third-party host is added.
 - **Optional setting.** `AERION_VAPID_SUBJECT` sets the VAPID JWT `sub` claim
   (for example `mailto:operator@example.org`); the default is
-  `https://localhost`. The private key is never returned by the API or logged.
+  `https://localhost`. It must be one `https` or `mailto` link of at most 200
+  characters, without credentials or a fragment; an unusable value refuses
+  startup. The private key is never returned by the API or logged.
 - **Policy defaults** (editable through `/api/sentinel/settings` or per watch):
   quiet hours 22:00–08:00 local, digest off by default at 09:00 local,
-  minimum interval 1 h/default 6 h, 3 notifications per watch per local day,
-  6 h cooldown, 24 h TTL. An expired or un-revalidated offer is dropped before
-  delivery and never notified.
+  minimum interval 1 h/default 6 h (values below one hour are rejected),
+  3 notifications per watch per local day, 6 h cooldown, 24 h TTL. An expired
+  or un-revalidated offer is dropped before delivery and never notified.
+  Changes found during cooldown or quiet hours that share a deferred delivery
+  time coalesce into one notification at the next allowed time.
+- **Known limits.** Push delivery runs outside the workspace lock and is
+  bounded per tick by an internal time/attempt budget (25 s wall clock, 200
+  send attempts, 120 s claim lease); these are defensive bounds, not
+  user-configurable product quotas and are not shown in the UI. The workspace
+  JSON export/import (`aerion-workspace-v1`) does not carry sentinel tables
+  (watches, push subscriptions, notification history or the VAPID key): use
+  the whole-data-directory backup (`backup.sh`) to preserve them. An
+  `aircraft_type` de-duplication key is `[watch, kind, target]`, so a target
+  notifies once for the lifetime of the watch and filter edits do not reset
+  it.
 
 ### Installable shell and offline reading
 

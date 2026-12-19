@@ -61,7 +61,8 @@ from workflow_runtime import (
     principal_tenant,
 )
 from agent_team import AgentTeam, ensure_schema as ensure_agent_schema
-from sentinel import SentinelError, SentinelService, ensure_schema as ensure_sentinel_schema
+from sentinel import (SentinelError, SentinelService, ensure_schema as ensure_sentinel_schema,
+                      validate_vapid_subject)
 from reports import ReportError, ReportStore, parts as report_parts, report_session_key
 from research_runtime import (
     ApprovalRequired,
@@ -3524,6 +3525,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     # the node cannot use is a refusal and not a half-configured node.
     support_url=_operator_link("AERION_SUPPORT_URL")
     status_url=_operator_link("AERION_STATUS_URL")
+    try:
+        validate_vapid_subject(os.environ.get("AERION_VAPID_SUBJECT",""))
+    except SentinelError as error:
+        raise SystemExit(str(error))
     backup_dir=os.environ.get("AERION_BACKUP_DIR","").strip() or str(Path(database).parent/"backup")
     artefacts_dir=(os.environ.get("AERION_ARTEFACT_DIR","").strip() or
                    (None if database==":memory:" else str(Path(database).parent/"artefacts")))

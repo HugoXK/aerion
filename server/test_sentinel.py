@@ -7,9 +7,12 @@ is injected.
 import base64
 import datetime as dt
 import json
+import socket
 import sqlite3
 import tempfile
+import threading
 import unittest
+import unittest.mock
 import urllib.error
 from pathlib import Path
 
@@ -364,6 +367,38 @@ class NotificationPolicyTests(SentinelBase):
         self.svc.tick(now=NOW + 3600)
         self.assertEqual(len(self.svc.sender.sent), 2)
 
+    def test_changes_during_cooldown_coalesce_into_the_next_notification(self):
+        watch = self.watch(type="new_carrier",
+                           filter={"origin": "JFK", "destination": "LHR"},
+                           quietHours={"enabled": False}, cooldownSeconds=3600)
+        self.svc.run_watch(watch["id"], now=NOW)  # baseline
+        self.rows.append({"carrier": "DL", "origin": "JFK", "destination": "LHR",
+                          "typeCode": "763", "variantId": "B763"})
+        first = self.svc.run_watch(watch["id"], now=NOW)
+        self.assertEqual(first["outcome"], "changed")
+        self.subscription(now=NOW)
+        self.svc.sender = RecordingSender()
+        self.svc.tick(now=NOW)  # first delivered at 10:00
+        self.assertEqual(len(self.svc.sender.sent), 1)
+        self.rows.append({"carrier": "AA", "origin": "JFK", "destination": "LHR",
+                          "typeCode": "77W", "variantId": "B77W"})
+        second = self.svc.run_watch(watch["id"], now=NOW + 10)
+        self.rows.append({"carrier": "LX", "origin": "JFK", "destination": "LHR",
+                          "typeCode": "359", "variantId": "A359"})
+        third = self.svc.run_watch(watch["id"], now=NOW + 20)
+        self.assertEqual(second["notifications"][0]["deliverAt"], "2026-12-18T11:00:00Z")
+        self.assertEqual(third["notifications"][0]["deliverAt"], "2026-12-18T11:00:00Z")
+        self.svc.tick(now=NOW + 1800)
+        self.assertEqual(len(self.svc.sender.sent), 1)
+        self.svc.tick(now=NOW + 3600)
+        self.assertEqual(len(self.svc.sender.sent), 2)
+        self.assertEqual(self.svc.sender.sent[1]["count"], 2)
+        states = [row["state"] for row in self.svc.list_notifications(watch_id=watch["id"])]
+        self.assertEqual(states.count("delivered"), 3)
+        # Nothing else is delivered later from the coalesced changes.
+        self.svc.tick(now=NOW + 7200)
+        self.assertEqual(len(self.svc.sender.sent), 2)
+
     def test_ttl_drops_a_notification_held_past_its_expiry(self):
         watch = self.watch(type="aircraft_type",
                            filter={"origin": "JFK", "destination": "LHR", "target": "B789"},
@@ -526,7 +561,7 @@ class PushDeliveryTests(SentinelBase):
         vapid_private, vapid_public = generate_key_pair()
         opener = RecordingOpener(201)
         sender = WebPushSender(clock=lambda: NOW, resolver=resolver_for("93.184.216.34"), opener=opener)
-        result = sender.send(subscription, json.dumps({"title": "hello"}).encode(), 
+        result = sender.send(subscription, json.dumps({"title": "hello"}).encode(),
                              vapid_private, vapid_public, "https://localhost", now=NOW)
         self.assertEqual(result, {"ok": True, "status": 201})
         self.assertEqual(len(opener.requests), 1)
@@ -541,6 +576,65 @@ class PushDeliveryTests(SentinelBase):
         self.assertEqual(int.from_bytes(body[16:20], "big"), 4096)
         self.assertEqual(body[20], 65)
         self.assertEqual(body[21], 4)
+
+    def test_push_sender_uses_getaddrinfo_for_a_real_shaped_hostname_by_default(self):
+        subscription = {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "p256dh": "", "auth": ""}
+        _, user_public = generate_key_pair()
+        subscription["p256dh"] = b64u_encode(user_public)
+        subscription["auth"] = b64u_encode(b"b" * 16)
+        vapid_private, vapid_public = generate_key_pair()
+        opener = RecordingOpener(201)
+        sender = WebPushSender(clock=lambda: NOW, opener=opener)
+        answers = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        with unittest.mock.patch.object(sentinel.socket, "getaddrinfo", return_value=answers) as lookup:
+            result = sender.send(subscription, json.dumps({"title": "hello"}).encode(),
+                                 vapid_private, vapid_public, "https://localhost", now=NOW)
+        self.assertEqual(result, {"ok": True, "status": 201})
+        lookup.assert_called_once_with("fcm.googleapis.com", 443, type=socket.SOCK_STREAM)
+        self.assertEqual(opener.requests[0].full_url, "https://fcm.googleapis.com/fcm/send/abc")
+
+    def test_vapid_subject_validation_fails_closed(self):
+        for bad in ("http://example.com", "https://", "mailto:no-at-sign",
+                    "https://user:pass@example.com", "https://example.com/#frag",
+                    "https://example.com/" + "a" * 200, "https://example.com/ with space"):
+            with self.assertRaises(SentinelError):
+                SentinelService(self.ws.db, vapid_subject=bad)
+        self.assertEqual(sentinel.validate_vapid_subject(""), "https://localhost")
+        self.assertEqual(sentinel.validate_vapid_subject("mailto:ops@example.org"),
+                         "mailto:ops@example.org")
+
+    def test_network_send_happens_outside_the_workspace_lock_and_is_bounded(self):
+        svc = self.svc
+        observed = {}
+
+        def probe():
+            acquired = svc.lock.acquire(timeout=0.2)
+            observed["acquired"] = acquired
+            if acquired:
+                svc.lock.release()
+
+        class ProbeSender:
+            def __init__(self):
+                self.calls = 0
+
+            def send(self, *args, **kwargs):
+                self.calls += 1
+                thread = threading.Thread(target=probe)
+                thread.start()
+                thread.join()
+                return {"ok": True, "status": 201}
+
+        sender = ProbeSender()
+        svc.sender = sender
+        self.subscription(endpoint="https://push.example/send/1", now=NOW)
+        self.subscription(endpoint="https://push.example/send/2", now=NOW)
+        self.subscription(endpoint="https://push.example/send/3", now=NOW)
+        svc.run_watch(self.watch["id"], now=NOW)
+        svc.max_push_send_attempts_per_tick = 2
+        svc.tick(now=NOW)
+        self.assertTrue(observed.get("acquired"))
+        self.assertEqual(sender.calls, 2)
+        self.assertEqual(svc.list_notifications()[0]["state"], "delivered")
 
     def test_invalid_endpoint_response_removes_the_subscription_immediately(self):
         subscription = self.subscription()
@@ -586,6 +680,7 @@ class PushDeliveryTests(SentinelBase):
         recent = self.subscription(endpoint="https://push.example/recent", now=NOW)
         self.ws.db.execute("UPDATE sentinel_push_subscriptions SET last_success_at=? WHERE id=?",
                            (NOW + 90 * DAY - 10, recent["id"]))
+        self.svc.sender = RecordingSender()
         self.svc.tick(now=NOW + 90 * DAY + 1)
         ids = [row["id"] for row in self.svc.list_subscriptions()]
         self.assertEqual(ids, [recent["id"]])
@@ -768,6 +863,19 @@ class SentinelRouteTests(unittest.TestCase):
         self.assertFalse(updated.json()["quietHours"]["enabled"])
         bad = self.node.call("POST", "/api/sentinel/settings", body={"cooldownSeconds": -1}, token=self.token)
         self.assertEqual(bad.status, 400)
+        # Approved minimum interval is one hour; shorter values are rejected.
+        for value in (60, 3599):
+            short = self.node.call("POST", "/api/sentinel/settings",
+                                   body={"minimumIntervalSeconds": value}, token=self.token)
+            self.assertEqual(short.status, 400)
+        short_default = self.node.call("POST", "/api/sentinel/settings",
+                                       body={"defaultIntervalSeconds": 1800}, token=self.token)
+        self.assertEqual(short_default.status, 400)
+        raised = self.node.call("POST", "/api/sentinel/settings",
+                                body={"minimumIntervalSeconds": 7200, "defaultIntervalSeconds": 10800},
+                                token=self.token)
+        self.assertEqual(raised.status, 200)
+        self.assertEqual(raised.json()["minimumIntervalSeconds"], 7200)
 
     def test_push_key_and_subscription_lifecycle(self):
         key = self.node.call("GET", "/api/sentinel/push/key", token=self.token)

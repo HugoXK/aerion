@@ -22,6 +22,12 @@ import {
   githubSignInReturn,
   takeAtelierReturn,
 } from './entry-routes.mjs';
+import {
+  classicDetailHref,
+  classicExitHref,
+  classicFallbackHref,
+  classicOldHref,
+} from './classic-exits.mjs';
 const $ = (id) => document.getElementById(id),
   view = $('view');
 const el = (tag, text, cls) => {
@@ -61,7 +67,6 @@ const status = (s, error = false) => {
   $('status').dataset.error = String(error);
 };
 const number = (v) => (Number.isFinite(v) ? new Intl.NumberFormat(locale).format(v) : t('未知'));
-const legacy = (route) => './classic.html#/' + route;
 const routes = () => [
   ['today', t('总览'), 'Today'],
   ['flights', t('飞行档案'), 'Flights'],
@@ -340,7 +345,7 @@ function flights(s) {
         el('div', undefined, 'action-row'),
         input,
         link(t('录入'), '#/capture'),
-        link(t('完整编辑、导入与备份'), legacy('ledger')),
+        link(t('完整编辑、导入与备份'), classicExitHref('ledger.editing')),
       ),
       list,
     ),
@@ -427,7 +432,7 @@ function exhibit(kind, row) {
         (row.assumedLegs ? t(' · 含推定承运') : '') +
         (row.legs ? ' · ' + row.legs + t(' 次') : ''),
     ),
-    link(t('展品详情'), legacy('detail/' + kind + '/' + encodeURIComponent(row.code))),
+    link(t('展品详情'), classicDetailHref(kind, row.code)),
   );
 }
 function hangar(s) {
@@ -564,7 +569,7 @@ function hangar(s) {
         kind,
         filter,
         gallery,
-        link(t('完整目录与资产来源'), legacy('hangar')),
+        link(t('完整目录与资产来源'), classicExitHref('collections.catalogue')),
       ),
       root,
     ),
@@ -665,7 +670,7 @@ function capture(s) {
         },
         { disabled: !can, primary: true },
       ),
-      link(t('CSV / JSON 导入及手工编辑'), legacy('ledger')),
+      link(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import')),
     ),
   );
   if (parsed) {
@@ -711,7 +716,7 @@ function capture(s) {
   const queue = panel(t('待处理变更'));
   const drafts = new Map(s.drafts.map((d) => [d.id, d]));
   const artifacts = new Map(s.artifacts.map((a) => [a.id, a]));
-  if (sets.length > 30) queue.append(link(t('查看全部 ') + sets.length + t(' 份提案'), legacy('ledger')));
+  if (sets.length > 30) queue.append(link(t('查看全部 ') + sets.length + t(' 份提案'), classicExitHref('ledger.approval')));
   for (const set of sets.slice(0, 30)) {
     const block = append(
       el('div', undefined, 'section'),
@@ -789,7 +794,7 @@ function capture(s) {
       );
     actions.append(
       button(t('拒绝提案'), () => archive.decide(set.id, 'reject', epoch), { disabled: !can }),
-      link(t('完整审批'), legacy('ledger')),
+      link(t('完整审批'), classicExitHref('ledger.approval')),
     );
     block.append(actions);
     queue.append(block);
@@ -994,7 +999,7 @@ function render() {
     const title = routes().find((r) => r[0] === route.name);
     $('heading').textContent = title?.[1] || t('页面导航');
     if (route.old) {
-      view.append(panel(t('此功能保留正式版入口'), link(t('打开 ') + route.old, legacy(route.old))));
+      view.append(panel(t('此功能保留正式版入口'), link(t('打开 ') + route.old, classicOldHref(route.old))));
       return;
     }
     if (!archive?.state) {
@@ -1002,15 +1007,19 @@ function render() {
         panel(
           t('连接正式航空档案'),
           el('p', t('没有已连接的档案。不会加载示例航班或缓存其他工作区。'), 'muted'),
-          link(t('打开正式账户入口'), legacy('settings')),
+          link(t('打开正式账户入口'), classicExitHref('settings.account')),
         ),
       );
       return;
     }
     if (session?.mode === 'static') {
-      const tools = { capture: 'ledger', explore: 'research', sync: 'settings' };
+      const tools = {
+        capture: classicExitHref('ledger.import'),
+        explore: classicExitHref('research.planner'),
+        sync: classicExitHref('settings.device-tokens'),
+      };
       if (Object.hasOwn(tools, route.name)) {
-        view.append(panel(t('浏览器档案'), link(t('打开本地工作区'), legacy(tools[route.name]))));
+        view.append(panel(t('浏览器档案'), link(t('打开本地工作区'), tools[route.name])));
         return;
       }
     }
@@ -1023,7 +1032,7 @@ function render() {
         flights(s);
         break;
       case 'atlas':
-        view.append(panel(t('航空地图'), globe(s), link(t('完整航图、筛选及观测网络'), legacy('atlas'))));
+        view.append(panel(t('航空地图'), globe(s), link(t('完整航图、筛选及观测网络'), classicExitHref('atlas.filters'))));
         break;
       case 'hangar':
         hangar(s);
@@ -1039,9 +1048,9 @@ function render() {
           panel(
             t('个人航空护照'),
             el('pre', JSON.stringify(ledgerStats(s.flights, airports), null, 2)),
-            link(t('正式护照发布及撤销'), legacy('profile')),
+            link(t('正式护照发布及撤销'), classicExitHref('profile.publication')),
             el('p', t('公开内容必须通过正式隐私预览。')),
-            link(t('年度回顾'), legacy('annual')),
+            link(t('年度回顾'), classicExitHref('page.annual')),
           ),
         );
         break;
@@ -1063,13 +1072,13 @@ function render() {
           );
         }
         if (!s.wishes.length) wishes.append(el('p', t('还没有收藏的心愿。')));
-        wishes.append(link(t('管理心愿'), legacy('collections')));
+        wishes.append(link(t('管理心愿'), classicExitHref('collections.wishes')));
         view.append(wishes);
         break;
       }
       case 'sync': {
         const summary = el('p', t('正在读取同步状态…'));
-        const sync = panel(t('设备同步'), summary, link(t('管理同步包、冲突与设备令牌'), legacy('settings')));
+        const sync = panel(t('设备同步'), summary, link(t('管理同步包、冲突与设备令牌'), classicExitHref('settings.device-tokens')));
         view.append(sync);
         nodeRequest('sync/status')
           .then((data) => {
@@ -1088,7 +1097,14 @@ function render() {
           });
         break;
       }
-      case 'settings':
+      case 'settings': {
+        const settingHrefs = {
+          settings: classicExitHref('settings.account'),
+          billing: classicExitHref('page.billing'),
+          coverage: classicExitHref('page.coverage'),
+          knowledge: classicExitHref('page.knowledge'),
+          circle: classicExitHref('page.circle'),
+        };
         view.append(
           panel(
             t('工作区与设置'),
@@ -1103,13 +1119,14 @@ function render() {
                     knowledge: t('知识库'),
                     circle: t('航空圈子'),
                   }[x],
-                  legacy(x),
+                  settingHrefs[x],
                 ),
               ),
             ),
           ),
         );
         break;
+      }
       default:
         view.append(panel(t('未找到页面'), link(t('返回总览'), '#/today')));
     }
@@ -1130,14 +1147,14 @@ function connectedStatus() {
   status(session?.mode === 'static' ? t('在此浏览器中查看档案') : t('已连接正式档案。'));
 }
 async function start() {
-  // Fragments never reach the HTTP server. Old root bookmarks (including
-  // invitations) keep their classic destination; Atelier-only routes and the
-  // two home aliases stay in Atelier so shared and reloaded links resolve.
+  // Every Atelier route and alias it already serves stays in Atelier; classic-
+  // only pages, account and join returns, and unknown or malformed fragments
+  // keep the registered classic fallback.
   const atNext = location.pathname.endsWith('/next.html');
   const target = entryTarget({ hash: location.hash, search: location.search, atNext });
   const callback = new URLSearchParams(location.search);
   if (target.mode === 'classic') {
-    location.replace('./classic.html' + location.search + location.hash);
+    location.replace(classicFallbackHref(location.search, location.hash));
     return;
   }
   if (!atNext && githubSignInReturn(location.search)) {
@@ -1160,12 +1177,12 @@ async function start() {
     status(t('连接正式节点…'));
     const health = await fetch('/healthz', { cache: 'no-store' }).catch(() => null);
     if (!health || (!health.ok && health.status !== 404)) {
-      location.replace(legacy('journey'));
+      location.replace(classicExitHref('legacy.journey'));
       return;
     }
     const local = health.status === 404 || !health.headers.get('content-type')?.includes('application/json');
     if (local && readServerFlag()) {
-      location.replace(legacy('journey'));
+      location.replace(classicExitHref('legacy.journey'));
       return;
     }
     let binding = null;

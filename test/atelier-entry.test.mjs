@@ -15,20 +15,28 @@ import {
   entryTarget,
   resolveAtelierRoute,
 } from '../src/next/entry-routes.mjs';
-test('Atelier-only root fragments stay in Atelier while classic fragments keep the classic fallback', () => {
+test('supported root fragments stay in Atelier while classic-only and unknown fragments keep the classic fallback', () => {
   assert.deepEqual(
     [...ATELIER_ONLY_ROUTES].sort(),
     ['capture', 'favorites', 'flights', 'sync', 'today'],
   );
-  for (const name of ['today', 'flights', 'capture', 'favorites', 'sync']) {
+  for (const name of [
+    'today', 'flights', 'atlas', 'hangar', 'capture', 'explore',
+    'passport', 'favorites', 'sync', 'settings', 'ledger', 'logbook',
+    'add', 'collections', 'research', 'missions', 'profile',
+  ]) {
     const target = entryTarget({ hash: '#/' + name, search: '' });
     assert.equal(target.mode, 'atelier', `#/${name} must reach Atelier`);
     assert.equal(target.stripHome, false);
   }
-  for (const hash of ['#/ledger', '#/atlas', '#/settings', '#/verify', '#/join/token', '#/unknown']) {
+  for (const hash of [
+    '#/verify', '#/detail/aircraft/B789', '#/annual', '#/circle',
+    '#/coverage', '#/knowledge', '#/billing', '#/join/token',
+    '#/unknown', '#/bad%2Fhash',
+  ]) {
     assert.equal(entryTarget({ hash }).mode, 'classic', `${hash} keeps the classic fallback`);
   }
-  for (const hash of ['', '#/', '#/journey', '#/overview']) {
+  for (const hash of ['', '#', '#/', '#/journey', '#/overview']) {
     const target = entryTarget({ hash });
     assert.equal(target.mode, 'atelier');
     assert.equal(target.stripHome, true, `${hash || 'empty hash'} returns to the Atelier home`);
@@ -39,16 +47,20 @@ test('Atelier-only root fragments stay in Atelier while classic fragments keep t
   assert.equal(entryTarget({ search: '?github_error=denied' }).mode, 'classic');
 });
 
-test('Atelier routes and the verify bridge resolve without a not-found page', () => {
+test('Atelier routes and legacy bridges resolve without a not-found page', () => {
   for (const name of ['today', 'flights', 'atlas', 'hangar', 'capture', 'explore', 'passport', 'favorites', 'sync', 'settings']) {
     assert.deepEqual(resolveAtelierRoute('#/' + name), { name });
   }
   assert.deepEqual(resolveAtelierRoute('#/journey'), { name: 'today' });
   assert.deepEqual(resolveAtelierRoute('#/ledger'), { name: 'flights' });
+  assert.deepEqual(resolveAtelierRoute('#/add'), { name: 'capture', action: 'add' });
   assert.deepEqual(resolveAtelierRoute(''), { name: 'today' });
   assert.deepEqual(resolveAtelierRoute('#/verify'), { old: 'verify' });
   assert.ok(ATELIER_OLD_ROUTES.has('verify'));
-  assert.deepEqual(resolveAtelierRoute('#/detail/aircraft/B789'), { old: 'detail/aircraft/B789' });
+  assert.deepEqual(resolveAtelierRoute('#/detail/aircraft/B789'), {
+    old: 'detail/aircraft/B789',
+    detail: { kind: 'aircraft', id: 'B789' },
+  });
   assert.deepEqual(resolveAtelierRoute('#/not-a-route'), { name: 'not-found' });
 });
 

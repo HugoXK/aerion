@@ -93,7 +93,20 @@ export function subtabsFor(page) {
 const RETURN_HASH = /^#\/[A-Za-z0-9._~!$&'()*+,;=:@/?%-]*$/;
 export function safeReturnHash(value) {
   const hash = String(value || '');
-  return RETURN_HASH.test(hash) ? hash : '';
+  if (!RETURN_HASH.test(hash)) return '';
+  // A return fragment is decoded by the Atelier parser. Reject malformed
+  // percent escapes, encoded path separators, backslashes and dot segments
+  // here as well, so a tampered query cannot smuggle a path or host.
+  const body = hash.slice(2);
+  for (const segment of body.split('/')) {
+    if (segment === '.' || segment === '..') return '';
+    if (/%(?![0-9A-Fa-f]{2})/.test(segment)) return '';
+    let decoded;
+    try { decoded = decodeURIComponent(segment); } catch { return ''; }
+    if (decoded === '.' || decoded === '..') return '';
+    if (/[\/\\\u0000-\u001f\u007f]/.test(decoded)) return '';
+  }
+  return hash;
 }
 export function atelierReturnTarget(search) {
   const params = new URLSearchParams(search);

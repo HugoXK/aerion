@@ -724,14 +724,20 @@ try {
     ...(process.env.NEXT_RECORD ? { recordVideo: { dir: '.tmp', size: { width: 1440, height: 1000 } } } : {}),
   });
   const errors = [];
+  const classicDocuments = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('dialog', (d) => d.accept());
+  page.on('request', (request) => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      classicDocuments.push(request.url());
+    }
+  });
   for (const path of ['/#/journey', '/index.html', '/#/overview', '/?github=signed_in', '/?github=created']) {
     await page.goto(url + path);
     await page.locator('.lounge').waitFor();
     assert.equal(new URL(page.url()).search, '');
   }
-  await page.goto(url + '/#/ledger');
+  await page.goto(url + '/classic.html#/ledger');
   await page.locator('#flight-form').waitFor();
   await page.locator('a.brand').click();
   await page.locator('.lounge').waitFor();
@@ -742,10 +748,8 @@ try {
   await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
   assert.equal(await page.locator('.ask').count(), 1);
   assert.equal(await page.locator('.composer').count(), 1);
-  // Shared, bookmarked and history-navigated Atelier fragments must reach the
-  // Atelier route instead of falling through to the classic overview. The
-  // classic bookmark (#/ledger) and fallback pages stay classic (checked above
-  // and in the ledger form below).
+  // Shared, bookmarked and history-navigated Atelier routes and aliases enter
+  // Atelier directly from the built root; no classic document is requested.
   const atelierRoutes = [
     ['today', '总览'],
     ['flights', '飞行档案'],
@@ -763,22 +767,13 @@ try {
     await page.locator('#view[aria-busy=false] > :first-child').waitFor();
     assert.equal(await page.locator('#heading').innerText(), title);
   };
-  // The five route names only Atelier owns stay in Atelier from the built
-  // root; the classic-owned root fragments keep the classic fallback.
-  for (const [name, title] of atelierRoutes.filter(([name]) => ['today', 'flights', 'capture', 'favorites', 'sync'].includes(name))) {
+  classicDocuments.length = 0;
+  for (const [name, title] of atelierRoutes) {
     await page.goto(url + '/#/' + name);
     await onAtelierRoute(name, title);
     assert.equal(new URL(page.url()).pathname, '/next.html');
     assert.equal(new URL(page.url()).hash, '#/' + name);
   }
-  for (const name of ['atlas', 'hangar', 'explore', 'passport', 'settings']) {
-    await page.goto(url + '/#/' + name);
-    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
-    assert.equal(new URL(page.url()).pathname, '/classic.html');
-  }
-  await page.goto(url + '/#/not-a-route');
-  await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
-  await page.locator('#metrics .metric').first().waitFor();
   // Direct loads and reloads of every Atelier route resolve to that route and
   // never fall into the unknown-route panel.
   for (const [name, title] of atelierRoutes) {
@@ -792,8 +787,8 @@ try {
     assert.equal(new URL(page.url()).pathname, '/next.html');
     assert.equal(new URL(page.url()).hash, '#/' + name);
   }
-  // Every route alias resolves to its owning Atelier route without a
-  // not-found page; the alias remains the shared fragment.
+  // Every route alias reaches its owning Atelier route from the root and keeps
+  // the shared fragment; ledger and add also survive reload.
   for (const [alias, name, title] of [
     ['journey', 'today', '总览'],
     ['overview', 'today', '总览'],
@@ -805,11 +800,22 @@ try {
     ['missions', 'explore', '探索研究'],
     ['profile', 'passport', '航空护照'],
   ]) {
-    await page.goto(url + '/next.html#/' + alias);
+    await page.goto(url + '/#/' + alias);
     await onAtelierRoute(name, title);
-    assert.equal(new URL(page.url()).hash, '#/' + alias);
+    assert.equal(new URL(page.url()).pathname, '/next.html');
+    // Home aliases keep the existing strip-to-home choice; every other alias
+    // stays in the shared fragment instead of being renamed.
+    const expectedHash = alias === 'journey' || alias === 'overview' ? '' : '#/' + alias;
+    assert.equal(new URL(page.url()).hash, expectedHash);
     assert.doesNotMatch(await page.locator('#view').innerText(), /未找到页面/);
+    if (alias === 'ledger' || alias === 'add') {
+      await page.reload();
+      await onAtelierRoute(name, title);
+      assert.equal(new URL(page.url()).pathname, '/next.html');
+      assert.equal(new URL(page.url()).hash, '#/' + alias);
+    }
   }
+  assert.deepEqual(classicDocuments, [], 'supported routes and aliases must not request classic.html');
   // An unknown Atelier fragment is an explicit not-found panel with a way
   // back to the home route, not a dead end.
   await page.goto(url + '/next.html#/not-a-route');
@@ -833,6 +839,23 @@ try {
   }
   await page.goForward();
   await onAtelierRoute('flights', '飞行档案');
+  // Exact entity ids survive reload and Back/Forward without changing shape.
+  await page.goto(url + '/next.html#/ledger');
+  await onAtelierRoute('flights', '飞行档案');
+  await page.goto(url + '/next.html#/detail/aircraft/B789');
+  const detailBridge = page.locator('#view a[href="./classic.html#/detail/aircraft/B789"]');
+  await detailBridge.waitFor();
+  assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+  await page.reload();
+  await detailBridge.waitFor();
+  assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+  await page.goBack();
+  await onAtelierRoute('flights', '飞行档案');
+  assert.equal(new URL(page.url()).hash, '#/ledger');
+  await page.goForward();
+  await detailBridge.waitFor();
+  assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+  assert.deepEqual(classicDocuments, [], 'history navigation across supported routes must not request classic.html');
   // #/verify is a safe bridge to the classic workbench from Atelier, and the
   // root fragment resolves to the classic page instead of a not-found page.
   await page.goto(url + '/next.html#/verify');
@@ -846,6 +869,29 @@ try {
   await page.goto(url + '/#/verify');
   await page.locator('#verify').waitFor();
   await page.locator('#verify-summary').waitFor();
+  // Classic-only pages, unknown and malformed root fragments keep the
+  // registered classic fallback; malformed fragments never redirect externally.
+  await page.goto(url + '/#/not-a-route');
+  await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
+  await page.locator('#metrics .metric').first().waitFor();
+  await page.goto(url + '/#/bad%2Fhash');
+  await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
+  assert.equal(new URL(page.url()).origin, new URL(url).origin);
+  assert.equal(new URL(page.url()).pathname, '/classic.html');
+  assert.equal(new URL(page.url()).hash, '#/bad%2Fhash');
+  await page.locator('#main-content').waitFor();
+  await page.goto(url + '/next.html#/bad%2Fhash');
+  await page.getByText('未找到页面').waitFor();
+  assert.equal(new URL(page.url()).origin, new URL(url).origin);
+  assert.equal(new URL(page.url()).pathname, '/next.html');
+  await page.goto(url + '/#/detail/aircraft/B789');
+  await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
+  assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+  await page.waitForFunction(() => (document.querySelector('#entity-detail')?.innerText || '').includes('B789'));
+  await page.reload();
+  await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
+  assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+  await page.waitForFunction(() => (document.querySelector('#entity-detail')?.innerText || '').includes('B789'));
   // Return to the Atelier home for the capture journey below.
   await page.goto(url + '/');
   await page.locator('.lounge').waitFor();

@@ -1,4 +1,5 @@
 import { t, locale } from './messages.mjs';
+import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
 import { nextFlightFacts } from './next-flight.mjs';
 import { icon } from '../icons.mjs';
@@ -301,12 +302,12 @@ export function lounge({
     cards,
   );
   if (local) {
-    const tools = jump(t('打开本地工作区'), './classic.html#/journey', 'flights');
+    const tools = jump(t('打开本地工作区'), classicExitHref('legacy.journey'), 'flights');
     tools.classList.add('ask');
     return attachNextFlight(block('lounge', tools, block('panorama', welcome, orbit, flight, apron), collection,
       block('copilot', title('flights', t('浏览器档案'), 'Archive'),
-        block('composer local-tools', jump(t('CSV / JSON 导入及手工编辑'), './classic.html#/ledger', 'capture'),
-          jump(t('账户及同步'), './classic.html#/settings', 'settings')))));
+        block('composer local-tools', jump(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import'), 'capture'),
+          jump(t('账户及同步'), classicExitHref('settings.account'), 'settings')))));
   }
   const input = el('input');
   input.setAttribute('aria-label', t('航空研究问题'));

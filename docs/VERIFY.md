@@ -896,8 +896,9 @@ static shell.
 
 Measured on `d8620a5`: `npm test` 616/616 pass (19.4 s), `npm run
 test:service` 584 tests OK (169.3 s), `npm run build` 91 files, `npm run
-schema:check` schema v8, `npm run secrets:check` 1,722 tracked files clean,
-`npm run parity:check` 45 capabilities on 14 classic pages, 35 retained
+schema:check` schema v8, `npm run secrets:check` 1,726 tracked files clean
+(main had 1,722; this slice adds four files), `npm run parity:check` 45
+capabilities on 14 classic pages, 35 retained
 gaps, 35 classic exits mapped, `git diff --check` clean. Limits: the gate
 scans the static classic exits in `src/next/main.mjs`, `src/next/lounge.mjs`
 and `src/next.html`; a URL assembled elsewhere at runtime is not discovered

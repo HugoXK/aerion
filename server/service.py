@@ -3705,7 +3705,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             The tenant is derived from the authenticated principal (or the local
             single-user tenant), never from the path or query; every lookup
             filters by that tenant. No public URL and no storage path is returned.
+            The optional workspace/session binding pair is validated here before
+            any bytes are read, written or deleted, so a stale page cannot act on
+            the session that replaced it.
             """
+            from next_session import binding_matches
+            if not binding_matches(self.headers,principal):
+                return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
             tenant=LOCAL_TENANT if registry is None else principal["workspace"]["id"]
             store=active.artefacts
             parts=[part for part in path.strip("/").split("/") if part]
@@ -3784,6 +3790,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                      "localModel":local_model.status(),
                      "github":github.status(),
                      "support":support_url or None,"statusPage":status_url or None,
+                     # The bound the node actually enforces, advertised so the
+                     # client checks it alongside the schema bound.
+                     "uploadMaxBytes":MAX_BYTES,
                      # Whether an operator console exists on this node. A
                      # traveller's report is handed to an operator, so the
                      # page offers that button only when there is one.
@@ -4196,7 +4205,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 return self.send(200,{"token":token,"mode":"local-single-user",
                                       "deployment":"cloud" if cloud else "self-hosted",
                                       "localModel":local_model.status(),
-                                      "support":support_url or None,"statusPage":status_url or None})
+                                      "support":support_url or None,"statusPage":status_url or None,
+                                      "uploadMaxBytes":MAX_BYTES})
             if path.startswith("/api/"):
                 from next_session import binding_matches
                 if registry is None:

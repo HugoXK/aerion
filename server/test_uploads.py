@@ -210,6 +210,41 @@ class UploadRouteTests(unittest.TestCase):
         self.assertEqual(raw_call(self.node, "GET", "/api/uploads", token=self.token).json(),
                          {"uploads": []})
 
+    def test_session_advertises_the_upload_bound_and_binding_headers_are_checked_before_bytes(self):
+        session = self.node.call("GET", "/api/session").json()
+        self.assertEqual(session["uploadMaxBytes"], MAX_BYTES)
+        created = self.upload()
+        self.assertEqual(created.status, 200)
+        ident = created.json()["artifact"]["id"]
+        path = self.node.dir / "artefacts" / LOCAL / ident
+        self.assertEqual(path.read_bytes(), self.MARKER)
+        stale = {
+            "X-Aerion-Workspace": "ws_" + "a" * 32,
+            "X-Aerion-Session": "ses_stale",
+        }
+        partial = {"X-Aerion-Workspace": "ws_" + "a" * 32}
+        for headers in (stale, partial):
+            listed = raw_call(self.node, "GET", "/api/uploads", headers=headers, token=self.token)
+            self.assertEqual((listed.status, listed.json().get("code")), (409, "session_binding_changed"))
+            self.assertNotIn(self.MARKER, listed.raw)
+            meta = raw_call(self.node, "GET", "/api/uploads/" + ident, headers=headers, token=self.token)
+            self.assertEqual(meta.status, 409)
+            content = raw_call(self.node, "GET", "/api/uploads/%s/content" % ident,
+                               headers=headers, token=self.token)
+            self.assertEqual((content.status, content.json().get("code")), (409, "session_binding_changed"))
+            self.assertNotIn(self.MARKER, content.raw)
+            upload = raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace",
+                              body=b"NEW-BYTES", headers={"Content-Type": "text/plain", **headers},
+                              token=self.token)
+            self.assertEqual((upload.status, upload.json().get("code")), (409, "session_binding_changed"))
+            self.assertEqual(len(list((self.node.dir / "artefacts" / LOCAL).iterdir())), 1)
+            delete = raw_call(self.node, "POST", "/api/uploads/%s/delete" % ident,
+                              headers=headers, token=self.token)
+            self.assertEqual((delete.status, delete.json().get("code")), (409, "session_binding_changed"))
+            self.assertEqual(path.read_bytes(), self.MARKER)
+        self.assertEqual(raw_call(self.node, "GET", "/api/uploads", token=self.token).json()
+                         ["uploads"][0]["artifact"]["id"], ident)
+
     def test_validation_errors_and_body_limit(self):
         cases = [
             ("kind=text", "text/plain", 400, "invalid_retention"),

@@ -57,6 +57,7 @@ ROUTES = {
     "research": {"draft": {}},
     "reports": {},
     "restore": {},
+    "sentinel": {"notifications": {}, "push": {"key": {}, "subscriptions": {}}, "settings": {}, "watches": {}},
     "session": {"accept": {}, "claim": {}, "identity": {"github": {}}, "leave": {}, "logout": {}, "reenter": {},
                 "rotate": {}, "switch": {}},
     "state": {},

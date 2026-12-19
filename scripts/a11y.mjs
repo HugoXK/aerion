@@ -2,9 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { EDITIONS, PAGES, READY, ROOMS, ROOM_VIEWPORTS, THEMES, VIEWPORTS, pageKey, pagesFor, roomKey, roomViewports, useEdition, wearsEdition } from './design-matrix.mjs';
+import { EDITIONS, PAGES, READY, ROOMS, ROOM_VIEWPORTS, THEMES, VIEWPORTS, pageKey, pagePath, pagesFor, roomKey, roomViewports, useEdition, wearsEdition } from './design-matrix.mjs';
+import { PIN_STORAGE_KEY } from '../src/passport-view.mjs';
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const tokens = JSON.parse(await readFile('design/tokens.json', 'utf8'));
+const passportFixture = JSON.parse(await readFile('test/fixtures/passport/embed-v4.json', 'utf8'));
 const PORT = process.env.A11Y_PORT || '4199';
 const url = `http://127.0.0.1:${PORT}/`;
 
@@ -240,12 +242,18 @@ try {
     for (const edition of EDITIONS) {
       const context = await browser.newContext({ viewport: { width, height: 900 } });
       await useEdition(context, edition);
+      await context.addInitScript(({ key, value }) => {
+        try { localStorage.setItem(key, value); } catch {}
+      }, { key: PIN_STORAGE_KEY, value: JSON.stringify(passportFixture.pins) });
       const page = await context.newPage();
+      await page.route(/\/passport\.json(\?.*)?$/, route => route.fulfill({
+        contentType: 'application/json', body: JSON.stringify(passportFixture.passport),
+      }));
       for (const theme of THEMES) {
         await page.emulateMedia({ colorScheme: theme });
         for (const [name, suffix] of pagesFor(edition)) {
           const scope = pageKey(name, width, edition, theme);
-          await page.goto(url + (name === 'gallery' ? suffix : 'classic.html' + suffix), { waitUntil: 'load' });
+          await page.goto(url + pagePath(name, suffix), { waitUntil: 'load' });
           // The product opens on the paper theme, so a theme is asked for
           // explicitly: the audit must inspect both, not whatever the host prefers.
           await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);

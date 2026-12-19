@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Aerion 航空护照</title>
+<meta name="description" content="Aerion 公开航空护照：只展示经允许公开的飞行统计、月度记录与发行者验证状态。">
+<meta property="og:type" content="profile">
+<meta property="og:site_name" content="Aerion">
+<meta property="og:title" content="Aerion 航空护照">
+<meta property="og:description" content="Aerion 公开航空护照：只展示经允许公开的飞行统计、月度记录与发行者验证状态。">
+<meta property="og:image" content="brand/icon-512.png">
+<meta property="og:image:alt" content="Aerion">
+<meta name="twitter:card" content="summary">
+<link rel="icon" href="brand/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="passport.css">
+</head>
+<body>
+<a class="skip-link" href="#passport-main">跳到主要内容</a>
+<main id="passport-main" data-state="loading">
+<section class="panel passport-embed" aria-labelledby="passport-title">
+<img class="passport-logo" src="brand/logo.svg" alt="Aerion" width="128" height="28">
+<p class="eyebrow">AERION / PUBLIC PASSPORT</p>
+<div class="passport-identity">
+<span id="passport-avatar" class="circle-avatar passport-avatar" data-tone="signal" aria-hidden="true">AE</span>
+<div class="passport-name">
+<h1 id="passport-title">公开航空护照</h1>
+<p id="passport-handle" class="muted"></p>
+</div>
+</div>
+<p id="passport-status" class="passport-status" role="status" aria-live="polite">正在读取并校验公开护照…</p>
+<p id="passport-verification" class="muted passport-verification"></p>
+<div id="passport-action" class="passport-action"></div>
+<div id="passport-body" class="passport-body" hidden>
+<section class="passport-section" aria-labelledby="passport-summary-title">
+<h2 id="passport-summary-title">公开统计</h2>
+<div id="passport-summary" class="metrics" aria-label="累计统计"></div>
+<p id="passport-notes" class="muted"></p>
+</section>
+<section class="passport-section" aria-labelledby="passport-coverage-title">
+<h2 id="passport-coverage-title">收藏覆盖</h2>
+<div id="passport-coverage" class="profile-coverage"></div>
+</section>
+<section class="passport-section" aria-labelledby="passport-collections-title">
+<h2 id="passport-collections-title">航司与机型</h2>
+<div id="passport-collections"></div>
+</section>
+<section class="passport-section" aria-labelledby="passport-months-title">
+<h2 id="passport-months-title">月度记录</h2>
+<div id="passport-months" class="passport-months"></div>
+</section>
+<section id="passport-issuer-section" class="passport-section" aria-labelledby="passport-issuer-title" hidden>
+<h2 id="passport-issuer-title">发行者验证</h2>
+<dl id="passport-issuer" class="passport-issuer"></dl>
+</section>
+</div>
+<p id="passport-footer" class="muted passport-footer"></p>
+<p class="muted passport-limits">公开护照只包含允许列出的公开字段：用户名、显示名、头像、月度聚合、公开快照、发布时间、撤销时间与发行者密钥；不含日期、航线、航班号、注册号、座位或备注。</p>
+</section>
+</main>
+<noscript><p class="panel">公开护照需要 JavaScript 才能验证签名与撤销状态并渲染；无法校验时不会显示档案内容。</p></noscript>
+<script type="module" src="passport.mjs"></script>
+</body>
+</html>

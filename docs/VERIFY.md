@@ -844,3 +844,38 @@ focus and reflow), `npm run test:visual` PASS (288 page snapshots on Chromium
 145.0.7632.6, 160 tokens × 2 themes; self-test PASS).
 
 Session-bound shared attachment save (#189 `feat/189-shared-session-bound-attachment-save`): hosted upload routes (`GET /api/uploads`, `GET /api/uploads/<id>`, `GET /api/uploads/<id>/content`, `POST /api/uploads`, `POST /api/uploads/<id>/delete`) validate an optional `X-Aerion-Workspace` + `X-Aerion-Session` pair before reading, writing or deleting bytes; a stale or partial pair returns `409 session_binding_changed`, callers without the pair keep working, and `/api/session` advertises `uploadMaxBytes`. `src/attachment-save.mjs` exports the lazy `saveLegAttachment` entry, now used by the classic attach flow, which checks that the leg exists and the caller may write, enforces the schema and advertised upload bounds, hashes bytes, keeps hosted content on the node and device content in IndexedDB, preserves the committed revision and audit path, and reconciles or retains blobs on ambiguous failures. A `409 session_binding_changed` response is a definite client refusal: `AuthRequiredError` and `WorkspaceSuspendedError` now carry the HTTP `status`, so `saveLegAttachment` reports `upload_rejected` (no retained fresh blob, no recovery flag) instead of `upload_uncertain`; `test/attachment-save.test.mjs` and `test/workspace-api-binding.test.mjs` pin that mapping. The service worker shell cache moved from `aerion-shell-v29` to `aerion-shell-v30` so the new lazy module is precached. Measured on `fe2d000` (code/test state; this paragraph adds docs only): `node --test test/attachment-save.test.mjs test/workspace-api-binding.test.mjs` 15/15 pass; `npm test` 623/623 pass (22.296 s; the first run was 622/623 when the unaffected 5k-route atlas timing test recorded 1504 ms against its 1500 ms budget, clean on rerun); `npm run test:service` 587 tests OK (181.443 s); `npm run build` 91 files; `npm run test:pwa` PASS; `npm run test:tenancy` PASS (claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps); `npm run test:workspace` PASS; `npm run test:browser` PASS on the third attempt after two failures at `scripts/smoke.mjs:386` (`607 !== 600`, the known timing-sensitive scroll assertion on unchanged scroll code). `npm run test:a11y` PASS (288 audits: 14 pages × 5 viewports × 2 themes in the journal edition, the two edition pages in 3 editions, every Hangar room at every viewport in the journal edition and at 390 and 1440 in the other two; token contrast, keyboard focus and reflow). Real-browser captures were taken against a `server/service.py --tenancy` node with the owner re-enter session, on `classic.html` (zh-CN only), at 390/768/1024/1440 widths, stored under `.tmp/attach-189/` and never committed (`zh-normal-<width>.png`, `zh-error-<width>.png`, `zh-offline-stale-<width>.png`). Observed via browser DOM/layout readback (image pixel inspection was unavailable on this model): normal shows one image and one PDF, both `data-state=ready`, with `下载图片`, `下载 PDF`, `删除` and status `附件已上传到工作区。`; error rejects a `.txt` with `附件添加失败：只支持图片和 PDF 附件`; offline-stale shows the banner `离线 · 正在显示只读缓存；恢复连接后可继续编辑。` with `重新载入` and an attach attempt reports `离线只读：重新连接后即可添加附件。`. At all four widths the attachment section is 298/480/614/644 px wide (left 46/46/148/156), the attach button is visible without overflow, both attachments remain ready, the status line is visible and neither the document nor the attachment section scrolls horizontally; zero page errors. No schema, egress, dependency or storage-policy change. Known limits and UI waiver: the classic interface has only zh-CN copy (`APP_LOCALE = 'zh-CN'`; all classic HTML is `lang="zh-CN"`), and the Next interface has an en/zh selector but no attachment UI, so an English capture has no attachment surface to show; the attachment save path has no loading indicator (status is set only after completion and the button/label is unchanged), so no loading capture exists, and the empty state (`尚无附件。`) is unchanged from the pre-existing UI. Wiring a Next attachment UI remains out of scope for this issue.
+
+## Verification: Atelier entry routes and auth return (#136 A1)
+
+Atelier entry routes (slice A1 under #136): shared, bookmarked, reloaded and
+history-navigated fragments resolve to the owning entry. The five route names
+only Atelier owns (`#/today`, `#/flights`, `#/capture`, `#/favorites`,
+`#/sync`) and the two home aliases stay in Atelier; classic fragments, unknown
+fragments and account callbacks still land on classic. `#/verify` reaches the
+classic verification workbench through an explicit bridge from Atelier and
+directly from root. An `auth_required` response redirects to the classic
+account gate carrying only a validated `returnHash`, and the gate returns to
+the requested Atelier fragment after claim, invitation, owner re-entry or
+GitHub sign-in. For hosted GitHub sign-in the gate stores the validated
+same-document fragment in tab-scoped `sessionStorage` when the sign-in link is
+clicked; on the node's `/?github=signed_in` or `/?github=created` callback
+Atelier consumes and clears that value before routing. Unsafe or foreign
+values are ignored and storage failure falls back to the Atelier home; the
+server GitHub routes keep their fixed `/?github=<status>` redirect and accept
+no return parameter. `test/atelier-entry.test.mjs` covers entry decisions,
+Atelier route resolution, redirect construction, rejection of unsafe return
+values and storage remember/consume/clear/rejection; `scripts/next-smoke.mjs`
+covers direct loads from root and `/next.html`, a shared URL with reload,
+back/forward history, the `#/verify` bridge, the `auth_required` handoff from
+both entries and the GitHub callback return leg with the OAuth start hop
+stubbed to redirect to `/?github=signed_in`.
+
+Measured on `34cc9f6`: `npm test` 612/612 pass (19.655 s), `npm run
+test:service` 584 tests OK (242.928 s), `npm run build` 91 files,
+`node scripts/next-smoke.mjs` PASS (including the GitHub callback return to
+`#/flights` with storage cleared), `npm run schema:check` schema v8, `npm run
+secrets:check` 1,722 tracked files clean, `git diff --check` clean. Limits:
+the browser smoke stubs the provider hop at `/api/auth/github/start`; a full
+hosted GitHub OAuth round-trip is not exercised end to end. Classic pages
+remain the destination for the retained capabilities listed in the
+`docs/DEPLOY.md` route parity ledger.

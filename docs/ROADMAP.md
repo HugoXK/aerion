@@ -20,8 +20,8 @@ next one.
 
 The local product is complete enough to use, one machine can hold several
 workspaces with real roles, two copies of a workspace can exchange a file
-without a server, and two people can now exchange a signed passport and an
-opt-in shared logbook. The hosted node is merged and is not deployed
+without a server, and two people can now exchange a passport with a content-consistency hash and
+an opt-in shared logbook. The hosted node is merged and is not deployed
 ([#106](https://github.com/HugoXK/aerion/issues/106)). What it still lacks is
 reach: no hosted replication, no discovery server, and no way for a friend to
 open your map without installing anything. That is the next chapter.
@@ -83,7 +83,7 @@ can see it.
 
 **Local slice shipped (PR-46).** A passport v3, two-sided follows, per-leg
 shared logbooks, trip reports, blocks and an owner-only moderation queue are
-verifiable on one machine through signed JSON files. Still open in H2: a custom
+verifiable on one machine through content-consistency-hash JSON files. Still open in H2: a custom
 domain, embeddable passport and Open Graph images, hosted discovery and push,
 a published content policy and transparency report, an age gate, and the
 abuse-case/deletion drills that the hosted launch requires.

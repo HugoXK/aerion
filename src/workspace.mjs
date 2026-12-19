@@ -1313,7 +1313,7 @@ async function preview(){
  box.append(metrics);
  for(const collection of view.collections){const cards=node('div',undefined,'cards');for(const row of collection.rows)cards.append(node('div',row.code+' · '+row.count,'collection'));if(!collection.rows.length)cards.append(node('p','尚无记录','muted'));box.append(node('p',collection.label,'eyebrow'),cards)}
  box.append(node('p',versionLabel(dto.taxonomyVersion)+' · '+view.footer,'muted'));
- if(window.aerionService){try{const published=await api('profile');$('publish-state').textContent=published.published?('公开档案：'+(published.revokedAt?'已撤销 · '+published.revokedAt:'生效中')+' · 更新于 '+published.updatedAt+' · 签名 '+String(published.signature||'').slice(0,12)+'…'):'尚未发布公开档案。'}catch{$('publish-state').textContent=''}}
+ if(window.aerionService){try{const published=await api('profile');$('publish-state').textContent=published.published?('公开档案：'+(published.revokedAt?'已撤销 · '+published.revokedAt:'生效中')+' · 更新于 '+published.updatedAt+' · 内容一致性哈希 '+String(published.signature||'').slice(0,12)+'…'):'尚未发布公开档案。'}catch{$('publish-state').textContent=''}}
  else $('publish-state').textContent='暂时无法在线发布，仍可导出档案。';
 }
 const draftReasons={disabled:'未配置本地模型',config:'端点必须是 loopback HTTP',timeout:'请求超时',unreachable:'本地端点不可达',http:'本地端点返回错误',redirect:'拒绝重定向',too_large:'响应超出预算',invalid_response:'响应不是合法 JSON',invalid_draft:'草案未通过校验',unresolved_entity:'草案包含未知实体'};
@@ -1939,7 +1939,7 @@ async function loadCirclePanel(){
   if(form)form.elements.avatarTone.value=identity.avatar?.tone||'signal';
   $('circle-passport-badge').textContent=identity.revokedAt?'已撤销':identity.published?'已发布':'未发布';
   $('circle-passport-status').textContent=identity.published
-   ?'用户名 '+identity.handle+' · 护照 '+identity.passportId.slice(0,13)+'… · 签名 '+String(identity.signature||'').slice(0,12)+'… · '+(identity.revokedAt?'已于 '+formatDateTime(new Date(identity.revokedAt))+' 撤销':'生效中')
+   ?'用户名 '+identity.handle+' · 护照 '+identity.passportId.slice(0,13)+'… · 内容一致性哈希 '+String(identity.signature||'').slice(0,12)+'… · '+(identity.revokedAt?'已于 '+formatDateTime(new Date(identity.revokedAt))+' 撤销':'生效中')
    :'发布后可下载并分享你的护照。';
   if(identity.published&&identity.handle&&identity.handle!==identity.displayName)$('circle-passport-status').textContent+=' · 显示名 '+identity.displayName;
   if(status.monthsStale)$('circle-passport-status').textContent+=' · 有新的已飞航段，重新发布可更新月度聚合';
@@ -1969,7 +1969,7 @@ function wireCirclePanel(){
    const {buildSnapshot}=await import('./profile.mjs');
    const snapshot=buildSnapshot(state().flights,window.aerionAirports);
    const result=await api('circle/passport/publish',{snapshot});
-   notice('护照已发布；签名 '+result.passport.signature.slice(0,12)+'…，/passport.json 已更新。');
+   notice('护照已发布；内容一致性哈希 '+result.passport.signature.slice(0,12)+'…，/passport.json 已更新。');
    await loadCirclePanel();
   }catch(error){notice('发布失败：'+error.message)}
  };

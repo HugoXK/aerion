@@ -23,8 +23,8 @@ tracker, a booking engine or a hosted multi-tenant service.
 
 The beta ships the eight surfaces that the v1.1 programme planned: the flight
 journal, the atlas and passport, the catalogue and collection, observed
-intelligence, the research workspace, the coverage console, the signed public
-profile, and the experience/accessibility shell.
+intelligence, the research workspace, the coverage console, the public profile with a
+content-consistency hash, and the experience/accessibility shell.
 
 ## 2. Shipped capabilities
 
@@ -36,7 +36,7 @@ profile, and the experience/accessibility shell.
 | Observed intelligence | Shipped | 12 pinned months, 110,494 T-100 rows, passenger eligibility, typed domain and intelligence reports |
 | Research workspace | Shipped | Deterministic bounded executor, typed `AgentResult` v1, adaptive evidence window, evidence-gated review |
 | Coverage console | Shipped | 2 regions × 4 capabilities, 6 datasets; `covered` / `unknown` / `not_covered` only |
-| Public profile | Shipped | Contract version 3, allow-list, SHA-256 signature, revocation, standalone widget |
+| Public profile | Shipped | Contract version 3, allow-list, SHA-256 content-consistency hash, revocation, standalone widget |
 | Experience shell | Shipped | Persistent source/time band, nine-page a11y matrix, locale-safe formatting, no-script fallback |
 
 ## 3. Verification evidence

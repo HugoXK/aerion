@@ -2737,9 +2737,9 @@ class Workspace:
                     raise DomainError("Invalid public snapshot collections")
         signature = snapshot.get("signature")
         if not isinstance(signature, str) or not re.fullmatch(r"[0-9a-f]{64}", signature):
-            raise DomainError("Public snapshot needs a content signature")
+            raise DomainError("Public snapshot needs a content-consistency hash")
         if self._snapshot_signature(snapshot) != signature:
-            raise DomainError("Public snapshot signature does not match its content")
+            raise DomainError("Public snapshot content-consistency hash does not match its content")
         body = json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
         if len(body.encode()) > 64 * 1024:
             raise DomainError("Public snapshot exceeds 64 KB", 413)

@@ -746,3 +746,5 @@ evaluation cases are synthetic fixtures and all state a basis on exactly one
 side, so the both/neither classes are covered by unit and validator tests
 rather than the frozen evaluation; no UI code, route or product wording
 changed.
+
+Passport wording (#174 `feat/174-consistency-hash-wording`): the canonical SHA-256 over the public snapshot and Circle documents is a content-consistency hash, not a cryptographic signature. UI and widget copy (`src/app.mjs`, `src/widget.mjs`, `src/widget.html`, `src/profile-schema.mjs`, `src/workspace.mjs`), server messages (`server/circle.py`, `server/service.py`), README, CHANGELOG and current documentation now say "content-consistency hash" / "内容一致性哈希". The v3 `signature` wire field, error codes, canonicalisation and verification behaviour are unchanged. Earlier entries in this append-only record used "signature" for the same hash; that term was inaccurate and is corrected here. `test/consistency-hash-wording.test.mjs` guards the wording and `test/profile.test.mjs` pins the v3 wire field.

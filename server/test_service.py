@@ -973,8 +973,8 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(error.exception.status,400)
 
     def test_public_profile_publish_and_revoke_roundtrip(self):
-        # Signatures come from src/profile-schema.mjs sealSnapshot; the Python
-        # service must accept exactly the same canonical bytes.
+        # Content-consistency hashes come from src/profile-schema.mjs sealSnapshot;
+        # the Python service must accept exactly the same canonical bytes.
         snapshot={"snapshotVersion":3,"kind":"aerion-public","generatedAt":"2026-12-12T00:00:00.000Z",
                   "taxonomyVersion":"2026.12.1","aggregates":{"flights":1,"airports":2,"airlines":1,"aircraft":1,"km":100},
                   "coverage":{"airlines":{"seen":1,"total":2},"aircraft":{"seen":1,"total":3},"families":{"seen":1,"total":2}},

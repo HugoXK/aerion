@@ -47,6 +47,7 @@ export class AuthRequiredError extends Error {
     this.support = text(details.support);
     this.statusPage = text(details.statusPage);
     this.requestId = text(details.requestId);
+    this.status = Number.isInteger(details.status) ? details.status : null;
   }
 }
 
@@ -63,6 +64,7 @@ export class WorkspaceSuspendedError extends Error {
     this.support = text(details.support);
     this.statusPage = text(details.statusPage);
     this.requestId = text(details.requestId);
+    this.status = Number.isInteger(details.status) ? details.status : null;
   }
 }
 
@@ -141,17 +143,17 @@ export async function api(path, body, {binding = null} = {}) {
   const data = await json(response);
   const id = requestId(response);
   if (response.status === 401 && data.code === 'auth_required') {
-    const error = new AuthRequiredError(false, { ...(info || {}), requestId: id });
+    const error = new AuthRequiredError(false, { ...(info || {}), requestId: id, status: response.status });
     emit('aerion-auth-required', error);
     throw error;
   }
   if (response.status === 403 && data.code === 'workspace_suspended') {
-    const error = new WorkspaceSuspendedError({ ...(info || {}), requestId: id });
+    const error = new WorkspaceSuspendedError({ ...(info || {}), requestId: id, status: response.status });
     emit('aerion-auth-required', error);
     throw error;
   }
   if (binding && (data.code === 'session_binding_changed' || response.status === 401 || response.status === 403)) {
-    const error = new AuthRequiredError(false, { ...(info || {}), requestId: id });
+    const error = new AuthRequiredError(false, { ...(info || {}), requestId: id, status: response.status });
     reset();
     emit('aerion-auth-required', error);
     throw error;
@@ -187,17 +189,17 @@ async function artefactRequest(path, { method = 'GET', headers = {}, body, bindi
     const data = await json(response);
     const id = requestId(response);
     if (response.status === 401 && data.code === 'auth_required') {
-      const error = new AuthRequiredError(false, { ...(info || {}), requestId: id });
+      const error = new AuthRequiredError(false, { ...(info || {}), requestId: id, status: response.status });
       emit('aerion-auth-required', error);
       throw error;
     }
     if (response.status === 403 && data.code === 'workspace_suspended') {
-      const error = new WorkspaceSuspendedError({ ...(info || {}), requestId: id });
+      const error = new WorkspaceSuspendedError({ ...(info || {}), requestId: id, status: response.status });
       emit('aerion-auth-required', error);
       throw error;
     }
     if (binding && (data.code === 'session_binding_changed' || response.status === 401 || response.status === 403)) {
-      const error = new AuthRequiredError(false, { ...(info || {}), requestId: id });
+      const error = new AuthRequiredError(false, { ...(info || {}), requestId: id, status: response.status });
       reset();
       emit('aerion-auth-required', error);
       throw error;

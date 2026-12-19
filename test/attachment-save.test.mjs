@@ -319,6 +319,34 @@ test('a definite backend refusal cleans up the new blob and leaves unrelated blo
   assert.equal(store.current.artifacts.length, 0, 'the failed save never claims success');
 });
 
+test('a 409 session binding refusal rejects the upload without retaining the new blob', async () => {
+  const state = stateWithLeg();
+  const store = repositoryFor(state);
+  const backend = hostedBackend();
+  const ops = {
+    ...backend.ops,
+    async upload() {
+      const error = Object.assign(new Error('Session changed. Reload.'), {
+        status: 409,
+        code: 'auth_required',
+      });
+      throw error;
+    },
+  };
+  await assert.rejects(
+    saveLegAttachment(hostedOptions(store, state, backend, fileOf(new Uint8Array([7, 8, 9])), { hosted: ops })),
+    (error) =>
+      error instanceof AttachmentSaveError &&
+      error.code === 'upload_rejected' &&
+      error.outcome === 'rejected' &&
+      error.retained === false &&
+      error.recovery === false,
+  );
+  assert.equal(backend.removed.length, 0);
+  assert.equal(store.saves, 0);
+  assert.equal(store.current.artifacts.length, 0);
+});
+
 test('an ambiguous post-commit connection loss reconciles committed metadata and keeps the blob', async () => {
   const state = stateWithLeg();
   const store = repositoryFor(state);

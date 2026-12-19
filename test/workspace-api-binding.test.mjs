@@ -106,7 +106,7 @@ test('a binding conflict resets the session and surfaces the auth gate', async (
   conflict = true;
   await assert.rejects(
     uploadHostedArtefact(new Uint8Array([1]), { kind: 'image', contentType: 'image/png', binding }),
-    (error) => error instanceof AuthRequiredError && error.code === 'auth_required',
+    (error) => error instanceof AuthRequiredError && error.code === 'auth_required' && error.status === 409,
   );
   conflict = false;
   // The conflict cleared the cached session, so the next call bootstraps again.

@@ -386,6 +386,28 @@ async function nextFlightSyncJourney(browser, url) {
     return { context, page, posts };
   };
 
+  // A scheduled leg whose planned type has no shipped profile stays visible
+  // and explains the absent apron image instead of hiding the flight.
+  const missingAsset = await open({
+    locale: 'zh-CN',
+    timezoneId: 'Asia/Shanghai',
+    time: '2030-06-01T05:00:00+08:00',
+    tag: 'zh-missing-asset',
+  });
+  page = missingAsset.page;
+  await page.locator('.boarding').filter({ hasText: 'MU5100' }).waitFor();
+  assert.match(await page.locator('.boarding').innerText(), /B77W/);
+  assert.equal(
+    await page.locator('.apron').evaluate((el) => el.hidden && el.childElementCount === 0),
+    true,
+  );
+  await page
+    .locator('.boarding .equipment-status')
+    .filter({ hasText: '该机型暂无可用侧视图' })
+    .waitFor();
+  await capture(page, 'zh', 'missing-asset');
+  await missingAsset.context.close();
+
   // 11:59 in Asia/Shanghai: the 08:00 leg is past, CX3901 at 12:00 is next.
   const shanghai = await open({
     locale: 'zh-CN',
@@ -979,6 +1001,7 @@ try {
   await ledger.goto(url + '/classic.html#/ledger');
   await ledger.locator('#flight-form').waitFor();
   const timedLegs = [
+    { date: '2030-06-01', departureTime: '06:00', departureZone: 'Asia/Shanghai', from: 'PVG', to: 'HKG', status: 'scheduled', number: 'MU5100', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B77W' },
     { date: '2030-06-01', departureTime: '08:00', departureZone: 'Asia/Shanghai', from: 'PVG', to: 'PEK', status: 'scheduled', number: 'MU5101', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'A359' },
     { date: '2030-06-01', departureTime: '12:00', departureZone: 'Asia/Shanghai', from: 'PEK', to: 'HKG', status: 'scheduled', number: 'CX3901', airline: 'CX', operatingCarrier: 'CX', aircraftPlanned: 'A339' },
     { date: '2030-06-01', departureTime: '18:00', departureZone: 'Asia/Shanghai', from: 'HKG', to: 'PVG', status: 'scheduled', number: 'MU5102', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B789' },

@@ -694,15 +694,19 @@ built-in threshold: unset disables only that log event, while the counters,
 comparison are unchanged; no new egress, dependency or schema change was
 added (`src/sw.js` stays `aerion-shell-v28`).
 
-Measured on `31da361`: `npm test` 596/596 pass (17.28 s), `npm run
-test:service` 562 tests OK (126.464 s), `npm run test:admin` PASS, `npm run
+Measured on `b35ea71`: `npm test` 596/596 pass (16.77 s), `npm run
+test:service` 563 tests OK (135.412 s), `npm run test:admin` PASS, `npm run
 test:tenancy` PASS, `npm run test:workspace` PASS, `npm run test:browser`
 PASS, `npm run build` Static build complete: dist/ (85 files shipped
 without comments), `npm run schema:check` schema v8, `npm run secrets:check`
 1,708 tracked files clean. Browser gates used Chromium
-`chromium_headless_shell-1208`. `test:perf` was not rerun for #100 because the
-first-visit entry graph is unchanged (only `admin.html`/`admin.mjs`, on demand,
-and server code changed). Known limits: the failed-attempt counter and latch
-are per-process and reset on restart; there is no lockout beyond the existing
-rate limit, because the chosen channel is logs plus the admin surface; token
-file rotation relies on an atomic rename by the operator.
+`chromium_headless_shell-1208`; the browser gate passed on its third run after
+its first two runs hit the scroll assertion at `scripts/smoke.mjs:376` (619 and
+607 against 600) on unchanged main-app code. `test:perf` was not rerun for
+#100 because the first-visit entry graph is unchanged (only
+`admin.html`/`admin.mjs`, on demand, and server code changed). Known limits:
+the failed-attempt counter and latch are per-process and reset on restart; the
+threshold log exists only when the operator sets `AERION_ADMIN_FAILURE_THRESHOLD`;
+there is no lockout beyond the existing rate limit, because the chosen channel
+is logs plus the admin surface; token file rotation relies on an atomic rename
+by the operator.

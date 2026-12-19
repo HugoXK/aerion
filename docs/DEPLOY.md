@@ -889,22 +889,63 @@ the requested Atelier fragment after sign-in. The classic brand link returns to
 Atelier. Shared data stays on the node. Offline navigation uses the existing
 workspace recovery rules.
 
-| Classic page | Atelier destination | Retained capability and reason |
-| --- | --- | --- |
-| overview | today | Classic keeps first-run cards and edition controls |
-| atlas | atlas | Classic keeps filters and observation layers |
-| ledger | flights, capture | Classic keeps editing, attachments, import, recovery and full approval |
-| verify | classic | Verification reports and source conflicts |
-| collections | hangar, favorites | Classic keeps the full catalogue, sources and wish editing |
-| detail | classic | Entity identifiers, references and reports |
-| research | explore | Classic keeps planner, memory and mission tools |
-| profile | passport | Classic keeps publication, preview and revocation |
-| annual | classic | Annual story and exports |
-| circle | classic | Membership and sharing controls |
-| coverage | classic | Dataset coverage and observation reports |
-| knowledge | classic | Reference library and inspection |
-| billing | classic | Usage and quota management |
-| settings | sync, settings | Classic keeps account, conflicts, device tokens and backups |
+The checked-in source of truth is [`schema/parity-ledger.json`](../schema/parity-ledger.json).
+Each row is a capability with a stable id, its classic page, its Atelier
+destination(s) and any gap still retained on classic with an owner issue.
+`npm run parity:check` validates the ledger against the classic page registry,
+the Atelier route registry and every classic exit in the Atelier entry and
+static shell, and fails when this table drifts from the JSON. Run
+`npm run parity:build` after editing the ledger to regenerate the table below.
+
+<!-- parity-ledger:start -->
+| Id | Classic page | Capability | Atelier destination | Retained gap and owner |
+| --- | --- | --- | --- | --- |
+| overview.home | overview | Overview home | `#/today` | none |
+| overview.first-run | overview | First-run cards | classic only | Classic keeps first-run cards (#136) |
+| overview.editions | overview | Edition controls | classic only | Classic keeps edition controls (#136) |
+| atlas.map | atlas | Atlas map | `#/atlas` | none |
+| atlas.filters | atlas | Map filters | classic only | Classic keeps filters (#136) |
+| atlas.observation-layers | atlas | Observation layers | classic only | Classic keeps observation layers (#136) |
+| ledger.flights | ledger | Flight ledger | `#/flights` | none |
+| ledger.capture | ledger | Capture and review | `#/capture` | none |
+| ledger.editing | ledger | Flight editing and attachments | classic only | Classic keeps editing and attachments (#136) |
+| ledger.import | ledger | Import and backup | classic only | Classic keeps import and backup (#136) |
+| ledger.recovery | ledger | Recovery | classic only | Classic keeps recovery (#136) |
+| ledger.approval | ledger | Full approval | classic only | Classic keeps full approval (#136) |
+| verify.reports | verify | Verification reports | classic only | Verification reports (#136) |
+| verify.conflicts | verify | Source conflicts | classic only | Source conflicts (#136) |
+| collections.hangar | collections | Hangar collections | `#/hangar` | none |
+| collections.favorites | collections | Favorites | `#/favorites` | none |
+| collections.catalogue | collections | Full catalogue and sources | classic only | Classic keeps the full catalogue and sources (#136) |
+| collections.wishes | collections | Wish editing | classic only | Classic keeps wish editing (#136) |
+| detail.identifiers | detail | Entity identifiers | classic only | Entity identifiers (#136) |
+| detail.references | detail | Entity references | classic only | Entity references (#136) |
+| detail.reports | detail | Entity reports | classic only | Entity reports (#136) |
+| research.explore | research | Explore research workspace | `#/explore` | none |
+| research.planner | research | Planner | classic only | Classic keeps the planner (#136) |
+| research.memory | research | Memory | classic only | Classic keeps memory (#136) |
+| research.missions | research | Mission tools | classic only | Classic keeps mission tools (#136) |
+| profile.passport | profile | Passport | `#/passport` | none |
+| profile.publication | profile | Passport publication | classic only | Classic keeps publication (#136) |
+| profile.preview | profile | Passport preview | classic only | Classic keeps preview (#136) |
+| profile.revocation | profile | Passport revocation | classic only | Classic keeps revocation (#136) |
+| annual.story | annual | Annual story | classic only | Annual story (#136) |
+| annual.exports | annual | Annual exports | classic only | Annual exports (#136) |
+| circle.membership | circle | Membership controls | classic only | Membership controls (#136) |
+| circle.sharing | circle | Sharing controls | classic only | Sharing controls (#136) |
+| coverage.datasets | coverage | Dataset coverage | classic only | Dataset coverage (#136) |
+| coverage.observations | coverage | Observation reports | classic only | Observation reports (#136) |
+| knowledge.library | knowledge | Reference library | classic only | Reference library (#136) |
+| knowledge.inspection | knowledge | Reference inspection | classic only | Reference inspection (#136) |
+| billing.usage | billing | Usage management | classic only | Usage management (#136) |
+| billing.quota | billing | Quota management | classic only | Quota management (#136) |
+| settings.sync | settings | Device sync | `#/sync` | none |
+| settings.settings | settings | Settings home | `#/settings` | none |
+| settings.account | settings | Account controls | classic only | Classic keeps account (#136) |
+| settings.conflicts | settings | Sync conflicts | classic only | Classic keeps conflicts (#136) |
+| settings.device-tokens | settings | Device tokens | classic only | Classic keeps device tokens (#136) |
+| settings.backups | settings | Backups | classic only | Classic keeps backups (#136) |
+<!-- parity-ledger:end -->
 
 Invitation fragments, OAuth errors and identity linking stay with the account
 gate. Successful sign-in and account creation open Atelier. Widget, operator

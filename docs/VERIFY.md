@@ -842,3 +842,28 @@ two edition pages in 3 editions, every Hangar room at every viewport in the
 journal edition and at 390 and 1440 in the other two; token contrast, keyboard
 focus and reflow), `npm run test:visual` PASS (288 page snapshots on Chromium
 145.0.7632.6, 160 tokens × 2 themes; self-test PASS).
+
+## Verification: Atelier entry routes and auth return (#136 A1)
+
+Atelier entry routes (slice A1 under #136): shared, bookmarked, reloaded and
+history-navigated fragments resolve to the owning entry. The five route names
+only Atelier owns (`#/today`, `#/flights`, `#/capture`, `#/favorites`,
+`#/sync`) and the two home aliases stay in Atelier; classic fragments, unknown
+fragments and account callbacks still land on classic. `#/verify` reaches the
+classic verification workbench through an explicit bridge from Atelier and
+directly from root. An `auth_required` response redirects to the classic
+account gate carrying only a validated `returnHash`, and the gate returns to
+the requested Atelier fragment after sign-in. `test/atelier-entry.test.mjs`
+covers entry decisions, Atelier route resolution, redirect construction and
+rejection of unsafe return values; `scripts/next-smoke.mjs` covers direct
+loads from root and `/next.html`, a shared URL with reload, back/forward
+history, the `#/verify` bridge and the `auth_required` handoff from both
+entries.
+
+Measured on `39d6ab6`: `npm test` 611/611 pass (18.607 s), `npm run
+test:service` 584 tests OK (157.382 s), `npm run build` 91 files,
+`node scripts/next-smoke.mjs` PASS, `npm run schema:check` schema v8, `npm run
+secrets:check` 1,722 tracked files clean, `git diff --check` clean. Limits:
+the browser smoke checks the `auth_required` handoff and carried `returnHash`,
+not a full hosted OAuth sign-in; classic pages remain the destination for the
+retained capabilities listed in the `docs/DEPLOY.md` route parity ledger.

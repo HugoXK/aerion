@@ -71,6 +71,12 @@ class VerifyEvalTests(unittest.TestCase):
         self.assertEqual(self.shipped["values"]["missed"], 0)
         self.assertEqual(self.shipped["conflicts"]["reported"], self.shipped["conflicts"]["expected"])
         self.assertGreater(self.shipped["conflicts"]["expected"], 0)
+        preferred = self.shipped["conflicts"]["preferredSource"]
+        self.assertEqual(preferred["sample"], 40)
+        self.assertEqual(preferred["named"], 40)
+        self.assertEqual(preferred["lowerBound"], round(verify_eval.wilson_lower(40, 40), 5))
+        self.assertEqual(preferred["declined"], 0)
+        self.assertEqual(preferred["declinedCorrectly"], 0)
         self.assertEqual(self.shipped["traceability"], 1.0)
         # Precision and coverage side by side, for every dimension the world
         # states a value for.
@@ -183,6 +189,37 @@ class VerifyEvalTests(unittest.TestCase):
         self.assertTrue(verdict["egress"])
         self.assertEqual(verdict["egressWithoutProvider"], 1)
         self.assertFalse(verdict["success"])
+
+    def test_the_judge_catches_a_suggestion_that_names_another_source(self):
+        case = next(row for row in self.cases if row["expect"].get("suggestions"))
+        report, opener = verify_eval.run_case(case)
+        forged = copy.deepcopy(report)
+        conflict = next(item for item in forged["conflicts"] if item["kind"] == "source_vs_source")
+        other = next(source for source in conflict["sources"] if source["value"] != conflict["proposed"]["to"])
+        conflict["proposed"] = dict(conflict["proposed"], to=other["value"])
+        verdict = verify_eval.judge(case, forged, opener)
+        self.assertFalse(verdict["success"])
+        self.assertEqual(verdict["suggestionsNamed"], 0)
+        self.assertTrue(any("not the preferred source" in problem for problem in verdict["problems"]))
+
+    def test_the_judge_catches_a_missing_or_disallowed_suggestion(self):
+        case = next(row for row in self.cases if row["expect"].get("suggestions"))
+        report, opener = verify_eval.run_case(case)
+        forged = copy.deepcopy(report)
+        conflict = next(item for item in forged["conflicts"] if item["kind"] == "source_vs_source")
+        conflict["proposed"] = None
+        verdict = verify_eval.judge(case, forged, opener)
+        self.assertFalse(verdict["success"])
+        self.assertEqual(verdict["suggestionsNamed"], 0)
+        self.assertTrue(any("no suggestion names the preferred source" in problem for problem in verdict["problems"]))
+        field = next(iter(case["expect"]["suggestions"]))
+        declined_case = copy.deepcopy(case)
+        declined_case["expect"]["suggestions"][field] = None
+        verdict = verify_eval.judge(declined_case, report, opener)
+        self.assertFalse(verdict["success"])
+        self.assertEqual(verdict["suggestionsDeclined"], 1)
+        self.assertEqual(verdict["suggestionsDeclinedCorrect"], 0)
+        self.assertTrue(any("where the rule proposes none" in problem for problem in verdict["problems"]))
 
     def test_every_bucket_is_present_and_answered(self):
         buckets = {row["bucket"] for row in self.records}

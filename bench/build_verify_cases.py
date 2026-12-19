@@ -190,7 +190,8 @@ def _share(record, with_number=True):
 
 
 def _expect(named=None, values=None, unknown=None, codeshare=None, occurrence=None, conflicts=(), proposals=(),
-            egress=True, outcome=None, error=None, equipment_change=None, diversion=False, conflicted=()):
+            egress=True, outcome=None, error=None, equipment_change=None, diversion=False, conflicted=(),
+            suggestions=None):
     """The answer the engine owes. Every dimension is a value it must verify, a
     disagreement it must report, or one it must leave unknown; nothing is left
     to the judge's taste."""
@@ -218,6 +219,8 @@ def _expect(named=None, values=None, unknown=None, codeshare=None, occurrence=No
         row["equipmentChange"] = equipment_change
     if diversion:
         row["diversion"] = True
+    if suggestions:
+        row["suggestions"] = dict(suggestions)
     return row
 
 
@@ -403,10 +406,12 @@ def _conflicts(rows, ctx):
         truth = _flight(row, key)
         leg = _leg(row, truth["date"], carrier=row["carrier"], number=truth["flightNumber"])
         values = _verified(truth)
+        suggestions = None
         if index < 20:  # the codeshare tool names another operator than the occurrence
             faults = {"resolve_codeshare": {"operatingCarrier": ctx.other(ctx.carriers, row["carrier"], key + "|tool"),
                                             "basis": "synthetic fixture: a second source"}}
             field, dimension = "operatingCarrier", "operating_carrier"
+            suggestions = {field: "resolve_codeshare"}
         elif index < 27:  # the leg states another operator
             leg["operatingCarrier"] = ctx.other(ctx.carriers, row["carrier"], key + "|leg")
             faults, field, dimension = None, "operatingCarrier", "operating_carrier"
@@ -419,15 +424,17 @@ def _conflicts(rows, ctx):
         elif index < 50:  # two tools state two registrations
             faults = {"get_actual_aircraft": {"registration": _registration(key + "|tool", avoid=(truth["registration"],))}}
             field, dimension = "registration", "registration"
+            suggestions = {field: "get_actual_aircraft"}
         else:  # two tools state two aircraft types
             faults = {"get_aircraft_registration": {"aircraftType": ctx.other(ctx.variants, row["variant"], key + "|tool")}}
             field, dimension = "aircraftActual", "actual_type"
+            suggestions = {field: "get_actual_aircraft"}
         values.pop(dimension)
         proposals = [name for name, ledger in (("operatingCarrier", "operating_carrier"), ("registration", "registration"),
                                                ("aircraftActual", "actual_type")) if ledger != dimension]
         cases.append(_case("conflicts", leg, [truth], _truth(truth), faults=faults,
                            expect=_expect(values=values, codeshare=None, occurrence="operated", conflicts=[field],
-                                          proposals=proposals, conflicted=[dimension])))
+                                          proposals=proposals, conflicted=[dimension], suggestions=suggestions)))
     return cases
 
 

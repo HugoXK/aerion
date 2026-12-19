@@ -710,3 +710,39 @@ threshold log exists only when the operator sets `AERION_ADMIN_FAILURE_THRESHOLD
 there is no lockout beyond the existing rate limit, because the chosen channel
 is logs plus the admin surface; token file rotation relies on an atomic rename
 by the operator.
+
+## Verification: suggested resolution for source-versus-source conflicts (2026-12-19)
+
+Issue #140 implements the Owner decision of 2026-12-19 06:34Z in
+`server/verification.py`: a source-versus-source conflict prefers the answer
+that states a basis, and when both or neither answer states a basis no ranking
+is proposed. A source row records `basisStated` only when its own answer
+carried a basis (`resolve_codeshare` and `get_actual_aircraft`); the engine's
+provenance labels and observation times do not count. `rank_source_groups`
+returns the preferred group or none with the reason. The conflict record keeps
+both evidences and adds `proposed: {to, reason}` only where the rule allows;
+`validate_report` refuses a suggestion naming another answer, a suggestion
+where both or neither state a basis, a missing required suggestion, and an
+identity conflict carrying a proposal. The suggestion never becomes a ledger
+proposal; the dimension stays `conflict` with no value and the existing
+leg-versus-source suggestion shape is unchanged. `bench/verify-cases.json`
+gold expectations now record the preferred source for the 40
+source-versus-source cases; `bench/verify_eval.py` reports preferred-source
+sample, named count and Wilson lower bound (40/40, lower bound 0.93665, 0
+declined) and the ledger cross-check stays at 0 violations. ADR-0027 records
+the amendment. No schema, egress, dependency or service-worker change
+(`src/sw.js` stays `aerion-shell-v28`).
+
+Measured on `8040888` (code/test state; the ADR-0027 amendment and this record
+add docs only): `npm test` 596/596 pass (15.68 s), `npm run test:bench` 59
+tests OK (31.385 s), `npm run test:service` 570 tests OK (149.257 s; the first
+full run hit a transient Python segmentation fault, clean on rerun),
+`npm run verify:eval:check` cases match 1,665, contract holds, ledger
+cross-check 1,200 change sets / 0 violations, `npm run build` 85 files,
+`npm run schema:check` schema v8, `npm run secrets:check` 1,708 tracked files
+clean. Known limits: the rule ranks only the sources the engine already has;
+identity conflicts still propose nothing; the 40 source-versus-source
+evaluation cases are synthetic fixtures and all state a basis on exactly one
+side, so the both/neither classes are covered by unit and validator tests
+rather than the frozen evaluation; no UI code, route or product wording
+changed.

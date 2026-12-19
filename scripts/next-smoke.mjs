@@ -149,7 +149,7 @@ async function homeComposerJourney(browser, url) {
     await page.locator('.composer').waitFor();
     assert.equal(await page.locator('.ask').count(), 0, 'no duplicate Ask bar on home');
     assert.equal(await page.locator('.composer').evaluate((el) => el.tagName), 'FORM', 'composer is a form');
-    assert.equal(await page.locator('.composer').getAttribute('aria-label'), '航空研究问题');
+    assert.equal(await page.locator('.composer').getAttribute('aria-label'), '航空助手');
     assert.equal(await page.locator('.composer input').count(), 1);
     const input = page.locator('.composer input');
     assert.equal(await input.getAttribute('type'), 'search');
@@ -279,7 +279,7 @@ async function homeComposerJourney(browser, url) {
     await page.locator('#language-choices').waitFor({ state: 'hidden' });
     await page.getByLabel('Research question').waitFor();
     assert.equal(await page.locator('.composer input').inputValue(), draft, 'draft survives language render');
-    assert.equal(await page.locator('.composer').getAttribute('aria-label'), 'Research question');
+    assert.equal(await page.locator('.composer').getAttribute('aria-label'), 'Aerion Agent');
     await page.evaluate(() => {
       window.__hashChanges = 0;
       addEventListener('hashchange', () => window.__hashChanges++);
@@ -324,7 +324,7 @@ async function homeComposerJourney(browser, url) {
     assert.equal(await page.evaluate(() => window.__hashChanges), 1);
     await page.locator('#nav a[href="#/today"]').click();
     await page.locator('.lounge').waitFor();
-    await page.locator('.composer button[aria-label="登机牌图片"]').click();
+    await page.locator('.composer button[type=button]').first().click();
     await page.waitForFunction(() => location.hash === '#/capture');
     assert.deepEqual(posts.filter((p) => p.includes('research')), [], 'no research creation POST on home or review handoff');
     assert.deepEqual(errors, []);

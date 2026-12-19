@@ -37,6 +37,7 @@ test('the home Ask bar and its grid track are gone; one form owns the composer',
   assert.match(css, /grid-template-rows:\s*minmax\(336px,\s*51svh\) auto auto/);
   assert.match(css, /\.composer kbd\s*\{/);
   assert.match(lounge, /const composer = el\('form', undefined, 'composer'\)/);
+  assert.match(lounge, /composer\.setAttribute\('aria-label', t\('航空助手'\)\)/);
   assert.match(lounge, /composer\.addEventListener\('submit'/);
   assert.match(lounge, /send\.type = 'submit'/);
   assert.match(lounge, /input\.maxLength = 160/);

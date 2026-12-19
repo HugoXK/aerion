@@ -342,7 +342,7 @@ export function lounge({
   const shortcut = el('kbd', 'Ctrl / Cmd K', 'shortcut');
   shortcut.setAttribute('aria-hidden', 'true');
   const composer = el('form', undefined, 'composer');
-  composer.setAttribute('aria-label', t('航空研究问题'));
+  composer.setAttribute('aria-label', t('航空助手'));
   composer.append(
     attachment('image', t('登机牌图片')),
     attachment('capture', t('行程文字')),

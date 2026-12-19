@@ -98,6 +98,8 @@ test('DST fall-back is ambiguous and resolves deterministically to the earlier i
   assert.equal(selectNextFlight([ny], { now: '2025-11-02T05:29:00Z', localDay: '2025-11-02' }).id, 'ny');
   assert.equal(selectNextFlight([ny], { now: '2025-11-02T05:30:00Z', localDay: '2025-11-02' }).leg, null);
   assert.equal(selectNextFlight([ny], { now: '2025-11-02T06:00:00Z', localDay: '2025-11-02' }).leg, null);
+  // The schema stores HH:MM; a single-digit hour is still read as its contract.
+  assert.equal(resolveDeparture({ ...ny, departureTime: '1:30' }).instant, resolved.instant);
 });
 
 test('DST spring-forward gap has no instant and falls back to day precision', () => {

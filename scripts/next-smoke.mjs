@@ -2,7 +2,7 @@
 // Uses only an isolated temporary local-single-user SQLite database.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -340,6 +340,238 @@ async function globeGuidanceJourney(browser, url) {
     await touchContext.close();
   }
 }
+
+// Scoped journey for #192: deterministic injected clock, a hidden-tab resume
+// after a departure boundary, local date rollover and two browser time zones
+// against the real isolated node. No state POST or reload is expected.
+async function nextFlightSyncJourney(browser, url) {
+  const errors = [];
+  if (process.env.NEXT_FLIGHT_RECORD) await mkdir('.tmp/next-flight-192', { recursive: true });
+  const capture = async (page, locale, state) => {
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(60);
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
+        false,
+        `no horizontal overflow: ${locale} ${state} ${width}`,
+      );
+      if (process.env.NEXT_FLIGHT_RECORD)
+        await page.screenshot({
+          path: `.tmp/next-flight-192/${locale}-${state}-${width}.png`,
+          fullPage: true,
+        });
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  };
+  const open = async ({ locale, timezoneId, time, tag }) => {
+    const context = await browser.newContext({
+      locale,
+      timezoneId,
+      viewport: { width: 1440, height: 1000 },
+    });
+    const page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(tag + ': ' + e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(tag + ': ' + m.text());
+    });
+    const posts = [];
+    page.on('request', (r) => {
+      if (r.method() === 'POST' && r.url() === url + '/api/state') posts.push(r.url());
+    });
+    await page.clock.install({ time: new Date(time) });
+    await page.goto(url + '/');
+    await page.locator('.lounge').waitFor();
+    await page.locator('.boarding').waitFor();
+    return { context, page, posts };
+  };
+
+  // 11:59 in Asia/Shanghai: the 08:00 leg is past, CX3901 at 12:00 is next.
+  const shanghai = await open({
+    locale: 'zh-CN',
+    timezoneId: 'Asia/Shanghai',
+    time: '2030-06-01T11:59:00+08:00',
+    tag: 'zh',
+  });
+  let page = shanghai.page;
+  await page.locator('.boarding').filter({ hasText: 'CX3901' }).waitFor();
+  assert.match(await page.locator('.boarding').innerText(), /A339/);
+  assert.equal(await page.locator('.boarding .flight-precision').count(), 0);
+  const globe = page.locator('.orb canvas');
+  assert.equal(await globe.getAttribute('data-focus'), 'PEK');
+  assert.equal(await globe.getAttribute('data-focus-source'), 'next-flight');
+  await page.locator('.apron canvas[data-finish="CX"]').waitFor();
+  assert.match(await page.locator('.apron').innerText(), /A339/);
+  await capture(page, 'zh', 'normal');
+  const baselinePosts = shanghai.posts.length;
+  // Hidden tab after the 12:00 boundary while typing: the visibility return
+  // updates the card, apron and camera without reloading or losing the input.
+  const question = page.getByLabel('航空研究问题');
+  await question.fill('东京周末航空展');
+  await question.focus();
+  await page.evaluate(() =>
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true }),
+  );
+  await page.clock.setSystemTime(new Date('2030-06-01T12:01:00+08:00'));
+  assert.match(
+    await page.locator('.boarding').innerText(),
+    /CX3901/,
+    'hidden tab keeps the previous selection until resume',
+  );
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.locator('.boarding').filter({ hasText: 'MU5102' }).waitFor();
+  assert.equal(await question.inputValue(), '东京周末航空展');
+  assert.equal(await question.evaluate((el) => el === document.activeElement), true, 'focus preserved');
+  assert.equal(await globe.getAttribute('data-focus'), 'HKG');
+  assert.equal(await globe.getAttribute('data-focus-source'), 'next-flight');
+  await page.locator('.apron canvas[data-finish="MU"]').waitFor();
+  assert.match(await page.locator('.apron').innerText(), /B789/);
+  // The globe keeps its keyboard interaction after the in-place swap.
+  const home = await globe.getAttribute('data-home');
+  await globe.focus();
+  await globe.press('ArrowRight');
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.orb canvas').dataset.longitude !==
+      document.querySelector('.orb canvas').dataset.home,
+  );
+  await globe.press('Home');
+  await page.waitForFunction(
+    () =>
+      document.querySelector('.orb canvas').dataset.longitude ===
+      document.querySelector('.orb canvas').dataset.home,
+  );
+  assert.equal(await globe.getAttribute('data-home'), home);
+  assert.equal(shanghai.posts.length, baselinePosts, 'clock rollover and resume write no state');
+  // 18:00 local expires the last timed leg; only the date-only 2030-06-02 leg
+  // remains and its imprecision must be visible on the card.
+  await page.clock.fastForward(6 * 60 * 60 * 1000);
+  await page.locator('.boarding').filter({ hasText: 'MU5103' }).waitFor();
+  assert.equal(
+    await page.locator('.boarding .flight-precision').innerText(),
+    '仅日期 · 起飞时间未记录',
+  );
+  assert.equal(await globe.getAttribute('data-focus'), 'PVG');
+  await capture(page, 'zh', 'date-only');
+  // Local midnight rollover expires the date-only leg: empty apron and no
+  // next-flight camera focus.
+  await page.clock.fastForward(30 * 60 * 60 * 1000 + 30000);
+  await page.locator('.boarding').filter({ hasText: '下一站，去哪里？' }).waitFor();
+  assert.match(await page.locator('.boarding').innerText(), /还没有计划中的航班/);
+  assert.equal(
+    await page.locator('.apron').evaluate((el) => el.hidden && el.childElementCount === 0),
+    true,
+  );
+  assert.notEqual(await globe.getAttribute('data-focus-source'), 'next-flight');
+  assert.equal(shanghai.posts.length, baselinePosts, 'date rollover writes no state');
+  await capture(page, 'zh', 'empty');
+  await shanghai.context.close();
+
+  // America/Los_Angeles with English at the same absolute instants selects the
+  // same legs, falls across the same boundaries and shows no Chinese text.
+  const la = await open({
+    locale: 'en-US',
+    timezoneId: 'America/Los_Angeles',
+    time: '2030-06-01T03:00:00Z',
+    tag: 'en',
+  });
+  page = la.page;
+  await page.locator('.boarding').filter({ hasText: 'CX3901' }).waitFor();
+  assert.equal(await page.locator('.boarding .flight-precision').count(), 0);
+  assert.equal(await page.locator('.orb canvas').getAttribute('data-focus'), 'PEK');
+  assert.doesNotMatch(await page.locator('body').innerText(), /[一-龥]/);
+  await page.locator('.apron canvas[data-finish="CX"]').waitFor();
+  await capture(page, 'en', 'normal');
+  const enPosts = la.posts.length;
+  await page.clock.fastForward(60 * 60 * 1000);
+  await page.locator('.boarding').filter({ hasText: 'MU5102' }).waitFor();
+  assert.equal(await page.locator('.orb canvas').getAttribute('data-focus'), 'HKG');
+  assert.doesNotMatch(await page.locator('body').innerText(), /[一-龥]/);
+  await page.clock.fastForward(6 * 60 * 60 * 1000);
+  await page.locator('.boarding').filter({ hasText: 'MU5103' }).waitFor();
+  assert.equal(
+    await page.locator('.boarding .flight-precision').innerText(),
+    'Date only · departure time not recorded',
+  );
+  assert.equal(await page.locator('.orb canvas').getAttribute('data-focus'), 'PVG');
+  assert.doesNotMatch(await page.locator('body').innerText(), /[一-龥]/);
+  assert.equal(la.posts.length, enPosts, 'English timezone journey writes no state');
+  await capture(page, 'en', 'date-only');
+  await la.context.close();
+
+  // Loading and error states of the overview shell (unchanged by #192, but
+  // the affected page must still explain both states before any card exists).
+  for (const [locale, tag] of [
+    ['zh-CN', 'zh'],
+    ['en-US', 'en'],
+  ]) {
+    const loadingContext = await browser.newContext({
+      locale,
+      timezoneId: 'Asia/Shanghai',
+      viewport: { width: 1440, height: 1000 },
+    });
+    const loadingPage = await loadingContext.newPage();
+    loadingPage.on('pageerror', (e) => errors.push(tag + ' loading: ' + e.message));
+    let release;
+    const gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    await loadingPage.route('**/api/state', async (route) => {
+      await gate;
+      await route.continue();
+    });
+    const navigation = loadingPage.goto(url + '/');
+    await loadingPage
+      .locator('#view')
+      .filter({ hasText: locale === 'zh-CN' ? '连接正式航空档案' : 'Connect to your archive' })
+      .waitFor();
+    assert.equal(await loadingPage.locator('.boarding').count(), 0);
+    if (locale === 'en-US')
+      assert.doesNotMatch(await loadingPage.locator('body').innerText(), /[一-龥]/);
+    await capture(loadingPage, tag, 'loading');
+    release();
+    await navigation;
+    await loadingPage.locator('.lounge').waitFor();
+    await loadingPage.locator('.boarding').waitFor();
+    await loadingContext.close();
+
+    const errorContext = await browser.newContext({
+      locale,
+      timezoneId: 'Asia/Shanghai',
+      viewport: { width: 1440, height: 1000 },
+    });
+    const errorPage = await errorContext.newPage();
+    errorPage.on('pageerror', (e) => errors.push(tag + ' error: ' + e.message));
+    await errorPage.route('**/api/state', (route) =>
+      route.fulfill({
+        status: 500,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Unavailable for the smoke error state' }),
+      }),
+    );
+    await errorPage.goto(url + '/');
+    await errorPage
+      .locator('#view')
+      .filter({ hasText: locale === 'zh-CN' ? '连接正式航空档案' : 'Connect to your archive' })
+      .waitFor();
+    await errorPage.locator('#status[data-error="true"]').waitFor();
+    assert.ok((await errorPage.locator('#status').innerText()).trim().length > 0);
+    assert.equal(await errorPage.locator('.boarding').count(), 0);
+    if (locale === 'en-US')
+      assert.doesNotMatch(await errorPage.locator('body').innerText(), /[一-龥]/);
+    await capture(errorPage, tag, 'error');
+    await errorContext.close();
+  }
+
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS: next flight card, apron and camera stay in sync across clock, hidden tab, rollover and two time zones',
+  );
+}
+
 const url = 'http://127.0.0.1:' + port;
 let browser;
 try {
@@ -741,6 +973,28 @@ try {
         (r.right <= card.left || r.bottom <= card.top);
     }), 'visible apron clear of flight card at ' + width);
   }
+  // Extend the same isolated scheduled-form journey with deterministic timed
+  // legs for the #192 clock journeys. These rows live only in the disposable
+  // test database; no real archive or user data is changed.
+  await ledger.goto(url + '/classic.html#/ledger');
+  await ledger.locator('#flight-form').waitFor();
+  const timedLegs = [
+    { date: '2030-06-01', departureTime: '08:00', departureZone: 'Asia/Shanghai', from: 'PVG', to: 'PEK', status: 'scheduled', number: 'MU5101', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'A359' },
+    { date: '2030-06-01', departureTime: '12:00', departureZone: 'Asia/Shanghai', from: 'PEK', to: 'HKG', status: 'scheduled', number: 'CX3901', airline: 'CX', operatingCarrier: 'CX', aircraftPlanned: 'A339' },
+    { date: '2030-06-01', departureTime: '18:00', departureZone: 'Asia/Shanghai', from: 'HKG', to: 'PVG', status: 'scheduled', number: 'MU5102', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B789' },
+    { date: '2030-06-02', from: 'PVG', to: 'HKG', status: 'scheduled', number: 'MU5103', airline: 'MU', operatingCarrier: 'MU', aircraftPlanned: 'B789' },
+  ];
+  for (const leg of timedLegs) {
+    for (const [field, value] of Object.entries(leg)) {
+      if (field === 'status') continue;
+      await ledger.locator('#flight-form [name=' + field + ']').fill(value);
+    }
+    await ledger.locator('#flight-form [name=status]').selectOption('scheduled');
+    const savedTimed = ledger.waitForResponse((r) => r.url() === url + '/api/state' && r.request().method() === 'POST');
+    await ledger.locator('#flight-form button[type=submit]').click();
+    assert.ok((await savedTimed).ok());
+    await ledger.waitForFunction(() => document.querySelector('#flight-form [name=date]').value === '');
+  }
   await ledger.close();
   console.log('PASS: empty apron, saved scheduled leg, operator profile and reload at four widths');
   // auth_required from Atelier must reach the classic account gate with the
@@ -815,6 +1069,7 @@ try {
   assert.equal(await returnGate.evaluate(() => sessionStorage.getItem('aerion.atelier.returnHash')), null);
   await returnGate.close();
   console.log('PASS: GitHub sign-in callback restores and clears the validated Atelier fragment');
+  await nextFlightSyncJourney(browser, url);
   await globeGuidanceJourney(browser, url);
   await page.close();
   assert.deepEqual(errors, []);

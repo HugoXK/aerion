@@ -242,11 +242,14 @@ export function lounge({
       nodes.push(note);
       const controller = new AbortController();
       parkAbort = controller;
-      park(apron, plan, controller.signal).then((visible) => {
-        if (controller.signal.aborted || scope.signal.aborted || visible) return;
+      const explainAbsence = () => {
+        if (controller.signal.aborted || scope.signal.aborted) return;
         note.textContent = plan ? t('该机型暂无可用侧视图') : t('机型待确认');
         note.hidden = false;
-      });
+      };
+      park(apron, plan, controller.signal).then((visible) => {
+        if (!visible) explainAbsence();
+      }, explainAbsence);
     } else {
       apron.hidden = true;
       apron.replaceChildren();

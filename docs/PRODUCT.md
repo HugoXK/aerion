@@ -249,6 +249,31 @@ confirmed arrival with coordinates. Home resets the camera. The land layer
 uses the shipped world polygons and illustrative lighting from the device
 clock or the selected scene. Only confirmed routes appear on the globe.
 
+The next flight is selected by one rule for the boarding card, the apron and
+the camera. Cancelled legs and confirmed passenger experiences are excluded.
+A scheduled leg with a stated date, departure time and valid IANA departure
+zone is compared by its resolved local departure instant; a date without a
+time, a time without a zone, or a local time that does not exist in that zone
+keeps the earlier day-only rule (today or later on the device's local day).
+A repeated local time in a DST fall-back uses the earlier occurrence. Missing
+times stay unknown and are never inferred from arrival times. When the
+selected leg has no airport coordinates, the camera does not substitute
+another upcoming leg; the most recent confirmed arrival remains a separate
+fallback labelled by its source. Date-only selection is shown as date-only on
+the card, not as a precise departure.
+
+The selection is reevaluated on its next departure boundary, at local date
+rollover, on returning to a visible tab and when the archive refreshes. Only a
+changed selection or changed rendered facts updates the card, apron and
+camera; unchanged reevaluations perform no DOM write and no paint fetch. The
+update cancels a stale apron request, keeps the research question, input
+focus and globe interaction, and writes no archive state. With no next flight
+the apron is empty and no aircraft is shown.
+
+The date-only clock resolution is deterministic but not a policy decision
+about DST overlaps: the earlier occurrence is used so a leg stops being
+upcoming after the first stated minute.
+
 In Atelier Capture, choose one boarding-pass image on a device that supports
 native barcode detection. Supply each departure year from the ticket. The
 review shows the operating designator, flight, airports, seat and coded

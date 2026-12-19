@@ -159,7 +159,7 @@ function globe(state, selection) {
     selection,
   });
   pageScope.add(() => controller.dispose());
-  box.updateGlobe = (nextSelection) => controller.update(nextSelection);
+  box.updateGlobe = (nextSelection, nextFlights) => controller.update(nextSelection, nextFlights);
   requestAnimationFrame(() => {
     if (canvas.isConnected)
       label.textContent +=
@@ -202,7 +202,7 @@ function today(s) {
   const apply = (next) => {
     selection = next;
     root?.updateNextFlight(selection);
-    globeUpdate(selection);
+    globeUpdate(selection, currentState.flights);
   };
   const schedule = () => {
     if (disposed) return;

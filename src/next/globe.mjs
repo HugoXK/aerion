@@ -28,9 +28,10 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
   const ctx = canvas.getContext('2d');
   if (!ctx) return { dispose() {}, update() { return false; } };
   const scope = new Scope();
+  let currentFlights = flights;
   let home = focusForSelection(
     selection ?? journeyCamera(flights, airports, today, isConfirmed),
-    flights,
+    currentFlights,
     airports,
     isConfirmed,
   );
@@ -271,8 +272,9 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     scope.close();
     cancelAnimationFrame(raf);
   };
-  const update = (nextSelection) => {
-    const next = focusForSelection(nextSelection, flights, airports, isConfirmed);
+  const update = (nextSelection, nextFlights) => {
+    if (nextFlights) currentFlights = nextFlights;
+    const next = focusForSelection(nextSelection, currentFlights, airports, isConfirmed);
     const same =
       (!next && !home) ||
       (next &&

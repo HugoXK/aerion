@@ -7,7 +7,6 @@ import { isConfirmed } from '../domain/semantics.mjs';
 
 // Same shapes as schema.mjs: an HH:MM clock and an IANA-shaped zone name.
 // The offset form (+08:00) is not a zone name and never resolves an instant.
-const TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
 const ZONE = /^[A-Za-z][A-Za-z0-9_-]*(?:\/[A-Za-z][A-Za-z0-9_+-]*){0,2}$/;
 const ZONE_PLUS = /^Etc\/GMT[+-][0-9]{1,2}$/;
 
@@ -43,6 +42,15 @@ function zoneValid(value) {
   }
 }
 
+// The schema stores HH:MM; accepting a single-digit hour as its input contract
+// does keeps the selector total even for a hand-built test leg.
+function clockTime(value) {
+  if (typeof value !== 'string') return null;
+  const match = /^([0-9]{1,2}):([0-9]{2})$/.exec(value.trim());
+  if (!match || Number(match[1]) > 23 || Number(match[2]) > 59) return null;
+  return `${match[1].padStart(2, '0')}:${match[2]}`;
+}
+
 function isDate(value) {
   if (typeof value !== 'string') return false;
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
@@ -74,7 +82,7 @@ function offsetAt(zone, ms) {
 // The earlier instant is chosen for an overlap (the first time the wall clock
 // reads the stated minute); this choice is documented as an ambiguity.
 export function resolveDeparture(leg) {
-  const time = typeof leg?.departureTime === 'string' && TIME.test(leg.departureTime) ? leg.departureTime : null;
+  const time = clockTime(leg?.departureTime);
   if (!isDate(leg?.date)) return { precision: 'day', reason: 'missing-date', instant: undefined, instants: [] };
   if (!time) return { precision: 'day', reason: 'date-only', instant: undefined, instants: [] };
   const zone = leg.departureZone;
@@ -129,9 +137,7 @@ function localDayStartAfter(date) {
 }
 
 function timeKey(leg) {
-  return typeof leg.departureTime === 'string' && TIME.test(leg.departureTime)
-    ? leg.departureTime
-    : '24:00';
+  return clockTime(leg.departureTime) || '24:00';
 }
 
 // Deterministic total order:

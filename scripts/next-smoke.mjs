@@ -379,6 +379,62 @@ try {
   await page.locator('.lounge').waitFor();
   assert.equal(await page.title(), 'Aerion · Atelier');
   await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+  // Shared, bookmarked and history-navigated Atelier fragments must reach the
+  // Atelier route instead of falling through to the classic overview. The
+  // classic bookmark (#/ledger) and fallback pages stay classic (checked above
+  // and in the ledger form below).
+  const onAtelierRoute = async (name, title) => {
+    await page.locator('#nav a[aria-current="page"][href="#/' + name + '"]').waitFor();
+    await page.locator('#view[aria-busy=false] > :first-child').waitFor();
+    assert.equal(await page.locator('#heading').innerText(), title);
+  };
+  for (const [name, title] of [
+    ['today', '总览'],
+    ['flights', '飞行档案'],
+    ['capture', '录入与复核'],
+    ['favorites', '收藏夹'],
+    ['sync', '同步与设备'],
+  ]) {
+    await page.goto(url + '/#/' + name);
+    await onAtelierRoute(name, title);
+    assert.equal(new URL(page.url()).pathname, '/next.html');
+    assert.equal(new URL(page.url()).hash, '#/' + name);
+  }
+  // A shared Atelier URL and a reload stay on the same route.
+  await page.goto(url + '/next.html#/flights');
+  await onAtelierRoute('flights', '飞行档案');
+  await page.reload();
+  await onAtelierRoute('flights', '飞行档案');
+  assert.equal(new URL(page.url()).pathname, '/next.html');
+  assert.equal(new URL(page.url()).hash, '#/flights');
+  // Back and forward across hash routes restore the route each entry names.
+  await page.locator('#nav a[href="#/capture"]').click();
+  await onAtelierRoute('capture', '录入与复核');
+  await page.locator('#nav a[href="#/favorites"]').click();
+  await onAtelierRoute('favorites', '收藏夹');
+  await page.goBack();
+  await onAtelierRoute('capture', '录入与复核');
+  await page.goBack();
+  await onAtelierRoute('flights', '飞行档案');
+  await page.goForward();
+  await onAtelierRoute('capture', '录入与复核');
+  // #/verify is a safe bridge to the classic workbench from Atelier, and the
+  // root fragment resolves to the classic page instead of a not-found page.
+  await page.goto(url + '/next.html#/verify');
+  const bridge = page.locator('#view a[href="./classic.html#/verify"]');
+  await bridge.waitFor();
+  assert.match(await page.locator('#view').innerText(), /此功能保留正式版入口/);
+  assert.doesNotMatch(await page.locator('#view').innerText(), /未找到页面/);
+  await bridge.click();
+  await page.locator('#verify').waitFor();
+  await page.locator('#verify-summary').waitFor();
+  await page.goto(url + '/#/verify');
+  await page.locator('#verify').waitFor();
+  await page.locator('#verify-summary').waitFor();
+  // Return to the Atelier home for the capture journey below.
+  await page.goto(url + '/');
+  await page.locator('.lounge').waitFor();
+  await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
   await page.getByRole('link', { name: '录入与复核', exact: true }).click();
   await page.getByRole('textbox', { name: '待解析行程' }).fill('2024-03-01 PVG → HKG MU501');
   await page.getByRole('button', { name: '解析预览' }).click();
@@ -656,6 +712,78 @@ try {
   }
   await ledger.close();
   console.log('PASS: empty apron, saved scheduled leg, operator profile and reload at four widths');
+  // auth_required from Atelier must reach the classic account gate with the
+  // requested fragment carried along, from /next.html and from the root entry.
+  const gate = await browser.newPage({ locale: 'zh-CN' });
+  await gate.route('**/api/session', (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: 'Authentication required',
+        code: 'auth_required',
+        hosted: true,
+        claim: false,
+        signup: 'invite',
+        github: { configured: false },
+      }),
+    }),
+  );
+  for (const [start, returnHash] of [
+    [url + '/next.html#/flights', '#/flights'],
+    [url + '/#/capture', '#/capture'],
+  ]) {
+    await gate.goto(start);
+    await gate.getByRole('heading', { name: '打开飞行档案' }).waitFor();
+    const landed = new URL(gate.url());
+    assert.equal(landed.pathname, '/classic.html');
+    assert.equal(landed.searchParams.get('return'), 'atelier');
+    assert.equal(landed.searchParams.get('returnHash'), returnHash);
+  }
+  await gate.close();
+  console.log('PASS: auth_required reaches the classic gate with the Atelier fragment preserved');
+  // A hosted GitHub sign-in returns at the root with ?github=signed_in and no
+  // fragment. The gate keeps the validated Atelier fragment in tab-scoped
+  // storage when the sign-in link is clicked; the callback consumes and clears
+  // it and lands on the requested route. The provider hop at
+  // /api/auth/github/start is stubbed here; no real GitHub round-trip runs.
+  const returnGate = await browser.newPage({ locale: 'zh-CN' });
+  await returnGate.route('**/api/session', (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: 'Authentication required',
+        code: 'auth_required',
+        hosted: true,
+        claim: false,
+        signup: 'invite',
+        github: { configured: true },
+      }),
+    }),
+  );
+  await returnGate.goto(url + '/classic.html?return=atelier&returnHash=%23%2Fflights');
+  await returnGate.getByRole('heading', { name: '打开飞行档案' }).waitFor();
+  assert.equal(
+    await returnGate.locator('#github-signin').getAttribute('href'),
+    '/api/auth/github/start?intent=signin',
+  );
+  await returnGate.route(
+    (u) => u.pathname === '/api/auth/github/start' && u.searchParams.get('intent') === 'signin',
+    (route) => route.fulfill({ status: 302, headers: { location: '/?github=signed_in' } }),
+  );
+  await returnGate.unroute('**/api/session');
+  await Promise.all([
+    returnGate.waitForURL((u) => u.pathname === '/next.html' && u.hash === '#/flights'),
+    returnGate.locator('#github-signin').click(),
+  ]);
+  await returnGate.locator('#nav a[aria-current="page"][href="#/flights"]').waitFor();
+  await returnGate.locator('#heading').filter({ hasText: '飞行档案' }).waitFor();
+  assert.equal(await returnGate.locator('#heading').innerText(), '飞行档案');
+  assert.equal(new URL(returnGate.url()).search, '');
+  assert.equal(await returnGate.evaluate(() => sessionStorage.getItem('aerion.atelier.returnHash')), null);
+  await returnGate.close();
+  console.log('PASS: GitHub sign-in callback restores and clears the validated Atelier fragment');
   await globeGuidanceJourney(browser, url);
   await page.close();
   assert.deepEqual(errors, []);

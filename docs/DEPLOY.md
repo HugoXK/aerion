@@ -881,8 +881,13 @@ Both named entries remain available. The switch only changes the frontend.
 ### Route parity ledger
 
 Old root fragments retain their classic destination except for the two home
-aliases. The classic brand link returns to Atelier. Shared data stays on the
-node. Offline navigation uses the existing workspace recovery rules.
+aliases and the route names only Atelier owns (`#/today`, `#/flights`,
+`#/capture`, `#/favorites`, `#/sync`), which stay in Atelier instead of landing
+on the classic overview. `#/verify` on Atelier reaches the classic verification
+workbench through the legacy bridge, and the classic account gate returns to
+the requested Atelier fragment after sign-in. The classic brand link returns to
+Atelier. Shared data stays on the node. Offline navigation uses the existing
+workspace recovery rules.
 
 | Classic page | Atelier destination | Retained capability and reason |
 | --- | --- | --- |

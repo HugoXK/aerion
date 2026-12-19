@@ -85,3 +85,48 @@ export function subtabsFor(page) {
   if (world === ACCOUNT || tabs.length < 2) return [];
   return tabs.map(item => ({ page: item, label: SUBTABS[item] || PAGE_LABELS[item], href: pageHref(item) }));
 }
+
+// An Atelier sign-in starts on the classic account gate (which stays reachable
+// without the Atelier modules) and returns to the route the traveller asked
+// for. Only a same-document fragment is carried across; anything else falls
+// back to the Atelier home rather than inventing a path.
+const RETURN_HASH = /^#\/[A-Za-z0-9._~!$&'()*+,;=:@/?%-]*$/;
+export function safeReturnHash(value) {
+  const hash = String(value || '');
+  return RETURN_HASH.test(hash) ? hash : '';
+}
+export function atelierReturnTarget(search) {
+  const params = new URLSearchParams(search);
+  if (params.get('return') !== 'atelier') return null;
+  return './next.html' + safeReturnHash(params.get('returnHash'));
+}
+
+// A hosted GitHub sign-in leaves the app for the provider and comes back at
+// the node root without the query that named the return. Remember the
+// validated fragment in tab-scoped storage before leaving; the callback
+// consumes and clears it. Only a same-origin fragment that passes the same
+// validation can be stored or read back, and a storage failure falls back to
+// the Atelier home.
+export const ATELIER_RETURN_KEY = 'aerion.atelier.returnHash';
+export function rememberAtelierReturn(storage, search) {
+  const params = new URLSearchParams(search);
+  const hash = params.get('return') === 'atelier' ? safeReturnHash(params.get('returnHash')) : '';
+  try {
+    if (hash) storage.setItem(ATELIER_RETURN_KEY, hash);
+    else storage.removeItem(ATELIER_RETURN_KEY);
+  } catch { /* storage may be unavailable; fall back to the Atelier home */ }
+  return hash;
+}
+export function takeAtelierReturn(storage) {
+  let raw = '';
+  try {
+    raw = storage.getItem(ATELIER_RETURN_KEY) || '';
+    storage.removeItem(ATELIER_RETURN_KEY);
+  } catch { /* storage may be unavailable; fall back to the Atelier home */ }
+  const hash = safeReturnHash(raw);
+  return hash ? './next.html' + hash : '';
+}
+export function githubSignInReturn(search) {
+  const status = new URLSearchParams(search).get('github');
+  return status === 'signed_in' || status === 'created';
+}

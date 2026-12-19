@@ -1,0 +1,365 @@
+{
+  "version": 2,
+  "rows": [
+    {
+      "id": "overview.home",
+      "classicPage": "overview",
+      "capability": "Overview home",
+      "atelier": ["today"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "overview.first-run",
+      "classicPage": "overview",
+      "capability": "First-run cards",
+      "atelier": [],
+      "retainedReason": "Classic keeps first-run cards",
+      "owner": "#136"
+    },
+    {
+      "id": "overview.editions",
+      "classicPage": "overview",
+      "capability": "Edition controls",
+      "atelier": [],
+      "retainedReason": "Classic keeps edition controls",
+      "owner": "#136"
+    },
+    {
+      "id": "atlas.map",
+      "classicPage": "atlas",
+      "capability": "Atlas map",
+      "atelier": ["atlas"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "atlas.filters",
+      "classicPage": "atlas",
+      "capability": "Map filters",
+      "atelier": [],
+      "retainedReason": "Classic keeps filters",
+      "owner": "#136"
+    },
+    {
+      "id": "atlas.observation-layers",
+      "classicPage": "atlas",
+      "capability": "Observation layers",
+      "atelier": [],
+      "retainedReason": "Classic keeps observation layers",
+      "owner": "#136"
+    },
+    {
+      "id": "ledger.flights",
+      "classicPage": "ledger",
+      "capability": "Flight ledger",
+      "atelier": ["flights"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "ledger.capture",
+      "classicPage": "ledger",
+      "capability": "Capture and review",
+      "atelier": ["capture"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "ledger.editing",
+      "classicPage": "ledger",
+      "capability": "Flight editing and attachments",
+      "atelier": [],
+      "retainedReason": "Classic keeps editing and attachments",
+      "owner": "#136"
+    },
+    {
+      "id": "ledger.import",
+      "classicPage": "ledger",
+      "capability": "Import and backup",
+      "atelier": [],
+      "retainedReason": "Classic keeps import and backup",
+      "owner": "#136"
+    },
+    {
+      "id": "ledger.recovery",
+      "classicPage": "ledger",
+      "capability": "Recovery",
+      "atelier": [],
+      "retainedReason": "Classic keeps recovery",
+      "owner": "#136"
+    },
+    {
+      "id": "ledger.approval",
+      "classicPage": "ledger",
+      "capability": "Full approval",
+      "atelier": [],
+      "retainedReason": "Classic keeps full approval",
+      "owner": "#136"
+    },
+    {
+      "id": "verify.reports",
+      "classicPage": "verify",
+      "capability": "Verification reports",
+      "atelier": [],
+      "retainedReason": "Verification reports",
+      "owner": "#136"
+    },
+    {
+      "id": "verify.conflicts",
+      "classicPage": "verify",
+      "capability": "Source conflicts",
+      "atelier": [],
+      "retainedReason": "Source conflicts",
+      "owner": "#136"
+    },
+    {
+      "id": "collections.hangar",
+      "classicPage": "collections",
+      "capability": "Hangar collections",
+      "atelier": ["hangar"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "collections.favorites",
+      "classicPage": "collections",
+      "capability": "Favorites",
+      "atelier": ["favorites"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "collections.catalogue",
+      "classicPage": "collections",
+      "capability": "Full catalogue and sources",
+      "atelier": [],
+      "retainedReason": "Classic keeps the full catalogue and sources",
+      "owner": "#136"
+    },
+    {
+      "id": "collections.wishes",
+      "classicPage": "collections",
+      "capability": "Wish editing",
+      "atelier": [],
+      "retainedReason": "Classic keeps wish editing",
+      "owner": "#136"
+    },
+    {
+      "id": "detail.identifiers",
+      "classicPage": "detail",
+      "capability": "Entity identifiers",
+      "atelier": [],
+      "retainedReason": "Entity identifiers",
+      "owner": "#136"
+    },
+    {
+      "id": "detail.references",
+      "classicPage": "detail",
+      "capability": "Entity references",
+      "atelier": [],
+      "retainedReason": "Entity references",
+      "owner": "#136"
+    },
+    {
+      "id": "detail.reports",
+      "classicPage": "detail",
+      "capability": "Entity reports",
+      "atelier": [],
+      "retainedReason": "Entity reports",
+      "owner": "#136"
+    },
+    {
+      "id": "research.explore",
+      "classicPage": "research",
+      "capability": "Explore research workspace",
+      "atelier": ["explore"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "research.planner",
+      "classicPage": "research",
+      "capability": "Planner",
+      "atelier": [],
+      "retainedReason": "Classic keeps the planner",
+      "owner": "#136"
+    },
+    {
+      "id": "research.memory",
+      "classicPage": "research",
+      "capability": "Memory",
+      "atelier": [],
+      "retainedReason": "Classic keeps memory",
+      "owner": "#136"
+    },
+    {
+      "id": "research.missions",
+      "classicPage": "research",
+      "capability": "Mission tools",
+      "atelier": [],
+      "retainedReason": "Classic keeps mission tools",
+      "owner": "#136"
+    },
+    {
+      "id": "profile.passport",
+      "classicPage": "profile",
+      "capability": "Passport",
+      "atelier": ["passport"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "profile.publication",
+      "classicPage": "profile",
+      "capability": "Passport publication",
+      "atelier": [],
+      "retainedReason": "Classic keeps publication",
+      "owner": "#136"
+    },
+    {
+      "id": "profile.preview",
+      "classicPage": "profile",
+      "capability": "Passport preview",
+      "atelier": [],
+      "retainedReason": "Classic keeps preview",
+      "owner": "#136"
+    },
+    {
+      "id": "profile.revocation",
+      "classicPage": "profile",
+      "capability": "Passport revocation",
+      "atelier": [],
+      "retainedReason": "Classic keeps revocation",
+      "owner": "#136"
+    },
+    {
+      "id": "annual.story",
+      "classicPage": "annual",
+      "capability": "Annual story",
+      "atelier": [],
+      "retainedReason": "Annual story",
+      "owner": "#136"
+    },
+    {
+      "id": "annual.exports",
+      "classicPage": "annual",
+      "capability": "Annual exports",
+      "atelier": [],
+      "retainedReason": "Annual exports",
+      "owner": "#136"
+    },
+    {
+      "id": "circle.membership",
+      "classicPage": "circle",
+      "capability": "Membership controls",
+      "atelier": [],
+      "retainedReason": "Membership controls",
+      "owner": "#136"
+    },
+    {
+      "id": "circle.sharing",
+      "classicPage": "circle",
+      "capability": "Sharing controls",
+      "atelier": [],
+      "retainedReason": "Sharing controls",
+      "owner": "#136"
+    },
+    {
+      "id": "coverage.datasets",
+      "classicPage": "coverage",
+      "capability": "Dataset coverage",
+      "atelier": [],
+      "retainedReason": "Dataset coverage",
+      "owner": "#136"
+    },
+    {
+      "id": "coverage.observations",
+      "classicPage": "coverage",
+      "capability": "Observation reports",
+      "atelier": [],
+      "retainedReason": "Observation reports",
+      "owner": "#136"
+    },
+    {
+      "id": "knowledge.library",
+      "classicPage": "knowledge",
+      "capability": "Reference library",
+      "atelier": [],
+      "retainedReason": "Reference library",
+      "owner": "#136"
+    },
+    {
+      "id": "knowledge.inspection",
+      "classicPage": "knowledge",
+      "capability": "Reference inspection",
+      "atelier": [],
+      "retainedReason": "Reference inspection",
+      "owner": "#136"
+    },
+    {
+      "id": "billing.usage",
+      "classicPage": "billing",
+      "capability": "Usage management",
+      "atelier": [],
+      "retainedReason": "Usage management",
+      "owner": "#136"
+    },
+    {
+      "id": "billing.quota",
+      "classicPage": "billing",
+      "capability": "Quota management",
+      "atelier": [],
+      "retainedReason": "Quota management",
+      "owner": "#136"
+    },
+    {
+      "id": "settings.sync",
+      "classicPage": "settings",
+      "capability": "Device sync",
+      "atelier": ["sync"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "settings.settings",
+      "classicPage": "settings",
+      "capability": "Settings home",
+      "atelier": ["settings"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "settings.account",
+      "classicPage": "settings",
+      "capability": "Account controls",
+      "atelier": [],
+      "retainedReason": "Classic keeps account",
+      "owner": "#136"
+    },
+    {
+      "id": "settings.conflicts",
+      "classicPage": "settings",
+      "capability": "Sync conflicts",
+      "atelier": [],
+      "retainedReason": "Classic keeps conflicts",
+      "owner": "#136"
+    },
+    {
+      "id": "settings.device-tokens",
+      "classicPage": "settings",
+      "capability": "Device tokens",
+      "atelier": [],
+      "retainedReason": "Classic keeps device tokens",
+      "owner": "#136"
+    },
+    {
+      "id": "settings.backups",
+      "classicPage": "settings",
+      "capability": "Backups",
+      "atelier": [],
+      "retainedReason": "Classic keeps backups",
+      "owner": "#136"
+    }
+  ]
+}

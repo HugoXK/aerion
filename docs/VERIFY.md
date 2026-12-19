@@ -879,3 +879,30 @@ the browser smoke stubs the provider hop at `/api/auth/github/start`; a full
 hosted GitHub OAuth round-trip is not exercised end to end. Classic pages
 remain the destination for the retained capabilities listed in the
 `docs/DEPLOY.md` route parity ledger.
+
+## Verification: route parity ledger v2 and completeness gate (#136 A2)
+
+The route parity ledger behind Atelier is now a checked-in JSON source of
+truth (`schema/parity-ledger.json`, version 2) with one row per classic
+capability: 45 capabilities across all 14 classic pages, 35 retained gaps
+owned by #136, and 35 classic exits mapped to pages. The hand-written
+`docs/DEPLOY.md` table is generated from the ledger between
+`parity-ledger:start`/`parity-ledger:end` markers (`npm run parity:build`),
+and `npm run parity:check` (also a CI step after `schema:check`) fails on a
+missing classic page, duplicate id, unknown Atelier destination, unowned
+retained gap, a classic exit without a ledger row or without a retained-gap
+row, an unregistered dynamic exit, or drift between the ledger and the
+DEPLOY table. `test/parity-ledger.test.mjs` covers the checked-in ledger,
+the negative cases and source scanning of the Atelier entry, lounge and
+static shell.
+
+Measured on `d8620a5`: `npm test` 616/616 pass (19.4 s), `npm run
+test:service` 584 tests OK (169.3 s), `npm run build` 91 files, `npm run
+schema:check` schema v8, `npm run secrets:check` 1,726 tracked files clean
+(main had 1,722; this slice adds four files), `npm run parity:check` 45
+capabilities on 14 classic pages, 35 retained
+gaps, 35 classic exits mapped, `git diff --check` clean. Limits: the gate
+scans the static classic exits in `src/next/main.mjs`, `src/next/lounge.mjs`
+and `src/next.html`; a URL assembled elsewhere at runtime is not discovered
+until registered. No `src/next/` or style files changed in this slice, so
+browser smoke, a11y, visual and perf suites were not rerun.

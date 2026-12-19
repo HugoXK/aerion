@@ -197,7 +197,93 @@ try {
     url.includes('/api/uploads') || url.includes(uploadState.id) || url.includes(uploadState.marker));
   assert.equal(cachedUpload, undefined, 'private upload responses must never enter a browser cache');
 
-  // 8. The operator console is not part of the shell and is never stored: a
+  // 8. Self-hosted Web Push: the node generates its own stable VAPID key, the
+  // settings panel registers a subscription against that key, and the worker
+  // carries a push handler. Chromium has no push service in this sandbox, so
+  // only the browser's push endpoint is stubbed: every request stays on the
+  // node origin and no third-party request is made.
+  await context.grantPermissions(['notifications'], {origin: base});
+  const pushRequests = [];
+  page.on('request', request => {
+    if (new URL(request.url()).origin !== base) pushRequests.push(request.url());
+  });
+  await page.goto(base + '/#/settings');
+  await page.locator('#sentinel-panel').waitFor();
+  // Headless Chromium answers Notification.permission as "denied"; the page
+  // only reads that permission to gate the subscribe call, so the browser gate
+  // states the granted outcome it is testing around the stubbed push endpoint.
+  await page.evaluate(() => {
+    Object.defineProperty(Notification, 'permission', {configurable: true, get: () => 'granted'});
+  });
+  assert.match(await page.locator('#sentinel-panel').innerText(), /关注与推送/);
+  const pushKey = await page.evaluate(async () => {
+    const session = await fetch('/api/session', {cache: 'no-store'}).then(response => response.json());
+    const headers = {Authorization: 'Bearer ' + session.token};
+    const first = await fetch('/api/sentinel/push/key', {cache: 'no-store', headers}).then(response => response.json());
+    const second = await fetch('/api/sentinel/push/key', {cache: 'no-store', headers}).then(response => response.json());
+    return {same: first.publicKey === second.publicKey, algorithm: first.algorithm,
+      publicKey: first.publicKey, subject: first.subject};
+  });
+  assert.equal(pushKey.same, true, 'the node keeps one self-generated VAPID key');
+  assert.equal(pushKey.algorithm, 'ES256');
+  assert.ok(pushKey.publicKey.length > 80);
+  assert.match(pushKey.subject, /^https:\/\//);
+  await page.evaluate(async () => {
+    const generated = await crypto.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deriveBits']);
+    const raw = new Uint8Array(await crypto.subtle.exportKey('raw', generated.publicKey));
+    const b64u = bytes => btoa(String.fromCharCode(...bytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    const auth = crypto.getRandomValues(new Uint8Array(16));
+    window.__pushSubscribeCalls = [];
+    PushManager.prototype.subscribe = async function (options) {
+      window.__pushSubscribeCalls.push({
+        applicationServerKey: Array.from(new Uint8Array(options.applicationServerKey)),
+        userVisibleOnly: options.userVisibleOnly,
+      });
+      return {
+        endpoint: 'https://push.example/send/pwa-test',
+        toJSON() {
+          return {endpoint: this.endpoint, keys: {p256dh: b64u(raw), auth: b64u(auth)}};
+        },
+      };
+    };
+  });
+  await page.locator('#sentinel-push-enable').click();
+  await page.waitForFunction(() => document.querySelector('#sentinel-status')?.textContent.includes('已在本设备注册 Web Push'));
+  await page.waitForFunction(() => document.querySelector('#sentinel-push-list')?.textContent.includes('失败 0 次'));
+  const subscriptionState = await page.evaluate(async publicKey => {
+    const call = window.__pushSubscribeCalls[0];
+    const padded = publicKey.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((publicKey.length + 3) % 4);
+    const expected = Uint8Array.from(atob(padded), char => char.charCodeAt(0));
+    const subscriptions = await fetch('/api/sentinel/push/subscriptions', {
+      cache: 'no-store',
+      headers: {Authorization: 'Bearer ' + (await fetch('/api/session').then(r => r.json())).token},
+    }).then(response => response.json());
+    return {
+      calls: window.__pushSubscribeCalls.length,
+      userVisibleOnly: call?.userVisibleOnly,
+      keyMatches: Boolean(call) && call.applicationServerKey.length === expected.length
+        && call.applicationServerKey.every((value, index) => value === expected[index]),
+      listed: subscriptions.subscriptions,
+      cachedModule: Boolean(await caches.match('/sentinel-panel.mjs')),
+    };
+  }, pushKey.publicKey);
+  assert.equal(subscriptionState.calls, 1);
+  assert.equal(subscriptionState.userVisibleOnly, true);
+  assert.equal(subscriptionState.keyMatches, true, 'the browser subscribes with the node-generated VAPID public key');
+  assert.equal(subscriptionState.listed.length, 1);
+  assert.deepEqual(Object.keys(subscriptionState.listed[0]).sort(), ['created', 'failureCount', 'id', 'lastFailureAt', 'lastSuccessAt']);
+  assert.equal(subscriptionState.cachedModule, true, 'the panel is in the precached shell');
+  assert.deepEqual(pushRequests, [], 'self-hosted push registration makes no third-party request');
+  assert.match(worker, /addEventListener\('push'/);
+  assert.match(worker, /addEventListener\('notificationclick'/);
+  assert.doesNotMatch(worker, /importScripts\(/);
+  await page.locator('#sentinel-panel').screenshot({path: join(root, '.tmp/pwa/sentinel-1440.png')}).catch(() => {});
+  page.once('dialog', dialog => dialog.accept());
+  await page.locator('#sentinel-push-list li').first().getByRole('button', {name: '移除'}).click();
+  await page.waitForFunction(() => document.querySelector('#sentinel-push-list')?.textContent.includes('尚未注册'));
+  assert.deepEqual(errors, []);
+
+  // 9. The operator console is not part of the shell and is never stored: a
   // copy in a browser cache would outlive the operator's session.
   await page.goto(base + '/admin.html', {waitUntil: 'load'});
   await page.locator('#admin-connect-panel').waitFor();
@@ -211,7 +297,7 @@ try {
     'the operator console must never reach a browser cache');
   assert.deepEqual(errors, []);
 
-  // 9. A hosted workspace keeps artefact bytes in the tenant store on the
+  // 10. A hosted workspace keeps artefact bytes in the tenant store on the
   // node, never in localStorage, IndexedDB or the service-worker cache. The
   // attach UI works there too: upload, verified thumbnail and reload.
   const hostedPort = PORT + 1;
@@ -292,7 +378,7 @@ try {
   await hostedContext.close();
   assert.deepEqual(errors, []);
 
-  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API, private uploads and published documents not cached, operator console not cached, reconnect.');
+  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API, private uploads and published documents not cached, self-hosted Web Push registration with no third-party request, operator console not cached, reconnect.');
 } finally {
   await browser?.close();
   hostedServer?.kill('SIGTERM');

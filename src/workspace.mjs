@@ -92,7 +92,7 @@ function route(){
   if(page==='collections')renderHangar();
   if(page==='circle')loadCirclePanel();
   if(page==='billing')loadBillingPanel();
-  if(page==='settings'){loadMemoryPanel();loadWorkspacePanel();loadSyncPanel()}
+  if(page==='settings'){loadMemoryPanel();loadWorkspacePanel();loadSyncPanel();loadSentinelPanel()}
   if(page==='verify')loadVerify().then(mod=>mod.mountVerify()).catch(error=>notice('无法加载核验工作台：'+error.message));
   if(page==='ledger' && ['#/add','#add'].includes(location.hash))focusFlightForm();
   else atOnce(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
@@ -1499,6 +1499,8 @@ function paintWorkspaceAudit(events,names){
 
 let memoryPanelModule=null;
 const loadMemoryPanel=async()=>{try{memoryPanelModule||=await import('./memory-panel.mjs');memoryPanelModule.mountMemoryPanel()}catch(error){notice('无法加载个人记忆：'+error.message)}};
+let sentinelPanelModule=null;
+const loadSentinelPanel=async()=>{try{sentinelPanelModule||=await import('./sentinel-panel.mjs');sentinelPanelModule.mountSentinelPanel()}catch(error){notice('无法加载关注与推送：'+error.message)}};
 let goalPlannerModule;const loadGoalPlanner=async()=>{try{goalPlannerModule||=await import('./goal-planner.mjs');goalPlannerModule.mountGoalPlanner()}catch(error){notice('无法加载目标规划：'+error.message)}};
 async function loadWorkspacePanel(){
  const panel=$('workspace-panel');if(!panel)return;

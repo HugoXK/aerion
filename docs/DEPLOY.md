@@ -700,7 +700,7 @@ limits; [ADR-0012](adr/0012-github-identity.md) records the decision.
 
 Device sync is built into the workspace service and works in both the default single-user mode and the opt-in identity mode. Nothing is uploaded.
 
-1. On device A open `#/settings` and choose **导出同步包**. The file is `aerion-sync-v1` JSON containing the operations after cursor 0.
+1. On device A open the classic settings workspace at `/classic.html#/settings` (from Atelier, follow **Account and sync** in Settings or **Manage bundles, conflicts and device tokens** in Sync) and choose **导出同步包**. The file is `aerion-sync-v1` JSON containing the operations after cursor 0.
 2. Copy it to device B by any means you already trust, then choose **导入同步包** in the same panel. B merges, materialises only the touched flights and lists any field conflicts with both values.
 3. Keep the newer value or restore the losing one. Restoring is a normal local edit, so the next export carries it back to A.
 4. Optionally create a read-only pairing token (`aer1p_…`) on the serving device and read `GET /api/sync/changes?since=<cursor>` over loopback from the other device. The token cannot write; revoke it in the same panel.
@@ -928,7 +928,10 @@ including root fragments such as `#/ledger`, `#/add`, `#/atlas` and
 `#/settings`, enters Atelier directly and keeps the shared fragment. The two
 home aliases and the bare root keep the existing strip-to-home behaviour.
 Classic-only pages, account and invitation returns, and unknown or malformed
-fragments keep the classic fallback. `#/verify` and `#/detail/<kind>/<id>`
+fragments keep the classic fallback. Atelier Settings reaches the classic sync
+panel through the registered `settings.account` exit and Atelier Sync through
+`settings.device-tokens`, so the retained sync panel is never a dead end.
+`#/verify` and `#/detail/<kind>/<id>`
 reach the classic workbench or entity detail through the registered legacy
 bridge, preserving the detail kind and exact entity id, and the classic
 account gate returns to the requested Atelier fragment after sign-in. The

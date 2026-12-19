@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { ROUTES } from '../src/shell/worlds.mjs';
 import {
   ATELIER_ALIASES,
@@ -23,7 +24,7 @@ import {
   validateActionLedger,
   validateReferencedActions,
 } from '../scripts/action-ledger-lib.mjs';
-import { classicDetailHref, classicOldHref } from '../src/next/classic-exits.mjs';
+import { classicDetailHref, classicExitHref, classicOldHref } from '../src/next/classic-exits.mjs';
 
 const REGRESSION_IDS = [
   'atelier-routes:routes',
@@ -302,4 +303,32 @@ test('a new classic form, room or button fails the ledger gate', async () => {
   assert.match(errors, /classic form "new-form" has no action-ledger entry/);
   assert.match(errors, /classic command "new-button" has no action-ledger entry/);
   assert.match(errors, /classic room "new-room" has no action-ledger entry/);
+});
+
+test('Atelier Settings and Sync keep a visible registered entry to the classic sync panel', async () => {
+  const { ledger, sources } = await loadRepositoryActionLedger();
+  // Root #/settings now belongs to Atelier; the classic sync panel stays at
+  // the registered classic settings exit.
+  assert.equal(entryTarget({ hash: '#/settings' }).mode, 'atelier');
+  assert.equal(classicExitHref('settings.account'), './classic.html#/settings');
+  assert.equal(classicExitHref('settings.device-tokens'), './classic.html#/settings');
+  assert.ok(sources['src/index.html'].includes('id="sync-panel"'));
+  // Atelier Settings and Sync expose visible links through those exits, so a
+  // user in the new frontend can still reach the classic sync panel.
+  for (const id of ['settings.account', 'settings.device-tokens']) {
+    assert.ok(resolveAction(ledger, id), `${id} is registered in the action ledger`);
+    assert.ok(
+      sources['src/next/main.mjs'].includes(`classicExitHref('${id}')`),
+      `${id} is used as a visible Atelier entry`,
+    );
+  }
+  assert.ok(sources['src/next/main.mjs'].includes("t('账户及同步')"));
+  assert.ok(sources['src/next/main.mjs'].includes("t('管理同步包、冲突与设备令牌')"));
+  assert.ok(resolveAction(ledger, 'page.settings'));
+  assert.ok(resolveAction(ledger, 'page.sync'));
+  // The sync smoke drives the classic sync panel through that classic exit,
+  // not the root fragment that Atelier now owns.
+  const syncSmoke = await readFile(new URL('../scripts/sync-smoke.mjs', import.meta.url), 'utf8');
+  assert.ok(syncSmoke.includes("baseA + '/classic.html#/settings'"));
+  assert.ok(!syncSmoke.includes("baseA + '/#/settings'"));
 });

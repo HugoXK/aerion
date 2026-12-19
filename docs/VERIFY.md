@@ -1267,3 +1267,16 @@ and zero timeouts; an instrumented run counted 157 API requests on the
 route-ownership node, 65 on the capture journey phase, and 31 on the saved-leg
 node, so no node reaches the 240-request ceiling even if its requests fall in
 one 60 s window.
+
+`#/settings` now belongs to Atelier, so `scripts/sync-smoke.mjs` reaches the
+classic sync panel through the registered classic exit
+`/classic.html#/settings` instead of the root fragment; the gate's assertions
+are unchanged and `SYNC_PORT_A=4762 SYNC_PORT_B=4763 SYNC_PORT_C=4764 npm run
+test:sync` passes. The sync panel is reachable from the new frontend: Atelier
+Settings keeps a visible **账户及同步** link through the registered
+`settings.account` exit and Atelier Sync keeps **管理同步包、冲突与设备令牌**
+through `settings.device-tokens`; both exits are registered in
+`src/next/classic-exits.mjs` and `schema/action-ledger.json`, the parity
+ledger keeps `settings.sync` mapped to `#/sync` with the retained settings
+rows (#136), and `test/atelier-routes.test.mjs` guards the visible entries and
+the sync-smoke target.

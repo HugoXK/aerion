@@ -249,7 +249,11 @@ already serves (`#/today` through `#/settings`, including `#/ledger`, `#/add`
 and `#/profile`), keeping the shared alias in the fragment; the two home
 aliases and the bare root keep their existing strip-to-home behaviour.
 Classic-only pages, account and invitation returns, and unknown or malformed
-root fragments keep the classic fallback. A direct or shared `/next.html`
+root fragments keep the classic fallback. Atelier Settings keeps a visible
+**Account and sync** link through the registered `settings.account` classic
+exit, and Atelier Sync keeps **Manage bundles, conflicts and device tokens**
+through `settings.device-tokens`, so the classic sync panel stays reachable
+from the new frontend. A direct or shared `/next.html`
 fragment opens its Atelier route, reload and history restore it, and an
 unknown Atelier fragment shows a not-found panel with a link back to the
 overview. Fragments are decoded once; malformed percent escapes, encoded path

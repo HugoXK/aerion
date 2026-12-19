@@ -54,6 +54,7 @@ test('both gates audit the same matrix: every edition, every room, both themes',
   // state a click on a room left behind: the cover map is a link, and its hover
   // colour is inherited by the map and by the land path inside it.
   assert.match(visual, /page\.mouse\.move\(0, 0\)/, 'the visual gate must park the pointer before it measures');
+  assert.match(visual, /selector === '\.identity'\).*values\.margin = 'auto 0px 0px'/s, 'the visual gate must record the declared auto margin of .identity, not font-dependent pixels');
 });
 
 test('the audit keeps the structural contract explicit', () => {

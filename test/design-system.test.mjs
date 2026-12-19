@@ -219,6 +219,9 @@ test('the visual baseline is present for every page, viewport and theme', async 
         for (const locale of ATELIER_LOCALES) {
           const key = atelierKey(name, width, theme, locale);
           assert.ok(baseline.pages?.[key], `missing ${key}`);
+          const identity = baseline.pages[key]['.identity'];
+          assert.ok(identity, `missing .identity in ${key}`);
+          assert.equal(identity.margin, 'auto 0px 0px', `${key} must record the declared auto margin, not layout-dependent pixels`);
         }
       }
     }

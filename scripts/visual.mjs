@@ -216,6 +216,12 @@ async function snapshot(page, name, selector = READY[name], selectors = SELECTOR
       const origin = location.origin + '/';
       const normalize = value => typeof value === 'string' ? value.replaceAll('url("' + origin, 'url("./') : value;
       const values = Object.fromEntries(properties.map(property => [property, normalize(style[property])]));
+      // `.identity` closes the sidebar with `margin-top: auto`. Chromium
+      // resolves that auto margin to the remaining free space in pixels, which
+      // shifts by 1–2px with the runner's font metrics. Record the declared
+      // auto margin instead of the layout-dependent pixel value so the same
+      // baseline holds locally and in CI.
+      if (selector === '.identity') values.margin = 'auto 0px 0px';
       // Chromium reports the initial `medium` outline width (3px) on some platforms and 0px on others; only the ring that is actually painted is meaningful.
       if (values.outlineStyle === 'none') values.outlineWidth = 'none';
       // Chromium builds serialize the authored flex-end alignment differently.

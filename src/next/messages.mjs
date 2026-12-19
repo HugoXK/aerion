@@ -241,6 +241,7 @@ export const english = {
   '从这里，飞向世界。': 'The world, through flight.',
   航空体验: 'Aviation memories',
   正式工作区: 'Workspace',
+  跳到主要内容: 'Skip to main content',
 };
 const key = 'aerion.language';
 export function resolveLocale(choice, language) {

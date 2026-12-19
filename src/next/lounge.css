@@ -392,6 +392,11 @@ body[data-route='today'] #reload,
   margin: 0 0 1vh;
   font-size: 14px;
 }
+.boarding .flight-precision {
+  font-size: 12px;
+  color: #ffe1ae;
+  letter-spacing: 0.02em;
+}
 .leg {
   justify-content: space-between;
   font: 23px Georgia;

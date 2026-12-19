@@ -1,3 +1,4 @@
+import { selectNextFlight } from './next-flight.mjs';
 // Rasterize the shipped geographic polygons once. The camera inverse maps
 // the visible hemisphere into that mask, including coastlines at the limb.
 export function landMask(world) {
@@ -32,23 +33,58 @@ export function compareDepartures(a, b) {
   return a.date.localeCompare(b.date) || (a.departureTime || '24:00').localeCompare(b.departureTime || '24:00');
 }
 
-export function journeyCamera(flights, airports, today, confirmed) {
-  let next, last;
-  for (const leg of flights) {
-    if (
-      leg.status === 'scheduled' &&
-      !confirmed(leg) &&
-      leg.date >= today &&
-      airports.has(leg.from) &&
-      (!next || compareDepartures(leg, next) < 0)
-    )
-      next = leg;
-    if (confirmed(leg) && airports.has(leg.to) && (!last || leg.date > last.date)) last = leg;
+function airportAt(airports, code) {
+  const row = airports?.get(code);
+  if (!row) return null;
+  const [, , lat, lon] = row;
+  return Number.isFinite(lat) && Number.isFinite(lon) ? { lat, lon } : null;
+}
+
+// Resolve one focus from the already selected leg. A selected scheduled leg
+// without coordinates is never replaced by another upcoming leg; the most
+// recent confirmed arrival is a separate, labelled fallback.
+export function focusForSelection(selection, flights, airports, confirmed) {
+  const leg = selection?.leg;
+  if (leg) {
+    const coords = airportAt(airports, leg.from);
+    if (coords)
+      return {
+        code: leg.from,
+        lat: coords.lat,
+        lon: coords.lon,
+        source: 'next-flight',
+        legId: leg.id ?? null,
+      };
   }
-  const code = next?.from || last?.to;
-  if (!code) return null;
-  const [, , lat, lon] = airports.get(code);
-  return Number.isFinite(lat) && Number.isFinite(lon) ? { code, lat, lon } : null;
+  let last;
+  for (const row of flights || []) {
+    if (!confirmed(row)) continue;
+    const coords = airportAt(airports, row.to);
+    if (!coords) continue;
+    if (!last || row.date > last.row.date) last = { row, coords };
+  }
+  if (!last) return null;
+  return {
+    code: last.row.to,
+    lat: last.coords.lat,
+    lon: last.coords.lon,
+    source: 'last-confirmed',
+    legId: last.row.id ?? null,
+  };
+}
+
+// Backward-compatible wrapper: callers with an already computed selection pass
+// it as the fifth argument and the camera uses that exact leg.
+export function journeyCamera(flights, airports, today, confirmed, selection) {
+  let chosen = selection;
+  if (!chosen) {
+    if (typeof today === 'string') {
+      chosen = selectNextFlight(flights, { now: new Date(), localDay: today });
+    } else {
+      chosen = selectNextFlight(flights, { now: today ?? new Date() });
+    }
+  }
+  return focusForSelection(chosen, flights, airports, confirmed);
 }
 
 export function paintLand(surface, mask, c, size, scene, texture) {

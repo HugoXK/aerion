@@ -13,8 +13,8 @@ import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
 import { Scope, environmentClock } from './experience.mjs';
-import { compareDepartures } from './earth.mjs';
 import { mountGlobe } from './globe.mjs';
+import { selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
 import {
   resolveAtelierRoute,
   entryTarget,
@@ -61,14 +61,6 @@ const status = (s, error = false) => {
   $('status').dataset.error = String(error);
 };
 const number = (v) => (Number.isFinite(v) ? new Intl.NumberFormat(locale).format(v) : t('未知'));
-const localDay = () => {
-  const d = new Date();
-  return [
-    d.getFullYear(),
-    String(d.getMonth() + 1).padStart(2, '0'),
-    String(d.getDate()).padStart(2, '0'),
-  ].join('-');
-};
 const legacy = (route) => './classic.html#/' + route;
 const routes = () => [
   ['today', t('总览'), 'Today'],
@@ -149,7 +141,7 @@ const fetchJSON = async (url) => {
   if (!response.ok) throw Error(t('无法读取 ') + url);
   return response.json();
 };
-function globe(state) {
+function globe(state, selection) {
   const canvas = el('canvas');
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', t('个人航空地球，方向键旋转，正负键缩放，Home 重置'));
@@ -158,9 +150,16 @@ function globe(state) {
     (world ? '' : t('底图未加载 · ')) + t('拖动旋转 · 聚焦后滚轮缩放 · 大圆航线，并非实际飞行轨迹'),
   );
   const box = append(el('div'), canvas, label);
-  pageScope.add(
-    mountGlobe(canvas, { world, flights: state.flights, airports, arc, isConfirmed, today: localDay() }),
-  );
+  const controller = mountGlobe(canvas, {
+    world,
+    flights: state.flights,
+    airports,
+    arc,
+    isConfirmed,
+    selection,
+  });
+  pageScope.add(() => controller.dispose());
+  box.updateGlobe = (nextSelection, nextFlights) => controller.update(nextSelection, nextFlights);
   requestAnimationFrame(() => {
     if (canvas.isConnected)
       label.textContent +=
@@ -192,37 +191,91 @@ function flightRow(f) {
     ),
   );
 }
+let todayLive = null;
 function today(s) {
-  const upcoming = s.flights
-    .filter((f) => f.status === 'scheduled' && !isConfirmed(f) && f.date >= localDay())
-    .sort(compareDepartures)[0];
-  view.append(
-    lounge({
-      s,
-      upcoming,
-      globe,
-      el,
-      link,
-      append,
-      scope: pageScope,
-      question,
-      onQuestion: (value) => (question = value),
-      canWrite: writable(),
-      local: session.mode === 'static',
-      openResearch(text) {
-        researchText = text;
-        researchDraft = null;
-        research.invalidate();
-        location.hash = '/explore';
-      },
-      openHall(kind) {
-        hangarKind = kind;
-        hangarQuery = '';
-        hangarPage = 0;
-        location.hash = '/hangar';
-      },
-    }),
-  );
+  let currentState = s;
+  let selection = selectNextFlight(currentState.flights, { now: new Date(), localDay: localDayOf() });
+  let globeUpdate = () => {};
+  let root;
+  let timer = 0;
+  let disposed = false;
+  const apply = (next) => {
+    selection = next;
+    root?.updateNextFlight(selection);
+    globeUpdate(selection, currentState.flights);
+  };
+  const tick = () => {
+    timer = 0;
+    if (disposed) return;
+    const now = new Date();
+    const boundary = selection.nextReevaluation;
+    // Timers longer than 2^31-1 ms are capped (and can fire early, or wrap);
+    // never advance the wall clock. Wait for the real boundary and recheck.
+    if (boundary !== null && boundary !== undefined && now.getTime() < boundary) {
+      schedule();
+      return;
+    }
+    apply(selectNextFlight(currentState.flights, { now, localDay: localDayOf(now) }));
+    schedule();
+  };
+  const schedule = () => {
+    if (disposed) return;
+    if (timer) clearTimeout(timer);
+    timer = 0;
+    const boundary = selection.nextReevaluation;
+    if (boundary === null || boundary === undefined) return;
+    timer = setTimeout(tick, timerDelayFor(boundary, Date.now()));
+  };
+  const recompute = (now = new Date()) => {
+    if (disposed) return;
+    apply(selectNextFlight(currentState.flights, { now, localDay: localDayOf(now) }));
+    schedule();
+  };
+  root = lounge({
+    s,
+    selection,
+    globe: (state) => {
+      const box = globe(state, selection);
+      globeUpdate = box.updateGlobe;
+      return box;
+    },
+    el,
+    link,
+    append,
+    scope: pageScope,
+    question,
+    onQuestion: (value) => (question = value),
+    canWrite: writable(),
+    local: session.mode === 'static',
+    openResearch(text) {
+      researchText = text;
+      researchDraft = null;
+      research.invalidate();
+      location.hash = '/explore';
+    },
+    openHall(kind) {
+      hangarKind = kind;
+      hangarQuery = '';
+      hangarPage = 0;
+      location.hash = '/hangar';
+    },
+  });
+  schedule();
+  pageScope.listen(document, 'visibilitychange', () => {
+    if (!document.hidden) recompute();
+  });
+  pageScope.add(() => {
+    disposed = true;
+    if (timer) clearTimeout(timer);
+    timer = 0;
+  });
+  view.append(root);
+  return {
+    refresh(state) {
+      currentState = state;
+      recompute();
+    },
+  };
 }
 function flights(s) {
   const input = el('input');
@@ -932,6 +985,7 @@ function render() {
   try {
     pageScope.close();
     pageScope = new Scope();
+    todayLive = null;
     nav();
     const route = getRoute();
     document.body.dataset.route = archive?.state ? route.name || 'legacy' : 'connect';
@@ -963,7 +1017,7 @@ function render() {
     const s = archive.state;
     switch (route.name) {
       case 'today':
-        today(s);
+        todayLive = today(s);
         break;
       case 'flights':
         flights(s);
@@ -1063,6 +1117,15 @@ function render() {
     rendering = false;
   }
 }
+function onArchiveChange() {
+  const route = getRoute();
+  if (!rendering && route.name === 'today' && todayLive && archive?.state) {
+    view.setAttribute('aria-busy', String(!!archive.busy));
+    todayLive.refresh(archive.state);
+    return;
+  }
+  render();
+}
 function connectedStatus() {
   status(session?.mode === 'static' ? t('在此浏览器中查看档案') : t('已连接正式档案。'));
 }
@@ -1159,7 +1222,7 @@ async function start() {
       domain: createDomain(airports, index),
       canWrite: () =>
         !!session && (session.mode === 'local-single-user' || ['owner', 'editor'].includes(session.role)),
-      onChange: render,
+      onChange: onArchiveChange,
     });
     research = new ResearchController(bound, () => writable());
     translateShell();

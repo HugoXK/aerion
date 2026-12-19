@@ -26,7 +26,7 @@ async function ready() {
 }
 
 async function addFlight(page, flight, expectSaved = true) {
-  await page.goto(base + '/#/ledger');
+  await page.goto(base + '/classic.html#/ledger');
   await page.locator('#flight-form [name=date]').fill(flight.date);
   await page.locator('#flight-form [name=from]').fill(flight.from);
   await page.locator('#flight-form [name=to]').fill(flight.to);
@@ -49,7 +49,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
 
-  await page.goto(base + '/', {waitUntil: 'load'});
+  await page.goto(base + '/classic.html', {waitUntil: 'load'});
   await page.waitForFunction(() => window.aerionService === true);
 
   // 1. The shell is installable: manifest, icons, display mode, shortcuts.
@@ -58,7 +58,8 @@ try {
     return {type: response.headers.get('content-type'), body: await response.json()};
   });
   assert.match(manifest.type, /application\/manifest\+json/);
-  assert.equal(manifest.body.name, 'Aerion · 飞行图鉴');
+  assert.equal(manifest.body.name, 'Aerion · Atelier');
+  assert.equal(manifest.body.start_url, '/');
   assert.equal(manifest.body.display, 'standalone');
   assert.equal(manifest.body.scope, '/');
   assert.ok(manifest.body.icons.some(icon => icon.sizes === '192x192'));
@@ -96,6 +97,9 @@ try {
 
   // 4. Offline reload serves the cached shell and the read-only mirror.
   await context.setOffline(true);
+  await page.goto(base + '/', {waitUntil: 'load'});
+  await page.locator('#offline-banner:not([hidden])').waitFor();
+  await page.goto(base + '/classic.html#/ledger');
   await page.reload({waitUntil: 'load'});
   await page.locator('#offline-banner:not([hidden])').waitFor();
   await page.locator('#offline-text').getByText(/离线只读/).waitFor();
@@ -142,7 +146,7 @@ try {
   // 6. A published profile is signed and revocable, so the worker must never
   // answer it from the shell cache: a cached copy would keep showing a snapshot
   // the traveller has already withdrawn.
-  await page.goto(base + '/#/profile');
+  await page.goto(base + '/classic.html#/profile');
   await page.click('#publish-profile');
   await page.locator('#publish-state').getByText(/公开档案已发布/).waitFor();
   const profileState = await page.evaluate(async () => {
@@ -235,7 +239,7 @@ try {
   const hostedPage = await hostedContext.newPage();
   const hostedErrors = [];
   hostedPage.on('pageerror', error => hostedErrors.push(error.message));
-  await hostedPage.goto(hostedBase + '/', {waitUntil: 'load'});
+  await hostedPage.goto(hostedBase + '/classic.html', {waitUntil: 'load'});
   await hostedPage.waitForFunction(() => window.aerionService === true && window.aerionSession?.mode === 'workspace');
   await hostedPage.locator('#first-run').waitFor();
   await hostedPage.locator('.first-run-card .button[data-door=add]').click();
@@ -244,7 +248,7 @@ try {
   for (const [k, v] of Object.entries({date: '2026-04-01', from: 'PVG', to: 'SZX', airline: 'MU', aircraft: 'A320', number: 'MU1161'})) await hostedForm.locator('[name=' + k + ']').fill(v);
   await hostedForm.getByRole('button', {name: '保存飞行'}).click();
   await hostedPage.locator('#flights .record').first().waitFor();
-  await hostedPage.goto(hostedBase + '/#/ledger'); await hostedPage.locator('#flights .record').first().waitFor();
+  await hostedPage.goto(hostedBase + '/classic.html#/ledger'); await hostedPage.locator('#flights .record').first().waitFor();
   const hostedRecord = hostedPage.locator('#flights .record').first();
   await hostedRecord.locator('details summary').click();
   const hostedPng = await readFile(join(root, 'brand/icon-192.png'));

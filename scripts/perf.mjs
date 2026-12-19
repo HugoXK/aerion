@@ -94,7 +94,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.goto(url, { waitUntil: 'load' });
-  await page.locator('#metrics .metric').first().waitFor();
+  await page.locator('.lounge').waitFor();
   await page.waitForTimeout(150);
 
   const measured = await page.evaluate(async () => {

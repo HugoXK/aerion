@@ -9,11 +9,12 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v28';
+const VERSION = 'aerion-shell-v29';
 
 const SHELL = [
   './',
   './index.html',
+  './classic.html',
   './style.css',
   './editions.css',
   './chart-preview.svg',
@@ -108,7 +109,7 @@ const NETWORK_ONLY = pathname =>
 // The operator console is not part of the shell and is never stored: a copy in
 // a browser cache would outlive the operator's session.
 const NEVER_CACHED = pathname =>
-  pathname === '/next.html' || pathname.startsWith('/next/') ||
+  pathname.startsWith('/next/') ||
   pathname === '/admin.html' ||
   pathname === '/admin.mjs' ||
   pathname === '/admin.css';
@@ -154,9 +155,15 @@ self.addEventListener('fetch', event => {
         if (response.ok) await put(request, response);
         return response;
       } catch {
+        // The online lounge relies on uncached assets. Recover into the
+        // offline-capable workspace, which enforces the server flag.
+        if (request.mode === 'navigate' && ['/', '/index.html', '/next.html'].includes(url.pathname)) {
+          const archive = await caches.match('./classic.html');
+          if (archive) return archive;
+        }
         const cached = await caches.match(request);
         if (cached) return cached;
-        const shell = await caches.match('./index.html');
+        const shell = await caches.match('./classic.html');
         if (shell) return shell;
         return new Response('Aerion 离线且没有可用缓存。请恢复连接后重新载入。', {
           status: 503,

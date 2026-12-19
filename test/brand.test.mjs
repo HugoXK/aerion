@@ -95,7 +95,7 @@ test('the interface uses the generated identity', () => {
   assert.ok(index.includes('brand/logo-inverse.svg'));
   assert.ok(gallery.includes('brand/logo.svg'));
   assert.ok(widget.includes('brand/logo.svg'));
-  assert.ok(index.includes('aria-label="Aerion 飞行图鉴"'));
+  assert.ok(index.includes('aria-label="Aerion Atelier"'));
 });
 
 test('the licence and trademark posture is explicit', async () => {

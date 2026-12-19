@@ -1,7 +1,9 @@
 import { t, locale, selectLanguage, preference } from './messages.mjs';
 import { glyph, lounge } from './lounge.mjs';
 import { bootstrap, api, ServerStore } from '../workspace-api.mjs';
-import { restore, ledgerStats, isConfirmed, arc } from '../core.mjs';
+import { readServerFlag, writeServerFlag, writeMirror, registerServiceWorker } from '../offline.mjs';
+import { StateStore } from '../storage.mjs';
+import { blank, restore, ledgerStats, isConfirmed, arc } from '../core.mjs';
 import { collection } from '../domain/collection.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, loadRegistries } from '../domain/registry.mjs';
 import { assetFor, loadAssetManifest } from '../domain/assets.mjs';
@@ -57,7 +59,7 @@ const localDay = () => {
     String(d.getDate()).padStart(2, '0'),
   ].join('-');
 };
-const legacy = (route) => './#/' + route;
+const legacy = (route) => './classic.html#/' + route;
 const routes = () => [
   ['today', t('总览'), 'Today'],
   ['flights', t('飞行档案'), 'Flights'],
@@ -212,6 +214,7 @@ function today(s) {
       question,
       onQuestion: (value) => (question = value),
       canWrite: writable(),
+      local: session.mode === 'static',
       openResearch(text) {
         researchText = text;
         researchDraft = null;
@@ -938,6 +941,13 @@ function render() {
       );
       return;
     }
+    if (session?.mode === 'static') {
+      const tools = { capture: 'ledger', explore: 'research', sync: 'settings' };
+      if (Object.hasOwn(tools, route.name)) {
+        view.append(panel(t('浏览器档案'), link(t('打开本地工作区'), legacy(tools[route.name]))));
+        return;
+      }
+    }
     const s = archive.state;
     switch (route.name) {
       case 'today':
@@ -1041,35 +1051,67 @@ function render() {
     rendering = false;
   }
 }
+function connectedStatus() {
+  status(session?.mode === 'static' ? t('在此浏览器中查看档案') : t('已连接正式档案。'));
+}
 async function start() {
+  // Fragments never reach the HTTP server. Preserve old bookmarks (including
+  // invitations) before resolving overlapping names like atlas and settings.
+  const home = !location.pathname.endsWith('/next.html');
+  const callback = new URLSearchParams(location.search);
+  const oldHome = ['#/journey', '#/overview'].includes(location.hash);
+  if (home && ((location.hash && !oldHome) || callback.has('github_error') || callback.get('github') === 'linked')) {
+    location.replace('./classic.html' + location.search + location.hash);
+    return;
+  }
+  if (home && (oldHome || callback.has('github'))) {
+    callback.delete('github');
+    history.replaceState(null, '', location.pathname + (callback.size ? '?' + callback : ''));
+  }
   try {
     status(t('连接正式节点…'));
-    session = await bootstrap();
-    if (!['workspace', 'local-single-user'].includes(session.mode)) throw Error('Unsupported session mode.');
-    const binding =
-      session.mode === 'workspace'
-        ? { workspace: session.workspace?.id, session: session.session?.id }
-        : null;
-    if (binding && (!binding.workspace || !binding.session)) throw Error('Session binding is missing.');
-    const bound = (path, body) => api(path, body, { binding });
-    nodeRequest = bound;
-    const check = await bound('next/session-check');
-    if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
-    let checking = false;
-    async function verifySession() {
-      if (document.hidden || checking || !session) return;
-      checking = true;
-      try {
-        await bound('next/session-check');
-      } catch (e) {
-        if (session) invalidate(t('连接或会话失效，请重新载入。'));
-      } finally {
-        checking = false;
-      }
+    const health = await fetch('/healthz', { cache: 'no-store' }).catch(() => null);
+    if (!health || (!health.ok && health.status !== 404)) {
+      location.replace(legacy('journey'));
+      return;
     }
-    scope.listen(document, 'visibilitychange', verifySession);
-    const sessionTimer = setInterval(verifySession, 30000);
-    scope.add(() => clearInterval(sessionTimer));
+    const local = health.status === 404 || !health.headers.get('content-type')?.includes('application/json');
+    if (local && readServerFlag()) {
+      location.replace(legacy('journey'));
+      return;
+    }
+    let binding = null;
+    const bound = (path, body) => api(path, body, { binding });
+    if (local) {
+      session = { mode: 'static' };
+    } else {
+      session = await bootstrap();
+      if (!['workspace', 'local-single-user'].includes(session.mode)) throw Error('Unsupported session mode.');
+      binding =
+        session.mode === 'workspace'
+          ? { workspace: session.workspace?.id, session: session.session?.id }
+          : null;
+      if (binding && (!binding.workspace || !binding.session)) throw Error('Session binding is missing.');
+      writeServerFlag(session);
+      nodeRequest = bound;
+      const check = await bound('next/session-check');
+      if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
+      let checking = false;
+      async function verifySession() {
+        if (document.hidden || checking || !session) return;
+        checking = true;
+        try {
+          await bound('next/session-check');
+        } catch (e) {
+          if (session) invalidate(t('连接或会话失效，请重新载入。'));
+        } finally {
+          checking = false;
+        }
+      }
+      scope.listen(document, 'visibilitychange', verifySession);
+      const sessionTimer = setInterval(verifySession, 30000);
+      scope.add(() => clearInterval(sessionTimer));
+    }
     const [rows, w, index] = await Promise.all([
       fetchJSON('data/airports.json'),
       fetchJSON('data/world.json').catch(() => null),
@@ -1078,20 +1120,33 @@ async function start() {
     if (!session || scope.signal.aborted) throw Error('Session changed during startup.');
     airports = new Map(rows.map((x) => [x[0], x]));
     world = w;
-    const store = new ServerStore((s) => restore(s, airports), { binding });
+    const validate = (s) => restore(s, airports);
+    const store = local ? new StateStore(localStorage, 'aerion.v1', validate) : new ServerStore(validate, { binding });
+    const remember = (state) => {
+      if (session?.mode === 'local-single-user') writeMirror(session, state);
+      return state;
+    };
     archive = new ArchiveController({
-      repository: store,
+      repository: {
+        load: async () => remember((await store.load()) || blank()),
+        saveLocked: async (state) => remember(await store.saveLocked(state)),
+      },
       domain: createDomain(airports, index),
       canWrite: () =>
         !!session && (session.mode === 'local-single-user' || ['owner', 'editor'].includes(session.role)),
       onChange: render,
     });
     research = new ResearchController(bound, () => writable());
-    $('identity').textContent = session.member?.name || session.workspace?.name || t('本机飞行档案');
-    $('role').textContent = session.role || t('本机用户');
+    translateShell();
     await archive.load();
-    status(t('已连接正式档案。'));
+    // Give subsequent hash navigation an unambiguous, reloadable URL.
+    if (home) history.replaceState(null, '', './next.html' + location.search + location.hash);
+    connectedStatus();
   } catch (e) {
+    if (home && ['auth_required', 'workspace_suspended'].includes(e.code)) {
+      location.replace('./classic.html?return=atelier');
+      return;
+    }
     invalidate(e.message);
   }
 }
@@ -1129,6 +1184,11 @@ function translateShell() {
   document.querySelector('.identity a').textContent = t('账户');
   document.querySelector('.notice a').textContent = t('更多工作区功能');
   $('reload').textContent = t('重新载入');
+  if (session?.mode === 'static') {
+    $('identity').textContent = t('浏览器档案');
+    $('role').textContent = t('本地浏览');
+    return;
+  }
   $('identity').textContent = session
     ? session.member?.name || session.workspace?.name || t('本机飞行档案')
     : t('未连接');
@@ -1138,7 +1198,7 @@ let clock = () => {};
 function changeLocale() {
   translateShell();
   clock();
-  if (archive?.state) status(t('已连接正式档案。'));
+  if (archive?.state) connectedStatus();
   render();
 }
 picker.onchange = () => {
@@ -1151,6 +1211,7 @@ scope.listen(window, 'languagechange', () => {
     changeLocale();
   }
 });
+registerServiceWorker();
 translateShell();
 clock = environmentClock(document.body, $('clock'), $('scene'), scope);
 nav();

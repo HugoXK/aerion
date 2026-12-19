@@ -49,7 +49,18 @@ try {
   const errors = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('dialog', (d) => d.accept());
-  await page.goto(url + '/next.html');
+  for (const path of ['/#/journey', '/index.html', '/#/overview', '/?github=signed_in', '/?github=created']) {
+    await page.goto(url + path);
+    await page.locator('.lounge').waitFor();
+    assert.equal(new URL(page.url()).search, '');
+  }
+  await page.goto(url + '/#/ledger');
+  await page.locator('#flight-form').waitFor();
+  await page.locator('a.brand').click();
+  await page.locator('.lounge').waitFor();
+  await page.goto(url + '/');
+  await page.locator('.lounge').waitFor();
+  assert.equal(await page.title(), 'Aerion · Atelier');
   await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
   await page.getByRole('link', { name: '录入与复核', exact: true }).click();
   await page.getByRole('textbox', { name: '待解析行程' }).fill('2024-03-01 PVG → HKG MU501');

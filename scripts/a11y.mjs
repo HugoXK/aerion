@@ -245,7 +245,7 @@ try {
         await page.emulateMedia({ colorScheme: theme });
         for (const [name, suffix] of pagesFor(edition)) {
           const scope = pageKey(name, width, edition, theme);
-          await page.goto(url + suffix, { waitUntil: 'load' });
+          await page.goto(url + (name === 'gallery' ? suffix : 'classic.html' + suffix), { waitUntil: 'load' });
           // The product opens on the paper theme, so a theme is asked for
           // explicitly: the audit must inspect both, not whatever the host prefers.
           await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);

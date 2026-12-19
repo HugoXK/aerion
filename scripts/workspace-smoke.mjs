@@ -24,7 +24,7 @@ try{
  browser=await chromium.launch({headless:true,...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{})});
  const page=await browser.newPage({viewport:{width:1440,height:1000}});
  const errors=[];page.on('pageerror',e=>errors.push(e.message));
- await page.goto('http://127.0.0.1:4198/');
+ await page.goto('http://127.0.0.1:4198/classic.html');
  // An empty archive on a node opens on the first-run cards, in the words of the session the node reports, and hides the single call to action they replace.
  // Dismissing them is the traveller's own choice: it is stored on the node, so it survives a reload and gives the call to action back.
  await page.locator('#first-run').waitFor();
@@ -37,7 +37,7 @@ try{
  await page.reload();
  await page.getByRole('heading',{name:'点亮第一家航司'}).waitFor();
  assert.equal(await page.locator('#first-run').isVisible(),false,'the dismissal is stored on the node');
- await page.goto('http://127.0.0.1:4198/#/coverage');
+ await page.goto('http://127.0.0.1:4198/classic.html#/coverage');
  await page.locator('#workspace-context[data-state=ready]').waitFor();
  assert.equal(await page.locator('#context-mode').innerText(),'个人工作区');
  assert.match(await page.locator('#context-observation').innerText(),/观测 2026-09 · 最新记录/);
@@ -45,7 +45,7 @@ try{
  await page.locator('#context-refresh').click();
  await page.locator('#workspace-context[data-state=ready]').waitFor();
  assert.match(await page.locator('#context-updated').innerText(),/状态更新/);
- await page.goto('http://127.0.0.1:4198/#/journey');
+ await page.goto('http://127.0.0.1:4198/classic.html#/journey');
  await page.locator('#metrics').waitFor();
  const themeToggle=page.locator('#theme-toggle');
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),'light','the product opens on the paper theme');
@@ -57,7 +57,7 @@ try{
  await page.getByRole('heading',{name:'点亮第一家航司'}).waitFor();
  assert.equal(await page.evaluate(()=>document.documentElement.dataset.theme),themeAfter);
  assert.equal(await page.evaluate(()=>localStorage.getItem('aerion.theme')!==null),true);
- await page.goto('http://127.0.0.1:4198/#/collections');
+ await page.goto('http://127.0.0.1:4198/classic.html#/collections');
  await page.locator('[data-room=catalogue-block]').click();
  await page.locator('#catalogue-summary').getByText(/数据截止/).waitFor();
  assert.match(await page.locator('#catalogue-summary').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
@@ -69,7 +69,7 @@ try{
  assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/机型情报/);
  assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/可用座英里/);
  assert.ok(await page.locator('#entity-detail .observed-block').first().locator('table').count()>=2);
- await page.goto('http://127.0.0.1:4198/#/detail/airport/JFK');
+ await page.goto('http://127.0.0.1:4198/classic.html#/detail/airport/JFK');
  await page.locator('#entity-detail .observed-block').first().getByRole('heading',{name:'机场情报 · 承运人与对端'}).waitFor();
  await page.locator('#entity-detail .observed-block').first().getByText('可用座英里',{exact:true}).waitFor();
  assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/承运人/);
@@ -77,20 +77,20 @@ try{
  assert.match(await page.locator('#entity-detail .observed-block').nth(1).innerText(),/观测航段/);
  assert.match(await page.locator('#entity-detail .observed-block').nth(1).innerText(),/覆盖 \d+ \/ 12/);
  assert.match(await page.locator('#entity-detail .observed-block').nth(1).innerText(),/不是当前班表/);
- await page.goto('http://127.0.0.1:4198/#/detail/airline/UA');
+ await page.goto('http://127.0.0.1:4198/classic.html#/detail/airline/UA');
  await page.locator('#entity-detail .observed-block').first().getByRole('heading',{name:'航司情报 · 网络与机型'}).waitFor();
  await page.locator('#entity-detail .observed-block').first().getByText('可用座英里',{exact:true}).waitFor();
  assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/可用座英里/);
  assert.match(await page.locator('#entity-detail .observed-block').first().innerText(),/机场/);
  assert.ok(await page.locator('#entity-detail .observed-block').first().locator('table').count()>=2);
- await page.goto('http://127.0.0.1:4198/#/atlas');
+ await page.goto('http://127.0.0.1:4198/classic.html#/atlas');
  await page.locator('#atlas-observed-toggle').check();
  await page.locator('#atlas-observed-summary').getByText(/条观测行/).waitFor({timeout:20000});
  assert.match(await page.locator('#atlas-observed-summary').innerText(),/双向合并/);
  assert.ok(await page.locator('#atlas-observed-table tbody tr').count()>0);
  assert.ok(await page.locator('#map .observed-route').count()>0);
  assert.match(await page.locator('#atlas-observed-caption').innerText(),/双向合并/);
- await page.goto('http://127.0.0.1:4198/#/research');
+ await page.goto('http://127.0.0.1:4198/classic.html#/research');
  const planner=page.locator('#goal-planner');
  await planner.locator('#goal-planner-form').waitFor();
  await page.locator('#goal-planner-form [name=origin]').fill('CLT');
@@ -164,7 +164,7 @@ try{
  await page.locator('#research-detail').getByRole('tab',{name:'地图图层'}).click();
  await page.getByRole('heading',{name:'地图图层'}).waitFor();
  assert.ok(await page.locator('#research-detail .layer-list li').count()>=1);
- await page.goto('http://127.0.0.1:4198/#/research');
+ await page.goto('http://127.0.0.1:4198/classic.html#/research');
  await form.locator('[name=title]').fill('从 JFK 寻找 787-10');
  await form.locator('[name=origins]').fill('JFK');
  await form.locator('[name=maxKm]').fill('20000');
@@ -200,8 +200,8 @@ try{
  const unauthorized=await fetch('http://127.0.0.1:4198/api/state');assert.equal(unauthorized.status,401);
  const current=await (await fetch('http://127.0.0.1:4198/api/state',{headers:{Authorization:'Bearer '+token}})).json();
  assert.equal(current.state.flights.length,0);
- await page.goto('http://127.0.0.1:4198/#/overview');
- await page.goto('http://127.0.0.1:4198/#/coverage');
+ await page.goto('http://127.0.0.1:4198/classic.html#/overview');
+ await page.goto('http://127.0.0.1:4198/classic.html#/coverage');
  assert.equal(await page.locator('#workspace-context').isVisible(),true);
  await page.locator('#coverage-table tbody tr').first().waitFor();
  assert.equal(await page.getByRole('heading',{name:'数据覆盖台'}).count(),1);
@@ -312,7 +312,7 @@ try{
  assert.equal(await wikidataLink.getAttribute('target'),'_blank');
  assert.equal(await wikidataLink.getAttribute('rel'),'noreferrer noopener');
  assert.equal(await page.locator('#entity-crosswalk tbody tr').first().locator('td').count(),4);
- await page.goto('http://127.0.0.1:4198/#/settings');
+ await page.goto('http://127.0.0.1:4198/classic.html#/settings');
  await page.locator('#identity-kind').selectOption('airline');
  await page.locator('#identity-code').fill('BUC');
  await Promise.all([
@@ -330,7 +330,7 @@ try{
  ]);
  await page.waitForFunction(()=>document.getElementById('identity-status').textContent.includes('没有匹配'));
  assert.match(await page.locator('#identity-result').innerText(),/BTS DOT carrier codes/);
- await page.goto('http://127.0.0.1:4198/#/profile');
+ await page.goto('http://127.0.0.1:4198/classic.html#/profile');
  await page.locator('#profile-preview .metric').first().waitFor();
  assert.equal(await page.locator('#profile-preview .metric').count(),5);
  assert.match(await page.locator('#profile-preview').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
@@ -344,7 +344,7 @@ try{
  await page.waitForFunction(()=>document.querySelector('#publish-state')?.textContent.includes('公开档案已撤销'));
  const revoked=await (await fetch('http://127.0.0.1:4198/profile.json')).json();
  assert.match(revoked.revokedAt,/^\d{4}-\d{2}-\d{2}T/);
- await page.goto('http://127.0.0.1:4198/#/research');
+ await page.goto('http://127.0.0.1:4198/classic.html#/research');
  await form.locator('[name=title]').fill('周期性宽体机观察');
  await form.locator('[name=origins]').fill('JFK');
  await form.locator('[name=maxKm]').fill('20000');
@@ -376,7 +376,7 @@ try{
   assertions:[{id:'as-smoke',subject:'flight:1',field:'seat',value:'1A',verdict:'user_confirmed',evidenceIds:['art-smoke']}],
   changeSets:[{id:'cs-smoke',author:'traveller',status:'proposed',idempotencyKey:'s'.repeat(64),createdAt:'2026-06-01T10:00:00.000Z',updatedAt:'2026-06-01T10:00:00.000Z',items:[{draftId:'draft-smoke',changes:[{field:'seat',to:'2B'}],evidenceIds:['art-smoke']}]}]}})});
  assert.equal(syncSaved.status,200);
- await page.goto('http://127.0.0.1:4198/#/settings');
+ await page.goto('http://127.0.0.1:4198/classic.html#/settings');
  await page.locator('#sync-panel').waitFor({state:'visible'});
  await page.waitForFunction(()=>document.querySelector('#sync-summary')?.textContent.includes('草稿 1'));
  assert.match(await page.locator('#sync-summary').innerText(),/草稿 1 · 断言 1 · 证据 1 · 提案 1/);

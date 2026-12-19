@@ -1049,3 +1049,10 @@ html[lang='en'] .flight-actions a {
   font-size: 13px;
   text-underline-offset: 4px;
 }
+.lounge .local-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.lounge .local-tools a { flex: 1 1 160px; }
+.lounge .local-tools a span { display: inline; }

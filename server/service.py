@@ -26,6 +26,7 @@ from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_
 from agent_result import AgentResultError, build_agent_result
 from artefacts import ArtefactError, ArtefactStore, MAX_BYTES, purge_tenant
 from aviation_tools import AviationToolRegistry, ToolError
+from goal_planner import PlanError, plan_goal
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
 from metrics import Metrics, route_label
@@ -4366,6 +4367,30 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         return self.send(200,{"state":json.loads(active._snapshot_body(row[0]))})
                 if path=="/api/backup" and self.command=="GET":return self.send(200,active.backup())
                 if path=="/api/coverage" and self.command=="GET":return self.send(200,build_coverage())
+                if path=="/api/plan" and self.command=="POST":
+                    if not observations_available():raise DomainError("Observation pack not built",404)
+                    goal=body.get("goal")
+                    state=active.state() if hasattr(active,"state") else {}
+                    memory=state.get("memory") if isinstance(state,dict) else []
+                    flown=set()
+                    for flight in (state.get("flights") if isinstance(state,dict) else []) or []:
+                        if not isinstance(flight,dict):continue
+                        for key in ("airline","marketingCarrier","operatingCarrier"):
+                            code=str(flight.get(key) or "").strip().upper()
+                            if 2<=len(code)<=3 and code.isalnum():flown.add(code)
+                    # ADR-0026: no HTTP route calls a tool that can egress. The
+                    # local planner never invokes a provider; offers stay empty
+                    # until a node-side offer gateway is configured by decision.
+                    offers_status="not_configured" if not tools.providers() else "not_enabled"
+                    offers={"status":offers_status,"offers":[],"items":[]}
+                    try:
+                        plan=plan_goal(goal,memory=memory,flown_carriers=sorted(flown),offers=offers)
+                    except PlanError as error:
+                        raise DomainError(error.message,400) from error
+                    plan["offers"]["reason"]=("no offer provider configured on this node; local-data-only results"
+                                              if offers_status=="not_configured" else
+                                              "offer invocation is not exposed over HTTP; use the node-side offer gateway")
+                    return self.send(200,plan)
                 if path=="/api/profile" and self.command=="GET":return self.send(200,active.profile_state())
                 if path=="/api/profile/snapshot" and self.command=="GET":return self.send(200,active.profile_snapshot())
                 if path=="/api/profile/publish" and self.command=="POST":return self.send(200,active.publish_profile(body.get("snapshot")))

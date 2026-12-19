@@ -80,6 +80,7 @@ const SHELL = [
   './workspace.mjs',
   './zip.mjs',
   './memory-panel.mjs',
+  './goal-planner.mjs',
   './data/airports.json',
   './data/airports.metadata.json',
   './data/catalogue/airlines.json',

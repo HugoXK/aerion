@@ -51,6 +51,7 @@ ROUTES = {
     "intelligence": {"aircraft": {}, "airline": {}, "airport": {}, "atlas": {}},
     "next": {"session-check": {}},
     "observations": {"coverage": {}, "metrics": {}, "months": {}},
+    "plan": {},
     "previous": {},
     "profile": {"publish": {}, "snapshot": {}},
     "research": {"draft": {}},

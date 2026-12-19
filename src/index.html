@@ -541,6 +541,26 @@
 <div class="section-head"><div><p class="kicker">Research queue</p><h2>我的研究</h2></div></div>
 <div id="research-list" class="entity-grid"></div>
 </section>
+<section class="sheet-block" id="goal-planner">
+<div class="section-head">
+<div><p class="kicker">Experience goal planner</p><h2>按体验目标规划</h2></div>
+<span class="badge" id="goal-planner-offers">报价：未配置</span>
+</div>
+<p class="muted">只使用固定 BTS T-100 观测数据规划候选与 Pareto 前沿；未配置报价提供方时不显示任何报价，连接时间与预算保持未知。</p>
+<form id="goal-planner-form" class="inline">
+<label>出发机场<input name="origin" required maxlength="3" placeholder="CLT" autocomplete="off"></label>
+<label>到达机场（可选）<input name="destination" maxlength="3" placeholder="LHR" autocomplete="off"></label>
+<label>开始日期<input name="dateFrom" type="date" required></label>
+<label>结束日期<input name="dateTo" type="date" required></label>
+<label>预算<input name="budget" type="number" min="0" step="0.01" placeholder="1200"></label>
+<label>币种<input name="currency" maxlength="3" placeholder="CNY" autocomplete="off"></label>
+<label>最多中转<select name="maxConnections"><option value="0">直达</option><option value="1" selected>1 次</option></select></label>
+<label><input name="newCarrier" type="checkbox" checked> 优先未飞过的航司</label>
+<button type="submit">规划候选</button>
+</form>
+<p id="goal-planner-status" class="muted" role="status" aria-live="polite"></p>
+<div id="goal-planner-results"></div>
+</section>
 <section class="sheet-block" id="research-detail" hidden></section>
 <section class="sheet-block" id="explore">
 <div class="section-head"><div><p class="kicker">Next flight research</p><h2>探索下一段飞行</h2></div></div>

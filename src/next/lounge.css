@@ -323,13 +323,26 @@ body[data-route='today'] #reload,
   justify-content: center;
   gap: 10px;
   position: absolute;
-  bottom: 0;
+  bottom: 12%;
   left: 50%;
   transform: translateX(-50%);
   white-space: nowrap;
   font-size: 12px;
   padding: 8px 19px;
   border-radius: 30px;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity 0.18s ease,
+    visibility 0s linear 0.18s;
+}
+.orb[data-guidance='visible'] .hint {
+  opacity: 1;
+  visibility: visible;
+  transition:
+    opacity 0.18s ease,
+    visibility 0s;
 }
 .boarding {
   border-radius: 17px;

@@ -460,6 +460,37 @@ decoded all twelve illustrated cards and their twelve original profiles,
 then restored the full catalogue. This covers availability and interaction,
 not the accuracy of the illustrations.
 
+Atelier home globe guidance (2026-12-19, issue #183, branch
+`feat/183-atelier-globe-guidance` from main `5fd3d46`). The home globe keeps
+one Atlas action in `.camera-tools`; the floating hint is non-interactive
+(`pointer-events: none`, no link), hidden at rest at 390, 768, 1024 and 1440
+in Chinese and English, and connected to the canvas through a per-mount
+`aria-describedby` id. `node scripts/next-smoke.mjs` measured on the real
+SQLite node: hovering the flight card shows no hint; hovering the canvas
+reveals one hint inside the globe canvas bounds and clear of the flight card,
+without changing globe or collection bounding boxes; leaving hides it;
+Tab focus shows arrow keys, `+ / -` and Home, Escape hides the hint while
+keeping canvas focus, and refocusing shows it again; the wheel leaves the
+camera pixel-identical before focus and changes zoom after pointer focus;
+mouse focus alone does not keep the hint open after the pointer leaves; the
+Atlas control reaches `#/atlas`, browser Back returns home and the next mount
+uses a new hint id; in the touch context where fine-pointer hover is
+unavailable, Tab focus still reveals the keyboard guidance and Escape keeps
+focus; touch tapping shows drag and `+ / -` guidance without any wheel or
+scroll wording, hides it after its 2.5 s tip, does not repeat per mount, and
+switching routes mid-tip leaves no stale hint or console error;
+`prefers-reduced-motion: reduce` makes the hint transition duration `0s`.
+Gates: `npm test` 604/604; `npm run test:service` 570 tests OK (one earlier
+run failed `test_timeout_retry_uses_backoff_then_succeeds` under parallel
+load, isolated and full reruns passed); `npm run build` 89 files;
+`npm run test:browser` PASS; `npm run test:workspace` PASS;
+`node scripts/next-smoke.mjs` PASS (including the new globe guidance journey);
+`npm run test:perf` PASS first visit 302.0 KB raw → 95.3 KB gzip / 200.0 KB
+budget (on demand 837.6 KB raw → 241.4 KB gzip); `npm run schema:check` v8;
+`npm run secrets:check` 1716 tracked files clean. `test:a11y` and
+`test:visual` target the classic pages, not `next.html`, and were not rerun;
+screen-reader and physical touch devices were not tested.
+
 Aviation agent evaluation (2026-12-18). `bench/aviation_eval.py` adds a
 stratified evaluation over 48 frozen cases in `bench/aviation-cases.json`
 (fixture version `1.0.0`, provenance and month hashes recorded in the file):

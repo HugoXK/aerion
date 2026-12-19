@@ -1075,9 +1075,10 @@ the edition pages, Hangar rooms, and 10 Atelier routes × 4 viewports × 1 theme
 × 2 locales with token contrast, Atelier painted text contrast, keyboard focus
 and reflow), `npm run test:visual` PASS (378 page snapshots on Chromium
 145.0.7632.6, 160 tokens × 2 themes; self-test PASS; the baseline adds 80
-Atelier keys on top of main's 288 classic/passport keys, with the `.identity`
-margin normalized), `npm run test:perf` PASS (first visit 37 files 311.3 KB raw
-→ 98.5 KB gzip; on demand 65 files 885.8 KB raw → 257.1 KB gzip; everything
+Atelier keys on top of main's 298 classic/passport keys (288 classic and 10
+passport), with the `.identity` margin normalized), `npm run test:perf` PASS
+(first visit 37 files 311.3 KB raw → 98.5 KB gzip; on demand 65 files 885.8 KB
+raw → 257.1 KB gzip; everything
 355.6 KB gzip), and `npm run test:workspace` PASS (all journey summary).
 
 CI on `9c7e5a4`: both `verification` runs (pull_request run `50530026804`, push

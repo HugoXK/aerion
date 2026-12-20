@@ -36,7 +36,11 @@ export function createGlobeGesture(threshold = TOUCH_DRAG_THRESHOLD) {
     down(event) {
       const id = event.pointerId;
       if (id === undefined || id === null) return false;
-      if (active || ignored.has(id)) {
+      if (active) {
+        if (active.pointerId !== id) ignored.add(id);
+        return false;
+      }
+      if (ignored.has(id)) {
         ignored.add(id);
         return false;
       }

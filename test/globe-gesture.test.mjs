@@ -50,6 +50,18 @@ test('a second pointer is ignored until the active gesture ends', () => {
   assert.equal(g.cancel(pointer(2, 0, 0)), false, 'cancelling an already released pointer is a no-op');
 });
 
+test('a repeated pointerdown with the active id does not swallow its pointerup', () => {
+  const g = createGlobeGesture();
+  g.down(pointer(1, 100, 100));
+  g.move(pointer(1, 130, 100));
+  assert.equal(g.down(pointer(1, 130, 100, 'mouse', 2)), false, 'right button mid-drag is ignored');
+  assert.equal(g.activePointerId, 1);
+  assert.deepEqual(g.move(pointer(1, 150, 100)), { dx: 20, dy: 0 });
+  assert.equal(g.up(pointer(1, 150, 100)), true, 'the active pointer still releases');
+  assert.equal(g.activePointerId, null);
+  assert.equal(g.down(pointer(1, 100, 100)), true, 'the same id can start a new gesture');
+});
+
 test('mouse and pen drag immediately; secondary mouse buttons are ignored', () => {
   const g = createGlobeGesture();
   assert.equal(g.down(pointer(7, 10, 10, 'mouse', 2)), false);

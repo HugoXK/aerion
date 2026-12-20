@@ -3,7 +3,7 @@
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
 import { validateSnapshot } from '../src/profile-schema.mjs';
-import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -160,7 +160,7 @@ async function homeComposerJourney(browser, url) {
     assert.equal(await page.locator('.composer button[type=button]').count(), 2);
     assert.deepEqual(
       await page.locator('.composer button[type=button]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label'))),
-      ['登机牌图片', '行程文字'],
+      ['选择图片', '选择文档'],
     );
     assert.equal(await page.locator('.composer button[title*="语音"]').count(), 0, 'no inert microphone');
     assert.equal(await page.locator('.composer button .glyph').count(), 3, 'two attachments and one send');
@@ -325,7 +325,8 @@ async function homeComposerJourney(browser, url) {
     assert.equal(await page.evaluate(() => window.__hashChanges), 1);
     await page.locator('#nav a[href="#/today"]').click();
     await page.locator('.lounge').waitFor();
-    await page.locator('.composer button[type=button]').first().click();
+    assert.equal(await page.locator('.composer-paste').getAttribute('href'), '#/capture');
+    await page.locator('.composer-paste').click();
     await page.waitForFunction(() => location.hash === '#/capture');
     assert.deepEqual(posts.filter((p) => p.includes('research')), [], 'no research creation POST on home or review handoff');
     assert.deepEqual(errors, []);
@@ -2102,6 +2103,592 @@ async function routeOwnershipJourney(browser, url) {
 }
 
 const url = 'http://127.0.0.1:' + port;
+// #186: private selection lifecycle through real native file pickers on an
+// isolated disposable node. Uses actual fixture files in a temporary folder,
+// never fulfills app routes and records requests/storage writes for assertions.
+async function selectionPickerJourney(browser, url) {
+  const errors = [];
+  const requests = [];
+  const fixtureDir = await mkdtemp(join(tmpdir(), 'aerion-selection-'));
+  const fixture = (name) => join(fixtureDir, name);
+  const pngBytes = await readFile('test/fixtures/capture/bcbp.png');
+  const pngPath = fixture('boarding.png');
+  const jpegPath = fixture('photo.jpeg');
+  const webpPath = fixture('photo.webp');
+  const txtPath = fixture('itinerary.txt');
+  const pdfPath = fixture('ticket.pdf');
+  const emptyPath = fixture('empty.png');
+  const fakePngPath = fixture('fake.png');
+  const fakePdfPath = fixture('fake.pdf');
+  const badTxtPath = fixture('bad.txt');
+  const oversizedPath = fixture('oversized.png');
+  const renamedPath = fixture('renamed.jpg');
+  const gifPath = fixture('anim.gif');
+  const longTxtPath = fixture('long.txt');
+  const hostileName = '<img src=x onerror=window.__xss=1>' + 'a'.repeat(90) + '.png';
+  const hostilePath = fixture(hostileName);
+  const marker = 'PRIVATE_SELECTION_MARKER_186';
+  const textBytes = new TextEncoder().encode('2030-06-01 MU5101 PVG HKG\n' + marker + '\n<b>not markup</b>\n');
+  const longText = 'A'.repeat(20500) + marker;
+  const pdfBytes = Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\ntrailer\n<<>>\n%%EOF\n', 'latin1');
+  const gifBytes = Buffer.from([0x47, 0x49, 0x46, 0x38, 0x39, 0x61, 1, 0, 1, 0, 0, 0, 0, 0, 0x3b]);
+  const oversized = Buffer.alloc(8 * 1024 * 1024 + 1);
+  pngBytes.copy(oversized, 0, 0, 12);
+  const maker = await browser.newPage();
+  let encoded;
+  try {
+    encoded = await maker.evaluate(() => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 4;
+      canvas.height = 4;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#2f6fab';
+      context.fillRect(0, 0, 4, 4);
+      return {
+        jpeg: canvas.toDataURL('image/jpeg').split(',')[1],
+        webp: canvas.toDataURL('image/webp').split(',')[1],
+      };
+    });
+  } finally {
+    await maker.close();
+  }
+  const jpegBytes = Buffer.from(encoded.jpeg, 'base64');
+  const webpBytes = Buffer.from(encoded.webp, 'base64');
+  assert.equal(jpegBytes.subarray(0, 3).toString('hex'), 'ffd8ff', 'fixture jpeg is a real JPEG');
+  assert.equal(webpBytes.subarray(0, 4).toString(), 'RIFF', 'fixture webp is a real WebP');
+  assert.equal(webpBytes.subarray(8, 12).toString(), 'WEBP');
+  await writeFile(pngPath, pngBytes);
+  await writeFile(jpegPath, jpegBytes);
+  await writeFile(webpPath, webpBytes);
+  await writeFile(txtPath, textBytes);
+  await writeFile(longTxtPath, longText);
+  await writeFile(pdfPath, pdfBytes);
+  await writeFile(emptyPath, Buffer.alloc(0));
+  await writeFile(fakePngPath, Buffer.from('not an image'));
+  await writeFile(fakePdfPath, Buffer.from('not a pdf'));
+  await writeFile(badTxtPath, Buffer.from([0xff, 0xfe, 0xfd]));
+  await writeFile(oversizedPath, oversized);
+  await writeFile(renamedPath, pngBytes);
+  await writeFile(gifPath, gifBytes);
+  await writeFile(hostilePath, pngBytes);
+
+  const context = await browser.newContext({
+    locale: 'zh-CN',
+    timezoneId: 'Asia/Shanghai',
+    viewport: { width: 1440, height: 900 },
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  page.on('request', (request) => requests.push({ url: request.url(), method: request.method() }));
+  let chooserCount = 0;
+  page.on('filechooser', () => {
+    chooserCount += 1;
+  });
+  await page.addInitScript(() => {
+    window.__selectionSpy = { storage: [], idb: 0, created: [], revoked: [] };
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      window.__selectionSpy.storage.push(['set', String(key), String(value)]);
+      return setItem.call(this, key, value);
+    };
+    const removeItem = Storage.prototype.removeItem;
+    Storage.prototype.removeItem = function (key) {
+      window.__selectionSpy.storage.push(['remove', String(key)]);
+      return removeItem.call(this, key);
+    };
+    const clear = Storage.prototype.clear;
+    Storage.prototype.clear = function () {
+      window.__selectionSpy.storage.push(['clear']);
+      return clear.call(this);
+    };
+    if (window.indexedDB) {
+      const open = indexedDB.open.bind(indexedDB);
+      indexedDB.open = (...args) => {
+        window.__selectionSpy.idb += 1;
+        return open(...args);
+      };
+    }
+    const createObjectURL = URL.createObjectURL.bind(URL);
+    URL.createObjectURL = (object) => {
+      const value = createObjectURL(object);
+      window.__selectionSpy.created.push(value);
+      return value;
+    };
+    const revokeObjectURL = URL.revokeObjectURL.bind(URL);
+    URL.revokeObjectURL = (value) => {
+      window.__selectionSpy.revoked.push(value);
+      return revokeObjectURL(value);
+    };
+  });
+  const readSpy = () => page.evaluate(() => ({
+    storage: window.__selectionSpy.storage.slice(),
+    idb: window.__selectionSpy.idb,
+    created: window.__selectionSpy.created.slice(),
+    revoked: window.__selectionSpy.revoked.slice(),
+  }));
+  const stateOf = () => page.evaluate(() => ({
+    href: location.href,
+    history: history.length,
+    scrollY: window.scrollY,
+    draft: document.querySelector('.composer input[type=search]')?.value ?? null,
+  }));
+  const imageButton = () => page.locator('.composer button[type=button]').nth(0);
+  const documentButton = () => page.locator('.composer button[type=button]').nth(1);
+  const removeButton = () => page.locator('.composer-remove');
+  const feedback = () => page.locator('.composer-feedback').innerText();
+  const chipName = () => page.locator('.composer-chip-name').innerText();
+  const chipDetail = () => page.locator('.composer-chip-detail').innerText();
+  const waitSettled = async () => {
+    await page.waitForFunction(() => {
+      const feedbackNode = document.querySelector('.composer-feedback');
+      return feedbackNode && !feedbackNode.textContent.includes('正在检查');
+    });
+  };
+  const assertNoWrites = (mark, label) => {
+    const recent = requests.slice(mark.requests);
+    const writes = recent.filter((entry) => !['GET', 'HEAD', 'OPTIONS'].includes(entry.method));
+    assert.deepEqual(writes, [], label + ' issues no write request');
+    const thirdParty = recent.filter(
+      (entry) =>
+        !entry.url.startsWith(url) && !entry.url.startsWith('blob:') && !entry.url.startsWith('data:'),
+    );
+    assert.deepEqual(thirdParty, [], label + ' makes no third-party request');
+  };
+  let requestMark = requests.length;
+  try {
+    await page.goto(url + '/');
+    await page.locator('.lounge').waitFor();
+    await page.locator('.composer').waitFor();
+    await page.locator('.composer button[type=button]').first().waitFor();
+    const introSpy = await readSpy();
+    assert.equal(introSpy.idb, 0, 'home load opens no IndexedDB database');
+    // Structure: two native type=button controls, two hidden single-file
+    // inputs, no camera capture, accept is only a hint, separate paste path.
+    assert.equal(await page.locator('.composer').evaluate((el) => el.tagName), 'FORM');
+    assert.equal(await page.locator('.composer input[type=search]').count(), 1);
+    assert.equal(await page.locator('.composer button[type=button]').count(), 2);
+    assert.equal(await page.locator('.composer button[type=submit]').count(), 1);
+    assert.deepEqual(
+      await page.locator('.composer button[type=button]').evaluateAll((nodes) =>
+        nodes.map((node) => ({ type: node.type, label: node.getAttribute('aria-label') })),
+      ),
+      [
+        { type: 'button', label: '选择图片' },
+        { type: 'button', label: '选择文档' },
+      ],
+    );
+    const inputs = page.locator('.composer-inputs input[type=file]');
+    assert.equal(await inputs.count(), 2);
+    assert.deepEqual(
+      await inputs.evaluateAll((nodes) =>
+        nodes.map((node) => ({
+          accept: node.accept,
+          multiple: node.multiple,
+          capture: node.hasAttribute('capture'),
+          hidden: node.hidden,
+        })),
+      ),
+      [
+        { accept: 'image/png,image/jpeg,image/webp', multiple: false, capture: false, hidden: true },
+        { accept: '.txt,.pdf,text/plain,application/pdf', multiple: false, capture: false, hidden: true },
+      ],
+    );
+    const paste = page.locator('.composer-paste');
+    assert.equal(await paste.innerText(), '粘贴行程文字');
+    assert.equal(await paste.getAttribute('href'), '#/capture');
+    const search = page.locator('.composer input[type=search]');
+    await search.fill('PVG to LHR');
+    await page.locator('.composer').scrollIntoViewIfNeeded();
+    assert.equal(await search.inputValue(), 'PVG to LHR');
+    const pick = async (button, files, mode = 'click') => {
+      await button.scrollIntoViewIfNeeded();
+      const beforeState = await stateOf();
+      const beforeChooser = chooserCount;
+      const beforeSpy = await readSpy();
+      const chooserPromise = page.waitForEvent('filechooser');
+      if (mode === 'keyboard') {
+        await button.focus();
+        await page.keyboard.press('Enter');
+      } else if (mode === 'touch') {
+        const box = await button.boundingBox();
+        assert.ok(box && box.width > 0 && box.height > 0, 'touch target has a box');
+        await page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2);
+      } else {
+        await button.click();
+      }
+      const chooser = await chooserPromise;
+      assert.equal(chooserCount, beforeChooser + 1, 'exactly one filechooser before navigation');
+      const afterOpen = await stateOf();
+      assert.deepEqual(afterOpen, beforeState, 'picker click keeps URL, history, draft and scroll');
+      if (files !== undefined) {
+        await chooser.setFiles(files);
+        await waitSettled();
+        await page.waitForTimeout(50);
+        assert.equal(chooserCount, beforeChooser + 1, 'no second filechooser');
+        const afterState = await stateOf();
+        assert.deepEqual(afterState, beforeState, 'selection keeps URL, history, draft and scroll');
+      }
+      return { beforeState, beforeChooser, beforeSpy };
+    };
+    requestMark = requests.length;
+    const clickMark = await pick(imageButton(), pngPath, 'click');
+    assert.equal(await chipName(), 'boarding.png');
+    assert.equal(await chipDetail(), 'PNG 图片 · 5.1 KB');
+    assert.equal(await page.locator('.composer-preview').count(), 1);
+    const firstPreview = await page.locator('.composer-preview').getAttribute('src');
+    assert.match(firstPreview, /^blob:/);
+    assert.equal(await page.locator('.composer-preview').evaluate((img) => img.complete && img.naturalWidth > 0), true);
+    assert.equal(await feedback(), '已在本机选择证据，尚未上传。');
+    assert.equal(await search.inputValue(), 'PVG to LHR', 'question draft is separate from selection');
+    assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), true, 'send disabled for unconsumed evidence');
+    assert.equal(
+      await page.evaluate(() => document.activeElement === document.querySelector('.composer button[type=button]')),
+      true,
+      'success keeps focus on the trigger',
+    );
+    assert.equal(await page.evaluate(() => document.querySelector('.composer-inputs input[type=file]').value), '', 'input.value reset after reading');
+    let afterSelect = await readSpy();
+    assert.equal(afterSelect.storage.length, clickMark.beforeSpy.storage.length, 'selection writes no storage');
+    assert.equal(afterSelect.idb, clickMark.beforeSpy.idb, 'selection opens no IndexedDB');
+    assert.equal(afterSelect.created.length, clickMark.beforeSpy.created.length + 1);
+    assert.equal(afterSelect.revoked.length, clickMark.beforeSpy.revoked.length);
+    assertNoWrites({ requests: requestMark }, 'image selection');
+    const firstCreated = afterSelect.created.at(-1);
+
+    // Same-file reselection by keyboard replaces and revokes the prior URL.
+    await pick(imageButton(), pngPath, 'keyboard');
+    assert.equal(await chipName(), 'boarding.png');
+    assert.equal(await feedback(), '已在本机选择证据，尚未上传。');
+    let afterSame = await readSpy();
+    assert.equal(afterSame.revoked.includes(firstCreated), true, 'same-file replacement revokes the old preview URL');
+    assert.equal(await page.locator('.composer-preview').getAttribute('src'), afterSame.created.at(-1));
+    assertNoWrites({ requests: requestMark }, 'same-file reselection');
+
+    // Cancel keeps selection, focus and question; a cancelled picker writes nothing.
+    const currentPreview = await page.locator('.composer-preview').getAttribute('src');
+    const cancelBeforeSpy = await readSpy();
+    const cancelBeforeState = await stateOf();
+    const cancelChooser = page.waitForEvent('filechooser');
+    await imageButton().click();
+    const chosen = await cancelChooser;
+    await chosen.setFiles([]);
+    await page.evaluate(() => document.querySelector('.composer-inputs input[type=file]').dispatchEvent(new Event('cancel')));
+    await page.waitForTimeout(40);
+    const cancelMark = { beforeSpy: cancelBeforeSpy };
+    assert.equal(await chipName(), 'boarding.png');
+    assert.equal(await page.locator('.composer-preview').getAttribute('src'), currentPreview);
+    assert.equal(await search.inputValue(), 'PVG to LHR');
+    assert.equal(
+      await page.evaluate(() => document.activeElement === document.querySelector('.composer button[type=button]')),
+      true,
+      'cancel returns focus to the trigger',
+    );
+    assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), true);
+    let afterCancel = await readSpy();
+    assert.equal(afterCancel.storage.length, cancelMark.beforeSpy.storage.length);
+    assert.equal(afterCancel.revoked.length, cancelMark.beforeSpy.revoked.length);
+    assertNoWrites({ requests: requestMark }, 'cancel');
+    assert.deepEqual(await stateOf(), cancelBeforeState, 'cancel keeps URL, history, draft and scroll');
+
+    // Invalid files keep the prior valid selection and give safe localized feedback.
+    for (const [button, path, expected] of [
+      [imageButton, fakePngPath, '文件内容与类型或扩展名不符，已保留之前的选择。'],
+      [imageButton, renamedPath, '文件内容与类型或扩展名不符，已保留之前的选择。'],
+      [imageButton, emptyPath, '所选文件为空，已保留之前的选择。'],
+      [imageButton, oversizedPath, '图片超过 8 MB 上限，已保留之前的选择。'],
+      [documentButton, fakePdfPath, '文件内容与类型或扩展名不符，已保留之前的选择。'],
+      [documentButton, badTxtPath, '文本不是有效的 UTF-8 编码，已保留之前的选择。'],
+      [documentButton, gifPath, '请选择 UTF-8 编码的 .txt 或 PDF，已保留之前的选择。'],
+    ]) {
+      const invalidMark = await pick(button(), path, 'click');
+      assert.equal(await feedback(), expected, 'localized rejection for ' + path);
+      assert.equal(await page.locator('.composer-feedback').getAttribute('data-error'), 'true');
+      assert.equal(await chipName(), 'boarding.png', 'prior selection survives ' + path);
+      assert.equal(await page.locator('.composer-preview').getAttribute('src'), currentPreview);
+      assert.equal(await search.inputValue(), 'PVG to LHR');
+      assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), true);
+      const invalidSpy = await readSpy();
+      assert.equal(invalidSpy.storage.length, invalidMark.beforeSpy.storage.length);
+      assert.equal(invalidSpy.idb, invalidMark.beforeSpy.idb);
+      assert.equal(invalidSpy.revoked.length, invalidMark.beforeSpy.revoked.length);
+      assertNoWrites({ requests: requestMark }, 'invalid selection ' + path);
+    }
+
+    // Hostile filename is rendered as text, truncated, and injects nothing.
+    await pick(imageButton(), hostilePath, 'click');
+    const safeName = await chipName();
+    assert.ok(Array.from(safeName).length <= 64 && safeName.endsWith('…'));
+    assert.ok(safeName.startsWith('<img src=x onerror=window.__xss=1>'));
+    assert.equal(await page.locator('.composer-chip img[src="x"]').count(), 0);
+    assert.equal(await page.evaluate(() => window.__xss), undefined, 'hostile filename never executes');
+    assert.equal(await page.locator('.composer-preview').count(), 1);
+    await page.waitForTimeout(30);
+    assert.equal(await page.evaluate(() => window.__xss), undefined);
+
+    // Touch replacement with a UTF-8 text file: local text preview, still not parsed.
+    await pick(documentButton(), txtPath, 'touch');
+    assert.equal(await chipName(), 'itinerary.txt');
+    assert.equal(await chipDetail(), 'UTF-8 文本 · ' + (textBytes.length < 1024 ? textBytes.length + ' B' : '1.0 KB'));
+    assert.equal(await page.locator('.composer-preview').count(), 0, 'replacing an image revokes and removes its preview');
+    assert.equal(await page.locator('.composer-text-preview').count(), 1);
+    assert.match(await page.locator('.composer-text-preview').innerText(), /PRIVATE_SELECTION_MARKER_186/);
+    assert.match(await page.locator('.composer-chip-note').innerText(), /不会上传、解析或写入档案/);
+    assert.equal(await search.inputValue(), 'PVG to LHR');
+    assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), true);
+
+    // Long text is bounded and truncated to 20,000 characters, never stored.
+    await pick(documentButton(), longTxtPath, 'click');
+    assert.equal(await chipName(), 'long.txt');
+    const longPreview = await page.locator('.composer-text-preview').innerText();
+    assert.ok(longPreview.length <= 241 && longPreview.endsWith('…'));
+    assert.equal(longPreview.includes('PRIVATE_SELECTION_MARKER_186'), false);
+    assert.match(await page.locator('.composer-chip-note').innerText(), /超过 20,000 字符的部分已截断/);
+
+    // Local preview is not persisted while a selection is active.
+    const beforeLocaleSpy = await readSpy();
+    const beforeLocaleState = await stateOf();
+    await page.locator('#language-trigger').click();
+    await page.locator('#language-choices button[data-value="en"]').click();
+    await page.locator('#language-choices').waitFor({ state: 'hidden' });
+    await page.getByLabel('Research question').waitFor();
+    assert.equal(await page.locator('.composer input[type=search]').inputValue(), 'PVG to LHR', 'locale rerender keeps question');
+    assert.equal(await chipName(), 'long.txt', 'locale rerender keeps selection');
+    assert.equal(await page.locator('.composer-text-preview').count(), 1, 'locale rerender keeps local preview');
+    assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), true);
+    assert.match(await page.locator('.composer-chip-note').innerText(), /truncated/);
+    const localeSpy = await readSpy();
+    const languageWrites = localeSpy.storage.slice(beforeLocaleSpy.storage.length);
+    assert.deepEqual(
+      languageWrites.map((entry) => entry[1]),
+      ['aerion.language'],
+      'switching language writes only the language preference',
+    );
+    const localeState = await stateOf();
+    assert.equal(localeState.href, beforeLocaleState.href);
+    assert.equal(localeState.draft, 'PVG to LHR');
+    // Switch locale back to Chinese with an image selection; preview URL survives.
+    await page.locator('#language-trigger').click();
+    await page.locator('#language-choices button[data-value="zh"]').click();
+    await page.locator('#language-choices').waitFor({ state: 'hidden' });
+    await page.getByLabel('航空研究问题').waitFor();
+    await pick(imageButton(), pngPath, 'click');
+    const localeImagePreview = await page.locator('.composer-preview').getAttribute('src');
+    await page.locator('#language-trigger').click();
+    await page.locator('#language-choices button[data-value="en"]').click();
+    await page.locator('#language-choices').waitFor({ state: 'hidden' });
+    await page.getByLabel('Research question').waitFor();
+    assert.equal(await chipName(), 'boarding.png');
+    assert.equal(await page.locator('.composer-preview').getAttribute('src'), localeImagePreview);
+    assert.equal(await page.locator('.composer-preview').evaluate((img) => img.complete && img.naturalWidth > 0), true);
+    assert.match(await page.locator('.composer-chip-detail').innerText(), /^PNG image/);
+    assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), true);
+    const afterLocaleRevoke = await readSpy();
+    assert.equal(afterLocaleRevoke.revoked.includes(localeImagePreview), false, 'locale rerender does not revoke the live preview');
+
+    // English localized rejection feedback keeps the prior selection.
+    const englishMark = await pick(documentButton(), fakePdfPath, 'click');
+    assert.equal(await feedback(), 'The file content does not match its type or extension. The previous selection was kept.');
+    assert.equal(await chipName(), 'boarding.png');
+    assert.equal(await page.locator('.composer-preview').getAttribute('src'), localeImagePreview);
+    const englishSpy = await readSpy();
+    assert.equal(englishSpy.storage.length, englishMark.beforeSpy.storage.length);
+    assertNoWrites({ requests: requestMark }, 'English invalid selection');
+
+    // PDF selection is local only and never shown as parsed.
+    await pick(documentButton(), pdfPath, 'click');
+    assert.equal(await chipName(), 'ticket.pdf');
+    assert.equal(await chipDetail(), 'PDF (not parsed) · 64 B');
+    assert.match(await page.locator('.composer-chip-note').innerText(), /PDF stays local/);
+    assert.equal(await page.locator('.composer-preview, .composer-text-preview').count(), 0);
+    assert.equal(await page.locator('.composer-chip').evaluate((node) => node.innerText.includes('parsed:') || node.innerText.includes('fields')), false);
+    assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), true);
+    assertNoWrites({ requests: requestMark }, 'PDF selection');
+
+    // Selection, removal, and responsive layout at the issue widths.
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
+      await page.locator('.composer').scrollIntoViewIfNeeded();
+      await page.waitForTimeout(80);
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
+        false,
+        'selection layout overflows at ' + width,
+      );
+      const chipBox = await page.locator('.composer-chip').boundingBox();
+      assert.ok(chipBox && chipBox.x >= 0 && chipBox.x + chipBox.width <= width + 1, 'chip fits at ' + width);
+      const removeBox = await removeButton().boundingBox();
+      assert.ok(removeBox && removeBox.width >= 44 && removeBox.height >= 44, 'remove target is touch sized at ' + width);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.locator('#language-trigger').click();
+    await page.locator('#language-choices button[data-value="zh"]').click();
+    await page.locator('#language-choices').waitFor({ state: 'hidden' });
+    await page.getByLabel('航空研究问题').waitFor();
+    assert.equal(await chipName(), 'ticket.pdf');
+    const removeTouchMark = await readSpy();
+    const touchBox = await removeButton().boundingBox();
+    await page.touchscreen.tap(touchBox.x + touchBox.width / 2, touchBox.y + touchBox.height / 2);
+    await page.locator('.composer-evidence').waitFor({ state: 'hidden' });
+    const afterRemoveTouch = await readSpy();
+    assert.equal(afterRemoveTouch.revoked.length, removeTouchMark.revoked.length + 0, 'PDF removal revokes no image URL');
+    assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), false, 'removal re-enables plain-text research');
+    assert.equal(await page.locator('.composer input[type=search]').inputValue(), 'PVG to LHR');
+    assert.equal(await feedback(), '所选证据已移除。');
+    assert.equal(
+      await page.evaluate(() => document.activeElement === document.querySelectorAll('.composer button[type=button]')[1]),
+      true,
+      'removal returns focus to the document trigger',
+    );
+
+    // Keyboard removal of an image selection revokes the preview URL.
+    await pick(imageButton(), pngPath, 'click');
+    const removePreview = await page.locator('.composer-preview').getAttribute('src');
+    const removeKeyboardMark = await readSpy();
+    await removeButton().focus();
+    await page.keyboard.press('Enter');
+    await page.locator('.composer-evidence').waitFor({ state: 'hidden' });
+    const afterRemoveKey = await readSpy();
+    assert.equal(afterRemoveKey.revoked.includes(removePreview), true, 'removal revokes the preview URL');
+    assert.equal(afterRemoveKey.storage.length, removeKeyboardMark.storage.length, 'removal writes no storage');
+    assert.equal(afterRemoveKey.idb, removeKeyboardMark.idb);
+    assert.equal(await page.locator('.composer-preview').count(), 0);
+    assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), false);
+    assertNoWrites({ requests: requestMark }, 'removal');
+
+    // Plain-text research still works after removal, with no evidence attached.
+    await page.locator('.composer input[type=search]').press('Enter');
+    await page.waitForFunction(() => location.hash === '#/explore');
+    assert.equal(await page.getByLabel('Research goal').inputValue(), 'PVG to LHR');
+    assert.deepEqual(
+      requests.filter((entry) => entry.method !== 'GET' && entry.method !== 'HEAD' && entry.method !== 'OPTIONS'),
+      [],
+      'plain-text handoff still issues no write request',
+    );
+    await page.locator('#nav a[href="#/today"]').click();
+    await page.locator('.lounge').waitFor();
+    assert.equal(await page.locator('.composer input[type=search]').inputValue(), 'PVG to LHR');
+    assert.equal(await page.locator('.composer-evidence').isHidden(), true);
+    assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), false);
+
+    // Leaving home with a selection clears it and revokes its URL; returning
+    // home shows no stale preview.
+    await pick(imageButton(), pngPath, 'click');
+    const leavingPreview = await page.locator('.composer-preview').getAttribute('src');
+    const leaveState = await stateOf();
+    await page.locator('#nav a[href="#/atlas"]').click();
+    await page.locator('#view .panel').waitFor();
+    let afterLeave = await readSpy();
+    assert.equal(afterLeave.revoked.includes(leavingPreview), true, 'leaving home revokes the preview URL');
+    assert.equal(await page.locator('.composer-chip, .composer-preview').count(), 0);
+    await page.locator('#nav a[href="#/today"]').click();
+    await page.locator('.lounge').waitFor();
+    assert.equal(await page.locator('.composer-evidence').isHidden(), true, 'no stale selection after returning home');
+    assert.equal(await page.locator('.composer-preview').count(), 0, 'no stale preview element');
+    assert.equal(await page.locator('.composer input[type=search]').inputValue(), 'PVG to LHR');
+    const returnedState = await stateOf();
+    assert.equal(returnedState.href, leaveState.href);
+    assert.equal(returnedState.draft, 'PVG to LHR');
+    assert.equal(await page.evaluate(() => !document.body.innerHTML.includes('blob:')), true, 'no stale blob URL in the DOM');
+
+    // Locale switch with a selection, then pagehide/leave/sign-out: assert no
+    // file or raw bytes in browser persistence and no stale preview.
+    await pick(imageButton(), pngPath, 'click');
+    const persistedPreview = await page.locator('.composer-preview').getAttribute('src');
+    const persisted = await page.evaluate(async () => {
+      const local = {};
+      for (let i = 0; i < localStorage.length; i += 1) {
+        const key = localStorage.key(i);
+        local[key] = localStorage.getItem(key);
+      }
+      const session = {};
+      for (let i = 0; i < sessionStorage.length; i += 1) {
+        const key = sessionStorage.key(i);
+        session[key] = sessionStorage.getItem(key);
+      }
+      const dbs = indexedDB.databases ? (await indexedDB.databases()).map((entry) => entry.name) : [];
+      const stores = [];
+      for (const name of dbs) {
+        const db = await new Promise((resolve, reject) => {
+          const request = indexedDB.open(name);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        });
+        for (const storeName of db.objectStoreNames) {
+          const rows = await new Promise((resolve, reject) => {
+            const tx = db.transaction(storeName, 'readonly');
+            const request = tx.objectStore(storeName).getAll();
+            request.onsuccess = () => resolve(request.result);
+            request.onerror = () => reject(request.error);
+          });
+          stores.push({ db: name, store: storeName, rows: rows.map((row) => JSON.stringify(row)) });
+        }
+        db.close();
+      }
+      return { local, session, dbs, stores };
+    });
+    const persistedText = JSON.stringify(persisted);
+    for (const needle of [
+      'boarding.png',
+      marker,
+      '<img src=x onerror',
+      hostileName,
+      pngBytes.toString('base64').slice(0, 48),
+    ]) {
+      assert.equal(persistedText.includes(needle), false, 'browser persistence contains no file data: ' + needle);
+    }
+    assert.equal(persisted.stores.every((store) => store.rows.length === 0), true, 'no IndexedDB rows hold selection data');
+
+    // pagehide disposes and revokes the live selection.
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: false })));
+    assert.equal(await page.locator('.composer-preview, .composer-chip').count(), 0);
+    afterLeave = await readSpy();
+    assert.equal(afterLeave.revoked.includes(persistedPreview), true, 'pagehide revokes the preview URL');
+    assert.equal(await page.locator('.lounge').count(), 0);
+
+    // Fresh reload, select again, then sign out through the app's
+    // auth-required boundary: no stale preview and no persisted file bytes.
+    await page.goto(url + '/');
+    await page.locator('.lounge').waitFor();
+    await page.locator('.composer').waitFor();
+    await pick(imageButton(), pngPath, 'click');
+    const signOutPreview = await page.locator('.composer-preview').getAttribute('src');
+    const signOutSpyBefore = await readSpy();
+    await page.evaluate(() =>
+      window.dispatchEvent(new CustomEvent('aerion-auth-required', { detail: { message: 'signed out' } })),
+    );
+    await page.locator('#view .panel').waitFor();
+    assert.equal(await page.locator('.composer, .composer-preview, .composer-chip').count(), 0, 'sign out clears the selection DOM');
+    assert.equal(await page.evaluate(() => !document.body.innerHTML.includes('blob:')), true, 'sign out leaves no preview URL');
+    const signOutSpy = await readSpy();
+    assert.equal(signOutSpy.revoked.includes(signOutPreview), true, 'sign out revokes the preview URL');
+    assert.equal(signOutSpy.idb, signOutSpyBefore.idb);
+    const afterSignOut = await page.evaluate(() => ({
+      local: Object.fromEntries(Object.keys(localStorage).map((key) => [key, localStorage.getItem(key)])),
+      session: Object.fromEntries(Object.keys(sessionStorage).map((key) => [key, sessionStorage.getItem(key)])),
+      html: document.body.innerHTML,
+      href: location.href,
+    }));
+    const afterSignOutText = JSON.stringify(afterSignOut);
+    for (const needle of ['boarding.png', marker, '<img src=x onerror', pngBytes.toString('base64').slice(0, 48)]) {
+      assert.equal(afterSignOutText.includes(needle), false, 'sign out leaves no file data in persistence or DOM: ' + needle);
+    }
+    assert.equal(afterSignOut.textContent?.includes?.('blob:') ?? false, false);
+    assert.equal(await page.evaluate(() => location.href.includes('blob:')), false);
+    assert.deepEqual(errors, []);
+    console.log(
+      'PASS selection pickers: filechooser/cancel/replace/same-file/remove, keyboard+touch, invalid safe feedback, PDF unparsed, locale/leave-home/pagehide/sign-out cleanup, zero writes',
+    );
+  } finally {
+    await context.close();
+    await rm(fixtureDir, { recursive: true, force: true });
+  }
+}
+
 let browser;
 try {
   let ready = false;
@@ -2611,6 +3198,21 @@ try {
     const viewerInput = viewerPage.locator('.composer input');
     assert.equal(await viewerInput.isDisabled(), true, 'viewer research input disabled');
     assert.equal(await viewerPage.locator('.composer button[type=submit]').isDisabled(), true, 'viewer submit disabled');
+    assert.equal(await viewerPage.locator('.composer button[type=button]').count(), 2);
+    assert.deepEqual(
+      await viewerPage.locator('.composer button[type=button]').evaluateAll((nodes) => nodes.map((n) => n.disabled)),
+      [true, true],
+      'viewer picker controls disabled',
+    );
+    assert.deepEqual(
+      await viewerPage.locator('.composer-inputs input[type=file]').evaluateAll((nodes) => nodes.map((n) => n.disabled)),
+      [true, true],
+      'viewer file inputs disabled',
+    );
+    const viewerChooser = viewerPage.waitForEvent('filechooser', { timeout: 250 }).catch(() => null);
+    await viewerPage.evaluate(() => document.querySelector('.composer button[type=button]').click());
+    assert.equal(await viewerChooser, null, 'disabled viewer cannot start a file picker');
+    assert.equal(await viewerPage.locator('.composer-evidence').isHidden(), true);
     assert.equal(
       await viewerPage.locator('.composer-note').innerText(),
       '只读成员无法提交研究问题。',
@@ -2716,6 +3318,12 @@ try {
     await nextFlightDetailsJourney(browser, detailsNode.url);
   } finally {
     await detailsNode.close();
+  }
+  const selectionNode = await startAtelierNode();
+  try {
+    await selectionPickerJourney(browser, selectionNode.url);
+  } finally {
+    await selectionNode.close();
   }
   await page.close();
   assert.deepEqual(errors, []);

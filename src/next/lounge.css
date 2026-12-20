@@ -573,6 +573,93 @@ canvas[data-globe] {
   font-size: 13px;
   color: #ffe1ae;
 }
+.composer-evidence {
+  margin-top: 8px;
+}
+.composer-chip {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #ebcf9a44;
+  border-radius: 12px;
+  background: #0714236b;
+}
+.composer-preview {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  object-fit: cover;
+  border: 1px solid #ebcf9a44;
+  border-radius: 8px;
+}
+.composer-text-preview {
+  flex: 1 1 140px;
+  min-width: 0;
+  max-height: 64px;
+  margin: 0;
+  overflow: hidden;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 11px/1.35 ui-monospace, monospace;
+  color: #e8f0f8;
+}
+.composer-chip-meta {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.composer-chip-name {
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+.composer-chip-detail {
+  font-size: 11px;
+  color: #ffe1ae;
+}
+.composer-remove {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid #fff4d74a;
+  border-radius: 10px;
+  background: #07142382;
+  color: inherit;
+  cursor: pointer;
+}
+.composer-chip-note,
+.composer-feedback {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  color: #e8f0f8;
+  overflow-wrap: anywhere;
+}
+.composer-feedback {
+  color: #ffe1ae;
+}
+.composer-feedback[data-error='true'] {
+  color: #ffd0bd;
+}
+.composer-feedback:empty {
+  display: none;
+}
+.composer-paste {
+  display: inline-block;
+  margin: 8px 2px 0;
+  font-size: 12px;
+  color: #ffe1ae;
+  text-decoration: underline;
+}
+.composer-remove:focus-visible,
+.composer-paste:focus-visible {
+  outline: 2px solid #ffe2aa;
+  outline-offset: 2px;
+}
 .composer button,
 .composer a {
   border: 1px solid #fff4d74a;

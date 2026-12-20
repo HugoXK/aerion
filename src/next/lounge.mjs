@@ -3,6 +3,21 @@ import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
 import { nextFlightFacts } from './next-flight.mjs';
 import { icon } from '../icons.mjs';
+// Cmd/Ctrl+K is accepted only for the home research field: no composition,
+// no key repeat, no conflicting modifiers, no open dialog/popover and no
+// unrelated editable element. Kept pure so the keyboard contract is testable.
+export function researchShortcutAllowed(event, input, activeElement, overlayOpen = false) {
+  if (!event || event.defaultPrevented || event.repeat || event.isComposing || event.keyCode === 229) return false;
+  if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || (event.metaKey && event.ctrlKey)) return false;
+  if (String(event.key || '').toLowerCase() !== 'k') return false;
+  if (overlayOpen) return false;
+  if (activeElement && activeElement !== input) {
+    if (activeElement.isContentEditable) return false;
+    const tag = String(activeElement.tagName || '').toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return false;
+  }
+  return true;
+}
 const paths = {
   language: 'M2 5H14M8 2V5M4 9Q6 13 11 15M12 5Q10 13 2 17M12 22L17 10L22 22M14 18H20',
   day: 'M17 12A5 5 0 1 1 7 12A5 5 0 1 1 17 12M12 1V4M12 20V23M1 12H4M20 12H23M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4',
@@ -302,49 +317,70 @@ export function lounge({
     cards,
   );
   if (local) {
-    const tools = jump(t('打开本地工作区'), classicExitHref('legacy.journey'), 'flights');
-    tools.classList.add('ask');
-    return attachNextFlight(block('lounge', tools, block('panorama', welcome, orbit, flight, apron), collection,
+    return attachNextFlight(block('lounge', block('panorama', welcome, orbit, flight, apron), collection,
       block('copilot', title('flights', t('浏览器档案'), 'Archive'),
-        block('composer local-tools', jump(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import'), 'capture'),
+        block('composer local-tools',
+          jump(t('打开本地工作区'), classicExitHref('legacy.journey'), 'flights'),
+          jump(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import'), 'capture'),
           jump(t('账户及同步'), classicExitHref('settings.account'), 'settings')))));
   }
   const input = el('input');
+  input.type = 'search';
   input.setAttribute('aria-label', t('航空研究问题'));
   input.placeholder = t('例如，帮我规划一次上海到伦敦的宽体机旅行。');
   input.maxLength = 160;
   input.value = question;
   input.oninput = () => onQuestion(input.value);
-  const send = () => {
-    if (input.value.trim()) openResearch(input.value.trim());
+  let composing = false;
+  input.addEventListener('compositionstart', () => (composing = true));
+  input.addEventListener('compositionend', () => (composing = false));
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && (e.isComposing || composing)) e.preventDefault();
+  });
+  const attachment = (name, label) => action(name, label, () => { location.hash = '/capture'; });
+  const send = action('send', t('准备研究计划'), () => {});
+  send.type = 'submit';
+  const shortcut = el('kbd', 'Ctrl / Cmd K', 'shortcut');
+  shortcut.setAttribute('aria-hidden', 'true');
+  const composer = el('form', undefined, 'composer');
+  composer.setAttribute('aria-label', t('航空助手'));
+  composer.append(
+    attachment('image', t('登机牌图片')),
+    attachment('capture', t('行程文字')),
+    input,
+    shortcut,
+    send,
+  );
+  const submit = () => {
+    if (!canWrite || composing) return;
+    const text = input.value.trim();
+    if (text) openResearch(text);
     else input.focus();
   };
-  input.onkeydown = (e) => {
-    if (e.key === 'Enter' && !e.isComposing) send();
-  };
-  const voice = action('mic', t('未配置本机语音识别'), () => {});
-  voice.disabled = true;
-  const composer = block(
-    'composer',
-    voice,
-    jump(t('登机牌图片'), '#/capture', 'image'),
-    jump(t('行程文字'), '#/capture', 'capture'),
-    input,
-    action('send', t('准备研究计划'), send),
-  );
+  composer.addEventListener('submit', (e) => {
+    e.preventDefault();
+    submit();
+  });
   if (!canWrite) {
     input.disabled = true;
-    composer.lastChild.disabled = true;
+    send.disabled = true;
   }
   const assistant = block('copilot', title('explore', t('航空助手'), 'Aerion Agent'), composer);
-  const ask = el('button', undefined, 'ask');
-  ask.append(glyph('explore'), el('span', t('向 Aerion 提出你的航空问题…')), el('kbd', 'Ctrl / Cmd K'));
-  ask.onclick = () => input.focus();
-  scope.listen(window, 'keydown', (e) => {
-    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+  if (!canWrite) assistant.append(el('p', t('只读成员无法提交研究问题。'), 'composer-note'));
+  if (canWrite) {
+    const overlayOpen = () => {
+      try {
+        return !!document.querySelector('dialog[open], [role="dialog"]:not([hidden]), [popover]:popover-open');
+      } catch {
+        return !!document.querySelector('dialog[open], [role="dialog"]:not([hidden])');
+      }
+    };
+    scope.listen(window, 'keydown', (e) => {
+      if (!researchShortcutAllowed(e, input, document.activeElement, overlayOpen())) return;
       e.preventDefault();
-      input.focus();
-    }
-  });
-  return attachNextFlight(block('lounge', ask, block('panorama', welcome, orbit, flight, apron), collection, assistant));
+      input.focus({ preventScroll: true });
+      input.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+    });
+  }
+  return attachNextFlight(block('lounge', block('panorama', welcome, orbit, flight, apron), collection, assistant));
 }

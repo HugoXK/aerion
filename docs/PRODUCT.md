@@ -306,13 +306,23 @@ Use pasted text or the ledger form when detection is unavailable.
 ### Flight Lounge
 
 Atelier's overview combines the device clock, upcoming flight, globe,
-collection rooms and a research composer. The displayed time zone is the
-device setting. Gold points mark catalogue airports. Toggle the layer to
-isolate personal routes. A scheduled flight can position the camera but
-cannot unlock an exhibit. The aircraft and airline cover images are illustrative
-examples. Only confirmed legs populate the airport and cabin
-rooms. The composer stages a question in research for review before any
-submission. Favorites reads the archive wishes and Sync reads node status.
+collection rooms and one research composer beneath the collections. The
+displayed time zone is the device setting. Gold points mark catalogue
+airports. Toggle the layer to isolate personal routes. A scheduled flight can
+position the camera but cannot unlock an exhibit. The aircraft and airline
+cover images are illustrative examples. Only confirmed legs populate the
+airport and cabin rooms. The composer is a single labelled form with one
+research input (160-character limit) and one submit control; attachment
+controls are non-submitting buttons that open Capture. Cmd/Ctrl+K focuses and
+scrolls to the field once per home view, ignoring composition, key repeat,
+conflicting modifiers, open dialogs/popovers and unrelated editable elements.
+Enter and the send control use the same submit handler; whitespace keeps
+focus and IME composition never submits. The question state survives language
+and route rerenders and the explicit research-plan handoff stages it in the
+existing research review without creating a job before confirmation. Read-only
+members see why submission is unavailable and cannot submit; the static
+browser archive keeps its working local-workspace link in the local tools
+section. Favorites reads the archive wishes and Sync reads node status.
 
 The home globe keeps one Atlas link in its camera controls; the floating
 hint is non-interactive guidance and is hidden at rest. A fine pointer reveals

@@ -241,6 +241,49 @@ export const english = {
   '只读成员无法提交研究问题。': 'Read-only members cannot submit research questions.',
   '例如，帮我规划一次上海到伦敦的宽体机旅行。': 'Plan a widebody trip from Shanghai to London.',
   行程文字: 'Itinerary text',
+  选择图片: 'Choose image',
+  选择文档: 'Choose document',
+  粘贴行程文字: 'Paste itinerary text',
+  'PNG 图片': 'PNG image',
+  'JPEG 图片': 'JPEG image',
+  'WebP 图片': 'WebP image',
+  'UTF-8 文本': 'UTF-8 text',
+  'PDF（未解析）': 'PDF (not parsed)',
+  文件: 'File',
+  '图片仅在本机预览，不会上传、解析或附加到研究。':
+    'Image previews locally only; it is not uploaded, parsed or attached to research.',
+  '文本仅在本机预览，不会上传、解析或写入档案。':
+    'Text previews locally only; it is not uploaded, parsed or saved.',
+  '文本仅在本机预览，超过 20,000 字符的部分已截断；不会上传、解析或写入档案。':
+    'Text previews locally only; anything past 20,000 characters is truncated. It is not uploaded, parsed or saved.',
+  'PDF 仅在本机保留，不会解析、上传或写入档案。': 'PDF stays local; it is not parsed, uploaded or saved.',
+  '移除后可单独提交文字研究。': 'Remove it to submit plain-text research separately.',
+  '所选图片的本地预览': 'Local preview of the selected image',
+  未命名文件: 'Unnamed file',
+  移除: 'Remove',
+  移除所选证据: 'Remove selected evidence',
+  '所选证据已移除。': 'Selected evidence removed.',
+  '正在检查所选文件…': 'Checking the selected file…',
+  '已在本机选择证据，尚未上传。': 'Evidence selected locally; nothing was uploaded.',
+  '请先移除所选证据，再单独提交文字研究。':
+    'Remove the selected evidence before submitting plain-text research.',
+  '无法读取所选文件，已保留之前的选择。': 'Could not read the selected file. The previous selection was kept.',
+  '没有选择文件，已保留之前的选择。': 'No file selected. The previous selection was kept.',
+  '所选文件为空，已保留之前的选择。': 'The selected file is empty. The previous selection was kept.',
+  '请选择 PNG、JPEG 或 WebP 图片，已保留之前的选择。':
+    'Choose a PNG, JPEG or WebP image. The previous selection was kept.',
+  '请选择 UTF-8 编码的 .txt 或 PDF，已保留之前的选择。':
+    'Choose a UTF-8 .txt file or a PDF. The previous selection was kept.',
+  '图片超过 8 MB 上限，已保留之前的选择。': 'The image exceeds the 8 MB limit. The previous selection was kept.',
+  'PDF 超过档案允许的大小上限，已保留之前的选择。':
+    'The PDF exceeds the archive size limit. The previous selection was kept.',
+  '文件内容与类型或扩展名不符，已保留之前的选择。':
+    'The file content does not match its type or extension. The previous selection was kept.',
+  '文本不是有效的 UTF-8 编码，已保留之前的选择。':
+    'The text is not valid UTF-8. The previous selection was kept.',
+  '文本包含空字节或二进制内容，已保留之前的选择。':
+    'The text contains null bytes or binary content. The previous selection was kept.',
+  '无法生成本机预览，已保留之前的选择。': 'Could not create a local preview. The previous selection was kept.',
   准备研究计划: 'Prepare research',
   航空助手: 'Aerion Agent',
   '向 Aerion 提出你的航空问题…': 'Ask Aerion about your next flight…',

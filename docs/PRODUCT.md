@@ -360,8 +360,19 @@ airports. Toggle the layer to isolate personal routes. A scheduled flight can
 position the camera but cannot unlock an exhibit. The aircraft and airline
 cover images are illustrative examples. Only confirmed legs populate the
 airport and cabin rooms. The composer is a single labelled form with one
-research input (160-character limit) and one submit control; attachment
-controls are non-submitting buttons that open Capture. Cmd/Ctrl+K focuses and
+research input (160-character limit) and one submit control. Two
+non-submitting buttons open native single-file pickers for PNG/JPEG/WebP
+images (8 MiB scan limit) and UTF-8 `.txt` (20,000 characters, excess
+truncated) or PDF documents (the existing attachment schema byte bound,
+never parsed); each picker calls `input.click()` synchronously and `accept`
+is only a hint. A separate Paste itinerary text link opens Capture. A picked
+file stays private in memory: validation rejects empty, oversized, unsupported,
+mismatched MIME/extension/signature, binary or non-UTF-8 input before replacing
+the prior selection; cancel preserves the selection, focus and question; the
+same file can be picked twice; escaped, truncated filenames and a local preview
+are the only display; image blob URLs are revoked on replace/remove/leaving
+home/pagehide/logout/workspace change; sending is disabled while unconsumed
+evidence is selected; and a locale rerender keeps the selection and preview. Cmd/Ctrl+K focuses and
 scrolls to the field once per home view, ignoring composition, key repeat,
 conflicting modifiers, open dialogs/popovers and unrelated editable elements.
 Enter and the send control use the same submit handler; whitespace keeps

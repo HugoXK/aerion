@@ -35,6 +35,8 @@ let artefactsModule=null;
 const loadArtefacts=async()=>artefactsModule||(artefactsModule=await import('./artefacts.mjs'));
 import {showSessionGate} from './session-gate.mjs';
 import {StateStore} from './storage.mjs';
+import {resolveArchiveMode} from './archive-mode.mjs';
+import {ArchiveWriteBoundary} from './archive-write.mjs';
 import {gaps,passport,rarity,TAXONOMY_VERSION} from './discovery.mjs';
 import {versionLabel} from './domain/freshness.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry,lifecycleFacts} from './domain/registry.mjs';
@@ -1224,38 +1226,58 @@ function wireConnectivity(){
  });
 }
 async function boot(){
+let staticStore=null;
 try{const [a,w]=await Promise.all([load('airports'),load('world')]);airports=new Map(a.map(x=>[x[0],x]));world=w;
-let server=false;try{const r=await fetch('/healthz',{cache:'no-store'});server=r.ok&&(r.headers.get('content-type')||'').includes('application/json');if(server)setNodeLinks(await r.json().catch(()=>null))}catch{}
-if(server){
- try{window.aerionSession=await bootstrap()}catch(error){if(error.code==='auth_required'||error.code==='workspace_suspended'){showSessionGate({claimable:error.claim,github:error.github,hosted:error.hosted,signup:error.signup,suspended:error.code==='workspace_suspended'},error);return}throw error}
+let health=null;try{const r=await fetch('/healthz',{cache:'no-store'}),json=(r.headers.get('content-type')||'').includes('application/json');let data=null,malformed=false;if(json){try{data=await r.json();malformed=!data||typeof data!=='object'}catch{malformed=true}}health={ok:r.ok,status:r.status,json,malformed};if(health.ok&&json&&!malformed)setNodeLinks(data)}catch{}
+const flag=readServerFlag(),mirror=readMirror(),online=navigator.onLine;
+let sessionStatus='unknown',sessionError=null;
+let resolution=resolveArchiveMode({health,serverFlag:flag,sessionStatus:'unknown',session:null,online,mirror});
+if(resolution.mode==='connecting'){
+ try{window.aerionSession=await bootstrap();sessionStatus='authenticated'}
+ catch(error){sessionError=error;sessionStatus=error.code==='auth_required'?'revoked':error.code==='workspace_suspended'?'suspended':'error'}
+ resolution=resolveArchiveMode({health,serverFlag:flag,sessionStatus,session:window.aerionSession,online,mirror});
+}
+if(resolution.mode==='auth-required'||resolution.mode==='suspended'){
+ showSessionGate({claimable:sessionError?.claim,github:sessionError?.github,hosted:sessionError?.hosted,signup:sessionError?.signup,suspended:resolution.mode==='suspended'},sessionError);return;
+}
+if(resolution.mode==='error'){const error=sessionError||Error('节点暂时不可用，请稍后重试。');error.code=error.code||resolution.reason;throw error}
+window.aerionCapabilities=resolution.capabilities;
+if(resolution.mode==='local-single-user'||resolution.mode==='workspace'){
  writeServerFlag(window.aerionSession);
- const store=new ServerStore(x=>restore(x,airports));
+ const binding=resolution.mode==='workspace'?{workspace:window.aerionSession.workspace?.id,session:window.aerionSession.session?.id}:null;
+ if(binding&&(!binding.workspace||!binding.session))throw Error('缺少工作区会话绑定。');
+ const store=new ServerStore(x=>restore(x,airports),{binding});
+ const remember=async state=>{writeMirror(window.aerionSession,state);return state};
+ const boundary=new ArchiveWriteBoundary({store,capabilities:resolution.capabilities,binding,sessionProvider:()=>window.aerionSession,onBindingLost:()=>window.dispatchEvent(new CustomEvent('aerion-auth-required',{detail:{}}))});
  repository={
-  load:async()=>{const loaded=await store.load();writeMirror(window.aerionSession,loaded);return loaded},
-  saveLocked:async next=>{const saved=await store.saveLocked(next);writeMirror(window.aerionSession,saved);return saved},
-  recoverLocked:async()=>{const saved=await store.recoverLocked();writeMirror(window.aerionSession,saved);return saved}
+  load:async()=>remember(await boundary.load()),
+  saveLocked:async next=>remember(await boundary.saveLocked(next)),
+  recoverLocked:async()=>remember(await boundary.recoverLocked())
  };
  state=await repository.load()||blank();
- window.aerionService=true;offlineMode=window.aerionSession?.mode==='workspace'?'workspace':'server';
+ window.aerionService=true;offlineMode=resolution.mode==='workspace'?'workspace':'server';
 }else{
- const flag=readServerFlag(),mirror=readMirror();
  const readOnly={load:async()=>state,saveLocked:async()=>{throw Error('离线只读')},recoverLocked:async()=>{throw Error('离线只读')}};
- if(flag?.mode==='workspace'){
+ if(resolution.mode==='workspace-offline'){
   offlineMode='workspace';state=blank();repository=readOnly;window.aerionService=false;
-  setReadOnlyOffline('离线 · 工作区「'+((flag.workspace&&flag.workspace.name)||'当前')+'」需要连接服务；界面来自缓存，档案不会下载到浏览器。');
- }else if(flag?.mode==='local-single-user'&&mirror?.state){
-  offlineMode='mirror';repository=readOnly;window.aerionSession=mirror.session;
-  try{state=restore(mirror.state,airports)||blank()}catch{state=blank()}
+  setReadOnlyOffline('离线 · 工作区「'+((flag?.workspace&&flag.workspace.name)||'当前')+'」需要连接服务；界面来自缓存，档案不会下载到浏览器。');
+ }else if(resolution.mode==='mirror'){
+  offlineMode='mirror';repository=readOnly;window.aerionSession=mirror?.session||null;
+  try{state=restore(mirror.state,airports)||blank()}catch(error){state=blank();status('离线缓存无法读取：'+error.message)}
   window.aerionService=false;
   const at=mirror.at?formatDateTime(new Date(mirror.at)):'上次';
   setReadOnlyOffline('离线只读 · '+at+' 的缓存档案；恢复连接后可继续编辑。');
- }else if(flag?.mode==='local-single-user'){
+ }else if(resolution.mode==='mirror-empty'){
   offlineMode='mirror';state=blank();repository=readOnly;window.aerionService=false;
   setReadOnlyOffline('离线 · 尚无可读缓存；恢复连接后载入档案。');
- }else{
-  offlineMode='static';repository=new StateStore(localStorage,storage,x=>restore(x,airports));state=await repository.load()||blank();window.aerionService=false;
+ }else if(resolution.mode==='static'){
+  offlineMode='static';
+  staticStore=new StateStore(localStorage,storage,x=>restore(x,airports));
+  const staticBoundary=new ArchiveWriteBoundary({store:staticStore,capabilities:resolution.capabilities,allowRecovery:true});
+  repository=staticBoundary;
+  state=await repository.load()||blank();window.aerionService=false;
   if(!navigator.onLine)offlineBanner('离线 · 更改仅保存在此浏览器。',false);
- }
+ }else throw Error('无法确定档案模式：'+resolution.mode);
 }
 window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=render;window.aerionRenderAnnual=renderAnnual;window.aerionPersist=persist;
 // Dismissing the first-run cards is the traveller's own choice about the
@@ -1264,8 +1286,8 @@ window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=
 // build simply does not see it.
 window.aerionDismissFirstRun=async()=>{const saved=await persist({...state,settings:{...(state.settings||{}),firstRunDismissedAt:new Date().toISOString()}});if(saved)status('已不再提示这条引导。');return saved};if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
 attachEntityInputs();wire();wireConnectivity();render();window.aerionBooted=true;window.dispatchEvent(new Event('aerion-ready'))
-}catch(e){if(offlineMode==='static'){$('recovery').hidden=false;
-$('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');
+}catch(e){if(offlineMode==='static'){if(staticStore)repository=new ArchiveWriteBoundary({store:staticStore,capabilities:{},allowRecovery:true});window.aerionCapabilities=Object.freeze({edits:false,research:false,attachments:false,sync:false});$('recovery').hidden=false;
+$('download-original').onclick=()=>download('aerion-recovery.private.json',repository.readOriginal?.()??localStorage.getItem(storage)??'null');
 $('restore-previous').onclick=async()=>{try{await repository.recoverLocked();location.reload()}catch(err){status(err.message)}};}
 status('初始化失败：'+e.message)}
 }

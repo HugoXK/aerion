@@ -242,6 +242,30 @@ export const english = {
   航空体验: 'Aviation memories',
   正式工作区: 'Workspace',
   跳到主要内容: 'Skip to main content',
+  档案恢复: 'Archive recovery',
+  '当前浏览器档案无法读取，已保留原始数据。':
+    'The browser archive could not be read; its original bytes are preserved.',
+  '下载或恢复前不会覆盖损坏的原始数据。':
+    'Exporting or restoring never overwrites the damaged original.',
+  下载原始数据: 'Download original data',
+  恢复上一份存档: 'Restore previous copy',
+  '恢复上一份存档？当前损坏的原始数据会先保留。':
+    'Restore the previous copy? The damaged original is preserved first.',
+  原始数据已下载: 'Original data downloaded.',
+  '没有可下载的原始数据。': 'No original data to download.',
+  '已恢复上一份存档，页面将重新载入。': 'Previous copy restored. Reloading.',
+  重试连接: 'Retry connection',
+  暂时无法连接档案节点: 'The archive node is unavailable.',
+  '节点响应不完整或无法读取。': 'The node response is incomplete or unreadable.',
+  工作区需要连接服务: 'This workspace needs its node. The shell is cached; the archive is never stored in the browser.',
+  '离线 · 尚无可读缓存；恢复连接后重新载入。':
+    'Offline · No readable cache yet. Reconnect and reload.',
+  '离线只读 · 显示缓存档案；恢复连接后重新载入。':
+    'Offline read-only · Showing the cached archive. Reload when reconnected.',
+  离线只读: 'Offline read-only',
+  '离线缓存无法读取。': 'The cached archive could not be read.',
+  '恢复连接后可使用此功能。': 'Reconnect to use this feature.',
+  只读缓存: 'Read-only cache',
 };
 const key = 'aerion.language';
 export function resolveLocale(choice, language) {

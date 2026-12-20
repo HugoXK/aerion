@@ -522,3 +522,31 @@ summary {
 .identity a {
   white-space: nowrap;
 }
+.archive-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 14px;
+  padding: 10px 14px;
+  border: 1px solid #7a5a2e;
+  border-radius: 9px;
+  background: #2a2114;
+  color: #f2d6a4;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.archive-banner[hidden],
+.recovery[hidden] {
+  display: none;
+}
+.archive-banner button {
+  margin-left: auto;
+}
+.recovery {
+  margin-top: 8px;
+  overflow-wrap: anywhere;
+}
+.recovery .action-row {
+  margin-bottom: 0;
+}

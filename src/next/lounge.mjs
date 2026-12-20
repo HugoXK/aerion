@@ -3,6 +3,7 @@ import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
 import { nextFlightCard, nextFlightFacts } from './next-flight.mjs';
 import { formatSelectionSize } from './selection.mjs';
+import { mountPlanReview } from './research-plan.mjs';
 import { icon } from '../icons.mjs';
 // Cmd/Ctrl+K is accepted only for the home research field: no composition,
 // no key repeat, no conflicting modifiers, no open dialog/popover and no
@@ -247,8 +248,10 @@ export function lounge({
   scope,
   question,
   onQuestion,
+  plan,
   openResearch,
   openHall,
+  openTimeline,
   canWrite,
   local,
   notify,
@@ -867,7 +870,30 @@ export function lounge({
       input.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
     });
   }
-  const root = attachNextFlight(block('lounge', block('panorama', welcome, orbit, flight, apron), collection, assistant));
+  let reviewHost = null;
+  if (plan) {
+    reviewHost = el('div', undefined, 'plan-home');
+    reviewHost.hidden = !plan.reviewOpen;
+    const reviewView = mountPlanReview(reviewHost, {
+      plan,
+      mode: 'home',
+      onTimeline: (jobId) => openTimeline?.(jobId),
+      onClose: () => {
+        plan.closeReview();
+        if (input.isConnected) input.focus({ preventScroll: true });
+      },
+    });
+    scope.add(() => reviewView.dispose());
+  }
+  const root = attachNextFlight(
+    block(
+      'lounge',
+      block('panorama', welcome, orbit, flight, apron),
+      collection,
+      ...(reviewHost ? [reviewHost] : []),
+      assistant,
+    ),
+  );
   root.classList.add('composer-dock');
   mountComposerDock({ composer, scope });
   return root;

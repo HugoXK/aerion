@@ -273,23 +273,125 @@ async function homeComposerJourney(browser, url) {
     await page.evaluate(() => {
       document.querySelector('.composer input').dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '上海到伦敦宽体机旅行' }));
     });
-    // Language switch keeps the exact draft; one Enter yields one navigation
-    // to the existing research review with the exact draft text; no creation POST.
+    const session = await (await fetch(url + '/api/session')).json();
+    const auth = { Authorization: 'Bearer ' + session.token };
+    const researchJobs = async () => (await fetch(url + '/api/research', { headers: auth })).json();
+    const researchEvents = async (jobs) => {
+      const all = {};
+      for (const job of jobs) {
+        const data = await (
+          await fetch(url + '/api/research/' + job.id + '/events?limit=50', { headers: auth })
+        ).json();
+        all[job.id] = data.events.map((event) => [event.seq, event.kind, event.at]);
+      }
+      return all;
+    };
+    const jobsBefore = await researchJobs();
+    const eventsBefore = await researchEvents(jobsBefore);
+    // Language switch keeps the exact draft; one Enter opens the inline plan
+    // editor on home with the exact draft text and no navigation or POST.
     await page.locator('#language-trigger').click();
     await page.locator('#language-choices button[data-value="en"]').click();
     await page.locator('#language-choices').waitFor({ state: 'hidden' });
     await page.getByLabel('Research question').waitFor();
     assert.equal(await page.locator('.composer input').inputValue(), draft, 'draft survives language render');
     assert.equal(await page.locator('.composer').getAttribute('aria-label'), 'Aerion Agent');
+    const homeUrl = page.url();
     await page.evaluate(() => {
       window.__hashChanges = 0;
       addEventListener('hashchange', () => window.__hashChanges++);
     });
     await page.locator('.composer input').press('Enter');
+    const homeReview = page.locator('.plan-home');
+    await homeReview.locator('.plan-review').waitFor();
+    assert.equal(page.url(), homeUrl, 'opening review stays on home');
+    assert.equal(await page.evaluate(() => window.__hashChanges), 0, 'opening review does not navigate');
+    assert.equal(await homeReview.getByLabel('Research goal').inputValue(), draft, 'draft handed to the inline editor exactly');
+    assert.equal(await homeReview.getByLabel('Origin airports').inputValue(), '');
+    assert.equal(await homeReview.getByLabel('Range (km)').inputValue(), '5000');
+    assert.equal(await homeReview.locator('.plan-review-step').isHidden(), true, 'no review step before preview');
+    assert.equal(await homeReview.locator('.plan-confirm').isDisabled(), true, 'confirm is disabled before preview');
+    assert.equal(await page.evaluate(() => document.activeElement?.className), 'plan-heading', 'opening review moves focus to its heading');
+    assert.deepEqual(posts, [], 'opening review makes no request');
+    await homeReview.getByRole('button', { name: 'Cancel' }).click();
+    await homeReview.locator('.plan-review').waitFor({ state: 'hidden' });
+    assert.equal(page.url(), homeUrl, 'cancelling review stays on home');
+    assert.equal(await page.locator('.composer input').inputValue(), draft, 'cancelling review keeps the question');
+    assert.deepEqual(posts, [], 'cancelling review creates no job');
+    await page.locator('.composer input').press('Enter');
+    await homeReview.locator('.plan-review').waitFor();
+    await homeReview.getByRole('button', { name: 'Draft a plan' }).click();
+    await homeReview
+      .locator('.plan-feedback')
+      .filter({ hasText: 'Enter at least one departure airport.' })
+      .waitFor();
+    assert.equal(
+      await homeReview.getByLabel('Origin airports').evaluate((node) => node === document.activeElement),
+      true,
+      'missing origin focuses its input',
+    );
+    assert.deepEqual(posts, [], 'validation makes no request');
+    await homeReview.getByLabel('Origin airports').fill('HGH');
+    const previewResponse = page.waitForResponse(
+      (r) => r.url() === url + '/api/research/draft' && r.request().method() === 'POST',
+    );
+    await homeReview.getByRole('button', { name: 'Draft a plan' }).click();
+    assert.ok((await previewResponse).ok());
+    await homeReview.locator('.plan-review-step').waitFor();
+    const confirm = homeReview.getByRole('button', { name: 'Confirm and submit research' });
+    assert.equal(await confirm.isDisabled(), false);
+    const summaryText = await homeReview.locator('.plan-summary').innerText();
+    assert.match(summaryText, /HGH/);
+    assert.equal(summaryText.includes('"origins"'), false, 'primary summary is human readable, not raw JSON');
+    assert.equal(await homeReview.locator('details.plan-structured pre').count(), 1);
+    assert.ok((await homeReview.locator('.plan-structured-body').textContent()).includes('"origins"'));
+    assert.ok((await homeReview.locator('.plan-unknowns').innerText()).includes('No unknowns reported'));
+    assert.deepEqual(posts.filter((path) => path === '/api/research'), [], 'preview alone creates no job');
+    await homeReview.getByLabel('Research goal').fill(draft + ' revised');
+    await homeReview.locator('.plan-review-step').waitFor({ state: 'hidden' });
+    assert.equal(await homeReview.locator('.plan-summary').innerText(), '', 'editing clears stale results');
+    assert.equal(await homeReview.locator('.plan-confirm').isDisabled(), true, 'editing after preview invalidates confirm');
+    await homeReview.getByLabel('Research goal').fill(draft);
+    const previewAgain = page.waitForResponse(
+      (r) => r.url() === url + '/api/research/draft' && r.request().method() === 'POST',
+    );
+    await homeReview.getByRole('button', { name: 'Draft a plan' }).click();
+    assert.ok((await previewAgain).ok());
+    await homeReview.locator('.plan-review-step').waitFor();
+    await confirm.focus();
+    const createResponse = page.waitForResponse(
+      (r) => r.url() === url + '/api/research' && r.request().method() === 'POST',
+    );
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('Enter');
+    const created = await createResponse;
+    assert.ok(created.ok());
+    const job = await created.json();
+    await page.waitForTimeout(200);
+    await homeReview.locator('.plan-success').waitFor();
+    assert.equal(await homeReview.locator('.plan-success').getAttribute('data-job-id'), job.id);
+    assert.equal(await homeReview.locator('.plan-success').getAttribute('data-status'), job.status);
+    assert.ok((await homeReview.locator('.plan-success').innerText()).includes(job.id));
+    assert.equal(posts.filter((path) => path === '/api/research').length, 1, 'double Enter creates exactly one job');
+    const jobsAfter = await researchJobs();
+    assert.equal(jobsAfter.length, jobsBefore.length + 1, 'one new job in the real list');
+    assert.equal(jobsAfter.filter((row) => row.id === job.id).length, 1);
+    const eventsAfter = await researchEvents(jobsAfter);
+    for (const oldJob of jobsBefore) {
+      assert.deepEqual(eventsAfter[oldJob.id], eventsBefore[oldJob.id], 'existing job events are unchanged');
+    }
+    assert.equal(eventsAfter[job.id][0][1], 'research.enqueued');
+    const timelineLink = homeReview.locator('.plan-success .plan-timeline-link');
+    assert.equal(await timelineLink.getAttribute('href'), '#/explore');
+    await timelineLink.click();
     await page.waitForFunction(() => location.hash === '#/explore');
-    assert.equal(await page.getByLabel('Research goal').inputValue(), draft, 'draft handed to review exactly');
-    assert.equal(await page.evaluate(() => window.__hashChanges), 1, 'exactly one navigation');
-    assert.deepEqual(posts.filter((p) => p.includes('research')), [], 'no research creation POST before confirmation');
+    await page.locator('.event-kind').first().waitFor();
+    assert.equal(await page.locator('.event-kind').first().innerText(), 'research.enqueued');
+    assert.equal(page.url() === homeUrl, false, 'timeline link opens Explore');
+    await page.locator('#nav a[href="#/today"]').click();
+    await page.locator('.lounge').waitFor();
+    assert.equal(await page.locator('.composer input').inputValue(), draft, 'returning home keeps the question');
+    assert.equal(await page.locator('.plan-home').isHidden(), true);
     // Three home/Atlas round trips: one shortcut focuses exactly one field.
     for (let trip = 0; trip < 3; trip++) {
       await page.locator('#nav a[href="#/today"]').click();
@@ -320,17 +422,21 @@ async function homeComposerJourney(browser, url) {
       window.__hashChanges = 0;
     });
     await page.locator('.composer button[type=submit]').click();
-    await page.waitForFunction(() => location.hash === '#/explore');
-    assert.equal(await page.getByLabel('Research goal').inputValue(), 'PVG to LHR widebody');
-    assert.equal(await page.evaluate(() => window.__hashChanges), 1);
-    await page.locator('#nav a[href="#/today"]').click();
-    await page.locator('.lounge').waitFor();
+    await homeReview.locator('.plan-review').waitFor();
+    assert.equal(await homeReview.getByLabel('Research goal').inputValue(), 'PVG to LHR widebody');
+    assert.equal(await page.evaluate(() => window.__hashChanges), 0, 'send opens the inline editor without navigating');
+    await homeReview.getByRole('button', { name: 'Cancel' }).click();
+    await homeReview.locator('.plan-review').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.composer-paste').getAttribute('href'), '#/capture');
     await page.locator('.composer-paste').click();
     await page.waitForFunction(() => location.hash === '#/capture');
-    assert.deepEqual(posts.filter((p) => p.includes('research')), [], 'no research creation POST on home or review handoff');
+    assert.equal(
+      posts.filter((path) => path === '/api/research').length,
+      1,
+      'only the one intentional confirmation created a research job',
+    );
     assert.deepEqual(errors, []);
-    console.log('PASS home composer: one form, native submit, IME/blank guards, dialog/popover shortcut guards, draft handoff, round trips');
+    console.log('PASS home composer: one form, native submit, IME/blank guards, dialog/popover shortcut guards, inline review preview/confirm/cancel, round trips');
   } finally {
     await context.close();
   }
@@ -2559,16 +2665,20 @@ async function selectionPickerJourney(browser, url) {
     assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), false);
     assertNoWrites({ requests: requestMark }, 'removal');
 
-    // Plain-text research still works after removal, with no evidence attached.
+    // Plain-text research still works after removal, with no evidence attached:
+    // one Enter opens the inline plan editor on home and writes nothing.
     await page.locator('.composer input[type=search]').press('Enter');
-    await page.waitForFunction(() => location.hash === '#/explore');
-    assert.equal(await page.getByLabel('研究目标').inputValue(), 'PVG to LHR');
+    const selectionReview = page.locator('.plan-home');
+    await selectionReview.locator('.plan-review').waitFor();
+    assert.equal(new URL(page.url()).hash === '#/explore', false, 'plain-text review stays on home');
+    assert.equal(await selectionReview.getByLabel('研究目标').inputValue(), 'PVG to LHR');
     assert.deepEqual(
       requests.filter((entry) => entry.method !== 'GET' && entry.method !== 'HEAD' && entry.method !== 'OPTIONS'),
       [],
       'plain-text handoff still issues no write request',
     );
-    await page.locator('#nav a[href="#/today"]').click();
+    await selectionReview.getByRole('button', { name: '取消' }).click();
+    await selectionReview.locator('.plan-review').waitFor({ state: 'hidden' });
     await page.locator('.lounge').waitFor();
     assert.equal(await page.locator('.composer input[type=search]').inputValue(), 'PVG to LHR');
     assert.equal(await page.locator('.composer-evidence').isHidden(), true);
@@ -2590,7 +2700,12 @@ async function selectionPickerJourney(browser, url) {
     assert.equal(await page.locator('.composer-preview').count(), 0, 'no stale preview element');
     assert.equal(await page.locator('.composer input[type=search]').inputValue(), 'PVG to LHR');
     const returnedState = await stateOf();
-    assert.equal(returnedState.href, leaveState.href);
+    assert.equal(
+      new URL(returnedState.href).pathname,
+      new URL(leaveState.href).pathname,
+      'returning home stays in the same document',
+    );
+    assert.equal(returnedState.href.endsWith('#/today'), true, 'returning home uses the home route');
     assert.equal(returnedState.draft, 'PVG to LHR');
     assert.equal(await page.evaluate(() => !document.body.innerHTML.includes('blob:')), true, 'no stale blob URL in the DOM');
 
@@ -3269,14 +3384,24 @@ async function homeDockJourney(browser, url) {
     assert.deepEqual(restored.caret, [1, 3]);
 
     await input.press('Enter');
-    await tablet.waitForFunction(() => location.hash === '#/explore');
-    assert.equal(await tablet.getByLabel('研究目标').inputValue(), 'PVG to LHR');
-    await tablet.locator('#nav a[href="#/today"]').click();
+    const tabletReview = tablet.locator('.plan-home');
+    await tabletReview.locator('.plan-review').waitFor();
+    assert.equal(new URL(tablet.url()).hash === '#/explore', false, 'home submit stays on home');
+    assert.equal(await tabletReview.getByLabel('研究目标').inputValue(), 'PVG to LHR');
+    await tabletReview.getByRole('button', { name: '取消' }).click();
+    await tabletReview.locator('.plan-review').waitFor({ state: 'hidden' });
+    assert.equal(new URL(tablet.url()).hash === '#/explore', false, 'cancelling review stays on home');
+    assert.equal(
+      await input.evaluate((node) => node === document.activeElement),
+      true,
+      'cancelling review returns focus to the composer input',
+    );
+    await tablet.locator('.brand').focus();
     await waitDock(tablet);
     const returned = await stateOf(tablet);
-    assert.equal(returned.forms, 1, 'one form after returning from research');
+    assert.equal(returned.forms, 1, 'one form after cancelling review');
     assert.equal(returned.dockPos, 'fixed');
-    assert.equal(returned.expanded, null, 'returning from research does not auto-focus');
+    assert.equal(returned.expanded, null, 'returning home keeps the dock collapsed');
     assert.equal(returned.activeIsInput, false);
 
     for (const [mode, label] of [
@@ -3367,7 +3492,9 @@ try {
   await page.getByLabel('研究目标').fill('我的宽体机探索');
   await page.getByLabel('始发机场').fill('PVG HGH');
   await page.getByRole('button', { name: '生成计划草稿' }).click();
-  await page.getByRole('button', { name: '提交研究任务' }).click();
+  await page.locator('.plan-review-step').waitFor();
+  assert.equal(await page.locator('.plan-confirm').isDisabled(), false);
+  await page.getByRole('button', { name: '确认提交研究任务' }).click();
   await page.locator('.event-kind').first().waitFor();
   const jobs = await (await fetch(url + '/api/research', { headers: auth })).json();
   assert.equal(jobs.length, 1);
@@ -3548,10 +3675,14 @@ try {
     }
     await page.locator('#nav a[href="#/today"]').click();
   }
+  const mainReview = page.locator('.plan-home');
   await page.getByLabel('航空研究问题').fill('我的宽体机探索');
   await page.getByRole('button', { name: '准备研究计划' }).click();
-  assert.equal(await page.getByLabel('研究目标').inputValue(), '我的宽体机探索');
-  await page.locator('#nav a[href="#/today"]').click();
+  await mainReview.locator('.plan-review').waitFor();
+  assert.equal(await mainReview.getByLabel('研究目标').inputValue(), '我的宽体机探索');
+  assert.equal(new URL(page.url()).hash === '#/explore', false, 'home plan editor stays on home');
+  await mainReview.getByRole('button', { name: '取消' }).click();
+  await mainReview.locator('.plan-review').waitFor({ state: 'hidden' });
   await choose(page, 'scene', 'auto');
   // Cancelling a picker with Escape keeps the current route and closes the
   // picker without navigating.

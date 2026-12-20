@@ -9,7 +9,7 @@ test('automatic language selection and explicit device overrides', () => {
   assert.equal(resolveLocale('zh', 'en-GB'), 'zh');
 });
 test('Atelier interface literals have English messages', () => {
-  for (const name of ['main', 'lounge', 'boarding-pass']) {
+  for (const name of ['main', 'lounge', 'boarding-pass', 'research-plan']) {
     const source = readFileSync('src/next/' + name + '.mjs', 'utf8');
     for (const [, key] of source.matchAll(/\bt\('([^']+)'\)/g)) assert.ok(english[key], key);
   }

@@ -354,7 +354,7 @@ function today(s) {
   let disposed = false;
   const apply = (next) => {
     selection = next;
-    root?.updateNextFlight(selection);
+    root?.updateNextFlight(selection, currentState);
     globeUpdate(selection, currentState.flights);
   };
   const tick = () => {
@@ -386,6 +386,7 @@ function today(s) {
   };
   root = lounge({
     s,
+    state: currentState,
     selection,
     globe: (state) => {
       const box = globe(state, selection);
@@ -412,6 +413,7 @@ function today(s) {
       hangarPage = 0;
       location.hash = '/hangar';
     },
+    notify: (message) => status(message),
   });
   schedule();
   pageScope.listen(document, 'visibilitychange', () => {

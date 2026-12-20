@@ -133,6 +133,7 @@ export async function profile(type, finish = '') {
 export async function park(container, plan, signal) {
   container.hidden = true;
   container.replaceChildren();
+  delete container.dataset.art;
   if (!plan || signal.aborted) return false;
   await ensureAssets();
   if (signal.aborted) return false;
@@ -141,9 +142,15 @@ export async function park(container, plan, signal) {
     if (signal.aborted) return;
     const caption = document.createElement('figcaption');
     const code = plane.dataset.finish;
-    caption.textContent = plan.type + ' · ' + (code ? code + ' · ' + t('航司配色示意') : t('原厂涂装'));
+    // Record which artwork is shown so the details view can state its
+    // provenance instead of implying a livery or fleet membership.
+    container.dataset.art = code ? 'operator' : 'factory';
+    caption.textContent = plan.type + ' · ' + (code ? code + ' · ' + t('航司配色示意') : t('原厂侧视图'));
     container.replaceChildren(plane, caption);
     container.hidden = false;
     return true;
-  } catch { return false; }
+  } catch {
+    container.dataset.art = 'missing';
+    return false;
+  }
 }

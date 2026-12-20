@@ -1504,6 +1504,359 @@ async function nextFlightSyncJourney(browser, url) {
   );
 }
 
+// Scoped journey for #195: real scheduled-ledger legs drive the scheduled
+// card, details dialog, provenance, focus and live selection changes.
+async function nextFlightDetailsJourney(browser, url) {
+  const errors = [];
+  if (process.env.NEXT_FLIGHT_RECORD) await mkdir('.tmp/next-flight-195', { recursive: true });
+  const seedLeg = async (ledger, leg) => {
+    const form = ledger.locator('#flight-form');
+    await form.waitFor();
+    for (const [field, value] of Object.entries(leg)) {
+      if (field === 'status') continue;
+      const input = form.locator('[name=' + field + ']');
+      if (field === 'cabin') await input.selectOption(value);
+      else await input.fill(value);
+    }
+    await form.locator('[name=status]').selectOption('scheduled');
+    const saved = ledger.waitForResponse(
+      (r) => r.url() === url + '/api/state' && r.request().method() === 'POST',
+    );
+    await form.locator('button[type=submit]').click();
+    assert.ok((await saved).ok());
+    await ledger.waitForFunction(
+      () => document.querySelector('#flight-form [name=date]').value === '',
+    );
+  };
+  const ledger = await browser.newPage({ locale: 'zh-CN' });
+  ledger.setDefaultTimeout(10000);
+  await ledger.goto(url + '/classic.html#/ledger');
+  await seedLeg(ledger, {
+    date: '2030-06-10',
+    departureTime: '23:40',
+    arrivalTime: '01:05',
+    arrivalDate: '2030-06-11',
+    departureZone: 'Asia/Shanghai',
+    arrivalZone: 'Asia/Hong_Kong',
+    from: 'PVG',
+    to: 'HKG',
+    number: 'MU5301',
+    airline: 'MU',
+    operatingCarrier: 'CX',
+    aircraftPlanned: 'B789',
+    cabin: 'Y',
+  });
+  await seedLeg(ledger, {
+    date: '2030-06-11',
+    departureTime: '14:00',
+    arrivalTime: '16:20',
+    departureZone: 'Asia/Shanghai',
+    arrivalZone: 'Asia/Hong_Kong',
+    from: 'PVG',
+    to: 'HKG',
+    number: 'MU5302',
+    airline: 'MU',
+    aircraftPlanned: 'A359',
+    cabin: 'J',
+  });
+  await seedLeg(ledger, {
+    date: '2030-06-12',
+    from: 'HKG',
+    to: 'PVG',
+    number: 'MU5303',
+    airline: 'MU',
+  });
+  await ledger.close();
+  const session = await (await fetch(url + '/api/session')).json();
+  const auth = { Authorization: 'Bearer ' + session.token };
+  const serverState = await (await fetch(url + '/api/state', { headers: auth })).json();
+  const ids = serverState.state.flights.map((flight) => flight.id);
+  assert.ok(ids.length >= 3, 'seeded scheduled legs must have stable ids');
+  const open = async ({ locale, time, tag }) => {
+    const context = await browser.newContext({
+      locale,
+      timezoneId: 'Asia/Shanghai',
+      viewport: { width: 1440, height: 1000 },
+    });
+    const page = await context.newPage();
+    const thirdParty = [];
+    page.on('pageerror', (e) => errors.push(tag + ': ' + e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(tag + ': ' + m.text());
+    });
+    page.on('request', (request) => {
+      const target = new URL(request.url());
+      if (
+        ['http:', 'https:'].includes(target.protocol) &&
+        target.origin !== new URL(url).origin
+      )
+        thirdParty.push(request.url());
+    });
+    await page.clock.install({ time: new Date(time) });
+    await page.goto(url + '/');
+    await page.locator('.lounge').waitFor();
+    await page.locator('.boarding').waitFor();
+    return { context, page, thirdParty };
+  };
+  const capture = async (page, locale, state) => {
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(60);
+      assert.equal(
+        await page.evaluate(() => document.documentElement.scrollWidth > innerWidth + 1),
+        false,
+        `no horizontal overflow: ${locale} ${state} ${width}`,
+      );
+      assert.equal(
+        await page.locator('.boarding').evaluate((el) => el.scrollWidth > el.clientWidth + 1),
+        false,
+        `card text fits: ${locale} ${state} ${width}`,
+      );
+      if (process.env.NEXT_FLIGHT_RECORD)
+        await page.screenshot({
+          path: `.tmp/next-flight-195/${locale}-${state}-${width}.png`,
+          fullPage: true,
+        });
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  };
+  const noAbsentServices = async (page) => {
+    const pattern = /值机|选座|办理登机|check-in|seat selection/i;
+    assert.equal(await page.getByRole('button', { name: pattern }).count(), 0);
+    assert.equal(await page.getByRole('link', { name: pattern }).count(), 0);
+  };
+
+  const zh = await open({
+    locale: 'zh-CN',
+    time: '2030-06-10T20:00:00+08:00',
+    tag: 'zh-details',
+  });
+  let page = zh.page;
+  const card = page.locator('.boarding');
+  await card.filter({ hasText: 'MU5301' }).waitFor();
+  const textA = await card.innerText();
+  for (const part of [
+    'MU5301',
+    'PVG',
+    'HKG',
+    '2030-06-10',
+    '23:40',
+    '01:05',
+    '2030-06-11 (+1)',
+    'Asia/Shanghai',
+    'Asia/Hong_Kong',
+    'B789',
+    '经济舱',
+    '实际承运: CX',
+  ])
+    assert.ok(textA.includes(part), `scheduled card should include ${part}: ${textA}`);
+  await page.locator('.apron canvas[data-finish="CX"]').waitFor();
+  assert.equal(await page.locator('.apron').getAttribute('data-art'), 'operator');
+  assert.match(await page.locator('.apron figcaption').innerText(), /航司配色示意/);
+  await noAbsentServices(page);
+  const detailsButton = page.getByRole('button', { name: '查看详情' });
+  assert.equal(await detailsButton.count(), 1);
+  await detailsButton.focus();
+  await page.keyboard.press('Enter');
+  const dialog = page.locator('dialog.flight-details');
+  await dialog.waitFor();
+  assert.equal(await dialog.locator('h2').innerText(), 'MU5301');
+  const detailA = await dialog.innerText();
+  for (const part of [
+    '计划',
+    'PVG → HKG',
+    '2030-06-10',
+    '实际承运',
+    'CX',
+    '23:40',
+    '2030-06-11 (+1)',
+    'Asia/Shanghai',
+    'Asia/Hong_Kong',
+    '经济舱',
+    'B789',
+    '航司配色示意',
+    '不代表机队或实际执飞涂装',
+    '手动录入',
+    '打开完整编辑器',
+  ])
+    assert.ok(detailA.includes(part), `details should include ${part}: ${detailA}`);
+  assert.match(
+    await dialog.getByRole('link', { name: '打开完整编辑器' }).getAttribute('href'),
+    /classic\.html#\/ledger$/,
+  );
+  for (const id of ids) assert.equal(page.url().includes(id), false, 'no flight id in the URL');
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog.flight-details'));
+  await page.waitForFunction(() =>
+    document.activeElement?.classList.contains('flight-details-action'),
+  );
+  await detailsButton.click();
+  await dialog.waitFor();
+  await dialog.getByRole('button', { name: '关闭' }).click();
+  await page.waitForFunction(
+    () =>
+      !document.querySelector('dialog.flight-details') &&
+      document.activeElement?.classList.contains('flight-details-action'),
+  );
+  await capture(page, 'zh', 'scheduled');
+  // Low-height check: the final action must be reachable and the card must
+  // not overlap the next section.
+  await page.setViewportSize({ width: 1366, height: 600 });
+  await page.waitForTimeout(60);
+  const reach = await page.evaluate(() => {
+    const action = document.querySelector('.flight-actions > :last-child');
+    action.scrollIntoView({ block: 'center' });
+    const box = action.getBoundingClientRect();
+    const board = document.querySelector('.boarding').getBoundingClientRect();
+    const museum = document.querySelector('.museum').getBoundingClientRect();
+    return {
+      top: box.top,
+      bottom: box.bottom,
+      viewport: innerHeight,
+      boardBottom: board.bottom,
+      museumTop: museum.top,
+    };
+  });
+  assert.ok(
+    reach.top >= 0 && reach.bottom <= reach.viewport,
+    'last action reachable on low height: ' + JSON.stringify(reach),
+  );
+  assert.ok(
+    reach.boardBottom <= reach.museumTop + 1,
+    'card does not overlap the next section: ' + JSON.stringify(reach),
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  // Leave details open while the featured leg changes to the next same-route id.
+  await detailsButton.click();
+  await dialog.waitFor();
+  await page.clock.fastForward(4 * 60 * 60 * 1000);
+  await card.filter({ hasText: 'MU5302' }).waitFor();
+  await page.waitForFunction(() => !document.querySelector('dialog.flight-details'));
+  assert.match(
+    await page.locator('#status').innerText(),
+    /该航班已变更或移除，详情已关闭。/,
+  );
+  await page.waitForFunction(() =>
+    document.activeElement?.classList.contains('flight-details-action'),
+  );
+  assert.equal(await page.locator('dialog.flight-details').count(), 0);
+  const textB = await card.innerText();
+  for (const part of ['MU5302', '2030-06-11', '14:00', '16:20', 'A359', '商务舱'])
+    assert.ok(textB.includes(part), `next same-route leg should include ${part}: ${textB}`);
+  assert.doesNotMatch(textB, /MU5301/);
+  await page.locator('.apron img').waitFor();
+  assert.equal(await page.locator('.apron').getAttribute('data-art'), 'factory');
+  assert.match(await page.locator('.apron figcaption').innerText(), /原厂侧视图/);
+  await page.getByRole('button', { name: '查看详情' }).click();
+  await dialog.waitFor();
+  assert.equal(await dialog.locator('h2').innerText(), 'MU5302');
+  const detailB = await dialog.innerText();
+  assert.match(detailB, /原厂侧视图/);
+  assert.doesNotMatch(detailB, /MU5301/);
+  assert.doesNotMatch(detailB, /实际承运/);
+  assert.doesNotMatch(detailB, /航司配色示意/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog.flight-details'));
+  // Date-only leg with unknown equipment and missing cabin.
+  await page.clock.fastForward(15 * 60 * 60 * 1000);
+  await card.filter({ hasText: 'MU5303' }).waitFor();
+  assert.equal(
+    await page.locator('.boarding .flight-precision').innerText(),
+    '仅日期 · 起飞时间未记录',
+  );
+  assert.equal(
+    await page.locator('.apron').evaluate((el) => el.hidden && el.childElementCount === 0),
+    true,
+  );
+  assert.match(await card.innerText(), /机型待确认/);
+  assert.equal(await page.locator('.boarding .flight-clocks').count(), 0);
+  await page.getByRole('button', { name: '查看详情' }).click();
+  await dialog.waitFor();
+  const detailC = await dialog.innerText();
+  assert.match(detailC, /MU5303/);
+  assert.match(detailC, /机型待确认/);
+  assert.equal((detailC.match(/时间未记录/g) || []).length >= 2, true);
+  assert.doesNotMatch(detailC, /实际承运/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog.flight-details'));
+  // Empty state offers Record or import and Explore with an empty apron.
+  await page.clock.fastForward(33 * 60 * 60 * 1000 + 30000);
+  await card.filter({ hasText: '下一站，去哪里？' }).waitFor();
+  assert.match(await card.innerText(), /还没有计划中的航班/);
+  assert.deepEqual(
+    await page
+      .locator('.boarding .flight-actions a')
+      .evaluateAll((nodes) => nodes.map((node) => node.getAttribute('aria-label'))),
+    ['录入或导入', '探索航线'],
+  );
+  assert.equal(await page.locator('.boarding .flight-details-action').count(), 0);
+  assert.equal(
+    await page.locator('.apron').evaluate((el) => el.hidden && el.childElementCount === 0),
+    true,
+  );
+  await noAbsentServices(page);
+  await capture(page, 'zh', 'empty');
+  assert.deepEqual(zh.thirdParty, []);
+  await zh.context.close();
+
+  const en = await open({
+    locale: 'en-US',
+    time: '2030-06-10T20:00:00+08:00',
+    tag: 'en-details',
+  });
+  page = en.page;
+  const enCard = page.locator('.boarding');
+  await enCard.filter({ hasText: 'MU5301' }).waitFor();
+  const enText = await enCard.innerText();
+  for (const part of [
+    'MU5301',
+    'DEPARTURE',
+    'ARRIVAL',
+    'Operating carrier',
+    'Economy',
+    '2030-06-11 (+1)',
+  ])
+    assert.ok(enText.includes(part), `English card should include ${part}: ${enText}`);
+  assert.doesNotMatch(await page.locator('body').innerText(), /[一-龥]/);
+  await page.getByRole('button', { name: 'View details' }).click();
+  const enDialog = page.locator('dialog.flight-details');
+  await enDialog.waitFor();
+  const enDetail = await enDialog.innerText();
+  for (const part of [
+    'Scheduled',
+    'Route',
+    'Operating carrier',
+    'Cabin',
+    'Planned type',
+    'Side-view provenance',
+    'Operator colour study',
+    'Does not establish fleet membership or the actual paint scheme',
+    'Source',
+    'Manual entry',
+    'Open full editor',
+  ])
+    assert.ok(enDetail.includes(part), `English details should include ${part}: ${enDetail}`);
+  assert.doesNotMatch(enDetail, /[一-龥]/);
+  await page.keyboard.press('Escape');
+  await page.waitForFunction(() => !document.querySelector('dialog.flight-details'));
+  await page.waitForFunction(() =>
+    document.activeElement?.classList.contains('flight-details-action'),
+  );
+  await capture(page, 'en', 'scheduled');
+  await page.clock.fastForward(60 * 60 * 60 * 1000);
+  await enCard.filter({ hasText: 'Where to next?' }).waitFor();
+  assert.match(await enCard.innerText(), /No upcoming flights yet/);
+  assert.doesNotMatch(await page.locator('body').innerText(), /[一-龥]/);
+  await capture(page, 'en', 'empty');
+  await noAbsentServices(page);
+  assert.deepEqual(en.thirdParty, []);
+  await en.context.close();
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS: next-flight details, provenance, focus, live selection and bilingual card',
+  );
+}
+
 // Scoped journey for #200: route ownership, aliases, history, entity-detail
 // bridges and the classic fallback run on their own disposable node so their
 // API requests do not share the capture journey node's 240 requests / 60 s
@@ -2357,6 +2710,12 @@ try {
     await homeComposerJourney(browser, nextNode.url);
   } finally {
     await nextNode.close();
+  }
+  const detailsNode = await startAtelierNode();
+  try {
+    await nextFlightDetailsJourney(browser, detailsNode.url);
+  } finally {
+    await detailsNode.close();
   }
   await page.close();
   assert.deepEqual(errors, []);

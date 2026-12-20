@@ -33,8 +33,8 @@ test('the home Ask bar and its grid track are gone; one form owns the composer',
   assert.doesNotMatch(css, /\.ask\b/, 'lounge.css keeps no Ask bar rules');
   assert.doesNotMatch(lounge, /['"]ask['"]/, 'lounge.mjs creates no Ask bar');
   assert.doesNotMatch(css, /grid-template-rows:[^;]*\b5[46]px\//, 'no dedicated Ask grid track remains');
-  assert.match(css, /grid-template-rows:\s*minmax\(370px,\s*52svh\) auto auto/);
-  assert.match(css, /grid-template-rows:\s*minmax\(336px,\s*51svh\) auto auto/);
+  assert.match(css, /grid-template-rows:\s*minmax\(370px,\s*auto\) auto auto/);
+  assert.match(css, /grid-template-rows:\s*minmax\(336px,\s*auto\) auto auto/);
   assert.match(css, /\.composer kbd\s*\{/);
   assert.match(lounge, /const composer = el\('form', undefined, 'composer'\)/);
   assert.match(lounge, /composer\.setAttribute\('aria-label', t\('航空助手'\)\)/);

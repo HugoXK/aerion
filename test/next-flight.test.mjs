@@ -7,6 +7,7 @@ import {
   resolveDeparture,
   localDayOf,
   nextFlightFacts,
+  nextFlightCard,
   timerDelayFor,
   MAX_TIMER_DELAY,
 } from '../src/next/next-flight.mjs';
@@ -176,6 +177,9 @@ test('rendered facts carry only the selected leg fields', () => {
     date: '2025-03-01',
     departureTime: '08:00',
     departureZone: 'Asia/Shanghai',
+    arrivalTime: '',
+    arrivalDate: '',
+    arrivalZone: '',
     status: 'scheduled',
     flightNumber: '',
     marketingCarrier: '',
@@ -183,6 +187,8 @@ test('rendered facts carry only the selected leg fields', () => {
     aircraftPlanned: '',
     aircraftActual: '',
     cabin: '',
+    sourceKind: '',
+    sourceRef: '',
     precision: 'minute',
     reason: 'instant',
   });
@@ -243,4 +249,81 @@ test('long-horizon date-only and timed legs cap timer delays above 2^31-1 ms', (
   assert.equal(timerDelayFor(timedSelection.nextReevaluation, now.getTime()), MAX_TIMER_DELAY);
   assert.equal(timerDelayFor(now.getTime() + 5000, now.getTime()), 5000);
   assert.equal(timerDelayFor(now.getTime() - 1, now.getTime()), 0);
+});
+
+test('card formatter reads stated clocks, arrival date rollover and differences without guessing', () => {
+  const full = selectNextFlight(
+    [
+      leg({
+        id: 'rollover',
+        departureTime: '23:40',
+        departureZone: 'Asia/Shanghai',
+        arrivalTime: '01:05',
+        arrivalDate: '2025-03-02',
+        arrivalZone: 'Asia/Hong_Kong',
+        marketingCarrier: 'MU',
+        operatingCarrier: 'CX',
+        flightNumber: '5201',
+        aircraftPlanned: 'B789',
+        cabin: 'Y',
+        source: { kind: 'import', ref: 'https://example.test/trip' },
+      }),
+    ],
+    { now: '2025-03-01T12:00:00Z', localDay: '2025-03-01' },
+  );
+  assert.deepEqual(nextFlightCard(full), {
+    id: 'rollover',
+    status: 'scheduled',
+    from: 'PVG',
+    to: 'HKG',
+    flightNumber: '5201',
+    marketingCarrier: 'MU',
+    operatingCarrier: 'CX',
+    aircraftPlanned: 'B789',
+    cabin: 'Y',
+    departure: { date: '2025-03-01', time: '23:40', zone: 'Asia/Shanghai' },
+    arrival: { date: '2025-03-02', time: '01:05', zone: 'Asia/Hong_Kong', rolloverDays: 1 },
+    source: { kind: 'import', ref: 'https://example.test/trip' },
+  });
+  assert.equal(nextFlightCard({ leg: null }), null);
+});
+
+test('card formatter keeps missing and invalid fields unknown and never infers arrival', () => {
+  const missing = selectNextFlight(
+    [leg({ id: 'missing', departureTime: '23:40', departureZone: 'Asia/Shanghai', arrivalTime: '01:05' })],
+    { now: '2025-03-01T12:00:00Z', localDay: '2025-03-01' },
+  );
+  const card = nextFlightCard(missing);
+  assert.equal(card.arrival.date, null, 'no arrivalDate is not turned into the departure date');
+  assert.equal(card.arrival.rolloverDays, null, 'no rollover is inferred from an earlier arrival clock');
+  assert.equal(card.arrival.time, '01:05');
+  assert.equal(card.operatingCarrier, null);
+  assert.equal(card.cabin, null);
+  assert.equal(card.source, null);
+
+  const invalid = selectNextFlight(
+    [
+      leg({
+        id: 'invalid',
+        departureTime: '25:00',
+        arrivalTime: '09:99',
+        arrivalDate: '2025-02-28',
+        marketingCarrier: 'MU',
+        operatingCarrier: 'MU',
+        cabin: 'X',
+        aircraftPlanned: '',
+        aircraftActual: 'A359',
+        source: { kind: '', ref: '' },
+      }),
+    ],
+    { now: '2025-03-01T12:00:00Z', localDay: '2025-03-01' },
+  );
+  const cleaned = nextFlightCard(invalid);
+  assert.equal(cleaned.departure.time, null);
+  assert.equal(cleaned.arrival.time, null);
+  assert.equal(cleaned.arrival.date, null, 'an arrival date before departure is discarded');
+  assert.equal(cleaned.operatingCarrier, null, 'the marketing carrier is not repeated as operator');
+  assert.equal(cleaned.cabin, null);
+  assert.equal(cleaned.aircraftPlanned, 'A359', 'legacy explicit equipment remains the recorded plan');
+  assert.deepEqual(cleaned.source, { kind: null, ref: null });
 });

@@ -2243,6 +2243,17 @@ async function selectionPickerJourney(browser, url) {
   const feedback = () => page.locator('.composer-feedback').innerText();
   const chipName = () => page.locator('.composer-chip-name').innerText();
   const chipDetail = () => page.locator('.composer-chip-detail').innerText();
+  const switchLanguage = async (value, label) => {
+    // Scroll events dismiss the native popover; settle at the top first.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForTimeout(80);
+    await page.locator('#language-trigger').click();
+    const choice = page.locator(`#language-choices button[data-value="${value}"]`);
+    await choice.waitFor({ state: 'visible' });
+    await choice.click();
+    await page.locator('#language-choices').waitFor({ state: 'hidden' });
+    if (label) await page.getByLabel(label).waitFor();
+  };
   const waitSettled = async () => {
     await page.waitForFunction(() => {
       const feedbackNode = document.querySelector('.composer-feedback');
@@ -2452,10 +2463,7 @@ async function selectionPickerJourney(browser, url) {
     // Local preview is not persisted while a selection is active.
     const beforeLocaleSpy = await readSpy();
     const beforeLocaleState = await stateOf();
-    await page.locator('#language-trigger').click();
-    await page.locator('#language-choices button[data-value="en"]').click();
-    await page.locator('#language-choices').waitFor({ state: 'hidden' });
-    await page.getByLabel('Research question').waitFor();
+    await switchLanguage('en', 'Research question');
     assert.equal(await page.locator('.composer input[type=search]').inputValue(), 'PVG to LHR', 'locale rerender keeps question');
     assert.equal(await chipName(), 'long.txt', 'locale rerender keeps selection');
     assert.equal(await page.locator('.composer-text-preview').count(), 1, 'locale rerender keeps local preview');
@@ -2472,16 +2480,10 @@ async function selectionPickerJourney(browser, url) {
     assert.equal(localeState.href, beforeLocaleState.href);
     assert.equal(localeState.draft, 'PVG to LHR');
     // Switch locale back to Chinese with an image selection; preview URL survives.
-    await page.locator('#language-trigger').click();
-    await page.locator('#language-choices button[data-value="zh"]').click();
-    await page.locator('#language-choices').waitFor({ state: 'hidden' });
-    await page.getByLabel('航空研究问题').waitFor();
+    await switchLanguage('zh', '航空研究问题');
     await pick(imageButton(), pngPath, 'click');
     const localeImagePreview = await page.locator('.composer-preview').getAttribute('src');
-    await page.locator('#language-trigger').click();
-    await page.locator('#language-choices button[data-value="en"]').click();
-    await page.locator('#language-choices').waitFor({ state: 'hidden' });
-    await page.getByLabel('Research question').waitFor();
+    await switchLanguage('en', 'Research question');
     assert.equal(await chipName(), 'boarding.png');
     assert.equal(await page.locator('.composer-preview').getAttribute('src'), localeImagePreview);
     assert.equal(await page.locator('.composer-preview').evaluate((img) => img.complete && img.naturalWidth > 0), true);
@@ -2525,10 +2527,7 @@ async function selectionPickerJourney(browser, url) {
       assert.ok(removeBox && removeBox.width >= 44 && removeBox.height >= 44, 'remove target is touch sized at ' + width);
     }
     await page.setViewportSize({ width: 1440, height: 900 });
-    await page.locator('#language-trigger').click();
-    await page.locator('#language-choices button[data-value="zh"]').click();
-    await page.locator('#language-choices').waitFor({ state: 'hidden' });
-    await page.getByLabel('航空研究问题').waitFor();
+    await switchLanguage('zh', '航空研究问题');
     assert.equal(await chipName(), 'ticket.pdf');
     const removeTouchMark = await readSpy();
     const touchBox = await removeButton().boundingBox();
@@ -2563,7 +2562,7 @@ async function selectionPickerJourney(browser, url) {
     // Plain-text research still works after removal, with no evidence attached.
     await page.locator('.composer input[type=search]').press('Enter');
     await page.waitForFunction(() => location.hash === '#/explore');
-    assert.equal(await page.getByLabel('Research goal').inputValue(), 'PVG to LHR');
+    assert.equal(await page.getByLabel('研究目标').inputValue(), 'PVG to LHR');
     assert.deepEqual(
       requests.filter((entry) => entry.method !== 'GET' && entry.method !== 'HEAD' && entry.method !== 'OPTIONS'),
       [],

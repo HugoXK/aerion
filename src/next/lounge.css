@@ -1271,3 +1271,87 @@ body[data-scene='night']:after {
 .decision summary { padding: 12px 0; cursor: pointer; }
 .decision-fact { border-left: 2px solid var(--gold); padding: 6px 14px; margin: 14px 0; }
 .decision-fact small { display: block; margin-top: 5px; }
+
+/* #185: on compact home the single research form becomes a bottom dock. The
+   form stays where it is in the DOM; only its presentation and the reserved
+   bottom space change. Desktop keeps the normal in-flow composer. */
+@media (max-width: 940px) {
+  html:has(.lounge.composer-dock) {
+    scroll-padding-bottom: calc(var(--dock-height, 0px) + env(safe-area-inset-bottom, 0px));
+  }
+  body[data-route='today'] .lounge.composer-dock {
+    padding-bottom: calc(16px + var(--dock-height, 0px) + env(safe-area-inset-bottom, 0px));
+  }
+  .lounge.composer-dock .copilot {
+    margin-bottom: 0;
+  }
+  .lounge.composer-dock .hall,
+  .lounge.composer-dock .flight-actions > * {
+    scroll-margin-bottom: calc(var(--dock-height, 0px) + env(safe-area-inset-bottom, 0px) + 8px);
+  }
+  .lounge.composer-dock form.composer {
+    position: fixed;
+    z-index: 4;
+    left: calc(clamp(185px, 13.4vw, 246px) + 3vw);
+    right: 1.7vw;
+    bottom: max(var(--dock-keyboard, 0px), env(safe-area-inset-bottom, 0px));
+    width: auto;
+    margin: 0;
+    padding: 10px 12px;
+    border-radius: 22px;
+    background: linear-gradient(110deg, #162535f5, #2b3646f5 55%, #0a192cf5);
+    box-shadow:
+      0 -8px 28px #0008,
+      0 0 12px #ffc67b38,
+      inset 0 1px 3px #fff2c980;
+    align-items: center;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .lounge.composer-dock form.composer input {
+    order: 0;
+    flex: 1 1 auto;
+    width: auto;
+    min-width: 0;
+    min-height: 44px;
+    border: 0;
+    font-size: 16px;
+    padding: 9px 10px;
+  }
+  .lounge.composer-dock form.composer button,
+  .lounge.composer-dock form.composer a {
+    flex: none;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    min-height: 44px;
+    padding: 0;
+    justify-content: center;
+  }
+  .lounge.composer-dock form.composer button:last-child {
+    width: 44px;
+    border-radius: 22px;
+  }
+  .lounge.composer-dock form.composer[data-expanded='true'] {
+    flex-wrap: wrap;
+  }
+  .lounge.composer-dock form.composer[data-expanded='true'] input {
+    order: -1;
+    flex: 1 0 100%;
+    border-bottom: 1px solid #ffdea391;
+    border-radius: 10px;
+  }
+  .lounge.composer-dock form.composer[data-expanded='true'] button:last-child {
+    margin-left: auto;
+  }
+  body:has(dialog[open]) .lounge.composer-dock form.composer {
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+@media (max-width: 680px) {
+  .lounge.composer-dock form.composer {
+    left: max(14px, env(safe-area-inset-left, 0px));
+    right: max(14px, env(safe-area-inset-right, 0px));
+  }
+}

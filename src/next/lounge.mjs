@@ -18,6 +18,74 @@ export function researchShortcutAllowed(event, input, activeElement, overlayOpen
   }
   return true;
 }
+// Real viewport height minus the visual viewport reveals a software keyboard
+// that overlays the layout viewport. Only adjust while unpinched: pinch zoom is
+// a transient reader action, not a stable keyboard inset.
+export function dockViewportOffset({ innerHeight, viewportHeight, offsetTop = 0, scale = 1 } = {}) {
+  if (!Number.isFinite(innerHeight) || !Number.isFinite(viewportHeight)) return 0;
+  if (Number.isFinite(scale) && Math.abs(scale - 1) > 0.01) return 0;
+  const top = Number.isFinite(offsetTop) ? offsetTop : 0;
+  const gap = innerHeight - (viewportHeight + top);
+  return gap > 1 ? Math.round(gap) : 0;
+}
+function mountComposerDock({ composer, scope }) {
+  const win = globalThis;
+  if (!win?.document || !composer) return;
+  const host = win.document.documentElement;
+  let frame = 0;
+  const measure = () => {
+    frame = 0;
+    if (scope.signal.aborted || !composer.isConnected) return;
+    const height = composer.getBoundingClientRect().height;
+    if (height > 0) host.style.setProperty('--dock-height', Math.round(height) + 'px');
+    const viewport = win.visualViewport;
+    const offset = viewport
+      ? dockViewportOffset({
+          innerHeight: win.innerHeight,
+          viewportHeight: viewport.height,
+          offsetTop: viewport.offsetTop,
+          scale: viewport.scale,
+        })
+      : 0;
+    if (offset > 0) host.style.setProperty('--dock-keyboard', offset + 'px');
+    else host.style.removeProperty('--dock-keyboard');
+  };
+  const schedule = () => {
+    if (frame || scope.signal.aborted) return;
+    frame = win.requestAnimationFrame(measure);
+  };
+  const syncExpanded = () => {
+    if (scope.signal.aborted || !composer.isConnected) return;
+    if (composer.contains(win.document.activeElement)) composer.dataset.expanded = 'true';
+    else delete composer.dataset.expanded;
+    schedule();
+  };
+  scope.listen(composer, 'focusin', syncExpanded);
+  scope.listen(composer, 'focusout', () => {
+    win.queueMicrotask(() => {
+      if (composer.isConnected) syncExpanded();
+    });
+  });
+  scope.listen(win, 'resize', schedule);
+  scope.listen(win, 'orientationchange', schedule);
+  if (win.visualViewport) {
+    scope.listen(win.visualViewport, 'resize', schedule);
+    scope.listen(win.visualViewport, 'scroll', schedule);
+  }
+  if (typeof win.ResizeObserver === 'function') {
+    const observer = new win.ResizeObserver(schedule);
+    observer.observe(composer);
+    scope.add(() => observer.disconnect());
+  }
+  scope.add(() => {
+    if (frame) win.cancelAnimationFrame(frame);
+    frame = 0;
+    composer.removeAttribute('data-expanded');
+    host.style.removeProperty('--dock-height');
+    host.style.removeProperty('--dock-keyboard');
+  });
+  schedule();
+}
 const paths = {
   language: 'M2 5H14M8 2V5M4 9Q6 13 11 15M12 5Q10 13 2 17M12 22L17 10L22 22M14 18H20',
   day: 'M17 12A5 5 0 1 1 7 12A5 5 0 1 1 17 12M12 1V4M12 20V23M1 12H4M20 12H23M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4',
@@ -605,5 +673,8 @@ export function lounge({
       input.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
     });
   }
-  return attachNextFlight(block('lounge', block('panorama', welcome, orbit, flight, apron), collection, assistant));
+  const root = attachNextFlight(block('lounge', block('panorama', welcome, orbit, flight, apron), collection, assistant));
+  root.classList.add('composer-dock');
+  mountComposerDock({ composer, scope });
+  return root;
 }

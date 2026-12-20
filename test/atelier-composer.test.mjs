@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { researchShortcutAllowed } from '../src/next/lounge.mjs';
+import { researchShortcutAllowed, dockViewportOffset } from '../src/next/lounge.mjs';
 
 const field = { tagName: 'INPUT', isContentEditable: false };
 const body = { tagName: 'BODY', isContentEditable: false };
@@ -42,4 +42,35 @@ test('the home Ask bar and its grid track are gone; one form owns the composer',
   assert.match(lounge, /send\.type = 'submit'/);
   assert.match(lounge, /input\.maxLength = 160/);
   assert.match(lounge, /attachNextFlight\(block\('lounge', block\('panorama'/);
+});
+
+test('the compact dock keyboard offset only applies to an unpinched visual viewport gap', () => {
+  assert.equal(dockViewportOffset({ innerHeight: 844, viewportHeight: 844, offsetTop: 0, scale: 1 }), 0);
+  assert.equal(dockViewportOffset({ innerHeight: 844, viewportHeight: 500, offsetTop: 0, scale: 1 }), 344);
+  assert.equal(dockViewportOffset({ innerHeight: 844, viewportHeight: 500, offsetTop: 100, scale: 1 }), 244);
+  assert.equal(dockViewportOffset({ innerHeight: 844, viewportHeight: 500, offsetTop: 400, scale: 1 }), 0);
+  assert.equal(dockViewportOffset({ innerHeight: 844, viewportHeight: 500, offsetTop: 0, scale: 1.5 }), 0);
+  assert.equal(dockViewportOffset({ innerHeight: 844, viewportHeight: 843.5, offsetTop: 0, scale: 1 }), 0);
+  assert.equal(dockViewportOffset({ innerHeight: Number.NaN, viewportHeight: 500 }), 0);
+  assert.equal(dockViewportOffset(), 0);
+});
+
+test('the compact home dock is scoped to the mounted form, reserves once and hides behind modals', () => {
+  const css = readFileSync('src/next/lounge.css', 'utf8');
+  const lounge = readFileSync('src/next/lounge.mjs', 'utf8');
+  const dock = css.slice(css.indexOf('/* #185:'));
+  assert.match(dock, /@media \(max-width: 940px\)/);
+  assert.match(dock, /\.lounge\.composer-dock form\.composer\s*\{[\s\S]*?position:\s*fixed;/);
+  assert.match(dock, /padding-bottom:\s*calc\(16px \+ var\(--dock-height, 0px\) \+ env\(safe-area-inset-bottom, 0px\)\)/);
+  assert.match(dock, /bottom:\s*max\(var\(--dock-keyboard, 0px\), env\(safe-area-inset-bottom, 0px\)\)/);
+  assert.match(dock, /form\.composer\[data-expanded='true'\]/);
+  assert.match(dock, /body:has\(dialog\[open\]\) \.lounge\.composer-dock form\.composer\s*\{[\s\S]*?visibility:\s*hidden;/);
+  assert.doesNotMatch(dock, /\.composer\.local-tools[^{]*\{[^}]*position:\s*fixed/, 'local tools keep their in-flow layout');
+  assert.match(lounge, /root\.classList\.add\('composer-dock'\)/);
+  assert.match(lounge, /new win\.ResizeObserver\(schedule\)/);
+  assert.match(lounge, /observer\.disconnect\(\)/);
+  assert.match(lounge, /host\.style\.removeProperty\('--dock-height'\)/);
+  assert.match(lounge, /host\.style\.removeProperty\('--dock-keyboard'\)/);
+  assert.match(lounge, /composer\.dataset\.expanded = 'true'/);
+  assert.doesNotMatch(lounge, /\.append\(composer|appendChild\(composer|replaceChildren\([^)]*composer/, 'focus expansion does not move the mounted form');
 });

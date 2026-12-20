@@ -1975,6 +1975,21 @@ Measured results:
   `npm run agent:eval:check`: PASS, no failures. `npm run
   aviation:eval:check`: PASS. `git diff --check`: clean.
 
+CI follow-up: the three route-mocked detail contexts in `scripts/next-smoke.mjs`
+(delayed-intelligence A→B race, delayed-library A→B race, and the unavailable
+A359 intelligence fallback) now create their browser context with
+`serviceWorkers: 'block'`, and each delayed-request `seen` wait rejects with an
+explicit error after 15 s instead of waiting forever. With the service worker
+active and claiming early, `page.route` does not see requests issued by the
+worker, so the bare `await seen` could hang CI indefinitely; blocking the
+service worker in these route-mocked contexts keeps the same A→B and fallback
+assertions deterministic without changing any product code or assertion.
+Verified with `CI=true node scripts/next-smoke.mjs`: PASS exit 0 twice on
+2026-12-20, including the unchanged
+`PASS: detail sheet identifiers, references, native reports, Q-id entities,
+widths, colour study separation, delayed A→B and missing/unavailable fallbacks`
+line and the 10 routes × 4 widths journey.
+
 Limits: airports are addressed by OurAirports IATA code; the shipped data has
 no airport Q-id index (classic also does not resolve airport Q-ids), so an
 airport Q-id route renders the requested id with "name unavailable" and the

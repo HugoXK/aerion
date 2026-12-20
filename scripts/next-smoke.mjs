@@ -2468,11 +2468,14 @@ async function exhibitDetailJourney(browser, url) {
   }
 
   // Rapid A→B with a delayed intelligence response for A.
-  const intelligenceContext = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
+  const intelligenceContext = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
   try {
     const race = track(await intelligenceContext.newPage(), 'race-intelligence');
     let noteSeen;
-    const seen = new Promise((resolve) => { noteSeen = resolve; });
+    const seen = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timed out waiting for delayed intelligence request')), 15000);
+      noteSeen = () => { clearTimeout(timer); resolve(); };
+    });
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
     await race.route(
@@ -2506,11 +2509,14 @@ async function exhibitDetailJourney(browser, url) {
   }
 
   // Rapid A→B while A waits for the library pack.
-  const libraryContext = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
+  const libraryContext = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
   try {
     const race = track(await libraryContext.newPage(), 'race-library');
     let noteSeen;
-    const seen = new Promise((resolve) => { noteSeen = resolve; });
+    const seen = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timed out waiting for delayed library request')), 15000);
+      noteSeen = () => { clearTimeout(timer); resolve(); };
+    });
     let release;
     const gate = new Promise((resolve) => { release = resolve; });
     await race.route(
@@ -2542,7 +2548,7 @@ async function exhibitDetailJourney(browser, url) {
 
   // Unavailable intelligence keeps the entity, identifiers, references and
   // reports visible.
-  const unavailableContext = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
+  const unavailableContext = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
   try {
     const unavailable = track(await unavailableContext.newPage(), 'unavailable');
     await unavailable.route(

@@ -110,12 +110,9 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
   if (!ctx) return { dispose() {}, update() { return false; } };
   const scope = new Scope();
   let currentFlights = flights;
-  let home = focusForSelection(
-    selection ?? journeyCamera(flights, airports, today, isConfirmed),
-    currentFlights,
-    airports,
-    isConfirmed,
-  );
+  let home = selection
+    ? focusForSelection(selection, currentFlights, airports, isConfirmed)
+    : journeyCamera(flights, airports, today, isConfirmed);
   const applyFocus = () => {
     if (home) {
       canvas.dataset.focus = home.code;

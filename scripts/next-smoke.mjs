@@ -1002,6 +1002,26 @@ async function globeScrollSafeJourney(browser, url) {
     await touch.locator('.lounge').waitFor();
     await touch.locator('canvas[data-globe][data-surface="texture"]').waitFor();
     await touch.waitForFunction(() => document.querySelector('canvas[data-globe]')?.dataset.zoom === '1');
+    // Let the saved leg's apron, fonts, images and the entrance animation
+    // finish before any scroll baseline, so no late layout change can move the
+    // page while the gesture assertions run.
+    await touch.locator('.panorama .apron canvas[data-finish=MU]').waitFor();
+    await touch.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(
+        [...document.images]
+          .filter((img) => img.loading !== 'lazy')
+          .map((img) =>
+            img.complete
+              ? null
+              : new Promise((resolve) => {
+                  img.addEventListener('load', resolve, { once: true });
+                  img.addEventListener('error', resolve, { once: true });
+                }),
+          ),
+      );
+      await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {})));
+    });
     const cdp = await touchContext.newCDPSession(touch);
     const dispatchTouch = (type, touchPoints = []) =>
       cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
@@ -1015,7 +1035,27 @@ async function globeScrollSafeJourney(browser, url) {
         }]);
         await touch.waitForTimeout(16);
       }
+      // Hold the final point before release so the synthetic swipe ends with
+      // zero velocity and leaves no inertial scroll animation behind.
+      await touch.waitForTimeout(120);
       await dispatchTouch('touchEnd', []);
+    };
+    const settleFrames = () =>
+      touch.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+    // Scroll back to the top and wait for the scroll offset to stay at 0 for
+    // several frames, so the baseline is independent of any settling scroll.
+    const settleTop = async () => {
+      let stable = 0;
+      for (let i = 0; i < 40; i++) {
+        await touch.evaluate(() => window.scrollTo(0, 0));
+        await touch.waitForTimeout(50);
+        if ((await touch.evaluate(() => window.scrollY)) === 0) stable += 1;
+        else stable = 0;
+        if (stable >= 4) return;
+      }
+      throw new Error('page did not settle at the top');
     };
     const orbBox = () => touch.locator('canvas[data-globe]').boundingBox();
     const initial = await stateOf(touch);
@@ -1051,12 +1091,12 @@ async function globeScrollSafeJourney(browser, url) {
       true,
       'one vertical swipe from the globe did not reach the collections',
     );
-    await touch.evaluate(() => window.scrollTo(0, 0));
-    await touch.waitForTimeout(100);
+    await settleTop();
 
     // A horizontal swipe rotates the longitude without scrolling.
     box = await orbBox();
     const beforeHorizontal = await stateOf(touch);
+    assert.equal(beforeHorizontal.scrollY, 0, 'page was not at the top before the horizontal swipe');
     const horizontalY = box.y + box.height * 0.45;
     await touchSwipe({
       from: { x: box.x + box.width * 0.3, y: horizontalY },
@@ -1064,6 +1104,8 @@ async function globeScrollSafeJourney(browser, url) {
       steps: 8,
     });
     await waitLonChange(touch, beforeHorizontal.lon);
+    await settleFrames();
+    await touch.waitForTimeout(80);
     const afterHorizontal = await stateOf(touch);
     assert.notEqual(afterHorizontal.lon, beforeHorizontal.lon, 'horizontal touch swipe did not rotate');
     assert.equal(afterHorizontal.zoom, beforeHorizontal.zoom);
@@ -1145,7 +1187,7 @@ async function globeScrollSafeJourney(browser, url) {
     await touch.locator('#nav a[href="#/today"]').click();
     await touch.locator('.lounge').waitFor();
     await touch.locator('canvas[data-globe][data-surface="texture"]').waitFor();
-    await touch.evaluate(() => window.scrollTo(0, 0));
+    await settleTop();
     box = await orbBox();
     const pinch = { x: box.x + box.width / 2, y: box.y + box.height * 0.45 };
     const scaleBefore = await touch.evaluate(() => visualViewport.scale);

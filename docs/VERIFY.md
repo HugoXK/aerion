@@ -1335,10 +1335,12 @@ Measured on code head `723b3ac` after `npm run build` (100 files): `node --test 
 ## Verification: scroll-safe Atelier globe (#193)
 
 On 2026-12-20, branch `feat/193-globe-scroll-safe` from main `0c1204e` (code
-head `be3bcf5`; this record adds docs only). `mountGlobe` now owns one active
+head `56cae95`; this record adds docs only). `mountGlobe` now owns one active
 pointer through a pure gesture state machine: mouse and pen drag rotate
 immediately; touch waits for a 10 px horizontal threshold and then rotates
-longitude only, so taps and vertical swipes never move the camera. Touch keeps
+longitude only, so taps and vertical swipes never move the camera. A repeated
+`pointerdown` with the active pointer id (for example a right button pressed
+mid-drag) is ignored without swallowing that pointer's `pointerup`. Touch keeps
 `pan-y pinch-zoom` and no global scroll lock; a single vertical swipe from the
 globe reaches the collections. Zoom remains clamped through `moveCamera` at
 0.7–1.6. Wheel zooms only while the canvas is focused without Ctrl/Meta;
@@ -1350,12 +1352,17 @@ active drag. At most one animation frame is pending and dispose cancels it.
 The no-selection initial-focus path now resolves `journeyCamera` directly
 instead of double-wrapping it, so Atlas also focuses the selected airport.
 The touch tip now explains horizontal drag and `+ / -` zoom in both locales.
+Because four precached Atelier shell files changed (`next/globe.mjs`,
+`next/lounge.css`, `next/lounge.mjs`, `next/messages.mjs`), the service-worker
+shell cache moved from `aerion-shell-v32` to `aerion-shell-v33`.
 
-Measured on code head `be3bcf5` after `npm run build` (100 files):
+Measured on code head `56cae95` after `npm run build` (100 files):
 `node --test test/globe-gesture.test.mjs test/next-controller.test.mjs
-test/next-flight.test.mjs test/atelier-locale.test.mjs` 31/31 pass;
-`npm test` 677/677 pass (16.830 s); `npm run test:service` Ran 587 tests in
-132.701 s — OK; `npm run test:browser` PASS; `npm run test:workspace` PASS;
+test/next-flight.test.mjs test/atelier-locale.test.mjs
+test/hosted-ops.test.mjs` 42/42 pass;
+`npm test` 678/678 pass (20.112 s); `npm run test:service` Ran 587 tests in
+132.701 s — OK (earlier head `be3bcf5`; code path unchanged since);
+`npm run test:browser` PASS; `npm run test:workspace` PASS;
 `node scripts/next-smoke.mjs` PASS including the new real Chromium
 CDP-touch journeys on the saved-leg node:
 `PASS globe scroll-safe desktop: wheel, keyboard, zoom clamp, lifecycle, rAF
@@ -1371,7 +1378,7 @@ both directions (home and Atlas), remount selection and listener counts,
 routes × 4 viewports × 1 theme × 2 locales); `VISUAL_PORT=4300 npm run
 test:visual` PASS 378 page snapshots on Chromium 145.0.7632.6 and 160 tokens ×
 2 themes, self-test PASS (token mutation fails, text edit does not);
-`PWA_PORT=4391 npm run test:pwa` PASS (manifest/icons, v32 classic and Atelier
+`PWA_PORT=4391 npm run test:pwa` PASS (manifest/icons, v33 classic and Atelier
 shell cache, offline read-only mirror marked stale, static offline edits,
 corrupt-original recovery, workspace-node requirement without a mirror,
 API/private/admin pages uncached, reconnect without replay);

@@ -535,6 +535,47 @@ function inspectProfile(row, original) {
   dialog.addEventListener('close', () => dialog.remove(), {once:true});
   dialog.showModal();
 }
+let sheet;
+function dismissSheet() {
+  sheet?.close();
+  sheet?.remove();
+  sheet = null;
+}
+function detailLink(kind, code) {
+  const a = link(t('展品详情'), '#/detail/' + kind + '/' + encodeURIComponent(code));
+  a.onclick = (event) => {
+    if (event.button || event.ctrlKey || event.shiftKey || event.altKey || event.metaKey) return;
+    event.preventDefault();
+    history.pushState({ gallery: true }, '', a.href);
+    inspect(getRoute().detail);
+  };
+  return a;
+}
+async function inspect(detail) {
+  dismissSheet();
+  const dialog = sheet = el('dialog', undefined, 'exhibit-sheet');
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const close = () => history.state?.gallery ? history.back() : location.replace('#/hangar');
+  dialog.oncancel = (e) => { e.preventDefault(); close(); };
+  dialog.setAttribute('aria-labelledby', 'exhibit-title');
+  const title = el('strong', detail.id);
+  title.id = 'exhibit-title';
+  const body = el('div', say('正在读取图鉴…', 'Loading catalogue…'), 'sheet-body');
+  dialog.append(append(el('header'), title, button(say('关闭', 'Close'), close)), body);
+  view.append(dialog);
+  dialog.showModal();
+  const active = () => sheet === dialog && dialog.open;
+  try {
+    const { showExhibit } = await import('./exhibit-detail.mjs');
+    if (!active()) return;
+    await showExhibit({ detail, body, active, say, el, append, button, link, locale, flightRow,
+      flights: archive.state.flights, airports, request: session && !archiveResolution?.stale ? nodeRequest : null,
+      advanced: classicDetailHref(detail.kind, detail.id) });
+  } catch {
+    if (active()) body.replaceChildren(el('p', say('图鉴暂不可用', 'Catalogue unavailable')),
+      button(say('重试', 'Retry'), () => inspect(detail)));
+  }
+}
 function exhibit(kind, row) {
   const asset = assetFor(kind, row.code),
     plate = el('div', undefined, 'plate');
@@ -580,7 +621,7 @@ function exhibit(kind, row) {
         (row.assumedLegs ? t(' · 含推定承运') : '') +
         (row.legs ? ' · ' + row.legs + t(' 次') : ''),
     ),
-    link(t('展品详情'), classicDetailHref(kind, row.code)),
+    detailLink(kind, row.code),
   );
 }
 function hangar(s) {
@@ -589,7 +630,14 @@ function hangar(s) {
   filter.type = 'search';
   filter.placeholder = t('搜索展品');
   filter.setAttribute('aria-label', t('搜索展品'));
+  filter.autocomplete = 'off';
   filter.value = hangarQuery;
+  // History traversal may restore the empty field from a direct detail load.
+  pageScope.listen(window, 'hashchange', () => {
+    if (getRoute().name !== 'hangar') return;
+    filter.value = hangarQuery;
+    kind.value = hangarKind;
+  });
   let factoryOnly = false;
   const gallery = button(t('原厂图册'), () => {
     factoryOnly = !factoryOnly;
@@ -641,6 +689,7 @@ function hangar(s) {
             el('div', undefined, 'row'),
             el('strong', code + ' · ' + (name || t('名称未知'))),
             el('span', n + t(' 次')),
+            ...(hangarKind === 'airport' ? [detailLink('airport', code)] : []),
           ),
         ),
       );
@@ -1136,6 +1185,7 @@ function render() {
   if (rendering || recoveryVisible) return;
   rendering = true;
   try {
+    dismissSheet();
     pageScope.close();
     pageScope = new Scope();
     todayLive = null;
@@ -1201,6 +1251,7 @@ function render() {
         break;
       case 'hangar':
         hangar(s);
+        if (route.detail) inspect(route.detail);
         break;
       case 'capture':
         capture(s);
@@ -1531,6 +1582,12 @@ async function start() {
   }
 }
 scope.listen(window, 'hashchange', () => {
+  const route = getRoute();
+  if (archive?.state && document.body.dataset.route === 'hangar' && route.name === 'hangar') {
+    if (route.detail) inspect(route.detail);
+    else dismissSheet();
+    return;
+  }
   render();
   window.scrollTo(0, 0);
 });
@@ -1538,6 +1595,7 @@ scope.listen(window, 'aerion-auth-required', (e) => invalidate(e.detail?.message
 window.addEventListener('pagehide', () => {
   question = '';
   session = null;
+  dismissSheet();
   archive?.invalidate();
   research?.invalidate();
   pageScope.close();

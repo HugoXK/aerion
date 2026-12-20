@@ -2,7 +2,8 @@
 // Uses only an isolated temporary local-single-user SQLite database.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { validateSnapshot } from '../src/profile-schema.mjs';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -1860,6 +1861,48 @@ async function nextFlightDetailsJourney(browser, url) {
 // bridges and the classic fallback run on their own disposable node so their
 // API requests do not share the capture journey node's 240 requests / 60 s
 // rate-limit budget in CI.
+async function passportJourney(browser, url) {
+  for (const locale of ['zh-CN', 'en-US']) {
+    const page = await browser.newPage({ locale, serviceWorkers: 'block' });
+    const classic = [];
+    page.on('request', r => {
+      if (r.resourceType() === 'document' && r.url().includes('classic.html')) classic.push(r.url());
+    });
+    try {
+      await page.goto(url + '/next.html#/today');
+      await page.locator('.lounge').waitFor();
+      assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
+        .filter(r => r.name.endsWith('/next/passport.mjs')).length), 0);
+      await page.locator('#nav a[href="#/passport"]').click();
+      const preview = page.locator('.passport-preview');
+      await preview.locator('summary').press('Enter');
+      for (const width of [390, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.ok(await preview.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      }
+      const ready = page.waitForEvent('download');
+      await preview.locator('button').click();
+      const download = await ready;
+      const dto = validateSnapshot(JSON.parse(await readFile(await download.path(), 'utf8')));
+      assert.equal(await preview.locator('code').innerText(), dto.signature);
+      for (const [key, value] of Object.entries(dto.aggregates)) {
+        assert.equal(await preview.locator('[data-aggregate="' + key + '"] strong').innerText(), value.toLocaleString(locale));
+      }
+      assert.equal(dto.aggregates.flights, 0, 'the only leg is scheduled');
+      assert.doesNotMatch(JSON.stringify(dto), /PVG|HKG|B789/);
+      await page.reload();
+      await preview.waitFor();
+      assert.equal(await preview.evaluate(el => el.open), false);
+      await page.goBack();
+      await page.locator('.lounge').waitFor();
+      assert.deepEqual(classic, []);
+    } finally {
+      await page.close();
+    }
+  }
+  console.log('PASS passport: lazy route, keyboard, public file parity and scheduled leg privacy in two languages');
+}
+
 async function routeOwnershipJourney(browser, url) {
   const errors = [];
   const classicDocuments = [];
@@ -1983,17 +2026,17 @@ async function routeOwnershipJourney(browser, url) {
     await page.goto(url + '/next.html#/ledger');
     await onAtelierRoute('flights', '飞行档案');
     await page.goto(url + '/next.html#/detail/aircraft/B789');
-    const detailBridge = page.locator('#view a[href="./classic.html#/detail/aircraft/B789"]');
-    await detailBridge.waitFor();
+    const detailSheet = page.locator('dialog.exhibit-sheet[open] #exhibit-title');
+    await detailSheet.waitFor();
     assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
     await page.reload();
-    await detailBridge.waitFor();
+    await detailSheet.waitFor();
     assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
     await page.goBack();
     await onAtelierRoute('flights', '飞行档案');
     assert.equal(new URL(page.url()).hash, '#/ledger');
     await page.goForward();
-    await detailBridge.waitFor();
+    await detailSheet.waitFor();
     assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
     assert.deepEqual(classicDocuments, [], 'history navigation across supported routes must not request classic.html');
     // #/verify is a safe bridge to the classic workbench from Atelier, and the
@@ -2025,13 +2068,32 @@ async function routeOwnershipJourney(browser, url) {
     assert.equal(new URL(page.url()).origin, new URL(url).origin);
     assert.equal(new URL(page.url()).pathname, '/next.html');
     await page.goto(url + '/#/detail/aircraft/B789');
-    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
-    assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
-    await page.waitForFunction(() => (document.querySelector('#entity-detail')?.innerText || '').includes('B789'));
-    await page.reload();
-    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
-    assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
-    await page.waitForFunction(() => (document.querySelector('#entity-detail')?.innerText || '').includes('B789'));
+    for (const reload of [false, true]) {
+      if (reload) await page.reload();
+      await detailSheet.waitFor();
+      assert.equal(await detailSheet.innerText(), 'B789');
+      assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+      assert.ok(!page.url().includes('classic.html'));
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => location.hash === '#/hangar');
+    await detailSheet.waitFor({ state: 'detached' });
+    const search = page.locator('#view input[type=search]');
+    await search.fill('B789');
+    const opener = page.locator('.exhibit a[href="#/detail/aircraft/B789"]');
+    await opener.click();
+    await page.locator('.exhibit-sheet .sheet-body h2').waitFor();
+    await page.goBack();
+    await detailSheet.waitFor({ state: 'detached' });
+    assert.equal(await search.inputValue(), 'B789');
+    assert.ok(await opener.evaluate(a => a === document.activeElement));
+    await page.goForward();
+    await detailSheet.waitFor();
+    for (const path of ['airline/CZ', 'airport/PVG']) {
+      await page.goto(url + '/next.html#/detail/' + path);
+      await page.waitForFunction(id => document.querySelector('#exhibit-title')?.textContent === id, path.split('/')[1]);
+      await page.locator('.exhibit-sheet .sheet-body h2').waitFor();
+    }
   } finally {
     await page.close();
   }
@@ -2436,7 +2498,9 @@ try {
       await ledger.close();
     }
     console.log('PASS: empty apron, saved scheduled leg, operator profile and reload at four widths');
+    await passportJourney(browser, savedLegNode.url);
     await globeGuidanceJourney(browser, savedLegNode.url);
+    await globeBounds(browser, savedLegNode.url);
     await globeScrollSafeJourney(browser, savedLegNode.url);
   } finally {
     await savedLegNode.close();
@@ -2664,4 +2728,46 @@ try {
     else server.once('exit', resolve);
   });
   await rm(temp, { recursive: true, force: true });
+}
+
+// Inspect raster output, independently of the projection formula. A centred
+// canvas alone says nothing about whether the actual globe fits inside it.
+async function globeBounds(browser, base) {
+  const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 1.5 });
+  try {
+    await page.goto(base + '/next.html#/today');
+    const canvas = page.locator('.orb canvas[data-surface]');
+    await canvas.waitFor();
+    for (const [width, height] of [[390,844],[768,900],[1024,768],[1366,768],[1440,900],[1920,1080]]) {
+      await page.setViewportSize({width, height});
+      let initial;
+      for (const key of ['Home', '+']) {
+        for (let i = 0; i < (key === '+' ? 6 : 1); i++) await canvas.press(key);
+        const diameter = await canvas.evaluate(async el => {
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const {width:w,height:h} = el;
+          const data = el.getContext('2d').getImageData(0,0,w,h).data;
+          let left=w, right=-1, top=h, bottom=-1;
+          for (let i=0; i<w*h; i++) {
+            if (data[i*4+3] <= 20) continue;
+            const x=i%w, y=Math.floor(i/w);
+            left=Math.min(left,x); right=Math.max(right,x);
+            top=Math.min(top,y); bottom=Math.max(bottom,y);
+          }
+          const rect=el.getBoundingClientRect();
+          const stand=document.querySelector('.plinth').getBoundingClientRect();
+          const buttons=document.querySelector('.camera-tools').getBoundingClientRect();
+          const center=rect.left+(left+right+1)*rect.width/(2*w);
+          if (left<1 || right>=w-1 || top<1 || bottom>=h-1 || right<=left ||
+              Math.abs(center-stand.left-stand.width/2)>1 ||
+              rect.top+top*rect.height/h<0 || rect.left+(right+1)*rect.width/w>buttons.left)
+            throw Error('Clipped or misaligned globe at ' + innerWidth);
+          return right-left;
+        });
+        if (key === 'Home') initial=diameter;
+        else assert.ok(diameter > initial, 'zoom must increase the visible diameter');
+      }
+    }
+    console.log('PASS globe pixels: six sizes, reset and max zoom');
+  } finally { await page.close(); }
 }

@@ -104,10 +104,10 @@ export function parseAtelierRoute(hash = '') {
     const [kind, id] = rest;
     if (!DETAIL_KINDS.has(kind) || !id) return Object.freeze({ context: 'malformed', name: 'not-found', page: 'not-found' });
     return Object.freeze({
-      context: 'legacy',
+      context: 'page',
       kind: 'detail',
-      name: 'old',
-      old: 'detail/' + kind + '/' + encodeURIComponent(id),
+      name: 'hangar',
+      page: 'hangar',
       detail: Object.freeze({ kind, id }),
     });
   }
@@ -137,10 +137,8 @@ export function serializeAtelierRoute(route) {
   if (value.context === 'return' && value.kind === 'join') {
     return '#/join' + (value.token ? '/' + encodeURIComponent(value.token) : '');
   }
+  if (value.detail) return '#/detail/' + value.detail.kind + '/' + encodeURIComponent(value.detail.id);
   if (value.context === 'legacy') {
-    if (value.detail) {
-      return '#/detail/' + value.detail.kind + '/' + encodeURIComponent(value.detail.id);
-    }
     return value.old ? '#/' + value.old : '';
   }
   if (value.context === 'action') return '#/' + (value.alias || value.action || 'add');
@@ -173,9 +171,8 @@ export function hashName(hash) {
 
 export function resolveAtelierRoute(hash) {
   const route = parseAtelierRoute(hash);
-  if (route.context === 'legacy') {
-    return route.detail ? { old: route.old, detail: route.detail } : { old: route.old };
-  }
+  if (route.detail) return { name: route.name, detail: route.detail };
+  if (route.context === 'legacy') return { old: route.old };
   if (route.context === 'page') return { name: route.name };
   if (route.context === 'action') return { name: route.name, action: route.action };
   return { name: 'not-found' };

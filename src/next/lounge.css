@@ -233,6 +233,9 @@ body[data-route='today'] #reload,
   box-shadow: 0 0 12px #ffc57a;
 }
 .orb {
+  /* Canvas, pedestal and guidance share the space left of the controls. */
+  --instrument-rail: 46px;
+  --axis: calc((100% - var(--instrument-rail)) / 2);
   height: 100%;
   position: relative;
   min-width: 0;
@@ -242,10 +245,10 @@ canvas[data-globe] {
 }
 .orb canvas {
   position: absolute;
-  top: -6%;
-  left: -4%;
-  width: 108%;
-  height: 98%;
+  top: 1%;
+  left: 0;
+  width: calc(100% - var(--instrument-rail));
+  height: 84%;
   filter: drop-shadow(0 0 13px #419aff9c);
 }
 .orb small {
@@ -254,8 +257,9 @@ canvas[data-globe] {
 .plinth {
   position: absolute;
   bottom: 10%;
-  left: 9%;
-  width: 82%;
+  left: var(--axis);
+  transform: translateX(-50%);
+  width: min(72%, 40svh);
   height: 12%;
   background: radial-gradient(ellipse at 50% 15%, #44c2ff, #132640 39%, #060e19 64%, #c28e58);
   border-radius: 50%;
@@ -284,8 +288,9 @@ canvas[data-globe] {
 }
 .camera-tools {
   position: absolute;
-  top: 14%;
-  right: 0;
+  top: 44%;
+  transform: translateY(-50%);
+  right: 5px;
   display: grid;
   gap: 12px;
 }
@@ -308,8 +313,9 @@ canvas[data-globe] {
   justify-content: center;
   gap: 10px;
   position: absolute;
-  bottom: 12%;
-  left: 50%;
+  bottom: 16%;
+  left: var(--axis);
+  max-width: calc(100% - var(--instrument-rail));
   transform: translateX(-50%);
   white-space: nowrap;
   font-size: 12px;
@@ -606,9 +612,6 @@ canvas[data-globe] {
   .copilot {
     margin: 0;
   }
-  .camera-tools {
-    right: -5%;
-  }
   .hint {
     gap: 5px;
     padding: 8px;
@@ -716,9 +719,6 @@ canvas[data-globe] {
   .orb {
     height: 320px;
   }
-  .camera-tools {
-    right: 0;
-  }
   .composer {
     flex-wrap: wrap;
     padding: 10px;
@@ -767,21 +767,6 @@ canvas[data-globe] {
   .panorama {
     grid-template-columns: 31% 40% 29%;
   }
-  .orb canvas {
-    width: 98%;
-    left: -2%;
-    height: 95%;
-  }
-  .camera-tools {
-    right: 1.5%;
-  }
-  .plinth {
-    left: 10%;
-    width: 74%;
-  }
-  .hint {
-    left: 47%;
-  }
   .identity strong {
     font-size: 13px;
   }
@@ -807,31 +792,13 @@ canvas[data-globe] {
   }
 }
 @media (max-width: 940px) {
-  .camera-tools {
-    right: 0;
-  }
-  .orb canvas {
-    left: -3%;
-    width: 99%;
-  }
   .boarding {
     padding: 16px;
   }
 }
 @media (min-width: 681px) and (max-width: 940px) {
-  .orb canvas {
-    width: 91%;
-  }
   .identity strong {
     font-size: 12px;
-  }
-}
-@media (min-width: 941px) and (max-width: 1150px) {
-  .orb canvas {
-    width: 95%;
-  }
-  .camera-tools {
-    right: 1%;
   }
 }
 @media (min-width: 681px) {
@@ -873,13 +840,6 @@ canvas[data-globe] {
 @media (max-width: 680px) {
   .welcome {
     margin-bottom: 14px;
-  }
-  .camera-tools {
-    right: 2%;
-  }
-  .orb canvas {
-    width: 96%;
-    left: 0;
   }
   .identity strong {
     font-size: 12px;

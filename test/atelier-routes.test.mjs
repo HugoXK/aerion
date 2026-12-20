@@ -147,7 +147,7 @@ test('the route parser normalizes worlds aliases, preserves add intent and valid
     assert.equal(serializeAtelierRoute(route), '#/' + alias);
   }
   const detail = parseAtelierRoute('#/detail/aircraft/B789');
-  assert.equal(detail.context, 'legacy');
+  assert.equal(detail.context, 'page');
   assert.deepEqual(detail.detail, { kind: 'aircraft', id: 'B789' });
   assert.equal(serializeAtelierRoute(detail), '#/detail/aircraft/B789');
   const encoded = parseAtelierRoute('#/detail/airline/%E4%B8%AD%E5%9B%BD');

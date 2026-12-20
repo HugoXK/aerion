@@ -30,7 +30,7 @@ test('supported root fragments stay in Atelier while classic-only and unknown fr
     assert.equal(target.stripHome, false);
   }
   for (const hash of [
-    '#/verify', '#/detail/aircraft/B789', '#/annual', '#/circle',
+    '#/verify', '#/annual', '#/circle',
     '#/coverage', '#/knowledge', '#/billing', '#/join/token',
     '#/unknown', '#/bad%2Fhash',
   ]) {
@@ -57,8 +57,9 @@ test('Atelier routes and legacy bridges resolve without a not-found page', () =>
   assert.deepEqual(resolveAtelierRoute(''), { name: 'today' });
   assert.deepEqual(resolveAtelierRoute('#/verify'), { old: 'verify' });
   assert.ok(ATELIER_OLD_ROUTES.has('verify'));
+  assert.equal(entryTarget({ hash: '#/detail/aircraft/B789' }).mode, 'atelier');
   assert.deepEqual(resolveAtelierRoute('#/detail/aircraft/B789'), {
-    old: 'detail/aircraft/B789',
+    name: 'hangar',
     detail: { kind: 'aircraft', id: 'B789' },
   });
   assert.deepEqual(resolveAtelierRoute('#/not-a-route'), { name: 'not-found' });

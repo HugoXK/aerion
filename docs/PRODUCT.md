@@ -441,3 +441,12 @@ separate evidence. Expand an airport pair to inspect its constraints,
 historical observations, source identifiers, time bounds and missing facts.
 Unchanged polls preserve the open evidence and comparison. Older or
 invalid reports without a usable AgentResult cannot support comparison.
+
+### Atelier passport preview (#216)
+
+The private passport reports confirmed journeys, pending records and missing
+distance or equipment data. The collapsed public preview and local JSON download
+use one validated v3 aggregate snapshot. Its hash checks content consistency.
+Opening or downloading this preview publishes nothing. Service-backed signed
+publication, verification and revocation retain the existing profile workflow.
+Annual stories retain their dedicated entry.

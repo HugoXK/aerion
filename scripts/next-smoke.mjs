@@ -2208,6 +2208,367 @@ async function routeOwnershipJourney(browser, url) {
   return errors;
 }
 
+// #201 residual slice: native detail identifiers, references and reports in a
+// real browser, Q-id entities, width bounds, missing art, unavailable
+// intelligence, rapid A→B delayed responses, colour-study separation and
+// unchanged collection counts. Runs on its own disposable node with one
+// confirmed leg seeded by the caller.
+async function exhibitDetailJourney(browser, url) {
+  const errors = [];
+  const classicDocuments = [];
+  const writes = [];
+  const track = (page, tag = '') => {
+    page.on('pageerror', (error) => errors.push((tag ? tag + ': ' : '') + error.message));
+    page.on('request', (request) => {
+      const parsed = new URL(request.url());
+      if (request.resourceType() === 'document' && parsed.pathname.endsWith('/classic.html')) {
+        classicDocuments.push(request.url());
+      }
+      if (request.method() !== 'GET' && request.method() !== 'HEAD' && parsed.pathname.startsWith('/api/')) {
+        writes.push(request.method() + ' ' + parsed.pathname);
+      }
+    });
+    return page;
+  };
+  const sheet = 'dialog.exhibit-sheet[open]';
+  const waitStatus = async (page, pattern = /\S/) => {
+    await page.locator(sheet + ' .sheet-body > p[aria-live="polite"]').filter({ hasText: pattern }).waitFor();
+  };
+  const sheetText = (page) => page.locator(sheet + ' .sheet-body').textContent();
+  const openDetail = async (page, kind, id, heading) => {
+    await page.goto(url + '/next.html#/detail/' + kind + '/' + encodeURIComponent(id));
+    await page.waitForFunction(([kindName, wanted]) => {
+      const title = document.querySelector('dialog.exhibit-sheet[open] #exhibit-title');
+      const headingNode = document.querySelector('dialog.exhibit-sheet[open] .sheet-body h2');
+      return location.hash === '#/detail/' + kindName + '/' + wanted &&
+        title?.textContent === wanted && headingNode?.textContent?.trim();
+    }, [kind, id]);
+    const h2 = (await page.locator(sheet + ' .sheet-body h2').innerText()).trim();
+    if (heading instanceof RegExp) assert.match(h2, heading);
+    else assert.equal(h2, heading);
+    return h2;
+  };
+  const mainContext = await browser.newContext({
+    locale: 'zh-CN',
+    viewport: { width: 1440, height: 1000 },
+    permissions: ['clipboard-read', 'clipboard-write'],
+  });
+  const page = track(await mainContext.newPage(), 'detail');
+  try {
+    // Collection counts and the colour study stay independent from the detail
+    // sheet, and neither operation writes archive state.
+    await page.goto(url + '/next.html#/hangar');
+    await page.locator('#view .exhibit').first().waitFor();
+    const countFor = async (dimension) => {
+      await page.locator('#view select').selectOption(dimension);
+      await page.waitForFunction(() => (document.querySelector('#view .panel > div > p.muted')?.textContent || '').startsWith('已体验 1 /'));
+      return (await page.locator('#view .panel > div > p.muted').innerText()).trim();
+    };
+    const countsBefore = {
+      aircraft: await countFor('aircraft'),
+      airline: await countFor('airline'),
+      marketing: await countFor('marketing'),
+    };
+    for (const value of Object.values(countsBefore)) {
+      assert.match(value, /^已体验 1 \/ \d+（当前目录范围）；0 项未归类。$/);
+    }
+    await countFor('aircraft');
+    const search = page.locator('#view input[type=search]');
+    await search.fill('B789');
+    const card = page.locator('#view .exhibit').filter({ hasText: 'B789' }).first();
+    await card.waitFor();
+    const writesBefore = writes.length;
+    await card.getByRole('button', { name: /查看原厂涂装/ }).click();
+    const studio = page.locator('dialog.studio[open]');
+    await studio.waitFor();
+    assert.equal(await page.locator(sheet).count(), 0, 'colour study opens without the detail sheet');
+    assert.equal(await page.locator(sheet + ' dialog.studio').count(), 0, 'colour study is not inside the detail sheet');
+    assert.equal(new URL(page.url()).hash, '#/hangar');
+    assert.equal(await studio.locator('button[data-finish]').count(), 4, 'colour study keeps its finish choices');
+    await studio.locator('button[data-finish="MU"]').click();
+    await page.waitForFunction(() => document.querySelector('dialog.studio[open] button[data-finish="MU"]')?.getAttribute('aria-pressed') === 'true');
+    assert.match(await studio.innerText(), /航司配色示意 · 不代表机队或实际执飞涂装/);
+    assert.equal(await page.locator(sheet).count(), 0, 'the finish change does not open the detail sheet');
+    await page.keyboard.press('Escape');
+    await page.locator('dialog.studio').waitFor({ state: 'detached' });
+    await card.locator('a[href="#/detail/aircraft/B789"]').click();
+    await page.locator(sheet + ' .sheet-body h2').filter({ hasText: '787-9' }).waitFor();
+    assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+    assert.equal(await page.locator('dialog.studio').count(), 0, 'detail sheet opens without the colour study');
+    await page.keyboard.press('Escape');
+    await page.locator(sheet).waitFor({ state: 'detached' });
+    await page.waitForFunction(() => location.hash === '#/hangar');
+    assert.equal(await search.inputValue(), 'B789', 'closing detail keeps the Hangar query');
+    assert.equal(writes.length, writesBefore, 'colour study and detail interactions write no archive state');
+    const countsAfter = {
+      aircraft: await countFor('aircraft'),
+      airline: await countFor('airline'),
+      marketing: await countFor('marketing'),
+    };
+    assert.deepEqual(countsAfter, countsBefore, 'collection counts do not change');
+    await countFor('aircraft');
+
+    // Q-id aircraft, Q-id airline, shared airline code, ambiguous designator,
+    // airport code and the unresolved airport Q-id limit.
+    await openDetail(page, 'aircraft', 'Q92162002', '空中客车A350-900');
+    await waitStatus(page, /\S/);
+    let text = await sheetText(page);
+    for (const needle of ['标识', 'Q-id', 'Q92162002', '型号代码', 'A359', '制造商', 'Airbus SAS', '别名', '参考', '来源', '许可', 'CC0-1.0', '检索于', '2026-12-15', '规则', '2026.12.15', 'Wikidata', '历史观测来源', 'BTS T-100', '报告', '高级报告（经典版）']) {
+      assert.ok(text.includes(needle), 'Q-id aircraft detail includes ' + needle);
+    }
+    assert.match(await page.locator(sheet + ' .sheet-body > p[aria-live="polite"]').innerText(), /历史观测行数 \d+/);
+    assert.equal(await page.locator(sheet + ' figure img').count(), 1, 'art-ready Q-id aircraft keeps its figure');
+    const libraryLink = page.locator(sheet + ' a[href="https://wikidata.demo.openlinksw.com/sparql"]');
+    assert.equal(await libraryLink.count(), 1, 'library source URL is a link');
+    assert.equal(await libraryLink.getAttribute('target'), '_blank');
+    assert.equal(await libraryLink.getAttribute('rel'), 'noopener noreferrer');
+    assert.equal(await page.locator(sheet + ' a[href="https://www.wikidata.org/wiki/Q92162002"]').count(), 1);
+
+    await openDetail(page, 'airline', 'Q291796', '中国东方航空');
+    await waitStatus(page, /\S/);
+    text = await sheetText(page);
+    for (const needle of ['Q-id', 'Q291796', 'IATA', 'MU', 'ICAO', 'CES', '别名', '东航', '参考', 'Wikidata', '历史观测来源']) {
+      assert.ok(text.includes(needle), 'Q-id airline detail includes ' + needle);
+    }
+    assert.equal(await page.locator(sheet + ' a[href="https://www.wikidata.org/wiki/Q291796"]').count(), 1);
+
+    await openDetail(page, 'airline', 'Q9325', '汉莎航空');
+    text = await sheetText(page);
+    for (const needle of ['Q-id', 'Q9325', 'IATA', 'LH', 'ICAO', 'DLH', '这个条目没有可单独寻址的代码，无法对应素材', '缺少唯一对应代码，未关联个人记录']) {
+      assert.ok(text.includes(needle), 'shared-code airline detail includes ' + needle);
+    }
+    assert.equal(await page.locator(sheet + ' figure').count(), 0);
+
+    await openDetail(page, 'aircraft', 'Q15623412', 'Boeing 737-200');
+    text = await sheetText(page);
+    for (const needle of ['Q-id', 'Q15623412', '未发布：候选代号被多个机型共用', '候选型号代码', 'B732 · VC96', '没有可单独寻址的代码', '缺少唯一对应代码']) {
+      assert.ok(text.includes(needle), 'ambiguous Q-id aircraft detail includes ' + needle);
+    }
+
+    await openDetail(page, 'airport', 'PVG', 'Shanghai Pudong International Airport');
+    await waitStatus(page, /\S/);
+    text = await sheetText(page);
+    for (const needle of ['标识', '代码', 'PVG', '国家/地区', 'CN', '坐标', '参考', 'OurAirports', '报告']) {
+      assert.ok(text.includes(needle), 'airport detail includes ' + needle);
+    }
+    assert.equal(await page.locator(sheet + ' figure').count(), 0);
+
+    await openDetail(page, 'airport', 'Q12345', '名称未知');
+    text = await sheetText(page);
+    for (const needle of ['标识', '请求编号', 'Q12345', '参考', 'OurAirports']) {
+      assert.ok(text.includes(needle), 'unresolved airport Q-id still renders ' + needle);
+    }
+
+    // Missing artwork removes only the figure, never the entity.
+    await openDetail(page, 'aircraft', 'A343', 'A340-300');
+    await waitStatus(page, /\S/);
+    text = await sheetText(page);
+    for (const needle of ['标识', 'A343', '素材待补：素材包中没有这个条目', '参考', '观测证据', '报告']) {
+      assert.ok(text.includes(needle), 'missing-art detail keeps ' + needle);
+    }
+    assert.equal(await page.locator(sheet + ' figure').count(), 0, 'missing artwork leaves no figure');
+    assert.match(await page.locator(sheet + ' .sheet-body > p[aria-live="polite"]').innerText(), /历史观测行数 \d+/);
+
+    // Native reports: preview, copy, GitHub prefill, classic bridge and the
+    // local-single-user boundary (no operator submit button).
+    await openDetail(page, 'aircraft', 'B789', '787-9');
+    await waitStatus(page, /\S/);
+    const reports = page.locator(sheet + ' section.sheet-reports');
+    await reports.waitFor();
+    assert.equal((await reports.locator('h3').innerText()).trim(), '报告');
+    const reportDetails = reports.locator('details.sheet-report');
+    assert.equal(await reportDetails.evaluate((node) => node.open), false);
+    await reportDetails.locator('summary').click();
+    await page.waitForFunction(() => document.querySelector('dialog.exhibit-sheet[open] .sheet-reports details.sheet-report')?.open === true);
+    assert.deepEqual(
+      await reportDetails.locator('select option').evaluateAll((nodes) => nodes.map((node) => node.value)),
+      ['stale', 'wrong', 'missing', 'artwork'],
+    );
+    assert.equal(await reportDetails.locator('textarea').evaluate((node) => node.maxLength), 500);
+    let preview = await reportDetails.locator('.data-report-preview').innerText();
+    assert.match(preview, /\[数据反馈\] 机型 B789 · 787-9：数据过时/);
+    assert.match(preview, /条目：机型 B789 · 787-9/);
+    assert.match(preview, /数据截止：\d{4}-\d{2}/);
+    assert.match(preview, /不包含任何飞行记录/);
+    await reportDetails.locator('select').selectOption('wrong');
+    await reportDetails.locator('textarea').fill('这个机型的最大座位数应为 300');
+    preview = await reportDetails.locator('.data-report-preview').innerText();
+    assert.match(preview, /数据有误/);
+    assert.ok(preview.includes('这个机型的最大座位数应为 300'));
+    const issueLink = reportDetails.getByRole('link', { name: '在 GitHub 提交问题单' });
+    const issueHref = await issueLink.getAttribute('href');
+    assert.match(issueHref, /^https:\/\/github\.com\/HugoXK\/aerion\/issues\/new\?title=/);
+    assert.ok(issueHref.includes('body='));
+    assert.equal(await issueLink.getAttribute('target'), '_blank');
+    assert.equal(await issueLink.getAttribute('rel'), 'noopener noreferrer');
+    await reportDetails.getByRole('button', { name: '复制内容' }).click();
+    await reportDetails.locator('.report-status').filter({ hasText: '已复制反馈内容；尚未提交。' }).waitFor();
+    const copied = await page.evaluate(() => navigator.clipboard.readText());
+    assert.ok(copied.includes('这个机型的最大座位数应为 300'), 'copy carries the typed note');
+    assert.ok(copied.includes('不包含任何飞行记录'));
+    const bridge = reports.locator('.sheet-classic-bridge a');
+    assert.equal(await bridge.innerText(), '高级报告（经典版）');
+    assert.equal(await bridge.getAttribute('href'), './classic.html#/detail/aircraft/B789');
+    assert.equal(await reports.getByRole('button', { name: '提交给节点运营方' }).count(), 0, 'local-single-user offers no operator submit');
+    assert.ok((await reports.innerText()).includes('应用不会自动上传任何内容'));
+
+    // Width-specific sheet bounds at supported widths.
+    for (const [width, height] of [[390, 844], [768, 900], [1024, 768], [1440, 900]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(60);
+      const box = await page.locator(sheet).evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        const body = node.querySelector('.sheet-body');
+        const closeButton = node.querySelector('header button');
+        const closeRect = closeButton?.getBoundingClientRect();
+        const header = node.querySelector('header');
+        return {
+          x: rect.x,
+          y: rect.y,
+          width: rect.width,
+          height: rect.height,
+          right: rect.right,
+          innerWidth,
+          innerHeight,
+          headerHeight: header?.getBoundingClientRect().height || 0,
+          overflowX: document.documentElement.scrollWidth > innerWidth + 1,
+          bodyOverflowX: body ? body.scrollWidth > body.clientWidth + 1 : null,
+          closeInside: closeRect ? closeRect.left >= rect.left - 1 && closeRect.right <= rect.right + 1 : false,
+        };
+      });
+      const expected = Math.min(width, 540);
+      assert.ok(Math.abs(box.width - expected) <= 1, `detail sheet width ${width}`);
+      assert.ok(Math.abs(box.x - (width - expected)) <= 1, `detail sheet x ${width}`);
+      assert.ok(Math.abs(box.right - width) <= 1, `detail sheet right ${width}`);
+      assert.ok(Math.abs(box.y) <= 1, `detail sheet y ${width}`);
+      assert.ok(Math.abs(box.height - height) <= 1, `detail sheet height ${width}`);
+      assert.equal(box.overflowX, false, `no page horizontal overflow at ${width}`);
+      assert.equal(box.bodyOverflowX, false, `no sheet body horizontal overflow at ${width}`);
+      assert.equal(box.closeInside, true, `detail close control fits at ${width}`);
+      assert.ok(box.headerHeight > 0);
+    }
+  } finally {
+    await mainContext.close();
+  }
+
+  // English labels and report bridge.
+  const englishContext = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 1000 } });
+  try {
+    const english = track(await englishContext.newPage(), 'en');
+    await openDetail(english, 'aircraft', 'Q92162002', 'Airbus A350-900');
+    await waitStatus(english, /Historical observations|No matching historical observations/);
+    const text = await sheetText(english);
+    for (const needle of ['Identifiers', 'Q-id', 'Q92162002', 'Designator', 'A359', 'References', 'Source', 'Licence', 'CC0-1.0', 'Retrieved', '2026-12-15', 'Rule', '2026.12.15', 'Wikidata', 'Asset credit', 'Reports', 'Found stale or wrong data?', 'Advanced report (Classic)']) {
+      assert.ok(text.includes(needle), 'English detail includes ' + needle);
+    }
+    assert.equal(await english.locator(sheet + ' button').filter({ hasText: 'Submit to the node operator' }).count(), 0);
+    assert.match(await english.locator(sheet + ' .sheet-body > p[aria-live="polite"]').innerText(), /Historical observations \d+/);
+  } finally {
+    await englishContext.close();
+  }
+
+  // Rapid A→B with a delayed intelligence response for A.
+  const intelligenceContext = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
+  try {
+    const race = track(await intelligenceContext.newPage(), 'race-intelligence');
+    let noteSeen;
+    const seen = new Promise((resolve) => { noteSeen = resolve; });
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await race.route(
+      (target) => target.pathname === '/api/intelligence/aircraft' && target.searchParams.get('code') === 'B789',
+      async (route) => {
+        noteSeen();
+        await gate;
+        await route.continue();
+      },
+    );
+    await race.goto(url + '/next.html#/detail/aircraft/B789');
+    await seen;
+    await race.evaluate(() => { location.hash = '#/detail/aircraft/A359'; });
+    await race.waitForFunction(() => location.hash === '#/detail/aircraft/A359' &&
+      document.querySelector('dialog.exhibit-sheet[open] #exhibit-title')?.textContent === 'A359' &&
+      document.querySelector('dialog.exhibit-sheet[open] .sheet-body h2')?.textContent?.trim() === 'A350-900');
+    await waitStatus(race, /\S/);
+    const observationBefore = await race.locator(sheet + ' .sheet-body > p[aria-live="polite"]').textContent();
+    const bodyBefore = await race.locator(sheet + ' .sheet-body').textContent();
+    release();
+    await race.waitForTimeout(250);
+    assert.equal(await race.locator(sheet + ' #exhibit-title').textContent(), 'A359');
+    assert.equal(await race.locator(sheet).count(), 1);
+    assert.equal(await race.locator(sheet + ' .sheet-body > p[aria-live="polite"]').textContent(), observationBefore,
+      'delayed intelligence for A cannot overwrite B observations');
+    assert.equal(await race.locator(sheet + ' .sheet-body').textContent(), bodyBefore,
+      'delayed intelligence for A cannot rerender B detail');
+    assert.ok(!bodyBefore.includes('787-9') && !bodyBefore.includes('B789'));
+  } finally {
+    await intelligenceContext.close();
+  }
+
+  // Rapid A→B while A waits for the library pack.
+  const libraryContext = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
+  try {
+    const race = track(await libraryContext.newPage(), 'race-library');
+    let noteSeen;
+    const seen = new Promise((resolve) => { noteSeen = resolve; });
+    let release;
+    const gate = new Promise((resolve) => { release = resolve; });
+    await race.route(
+      (target) => target.pathname.endsWith('/data/library/passenger-library.json'),
+      async (route) => {
+        noteSeen();
+        await gate;
+        await route.continue();
+      },
+    );
+    await race.goto(url + '/next.html#/detail/aircraft/Q92162002');
+    await seen;
+    await race.evaluate(() => { location.hash = '#/detail/aircraft/B789'; });
+    await race.waitForFunction(() => location.hash === '#/detail/aircraft/B789' &&
+      document.querySelector('dialog.exhibit-sheet[open] #exhibit-title')?.textContent === 'B789' &&
+      document.querySelector('dialog.exhibit-sheet[open] .sheet-body h2')?.textContent?.trim() === '787-9');
+    await waitStatus(race, /\S/);
+    const before = await race.locator(sheet + ' .sheet-body').textContent();
+    release();
+    await race.waitForTimeout(250);
+    assert.equal(await race.locator(sheet + ' #exhibit-title').textContent(), 'B789');
+    assert.equal(await race.locator(sheet).count(), 1);
+    const after = await race.locator(sheet + ' .sheet-body').textContent();
+    assert.equal(after, before, 'delayed library load for A cannot rerender B detail');
+    assert.ok(!after.includes('Q92162002') && !after.includes('空中客车A350-900'));
+  } finally {
+    await libraryContext.close();
+  }
+
+  // Unavailable intelligence keeps the entity, identifiers, references and
+  // reports visible.
+  const unavailableContext = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
+  try {
+    const unavailable = track(await unavailableContext.newPage(), 'unavailable');
+    await unavailable.route(
+      (target) => target.pathname === '/api/intelligence/aircraft' && target.searchParams.get('code') === 'A359',
+      (route) => route.fulfill({
+        status: 503,
+        contentType: 'application/json',
+        body: JSON.stringify({ error: 'Service unavailable', code: 'unavailable' }),
+      }),
+    );
+    await openDetail(unavailable, 'aircraft', 'A359', 'A350-900');
+    await waitStatus(unavailable, '历史观测暂不可用。');
+    const text = await sheetText(unavailable);
+    for (const needle of ['标识', 'A359', '参考', '报告', '高级报告（经典版）']) {
+      assert.ok(text.includes(needle), 'unavailable-intelligence detail keeps ' + needle);
+    }
+    assert.equal(await unavailable.locator(sheet + ' figure').count(), 1);
+  } finally {
+    await unavailableContext.close();
+  }
+
+  assert.deepEqual(classicDocuments, [], 'detail journeys never request classic.html');
+  assert.deepEqual(errors, []);
+  console.log('PASS: detail sheet identifiers, references, native reports, Q-id entities, widths, colour study separation, delayed A→B and missing/unavailable fallbacks');
+}
+
 const url = 'http://127.0.0.1:' + port;
 // #186: private selection lifecycle through real native file pickers on an
 // isolated disposable node. Uses actual fixture files in a temporary folder,
@@ -4335,6 +4696,30 @@ try {
     await homeDockJourney(browser, dockNode.url);
   } finally {
     await dockNode.close();
+  }
+  const detailNode = await startAtelierNode();
+  try {
+    const detailSeed = await browser.newPage({ locale: 'zh-CN' });
+    try {
+      detailSeed.setDefaultTimeout(10000);
+      await detailSeed.goto(detailNode.url + '/classic.html#/ledger');
+      const detailForm = detailSeed.locator('#flight-form');
+      await detailForm.waitFor();
+      for (const [field, value] of Object.entries({
+        date: '2025-05-01', from: 'PVG', to: 'HKG', aircraft: 'B789', airline: 'MU', number: 'MU501',
+      })) {
+        await detailForm.locator('[name=' + field + ']').fill(value);
+      }
+      await detailForm.locator('[name=status]').selectOption('flown');
+      const detailSaved = detailSeed.waitForResponse((r) => r.url() === detailNode.url + '/api/state' && r.request().method() === 'POST');
+      await detailForm.locator('button[type=submit]').click();
+      assert.ok((await detailSaved).ok());
+    } finally {
+      await detailSeed.close();
+    }
+    await exhibitDetailJourney(browser, detailNode.url);
+  } finally {
+    await detailNode.close();
   }
   await page.close();
   assert.deepEqual(errors, []);

@@ -565,6 +565,28 @@ try {
     [preview[2].replace('条目：', ''), 'wrong', '这个机型的最大座位数应为 416',
       marked ? marked[1] : (cutoff === '未标注' ? '' : cutoff), marked ? marked[2] : '']);
   assert.equal(filed.data.reports[0].status, 'open');
+  // The Atelier detail sheet offers the same operator submission for the
+  // migrated native reports, and the node stores the same five words.
+  await appPage.goto(base + '/next.html#/detail/aircraft/B789');
+  await appPage.locator('dialog.exhibit-sheet[open] .sheet-body h2').filter({hasText: '787-9'}).waitFor();
+  const nativeReport = appPage.locator('dialog.exhibit-sheet[open] section.sheet-reports details.sheet-report');
+  await nativeReport.waitFor();
+  await nativeReport.locator('summary').click();
+  const nativeSubmit = nativeReport.getByRole('button', {name: /提交给节点运营方|Submit to the node operator/});
+  assert.equal(await nativeSubmit.isVisible(), true);
+  await nativeReport.locator('select').selectOption('wrong');
+  await nativeReport.locator('textarea').fill('下一个报告：最大座位数应为 300');
+  await nativeSubmit.click();
+  await nativeReport.locator('.report-status').filter({hasText: /已提交给节点运营方|Submitted to the node operator/}).waitFor();
+  assert.match(await nativeReport.locator('.report-status').innerText(), /rp_[0-9a-f]{16}/);
+  assert.match(await nativeReport.locator('button').filter({hasText: /已提交|Submitted/}).innerText(), /已提交|Submitted/);
+  const nativeFiled = await call('/api/admin/reports?status=open', {token: ADMIN});
+  assert.equal(nativeFiled.data.reports.length, 2);
+  const nativeRow = nativeFiled.data.reports.find((report) => report.note === '下一个报告：最大座位数应为 300');
+  assert.ok(nativeRow, 'the node stores the native report note');
+  assert.equal(nativeRow.reason, 'wrong');
+  assert.match(nativeRow.subject, /机型 B789 · 787-9/);
+  assert.equal(nativeRow.status, 'open');
 
   await appPage.goto(base + '/classic.html#/settings');
   await appPage.waitForLoadState('networkidle');

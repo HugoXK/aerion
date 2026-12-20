@@ -604,8 +604,11 @@ async function inspect(detail) {
   try {
     const { showExhibit } = await import('./exhibit-detail.mjs');
     if (!active()) return;
+    const canReport = session?.mode === 'workspace' && session.operator === true &&
+      !archiveResolution?.stale && typeof nodeRequest === 'function';
     await showExhibit({ detail, body, active, say, el, append, button, link, locale, flightRow,
       flights: archive.state.flights, airports, request: session && !archiveResolution?.stale ? nodeRequest : null,
+      submitReport: canReport ? (parts) => nodeRequest('reports', parts) : null,
       advanced: classicDetailHref(detail.kind, detail.id) });
   } catch {
     if (active()) body.replaceChildren(el('p', say('图鉴暂不可用', 'Catalogue unavailable')),

@@ -2,7 +2,8 @@
 // Uses only an isolated temporary local-single-user SQLite database.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { mkdir, mkdtemp, rm } from 'node:fs/promises';
+import { validateSnapshot } from '../src/profile-schema.mjs';
+import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer } from 'node:net';
@@ -1507,6 +1508,48 @@ async function nextFlightSyncJourney(browser, url) {
 // bridges and the classic fallback run on their own disposable node so their
 // API requests do not share the capture journey node's 240 requests / 60 s
 // rate-limit budget in CI.
+async function passportJourney(browser, url) {
+  for (const locale of ['zh-CN', 'en-US']) {
+    const page = await browser.newPage({ locale, serviceWorkers: 'block' });
+    const classic = [];
+    page.on('request', r => {
+      if (r.resourceType() === 'document' && r.url().includes('classic.html')) classic.push(r.url());
+    });
+    try {
+      await page.goto(url + '/next.html#/today');
+      await page.locator('.lounge').waitFor();
+      assert.equal(await page.evaluate(() => performance.getEntriesByType('resource')
+        .filter(r => r.name.endsWith('/next/passport.mjs')).length), 0);
+      await page.locator('#nav a[href="#/passport"]').click();
+      const preview = page.locator('.passport-preview');
+      await preview.locator('summary').press('Enter');
+      for (const width of [390, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        assert.ok(await preview.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+      }
+      const ready = page.waitForEvent('download');
+      await preview.locator('button').click();
+      const download = await ready;
+      const dto = validateSnapshot(JSON.parse(await readFile(await download.path(), 'utf8')));
+      assert.equal(await preview.locator('code').innerText(), dto.signature);
+      for (const [key, value] of Object.entries(dto.aggregates)) {
+        assert.equal(await preview.locator('[data-aggregate="' + key + '"] strong').innerText(), value.toLocaleString(locale));
+      }
+      assert.equal(dto.aggregates.flights, 0, 'the only leg is scheduled');
+      assert.doesNotMatch(JSON.stringify(dto), /PVG|HKG|B789/);
+      await page.reload();
+      await preview.waitFor();
+      assert.equal(await preview.evaluate(el => el.open), false);
+      await page.goBack();
+      await page.locator('.lounge').waitFor();
+      assert.deepEqual(classic, []);
+    } finally {
+      await page.close();
+    }
+  }
+  console.log('PASS passport: lazy route, keyboard, public file parity and scheduled leg privacy in two languages');
+}
+
 async function routeOwnershipJourney(browser, url) {
   const errors = [];
   const classicDocuments = [];
@@ -2102,6 +2145,7 @@ try {
       await ledger.close();
     }
     console.log('PASS: empty apron, saved scheduled leg, operator profile and reload at four widths');
+    await passportJourney(browser, savedLegNode.url);
     await globeGuidanceJourney(browser, savedLegNode.url);
     await globeBounds(browser, savedLegNode.url);
     await globeScrollSafeJourney(browser, savedLegNode.url);

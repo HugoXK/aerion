@@ -221,9 +221,9 @@
       "id": "profile.preview",
       "classicPage": "profile",
       "capability": "Passport preview",
-      "atelier": [],
-      "retainedReason": "Classic keeps preview",
-      "owner": "#136"
+      "atelier": ["passport"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "profile.revocation",

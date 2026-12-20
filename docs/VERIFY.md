@@ -1749,3 +1749,73 @@ Re-run on head `031a9c5f918d4aebbfe2093ec594d297ff8162a9`:
   outside this branch, and the assertion was not modified; the previous head
   `8d20252` passed this gate on attempt 2. This is recorded as a pre-existing
   timing flake in `scripts/smoke.mjs:451`, not a regression of the dock.
+
+### Inline research plan review (#191)
+
+Code head `22cbbd21a92e9d14c924c584d7508a0d70d696ca` on
+`feat/191-plan-review` (based on `fba2a64997f61de587f60e700e3a1a82c39f9129`,
+SW `aerion-shell-v39`), 2026-12-20, Node 22.22.1, Python 3.14, Chromium
+145.0.7632.6. The visual baseline and docs updates are in this PR's follow-up
+commit.
+
+Home submit now opens the shared inline plan editor on home with the submitted
+text intact and no hash change; opening or cancelling review creates no job and
+cancelling returns focus to the composer. Explore keeps its editor, deep links
+and job/timeline/evidence panel. Preview alone calls `research.preview`, edits
+clear stale results, unresolved entities disable confirmation, validation keeps
+the 160-character title, up to five known origins, 100–20000 km and a
+missing-origin prompt, and human-readable fields/source/constraints/unresolved/
+unknowns are primary while escaped structured details stay in a closed
+disclosure. Confirm alone calls `submit()`, consumes the draft before the POST,
+guards session and operation epochs, and double Enter/clicks create one job. An
+uncertain submission keeps the editable brief, points to the real job list and
+never replays the POST; cancel/retry remain the only actions. Changing language
+keeps the brief; a revoked session clears it.
+
+Two root-cause fixes were made while re-running the gates: Explore's shared
+review now selects a newly created job and refreshes the job/timeline panel
+(previously the timeline events were never fetched, causing the smoke timeout),
+and stale home-route assertions in `scripts/next-smoke.mjs` were updated for
+the no-navigation route decision while retaining separate Explore coverage and
+the #186/#185 assertions. Validation of missing origin, unresolved drafts,
+edits, repeated confirmation, uncertain POST and session reset is covered by
+`test/atelier-research-plan.test.mjs` and `test/next-controller.test.mjs`.
+
+Measured results:
+
+- Focused (`node --test test/atelier-research-plan.test.mjs
+  test/next-controller.test.mjs test/atelier-locale.test.mjs
+  test/hosted-ops.test.mjs test/icons.test.mjs`): PASS 38/38.
+- `npm test`: PASS 700/700 (19.269 s).
+- `npm run test:service`: PASS 587 tests (144.933 s).
+- `npm run build`: PASS, 103 files shipped without comments.
+- `node scripts/next-smoke.mjs`: PASS exit 0, including homepage inline
+  review preview/confirm/cancel, double Enter single job, real job/event ids
+  before/after, Explore timeline/evidence and `PASS: real node
+  capture/proposal/approval/reload, 10 routes × 4 widths`.
+- `npm run test:workspace`: PASS.
+- `PWA_PORT=4394 npm run test:pwa`: PASS (shell `aerion-shell-v39`,
+  `research-plan.mjs` precached).
+- `A11Y_PORT=4299 npm run test:a11y`: PASS 378 audits across journal, Hangar
+  and 10 Atelier routes × 4 viewports × 2 locales.
+- `VISUAL_PORT=4301 npm run test:visual`: the first run reported 8 intentional
+  Explore input style changes in the new plan fields; the baseline was
+  re-recorded on purpose with `node scripts/visual.mjs --update --self-test`,
+  and the rerun passed 378 snapshots + self-test (Chromium 145.0.7632.6).
+- `npm run test:perf`: PASS — first visit 45 files, 447.0 KB raw → 136.5 KB
+  gzip (budget 200.0 KB); FCP 188 ms; atlas build 334 ms; camera 0.00 ms;
+  DOM 263; JS heap 40.1 MB; workbench DOM 698; on-demand 65 files 882.7 KB raw
+  → 257.3 KB gzip.
+- `SYNC_PORT_A=4402 SYNC_PORT_B=4403 SYNC_PORT_C=4404 npm run test:sync`: PASS.
+- `npm run test:locale`: PASS.
+- `npm run schema:check`: PASS (schema v8). `npm run secrets:check`: PASS
+  (1757 tracked files, no credential patterns). `git diff --check`: clean.
+- `npm run test:browser`: did not pass on this head. Two attempts hit the
+  known pre-existing timing assertion at `scripts/smoke.mjs:451`
+  (`619 !== 600` and `607 !== 600`), reproducible on clean main; the assertion
+  was not modified.
+
+Limits: browser journeys and captures ran in Chromium (Playwright) only; real
+iOS Safari, Android Chrome and physical devices were not verified. No new
+runtime dependency, paid API, telemetry, egress, server API/schema or action
+was added; #209/#210 remain out of scope.

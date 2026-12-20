@@ -1815,6 +1815,11 @@ Measured results:
   (`619 !== 600` and `607 !== 600`), reproducible on clean main; the assertion
   was not modified.
 
+Real-browser captures (not committed): 32 files under `.tmp/` —
+`191-home-{zh,en}-{390,768,1024,1440}-{normal,error,preview}.png` and
+`191-explore-{zh,en}-{390,768,1024,1440}-preview.png` from the isolated real
+node, covering both locales at all four widths.
+
 Limits: browser journeys and captures ran in Chromium (Playwright) only; real
 iOS Safari, Android Chrome and physical devices were not verified. No new
 runtime dependency, paid API, telemetry, egress, server API/schema or action

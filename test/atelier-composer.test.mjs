@@ -43,3 +43,28 @@ test('the home Ask bar and its grid track are gone; one form owns the composer',
   assert.match(lounge, /input\.maxLength = 160/);
   assert.match(lounge, /attachNextFlight\(block\('lounge', block\('panorama'/);
 });
+
+test('home pickers are native buttons with synchronous single-file inputs and a separate paste path', () => {
+  const lounge = readFileSync('src/next/lounge.mjs', 'utf8');
+  const css = readFileSync('src/next/lounge.css', 'utf8');
+  assert.match(lounge, /const imageInput = el\('input'\)/);
+  assert.match(lounge, /imageInput\.type = 'file'/);
+  assert.match(lounge, /imageInput\.accept = 'image\/png,image\/jpeg,image\/webp'/);
+  assert.match(lounge, /documentInput\.type = 'file'/);
+  assert.match(lounge, /documentInput\.accept = '\.txt,\.pdf,text\/plain,application\/pdf'/);
+  assert.doesNotMatch(lounge, /(?:imageInput|documentInput)\.capture\s*=/);
+  assert.doesNotMatch(lounge, /(?:imageInput|documentInput)\.multiple\s*=/);
+  assert.match(lounge, /imageInput\.hidden = true/);
+  assert.match(lounge, /documentInput\.hidden = true/);
+  const code = lounge.replace(/^\s*\/\/.*$/gm, '');
+  const picker = code.slice(code.indexOf('const openPicker'), code.indexOf('imageButton.onclick'));
+  assert.match(picker, /input\.click\(\);/);
+  assert.doesNotMatch(picker, /await|import\(|fetch\(/);
+  assert.match(lounge, /input\.value = '';/);
+  assert.match(lounge, /link\(t\('粘贴行程文字'\), '#\/capture'\)/);
+  assert.match(lounge, /selectionOwner\.subscribe\(renderSelection\)/);
+  assert.match(lounge, /imageButton\.disabled = !canWrite/);
+  assert.match(lounge, /documentButton\.disabled = !canWrite/);
+  assert.match(css, /\.composer-evidence\s*\{/);
+  assert.match(css, /\.composer-chip\s*\{/);
+});

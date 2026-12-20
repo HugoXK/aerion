@@ -1517,3 +1517,85 @@ on attempt 3 after the known smooth-scroll timing assertion at
 141.257 s — OK. The branch's 16 `.tmp/next-flight-195/`
 screenshots remain valid for the #195 card and details; no new baseline update
 was needed for the merge.
+
+## Verification: private home selection pickers (#186)
+
+On 2026-12-20, branch `feat/186-selection-pickers` from main
+`1e56e0864ad4e93d856fb24f84a691e8c14cb04f` (code head `b214476`, docs-only
+commit follows). `src/next/selection.mjs` owns one ephemeral home-composer
+selection with a generation counter and private in-memory state: validation
+runs before replacement against the boarding-pass 8 MiB image scan limit, the
+existing `src/artefacts.mjs` PDF type and `SCHEMA_BYTE_BOUND` limit, and a
+bounded 20,000-character UTF-8 text read; PNG/JPEG/WebP/PDF signatures, MIME
+and extension agreement, empty/NUL/binary/non-UTF-8 input and forged or
+oversized files are rejected without discarding the prior selection. The home
+composer in `src/next/lounge.mjs` has two native `type=button` pickers whose
+trusted click handlers call `input.click()` synchronously on real hidden
+single-file inputs (no `capture`, no `multiple`; `accept` is a hint), a
+separate paste link to Capture, an escaped/truncated chip with local image,
+bounded text preview or `PDF (not parsed)` label, remove control, localized
+feedback, and disabled submit while unconsumed evidence exists. `src/next/main.mjs`
+disposes the selection on leaving home, pagehide, session invalidation/sign-out
+and workspace session changes; locale rerenders on home keep the question,
+selection and preview URL; object URLs are revoked on replace, remove and
+dispose. `src/sw.js` bumps the shell cache to `aerion-shell-v37` and precaches
+`next/selection.mjs`, synced with `test/hosted-ops.test.mjs`.
+
+Measured locally on this machine:
+
+- Focused: `node --test test/atelier-selection.test.mjs
+  test/atelier-composer.test.mjs test/atelier-locale.test.mjs
+  test/hosted-ops.test.mjs` 22/22 pass.
+- `npm test` 690/690 pass (17.473 s).
+- `npm run test:service` Ran 587 tests in 140.210 s — OK.
+- `npm run build` 102 files shipped without comments.
+- `node scripts/next-smoke.mjs` PASS, exit 0, 21 PASS lines including
+  `PASS selection pickers: filechooser/cancel/replace/same-file/remove,
+  keyboard+touch, invalid safe feedback, PDF unparsed,
+  locale/leave-home/pagehide/sign-out cleanup, zero writes`; the journey uses
+  `Promise.all([waitForEvent('filechooser'), click])` for trusted click,
+  keyboard and touch picks, real temporary PNG/JPEG/WebP/TXT/PDF fixtures,
+  cancel/replace/same-file/remove, forged MIME/empty/oversize/hostile filename
+  preservation, 390/768/1024/1440 widths, zh/en switches, leaving home,
+  pagehide, sign-out and a disabled read-only viewer that starts no
+  filechooser, with zero write requests and zero third-party requests.
+- `npm run test:browser` PASS on attempt 3 after the known smooth-scroll timing
+  assertion `607 !== 600` at `scripts/smoke.mjs:451` (assertion unchanged):
+  `PASS: empty start, CRUD, persistence, discovery, missions, public export,
+  widget, mobile layout, first run, zero page errors.`
+- `npm run test:workspace` PASS (onboarding, catalogue detail, queued research,
+  report, candidate selection, evidence persistence, coverage matrix, BTS
+  observations, scheduled runtime history and pause, authentication, sync
+  panel collections/export, mobile).
+- `PWA_PORT=4391 npm run test:pwa` PASS (manifest, icons, classic and Atelier
+  shell cache with `aerion-shell-v37`, offline read-only mirror, static offline
+  edits, corrupt-original recovery, workspace-node requirement without a mirror,
+  API/private pages not cached, reconnect without replay).
+- `A11Y_PORT=4299 npm run test:a11y` PASS 378 audits (including 10 Atelier
+  routes × 4 viewports × 1 theme × 2 locales, keyboard focus and reflow).
+- `VISUAL_PORT=4300 npm run test:visual` PASS 378 page snapshots on Chromium
+  145.0.7632.6 and 160 tokens × 2 themes, self-test PASS; no baseline update
+  was needed.
+- `npm run test:perf` PASS (first visit 44 files, 414.1 KB raw → 127.5 KB gzip
+  under the 200.0 KB budget; on demand 65 files, 882.7 KB raw → 257.3 KB gzip).
+- `npm run test:locale` PASS; `SYNC_PORT_A=4762 SYNC_PORT_B=4763
+  SYNC_PORT_C=4764 npm run test:sync` PASS;
+  `npm run tokens:check` matches 3.0.0; `npm run action-ledger:check` 14
+  shipped, 151 planned capabilities, 21 ROUTES destinations, 20 classic exits;
+  `npm run parity:check` 45 capabilities, 34 retained gaps, 37 classic exits;
+  `npm run schema:check` generated files match schema v8; `npm run
+  secrets:check` 1757 tracked files with no credential patterns;
+  `git diff --check` clean.
+
+Real-browser captures in `.tmp/186-captures/` (not committed): 48 screenshots
+covering zh-CN and en-US × 390/768/1024/1440 × empty, selected image, selected
+UTF-8 text, selected PDF, validation loading and localized invalid-file error
+states with zero page errors, no horizontal overflow, fitting chip and 44 px
+remove targets; the loading capture slowed `Blob.prototype.arrayBuffer` by
+700 ms in the capture page only to observe the existing checking feedback.
+Existing smoke journeys cover loading/empty/error states and `test:pwa` covers
+offline-stale; `test:a11y`/`test:visual` cover Atelier routes across locales and
+viewports. Limits: Chromium only; physical touch devices and screen readers
+were not verified; the OS file dialog itself was not visually inspected
+(Playwright filechooser events and real fixture files were used); no backend
+upload, OCR/ASR, PDF parsing, persistence or new runtime dependency was added.

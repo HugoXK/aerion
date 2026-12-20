@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v31';
+const VERSION = 'aerion-shell-v32';
 
 const SHELL = [
   './',
@@ -85,6 +85,30 @@ const SHELL = [
   './zip.mjs',
   './memory-panel.mjs',
   './goal-planner.mjs',
+  './icons.mjs',
+  './next.html',
+  './next/shell.css',
+  './next/lounge.css',
+  './next/main.mjs',
+  './next/airframe.mjs',
+  './next/boarding-pass.mjs',
+  './next/classic-exits.mjs',
+  './next/controller.mjs',
+  './next/decisions.mjs',
+  './next/earth.mjs',
+  './next/entry-routes.mjs',
+  './next/experience.mjs',
+  './next/globe.mjs',
+  './next/lounge.mjs',
+  './next/messages.mjs',
+  './next/next-flight.mjs',
+  './next/preferences.mjs',
+  './next/production-domain.mjs',
+  './next/research.mjs',
+  './next/day.webp',
+  './next/night.webp',
+  './next/lounge.webp',
+  './next/earth.webp',
   './data/airports.json',
   './data/airports.metadata.json',
   './data/catalogue/airlines.json',
@@ -111,8 +135,12 @@ const NETWORK_ONLY = pathname =>
 
 // The operator console is not part of the shell and is never stored: a copy in
 // a browser cache would outlive the operator's session.
+//
+// Atelier's own code, styles and static scenes are public shell assets, so they
+// are cached like the classic shell: that lets the same recovery mode load when
+// the node is unreachable. Private API responses stay network-only above, and a
+// shared workspace's archive is never written to browser storage at all.
 const NEVER_CACHED = pathname =>
-  pathname.startsWith('/next/') ||
   pathname === '/admin.html' ||
   pathname === '/admin.mjs' ||
   pathname === '/admin.css';
@@ -158,9 +186,13 @@ self.addEventListener('fetch', event => {
         if (response.ok) await put(request, response);
         return response;
       } catch {
-        // The online lounge relies on uncached assets. Recover into the
-        // offline-capable workspace, which enforces the server flag.
+        // Atelier is the default entry and owns the archive recovery modes, so
+        // a cached Atelier shell is served before falling back to the classic
+        // workspace (a classic-entry build, or an older cache without Atelier).
         if (request.mode === 'navigate' && ['/', '/index.html', '/next.html'].includes(url.pathname)) {
+          const shellEntry = url.pathname === '/next.html' ? './next.html' : './index.html';
+          const nextShell = (await caches.match(shellEntry)) || (await caches.match('./index.html'));
+          if (nextShell) return nextShell;
           const archive = await caches.match('./classic.html');
           if (archive) return archive;
         }

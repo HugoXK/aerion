@@ -107,7 +107,7 @@ function renderRecovery() {
   $('view').setAttribute('aria-busy', 'false');
   $('archive-banner').hidden = true;
   $('recovery').hidden = false;
-  document.documentElement.dataset.archiveMode = 'recovery';
+  document.documentElement.dataset.recovery = 'true';
   const actions = [];
   if (resolution.mode === 'recovery-corrupt') {
     const boundary = info.boundary;
@@ -195,6 +195,7 @@ function hideRecovery() {
   const banner = $('archive-banner');
   if (banner) banner.hidden = true;
   delete document.documentElement.dataset.stale;
+  delete document.documentElement.dataset.recovery;
 }
 function showMirrorBanner() {
   const banner = $('archive-banner');

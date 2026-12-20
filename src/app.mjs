@@ -414,6 +414,7 @@ async function attachFileToLeg(leg,input){
  const file=input.files?.[0];input.value='';if(!file)return;
  try{
   if(offlineReadOnly){status('离线只读：重新连接后即可添加附件。');return}
+  if(window.aerionCapabilities&&window.aerionCapabilities.attachments!==true){status('当前模式不支持添加附件。');return}
   if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return}
   const hosted=hostedWorkspace();
   const {saveLegAttachment}=await import('./attachment-save.mjs');
@@ -442,6 +443,7 @@ async function downloadAttachment(artifact){
  }catch(error){status('附件下载失败：'+error.message)}
 }
 async function deleteAttachment(artifact){
+ if(window.aerionCapabilities&&window.aerionCapabilities.attachments!==true){status('当前模式不支持删除附件。');return}
  if(!confirm('删除这个附件及其文件？'))return;
  try{
   const artefacts=await loadArtefacts();
@@ -464,6 +466,7 @@ async function deleteLegWithAttachments(leg){
  const artefacts=await loadArtefacts();
  const bound=artefacts.artifactsForLeg(state,leg.id);
  if(offlineReadOnly){status('离线只读：重新连接后即可删除。');return}
+ if(bound.length&&window.aerionCapabilities&&window.aerionCapabilities.attachments!==true){status('当前模式不支持删除附件。');return}
  if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return}
  if(!confirm(bound.length?'删除这条飞行及其 '+bound.length+' 个附件？':'删除这条飞行？'))return;
  const records=new Map();

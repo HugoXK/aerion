@@ -377,8 +377,10 @@ scrolls to the field once per home view, ignoring composition, key repeat,
 conflicting modifiers, open dialogs/popovers and unrelated editable elements.
 Enter and the send control use the same submit handler; whitespace keeps
 focus and IME composition never submits. The question state survives language
-and route rerenders and the explicit research-plan handoff stages it in the
-existing research review without creating a job before confirmation. Read-only
+and route rerenders; submitting opens the inline research plan editor on home
+with the text intact and without a hash change. Opening or cancelling that
+editor creates no job, and cancelling returns focus to the composer input.
+Read-only
 members see why submission is unavailable and cannot submit; the static
 browser archive keeps its working local-workspace link in the local tools
 section. Favorites reads the archive wishes and Sync reads node status.
@@ -470,6 +472,30 @@ The clock chooses day, dusk or night in device time. The scene button
 stores an override in aerion.scene until Auto is selected. Three decorative
 AI lounge backgrounds share the same viewpoint. These are independent of
 airport identity, current weather and scheduled aircraft.
+
+### Reviewing research plans in Atelier
+
+Home and Explore share one inline plan editor backed by the single
+`ResearchController`. The editor owns the title (160-character limit), up to
+five known origin airports and a 100–20000 km range. A missing or unknown
+origin prompts for input at the field instead of choosing an airport; no file is
+reinterpreted as a research question. Preview alone calls `research.preview`,
+and every edit clears the reviewed draft and disables confirmation. Unresolved
+entities are listed explicitly and block confirmation; unknowns and source
+metadata are shown without inventing values. Fields, constraints, source and
+unresolved items are human-readable, while the escaped structured payload stays
+behind a closed disclosure rather than being the primary UI.
+
+Confirmation is an explicit accessible button, not a browser confirm dialog.
+Confirm alone calls `submit()`, consumes the draft before the request leaves the
+client, and disables while busy, read-only or unresolved. Repeated Enter or
+clicks and refreshes cannot replay the POST; session and operation epochs drop
+late responses. A created job shows its real id and status plus an optional link
+to the existing Explore timeline. When the submission outcome is uncertain the
+editable brief is preserved and the user is directed to the real job list
+before any retry; only cancel and retry actions exist. A language change keeps
+the brief and a revoked session or sign-out clears it. Explore deep links and
+its job, timeline, evidence and comparison coverage remain intact.
 
 ### Comparing research candidates in Atelier
 

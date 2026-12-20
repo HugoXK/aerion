@@ -14,6 +14,7 @@ import { assetFor } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
+import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
 import { selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
@@ -227,6 +228,7 @@ let scope = new Scope(),
   nodeRequest,
   session,
   research,
+  researchPlan,
   airports,
   world,
   selectedJob = '',
@@ -237,11 +239,7 @@ let scope = new Scope(),
   hangarPage = 0,
   hangarQuery = '',
   hangarReady = false;
-let researchText = '',
-  researchOrigin = '',
-  researchDistance = '5000',
-  researchDraft = null,
-  rendering = false;
+let rendering = false;
 const NO_CAPABILITIES = Object.freeze({ edits: false, research: false, attachments: false, sync: false });
 let capabilities = NO_CAPABILITIES;
 let archiveResolution = null;
@@ -299,14 +297,12 @@ function invalidate(message) {
   question = '';
   disposeSelection();
   session = null;
-  research?.invalidate();
-  researchDraft = null;
+  if (researchPlan) researchPlan.reset();
+  else research?.invalidate();
   selectedJob = '';
   captureText = '';
   flightQuery = '';
   hangarQuery = '';
-  researchText = '';
-  researchOrigin = '';
   archive?.invalidate();
   $('identity').textContent = t('未连接');
   $('role').textContent = t('请重新认证');
@@ -424,12 +420,15 @@ function today(s) {
     scope: pageScope,
     question,
     onQuestion: (value) => (question = value),
+    plan: researchPlan,
     canWrite: canResearch(),
     local: session.mode === 'static',
     openResearch(text) {
-      researchText = text;
-      researchDraft = null;
-      research.invalidate();
+      researchPlan.beginHomeReview(text);
+    },
+    openTimeline(jobId) {
+      researchPlan.closeReview();
+      selectedJob = jobId || '';
       location.hash = '/explore';
     },
     openHall(kind) {
@@ -1051,89 +1050,33 @@ function capture(s) {
   view.append(append(el('div', undefined, 'section'), facts));
 }
 function explore() {
-  const can = writable(),
-    title = el('input'),
-    origin = el('input'),
-    dist = el('input');
-  title.value = researchText;
-  title.placeholder = t('例如：研究新机型体验');
-  title.maxLength = 160;
-  origin.value = researchOrigin;
-  origin.placeholder = 'HGH, PVG';
-  dist.type = 'number';
-  dist.min = '100';
-  dist.max = '20000';
-  dist.value = researchDistance;
-  for (const [input, key] of [
-    [title, 'title'],
-    [origin, 'origin'],
-    [dist, 'distance'],
-  ])
-    input.oninput = () => {
-      if (key === 'title') researchText = input.value;
-      else if (key === 'origin') researchOrigin = input.value;
-      else researchDistance = input.value;
-      research?.invalidate();
-      researchDraft = null;
-      draftBox.replaceChildren();
-    };
-  const draftBox = el('div');
-  function showDraft() {
-    draftBox.replaceChildren();
-    if (!researchDraft) return;
-    draftBox.append(
-      el('h3', t('待确认研究计划')),
-      el('pre', JSON.stringify(researchDraft.body, null, 2)),
-      el('small', t('计划来源：') + researchDraft.response.source),
-      button(
-        t('提交研究任务'),
-        async () => {
-          if (!confirm(t('确认提交此研究计划？'))) return;
-          const job = await research.submit();
-          researchDraft = null;
-          selectedJob = job.id;
-          render();
-        },
-        { disabled: !can || !!researchDraft.response.draft.unresolvedEntities?.length, primary: true },
-      ),
-    );
-  }
-  showDraft();
+  const can = canResearch();
+  const planHost = el('div', undefined, 'plan-host');
+  const jobs = panel(t('研究任务及执行事件'));
+  const review = mountPlanReview(planHost, {
+    plan: researchPlan,
+    mode: 'explore',
+    onTimeline: (jobId) => {
+      if (jobId) selectedJob = jobId;
+      refresh();
+      jobs.scrollIntoView?.({ block: 'start' });
+      const heading = jobs.querySelector?.('h2');
+      heading?.setAttribute?.('tabindex', '-1');
+      heading?.focus?.({ preventScroll: true });
+    },
+    onCreated: (job) => {
+      selectedJob = job.id;
+      refresh();
+    },
+  });
+  pageScope.add(() => review.dispose());
   view.append(
     panel(
       'Aerion Research',
       el('p', t('使用正式研究运行时与已有观测数据；不是实时航空报价，也不会虚构外部供应商结果。'), 'muted'),
-      append(
-        el('div', undefined, 'form'),
-        append(el('label', t('研究目标')), title),
-        append(el('label', t('始发机场（最多5个）')), origin),
-        append(el('label', t('距离范围（km）')), dist),
-        button(
-          t('生成计划草稿'),
-          async () => {
-            const origins = [
-              ...new Set(
-                origin.value
-                  .toUpperCase()
-                  .split(/[ ,，]+/)
-                  .filter(Boolean),
-              ),
-            ];
-            if (!origins.length || origins.length > 5 || origins.some((c) => !airports.has(c)))
-              throw Error(t('请输入有效的始发机场代码。'));
-            const maxKm = Number(dist.value);
-            if (!Number.isInteger(maxKm) || maxKm < 100 || maxKm > 20000)
-              throw Error(t('距离需为100–20000 km。'));
-            researchDraft = await research.preview({ title: title.value.trim(), origins, maxKm });
-            if (draftBox.isConnected) showDraft();
-          },
-          { disabled: !can, primary: true },
-        ),
-        draftBox,
-      ),
+      planHost,
     ),
   );
-  const jobs = panel(t('研究任务及执行事件'));
   view.append(append(el('div', undefined, 'section'), jobs));
   let previous = '', pendingRefresh = false;
   let active = true,
@@ -1218,6 +1161,7 @@ function render() {
     todayLive = null;
     nav();
     const route = getRoute();
+    if (route.name !== 'today' && researchPlan?.reviewOpen) researchPlan.reviewOpen = false;
     if (route.name !== 'today' || !archive?.state) disposeSelection();
     const stale = archiveResolution?.stale === true;
     document.body.dataset.route = archive?.state ? route.name || 'legacy' : 'connect';
@@ -1315,9 +1259,8 @@ function render() {
               el('strong', wish.code),
               el('span', wish.note || ''),
               button(t('研究这个目标'), () => {
-                researchText = wish.code;
-                researchDraft = null;
-                research.invalidate();
+                researchPlan.setTitle(wish.code);
+                researchPlan.discardPreview();
                 location.hash = '/explore';
               }),
             ),
@@ -1579,6 +1522,7 @@ async function start() {
       onChange: onArchiveChange,
     });
     research = new ResearchController(bound, () => canResearch());
+    researchPlan = new ResearchPlan({ controller: research, airports, canWrite: () => canResearch() });
     translateShell();
     try {
       await archive.load();
@@ -1634,7 +1578,8 @@ window.addEventListener('pagehide', () => {
   session = null;
   dismissSheet();
   archive?.invalidate();
-  research?.invalidate();
+  if (researchPlan) researchPlan.reset();
+  else research?.invalidate();
   pageScope.close();
   scope.close();
   view.replaceChildren();

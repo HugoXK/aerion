@@ -165,6 +165,97 @@ test('unresolved entity blocks research submission', async () => {
   await c.preview({ title: 'x' });
   await assert.rejects(c.submit(), /Unresolved/);
 });
+test('research consumes the draft before the POST and never duplicates it', async () => {
+  let posts = 0;
+  let release;
+  const c = new ResearchController(
+    async (path) => {
+      if (path === 'research/draft')
+        return { source: 'deterministic', draft: { origins: ['HGH'], maxKm: 5000, unresolvedEntities: [] } };
+      posts++;
+      return new Promise((resolve) => {
+        release = () => resolve({ id: 'job-1', status: 'queued' });
+      });
+    },
+    () => true,
+  );
+  await c.preview({ title: 'brief', origins: ['HGH'], maxKm: 5000 });
+  const first = c.submit();
+  await assert.rejects(c.submit(), (error) => error.code === 'no-draft');
+  assert.equal(posts, 1);
+  release();
+  assert.equal((await first).id, 'job-1');
+  assert.equal(c.draft, null);
+});
+test('research submit failure keeps the POST consumed and session invalidation drops late responses', async () => {
+  let previews = 0;
+  let releasePreview;
+  let releaseSubmit;
+  const calls = [];
+  const c = new ResearchController(
+    (path) => {
+      calls.push(path);
+      if (path === 'research/draft') {
+        if (previews++ === 0)
+          return new Promise((resolve) => {
+            releasePreview = () =>
+              resolve({ source: 'deterministic', draft: { origins: ['HGH'], maxKm: 5000, unresolvedEntities: [] } });
+          });
+        return Promise.resolve({
+          source: 'deterministic',
+          draft: { origins: ['HGH'], maxKm: 5000, unresolvedEntities: [] },
+        });
+      }
+      return new Promise((_, reject) => {
+        releaseSubmit = () => reject(Object.assign(Error('network down'), { code: 'network' }));
+      });
+    },
+    () => true,
+  );
+  const previewing = c.preview({ title: 'brief', origins: ['HGH'], maxKm: 5000 });
+  await Promise.resolve();
+  c.invalidate();
+  releasePreview();
+  await assert.rejects(previewing, (error) => error.code === 'session');
+  assert.equal(c.draft, null);
+  await c.preview({ title: 'brief', origins: ['HGH'], maxKm: 5000 });
+  const submit = c.submit();
+  await Promise.resolve();
+  c.invalidate();
+  releaseSubmit();
+  await assert.rejects(submit, (error) => error.code === 'session');
+  assert.equal(c.draft, null);
+  assert.deepEqual(calls, ['research/draft', 'research/draft', 'research']);
+});
+test('research draft edits supersede a late preview and actions stay cancel/retry only', async () => {
+  let release;
+  const actions = [];
+  const c = new ResearchController(
+    async (path, body) => {
+      if (path === 'research/draft')
+        return new Promise((resolve) => {
+          release = () =>
+            resolve({ source: 'deterministic', draft: { origins: ['HGH'], maxKm: 5000, unresolvedEntities: [] } });
+        });
+      actions.push(body.action);
+      return { ok: true };
+    },
+    () => true,
+  );
+  const previewing = c.preview({ title: 'brief', origins: ['HGH'], maxKm: 5000 });
+  await Promise.resolve();
+  c.discardDraft();
+  release();
+  await assert.rejects(previewing, (error) => error.code === 'superseded');
+  assert.equal(c.draft, null);
+  await assert.rejects(c.action('job-1', 'delete'), (error) => error.code === 'unsupported');
+  assert.deepEqual(actions, []);
+  await c.action('job-1', 'cancel');
+  await c.action('job-1', 'retry');
+  assert.deepEqual(actions, ['cancel', 'retry']);
+  c.invalidate();
+  assert.equal(c.draft, null);
+});
 test('scene clock boundaries and camera wrap', () => {
   const d = (h) => new Date(2026, 0, 1, h);
   assert.equal(sceneFor(d(5)), 'dusk');

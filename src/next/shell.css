@@ -616,3 +616,121 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 @media (max-width: 640px) {
   .passport-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: 14px; }
 }
+
+/* #191: shared research plan editor/review. The inline home editor is a flow
+   section outside the compact composer dock; Explore mounts the same markup. */
+.plan-home { margin: 2vh 1.7vw 0 4.6vw; min-width: 0; }
+.plan-home[hidden],
+.plan-review[hidden],
+.plan-review [hidden] { display: none !important; }
+.plan-review {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  margin-top: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: #071522c9;
+  color: #e9f0f3;
+  overflow-wrap: anywhere;
+}
+.plan-home .plan-review { margin-top: 0; background: linear-gradient(120deg, #0a1b2ee8, #122b41d9); }
+.plan-heading { margin: 0; font: 400 clamp(18px, 2vw, 24px) Georgia, 'Songti SC', serif; color: #ffebc6; }
+.plan-heading:focus-visible { outline: 2px solid #ffda99; outline-offset: 3px; }
+.plan-hint { margin: 0; color: var(--muted); font-size: 13px; }
+.plan-readonly { margin: 0; color: #ffe1ae; font-size: 13px; }
+.plan-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+  gap: 10px;
+  min-width: 0;
+}
+.plan-field { display: grid; gap: 4px; min-width: 0; color: var(--muted); font-size: 13px; }
+.plan-field input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: #091a2a;
+  font-size: 16px;
+}
+.plan-field input[aria-invalid="true"] { border-color: #ffb9a9; }
+.plan-feedback { margin: 0; min-height: 1.4em; font-size: 13px; color: var(--muted); }
+.plan-feedback[data-error='true'] { color: #ffb9a9; }
+.plan-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.plan-actions button { min-height: 44px; padding: 10px 14px; border-radius: 10px; }
+.plan-review-step {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.plan-review-heading { margin: 0; font-size: 15px; color: #ffebc6; }
+.plan-summary {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+  font-size: 14px;
+}
+.plan-summary dt { color: var(--muted); }
+.plan-summary dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.plan-source, .plan-reason, .plan-ignored { margin: 0; font-size: 13px; color: var(--muted); }
+.plan-unresolved, .plan-unknowns {
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #091a2a80;
+  font-size: 13px;
+}
+.plan-unresolved h5, .plan-unknowns h5 { margin: 0 0 4px; font-size: 13px; color: #ffebc6; }
+.plan-unresolved ul, .plan-unknowns ul { margin: 4px 0 0; padding-left: 20px; }
+.plan-unresolved { border-color: #b7796a; }
+.plan-warning { margin: 0; color: #ffb9a9; }
+.plan-structured summary { cursor: pointer; color: var(--accent); font-size: 13px; }
+.plan-structured-body {
+  margin: 8px 0 0;
+  max-height: 260px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  background: #091a2a;
+  border-radius: 6px;
+  padding: 10px;
+}
+.plan-success {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #d3b37a85;
+  border-radius: 10px;
+  background: #0b2135;
+  font-size: 14px;
+}
+.plan-success:focus-visible { outline: 2px solid #ffda99; outline-offset: 3px; }
+.plan-job { margin: 0; overflow-wrap: anywhere; }
+.plan-timeline-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: #ffe1b3;
+  text-decoration: underline;
+  font-size: 14px;
+}
+.plan-error-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 940px) {
+  .plan-home { margin: 14px 1.7vw 0 4.6vw; }
+}
+@media (max-width: 680px) {
+  .plan-home { margin: 12px 0 0; }
+  .plan-review { padding: 12px; }
+  .plan-summary { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .plan-summary dd { margin-bottom: 8px; }
+}

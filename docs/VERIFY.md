@@ -1408,3 +1408,73 @@ emulation, not a physical device; no exclusive-touch toggle was added because
 default `pan-y pinch-zoom` with the horizontal threshold keeps page scrolling
 and browser pinch zoom available. No schema, runtime dependency, paid API,
 telemetry or egress host changed.
+
+## Verification: actionable next-flight card and details (#195)
+
+On 2026-12-20, branch `feat/195-next-flight-card` from main `0299d44`
+(code head `ec3677f`; this record and the intentional visual baseline update
+follow as docs/fixture-only commits). `src/next/next-flight.mjs` now exposes a
+pure `nextFlightCard(selection)` formatter that keeps departure/arrival clocks
+as stated local readings, prints a `(+N)` arrival rollover only from two stated
+dates, shows the operating carrier only when it differs from the marketing
+carrier, and leaves missing or invalid fields unknown or omitted. The home
+board card has separate empty and scheduled layouts: with no leg it offers only
+**Record or import** and **Explore** with an empty apron; with a leg it shows
+the saved itinerary and **View details**, **Add trip** and **Explore**. The new
+native details dialog resolves the leg by stable id again, shows scheduled
+status, clocks, cabin, planned type, operating carrier, side-view provenance
+(factory profile, operator colour study with the fleet/paint notice, or missing
+art), the recorded source (only `http(s)` references become external links)
+and a link to the existing full ledger editor. The private flight id never
+appears in the URL. Closing restores focus; a live selection or record change
+closes the dialog safely and reports it in the status region; an unchanged
+id re-renders the dialog from the latest record. The card no longer repeats the
+terminal photograph, its grid row grows with the card, and long text wraps so
+the last action stays reachable on low heights. Three precached Atelier shell
+files changed (`next/lounge.css`, `next/lounge.mjs`, `next/messages.mjs`), so
+the service-worker shell cache moved from `aerion-shell-v33` to
+`aerion-shell-v34` and `test/hosted-ops.test.mjs` asserts the new version.
+No schema, runtime dependency, paid API, telemetry, egress host or archive
+mutation was added; no check-in or seat action is shown because no trusted
+capability exists.
+
+The real scheduled-ledger smoke flow adds three legs through the classic ledger
+form (two same-route `PVG → HKG` legs with distinct ids and an unknown-equipment
+date-only leg), then verifies rollover/zone/codeshare rendering, operator
+colour study versus factory-profile provenance, source and full-editor links,
+focus restoration with Escape and the Close button, a live change from the first
+same-route leg to the second while details are open (safe close plus status
+notice and no stale details), the date-only unknown-equipment state, both
+languages, empty-state actions, absence of check-in/seat controls, no
+third-party requests, no horizontal overflow at 390/768/1024/1440 and last
+action reachability plus no section overlap at 1366×600.
+
+Measured after `npm run build` (100 files): focused `node --test
+test/next-flight.test.mjs test/atelier-locale.test.mjs
+test/hosted-ops.test.mjs test/next-controller.test.mjs` 38/38 pass;
+`npm test` 680/680 pass (19.152 s); `npm run test:service` Ran 587 tests in
+144.649 s — OK; `npm run test:browser` PASS; `npm run test:workspace` PASS;
+`node scripts/next-smoke.mjs` PASS including `PASS: next-flight details,
+provenance, focus, live selection and bilingual card`; `PWA_PORT=4391 npm run
+test:pwa` PASS with shell cache v34; `A11Y_PORT=4299 npm run test:a11y` PASS 378
+audits; `VISUAL_PORT=4300 npm run test:visual` PASS 378 page snapshots on
+Chromium 145.0.7632.6 plus self-test after an intentional baseline update for
+8 `.panorama minHeight` entries (`0px`/`auto` → `468px`) from making the
+Atelier grid row flexible; `npm run test:perf` PASS (first visit 41 files,
+370.6 KB raw → 114.9 KB gzip under the 200.0 KB budget; on demand 65 files,
+889.9 KB raw → 258.2 KB gzip); `npm run test:locale` PASS; `SYNC_PORT_A=4762
+SYNC_PORT_B=4763 SYNC_PORT_C=4764 npm run test:sync` PASS;
+`npm run action-ledger:check` 14 shipped, 151 planned capabilities, 21 ROUTES
+destinations, 20 classic exits registered; `npm run parity:check` 45
+capabilities, 35 retained gaps, 37 classic exits mapped; `npm run schema:check`
+generated files match schema v8; `npm run secrets:check` 1752 tracked files with
+no credential patterns; `git diff --check` clean. Real-browser captures in
+`.tmp/next-flight-195/` (not committed): 16 screenshots covering zh-CN and
+en-US × 390/768/1024/1440 × empty and scheduled states, with 0 page errors,
+0 third-party requests, no horizontal overflow and fitting card text; the
+existing #192 smoke captures cover loading, error, missing-asset and date-only
+states, and `test:pwa` covers offline-stale. Limits: Chromium only; physical
+touch devices and screen readers were not verified; external evidence links
+were only verified for safe href construction, not by opening a live external
+URL; no vendor integration, ticket purchase, itinerary mutation, guessed livery
+or automatic dispatch was added.

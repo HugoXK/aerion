@@ -11,6 +11,8 @@ export const CHECK_STATUSES = ['satisfied', 'violated', 'unknown'];
 export const CLAIM_VERDICTS = ['user_confirmed', 'source_verified', 'historical', 'inferred',
   'unsupported', 'stale', 'conflicted', 'unknown'];
 export const SEMANTICS = ['observed', 'scheduled', 'announced', 'inferred', 'unknown'];
+export const CLAIM_SEMANTICS = ['observed', 'scheduled', 'announced', 'inferred', 'historical', 'unknown'];
+export const CONFIDENCES = ['high', 'medium', 'low'];
 export const ACTION_KINDS = ['select', 'exclude', 'research', 'edit'];
 export const EXECUTION_STATES = ['queued', 'running', 'ready', 'selected', 'reviewed', 'failed',
   'cancelled', 'no_covered_path', 'budget_exhausted'];
@@ -97,6 +99,53 @@ export function validateAgentResult(value) {
     text(claim, 'predicate', where);
     if (!isObject(claim.verification) || typeof claim.verification.status !== 'string') {
       fail(where + '.verification must carry a status');
+    } else {
+      if (claim.verification.supported !== undefined && typeof claim.verification.supported !== 'boolean') {
+        fail(where + '.verification.supported must be a boolean');
+      }
+      for (const field of ['claimId', 'reason', 'status']) {
+        if (field !== 'status' && claim.verification[field] !== undefined) text(claim.verification, field, where + '.verification');
+      }
+    }
+    for (const field of ['retrievedAt', 'observedAt', 'validFrom', 'validTo', 'staleAfter', 'conflictGroup']) {
+      if (claim[field] !== undefined) text(claim, field, where);
+    }
+    if (claim.confidence !== undefined && !CONFIDENCES.includes(claim.confidence)) {
+      fail(where + '.confidence is invalid');
+    }
+    if (claim.semantics !== undefined && !CLAIM_SEMANTICS.includes(claim.semantics)) {
+      fail(where + '.semantics is invalid');
+    }
+    if (claim.source !== undefined) {
+      if (!isObject(claim.source)) fail(where + '.source must be an object');
+      else {
+        text(claim.source, 'kind', where + '.source');
+        text(claim.source, 'id', where + '.source');
+        for (const field of ['url', 'datasetId', 'datasetVersion', 'contentSha256']) {
+          if (claim.source[field] !== undefined) text(claim.source, field, where + '.source');
+        }
+      }
+    }
+    if (claim.span !== undefined) {
+      if (!isObject(claim.span)) fail(where + '.span must be an object');
+      else {
+        if (!Number.isInteger(claim.span.start) || claim.span.start < 0) {
+          fail(where + '.span.start must be a non-negative integer');
+        }
+        if (!Number.isInteger(claim.span.end) || claim.span.end < 0) {
+          fail(where + '.span.end must be a non-negative integer');
+        } else if (Number.isInteger(claim.span.start) && claim.span.end <= claim.span.start) {
+          fail(where + '.span.end must be greater than start');
+        }
+        text(claim.span, 'quote', where + '.span');
+      }
+    }
+    if (claim.conflict !== undefined) {
+      if (!isObject(claim.conflict)) fail(where + '.conflict must be an object');
+      else {
+        text(claim.conflict, 'group', where + '.conflict');
+        if (claim.conflict.note !== undefined) text(claim.conflict, 'note', where + '.conflict');
+      }
     }
   }
 

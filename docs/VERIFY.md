@@ -1824,3 +1824,88 @@ Limits: browser journeys and captures ran in Chromium (Playwright) only; real
 iOS Safari, Android Chrome and physical devices were not verified. No new
 runtime dependency, paid API, telemetry, egress, server API/schema or action
 was added; #209/#210 remain out of scope.
+
+### Explore claim inspector and fact-state views (#209)
+
+Code head `6c45e8c6c0845de2cf3ffdba9993cdd14a1c5e4c` on
+`feat/209-explore-inspector` (based on main
+`f85274ec7806a7fbe518c06e516640cb4fce664b`, SW `aerion-shell-v40`),
+2026-12-20, Node 22.22.1, Python 3.14, Chromium 145.0.7632.6. This paragraph
+is a docs-only follow-up commit.
+
+Explore facts now open a local claim inspector without a page reload. It shows
+the supporting span and quoted text, source identity and dataset version,
+observation time, valid period, conflict group and confidence when present,
+and keeps observed, scheduled, announced, inferred, historical and unknown
+claims distinct. "Source verified" wording requires a `source_verified` verdict,
+verified status and complete evidence (dataset id, version and content hash for
+open datasets; URL and retrieval time for user-supplied data). Empty reports,
+stale claims and conflicting claim groups have independent views. Safe
+diagnostics stay behind a closed disclosure, list whitelisted fields only and
+never render private payloads. Opening an inspector writes candidate, fact and
+brief state to history; Back closes it, restores the candidate and query, and
+returns focus to the same fact control; reload restores the inspector and
+brief. The research-plan raw JSON view remains a closed disclosure from #191
+and was not reopened as primary UI (R2 narrowed to confirmation). The slow old
+response guard for a newly selected job now has an explicit browser regression
+test. No server, schema, design, data, runtime dependency, paid API, telemetry
+or egress change was made.
+
+Measured results:
+
+- Focused (`node --test test/agent-result.test.mjs
+  test/atelier-decisions.test.mjs test/atelier-claim-inspector.test.mjs
+  test/hosted-ops.test.mjs`): PASS 27/27.
+- `npm test`: PASS 708/708 (16.168 s).
+- `npm run test:service`: PASS 587 tests (124.576 s).
+- `npm run build`: PASS, 103 files shipped without comments.
+- `node scripts/next-smoke.mjs`: PASS exit 0, including `PASS: claim
+  inspector, Back focus/query and empty/stale/conflict views` (with keyboard
+  Enter/Tab/Enter path and candidate/fact history state), `PASS: slow old
+  response never overwrites a newly selected job`, and the unchanged
+  #186/#185/#191 assertions and 10 routes × 4 widths coverage.
+- `npm run test:workspace`: PASS (onboarding, catalogue detail, queued
+  research, report, candidate selection, evidence persistence, coverage
+  matrix, BTS observations, scheduled runtime history and pause,
+  authentication, sync panel collections/export, mobile).
+- `PWA_PORT=4394 npm run test:pwa`: PASS (shell `aerion-shell-v40` and the
+  offline read-only mirror/static offline/recovery checks).
+- `A11Y_PORT=4299 npm run test:a11y`: PASS 378 audits (15 pages × 5 viewports ×
+  2 themes in the journal edition, the two edition pages in 3 editions, every
+  Hangar room at every viewport in the journal edition and at 390 and 1440 in
+  the other two; 10 Atelier routes × 4 viewports × 1 theme × 2 locales).
+- `VISUAL_PORT=4301 npm run test:visual`: PASS 378 snapshots + self-test
+  (Chromium 145.0.7632.6), baseline unchanged.
+- `npm run test:perf`: PASS — first visit 45 files, 453.2 KB raw → 138.0 KB
+  gzip (budget 200.0 KB), FCP 136 ms, atlas build 238 ms, camera 0.00 ms, DOM
+  263, JS heap 42.6 MB, workbench DOM 698; on demand 65 files, 899.1 KB raw →
+  261.2 KB gzip; everything 399.2 KB gzip.
+- `SYNC_PORT_A=4402 SYNC_PORT_B=4403 SYNC_PORT_C=4404 npm run test:sync`: PASS.
+- `npm run test:locale`: PASS. `npm run schema:check`: PASS (schema v8).
+  `npm run secrets:check`: PASS (1762 tracked files, no credential patterns).
+  `npm run agent:eval:check`: PASS, no failures. `npm run
+  aviation:eval:check`: PASS. `git diff --check`: clean.
+- `npm run test:browser`: did not pass on this head. Two attempts hit the
+  known pre-existing timing assertion at `scripts/smoke.mjs:451` (`607 !==
+  600` and `619 !== 600`), matching the documented main flake on unchanged
+  scroll code; the assertion was not modified.
+
+Real-browser captures (not committed): 56 screenshots under
+`.tmp/209-evidence/` plus 113 observations in `.tmp/209-evidence.json` from an
+isolated real node, covering zh/en × 390/768/1024/1440 for normal evidence,
+inspector, loading, error (simulated node 500), empty, stale/conflict and
+offline-stale (service-worker cached shell with the read-only mirror banner).
+Every state had no horizontal overflow and zero page errors; console errors
+from the intentional 500 and offline disconnection were filtered. In every
+width and locale, keyboard Enter/Tab/Enter opened and closed the inspector with
+focus returned, Back restored focus and the query, and reload restored the
+inspector history state and brief.
+
+Limits: browser journeys and captures ran in Chromium (Playwright) only; real
+iOS Safari, Android Chrome and physical devices were not verified. Empty,
+stale and conflict browser states used fixture reports injected through the
+real job route, while deterministic contract and node tests cover the same
+rules. In offline-stale the cached Atelier shell and read-only mirror banner
+appear, but the research API is unavailable, so Explore shows the node error
+message instead of fresh jobs. External #147/#149 work and #191's closed
+plan-JSON disclosure were not touched.

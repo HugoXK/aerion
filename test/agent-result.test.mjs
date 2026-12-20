@@ -74,3 +74,32 @@ test('an invalid execution status is rejected', () => {
   result.executionStatus.toolCalls = -1;
   assert.throws(() => validateAgentResult(result), AgentResultError);
 });
+
+test('claim provenance fields validate without touching provider wording', () => {
+  const result = clone();
+  for (const change of [
+    x => { x.claims[0].confidence = '95%'; },
+    x => { x.claims[0].semantics = 'probably'; },
+    x => { x.claims[0].span = { start: 4, end: 4, quote: 'x' }; },
+    x => { x.claims[0].span = { start: -1, end: 2, quote: 'x' }; },
+    x => { x.claims[0].span = { start: 0, end: 2, quote: '' }; },
+    x => { x.claims[0].span = 'a quote'; },
+    x => { x.claims[0].conflict = { note: 'missing group' }; },
+    x => { x.claims[0].conflictGroup = ''; },
+    x => { x.claims[0].source = { kind: 'open_dataset' }; },
+    x => { x.claims[0].observedAt = 202606; },
+    x => { x.claims[0].verification.supported = 'yes'; },
+  ]) {
+    const broken = clone();
+    change(broken);
+    assert.throws(() => validateAgentResult(broken), AgentResultError);
+  }
+  const extended = clone();
+  extended.claims[0].confidence = 'medium';
+  extended.claims[0].semantics = 'inferred';
+  extended.claims[0].conflictGroup = 'g1';
+  extended.claims[0].conflict = { group: 'g1', note: 'two sources disagree' };
+  extended.claims[0].span = { start: 0, end: 5, quote: 'exact' };
+  extended.claims[0].source.url = 'https://example.invalid/source';
+  assert.deepEqual(validateAgentResult(extended), extended);
+});

@@ -61,7 +61,7 @@ research the next airport → fly it → write the review → record the real fl
 | Passport | Public profile with a content-consistency hash, signed Ed25519 v4 documents with revocation and aggregates only; the embeddable `passport.html` page verifies signature and revocation client-side, labels unsigned v3 documents honestly, withholds content until an unpinned issuer key is explicitly confirmed, and renders only allow-listed fields | Shipped (local publish; embed page is non-precached) |
 | Accounts and sync | Local identity/workspaces with invite and session revocation and ownership transfer; file-based device sync shipped; hosted identity and sharing scopes | Hosted planned |
 | Circle | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Shipped locally (content-consistency-hash JSON files) |
-| Offline shell | Installable PWA, cached interface, read-only archive when the node is unreachable, explicit reconnect state | Shipped for a single-user node; background sync and an offline write queue are planned |
+| Offline shell | Installable PWA, cached classic and Atelier interfaces, editable static browser archive, read-only single-user mirror, no workspace mirror, recovery panel with protected original export and previous-copy restore, explicit retry/reconnect | Shipped; background sync and an offline write queue are planned |
 | First run | Three doors from an empty archive to the first lit collection — paste, import, add — and a first confirmed leg named from its own data | Shipped ([ADR-0029](adr/0029-first-run-and-settings.md)) |
 | Personal memory and temporal facts | Settings holds a traveller-owned personal aviation memory (home airports, preferences, budget, holidays, connection time, trade-offs, past research) where every item records its source and updated time, can be edited, exported locally or deleted, and a one-off trip request never becomes a permanent preference. Entity facts carry valid-from/valid-to windows, so an old flight resolves against its own year rather than today's data. Ten collection dimensions (maker, family, sub-type, individual aircraft, livery, alliance, cabin product, airport experience, special route, milestone) report `not_assessed` when the sample is below the floor and record their sample source | Shipped (local; schema v8) |
 
@@ -241,8 +241,29 @@ It uses the node archive and approval queue. A pasted itinerary produces a
 masked draft with inspectable source spans. Approval writes the proposed legs
 without certifying boarding. Research plans require separate confirmation.
 The timeline reads node events. A changed session or uncertain save calls for
-a fresh load. No private offline copy is made. The root application remains
-the entry for full editing, publishing, account management and offline use.
+a fresh load. The root application remains the entry for full editing,
+publishing and account management.
+
+Atelier and the classic application share one side-effect-free archive
+posture resolver and one write boundary around the existing browser and server
+stores, so validation, `navigator.locks`, revision checks, the previous-copy
+backup, session binding, audit and multi-tab conflicts stay in one place. The
+resolved mode exposes independent capabilities for archive edits, research,
+attachments and sync. On a static host the browser archive stays editable,
+including offline. A single-user node mirrors its archive for read-only
+offline reading; the mirror is marked stale and offers no edit controls. A
+shared workspace is never mirrored: when its node is unreachable, the shell
+shows the node requirement and refuses local edits, and a prior workspace flag
+never authorizes the writable browser archive. A failed or malformed health
+response, 401/403/5xx, revoked or suspended session, or damaged browser archive
+never falls back to blank data; Atelier mounts an archive recovery panel with
+a safe retry, protected download of the damaged original and previous-copy
+restore with confirmation. The damaged original is preserved in
+`aerion.v1.recovery-original` before replacement. The service worker caches
+only the interface and public shell assets: no API response, private upload,
+published profile/passport, operator console, workspace archive or token enters
+the cache, and reconnecting never replays an offline change. Background sync
+and queued offline writes remain out of scope.
 
 The built root `/` opens Atelier for every route and classic-world alias it
 already serves (`#/today` through `#/settings`, including `#/ledger`, `#/add`

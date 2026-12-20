@@ -3,7 +3,9 @@ import { ensureAssets, finishes, hasMask, profile } from './airframe.mjs';
 import { preferences } from './preferences.mjs';
 import { glyph, lounge } from './lounge.mjs';
 import { bootstrap, api, ServerStore } from '../workspace-api.mjs';
-import { readServerFlag, writeServerFlag, writeMirror, registerServiceWorker } from '../offline.mjs';
+import { readServerFlag, writeServerFlag, readMirror, writeMirror, registerServiceWorker } from '../offline.mjs';
+import { resolveArchiveMode } from '../archive-mode.mjs';
+import { ArchiveWriteBoundary } from '../archive-write.mjs';
 import { StateStore } from '../storage.mjs';
 import { blank, restore, ledgerStats, isConfirmed, arc } from '../core.mjs';
 import { collection } from '../domain/collection.mjs';
@@ -66,6 +68,142 @@ const status = (s, error = false) => {
   $('status').textContent = s;
   $('status').dataset.error = String(error);
 };
+async function probeHealth() {
+  try {
+    const response = await fetch('/healthz', { cache: 'no-store' });
+    const json = (response.headers.get('content-type') || '').includes('application/json');
+    let data = null,
+      malformed = false;
+    if (json) {
+      try {
+        data = await response.json();
+        malformed = !data || typeof data !== 'object';
+      } catch {
+        malformed = true;
+      }
+    }
+    return { ok: response.ok, status: response.status, json, malformed };
+  } catch {
+    return null;
+  }
+}
+function downloadText(name, text) {
+  const url = URL.createObjectURL(new Blob([String(text)], { type: 'application/json' }));
+  const anchor = el('a');
+  anchor.href = url;
+  anchor.download = name;
+  anchor.hidden = true;
+  document.body.append(anchor);
+  anchor.click();
+  anchor.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+function renderRecovery() {
+  const info = recoveryState;
+  if (!info) return;
+  const resolution = info.resolution;
+  recoveryVisible = true;
+  $('view').hidden = true;
+  $('view').setAttribute('aria-busy', 'false');
+  $('archive-banner').hidden = true;
+  $('recovery').hidden = false;
+  document.documentElement.dataset.recovery = 'true';
+  const actions = [];
+  if (resolution.mode === 'recovery-corrupt') {
+    const boundary = info.boundary;
+    const raw = () => {
+      try {
+        const current = boundary?.readOriginal?.();
+        if (current !== null && current !== undefined) return current;
+        const preserved = boundary?.readPreservedOriginal?.();
+        if (preserved !== null && preserved !== undefined) return preserved;
+        return localStorage.getItem('aerion.v1');
+      } catch {
+        return null;
+      }
+    };
+    actions.push(
+      button(
+        t('下载原始数据'),
+        () => {
+          const value = raw();
+          if (value === null || value === undefined) {
+            status(t('没有可下载的原始数据。'), true);
+            return;
+          }
+          downloadText('aerion-recovery-original.private.json', value);
+          status(t('原始数据已下载'));
+        },
+        { disabled: raw() === null || raw() === undefined },
+      ),
+      button(
+        t('恢复上一份存档'),
+        async () => {
+          if (!confirm(t('恢复上一份存档？当前损坏的原始数据会先保留。'))) return;
+          if (!boundary) throw Error('Recovery is unavailable.');
+          await boundary.recoverLocked();
+          status(t('已恢复上一份存档，页面将重新载入。'));
+          location.reload();
+        },
+        { disabled: !resolution.recovery?.recoverPrevious, primary: true },
+      ),
+      button(t('重试连接'), () => location.reload()),
+    );
+    $('recovery-heading').textContent = t('档案恢复');
+    $('recovery-text').textContent = t('当前浏览器档案无法读取，已保留原始数据。');
+    $('recovery-detail').textContent = t('下载或恢复前不会覆盖损坏的原始数据。');
+    $('recovery-detail').hidden = false;
+    $('recovery-actions').replaceChildren(...actions);
+    status(t('当前浏览器档案无法读取，已保留原始数据。'), true);
+    return;
+  }
+  const malformed = ['malformed-health', 'session-unavailable', 'unsupported-session-mode', 'invalid-session-role'].includes(
+    resolution.reason,
+  );
+  const text =
+    resolution.mode === 'workspace-offline'
+      ? t('工作区需要连接服务')
+      : resolution.mode === 'mirror-empty'
+        ? t('离线 · 尚无可读缓存；恢复连接后重新载入。')
+        : malformed
+          ? t('节点响应不完整或无法读取。')
+          : t('暂时无法连接档案节点');
+  actions.push(button(t('重试连接'), () => location.reload(), { primary: true }));
+  $('recovery-heading').textContent = t('档案恢复');
+  $('recovery-text').textContent = text;
+  $('recovery-detail').textContent = '';
+  $('recovery-detail').hidden = true;
+  $('recovery-actions').replaceChildren(...actions);
+  status(text, true);
+}
+function mountRecovery(resolution, { boundary = null } = {}) {
+  recoveryState = { resolution, boundary };
+  renderRecovery();
+}
+function hideRecovery() {
+  recoveryVisible = false;
+  recoveryState = null;
+  const recovery = $('recovery');
+  if (recovery) recovery.hidden = true;
+  const viewNode = $('view');
+  if (viewNode) {
+    viewNode.hidden = false;
+    viewNode.setAttribute('aria-busy', 'false');
+  }
+  const actions = $('recovery-actions');
+  if (actions) actions.replaceChildren();
+  const banner = $('archive-banner');
+  if (banner) banner.hidden = true;
+  delete document.documentElement.dataset.stale;
+  delete document.documentElement.dataset.recovery;
+}
+function showMirrorBanner() {
+  const banner = $('archive-banner');
+  if (!banner) return;
+  $('archive-banner-text').textContent = t('离线只读 · 显示缓存档案；恢复连接后重新载入。');
+  $('archive-retry').textContent = t('重新载入');
+  banner.hidden = false;
+}
 const number = (v) => (Number.isFinite(v) ? new Intl.NumberFormat(locale).format(v) : t('未知'));
 const routes = () => [
   ['today', t('总览'), 'Today'],
@@ -101,6 +239,14 @@ let researchText = '',
   researchDistance = '5000',
   researchDraft = null,
   rendering = false;
+const NO_CAPABILITIES = Object.freeze({ edits: false, research: false, attachments: false, sync: false });
+let capabilities = NO_CAPABILITIES;
+let archiveResolution = null;
+let recoveryState = null;
+let recoveryVisible = false;
+let staticStore = null;
+let staticBoundary = null;
+let mirrorAt = '';
 function getRoute() {
   return resolveAtelierRoute(location.hash);
 }
@@ -116,12 +262,14 @@ function nav() {
   );
 }
 function writable() {
-  return (
-    !!archive?.state &&
-    !archive.busy &&
-    !!session &&
-    (session.mode === 'local-single-user' || ['owner', 'editor'].includes(session.role))
-  );
+  return !!archive?.state && !archive.busy && !!session && capabilities.edits === true;
+}
+function canResearch() {
+  return writable() && capabilities.research === true;
+}
+function setCapabilities(next) {
+  capabilities = next && typeof next === 'object' ? Object.freeze({ ...NO_CAPABILITIES, ...next }) : NO_CAPABILITIES;
+  window.aerionCapabilities = capabilities;
 }
 // Do not use cached private state after an auth failure. No fallback to demo.
 function invalidate(message) {
@@ -250,7 +398,7 @@ function today(s) {
     scope: pageScope,
     question,
     onQuestion: (value) => (question = value),
-    canWrite: writable(),
+    canWrite: canResearch(),
     local: session.mode === 'static',
     openResearch(text) {
       researchText = text;
@@ -985,7 +1133,7 @@ function explore() {
   pageScope.add(() => clearInterval(interval));
 }
 function render() {
-  if (rendering) return;
+  if (rendering || recoveryVisible) return;
   rendering = true;
   try {
     pageScope.close();
@@ -993,11 +1141,19 @@ function render() {
     todayLive = null;
     nav();
     const route = getRoute();
+    const stale = archiveResolution?.stale === true;
     document.body.dataset.route = archive?.state ? route.name || 'legacy' : 'connect';
     view.replaceChildren();
     view.setAttribute('aria-busy', String(!!archive?.busy));
     const title = routes().find((r) => r[0] === route.name);
     $('heading').textContent = title?.[1] || t('页面导航');
+    if (stale) {
+      showMirrorBanner();
+      document.documentElement.dataset.stale = 'true';
+    } else {
+      $('archive-banner').hidden = true;
+      delete document.documentElement.dataset.stale;
+    }
     if (route.old) {
       view.append(panel(t('此功能保留正式版入口'), link(t('打开 ') + route.old, classicOldHref(route.old))));
       return;
@@ -1012,9 +1168,18 @@ function render() {
       );
       return;
     }
-    if (session?.mode === 'static') {
+    if (archiveResolution?.mode === 'mirror' && ['capture', 'explore', 'sync'].includes(route.name)) {
+      view.append(
+        panel(
+          t('离线只读'),
+          el('p', t('离线只读 · 显示缓存档案；恢复连接后重新载入。'), 'muted'),
+          el('p', t('恢复连接后可使用此功能。')),
+        ),
+      );
+      return;
+    }
+    if (archiveResolution?.mode === 'static') {
       const tools = {
-        capture: classicExitHref('ledger.import'),
         explore: classicExitHref('research.planner'),
         sync: classicExitHref('settings.device-tokens'),
       };
@@ -1144,7 +1309,34 @@ function onArchiveChange() {
   render();
 }
 function connectedStatus() {
+  if (recoveryVisible) return;
+  if (archiveResolution?.mode === 'mirror') {
+    status(t('离线只读 · 显示缓存档案；恢复连接后重新载入。'));
+    return;
+  }
   status(session?.mode === 'static' ? t('在此浏览器中查看档案') : t('已连接正式档案。'));
+}
+function applyResolution(resolution) {
+  archiveResolution = resolution;
+  setCapabilities(resolution.capabilities);
+  document.documentElement.dataset.archiveMode = resolution.mode;
+  if (resolution.stale) document.documentElement.dataset.stale = 'true';
+  else delete document.documentElement.dataset.stale;
+}
+const ERROR_RESOLUTION = Object.freeze({
+  mode: 'error',
+  source: 'none',
+  stale: false,
+  retryable: true,
+  writable: false,
+  capabilities: NO_CAPABILITIES,
+  reason: 'archive-unavailable',
+  recovery: null,
+});
+function showRecovery(resolution, boundary = null) {
+  applyResolution(resolution);
+  translateShell();
+  mountRecovery(resolution, { boundary });
 }
 async function start() {
   // Every Atelier route and alias it already serves stays in Atelier; classic-
@@ -1175,32 +1367,57 @@ async function start() {
   }
   try {
     status(t('连接正式节点…'));
-    const health = await fetch('/healthz', { cache: 'no-store' }).catch(() => null);
-    if (!health || (!health.ok && health.status !== 404)) {
-      location.replace(classicExitHref('legacy.journey'));
-      return;
-    }
-    const local = health.status === 404 || !health.headers.get('content-type')?.includes('application/json');
-    if (local && readServerFlag()) {
-      location.replace(classicExitHref('legacy.journey'));
-      return;
-    }
+    const serverFlag = readServerFlag();
+    let mirror = null;
+    try {
+      const stored = readMirror();
+      if (stored?.state && stored.session?.mode === 'local-single-user') mirror = stored;
+    } catch {}
+    const health = await probeHealth();
+    const online = navigator.onLine !== false;
+    let resolution = resolveArchiveMode({ health, serverFlag, online, mirror });
     let binding = null;
     const bound = (path, body) => api(path, body, { binding });
-    if (local) {
-      session = { mode: 'static' };
-    } else {
-      session = await bootstrap();
-      if (!['workspace', 'local-single-user'].includes(session.mode)) throw Error('Unsupported session mode.');
+    if (resolution.mode === 'connecting') {
+      try {
+        session = await bootstrap();
+      } catch (e) {
+        if (['auth_required', 'workspace_suspended'].includes(e.code)) {
+          session = null;
+          location.replace(atelierAuthRedirect(location.hash));
+          return;
+        }
+        showRecovery(resolveArchiveMode({ health, sessionStatus: 'error' }));
+        return;
+      }
+      resolution = resolveArchiveMode({ health, sessionStatus: 'authenticated', session });
+      if (resolution.mode === 'error') {
+        session = null;
+        showRecovery(resolution);
+        return;
+      }
       binding =
         session.mode === 'workspace'
           ? { workspace: session.workspace?.id, session: session.session?.id }
           : null;
-      if (binding && (!binding.workspace || !binding.session)) throw Error('Session binding is missing.');
+      if (session.mode === 'workspace' && (!binding.workspace || !binding.session)) {
+        showRecovery(ERROR_RESOLUTION);
+        return;
+      }
       writeServerFlag(session);
       nodeRequest = bound;
-      const check = await bound('next/session-check');
-      if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
+      try {
+        const check = await bound('next/session-check');
+        if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
+      } catch (e) {
+        if (['auth_required', 'workspace_suspended'].includes(e.code)) {
+          session = null;
+          location.replace(atelierAuthRedirect(location.hash));
+          return;
+        }
+        showRecovery(ERROR_RESOLUTION);
+        return;
+      }
       let checking = false;
       async function verifySession() {
         if (document.hidden || checking || !session) return;
@@ -1216,7 +1433,14 @@ async function start() {
       scope.listen(document, 'visibilitychange', verifySession);
       const sessionTimer = setInterval(verifySession, 30000);
       scope.add(() => clearInterval(sessionTimer));
+    } else if (resolution.mode === 'static' || resolution.mode === 'mirror') {
+      session = resolution.mode === 'mirror' ? { mode: 'mirror', role: 'viewer' } : { mode: 'static' };
+    } else {
+      session = null;
+      showRecovery(resolution);
+      return;
     }
+    applyResolution(resolution);
     const [rows, w, index] = await Promise.all([
       fetchJSON('data/airports.json'),
       fetchJSON('data/world.json').catch(() => null),
@@ -1226,24 +1450,75 @@ async function start() {
     airports = new Map(rows.map((x) => [x[0], x]));
     world = w;
     const validate = (s) => restore(s, airports);
-    const store = local ? new StateStore(localStorage, 'aerion.v1', validate) : new ServerStore(validate, { binding });
+    let store, boundary;
+    if (resolution.mode === 'static') {
+      store = new StateStore(localStorage, 'aerion.v1', validate);
+      staticStore = store;
+      staticBoundary = new ArchiveWriteBoundary({
+        store,
+        capabilities: resolution.capabilities,
+        allowRecovery: true,
+      });
+      boundary = staticBoundary;
+    } else if (resolution.mode === 'mirror') {
+      store = {
+        load: async () => restore(mirror.state, airports),
+        saveLocked: async () => {
+          throw Error('Read-only cached archive.');
+        },
+      };
+      boundary = new ArchiveWriteBoundary({ store, capabilities: resolution.capabilities });
+    } else {
+      store = new ServerStore(validate, { binding });
+      boundary = new ArchiveWriteBoundary({
+        store,
+        capabilities: resolution.capabilities,
+        binding,
+        sessionProvider: () => session,
+        onBindingLost: () => invalidate(t('连接或会话失效，请重新载入。')),
+      });
+    }
     const remember = (state) => {
       if (session?.mode === 'local-single-user') writeMirror(session, state);
       return state;
     };
     archive = new ArchiveController({
       repository: {
-        load: async () => remember((await store.load()) || blank()),
-        saveLocked: async (state) => remember(await store.saveLocked(state)),
+        load: async () => remember((await boundary.load()) || blank()),
+        saveLocked: async (state) => remember(await boundary.saveLocked(state)),
       },
       domain: createDomain(airports, index),
-      canWrite: () =>
-        !!session && (session.mode === 'local-single-user' || ['owner', 'editor'].includes(session.role)),
+      canWrite: () => !!session && capabilities.edits === true,
       onChange: onArchiveChange,
     });
-    research = new ResearchController(bound, () => writable());
+    research = new ResearchController(bound, () => canResearch());
     translateShell();
-    await archive.load();
+    try {
+      await archive.load();
+    } catch (e) {
+      if (resolution.mode === 'static') {
+        let hasPrevious = false;
+        try {
+          hasPrevious = localStorage.getItem('aerion.v1.previous') !== null;
+        } catch {}
+        showRecovery(
+          resolveArchiveMode({ health, serverFlag, online, mirror, storageError: true, hasPrevious }),
+          boundary,
+        );
+        return;
+      }
+      if (resolution.mode === 'mirror') {
+        showRecovery(Object.freeze({ ...resolution, mode: 'mirror-empty', source: 'none', reason: 'single-user-no-mirror' }));
+        return;
+      }
+      if (['auth_required', 'workspace_suspended'].includes(e.code)) {
+        session = null;
+        location.replace(atelierAuthRedirect(location.hash));
+        return;
+      }
+      showRecovery(ERROR_RESOLUTION);
+      return;
+    }
     // Give subsequent hash navigation an unambiguous, reloadable URL.
     if (!atNext) history.replaceState(null, '', './next.html' + location.search + location.hash);
     connectedStatus();
@@ -1273,6 +1548,8 @@ window.addEventListener('pageshow', (e) => {
   if (e.persisted) location.reload();
 });
 $('reload').onclick = () => location.reload();
+const archiveRetry = $('archive-retry');
+if (archiveRetry) archiveRetry.onclick = () => location.reload();
 const picker = $('language');
 function translateShell() {
   document.documentElement.lang = locale;
@@ -1290,6 +1567,11 @@ function translateShell() {
   document.querySelector('.identity a').textContent = t('账户');
   document.querySelector('.notice a').textContent = t('更多工作区功能');
   $('reload').textContent = t('重新载入');
+  if (archiveResolution?.mode === 'mirror') {
+    $('identity').textContent = t('只读缓存');
+    $('role').textContent = t('离线只读');
+    return;
+  }
   if (session?.mode === 'static') {
     $('identity').textContent = t('浏览器档案');
     $('role').textContent = t('本地浏览');
@@ -1306,7 +1588,8 @@ function changeLocale() {
   translateShell();
   clock();
   refreshPreferences();
-  if (archive?.state) connectedStatus();
+  if (recoveryVisible) renderRecovery();
+  else if (archive?.state) connectedStatus();
   render();
 }
 picker.onchange = () => {

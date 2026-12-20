@@ -886,11 +886,11 @@ async function nextFlightSyncJourney(browser, url) {
       }),
     );
     await errorPage.goto(url + '/');
-    await errorPage
-      .locator('#view')
-      .filter({ hasText: locale === 'zh-CN' ? '连接正式航空档案' : 'Connect to your archive' })
-      .waitFor();
+    await errorPage.locator('#recovery:not([hidden])').waitFor();
     await errorPage.locator('#status[data-error="true"]').waitFor();
+    assert.equal(await errorPage.locator('#view').isVisible(), false, 'a failed state load never shows an empty archive');
+    assert.equal(await errorPage.locator('#recovery-actions button').count(), 1);
+    assert.equal(await errorPage.locator('#recovery-actions button').isEnabled(), true);
     assert.ok((await errorPage.locator('#status').innerText()).trim().length > 0);
     assert.equal(await errorPage.locator('.boarding').count(), 0);
     if (locale === 'en-US')

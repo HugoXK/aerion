@@ -1662,7 +1662,7 @@ function paintSyncPeers(peers){
 }
 async function loadSyncPanel(){
  const panel=$('sync-panel');if(!panel)return;
- if(!window.aerionService){panel.hidden=true;return}
+ if(!window.aerionService||(window.aerionCapabilities&&window.aerionCapabilities.sync!==true)){panel.hidden=true;return}
  panel.hidden=false;
  const editable=window.aerionRole!=='viewer';
  $('sync-peer').hidden=!editable;

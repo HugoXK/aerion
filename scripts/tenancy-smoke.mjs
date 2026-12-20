@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const base = 'http://127.0.0.1:4197';
+const ADMIN_TOKEN = 'tenancy-admin-' + '0123456789abcdef'.repeat(2);
 const temp = await mkdtemp(join(tmpdir(), 'aerion-tenancy-'));
 // The GitHub client is configured with placeholder values, so the start
 // redirect and the state gate are exercised without any network egress.
@@ -19,6 +20,7 @@ const server = spawn('python3', ['server/service.py', '--port', '4197', '--tenan
     AERION_GITHUB_CLIENT_SECRET: 'placeholder-client-secret-0123456789',
     AERION_PUBLIC_ORIGIN: '',
     AERION_BOOTSTRAP_TOKEN: '',
+    AERION_ADMIN_TOKEN: ADMIN_TOKEN,
   },
 });
 
@@ -509,6 +511,71 @@ try {
   assert.equal(await viewerPage.locator('.billing-plan-action').first().isVisible(), false);
   assert.equal(await viewerPage.locator('#billing-key').isVisible(), false);
   if (process.env.PREVIEW_TENANCY_VIEWER) await viewerPage.screenshot({path: process.env.PREVIEW_TENANCY_VIEWER, fullPage: true});
+
+  // --- Atelier workspace offline/recovery and session revocation -----------
+  // The shared workspace never mirrors its archive: the Atelier shell loads
+  // from the worker cache, shows the node requirement and refuses local edits.
+  const viewerClassicDocuments = [];
+  viewerPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      viewerClassicDocuments.push(request.url());
+    }
+  });
+  await viewerPage.goto(base + '/next.html#/today', {waitUntil: 'load'});
+  await viewerPage.locator('.lounge').waitFor();
+  await viewerPage.waitForFunction(() => navigator.serviceWorker.ready.then(() => true));
+  await viewerPage.reload({waitUntil: 'load'});
+  await viewerPage.locator('.lounge').waitFor();
+  assert.deepEqual(await viewerPage.evaluate(() => window.aerionCapabilities),
+    {edits: false, research: false, attachments: false, sync: false});
+  await viewerContext.setOffline(true);
+  await viewerPage.reload({waitUntil: 'load'});
+  await viewerPage.locator('#recovery:not([hidden])').waitFor();
+  assert.equal(await viewerPage.evaluate(() => document.documentElement.dataset.archiveMode), 'workspace-offline');
+  assert.equal(await viewerPage.evaluate(() => document.documentElement.dataset.recovery), 'true');
+  assert.deepEqual(await viewerPage.evaluate(() => window.aerionCapabilities),
+    {edits: false, research: false, attachments: false, sync: false});
+  assert.match(await viewerPage.locator('#recovery').innerText(), /(工作区需要连接服务|needs its node)/);
+  assert.equal(await viewerPage.locator('#view').isVisible(), false);
+  assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null,
+    'a shared workspace never creates a browser mirror offline');
+  assert.deepEqual(viewerClassicDocuments, [], 'workspace offline recovery stays in Atelier');
+  await viewerContext.setOffline(false);
+  await viewerPage.reload({waitUntil: 'load'});
+  await viewerPage.locator('.lounge').waitFor();
+  assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+
+  // A fresh club-owner session revokes the browser viewer session; reloading
+  // Atelier then lands on the classic gate and shows no workspace archive.
+  let tempSession = await call('/api/session/reenter', {body: {email: 'owner@example.com', workspaceId: main.id}});
+  assert.equal(tempSession.status, 200);
+  response = await call('/api/session/switch', {token: tempSession.data.token, body: {workspaceId: club.id}});
+  assert.equal(response.status, 200);
+  const tempClubOwner = response.data.token;
+  const browserViewerSession = await viewerPage.evaluate(async () =>
+    (await (await fetch('/api/session', {cache: 'no-store'})).json()).session.id);
+  response = await call(`/api/workspaces/${club.id}/sessions/${browserViewerSession}`,
+    {token: tempClubOwner, body: {action: 'revoke'}});
+  assert.equal(response.status, 200, 'the club owner revokes the browser viewer session');
+  await viewerPage.reload({waitUntil: 'load'});
+  await viewerPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(new URL(viewerPage.url()).pathname, '/classic.html');
+  assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+  assert.equal(await viewerPage.locator('#flights').isVisible(), false);
+
+  // Operator suspension ends every session and says the workspace is
+  // suspended; it is not a logout and never exposes the archive.
+  response = await call(`/api/admin/workspaces/${club.id}/suspend`,
+    {token: ADMIN_TOKEN, body: {reason: 'recovery smoke'}});
+  assert.equal(response.status, 200);
+  assert.equal(response.data.workspace.state, 'suspended');
+  assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+  response = await call('/api/session/reenter', {body: {email: 'owner@example.com', workspaceId: club.id}});
+  assert.equal(response.status, 403);
+  assert.equal(response.data.code, 'workspace_suspended');
+  response = await call('/api/admin/workspaces/' + club.id + '/resume', {token: ADMIN_TOKEN, body: {}});
+  assert.equal(response.status, 200);
+  assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
 
   // --- deletion: export, revoke every session, remove the files -----------
   const exportsBefore = await readdir(join(temp, 'exports'));

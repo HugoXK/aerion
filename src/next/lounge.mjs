@@ -33,11 +33,12 @@ function mountComposerDock({ composer, scope }) {
   const win = globalThis;
   if (!win?.document || !composer) return;
   const host = win.document.documentElement;
+  const dock = composer.closest?.('.copilot') || composer;
   let frame = 0;
   const measure = () => {
     frame = 0;
-    if (scope.signal.aborted || !composer.isConnected) return;
-    const height = composer.getBoundingClientRect().height;
+    if (scope.signal.aborted || !dock.isConnected) return;
+    const height = dock.getBoundingClientRect().height;
     if (height > 0) host.style.setProperty('--dock-height', Math.round(height) + 'px');
     const viewport = win.visualViewport;
     const offset = viewport
@@ -55,10 +56,16 @@ function mountComposerDock({ composer, scope }) {
     if (frame || scope.signal.aborted) return;
     frame = win.requestAnimationFrame(measure);
   };
+  const field = composer.querySelector('input[type="search"]');
   const syncExpanded = () => {
     if (scope.signal.aborted || !composer.isConnected) return;
-    if (composer.contains(win.document.activeElement)) composer.dataset.expanded = 'true';
-    else delete composer.dataset.expanded;
+    const active = win.document.activeElement;
+    // The text field opens the dock; a button keeps the dock's current state,
+    // so a tapped control does not move under the pointer before its click.
+    if (active === field) composer.dataset.expanded = 'true';
+    else if (!composer.contains(active) || composer.dataset.expanded !== 'true') {
+      delete composer.dataset.expanded;
+    }
     schedule();
   };
   scope.listen(composer, 'focusin', syncExpanded);
@@ -75,7 +82,7 @@ function mountComposerDock({ composer, scope }) {
   }
   if (typeof win.ResizeObserver === 'function') {
     const observer = new win.ResizeObserver(schedule);
-    observer.observe(composer);
+    observer.observe(dock);
     scope.add(() => observer.disconnect());
   }
   scope.add(() => {

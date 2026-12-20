@@ -60,18 +60,25 @@ test('the compact home dock is scoped to the mounted form, reserves once and hid
   const lounge = readFileSync('src/next/lounge.mjs', 'utf8');
   const dock = css.slice(css.indexOf('/* #185:'));
   assert.match(dock, /@media \(max-width: 940px\)/);
-  assert.match(dock, /\.lounge\.composer-dock form\.composer\s*\{[\s\S]*?position:\s*fixed;/);
+  assert.match(dock, /\.lounge\.composer-dock \.copilot\s*\{[\s\S]*?position:\s*fixed;/);
   assert.match(dock, /padding-bottom:\s*calc\(16px \+ var\(--dock-height, 0px\) \+ env\(safe-area-inset-bottom, 0px\)\)/);
   assert.match(dock, /bottom:\s*max\(var\(--dock-keyboard, 0px\), env\(safe-area-inset-bottom, 0px\)\)/);
-  assert.match(dock, /form\.composer\[data-expanded='true'\]/);
-  assert.match(dock, /body:has\(dialog\[open\]\) \.lounge\.composer-dock form\.composer\s*\{[\s\S]*?visibility:\s*hidden;/);
+  assert.match(dock, /form\.composer\[data-expanded="true"\]/);
+  assert.match(dock, /\.composer-evidence:not\(\[hidden\]\) ~ \.composer-paste/);
+  assert.match(dock, /form\.composer\[data-expanded="true"\] ~ \.composer-paste/);
+  assert.match(dock, /body:has\(dialog\[open\]\) \.lounge\.composer-dock \.copilot\s*\{[\s\S]*?visibility:\s*hidden;/);
+  assert.doesNotMatch(dock, /form\.composer\s*\{[\s\S]*?position:\s*fixed;/, 'the mounted form stays in the dock flow');
   assert.doesNotMatch(dock, /\.composer\.local-tools[^{]*\{[^}]*position:\s*fixed/, 'local tools keep their in-flow layout');
   assert.match(lounge, /root\.classList\.add\('composer-dock'\)/);
+  assert.match(lounge, /const dock = composer\.closest\?\.\('\.copilot'\) \|\| composer/);
+  assert.match(lounge, /observer\.observe\(dock\)/);
   assert.match(lounge, /new win\.ResizeObserver\(schedule\)/);
   assert.match(lounge, /observer\.disconnect\(\)/);
   assert.match(lounge, /host\.style\.removeProperty\('--dock-height'\)/);
   assert.match(lounge, /host\.style\.removeProperty\('--dock-keyboard'\)/);
   assert.match(lounge, /composer\.dataset\.expanded = 'true'/);
+  assert.match(lounge, /active === field/);
+  assert.match(lounge, /composer\.dataset\.expanded !== 'true'/);
   assert.doesNotMatch(lounge, /\.append\(composer|appendChild\(composer|replaceChildren\([^)]*composer/, 'focus expansion does not move the mounted form');
 });
 

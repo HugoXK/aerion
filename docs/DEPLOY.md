@@ -976,7 +976,7 @@ static shell, and fails when this table drifts from the JSON. Run
 | research.missions | research | Mission tools | classic only | Classic keeps mission tools (#136) |
 | profile.passport | profile | Passport | `#/passport` | none |
 | profile.publication | profile | Passport publication | classic only | Classic keeps publication (#136) |
-| profile.preview | profile | Passport preview | classic only | Classic keeps preview (#136) |
+| profile.preview | profile | Passport preview | `#/passport` | none |
 | profile.revocation | profile | Passport revocation | classic only | Classic keeps revocation (#136) |
 | annual.story | annual | Annual story | classic only | Annual story (#136) |
 | annual.exports | annual | Annual exports | classic only | Annual exports (#136) |

@@ -589,3 +589,30 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 .sheet-body figcaption { font-size: 12px; color: #bfccdf; margin-top: 8px; }
 .sheet-body h3 { padding-top: 18px; border-top: 1px solid #ffffff24; }
 .sheet-body p { color: #c1cddd; }
+
+.passport-card {
+  display: grid;
+  gap: 10px;
+  border: 1px solid #d3b37a85;
+  border-radius: 18px;
+  padding: clamp(18px, 4vw, 46px);
+  background: linear-gradient(105deg, #061426f7, #061426b0 45%, #06142620), url(./lounge.webp) 50% 52% / cover;
+  text-shadow: 0 2px 8px #061426;
+}
+.passport-seal { display: flex; gap: 12px; align-items: center; letter-spacing: .12em; color: var(--accent); }
+.passport-seal svg { width: 26px; height: 26px; }
+.passport-card strong { font: 400 clamp(40px, 6vw, 84px)/1.1 Georgia, serif; color: #ffebc6; }
+.passport-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+.passport-grid > div { display: grid; align-content: start; gap: 6px; border-top: 1px solid var(--line); padding: 14px 0; }
+.passport-grid strong { font: 400 32px Georgia, serif; color: #ffe1af; }
+.passport-preview { padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: #071522a6; }
+.passport-preview summary { cursor: pointer; color: var(--accent); }
+.passport-preview code { display: block; margin-bottom: 18px; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .passport-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); font-size: 14px; }
+}

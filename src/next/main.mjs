@@ -7,7 +7,7 @@ import { readServerFlag, writeServerFlag, readMirror, writeMirror, registerServi
 import { resolveArchiveMode } from '../archive-mode.mjs';
 import { ArchiveWriteBoundary } from '../archive-write.mjs';
 import { StateStore } from '../storage.mjs';
-import { blank, restore, ledgerStats, isConfirmed, arc } from '../core.mjs';
+import { blank, restore, isConfirmed, arc } from '../core.mjs';
 import { collection } from '../domain/collection.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, loadRegistries } from '../domain/registry.mjs';
 import { assetFor } from '../domain/assets.mjs';
@@ -1259,17 +1259,25 @@ function render() {
       case 'explore':
         explore();
         break;
-      case 'passport':
-        view.append(
-          panel(
-            t('个人航空护照'),
-            el('pre', JSON.stringify(ledgerStats(s.flights, airports), null, 2)),
+      case 'passport': {
+        const say = (zh, en) => locale === 'en' ? en : zh;
+        const body = el('div', say('正在读取护照…', 'Loading passport…'));
+        const load = () => import('./passport.mjs')
+          .then(({ passport }) => {
+            if (body.isConnected) return passport(body, s.flights, airports,
+              { el, append, say, number, link, glyph, button });
+          })
+          .catch(() => {
+            if (body.isConnected) body.append(el('p', say('护照预览暂不可用。', 'Passport preview unavailable.')),
+              button(say('重试', 'Retry'), load));
+          });
+        view.append(panel(t('个人航空护照'), body, el('p', t('公开内容必须通过正式隐私预览。')),
+          append(el('div', undefined, 'action-row'),
             link(t('正式护照发布及撤销'), classicExitHref('profile.publication')),
-            el('p', t('公开内容必须通过正式隐私预览。')),
-            link(t('年度回顾'), classicExitHref('page.annual')),
-          ),
-        );
+            link(t('年度回顾'), classicExitHref('page.annual')))));
+        load();
         break;
+      }
       case 'favorites': {
         const wishes = panel(t('我的心愿'));
         for (const wish of s.wishes) {

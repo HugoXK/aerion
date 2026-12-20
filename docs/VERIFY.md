@@ -1433,7 +1433,9 @@ terminal photograph, its grid row grows with the card, and long text wraps so
 the last action stays reachable on low heights. Three precached Atelier shell
 files changed (`next/lounge.css`, `next/lounge.mjs`, `next/messages.mjs`), so
 the service-worker shell cache moved from `aerion-shell-v33` to
-`aerion-shell-v34` and `test/hosted-ops.test.mjs` asserts the new version.
+`aerion-shell-v34` before the merge below; after merging main `752b351`
+(which had moved to `aerion-shell-v35`) the merged shell moves to
+`aerion-shell-v36`, and `test/hosted-ops.test.mjs` asserts the new version.
 No schema, runtime dependency, paid API, telemetry, egress host or archive
 mutation was added; no check-in or seat action is shown because no trusted
 capability exists.
@@ -1478,3 +1480,40 @@ touch devices and screen readers were not verified; external evidence links
 were only verified for safe href construction, not by opening a live external
 URL; no vendor integration, ticket purchase, itinerary mutation, guessed livery
 or automatic dispatch was added.
+
+
+### Merge verification after external #239/#240/#241
+
+Commit `ad7f9aa` merged `origin/main` `752b351` (base `b730b2e`, Atelier
+stage/inspector/passport) into `feat/195-next-flight-card` without rewriting
+history. Only `src/sw.js` and `test/hosted-ops.test.mjs` conflicted; both were
+resolved to `aerion-shell-v36` (main had `v35`; the branch needed v34, and the
+merged shell carries both sets of shell changes). All other files merged
+cleanly, and the combined tree keeps both the external Atelier routes,
+exhibit sheet, passport, globe and design-matrix changes and #195's card,
+details dialog, provenance and scheduled-ledger smoke journey. Fresh
+verification on `ad7f9aa` after `npm run build` (102 files): focused
+`node --test test/next-flight.test.mjs test/atelier-locale.test.mjs
+test/hosted-ops.test.mjs test/next-controller.test.mjs
+test/atelier-exhibit.test.mjs test/atelier-routes.test.mjs` 49/49 pass;
+`npm test` 682/682 pass (16.294 s); `node scripts/next-smoke.mjs` PASS with 20
+PASS lines including the external passport/exhibit/globe journeys and
+`PASS: next-flight details, provenance, focus, live selection and bilingual
+card`; `PWA_PORT=4391 npm run test:pwa` PASS with shell cache v36;
+`A11Y_PORT=4299 npm run test:a11y` PASS 378 audits; `VISUAL_PORT=4300 npm run
+test:visual` PASS 378 snapshots on Chromium 145.0.7632.6 plus self-test with
+the merged baseline; `npm run test:perf` PASS (first visit 41 files, 375.6 KB
+raw → 116.4 KB gzip under the 200.0 KB budget; on demand 67 files, 898.8 KB
+raw → 262.2 KB gzip); `npm run test:locale` PASS; `SYNC_PORT_A=4762
+SYNC_PORT_B=4763 SYNC_PORT_C=4764 npm run test:sync` PASS;
+`npm run action-ledger:check` 14 shipped, 151 planned capabilities, 21 ROUTES
+destinations, 20 classic exits registered; `npm run parity:check` 45
+capabilities, 34 retained gaps, 37 classic exits mapped; `npm run schema:check`
+generated files match schema v8; `npm run secrets:check` 1755 tracked files with
+no credential patterns; `git diff --check` clean. `npm run test:browser` passed
+on attempt 3 after the known smooth-scroll timing assertion at
+`scripts/smoke.mjs:451` (`607 !== 600`; assertion unchanged),
+`npm run test:workspace` PASS and `npm run test:service` Ran 587 tests in
+141.257 s — OK. The branch's 16 `.tmp/next-flight-195/`
+screenshots remain valid for the #195 card and details; no new baseline update
+was needed for the merge.

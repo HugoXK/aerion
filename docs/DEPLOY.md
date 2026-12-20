@@ -967,9 +967,9 @@ static shell, and fails when this table drifts from the JSON. Run
 | collections.favorites | collections | Favorites | `#/favorites` | none |
 | collections.catalogue | collections | Full catalogue and sources | classic only | Classic keeps the full catalogue and sources (#136) |
 | collections.wishes | collections | Wish editing | classic only | Classic keeps wish editing (#136) |
-| detail.identifiers | detail | Entity identifiers | classic only | Entity identifiers (#136) |
-| detail.references | detail | Entity references | classic only | Entity references (#136) |
-| detail.reports | detail | Entity reports | classic only | Entity reports (#136) |
+| detail.identifiers | detail | Entity identifiers | `#/hangar` | none |
+| detail.references | detail | Entity references | `#/hangar` | none |
+| detail.reports | detail | Entity reports | `#/hangar` | Advanced report classic bridge (#136) |
 | research.explore | research | Explore research workspace | `#/explore` | none |
 | research.planner | research | Planner | classic only | Classic keeps the planner (#136) |
 | research.memory | research | Memory | classic only | Classic keeps memory (#136) |

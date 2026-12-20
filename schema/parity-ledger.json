@@ -149,24 +149,24 @@
       "id": "detail.identifiers",
       "classicPage": "detail",
       "capability": "Entity identifiers",
-      "atelier": [],
-      "retainedReason": "Entity identifiers",
-      "owner": "#136"
+      "atelier": ["hangar"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "detail.references",
       "classicPage": "detail",
       "capability": "Entity references",
-      "atelier": [],
-      "retainedReason": "Entity references",
-      "owner": "#136"
+      "atelier": ["hangar"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "detail.reports",
       "classicPage": "detail",
       "capability": "Entity reports",
-      "atelier": [],
-      "retainedReason": "Entity reports",
+      "atelier": ["hangar"],
+      "retainedReason": "Advanced report classic bridge",
       "owner": "#136"
     },
     {

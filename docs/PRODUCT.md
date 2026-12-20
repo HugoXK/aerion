@@ -339,6 +339,31 @@ flight id in the URL, writes archive state, adds a vendor integration,
 purchase, itinerary mutation, guessed livery or automatic dispatch, and its
 content remains unclipped at supported widths and low heights.
 
+In Hangar, entity detail opens at `#/detail/{aircraft|airline|airport}/{code}`
+as a native modal sheet in the same Atelier document; no iframe, classic
+document or hidden classic boot is used. The sheet resolves library-backed
+aircraft and airlines by Wikidata Q id or catalogue code and airports by
+OurAirports code, keeping shared codes unresolvable instead of guessing.
+Airports carry no Q-id index in the shipped data, so an airport Q-id route
+shows the requested id with "name unavailable" instead of inventing a match.
+The sheet lists identifiers (Q id, designator or candidate designators and
+reason, IATA/ICAO, makers, aliases, catalogue/reporting codes, country,
+coordinates), the asset figure, and references: library source link, licence,
+retrieval date and rule, Wikidata link, registry cutoff and sources,
+observation evidence, OurAirports/BTS source notes and artwork credit. Missing
+artwork removes only the figure and never hides the entity or changes
+collections; unavailable intelligence shows its own fallback message while
+identifiers, references and reports remain. Reports are native: problem type,
+note, live preview, copy, GitHub prefill link and an operator submit button
+only on a workspace node whose session reports an operator, with the same
+no-flight-record boundary as classic and a clearly labelled "Advanced report
+(Classic)" bridge for the classic advanced report; nothing is uploaded
+automatically. The sheet is right-aligned at `min(100%, 540px)` (full width on
+phones), keeps the Hangar query, page, focus and Back/Forward history, and
+closing restores Hangar. Opening the detail sheet or the colour study writes
+no archive state and leaves collection counts unchanged; the colour study
+stays a separate Hangar dialog from the detail sheet.
+
 The date-only clock resolution is deterministic but not a policy decision
 about DST overlaps: the earlier occurrence is used so a leg stops being
 upcoming after the first stated minute.

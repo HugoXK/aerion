@@ -1909,3 +1909,91 @@ rules. In offline-stale the cached Atelier shell and read-only mirror banner
 appear, but the research API is unavailable, so Explore shows the node error
 message instead of fresh jobs. External #147/#149 work and #191's closed
 plan-JSON disclosure were not touched.
+
+## Verification: Atelier detail identifiers, references and native reports (#201 residual)
+
+Code head `5b9480ece67bc11ebd80c89fc8994b0ba53ab2f9` on
+`feat/201-detail-residuals` (based on main
+`dbda08bea3e6f40c0269e934127c7d206ae9fcd2`, SW `aerion-shell-v41`),
+2026-12-20, Node 22.22.1, Python 3.14, Chromium 145.0.7632.6. This paragraph
+is a docs-only follow-up commit.
+
+The native detail sheet now renders entity identifiers (Q id, designator or
+candidate designators with the shared/unverified reason, makers, aliases,
+IATA/ICAO, countries, dissolved date, catalogue/BTS/reporting codes and
+airport coordinates), references (library source URL, licence, retrieval date
+and rule, Wikidata link, registry cutoff and sources, observation evidence,
+OurAirports/BTS notes and artwork credit or missing-art reason) and native
+reports built from `src/domain/report.mjs` (problem type, note, live preview,
+copy, GitHub prefill link, and an operator submit button only for a workspace
+session whose node reports an operator via the existing `reports` node API).
+The classic detail route stays reachable only through the clearly labelled
+"Advanced report (Classic)" bridge. `detail.identifiers` and
+`detail.references` moved to `atelier: ["hangar"]` and are no longer retained
+gaps; `detail.reports` moved to `atelier: ["hangar"]` with retained reason
+"Advanced report classic bridge" and owner `#136`, so the ledger is 45 rows /
+32 retained gaps / 37 exits. No server, schema, design, data, runtime
+dependency, paid API, telemetry or egress change was made.
+
+Measured results:
+
+- Focused `node --test test/atelier-exhibit.test.mjs`: PASS 4/4.
+- `npm test`: PASS 710/710 (17.148 s).
+- `npm run test:service`: PASS 587 tests (128.874 s).
+- `npm run build`: PASS, 103 files shipped without comments.
+- `npm run parity:check`: PASS, 45 capabilities on 14 classic pages, 32
+  retained gaps, 37 classic exits mapped.
+- `node scripts/next-smoke.mjs`: PASS exit 0, including `PASS: detail sheet
+  identifiers, references, native reports, Q-id entities, widths, colour study
+  separation, delayed A→B and missing/unavailable fallbacks` (seeded node,
+  Q-id aircraft/airline and shared/ambiguous code cases, Q-id airport
+  fallback, PVG, missing art A343, unavailable A359 intelligence, colour study
+  separation and unchanged counts, 390/768/1024/1440 sheet bounds, English
+  labels, delayed intelligence and library A→B races with no classic document
+  requests), plus unchanged #186/#185/#191/#209 assertions and 10 routes × 4
+  widths.
+- `npm run test:workspace`: PASS.
+- `PWA_PORT=4394 npm run test:pwa`: PASS (shell `aerion-shell-v41` and the
+  offline read-only mirror/static offline/recovery checks).
+- `A11Y_PORT=4299 npm run test:a11y`: PASS 378 audits.
+- `VISUAL_PORT=4301 npm run test:visual`: PASS 378 snapshots + self-test
+  (Chromium 145.0.7632.6), baseline unchanged.
+- `npm run test:perf`: PASS — first visit 45 files, 454.1 KB raw → 138.2 KB
+  gzip (budget 200.0 KB), FCP 132 ms, atlas build 230 ms, camera 0.00 ms, DOM
+  263, JS heap 42.6 MB, workbench DOM 698; on demand 65 files, 913.3 KB raw →
+  266.0 KB gzip; everything 404.2 KB gzip.
+- `SYNC_PORT_A=4402 SYNC_PORT_B=4403 SYNC_PORT_C=4404 npm run test:sync`: PASS.
+- `npm run test:admin`: PASS, including the new Atelier workspace-operator
+  report submission (`POST /api/reports` 201, receipt status, and admin queue
+  readback of the stored report words) alongside the classic report check.
+- `npm run test:browser`: PASS (`PASS: empty start, CRUD, persistence,
+  discovery, missions, public export, widget, mobile layout, first run, zero
+  page errors.`); the known pre-existing `scripts/smoke.mjs:451` timing flake
+  did not reproduce on this head.
+- `npm run test:locale`: PASS. `npm run schema:check`: PASS (schema v8).
+  `npm run secrets:check`: PASS (1762 tracked files, no credential patterns).
+  `npm run agent:eval:check`: PASS, no failures. `npm run
+  aviation:eval:check`: PASS. `git diff --check`: clean.
+
+CI follow-up: the three route-mocked detail contexts in `scripts/next-smoke.mjs`
+(delayed-intelligence A→B race, delayed-library A→B race, and the unavailable
+A359 intelligence fallback) now create their browser context with
+`serviceWorkers: 'block'`, and each delayed-request `seen` wait rejects with an
+explicit error after 15 s instead of waiting forever. With the service worker
+active and claiming early, `page.route` does not see requests issued by the
+worker, so the bare `await seen` could hang CI indefinitely; blocking the
+service worker in these route-mocked contexts keeps the same A→B and fallback
+assertions deterministic without changing any product code or assertion.
+Verified with `CI=true node scripts/next-smoke.mjs`: PASS exit 0 twice on
+2026-12-20, including the unchanged
+`PASS: detail sheet identifiers, references, native reports, Q-id entities,
+widths, colour study separation, delayed A→B and missing/unavailable fallbacks`
+line and the 10 routes × 4 widths journey.
+
+Limits: airports are addressed by OurAirports IATA code; the shipped data has
+no airport Q-id index (classic also does not resolve airport Q-ids), so an
+airport Q-id route renders the requested id with "name unavailable" and the
+identifier/reference/report structure instead of guessing an airport. The
+report preview/copy text remains Chinese in the English UI, matching the
+existing classic report builder. Browser journeys ran in Chromium (Playwright)
+only; real iOS Safari, Android Chrome and physical devices were not verified.

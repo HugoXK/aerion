@@ -3553,6 +3553,8 @@ try {
   const realFactButton = first.locator('.fact-inspect').first();
   await realFactButton.waitFor();
   const realFactId = await realFactButton.getAttribute('data-fact-id');
+  const realFactCandidate = await realFactButton.getAttribute('data-candidate-code');
+  assert.ok(realFactCandidate, 'fact control carries its candidate code');
   await realFactButton.click();
   const realInspector = page.locator('.claim-inspector');
   await realInspector.waitFor();
@@ -3564,9 +3566,12 @@ try {
   assert.equal(await realInspector.locator('.claim-diagnostics').evaluate(el => el.open), false, 'diagnostics stay opt-in');
   assert.equal(await realInspector.locator('.claim-diagnostics').innerText().then(text => text.includes('claim.id')), false);
   assert.deepEqual(
-    await page.evaluate(() => history.state?.atelierExploreInspector?.factId),
-    realFactId,
-    'history state stores the inspected fact',
+    await page.evaluate(() => {
+      const state = history.state?.atelierExploreInspector;
+      return { factId: state?.factId, candidateCode: state?.candidateCode };
+    }),
+    { factId: realFactId, candidateCode: realFactCandidate },
+    'history state stores the inspected fact and candidate',
   );
   await realInspector.locator('.claim-inspector-back').click();
   await realInspector.waitFor({ state: 'detached' });
@@ -3602,6 +3607,14 @@ try {
   await page.reload();
   await page.locator('.claim-inspector').waitFor({ timeout: 20000 });
   assert.deepEqual(await exploreQuery(), beforeQuery, 'reload restores the brief from history state');
+  assert.deepEqual(
+    await page.evaluate(() => {
+      const state = history.state?.atelierExploreInspector;
+      return { factId: state?.factId, candidateCode: state?.candidateCode };
+    }),
+    { factId: realFactId, candidateCode: realFactCandidate },
+    'reload restores the inspected fact and candidate history state',
+  );
   await page.waitForFunction(() => document.activeElement?.classList.contains('claim-inspector-heading'));
   await page.locator('.claim-inspector-back').click();
   await page.locator('.claim-inspector').waitFor({ state: 'detached' });

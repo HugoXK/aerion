@@ -19,6 +19,113 @@ export function researchShortcutAllowed(event, input, activeElement, overlayOpen
   }
   return true;
 }
+// Real viewport height minus the visual viewport reveals a software keyboard
+// that overlays the layout viewport. Only adjust while unpinched: pinch zoom is
+// a transient reader action, not a stable keyboard inset.
+export function dockViewportOffset({ innerHeight, viewportHeight, offsetTop = 0, scale = 1 } = {}) {
+  if (!Number.isFinite(innerHeight) || !Number.isFinite(viewportHeight)) return 0;
+  if (Number.isFinite(scale) && Math.abs(scale - 1) > 0.01) return 0;
+  const top = Number.isFinite(offsetTop) ? offsetTop : 0;
+  const gap = innerHeight - (viewportHeight + top);
+  return gap > 1 ? Math.round(gap) : 0;
+}
+function mountComposerDock({ composer, scope }) {
+  const win = globalThis;
+  if (!win?.document || !composer) return;
+  const host = win.document.documentElement;
+  const dock = composer.closest?.('.copilot') || composer;
+  let frame = 0;
+  const measure = () => {
+    frame = 0;
+    if (scope.signal.aborted || !dock.isConnected) return;
+    const height = dock.getBoundingClientRect().height;
+    if (height > 0) host.style.setProperty('--dock-height', Math.round(height) + 'px');
+    const viewport = win.visualViewport;
+    const offset = viewport
+      ? dockViewportOffset({
+          innerHeight: win.innerHeight,
+          viewportHeight: viewport.height,
+          offsetTop: viewport.offsetTop,
+          scale: viewport.scale,
+        })
+      : 0;
+    if (offset > 0) host.style.setProperty('--dock-keyboard', offset + 'px');
+    else host.style.removeProperty('--dock-keyboard');
+  };
+  const schedule = () => {
+    if (frame || scope.signal.aborted) return;
+    frame = win.requestAnimationFrame(measure);
+  };
+  const field = composer.querySelector('input[type="search"]');
+  let pointerInDock = false;
+  let pointerTimer = 0;
+  const syncExpanded = () => {
+    if (scope.signal.aborted || !composer.isConnected) return;
+    const active = win.document.activeElement;
+    const insideDock = active === field || (active && dock.contains(active));
+    const onBody = !active || active === win.document.body || active === win.document.documentElement;
+    // The text field opens the dock; a control inside the dock keeps the
+    // current state, so a tapped button does not move under the pointer and
+    // activating Paste or removing a chip outside the form stays possible.
+    if (active === field) composer.dataset.expanded = 'true';
+    else if (insideDock) {
+      if (composer.dataset.expanded !== 'true') delete composer.dataset.expanded;
+    } else if (pointerInDock && onBody && composer.dataset.expanded === 'true') {
+      // Keep the dock open until the click default action finishes; touch
+      // activation can leave focus on BODY while the link navigates.
+      schedule();
+      return;
+    } else {
+      pointerInDock = false;
+      delete composer.dataset.expanded;
+    }
+    schedule();
+  };
+  scope.listen(win.document, 'focusin', syncExpanded);
+  scope.listen(dock, 'focusout', (e) => {
+    // A focus move within the dock is not a blur: during Tab/pointer focus
+    // transitions activeElement can briefly be BODY before focusin fires.
+    if (e.relatedTarget && dock.contains(e.relatedTarget)) return;
+    win.queueMicrotask(() => {
+      if (composer.isConnected) syncExpanded();
+    });
+  });
+  scope.listen(dock, 'pointerdown', (e) => {
+    if (composer.dataset.expanded === 'true' && e.target && dock.contains(e.target)) pointerInDock = true;
+  });
+  const releasePointer = () => {
+    if (pointerTimer) win.clearTimeout(pointerTimer);
+    pointerTimer = win.setTimeout(() => {
+      pointerTimer = 0;
+      pointerInDock = false;
+      if (composer.isConnected) syncExpanded();
+    }, 0);
+  };
+  scope.listen(dock, 'click', releasePointer);
+  scope.listen(dock, 'pointercancel', releasePointer);
+  scope.listen(win, 'resize', schedule);
+  scope.listen(win, 'orientationchange', schedule);
+  if (win.visualViewport) {
+    scope.listen(win.visualViewport, 'resize', schedule);
+    scope.listen(win.visualViewport, 'scroll', schedule);
+  }
+  if (typeof win.ResizeObserver === 'function') {
+    const observer = new win.ResizeObserver(schedule);
+    observer.observe(dock);
+    scope.add(() => observer.disconnect());
+  }
+  scope.add(() => {
+    if (frame) win.cancelAnimationFrame(frame);
+    if (pointerTimer) win.clearTimeout(pointerTimer);
+    frame = 0;
+    pointerTimer = 0;
+    pointerInDock = false;
+    composer.removeAttribute('data-expanded');
+    host.style.removeProperty('--dock-height');
+    host.style.removeProperty('--dock-keyboard');
+  });
+  schedule();
+}
 const paths = {
   language: 'M2 5H14M8 2V5M4 9Q6 13 11 15M12 5Q10 13 2 17M12 22L17 10L22 22M14 18H20',
   day: 'M17 12A5 5 0 1 1 7 12A5 5 0 1 1 17 12M12 1V4M12 20V23M1 12H4M20 12H23M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4',
@@ -760,5 +867,8 @@ export function lounge({
       input.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
     });
   }
-  return attachNextFlight(block('lounge', block('panorama', welcome, orbit, flight, apron), collection, assistant));
+  const root = attachNextFlight(block('lounge', block('panorama', welcome, orbit, flight, apron), collection, assistant));
+  root.classList.add('composer-dock');
+  mountComposerDock({ composer, scope });
+  return root;
 }

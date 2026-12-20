@@ -383,6 +383,35 @@ members see why submission is unavailable and cannot submit; the static
 browser archive keeps its working local-workspace link in the local tools
 section. Favorites reads the archive wishes and Sync reads node status.
 
+On compact home widths (up to 940 CSS px) the single composer dock stays
+reachable at the bottom of the viewport without duplicating the form. The
+mounted `form.composer` stays in its original DOM position and in the flow of
+the dock; at compact widths the enclosing copilot becomes the fixed bottom
+dock. Collapsed, it is one row with the two attachment buttons, the research
+input and Send. Focusing the research input expands it without reparenting or
+rebuilding the input, its buttons or the form, keeping focus, text and caret;
+attachment buttons do not shift under a tap. The selected-evidence chip,
+validation feedback and Paste itinerary link remain part of the dock; Paste
+appears when the dock is expanded or a selection is present. The dock stays
+expanded while focus or pointer interaction remains within the dock, so Paste
+and the chip remove control stay visible through mouse, touch and keyboard
+activation instead of collapsing before the click or tap completes. The dock reserves
+its measured height plus `env(safe-area-inset-bottom)` once in the scrolling
+content and scroll padding, so the last collection card and last flight action
+can scroll above it. Layout viewport height (`dvh`) comes first; a scoped
+`visualViewport` resize/scroll adjustment supplies only the unpinched keyboard
+gap without global viewport changes. A ResizeObserver tracks the dock only
+while the home view is mounted and disconnects on leaving home; the measured
+CSS custom properties are cleared on exit. Rotate, resize, keyboard shrink and
+restore, blur and reopen keep the input, Send, text, focus and caret usable;
+launch and route return do not auto-focus the input, and Cmd/Ctrl+K still
+focuses it on tablet widths. Action targets are at least 44 CSS px, 320 px
+layouts do not overflow horizontally, and the globe keeps its touch area and
+scrollable gutters. Open modal dialogs hide and suspend the dock. At desktop
+widths the composer remains in normal flow. Local-workspace and read-only
+semantics are unchanged: read-only members still see why submission is
+unavailable, and the static browser archive keeps the local tools link.
+
 The home globe keeps one Atlas link in its camera controls; the floating
 hint is non-interactive guidance and is hidden at rest. A fine pointer reveals
 it over the globe canvas on hover, explaining that a click enables wheel zoom.

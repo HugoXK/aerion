@@ -2688,6 +2688,618 @@ async function selectionPickerJourney(browser, url) {
   }
 }
 
+
+async function homeDockJourney(browser, url) {
+  const errors = [];
+  const collect = (page, tag) => {
+    page.on('pageerror', (error) => errors.push(tag + ': ' + error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(tag + ': ' + message.text());
+    });
+  };
+  const stateOf = (page) =>
+    page.evaluate(() => {
+      const box = (node) => {
+        if (!node) return null;
+        const r = node.getBoundingClientRect();
+        return {
+          x: Math.round(r.x),
+          y: Math.round(r.y),
+          w: Math.round(r.width),
+          h: Math.round(r.height),
+          bottom: Math.round(r.bottom),
+          right: Math.round(r.right),
+        };
+      };
+      const form = document.querySelector('form.composer');
+      const copilot = document.querySelector('.copilot');
+      const input = form?.querySelector('input[type="search"]');
+      const root = document.documentElement;
+      return {
+        forms: document.querySelectorAll('form.composer').length,
+        sameForm: form === window.__dockForm,
+        sameInput: input === window.__dockInput,
+        sameButtons:
+          window.__dockButtons && form
+            ? [...form.querySelectorAll('button')].every((button, index) => button === window.__dockButtons[index])
+            : null,
+        inputParentIsForm: input?.parentElement === form,
+        activeIsInput: document.activeElement === input,
+        activeSameInput: document.activeElement === window.__dockInput,
+        expanded: form?.dataset.expanded || null,
+        dockPos: copilot ? getComputedStyle(copilot).position : null,
+        formPos: form ? getComputedStyle(form).position : null,
+        dock: box(copilot),
+        form: box(form),
+        input: box(input),
+        send: box(form?.querySelector('button[type=submit]')),
+        attach: [...(form?.querySelectorAll('button[type=button]') || [])].map(box),
+        chip: box(document.querySelector('.composer-chip')),
+        remove: box(document.querySelector('.composer-remove')),
+        evidenceHidden: document.querySelector('.composer-evidence')?.hidden ?? null,
+        dockH: root.style.getPropertyValue('--dock-height').trim(),
+        keyboard: root.style.getPropertyValue('--dock-keyboard').trim(),
+        loungePad: getComputedStyle(document.querySelector('.lounge')).paddingBottom,
+        overflowX: root.scrollWidth > innerWidth + 1,
+        docH: Math.round(root.scrollHeight),
+        value: input?.value ?? null,
+        caret: input ? [input.selectionStart, input.selectionEnd] : null,
+        ro: window.__roState ? window.__roState() : null,
+      };
+    });
+  const captureRefs = (page) =>
+    page.evaluate(() => {
+      const form = document.querySelector('form.composer');
+      window.__dockForm = form;
+      window.__dockInput = form?.querySelector('input[type="search"]');
+      window.__dockButtons = form ? [...form.querySelectorAll('button')] : [];
+    });
+  const waitDock = async (page) => {
+    await page.locator('.lounge').waitFor();
+    await page.locator('form.composer').waitFor();
+    await page.waitForFunction(
+      () => document.documentElement.style.getPropertyValue('--dock-height').trim() !== '',
+    );
+    await page.waitForTimeout(120);
+  };
+  const record = async (page, name) => {
+    if (!process.env.NEXT_RECORD) return;
+    await mkdir('.tmp/185', { recursive: true });
+    await page.screenshot({ path: '.tmp/185/' + name + '.png' });
+  };
+  const assertWithin = (box, width, height, label) => {
+    assert.ok(box, label + ' has a box');
+    assert.ok(box.x >= -1 && box.right <= width + 1, label + ' fits horizontally: ' + JSON.stringify(box));
+    assert.ok(box.y >= -1 && box.bottom <= height + 1, label + ' fits vertically: ' + JSON.stringify(box));
+  };
+  const assertTargets = (state, label) => {
+    assert.equal(state.attach.length, 2, label + ': two attachment buttons');
+    for (const [index, target] of [...state.attach, state.send].entries()) {
+      assert.ok(target && target.w >= 44 && target.h >= 44, label + ': action ' + index + ' is at least 44px');
+    }
+    assert.ok(state.input && state.input.h >= 44, label + ': input is at least 44px tall');
+  };
+  const assertDock = (state, width, height, label) => {
+    assert.equal(state.forms, 1, label + ': exactly one mounted form.composer');
+    assert.equal(state.dockPos, 'fixed', label + ': compact dock is fixed');
+    assert.equal(state.formPos, 'static', label + ': the form stays in dock flow');
+    assert.equal(state.overflowX, false, label + ': no horizontal overflow');
+    assertWithin(state.dock, width, height, label + ' dock');
+    assertWithin(state.input, width, height, label + ' input');
+    assertWithin(state.send, width, height, label + ' send');
+    assert.ok(Math.abs(state.dock.bottom - height) <= 2, label + ': dock is bottom aligned');
+    assertTargets(state, label);
+    assert.ok(Number.parseFloat(state.dockH) > 0, label + ': measured dock height is set');
+    assert.equal(state.dockH, state.dock.h + 'px', label + ': --dock-height matches the rendered dock');
+    assert.ok(
+      Math.abs(Number.parseFloat(state.loungePad) - (16 + Number.parseFloat(state.dockH))) <= 0.6,
+      label + ': lounge reserves 16px plus the measured dock once: ' + state.loungePad + ' vs ' + state.dockH,
+    );
+    assert.ok(state.ro && state.ro.activeDock === 1, label + ': one active dock ResizeObserver');
+  };
+  const pasteActivation = async (page, mode, label) => {
+    const input = page.locator('.composer input');
+    await input.click();
+    await input.fill('上海到伦敦宽体机');
+    await page.waitForTimeout(100);
+    const shown = await page.evaluate(() => {
+      const form = document.querySelector('form.composer');
+      const paste = document.querySelector('.composer-paste');
+      const dock = document.querySelector('.copilot');
+      const p = paste?.getBoundingClientRect();
+      const d = dock?.getBoundingClientRect();
+      return {
+        expanded: form?.dataset.expanded || null,
+        visible: !!paste && getComputedStyle(paste).display !== 'none' && p.width > 0,
+        insideDock: !!p && !!d && p.top >= d.top - 1 && p.bottom <= d.bottom + 1,
+      };
+    });
+    assert.equal(shown.expanded, 'true', label + ': focusing the input expands the dock');
+    assert.equal(shown.visible, true, label + ': Paste is visible while the dock is expanded');
+    assert.equal(shown.insideDock, true, label + ': Paste sits inside the expanded dock');
+    if (mode === 'keyboard') {
+      let reached = false;
+      for (let index = 0; index < 10; index++) {
+        await page.keyboard.press('Tab');
+        reached = await page.evaluate(() => document.activeElement?.classList?.contains('composer-paste'));
+        if (reached) break;
+      }
+      assert.equal(reached, true, label + ': Tab reaches Paste');
+      const focusedPaste = await page.evaluate(() => {
+        const form = document.querySelector('form.composer');
+        const paste = document.querySelector('.composer-paste');
+        const r = paste?.getBoundingClientRect();
+        return {
+          expanded: form?.dataset.expanded || null,
+          visible: !!paste && getComputedStyle(paste).display !== 'none' && r.width > 0,
+        };
+      });
+      assert.equal(focusedPaste.expanded, 'true', label + ': Paste focus keeps the dock expanded');
+      assert.equal(focusedPaste.visible, true, label + ': Paste stays visible while focused');
+      await page.keyboard.press('Enter');
+    } else if (mode === 'tap') {
+      await page.locator('.composer-paste').tap();
+    } else {
+      await page.locator('.composer-paste').click();
+    }
+    await page.waitForFunction(() => location.hash === '#/capture' && !document.querySelector('form.composer'));
+    assert.equal(await page.evaluate(() => location.hash), '#/capture', label + ': Paste ' + mode + ' reaches #/capture');
+    assert.equal(await page.locator('form.composer').count(), 0, label + ': route leaves no home composer mounted');
+  };
+  const roSpy = () => {
+    window.__roRecords = [];
+    const Native = window.ResizeObserver;
+    if (!Native) return;
+    window.ResizeObserver = class extends Native {
+      constructor(callback) {
+        super(callback);
+        this.__targets = [];
+        this.__dead = false;
+        window.__roRecords.push(this);
+      }
+      observe(target) {
+        this.__targets.push(target);
+        return super.observe(target);
+      }
+      disconnect() {
+        this.__dead = true;
+        return super.disconnect();
+      }
+    };
+    window.__roState = () => {
+      const dockRecords = window.__roRecords.filter((observer) =>
+        observer.__targets.some((target) => target.classList?.contains('copilot')),
+      );
+      return {
+        created: window.__roRecords.length,
+        dockObservers: dockRecords.length,
+        activeDock: dockRecords.filter(
+          (observer) => !observer.__dead && observer.__targets.some((target) => target.isConnected),
+        ).length,
+        allDockDisconnected: dockRecords.length > 0 && dockRecords.every((observer) => observer.__dead),
+      };
+    };
+  };
+  const mobileContext = await browser.newContext({
+    locale: 'zh-CN',
+    timezoneId: 'Asia/Shanghai',
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+  });
+  const page = await mobileContext.newPage();
+  collect(page, 'dock-390');
+  page.setDefaultTimeout(10000);
+  await page.addInitScript(roSpy);
+  try {
+    await page.goto(url + '/');
+    await waitDock(page);
+    await captureRefs(page);
+    const launch = await stateOf(page);
+    assertDock(launch, 390, 844, '390x844 first paint');
+    assert.equal(launch.expanded, null, 'launch does not expand the dock');
+    assert.equal(launch.activeIsInput, false, 'launch does not focus the composer input');
+    assert.ok(launch.dock.h === 66, 'collapsed dock is a single 66px row: ' + launch.dock.h);
+    assert.equal(launch.keyboard, '', 'no keyboard offset at launch');
+    await record(page, '390-collapsed');
+
+    const input = page.locator('.composer input');
+    await input.click();
+    await input.fill('上海到伦敦宽体机');
+    await input.evaluate((node) => node.setSelectionRange(2, 4));
+    await page.waitForTimeout(120);
+    const focused = await stateOf(page);
+    assertDock(focused, 390, 844, '390x844 expanded');
+    assert.equal(focused.expanded, 'true', 'input focus expands the dock');
+    assert.equal(focused.activeIsInput, true, 'input keeps focus');
+    assert.equal(focused.activeSameInput, true, 'focus expansion keeps the same active element');
+    assert.equal(focused.sameInput, true, 'focus expansion does not rebuild the input');
+    assert.equal(focused.sameForm, true, 'focus expansion keeps the mounted form');
+    assert.equal(focused.sameButtons, true, 'focus expansion keeps the same buttons');
+    assert.equal(focused.inputParentIsForm, true, 'focus expansion does not reparent the input');
+    assert.ok(focused.dock.h > launch.dock.h, 'expanded dock is taller than collapsed');
+    assert.equal(focused.value, '上海到伦敦宽体机');
+    assert.deepEqual(focused.caret, [2, 4]);
+    assert.ok(focused.input.w > launch.input.w, 'expanded input takes a full row');
+    await record(page, '390-expanded');
+
+    await page.setViewportSize({ width: 844, height: 390 });
+    await page.waitForTimeout(160);
+    const landscape = await stateOf(page);
+    assertDock(landscape, 844, 390, '844x390 rotation');
+    assert.equal(landscape.expanded, 'true');
+    assert.equal(landscape.activeSameInput, true);
+    assert.equal(landscape.sameInput, true);
+    assert.equal(landscape.value, '上海到伦敦宽体机');
+    assert.deepEqual(landscape.caret, [2, 4]);
+    await record(page, '844-landscape');
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(160);
+    const portrait = await stateOf(page);
+    assertDock(portrait, 390, 844, '390x844 restored');
+    assert.equal(portrait.activeSameInput, true);
+    assert.equal(portrait.value, '上海到伦敦宽体机');
+    assert.deepEqual(portrait.caret, [2, 4]);
+
+    const vvMock = await page.evaluate(() => {
+      try {
+        const viewport = window.visualViewport;
+        Object.defineProperty(viewport, 'height', {
+          configurable: true,
+          get: () => window.__vvH ?? window.innerHeight,
+        });
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    assert.equal(vvMock, true, 'visualViewport height can be mocked for the keyboard inset');
+    await page.evaluate(() => {
+      window.__vvH = 500;
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await page.waitForTimeout(160);
+    const keyboard = await stateOf(page);
+    assertDock(keyboard, 390, 500, '390x500 keyboard shrink');
+    assert.equal(keyboard.keyboard, '344px', 'scoped keyboard inset tracks the visual viewport gap');
+    assert.equal(keyboard.activeSameInput, true);
+    assert.equal(keyboard.value, '上海到伦敦宽体机');
+    assert.deepEqual(keyboard.caret, [2, 4]);
+    await page.evaluate(() => {
+      window.__vvH = undefined;
+      window.visualViewport.dispatchEvent(new Event('resize'));
+    });
+    await page.waitForTimeout(160);
+    const keyboardRestored = await stateOf(page);
+    assertDock(keyboardRestored, 390, 844, 'keyboard dismissed');
+    assert.equal(keyboardRestored.keyboard, '', 'keyboard inset is removed when the gap closes');
+    assert.equal(keyboardRestored.activeSameInput, true);
+    assert.equal(keyboardRestored.value, '上海到伦敦宽体机');
+    assert.deepEqual(keyboardRestored.caret, [2, 4]);
+
+    await page.locator('.brand').focus();
+    await page.waitForTimeout(160);
+    const blurred = await stateOf(page);
+    assertDock(blurred, 390, 844, '390x844 blurred');
+    assert.equal(blurred.expanded, null, 'blur collapses the dock');
+    assert.equal(blurred.activeIsInput, false);
+    assert.equal(blurred.dock.h, launch.dock.h, 'dock returns to its collapsed height');
+    assert.equal(blurred.value, '上海到伦敦宽体机');
+    assert.deepEqual(blurred.caret, [2, 4]);
+    await input.focus();
+    await page.waitForTimeout(160);
+    const reopened = await stateOf(page);
+    assertDock(reopened, 390, 844, '390x844 reopened');
+    assert.equal(reopened.expanded, 'true');
+    assert.equal(reopened.activeSameInput, true);
+    assert.equal(reopened.sameInput, true);
+    assert.equal(reopened.value, '上海到伦敦宽体机');
+    assert.deepEqual(reopened.caret, [2, 4]);
+
+    for (const [width, height] of [[1024, 900], [768, 900], [390, 844]]) {
+      await page.setViewportSize({ width, height });
+      await page.waitForTimeout(160);
+      const resized = await stateOf(page);
+      assert.equal(resized.forms, 1, 'one mounted form after resize to ' + width);
+      assert.equal(resized.sameForm, true, 'the mounted form survives resize to ' + width);
+      assert.equal(resized.sameInput, true, 'the input survives resize to ' + width);
+      assert.equal(resized.overflowX, false, 'no horizontal overflow at ' + width);
+      if (width > 940) {
+        assert.equal(resized.dockPos, 'static', 'desktop dock stays in flow');
+        assert.equal(resized.formPos, 'static', 'desktop composer stays in flow');
+      } else {
+        assertDock(resized, width, height, width + 'x' + height);
+      }
+    }
+
+    const scrollReach = await page.evaluate(() => {
+      const dock = document.querySelector('.copilot').getBoundingClientRect();
+      const reach = (selector) => {
+        const node = document.querySelector(selector);
+        if (!node) return null;
+        node.scrollIntoView({ block: 'end' });
+        const r = node.getBoundingClientRect();
+        return { top: r.top, bottom: r.bottom, dockTop: dock.top, visible: r.top >= 0 && r.bottom <= innerHeight };
+      };
+      return { hall: reach('.halls > .hall:last-child'), flight: reach('.flight-actions > :last-child') };
+    });
+    for (const [kind, target] of Object.entries(scrollReach)) {
+      assert.ok(target, 'last ' + kind + ' target exists');
+      assert.equal(target.visible, true, 'last ' + kind + ' is visible after scrollIntoView: ' + JSON.stringify(target));
+      assert.ok(target.bottom <= target.dockTop + 1, 'last ' + kind + ' clears the dock: ' + JSON.stringify(target));
+    }
+    const globeClear = await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      const canvas = document.querySelector('canvas[data-globe]');
+      if (!canvas) return null;
+      const r = canvas.getBoundingClientRect();
+      const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+      return {
+        width: r.width,
+        height: r.height,
+        touchAction: getComputedStyle(canvas).touchAction,
+        hit: hit === canvas || canvas.contains(hit),
+      };
+    });
+    assert.ok(globeClear && globeClear.width > 100 && globeClear.height > 100, 'globe keeps its touch area');
+    assert.equal(globeClear.hit, true, 'globe remains reachable at its centre');
+    assert.notEqual(globeClear.touchAction, 'none', 'globe keeps its touch-action');
+
+    await page.locator('.flight-details-action').scrollIntoViewIfNeeded();
+    await page.locator('.flight-details-action').click();
+    await page.locator('dialog.flight-details').waitFor();
+    const dialogOpen = await page.evaluate(() => {
+      const dock = document.querySelector('.copilot');
+      const style = getComputedStyle(dock);
+      return { visibility: style.visibility, pointerEvents: style.pointerEvents, forms: document.querySelectorAll('form.composer').length };
+    });
+    assert.equal(dialogOpen.visibility, 'hidden', 'dock hides behind an open modal dialog');
+    assert.equal(dialogOpen.pointerEvents, 'none', 'dock does not take pointer input behind a modal');
+    assert.equal(dialogOpen.forms, 1, 'modal does not duplicate the form');
+    await page.locator('dialog.flight-details').getByRole('button', { name: '关闭' }).click();
+    await page.locator('dialog.flight-details').waitFor({ state: 'detached' });
+    await page.waitForTimeout(140);
+    assert.equal(
+      await page.locator('.copilot').evaluate((node) => getComputedStyle(node).visibility),
+      'visible',
+      'dock returns after the modal closes',
+    );
+
+    await page.evaluate(() => {
+      window.scrollTo(0, 0);
+      document.activeElement?.blur();
+    });
+    await page.waitForTimeout(140);
+    const beforeSelect = await stateOf(page);
+    assertDock(beforeSelect, 390, 844, '390x844 before selection');
+    const chooser = page.waitForEvent('filechooser');
+    await page.locator('.composer button[type=button]').first().click();
+    await (await chooser).setFiles({
+      name: 'dock.png',
+      mimeType: 'image/png',
+      buffer: Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+        'base64',
+      ),
+    });
+    await page.locator('.composer-chip').waitFor({ state: 'visible' });
+    await page.waitForFunction(
+      (height) => document.documentElement.style.getPropertyValue('--dock-height').trim() !== height,
+      beforeSelect.dockH,
+    );
+    await page.waitForTimeout(140);
+    const selected390 = await stateOf(page);
+    assertDock(selected390, 390, 844, '390x844 with selection chip');
+    assert.equal(selected390.evidenceHidden, false, 'selection chip is visible in the dock');
+    assert.ok(selected390.chip, 'selection chip has a box');
+    assertWithin(selected390.chip, 390, 844, '390 selection chip');
+    assert.ok(
+      selected390.chip.y >= selected390.dock.y && selected390.chip.bottom <= selected390.dock.bottom,
+      'selection chip stays inside the dock: ' + JSON.stringify(selected390.chip),
+    );
+    assert.ok(selected390.remove && selected390.remove.w >= 44 && selected390.remove.h >= 44, 'remove control is 44px');
+    assert.ok(selected390.dock.h > beforeSelect.dock.h, 'selection grows the measured dock');
+
+    await page.setViewportSize({ width: 768, height: 900 });
+    await page.waitForTimeout(180);
+    const selected768 = await stateOf(page);
+    assertDock(selected768, 768, 900, '768x900 with selection chip');
+    assert.equal(selected768.forms, 1);
+    assert.equal(selected768.sameForm, true);
+    assert.equal(selected768.sameInput, true);
+    assert.ok(selected768.chip, '768 selection chip has a box');
+    assertWithin(selected768.chip, 768, 900, '768 selection chip');
+    assert.ok(
+      selected768.chip.y >= selected768.dock.y && selected768.chip.bottom <= selected768.dock.bottom,
+      '768 selection chip stays inside the dock: ' + JSON.stringify(selected768.chip),
+    );
+    assert.ok(selected768.remove && selected768.remove.w >= 44 && selected768.remove.h >= 44, '768 remove control is 44px');
+    await record(page, '768-selection');
+    await page.locator('.composer input').click();
+    await page.waitForTimeout(160);
+    const expandedChip = await stateOf(page);
+    assert.equal(expandedChip.expanded, 'true', 'expanded dock reaches the selection chip state');
+    assert.equal(expandedChip.evidenceHidden, false, 'selection chip stays visible when expanded');
+    assert.ok(
+      expandedChip.chip.y >= expandedChip.dock.y && expandedChip.chip.bottom <= expandedChip.dock.bottom,
+      'expanded dock keeps the selection chip inside its bounds: ' + JSON.stringify(expandedChip.chip),
+    );
+    await page.locator('.composer-remove').click();
+    await page.locator('.composer-evidence').waitFor({ state: 'hidden' });
+    await page.waitForFunction(
+      (height) => document.documentElement.style.getPropertyValue('--dock-height').trim() !== height,
+      selected768.dockH,
+    );
+    await page.waitForTimeout(140);
+    const removed = await stateOf(page);
+    assertDock(removed, 768, 900, '768x900 after removing selection');
+    assert.equal(removed.chip, null, 'selection chip is gone after removal');
+    assert.equal(removed.expanded, 'true', 'removing the selection while expanded keeps the dock open while focus stays on the composer control');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(160);
+
+    await page.locator('#language-trigger').click();
+    await page.locator('#language-choices button[data-value="en"]').click();
+    await page.locator('#language-choices').waitFor({ state: 'hidden' });
+    await page.getByLabel('Research question').waitFor();
+    await page.waitForTimeout(180);
+    const english = await stateOf(page);
+    assertDock(english, 390, 844, '390x844 en locale');
+    assert.equal(english.forms, 1, 'locale switch keeps one mounted form');
+    await page.locator('#language-trigger').click();
+    await page.locator('#language-choices button[data-value="zh"]').click();
+    await page.locator('#language-choices').waitFor({ state: 'hidden' });
+    await page.getByLabel('航空研究问题').waitFor();
+    await page.waitForTimeout(180);
+    const chinese = await stateOf(page);
+    assertDock(chinese, 390, 844, '390x844 zh locale');
+    assert.equal(chinese.forms, 1, 'returning locale keeps one mounted form');
+
+    await page.locator('#nav a[href="#/hangar"]').click();
+    await page.locator('#view .panel').waitFor();
+    await page.waitForTimeout(160);
+    const exited = await page.evaluate(() => ({
+      forms: document.querySelectorAll('form.composer').length,
+      dockH: document.documentElement.style.getPropertyValue('--dock-height'),
+      keyboard: document.documentElement.style.getPropertyValue('--dock-keyboard'),
+      ro: window.__roState(),
+    }));
+    assert.equal(exited.forms, 0, 'no composer form outside home');
+    assert.equal(exited.dockH, '', 'route exit clears --dock-height');
+    assert.equal(exited.keyboard, '', 'route exit clears --dock-keyboard');
+    assert.equal(exited.ro.activeDock, 0, 'route exit leaves no active dock observer');
+    assert.equal(exited.ro.allDockDisconnected, true, 'route exit disconnects every dock ResizeObserver');
+    await page.locator('#nav a[href="#/today"]').click();
+    await waitDock(page);
+    await captureRefs(page);
+    const returned = await stateOf(page);
+    assertDock(returned, 390, 844, '390x844 returned home');
+    assert.equal(returned.expanded, null, 'returned home does not auto-focus');
+    assert.equal(returned.activeIsInput, false, 'returned home does not focus the input');
+    assert.equal(returned.value, '上海到伦敦宽体机', 'returned home keeps the research draft');
+
+    for (const [mode, label] of [
+      ['click', '390x844 mouse Paste'],
+      ['tap', '390x844 touch Paste'],
+      ['keyboard', '390x844 keyboard Paste'],
+    ]) {
+      await pasteActivation(page, mode, label);
+      await page.locator('#nav a[href="#/today"]').click();
+      await waitDock(page);
+      const back = await stateOf(page);
+      assert.equal(back.forms, 1, label + ': returning home mounts one form');
+      assert.equal(back.expanded, null, label + ': returning home keeps the dock collapsed');
+    }
+  } finally {
+    await mobileContext.close();
+  }
+
+  const tabletContext = await browser.newContext({
+    locale: 'zh-CN',
+    timezoneId: 'Asia/Shanghai',
+    viewport: { width: 768, height: 900 },
+    hasTouch: true,
+  });
+  const tablet = await tabletContext.newPage();
+  collect(tablet, 'dock-768');
+  tablet.setDefaultTimeout(10000);
+  await tablet.addInitScript(roSpy);
+  try {
+    await tablet.goto(url + '/');
+    await waitDock(tablet);
+    await captureRefs(tablet);
+    const fresh = await stateOf(tablet);
+    assertDock(fresh, 768, 900, '768x900 first paint');
+    assert.equal(fresh.expanded, null);
+    assert.equal(fresh.activeIsInput, false, 'tablet launch does not auto-focus');
+    assert.equal(fresh.dock.h, 66, 'tablet collapsed dock is one row');
+    await record(tablet, '768-collapsed');
+
+    const input = tablet.locator('.composer input');
+    await tablet.locator('.brand').focus();
+    await tablet.keyboard.press('Control+K');
+    await tablet.waitForTimeout(160);
+    const shortcut = await stateOf(tablet);
+    assertDock(shortcut, 768, 900, '768x900 Ctrl+K');
+    assert.equal(shortcut.activeSameInput, true, 'Ctrl+K focuses the composer input on tablet');
+    assert.equal(shortcut.expanded, 'true', 'Ctrl+K expands the dock on tablet');
+    assert.equal(shortcut.sameInput, true);
+    await input.fill('PVG to LHR');
+    await input.evaluate((node) => node.setSelectionRange(1, 3));
+    await tablet.waitForTimeout(100);
+    await tablet.locator('.brand').focus();
+    await tablet.keyboard.press('Meta+K');
+    await tablet.waitForTimeout(160);
+    const meta = await stateOf(tablet);
+    assert.equal(meta.activeSameInput, true, 'Cmd+K focuses the composer input on tablet');
+    assert.equal(meta.expanded, 'true');
+    assert.equal(meta.value, 'PVG to LHR');
+    assert.deepEqual(meta.caret, [1, 3]);
+    await record(tablet, '768-expanded');
+
+    await tablet.setViewportSize({ width: 390, height: 844 });
+    await tablet.waitForTimeout(160);
+    const portrait = await stateOf(tablet);
+    assertDock(portrait, 390, 844, '768 to 390');
+    assert.equal(portrait.sameForm, true, 'resize keeps the mounted form');
+    assert.equal(portrait.sameInput, true, 'resize keeps the mounted input');
+    assert.equal(portrait.activeSameInput, true);
+    assert.equal(portrait.value, 'PVG to LHR');
+    assert.deepEqual(portrait.caret, [1, 3]);
+
+    await tablet.setViewportSize({ width: 320, height: 640 });
+    await tablet.waitForTimeout(160);
+    const narrow = await stateOf(tablet);
+    assertDock(narrow, 320, 640, '320x640');
+    assert.equal(narrow.sameForm, true);
+    assert.equal(narrow.sameInput, true);
+    assert.equal(narrow.value, 'PVG to LHR');
+    assert.deepEqual(narrow.caret, [1, 3]);
+    assert.equal(narrow.expanded, 'true');
+    await record(tablet, '320-expanded');
+
+    await tablet.setViewportSize({ width: 768, height: 900 });
+    await tablet.waitForTimeout(160);
+    const restored = await stateOf(tablet);
+    assertDock(restored, 768, 900, '320 back to 768');
+    assert.equal(restored.sameForm, true);
+    assert.equal(restored.sameInput, true);
+    assert.equal(restored.activeSameInput, true);
+    assert.equal(restored.value, 'PVG to LHR');
+    assert.deepEqual(restored.caret, [1, 3]);
+
+    await input.press('Enter');
+    await tablet.waitForFunction(() => location.hash === '#/explore');
+    assert.equal(await tablet.getByLabel('研究目标').inputValue(), 'PVG to LHR');
+    await tablet.locator('#nav a[href="#/today"]').click();
+    await waitDock(tablet);
+    const returned = await stateOf(tablet);
+    assert.equal(returned.forms, 1, 'one form after returning from research');
+    assert.equal(returned.dockPos, 'fixed');
+    assert.equal(returned.expanded, null, 'returning from research does not auto-focus');
+    assert.equal(returned.activeIsInput, false);
+
+    for (const [mode, label] of [
+      ['click', '768x900 mouse Paste'],
+      ['tap', '768x900 touch Paste'],
+      ['keyboard', '768x900 keyboard Paste'],
+    ]) {
+      await pasteActivation(tablet, mode, label);
+      await tablet.locator('#nav a[href="#/today"]').click();
+      await waitDock(tablet);
+      const back = await stateOf(tablet);
+      assert.equal(back.forms, 1, label + ': returning home mounts one form');
+      assert.equal(back.expanded, null, label + ': returning home keeps the dock collapsed');
+    }
+  } finally {
+    await tabletContext.close();
+  }
+  assert.deepEqual(errors, []);
+  console.log(
+    'PASS home dock: one form, 390/768 first paint, collapsed one-row, focus expand without reparenting, rotate/keyboard mock/blur reopen caret, 320 no overflow, scroll above dock, globe touch, modal suspend, selection chip combined 390/768 + expanded removal, mouse/touch/keyboard Paste reaches #/capture at 390/768, route cleanup, tablet Ctrl/Cmd+K',
+  );
+}
+
 let browser;
 try {
   let ready = false;
@@ -3323,6 +3935,29 @@ try {
     await selectionPickerJourney(browser, selectionNode.url);
   } finally {
     await selectionNode.close();
+  }
+  const dockNode = await startAtelierNode();
+  try {
+    const dockSeed = await browser.newPage({ locale: 'zh-CN' });
+    try {
+      dockSeed.setDefaultTimeout(10000);
+      await dockSeed.goto(dockNode.url + '/classic.html#/ledger');
+      const dockForm = dockSeed.locator('#flight-form');
+      await dockForm.waitFor();
+      const dockDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+      for (const [field, value] of Object.entries({ date: dockDate, from: 'PVG', to: 'HKG', aircraftPlanned: 'B789', operatingCarrier: 'MU' })) {
+        await dockForm.locator('[name=' + field + ']').fill(value);
+      }
+      await dockForm.locator('[name=status]').selectOption('scheduled');
+      const dockSaved = dockSeed.waitForResponse((r) => r.url() === dockNode.url + '/api/state' && r.request().method() === 'POST');
+      await dockForm.locator('button[type=submit]').click();
+      assert.ok((await dockSaved).ok());
+    } finally {
+      await dockSeed.close();
+    }
+    await homeDockJourney(browser, dockNode.url);
+  } finally {
+    await dockNode.close();
   }
   await page.close();
   assert.deepEqual(errors, []);

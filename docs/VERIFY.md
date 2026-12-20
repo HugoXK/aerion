@@ -1704,3 +1704,48 @@ exercised with a mocked `visualViewport.height`; the native search-input
 cancel control and the OS file chooser were not visually inspected (Playwright
 filechooser events were used). No new runtime dependency, paid API or telemetry
 was added.
+
+### Follow-up fix and re-verification (head `031a9c5f`, 2026-12-20)
+
+Review found that on compact home the expanded dock collapsed on the
+`focusout` that precedes a Paste click, tap or Tab/Enter, hiding the link
+before activation. The fix keeps the dock expanded while focus or pointer
+interaction remains within the dock (`.copilot`): `focusout` ignores focus
+moves whose `relatedTarget` is still inside the dock, and pointer activation
+is held until the click default action completes. The selection chip remove
+control now also remains usable while the dock is expanded, and the chip stays
+inside the dock bounds.
+
+`scripts/next-smoke.mjs` (`homeDockJourney`) now asserts mouse click, touch
+tap and keyboard Tab/Enter on Paste all reach `#/capture` from the expanded
+compact dock at 390×844 and 768×900, and that removing the selection chip while
+expanded works; existing #184, globe, selection and #195 assertions are
+unchanged.
+
+Re-run on head `031a9c5f918d4aebbfe2093ec594d297ff8162a9`:
+
+- `node --test test/atelier-composer.test.mjs` PASS 5/5.
+- `npm test` PASS 692/692 (19.534 s).
+- `npm run test:service` PASS 587 tests in 142.764 s.
+- `npm run build` PASS 102 files shipped without comments.
+- `node scripts/next-smoke.mjs` PASS exit 0 including
+  `PASS home dock: one form, 390/768 first paint, collapsed one-row, focus expand without reparenting, rotate/keyboard mock/blur reopen caret, 320 no overflow, scroll above dock, globe touch, modal suspend, selection chip combined 390/768 + expanded removal, mouse/touch/keyboard Paste reaches #/capture at 390/768, route cleanup, tablet Ctrl/Cmd+K`.
+- `npm run test:workspace` PASS; `PWA_PORT=4394 npm run test:pwa` PASS
+  (`aerion-shell-v38`); `A11Y_PORT=4299 npm run test:a11y` PASS 378 audits;
+  `VISUAL_PORT=4301 npm run test:visual` PASS 378 snapshots and self-test
+  without a baseline update (the earlier 108/108-line dock layout update still
+  applies); `npm run test:locale` PASS;
+  `SYNC_PORT_A=4402 SYNC_PORT_B=4403 SYNC_PORT_C=4404 npm run test:sync` PASS.
+- `npm run test:perf` PASS: first visit 44 files, 420.0 KB raw → 128.9 KB gzip
+  under 200.0 KB budget; FCP 184 ms / 1500; atlas build 306 ms / 1500; camera
+  0.00 ms; DOM 263 / 1500; JS heap 40.1 MB / 150; workbench DOM 698; on demand
+  65 files 882.7 KB raw → 257.3 KB gzip; everything 386.2 KB gzip.
+- `npm run schema:check` PASS, `npm run secrets:check` PASS (1757 tracked
+  files), `git diff --check` clean.
+- `npm run test:browser` did not pass on this head: five attempts hit the
+  known smooth-scroll timing assertion at `scripts/smoke.mjs:451`
+  (`590 !== 600`, `607 !== 600`, `619 !== 600`). The same assertion failed
+  identically (`607 !== 600`) on a built clean worktree of `main` `59f1000`,
+  outside this branch, and the assertion was not modified; the previous head
+  `8d20252` passed this gate on attempt 2. This is recorded as a pre-existing
+  timing flake in `scripts/smoke.mjs:451`, not a regression of the dock.

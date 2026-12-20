@@ -219,6 +219,64 @@ export function selectNextFlight(flights, options = {}) {
   };
 }
 
+function present(value) {
+  return typeof value === 'string' && value.trim() ? value.trim() : null;
+}
+
+function dayNumber(date) {
+  const [year, month, day] = date.split('-').map(Number);
+  return Date.UTC(year, month - 1, day) / 86400000;
+}
+
+// The structured card facts of the selected leg. ADR-0030 keeps every clock,
+// zone and arrival date as stated: a missing arrival date stays unknown and is
+// never inferred from the departure date or from an arrival clock that reads
+// earlier than departure. The arrival day gap is printed only from two stated
+// dates. Legacy scheduled legs may carry their explicit equipment only in the
+// actual slot; the apron and the card show that recorded type as the plan.
+export function nextFlightCard(selection) {
+  const leg = selection?.leg;
+  if (!leg) return null;
+  const departureDate = isDate(leg.date) ? leg.date : null;
+  const statedArrivalDate = isDate(leg.arrivalDate) ? leg.arrivalDate : null;
+  const arrivalDate =
+    statedArrivalDate && (!departureDate || statedArrivalDate >= departureDate)
+      ? statedArrivalDate
+      : null;
+  const marketingCarrier = present(leg.marketingCarrier);
+  const operatingCarrier =
+    marketingCarrier && present(leg.operatingCarrier) && present(leg.operatingCarrier) !== marketingCarrier
+      ? present(leg.operatingCarrier)
+      : null;
+  const source =
+    leg.source && typeof leg.source === 'object'
+      ? { kind: present(leg.source.kind), ref: present(leg.source.ref) }
+      : null;
+  return {
+    id: leg.id ?? null,
+    status: present(leg.status),
+    from: present(leg.from),
+    to: present(leg.to),
+    flightNumber: present(leg.flightNumber),
+    marketingCarrier,
+    operatingCarrier,
+    aircraftPlanned: present(leg.aircraftPlanned) || present(leg.aircraftActual),
+    cabin: ['F', 'J', 'W', 'Y'].includes(leg.cabin) ? leg.cabin : null,
+    departure: {
+      date: departureDate,
+      time: clockTime(leg.departureTime),
+      zone: present(leg.departureZone),
+    },
+    arrival: {
+      date: arrivalDate,
+      time: clockTime(leg.arrivalTime),
+      zone: present(leg.arrivalZone),
+      rolloverDays: arrivalDate && departureDate ? dayNumber(arrivalDate) - dayNumber(departureDate) : null,
+    },
+    source,
+  };
+}
+
 // The rendered facts of the selected leg. Used to skip DOM work and paint
 // fetches when a reevaluation returns the same leg with the same content.
 export function nextFlightFacts(selection) {
@@ -231,6 +289,9 @@ export function nextFlightFacts(selection) {
     date: leg.date || '',
     departureTime: leg.departureTime || '',
     departureZone: leg.departureZone || '',
+    arrivalTime: leg.arrivalTime || '',
+    arrivalDate: leg.arrivalDate || '',
+    arrivalZone: leg.arrivalZone || '',
     status: leg.status || '',
     flightNumber: leg.flightNumber || '',
     marketingCarrier: leg.marketingCarrier || '',
@@ -238,6 +299,8 @@ export function nextFlightFacts(selection) {
     aircraftPlanned: leg.aircraftPlanned || '',
     aircraftActual: leg.aircraftActual || '',
     cabin: leg.cabin || '',
+    sourceKind: leg.source?.kind || '',
+    sourceRef: leg.source?.ref || '',
     precision: selection.precision,
     reason: selection.reason,
   };

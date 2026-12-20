@@ -149,7 +149,7 @@ body[data-route='today'] #reload,
 .lounge {
   min-height: 100svh;
   display: grid;
-  grid-template-rows: minmax(370px, 52svh) auto auto;
+  grid-template-rows: minmax(370px, auto) auto auto;
   align-content: start;
   gap: 0;
   color: #fffbef;
@@ -193,6 +193,7 @@ body[data-route='today'] #reload,
   grid-template-columns: 32% 38% 30%;
   align-items: center;
   position: relative;
+  min-height: max(370px, 52svh);
 }
 .welcome {
   align-self: start;
@@ -336,17 +337,18 @@ canvas[data-globe] {
   padding: 1.3vw;
   align-self: center;
   min-height: 33vh;
+  min-width: 0;
   position: relative;
-  overflow: hidden;
+  overflow: visible;
+  overflow-wrap: anywhere;
 }
 .boarding:before {
   content: '';
   position: absolute;
   inset: 0;
   z-index: -1;
-  background:
-    linear-gradient(#08192df2 12%, #0a1e3280, #091929c9),
-    var(--terminal, url(./lounge.webp)) center/cover;
+  border-radius: inherit;
+  background: linear-gradient(#08192df2 12%, #0a1e3280, #091929c9);
 }
 .boarding-title,
 .leg,
@@ -381,6 +383,46 @@ canvas[data-globe] {
   color: #ffe1ae;
   letter-spacing: 0.02em;
 }
+.boarding .flight-operator {
+  font-size: 12px;
+  color: #ffe1ae;
+}
+.flight-clocks {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.flight-clock {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid #ebcf9a44;
+  border-radius: 10px;
+  background: #0714236b;
+}
+.flight-clock-label {
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: #ffe1ae;
+  text-transform: uppercase;
+}
+.flight-clock-value {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.flight-clock-value strong {
+  font: 18px Georgia;
+}
+.flight-clock-value span,
+.flight-clock-value small {
+  font-size: 12px;
+  color: #e8f0f8;
+}
 .leg {
   justify-content: space-between;
   font: 23px Georgia;
@@ -388,16 +430,24 @@ canvas[data-globe] {
 .flight-actions {
   margin-top: auto;
   gap: 6px;
+  flex-wrap: wrap;
+  align-items: stretch;
 }
-.flight-actions a {
-  flex: 1;
+.flight-actions :is(a, button) {
+  flex: 1 1 84px;
+  min-width: 0;
   flex-direction: column;
   justify-content: center;
   padding: 12px 3px;
   font-size: 13px;
+  text-align: center;
+  color: inherit;
   border: var(--rim);
   border-radius: 10px;
   background: linear-gradient(#ffffff1e, #091323c7);
+}
+.flight-actions .flight-details-action {
+  cursor: pointer;
 }
 .museum,
 .copilot {
@@ -883,7 +933,7 @@ html[lang='en'] .welcome h2 {
 html[lang='en'] .hint {
   font-size: 11px;
 }
-html[lang='en'] .flight-actions a {
+html[lang='en'] .flight-actions :is(a, button) {
   text-align: center;
 }
 @media (max-width: 940px) {
@@ -1129,6 +1179,58 @@ body[data-scene='night']:after {
 .studio .action-row:first-child { justify-content: space-between; }
 .studio button[aria-pressed=true] { color: var(--gold); border: var(--rim); }
 .studio small { display: block; margin-top: 18px; }
+.flight-details {
+  max-height: min(88svh, 760px);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.flight-details-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.flight-details-head h2 {
+  margin: 0;
+  font: 22px var(--serif);
+  min-width: 0;
+}
+.flight-details-body {
+  min-width: 0;
+}
+.flight-details-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 14px;
+  margin: 18px 0;
+}
+.flight-details-list dt {
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #ffe1ae;
+}
+.flight-details-list dd {
+  margin: 0;
+  min-width: 0;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.flight-details-list a {
+  color: var(--gold);
+  text-decoration: underline;
+}
+.flight-details-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.flight-details-actions a {
+  color: var(--gold);
+  border: var(--rim);
+  border-radius: 10px;
+  padding: 10px 14px;
+  text-decoration: none;
+}
 .profile-stage {
   display: grid;
   place-items: center;

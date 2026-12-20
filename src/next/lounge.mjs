@@ -1,7 +1,7 @@
 import { t, locale } from './messages.mjs';
 import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
-import { nextFlightFacts } from './next-flight.mjs';
+import { nextFlightCard, nextFlightFacts } from './next-flight.mjs';
 import { icon } from '../icons.mjs';
 // Cmd/Ctrl+K is accepted only for the home research field: no composition,
 // no key repeat, no conflicting modifiers, no open dialog/popover and no
@@ -130,6 +130,7 @@ export function lounge({
   s,
   upcoming,
   selection,
+  state,
   globe,
   el,
   link,
@@ -141,6 +142,7 @@ export function lounge({
   openHall,
   canWrite,
   local,
+  notify,
 }) {
   const block = (cls, ...nodes) => append(el('div', undefined, cls), ...nodes);
   const action = (name, label, fn) => {
@@ -205,19 +207,38 @@ export function lounge({
     precision: upcoming ? 'day' : null,
     reason: upcoming ? 'date-only' : 'no-scheduled-flight',
   };
+  let liveState = state || s;
   const flightTitle = block('boarding-title', glyph('plane'), el('strong', t('下一段飞行')));
-  const flightActions = block(
-    'flight-actions',
-    jump(t('录入行程'), '#/capture', 'capture'),
-    jump(t('飞行档案'), '#/flights', 'plane'),
-    jump(t('探索航线'), '#/explore', 'explore'),
-  );
+  const flightActions = el('div', undefined, 'flight-actions');
   const flight = block('boarding', flightTitle, flightActions);
   const apron = el('figure', undefined, 'apron');
   apron.hidden = true;
   let parkAbort = null;
   let renderedFacts = undefined;
   let dynamicNodes = [];
+  let details = null;
+  const cabinText = (code) =>
+    ({ F: t('头等舱'), J: t('商务舱'), W: t('超级经济舱'), Y: t('经济舱') })[code] || null;
+  const statusText = (status) =>
+    ({
+      scheduled: t('计划'),
+      flown: t('已飞行'),
+      cancelled: t('已取消'),
+      diverted: t('改航'),
+      unknown: t('未知'),
+    })[status] || t('待确认');
+  const sourceKindText = (kind) =>
+    ({ user: t('手动录入'), import: t('导入'), evidence: t('证据'), agent: t('代理') })[kind] || kind;
+  const clockValue = (part, arrival) => {
+    const value = el('span', undefined, 'flight-clock-value');
+    value.append(el('strong', part.time || t('时间未记录')));
+    if (part.date) {
+      const rollover = arrival && part.rolloverDays > 0 ? ' (+' + part.rolloverDays + ')' : '';
+      value.append(el('span', part.date + rollover));
+    }
+    if (part.zone) value.append(el('small', part.zone));
+    return value;
+  };
   const precisionNote = (sel) => {
     if (!sel?.leg || sel.precision !== 'day') return null;
     const text =
@@ -228,6 +249,159 @@ export function lounge({
         'unresolved-local-time': t('仅日期 · 当地起飞时间无法确定'),
       }[sel.reason] || t('仅日期 · 起飞时间未知');
     return el('small', text, 'flight-precision');
+  };
+  const provenanceText = (leg) => {
+    const plan = planFor(leg);
+    if (!plan) return t('机型待确认');
+    const art = apron.dataset.art;
+    if (art === 'operator' || (art !== 'factory' && art !== 'missing' && plan.finish))
+      return t('航司配色示意') + ' · ' + t('不代表机队或实际执飞涂装');
+    if (art === 'missing') return t('该机型暂无可用侧视图');
+    return t('原厂侧视图');
+  };
+  const refreshProvenance = (id) => {
+    if (!details || details.id !== id || !details.provenance?.isConnected) return;
+    const leg = (liveState?.flights || []).find((row) => row.id === id);
+    if (leg) details.provenance.textContent = provenanceText(leg);
+  };
+  const detailRow = (label, ...values) => {
+    const dt = el('dt', label);
+    const dd = el('dd');
+    for (const value of values) {
+      if (value === null || value === undefined || value === '') continue;
+      dd.append(typeof value === 'string' ? document.createTextNode(value) : value);
+    }
+    return [dt, dd];
+  };
+  const restoreFocus = (opener) => {
+    if (scope.signal.aborted) return;
+    const target =
+      opener && opener.isConnected ? opener : flightActions.querySelector('.flight-details-action');
+    if (target && target.isConnected) target.focus({ preventScroll: true });
+  };
+  const closeDetails = (changed) => {
+    const current = details;
+    if (!current) return;
+    details = null;
+    if (current.dialog.open) current.dialog.close();
+    else {
+      current.dialog.remove();
+      restoreFocus(current.opener);
+    }
+    if (changed) notify?.(t('该航班已变更或移除，详情已关闭。'));
+  };
+  const renderDetails = () => {
+    if (!details) return;
+    const leg = (liveState?.flights || []).find((row) => row.id === details.id);
+    if (!leg) {
+      closeDetails(true);
+      return;
+    }
+    const card = nextFlightCard({
+      leg,
+      precision: currentSelection?.precision,
+      reason: currentSelection?.reason,
+    });
+    if (!card) {
+      closeDetails(true);
+      return;
+    }
+    details.title.textContent = flightLabel(leg) || t('航班号待补充');
+    const list = el('dl', undefined, 'flight-details-list');
+    const add = (...pair) => list.append(...pair);
+    add(...detailRow(t('状态'), statusText(card.status)));
+    if (card.from || card.to) {
+      add(...detailRow(t('航线'), [card.from, card.to].filter(Boolean).join(' → ')));
+    }
+    if (card.departure.date) add(...detailRow(t('日期'), card.departure.date));
+    if (card.operatingCarrier) add(...detailRow(t('实际承运'), card.operatingCarrier));
+    add(...detailRow(t('出发'), clockValue(card.departure, false)));
+    add(...detailRow(t('到达'), clockValue(card.arrival, true)));
+    const cabin = cabinText(card.cabin);
+    if (cabin) add(...detailRow(t('舱位'), cabin));
+    add(...detailRow(t('计划机型'), card.aircraftPlanned || t('机型待确认')));
+    details.provenance = el('dd');
+    details.provenance.textContent = provenanceText(leg);
+    list.append(el('dt', t('侧视图来源')), details.provenance);
+    const source = card.source;
+    const sourceValue = el('span');
+    const kind = source?.kind ? sourceKindText(source.kind) : null;
+    if (kind) sourceValue.append(el('span', kind));
+    if (source?.ref) {
+      if (kind) sourceValue.append(document.createTextNode(' · '));
+      if (/^https?:\/\//i.test(source.ref)) {
+        const anchor = link(source.ref, source.ref);
+        anchor.target = '_blank';
+        anchor.rel = 'noopener noreferrer';
+        sourceValue.append(anchor);
+      } else sourceValue.append(document.createTextNode(source.ref));
+    }
+    if (!kind && !source?.ref) sourceValue.textContent = t('来源未记录');
+    add(...detailRow(t('来源'), sourceValue));
+    const attachments = (liveState?.artifacts || []).filter((artifact) => {
+      const origin = typeof artifact?.origin === 'string' ? artifact.origin : '';
+      return origin.startsWith('leg:' + details.id + '|');
+    });
+    if (attachments.length) {
+      add(...detailRow(t('附件证据'), attachments.length + ' · ' + t('在完整编辑器中查看')));
+    }
+    const actions = el('div', undefined, 'action-row flight-details-actions');
+    actions.append(link(t('打开完整编辑器'), classicExitHref('ledger.editing')));
+    details.body.replaceChildren(list, actions);
+  };
+  const openDetails = (id, opener) => {
+    if (!id) return;
+    const leg = (liveState?.flights || []).find((row) => row.id === id);
+    if (!leg) {
+      notify?.(t('航班当前不可用，详情未打开。'));
+      return;
+    }
+    if (details) closeDetails(false);
+    const dialog = el('dialog', undefined, 'studio flight-details');
+    const title = el('h2');
+    title.id = 'flight-details-title';
+    dialog.setAttribute('aria-labelledby', title.id);
+    const close = el('button', t('关闭'));
+    close.type = 'button';
+    close.onclick = () => dialog.close();
+    const body = el('div', undefined, 'flight-details-body');
+    dialog.append(append(el('div', undefined, 'action-row flight-details-head'), title, close), body);
+    const mount = flight.closest('#view') || document.body;
+    mount.append(dialog);
+    details = { id, dialog, title, body, opener, provenance: null };
+    dialog.addEventListener(
+      'close',
+      () => {
+        dialog.remove();
+        if (details?.dialog === dialog) details = null;
+        restoreFocus(opener);
+      },
+      { once: true },
+    );
+    renderDetails();
+    dialog.showModal();
+  };
+  const renderActions = (card) => {
+    flightActions.replaceChildren();
+    if (!card) {
+      flightActions.append(
+        jump(t('录入或导入'), '#/capture', 'capture'),
+        jump(t('探索航线'), '#/explore', 'explore'),
+      );
+      return;
+    }
+    if (card.id) {
+      const more = el('button', undefined, 'flight-details-action');
+      more.type = 'button';
+      more.setAttribute('aria-label', t('查看详情'));
+      more.append(glyph('layers'), el('span', t('查看详情')));
+      more.onclick = () => openDetails(card.id, more);
+      flightActions.append(more);
+    }
+    flightActions.append(
+      jump(t('录入行程'), '#/capture', 'capture'),
+      jump(t('探索航线'), '#/explore', 'explore'),
+    );
   };
   // Replace only the dynamic leg nodes between the title and the actions, so
   // the composer, focus and globe keep their listeners. An unchanged signature
@@ -242,17 +416,49 @@ export function lounge({
     }
     for (const node of dynamicNodes) node.remove();
     dynamicNodes = [];
+    const card = nextFlightCard(sel);
     const leg = sel?.leg;
     const nodes = [];
-    if (leg) {
+    if (card) {
       const plan = planFor(leg);
       const note = el('small', '', 'equipment-status');
       note.hidden = true;
-      nodes.push(
-        el('strong', flightLabel(leg) || t('航班号待补充')),
-        block('leg', el('span', leg.from), glyph('arrow-right'), el('span', leg.to)),
-        el('p', [leg.date, leg.departureTime, plan?.type, leg.cabin].filter(Boolean).join(' · ')),
-      );
+      nodes.push(el('strong', flightLabel(leg) || t('航班号待补充')));
+      if (card.from || card.to) {
+        const route = block('leg');
+        if (card.from) route.append(el('span', card.from));
+        if (card.from && card.to) route.append(glyph('arrow-right'));
+        if (card.to) route.append(el('span', card.to));
+        nodes.push(route);
+      }
+      const summary = [card.departure.date, card.aircraftPlanned, cabinText(card.cabin)].filter(Boolean);
+      if (summary.length) nodes.push(el('p', summary.join(' · '), 'flight-summary'));
+      if (card.operatingCarrier) {
+        nodes.push(el('small', t('实际承运') + ': ' + card.operatingCarrier, 'flight-operator'));
+      }
+      const hasClock =
+        card.departure.time ||
+        card.arrival.time ||
+        card.arrival.date ||
+        card.departure.zone ||
+        card.arrival.zone;
+      if (hasClock) {
+        nodes.push(
+          block(
+            'flight-clocks',
+            block(
+              'flight-clock',
+              el('span', t('出发'), 'flight-clock-label'),
+              clockValue(card.departure, false),
+            ),
+            block(
+              'flight-clock',
+              el('span', t('到达'), 'flight-clock-label'),
+              clockValue(card.arrival, true),
+            ),
+          ),
+        );
+      }
       const precision = precisionNote(sel);
       if (precision) nodes.push(precision);
       nodes.push(note);
@@ -263,23 +469,39 @@ export function lounge({
         note.textContent = plan ? t('该机型暂无可用侧视图') : t('机型待确认');
         note.hidden = false;
       };
-      park(apron, plan, controller.signal).then((visible) => {
-        if (!visible) explainAbsence();
-      }, explainAbsence);
+      park(apron, plan, controller.signal).then(
+        (visible) => {
+          if (!visible) explainAbsence();
+          if (leg.id) refreshProvenance(leg.id);
+        },
+        () => {
+          explainAbsence();
+          if (leg.id) refreshProvenance(leg.id);
+        },
+      );
     } else {
       apron.hidden = true;
       apron.replaceChildren();
+      delete apron.dataset.art;
       nodes.push(el('strong', t('下一站，去哪里？')), el('p', t('还没有计划中的航班。')));
     }
+    renderActions(card);
     dynamicNodes = nodes;
     for (const node of nodes) flightActions.before(node);
     return true;
   };
   renderFlight(currentSelection);
   const attachNextFlight = (root) => {
-    root.updateNextFlight = (nextSelection) => {
+    root.updateNextFlight = (nextSelection, nextState) => {
+      if (nextState) liveState = nextState;
       currentSelection = nextSelection;
-      return renderFlight(nextSelection);
+      const changed = renderFlight(nextSelection);
+      if (details) {
+        const latest = (liveState?.flights || []).find((row) => row.id === details.id);
+        if (!latest || currentSelection?.leg?.id !== details.id) closeDetails(true);
+        else renderDetails();
+      }
+      return changed;
     };
     root.currentNextFlight = () => currentSelection;
     return root;
@@ -287,6 +509,7 @@ export function lounge({
   scope.add(() => {
     if (parkAbort) parkAbort.abort();
     parkAbort = null;
+    closeDetails(false);
   });
   const title = (name, zh, en) => block('hall-title', glyph(name), el('h2', zh));
   const cards = block('halls');

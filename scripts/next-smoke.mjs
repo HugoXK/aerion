@@ -3532,7 +3532,221 @@ try {
   }
   if (process.env.NEXT_RECORD) await first.screenshot({path:'.tmp/decision-evidence.png'});
   await page.setViewportSize({width:1440,height:1000});
-  console.log('PASS: live research comparison, evidence and poll stability');
+
+  // #209 residual: claim inspector, explicit Back/query restoration, reload
+  // history state, distinct empty/stale/conflict views and the slow-response
+  // guard against a newly selected real job.
+  const claimStates = JSON.parse(await readFile('test/fixtures/agent-result/claim-states.json', 'utf8'));
+  const emptyReport = JSON.parse(await readFile('test/fixtures/agent-result/empty.json', 'utf8'));
+  const jobsPanel = page.locator('section.panel').filter({ has: page.locator('h2', { hasText: '研究任务及执行事件' }) });
+  const jobRowButton = (title) => jobsPanel.locator('.row').filter({ hasText: title }).getByRole('button', { name: '查看事件' });
+  const exploreQuery = async () => ({
+    title: await page.locator('#plan-title-explore').inputValue(),
+    origins: await page.locator('#plan-origins-explore').inputValue(),
+    distance: await page.locator('#plan-distance-explore').inputValue(),
+  });
+  const beforeQuery = await exploreQuery();
+  assert.equal(beforeQuery.title, '我的宽体机探索');
+  assert.equal(beforeQuery.origins, 'PVG HGH');
+
+  // Real job: open the inspector from a fact, then return with Back.
+  const realFactButton = first.locator('.fact-inspect').first();
+  await realFactButton.waitFor();
+  const realFactId = await realFactButton.getAttribute('data-fact-id');
+  await realFactButton.click();
+  const realInspector = page.locator('.claim-inspector');
+  await realInspector.waitFor();
+  await page.waitForFunction(() => document.activeElement?.classList.contains('claim-inspector-heading'));
+  const realInspectorText = await realInspector.innerText();
+  assert.ok(realInspectorText.includes(observed.source.id), 'inspector shows the full source identity');
+  assert.equal(await realInspector.locator('pre').count(), 0);
+  assert.equal(await realInspector.locator('a').count(), 0, 'inspector never adds external links or fetches');
+  assert.equal(await realInspector.locator('.claim-diagnostics').evaluate(el => el.open), false, 'diagnostics stay opt-in');
+  assert.equal(await realInspector.locator('.claim-diagnostics').innerText().then(text => text.includes('claim.id')), false);
+  assert.deepEqual(
+    await page.evaluate(() => history.state?.atelierExploreInspector?.factId),
+    realFactId,
+    'history state stores the inspected fact',
+  );
+  await realInspector.locator('.claim-inspector-back').click();
+  await realInspector.waitFor({ state: 'detached' });
+  await page.waitForFunction(
+    (factId) => document.activeElement?.matches('.fact-inspect') && document.activeElement.dataset.factId === factId,
+    realFactId,
+  );
+  assert.deepEqual(await exploreQuery(), beforeQuery, 'Back retains the research query');
+
+  // Reload restores candidate/inspector history state and the brief; Back still
+  // returns focus to the same fact.
+  await page.locator('.fact-inspect[data-fact-id="' + realFactId + '"]').click();
+  await page.locator('.claim-inspector').waitFor();
+  await page.reload();
+  await page.locator('.claim-inspector').waitFor({ timeout: 20000 });
+  assert.deepEqual(await exploreQuery(), beforeQuery, 'reload restores the brief from history state');
+  await page.waitForFunction(() => document.activeElement?.classList.contains('claim-inspector-heading'));
+  await page.locator('.claim-inspector-back').click();
+  await page.locator('.claim-inspector').waitFor({ state: 'detached' });
+  await page.waitForFunction(
+    (factId) => document.activeElement?.matches('.fact-inspect') && document.activeElement.dataset.factId === factId,
+    realFactId,
+  );
+  assert.deepEqual(await exploreQuery(), beforeQuery, 'reload then Back still retains the query');
+
+  // Fixture-backed browser states on the same real job id: empty, stale and
+  // conflicting spans, then inspector fields that the deterministic node does
+  // not currently emit (span, confidence, conflict, verified wording rule).
+  let fixtureReport = null;
+  const fixtureHandler = async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (fixtureReport && request.method() === 'GET' && path === '/api/research/' + jobs[0].id) {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.result = { ...(data.result || {}), agentResult: fixtureReport };
+      delete data.evidence;
+      await route.fulfill({ status: response.status(), headers: response.headers(), body: JSON.stringify(data) });
+      return;
+    }
+    await route.continue();
+  };
+  await page.route('**/api/research/**', fixtureHandler);
+  fixtureReport = emptyReport;
+  await jobRowButton('我的宽体机探索').click();
+  await page.locator('.decision-empty[data-view="empty"]').waitFor();
+  assert.equal(await page.locator('.decision-stale').count(), 0);
+  assert.equal(await page.locator('.decision-conflict').count(), 0);
+  assert.equal(await page.locator('.decision pre').count(), 0);
+
+  fixtureReport = claimStates;
+  await jobRowButton('我的宽体机探索').click();
+  await page.locator('.decision-stale[data-view="stale"]').waitFor();
+  await page.locator('.decision-conflict[data-view="conflict"]').waitFor();
+  assert.equal(await page.locator('.decision-empty').count(), 0);
+  const staleText = await page.locator('.decision-stale').innerText();
+  assert.ok(staleText.includes('Observed schedule window ended before the request date.'));
+  const conflictText = await page.locator('.decision-conflict').innerText();
+  assert.ok(conflictText.includes('BTS T-100 reports BA operating JFK-LHR in the observed months.'));
+  assert.ok(conflictText.includes('A second stored source reports no BA operation on JFK-LHR.'));
+  const fixtureOption = page.locator('.decision-option').first();
+  await fixtureOption.locator('summary').click();
+  await fixtureOption.locator('.fact-inspect[data-fact-id="claim:lhr:conflict-a"]').click();
+  const fixtureInspector = page.locator('.claim-inspector');
+  await fixtureInspector.waitFor();
+  const fixtureInspectorText = await fixtureInspector.innerText();
+  assert.ok(fixtureInspectorText.includes('BTS T-100 reports BA operating JFK-LHR in the observed months.'));
+  assert.ok(fixtureInspectorText.includes('A second stored source reports no BA operation on JFK-LHR.'));
+  assert.ok(fixtureInspectorText.includes('carrier-ba-operates'));
+  assert.ok(fixtureInspectorText.includes('中'), 'confidence is shown');
+  const diagnostics = fixtureInspector.locator('.claim-diagnostics');
+  await diagnostics.locator('summary').click();
+  assert.ok((await diagnostics.innerText()).includes('conflict.group'));
+  assert.ok(!(await fixtureInspector.innerText()).includes('PRIVATE-DO-NOT-RENDER'));
+  await fixtureInspector.locator('.claim-inspector-back').click();
+  await fixtureInspector.waitFor({ state: 'detached' });
+  await page.waitForFunction(
+    () => document.activeElement?.matches('.fact-inspect') && document.activeElement.dataset.factId === 'claim:lhr:conflict-a',
+  );
+  assert.deepEqual(await exploreQuery(), beforeQuery);
+
+  await fixtureOption.locator('.fact-inspect[data-fact-id="claim:lhr:source-verified"]').click();
+  await page.locator('.claim-inspector').waitFor();
+  assert.ok((await page.locator('.claim-inspector').innerText()).includes('已核验'));
+  await page.locator('.claim-inspector-back').click();
+  await page.locator('.claim-inspector').waitFor({ state: 'detached' });
+  await fixtureOption.locator('.fact-inspect[data-fact-id="claim:lhr:source-verified-incomplete"]').click();
+  await page.locator('.claim-inspector').waitFor();
+  const incompleteText = await page.locator('.claim-inspector').innerText();
+  assert.doesNotMatch(incompleteText, /已核验|Verified/, 'verified wording requires complete evidence');
+  assert.ok(incompleteText.includes('核验依据不完整'));
+  await page.locator('.claim-inspector-back').click();
+  await page.locator('.claim-inspector').waitFor({ state: 'detached' });
+  fixtureReport = null;
+  await page.unroute('**/api/research/**', fixtureHandler);
+  console.log('PASS: claim inspector, Back focus/query and empty/stale/conflict views');
+
+  // Slow old response racing a newly selected real job must never overwrite it.
+  const secondResponse = await fetch(url + '/api/research', {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title: '第二轮研究', origins: ['HKG'], maxKm: 5000 }),
+  });
+  assert.equal(secondResponse.status, 200);
+  const secondJob = await secondResponse.json();
+  let secondCompleted = null;
+  for (let i = 0; i < 120 && !secondCompleted; i++) {
+    const candidate = await (await fetch(url + '/api/research/' + secondJob.id, { headers: auth })).json();
+    if (candidate.result?.agentResult) secondCompleted = candidate;
+    else await delay(150);
+  }
+  assert.ok(secondCompleted, 'second real research job completes');
+  await jobRowButton('我的宽体机探索').click();
+  await jobRowButton('第二轮研究').waitFor({ timeout: 15000 });
+  await jobRowButton('第二轮研究').click();
+  await page.waitForFunction(
+    (id) => {
+      const panel = [...document.querySelectorAll('section.panel')].find(
+        (section) => section.querySelector('h2')?.textContent === '研究任务及执行事件',
+      );
+      return panel?.dataset.jobId === id;
+    },
+    secondJob.id,
+  );
+  assert.equal(await jobsPanel.locator('.decision').count(), 1);
+
+  let markOldStarted;
+  const oldStarted = new Promise((resolve) => (markOldStarted = resolve));
+  let releaseOld;
+  const oldGate = new Promise((resolve) => (releaseOld = resolve));
+  const slowOldJob = (job) => async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET' && path === '/api/research/' + job.id) {
+      const response = await route.fetch();
+      const body = await response.text();
+      markOldStarted();
+      await oldGate;
+      await route.fulfill({ status: response.status(), headers: response.headers(), body });
+      return;
+    }
+    await route.continue();
+  };
+  const slowHandler = slowOldJob(jobs[0]);
+  await page.route('**/api/research/**', slowHandler);
+  await jobRowButton('我的宽体机探索').click();
+  await Promise.race([
+    oldStarted,
+    delay(5000).then(() => {
+      throw Error('slow old job response did not start');
+    }),
+  ]);
+  await page.evaluate(() => {
+    const panel = [...document.querySelectorAll('section.panel')].find(
+      (section) => section.querySelector('h2')?.textContent === '研究任务及执行事件',
+    );
+    if (!panel) throw Error('jobs panel missing');
+    window.__jobIdsSeen = [];
+    window.__jobObserver = new MutationObserver(() => {
+      const id = panel.dataset.jobId || '';
+      if (id && !window.__jobIdsSeen.includes(id)) window.__jobIdsSeen.push(id);
+    });
+    window.__jobObserver.observe(panel, { attributes: true, attributeFilter: ['data-job-id'] });
+  });
+  const secondRefetch = page.waitForResponse(
+    (response) => new URL(response.url()).pathname === '/api/research/' + secondJob.id,
+  );
+  await jobRowButton('第二轮研究').click();
+  releaseOld();
+  await secondRefetch;
+  await delay(150);
+  const seenJobIds = await page.evaluate(() => {
+    window.__jobObserver?.disconnect();
+    return window.__jobIdsSeen || [];
+  });
+  assert.ok(!seenJobIds.includes(jobs[0].id), 'the slow old response never rendered after the new job was selected');
+  assert.equal(await jobsPanel.getAttribute('data-job-id'), secondJob.id);
+  assert.ok((await jobsPanel.innerText()).includes('第二轮研究'));
+  await page.unroute('**/api/research/**', slowHandler);
+  console.log('PASS: slow old response never overwrites a newly selected job');
   await page.locator('#nav a[href="#/today"]').click();
   const globe = page.locator('canvas');
   await globe.waitFor();

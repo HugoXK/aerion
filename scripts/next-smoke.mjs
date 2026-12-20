@@ -3576,6 +3576,25 @@ try {
   );
   assert.deepEqual(await exploreQuery(), beforeQuery, 'Back retains the research query');
 
+  // Keyboard path: Enter on the fact opens the inspector, Tab reaches Back and
+  // Enter closes it with focus returned to the same fact.
+  await page.locator('.fact-inspect[data-fact-id="' + realFactId + '"]').focus();
+  await page.keyboard.press('Enter');
+  await page.locator('.claim-inspector').waitFor();
+  await page.waitForFunction(() => document.activeElement?.classList.contains('claim-inspector-heading'));
+  await page.keyboard.press('Tab');
+  assert.ok(
+    await page.evaluate(() => document.activeElement?.classList.contains('claim-inspector-back')),
+    'Tab reaches the inspector Back button',
+  );
+  await page.keyboard.press('Enter');
+  await page.locator('.claim-inspector').waitFor({ state: 'detached' });
+  await page.waitForFunction(
+    (factId) => document.activeElement?.matches('.fact-inspect') && document.activeElement.dataset.factId === factId,
+    realFactId,
+  );
+  assert.deepEqual(await exploreQuery(), beforeQuery, 'keyboard Back retains the research query');
+
   // Reload restores candidate/inspector history state and the brief; Back still
   // returns focus to the same fact.
   await page.locator('.fact-inspect[data-fact-id="' + realFactId + '"]').click();

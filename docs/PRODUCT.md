@@ -508,6 +508,25 @@ historical observations, source identifiers, time bounds and missing facts.
 Unchanged polls preserve the open evidence and comparison. Older or
 invalid reports without a usable AgentResult cannot support comparison.
 
+### Explore claim inspector and fact-state views (#209)
+
+Each fact in an Explore report opens a local inspector without a page reload.
+It shows the supporting span with its quoted source text, source identity and
+dataset version, observation time, valid period, confidence, conflict group,
+and the claim semantics when present; `announced`, `inferred`, `scheduled`,
+`historical` and `observed` stay distinct. "Source verified" wording appears
+only when the verification verdict is `source_verified`, verification status
+is `verified`, and the required evidence is present (dataset id, version and
+content hash for an open dataset; source URL and retrieval time for user
+supplied data). An empty report, a stale job and conflicting claims each have
+their own view instead of falling back to the last good content. Optional
+diagnostics stay behind a closed disclosure, list whitelisted fields only and
+never render private payloads. Opening an inspector writes candidate, fact and
+brief state to history; Back closes the inspector, restores the candidate and
+query, and returns focus to the same fact control. Reload keeps that state.
+Research-plan structured JSON remains inside a closed disclosure, as introduced
+for home and Explore by #191; #209 does not re-open it as the primary view.
+
 ### Atelier passport preview (#216)
 
 The private passport reports confirmed journeys, pending records and missing

@@ -134,6 +134,7 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     mask = landMask(world);
     cachedWorld = world;
   }
+  const onStage = () => Boolean(canvas.closest('.orb'));
   const surface = document.createElement('canvas');
   const reset = () => camera(home || {});
   let c = reset(),
@@ -202,9 +203,12 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    const x = w / 2,
-      y = h / 2,
-      r = Math.min(w, h) * 0.43 * c.zoom;
+    // Reserve the entire atmosphere at maximum magnification. Anchor its
+    // lower limb to the stand even when the viewport is width-constrained.
+    const fit = (Math.min(w, h) - 4) / (2 * 1.09);
+    const scale = c.zoom <= 1 ? 0.86 * c.zoom : 0.86 + (c.zoom - 1) * (0.14 / 0.6);
+    const r = Math.max(0.01, fit * Math.min(1, scale));
+    const x = w / 2, y = onStage() ? h - 2 - 1.09 * r : h / 2;
     ctx.clearRect(0, 0, w, h);
     ctx.save();
     ctx.translate(x, y);

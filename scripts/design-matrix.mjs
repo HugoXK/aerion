@@ -132,7 +132,7 @@ export const ATELIER_READY = Object.freeze({
   hangar: '#view select',
   capture: '#view textarea',
   explore: '#view input',
-  passport: '#view pre',
+  passport: '#view .passport-preview summary',
   favorites: '#view .panel',
   sync: '#view .panel',
   settings: '#view .panel'

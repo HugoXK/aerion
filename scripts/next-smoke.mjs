@@ -1630,17 +1630,17 @@ async function routeOwnershipJourney(browser, url) {
     await page.goto(url + '/next.html#/ledger');
     await onAtelierRoute('flights', '飞行档案');
     await page.goto(url + '/next.html#/detail/aircraft/B789');
-    const detailBridge = page.locator('#view a[href="./classic.html#/detail/aircraft/B789"]');
-    await detailBridge.waitFor();
+    const detailSheet = page.locator('dialog.exhibit-sheet[open] #exhibit-title');
+    await detailSheet.waitFor();
     assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
     await page.reload();
-    await detailBridge.waitFor();
+    await detailSheet.waitFor();
     assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
     await page.goBack();
     await onAtelierRoute('flights', '飞行档案');
     assert.equal(new URL(page.url()).hash, '#/ledger');
     await page.goForward();
-    await detailBridge.waitFor();
+    await detailSheet.waitFor();
     assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
     assert.deepEqual(classicDocuments, [], 'history navigation across supported routes must not request classic.html');
     // #/verify is a safe bridge to the classic workbench from Atelier, and the
@@ -1672,13 +1672,32 @@ async function routeOwnershipJourney(browser, url) {
     assert.equal(new URL(page.url()).origin, new URL(url).origin);
     assert.equal(new URL(page.url()).pathname, '/next.html');
     await page.goto(url + '/#/detail/aircraft/B789');
-    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
-    assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
-    await page.waitForFunction(() => (document.querySelector('#entity-detail')?.innerText || '').includes('B789'));
-    await page.reload();
-    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
-    assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
-    await page.waitForFunction(() => (document.querySelector('#entity-detail')?.innerText || '').includes('B789'));
+    for (const reload of [false, true]) {
+      if (reload) await page.reload();
+      await detailSheet.waitFor();
+      assert.equal(await detailSheet.innerText(), 'B789');
+      assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
+      assert.ok(!page.url().includes('classic.html'));
+    }
+    await page.keyboard.press('Escape');
+    await page.waitForFunction(() => location.hash === '#/hangar');
+    await detailSheet.waitFor({ state: 'detached' });
+    const search = page.locator('#view input[type=search]');
+    await search.fill('B789');
+    const opener = page.locator('.exhibit a[href="#/detail/aircraft/B789"]');
+    await opener.click();
+    await page.locator('.exhibit-sheet .sheet-body h2').waitFor();
+    await page.goBack();
+    await detailSheet.waitFor({ state: 'detached' });
+    assert.equal(await search.inputValue(), 'B789');
+    assert.ok(await opener.evaluate(a => a === document.activeElement));
+    await page.goForward();
+    await detailSheet.waitFor();
+    for (const path of ['airline/CZ', 'airport/PVG']) {
+      await page.goto(url + '/next.html#/detail/' + path);
+      await page.waitForFunction(id => document.querySelector('#exhibit-title')?.textContent === id, path.split('/')[1]);
+      await page.locator('.exhibit-sheet .sheet-body h2').waitFor();
+    }
   } finally {
     await page.close();
   }

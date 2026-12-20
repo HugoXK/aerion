@@ -17,6 +17,7 @@ import { ResearchController } from './research.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
 import { selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
+import { createSelection } from './selection.mjs';
 import {
   resolveAtelierRoute,
   entryTarget,
@@ -218,6 +219,8 @@ const routes = () => [
   ['settings', t('设置'), 'Settings'],
 ];
 let question = '';
+let selectionOwner = null;
+let selectionSessionKey = '';
 let scope = new Scope(),
   pageScope = new Scope(),
   archive,
@@ -271,9 +274,30 @@ function setCapabilities(next) {
   capabilities = next && typeof next === 'object' ? Object.freeze({ ...NO_CAPABILITIES, ...next }) : NO_CAPABILITIES;
   window.aerionCapabilities = capabilities;
 }
+// The private picker selection lives only for the current signed-in home visit.
+function currentSessionKey() {
+  if (!session) return '';
+  return [session.mode || '', session.workspace?.id || '', session.session?.id || ''].join('|');
+}
+function disposeSelection() {
+  if (!selectionOwner) return;
+  selectionOwner.dispose();
+  selectionOwner = null;
+  selectionSessionKey = '';
+}
+function selectionForHome() {
+  const key = currentSessionKey();
+  if (selectionOwner && selectionSessionKey !== key) disposeSelection();
+  if (!selectionOwner) {
+    selectionOwner = createSelection();
+    selectionSessionKey = key;
+  }
+  return selectionOwner;
+}
 // Do not use cached private state after an auth failure. No fallback to demo.
 function invalidate(message) {
   question = '';
+  disposeSelection();
   session = null;
   research?.invalidate();
   researchDraft = null;
@@ -388,6 +412,7 @@ function today(s) {
     s,
     state: currentState,
     selection,
+    selectionOwner: selectionForHome(),
     globe: (state) => {
       const box = globe(state, selection);
       globeUpdate = box.updateGlobe;
@@ -1193,6 +1218,7 @@ function render() {
     todayLive = null;
     nav();
     const route = getRoute();
+    if (route.name !== 'today' || !archive?.state) disposeSelection();
     const stale = archiveResolution?.stale === true;
     document.body.dataset.route = archive?.state ? route.name || 'legacy' : 'connect';
     view.replaceChildren();
@@ -1604,6 +1630,7 @@ scope.listen(window, 'hashchange', () => {
 scope.listen(window, 'aerion-auth-required', (e) => invalidate(e.detail?.message || t('会话失效。')));
 window.addEventListener('pagehide', () => {
   question = '';
+  disposeSelection();
   session = null;
   dismissSheet();
   archive?.invalidate();

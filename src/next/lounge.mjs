@@ -2,6 +2,7 @@ import { t, locale } from './messages.mjs';
 import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
 import { nextFlightCard, nextFlightFacts } from './next-flight.mjs';
+import { formatSelectionSize } from './selection.mjs';
 import { icon } from '../icons.mjs';
 // Cmd/Ctrl+K is accepted only for the home research field: no composition,
 // no key repeat, no conflicting modifiers, no open dialog/popover and no
@@ -130,6 +131,7 @@ export function lounge({
   s,
   upcoming,
   selection,
+  selectionOwner,
   state,
   globe,
   el,
@@ -560,22 +562,158 @@ export function lounge({
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.isComposing || composing)) e.preventDefault();
   });
-  const attachment = (name, label) => action(name, label, () => { location.hash = '/capture'; });
   const send = action('send', t('准备研究计划'), () => {});
   send.type = 'submit';
   const shortcut = el('kbd', 'Ctrl / Cmd K', 'shortcut');
   shortcut.setAttribute('aria-hidden', 'true');
   const composer = el('form', undefined, 'composer');
   composer.setAttribute('aria-label', t('航空助手'));
-  composer.append(
-    attachment('image', t('登机牌图片')),
-    attachment('capture', t('行程文字')),
-    input,
-    shortcut,
-    send,
-  );
+  const imageInput = el('input');
+  imageInput.type = 'file';
+  imageInput.accept = 'image/png,image/jpeg,image/webp';
+  imageInput.hidden = true;
+  imageInput.tabIndex = -1;
+  imageInput.setAttribute('aria-hidden', 'true');
+  const documentInput = el('input');
+  documentInput.type = 'file';
+  documentInput.accept = '.txt,.pdf,text/plain,application/pdf';
+  documentInput.hidden = true;
+  documentInput.tabIndex = -1;
+  documentInput.setAttribute('aria-hidden', 'true');
+  const selectionInputs = el('div', undefined, 'composer-inputs');
+  selectionInputs.hidden = true;
+  selectionInputs.append(imageInput, documentInput);
+  const imageButton = action('image', t('选择图片'));
+  const documentButton = action('capture', t('选择文档'));
+  imageButton.disabled = !canWrite;
+  documentButton.disabled = !canWrite;
+  imageInput.disabled = !canWrite;
+  documentInput.disabled = !canWrite;
+  const selectionRegion = el('div', undefined, 'composer-evidence');
+  selectionRegion.hidden = true;
+  const feedback = el('p', undefined, 'composer-feedback');
+  feedback.setAttribute('role', 'status');
+  feedback.setAttribute('aria-live', 'polite');
+  const paste = link(t('粘贴行程文字'), '#/capture');
+  paste.className = 'composer-paste';
+  const selectionTypeText = (record) =>
+    ({
+      'image/png': t('PNG 图片'),
+      'image/jpeg': t('JPEG 图片'),
+      'image/webp': t('WebP 图片'),
+      'text/plain': t('UTF-8 文本'),
+      'application/pdf': t('PDF（未解析）'),
+    })[record?.type] || t('文件');
+  const selectionNote = (record) => {
+    const base =
+      record?.kind === 'image'
+        ? t('图片仅在本机预览，不会上传、解析或附加到研究。')
+        : record?.kind === 'text'
+          ? record.truncated
+            ? t('文本仅在本机预览，超过 20,000 字符的部分已截断；不会上传、解析或写入档案。')
+            : t('文本仅在本机预览，不会上传、解析或写入档案。')
+          : t('PDF 仅在本机保留，不会解析、上传或写入档案。');
+    return base + t('移除后可单独提交文字研究。');
+  };
+  const applySendState = () => {
+    send.disabled = !canWrite || !!selectionOwner?.current;
+  };
+  const renderSelection = (record) => {
+    selectionRegion.replaceChildren();
+    if (!record) {
+      selectionRegion.hidden = true;
+      applySendState();
+      return;
+    }
+    selectionRegion.hidden = false;
+    const chip = el('div', undefined, 'composer-chip');
+    if (record.kind === 'image' && record.previewUrl) {
+      const preview = el('img', undefined, 'composer-preview');
+      preview.src = record.previewUrl;
+      preview.alt = t('所选图片的本地预览');
+      chip.append(preview);
+    } else if (record.kind === 'text') {
+      const textPreview = record.text.length > 240 ? record.text.slice(0, 240) + '…' : record.text;
+      chip.append(el('pre', textPreview, 'composer-text-preview'));
+    }
+    const meta = el('div', undefined, 'composer-chip-meta');
+    const displayName = record.name || t('未命名文件');
+    const name = el('strong', displayName, 'composer-chip-name');
+    name.title = displayName;
+    meta.append(
+      name,
+      el('span', [selectionTypeText(record), formatSelectionSize(record.size)].filter(Boolean).join(' · '), 'composer-chip-detail'),
+    );
+    const remove = el('button', t('移除'), 'composer-remove');
+    remove.type = 'button';
+    remove.setAttribute('aria-label', t('移除所选证据'));
+    remove.onclick = () => {
+      if (!canWrite) return;
+      const target = record.kind === 'text' || record.kind === 'pdf' ? documentButton : imageButton;
+      selectionOwner?.clear();
+      feedback.textContent = t('所选证据已移除。');
+      feedback.dataset.error = 'false';
+      if (target.isConnected) target.focus({ preventScroll: true });
+    };
+    chip.append(meta, remove);
+    selectionRegion.append(chip, el('p', selectionNote(record), 'composer-chip-note'));
+    applySendState();
+  };
+  let pickerAttempt = 0;
+  const openPicker = (input, button) => () => {
+    if (!canWrite || input.disabled) return;
+    // Synchronous, still inside the trusted click handler: no await, import
+    // or capability probe before the native picker opens.
+    input.click();
+  };
+  imageButton.onclick = openPicker(imageInput, imageButton);
+  documentButton.onclick = openPicker(documentInput, documentButton);
+  const handleFile = async (input, button, kind) => {
+    const attempt = ++pickerAttempt;
+    const file = input.files && input.files[0];
+    input.value = '';
+    if (!file || !canWrite || !selectionOwner || selectionOwner.disposed) {
+      if (button.isConnected) button.focus({ preventScroll: true });
+      return;
+    }
+    feedback.textContent = t('正在检查所选文件…');
+    feedback.dataset.error = 'false';
+    const hadPrevious = !!selectionOwner.current;
+    try {
+      if (hadPrevious) await selectionOwner.replace(file, { kind });
+      else await selectionOwner.select(file, { kind });
+      if (attempt !== pickerAttempt || selectionOwner.disposed) return;
+      feedback.textContent = t('已在本机选择证据，尚未上传。');
+      feedback.dataset.error = 'false';
+    } catch (error) {
+      if (attempt !== pickerAttempt || selectionOwner.disposed) return;
+      feedback.textContent = t(error?.key || '无法读取所选文件，已保留之前的选择。');
+      feedback.dataset.error = 'true';
+    } finally {
+      if (attempt === pickerAttempt && button.isConnected) button.focus({ preventScroll: true });
+    }
+  };
+  imageInput.addEventListener('change', () => handleFile(imageInput, imageButton, 'image'));
+  documentInput.addEventListener('change', () => handleFile(documentInput, documentButton, 'document'));
+  for (const [input, button] of [
+    [imageInput, imageButton],
+    [documentInput, documentButton],
+  ]) {
+    input.addEventListener('cancel', () => {
+      pickerAttempt++;
+      input.value = '';
+      if (button.isConnected) button.focus({ preventScroll: true });
+    });
+  }
+  composer.append(imageButton, documentButton, input, shortcut, send);
   const submit = () => {
     if (!canWrite || composing) return;
+    if (selectionOwner?.current) {
+      feedback.textContent = t('请先移除所选证据，再单独提交文字研究。');
+      feedback.dataset.error = 'true';
+      input.focus({ preventScroll: true });
+      return;
+    }
     const text = input.value.trim();
     if (text) openResearch(text);
     else input.focus();
@@ -588,7 +726,24 @@ export function lounge({
     input.disabled = true;
     send.disabled = true;
   }
-  const assistant = block('copilot', title('explore', t('航空助手'), 'Aerion Agent'), composer);
+  let unsubscribeSelection = null;
+  if (selectionOwner) {
+    unsubscribeSelection = selectionOwner.subscribe(renderSelection);
+    renderSelection(selectionOwner.current);
+    scope.add(() => {
+      if (unsubscribeSelection) unsubscribeSelection();
+      unsubscribeSelection = null;
+    });
+  } else renderSelection(null);
+  const assistant = block(
+    'copilot',
+    title('explore', t('航空助手'), 'Aerion Agent'),
+    composer,
+    selectionInputs,
+    selectionRegion,
+    feedback,
+    paste,
+  );
   if (!canWrite) assistant.append(el('p', t('只读成员无法提交研究问题。'), 'composer-note'));
   if (canWrite) {
     const overlayOpen = () => {

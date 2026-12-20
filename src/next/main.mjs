@@ -292,8 +292,18 @@ function selectionForHome() {
   }
   return selectionOwner;
 }
+function stripExploreInspectorState() {
+  try {
+    const state = history.state;
+    if (!state || typeof state !== 'object' || !Object.hasOwn(state, 'atelierExploreInspector')) return;
+    const next = { ...state };
+    delete next.atelierExploreInspector;
+    history.replaceState(Object.keys(next).length ? next : null, '', location.href);
+  } catch {}
+}
 // Do not use cached private state after an auth failure. No fallback to demo.
 function invalidate(message) {
+  stripExploreInspectorState();
   question = '';
   disposeSelection();
   session = null;
@@ -1053,6 +1063,28 @@ function explore() {
   const can = canResearch();
   const planHost = el('div', undefined, 'plan-host');
   const jobs = panel(t('研究任务及执行事件'));
+  const inspectorHost = el('div', undefined, 'claim-inspector-host');
+  let renderInspectorPanel = null;
+  let lastJob = null;
+  let inspector = null;
+  let inspectorFocusPending = false;
+  const saved = history.state?.atelierExploreInspector;
+  if (saved && typeof saved.jobId === 'string' && typeof saved.factId === 'string') {
+    selectedJob = saved.jobId;
+    inspector = {
+      jobId: saved.jobId,
+      factId: saved.factId,
+      candidateCode: typeof saved.candidateCode === 'string' ? saved.candidateCode : '',
+    };
+    inspectorFocusPending = true;
+    if (saved.brief && typeof saved.brief === 'object' && !researchPlan.title && !researchPlan.origins && researchPlan.distance === '5000') {
+      researchPlan.setBrief({
+        title: typeof saved.brief.title === 'string' ? saved.brief.title : '',
+        origins: typeof saved.brief.origins === 'string' ? saved.brief.origins : '',
+        distance: typeof saved.brief.distance === 'string' ? saved.brief.distance : '5000',
+      });
+    }
+  }
   const review = mountPlanReview(planHost, {
     plan: researchPlan,
     mode: 'explore',
@@ -1077,11 +1109,77 @@ function explore() {
       planHost,
     ),
   );
-  view.append(append(el('div', undefined, 'section'), jobs));
+  view.append(append(el('div', undefined, 'section'), jobs), inspectorHost);
   let previous = '', pendingRefresh = false;
   let active = true,
     busy = false;
   pageScope.add(() => (active = false));
+  function renderInspector({ focus = false } = {}) {
+    if (!active) return false;
+    inspectorHost.replaceChildren();
+    if (!inspector || !lastJob || typeof renderInspectorPanel !== 'function') return false;
+    const built = renderInspectorPanel(lastJob, { factId: inspector.factId, onClose: () => closeInspector() });
+    if (!built || !built.root) return false;
+    inspectorHost.append(built.root);
+    if (focus || inspectorFocusPending) {
+      inspectorFocusPending = false;
+      built.heading.focus?.({ preventScroll: true });
+    }
+    return true;
+  }
+  function focusFact(factId) {
+    if (!factId) return;
+    const buttons = [...jobs.querySelectorAll('.fact-inspect')];
+    for (const item of buttons) item.removeAttribute?.('aria-current');
+    const match = buttons.find(item => item.dataset.factId === factId);
+    if (!match) return;
+    const card = match.closest?.('details');
+    if (card) card.open = true;
+    match.focus?.({ preventScroll: true });
+  }
+  function closeInspector({ restoreFocus = true } = {}) {
+    const factId = inspector?.factId || '';
+    if (history.state?.atelierExploreInspector) {
+      history.back();
+      return;
+    }
+    inspector = null;
+    inspectorHost.replaceChildren();
+    if (restoreFocus) focusFact(factId);
+  }
+  function openInspector(factId, candidateCode = '') {
+    if (!selectedJob || !factId) return;
+    const state = {
+      jobId: selectedJob,
+      factId,
+      candidateCode,
+      brief: { title: researchPlan.title, origins: researchPlan.origins, distance: researchPlan.distance },
+    };
+    const current = history.state && typeof history.state === 'object' ? history.state : {};
+    if (current.atelierExploreInspector) history.replaceState({ ...current, atelierExploreInspector: state }, '', location.href);
+    else history.pushState({ ...current, atelierExploreInspector: state }, '', location.href);
+    inspector = state;
+    inspectorFocusPending = true;
+    renderInspector({ focus: true });
+  }
+  pageScope.listen(window, 'popstate', () => {
+    const previousFact = inspector?.factId || '';
+    const next = history.state?.atelierExploreInspector;
+    if (next && typeof next.jobId === 'string' && typeof next.factId === 'string' && next.jobId === selectedJob) {
+      inspector = {
+        jobId: next.jobId,
+        factId: next.factId,
+        candidateCode: typeof next.candidateCode === 'string' ? next.candidateCode : '',
+      };
+      inspectorFocusPending = true;
+      if (!renderInspector({ focus: true })) refresh();
+    } else {
+      inspector = null;
+      inspectorFocusPending = false;
+      inspectorHost.replaceChildren();
+      if (previousFact) focusFact(previousFact);
+    }
+  });
   async function refresh() {
     if (!active || document.hidden) return;
     if (busy) { pendingRefresh = true; return; }
@@ -1092,6 +1190,7 @@ function explore() {
       const id = selectedJob;
       const [job, eventResult] = id ? await Promise.all([research.get(id), research.events(id)]) : [];
       if (!active || id !== selectedJob) return;
+      lastJob = id ? job : null;
       // Preserve comparison state, disclosure focus and scroll on idle polls.
       const signature = JSON.stringify([rows, id, job, eventResult]);
       if (signature === previous) return;
@@ -1108,11 +1207,13 @@ function explore() {
           ),
         );
       if (id) {
+        jobs.dataset.jobId = id;
         body.append(el('h3', job.title + ' · ' + job.status));
         if (job.result || job.evidence?.length) {
-          const { renderDecision } = await import('./decisions.mjs');
+          const { renderDecision, renderClaimInspector } = await import('./decisions.mjs');
+          renderInspectorPanel = renderClaimInspector;
           if (!active || id !== selectedJob) return;
-          body.append(renderDecision(job));
+          body.append(renderDecision(job, { inspectedFactId: inspector?.factId || '', onInspect: openInspector }));
         }
         for (const event of eventResult.events || [])
           body.append(
@@ -1132,10 +1233,16 @@ function explore() {
               refresh();
             }),
           );
-      }
+      } else delete jobs.dataset.jobId;
       previous = signature;
       jobs.replaceChildren(el('h2', t('研究任务及执行事件')), body);
       if (!rows.length) jobs.append(el('p', t('尚无研究任务。'), 'empty'));
+      if (inspector) {
+        if (!renderInspector()) {
+          inspector = null;
+          inspectorHost.replaceChildren();
+        }
+      } else inspectorHost.replaceChildren();
     } catch (e) {
       previous = '';
       if (active) jobs.replaceChildren(el('h2', t('研究任务及执行事件')), el('p', e.message, 'muted'));
@@ -1551,7 +1658,7 @@ async function start() {
       return;
     }
     // Give subsequent hash navigation an unambiguous, reloadable URL.
-    if (!atNext) history.replaceState(null, '', './next.html' + location.search + location.hash);
+    if (!atNext) history.replaceState(history.state ?? null, '', './next.html' + location.search + location.hash);
     connectedStatus();
   } catch (e) {
     if (['auth_required', 'workspace_suspended'].includes(e.code)) {

@@ -17,12 +17,14 @@ const words = {
   inferred: ['推断', 'Inferred'], conflicted: ['来源冲突', 'Conflicting sources'],
   stale: ['已过期', 'Out of date'], unsupported: ['缺少依据', 'Unsupported'],
   user_confirmed: ['用户确认', 'User confirmed'], source_verified: ['来源记录', 'Source record'],
+  observed: ['观测记录', 'Observed'], scheduled: ['计划', 'Scheduled'],
+  announced: ['已公布', 'Announced'], high: ['高', 'High'], medium: ['中', 'Medium'], low: ['低', 'Low'],
   observed_target_departures: ['历史目标起飞次数', 'Historical matching departures'],
   current_schedule: ['当前班表', 'Current schedule'],
 };
 const label = key => Object.hasOwn(words, key) ? say(...words[key]) : key;
 const printable = v => typeof v === 'string' && v.trim() ? v :
-  Number.isFinite(v) ? formatNumber(v, locale) : label('unknown');
+  typeof v === 'boolean' ? (v ? say('是', 'Yes') : say('否', 'No')) : Number.isFinite(v) ? formatNumber(v, locale) : label('unknown');
 
 export function decisionModel(result) {
   if (!result || !Object.hasOwn(result, 'agentResult')) return { state: 'legacy' };
@@ -98,8 +100,147 @@ function explanation(check, c) {
   return Object.hasOwn(translations, check.reason) ? translations[check.reason] :
     typeof check.reason === 'string' ? check.reason : '';
 }
-function factRow(fact) {
+const nonEmpty = value => (typeof value === 'string' && value.trim() ? value : '');
+const isText = value => typeof value === 'string' && value.trim().length > 0;
+const valueKey = value => {
+  try { return JSON.stringify(value); } catch { return String(value); }
+};
+function safeSource(claim) {
+  const source = claim?.source && typeof claim.source === 'object' ? claim.source : {};
+  return {
+    kind: nonEmpty(source.kind),
+    id: nonEmpty(source.id),
+    url: nonEmpty(source.url),
+    datasetId: nonEmpty(source.datasetId),
+    datasetVersion: nonEmpty(source.datasetVersion),
+    contentSha256: nonEmpty(source.contentSha256) || nonEmpty(claim?.contentSha256),
+  };
+}
+function safeSpan(claim) {
+  const span = claim?.span;
+  if (!span || typeof span !== 'object') return null;
+  if (!Number.isInteger(span.start) || !Number.isInteger(span.end) || span.end <= span.start) return null;
+  if (!isText(span.quote)) return null;
+  return { start: span.start, end: span.end, quote: span.quote };
+}
+function rawConflictGroup(claim) {
+  if (claim?.conflict && typeof claim.conflict === 'object' && isText(claim.conflict.group)) return claim.conflict.group;
+  return isText(claim?.conflictGroup) ? claim.conflictGroup : '';
+}
+// A source_verified verdict may use verified wording only with the evidence the
+// ADR requires: dataset id + version + digest, or a user-supplied URL with time.
+export function hasVerificationEvidence(claim) {
+  const source = safeSource(claim);
+  if (source.kind === 'user_supplied') return !!source.url && !!nonEmpty(claim?.retrievedAt);
+  const datasetId = source.datasetId || (source.kind === 'open_dataset' ? source.id : '');
+  return !!datasetId && !!source.datasetVersion && !!source.contentSha256;
+}
+export function isVerifiedClaim(claim) {
+  return claim?.verdict === 'source_verified' && claim?.verification?.status === 'verified' && hasVerificationEvidence(claim);
+}
+function verificationLabel(claim) {
+  if (isVerifiedClaim(claim)) return say('已核验', 'Verified');
+  if (claim?.verdict === 'source_verified') return say('核验依据不完整', 'Verification evidence incomplete');
+  const status = claim?.verification?.status;
+  if (status === 'verified') return say('存储数据支持', 'Stored rows support');
+  if (status === 'unsupported') return say('无支持来源', 'No supporting source');
+  if (status === 'stale') return label('stale');
+  if (status === 'conflicted') return label('conflicted');
+  if (status === 'unknown') return label('unknown');
+  return printable(status);
+}
+function claimSemanticsValue(claim) {
+  if (['observed', 'scheduled', 'announced', 'inferred', 'historical', 'unknown'].includes(claim?.semantics)) return claim.semantics;
+  if (claim?.verdict === 'historical') return 'historical';
+  if (claim?.verdict === 'inferred') return 'inferred';
+  if (claim?.predicate === 'current_schedule') return 'scheduled';
+  if (typeof claim?.predicate === 'string' && /announce/i.test(claim.predicate)) return 'announced';
+  return ['user_confirmed', 'source_verified'].includes(claim?.verdict) ? 'observed' : 'unknown';
+}
+// Conflicts are visible by explicit conflict group, or by same subject and
+// predicate with different values. No winner is hidden.
+export function claimConflicts(claims = []) {
+  const result = [];
+  const explicit = new Map();
+  const remaining = [];
+  for (const claim of Array.isArray(claims) ? claims : []) {
+    const group = rawConflictGroup(claim);
+    if (group) {
+      if (!explicit.has(group)) explicit.set(group, []);
+      explicit.get(group).push(claim);
+    } else remaining.push(claim);
+  }
+  for (const [group, list] of explicit) {
+    if (list.length > 1 || list.some(claim => claim.verdict === 'conflicted')) {
+      result.push({ group, note: list.map(claim => nonEmpty(claim.conflict?.note)).find(Boolean) || '', claims: list });
+    }
+  }
+  const buckets = new Map();
+  for (const claim of remaining) {
+    if (!claim?.subject || !isText(claim.predicate)) continue;
+    const key = [claim.subject.kind, claim.subject.id, claim.predicate].join('|');
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(claim);
+  }
+  for (const [key, list] of buckets) {
+    const values = new Set(list.map(claim => valueKey(claim.value)));
+    const conflicted = list.some(claim => claim.verdict === 'conflicted');
+    if ((list.length > 1 && values.size > 1) || conflicted) {
+      result.push({ group: key, note: list.map(claim => nonEmpty(claim.conflict?.note)).find(Boolean) || '', claims: list });
+    }
+  }
+  return result;
+}
+export function claimModel(claim, allClaims = []) {
+  if (!claim || typeof claim !== 'object') return null;
+  const source = safeSource(claim);
+  const conflictGroups = claimConflicts(allClaims).filter(group => group.claims.includes(claim));
+  const group = conflictGroups[0];
+  const conflict = group ? {
+    group: group.group,
+    note: group.note,
+    others: group.claims.filter(other => other !== claim).map(other => ({
+      id: other.id,
+      verdict: other.verdict,
+      verdictLabel: label(other.verdict),
+      value: printable(other.value),
+      sourceId: safeSource(other).id,
+      span: safeSpan(other),
+    })),
+  } : null;
+  return {
+    id: claim.id,
+    verdict: claim.verdict,
+    verdictLabel: label(claim.verdict),
+    semantics: claimSemanticsValue(claim),
+    semanticsLabel: label(claimSemanticsValue(claim)),
+    subjectKind: nonEmpty(claim.subject?.kind),
+    subjectId: nonEmpty(claim.subject?.id),
+    predicate: nonEmpty(claim.predicate),
+    value: printable(claim.value),
+    source,
+    sourceIdentity: [source.kind, source.id].filter(Boolean).join(' · '),
+    retrievedAt: nonEmpty(claim.retrievedAt),
+    observedAt: nonEmpty(claim.observedAt),
+    validFrom: nonEmpty(claim.validFrom),
+    validTo: nonEmpty(claim.validTo),
+    staleAfter: nonEmpty(claim.staleAfter),
+    confidence: nonEmpty(claim.confidence),
+    confidenceLabel: nonEmpty(claim.confidence) ? label(claim.confidence) : '',
+    verification: {
+      status: nonEmpty(claim.verification?.status),
+      supported: claim.verification?.supported === true,
+      reason: nonEmpty(claim.verification?.reason),
+      verified: isVerifiedClaim(claim),
+      label: verificationLabel(claim),
+    },
+    span: safeSpan(claim),
+    conflict,
+  };
+}
+function factRow(fact, { inspectedFactId = '', onInspect = null, candidateCode = '' } = {}) {
   const box = node('article', undefined, 'decision-fact');
+  box.dataset.verdict = fact.verdict;
   box.append(node('strong', [fact.subject.id, label(fact.predicate), printable(fact.value)].join(' · ')),
     node('p', [label(fact.verdict), say('数据集 ', 'Dataset ') + printable(fact.source?.id)].join(' · ')));
   for (const [name, value] of [
@@ -107,7 +248,63 @@ function factRow(fact) {
     [say('观测时间', 'Observed'), fact.observedAt], [say('检索时间', 'Retrieved'), fact.retrievedAt && Number.isFinite(Date.parse(fact.retrievedAt)) ? formatDateTime(fact.retrievedAt, locale) : fact.retrievedAt],
     [say('核验说明', 'Check notes'), explanation(fact.verification)],
   ]) if (typeof value === 'string' && value) box.append(node('small', name + ' · ' + value));
+  if (typeof onInspect === 'function') {
+    const inspect = node('button', say('查看证据', 'Inspect evidence'), 'fact-inspect');
+    inspect.type = 'button';
+    inspect.dataset.factId = fact.id;
+    if (candidateCode) inspect.dataset.candidateCode = candidateCode;
+    if (inspectedFactId === fact.id) inspect.setAttribute('aria-current', 'true');
+    inspect.setAttribute('aria-label', say('打开证据检查器：', 'Open claim inspector: ') + fact.id);
+    inspect.onclick = () => onInspect(fact.id, candidateCode);
+    box.append(inspect);
+  }
   return box;
+}
+function emptyView() {
+  const view = node('section', undefined, 'decision-empty');
+  view.dataset.view = 'empty';
+  view.append(node('h4', say('暂无线索证据', 'No linked evidence')),
+    node('p', say('报告中没有可核验的证据声明；未知字段保持未知。', 'This report has no verifiable evidence claims. Missing facts stay unknown.'), 'muted'));
+  return view;
+}
+function staleView(claims, allClaims) {
+  const view = node('section', undefined, 'decision-stale');
+  view.dataset.view = 'stale';
+  view.append(node('h4', say('过期的证据', 'Stale evidence')),
+    node('p', say('过期证据仅用于追溯，不能支持当前事实。', 'Stale evidence is shown for provenance only and cannot support a current fact.'), 'muted'));
+  for (const claim of claims) {
+    const model = claimModel(claim, allClaims);
+    const row = node('article', undefined, 'decision-stale-claim');
+    row.dataset.claimId = model.id;
+    row.append(node('strong', [model.subjectKind, model.subjectId, model.predicate, model.value].filter(Boolean).join(' · ')),
+      node('small', [model.verdictLabel, model.verification.label,
+        model.staleAfter ? say('过期时间 ', 'Stale after ') + model.staleAfter : ''].filter(Boolean).join(' · ')));
+    if (model.span) row.append(node('blockquote', model.span.quote, 'claim-quote'));
+    view.append(row);
+  }
+  return view;
+}
+function conflictView(groups, allClaims) {
+  const view = node('section', undefined, 'decision-conflict');
+  view.dataset.view = 'conflict';
+  view.append(node('h4', say('来源冲突', 'Conflicting sources')),
+    node('p', say('以下来源对同一事实给出不同值；系统不选择隐藏的胜者。', 'Sources disagree on the same fact; no hidden winner is chosen.'), 'muted'));
+  for (const group of groups) {
+    const item = node('article', undefined, 'decision-conflict-group');
+    item.dataset.conflictGroup = group.group;
+    item.append(node('strong', [group.group, group.note].filter(Boolean).join(' · ')));
+    for (const claim of group.claims) {
+      const model = claimModel(claim, allClaims);
+      const row = node('article', undefined, 'decision-conflict-claim');
+      row.dataset.claimId = model.id;
+      row.append(node('strong', [model.verdictLabel, model.semanticsLabel, model.value].filter(Boolean).join(' · ')));
+      if (model.sourceIdentity) row.append(node('small', model.sourceIdentity));
+      if (model.span) row.append(node('blockquote', model.span.quote, 'claim-quote'));
+      item.append(row);
+    }
+    view.append(item);
+  }
+  return view;
 }
 function renderComparison(root, candidates) {
   if (candidates.length < 2) return;
@@ -161,7 +358,7 @@ function renderComparison(root, candidates) {
   update();
 }
 
-export function renderDecision(job) {
+export function renderDecision(job, { inspectedFactId = '', onInspect = null } = {}) {
   const root = node('section', undefined, 'decision');
   const model = decisionModel(job.result);
   root.dataset.state = model.state;
@@ -178,6 +375,11 @@ export function renderDecision(job) {
         eligible + ' of ' + candidates.length + ' options meet the research criteria')
         : say('暂无候选，请调整研究条件。', 'No options. Try changing the constraints.')),
       node('p', say('以下是候选机场。距离按大圆计算，实际航线、班表、余票和价格仍需核实。', 'These are airport pairs. Check service, schedules, seats and fares before planning a flight.'), 'muted'));
+    const staleClaims = model.claims.filter(c => c.verdict === 'stale' || c.verification?.status === 'stale');
+    const conflicts = claimConflicts(model.claims);
+    if (!model.claims.length) root.append(emptyView());
+    if (staleClaims.length) root.append(staleView(staleClaims, model.claims));
+    if (conflicts.length) root.append(conflictView(conflicts, model.claims));
     renderComparison(root, candidates);
     const referenced = new Set();
     for (const c of candidates) {
@@ -185,18 +387,19 @@ export function renderDecision(job) {
         ? say('仅匹配条件，航线待核实', 'Criteria match, service unconfirmed') : label(c.qualification);
       const card = disclosure(c.origin + ' / ' + c.code + ' · ' + c.name + ' · ' + status);
       card.className = 'decision-option';
+      if (inspectedFactId && c.facts.some(f => f.id === inspectedFactId)) card.open = true;
       for (const check of c.constraints) {
         card.append(node('p', [label(check.kind), check.hard ? say('必要', 'Required') : say('偏好', 'Preference'),
           label(check.status), explanation(check, c)].filter(Boolean).join(' · ')));
       }
       for (const fact of c.facts) {
         referenced.add(fact.id);
-        card.append(factRow(fact));
+        card.append(factRow(fact, { inspectedFactId, onInspect, candidateCode: c.code }));
       }
-      if (!c.facts.length) card.append(node('p', say('暂无关联证据', 'No linked evidence')));
+      if (!c.facts.length) card.append(node('p', say('暂无关联证据', 'No linked evidence'), 'decision-option-empty'));
       root.append(card);
     }
-    for (const fact of model.claims) if (!referenced.has(fact.id)) root.append(factRow(fact));
+    for (const fact of model.claims) if (!referenced.has(fact.id)) root.append(factRow(fact, { inspectedFactId, onInspect }));
     if (questions.length) {
       const pending = disclosure(say('仍需核实', 'Still to check') + ' · ' + questions.length);
       for (const q of questions) pending.append(node('p', q.question));
@@ -209,4 +412,97 @@ export function renderDecision(job) {
     root.append(notes);
   }
   return root;
+}
+
+// Inspector surface for one fact. It returns a DOM section; the caller owns
+// history and focus. Only allow-listed fields are rendered and diagnostics stay
+// inside a closed disclosure.
+export function renderClaimInspector(job, { factId, onClose = () => {} } = {}) {
+  const result = job?.result?.agentResult;
+  const claims = Array.isArray(result?.claims) ? result.claims : [];
+  const claim = claims.find(item => item.id === factId);
+  if (!claim) return null;
+  const model = claimModel(claim, claims);
+  const root = node('section', undefined, 'claim-inspector');
+  root.dataset.factId = factId;
+  root.setAttribute('aria-labelledby', 'claim-inspector-title');
+  const heading = node('h3', say('证据检查器', 'Claim inspector'), 'claim-inspector-heading');
+  heading.id = 'claim-inspector-title';
+  heading.tabIndex = -1;
+  const back = node('button', say('返回证据列表', 'Back to evidence'), 'claim-inspector-back');
+  back.type = 'button';
+  back.onclick = () => onClose();
+  const header = node('div', undefined, 'claim-inspector-header');
+  header.append(heading, back);
+  root.append(header);
+  const dl = node('dl', undefined, 'claim-inspector-fields');
+  const addRow = (name, value) => {
+    if (value === undefined || value === null || value === '') return;
+    dl.append(node('dt', name), node('dd', String(value)));
+  };
+  addRow(say('断言', 'Claim'), [model.subjectKind, model.subjectId, model.predicate, model.value].filter(Boolean).join(' · '));
+  addRow(say('结论', 'Verdict'), model.verdictLabel);
+  addRow(say('语义', 'Semantics'), model.semanticsLabel);
+  addRow(say('来源类型', 'Source kind'), model.source.kind || label('unknown'));
+  addRow(say('来源标识', 'Source id'), model.source.id || label('unknown'));
+  if (model.source.datasetId && model.source.datasetId !== model.source.id) addRow(say('数据集', 'Dataset'), model.source.datasetId);
+  if (model.source.datasetVersion) addRow(say('数据集版本', 'Dataset version'), model.source.datasetVersion);
+  if (model.source.contentSha256) addRow(say('内容摘要', 'Content digest'), model.source.contentSha256);
+  if (model.source.url) addRow(say('来源地址', 'Source URL'), model.source.url);
+  addRow(say('观测时间', 'Observation time'), model.observedAt || label('unknown'));
+  addRow(say('有效时段', 'Valid period'), model.validFrom || model.validTo
+    ? [model.validFrom || label('unknown'), model.validTo || label('unknown')].join(' – ')
+    : label('unknown'));
+  if (model.retrievedAt) addRow(say('检索时间', 'Retrieved'), model.retrievedAt);
+  if (model.staleAfter) addRow(say('过期时间', 'Stale after'), model.staleAfter);
+  if (model.confidenceLabel) addRow(say('置信度', 'Confidence'), model.confidenceLabel);
+  addRow(say('核验', 'Verification'), model.verification.label);
+  if (model.verification.reason) addRow(say('核验说明', 'Verification reason'), model.verification.reason);
+  root.append(dl);
+  if (model.span) {
+    const block = node('section', undefined, 'claim-span');
+    block.append(node('h4', say('原文片段', 'Supporting span')),
+      node('blockquote', model.span.quote, 'claim-quote'),
+      node('small', say('字符范围 ', 'Offsets ') + model.span.start + '–' + model.span.end));
+    root.append(block);
+  }
+  if (model.conflict) {
+    const conflict = node('section', undefined, 'claim-conflict');
+    conflict.append(node('h4', say('来源冲突', 'Conflict')),
+      node('p', [model.conflict.group, model.conflict.note].filter(Boolean).join(' · ')));
+    for (const other of model.conflict.others) {
+      const row = node('article', undefined, 'claim-conflict-other');
+      row.append(node('strong', [other.id, other.verdictLabel, other.value].filter(Boolean).join(' · ')));
+      if (other.sourceId) row.append(node('small', other.sourceId));
+      if (other.span) row.append(node('blockquote', other.span.quote, 'claim-quote'));
+      conflict.append(row);
+    }
+    root.append(conflict);
+  }
+  const details = node('details', undefined, 'claim-diagnostics');
+  const summary = node('summary', say('安全诊断', 'Safe diagnostics'));
+  const diag = node('dl', undefined, 'claim-diagnostics-fields');
+  const diagRow = (name, value) => {
+    if (value === undefined || value === null || value === '') return;
+    diag.append(node('dt', name), node('dd', String(value)));
+  };
+  diagRow('claim.id', model.id);
+  diagRow('claim.subject.kind', model.subjectKind);
+  diagRow('claim.subject.id', model.subjectId);
+  diagRow('claim.predicate', model.predicate);
+  diagRow('claim.verdict', model.verdict);
+  diagRow('claim.semantics', model.semantics);
+  if (model.confidence) diagRow('claim.confidence', model.confidence);
+  diagRow('source.kind', model.source.kind);
+  diagRow('source.id', model.source.id);
+  if (model.source.datasetId) diagRow('source.datasetId', model.source.datasetId);
+  if (model.source.datasetVersion) diagRow('source.datasetVersion', model.source.datasetVersion);
+  if (model.source.contentSha256) diagRow('source.contentSha256', model.source.contentSha256);
+  if (model.span) { diagRow('span.start', model.span.start); diagRow('span.end', model.span.end); }
+  diagRow('verification.verified', String(model.verification.verified));
+  diagRow('verification.label', model.verification.label);
+  if (model.conflict) diagRow('conflict.group', model.conflict.group);
+  details.append(summary, diag);
+  root.append(details);
+  return { root, heading, back };
 }

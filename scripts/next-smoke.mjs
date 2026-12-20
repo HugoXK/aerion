@@ -1486,6 +1486,7 @@ try {
     }
     console.log('PASS: empty apron, saved scheduled leg, operator profile and reload at four widths');
     await globeGuidanceJourney(browser, savedLegNode.url);
+    await globeBounds(browser, savedLegNode.url);
   } finally {
     await savedLegNode.close();
   }
@@ -1706,4 +1707,46 @@ try {
     else server.once('exit', resolve);
   });
   await rm(temp, { recursive: true, force: true });
+}
+
+// Inspect raster output, independently of the projection formula. A centred
+// canvas alone says nothing about whether the actual globe fits inside it.
+async function globeBounds(browser, base) {
+  const page = await browser.newPage({ reducedMotion: 'reduce', deviceScaleFactor: 1.5 });
+  try {
+    await page.goto(base + '/next.html#/today');
+    const canvas = page.locator('.orb canvas[data-surface]');
+    await canvas.waitFor();
+    for (const [width, height] of [[390,844],[768,900],[1024,768],[1366,768],[1440,900],[1920,1080]]) {
+      await page.setViewportSize({width, height});
+      let initial;
+      for (const key of ['Home', '+']) {
+        for (let i = 0; i < (key === '+' ? 6 : 1); i++) await canvas.press(key);
+        const diameter = await canvas.evaluate(async el => {
+          await new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+          const {width:w,height:h} = el;
+          const data = el.getContext('2d').getImageData(0,0,w,h).data;
+          let left=w, right=-1, top=h, bottom=-1;
+          for (let i=0; i<w*h; i++) {
+            if (data[i*4+3] <= 20) continue;
+            const x=i%w, y=Math.floor(i/w);
+            left=Math.min(left,x); right=Math.max(right,x);
+            top=Math.min(top,y); bottom=Math.max(bottom,y);
+          }
+          const rect=el.getBoundingClientRect();
+          const stand=document.querySelector('.plinth').getBoundingClientRect();
+          const buttons=document.querySelector('.camera-tools').getBoundingClientRect();
+          const center=rect.left+(left+right+1)*rect.width/(2*w);
+          if (left<1 || right>=w-1 || top<1 || bottom>=h-1 || right<=left ||
+              Math.abs(center-stand.left-stand.width/2)>1 ||
+              rect.top+top*rect.height/h<0 || rect.left+(right+1)*rect.width/w>buttons.left)
+            throw Error('Clipped or misaligned globe at ' + innerWidth);
+          return right-left;
+        });
+        if (key === 'Home') initial=diameter;
+        else assert.ok(diameter > initial, 'zoom must increase the visible diameter');
+      }
+    }
+    console.log('PASS globe pixels: six sizes, reset and max zoom');
+  } finally { await page.close(); }
 }

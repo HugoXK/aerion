@@ -60,7 +60,7 @@ function globeGuidance(orb, canvas, hint, text, scope) {
   const update = () => {
     orb.dataset.guidance = shown() ? 'visible' : 'hidden';
     text.textContent = touchTip
-      ? t('拖动旋转 · 使用 + / - 缩放')
+      ? t('水平拖动旋转 · 使用 + / - 缩放')
       : keyboard
         ? t('方向键旋转 · + / - 缩放 · Home 重置')
         : hovered && document.activeElement === canvas

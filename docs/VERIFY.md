@@ -1335,8 +1335,9 @@ Measured on code head `723b3ac` after `npm run build` (100 files): `node --test 
 ## Verification: scroll-safe Atelier globe (#193)
 
 On 2026-12-20, branch `feat/193-globe-scroll-safe` from main `0c1204e` (code
-head `56cae95`; this record adds docs only). `mountGlobe` now owns one active
-pointer through a pure gesture state machine: mouse and pen drag rotate
+heads `56cae95` for the shell-cache/pointer fixes and `f50597b` for the
+touch-swipe baseline settle below; this record adds docs only). `mountGlobe`
+now owns one active pointer through a pure gesture state machine: mouse and pen drag rotate
 immediately; touch waits for a 10 px horizontal threshold and then rotates
 longitude only, so taps and vertical swipes never move the camera. A repeated
 `pointerdown` with the active pointer id (for example a right button pressed
@@ -1355,6 +1356,12 @@ The touch tip now explains horizontal drag and `+ / -` zoom in both locales.
 Because four precached Atelier shell files changed (`next/globe.mjs`,
 `next/lounge.css`, `next/lounge.mjs`, `next/messages.mjs`), the service-worker
 shell cache moved from `aerion-shell-v32` to `aerion-shell-v33`.
+
+The touch journey now waits for the saved-leg apron, fonts, images and the
+entrance animation to finish, holds each synthetic swipe at its end point so
+no inertial scroll animation starts, asserts the page is at scrollY 0 and
+stable over four frames before the horizontal swipe, and reads scrollY after
+the globe draw frame.
 
 Measured on code head `56cae95` after `npm run build` (100 files):
 `node --test test/globe-gesture.test.mjs test/next-controller.test.mjs
@@ -1384,7 +1391,9 @@ corrupt-original recovery, workspace-node requirement without a mirror,
 API/private/admin pages uncached, reconnect without replay);
 `npm run action-ledger:check` 14 shipped, 151 planned, 21 ROUTES, 20 classic
 exits; `npm run parity:check` 45 capabilities, 35 retained gaps, 36 classic
-exits; `git diff --check` clean. Real-browser captures in `.tmp/193/` (not
+exits; `git diff --check` clean. On final code head `f50597b` (smoke script and docs
+only after `56cae95`) `node scripts/next-smoke.mjs` PASS again with 17 PASS
+lines including the three new journeys. Real-browser captures in `.tmp/193/` (not
 committed): 13 screenshots covering home normal zh-CN and en-US at
 390/768/1024/1440, Atlas at 390 and 1440 in both locales, and the zh-CN
 390 px touch-scroll state; observations show 0 page errors, 0 horizontal

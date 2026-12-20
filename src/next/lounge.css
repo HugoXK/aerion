@@ -239,6 +239,9 @@ body[data-route='today'] #reload,
   position: relative;
   min-width: 0;
 }
+canvas[data-globe] {
+  touch-action: pan-y pinch-zoom;
+}
 .orb canvas {
   position: absolute;
   top: 1%;

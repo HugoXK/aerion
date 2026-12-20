@@ -192,7 +192,7 @@ export const english = {
   '点击地球启用滚轮缩放': 'Click the globe to enable wheel zoom',
   '拖动旋转 · 滚轮缩放': 'Drag to rotate · Scroll to zoom',
   '方向键旋转 · + / - 缩放 · Home 重置': 'Arrow keys rotate · + / - zoom · Home resets',
-  '拖动旋转 · 使用 + / - 缩放': 'Drag to rotate · Zoom with + / -',
+  '水平拖动旋转 · 使用 + / - 缩放': 'Drag horizontally to rotate · Zoom with + / -',
   下一段飞行: 'Next flight',
   航班号待补充: 'Flight number pending',
   '下一站，去哪里？': 'Where to next?',

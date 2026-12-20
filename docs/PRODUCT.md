@@ -350,10 +350,25 @@ hint is non-interactive guidance and is hidden at rest. A fine pointer reveals
 it over the globe canvas on hover, explaining that a click enables wheel zoom.
 After pointer focus it explains drag and wheel; keyboard focus explains the
 arrow keys, plus and minus, and Home. Escape dismisses the hint until the next
-pointer entry or focus. Touch shows a one-time brief tip with drag and the zoom
-buttons, never wheel instructions. The canvas refers to the hint through
-aria-describedby. The full Atlas page keeps its own separate help and no
-persistent onboarding preference is stored.
+pointer entry or focus. Touch shows a one-time brief tip with horizontal drag
+and the zoom buttons, never wheel instructions. The canvas refers to the hint
+through aria-describedby. The full Atlas page keeps its own separate help and
+no persistent onboarding preference is stored.
+
+The globe owns at most one pointer at a time. Mouse and pen drag rotate
+immediately; touch waits for a 10 px horizontal threshold and then rotates
+longitude only. A tap or a vertical touch swipe never moves the camera, and a
+vertical swipe that starts on the globe scrolls the page to the collections.
+Touch keeps `pan-y pinch-zoom`, so browser pinch zoom and the zoom controls
+remain available and no gesture locks page scrolling globally. Wheel zoom
+applies only while the canvas is focused and Ctrl/Meta is not held; unfocused
+wheel events and Ctrl/Meta+wheel stay with the browser. Keyboard focus supports
+arrows, plus/minus, Home reset and Tab exit. Zoom clamps to 0.7–1.6 and Home
+restores the initial camera. Pointer cancel, lost capture, canvas or window
+blur, a hidden tab and route change cancel an active drag; at most one
+animation frame is pending and navigation disposes it. The home and Atlas
+pages use the same scroll-safe globe and preserve the selected camera focus
+across remounts.
 
 The background is decorative, generated for this interface. It depicts no
 specific airport, carrier or aircraft. The globe uses the supplied Flight

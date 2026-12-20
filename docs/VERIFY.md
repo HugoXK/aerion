@@ -1331,3 +1331,80 @@ the sync-smoke target.
 Archive posture, write boundary and recovery (#204 `feat/204-archive-recovery`): one side-effect-free resolver (`src/archive-mode.mjs`) decides the archive mode from health, prior server flag, session status, connectivity, mirror availability, storage failure and previous-copy availability, and exposes independent capabilities for edits, research, attachments and sync. One write boundary (`src/archive-write.mjs`) wraps the existing `StateStore` and `ServerStore`, keeping validation, `navigator.locks`, revision checks, prior backup, session binding, audit and multi-tab conflicts, and checking tenant binding before and after async results. Fresh static hosts stay editable in the browser archive (including offline); a single-user node mirrors read-only and is marked stale; a prior workspace or unknown node flag never authorizes the writable browser archive, and a shared workspace is never mirrored. A 401/403/5xx, malformed health response, revoked/suspended session, or damaged browser archive never falls back to blank data. Atelier now mounts an archive recovery panel with a safe retry, protected download of the damaged original and previous-copy restore with confirmation (the damaged original is preserved in `aerion.v1.recovery-original` before replacement); the classic boot uses the same resolver and boundary, gates attachments by capability and hides the sync panel when sync is not allowed. The service worker cache moved to `aerion-shell-v32` and precaches the Atelier HTML/CSS/modules/scenes so an offline reload reaches the same recovery and read-only mirror modes; it still never caches API responses, private uploads, published profiles/passports, the operator console, workspace archives or tokens. This supersedes the earlier #136 note that Atelier's `/next/` assets stay network-only and offline-stale is not applicable: offline navigation now serves the cached Atelier shell first and falls back to the classic shell only when Atelier is unavailable. No schema change, new storage key holding private content, new runtime dependency, paid API or egress host was added; background sync and queued offline writes remain out of scope and reconnect never replays an offline change.
 
 Measured on code head `723b3ac` after `npm run build` (100 files): `node --test test/atelier-storage.test.mjs` 10/10 pass; `npm test` 672/672 pass (17.361 s); `npm run test:service` 587 tests OK (134.785 s); `node scripts/next-smoke.mjs` PASS; `PWA_PORT=4331 node scripts/pwa-smoke.mjs` PASS (manifest/icons, v32 classic+Atelier shell cache, offline read-only mirror marked stale with no capture form, static offline edits persisting across reload, corrupt-original export without replacing the damaged bytes, previous-copy restore with confirmation, workspace-offline recovery with no mirror, admin/API/private responses uncached, reconnect without replay); `node scripts/tenancy-smoke.mjs` PASS (workspace-offline Atelier recovery with no classic document request and no mirror, revoked viewer session landing on the gate with no archive, admin suspend/resume and `workspace_suspended` re-entry refusal); `npm run test:workspace` PASS; `npm run test:browser` PASS on attempt 2 (attempt 1 hit the known smooth-scroll timing assertion at `scripts/smoke.mjs:451`, 619 !== 600; assertion unchanged); `npm run test:a11y` PASS 378 audits (including 10 Atelier routes × 4 viewports × 2 locales); `npm run test:visual` PASS 378 page snapshots + self-test; `npm run test:perf` PASS (first visit 41 files, 355.2 KB raw → 110.8 KB gzip under the 200.0 KB budget; on demand 65 files, 889.9 KB raw → 258.2 KB gzip); `npm run test:locale` PASS; `SYNC_PORT_A=4762 SYNC_PORT_B=4763 SYNC_PORT_C=4764 npm run test:sync` PASS; `npm run action-ledger:check` 14 shipped, 151 planned, 21 ROUTES, 20 classic exits; `npm run parity:check` 45 capabilities, 35 retained gaps, 36 classic exits; `npm run schema:check` and `npm run secrets:check` PASS; `git diff --check` clean. Real-browser Atelier UI matrix in `.tmp/recovery-204/` (not committed): 48 screenshots, zh-CN and en-US × 390/768/1024/1440 × empty, normal, loading, corrupt-recovery, node-error and offline-stale states; observations show 0 page errors, 0 horizontal overflow at all widths, 0 unexpected classic document requests, keyboard Tab/Enter download and restore with the damaged original preserved, Back and reload restoring the route and data, and the classic recovery stays separate. Limits: Chromium only; the classic interface remains zh-CN only; the static offline archive is the existing browser archive; a shared workspace has no offline archive; queued offline writes and background sync are not implemented; the operator-console check covers the existing admin routes only.
+
+## Verification: scroll-safe Atelier globe (#193)
+
+On 2026-12-20, branch `feat/193-globe-scroll-safe` from main `0c1204e` (code
+heads `56cae95` for the shell-cache/pointer fixes and `f50597b` for the
+touch-swipe baseline settle below; this record adds docs only). `mountGlobe`
+now owns one active pointer through a pure gesture state machine: mouse and pen drag rotate
+immediately; touch waits for a 10 px horizontal threshold and then rotates
+longitude only, so taps and vertical swipes never move the camera. A repeated
+`pointerdown` with the active pointer id (for example a right button pressed
+mid-drag) is ignored without swallowing that pointer's `pointerup`. Touch keeps
+`pan-y pinch-zoom` and no global scroll lock; a single vertical swipe from the
+globe reaches the collections. Zoom remains clamped through `moveCamera` at
+0.7–1.6. Wheel zooms only while the canvas is focused without Ctrl/Meta;
+unfocused wheel and Ctrl/Meta+wheel stay with the browser. Keyboard Home,
+arrows, `+`/`-` and Tab exit remain available, and reduced motion keeps
+working. All listeners are registered through `Scope`; pointer cancel, lost
+pointer capture, canvas/window blur, hidden tab and route change cancel an
+active drag. At most one animation frame is pending and dispose cancels it.
+The no-selection initial-focus path now resolves `journeyCamera` directly
+instead of double-wrapping it, so Atlas also focuses the selected airport.
+The touch tip now explains horizontal drag and `+ / -` zoom in both locales.
+Because four precached Atelier shell files changed (`next/globe.mjs`,
+`next/lounge.css`, `next/lounge.mjs`, `next/messages.mjs`), the service-worker
+shell cache moved from `aerion-shell-v32` to `aerion-shell-v33`.
+
+The touch journey now waits for the saved-leg apron, fonts, images and the
+entrance animation to finish, holds each synthetic swipe at its end point so
+no inertial scroll animation starts, asserts the page is at scrollY 0 and
+stable over four frames before the horizontal swipe, and reads scrollY after
+the globe draw frame.
+
+Measured on code head `56cae95` after `npm run build` (100 files):
+`node --test test/globe-gesture.test.mjs test/next-controller.test.mjs
+test/next-flight.test.mjs test/atelier-locale.test.mjs
+test/hosted-ops.test.mjs` 42/42 pass;
+`npm test` 678/678 pass (20.112 s); `npm run test:service` Ran 587 tests in
+132.701 s — OK (earlier head `be3bcf5`; code path unchanged since);
+`npm run test:browser` PASS; `npm run test:workspace` PASS;
+`node scripts/next-smoke.mjs` PASS including the new real Chromium
+CDP-touch journeys on the saved-leg node:
+`PASS globe scroll-safe desktop: wheel, keyboard, zoom clamp, lifecycle, rAF
+dispose, remount listeners and selection`,
+`PASS globe scroll-safe touch: scroll, rotate, tap, two pointers/cancel,
+rotation, Atlas and pinch`, and `PASS globe scroll-safe English touch tip`.
+That journey checks `scrollY`, dataset longitude, zoom boundaries 0.7/1.6,
+non-prevented Ctrl/Meta+wheel, keyboard Tab exit, pointer capture loss,
+canvas/window blur, hidden tab, route navigation during a pending frame in
+both directions (home and Atlas), remount selection and listener counts,
+390×844 ↔ 844×390 rotation and real pinch zoom (`visualViewport.scale`);
+`A11Y_PORT=4299 npm run test:a11y` PASS 378 audits (including 10 Atelier
+routes × 4 viewports × 1 theme × 2 locales); `VISUAL_PORT=4300 npm run
+test:visual` PASS 378 page snapshots on Chromium 145.0.7632.6 and 160 tokens ×
+2 themes, self-test PASS (token mutation fails, text edit does not);
+`PWA_PORT=4391 npm run test:pwa` PASS (manifest/icons, v33 classic and Atelier
+shell cache, offline read-only mirror marked stale, static offline edits,
+corrupt-original recovery, workspace-node requirement without a mirror,
+API/private/admin pages uncached, reconnect without replay);
+`npm run action-ledger:check` 14 shipped, 151 planned, 21 ROUTES, 20 classic
+exits; `npm run parity:check` 45 capabilities, 35 retained gaps, 36 classic
+exits; `git diff --check` clean. On final code head `f50597b` (smoke script and docs
+only after `56cae95`) `node scripts/next-smoke.mjs` PASS again with 17 PASS
+lines including the three new journeys. Real-browser captures in `.tmp/193/` (not
+committed): 13 screenshots covering home normal zh-CN and en-US at
+390/768/1024/1440, Atlas at 390 and 1440 in both locales, and the zh-CN
+390 px touch-scroll state; observations show 0 page errors, 0 horizontal
+overflow, `data-focus=PVG` with zoom `1` on home and Atlas, and the touch
+scroll measured `scrollY=531` with `.museum` top `637.75`. Existing smoke
+journeys cover zh/en × 390/768/1024/1440 and normal/loading/empty/error
+states; `test:pwa` covers offline-stale; `test:a11y` and `test:visual` cover
+Atelier routes across locales and viewports. Limits: Chromium only; physical
+Safari/WebKit and physical touch devices were not verified; screen-reader
+behaviour was not tested; pinch zoom was verified with Chromium touch
+emulation, not a physical device; no exclusive-touch toggle was added because
+default `pan-y pinch-zoom` with the horizontal threshold keeps page scrolling
+and browser pinch zoom available. No schema, runtime dependency, paid API,
+telemetry or egress host changed.

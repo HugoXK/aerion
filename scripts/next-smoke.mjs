@@ -652,6 +652,604 @@ async function globeGuidanceJourney(browser, url) {
   }
 }
 
+// Scoped journey for #193: the globe owns one pointer, stays scroll-safe on
+// touch, keeps browser zoom and keyboard zoom usable, cancels on lifecycle
+// loss and leaves no frame or listener behind when the route remounts.
+async function globeScrollSafeJourney(browser, url) {
+  const errors = [];
+  const collect = (page, tag) => {
+    page.on('pageerror', (error) => errors.push(tag + ': ' + error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(tag + ': ' + message.text());
+    });
+  };
+  const stateOf = (page) =>
+    page.locator('canvas[data-globe]').evaluate((canvas) => ({
+      lon: canvas.dataset.longitude,
+      zoom: canvas.dataset.zoom,
+      focus: canvas.dataset.focus,
+      source: canvas.dataset.focusSource,
+      leg: canvas.dataset.focusLeg,
+      touchAction: getComputedStyle(canvas).touchAction,
+      scrollY: window.scrollY,
+    }));
+  const centre = async (page) => {
+    const box = await page.locator('canvas[data-globe]').boundingBox();
+    return { x: box.x + box.width / 2, y: box.y + box.height * 0.42, box };
+  };
+  const waitLonChange = (page, previous) =>
+    page.waitForFunction((prev) => {
+      const canvas = document.querySelector('canvas[data-globe]');
+      return canvas && canvas.dataset.longitude !== prev;
+    }, previous);
+  const waitZoom = (page, zoom) =>
+    page.waitForFunction((value) => {
+      const canvas = document.querySelector('canvas[data-globe]');
+      return canvas && canvas.dataset.zoom === value;
+    }, zoom);
+  const waitHome = (page, home) =>
+    page.waitForFunction((value) => {
+      const canvas = document.querySelector('canvas[data-globe]');
+      return canvas && canvas.dataset.longitude === value.lon && canvas.dataset.zoom === value.zoom;
+    }, home);
+
+  // Desktop: wheel, keyboard, pointer lifecycle, route remount and frame
+  // disposal. A route change is fired synchronously here so the pending globe
+  // animation frame is still pending when dispose() runs.
+  const desktop = await browser.newContext({ locale: 'zh-CN', viewport: { width: 1440, height: 1000 } });
+  const page = await desktop.newPage();
+  collect(page, 'desktop');
+  page.setDefaultTimeout(10000);
+  await page.addInitScript(() => {
+    const pending = new Set();
+    const raf = window.requestAnimationFrame.bind(window);
+    const caf = window.cancelAnimationFrame.bind(window);
+    let cancelled = 0;
+    let executed = 0;
+    window.requestAnimationFrame = (callback) => {
+      const id = raf((time) => {
+        pending.delete(id);
+        executed++;
+        callback(time);
+      });
+      pending.add(id);
+      return id;
+    };
+    window.cancelAnimationFrame = (id) => {
+      if (pending.delete(id)) cancelled++;
+      caf(id);
+    };
+    window.__rafInfo = () => ({ pending: pending.size, cancelled, executed });
+  });
+  try {
+    await page.goto(url + '/');
+    await page.locator('.lounge').waitFor();
+    await page.locator('canvas[data-globe][data-surface="texture"]').waitFor();
+    await page.waitForFunction(() => window.__rafInfo().pending === 0);
+    const homeState = await stateOf(page);
+    const cdp = await desktop.newCDPSession(page);
+    const listenersOf = async (expression) => {
+      const { result } = await cdp.send('Runtime.evaluate', { expression, objectGroup: 'globe-listeners' });
+      const { listeners } = await cdp.send('DOMDebugger.getEventListeners', { objectId: result.objectId });
+      await cdp.send('Runtime.releaseObjectGroup', { objectGroup: 'globe-listeners' });
+      return listeners.map((listener) => listener.type).sort();
+    };
+    const snapshot = async () => ({
+      canvas: await listenersOf("document.querySelector('canvas[data-globe]')"),
+      window: await listenersOf('window'),
+      document: await listenersOf('document'),
+      selection: await page.locator('canvas[data-globe]').evaluate((canvas) => ({
+        focus: canvas.dataset.focus,
+        source: canvas.dataset.focusSource,
+        leg: canvas.dataset.focusLeg,
+      })),
+    });
+
+    // Unfocused wheel scrolls a scrollable page and does not move the globe.
+    // The desktop home fits the viewport, so use the narrow layout for this
+    // assertion, then restore the desktop width for the remaining checks.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.evaluate(() => {
+      document.activeElement?.blur();
+      window.scrollTo(0, 0);
+    });
+    const wheelPoint = await centre(page);
+    const beforeScroll = await stateOf(page);
+    await page.mouse.move(wheelPoint.x, wheelPoint.y);
+    await page.mouse.wheel(0, 300);
+    await page.waitForFunction(() => window.scrollY > 0);
+    const scrolled = await stateOf(page);
+    assert.equal(scrolled.lon, beforeScroll.lon, 'unfocused wheel rotated the globe');
+    assert.equal(scrolled.zoom, beforeScroll.zoom, 'unfocused wheel zoomed the globe');
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.waitForTimeout(100);
+    await page.waitForFunction(() => window.__rafInfo().pending === 0);
+
+    // Focused wheel zooms, but Ctrl/Meta+wheel is left to the browser.
+    const clickPoint = await centre(page);
+    await page.mouse.move(clickPoint.x, clickPoint.y);
+    await page.mouse.click(clickPoint.x, clickPoint.y);
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'CANVAS');
+    const beforeWheelZoom = await stateOf(page);
+    await page.mouse.wheel(0, -240);
+    await page.waitForFunction((zoom) => {
+      const canvas = document.querySelector('canvas[data-globe]');
+      return canvas && canvas.dataset.zoom !== zoom;
+    }, beforeWheelZoom.zoom);
+    const afterWheelZoom = await stateOf(page);
+    assert.ok(parseFloat(afterWheelZoom.zoom) > parseFloat(beforeWheelZoom.zoom), 'focused wheel did not zoom');
+    const ctrlMeta = await page.evaluate(() => {
+      const canvas = document.querySelector('canvas[data-globe]');
+      const before = canvas.dataset.zoom;
+      const ctrl = new WheelEvent('wheel', { deltaY: -200, ctrlKey: true, bubbles: true, cancelable: true });
+      const ctrlOk = canvas.dispatchEvent(ctrl);
+      const meta = new WheelEvent('wheel', { deltaY: -200, metaKey: true, bubbles: true, cancelable: true });
+      const metaOk = canvas.dispatchEvent(meta);
+      return {
+        ctrlOk,
+        metaOk,
+        ctrlPrevented: ctrl.defaultPrevented,
+        metaPrevented: meta.defaultPrevented,
+        before,
+        after: canvas.dataset.zoom,
+      };
+    });
+    assert.equal(ctrlMeta.ctrlPrevented, false, 'Ctrl+wheel was intercepted');
+    assert.equal(ctrlMeta.metaPrevented, false, 'Meta+wheel was intercepted');
+    assert.equal(ctrlMeta.ctrlOk, true);
+    assert.equal(ctrlMeta.metaOk, true);
+    assert.equal(ctrlMeta.after, ctrlMeta.before, 'Ctrl/Meta+wheel changed zoom');
+
+    // Keyboard rotates, zooms and resets; zoom clamps at both ends; Tab leaves.
+    await page.locator('.tools .preference').last().focus();
+    await page.keyboard.press('Tab');
+    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'CANVAS');
+    await page.keyboard.press('Home');
+    await waitHome(page, homeState);
+    await page.keyboard.press('ArrowRight');
+    await waitLonChange(page, homeState.lon);
+    await page.keyboard.press('Home');
+    await waitHome(page, homeState);
+    const plus = page.locator('.camera-tools').getByRole('button', { name: '放大' });
+    const minus = page.locator('.camera-tools').getByRole('button', { name: '缩小' });
+    await plus.click();
+    await page.waitForFunction((zoom) => parseFloat(document.querySelector('canvas[data-globe]')?.dataset.zoom || '0') > zoom, parseFloat(homeState.zoom));
+    await page.locator('canvas[data-globe]').focus();
+    await page.keyboard.press('Home');
+    await waitHome(page, homeState);
+    await page.keyboard.press('+');
+    await page.waitForFunction((zoom) => parseFloat(document.querySelector('canvas[data-globe]')?.dataset.zoom || '0') > zoom, parseFloat(homeState.zoom));
+    await page.keyboard.press('Home');
+    await waitHome(page, homeState);
+    for (let i = 0; i < 12; i++) await page.keyboard.press('+');
+    await waitZoom(page, '1.6');
+    await page.keyboard.press('Home');
+    await waitHome(page, homeState);
+    for (let i = 0; i < 12; i++) await page.keyboard.press('-');
+    await waitZoom(page, '0.7');
+    await page.keyboard.press('Home');
+    await waitHome(page, homeState);
+    await page.locator('canvas[data-globe]').focus();
+    await page.keyboard.press('Tab');
+    assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), 'CANVAS', 'Tab did not leave the globe');
+    assert.notEqual(await page.evaluate(() => document.activeElement?.tagName), 'BODY');
+
+    // Pointer lifecycle: lost capture, canvas/window blur and a hidden tab
+    // each stop the active drag; the next drag still works.
+    const dragUntilMove = async () => {
+      await page.evaluate(() => {
+        window.scrollTo(0, 0);
+        const canvas = document.querySelector('canvas[data-globe]');
+        canvas.addEventListener('pointerdown', (event) => {
+          window.__lastPointerId = event.pointerId;
+        }, { once: true });
+      });
+      const point = await centre(page);
+      const start = await stateOf(page);
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.down();
+      await page.mouse.move(point.x + 52, point.y + 8, { steps: 4 });
+      await waitLonChange(page, start.lon);
+      return { point, lon: (await stateOf(page)).lon };
+    };
+    const assertDragFrozen = async (point, lon, label) => {
+      await page.mouse.move(point.x + 150, point.y + 16, { steps: 4 });
+      await page.waitForTimeout(100);
+      assert.equal((await stateOf(page)).lon, lon, label);
+    };
+    let drag = await dragUntilMove();
+    assert.equal(
+      await page.evaluate(() => document.querySelector('canvas[data-globe]').hasPointerCapture(window.__lastPointerId)),
+      true,
+      'mouse drag uses pointer capture',
+    );
+    await page.evaluate(() => document.querySelector('canvas[data-globe]').releasePointerCapture(window.__lastPointerId));
+    await page.waitForTimeout(50);
+    const lostLon = (await stateOf(page)).lon;
+    await assertDragFrozen(drag.point, lostLon, 'lostpointercapture did not cancel the drag');
+    await page.mouse.up();
+    let nextDrag = await dragUntilMove();
+    assert.notEqual(nextDrag.lon, lostLon, 'drag after lostpointercapture did not work');
+    await page.mouse.up();
+
+    drag = await dragUntilMove();
+    const blurLon = (await stateOf(page)).lon;
+    await page.locator('.brand').focus();
+    await page.waitForTimeout(50);
+    await assertDragFrozen(drag.point, blurLon, 'canvas blur did not cancel the drag');
+    await page.mouse.up();
+
+    drag = await dragUntilMove();
+    const windowBlurLon = (await stateOf(page)).lon;
+    await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+    await page.waitForTimeout(50);
+    await assertDragFrozen(drag.point, windowBlurLon, 'window blur did not cancel the drag');
+    await page.mouse.up();
+
+    drag = await dragUntilMove();
+    const hiddenLon = (await stateOf(page)).lon;
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await page.waitForTimeout(50);
+    await assertDragFrozen(drag.point, hiddenLon, 'hidden tab did not cancel the drag');
+    await page.evaluate(() => {
+      delete document.hidden;
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    assert.equal(await page.evaluate(() => document.hidden), false);
+    await page.mouse.up();
+
+    await page.locator('.camera-tools').getByRole('button', { name: '重置视角' }).click();
+    await waitHome(page, homeState);
+    await page.waitForFunction(() => window.__rafInfo().pending === 0);
+    const baseline = await snapshot();
+    assert.ok(baseline.selection.focus, 'saved scheduled leg focuses the globe');
+    assert.equal(baseline.selection.source, 'next-flight');
+    assert.ok(baseline.selection.leg);
+    assert.ok(baseline.canvas.includes('pointerdown'));
+    assert.ok(baseline.canvas.includes('pointermove'));
+    assert.ok(baseline.canvas.includes('pointerup'));
+    assert.ok(baseline.canvas.includes('pointercancel'));
+    assert.ok(baseline.canvas.includes('lostpointercapture'));
+    assert.ok(baseline.window.includes('blur'));
+
+    const navigateMidDrag = async (hash) => {
+      await page.evaluate(() => window.scrollTo(0, 0));
+      const point = await centre(page);
+      const before = await stateOf(page);
+      await page.mouse.move(point.x, point.y);
+      await page.mouse.down();
+      await page.mouse.move(point.x + 32, point.y + 5, { steps: 3 });
+      await waitLonChange(page, before.lon);
+      const transition = await page.evaluate((nextHash) => {
+        const beforeRaf = window.__rafInfo();
+        document.querySelector('canvas[data-globe]').dispatchEvent(new Event('toggle-airports'));
+        const scheduled = window.__rafInfo().pending;
+        history.replaceState(null, '', nextHash);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
+        return { scheduled, before: beforeRaf, after: window.__rafInfo() };
+      }, hash);
+      assert.ok(transition.scheduled >= 1, 'drag did not schedule a globe frame');
+      assert.ok(transition.after.cancelled > transition.before.cancelled, 'dispose did not cancel the pending frame');
+      await page.mouse.up();
+    };
+
+    await navigateMidDrag('#/atlas');
+    await page.locator('#nav a[aria-current="page"][href="#/atlas"]').waitFor();
+    await page.locator('canvas[data-globe][data-surface="texture"]').waitFor();
+    await page.waitForFunction(() => window.__rafInfo().pending === 0);
+    const atlasSnapshot = await snapshot();
+    assert.deepEqual(atlasSnapshot.selection, baseline.selection, 'Atlas did not preserve the globe selection');
+    for (const type of [
+      'pointerdown',
+      'pointermove',
+      'pointerup',
+      'pointercancel',
+      'lostpointercapture',
+      'blur',
+      'keydown',
+      'wheel',
+      'toggle-airports',
+    ]) {
+      assert.ok(atlasSnapshot.canvas.includes(type), 'Atlas canvas listener missing: ' + type);
+    }
+    assert.equal(
+      atlasSnapshot.canvas.filter((type) => type === 'pointerdown').length,
+      1,
+      'Atlas canvas has duplicate pointerdown listeners',
+    );
+    assert.ok(atlasSnapshot.window.includes('blur'));
+
+    await navigateMidDrag('#/today');
+    await page.locator('.lounge').waitFor();
+    await page.locator('canvas[data-globe][data-surface="texture"]').waitFor();
+    await page.waitForFunction(() => window.__rafInfo().pending === 0);
+    const returned = await snapshot();
+    assert.deepEqual(returned.selection, baseline.selection, 'returning home did not preserve the globe selection');
+    assert.deepEqual(returned.canvas, baseline.canvas, 'home canvas listener set drifted');
+    assert.deepEqual(returned.window, baseline.window, 'window listener set drifted on return');
+    assert.deepEqual(returned.document, baseline.document, 'document listener set drifted on return');
+
+    // Reduced motion keeps keyboard rotation and reset working.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.locator('canvas[data-globe]').focus();
+    const beforeReduced = await stateOf(page);
+    await page.keyboard.press('ArrowLeft');
+    await waitLonChange(page, beforeReduced.lon);
+    await page.keyboard.press('Home');
+    await waitHome(page, homeState);
+    assert.deepEqual(errors, []);
+    console.log('PASS globe scroll-safe desktop: wheel, keyboard, zoom clamp, lifecycle, rAF dispose, remount listeners and selection');
+  } finally {
+    await desktop.close();
+  }
+
+  // Touch: a real Chromium touch context drives vertical scroll, horizontal
+  // rotation, tap, a second pointer cancel, device rotation, Atlas and pinch.
+  const touchContext = await browser.newContext({
+    locale: 'zh-CN',
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const touch = await touchContext.newPage();
+  collect(touch, 'touch');
+  try {
+    await touch.goto(url + '/');
+    await touch.locator('.lounge').waitFor();
+    await touch.locator('canvas[data-globe][data-surface="texture"]').waitFor();
+    await touch.waitForFunction(() => document.querySelector('canvas[data-globe]')?.dataset.zoom === '1');
+    // Let the saved leg's apron, fonts, images and the entrance animation
+    // finish before any scroll baseline, so no late layout change can move the
+    // page while the gesture assertions run.
+    await touch.locator('.panorama .apron canvas[data-finish=MU]').waitFor();
+    await touch.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(
+        [...document.images]
+          .filter((img) => img.loading !== 'lazy')
+          .map((img) =>
+            img.complete
+              ? null
+              : new Promise((resolve) => {
+                  img.addEventListener('load', resolve, { once: true });
+                  img.addEventListener('error', resolve, { once: true });
+                }),
+          ),
+      );
+      await Promise.all(document.getAnimations().map((animation) => animation.finished.catch(() => {})));
+    });
+    const cdp = await touchContext.newCDPSession(touch);
+    const dispatchTouch = (type, touchPoints = []) =>
+      cdp.send('Input.dispatchTouchEvent', { type, touchPoints });
+    const touchSwipe = async ({ from, to, steps = 8, id = 1 }) => {
+      await dispatchTouch('touchStart', [{ id, x: from.x, y: from.y }]);
+      for (let i = 1; i <= steps; i++) {
+        await dispatchTouch('touchMove', [{
+          id,
+          x: from.x + ((to.x - from.x) * i) / steps,
+          y: from.y + ((to.y - from.y) * i) / steps,
+        }]);
+        await touch.waitForTimeout(16);
+      }
+      // Hold the final point before release so the synthetic swipe ends with
+      // zero velocity and leaves no inertial scroll animation behind.
+      await touch.waitForTimeout(120);
+      await dispatchTouch('touchEnd', []);
+    };
+    const settleFrames = () =>
+      touch.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+      );
+    // Scroll back to the top and wait for the scroll offset to stay at 0 for
+    // several frames, so the baseline is independent of any settling scroll.
+    const settleTop = async () => {
+      let stable = 0;
+      for (let i = 0; i < 40; i++) {
+        await touch.evaluate(() => window.scrollTo(0, 0));
+        await touch.waitForTimeout(50);
+        if ((await touch.evaluate(() => window.scrollY)) === 0) stable += 1;
+        else stable = 0;
+        if (stable >= 4) return;
+      }
+      throw new Error('page did not settle at the top');
+    };
+    const orbBox = () => touch.locator('canvas[data-globe]').boundingBox();
+    const initial = await stateOf(touch);
+    assert.equal(initial.touchAction, 'pan-y pinch-zoom');
+    assert.equal(initial.scrollY, 0);
+    assert.equal(initial.zoom, '1');
+
+    // A tap never moves the camera.
+    let box = await orbBox();
+    await touch.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.45);
+    await touch.waitForTimeout(100);
+    let state = await stateOf(touch);
+    assert.equal(state.lon, initial.lon, 'tap rotated the globe');
+    assert.equal(state.zoom, initial.zoom, 'tap zoomed the globe');
+
+    // A vertical swipe starting on the globe scrolls to the collections.
+    box = await orbBox();
+    const verticalStart = {
+      x: box.x + box.width / 2,
+      y: Math.min(box.y + box.height * 0.7, box.y + box.height - 16),
+    };
+    await touchSwipe({ from: verticalStart, to: { x: verticalStart.x, y: 30 }, steps: 12 });
+    await touch.waitForTimeout(350);
+    state = await stateOf(touch);
+    assert.ok(state.scrollY > 100, 'vertical swipe from the globe did not scroll: ' + state.scrollY);
+    assert.equal(state.lon, initial.lon, 'vertical swipe rotated the globe');
+    assert.equal(state.zoom, initial.zoom, 'vertical swipe zoomed the globe');
+    assert.equal(
+      await touch.locator('.museum').evaluate((node) => {
+        const rect = node.getBoundingClientRect();
+        return rect.top < innerHeight && rect.bottom > 0;
+      }),
+      true,
+      'one vertical swipe from the globe did not reach the collections',
+    );
+    await settleTop();
+
+    // A horizontal swipe rotates the longitude without scrolling.
+    box = await orbBox();
+    const beforeHorizontal = await stateOf(touch);
+    assert.equal(beforeHorizontal.scrollY, 0, 'page was not at the top before the horizontal swipe');
+    const horizontalY = box.y + box.height * 0.45;
+    await touchSwipe({
+      from: { x: box.x + box.width * 0.3, y: horizontalY },
+      to: { x: box.x + box.width * 0.3 + 110, y: horizontalY },
+      steps: 8,
+    });
+    await waitLonChange(touch, beforeHorizontal.lon);
+    await settleFrames();
+    await touch.waitForTimeout(80);
+    const afterHorizontal = await stateOf(touch);
+    assert.notEqual(afterHorizontal.lon, beforeHorizontal.lon, 'horizontal touch swipe did not rotate');
+    assert.equal(afterHorizontal.zoom, beforeHorizontal.zoom);
+    assert.equal(afterHorizontal.scrollY, beforeHorizontal.scrollY, 'horizontal swipe scrolled the page');
+
+    // A second pointer is ignored; cancel clears both and the next swipe works.
+    const beforeMulti = await stateOf(touch);
+    const p1 = { x: box.x + box.width * 0.35, y: horizontalY };
+    await dispatchTouch('touchStart', [{ id: 1, x: p1.x, y: p1.y }]);
+    await dispatchTouch('touchMove', [{ id: 1, x: p1.x + 40, y: p1.y }]);
+    await touch.waitForTimeout(80);
+    const afterFirstPointer = await stateOf(touch);
+    assert.notEqual(afterFirstPointer.lon, beforeMulti.lon, 'first pointer did not rotate');
+    await dispatchTouch('touchStart', [
+      { id: 1, x: p1.x + 40, y: p1.y },
+      { id: 2, x: p1.x + 100, y: p1.y + 40 },
+    ]);
+    await dispatchTouch('touchMove', [
+      { id: 1, x: p1.x + 40, y: p1.y },
+      { id: 2, x: p1.x + 150, y: p1.y + 40 },
+    ]);
+    await touch.waitForTimeout(80);
+    assert.equal((await stateOf(touch)).lon, afterFirstPointer.lon, 'second pointer moved the globe');
+    await dispatchTouch('touchCancel', []);
+    await touch.waitForTimeout(80);
+    assert.equal((await stateOf(touch)).lon, afterFirstPointer.lon, 'touch cancel moved the globe');
+    if ((await touch.evaluate(() => visualViewport.scale)) !== 1) {
+      await cdp.send('Emulation.setPageScaleFactor', { pageScaleFactor: 1 });
+      await touch.waitForTimeout(80);
+    }
+    await touchSwipe({
+      from: { x: box.x + box.width * 0.3, y: horizontalY },
+      to: { x: box.x + box.width * 0.3 + 100, y: horizontalY },
+      steps: 8,
+    });
+    await waitLonChange(touch, afterFirstPointer.lon);
+
+    // Device rotation: the landscape viewport keeps the globe interactive.
+    await touch.setViewportSize({ width: 844, height: 390 });
+    await touch.waitForTimeout(150);
+    assert.deepEqual(await touch.evaluate(() => [innerWidth, innerHeight]), [844, 390]);
+    await touch.locator('canvas[data-globe]').scrollIntoViewIfNeeded();
+    box = await orbBox();
+    assert.ok(box.width > 50 && box.height > 50 && box.y < 390 && box.y + box.height > 0, 'rotated globe is not visible');
+    const beforeRotated = await stateOf(touch);
+    assert.equal(beforeRotated.touchAction, 'pan-y pinch-zoom');
+    const rotatedY = box.y + box.height * 0.45;
+    await touchSwipe({
+      from: { x: box.x + box.width * 0.3, y: rotatedY },
+      to: { x: box.x + box.width * 0.3 + 90, y: rotatedY },
+      steps: 8,
+    });
+    await waitLonChange(touch, beforeRotated.lon);
+    const afterRotated = await stateOf(touch);
+    assert.notEqual(afterRotated.lon, beforeRotated.lon, 'rotation broke horizontal globe drag');
+    assert.equal(afterRotated.zoom, beforeRotated.zoom);
+    await touch.setViewportSize({ width: 390, height: 844 });
+    await touch.waitForTimeout(150);
+
+    // Atlas uses the same scroll-safe globe.
+    await touch.locator('#nav a[href="#/atlas"]').click();
+    await touch.locator('#nav a[aria-current="page"][href="#/atlas"]').waitFor();
+    await touch.locator('canvas[data-globe][data-surface="texture"]').waitFor();
+    assert.equal(await touch.evaluate(() => location.hash), '#/atlas');
+    await touch.locator('canvas[data-globe]').scrollIntoViewIfNeeded();
+    box = await orbBox();
+    const atlasBefore = await stateOf(touch);
+    assert.equal(atlasBefore.touchAction, 'pan-y pinch-zoom');
+    const atlasY = box.y + box.height * 0.45;
+    await touchSwipe({
+      from: { x: box.x + box.width * 0.3, y: atlasY },
+      to: { x: box.x + box.width * 0.3 + 90, y: atlasY },
+      steps: 8,
+    });
+    await waitLonChange(touch, atlasBefore.lon);
+    assert.notEqual((await stateOf(touch)).lon, atlasBefore.lon, 'Atlas touch drag did not rotate');
+
+    // Browser pinch zoom remains available on the globe.
+    await touch.locator('#nav a[href="#/today"]').click();
+    await touch.locator('.lounge').waitFor();
+    await touch.locator('canvas[data-globe][data-surface="texture"]').waitFor();
+    await settleTop();
+    box = await orbBox();
+    const pinch = { x: box.x + box.width / 2, y: box.y + box.height * 0.45 };
+    const scaleBefore = await touch.evaluate(() => visualViewport.scale);
+    await dispatchTouch('touchStart', [
+      { id: 1, x: pinch.x - 30, y: pinch.y },
+      { id: 2, x: pinch.x + 30, y: pinch.y },
+    ]);
+    for (let i = 1; i <= 6; i++) {
+      await dispatchTouch('touchMove', [
+        { id: 1, x: pinch.x - 30 - 8 * i, y: pinch.y },
+        { id: 2, x: pinch.x + 30 + 8 * i, y: pinch.y },
+      ]);
+      await touch.waitForTimeout(16);
+    }
+    await dispatchTouch('touchEnd', []);
+    await touch.waitForTimeout(120);
+    const scaleAfter = await touch.evaluate(() => visualViewport.scale);
+    assert.ok(scaleAfter > scaleBefore + 0.05, 'browser pinch zoom was not available on the globe');
+    assert.deepEqual(errors, []);
+    console.log('PASS globe scroll-safe touch: scroll, rotate, tap, two pointers/cancel, rotation, Atlas and pinch');
+  } finally {
+    await touchContext.close();
+  }
+
+  const englishTouchContext = await browser.newContext({
+    locale: 'en-US',
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+  });
+  const englishTouch = await englishTouchContext.newPage();
+  collect(englishTouch, 'en-touch');
+  try {
+    await englishTouch.goto(url + '/');
+    await englishTouch.locator('.lounge').waitFor();
+    await englishTouch.locator('canvas[data-globe][data-surface="texture"]').waitFor();
+    await englishTouch.waitForFunction(() => document.querySelector('canvas[data-globe]')?.dataset.zoom === '1');
+    assert.match(await englishTouch.locator('html').getAttribute('lang'), /^en/);
+    const box = await englishTouch.locator('canvas[data-globe]').boundingBox();
+    await englishTouch.touchscreen.tap(box.x + box.width / 2, box.y + box.height * 0.45);
+    await englishTouch.waitForFunction(() => {
+      const node = document.querySelector('.hint');
+      return (
+        document.querySelector('.orb')?.dataset.guidance === 'visible' &&
+        node &&
+        getComputedStyle(node).visibility === 'visible'
+      );
+    });
+    assert.equal(
+      (await englishTouch.locator('.hint').innerText()).trim(),
+      'Drag horizontally to rotate · Zoom with + / -',
+    );
+    const state = await stateOf(englishTouch);
+    assert.equal(state.touchAction, 'pan-y pinch-zoom');
+    assert.equal(state.zoom, '1');
+    assert.deepEqual(errors, []);
+    console.log('PASS globe scroll-safe English touch tip');
+  } finally {
+    await englishTouchContext.close();
+  }
+}
+
 // Scoped journey for #192: deterministic injected clock, a hidden-tab resume
 // after a departure boundary, local date rollover and two browser time zones
 // against the real isolated node. No state POST or reload is expected.
@@ -1486,6 +2084,7 @@ try {
     }
     console.log('PASS: empty apron, saved scheduled leg, operator profile and reload at four widths');
     await globeGuidanceJourney(browser, savedLegNode.url);
+    await globeScrollSafeJourney(browser, savedLegNode.url);
   } finally {
     await savedLegNode.close();
   }

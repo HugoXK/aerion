@@ -24,17 +24,99 @@ export function project(lon, lat, c) {
     Math.sin(p) * Math.sin(a) + Math.cos(p) * Math.cos(d) * Math.cos(a),
   ];
 }
+export const TOUCH_DRAG_THRESHOLD = 10;
+// One active pointer at a time. Touch stays pending until a horizontal drag
+// crosses the threshold so a vertical page swipe or a tap never moves the
+// camera; mouse and pen drag immediately. Events outside the active pointer
+// are ignored until they are released.
+export function createGlobeGesture(threshold = TOUCH_DRAG_THRESHOLD) {
+  let active = null;
+  const ignored = new Set();
+  return {
+    down(event) {
+      const id = event.pointerId;
+      if (id === undefined || id === null) return false;
+      if (active) {
+        if (active.pointerId !== id) ignored.add(id);
+        return false;
+      }
+      if (ignored.has(id)) {
+        ignored.add(id);
+        return false;
+      }
+      if (event.pointerType === 'mouse' && event.button !== 0) return false;
+      active = {
+        pointerId: id,
+        pointerType: event.pointerType || 'mouse',
+        startX: event.clientX,
+        startY: event.clientY,
+        lastX: event.clientX,
+        lastY: event.clientY,
+        dragging: event.pointerType !== 'touch',
+        aborted: false,
+      };
+      return true;
+    },
+    move(event) {
+      if (!active || active.pointerId !== event.pointerId || active.aborted) return null;
+      if (active.pointerType === 'touch') {
+        if (!active.dragging) {
+          const totalX = event.clientX - active.startX;
+          const totalY = event.clientY - active.startY;
+          if (Math.abs(totalY) >= threshold && Math.abs(totalY) >= Math.abs(totalX)) {
+            active.aborted = true;
+            return null;
+          }
+          if (Math.abs(totalX) < threshold || Math.abs(totalX) <= Math.abs(totalY)) return null;
+          active.dragging = true;
+          active.lastX = active.startX;
+          active.lastY = active.startY;
+        }
+      }
+      const dx = event.clientX - active.lastX;
+      const dy = active.pointerType === 'touch' ? 0 : event.clientY - active.lastY;
+      active.lastX = event.clientX;
+      active.lastY = event.clientY;
+      return dx || dy ? { dx, dy } : null;
+    },
+    up(event) {
+      if (event.pointerId === undefined || event.pointerId === null) return false;
+      if (ignored.delete(event.pointerId)) return false;
+      if (!active || active.pointerId !== event.pointerId) return false;
+      const moved = active.dragging;
+      active = null;
+      return moved;
+    },
+    cancel(event) {
+      if (event?.pointerId === undefined || event?.pointerId === null) return false;
+      if (ignored.delete(event.pointerId)) return false;
+      if (!active || active.pointerId !== event.pointerId) return false;
+      const moved = active.dragging;
+      active = null;
+      return moved;
+    },
+    reset() {
+      const had = !!active;
+      active = null;
+      ignored.clear();
+      return had;
+    },
+    get activePointerId() {
+      return active?.pointerId ?? null;
+    },
+    get dragging() {
+      return !!active?.dragging;
+    },
+  };
+}
 export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed, today, selection }) {
   const ctx = canvas.getContext('2d');
   if (!ctx) return { dispose() {}, update() { return false; } };
   const scope = new Scope();
   let currentFlights = flights;
-  let home = focusForSelection(
-    selection ?? journeyCamera(flights, airports, today, isConfirmed),
-    currentFlights,
-    airports,
-    isConfirmed,
-  );
+  let home = selection
+    ? focusForSelection(selection, currentFlights, airports, isConfirmed)
+    : journeyCamera(flights, airports, today, isConfirmed);
   const applyFocus = () => {
     if (home) {
       canvas.dataset.focus = home.code;
@@ -56,8 +138,25 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
   const reset = () => camera(home || {});
   let c = reset(),
     raf = 0,
-    drag = null,
-    disposed = false;
+    disposed = false,
+    capturedPointer = null;
+  const gesture = createGlobeGesture();
+  canvas.dataset.globe = 'true';
+  const capture = (id) => {
+    if (capturedPointer === id) return;
+    try {
+      canvas.setPointerCapture(id);
+      capturedPointer = id;
+    } catch {}
+  };
+  const releaseCapture = () => {
+    const id = capturedPointer;
+    capturedPointer = null;
+    if (id === null) return;
+    try {
+      if (!canvas.hasPointerCapture || canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    } catch {}
+  };
   const ringPaths = [];
   for (const f of world?.features || []) {
     const g = f.geometry;
@@ -124,7 +223,7 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     ocean.addColorStop(1, '#071829');
     ctx.fillStyle = ocean;
     ctx.fillRect(-r, -r, 2 * r, 2 * r);
-    const resolution = drag ? 160 : Math.min(720, Math.ceil(r * 2 * dpr));
+    const resolution = gesture.dragging ? 160 : Math.min(720, Math.ceil(r * 2 * dpr));
     if (paintLand(surface, mask, c, resolution, document.body.dataset.scene, texture))
       ctx.drawImage(surface, -r, -r, r * 2, r * 2);
     function trace(points) {
@@ -149,7 +248,7 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     ctx.strokeStyle = '#60929f';
     ctx.lineWidth = 0.65;
     ctx.beginPath();
-    if (!drag && !texture) for (const ring of ringPaths) trace(ring);
+    if (!gesture.dragging && !texture) for (const ring of ringPaths) trace(ring);
     ctx.stroke();
     const shade = ctx.createLinearGradient(-r, -r, r, r);
     shade.addColorStop(0, 'rgba(134,213,255,.18)');
@@ -157,7 +256,7 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     shade.addColorStop(0.85, 'rgba(1,8,23,.83)');
     ctx.fillStyle = shade;
     ctx.fillRect(-r, -r, 2 * r, 2 * r);
-    if (displayAirports && !drag) {
+    if (displayAirports && !gesture.dragging) {
       ctx.save();
       ctx.fillStyle = '#ffdf93';
       for (const [, , lat, lon, , type] of locations) {
@@ -197,9 +296,15 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     ctx.restore();
     canvas.dataset.longitude = String(c.lon);
     canvas.dataset.home = String(reset().lon);
+    canvas.dataset.zoom = String(c.zoom);
   }
   const schedule = () => {
     if (!document.hidden && !raf && !disposed) raf = requestAnimationFrame(draw);
+  };
+  const cancelGesture = () => {
+    const moved = gesture.reset();
+    releaseCapture();
+    if (moved) schedule();
   };
   if (!texture) {
     loading ||= loadTexture().catch(() => {
@@ -220,19 +325,28 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     schedule();
   };
   scope.listen(canvas, 'pointerdown', (e) => {
-    drag = [e.clientX, e.clientY];
-    canvas.setPointerCapture(e.pointerId);
+    if (!gesture.down(e)) return;
+    capture(e.pointerId);
   });
   scope.listen(canvas, 'pointermove', (e) => {
-    if (!drag) return;
-    shift(-(e.clientX - drag[0]) * 0.35, (e.clientY - drag[1]) * 0.35);
-    drag = [e.clientX, e.clientY];
+    const move = gesture.move(e);
+    if (!move) return;
+    shift(-move.dx * 0.35, move.dy * 0.35);
   });
-  for (const event of ['pointerup', 'pointercancel', 'lostpointercapture'])
-    scope.listen(canvas, event, () => {
-      drag = null;
-      schedule();
-    });
+  const finish = (event, cancelled = false) => {
+    const moved = cancelled ? gesture.cancel(event) : gesture.up(event);
+    if (capturedPointer === event.pointerId) releaseCapture();
+    if (moved) schedule();
+  };
+  scope.listen(canvas, 'pointerup', (e) => finish(e));
+  scope.listen(canvas, 'pointercancel', (e) => finish(e, true));
+  scope.listen(canvas, 'lostpointercapture', (e) => {
+    if (capturedPointer === e.pointerId) capturedPointer = null;
+    const moved = gesture.cancel(e);
+    if (moved) schedule();
+  });
+  scope.listen(canvas, 'blur', cancelGesture);
+  scope.listen(window, 'blur', cancelGesture);
   scope.listen(canvas, 'keydown', (e) => {
     const action = {
       ArrowLeft: [-12, 0],
@@ -255,13 +369,17 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
     canvas,
     'wheel',
     (e) => {
+      if (e.ctrlKey || e.metaKey) return;
       if (document.activeElement !== canvas) return;
       e.preventDefault();
       shift(0, 0, e.deltaY < 0 ? 1.1 : 0.9);
     },
     { passive: false },
   );
-  scope.listen(document, 'visibilitychange', schedule);
+  scope.listen(document, 'visibilitychange', () => {
+    if (document.hidden) cancelGesture();
+    else schedule();
+  });
   scope.listen(document, 'aerion-scene', schedule);
   const observer = new ResizeObserver(schedule);
   observer.observe(canvas);
@@ -269,8 +387,13 @@ export function mountGlobe(canvas, { world, flights, airports, arc, isConfirmed,
   schedule();
   const dispose = () => {
     disposed = true;
+    gesture.reset();
+    releaseCapture();
     scope.close();
-    cancelAnimationFrame(raf);
+    if (raf) {
+      cancelAnimationFrame(raf);
+      raf = 0;
+    }
   };
   const update = (nextSelection, nextFlights) => {
     if (nextFlights) currentFlights = nextFlights;

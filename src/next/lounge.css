@@ -788,7 +788,10 @@ canvas[data-globe] {
 }
 @media (min-width: 941px) and (max-height: 820px) {
   .lounge {
-    grid-template-rows: minmax(336px, 51svh) auto auto;
+    grid-template-rows: minmax(336px, auto) auto auto;
+  }
+  .panorama {
+    min-height: max(336px, 51svh);
   }
   .hall-title {
     min-height: 38px;

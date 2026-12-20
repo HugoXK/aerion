@@ -312,6 +312,33 @@ update cancels a stale apron request, keeps the research question, input
 focus and globe interaction, and writes no archive state. With no next flight
 the apron is empty and no aircraft is shown.
 
+The home boarding card has separate empty and scheduled layouts. With no
+selected leg it shows **Where to next?** with only **Record or import**
+(`#/capture`) and **Explore** (`#/explore`) actions and an empty apron. A
+scheduled leg shows the saved route, flight label or pending flight number,
+departure date, available local departure and arrival clocks with their stated
+dates, zones and a day gap printed as `(+N)` only when two dates were stated,
+the booked cabin and the planned type. The operating carrier is shown only
+when it differs from the marketing carrier. Missing fields stay unknown or
+omitted: an arrival date is never inferred from an arrival clock that reads
+earlier than departure, and a missing arrival date leaves its date and
+rollover unknown. Its actions are **View details**, **Add trip** and
+**Explore**. The details control re-resolves the saved leg by stable id
+before opening a native modal dialog; the flight id is never placed in the
+URL. The dialog shows status, route, date, available clocks, cabin, planned
+type, operating carrier when different, the side-view provenance (factory
+profile, operator colour study with the fleet/paint notice, or missing art),
+the recorded source and a link to the existing full ledger editor. Evidence
+URLs are rendered as external links only for `http(s)` references; other
+references stay text. If an archive refresh removes or changes the featured
+leg while the dialog is open, the dialog closes safely and the status area
+says so; otherwise the dialog re-renders with the latest record. Closing
+restores focus to the details control. No check-in or seat action is shown
+because no trusted capability exists. The card never introduces a private
+flight id in the URL, writes archive state, adds a vendor integration,
+purchase, itinerary mutation, guessed livery or automatic dispatch, and its
+content remains unclipped at supported widths and low heights.
+
 The date-only clock resolution is deterministic but not a policy decision
 about DST overlaps: the earlier occurrence is used so a leg stops being
 upcoming after the first stated minute.
@@ -394,6 +421,10 @@ The factory profile filter narrows the catalogue without changing its
 denominator. The apron uses only the scheduled type and stated operating
 carrier. Missing paint or carrier falls back to the factory profile.
 Missing geometry leaves the flight visible with no substitute aircraft.
+The apron records whether it shows a factory profile, an operator colour
+study or missing art, and labels the factory profile and colour study
+distinctly. The card does not repeat the terminal photograph inside its own
+panel.
 
 The clock chooses day, dusk or night in device time. The scene button
 stores an override in aerion.scene until Auto is selected. Three decorative

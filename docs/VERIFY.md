@@ -1599,3 +1599,108 @@ viewports. Limits: Chromium only; physical touch devices and screen readers
 were not verified; the OS file dialog itself was not visually inspected
 (Playwright filechooser events and real fixture files were used); no backend
 upload, OCR/ASR, PDF parsing, persistence or new runtime dependency was added.
+
+## Verification: compact mobile composer dock (#185, 2026-12-20)
+
+Baseline on `main` at `1e56e0864ad4e93d856fb24f84a691e8c14cb04f`
+(Chromium, zh-CN, fresh empty archive) before the branch:
+
+| Viewport | Composer box | Notable content | Document height | Horizontal overflow |
+|---|---|---|---|---|
+| 390×844 | top 1333, height 105, bottom 1438 | input top 1344, attachment top 1382 | 1486 | false |
+| 390×900 | top 1362 | input top 1373, attachment top 1411 | 1515 | false |
+| 768×900 | top 1055 | input top 1073, attachment top 1069, full width 547 at x 208 | 1143 | false |
+| 768×1024 | top 1113 | | | |
+| 320×640 | top 1295 | | | false |
+| 844×390 | top 963 | | | |
+
+Note: the old issue baseline on `5fd3d46` reported composer top 1350 at
+390×900 and 1063 at 768×900; it was not reused. The numbers above were
+re-measured on `1e56e086`, and the after numbers were re-measured on the
+branch merged with current `main` `59f100064be5681099919a7d3acfc9766b62f64d`
+(including #186 selection pickers/chips, head `5676a4a6`):
+
+| Viewport | Dock (`.copilot`) | Form / input / actions | Reserve | Document height | Horizontal overflow |
+|---|---|---|---|---|---|
+| 390×844 | x 14, y 778, w 362, h 66, bottom 844 | form x 27 y 789 w 336 h 44; input x 131 y 789 w 180 h 44; attachment x 27 44×44; send x 319 44×44 | lounge padding-bottom 82px (16 + 66) | 1330 | false |
+| 390×900 | x 14, y 834, w 362, h 66, bottom 900 | form y 845 h 44; input x 131 y 845 w 180 h 44 | | 1355 | false |
+| 768×900 | x 208, y 834, w 547, h 66, bottom 900 | form x 221 y 845 w 521 h 44; input x 325 y 845 w 365 h 44; send x 698 y 845 44×44 | | 1048 | false |
+| 768×1024 | x 208, y 958, w 547, h 66, bottom 1024 | input x 325 y 969 w 365 h 44 | | 1098 | false |
+| 320×640 | x 14, y 574, w 292, h 66, bottom 640 | input x 131 y 585 w 110 h 44 | | 1295 | false |
+| 844×390 | x 210, y 324, w 619, h 66, bottom 390 | input x 327 y 335 w 437 h 44 | | 962 | false |
+
+Combined #186 chip + #185 dock at 390×844 with the seeded selection:
+dock x 14 y 605 w 362 h 239 bottom 844; chip x 27 y 668 w 336 h 70;
+remove control 58×44; `--dock-height` 239px; lounge padding-bottom 255px;
+document height 1503; no horizontal overflow. At 768×900 the selection chip,
+44px remove target and dock reserve are asserted inside the
+`next-smoke` dock journey. Focus expansion at 390×844 without a selection
+gives dock height 143px in zh-CN (141px with the Paste link hidden in the
+collapsed state), the input moves to a full-width row (w 336), and the same
+form, input and `activeElement` identity are kept with caret `[2,4]`
+preserved. Mocked `visualViewport.height = 500` produced
+`--dock-keyboard: 344px` and dock bottom 500; restoring removed the property.
+
+Commands and measured results:
+
+- `npm test` PASS, 692/692 tests (23.536 s).
+- `npm run test:service` PASS, 587 tests in 180.732 s.
+- `npm run build` PASS, 102 files shipped without comments.
+- `node scripts/next-smoke.mjs` PASS, exit 0, including:
+  `PASS home dock: one form, 390/768 first paint, collapsed one-row, focus expand without reparenting, rotate/keyboard mock/blur reopen caret, 320 no overflow, scroll above dock, globe touch, modal suspend, selection chip combined 390/768, route cleanup, tablet Ctrl/Cmd+K`.
+  The existing #184 assertions in `scripts/next-smoke.mjs:133-332` and the
+  globe margin/scroll journeys were not modified or weakened.
+- `npm run test:browser` PASS on attempt 2 (`PASS: empty start, CRUD,
+  persistence, discovery, missions, public export, widget, mobile layout,
+  first run, zero page errors.`). Attempt 1 hit the known smooth-scroll timing
+  assertion `619 !== 600` at `scripts/smoke.mjs:451` while `test:sync` ran
+  concurrently; the rerun alone passed and the assertion was unchanged.
+- `npm run test:workspace` PASS.
+- `PWA_PORT=4394 npm run test:pwa` PASS (manifest, icons, classic and Atelier
+  shell cache with `aerion-shell-v38`, offline read-only mirror, static offline
+  edits, corrupt-original recovery, workspace-node requirement, no API/private
+  cache). `src/sw.js` was bumped `aerion-shell-v37` → `aerion-shell-v38` and
+  `test/hosted-ops.test.mjs:260` and `docs/PRODUCT.md` were synced.
+- `A11Y_PORT=4299 npm run test:a11y` PASS, 378 audits (15 pages × 5 viewports
+  × 2 themes, edition pages, Hangar rooms, 10 Atelier routes × 4 viewports,
+  keyboard focus and reflow).
+- `VISUAL_PORT=4301 npm run test:visual -- --update` wrote 378 snapshots and
+  passed the self-test on Chromium 145.0.7632.6. The baseline diff is
+  108 insertions / 108 deletions in `test/fixtures/design/visual-baseline.json`,
+  solely the compact home composer layout (fixed dock, collapsed row, computed
+  styles); no assertion or threshold was relaxed or deleted. The updated
+  baseline is committed because the page layout intentionally changed.
+- `npm run test:perf` PASS: first visit 44 files, 419.1 KB raw → 128.7 KB gzip
+  under the 200.0 KB budget; FCP 220 ms / 1500; atlas build 385 ms / 1500;
+  camera 0.01 ms; DOM 263 / 1500; heap 42.6 MB / 150; workbench DOM 698;
+  on demand 65 files 882.7 KB raw → 257.3 KB gzip; everything 386.0 KB gzip.
+  No regression in the measured built assets or mount cost.
+- `npm run test:locale` PASS (zh-CN/Asia/Shanghai and
+  de-DE/America/Los_Angeles, 9,877 checks).
+- `SYNC_PORT_A=4402 SYNC_PORT_B=4403 SYNC_PORT_C=4404 npm run test:sync` PASS.
+- `npm run schema:check` generated files match schema v8;
+  `npm run secrets:check` 1757 tracked files, no credential patterns;
+  `git diff --check` clean.
+
+Implementation notes verified by source/CSS contracts and the browser journey:
+one `form.composer` stays mounted across 390/768/1024 widths, locale switches
+and route exits; on compact home the enclosing `.copilot` is fixed and the
+form stays static in its flow, while above 940px the composer remains in flow
+and untouched. Focus expansion changes styles and `data-expanded` only — it
+does not reparent, clone or rebuild the form/input, and only input focus
+expands (button focus keeps the current state so pointer clicks complete).
+`ResizeObserver` observes only the mounted dock and disconnects on scope
+close/route exit; `--dock-height`, `--dock-keyboard` and listeners are
+removed on exit. The dock is hidden/non-interactive behind an open modal
+dialog, preserves the globe centre hit area and `touch-action`, leaves
+scrollable gutters, keeps 44 CSS px controls, and has no launch auto-focus.
+Local and read-only composer semantics in `src/next/lounge.mjs:542-549` and
+`:587-592` are unchanged.
+
+Limits: all measurements and journeys ran in Chromium (Playwright); real iOS
+Safari and Android Chrome software keyboards, native viewport resizing and
+physical rotation were not verified on devices. The keyboard adjustment was
+exercised with a mocked `visualViewport.height`; the native search-input
+cancel control and the OS file chooser were not visually inspected (Playwright
+filechooser events were used). No new runtime dependency, paid API or telemetry
+was added.

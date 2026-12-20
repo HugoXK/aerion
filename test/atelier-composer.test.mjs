@@ -79,6 +79,8 @@ test('the compact home dock is scoped to the mounted form, reserves once and hid
   assert.match(lounge, /composer\.dataset\.expanded = 'true'/);
   assert.match(lounge, /active === field/);
   assert.match(lounge, /composer\.dataset\.expanded !== 'true'/);
+  assert.match(lounge, /e\.relatedTarget && dock\.contains\(e\.relatedTarget\)/);
+  assert.match(lounge, /pointerInDock/);
   assert.doesNotMatch(lounge, /\.append\(composer|appendChild\(composer|replaceChildren\([^)]*composer/, 'focus expansion does not move the mounted form');
 });
 

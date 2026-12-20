@@ -57,23 +57,52 @@ function mountComposerDock({ composer, scope }) {
     frame = win.requestAnimationFrame(measure);
   };
   const field = composer.querySelector('input[type="search"]');
+  let pointerInDock = false;
+  let pointerTimer = 0;
   const syncExpanded = () => {
     if (scope.signal.aborted || !composer.isConnected) return;
     const active = win.document.activeElement;
-    // The text field opens the dock; a button keeps the dock's current state,
-    // so a tapped control does not move under the pointer before its click.
+    const insideDock = active === field || (active && dock.contains(active));
+    const onBody = !active || active === win.document.body || active === win.document.documentElement;
+    // The text field opens the dock; a control inside the dock keeps the
+    // current state, so a tapped button does not move under the pointer and
+    // activating Paste or removing a chip outside the form stays possible.
     if (active === field) composer.dataset.expanded = 'true';
-    else if (!composer.contains(active) || composer.dataset.expanded !== 'true') {
+    else if (insideDock) {
+      if (composer.dataset.expanded !== 'true') delete composer.dataset.expanded;
+    } else if (pointerInDock && onBody && composer.dataset.expanded === 'true') {
+      // Keep the dock open until the click default action finishes; touch
+      // activation can leave focus on BODY while the link navigates.
+      schedule();
+      return;
+    } else {
+      pointerInDock = false;
       delete composer.dataset.expanded;
     }
     schedule();
   };
-  scope.listen(composer, 'focusin', syncExpanded);
-  scope.listen(composer, 'focusout', () => {
+  scope.listen(win.document, 'focusin', syncExpanded);
+  scope.listen(dock, 'focusout', (e) => {
+    // A focus move within the dock is not a blur: during Tab/pointer focus
+    // transitions activeElement can briefly be BODY before focusin fires.
+    if (e.relatedTarget && dock.contains(e.relatedTarget)) return;
     win.queueMicrotask(() => {
       if (composer.isConnected) syncExpanded();
     });
   });
+  scope.listen(dock, 'pointerdown', (e) => {
+    if (composer.dataset.expanded === 'true' && e.target && dock.contains(e.target)) pointerInDock = true;
+  });
+  const releasePointer = () => {
+    if (pointerTimer) win.clearTimeout(pointerTimer);
+    pointerTimer = win.setTimeout(() => {
+      pointerTimer = 0;
+      pointerInDock = false;
+      if (composer.isConnected) syncExpanded();
+    }, 0);
+  };
+  scope.listen(dock, 'click', releasePointer);
+  scope.listen(dock, 'pointercancel', releasePointer);
   scope.listen(win, 'resize', schedule);
   scope.listen(win, 'orientationchange', schedule);
   if (win.visualViewport) {
@@ -87,7 +116,10 @@ function mountComposerDock({ composer, scope }) {
   }
   scope.add(() => {
     if (frame) win.cancelAnimationFrame(frame);
+    if (pointerTimer) win.clearTimeout(pointerTimer);
     frame = 0;
+    pointerTimer = 0;
+    pointerInDock = false;
     composer.removeAttribute('data-expanded');
     host.style.removeProperty('--dock-height');
     host.style.removeProperty('--dock-keyboard');

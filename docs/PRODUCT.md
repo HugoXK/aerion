@@ -392,7 +392,10 @@ input and Send. Focusing the research input expands it without reparenting or
 rebuilding the input, its buttons or the form, keeping focus, text and caret;
 attachment buttons do not shift under a tap. The selected-evidence chip,
 validation feedback and Paste itinerary link remain part of the dock; Paste
-appears when the dock is expanded or a selection is present. The dock reserves
+appears when the dock is expanded or a selection is present. The dock stays
+expanded while focus or pointer interaction remains within the dock, so Paste
+and the chip remove control stay visible through mouse, touch and keyboard
+activation instead of collapsing before the click or tap completes. The dock reserves
 its measured height plus `env(safe-area-inset-bottom)` once in the scrolling
 content and scroll padding, so the last collection card and last flight action
 can scroll above it. Layout viewport height (`dvh`) comes first; a scoped

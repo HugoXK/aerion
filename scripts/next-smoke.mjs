@@ -2797,6 +2797,55 @@ async function homeDockJourney(browser, url) {
     );
     assert.ok(state.ro && state.ro.activeDock === 1, label + ': one active dock ResizeObserver');
   };
+  const pasteActivation = async (page, mode, label) => {
+    const input = page.locator('.composer input');
+    await input.click();
+    await input.fill('上海到伦敦宽体机');
+    await page.waitForTimeout(100);
+    const shown = await page.evaluate(() => {
+      const form = document.querySelector('form.composer');
+      const paste = document.querySelector('.composer-paste');
+      const dock = document.querySelector('.copilot');
+      const p = paste?.getBoundingClientRect();
+      const d = dock?.getBoundingClientRect();
+      return {
+        expanded: form?.dataset.expanded || null,
+        visible: !!paste && getComputedStyle(paste).display !== 'none' && p.width > 0,
+        insideDock: !!p && !!d && p.top >= d.top - 1 && p.bottom <= d.bottom + 1,
+      };
+    });
+    assert.equal(shown.expanded, 'true', label + ': focusing the input expands the dock');
+    assert.equal(shown.visible, true, label + ': Paste is visible while the dock is expanded');
+    assert.equal(shown.insideDock, true, label + ': Paste sits inside the expanded dock');
+    if (mode === 'keyboard') {
+      let reached = false;
+      for (let index = 0; index < 10; index++) {
+        await page.keyboard.press('Tab');
+        reached = await page.evaluate(() => document.activeElement?.classList?.contains('composer-paste'));
+        if (reached) break;
+      }
+      assert.equal(reached, true, label + ': Tab reaches Paste');
+      const focusedPaste = await page.evaluate(() => {
+        const form = document.querySelector('form.composer');
+        const paste = document.querySelector('.composer-paste');
+        const r = paste?.getBoundingClientRect();
+        return {
+          expanded: form?.dataset.expanded || null,
+          visible: !!paste && getComputedStyle(paste).display !== 'none' && r.width > 0,
+        };
+      });
+      assert.equal(focusedPaste.expanded, 'true', label + ': Paste focus keeps the dock expanded');
+      assert.equal(focusedPaste.visible, true, label + ': Paste stays visible while focused');
+      await page.keyboard.press('Enter');
+    } else if (mode === 'tap') {
+      await page.locator('.composer-paste').tap();
+    } else {
+      await page.locator('.composer-paste').click();
+    }
+    await page.waitForFunction(() => location.hash === '#/capture' && !document.querySelector('form.composer'));
+    assert.equal(await page.evaluate(() => location.hash), '#/capture', label + ': Paste ' + mode + ' reaches #/capture');
+    assert.equal(await page.locator('form.composer').count(), 0, label + ': route leaves no home composer mounted');
+  };
   const roSpy = () => {
     window.__roRecords = [];
     const Native = window.ResizeObserver;
@@ -3066,6 +3115,15 @@ async function homeDockJourney(browser, url) {
     );
     assert.ok(selected768.remove && selected768.remove.w >= 44 && selected768.remove.h >= 44, '768 remove control is 44px');
     await record(page, '768-selection');
+    await page.locator('.composer input').click();
+    await page.waitForTimeout(160);
+    const expandedChip = await stateOf(page);
+    assert.equal(expandedChip.expanded, 'true', 'expanded dock reaches the selection chip state');
+    assert.equal(expandedChip.evidenceHidden, false, 'selection chip stays visible when expanded');
+    assert.ok(
+      expandedChip.chip.y >= expandedChip.dock.y && expandedChip.chip.bottom <= expandedChip.dock.bottom,
+      'expanded dock keeps the selection chip inside its bounds: ' + JSON.stringify(expandedChip.chip),
+    );
     await page.locator('.composer-remove').click();
     await page.locator('.composer-evidence').waitFor({ state: 'hidden' });
     await page.waitForFunction(
@@ -3076,6 +3134,7 @@ async function homeDockJourney(browser, url) {
     const removed = await stateOf(page);
     assertDock(removed, 768, 900, '768x900 after removing selection');
     assert.equal(removed.chip, null, 'selection chip is gone after removal');
+    assert.equal(removed.expanded, 'true', 'removing the selection while expanded keeps the dock open while focus stays on the composer control');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(160);
 
@@ -3118,6 +3177,19 @@ async function homeDockJourney(browser, url) {
     assert.equal(returned.expanded, null, 'returned home does not auto-focus');
     assert.equal(returned.activeIsInput, false, 'returned home does not focus the input');
     assert.equal(returned.value, '上海到伦敦宽体机', 'returned home keeps the research draft');
+
+    for (const [mode, label] of [
+      ['click', '390x844 mouse Paste'],
+      ['tap', '390x844 touch Paste'],
+      ['keyboard', '390x844 keyboard Paste'],
+    ]) {
+      await pasteActivation(page, mode, label);
+      await page.locator('#nav a[href="#/today"]').click();
+      await waitDock(page);
+      const back = await stateOf(page);
+      assert.equal(back.forms, 1, label + ': returning home mounts one form');
+      assert.equal(back.expanded, null, label + ': returning home keeps the dock collapsed');
+    }
   } finally {
     await mobileContext.close();
   }
@@ -3206,12 +3278,25 @@ async function homeDockJourney(browser, url) {
     assert.equal(returned.dockPos, 'fixed');
     assert.equal(returned.expanded, null, 'returning from research does not auto-focus');
     assert.equal(returned.activeIsInput, false);
+
+    for (const [mode, label] of [
+      ['click', '768x900 mouse Paste'],
+      ['tap', '768x900 touch Paste'],
+      ['keyboard', '768x900 keyboard Paste'],
+    ]) {
+      await pasteActivation(tablet, mode, label);
+      await tablet.locator('#nav a[href="#/today"]').click();
+      await waitDock(tablet);
+      const back = await stateOf(tablet);
+      assert.equal(back.forms, 1, label + ': returning home mounts one form');
+      assert.equal(back.expanded, null, label + ': returning home keeps the dock collapsed');
+    }
   } finally {
     await tabletContext.close();
   }
   assert.deepEqual(errors, []);
   console.log(
-    'PASS home dock: one form, 390/768 first paint, collapsed one-row, focus expand without reparenting, rotate/keyboard mock/blur reopen caret, 320 no overflow, scroll above dock, globe touch, modal suspend, selection chip combined 390/768, route cleanup, tablet Ctrl/Cmd+K',
+    'PASS home dock: one form, 390/768 first paint, collapsed one-row, focus expand without reparenting, rotate/keyboard mock/blur reopen caret, 320 no overflow, scroll above dock, globe touch, modal suspend, selection chip combined 390/768 + expanded removal, mouse/touch/keyboard Paste reaches #/capture at 390/768, route cleanup, tablet Ctrl/Cmd+K',
   );
 }
 

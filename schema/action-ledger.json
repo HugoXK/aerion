@@ -204,6 +204,138 @@
       "owner": "#216",
       "regressionId": "atelier-routes:routes",
       "retirement": "Keep while the Atelier annual review route (#/annual) is shipped."
+    },
+    {
+      "id": "form.workspace-invite",
+      "kind": "form",
+      "sourceSymbol": "src/next/settings.mjs#submitInvite",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:forms",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for the classic workspace-invite form."
+    },
+    {
+      "id": "command.session-rotate",
+      "kind": "command",
+      "sourceSymbol": "src/next/settings.mjs#runRotate",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for the classic session-rotate command."
+    },
+    {
+      "id": "command.session-leave",
+      "kind": "command",
+      "sourceSymbol": "src/next/settings.mjs#runLeave",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for the classic session-leave command."
+    },
+    {
+      "id": "command.session-logout",
+      "kind": "command",
+      "sourceSymbol": "src/next/settings.mjs#runLogout",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for the classic session-logout command."
+    },
+    {
+      "id": "command.workspace-transfer",
+      "kind": "command",
+      "sourceSymbol": "src/next/settings.mjs#runTransfer",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for workspace ownership transfer."
+    },
+    {
+      "id": "command.workspace-remove-member",
+      "kind": "command",
+      "sourceSymbol": "src/next/settings.mjs#runRemove",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for workspace member removal."
+    },
+    {
+      "id": "command.workspace-copy-token",
+      "kind": "command",
+      "sourceSymbol": "src/next/settings.mjs#copyToken",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for copying an invitation token."
+    },
+    {
+      "id": "account.session-rotate",
+      "kind": "account",
+      "sourceSymbol": "src/next/settings.mjs#runRotate",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:account",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for classic session rotation."
+    },
+    {
+      "id": "account.session-leave",
+      "kind": "account",
+      "sourceSymbol": "src/next/settings.mjs#runLeave",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:account",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for classic workspace leave."
+    },
+    {
+      "id": "account.session-logout",
+      "kind": "account",
+      "sourceSymbol": "src/next/settings.mjs#runLogout",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:account",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for classic logout."
+    },
+    {
+      "id": "account.workspace-switch",
+      "kind": "account",
+      "sourceSymbol": "src/next/settings.mjs#runSwitch",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:account",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for classic workspace switching."
     }
   ],
   "planned": [
@@ -313,7 +445,7 @@
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when account management and workspace administration passes its Atelier replacement."
+      "retirement": "Remove when the remaining classic settings groups (sync packages and conflicts, device tokens, backups, GitHub linking, workspace create, import and export-then-delete) pass their Atelier replacement."
     },
     {
       "id": "settings.device-tokens",
@@ -638,18 +770,6 @@
       "owner": "#136",
       "regressionId": "atelier-routes:forms",
       "retirement": "Remove when the classic workspace-create form passes its Atelier replacement."
-    },
-    {
-      "id": "form.workspace-invite",
-      "kind": "form",
-      "sourceSymbol": "src/index.html#id=\"workspace-invite\"",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:forms",
-      "retirement": "Remove when the classic workspace-invite form passes its Atelier replacement."
     },
     {
       "id": "form.workspace-import",
@@ -1396,42 +1516,6 @@
       "retirement": "Remove when the classic backup-previous command passes its Atelier replacement."
     },
     {
-      "id": "command.session-rotate",
-      "kind": "command",
-      "sourceSymbol": "src/index.html#id=\"session-rotate\"",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:commands",
-      "retirement": "Remove when the classic session-rotate command passes its Atelier replacement."
-    },
-    {
-      "id": "command.session-leave",
-      "kind": "command",
-      "sourceSymbol": "src/index.html#id=\"session-leave\"",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:commands",
-      "retirement": "Remove when the classic session-leave command passes its Atelier replacement."
-    },
-    {
-      "id": "command.session-logout",
-      "kind": "command",
-      "sourceSymbol": "src/index.html#id=\"session-logout\"",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:commands",
-      "retirement": "Remove when the classic session-logout command passes its Atelier replacement."
-    },
-    {
       "id": "command.sync-export",
       "kind": "command",
       "sourceSymbol": "src/index.html#id=\"sync-export\"",
@@ -1744,42 +1828,6 @@
       "retirement": "Remove when sync peer revocation passes its Atelier replacement."
     },
     {
-      "id": "command.workspace-transfer",
-      "kind": "command",
-      "sourceSymbol": "src/workspace.mjs#移交",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:commands",
-      "retirement": "Remove when workspace ownership transfer passes its Atelier replacement."
-    },
-    {
-      "id": "command.workspace-remove-member",
-      "kind": "command",
-      "sourceSymbol": "src/workspace.mjs#移除",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:commands",
-      "retirement": "Remove when workspace member removal passes its Atelier replacement."
-    },
-    {
-      "id": "command.workspace-copy-token",
-      "kind": "command",
-      "sourceSymbol": "src/workspace.mjs#复制令牌",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:commands",
-      "retirement": "Remove when copying an invitation or sync token passes its Atelier replacement."
-    },
-    {
       "id": "shortcut.command-palette",
       "kind": "shortcut",
       "sourceSymbol": "src/shell/command-palette.mjs#metaKey || event.ctrlKey",
@@ -1922,54 +1970,6 @@
       "owner": "#136",
       "regressionId": "atelier-routes:account",
       "retirement": "Remove when the classic owner re-entry flow passes its Atelier replacement."
-    },
-    {
-      "id": "account.session-rotate",
-      "kind": "account",
-      "sourceSymbol": "src/index.html#id=\"session-rotate\"",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:account",
-      "retirement": "Remove when classic session rotation passes its Atelier replacement."
-    },
-    {
-      "id": "account.session-leave",
-      "kind": "account",
-      "sourceSymbol": "src/index.html#id=\"session-leave\"",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:account",
-      "retirement": "Remove when classic workspace leave passes its Atelier replacement."
-    },
-    {
-      "id": "account.session-logout",
-      "kind": "account",
-      "sourceSymbol": "src/index.html#id=\"session-logout\"",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:account",
-      "retirement": "Remove when classic session logout passes its Atelier replacement."
-    },
-    {
-      "id": "account.workspace-switch",
-      "kind": "account",
-      "sourceSymbol": "src/workspace.mjs#切换到 ",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:account",
-      "retirement": "Remove when classic workspace switching passes its Atelier replacement."
     },
     {
       "id": "account.sync-export",

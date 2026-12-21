@@ -61,6 +61,8 @@ The surface is deliberately small:
 
 The panel in `#/settings` shows the current role, workspace switcher, member roster, pending invites with a revoke action, active sessions with per-device revoke, recent identity events, session controls and export-then-delete. A viewer sees the roster, their own sessions and audit but no write controls; every write is also refused by the service.
 
+A workspace session in the Atelier shell serves the same account and workspace administration at `#/settings`, loaded on demand and speaking to the same routes: the role, the workspace switcher, the member roster with role change, ownership transfer and removal, invitations whose token is shown once, active sessions with per-device revoke, the recent identity events and the session controls. It uses the same confirmation sentences as the panel above, and a rotate, a switch, a leave or a logout reloads the shell because the shell's workspace and session binding names a session that no longer exists. Workspace create, import and export-then-delete, GitHub linking, sync packages, conflicts, device tokens and backups stay on the classic page behind the registered exit.
+
 **Upgrading.** On first start, an existing control database gains an additive `revoked` column on `invites`; existing members, sessions, invites and workspace files are unchanged.
 
 **Docker note.** Inside a container the client address is the bridge gateway, not `127.0.0.1`, so claiming an owner on a loopback node is refused. Local tenancy targets `python3 server/service.py` on the host; a hosted node in a container belongs to the launch kit (issue #89) and is not verified here.

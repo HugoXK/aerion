@@ -333,9 +333,25 @@
       "id": "settings.account",
       "classicPage": "settings",
       "capability": "Account controls",
+      "atelier": ["settings"],
+      "retainedReason": "",
+      "owner": ""
+    },
+    {
+      "id": "settings.identity",
+      "classicPage": "settings",
+      "capability": "GitHub identity linking",
       "atelier": [],
-      "retainedReason": "Classic keeps account",
-      "owner": "#136"
+      "retainedReason": "Classic keeps GitHub linking",
+      "owner": "#214"
+    },
+    {
+      "id": "settings.workspace-lifecycle",
+      "classicPage": "settings",
+      "capability": "Workspace create, import and export-then-delete",
+      "atelier": [],
+      "retainedReason": "Classic keeps workspace create, import and delete",
+      "owner": "#214"
     },
     {
       "id": "settings.conflicts",

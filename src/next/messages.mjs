@@ -435,6 +435,20 @@ export const english = {
   '该邮箱不是工作区所有者。请改用邀请令牌，或确认邮箱后重试。': 'That email is not a workspace owner. Use an invitation token, or check the email and try again.',
   '本机所有者重新进入只在回环地址可用。': 'Owner re-entry is only available on the loopback address.',
   '该邮箱属于多个工作区。选择要打开的工作区后重试。': 'That email belongs to several workspaces. Choose the workspace to open and try again.',
+  // A callback the node sent back at the root (src/next/account-gate.mjs).
+  '这个 GitHub 账户尚未关联档案。请先接受工作区邀请，再到账户菜单关联。': 'This GitHub account is not linked to an archive yet. Accept a workspace invitation first, then link it from the account menu.',
+  '已取消 GitHub 授权。': 'GitHub authorization was cancelled.',
+  '这个 GitHub 账户已关联其他成员。': 'This GitHub account is already linked to another member.',
+  '当前档案已经关联 GitHub。': 'This archive is already linked to GitHub.',
+  '尝试次数过多，请稍后重试。': 'Too many attempts. Try again later.',
+  '登录请求已过期，请重新登录。': 'The sign-in request expired. Sign in again.',
+  '会话已过期，请重新登录后再关联。': 'The session expired. Sign in again, then link the account.',
+  '这个节点还没有运营方认领，暂时不能注册。': 'This node has no operator yet, so registration is not open.',
+  '这个 GitHub 账户的工作区数量已达上限。': 'This GitHub account already has the maximum number of workspaces.',
+  '这个节点的工作区数量已达上限，请联系运营方。': 'This node has the maximum number of workspaces. Contact the operator.',
+  '这个工作区已被运营方暂停，暂时无法登录。': 'The operator suspended this workspace, so sign-in is unavailable.',
+  'GitHub 授权未完成，请重试。': 'GitHub authorization did not complete. Try again.',
+  '已关联 GitHub 账户。': 'GitHub account linked.',
 };
 const key = 'aerion.language';
 export function resolveLocale(choice, language) {

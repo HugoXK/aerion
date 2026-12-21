@@ -451,7 +451,7 @@ try {
 
   // --- a suspended workspace tells the traveller what happened, and where to
   //     turn: the id of the request that failed and the operator's own links --
-  const gateContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const gateContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
   const gatePage = await gateContext.newPage();
   gatePage.on('pageerror', error => errors.push(error.message));
   // The route belongs to the context: the callback page below opens the same
@@ -477,10 +477,21 @@ try {
   }
   const callbackPage = await gateContext.newPage();
   callbackPage.on('pageerror', error => errors.push(error.message));
+  // The node sends a callback back to the root, where the Atelier document
+  // consumes it: the same suspended sentence, the id of the request that
+  // failed, and an address bar without the query.
   await callbackPage.goto(base + '/?github_error=workspace_suspended');
+  await callbackPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.match(await callbackPage.locator('#atelier-gate-status').innerText(), /已被运营方暂停/);
+  await callbackPage.locator('#atelier-gate-support').filter({hasText: '请求编号：0123456789abcdef'}).waitFor();
+  assert.equal(callbackPage.url().includes('github_error'), false, 'the address bar is cleaned');
+  // The classic gate still answers the same callback when classic is the
+  // document that was loaded.
+  await callbackPage.goto(base + '/classic.html?github_error=workspace_suspended');
   await callbackPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.match(await callbackPage.locator('#gate-status').innerText(), /已被运营方暂停/);
   assert.match(await callbackPage.locator('#gate-support').innerText(), /请求编号：0123456789abcdef/);
+  assert.equal(callbackPage.url().includes('github_error'), false, 'the address bar is cleaned');
   // The same answer in the Atelier document: the gate is mounted in place, the
   // shell stays hidden, and the support line carries the failed request's id.
   // The Atelier gate speaks the browser's language, so this page names its own.
@@ -512,7 +523,7 @@ try {
   // page never saw, and the routine 401 of /api/session is not that request:
   // the reason and the links, and no id that would point the operator at the
   // wrong line of the log.
-  const deniedContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const deniedContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
   const deniedPage = await deniedContext.newPage();
   deniedPage.on('pageerror', error => errors.push(error.message));
   await deniedPage.route('**/api/session', route => route.fulfill({
@@ -525,9 +536,9 @@ try {
   }));
   await deniedPage.goto(base + '/?github_error=denied');
   await deniedPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
-  assert.match(await deniedPage.locator('#gate-status').innerText(), /已取消 GitHub 授权/);
-  const deniedSupport = await deniedPage.locator('#gate-support').innerText();
-  assert.match(deniedSupport, /联系支持/);
+  assert.match(await deniedPage.locator('#atelier-gate-status').innerText(), /已取消 GitHub 授权/);
+  await deniedPage.locator('#atelier-gate-support').filter({hasText: '联系支持'}).waitFor();
+  const deniedSupport = await deniedPage.locator('#atelier-gate-support').innerText();
   assert.match(deniedSupport, /服务状态/);
   assert.doesNotMatch(deniedSupport, /请求编号/);
   assert.equal(deniedPage.url().includes('github_error'), false, 'the address bar is cleaned');

@@ -25,7 +25,8 @@ const STYLE_TIMEOUT = 1500;
  * `claim` is the node's own answer that it has no owner yet, `hosted` that it
  * is a hosted node, `github` that the provider is configured, `signup` the
  * node's registration mode and `suspended` that the operator suspended the
- * workspace. `reason` is the node's sentence for a failed request.
+ * workspace. `reason` is the node's sentence for a failed request, `note` the
+ * sentence for a callback the node sent back at the root.
  */
 export function accountGateView({
   claim: claimable = false,
@@ -34,6 +35,7 @@ export function accountGateView({
   signup = 'invite',
   suspended = false,
   reason = '',
+  note = '',
   joinToken = '',
 } = {}) {
   const canClaim = Boolean(claimable);
@@ -57,6 +59,7 @@ export function accountGateView({
   if (token) status = t('已从邀请链接读取令牌。确认后即可加入工作区。');
   else if (suspended) status = t('这个工作区已被运营方暂停，暂时无法使用。请联系运营方恢复后再登录。');
   else if (reason) status = reason;
+  else if (note) status = note;
   else if (allowReentry) status = t('工作区所有者也可以使用邮箱进入。');
   return Object.freeze({
     canClaim,
@@ -72,8 +75,40 @@ export function accountGateView({
     showAccept: !canClaim || Boolean(token),
     showReenter: allowReentry,
     status,
-    failed: Boolean(reason || suspended),
+    // The invitation token the gate was opened with, for the form alone. It is
+    // never written to storage and never leaves this document.
+    joinToken: token,
+    failed: Boolean(reason || suspended || note),
+    // The request id is quoted only for a request this document saw fail. A
+    // callback sentence came back as a redirect from a request the page never
+    // saw, and the routine answer of /api/session is not that request.
+    quoteRequest: Boolean(reason || suspended),
   });
+}
+
+// The node's own code for a callback that came back at the root, in the
+// product's words. A code the node did not name gets the neutral sentence: the
+// gate never invents a reason.
+const CALLBACK_MESSAGES = new Map([
+  ['identity_unbound', '这个 GitHub 账户尚未关联档案。请先接受工作区邀请，再到账户菜单关联。'],
+  ['denied', '已取消 GitHub 授权。'],
+  ['identity_in_use', '这个 GitHub 账户已关联其他成员。'],
+  ['identity_already_linked', '当前档案已经关联 GitHub。'],
+  ['rate_limited', '尝试次数过多，请稍后重试。'],
+  ['state', '登录请求已过期，请重新登录。'],
+  ['link_session_expired', '会话已过期，请重新登录后再关联。'],
+  ['node_unclaimed', '这个节点还没有运营方认领，暂时不能注册。'],
+  ['workspace_limit', '这个 GitHub 账户的工作区数量已达上限。'],
+  ['node_full', '这个节点的工作区数量已达上限，请联系运营方。'],
+  ['workspace_suspended', '这个工作区已被运营方暂停，暂时无法登录。'],
+]);
+
+/**
+ * The sentence for a callback context, or '' when there is none. Pure.
+ */
+export function callbackMessage({ error = '', github = '' } = {}) {
+  if (error) return t(CALLBACK_MESSAGES.get(error) || 'GitHub 授权未完成，请重试。');
+  return github === 'linked' ? t('已关联 GitHub 账户。') : '';
 }
 
 // The node's sentences, in the product's words. A sentence the node did not
@@ -397,8 +432,11 @@ function wire(section, view, error, onAuthenticated) {
   });
 
   apply(view);
+  // An invitation link's token is read into the form once, as the classic gate
+  // does; the field is the only place it is kept.
+  if (view.joinToken) acceptForm.elements.token.value = view.joinToken;
   setStatus(view.status);
-  showSupport(view.failed ? error?.requestId : '', view.failed);
+  showSupport(view.quoteRequest ? error?.requestId : '', view.failed);
 }
 
 /**
@@ -407,7 +445,13 @@ function wire(section, view, error, onAuthenticated) {
  * reloads the shell, which re-bootstraps and re-validates the session binding
  * before it restores the destination. No pending mutation is replayed.
  */
-export async function mountAccountGate({ error = null, hash = location.hash, reload = () => location.reload() } = {}) {
+export async function mountAccountGate({
+  error = null,
+  hash = location.hash,
+  reload = () => location.reload(),
+  joinToken = joinTokenFromHash(hash),
+  note = '',
+} = {}) {
   const existing = document.getElementById('atelier-account-gate');
   if (existing) return existing;
   const view = accountGateView({
@@ -419,7 +463,8 @@ export async function mountAccountGate({ error = null, hash = location.hash, rel
     // A gate that only asks for a sign-in shows no status line: the node's
     // sentence for `auth_required` is the heading, not a failure.
     reason: '',
-    joinToken: joinTokenFromHash(hash),
+    note,
+    joinToken,
   });
   const section = buildGate();
   document.body.append(section);

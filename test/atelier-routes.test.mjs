@@ -39,7 +39,7 @@ const REGRESSION_IDS = [
 const REPOSITORY_IDS = [
   'page.today', 'page.flights', 'page.atlas', 'page.hangar', 'page.capture',
   'page.explore', 'page.passport', 'page.favorites', 'page.sync', 'page.settings',
-  'action.add', 'account.join-return', 'account.github-return', 'account.auth-gate',
+  'action.add', 'account.join-return', 'account.github-return', 'account.auth-gate', 'account.atelier-gate',
 ];
 
 test('the checked-in action ledger covers every classic page, form, command, room, shortcut and account action', async () => {

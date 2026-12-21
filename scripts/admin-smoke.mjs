@@ -481,6 +481,32 @@ try {
   await callbackPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.match(await callbackPage.locator('#gate-status').innerText(), /已被运营方暂停/);
   assert.match(await callbackPage.locator('#gate-support').innerText(), /请求编号：0123456789abcdef/);
+  // The same answer in the Atelier document: the gate is mounted in place, the
+  // shell stays hidden, and the support line carries the failed request's id.
+  // The Atelier gate speaks the browser's language, so this page names its own.
+  const atelierGateContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  await atelierGateContext.route('**/api/session', route => route.fulfill({
+    status: 403,
+    contentType: 'application/json',
+    headers: {'X-Request-Id': '0123456789abcdef'},
+    body: JSON.stringify({error: 'This workspace is suspended', code: 'workspace_suspended', hosted: false,
+      claim: false, signup: 'invite', github: {configured: false},
+      support: 'https://support.example/aerion', statusPage: 'https://status.example/'}),
+  }));
+  const atelierGatePage = await atelierGateContext.newPage();
+  atelierGatePage.on('pageerror', error => errors.push(error.message));
+  await atelierGatePage.goto(base + '/next.html#/today');
+  await atelierGatePage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(new URL(atelierGatePage.url()).pathname, '/next.html');
+  assert.match(await atelierGatePage.locator('#atelier-gate-status').innerText(), /已被运营方暂停/);
+  await atelierGatePage.locator('#atelier-gate-support').filter({hasText: '请求编号：0123456789abcdef'}).waitFor();
+  assert.match(await atelierGatePage.locator('#atelier-gate-support').innerText(), /联系支持/);
+  assert.match(await atelierGatePage.locator('#atelier-gate-support').innerText(), /服务状态/);
+  assert.equal(await atelierGatePage.locator('#atelier-gate-support a').count(), 2);
+  for (const anchor of await atelierGatePage.locator('#atelier-gate-support a').all()) {
+    assert.equal(await anchor.getAttribute('rel'), 'noopener noreferrer');
+  }
+  assert.equal(await atelierGatePage.locator('#view').isVisible(), false);
 
   // A GitHub sign-in that came back as a redirect failed in a request this
   // page never saw, and the routine 401 of /api/session is not that request:

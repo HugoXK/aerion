@@ -304,6 +304,7 @@ function stripExploreInspectorState() {
 }
 // Do not use cached private state after an auth failure. No fallback to demo.
 function invalidate(message) {
+  if (accountGateOpen) return; // the gate owns the document until a session exists
   stripExploreInspectorState();
   question = '';
   disposeSelection();
@@ -319,6 +320,42 @@ function invalidate(message) {
   $('role').textContent = t('请重新认证');
   status(message, true);
   render();
+}
+// The node answered that no session opens this archive, or that the operator
+// suspended the workspace. Serve the account gate in this document instead of
+// navigating to the classic shell: whatever private state reached memory is
+// dropped first, then the gate is mounted on demand. The classic gate stays
+// the fallback when the module cannot be loaded, so the registered exit is
+// still a real path. A sign-in reloads the shell, which re-bootstraps and
+// re-validates the session binding before it restores the destination.
+let accountGateOpen = false;
+function forgetPrivateState() {
+  stripExploreInspectorState();
+  question = '';
+  disposeSelection();
+  session = null;
+  if (researchPlan) researchPlan.reset();
+  else research?.invalidate();
+  selectedJob = '';
+  captureText = '';
+  flightQuery = '';
+  hangarQuery = '';
+  archive?.invalidate();
+  setCapabilities(NO_CAPABILITIES);
+  view.replaceChildren();
+  $('identity').textContent = t('未连接');
+  $('role').textContent = t('请重新认证');
+}
+async function requireAccount(error) {
+  forgetPrivateState();
+  accountGateOpen = true;
+  try {
+    const { mountAccountGate } = await import('./account-gate.mjs');
+    await mountAccountGate({ error });
+  } catch {
+    accountGateOpen = false;
+    location.replace(atelierAuthRedirect(location.hash));
+  }
 }
 const fetchJSON = async (url) => {
   const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
@@ -1542,8 +1579,7 @@ async function start() {
         session = await bootstrap();
       } catch (e) {
         if (['auth_required', 'workspace_suspended'].includes(e.code)) {
-          session = null;
-          location.replace(atelierAuthRedirect(location.hash));
+          await requireAccount(e);
           return;
         }
         showRecovery(resolveArchiveMode({ health, sessionStatus: 'error' }));
@@ -1570,8 +1606,7 @@ async function start() {
         if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
       } catch (e) {
         if (['auth_required', 'workspace_suspended'].includes(e.code)) {
-          session = null;
-          location.replace(atelierAuthRedirect(location.hash));
+          await requireAccount(e);
           return;
         }
         showRecovery(ERROR_RESOLUTION);
@@ -1672,8 +1707,7 @@ async function start() {
         return;
       }
       if (['auth_required', 'workspace_suspended'].includes(e.code)) {
-        session = null;
-        location.replace(atelierAuthRedirect(location.hash));
+        await requireAccount(e);
         return;
       }
       showRecovery(ERROR_RESOLUTION);
@@ -1684,13 +1718,14 @@ async function start() {
     connectedStatus();
   } catch (e) {
     if (['auth_required', 'workspace_suspended'].includes(e.code)) {
-      location.replace(atelierAuthRedirect(location.hash));
+      await requireAccount(e);
       return;
     }
     invalidate(e.message);
   }
 }
 scope.listen(window, 'hashchange', () => {
+  if (accountGateOpen) return;
   const route = getRoute();
   if (archive?.state && document.body.dataset.route === 'hangar' && route.name === 'hangar') {
     if (route.detail) inspect(route.detail);

@@ -4946,10 +4946,10 @@ try {
   } finally {
     await savedLegNode.close();
   }
-  // auth_required from Atelier must reach the classic account gate with the
-  // requested fragment carried along, from /next.html and from the root entry.
-  const gate = await browser.newPage({ locale: 'zh-CN' });
-  await gate.route('**/api/session', (route) =>
+  // auth_required from Atelier is answered by the gate inside the Atelier
+  // document, from /next.html and from the root entry, with the requested
+  // fragment kept in the address bar so a sign-in reloads onto it.
+  const authRequired = (route) =>
     route.fulfill({
       status: 401,
       contentType: 'application/json',
@@ -4961,24 +4961,45 @@ try {
         signup: 'invite',
         github: { configured: false },
       }),
-    }),
-  );
+    });
+  for (const [start, pathname, returnHash] of [
+    [url + '/next.html#/flights', '/next.html', '#/flights'],
+    [url + '/#/capture', '/', '#/capture'],
+  ]) {
+    const gate = await browser.newPage({ locale: 'zh-CN' });
+    await gate.route('**/api/session', authRequired);
+    await gate.goto(start);
+    await gate.getByRole('heading', { name: '打开飞行档案' }).waitFor();
+    const landed = new URL(gate.url());
+    assert.equal(landed.pathname, pathname);
+    assert.equal(landed.hash, returnHash);
+    assert.equal(await gate.locator('#atelier-account-gate').isVisible(), true);
+    assert.equal(await gate.locator('#atelier-gate-accept').isVisible(), true);
+    assert.equal(await gate.locator('#atelier-gate-github').isVisible(), false, 'this node configures no provider');
+    assert.equal(await gate.locator('#view').isVisible(), false);
+    await gate.close();
+  }
+  // When the gate module cannot be loaded, the registered classic exit is still
+  // the fallback, and it carries only the validated fragment.
   for (const [start, returnHash] of [
     [url + '/next.html#/flights', '#/flights'],
     [url + '/#/capture', '#/capture'],
   ]) {
-    await gate.goto(start);
-    await gate.getByRole('heading', { name: '打开飞行档案' }).waitFor();
-    const landed = new URL(gate.url());
+    const fallback = await browser.newPage({ locale: 'zh-CN', serviceWorkers: 'block' });
+    await fallback.route('**/api/session', authRequired);
+    await fallback.route('**/next/account-gate.mjs', (route) => route.abort());
+    await fallback.goto(start);
+    await fallback.getByRole('heading', { name: '打开飞行档案' }).waitFor();
+    const landed = new URL(fallback.url());
     assert.equal(landed.pathname, '/classic.html');
     assert.equal(landed.searchParams.get('return'), 'atelier');
     assert.equal(landed.searchParams.get('returnHash'), returnHash);
+    await fallback.close();
   }
-  await gate.close();
-  console.log('PASS: auth_required reaches the classic gate with the Atelier fragment preserved');
+  console.log('PASS: auth_required is gated inside Atelier, and falls back to the classic gate when the gate module cannot load');
   // Real session boundary: a fresh tenancy node with no signed-in session
-  // answers /api/session with 401, and Atelier redirects to the classic gate
-  // carrying only the validated requested fragment.
+  // answers /api/session with 401, and Atelier gates its own document, keeping
+  // the validated requested fragment.
   const tenancyTemp = await mkdtemp(join(tmpdir(), 'aerion-next-tenancy-'));
   const tenancyPort = await freePort();
   const tenancy = spawn(
@@ -5008,20 +5029,24 @@ try {
       await delay(100);
     }
     assert.ok(tenancyReady, 'isolated tenancy node must be ready');
-    const sessionGate = await browser.newPage({ locale: 'zh-CN' });
-    for (const [start, returnHash] of [
-      ['/next.html#/flights', '#/flights'],
-      ['/#/capture', '#/capture'],
+    for (const [start, pathname, returnHash] of [
+      ['/next.html#/flights', '/next.html', '#/flights'],
+      ['/#/capture', '/', '#/capture'],
     ]) {
+      const sessionGate = await browser.newPage({ locale: 'zh-CN' });
       await sessionGate.goto(tenancyUrl + start);
       await sessionGate.getByRole('heading', { name: '打开飞行档案' }).waitFor();
       const landed = new URL(sessionGate.url());
-      assert.equal(landed.pathname, '/classic.html');
-      assert.equal(landed.searchParams.get('return'), 'atelier');
-      assert.equal(landed.searchParams.get('returnHash'), returnHash);
+      assert.equal(landed.pathname, pathname);
+      assert.equal(landed.hash, returnHash);
+      // An unclaimed local node: the claim form, and never a bootstrap token.
+      assert.equal(await sessionGate.locator('#atelier-gate-claim').isVisible(), true);
+      assert.equal(await sessionGate.locator('#atelier-gate-token-label').isVisible(), false);
+      assert.equal(await sessionGate.locator('#atelier-gate-reenter').isVisible(), false);
+      assert.equal(await sessionGate.locator('#view').isVisible(), false);
+      await sessionGate.close();
     }
-    await sessionGate.close();
-    console.log('PASS: real tenancy session boundary reaches the classic gate with the Atelier fragment preserved');
+    console.log('PASS: a real tenancy session boundary is gated inside Atelier with the requested fragment preserved');
     // A real read-only viewer of the same tenancy node sees the explanation,
     // cannot submit from the home composer and triggers no research write.
     const claimResponse = await fetch(tenancyUrl + '/api/session/claim', {
@@ -5139,6 +5164,45 @@ try {
   assert.equal(await returnGate.evaluate(() => sessionStorage.getItem('aerion.atelier.returnHash')), null);
   await returnGate.close();
   console.log('PASS: GitHub sign-in callback restores and clears the validated Atelier fragment');
+  // The same return, started from the gate inside the Atelier document: the
+  // validated fragment is remembered before the provider hop, and the callback
+  // restores and clears it. The provider hop is stubbed here as well; no real
+  // GitHub round-trip runs.
+  const atelierReturn = await browser.newPage({ locale: 'zh-CN' });
+  await atelierReturn.route('**/api/session', (route) =>
+    route.fulfill({
+      status: 401,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: 'Authentication required',
+        code: 'auth_required',
+        hosted: true,
+        claim: false,
+        signup: 'invite',
+        github: { configured: true },
+      }),
+    }),
+  );
+  await atelierReturn.goto(url + '/next.html#/flights');
+  await atelierReturn.getByRole('heading', { name: '打开飞行档案' }).waitFor();
+  assert.equal(
+    await atelierReturn.locator('#atelier-gate-github').getAttribute('href'),
+    '/api/auth/github/start?intent=signin',
+  );
+  await atelierReturn.route(
+    (u) => u.pathname === '/api/auth/github/start' && u.searchParams.get('intent') === 'signin',
+    (route) => route.fulfill({ status: 302, headers: { location: '/?github=signed_in' } }),
+  );
+  await atelierReturn.unroute('**/api/session');
+  await Promise.all([
+    atelierReturn.waitForURL((u) => u.pathname === '/next.html' && u.hash === '#/flights'),
+    atelierReturn.locator('#atelier-gate-github').click(),
+  ]);
+  await atelierReturn.locator('#nav a[aria-current="page"][href="#/flights"]').waitFor();
+  assert.equal(new URL(atelierReturn.url()).search, '');
+  assert.equal(await atelierReturn.evaluate(() => sessionStorage.getItem('aerion.atelier.returnHash')), null);
+  await atelierReturn.close();
+  console.log('PASS: a GitHub sign-in started from the Atelier gate restores and clears the validated fragment');
   // The #192 clock journeys and their seeded rows run on their own
   // disposable node, so their API requests do not share the main journey
   // node's 240 requests / 60 s rate-limit budget with the route matrix.

@@ -1,6 +1,6 @@
 # Aerion Studio reconstruction
 
-Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 Author: HugoXK.
 
@@ -609,4 +609,4 @@ ADR-0005 keeps vanilla ESM and the SVG atlas for v1.1. It cites the measured bun
 Both local browser smoke journeys pass. Remote CI for the latest commit must be checked independently.
 
 ## Release status
-`v1.1.0-beta.1` ships the surfaces described in this document. It is a beta, not a stable release: live schedules, fares and current operated aircraft, model-generated evidence or narrative, full official aircraft/airline registries, hosted authentication (OIDC, passkeys, Postgres + RLS) and production deployment remain open; local multi-workspace identity is opt-in and deliberately not a substitute. The tagged release, its evidence and every known limitation are recorded in [`plan/release-report.md`](plan/release-report.md).
+`v1.2.0` ships the surfaces described in this document. Live schedules, fares and current operated aircraft, model-generated evidence or narrative, full official aircraft/airline registries, hosted authentication (OIDC, passkeys, Postgres + RLS) and production deployment remain open; local multi-workspace identity is opt-in and deliberately not a substitute. The tagged release, its evidence and every known limitation are recorded in [`plan/release-report.md`](plan/release-report.md).

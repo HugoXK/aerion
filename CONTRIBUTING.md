@@ -1,6 +1,6 @@
 # Contributing
 
-Status: current for `v1.1.0-beta.1`. Precedence: [docs/plan/README.md](docs/plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [docs/plan/README.md](docs/plan/README.md#0-precedence).
 
 Aerion is a public preview. Before a large change, open an issue with the
 problem, the scope and the acceptance criteria. Keep changes small and

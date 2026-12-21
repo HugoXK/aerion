@@ -1,6 +1,6 @@
 # Product position
 
-Status: current for `v1.1.0-beta.1`. The product described here runs locally
+Status: current for `v1.2.0`. The product described here runs locally
 today. The hosted multi-tenant node is merged and is not deployed
 ([#106](https://github.com/HugoXK/aerion/issues/106)); the social layer is a
 local file exchange, not a hosted network. Architecture details live in

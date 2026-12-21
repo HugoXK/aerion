@@ -1,6 +1,6 @@
 # Deployment
 
-Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 Aerion runs in three shapes, and all three are in this repository:
 
@@ -254,7 +254,7 @@ docker volume create aerion-hosted-restore
 docker run --rm -i --entrypoint sh \
   -v aerion-hosted-data:/backup:ro \
   -v aerion-hosted-restore:/data \
-  aerion:1.1.0-beta.1 -s -- --restore /backup/backup/<archive>.tar.gz /data \
+  aerion:1.2.0 -s -- --restore /backup/backup/<archive>.tar.gz /data \
   < deploy/hosted/backup.sh
 AERION_HOST_PORT=4174 AERION_DATA_VOLUME=aerion-hosted-restore \
   docker compose -f deploy/hosted/docker-compose.yml up -d
@@ -277,7 +277,7 @@ chmod 711 ./backups && chmod 644 ./backups/<archive>.tar.gz
 docker run --rm -i --entrypoint sh \
   -v "$PWD/backups:/backup:ro" \
   -v aerion-hosted-restore:/data \
-  aerion:1.1.0-beta.1 -s -- --restore /backup/<archive>.tar.gz /data \
+  aerion:1.2.0 -s -- --restore /backup/<archive>.tar.gz /data \
   < deploy/hosted/backup.sh
 chmod 700 ./backups && chmod 600 ./backups/<archive>.tar.gz
 AERION_DATA_VOLUME=aerion-hosted-restore \
@@ -445,8 +445,8 @@ outside `/data` is not covered by the directory backup or the restore drill.
 
 `Dockerfile` builds the static bundle with a pinned Node runtime and serves it
 from a stdlib-only Python image as UID 10001. The image is labelled
-`org.opencontainers.image.version=1.1.0-beta.1`; `docker-compose.yml` tags it
-`aerion:1.1.0-beta.1`, publishes the service only on `127.0.0.1:4174`, keeps
+`org.opencontainers.image.version=1.2.0`; `docker-compose.yml` tags it
+`aerion:1.2.0`, publishes the service only on `127.0.0.1:4174`, keeps
 `/data` in a named volume, runs with a read-only root filesystem, drops all
 capabilities and probes `/readyz`.
 

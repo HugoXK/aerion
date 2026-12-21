@@ -2386,6 +2386,7 @@ async function atelierPassportJourney(browser, url) {
     assert.equal(unsupportedRequests.filter((r) => r.path.startsWith('/api/profile')).length, 0);
     const preview = unsupported.locator('.passport-preview');
     await preview.waitFor();
+    await preview.locator('summary').press('Enter');
     const localDownload = unsupported.waitForEvent('download');
     await preview.locator('button').click();
     const localSnapshot = JSON.parse(await readFile(await (await localDownload).path(), 'utf8'));

@@ -1560,3 +1560,30 @@ body[data-scene='night']:after {
 .voice-clip .record-toggle[aria-pressed=true] { background: #78293b; }
 .dictation button[hidden] { display: none; }
 .dictation .voice-clip .action-row button { margin: 0; background-color: #102738; color: #ffe6bc; }
+
+.capture-sheet {
+  box-sizing: border-box;
+  width: min(94vw, 700px);
+  max-height: 90dvh;
+  padding: clamp(16px, 3vw, 30px);
+  color: #f9f2e5;
+  background: linear-gradient(145deg, #183550, #081526 75%);
+  border: var(--rim);
+  border-radius: 20px;
+  overscroll-behavior: contain;
+}
+.capture-sheet::backdrop { background: #020916b8; backdrop-filter: blur(6px); }
+.capture-sheet h2 { margin-top: 0; color: var(--gold); font: 26px var(--serif); }
+.capture-sheet textarea { width: 100%; max-height: 28dvh; resize: vertical; }
+.capture-sheet .action-row { margin-top: 16px; flex-wrap: wrap; }
+.capture-sheet button, .review-file { min-height: 44px; }
+.capture-sheet button[hidden], .capture-sheet textarea[hidden], .capture-sheet a[hidden] { display: none; }
+.capture-sheet .action-row button:nth-child(2), .review-file { background: #f3cf93; color: #101f33; }
+.capture-review { overflow-wrap: anywhere; }
+.capture-review dl { display: grid; grid-template-columns: minmax(6em, 35%) 1fr; gap: 8px; }
+.capture-review dt { color: #c4d3e3; }
+.capture-review dd { margin: 0; }
+.capture-review .source-excerpt { white-space: pre-wrap; }
+.review-counts { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--gold); }
+.capture-review summary { color: var(--gold); cursor: pointer; padding: 8px 0; }
+.capture-review q { margin-inline-start: 12px; }

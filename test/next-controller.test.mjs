@@ -290,3 +290,20 @@ test('camera follows upcoming departure then last confirmed arrival and skips mi
   assert.equal(focus([{ ...booked, from: 'ZZZ' }], '2025-03-01'), null);
   assert.equal(focus([], '2025-03-01'), null);
 });
+
+test('a superseded selection cannot publish its parse or file a replacement at the same epoch', async () => {
+  const f = fixture();
+  await f.c.load();
+  const old = await f.c.parse('old');
+  const fresh = await f.c.parse('fresh');
+  await assert.rejects(f.c.file(old.epoch, old), /expired/);
+  const g = wait();
+  f.domain.parse = () => g.promise;
+  let active = true;
+  const late = f.c.parse('late', () => active);
+  active = false;
+  g.resolve({ segments: ['late'] });
+  await assert.rejects(late, /changed/);
+  assert.equal(f.c.preview, fresh);
+  assert.equal(f.writes, 0);
+});

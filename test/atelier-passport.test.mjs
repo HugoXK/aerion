@@ -351,7 +351,7 @@ test('Atelier passport route loads the signed module lazily, keeps Classic bridg
   assert.ok(!main.includes("classicExitHref('page.annual')"), 'Scope 3 retired the annual classic exit');
 
   const sw = await readFile(new URL('../src/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /const VERSION = 'aerion-shell-v47'/);
+  assert.match(sw, /const VERSION = 'aerion-shell-v48'/);
   assert.ok(sw.includes("'./next/circle-passport.mjs'"));
   assert.ok(sw.includes("'./passport-crypto.mjs'"));
   assert.ok(sw.includes("'./passport-view.mjs'"));

@@ -2656,3 +2656,19 @@ management, imports, sync packages and identity linking behind the registered
 classic exits; there is no offline write queue or background sync; the
 container image is built and exercised in CI but not published to a public
 registry.
+
+### Home text review on the v1.2.0 base (#187)
+
+An isolated node and Chromium ran the Home and Capture journey. Pasted
+and selected UTF-8 text gave matching fields. The redacted source panel
+contained the departure code. The server state was identical before and
+after preview. Explicit save produced one change set with zero flights.
+An independent approval committed one flight, still unconfirmed, and a
+reload read it back. Controller tests rejected superseded parses and stale
+review handles at the same archive epoch.
+
+Local results were 747 passing tests with npm test and 592 with
+npm run test:service. npm run build, npm run test:workspace,
+npm run test:browser, npm run test:pwa and node scripts/next-smoke.mjs
+passed. Captures at widths 390, 768, 1024 and 1440 stayed local.
+No physical device or hosted deployment was tested for this change.

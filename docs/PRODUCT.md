@@ -625,3 +625,18 @@ promised feature or new runtime dependency ships in this scope. `annual.story`
 and `annual.exports` now map to `atelier: ["annual"]` with no retained gap, and
 `page.annual` moves to the shipped action-ledger entry as the classic exit
 registry drops the annual page.
+
+### Home itinerary review (#187)
+
+Home can preview pasted text or a complete UTF-8 TXT selection in place.
+The original file stays on the device. No truncated selection can be submitted.
+Preview shares the Capture parser, redaction, source excerpts, candidate
+resolution and change planner. Editing invalidates the previous review.
+Continuing to Capture carries the current text and choices within this session.
+An existing Capture draft takes precedence over a new import. Cancel discards
+the sheet edits and leaves the selected file available on Home.
+
+Only explicit save can file drafts and propose changes. The node must
+acknowledge the archive revision. Approval is separate and a flight with
+unknown experience remains outside collection totals. No automatic retry
+follows an ambiguous save. PDFs and pictures retain their existing paths.

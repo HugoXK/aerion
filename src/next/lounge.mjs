@@ -242,6 +242,7 @@ export function lounge({
   upcoming,
   selection,
   selectionOwner,
+  reviewText,
   state,
   globe,
   el,
@@ -708,6 +709,11 @@ export function lounge({
   feedback.setAttribute('aria-live', 'polite');
   const paste = link(t('粘贴行程文字'), '#/capture');
   paste.className = 'composer-paste';
+  if (canWrite) paste.onclick = event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    reviewText();
+  };
   const selectionTypeText = (record) =>
     ({
       'image/png': t('PNG 图片'),
@@ -723,7 +729,7 @@ export function lounge({
         : record?.kind === 'text'
           ? record.truncated
             ? t('文本仅在本机预览，超过 20,000 字符的部分已截断；不会上传、解析或写入档案。')
-            : t('文本仅在本机预览，不会上传、解析或写入档案。')
+            : t('选择文件不会自动解析。复核行程后可保存草稿。')
           : t('PDF 仅在本机保留，不会解析、上传或写入档案。');
     return base + t('移除后可单独提交文字研究。');
   };
@@ -767,6 +773,12 @@ export function lounge({
       feedback.dataset.error = 'false';
       if (target.isConnected) target.focus({ preventScroll: true });
     };
+    if (canWrite && record.kind === 'text' && !record.truncated) {
+      const review = el('button', locale === 'en' ? 'Review itinerary' : '复核行程', 'review-file');
+      review.type = 'button';
+      review.onclick = () => reviewText(record);
+      meta.append(review);
+    }
     chip.append(meta, remove);
     selectionRegion.append(chip, el('p', selectionNote(record), 'composer-chip-note'));
     applySendState();

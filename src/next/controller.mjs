@@ -56,13 +56,13 @@ export class ArchiveController {
     if (!this.canWrite()) throw new Error('Read-only or signed out.');
     if (this.#busy) throw new Error('An archive operation is in progress.');
   }
-  async parse(text) {
+  async parse(text, isCurrent = () => true) {
     this.#assertWrite();
     const epoch = this.#epoch,
       generation = this.#generation,
       nonce = ++this.#parseNonce;
     const parsed = await this.domain.parse(text);
-    if (nonce !== this.#parseNonce || epoch !== this.#epoch || generation !== this.#generation || this.#busy)
+    if (!isCurrent() || nonce !== this.#parseNonce || epoch !== this.#epoch || generation !== this.#generation || this.#busy)
       throw new Error('Archive changed; parse again.');
     this.#preview = { parsed, plan: this.domain.plan(this.#state, parsed), epoch };
     this.#emit();
@@ -114,9 +114,9 @@ export class ArchiveController {
       this.#emit();
     }
   }
-  async file(expectedEpoch) {
+  async file(expectedEpoch, reviewed = this.#preview) {
     const preview = this.#preview;
-    if (!preview || preview.epoch !== expectedEpoch) throw new Error('Preview expired.');
+    if (!preview || preview !== reviewed || preview.epoch !== expectedEpoch) throw new Error('Preview expired.');
     return this.#mutate(expectedEpoch, (state) => this.domain.file(state, preview.plan));
   }
   async decide(id, action, expectedEpoch) {

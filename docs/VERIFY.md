@@ -2089,3 +2089,107 @@ provider round-trip ran here; the suspended gate is exercised with a stubbed
 the same transaction and answers 401 first. The gate was measured in Chromium
 at 390/768/1024/1440 only; real iOS Safari and Android Chrome were not
 verified.
+
+## Verification: join links and OAuth callbacks inside Atelier (#203 slice 2)
+
+Code head `0c80f47` on `feat/203-atelier-return` (rebased onto main `260b4d7`,
+the merge of PR #251), 2026-12-21, Node 22.23.2, Python 3.9.13, Chromium
+145.0.7632.6 (Playwright 1.58.2). This paragraph is a docs-only follow-up
+commit.
+
+What changed: an invitation link (`#/join/<token>`) and a callback the node
+sends back to the root (`?github_error=<code>`, `?github=linked`) are answered
+in the Atelier document. `entryTarget` keeps them in Atelier when the route is
+one Atelier owns, or at `/next.html`; a callback on a route classic owns still
+travels to classic with its query. `start()` consumes the query once with
+`replaceState`, mounts the gate for an invitation before it requests any
+archive, passes the callback sentence to every account gate, and says it once
+on the shell's status line when a session opens. The gate names the node's own
+callback codes and gives a code it does not know a neutral sentence; a callback
+sentence counts as a failure but quotes no request id, because the page never
+saw the request that failed. The invitation token is read into the form and
+removed from the address bar, and is never remembered for a GitHub return. A
+sign-in reloads the shell, which re-bootstraps and re-validates the session
+binding before anything is shown, and no pending mutation is replayed. The
+ledger drops the shipped `account.join-return` row and adds
+`account.atelier-join` and `account.atelier-callback`.
+
+The browser gates ran on the tree before the rebase; its code is identical to
+the rebased head (`git diff` between the two reports only this file), and
+`npm test`, the contract checks and the build were re-run on the rebased head.
+
+Measured results:
+
+- Focused `node --test test/atelier-entry.test.mjs test/atelier-routes.test.mjs
+  test/account-gate.test.mjs`: PASS 27/27.
+- `npm test`: PASS 724/724 (9.53 s).
+- `npm run test:service`: PASS 590 tests (85.008 s).
+- `npm run build`: PASS, 104 files shipped without comments.
+- `npm run schema:check`: PASS (schema v8). `npm run parity:check`: PASS, 45
+  capabilities on 14 classic pages, 32 retained gaps, 37 classic exits mapped.
+  `npm run action-ledger:check`: PASS, 16 shipped, 151 planned capabilities,
+  21 ROUTES destinations, 20 classic exits registered.
+- `npm run secrets:check`: PASS, 1764 tracked files, no credential patterns.
+- `npm run test:a11y`: PASS 378 audits.
+- `npm run test:perf`: PASS — first visit 45 files, 460.9 KB raw → 141.3 KB
+  gzip (budget 200.0 KB), FCP 52 ms, atlas build 60 ms, DOM 263, JS heap
+  42.6 MB, workbench DOM 698; on demand 66 files, 931.9 KB raw → 274.1 KB
+  gzip; everything 415.4 KB gzip.
+- `npm run test:browser`: PASS (`PASS: empty start, CRUD, persistence,
+  discovery, missions, public export, widget, mobile layout, first run, zero
+  page errors.`).
+- `node scripts/next-smoke.mjs`: PASS exit 0, including `PASS: an invitation
+  link and a callback the node sent back are answered inside Atelier`: the
+  join from `/` and from `/next.html` with the token in the form and gone from
+  the address bar and no classic document requested; the fallback to the
+  classic gate with the token intact when the gate module cannot load; the
+  callback sentence in zh and en, said once and gone after a reload; the linked
+  sentence on the shell's status line.
+- `npm run test:tenancy`: PASS — the invitation is accepted in the Atelier
+  document, the member lands read-only on the Atelier home with a viewer's
+  capabilities, and the classic shell shows the same session.
+- `npm run test:admin`: PASS — a suspended callback at the root is answered in
+  Atelier with the request id, a denied callback without one, and the classic
+  gate still answers the same callback.
+- `npm run test:locale`, `npm run test:workspace`, `npm run test:sync`, `npm
+  run test:circle`, `npm run test:billing`, `npm run test:pwa`: PASS.
+- Data and release checks (`taxonomy:check`, `data:check`,
+  `observations:verify`, `observations:check`, `entities:verify`,
+  `entities:check`, `registry:check`, `tokens:check`, `brand:check`,
+  `bench:check`, `agent:eval:check`, `aviation:eval:check`, `plan:eval:check`,
+  `verify:eval:check`, `test:bench`, `drill:restore`,
+  `deploy/hosted/backup.sh --self-test`, `scheduled-backup.sh --self-test`,
+  `hosted-check.sh --self-test`): PASS. `npm audit --omit=dev`: found 0
+  vulnerabilities.
+- `npm run test:visual`: FAIL, 8 changed, every one
+  `atelier:capture@<width>/dark/<lang>/input: undefined -> {…}`. This is the
+  known host difference of issue #243, not a change of this branch: a control
+  run on a clean built worktree of main `2e98b40` with the same pinned Chromium
+  fails with the same 8 keys and the same computed styles
+  (`.tmp/visual-control-main-2e98b40.log`). No baseline was rewritten and no
+  gate input was removed; the `verification` check was green on the same
+  commit in CI.
+
+First run of the browser gates: `node scripts/next-smoke.mjs` and `npm run
+test:tenancy` both failed on the same thing. The gate said it had read the
+invitation token, but the token was not in the form's field, because slice 1
+never wrote it there (the classic gate does). The gate now writes the token
+into the field once, the unit test asserts that the view carries it, and both
+smokes pass on a re-run together with `npm run test:admin`.
+
+Limits:
+
+- A join link offers the invitation only, as the classic gate does: no GitHub
+  button, no claim form and no owner re-entry.
+- A callback on a route classic owns still travels to classic, and a join link
+  whose gate module cannot load falls back to the classic gate with the token
+  in the classic address bar, as it always was there. Both are registered
+  fallbacks.
+- The join and callback journeys ran at the default 1280×720 viewport in
+  Chromium; the gate's own 390/768/1024/1440 layouts were measured in slice 1.
+  Real iOS Safari and Android Chrome were not verified.
+- Live OAuth against a real GitHub app was not run on this machine; the
+  callback was exercised through the node's own redirect with a stubbed
+  session answer, on a loopback node and not on the deployed host.
+- Owner re-entry with workspace selection was measured in slice 1 and is not
+  re-measured here.

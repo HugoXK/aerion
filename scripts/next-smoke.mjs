@@ -2082,7 +2082,7 @@ async function atelierPassportJourney(browser, url) {
     assert.match(await page.locator('.passport-identity-notice a').innerText(), /\(Classic\)/);
     assert.equal(await page.locator('.passport-legacy-bridge a').getAttribute('href'), './classic.html#/profile');
     assert.match(await page.locator('.passport-legacy-bridge a').innerText(), /\(Classic\)/);
-    assert.match(await page.locator('.passport-preview').innerText(), /内容一致性哈希（不验证身份）/);
+    assert.match(await page.locator('.passport-preview').evaluate((el) => el.textContent), /内容一致性哈希（不验证身份）/);
 
     // Explicit publish confirmation: public fields, exclusions, key loss,
     // ADR citation, Escape cancel and button cancel with no POST.

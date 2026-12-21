@@ -94,6 +94,36 @@ class Response:
         return found
 
 
+def control_values(path):
+    """Every value of every table of a control database, read back as stored.
+
+    Yields (table, column, rowid, value). A value keeps its SQLite type, so a
+    text column reads as str and a binary one as bytes; a table without a
+    rowid yields None for it. A gate that asks whether a value is stored asks
+    this, not the file's bytes: a page holds digits and floats beside the text
+    it stores, and three bytes of a short value can appear between them.
+    """
+    connection = sqlite3.connect(str(path), timeout=15)
+    try:
+        tables = [row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]
+        for table in tables:
+            quoted = '"%s"' % table.replace('"', '""')
+            columns = [row[1] for row in connection.execute("PRAGMA table_info(%s)" % quoted)]
+            try:
+                rows = connection.execute("SELECT rowid, * FROM %s" % quoted).fetchall()
+                offset = 1
+            except sqlite3.OperationalError:
+                rows = connection.execute("SELECT * FROM %s" % quoted).fetchall()
+                offset = 0
+            for row in rows:
+                rowid = row[0] if offset else None
+                for column, value in zip(columns, row[offset:]):
+                    yield table, column, rowid, value
+    finally:
+        connection.close()
+
+
 class Node:
     """One service process: a temp database, a free port, a fake GitHub."""
 
@@ -181,6 +211,10 @@ class Node:
             if path.is_file():
                 blob += path.read_bytes()
         return blob
+
+    def control_values(self):
+        """Every value of every control table: (table, column, rowid, value)."""
+        return list(control_values(self.dir / "workspace.db.control.db"))
 
     def count(self, table):
         """Rows in one control table, read from the database the service wrote."""

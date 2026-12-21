@@ -2305,3 +2305,92 @@ the known pre-existing timing flake at `scripts/smoke.mjs:451` remains
 documented from earlier verifications and its assertion was not modified. No
 archive/schema migration is involved, so rollback is a normal revert and the
 published passport remains on the node in its existing signed-v4 format.
+
+## Verification: 25 MB product attachment cap (#116, 2026-12-21)
+
+Code head `da42b71` on `feat/116-attachment-cap`, 2026-12-21, Node 22.23.2,
+Python 3.9.13, Chromium 145.0.7632.6 (Playwright 1.58.2). This paragraph is a
+docs-only follow-up commit. The code was first measured on main `2e98b40` (the
+merge of PR #249), then rebased onto main `260b4d7` (the merge of PR #251),
+`e5785a8` (the merge of PR #254) and `9cb7438` (the merge of PR #250); every
+gate below was re-run on the rebased tree. The files #251, #254 or #250 touch
+that this change also touches are `docs/VERIFY.md` and `docs/DEPLOY.md`; every
+verification record is kept and the generated deployment table is checked
+again by `npm run parity:check`.
+
+The Owner decision recorded on issue #116 (comment of 2026-12-19 06:35:37Z,
+"per-file attachment size limit = 25 MB, enforced before hashing/storing and
+stated in UI/docs; schema ceiling remains 100,000,000 bytes") is now the code.
+A new attachment is bounded by 25,000,000 bytes, decimal like the schema
+ceiling: the save service refuses a larger file before it is read, and measures
+a file whose reported size lied after the read and refuses it before it is
+hashed or stored; the node refuses a larger upload with `413 too_large` and
+writes no record, file or prefix; `/api/session` advertises the cap as
+`uploadMaxBytes`; the attach button states it. The schema bound stays the
+ceiling for a record, so an attachment saved before the decision is still
+listed, read and downloaded. A hosted zip restore that holds a file above the
+cap is refused before anything is uploaded; a device restore is unchanged. The
+hosted nginx example passes a file at the cap (`client_max_body_size 26m`).
+
+Measured results (the run on the rebased tree):
+
+- Focused `node --test test/artefacts.test.mjs test/attachment-save.test.mjs
+  test/hosted-deploy.test.mjs`: PASS 31/31.
+- `python3 -m unittest test_uploads` from `server/`: PASS 10 tests (1.901 s).
+- `npm test`: PASS 737/737 (9.034 s). An earlier run of this branch, on main
+  `2e98b40`, failed 1 of 715 on `test/hosted-deploy.test.mjs`, which still
+  asserted the example's old `client_max_body_size 8m;`; the assertion was
+  corrected to `26m` and the suite re-run on the committed tree.
+- `npm run test:service`: PASS 592 tests (81.668 s).
+- `npm run build`: PASS, 105 files shipped without comments.
+- `npm run schema:check`: PASS (schema v8). `npm run parity:check`: PASS, 45
+  capabilities on 14 classic pages, 32 retained gaps, 37 classic exits mapped.
+  `npm run action-ledger:check`: PASS, 16 shipped, 151 planned capabilities,
+  21 ROUTES destinations, 20 classic exits registered.
+- `npm run secrets:check`: PASS, 1766 tracked files, no credential patterns.
+- `npm run test:a11y`: PASS 378 audits.
+- `npm run test:perf`: PASS — first visit 45 files, 465.9 KB raw → 142.2 KB
+  gzip (budget 200.0 KB), FCP 40 ms, atlas build 81 ms, camera 0.00 ms, DOM
+  263, JS heap 54.2 MB, workbench DOM 698; on demand 67 files, 960.1 KB raw →
+  282.4 KB gzip; everything 424.6 KB gzip.
+- `npm run test:browser`: PASS (`PASS: empty start, CRUD, persistence,
+  discovery, missions, public export, widget, mobile layout, first run, zero
+  page errors.`), including the cap sentence on the attach button and a file
+  of 25,000,001 bytes that leaves the attachment list and the archive
+  untouched.
+- `node scripts/next-smoke.mjs`: PASS exit 0 (108 s).
+- `npm run test:locale`, `npm run test:workspace`, `npm run test:tenancy`,
+  `npm run test:admin`, `npm run test:sync`, `npm run test:circle`, `npm run
+  test:billing`, `npm run test:pwa`: PASS.
+- Data and release checks (`taxonomy:check`, `data:check`,
+  `observations:verify`, `observations:check`, `entities:verify`,
+  `entities:check`, `registry:check`, `tokens:check`, `brand:check`,
+  `bench:check`, `agent:eval:check`, `aviation:eval:check`, `plan:eval:check`,
+  `verify:eval:check`, `test:bench`, `drill:restore`,
+  `deploy/hosted/backup.sh --self-test`, `scheduled-backup.sh --self-test`,
+  `hosted-check.sh --self-test`): PASS. `npm audit --omit=dev`: found 0
+  vulnerabilities.
+- `npm run test:visual`: FAIL, 8 changed, every one
+  `atelier:capture@<width>/dark/<lang>/input: undefined -> {…}`. This is the
+  known host difference of issue #243, not a change of this branch: a control
+  run on a clean built worktree of main `9cb7438` (this branch's base) with the
+  same pinned Chromium fails with the same 8 keys and byte-identical lines
+  (`.tmp/visual-control-main-9cb7438.log`); an earlier control on main
+  `2e98b40` failed the same way (`.tmp/visual-control-main-2e98b40.log`). No
+  baseline was rewritten and no gate input was removed; the `verification`
+  check is green on this branch in CI.
+
+Limits and open decisions:
+
+- The proxy's own `client_max_body_size` is an operator setting: a proxy
+  configured below the cap refuses a larger upload before the node sees it,
+  and no deployed proxy was measured.
+- A hosted zip restore that holds a file above the cap is refused as a whole.
+  Whether a hosted node should keep a restore-only path for a pre-decision
+  attachment above 25 MB is an open decision for the Owner.
+- `PDF_MAX_BYTES` in `src/next/selection.mjs` (the selection PDF import) is
+  unchanged: a different feature with its own bound.
+- Hosted attachment retention, and whether files whose leg was deleted may be
+  pruned, are still open.
+- The gates ran against a loopback node, not the deployed host, and the
+  browser checks ran in Chromium only. Python here is 3.9.13; CI uses 3.11.

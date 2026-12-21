@@ -573,10 +573,35 @@ try {
   const viewerContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
   const viewerPage = await viewerContext.newPage();
   viewerPage.on('pageerror', error => errors.push(error.message));
+  // The invitation link opens the gate inside the Atelier document. The token
+  // is in the form and no longer in the address bar, and no archive is loaded
+  // behind the gate.
+  const joinClassicDocuments = [];
+  viewerPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      joinClassicDocuments.push(request.url());
+    }
+  });
   await viewerPage.goto(base + '/#/join/' + browserInvite);
-  await viewerPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
-  assert.equal(await viewerPage.locator('#accept-form [name=token]').inputValue(), browserInvite);
-  await viewerPage.locator('#accept-form button[type=submit]').click();
+  await viewerPage.getByRole('heading', {name: /打开飞行档案|Open your flight archive/}).waitFor();
+  assert.equal(new URL(viewerPage.url()).hash, '', 'the single-use token leaves the address bar');
+  assert.equal(await viewerPage.locator('#atelier-gate-accept [name=token]').inputValue(), browserInvite);
+  assert.equal(await viewerPage.locator('#atelier-gate-claim').isVisible(), false);
+  assert.equal(await viewerPage.locator('#view').isVisible(), false);
+  await viewerPage.locator('#atelier-gate-accept button[type=submit]').click();
+  // A sign-in reloads the shell, which re-bootstraps and re-validates the
+  // session binding: the read-only member lands on the Atelier home.
+  await viewerPage.locator('.lounge').waitFor({timeout: 15000});
+  const joined = new URL(viewerPage.url());
+  assert.equal(joined.pathname, '/next.html');
+  assert.equal(joined.search, '');
+  assert.equal(joined.hash, '');
+  assert.equal(await viewerPage.locator('#role').innerText(), 'viewer');
+  assert.deepEqual(await viewerPage.evaluate(() => window.aerionCapabilities),
+    {edits: false, research: false, attachments: false, sync: false});
+  assert.deepEqual(joinClassicDocuments, [], 'an invitation link never leaves the Atelier document');
+  // The classic shell shows the same read-only session.
+  await viewerPage.goto(base + '/classic.html');
   await viewerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
   assert.match(await viewerPage.locator('#context-mode').innerText(), /俱乐部档案 · 只读/);
   assert.equal(await viewerPage.evaluate(() => document.documentElement.dataset.role), 'viewer');

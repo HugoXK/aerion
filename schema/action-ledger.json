@@ -134,18 +134,6 @@
       "retirement": "Keep while #/add keeps the add intent and opens Capture."
     },
     {
-      "id": "account.join-return",
-      "kind": "account",
-      "sourceSymbol": "src/next/entry-routes.mjs#joinTokenFromHash",
-      "mode": "return",
-      "permission": "none",
-      "destination": "./classic.html#/join/<token>",
-      "maturity": "shipped",
-      "owner": "#200",
-      "regressionId": "atelier-routes:account",
-      "retirement": "Remove only when invitation links move to an Atelier route."
-    },
-    {
       "id": "account.github-return",
       "kind": "account",
       "sourceSymbol": "src/shell/worlds.mjs#githubSignInReturn",
@@ -180,6 +168,30 @@
       "owner": "#203",
       "regressionId": "atelier-routes:account",
       "retirement": "Remove with the classic account gate: this row is the native replacement for account.auth-gate."
+    },
+    {
+      "id": "account.atelier-join",
+      "kind": "account",
+      "sourceSymbol": "src/next/entry-routes.mjs#entryTarget",
+      "mode": "atelier",
+      "permission": "none",
+      "destination": "#/join/<token>",
+      "maturity": "shipped",
+      "owner": "#203",
+      "regressionId": "atelier-routes:account",
+      "retirement": "Remove with the classic account gate: this row is the native replacement for account.join-return, and the classic gate keeps an invitation link only when the gate module cannot load."
+    },
+    {
+      "id": "account.atelier-callback",
+      "kind": "account",
+      "sourceSymbol": "src/next/entry-routes.mjs#githubCallback",
+      "mode": "atelier",
+      "permission": "none",
+      "destination": "#/<route>",
+      "maturity": "shipped",
+      "owner": "#203",
+      "regressionId": "atelier-routes:account",
+      "retirement": "Remove with the classic account gate: this row is the native replacement for the classic callback fallback, and a callback on a route classic owns still travels to classic."
     }
   ],
   "planned": [

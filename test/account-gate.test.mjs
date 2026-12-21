@@ -2,6 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   accountGateView,
+  callbackMessage,
   claimMessage,
   inviteMessage,
   reenterMessage,
@@ -84,6 +85,33 @@ test('a reason from the node is shown as it is', () => {
   const view = accountGateView({ claim: false, hosted: true, github: true, reason: '节点的原话' });
   assert.equal(view.status, '节点的原话');
   assert.equal(view.failed, true);
+  assert.equal(view.quoteRequest, true);
+});
+
+test('a callback the node sent back is said in the product words and never invented', () => {
+  assert.equal(callbackMessage({ error: 'denied' }), '已取消 GitHub 授权。');
+  assert.equal(callbackMessage({ error: 'state' }), '登录请求已过期，请重新登录。');
+  assert.equal(callbackMessage({ error: 'workspace_suspended' }), '这个工作区已被运营方暂停，暂时无法登录。');
+  assert.equal(callbackMessage({ error: 'a-code-the-node-never-named' }), 'GitHub 授权未完成，请重试。');
+  assert.equal(callbackMessage({ github: 'linked' }), '已关联 GitHub 账户。');
+  assert.equal(callbackMessage({}), '');
+  assert.equal(callbackMessage(), '');
+});
+
+test('a callback sentence counts as a failure and never quotes a request id', () => {
+  const note = accountGateView({ claim: false, hosted: true, github: true, note: '已取消 GitHub 授权。' });
+  assert.equal(note.status, '已取消 GitHub 授权。');
+  assert.equal(note.failed, true);
+  assert.equal(note.quoteRequest, false, 'the routine answer of /api/session is not the request that failed');
+  const suspended = accountGateView({ claim: false, hosted: true, github: true, suspended: true, note: '已取消 GitHub 授权。' });
+  assert.match(suspended.status, /暂停/);
+  assert.equal(suspended.quoteRequest, true);
+  const joined = accountGateView({ claim: false, hosted: true, github: true, joinToken: 'abc123', note: '已取消 GitHub 授权。' });
+  assert.match(joined.status, /已从邀请链接读取令牌/);
+  assert.equal(joined.joinToken, 'abc123', 'the token is carried to the form and nowhere else');
+  assert.equal(accountGateView({}).joinToken, '');
+  assert.equal(joined.failed, true);
+  assert.equal(joined.quoteRequest, false);
 });
 
 test('the node sentences are mapped to the product words and never invented', () => {
@@ -117,6 +145,15 @@ test('the gate has English strings for every sentence it shows', () => {
     const view = accountGateView({ claim: true, hosted: true, github: true, signup: 'open' });
     assert.equal(view.githubLabel, 'Sign in or sign up with GitHub');
     assert.equal(view.deck, 'This is a new node: create the first owner with the bootstrap token the operator gave you.');
+    assert.equal(callbackMessage({ error: 'denied' }), 'GitHub authorization was cancelled.');
+    assert.equal(callbackMessage({ github: 'linked' }), 'GitHub account linked.');
+    for (const code of [
+      'identity_unbound', 'denied', 'identity_in_use', 'identity_already_linked', 'rate_limited', 'state',
+      'link_session_expired', 'node_unclaimed', 'workspace_limit', 'node_full', 'workspace_suspended',
+      'a-code-the-node-never-named',
+    ]) {
+      assert.doesNotMatch(callbackMessage({ error: code }), /[\u4e00-\u9fff]/, code);
+    }
     selectLanguage('zh');
     assert.equal(accountGateView({ claim: true, hosted: true, github: true, signup: 'open' }).githubLabel, '使用 GitHub 登录或注册');
   } finally {

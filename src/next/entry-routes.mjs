@@ -19,13 +19,13 @@ const ATELIER_PAGE_NAMES = Object.freeze([
   'capture',
   'explore',
   'passport',
+  'annual',
   'favorites',
   'sync',
   'settings',
 ]);
 export const ATELIER_ROUTE_NAMES = new Set(ATELIER_PAGE_NAMES);
 export const ATELIER_OLD_ROUTES = new Set([
-  'annual',
   'circle',
   'coverage',
   'knowledge',

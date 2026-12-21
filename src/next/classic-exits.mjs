@@ -48,13 +48,6 @@ const EXITS = {
     detail: true,
     retirement: 'Remove when entity detail has an Atelier route that preserves kind and exact entity id.',
   },
-  'page.annual': {
-    target: 'annual',
-    page: 'annual',
-    mode: 'classic-fallback',
-    oldRoute: 'annual',
-    retirement: 'Remove when the annual recap passes its Atelier replacement.',
-  },
   'page.circle': {
     target: 'circle',
     page: 'circle',
@@ -161,7 +154,6 @@ export const CLASSIC_EXITS = Object.freeze(
 const OLD_ROUTE_EXITS = Object.freeze({
   verify: 'page.verify',
   detail: 'page.detail',
-  annual: 'page.annual',
   circle: 'page.circle',
   coverage: 'page.coverage',
   knowledge: 'page.knowledge',

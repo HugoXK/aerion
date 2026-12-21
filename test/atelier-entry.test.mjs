@@ -23,7 +23,7 @@ test('supported root fragments stay in Atelier while classic-only and unknown fr
   );
   for (const name of [
     'today', 'flights', 'atlas', 'hangar', 'capture', 'explore',
-    'passport', 'favorites', 'sync', 'settings', 'ledger', 'logbook',
+    'passport', 'annual', 'favorites', 'sync', 'settings', 'ledger', 'logbook',
     'add', 'collections', 'research', 'missions', 'profile',
   ]) {
     const target = entryTarget({ hash: '#/' + name, search: '' });
@@ -31,7 +31,7 @@ test('supported root fragments stay in Atelier while classic-only and unknown fr
     assert.equal(target.stripHome, false);
   }
   for (const hash of [
-    '#/verify', '#/annual', '#/circle',
+    '#/verify', '#/circle',
     '#/coverage', '#/knowledge', '#/billing',
     '#/unknown', '#/bad%2Fhash',
   ]) {
@@ -83,7 +83,7 @@ test('a callback the node sent back is address-bar data, read once', () => {
 });
 
 test('Atelier routes and legacy bridges resolve without a not-found page', () => {
-  for (const name of ['today', 'flights', 'atlas', 'hangar', 'capture', 'explore', 'passport', 'favorites', 'sync', 'settings']) {
+  for (const name of ['today', 'flights', 'atlas', 'hangar', 'capture', 'explore', 'passport', 'annual', 'favorites', 'sync', 'settings']) {
     assert.deepEqual(resolveAtelierRoute('#/' + name), { name });
   }
   assert.deepEqual(resolveAtelierRoute('#/journey'), { name: 'today' });
@@ -92,6 +92,7 @@ test('Atelier routes and legacy bridges resolve without a not-found page', () =>
   assert.deepEqual(resolveAtelierRoute(''), { name: 'today' });
   assert.deepEqual(resolveAtelierRoute('#/verify'), { old: 'verify' });
   assert.ok(ATELIER_OLD_ROUTES.has('verify'));
+  assert.equal(ATELIER_OLD_ROUTES.has('annual'), false, 'annual is a native Atelier route');
   assert.equal(entryTarget({ hash: '#/detail/aircraft/B789' }).mode, 'atelier');
   assert.deepEqual(resolveAtelierRoute('#/detail/aircraft/B789'), {
     name: 'hangar',

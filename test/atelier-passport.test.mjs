@@ -338,7 +338,7 @@ test('Atelier passport module only calls the four existing signed-v4 endpoints a
   assert.equal(downloadFilename({}), 'aerion-passport-aerion.json');
 });
 
-test('Atelier passport route loads the signed module lazily, keeps Classic bridges and precaches SW v42', async () => {
+test('Atelier passport route loads the signed module lazily, keeps Classic bridges and precaches SW v43', async () => {
   const main = await readFile(new URL('../src/next/main.mjs', import.meta.url), 'utf8');
   assert.ok(!/^import\s+[^;]*circle-passport/m.test(main), 'no eager top-level import');
   assert.match(main, /import\('\.\/circle-passport\.mjs'\)/);
@@ -347,10 +347,11 @@ test('Atelier passport route loads the signed module lazily, keeps Classic bridg
   assert.match(main, /classicIdentityHref/);
   assert.match(main, /classicLegacyHref/);
   assert.match(main, /ensureRegistries: loadRegistries/);
-  assert.match(main, /classicExitHref\('page\.annual'\)/, 'Scope 3 annual exit stays untouched');
+  assert.match(main, /link\(t\('年度回顾'\), '#\/annual'\)\)/);
+  assert.ok(!main.includes("classicExitHref('page.annual')"), 'Scope 3 retired the annual classic exit');
 
   const sw = await readFile(new URL('../src/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /const VERSION = 'aerion-shell-v42'/);
+  assert.match(sw, /const VERSION = 'aerion-shell-v43'/);
   assert.ok(sw.includes("'./next/circle-passport.mjs'"));
   assert.ok(sw.includes("'./passport-crypto.mjs'"));
   assert.ok(sw.includes("'./passport-view.mjs'"));

@@ -1324,7 +1324,7 @@ function render() {
     document.body.dataset.route = archive?.state ? route.name || 'legacy' : 'connect';
     view.replaceChildren();
     view.setAttribute('aria-busy', String(!!archive?.busy));
-    const title = routes().find((r) => r[0] === route.name);
+    const title = route.name === 'annual' ? ['annual', t('年度回顾'), 'Year in review'] : routes().find((r) => r[0] === route.name);
     $('heading').textContent = title?.[1] || t('页面导航');
     if (stale) {
       showMirrorBanner();
@@ -1419,10 +1419,26 @@ function render() {
           });
         view.append(panel(t('个人航空护照'), body, el('p', t('公开内容必须通过正式隐私预览。')),
           append(el('div', undefined, 'action-row'),
-            link(t('年度回顾'), classicExitHref('page.annual')))));
+            link(t('年度回顾'), '#/annual'))));
         view.append(append(el('section', undefined, 'panel'), el('h2', say('签名公开护照', 'Signed public passport')), signedHost));
         load();
         loadSigned();
+        break;
+      }
+      case 'annual': {
+        const say = (zh, en) => locale === 'en' ? en : zh;
+        const body = el('div', undefined, 'annual-review');
+        body.append(el('p', say('正在读取年度回顾…', 'Loading annual review…'), 'muted'));
+        const load = () => import('./annual.mjs')
+          .then(({ mountAnnual }) => {
+            if (body.isConnected) return mountAnnual(body, { flights: s.flights, airports, locale, el, append, say, number });
+          })
+          .catch(() => {
+            if (body.isConnected) body.replaceChildren(el('p', say('年度回顾暂不可用。', 'Annual review unavailable.')),
+              button(say('重试', 'Retry'), load));
+          });
+        view.append(panel(t('年度回顾'), body));
+        load();
         break;
       }
       case 'favorites': {

@@ -2021,6 +2021,96 @@ page's free space is no longer found by the byte search — the values read back
 from the tables are what the gate asserts now; the check runs against a
 loopback node, not the deployed host.
 
+## Verification: native annual review (#216 Scope 3)
+
+Code head `4d2bffebf2b54251de2cef22d37e8fd1129a3ca0` on `feat/216-annual`
+(normal merge of main `9cb7438b330669ef2c54f28ebbf095a8bfe50fc0`; this
+paragraph is a docs-only verification follow-up commit), 2026-12-21, Node
+22.22.1, Python 3.14, Chromium 145.0.7632.6. Scope 2 (#250, signed-v4
+passport management) merged first; the merge kept all Scope 2 and #203
+changes and assertions alongside Scope 3, resolved the five conflicts
+semantically, regenerated `docs/DEPLOY.md` with `npm run parity:build`, and
+bumped the service-worker version to `aerion-shell-v43` with the pins in
+`test/hosted-ops.test.mjs` and `test/atelier-passport.test.mjs` synced.
+
+Atelier now serves `#/annual` natively. `src/next/annual.mjs` is imported on
+route entry only and statically imports `src/annual.mjs` and
+`src/share-card.mjs`, so a cold unrelated visit fetches none of them and the
+first-visit JS graph does not grow. The page renders year selection, an empty
+year, confirmed-only metrics, firsts, the 12-month distribution, top
+airports/operators/aircraft, notes, the sharing preview and SVG/PNG downloads
+in zh/en. Airport codes are off by default and hidden in the preview, SVG and
+PNG unless the visitor checks "Include airport codes"; per-leg dates, flight
+numbers, seats, registrations and private notes never appear in those outputs,
+and exports write no archive or cloud state. Empty years disable both exports
+and never fill the card from planned or unconfirmed records. The route
+retires the `page.annual` classic exit, moves `page.annual` to the shipped
+action-ledger section, and marks `annual.story`/`annual.exports` as
+`atelier: ["annual"]` with no retained gap. For #135 the module exports the
+pure `annualYears`, `annualStory` and `annualCardSvg` seams plus
+`mountAnnual`; no film UI, placeholder, promise or runtime dependency ships.
+
+The first CI run of the annual journey hit a timing race in
+`scripts/next-smoke.mjs` (pre-merge line 3865; after merging main the annual
+journey sits around line 4366): the outer `.annual-review` container exists
+before the lazy `import('./annual.mjs')` resolves and `mountAnnual` renders
+its controls, so the module-request assertions could run before the module was
+requested. The fix waits for the `#annual-year` control rendered by
+`mountAnnual` (`.annual-review #annual-year`) before asserting that
+`/next/annual.mjs`, `/annual.mjs` and `/share-card.mjs` were requested; no
+assertion was weakened or removed.
+
+Measured results on `4d2bffeb`:
+
+- Focused `node --test test/atelier-annual.test.mjs
+  test/atelier-entry.test.mjs test/atelier-passport.test.mjs
+  test/hosted-ops.test.mjs`: PASS 26/26.
+- `npm test`: PASS 735/735 (18.10 s).
+- `npm run test:service`: PASS 590 tests in 137.108 s, OK.
+- `npm run build`: PASS, 106 files shipped without comments.
+- `npm run parity:check`: PASS, 45 capabilities on 14 classic pages, 30
+  retained gaps, 35 classic exits mapped.
+- `npm run action-ledger:check`: PASS, 17 shipped, 150 planned capabilities
+  (17 page, 3 action, 17 account, 90 command, 26 form, 7 room, 7 shortcut),
+  21 ROUTES destinations, 19 classic exits registered.
+- `npm run schema:check`: PASS schema v8. `npm run secrets:check`: PASS 1768
+  tracked files, no credential patterns.
+- `CI=true node scripts/next-smoke.mjs`: PASS exit 0, 31 PASS lines,
+  including the native annual journey (lazy module loading, empty year,
+  firsts, months, redacted preview, SVG/PNG downloads, keyboard airport-code
+  opt-in, 390/768/1024/1440, English, Back/reload, zero classic documents and
+  zero archive writes) and the Scope 2 passport journeys.
+- `PWA_PORT=4671 npm run test:pwa`: PASS (shell `aerion-shell-v43`, classic
+  and Atelier shell cache, offline read-only mirror, static offline edits and
+  recovery, no private API/console caching).
+- `A11Y_PORT=4674 npm run test:a11y`: PASS 378 audits (15 pages × 5 viewports
+  × 2 themes in the journal edition, edition pages, every Hangar room, 10
+  Atelier routes × 4 viewports × 2 locales; token/text contrast, keyboard
+  focus and reflow).
+- `VISUAL_PORT=4672 npm run test:visual`: PASS 378 page snapshots on Chromium
+  145.0.7632.6, 160 tokens × 2 themes, self-test PASS (token mutation fails,
+  text edit does not); no baseline changed.
+- `npm run test:workspace`: PASS.
+- `PERF_PORT=4673 npm run test:perf`: PASS — first visit 45 files, 470.5 KB
+  raw → 141.8 KB gzip (budget 200.0 KB), on demand 68 files, 973.5 KB raw →
+  284.2 KB gzip, everything 426.0 KB gzip, workbench DOM 698 / budget 1500.
+  `next/annual.mjs` (4.4 KB gzip), `annual.mjs` (2.0 KB) and
+  `share-card.mjs` (3.2 KB) remain on-demand only.
+- `npm run test:browser` was not rerun locally for this merge head. CI on
+  `4d2bffeb` hit the known pre-existing timing flake at `scripts/smoke.mjs:451`
+  (`604 !== 600`); no assertion or threshold was changed for it.
+- `git diff --check`: clean.
+
+Limits: browser evidence is Chromium (Playwright) only; real iOS Safari,
+Android Chrome and physical devices were not verified. #135 receives only the
+documented pure extension seams and route mount — no film UI, placeholder,
+promise or new dependency ships. Airport codes remain hidden unless the
+visitor explicitly checks the opt-in; downloads and previews never include
+per-leg dates, flight numbers, seats, registrations or private notes. Scope 2
+signed-v4 passport management is merged from main and its assertions remain
+intact. This docs-only follow-up changes no code; rollback of the Scope 3
+change remains a normal revert.
+
 ## Verification: Atelier account gate (#203 slice 1)
 
 Code head `d7b5bb838e56a574f3c485225f0f88fb0de10bdc` on

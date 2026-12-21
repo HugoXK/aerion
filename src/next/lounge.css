@@ -1551,3 +1551,12 @@ body[data-scene='night']:after {
 .dictation button { min-height: 44px; }
 .dictation button:last-child { margin-left: auto; background: #f3cf93; color: #101f33; }
 .dictation [role=status] { font-size: 14px; color: #d1e1f0; }
+.voice-clip { margin-top: 16px; border-bottom: 1px solid #b6c9da45; }
+.voice-clip .record-toggle, #view .action-row button[aria-haspopup=dialog] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.voice-clip .record-toggle[aria-pressed=true] { background: #78293b; }
+.dictation button[hidden] { display: none; }
+.dictation .voice-clip .action-row button { margin: 0; background-color: #102738; color: #ffe6bc; }

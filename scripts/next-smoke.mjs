@@ -165,6 +165,8 @@ async function homeComposerJourney(browser, url) {
     const voice = page.locator('.composer button[aria-haspopup=dialog]');
     await input.fill('PVG');
     await voice.click();
+    assert.equal(await page.locator('.dictation .record-toggle svg').count(), 1);
+    assert.equal(await page.locator('.dictation .record-toggle').getAttribute('aria-pressed'), 'false');
     const review = page.locator('dialog.dictation textarea');
     assert.equal(await review.inputValue(), 'PVG');
     await review.fill('PVG HKG');
@@ -175,6 +177,49 @@ async function homeComposerJourney(browser, url) {
     await page.locator('dialog.dictation').getByText('填入文字').click();
     assert.equal(await input.inputValue(), 'PVG HKG');
     assert.equal(await page.locator('dialog.dictation').count(), 0);
+    // Feed a short Web Audio signal to the real browser codec without
+    // granting access to a person's microphone or contacting an ASR service.
+    await page.evaluate(async () => {
+      const { mountRecorder } = await import('./next/recorder.mjs');
+      const audio = new AudioContext();
+      await audio.resume();
+      const sink = audio.createMediaStreamDestination();
+      const tone = audio.createOscillator();
+      tone.connect(sink);
+      tone.start();
+      const host = document.createElement('section');
+      host.id = 'codec-test';
+      document.body.append(host);
+      const recorder = mountRecorder({
+        host, mic: document.createElement('span'), say: (_, en) => en,
+        make(tag, text) {
+          const node = document.createElement(tag);
+          if (text) node.textContent = text;
+          return node;
+        },
+        blocked: () => false, onBusy() {}, acquire: async () => sink.stream,
+      });
+      window.releaseCodecTest = () => {
+        recorder.clear();
+        tone.stop();
+        audio.close();
+        host.remove();
+        return sink.stream.getTracks().every(track => track.readyState === 'ended');
+      };
+    });
+    const codec = page.locator('#codec-test');
+    await codec.getByText('Record', { exact: true }).click();
+    await codec.getByText('Recording 0:01').waitFor();
+    await codec.getByText('Stop recording').click();
+    const download = page.waitForEvent('download');
+    await codec.getByText('Download', { exact: true }).click();
+    assert.ok((await readFile(await (await download).path())).length > 0);
+    await codec.getByText('Play', { exact: true }).click();
+    await codec.getByText('Stop playback').waitFor();
+    await codec.getByText('Play', { exact: true }).waitFor();
+    await codec.getByText('Delete').click();
+    assert.equal(await codec.getByText('Download', { exact: true }).isVisible(), false);
+    assert.ok(await page.evaluate(() => window.releaseCodecTest()));
     await input.fill('');
     assert.equal(await page.locator('.composer button .glyph').count(), 4);
     assert.equal(await page.locator('.composer kbd').isVisible(), true, 'shortcut hint on desktop');

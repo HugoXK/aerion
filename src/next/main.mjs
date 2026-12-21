@@ -207,6 +207,7 @@ function showMirrorBanner() {
   banner.hidden = false;
 }
 const number = (v) => (Number.isFinite(v) ? new Intl.NumberFormat(locale).format(v) : t('未知'));
+const circleClassicHref = classicExitHref('page.circle');
 const routes = () => [
   ['today', t('总览'), 'Today'],
   ['flights', t('飞行档案'), 'Flights'],
@@ -1357,7 +1358,7 @@ function render() {
         const canEdit = writable() && session?.role !== 'viewer' && session?.mode !== 'mirror' && !archiveResolution?.stale;
         const request = session && session.mode !== 'mirror' && !archiveResolution?.stale && typeof nodeRequest === 'function'
           ? nodeRequest : null;
-        const identityHref = classicExitHref('page.circle');
+        const identityHref = circleClassicHref;
         const legacyHref = classicExitHref('profile.publication');
         const loadSigned = () => import('./circle-passport.mjs')
           .then(({ circlePassport }) => {
@@ -1426,7 +1427,7 @@ function render() {
           billing: classicExitHref('page.billing'),
           coverage: classicExitHref('page.coverage'),
           knowledge: classicExitHref('page.knowledge'),
-          circle: classicExitHref('page.circle'),
+          circle: circleClassicHref,
         };
         view.append(
           panel(

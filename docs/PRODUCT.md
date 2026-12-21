@@ -557,6 +557,41 @@ for home and Explore by #191; #209 does not re-open it as the primary view.
 The private passport reports confirmed journeys, pending records and missing
 distance or equipment data. The collapsed public preview and local JSON download
 use one validated v3 aggregate snapshot. Its hash checks content consistency.
-Opening or downloading this preview publishes nothing. Service-backed signed
-publication, verification and revocation retain the existing profile workflow.
-Annual stories retain their dedicated entry.
+Opening or downloading this preview publishes nothing.
+
+The signed public passport panel manages the Circle signed-v4 passport
+(`/api/circle/passport/*`) natively: publish, download, read-only local
+verification and revoke, with status derived from the node's GET responses
+after reload. Publishing requires an explicit inline confirmation that lists
+the real public allow-list fields (handle, display name, avatar tone, monthly
+flight counts and estimated km, totals, coverage and aircraft/operator code
+lists), states that individual dates, seats, registrations and notes are not
+included, and states that the document is signed by a device-local Ed25519 key
+whose loss cannot be recovered (ADR-0032 §3 lines 51–58, §5 lines 77–83).
+Revocation requires an explicit inline confirmation that keeps the classic
+meaning plus the accurate qualification that previously shared files are only
+rejected after the other party has seen the revocation, that follow
+relationships stop working, and that this node's `/passport.json` and embed
+page show the revocation immediately (ADR-0032 §6 lines 84–99). Verification is
+local and read-only: it never auto-pins and maps documents to the typed
+`passport-view.mjs` states (`valid`, `unsigned`, `tampered_content`,
+`revoked_passport`, `unknown_issuer`, `invalid_passport`); without WebCrypto
+Ed25519, server-signed publish and revoke remain available while verification
+is shown as unavailable and never as a verified badge. Failed or cancelled
+publish/revoke keeps the prior node state, announces the error in a live region
+and offers Retry; viewers (read-only members) can preview, download and verify
+but cannot publish or revoke.
+
+Identity and handle setup stays in classic Circle: the panel shows a read-only
+notice with a clearly labelled "(Classic)" link and disables signed publishing
+until a handle exists (the server remains authoritative). Legacy v3 public
+profile management (`/api/profile/*`) stays classic-only and is recorded as
+retained gaps `profile.publication` and `profile.revocation` (owner #136),
+reachable through a clearly labelled "(Classic)" legacy v3 bridge; re-publishing
+upgrades an own v3 passport to signed v4. Native key rotation and peer
+pin-import UI are out of scope for this slice (import/embed and widget paths
+keep pinning, rotation and revocation checks), and no server contract,
+dependency, telemetry or egress is added. Unsupported nodes (404/405/501 on the
+status probe) show an honest unavailable state with no fabricated signature and
+no fallback to unsigned publishing; offline, static and mirror states keep
+local preview and download. Annual stories retain their dedicated entry.

@@ -203,6 +203,7 @@ export async function circlePassport(root, ctx) {
     focus: null,
     pendingSnapshot: null,
     derived: null,
+    serverReadOnly: false,
   };
   const refs = {};
   const live = el('p', undefined, 'passport-notice');
@@ -219,7 +220,7 @@ export async function circlePassport(root, ctx) {
 
   const readOnlyCopy = () => say(
     '只读成员可以预览和核验护照，不能发布或撤销',
-    'Viewers can preview and verify the passport but cannot publish or revoke it',
+    'Viewers can preview and verify the passport but cannot publish or revoke it.',
   );
   const errorPrefix = (kind) => ({
     publish: say('发布失败：', 'Publish failed: '),
@@ -460,13 +461,24 @@ export async function circlePassport(root, ctx) {
   }
 
   async function fetchState() {
-    const status = await request('circle/status');
+    let status;
+    try {
+      status = await request('circle/status');
+    } catch (error) {
+      if (error && typeof error === 'object') error.probeStage = 'status';
+      throw error;
+    }
     let document = null;
     let verification = null;
     let model = null;
     let verificationStateKey = 'unpublished';
     if (status?.identity?.published === true) {
-      document = await request('circle/passport');
+      try {
+        document = await request('circle/passport');
+      } catch (error) {
+        if (error && typeof error === 'object') error.probeStage = 'passport';
+        throw error;
+      }
       const verified = await verificationModel(document, status.identity, { cryptoSupported });
       verification = verified.verification;
       model = verified.model;
@@ -477,7 +489,7 @@ export async function circlePassport(root, ctx) {
 
   function refreshDerived() {
     state.derived = state.status
-      ? deriveState(state.status, { canEdit, role, cryptoSupported })
+      ? deriveState(state.status, { canEdit: canEdit && !state.serverReadOnly, role, cryptoSupported })
       : null;
   }
 
@@ -499,6 +511,7 @@ export async function circlePassport(root, ctx) {
       state.loading = false;
       state.unavailable = '';
       state.error = null;
+      state.serverReadOnly = false;
       refreshDerived();
       render();
     } catch (error) {
@@ -516,7 +529,7 @@ export async function circlePassport(root, ctx) {
     }
     state.busy = false;
     state.loading = false;
-    if (classification === 'unsupported' && kind === 'load') {
+    if (classification === 'unsupported' && kind === 'load' && error?.probeStage !== 'passport') {
       state.unavailable = 'unsupported-node';
       state.loading = false;
       state.error = null;
@@ -527,6 +540,7 @@ export async function circlePassport(root, ctx) {
     if (classification === 'readonly') {
       state.error = null;
       state.confirmation = null;
+      state.serverReadOnly = true;
       if (!state.status) state.unavailable = 'readonly';
       else {
         state.notice = readOnlyCopy();

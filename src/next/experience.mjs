@@ -44,17 +44,16 @@ export function environmentClock(root, label, select, scope) {
   function load(scene) {
     const request = ++generation;
     const image = new Image();
-    const path = 'next/' + (scene === 'dusk' ? 'lounge' : scene) + '.webp';
-    image.src = path;
-    image.decode().then(() => {
-      if (request !== generation) return;
-      root.style.setProperty('--terminal', 'url("' + image.src + '")');
-      root.dataset.backdrop = scene;
-    }).catch(() => {
-      if (request !== generation) return;
-      root.style.removeProperty('--terminal');
-      root.dataset.backdrop = 'fallback';
-    });
+    // CSS paints immediately from the selected scene. A failed load
+    // keeps a scene-specific fallback and can be retried without a reload.
+    root.dataset.backdrop = 'loading';
+    image.onload = () => {
+      if (request === generation) root.dataset.backdrop = scene;
+    };
+    image.onerror = () => {
+      if (request === generation) root.dataset.backdrop = 'fallback';
+    };
+    image.src = 'next/' + (scene === 'dusk' ? 'lounge' : scene) + '.webp';
   }
   const update = () => {
     const now = new Date();
@@ -71,7 +70,13 @@ export function environmentClock(root, label, select, scope) {
     }).format(now);
   };
   update();
-  scope.listen(select, 'change', update);
+  const retry = () => {
+    update();
+    if (root.dataset.backdrop === 'fallback') load(root.dataset.scene);
+  };
+  scope.listen(select, 'change', retry);
+  scope.listen(window, 'online', retry);
+  scope.listen(window, 'pageshow', retry);
   scope.listen(document, 'visibilitychange', update);
   const timer = setInterval(update, 15000);
   scope.add(() => clearInterval(timer));

@@ -606,7 +606,7 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
   border: 1px solid #d3b37a85;
   border-radius: 18px;
   padding: clamp(18px, 4vw, 46px);
-  background: linear-gradient(105deg, #061426f7, #061426b0 45%, #06142620), url(./lounge.webp) 50% 52% / cover;
+  background: linear-gradient(105deg, #061426f7, #061426b0 45%, #06142620), var(--terminal, url(./lounge.webp)) 50% 52% / cover;
   text-shadow: 0 2px 8px #061426;
 }
 .passport-seal { display: flex; gap: 12px; align-items: center; letter-spacing: .12em; color: var(--accent); }

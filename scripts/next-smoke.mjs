@@ -3859,7 +3859,9 @@ async function annualJourney(browser, url) {
     const annualLink = page.locator('#view a[href="#/annual"]');
     assert.equal(await annualLink.innerText(), '年度回顾');
     await annualLink.click();
-    await page.locator('.annual-review').waitFor();
+    // Wait until the lazy route module has actually mounted its controls; the
+    // outer .annual-review container exists before the dynamic import runs.
+    await page.locator('.annual-review #annual-year').waitFor();
     await page.waitForFunction(() => location.hash === '#/annual' && document.querySelector('#heading')?.textContent === '年度回顾');
     for (const name of ['/next/annual.mjs', '/annual.mjs', '/share-card.mjs']) {
       assert.ok(requests.includes(name), `opening the annual route loads ${name}`);

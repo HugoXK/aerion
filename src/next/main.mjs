@@ -24,6 +24,7 @@ import {
   entryTarget,
   atelierAuthRedirect,
   githubSignInReturn,
+  joinTokenFromHash,
   takeAtelierReturn,
 } from './entry-routes.mjs';
 import {
@@ -346,15 +347,23 @@ function forgetPrivateState() {
   $('identity').textContent = t('未连接');
   $('role').textContent = t('请重新认证');
 }
-async function requireAccount(error) {
+async function requireAccount(error, { joinToken, note = '' } = {}) {
   forgetPrivateState();
   accountGateOpen = true;
   try {
     const { mountAccountGate } = await import('./account-gate.mjs');
-    await mountAccountGate({ error });
+    // With no token in the call the gate reads one from the address bar, as it
+    // always has; the invitation route passes the token it parsed instead.
+    await mountAccountGate({ error, joinToken, note });
   } catch {
     accountGateOpen = false;
-    location.replace(atelierAuthRedirect(location.hash));
+    // An invitation link falls back to the classic gate with its token intact;
+    // every other route falls back through the registered account exit.
+    location.replace(
+      joinToken || joinTokenFromHash(location.hash)
+        ? classicFallbackHref('', location.hash)
+        : atelierAuthRedirect(location.hash),
+    );
   }
 }
 const fetchJSON = async (url) => {
@@ -1535,9 +1544,9 @@ function showRecovery(resolution, boundary = null) {
   mountRecovery(resolution, { boundary });
 }
 async function start() {
-  // Every Atelier route and alias it already serves stays in Atelier; classic-
-  // only pages, account and join returns, and unknown or malformed fragments
-  // keep the registered classic fallback.
+  // Every Atelier route and alias it already serves stays in Atelier, with the
+  // account returns it answers itself; classic-only pages and unknown or
+  // malformed fragments keep the registered classic fallback.
   const atNext = location.pathname.endsWith('/next.html');
   const target = entryTarget({ hash: location.hash, search: location.search, atNext });
   const callback = new URLSearchParams(location.search);
@@ -1553,13 +1562,31 @@ async function start() {
       return;
     }
   }
-  if (!atNext && (target.stripHome || target.stripGithub)) {
+  // A callback the node sent back is consumed once: the query leaves the
+  // address bar here, and only its meaning is carried on.
+  if (target.callback || (!atNext && (target.stripHome || target.stripGithub))) {
     callback.delete('github');
+    callback.delete('github_error');
     history.replaceState(
       null,
       '',
       location.pathname + (callback.size ? '?' + callback : '') + (target.stripHome ? '' : location.hash),
     );
+  }
+  let note = '';
+  if (target.callback) {
+    try {
+      const { callbackMessage } = await import('./account-gate.mjs');
+      note = callbackMessage(target.callback);
+    } catch { /* the sentence is optional; the query is already consumed */ }
+  }
+  // An invitation link opens the gate in this document. The token is read into
+  // the form once and removed from the address bar; no archive is loaded
+  // behind it, and a sign-in reloads the shell, which re-bootstraps and
+  // re-validates the session binding before it shows anything.
+  if (target.join) {
+    await requireAccount(null, { joinToken: target.join, note });
+    return;
   }
   try {
     status(t('连接正式节点…'));
@@ -1579,7 +1606,7 @@ async function start() {
         session = await bootstrap();
       } catch (e) {
         if (['auth_required', 'workspace_suspended'].includes(e.code)) {
-          await requireAccount(e);
+          await requireAccount(e, { note });
           return;
         }
         showRecovery(resolveArchiveMode({ health, sessionStatus: 'error' }));
@@ -1606,7 +1633,7 @@ async function start() {
         if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
       } catch (e) {
         if (['auth_required', 'workspace_suspended'].includes(e.code)) {
-          await requireAccount(e);
+          await requireAccount(e, { note });
           return;
         }
         showRecovery(ERROR_RESOLUTION);
@@ -1707,7 +1734,7 @@ async function start() {
         return;
       }
       if (['auth_required', 'workspace_suspended'].includes(e.code)) {
-        await requireAccount(e);
+        await requireAccount(e, { note });
         return;
       }
       showRecovery(ERROR_RESOLUTION);
@@ -1716,9 +1743,12 @@ async function start() {
     // Give subsequent hash navigation an unambiguous, reloadable URL.
     if (!atNext) history.replaceState(history.state ?? null, '', './next.html' + location.search + location.hash);
     connectedStatus();
+    // A callback that came back with a session open, such as a linked account
+    // or a cancelled link, is said once on the shell's own status line.
+    if (note) status(note);
   } catch (e) {
     if (['auth_required', 'workspace_suspended'].includes(e.code)) {
-      await requireAccount(e);
+      await requireAccount(e, { note });
       return;
     }
     invalidate(e.message);

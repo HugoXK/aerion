@@ -39,7 +39,8 @@ const REGRESSION_IDS = [
 const REPOSITORY_IDS = [
   'page.today', 'page.flights', 'page.atlas', 'page.hangar', 'page.capture',
   'page.explore', 'page.passport', 'page.favorites', 'page.sync', 'page.settings',
-  'action.add', 'account.join-return', 'account.github-return', 'account.auth-gate', 'account.atelier-gate',
+  'action.add', 'account.atelier-join', 'account.atelier-callback', 'account.github-return', 'account.auth-gate',
+  'account.atelier-gate',
 ];
 
 test('the checked-in action ledger covers every classic page, form, command, room, shortcut and account action', async () => {
@@ -210,11 +211,14 @@ test('return contexts distinguish OAuth callbacks from page and action navigatio
   assert.equal(linked.route.name, 'flights');
   const denied = parseEntryContext({ hash: '', search: '?github_error=denied' });
   assert.equal(denied.kind, 'github-callback');
-  assert.equal(entryTarget({ hash: '#/flights', search: '?github_error=denied' }).mode, 'classic');
+  assert.equal(entryTarget({ hash: '#/flights', search: '?github_error=denied' }).mode, 'atelier');
+  assert.deepEqual(entryTarget({ hash: '#/flights', search: '?github_error=denied' }).callback, { error: 'denied', github: '' });
   const join = parseAtelierRoute('#/join/invite-token');
   assert.equal(join.context, 'return');
   assert.equal(join.kind, 'join');
   assert.equal(join.token, 'invite-token');
+  assert.equal(entryTarget({ hash: '#/join/invite-token' }).mode, 'atelier');
+  assert.equal(entryTarget({ hash: '#/join/invite-token' }).join, 'invite-token');
   assert.equal(serializeAtelierRoute({ ...join, token: 'a b' }), '#/join/a%20b');
   assert.equal(resolveAtelierRoute('#/flights').name, 'flights');
 });

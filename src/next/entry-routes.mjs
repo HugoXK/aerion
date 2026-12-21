@@ -146,9 +146,10 @@ export function serializeAtelierRoute(route) {
   return '';
 }
 
-// Return context for OAuth and join links. OAuth callbacks stay on the classic
-// account gate; a successful GitHub callback returns to the validated Atelier
-// fragment remembered in tab-scoped storage.
+// Return context for OAuth and join links. A callback that failed or only
+// linked an account is consumed in the Atelier document; a successful GitHub
+// sign-in returns to the validated Atelier fragment remembered in tab-scoped
+// storage.
 export function parseEntryContext({ hash = '', search = '' } = {}) {
   const params = new URLSearchParams(search);
   const route = parseAtelierRoute(hash);
@@ -178,22 +179,36 @@ export function resolveAtelierRoute(hash) {
   return { name: 'not-found' };
 }
 
+// The callback the node sent back at the root: `/?github_error=<code>` or
+// `/?github=linked`. It is address-bar data and is consumed once: the query
+// leaves the URL and only its meaning is carried on. A sign-in that succeeded
+// (`signed_in`, `created`) is not a callback context: it restores the
+// remembered fragment instead.
+export function githubCallback(search = '') {
+  const params = new URLSearchParams(search);
+  const error = params.get('github_error') || '';
+  const github = params.get('github') || '';
+  if (!error && github !== 'linked') return null;
+  return Object.freeze({ error, github });
+}
+
 // Decide which entry owns a fresh load. Atelier owns every route it already
-// serves from the root, including classic aliases such as #/ledger and #/add.
-// Classic keeps only the registered fallback context: account callbacks and
-// join returns, classic-only pages, and unknown or malformed fragments.
+// serves from the root, including classic aliases such as #/ledger and #/add,
+// and the account returns it answers itself: an invitation link and a callback
+// the node sent back. Classic keeps only the registered fallback context:
+// classic-only pages, and unknown or malformed fragments.
 export function entryTarget({ hash = '', search = '', atNext = false } = {}) {
   const params = new URLSearchParams(search);
-  const callback = params.has('github_error') || params.get('github') === 'linked';
-  if (atNext) return { mode: 'atelier', stripGithub: false, stripHome: false };
-  if (callback) return { mode: 'classic', reason: 'account-callback' };
+  const callback = githubCallback(search);
   const route = parseAtelierRoute(hash);
+  const join = route.context === 'return' && route.kind === 'join' ? route.token : '';
+  if (atNext) return { mode: 'atelier', stripGithub: false, stripHome: false, callback, join };
   if (route.context === 'page' || route.context === 'action') {
     const home = String(hash || '') === '' || String(hash || '') === '#' || String(hash || '') === '#/' || ATELIER_HOME_HASHES.has(hash);
-    return { mode: 'atelier', stripGithub: params.has('github'), stripHome: home };
+    return { mode: 'atelier', stripGithub: params.has('github'), stripHome: home, callback };
   }
+  if (join) return { mode: 'atelier', stripGithub: false, stripHome: false, callback, join };
   if (route.context === 'legacy') return { mode: 'classic', reason: 'classic-route' };
-  if (route.context === 'return') return { mode: 'classic', reason: 'account-return' };
   if (route.context === 'malformed') return { mode: 'classic', reason: 'malformed-route' };
   return { mode: 'classic', reason: 'unknown-route' };
 }

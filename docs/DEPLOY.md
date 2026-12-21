@@ -990,7 +990,9 @@ static shell, and fails when this table drifts from the JSON. Run
 | billing.quota | billing | Quota management | classic only | Quota management (#136) |
 | settings.sync | settings | Device sync | `#/sync` | none |
 | settings.settings | settings | Settings home | `#/settings` | none |
-| settings.account | settings | Account controls | classic only | Classic keeps account (#136) |
+| settings.account | settings | Account controls | `#/settings` | none |
+| settings.identity | settings | GitHub identity linking | classic only | Classic keeps GitHub linking (#214) |
+| settings.workspace-lifecycle | settings | Workspace create, import and export-then-delete | classic only | Classic keeps workspace create, import and delete (#214) |
 | settings.conflicts | settings | Sync conflicts | classic only | Classic keeps conflicts (#136) |
 | settings.device-tokens | settings | Device tokens | classic only | Classic keeps device tokens (#136) |
 | settings.backups | settings | Backups | classic only | Classic keeps backups (#136) |

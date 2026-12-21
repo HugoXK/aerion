@@ -1475,26 +1475,37 @@ function render() {
           knowledge: classicExitHref('page.knowledge'),
           circle: circleClassicHref,
         };
+        const settingLabels = {
+          settings: t('账户及同步'),
+          billing: t('账单及预算'),
+          coverage: t('数据覆盖'),
+          knowledge: t('知识库'),
+          circle: t('航空圈子'),
+        };
+        // A workspace session serves its own account and workspace
+        // administration here, loaded on demand; the groups that are still
+        // classic keep their registered exits below. A single-user, static or
+        // offline shell shows the classic links only, exactly as before.
+        const native = session?.mode === 'workspace';
+        const host = native ? el('div', undefined, 'settings-host') : null;
+        if (host) view.append(host);
         view.append(
           panel(
             t('工作区与设置'),
+            ...(native ? [el('p', t('以下功能仍在正式版中提供。'), 'muted')] : []),
             ...['settings', 'billing', 'coverage', 'knowledge', 'circle'].map((x) =>
-              append(
-                el('p'),
-                link(
-                  {
-                    settings: t('账户及同步'),
-                    billing: t('账单及预算'),
-                    coverage: t('数据覆盖'),
-                    knowledge: t('知识库'),
-                    circle: t('航空圈子'),
-                  }[x],
-                  settingHrefs[x],
-                ),
-              ),
+              append(el('p'), link(settingLabels[x], settingHrefs[x])),
             ),
           ),
         );
+        if (host) {
+          import('./settings.mjs')
+            .then(({ mountSettings }) => mountSettings(host, { session, reload: () => location.reload() }))
+            .catch(() => {
+              // The registered classic settings page is the fallback.
+              if (host.isConnected) host.remove();
+            });
+        }
         break;
       }
       default:

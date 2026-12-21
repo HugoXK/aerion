@@ -61,11 +61,45 @@ const atelierServer = spawn('python3', ['server/service.py', '--port', '4192', '
   },
 });
 
+// A fourth node for the native Settings surface. The journeys above leave the
+// first node close to its 240 requests per minute guard, and this journey
+// asks for a workspace of its own, so it runs on a node of its own: it neither
+// depends on what the journeys above left behind nor spends their budget.
+const settingsBase = 'http://127.0.0.1:4191';
+const settingsTemp = await mkdtemp(join(tmpdir(), 'aerion-settings-'));
+const settingsServer = spawn('python3', ['server/service.py', '--port', '4191', '--tenancy', '--db', join(settingsTemp, 'workspace.db')], {
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    AERION_GITHUB_CLIENT_ID: 'Iv1.0000000000000000',
+    AERION_GITHUB_CLIENT_SECRET: 'placeholder-client-secret-0123456789',
+    AERION_PUBLIC_ORIGIN: '',
+    AERION_BOOTSTRAP_TOKEN: '',
+    AERION_ADMIN_TOKEN: ADMIN_TOKEN,
+  },
+});
+
 async function call(path, {token, body, method, binding} = {}) {
   const headers = {Accept: 'application/json', ...binding};
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(base + path, {
+    method: method || (body === undefined ? 'GET' : 'POST'),
+    headers,
+    ...(body === undefined ? {} : {body: JSON.stringify(body)}),
+  });
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {}
+  return {status: response.status, data, headers: response.headers};
+}
+
+async function callSettings(path, {token, body, method} = {}) {
+  const headers = {Accept: 'application/json'};
+  if (token) headers.Authorization = 'Bearer ' + token;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(settingsBase + path, {
     method: method || (body === undefined ? 'GET' : 'POST'),
     headers,
     ...(body === undefined ? {} : {body: JSON.stringify(body)}),
@@ -126,6 +160,12 @@ try {
   for (let i = 0; i < 60; i++) {
     try {
       if ((await fetch(atelierBase + '/readyz')).ok) break;
+    } catch {}
+    await delay(100);
+  }
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(settingsBase + '/readyz')).ok) break;
     } catch {}
     await delay(100);
   }
@@ -910,14 +950,244 @@ try {
   assert.deepEqual(atelierClassic, [], 'the Atelier claim never leaves for the classic shell');
   await atelierContext.close();
 
+  // --- browser: Settings serves account and workspace administration -------
+  // The node's own roster decides what the page shows: a second workspace to
+  // switch to, a second member whose role can change and whose session can be
+  // revoked, and the classic exits that stay registered for the groups that
+  // are still classic. Every rule is the node's; the page only asks.
+  response = await callSettings('/api/session/claim', {body: {name: 'Hugo', email: 'owner@example.com', workspaceName: '主档案'}});
+  assert.equal(response.status, 200);
+  assert.equal(response.data.role, 'owner');
+  const settingsOwner = response.data.token;
+  const settingsMain = (await callSettings('/api/workspaces', {token: settingsOwner})).data.current;
+  assert.equal(settingsMain.name, '主档案');
+  response = await callSettings('/api/workspaces', {token: settingsOwner, body: {name: '切换目标'}});
+  assert.equal(response.status, 200);
+  const switchTarget = response.data.workspace;
+  assert.equal(switchTarget.path, undefined, 'workspace filesystem paths must not leak');
+  response = await callSettings(`/api/workspaces/${settingsMain.id}/invites`, {token: settingsOwner,
+    body: {email: 'settings@example.com', name: '设置成员', role: 'editor'}});
+  assert.equal(response.status, 200);
+  response = await callSettings('/api/session/accept', {body: {token: response.data.token}});
+  assert.equal(response.status, 200);
+  assert.equal(response.data.role, 'editor');
+  const settingsMemberToken = response.data.token;
+  assert.match(settingsMemberToken, /^aer1s_/, 'an accepted invitation opens a session token');
+  const settingsMemberId = (await callSettings('/api/session', {token: settingsMemberToken})).data.member.id;
+
+  const settingsContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  const settingsPage = await settingsContext.newPage();
+  const settingsClassic = [];
+  settingsPage.on('pageerror', error => errors.push(error.message));
+  settingsPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      settingsClassic.push(request.url());
+    }
+  });
+  await settingsPage.goto(settingsBase + '/#/settings');
+  await settingsPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  await settingsPage.locator('#atelier-gate-reenter [name=email]').fill('owner@example.com');
+  await settingsPage.locator('#atelier-gate-reenter button[type=submit]').click();
+  await settingsPage.locator('#atelier-gate-workspace').waitFor({state: 'visible'});
+  await settingsPage.locator('#atelier-gate-workspace').selectOption({label: '主档案'});
+  await settingsPage.locator('#atelier-gate-reenter button[type=submit]').click();
+  await settingsPage.waitForFunction(() => document.body.dataset.route === 'settings');
+  await settingsPage.locator('#atelier-settings').waitFor({state: 'visible'});
+  await settingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  assert.equal(new URL(settingsPage.url()).hash, '#/settings', 'the sign-in reloads onto the route the traveller asked for');
+  assert.equal(await settingsPage.locator('#role').innerText(), 'owner');
+  assert.match(await settingsPage.locator('#atelier-settings-account').innerText(),
+    /^当前工作区 主档案 · 所有者 · owner@example\.com · 会话到期 /);
+  assert.equal(await settingsPage.locator('#atelier-settings-note').innerText(),
+    '轮换会立即撤销旧令牌；退出登录或退出工作区会立即结束当前会话。');
+  // The groups that are still classic keep their registered exits.
+  assert.equal(await settingsPage.getByRole('link', {name: '账户及同步'}).isVisible(), true);
+  assert.equal(await settingsPage.getByRole('link', {name: '账单及预算'}).isVisible(), true);
+  assert.equal(await settingsPage.locator('#atelier-settings-workspaces .badge').innerText(), '主档案 · 当前');
+  assert.equal(await settingsPage.locator('#atelier-settings-workspaces button').innerText(), '切换到 切换目标');
+  // The roster is the node's, and the current member is never given a control
+  // that would act on themselves.
+  const memberRows = settingsPage.locator('#atelier-settings-members tbody tr');
+  assert.equal(await memberRows.count(), 2);
+  const selfRow = memberRows.filter({hasText: 'owner@example.com'});
+  assert.equal(await selfRow.locator('select').count(), 0, 'the current member has no role control');
+  assert.equal(await selfRow.locator('button').count(), 0, 'the current member has no removal control');
+  assert.match(await selfRow.innerText(), /当前会话/);
+  const otherRow = memberRows.filter({hasText: 'settings@example.com'});
+  assert.equal(await otherRow.locator('select').count(), 1);
+  assert.equal(await otherRow.getByRole('button', {name: '移交'}).count(), 1);
+  assert.equal(await otherRow.getByRole('button', {name: '移除'}).count(), 1);
+  assert.match(await otherRow.innerText(), /编辑/);
+  assert.equal(await settingsPage.locator('#atelier-settings-invite').isVisible(), true);
+  // The identity events are the node's audit, in the product's words.
+  assert.equal(await settingsPage.locator('#atelier-settings-audit li').count() > 0, true);
+  assert.match(await settingsPage.locator('#atelier-settings-audit').innerText(), /成员加入|建立会话/);
+  // The surface is built to be read by a keyboard and a screen reader: every
+  // table names itself, every header states its scope, the scrolling regions
+  // are focusable and named, the status line announces itself, and every
+  // field of the invitation form has a label.
+  assert.equal(await settingsPage.locator('#atelier-settings table').count(), 2);
+  assert.equal(await settingsPage.locator('#atelier-settings table > caption').count(), 2);
+  assert.equal(await settingsPage.locator('#atelier-settings th:not([scope])').count(), 0);
+  assert.equal(await settingsPage.locator('#atelier-settings .settings-scroll:not([tabindex="0"])').count(), 0);
+  assert.equal(await settingsPage.locator('#atelier-settings .settings-scroll:not([role="region"])').count(), 0);
+  assert.equal(await settingsPage.locator('#atelier-settings .settings-scroll:not([aria-label])').count(), 0);
+  assert.equal(await settingsPage.locator('#atelier-settings-status').getAttribute('role'), 'status');
+  assert.equal(await settingsPage.locator('#atelier-settings-status').getAttribute('aria-live'), 'polite');
+  assert.equal(await settingsPage.locator('#atelier-settings-invite label').count(), 3);
+  assert.equal(await settingsPage.locator('#atelier-settings-members select:not([aria-label])').count(), 0);
+
+  // An invitation is created by the node, its token is shown once in the page,
+  // and the token never reaches browser storage or the address bar.
+  await settingsPage.locator('#atelier-settings-invite [name=email]').fill('invited@example.com');
+  await settingsPage.locator('#atelier-settings-invite [name=name]').fill('受邀成员');
+  await settingsPage.locator('#atelier-settings-invite [name=role]').selectOption('viewer');
+  await settingsPage.locator('#atelier-settings-invite button[type=submit]').click();
+  await settingsPage.locator('#atelier-settings-invite-result code').waitFor({state: 'visible'});
+  const shownToken = await settingsPage.locator('#atelier-settings-invite-result code').innerText();
+  assert.match(shownToken, /^aer1i_/);
+  assert.match(await settingsPage.locator('#atelier-settings-invite-result').innerText(), /\/#\/join\//);
+  assert.match(await settingsPage.locator('#atelier-settings-status').innerText(), /已为 invited@example\.com 生成邀请。/);
+  assert.equal(await settingsPage.evaluate((token) => {
+    const stored = [...Object.values(localStorage), ...Object.values(sessionStorage)];
+    return stored.some(value => String(value).includes(token)) || location.href.includes(token);
+  }, shownToken), false, 'an invitation token never enters browser storage or the address bar');
+  // The roster scrolls inside its own region: the surface itself never
+  // overflows the viewport, at any width the gate measures.
+  for (const width of [390, 768, 1024, 1440]) {
+    await settingsPage.setViewportSize({width, height: 900});
+    assert.ok(await settingsPage.locator('#atelier-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+      'the native Settings surface fits ' + width + 'px');
+  }
+  await settingsPage.setViewportSize({width: 1440, height: 1000});
+  await settingsPage.locator('#atelier-settings-members .settings-invites li').first().waitFor();
+  assert.equal(await settingsPage.locator('#atelier-settings-members .settings-invites li').count(), 1);
+  assert.match(await settingsPage.locator('#atelier-settings-members .settings-invites').innerText(),
+    /invited@example\.com · 只读 · 到期 /);
+  settingsPage.once('dialog', dialog => dialog.accept());
+  await settingsPage.locator('#atelier-settings-members .settings-invites').getByRole('button', {name: '撤销'}).click();
+  await settingsPage.waitForFunction(() => !document.querySelector('#atelier-settings-members .settings-invites'));
+  assert.equal(await settingsPage.locator('#atelier-settings-invite-result code').count(), 0,
+    'a revoked token leaves the page');
+  assert.equal((await callSettings('/api/session/accept', {body: {token: shownToken}})).status, 401,
+    'the invitation the browser revoked cannot be accepted');
+
+  // A role change is the node's, and the roster says so afterwards.
+  await otherRow.locator('select').selectOption('viewer');
+  await settingsPage.locator('#atelier-settings-status').filter({hasText: '已更新 设置成员 的角色'}).waitFor();
+  await memberRows.filter({hasText: 'settings@example.com'}).filter({hasText: '只读'}).waitFor();
+  response = await callSettings(`/api/workspaces/${settingsMain.id}/members`, {token: settingsOwner});
+  assert.equal(response.data.members.find(row => row.id === settingsMemberId).role, 'viewer');
+
+  // The same page, in the browser of the member the node just made read-only.
+  // The node's own roster decides what a viewer is shown, and the node refuses
+  // the write the page does not offer.
+  const viewerSettingsContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  await viewerSettingsContext.addCookies([
+    {name: 'aerion_session', value: settingsMemberToken, url: settingsBase, httpOnly: true, sameSite: 'Strict'},
+  ]);
+  const viewerSettingsPage = await viewerSettingsContext.newPage();
+  viewerSettingsPage.on('pageerror', error => errors.push(error.message));
+  await viewerSettingsPage.goto(settingsBase + '/#/settings');
+  await viewerSettingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  assert.equal(await viewerSettingsPage.locator('#role').innerText(), 'viewer');
+  assert.match(await viewerSettingsPage.locator('#atelier-settings-account').innerText(),
+    /^当前工作区 主档案 · 只读 · settings@example\.com · 会话到期 /);
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-note').innerText(),
+    '只有所有者可以邀请成员、调整角色或删除工作区。');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-invite').isVisible(), false);
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-members tbody tr').count(), 2);
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-members select').count(), 0,
+    'a viewer is shown no role control');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-members button').count(), 0,
+    'a viewer is shown no member or invitation action');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-sessions tbody tr').count(), 1,
+    'a member sees their own sessions only');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-sessions button').count(), 0,
+    'the current session is ended by logging out, not by revoking it');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-workspaces button').count(), 0,
+    'a member sees only the workspace they belong to');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-workspaces .badge').innerText(), '主档案 · 当前');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-audit li').count() > 0, true);
+  assert.equal(await viewerSettingsPage.evaluate(async (id) => (await fetch('/api/workspaces/' + id + '/invites', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({email: 'refused@example.com', name: '被拒', role: 'viewer'}),
+  })).status, settingsMain.id), 403, 'the node refuses the write the page does not offer');
+  response = await callSettings(`/api/workspaces/${settingsMain.id}/members`, {token: settingsOwner});
+  assert.equal(response.data.invites.length, 0, 'the refused invitation was never created');
+
+  // A session is revoked from the page; the current one is ended by logging out.
+  const sessionRows = settingsPage.locator('#atelier-settings-sessions tbody tr');
+  assert.equal(await sessionRows.filter({hasText: '当前会话'}).count(), 1);
+  settingsPage.once('dialog', dialog => dialog.accept());
+  await sessionRows.filter({hasText: '设置成员'}).first().getByRole('button', {name: '撤销'}).click();
+  await settingsPage.waitForFunction(() => {
+    const box = document.querySelector('#atelier-settings-sessions');
+    return Boolean(box) && !box.innerText.includes('设置成员');
+  });
+  assert.equal((await callSettings('/api/session', {token: settingsMemberToken})).status, 401,
+    'the browser revoked that member session');
+  assert.equal(await viewerSettingsPage.evaluate(async () =>
+    (await fetch('/api/session', {cache: 'no-store'})).status), 401,
+    'the revoked session is dead in the other browser too');
+  await viewerSettingsContext.close();
+
+  // The only owner cannot leave: the node refuses, and a refusal stays a
+  // refusal instead of turning into a sign-in gate.
+  settingsPage.once('dialog', dialog => dialog.accept());
+  await settingsPage.locator('#atelier-settings-leave').click();
+  await settingsPage.locator('#atelier-settings-status[data-error=true]').waitFor();
+  assert.match(await settingsPage.locator('#atelier-settings-status').innerText(), /Transfer ownership before leaving/);
+  assert.equal(await settingsPage.locator('#atelier-account-gate').isVisible(), false, 'a refusal is not a sign-in gate');
+  assert.equal(await settingsPage.locator('#view').isVisible(), true);
+  assert.equal(await settingsPage.evaluate(async () => (await fetch('/api/session', {cache: 'no-store'})).status), 200);
+
+  // Rotating replaces the session and the shell reloads onto the same route.
+  const beforeSession = await settingsPage.evaluate(async () =>
+    (await (await fetch('/api/session', {cache: 'no-store'})).json()).session.id);
+  const rotated = settingsPage.waitForEvent('load');
+  await settingsPage.locator('#atelier-settings-rotate').click();
+  await rotated;
+  await settingsPage.locator('#atelier-settings').waitFor({state: 'visible'});
+  await settingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  const afterSession = await settingsPage.evaluate(async () =>
+    (await (await fetch('/api/session', {cache: 'no-store'})).json()).session.id);
+  assert.notEqual(afterSession, beforeSession, 'rotating replaces the session');
+  assert.match(await settingsPage.locator('#atelier-settings-account').innerText(), /^当前工作区 主档案 · 所有者/);
+  assert.equal(await settingsPage.locator('#atelier-account-gate').isVisible(), false);
+
+  // Switching workspace rebinds the shell; the page reloads onto the new one.
+  const switched = settingsPage.waitForEvent('load');
+  await settingsPage.locator('#atelier-settings-workspaces').getByRole('button', {name: '切换到 切换目标'}).click();
+  await switched;
+  await settingsPage.locator('#atelier-settings').waitFor({state: 'visible'});
+  await settingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  assert.match(await settingsPage.locator('#atelier-settings-account').innerText(), /^当前工作区 切换目标 · 所有者/);
+  assert.equal(await settingsPage.locator('#role').innerText(), 'owner');
+  assert.equal(await settingsPage.locator('#atelier-settings-invite').isVisible(), true);
+
+  // Logging out ends the session and the gate is mounted in place.
+  const loggedOut = settingsPage.waitForEvent('load');
+  settingsPage.once('dialog', dialog => dialog.accept());
+  await settingsPage.locator('#atelier-settings-logout').click();
+  await loggedOut;
+  await settingsPage.locator('#atelier-account-gate').waitFor({state: 'visible'});
+  assert.equal(await settingsPage.locator('#view').isVisible(), false);
+  assert.deepEqual(settingsClassic, [], 'native Settings never leaves for the classic shell');
+  assert.equal(await settingsPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+  await settingsContext.close();
+
   assert.deepEqual(errors, []);
-  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, and the same gate served inside the Atelier document.');
+  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, the same gate served inside the Atelier document, and native Settings with invitations, role change, session revocation, refusal, rotation, workspace switch and logout.');
 } finally {
   await browser?.close();
   server.kill();
   hostedServer.kill();
   atelierServer.kill();
+  settingsServer.kill();
   await rm(temp, {recursive: true, force: true});
   await rm(hostedTemp, {recursive: true, force: true});
   await rm(atelierTemp, {recursive: true, force: true});
+  await rm(settingsTemp, {recursive: true, force: true});
 }

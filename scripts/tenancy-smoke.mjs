@@ -1036,6 +1036,18 @@ try {
   assert.equal(await settingsPage.locator('#atelier-settings-status').getAttribute('aria-live'), 'polite');
   assert.equal(await settingsPage.locator('#atelier-settings-invite label').count(), 3);
   assert.equal(await settingsPage.locator('#atelier-settings-members select:not([aria-label])').count(), 0);
+  // The workspace set itself: an owner may create and import, and may delete a
+  // workspace they own and are not in. Every field has a label, and the
+  // workspace the traveller is in is never on the list.
+  assert.equal(await settingsPage.locator('#atelier-settings-lifecycle').isVisible(), true);
+  assert.equal(await settingsPage.locator('#atelier-settings-create').isVisible(), true);
+  assert.equal(await settingsPage.locator('#atelier-settings-import').isVisible(), true);
+  assert.equal(await settingsPage.locator('#atelier-settings-delete').isVisible(), true);
+  assert.equal(await settingsPage.locator('#atelier-settings-create label').count(), 1);
+  assert.equal(await settingsPage.locator('#atelier-settings-import label').count(), 2);
+  assert.equal(await settingsPage.locator('#atelier-settings-delete label').count(), 2);
+  assert.equal(await settingsPage.locator('#atelier-settings-create [name=name]').getAttribute('maxlength'), '80');
+  assert.deepEqual(await settingsPage.locator('#atelier-settings-delete-target option').allInnerTexts(), ['切换目标']);
 
   // An invitation is created by the node, its token is shown once in the page,
   // and the token never reaches browser storage or the address bar.
@@ -1094,7 +1106,14 @@ try {
   assert.match(await viewerSettingsPage.locator('#atelier-settings-account').innerText(),
     /^当前工作区 主档案 · 只读 · settings@example\.com · 会话到期 /);
   assert.equal(await viewerSettingsPage.locator('#atelier-settings-note').innerText(),
-    '只有所有者可以邀请成员、调整角色或删除工作区。');
+    '只读成员在当前工作区只能查看；只有所有者可以新建、导入或删除工作区、邀请成员或调整角色。');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-lifecycle').isVisible(), false,
+    'a viewer is shown no workspace lifecycle control');
+  assert.equal(await viewerSettingsPage.evaluate(async () => (await fetch('/api/workspaces', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({name: '被拒'}),
+  })).status), 403, 'the node refuses the create the page does not offer');
   assert.equal(await viewerSettingsPage.locator('#atelier-settings-invite').isVisible(), false);
   assert.equal(await viewerSettingsPage.locator('#atelier-settings-members tbody tr').count(), 2);
   assert.equal(await viewerSettingsPage.locator('#atelier-settings-members select').count(), 0,
@@ -1167,6 +1186,112 @@ try {
   assert.equal(await settingsPage.locator('#role').innerText(), 'owner');
   assert.equal(await settingsPage.locator('#atelier-settings-invite').isVisible(), true);
 
+  // --- the workspace set itself: create, import, export-then-delete ---------
+  // Each of these ends in a shell reload, because the shell's binding names the
+  // workspace it was in. The node decides every one of them; the page only
+  // asks, and says what the node answered.
+  const settingsReady = async () => {
+    await settingsPage.locator('#atelier-settings').waitFor({state: 'visible'});
+    await settingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  };
+  const settingsWorkspaceCount = async () =>
+    (await callSettings('/api/workspaces', {token: settingsOwner})).data.workspaces.length;
+
+  let reloaded = settingsPage.waitForEvent('load');
+  await settingsPage.locator('#atelier-settings-create [name=name]').fill('新建的档案');
+  await settingsPage.locator('#atelier-settings-create button[type=submit]').click();
+  await reloaded;
+  await settingsReady();
+  assert.match(await settingsPage.locator('#atelier-settings-account').innerText(), /^当前工作区 新建的档案 · 所有者/);
+  assert.equal(await settingsPage.locator('#atelier-settings-workspaces .badge').innerText(), '新建的档案 · 当前');
+  assert.deepEqual(await settingsPage.locator('#atelier-settings-delete-target option').allInnerTexts(), ['主档案', '切换目标']);
+
+  // A complete backup, exported by the node, is imported into a workspace of
+  // its own. The file is read in the browser, and the node restores it.
+  const backup = await callSettings('/api/backup', {token: settingsOwner});
+  assert.equal(backup.status, 200);
+  assert.equal(backup.data.format, 'aerion-workspace-v1');
+  const workspacesBeforeImport = await settingsWorkspaceCount();
+  // A file that is not JSON is refused in the product's words.
+  await settingsPage.locator('#atelier-settings-import-file').setInputFiles({
+    name: 'not-json.txt', mimeType: 'text/plain', buffer: Buffer.from('这不是 JSON'),
+  });
+  await settingsPage.locator('#atelier-settings-import button[type=submit]').click();
+  await settingsPage.locator('#atelier-settings-status[data-error=true]')
+    .filter({hasText: '导入失败：这份文件不是有效的 JSON 备份。'}).waitFor();
+  // A file over the classic panel's own 5 MB limit is refused before it is read.
+  await settingsPage.locator('#atelier-settings-import-file').setInputFiles({
+    name: 'huge.json', mimeType: 'application/json', buffer: Buffer.alloc(5 * 1024 * 1024 + 1, 0x20),
+  });
+  await settingsPage.locator('#atelier-settings-import button[type=submit]').click();
+  await settingsPage.locator('#atelier-settings-status[data-error=true]').filter({hasText: '备份超过 5 MB'}).waitFor();
+  assert.equal(await settingsWorkspaceCount(), workspacesBeforeImport, 'a refused import leaves no workspace behind');
+  // The real backup, with a name of its own.
+  await settingsPage.locator('#atelier-settings-import [name=name]').fill('导入的档案');
+  await settingsPage.locator('#atelier-settings-import-file').setInputFiles({
+    name: 'aerion-workspace.private.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(backup.data)),
+  });
+  assert.match(await settingsPage.locator('#atelier-settings-status').innerText(),
+    /^已选择 aerion-workspace\.private\.json，填写工作区名称后导入。$/);
+  reloaded = settingsPage.waitForEvent('load');
+  await settingsPage.locator('#atelier-settings-import button[type=submit]').click();
+  await reloaded;
+  await settingsReady();
+  assert.match(await settingsPage.locator('#atelier-settings-account').innerText(), /^当前工作区 导入的档案 · 所有者/);
+  assert.deepEqual(await settingsPage.locator('#atelier-settings-delete-target option').allInnerTexts(),
+    ['主档案', '切换目标', '新建的档案']);
+
+  // Export-then-delete: the node writes the export first, the page names the
+  // file it wrote, and the workspace is gone from the set.
+  await settingsPage.locator('#atelier-settings-delete-target').selectOption({label: '切换目标'});
+  let sentence = '';
+  settingsPage.once('dialog', dialog => { sentence = dialog.message(); dialog.accept(); });
+  await settingsPage.locator('#atelier-settings-delete [name=confirm]').fill('切换目标');
+  await settingsPage.locator('#atelier-settings-delete button[type=submit]').click();
+  await settingsPage.locator('#atelier-settings-status').filter({hasText: '并删除工作区'}).waitFor();
+  assert.match(await settingsPage.locator('#atelier-settings-status').innerText(),
+    /^已导出 workspace-.+\.private\.json 并删除工作区$/);
+  assert.equal(sentence, '删除工作区“切换目标”？会先导出一份完整备份，再撤销会话并删除所有数据。',
+    'the confirmation names the workspace, not its id');
+  await settingsPage.waitForFunction(() => document.querySelectorAll('#atelier-settings-delete-target option').length === 2);
+  assert.deepEqual(await settingsPage.locator('#atelier-settings-delete-target option').allInnerTexts(), ['主档案', '新建的档案']);
+  assert.equal(await settingsPage.evaluate(() => document.activeElement?.id), 'atelier-settings-delete-target',
+    'the focus stays in the form that was used');
+  assert.equal((await callSettings('/api/session', {token: settingsOwner})).status, 200,
+    'deleting another workspace leaves this one alone');
+
+  // The node decides: a confirmation that is not the workspace's name is
+  // refused, nothing is deleted, and the refusal is the node's own sentence.
+  await settingsPage.locator('#atelier-settings-delete-target').selectOption({label: '主档案'});
+  settingsPage.once('dialog', dialog => dialog.accept());
+  await settingsPage.locator('#atelier-settings-delete [name=confirm]').fill('不是这个名称');
+  await settingsPage.locator('#atelier-settings-delete button[type=submit]').click();
+  await settingsPage.locator('#atelier-settings-status[data-error=true]').waitFor();
+  assert.match(await settingsPage.locator('#atelier-settings-status').innerText(),
+    /Type the workspace name exactly to confirm deletion/);
+  assert.equal(await settingsPage.locator('#atelier-settings-delete [name=confirm]').inputValue(), '不是这个名称',
+    'a refused delete keeps what the traveller typed');
+  assert.deepEqual(await settingsPage.locator('#atelier-settings-delete-target option').allInnerTexts(), ['主档案', '新建的档案']);
+
+  // Deleting the last other workspaces leaves the traveller in the one they
+  // are in: the form is gone, and the sentence that says what happened takes
+  // the focus.
+  for (const name of ['新建的档案', '主档案']) {
+    await settingsPage.locator('#atelier-settings-delete-target').selectOption({label: name});
+    settingsPage.once('dialog', dialog => dialog.accept());
+    await settingsPage.locator('#atelier-settings-delete [name=confirm]').fill(name);
+    await settingsPage.locator('#atelier-settings-delete button[type=submit]').click();
+    await settingsPage.locator('#atelier-settings-status').filter({hasText: `已导出 workspace-`}).waitFor();
+    await settingsPage.waitForFunction(remaining => document.querySelectorAll('#atelier-settings-delete-target option').length === remaining,
+      name === '新建的档案' ? 1 : 0);
+  }
+  assert.equal(await settingsPage.locator('#atelier-settings-delete').isVisible(), false);
+  assert.equal(await settingsPage.locator('#atelier-settings-create').isVisible(), true);
+  assert.equal(await settingsPage.locator('#atelier-settings-import').isVisible(), true);
+  assert.equal(await settingsPage.evaluate(() => document.activeElement?.id), 'atelier-settings-status');
+  assert.equal(await settingsPage.locator('#atelier-settings-workspaces .badge').innerText(), '导入的档案 · 当前');
+  assert.equal(await settingsPage.locator('#atelier-settings-workspaces button').count(), 0);
+
   // Logging out ends the session and the gate is mounted in place.
   const loggedOut = settingsPage.waitForEvent('load');
   settingsPage.once('dialog', dialog => dialog.accept());
@@ -1179,7 +1304,7 @@ try {
   await settingsContext.close();
 
   assert.deepEqual(errors, []);
-  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, the same gate served inside the Atelier document, and native Settings with invitations, role change, session revocation, refusal, rotation, workspace switch and logout.');
+  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, the same gate served inside the Atelier document, and native Settings with invitations, role change, session revocation, refusal, rotation, workspace switch, workspace create, import and export-then-delete, and logout.');
 } finally {
   await browser?.close();
   server.kill();

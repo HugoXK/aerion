@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   AUDIT_LABELS,
+  IMPORT_MAX_BYTES,
   ROLE_LABELS,
   auditLabel,
   mountSettings,
@@ -60,6 +61,9 @@ test('an owner sees the account line, the workspaces and every control the node 
     ['ws_1', true, false],
     ['ws_2', false, true],
   ]);
+  // The node lets an owner create and import; a workspace the traveller does
+  // not own is never offered for deletion, so this set has nothing to delete.
+  assert.deepEqual(view.lifecycle, { canCreate: true, canImport: true, canDelete: false, deletable: [] });
 
   // A removed member is not on the roster the product shows.
   assert.deepEqual(view.members.map((row) => row.id), ['mem_1', 'mem_2', 'mem_3']);
@@ -104,7 +108,15 @@ test('a member who is not an owner is shown no owner control and no invitation l
       audit: AUDIT,
     });
     assert.equal(view.owner, false, role);
-    assert.match(view.account.note, /只有所有者可以邀请成员/);
+    assert.equal(
+      view.account.note,
+      role === 'viewer'
+        ? '只读成员在当前工作区只能查看；只有所有者可以新建、导入或删除工作区、邀请成员或调整角色。'
+        : '只有所有者可以新建、导入或删除工作区、邀请成员或调整角色。',
+      role,
+    );
+    // The node requires an owner to create, import or delete a workspace.
+    assert.deepEqual(view.lifecycle, { canCreate: false, canImport: false, canDelete: false, deletable: [] }, role);
     assert.equal(view.account.roleLabel, role === 'editor' ? '编辑' : '只读');
     for (const member of view.members) {
       assert.deepEqual([member.canChangeRole, member.canTransfer, member.canRemove], [false, false, false], role);
@@ -130,12 +142,68 @@ test('a session that is not a workspace session shows nothing', async () => {
     assert.deepEqual(view.workspaces, []);
     assert.deepEqual(view.sessions, []);
     assert.deepEqual(view.audit, []);
+    assert.deepEqual(view.lifecycle, { canCreate: false, canImport: false, canDelete: false, deletable: [] });
   }
   // The module refuses to mount without a workspace session, and it does so
   // before it touches the document.
   assert.equal(await mountSettings(null, { session: SESSION }), null);
   assert.equal(await mountSettings({}, { session: { mode: 'static' } }), null);
   assert.equal(await mountSettings({}, { session: { mode: 'workspace' } }), null);
+});
+
+test('the workspace set is offered only what the node would allow', () => {
+  const owned = [
+    { id: 'ws_1', name: '主档案', role: 'owner' },
+    { id: 'ws_2', name: '第二档案', role: 'owner' },
+    { id: 'ws_3', name: '俱乐部档案', role: 'editor' },
+    { id: 'ws_4', name: '只读档案', role: 'viewer' },
+  ];
+  const view = settingsView({ session: SESSION, workspaces: owned, roster: ROSTER, sessions: SESSIONS, audit: AUDIT });
+  assert.deepEqual(view.lifecycle, {
+    canCreate: true,
+    canImport: true,
+    canDelete: true,
+    deletable: [{ id: 'ws_2', name: '第二档案' }],
+  });
+  assert.equal(Object.isFrozen(view.lifecycle), true);
+  assert.equal(Object.isFrozen(view.lifecycle.deletable[0]), true);
+  // The workspace the traveller is in, and one they do not own, are never
+  // offered for deletion.
+  assert.deepEqual(view.workspaces.map((row) => [row.id, row.canDelete]), [
+    ['ws_1', false],
+    ['ws_2', true],
+    ['ws_3', false],
+    ['ws_4', false],
+  ]);
+
+  // A member who owns no other workspace is offered nothing, and a role the
+  // product does not know is not an owner either.
+  for (const role of ['editor', 'viewer', 'auditor']) {
+    const member = settingsView({ session: { ...SESSION, role }, workspaces: WORKSPACES, roster: ROSTER, sessions: SESSIONS, audit: AUDIT });
+    assert.deepEqual(member.lifecycle, { canCreate: false, canImport: false, canDelete: false, deletable: [] }, role);
+  }
+  // The node checks ownership of the workspace being deleted, not the role in
+  // the current one: a member who owns another workspace may delete it, and is
+  // offered it, while creating and importing still ask for an owner.
+  for (const role of ['editor', 'viewer']) {
+    const member = settingsView({ session: { ...SESSION, role }, workspaces: owned, roster: ROSTER, sessions: SESSIONS, audit: AUDIT });
+    assert.deepEqual(member.lifecycle, {
+      canCreate: false,
+      canImport: false,
+      canDelete: true,
+      deletable: [{ id: 'ws_2', name: '第二档案' }],
+    }, role);
+    assert.deepEqual(member.workspaces.map((row) => row.canDelete), [false, true, false, false], role);
+  }
+
+  // An owner with no other workspace of their own has nothing to delete.
+  const alone = settingsView({ session: SESSION, workspaces: [owned[0]], roster: ROSTER, sessions: SESSIONS, audit: AUDIT });
+  assert.equal(alone.lifecycle.canDelete, false);
+  // A workspace list the node did not send is not an error and offers nothing.
+  const missing = settingsView({ session: SESSION, roster: ROSTER, sessions: SESSIONS, audit: AUDIT });
+  assert.deepEqual(missing.lifecycle.deletable, []);
+  // The browser-side limit for a backup is the classic panel's own limit.
+  assert.equal(IMPORT_MAX_BYTES, 5 * 1024 * 1024);
 });
 
 test('an unknown role, action or moment is shown as the node wrote it, never as a number', () => {
@@ -166,6 +234,10 @@ test('every sentence the module can show has an English message', () => {
   // The catalogue answers the role and audit labels the module asks for by
   // value, and the sentences it builds with named values keep their names.
   assert.equal(english['切换到 {name}'], 'Switch to {name}');
+  // The button that creates a workspace and the event that records one are
+  // different things and must not share an English sentence.
+  assert.equal(english['创建工作区'], 'Create workspace');
+  assert.equal(english['新建工作区'], 'Workspace created');
   assert.equal(english['把「{workspace}」的所有权移交给 {member}？你会变成编辑。'],
     'Transfer ownership of “{workspace}” to {member}? You become an editor.');
 });

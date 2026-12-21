@@ -336,6 +336,42 @@
       "owner": "#214",
       "regressionId": "atelier-routes:account",
       "retirement": "Remove with the classic settings panel: this row is the native replacement for classic workspace switching."
+    },
+    {
+      "id": "form.workspace-create",
+      "kind": "form",
+      "sourceSymbol": "src/next/settings.mjs#submitCreate",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:forms",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for the classic workspace-create form."
+    },
+    {
+      "id": "form.workspace-import",
+      "kind": "form",
+      "sourceSymbol": "src/next/settings.mjs#submitImport",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:forms",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for the classic workspace-import form."
+    },
+    {
+      "id": "form.workspace-delete",
+      "kind": "form",
+      "sourceSymbol": "src/next/settings.mjs#submitDelete",
+      "mode": "atelier",
+      "permission": "owner",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:forms",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for the classic workspace-delete form."
     }
   ],
   "planned": [
@@ -445,7 +481,7 @@
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when the remaining classic settings groups (sync packages and conflicts, device tokens, backups, GitHub linking, workspace create, import and export-then-delete) pass their Atelier replacement."
+      "retirement": "Remove when the remaining classic settings groups (sync packages and conflicts, device tokens, backups, GitHub linking) pass their Atelier replacement."
     },
     {
       "id": "settings.device-tokens",
@@ -758,42 +794,6 @@
       "owner": "#136",
       "regressionId": "atelier-routes:forms",
       "retirement": "Remove when the classic billing-key-form form passes its Atelier replacement."
-    },
-    {
-      "id": "form.workspace-create",
-      "kind": "form",
-      "sourceSymbol": "src/index.html#id=\"workspace-create\"",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:forms",
-      "retirement": "Remove when the classic workspace-create form passes its Atelier replacement."
-    },
-    {
-      "id": "form.workspace-import",
-      "kind": "form",
-      "sourceSymbol": "src/index.html#id=\"workspace-import\"",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:forms",
-      "retirement": "Remove when the classic workspace-import form passes its Atelier replacement."
-    },
-    {
-      "id": "form.workspace-delete",
-      "kind": "form",
-      "sourceSymbol": "src/index.html#id=\"workspace-delete\"",
-      "mode": "classic-fallback",
-      "permission": "owner",
-      "destination": "./classic.html#/settings",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:forms",
-      "retirement": "Remove when the classic workspace-delete form passes its Atelier replacement."
     },
     {
       "id": "form.sync-peer",

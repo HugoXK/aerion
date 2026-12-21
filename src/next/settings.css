@@ -87,8 +87,13 @@
   border-bottom: 1px solid var(--line);
   padding: 8px 0;
 }
-.settings-native .settings-invite {
+.settings-native .settings-invite,
+.settings-native .settings-create,
+.settings-native .settings-import,
+.settings-native .settings-delete {
   margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
 }
 .settings-native .settings-invite-result {
   display: grid;

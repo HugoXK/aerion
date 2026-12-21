@@ -349,9 +349,9 @@
       "id": "settings.workspace-lifecycle",
       "classicPage": "settings",
       "capability": "Workspace create, import and export-then-delete",
-      "atelier": [],
-      "retainedReason": "Classic keeps workspace create, import and delete",
-      "owner": "#214"
+      "atelier": ["settings"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "settings.conflicts",

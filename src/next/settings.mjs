@@ -23,6 +23,10 @@ import { locale, t } from './messages.mjs';
 const STYLE_ID = 'atelier-settings-style';
 const STYLE_HREF = 'next/settings.css';
 const STYLE_TIMEOUT = 1500;
+// The classic panel's own limit for a workspace backup read in the browser.
+// The node refuses a request body over 5 MB as well; the file is checked here,
+// as it is in the classic panel, before it is read.
+export const IMPORT_MAX_BYTES = 5 * 1024 * 1024;
 export const ROLES = Object.freeze(['owner', 'editor', 'viewer']);
 export const ROLE_LABELS = Object.freeze({ owner: '所有者', editor: '编辑', viewer: '只读' });
 export const AUDIT_LABELS = Object.freeze({
@@ -97,6 +101,9 @@ export function settingsView({ session = null, workspaces = [], roster = null, s
   const active = (roster?.members || []).filter((row) => row.status === 'active');
   for (const row of active) names.set(row.id, row.name);
   const nameOf = (id) => (id ? names.get(id) || shortId(id) : t('系统'));
+  const deletable = workspaceMode
+    ? (workspaces || []).filter((row) => row.id !== workspace.id && row.role === 'owner')
+    : [];
 
   return Object.freeze({
     workspace: workspaceMode,
@@ -118,7 +125,19 @@ export function settingsView({ session = null, workspaces = [], roster = null, s
         : '',
       note: owner
         ? t('轮换会立即撤销旧令牌；退出登录或退出工作区会立即结束当前会话。')
-        : t('只有所有者可以邀请成员、调整角色或删除工作区。'),
+        : session?.role === 'viewer'
+          ? t('只读成员在当前工作区只能查看；只有所有者可以新建、导入或删除工作区、邀请成员或调整角色。')
+          : t('只有所有者可以新建、导入或删除工作区、邀请成员或调整角色。'),
+    }),
+    // What the node would let this session do with the workspace set it read.
+    // Creating and importing ask the node for an owner of the current
+    // workspace; a workspace the traveller does not own, and the workspace
+    // they are in, are never offered for deletion.
+    lifecycle: Object.freeze({
+      canCreate: owner,
+      canImport: owner,
+      canDelete: deletable.length > 0,
+      deletable: Object.freeze(deletable.map((row) => Object.freeze({ id: row.id, name: row.name }))),
     }),
     workspaces: Object.freeze(
       workspaceMode
@@ -130,6 +149,9 @@ export function settingsView({ session = null, workspaces = [], roster = null, s
               roleLabel: roleLabel(row.role),
               current: row.id === workspace.id,
               canSwitch: row.id !== workspace.id,
+              // The node asks for an owner of the workspace being deleted,
+              // whatever the traveller's role in the one they are in.
+              canDelete: row.id !== workspace.id && row.role === 'owner',
             }),
           )
         : [],
@@ -290,6 +312,59 @@ function build() {
   workspaceBox.id = 'atelier-settings-workspaces';
   workspaces.append(workspaceBox);
 
+  // The workspace set itself: a new one, one imported from a complete backup,
+  // and export-then-delete of one the traveller owns and is not in. Each form
+  // is hidden when the node would refuse it.
+  const lifecycle = element('section', 'panel');
+  lifecycle.id = 'atelier-settings-lifecycle';
+  lifecycle.append(element('h2', '', t('新建、导入与删除')));
+
+  const createForm = element('form', 'form settings-create');
+  createForm.id = 'atelier-settings-create';
+  createForm.hidden = true;
+  const createActions = element('div', 'action-row');
+  const createSubmit = element('button', 'secondary', t('创建工作区'));
+  createSubmit.type = 'submit';
+  createActions.append(createSubmit);
+  createForm.append(
+    labelled(t('新工作区名称'), field({ name: 'name', maxlength: 80, required: true, autocomplete: 'off' })),
+    createActions,
+  );
+
+  const importForm = element('form', 'form settings-import');
+  importForm.id = 'atelier-settings-import';
+  importForm.hidden = true;
+  const importFile = field({ name: 'file', type: 'file', accept: 'application/json,.json', required: true });
+  importFile.id = 'atelier-settings-import-file';
+  const importActions = element('div', 'action-row');
+  const importSubmit = element('button', 'secondary', t('导入'));
+  importSubmit.type = 'submit';
+  importActions.append(importSubmit);
+  importForm.append(
+    labelled(t('导入到新工作区'), field({ name: 'name', maxlength: 80, autocomplete: 'off', placeholder: t('例如 2019 年档案') })),
+    labelled(t('完整备份文件（JSON，不超过 5 MB）'), importFile),
+    importActions,
+  );
+
+  const deleteForm = element('form', 'form settings-delete');
+  deleteForm.id = 'atelier-settings-delete';
+  deleteForm.hidden = true;
+  const deleteTarget = element('select');
+  deleteTarget.name = 'workspace';
+  deleteTarget.id = 'atelier-settings-delete-target';
+  const deleteActions = element('div', 'action-row');
+  const deleteSubmit = element('button', 'secondary', t('导出并删除'));
+  deleteSubmit.type = 'submit';
+  deleteActions.append(deleteSubmit);
+  deleteForm.append(
+    element('p', 'muted', t('删除的是其他工作区：先切换到要保留的工作区，再导出并删除。删除会撤销该工作区会话并删除所有数据。')),
+    labelled(t('删除其他工作区'), deleteTarget),
+    labelled(t('输入名称确认'), field({ name: 'confirm', maxlength: 80, required: true, autocomplete: 'off', spellcheck: false })),
+    deleteActions,
+  );
+
+  lifecycle.append(createForm, importForm, deleteForm);
+
   const members = element('section', 'panel');
   members.append(element('h2', '', t('成员与邀请')));
   const memberBox = element('div');
@@ -331,8 +406,19 @@ function build() {
   auditBox.id = 'atelier-settings-audit';
   audit.append(auditBox);
 
-  root.append(status, account, workspaces, members, sessions, audit);
-  return { root, accountActions, inviteForm, inviteResult };
+  root.append(status, account, workspaces, lifecycle, members, sessions, audit);
+  return {
+    root,
+    accountActions,
+    inviteForm,
+    inviteResult,
+    lifecycle,
+    createForm,
+    importForm,
+    importFile,
+    deleteForm,
+    deleteTarget,
+  };
 }
 
 // The stylesheet is loaded only when Settings opens, like the gate's.
@@ -371,6 +457,24 @@ function paint(root, view, ctx) {
         : actionButton(fill(t('切换到 {name}'), { name: row.name }), () => ctx.runSwitch(row.id), { onError }),
     ),
   );
+
+  // The workspace set itself. Each form is shown only when the node would let
+  // this session use it, and the delete list is the workspaces the traveller
+  // owns and is not in.
+  const lifecycle = view.lifecycle;
+  ctx.lifecycle.hidden = !(lifecycle.canCreate || lifecycle.canImport || lifecycle.canDelete);
+  ctx.createForm.hidden = !lifecycle.canCreate;
+  ctx.importForm.hidden = !lifecycle.canImport;
+  ctx.deleteForm.hidden = !lifecycle.canDelete;
+  const chosen = ctx.deleteTarget.value;
+  ctx.deleteTarget.replaceChildren(
+    ...lifecycle.deletable.map((row) => {
+      const option = element('option', '', row.name);
+      option.value = row.id;
+      return option;
+    }),
+  );
+  if (lifecycle.deletable.some((row) => row.id === chosen)) ctx.deleteTarget.value = chosen;
 
   const table = element('table');
   table.append(element('caption', '', t('成员与待接受邀请；角色只影响当前工作区，不改变工作区所有权。')));
@@ -488,6 +592,9 @@ export async function mountSettings(host, { session = null, reload = () => locat
   // `data-state` names which of the three states it is in, for a reader and
   // for a test that must not read an empty panel.
   const statusNode = root.querySelector('#atelier-settings-status');
+  // The status line can take the focus when an action removes the control the
+  // traveller was on; it never joins the tab order.
+  statusNode.tabIndex = -1;
   let statusText = '';
   const setStatus = (text, failed = false) => {
     statusText = text || '';
@@ -558,6 +665,11 @@ export async function mountSettings(host, { session = null, reload = () => locat
   const ctx = {
     accountActions: parts.accountActions,
     inviteForm: parts.inviteForm,
+    lifecycle: parts.lifecycle,
+    createForm: parts.createForm,
+    importForm: parts.importForm,
+    deleteForm: parts.deleteForm,
+    deleteTarget: parts.deleteTarget,
     setStatus,
     runRotate: async () => {
       await rotateSession();
@@ -664,6 +776,128 @@ export async function mountSettings(host, { session = null, reload = () => locat
     }
   };
   parts.inviteForm.addEventListener('submit', submitInvite);
+
+  // A submit button is disabled while its request is out. A browser that drops
+  // the focus from a disabled control would leave the keyboard nowhere, so the
+  // button the traveller pressed keeps the focus unless the action moved it.
+  const submitting = async (form, run) => {
+    const submit = form.querySelector('button[type=submit]');
+    const pressed = document.activeElement === submit;
+    submit.disabled = true;
+    try {
+      await run();
+    } finally {
+      submit.disabled = false;
+      const nowhere = document.activeElement === document.body || document.activeElement === submit;
+      if (pressed && nowhere && submit.isConnected && !submit.closest('[hidden]')) submit.focus();
+    }
+  };
+
+  // Creating and importing end in the new workspace: the node made it, and the
+  // shell is reloaded because its binding names the workspace it was in. A
+  // switch the node refuses is reported as what it is: the workspace exists,
+  // and the traveller is not in it.
+  const enter = async (name, id, created) => {
+    try {
+      await switchWorkspace(id);
+    } catch (error) {
+      setStatus(
+        fill(created ? t('已新建 {name}，但没有切换过去：{reason}') : t('已导入 {name}，但没有切换过去：{reason}'), {
+          name,
+          reason: error.message,
+        }),
+        true,
+      );
+      // The workspace exists and is not on screen yet: read the set again so
+      // the traveller can see it and switch to it themselves.
+      await refresh();
+      return;
+    }
+    setStatus(fill(created ? t('已新建 {name}，正在进入。') : t('已导入 {name}，正在进入。'), { name }));
+    reload();
+  };
+
+  const submitCreate = async (event) => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(parts.createForm));
+    await submitting(parts.createForm, async () => {
+      try {
+        const data = await api('workspaces', { name: values.name });
+        await enter(data.workspace?.name || String(values.name || ''), data.workspace?.id, true);
+      } catch (error) {
+        setStatus(error.message, true);
+      }
+    });
+  };
+
+  const submitImport = async (event) => {
+    event.preventDefault();
+    const file = parts.importFile.files[0];
+    if (!file) {
+      setStatus(t('请先选择一份完整工作区备份'), true);
+      return;
+    }
+    if (file.size > IMPORT_MAX_BYTES) {
+      setStatus(t('备份超过 5 MB'), true);
+      return;
+    }
+    await submitting(parts.importForm, async () => {
+      try {
+        const text = await file.text();
+        let archive;
+        try {
+          archive = JSON.parse(text);
+        } catch {
+          setStatus(t('导入失败：') + t('这份文件不是有效的 JSON 备份。'), true);
+          return;
+        }
+        const values = Object.fromEntries(new FormData(parts.importForm));
+        const name = String(values.name || '').trim() || t('导入的航空档案');
+        const data = await api('workspaces/import', { name, archive });
+        await enter(data.workspace?.name || name, data.workspace?.id, false);
+      } catch (error) {
+        setStatus(t('导入失败：') + error.message, true);
+      }
+    });
+  };
+
+  const submitDelete = async (event) => {
+    event.preventDefault();
+    const values = Object.fromEntries(new FormData(parts.deleteForm));
+    const option = parts.deleteTarget.selectedOptions[0];
+    const name = option ? option.textContent : String(values.workspace || '');
+    if (!window.confirm(fill(t('删除工作区“{name}”？会先导出一份完整备份，再撤销会话并删除所有数据。'), { name }))) return;
+    await submitting(parts.deleteForm, async () => {
+      try {
+        const data = await api('workspaces/' + encodeURIComponent(values.workspace) + '/delete', { confirm: values.confirm });
+        parts.deleteForm.reset();
+        setStatus(fill(t('已导出 {export} 并删除工作区'), { export: data.export }));
+        await refresh();
+        // The form is gone once the last other workspace is deleted; the
+        // sentence that says what happened takes the focus.
+        if (parts.deleteForm.hidden) statusNode.focus();
+        else parts.deleteTarget.focus();
+      } catch (error) {
+        // The node writes the export before it deletes, and says which file it
+        // wrote when it then refuses. Nothing was deleted, and the traveller is
+        // told what exists.
+        const exported = typeof error.details?.export === 'string' ? error.details.export : '';
+        setStatus(
+          exported
+            ? fill(t('已导出 {export}，但没有删除：{reason}'), { export: exported, reason: error.message })
+            : error.message,
+          true,
+        );
+      }
+    });
+  };
+  parts.createForm.addEventListener('submit', submitCreate);
+  parts.importForm.addEventListener('submit', submitImport);
+  parts.deleteForm.addEventListener('submit', submitDelete);
+  parts.importFile.addEventListener('change', () => {
+    const file = parts.importFile.files[0];
+    setStatus(file ? fill(t('已选择 {name}，填写工作区名称后导入。'), { name: file.name }) : '');
+  });
 
   await refresh();
   return root;

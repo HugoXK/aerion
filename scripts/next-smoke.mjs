@@ -4942,6 +4942,15 @@ try {
       });
   }
   assert.equal(plates.size, 3);
+  await page.locator('#nav a[href="#/passport"]').click();
+  await page.locator('.passport-card').waitFor();
+  for (const scene of ['night', 'day', 'dusk']) {
+    await choose(page, 'scene', scene);
+    const art = await page.locator('.passport-card').evaluate(el => getComputedStyle(el).backgroundImage);
+    assert.ok(art.includes('/next/' + (scene === 'dusk' ? 'lounge' : scene) + '.webp'));
+  }
+  await page.locator('#nav a[href="#/today"]').click();
+  await globe.waitFor();
   await page.locator('canvas[data-surface="texture"]').waitFor();
   await globe.focus();
   const pixels = () => globe.evaluate((node) => node.toDataURL());

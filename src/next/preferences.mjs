@@ -10,11 +10,18 @@ export function preferences(scope) {
     const saved = localStorage.getItem('aerion.scene');
     if (['day', 'night', 'dusk'].includes(saved)) scene.value = saved;
   } catch {}
-  scope.listen(scene, 'change', () => {
+  scope.listen(scene, 'change', (event) => {
+    if (event.detail === 'storage') return;
     try {
       if (scene.value === 'auto') localStorage.removeItem('aerion.scene');
       else localStorage.setItem('aerion.scene', scene.value);
     } catch {}
+  });
+  scope.listen(window, 'storage', (event) => {
+    if (event.key !== 'aerion.scene' && event.key !== null) return;
+    if (event.storageArea !== localStorage) return;
+    scene.value = ['day', 'night', 'dusk'].includes(event.newValue) ? event.newValue : 'auto';
+    scene.dispatchEvent(new CustomEvent('change', { detail: 'storage' }));
   });
   if (!HTMLElement.prototype.showPopover) return () => {};
   const refresh = [];

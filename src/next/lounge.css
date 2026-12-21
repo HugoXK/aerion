@@ -19,6 +19,19 @@ body {
   background: #061321;
   isolation: isolate;
 }
+body[data-scene='day'] {
+  --terminal: url(./day.webp);
+  --sky-fallback: linear-gradient(#12406a, #6a9cbd 43%, #172c45 78%);
+}
+body[data-scene='dusk'] {
+  --terminal: url(./lounge.webp);
+  --sky-fallback: linear-gradient(#1b2e51, #bc7046 43%, #251f32 78%);
+}
+body[data-scene='night'] {
+  --terminal: url(./night.webp);
+  --sky-fallback: linear-gradient(#010714, #0b2341 43%, #030914 78%);
+}
+body[data-backdrop='fallback'] { --terminal: var(--sky-fallback); }
 body:before,
 body:after {
   content: '';

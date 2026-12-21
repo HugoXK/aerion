@@ -167,7 +167,19 @@
       "maturity": "shipped",
       "owner": "#200",
       "regressionId": "atelier-routes:account",
-      "retirement": "Remove when Atelier serves its own account gate instead of redirecting to the classic gate."
+      "retirement": "Remove with the classic account gate: the Atelier gate falls back to this exit only when its own module cannot load."
+    },
+    {
+      "id": "account.atelier-gate",
+      "kind": "account",
+      "sourceSymbol": "src/next/account-gate.mjs#mountAccountGate",
+      "mode": "atelier",
+      "permission": "none",
+      "destination": "#/<route>",
+      "maturity": "shipped",
+      "owner": "#203",
+      "regressionId": "atelier-routes:account",
+      "retirement": "Remove with the classic account gate: this row is the native replacement for account.auth-gate."
     }
   ],
   "planned": [

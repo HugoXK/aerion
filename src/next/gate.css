@@ -43,3 +43,113 @@
   border-color: #ffe6c0;
 }
 .gate-plate :focus-visible { outline: 3px solid #ffe1aa; outline-offset: 3px; }
+
+/* The Atelier account gate (src/next/account-gate.mjs). The Atelier document
+   does not load the classic stylesheets, so this surface carries the layout it
+   needs; the shared rules above give it the classic gate's look. Every selector
+   is scoped to this gate or to the attribute it sets, so the classic gate,
+   which loads this same file, is unchanged. */
+html[data-atelier-auth='required'] body > :not(.atelier-gate) { display: none; }
+.atelier-gate {
+  --color-muted: #d2deeb;
+  --color-ink: #fff9ef;
+  --color-accent: #fbd492;
+  --color-accent-strong: #ffe3b2;
+  --color-line-strong: #e5cd9c55;
+  --font-serif: Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Songti SC', 'Noto Serif CJK SC', serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: clamp(18px, 5vw, 56px);
+  overflow: auto;
+  color-scheme: dark;
+  color: var(--color-ink);
+  background: linear-gradient(105deg, #04152b33, #031426b8), #07182b url(./lounge.webp) center/cover;
+  font: 400 16px/1.5 system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+.atelier-gate .gate-frame { margin: auto; }
+.atelier-gate .gate-mast { display: flex; align-items: center; justify-content: center; gap: 12px; margin: 0 0 22px; padding: 0 2px; }
+.atelier-gate .gate-mast .brand-logo { width: 132px; height: auto; }
+.atelier-gate .gate-mast .logo-light { display: none; }
+.atelier-gate .gate-mast .logo-dark { display: block; }
+.atelier-gate .gate-mast span {
+  display: block;
+  color: #ffda98;
+  font: italic 32px Georgia, serif;
+  letter-spacing: normal;
+}
+.atelier-gate .gate-plate { width: 100%; padding: 34px clamp(22px, 4vw, 44px) 30px; }
+.atelier-gate .gate-plate .kicker {
+  margin: 0;
+  font: 600 12px/1.4 var(--font-mono);
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+}
+.atelier-gate h2 {
+  margin: 6px 0 10px;
+  font: 400 34px/1.05 var(--font-serif);
+  letter-spacing: -0.015em;
+}
+.atelier-gate .gate-deck { max-width: 52ch; margin: 0 0 20px; color: var(--color-muted); font-size: 13px; line-height: 1.6; }
+.atelier-gate :is(.button, button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--color-line-strong);
+  border-radius: 12px;
+  font: 600 15px/1.2 system-ui, -apple-system, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+}
+.atelier-gate .github-entry {
+  display: flex;
+  width: 100%;
+  margin: 12px 0 18px;
+  color: #0a192b;
+  background: linear-gradient(105deg, #ffe1aa, #e2b779);
+  border-color: #ffe6c0;
+}
+.atelier-gate :is(button, .github-entry):hover:not(:disabled) { filter: brightness(1.06); }
+.atelier-gate button:disabled { opacity: 0.6; cursor: progress; }
+.atelier-gate .gate-form { display: grid; gap: 4px; padding-top: 16px; border-top: 1px solid var(--color-line-strong); }
+.atelier-gate label { display: grid; gap: 6px; margin-top: 10px; font-size: 14px; }
+.atelier-gate :is(input, select) {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font: inherit;
+}
+.atelier-gate input:disabled { opacity: 0.55; }
+.atelier-gate .gate-actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 16px 0 4px; }
+.atelier-gate .gate-actions button { flex: 1 1 46%; }
+.atelier-gate .gate-divider,
+.atelier-gate .gate-note,
+.atelier-gate #atelier-gate-support {
+  color: var(--color-muted);
+  font: 400 11px/1.6 var(--font-mono);
+  letter-spacing: 0.03em;
+}
+.atelier-gate .gate-divider { margin: 20px 0 0; padding-top: 16px; border-top: 1px dashed var(--color-line-strong); letter-spacing: 0.12em; }
+.atelier-gate .gate-note { margin: 20px 0 0; padding-top: 14px; border-top: 1px dashed var(--color-line-strong); }
+.atelier-gate #atelier-gate-support { margin: 8px 0 0; overflow-wrap: anywhere; }
+.atelier-gate #atelier-gate-support a { color: var(--color-accent-strong); }
+.atelier-gate #atelier-gate-status:not(:empty) {
+  margin: 14px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--color-accent);
+  font: 400 11px/1.55 var(--font-mono);
+}
+.atelier-gate [hidden] { display: none !important; }
+@media (max-width: 720px) {
+  .atelier-gate { padding: 14px; }
+  .atelier-gate .gate-plate { padding: 26px 20px 24px; }
+  .atelier-gate .gate-mast span { display: none; }
+  .atelier-gate .gate-mast .brand-logo { width: 110px; }
+  .atelier-gate h2 { font-size: 27px; }
+}

@@ -43,6 +43,24 @@ const hostedServer = spawn('python3', ['server/service.py', '--port', '4196', '-
   },
 });
 
+// A third node, still unclaimed, for the Atelier gate's own claim: a node is
+// claimed once, and the node above is claimed through the classic gate.
+const atelierBase = 'http://127.0.0.1:4192';
+const atelierTemp = await mkdtemp(join(tmpdir(), 'aerion-atelier-'));
+const atelierServer = spawn('python3', ['server/service.py', '--port', '4192', '--tenancy', '--db', join(atelierTemp, 'workspace.db')], {
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    AERION_GITHUB_CLIENT_ID: 'Iv1.0000000000000000',
+    AERION_GITHUB_CLIENT_SECRET: 'placeholder-client-secret-0123456789',
+    AERION_PUBLIC_ORIGIN: 'https://aerion.example',
+    AERION_BOOTSTRAP_TOKEN: BOOTSTRAP,
+    AERION_SIGNUP: 'open',
+    AERION_MAX_WORKSPACES: '2',
+    AERION_MAX_TENANTS: '2',
+  },
+});
+
 async function call(path, {token, body, method, binding} = {}) {
   const headers = {Accept: 'application/json', ...binding};
   if (token) headers.Authorization = 'Bearer ' + token;
@@ -102,6 +120,12 @@ try {
   for (let i = 0; i < 60; i++) {
     try {
       if ((await fetch(hostedBase + '/readyz')).ok) break;
+    } catch {}
+    await delay(100);
+  }
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(atelierBase + '/readyz')).ok) break;
     } catch {}
     await delay(100);
   }
@@ -359,7 +383,9 @@ try {
   const ownerPage = await ownerContext.newPage();
   const errors = [];
   ownerPage.on('pageerror', error => errors.push(error.message));
-  await ownerPage.goto(base + '/');
+  // The classic gate stays the fallback when the Atelier gate cannot be
+  // loaded; it is opened directly, with the return that fallback would carry.
+  await ownerPage.goto(base + '/classic.html?return=atelier');
   await ownerPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   await ownerPage.locator('#github-signin').waitFor();
   await ownerPage.waitForFunction(() => document.querySelector('#atelier-gate')?.sheet);
@@ -379,6 +405,68 @@ try {
   await ownerPage.locator('#reenter-form button[type=submit]').click();
   await ownerPage.locator('.lounge').waitFor();
   assert.equal(await ownerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+  // --- browser: the Atelier document serves the gate itself -----------------
+  // An unauthenticated visitor of the root entry stays in Atelier: the gate is
+  // mounted in place, nothing private is rendered, and a sign-in reloads the
+  // shell onto the route the traveller asked for.
+  const gateContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  const gatePage = await gateContext.newPage();
+  const gateClassicDocuments = [];
+  gatePage.on('pageerror', error => errors.push(error.message));
+  gatePage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      gateClassicDocuments.push(request.url());
+    }
+  });
+  await gatePage.goto(base + '/#/flights');
+  await gatePage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(new URL(gatePage.url()).pathname, '/');
+  assert.equal(new URL(gatePage.url()).hash, '#/flights');
+  assert.equal(await gatePage.evaluate(() => document.documentElement.dataset.atelierAuth), 'required');
+  assert.equal(await gatePage.locator('#view').isVisible(), false, 'the shell is hidden behind the gate');
+  assert.equal(await gatePage.locator('#atelier-gate-github').isVisible(), true);
+  assert.equal(await gatePage.locator('#atelier-gate-github').getAttribute('href'), '/api/auth/github/start?intent=signin');
+  assert.equal(await gatePage.locator('#atelier-gate-claim').isVisible(), false, 'a claimed node hides the claim form');
+  assert.equal(await gatePage.locator('#atelier-gate-token-label').isVisible(), false);
+  assert.equal(await gatePage.locator('#atelier-gate-accept').isVisible(), true);
+  assert.equal(await gatePage.locator('#atelier-gate-reenter').isVisible(), true);
+  assert.match(await gatePage.locator('#atelier-gate-deck').innerText(), /已关联的 GitHub/);
+  assert.match(await gatePage.locator('#atelier-gate-status').innerText(), /工作区所有者也可以使用邮箱进入/);
+  assert.deepEqual(await gatePage.evaluate(() => window.aerionCapabilities),
+    {edits: false, research: false, attachments: false, sync: false});
+  for (const width of [390, 768, 1024, 1440]) {
+    await gatePage.setViewportSize({width, height: 900});
+    assert.ok(await gatePage.locator('#atelier-account-gate').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  }
+  await gatePage.setViewportSize({width: 1440, height: 1000});
+  // The same gate in an English browser: every sentence the gate shows is
+  // translated, and nothing else changes.
+  const englishContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const englishPage = await englishContext.newPage();
+  englishPage.on('pageerror', error => errors.push(error.message));
+  await englishPage.goto(base + '/#/flights');
+  await englishPage.getByRole('heading', {name: 'Open your flight archive'}).waitFor();
+  assert.match(await englishPage.locator('#atelier-gate-deck').innerText(), /linked GitHub account/);
+  assert.equal(await englishPage.locator('#atelier-gate-github').innerText(), 'Sign in with GitHub');
+  assert.equal(await englishPage.locator('#atelier-gate-reenter button[type=submit]').innerText(), 'Enter as owner');
+  await englishContext.close();
+  await gatePage.locator('#atelier-gate-reenter [name=email]').fill('owner@example.com');
+  await gatePage.locator('#atelier-gate-reenter button[type=submit]').click();
+  await gatePage.locator('#atelier-gate-workspace').waitFor({state: 'visible'});
+  await gatePage.locator('#atelier-gate-workspace').selectOption({label: '主档案'});
+  await gatePage.locator('#atelier-gate-reenter button[type=submit]').click();
+  await gatePage.waitForFunction(() => document.body.dataset.route === 'flights');
+  assert.equal(new URL(gatePage.url()).pathname, '/next.html');
+  assert.equal(new URL(gatePage.url()).hash, '#/flights', 'the sign-in reloads onto the route the traveller asked for');
+  assert.deepEqual(gateClassicDocuments, [], 'the Atelier gate never leaves for the classic shell');
+  // The extra owner session is revoked so the review panel below stays deterministic.
+  const gateSession = await gatePage.evaluate(async () =>
+    (await (await fetch('/api/session', {cache: 'no-store'})).json()).session.id);
+  response = await call(`/api/workspaces/${main.id}/sessions/${gateSession}`,
+    {token: secondOwnerSession, body: {action: 'revoke'}});
+  assert.equal(response.status, 200, 'the gate session is revoked after the check');
+  await gateContext.close();
+
   await ownerPage.goto(base + '/classic.html');
   await ownerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
   assert.match(await ownerPage.locator('#context-mode').innerText(), /主档案 · 所有者/);
@@ -546,7 +634,7 @@ try {
   assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
 
   // A fresh club-owner session revokes the browser viewer session; reloading
-  // Atelier then lands on the classic gate and shows no workspace archive.
+  // Atelier then gates the document in place and shows no workspace archive.
   let tempSession = await call('/api/session/reenter', {body: {email: 'owner@example.com', workspaceId: main.id}});
   assert.equal(tempSession.status, 200);
   response = await call('/api/session/switch', {token: tempSession.data.token, body: {workspaceId: club.id}});
@@ -558,10 +646,14 @@ try {
     {token: tempClubOwner, body: {action: 'revoke'}});
   assert.equal(response.status, 200, 'the club owner revokes the browser viewer session');
   await viewerPage.reload({waitUntil: 'load'});
-  await viewerPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
-  assert.equal(new URL(viewerPage.url()).pathname, '/classic.html');
+  // This context keeps the browser's own language, so the gate may answer in
+  // either catalogue.
+  await viewerPage.getByRole('heading', {name: /打开飞行档案|Open your flight archive/}).waitFor();
+  assert.equal(new URL(viewerPage.url()).pathname, '/next.html');
+  assert.deepEqual(viewerClassicDocuments, [], 'a revoked session is gated inside Atelier');
   assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
-  assert.equal(await viewerPage.locator('#flights').isVisible(), false);
+  assert.equal(await viewerPage.locator('#atelier-account-gate').isVisible(), true);
+  assert.equal(await viewerPage.locator('#view').isVisible(), false);
 
   // Operator suspension ends every session and says the workspace is
   // suspended; it is not a logout and never exposes the archive.
@@ -733,12 +825,74 @@ try {
   assert.equal(await guestPage.locator('#github-signin').innerText(), '使用 GitHub 登录或注册');
   assert.match(await guestPage.locator('.gate-deck').innerText(), /首次登录/);
 
+  // The same claimed node in the Atelier document: the gate is mounted in
+  // place, with no navigation to the classic shell.
+  const atelierGuestContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  const atelierGuestPage = await atelierGuestContext.newPage();
+  const atelierGuestClassic = [];
+  atelierGuestPage.on('pageerror', error => errors.push(error.message));
+  atelierGuestPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      atelierGuestClassic.push(request.url());
+    }
+  });
+  await atelierGuestPage.goto(hostedBase + '/');
+  await atelierGuestPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(new URL(atelierGuestPage.url()).pathname, '/');
+  assert.equal(await atelierGuestPage.locator('#atelier-gate-claim').isVisible(), false);
+  assert.equal(await atelierGuestPage.locator('#atelier-gate-token-label').isVisible(), false);
+  assert.equal(await atelierGuestPage.locator('#atelier-gate-reenter').isVisible(), false);
+  assert.equal(await atelierGuestPage.locator('#atelier-gate-github').isVisible(), true);
+  assert.equal(await atelierGuestPage.locator('#atelier-gate-github').innerText(), '使用 GitHub 登录或注册');
+  assert.match(await atelierGuestPage.locator('#atelier-gate-deck').innerText(), /首次登录/);
+  assert.deepEqual(atelierGuestClassic, [], 'the Atelier gate never leaves for the classic shell');
+  await atelierGuestContext.close();
+
+  // An unclaimed node, claimed through the Atelier gate: the bootstrap token
+  // is asked for, a wrong proof is refused and dropped from the page, and the
+  // right one leaves a session that reopens the shell in place.
+  const atelierContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  const atelierPage = await atelierContext.newPage();
+  const atelierClassic = [];
+  atelierPage.on('pageerror', error => errors.push(error.message));
+  atelierPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      atelierClassic.push(request.url());
+    }
+  });
+  await atelierPage.goto(atelierBase + '/');
+  await atelierPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(await atelierPage.locator('#atelier-gate-claim').isVisible(), true);
+  assert.equal(await atelierPage.locator('#atelier-gate-token-label').isVisible(), true);
+  assert.equal(await atelierPage.locator('#atelier-gate-accept').isVisible(), false);
+  assert.match(await atelierPage.locator('#atelier-gate-deck').innerText(), /引导令牌/);
+  await atelierPage.locator('#atelier-gate-claim [name=name]').fill('Hugo');
+  await atelierPage.locator('#atelier-gate-claim [name=email]').fill('owner@example.com');
+  await atelierPage.locator('#atelier-gate-claim [name=workspaceName]').fill('主档案');
+  await atelierPage.locator('#atelier-gate-claim [name=bootstrapToken]').fill('wrong-' + '0'.repeat(40));
+  await atelierPage.locator('#atelier-gate-claim button[type=submit]').click();
+  await atelierPage.locator('#atelier-gate-status').filter({hasText: '引导令牌不正确'}).waitFor();
+  assert.equal(await atelierPage.locator('#atelier-gate-claim [name=bootstrapToken]').inputValue(), '',
+    'a refused proof is dropped from the page');
+  await atelierPage.locator('#atelier-gate-claim [name=bootstrapToken]').fill(BOOTSTRAP);
+  await Promise.all([
+    atelierPage.waitForResponse(answer => answer.url().endsWith('/api/session/claim') && answer.status() === 200),
+    atelierPage.locator('#atelier-gate-claim button[type=submit]').click(),
+  ]);
+  await atelierPage.locator('#identity').filter({hasText: 'Hugo'}).waitFor();
+  const atelierOwnerCookie = (await atelierContext.cookies()).find(cookie => cookie.name === 'aerion_session');
+  assert.ok(atelierOwnerCookie?.value.startsWith('aer1s_'), 'the claim left its session in the browser cookie jar');
+  assert.deepEqual(atelierClassic, [], 'the Atelier claim never leaves for the classic shell');
+  await atelierContext.close();
+
   assert.deepEqual(errors, []);
-  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps.');
+  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, and the same gate served inside the Atelier document.');
 } finally {
   await browser?.close();
   server.kill();
   hostedServer.kill();
+  atelierServer.kill();
   await rm(temp, {recursive: true, force: true});
   await rm(hostedTemp, {recursive: true, force: true});
+  await rm(atelierTemp, {recursive: true, force: true});
 }

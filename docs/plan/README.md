@@ -34,7 +34,7 @@ here.
 | `../AUDIT.md` | Evidence-based snapshot of 2026-12-13 |
 | `../DATA_FEASIBILITY.md` | Source feasibility, coverage, licence policy |
 | `../adr/*.md` | Durable decisions |
-| `release-report.md` | Release gate, commands, data inventory and known limitations for the tagged beta |
+| `release-report.md` | Release gate, commands, data inventory and known limitations for the tagged release |
 
 ## 2. Labels
 
@@ -47,7 +47,7 @@ here.
 
 ## 3. Milestones
 
-`M0 Foundation`, `M1 Deterministic core`, `M2 Open data`, `M3 Agent`, `M4 Production`, `R1 v1.1 beta`.
+`M0 Foundation`, `M1 Deterministic core`, `M2 Open data`, `M3 Agent`, `M4 Production`, `R1 v1.1 beta`, `R2 v1.2.0`.
 
 ## 4. Definition of Ready (DoR)
 

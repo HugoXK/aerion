@@ -1,6 +1,6 @@
 # Verification
 
-Status: current for `v1.1.0-beta.1`; the table records the run of 2026-12-13, and later changes are noted in the paragraph below it and in the pull request that made them. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`; the table records the run of 2026-12-13, and later changes are noted in the paragraph below it and in the pull request that made them. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 ## Current release — 2026-12-13
 
@@ -2589,3 +2589,70 @@ Which module accounts for that 1.0 KB was not measured; the budget is 200.0 KB
 and was not raised.
 
 Known limits: unchanged from the record above.
+
+## Verification: the v1.2.0 release (2026-12-21)
+
+Release branch `release/v1.2.0` from `main` (`d92d69a`, the merge of PR #255),
+plus the release changes: version bump to `1.2.0` in `package.json`,
+`package-lock.json`, the Dockerfile label, both compose files and the CI
+restore steps; ADR-0033 recording the maintainer's decision to release
+officially now instead of iterating betas; the `v1.2.0` changelog entry (the
+Atelier shell, the hosted node, the verification stack, attachments, memory,
+schema v3 → v8, and the known limitations including the still-open #4
+admission items); both READMEs rewritten around the measured product state
+(two interfaces, 9,054 airports, 110,494 observed route-months with
+1,790,657 performed departures, 136 airline / 47 aircraft registry entities,
+34/27/16 taxonomy, 605 art assets, 144.7 KB gzip first visit against the
+200 KB budget, `aerion-shell-v44`); the roadmap release table; the v8 row in
+`docs/MIGRATIONS.md`; the v1.2.0 release report; and every current document's
+status line naming `v1.2.0`.
+
+Measured results (logs in `.tmp/gates-release/`, run on the release working
+tree `ea62ea2` at `release/v1.2.0` from `d92d69a`; everything changed after
+the run is documentation only):
+
+- Every static gate exit 0: `schema:check` (schema v8), `parity:check`,
+  `action-ledger:check`, `taxonomy:check`, `data:check`,
+  `observations:verify`/`check`, `entities:verify`/`check`, `registry:check`,
+  `tokens:check`, `brand:check`, `secrets:check`, `bench:check`,
+  `agent:eval:check`, `aviation:eval:check`, `plan:eval:check`,
+  `verify:eval:check`, `test:bench`.
+- `npm run test:service`: 592 tests OK (82 s).
+- `drill:restore`, the three hosted self-tests (`backup.sh`, 
+  `scheduled-backup.sh`, `hosted-check.sh`): PASS.
+- `npm run build`: exit 0 (3 s).
+- `npm run test:tenancy`: PASS (10 s). `npm run test:a11y`: PASS, 378 audits
+  (184 s). `node scripts/next-smoke.mjs`: PASS (111 s).
+  `npm run test:locale` (3 s), `test:workspace` (25 s), `test:admin` (6 s),
+  `test:sync` (3 s), `test:circle` (3 s), `test:billing` (4 s),
+  `test:pwa` (11 s), `test:browser` (34 s, PASS on the first run,
+  the scroll flake did not recur).
+- `PERF_PORT=4215 npm run test:perf`: PASS — first visit 45 files,
+  476.2 KB raw → 144.7 KB gzip (budget 200.0 KB), FCP 52 ms, atlas build
+  (5k) 73 ms, 263 DOM nodes, 42.6 MB heap; on demand 70 files, 996.1 KB raw
+  → 293.4 KB gzip; everything 438.1 KB gzip.
+- `npm audit --omit=dev`: 0 vulnerabilities.
+- `npm test` failed in the chain run with two documentation tests —
+  `README.md`/`README.zh.md` no longer carried the content-consistency-hash
+  label after the rewrite, and `docs/VERIFY.md` still named `v1.1.0-beta.1`
+  in its status line. Both were fixed on the release branch (the READMEs now
+  state the v3 content-consistency-hash label, and the status line names
+  `v1.2.0`), and `node --test` re-run on the fixed tree passes
+  746 / 746 (10.3 s).
+- `VISUAL_PORT=4217 npm run test:visual`: exit 1 with exactly the eight
+  known `atelier:capture@<width>/dark/<lang>/input` keys of issue #243
+  (390/768/1024/1440 × zh/en, native `BarcodeDetector` visibility on this
+  macOS host); CI runs the gate on Linux where the baseline matches. No
+  baseline was rewritten. The `test:browser` scroll-position assertion
+  (604/605 vs 600) is the known intermittent timing flake documented in the
+  #216 record; it did not occur in this run.
+
+Known limits: the release report's §5 list is the record for this release —
+the #4 two-reviewer admission items remain open and are not claimed passed;
+the real GitHub sign-in has not been exercised end to end against GitHub from
+this repository; the maintainer's live node still runs an older build (shell
+v41) pending redeployment; Atelier keeps full leg editing, attachments
+management, imports, sync packages and identity linking behind the registered
+classic exits; there is no offline write queue or background sync; the
+container image is built and exercised in CI but not published to a public
+registry.

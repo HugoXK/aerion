@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the **shipped** section describes `v1.1.0-beta.1` and can be verified in
+Status: the **shipped** section describes `v1.2.0` and can be verified in
 this repository, including the opt-in local identity layer. The **target**
 section describes the hosted, multi-tenant service; it is a design, not a
 claim: it marks what is already shipped locally, and §3 lists what is not

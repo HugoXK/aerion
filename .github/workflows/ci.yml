@@ -149,7 +149,7 @@ jobs:
           docker run --rm -i --entrypoint sh \
             -v aerion-hosted-data:/backup:ro \
             -v aerion-hosted-restore:/data \
-            aerion:1.1.0-beta.1 -s -- --restore "/backup/backup/$name" /data \
+            aerion:1.2.0 -s -- --restore "/backup/backup/$name" /data \
             < deploy/hosted/backup.sh
           AERION_DATA_VOLUME=aerion-hosted-restore $compose up -d
           code=""
@@ -171,7 +171,7 @@ jobs:
           docker run --rm -i --entrypoint sh \
             -v "$PWD/backups:/backup:ro" \
             -v aerion-hosted-restore-host:/data \
-            aerion:1.1.0-beta.1 -s -- --restore "/backup/$name" /data \
+            aerion:1.2.0 -s -- --restore "/backup/$name" /data \
             < deploy/hosted/backup.sh
           chmod 700 ./backups && chmod 600 "./backups/$name"
           AERION_DATA_VOLUME=aerion-hosted-restore-host $compose up -d

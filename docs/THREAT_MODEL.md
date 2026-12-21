@@ -1,6 +1,6 @@
 # 安全与隐私威胁模型
 
-Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 本文件是 Aerion 本地工作区的安全基线。它描述资产、信任边界、威胁与对应测试；任何新增外部输入或网络能力都必须先在这里登记。
 

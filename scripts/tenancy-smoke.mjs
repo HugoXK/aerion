@@ -1303,6 +1303,12 @@ try {
     ['账户', '工作区', '隐私', '设备', '数据', '外观', '支持']);
   assert.match(await settingsPage.locator('#atelier-settings-index-count').innerText(), /^共 \d+ 项设置$/);
   assert.equal(await settingsPage.locator('#atelier-settings-index-count').getAttribute('role'), 'status');
+  // The surface the a11y and visual gates never see still has to be usable by
+  // name: the search field is labelled, and every group is a list under its own
+  // heading inside the index.
+  assert.equal(await settingsPage.getByLabel('搜索设置').getAttribute('id'), 'atelier-settings-search');
+  assert.equal(await settingsPage.locator('#atelier-settings-index-list section > h3').count(), 7);
+  assert.equal(await settingsPage.locator('#atelier-settings-index-list ul').count(), 7);
   assert.equal(await settingsPage.locator('#atelier-settings-index-list a[href="./classic.html#/settings"]').count(), 3,
     'conflicts, device tokens and backups open the classic settings page');
   assert.equal(await settingsPage.locator('#atelier-settings-index-list a[href="#/sync"]').count(), 1);
@@ -1330,6 +1336,7 @@ try {
   assert.match(await settingsPage.locator('#atelier-settings-identity').innerText(), /尚未关联 GitHub 账户。/);
   assert.equal(await settingsPage.locator('#atelier-settings-unlink').count(), 0);
   assert.equal(await settingsPage.locator('#atelier-settings-link').getAttribute('href'), '/api/auth/github/start?intent=link');
+  assert.equal(await settingsPage.getByRole('link', {name: '关联 GitHub 账户'}).getAttribute('id'), 'atelier-settings-link');
   response = await callSettings('/api/session/identity/github/unlink', {token: settingsOwner, body: {}});
   assert.equal(response.status, 404, 'the node refuses an unlink when nothing is linked');
   assert.equal(response.data.code, 'identity_not_found');

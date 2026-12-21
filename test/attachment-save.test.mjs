@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { blank } from '../src/core.mjs';
 import { sha256Hex } from '../src/profile-schema.mjs';
 import { saveLegAttachment, AttachmentSaveError } from '../src/attachment-save.mjs';
+import { PRODUCT_BYTE_CAP } from '../src/artefacts.mjs';
 
 const LEG = 'leg-1';
 const HOSTED_BOUND = 1_000_000;
@@ -249,6 +250,106 @@ test('the configured upload bound and the schema bound are both enforced before 
     (error) => error.code === 'too_large',
   );
   assert.equal(reads, 0);
+});
+
+test('the product cap refuses a file before it is read, hashed or stored', async () => {
+  const state = stateWithLeg();
+  const store = repositoryFor(state);
+  const backend = hostedBackend();
+  const device = deviceBackend();
+  let reads = 0;
+  const file = {
+    name: 'huge.png',
+    type: 'image/png',
+    size: PRODUCT_BYTE_CAP + 1,
+    async arrayBuffer() {
+      reads++;
+      return new Uint8Array(8).buffer;
+    },
+  };
+  const refusal = (error) =>
+    error instanceof AttachmentSaveError &&
+    error.code === 'too_large' &&
+    /附件超过单个文件 25 MB 的上限/.test(error.message);
+  await assert.rejects(
+    saveLegAttachment(hostedOptions(store, state, backend, file, { uploadBound: undefined })),
+    refusal,
+  );
+  await assert.rejects(
+    saveLegAttachment({
+      repository: store.repo,
+      state,
+      mode: 'device',
+      role: 'local',
+      binding: null,
+      legId: LEG,
+      file,
+      device: device.ops,
+    }),
+    refusal,
+  );
+  assert.equal(reads, 0, 'the file is never read');
+  assert.equal(backend.calls.length, 0, 'nothing is uploaded');
+  assert.equal(device.blobs.size, 0, 'nothing is stored on the device');
+  assert.equal(store.saves, 0);
+});
+
+test('a file whose reported size lied is measured and refused before hashing or storing', async () => {
+  const state = stateWithLeg();
+  const store = repositoryFor(state);
+  const backend = hostedBackend();
+  const device = deviceBackend();
+  const file = {
+    name: 'liar.png',
+    type: 'image/png',
+    size: 1024,
+    async arrayBuffer() {
+      return new Uint8Array(PRODUCT_BYTE_CAP + 1).buffer;
+    },
+  };
+  const refusal = (error) =>
+    error instanceof AttachmentSaveError && error.code === 'too_large' && /单个文件 25 MB/.test(error.message);
+  await assert.rejects(
+    saveLegAttachment(hostedOptions(store, state, backend, file, { uploadBound: undefined })),
+    refusal,
+  );
+  await assert.rejects(
+    saveLegAttachment({
+      repository: store.repo,
+      state,
+      mode: 'device',
+      role: 'local',
+      binding: null,
+      legId: LEG,
+      file,
+      device: device.ops,
+    }),
+    refusal,
+  );
+  assert.equal(backend.calls.length, 0);
+  assert.equal(device.blobs.size, 0);
+  assert.equal(store.saves, 0);
+});
+
+test('a file at exactly the product cap is saved', async () => {
+  const state = stateWithLeg();
+  const store = repositoryFor(state);
+  const device = deviceBackend();
+  const bytes = new Uint8Array(PRODUCT_BYTE_CAP);
+  const result = await saveLegAttachment({
+    repository: store.repo,
+    state,
+    mode: 'device',
+    role: 'local',
+    binding: null,
+    legId: LEG,
+    file: fileOf(bytes),
+    device: device.ops,
+    now: () => '2026-12-21T00:00:00.000Z',
+  });
+  assert.equal(result.outcome, 'saved');
+  assert.equal(result.metadata.bytes, PRODUCT_BYTE_CAP);
+  assert.equal(device.blobs.get(result.metadata.id).length, PRODUCT_BYTE_CAP);
 });
 
 test('a checksum mismatch rejects and removes only the fresh uploaded blob', async () => {

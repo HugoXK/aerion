@@ -489,8 +489,8 @@ function attachmentSection(leg){
  const section=el('section',undefined,'attachments');
  const head=el('div',undefined,'attachment-head');
  head.append(el('h4','附件'),el('span','图片 / PDF · 元数据在档案，文件在本机','muted attachment-note'));
- const label=el('label','添加附件（图片 / PDF）','button secondary attach-button');
- const input=el('input');input.type='file';input.className='attach-input';input.hidden=true;input.accept='image/jpeg,image/png,image/webp,image/gif,application/pdf';input.setAttribute('aria-label','为 '+leg.date+' '+leg.from+' 至 '+leg.to+' 添加图片或 PDF 附件');
+ const label=el('label','添加附件（图片 / PDF，单个不超过 25 MB）','button secondary attach-button');
+ const input=el('input');input.type='file';input.className='attach-input';input.hidden=true;input.accept='image/jpeg,image/png,image/webp,image/gif,application/pdf';input.setAttribute('aria-label','为 '+leg.date+' '+leg.from+' 至 '+leg.to+' 添加图片或 PDF 附件（单个不超过 25 MB）');
  input.onchange=()=>attachFileToLeg(leg,input);
  label.append(input);
  head.append(label);
@@ -1037,6 +1037,8 @@ async function restoreExportZip(file){
  if(!confirm('完整备份与附件文件将替换当前档案及任务，请先下载当前备份。继续？'))return false;
  const restored=restore(parsed.archive,airports);
  if(hostedWorkspace()){
+  const oversized=artefacts.oversizedRestoreIds(restored.artifacts,parsed.files);
+  if(oversized.length)throw Error('备份中有 '+oversized.length+' 个附件超过单个文件 '+artefacts.PRODUCT_BYTE_CAP/1000000+' MB 的上限，无法恢复到工作区；请改用 JSON 备份，或压缩后重新添加。');
   const mapping=new Map(),replacements=new Map();
   for(const artifact of restored.artifacts||[]){
    const data=parsed.files.get(artifact.id);if(!data)continue;

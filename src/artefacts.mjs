@@ -6,8 +6,12 @@
 // `leg:<flightId>|<media-type>`. The schema already defines image and pdf
 // kinds, and no field or kind is invented here.
 //
-// The product attachment size limit is still pending an Owner decision. Only
-// the schema bound is enforced; it is not a product cap.
+// The product attachment size limit is the Owner decision recorded on issue
+// #116 (2026-12-19 06:34Z): 25 MB per file, enforced before a file is read,
+// hashed or stored, and stated in the UI and the docs. MB is decimal here,
+// like the schema's 100,000,000-byte ceiling. The schema bound stays the
+// ceiling for a record, so an attachment saved before the decision keeps
+// validating, listing, reading and downloading.
 
 import { auditEntry } from './schema.mjs';
 import { sha256Hex } from './profile-schema.mjs';
@@ -15,8 +19,13 @@ import { readZip, writeZip } from './zip.mjs';
 
 export const ATTACH_KINDS = Object.freeze(['image', 'pdf']);
 export const KIND_LABELS = Object.freeze({ image: '图片', pdf: 'PDF' });
-// schema/archive.json artifact.fields.bytes.max; not a product limit.
+// schema/archive.json artifact.fields.bytes.max; the ceiling for a record,
+// not the product limit for a new attachment.
 export const SCHEMA_BYTE_BOUND = 100000000;
+// The product cap for a new attachment (issue #116, 2026-12-19 06:34Z):
+// 25 MB = 25,000,000 bytes. It applies to what may be attached now, never to
+// a record that already exists.
+export const PRODUCT_BYTE_CAP = 25000000;
 export const EXPORT_KIND = 'aerion-artefacts';
 export const EXPORT_VERSION = 1;
 export const DB_NAME = 'aerion-artefacts-v1';
@@ -56,6 +65,15 @@ export function validateAttachment({ bytes, contentType }) {
   const normalized = String(contentType || '').split(';', 1)[0].trim().toLowerCase();
   if (!ALLOWED_TYPES.has(normalized)) throw new Error('只支持图片和 PDF 附件');
   return { kind: kindFor(normalized), contentType: normalized };
+}
+
+// The product cap for a new attachment. Records are validated against the
+// schema bound above; this refuses a new save before any byte is hashed or
+// stored, and names the cap the UI states.
+export function assertProductCap(bytes) {
+  if (bytes > PRODUCT_BYTE_CAP) {
+    throw new Error('附件超过单个文件 ' + PRODUCT_BYTE_CAP / 1000000 + ' MB 的上限');
+  }
 }
 
 export function originForLeg(legId, contentType) {
@@ -251,6 +269,19 @@ export function parseExportZip(input) {
     files.set(id, { bytes: data, fileName: entry.fileName, sha256: entry.sha256, kind: entry.kind, contentType: entry.contentType });
   }
   return { manifest, archive, files };
+}
+
+// A backup written before the product cap may hold a larger file. A hosted
+// restore re-uploads every file, and the node now refuses one above the cap,
+// so the restore is refused before anything is uploaded. A device restore
+// keeps every file and never calls this.
+export function oversizedRestoreIds(artifacts, files, cap = PRODUCT_BYTE_CAP) {
+  const ids = [];
+  for (const artifact of artifacts || []) {
+    const data = files?.get ? files.get(artifact.id) : files?.[artifact.id];
+    if (data?.bytes?.length > cap) ids.push(artifact.id);
+  }
+  return ids;
 }
 
 export function remapArtifactIds(archive, mapping) {

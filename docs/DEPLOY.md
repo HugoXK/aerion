@@ -407,9 +407,11 @@ outside `/data` is not covered by the directory backup or the restore drill.
   authenticated principal, never from the URL. There is no public URL.
 - `kind` is an archive kind other than `link`; `retention` is `session` or
   `workspace`; `device` is refused. Active content (HTML, XHTML, SVG and script
-  types) is refused. The code enforces the schema bound of 100,000,000 bytes;
-  the nginx example's `client_max_body_size 8m` is lower, so a larger proxied
-  upload is refused by the proxy until the operator raises it deliberately.
+  types) is refused. The code enforces the product cap of 25,000,000 bytes per
+  file (issue #116) and advertises it as `uploadMaxBytes`; the schema bound of
+  100,000,000 bytes stays the ceiling for a record. The nginx example's
+  `client_max_body_size 26m` passes a file at the cap; a proxy configured lower
+  refuses a larger upload before the node sees it.
 - Downloads are `Content-Disposition: attachment`, `Cache-Control: no-store`
   and `X-Content-Type-Options: nosniff`. The service worker never caches an
   `/api/` answer.

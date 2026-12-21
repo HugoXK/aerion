@@ -283,11 +283,14 @@ here:
   `StoreTests.test_purge_and_bad_tenant_never_escape_the_root`,
   `ArtefactTenancyTests.test_operator_metadata_never_exposes_upload_bytes_ids_hashes_or_paths`,
   `UploadRouteTests.test_upload_metadata_content_and_delete_round_trip`.
-- **Active content is refused.** Kinds and the 100,000,000-byte bound come from
-  `schema/archive.json`; a kind/type pair must match, and HTML, XHTML, SVG and
-  script media types are rejected. Downloads are `attachment`, `no-store`,
-  `nosniff`, carry the node CSP and send no `Location`. Tests:
+- **Active content is refused.** Kinds come from `schema/archive.json`; a new
+  upload is bounded by the 25,000,000-byte product cap and the schema's
+  100,000,000-byte record ceiling, a kind/type pair must match, and HTML, XHTML,
+  SVG and script media types are rejected. Downloads are `attachment`,
+  `no-store`, `nosniff`, carry the node CSP and send no `Location`. Tests:
   `StoreTests.test_content_type_and_kind_validation`,
+  `StoreTests.test_product_cap_refuses_a_larger_upload_and_accepts_exactly_the_cap`,
+  `StoreTests.test_a_record_written_before_the_cap_is_still_listed_read_and_downloaded`,
   `UploadRouteTests.test_validation_errors_and_body_limit`,
   `UploadRouteTests.test_upload_metadata_content_and_delete_round_trip`.
 - **Size and partial writes fail closed.** `Content-Length` is required, a body

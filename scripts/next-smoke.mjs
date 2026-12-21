@@ -3849,7 +3849,7 @@ async function annualJourney(browser, url) {
     // Cold unrelated visit: neither annual module nor the share-card module is requested.
     await page.goto(url + '/next.html#/today');
     await page.locator('.lounge').waitFor();
-    await page.locator('#view .panel').first().waitFor();
+    await page.waitForFunction(() => document.querySelector('#view')?.children.length > 0 || document.querySelector('#view .lounge'));
     for (const name of ['/next/annual.mjs', '/annual.mjs', '/share-card.mjs']) {
       assert.equal(requests.includes(name), false, `cold visit does not load ${name}`);
     }

@@ -407,9 +407,11 @@ outside `/data` is not covered by the directory backup or the restore drill.
   authenticated principal, never from the URL. There is no public URL.
 - `kind` is an archive kind other than `link`; `retention` is `session` or
   `workspace`; `device` is refused. Active content (HTML, XHTML, SVG and script
-  types) is refused. The code enforces the schema bound of 100,000,000 bytes;
-  the nginx example's `client_max_body_size 8m` is lower, so a larger proxied
-  upload is refused by the proxy until the operator raises it deliberately.
+  types) is refused. The code enforces the product cap of 25,000,000 bytes per
+  file (issue #116) and advertises it as `uploadMaxBytes`; the schema bound of
+  100,000,000 bytes stays the ceiling for a record. The nginx example's
+  `client_max_body_size 26m` passes a file at the cap; a proxy configured lower
+  refuses a larger upload before the node sees it.
 - Downloads are `Content-Disposition: attachment`, `Cache-Control: no-store`
   and `X-Content-Type-Options: nosniff`. The service worker never caches an
   `/api/` answer.
@@ -978,8 +980,8 @@ static shell, and fails when this table drifts from the JSON. Run
 | profile.publication | profile | Passport publication | classic only | Legacy v3 public profile publication stays classic-only; signed-v4 passport publish is native on #/passport (#136) |
 | profile.preview | profile | Passport preview | `#/passport` | none |
 | profile.revocation | profile | Passport revocation | classic only | Legacy v3 public profile revocation stays classic-only; signed-v4 passport revoke is native on #/passport (#136) |
-| annual.story | annual | Annual story | classic only | Annual story (#136) |
-| annual.exports | annual | Annual exports | classic only | Annual exports (#136) |
+| annual.story | annual | Annual story | `#/annual` | none |
+| annual.exports | annual | Annual exports | `#/annual` | none |
 | circle.membership | circle | Membership controls | classic only | Membership controls (#136) |
 | circle.sharing | circle | Sharing controls | classic only | Sharing controls (#136) |
 | coverage.datasets | coverage | Dataset coverage | classic only | Dataset coverage (#136) |

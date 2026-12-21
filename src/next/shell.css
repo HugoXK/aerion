@@ -782,3 +782,59 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
   .plan-summary { grid-template-columns: minmax(0, 1fr); gap: 2px; }
   .plan-summary dd { margin-bottom: 8px; }
 }
+
+/* #216 Scope 3: native annual review. Scoped to the Atelier annual route. */
+.annual-review { display: grid; gap: 18px; min-width: 0; }
+.annual-head { margin: 0; }
+.annual-head p { margin: 0; }
+.annual-controls { display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: end; }
+.annual-field { display: grid; gap: 4px; font-size: 13px; color: var(--muted); min-width: 0; }
+.annual-field select { min-height: 44px; min-width: 110px; }
+.annual-check { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: #e9f0f3; font-size: 14px; cursor: pointer; }
+.annual-check input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.annual-status { margin: 0; min-height: 1.5em; font-size: 13px; }
+.annual-status[data-error='true'] { color: #ffb9a9; }
+.annual-top { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr); gap: 18px; align-items: start; }
+.annual-preview-panel { display: grid; gap: 10px; min-width: 0; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: #0a1c2dd9; }
+.annual-kicker { margin: 0; color: var(--accent); font-size: 11px; letter-spacing: .12em; text-transform: uppercase; }
+.annual-preview { margin: 0; min-width: 0; display: grid; gap: 8px; }
+.annual-preview img { display: block; width: 100%; height: auto; border-radius: 10px; border: 1px solid var(--line); background: #f4efe6; }
+.annual-preview img[hidden] { display: none; }
+.annual-preview figcaption, .annual-privacy { margin: 0; font-size: 12px; color: var(--muted); }
+.annual-downloads { margin: 0; }
+.annual-downloads button { min-height: 44px; }
+.annual-summary { display: grid; gap: 18px; min-width: 0; }
+.annual-section { min-width: 0; }
+.annual-section h3 { margin: 0 0 10px; color: #ffebc6; font: 400 22px Georgia, 'Songti SC', serif; }
+.annual-section h3.annual-sub { margin-top: 20px; }
+.annual-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.annual-metric { display: grid; gap: 4px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #0b1f31; }
+.annual-metric span { color: var(--muted); font-size: 12px; }
+.annual-metric strong { font: 400 clamp(24px, 3vw, 34px)/1.1 Georgia, serif; color: #ffe1af; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.annual-firsts { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 100%), 1fr)); gap: 10px; }
+.annual-card { display: grid; gap: 3px; min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #102438; }
+.annual-card b, .annual-rank b { font: 600 11px/1.2 ui-monospace, monospace; letter-spacing: .08em; color: var(--accent); text-transform: uppercase; }
+.annual-card strong { font-size: 15px; color: #f4f0e8; overflow-wrap: anywhere; }
+.annual-card small { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.annual-months { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 4px; align-items: end; height: 150px; padding: 12px 10px 6px; border: 1px solid var(--line); border-radius: 10px; background: #0b1f31; }
+.annual-month { display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 6px; align-items: end; height: 100%; min-width: 0; text-align: center; }
+.annual-bar { display: block; width: 100%; max-width: 26px; margin: 0 auto; border-radius: 4px 4px 0 0; background: linear-gradient(180deg, #edc58e, #8b704f); min-height: 3px; }
+.annual-month small { font-size: 10px; color: var(--muted); white-space: nowrap; }
+.annual-ranks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+.annual-rank-col { min-width: 0; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: #0b1f31; }
+.annual-rank-col h4 { margin: 0 0 8px; color: var(--muted); font: 600 11px/1.2 ui-monospace, monospace; letter-spacing: .1em; text-transform: uppercase; }
+.annual-ranks-list { display: grid; gap: 8px; min-width: 0; }
+.annual-rank { display: grid; gap: 2px; min-width: 0; }
+.annual-rank span { font-size: 13px; color: #d7e1ea; overflow-wrap: anywhere; }
+.annual-notes-section { padding-top: 14px; border-top: 1px solid var(--line); }
+.annual-notes { margin: 0 0 8px; padding-left: 18px; color: var(--muted); font-size: 12px; line-height: 1.65; }
+.annual-version { margin: 0; font-size: 12px; }
+@media (max-width: 1100px) {
+  .annual-top { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 760px) {
+  .annual-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .annual-ranks { grid-template-columns: minmax(0, 1fr); }
+  .annual-months { gap: 2px; padding: 10px 6px 4px; height: 132px; }
+  .annual-month small { font-size: 9px; }
+}

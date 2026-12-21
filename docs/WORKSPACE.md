@@ -125,8 +125,10 @@ node only through an authenticated same-origin route.
   link has no bytes); `retention` is `session` or `workspace` (`device` is
   refused because device bytes stay on the device); `Content-Type` must match
   the kind. HTML, XHTML, SVG and script media types are refused. The size bound
-  is the schema `artifact.bytes.max` of 100,000,000 bytes; `Content-Length` is
-  required and a short body leaves no row or file.
+  for a new upload is the product cap of 25,000,000 bytes (issue #116), below
+  the schema `artifact.bytes.max` of 100,000,000 bytes, which stays the ceiling
+  for a record; `Content-Length` is required and a short body leaves no row or
+  file.
 - **Routes.** Every route is scoped to the session's current workspace (or the
   single-user tenant): `401` without a session, `404` for another tenant's id.
   A `viewer` may list, read metadata and download; an `editor` may upload and
@@ -156,19 +158,25 @@ node only through an authenticated same-origin route.
   table and files; stop the node before switching builds.
 - **Limits and open decisions.** No timed workspace retention duration exists
   yet; the schema and [ADR-0013](adr/0013-schema-v4-flight-facts.md) leave "how
-  long an artefact is kept" open, and no smaller product attachment cap has been
-  chosen beyond the schema bound. Uploaded bytes are not included in the JSON
-  workspace export or in the per-collection sync routes (#84); a directory
-  backup contains both the SQLite databases and the artefact files. The hosted
-  nginx example's `client_max_body_size 8m` is below the 100 MB schema bound.
+  long an artefact is kept" open. The product attachment cap is 25 MB per file
+  (Owner decision on issue #116, 2026-12-19 06:34Z), below the 100 MB schema
+  bound, which stays the ceiling for a record. Uploaded bytes are not included
+  in the JSON workspace export or in the per-collection sync routes (#84); a
+  directory backup contains both the SQLite databases and the artefact files.
+  The hosted nginx example's `client_max_body_size 26m` passes a file at the
+  cap.
   The hosted client uses these routes for image and PDF leg attachments (#116);
   other kinds remain unused by the product UI and archive ingestion.
 
 ### Leg attachments in the browser
 
 The attach UI exposes image and PDF only; the other schema kinds stay out of
-it. The product attachment size limit is still pending an Owner decision: only
-the schema bound is enforced, and it is not presented as a product cap.
+it. The product attachment size limit is 25 MB per file (Owner decision on
+issue #116, 2026-12-19 06:34Z): the save service refuses a larger file before
+it is read, hashed or stored, the node refuses a larger upload with 413, and
+the attach button states the limit. The schema bound stays the ceiling for a
+record, so an attachment saved before the decision is still listed, read and
+downloaded.
 
 - **Archive metadata only.** The existing `artifact` record stores `id`, `kind`,
   `origin`, `receivedAt`, `contentSha256`, `bytes` and `retention`; the origin

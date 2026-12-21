@@ -6,13 +6,16 @@ import { normalizeArchive } from '../src/schema.mjs';
 import { sha256Hex } from '../src/profile-schema.mjs';
 import {
   ATTACH_KINDS,
+  PRODUCT_BYTE_CAP,
   SCHEMA_BYTE_BOUND,
   artifactsForLeg,
+  assertProductCap,
   attachmentFileName,
   buildExportZip,
   legBinding,
   makeLocalMetadata,
   mediaTypeFor,
+  oversizedRestoreIds,
   parseExportZip,
   remapArtifactIds,
   validateAttachment,
@@ -42,11 +45,39 @@ test('attach UI kinds are image and pdf only; other schema kinds are refused', (
   assert.throws(() => validateAttachment({ bytes: 1, contentType: 'image/svg+xml' }), /只支持图片和 PDF 附件/);
 });
 
-test('the schema byte bound is the only size limit enforced, not a product cap', () => {
+test('the schema byte bound stays the record ceiling and the product cap refuses a new file', () => {
   assert.equal(SCHEMA_BYTE_BOUND, 100000000);
+  assert.equal(PRODUCT_BYTE_CAP, 25000000);
+  assert.ok(PRODUCT_BYTE_CAP < SCHEMA_BYTE_BOUND, 'the product cap is below the record ceiling');
+  // A record written before the decision keeps validating against the schema bound.
+  assert.equal(validateAttachment({ bytes: PRODUCT_BYTE_CAP + 1, contentType: 'image/png' }).kind, 'image');
   assert.equal(validateAttachment({ bytes: SCHEMA_BYTE_BOUND, contentType: 'application/pdf' }).kind, 'pdf');
   assert.throws(() => validateAttachment({ bytes: SCHEMA_BYTE_BOUND + 1, contentType: 'image/png' }), /大小上限/);
   assert.throws(() => validateAttachment({ bytes: -1, contentType: 'image/png' }), /大小无效/);
+  // The cap for a new save is inclusive and names the decimal MB the UI states.
+  assert.equal(assertProductCap(PRODUCT_BYTE_CAP), undefined);
+  assert.throws(() => assertProductCap(PRODUCT_BYTE_CAP + 1), /附件超过单个文件 25 MB 的上限/);
+});
+
+test('the attach UI states the cap the save service enforces', () => {
+  const megabytes = String(PRODUCT_BYTE_CAP / 1000000);
+  const source = readFileSync('src/app.mjs', 'utf8');
+  assert.ok(source.includes('添加附件（图片 / PDF，单个不超过 ' + megabytes + ' MB）'));
+  assert.ok(source.includes('添加图片或 PDF 附件（单个不超过 ' + megabytes + ' MB）'));
+});
+
+test('a hosted restore names every file above the cap before anything is uploaded', () => {
+  const artifacts = [{ id: 'art_a' }, { id: 'art_b' }, { id: 'art_c' }];
+  const files = new Map([
+    ['art_a', { bytes: new Uint8Array(10) }],
+    ['art_b', { bytes: new Uint8Array(PRODUCT_BYTE_CAP + 1) }],
+    ['art_c', { bytes: new Uint8Array(PRODUCT_BYTE_CAP) }],
+  ]);
+  assert.deepEqual(oversizedRestoreIds(artifacts, files), ['art_b']);
+  assert.deepEqual(oversizedRestoreIds(artifacts, new Map()), []);
+  assert.deepEqual(oversizedRestoreIds([], files), []);
+  // A plain object keyed by id answers the same way.
+  assert.deepEqual(oversizedRestoreIds(artifacts, { art_b: { bytes: new Uint8Array(PRODUCT_BYTE_CAP + 1) } }), ['art_b']);
 });
 
 test('archive holds attachment metadata only and localStorage size does not grow with the file', () => {

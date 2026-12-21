@@ -6,6 +6,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {readZip} from '../src/zip.mjs';
+import {PRODUCT_BYTE_CAP} from '../src/artefacts.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const server=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'4197'},stdio:'inherit'});
 const root='http://127.0.0.1:4197/';
@@ -528,6 +529,7 @@ const gp=page.locator('#goal-planner');await gp.waitFor();
  const artefactRecord=artefactPage.locator('#flights .record').first();await artefactRecord.locator('details summary').click();
  const attachmentInput=artefactRecord.locator('.attach-input');
  assert.equal(await attachmentInput.getAttribute('accept'),'image/jpeg,image/png,image/webp,image/gif,application/pdf','the attach UI exposes image and PDF only');
+ assert.match(await artefactRecord.locator('.attach-button').innerText(),/单个不超过 25 MB/,'the attach UI states the product cap');
  const pngBytes=await readFile('brand/icon-192.png');
  const pdfBytes=Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
  const archiveBefore=await artefactPage.evaluate(()=>localStorage.getItem('aerion.v1')||'');
@@ -561,6 +563,13 @@ const gp=page.locator('#goal-planner');await gp.waitFor();
  await attachmentInput.setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('not an attachment')});
  await artefactPage.locator('#status').getByText(/只支持图片和 PDF 附件/).waitFor();
  assert.equal(await artefactPage.locator('.attachment-list .attachment').count(),2);
+ // The product cap (issue #116): a larger file is refused before it is read,
+ // so nothing is stored and the archive is untouched.
+ const archiveBeforeCap=await artefactPage.evaluate(()=>localStorage.getItem('aerion.v1')||'');
+ await attachmentInput.setInputFiles({name:'huge.png',mimeType:'image/png',buffer:Buffer.alloc(PRODUCT_BYTE_CAP+1)});
+ await artefactPage.locator('#status').getByText(/附件超过单个文件 25 MB 的上限/).waitFor();
+ assert.equal(await artefactPage.locator('.attachment-list .attachment').count(),2);
+ assert.equal(await artefactPage.evaluate(()=>localStorage.getItem('aerion.v1')||''),archiveBeforeCap,'a refused file leaves the archive untouched');
  // Export with files: metadata JSON plus files and a manifest mapping id -> file name -> sha256.
  const zipWait=artefactPage.waitForEvent('download');await artefactPage.click('#backup-files');const zipDownload=await zipWait;
  assert.equal(zipDownload.suggestedFilename(),'aerion.private.with-files.zip');const zipPath=join(temp,'aerion.private.with-files.zip');await zipDownload.saveAs(zipPath);

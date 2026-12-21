@@ -1,8 +1,8 @@
 """Tests for the hosted artefact upload store and its HTTP routes.
 
 The store keeps bytes under a per-tenant prefix with an opaque id, validates
-content type and the schema's 100,000,000-byte bound, and expires records by
-retention. The HTTP tests run a real service on loopback: authentication is
+content type, the 25,000,000-byte product cap for a new upload and the
+schema's 100,000,000-byte record ceiling, and expires records by retention. The HTTP tests run a real service on loopback: authentication is
 required, the body is streamed, the download is an attachment with no-store,
 and no path or public URL is returned.
 
@@ -16,8 +16,9 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from artefacts import ARTIFACT, ArtefactError, ArtefactStore, KINDS, MAX_BYTES
+from artefacts import ARTIFACT, ArtefactError, ArtefactStore, KINDS, MAX_BYTES, PRODUCT_MAX_BYTES
 from schema_data import SCHEMA
 from test_github_routes import Node, Response
 
@@ -120,6 +121,38 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(self.store.list(LOCAL), [])
         self.assertEqual(list((self.root / LOCAL).iterdir()), [])
 
+    def test_product_cap_refuses_a_larger_upload_and_accepts_exactly_the_cap(self):
+        self.assertEqual(PRODUCT_MAX_BYTES, 25_000_000)
+        self.assertLess(PRODUCT_MAX_BYTES, MAX_BYTES)
+        with self.assertRaises(ArtefactError) as over_cap:
+            self.store.create(LOCAL, kind="text", content_type="text/plain",
+                              source=io.BytesIO(b"x"), length=PRODUCT_MAX_BYTES + 1,
+                              retention="workspace")
+        self.assertEqual((over_cap.exception.status, over_cap.exception.code), (413, "too_large"))
+        self.assertEqual(self.store.list(LOCAL), [])
+        self.assertFalse((self.root / LOCAL).exists(), "a refused upload writes no record, file or prefix")
+        payload = b"\0" * PRODUCT_MAX_BYTES
+        at_cap = self.store.create(LOCAL, kind="text", content_type="text/plain",
+                                   source=io.BytesIO(payload), length=PRODUCT_MAX_BYTES,
+                                   retention="workspace")
+        self.assertEqual(at_cap["artifact"]["bytes"], PRODUCT_MAX_BYTES)
+        self.assertEqual(at_cap["artifact"]["contentSha256"], hashlib.sha256(payload).hexdigest())
+
+    def test_a_record_written_before_the_cap_is_still_listed_read_and_downloaded(self):
+        # The window before the cap: the store accepted up to the schema bound.
+        # The record must survive the cap unchanged.
+        payload = b"y" * (PRODUCT_MAX_BYTES + 1)
+        with mock.patch("artefacts.PRODUCT_MAX_BYTES", MAX_BYTES):
+            view = self.store.create(LOCAL, kind="text", content_type="text/plain",
+                                     source=io.BytesIO(payload), length=len(payload),
+                                     retention="workspace")
+        ident = view["artifact"]["id"]
+        self.assertEqual(self.store.get(LOCAL, ident)["artifact"]["bytes"], len(payload))
+        target, found = self.store.content(LOCAL, ident)
+        self.assertEqual(Path(target).read_bytes(), payload)
+        self.assertEqual(found["artifact"]["id"], ident)
+        self.assertEqual([row["artifact"]["id"] for row in self.store.list(LOCAL)], [ident])
+
     def test_retention_and_expiry_remove_bytes_and_metadata(self):
         session = self.create(retention="session", session_expires=1_030.0)
         workspace = self.create(retention="workspace")
@@ -212,7 +245,7 @@ class UploadRouteTests(unittest.TestCase):
 
     def test_session_advertises_the_upload_bound_and_binding_headers_are_checked_before_bytes(self):
         session = self.node.call("GET", "/api/session").json()
-        self.assertEqual(session["uploadMaxBytes"], MAX_BYTES)
+        self.assertEqual(session["uploadMaxBytes"], PRODUCT_MAX_BYTES)
         created = self.upload()
         self.assertEqual(created.status, 200)
         ident = created.json()["artifact"]["id"]
@@ -262,12 +295,13 @@ class UploadRouteTests(unittest.TestCase):
         no_session = raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace",
                               body=b"x", headers={"Content-Type": "text/plain"})
         self.assertEqual(no_session.status, 401)
-        too_large = raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace",
-                             body=b"", headers={"Content-Type": "text/plain",
-                                                "Content-Length": str(MAX_BYTES + 1)},
-                             token=self.token)
-        self.assertEqual(too_large.status, 413)
-        self.assertEqual(too_large.json()["code"], "too_large")
+        for bound in (PRODUCT_MAX_BYTES, MAX_BYTES):
+            too_large = raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace",
+                                 body=b"", headers={"Content-Type": "text/plain",
+                                                    "Content-Length": str(bound + 1)},
+                                 token=self.token)
+            self.assertEqual(too_large.status, 413, bound)
+            self.assertEqual(too_large.json()["code"], "too_large", bound)
         self.assertEqual(raw_call(self.node, "GET", "/api/uploads", token=self.token).json(),
                          {"uploads": []})
         bad_origin = raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace",

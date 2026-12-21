@@ -5,8 +5,10 @@
 // import it the same way; it never belongs to the first paint. The caller
 // injects the repository, the archive snapshot, the storage mode, the caller's
 // role, the session binding, the target leg id and (for a hosted node) the
-// node's advertised upload bound. No product cap is invented here: the schema
-// bound and the configured upload bound are both enforced.
+// node's advertised upload bound. No cap is invented here: the product cap
+// (issue #116), the schema bound and the configured upload bound are all
+// enforced, and the product cap is checked before the file is read, hashed or
+// stored.
 //
 // A definite rejection is never reported as saved. When a save fails after the
 // request may have reached the node, the service reloads the archive before
@@ -16,6 +18,7 @@
 
 import {
   SCHEMA_BYTE_BOUND,
+  assertProductCap,
   deleteDeviceBlob,
   kindFor,
   makeHostedMetadata,
@@ -246,6 +249,13 @@ export async function saveLegAttachment(options = {}) {
   } catch (error) {
     throw new AttachmentSaveError(error.message, { code: 'unsupported_type', cause: error });
   }
+  // The product cap is refused before the file is read, so a large selection
+  // never reaches memory, a hash or a store.
+  try {
+    assertProductCap(file.size);
+  } catch (error) {
+    throw new AttachmentSaveError(error.message, { code: 'too_large', cause: error });
+  }
   try {
     validateAttachment({ bytes: file.size, contentType });
   } catch (error) {
@@ -260,6 +270,13 @@ export async function saveLegAttachment(options = {}) {
       code: 'file_read_failed',
       cause: error,
     });
+  }
+  // A file whose reported size lied is measured after the read and refused
+  // before it is hashed or stored.
+  try {
+    assertProductCap(buffer.length);
+  } catch (error) {
+    throw new AttachmentSaveError(error.message, { code: 'too_large', cause: error });
   }
   if (buffer.length !== file.size) {
     if (buffer.length > SCHEMA_BYTE_BOUND) {

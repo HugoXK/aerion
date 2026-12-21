@@ -77,7 +77,9 @@ test('the proxy example preserves the Host, overwrites X-Forwarded-For and never
   assert.match(nginx, /proxy_set_header Host \$host;/);
   assert.match(nginx, /^\s*proxy_set_header X-Forwarded-For \$remote_addr;/m);
   assert.doesNotMatch(nginx, /\$proxy_add_x_forwarded_for/, 'appending would make the right-most hop the proxy');
-  assert.match(nginx, /client_max_body_size 8m;/);
+  // A leg attachment may be up to 25 MB (issue #116), so the proxy must not
+  // refuse a file at that cap before the service answers its own 413.
+  assert.match(nginx, /client_max_body_size 26m;/);
   assert.match(nginx, /location \/api\/ \{\n\s+proxy_no_cache 1;\n\s+proxy_cache_bypass 1;/);
   assert.doesNotMatch(nginx, /proxy_cache\s+\w+;/, 'no cache zone is defined');
 });

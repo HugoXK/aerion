@@ -26,6 +26,11 @@ ARTEFACT_ID = re.compile(r"^art_[a-f0-9]{32}$")
 TENANT = re.compile(r"^(?:ws_[a-f0-9]{32}|local)$")
 ARTIFACT = SCHEMA["artifact"]
 MAX_BYTES = int(ARTIFACT["fields"]["bytes"]["max"])
+# The product cap for a new upload (Owner decision on issue #116, 2026-12-19
+# 06:34Z): 25 MB per file, decimal like the schema ceiling above. The schema
+# bound stays the ceiling for a record, so an upload made before the decision
+# is still listed, read and downloaded.
+PRODUCT_MAX_BYTES = 25_000_000
 KINDS = tuple(ARTIFACT["fields"]["kind"]["values"])
 HOSTED_RETENTIONS = ("session", "workspace")
 ACTIVE_TYPES = frozenset((
@@ -209,8 +214,8 @@ class ArtefactStore:
         validate_tenant(tenant)
         if isinstance(length, bool) or not isinstance(length, int) or length < 0:
             raise ArtefactError("Invalid upload length", 400, "invalid_length")
-        if length > MAX_BYTES:
-            raise ArtefactError("Upload exceeds the schema size bound", 413, "too_large")
+        if length > min(MAX_BYTES, PRODUCT_MAX_BYTES):
+            raise ArtefactError("Upload exceeds the product attachment cap", 413, "too_large")
         content_type = validate_content_type(content_type, kind)
         validate_retention(retention, session_expires)
         ident = "art_" + uuid.uuid4().hex

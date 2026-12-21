@@ -25,7 +25,7 @@ from urllib.parse import urlparse, unquote, parse_qs
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from admin_auth import AdminAuth, AdminAuthError, UNIDENTIFIED
 from agent_result import AgentResultError, build_agent_result
-from artefacts import ArtefactError, ArtefactStore, MAX_BYTES, purge_tenant
+from artefacts import ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, purge_tenant
 from aviation_tools import AviationToolRegistry, ToolError
 from goal_planner import PlanError, plan_goal
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
@@ -3741,8 +3741,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 try:length=int(raw)
                 except (TypeError,ValueError):
                     raise ArtefactError("Invalid Content-Length",400,"invalid_length")
-                if length<0 or length>MAX_BYTES:
-                    raise ArtefactError("Upload exceeds the schema size bound",413,"too_large")
+                if length<0 or length>PRODUCT_MAX_BYTES:
+                    raise ArtefactError("Upload exceeds the product attachment cap",413,"too_large")
                 session_expires=None
                 if registry is not None:
                     try:
@@ -3791,8 +3791,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                      "github":github.status(),
                      "support":support_url or None,"statusPage":status_url or None,
                      # The bound the node actually enforces, advertised so the
-                     # client checks it alongside the schema bound.
-                     "uploadMaxBytes":MAX_BYTES,
+                     # client refuses a file before it reads it.
+                     "uploadMaxBytes":PRODUCT_MAX_BYTES,
                      # Whether an operator console exists on this node. A
                      # traveller's report is handed to an operator, so the
                      # page offers that button only when there is one.
@@ -4206,7 +4206,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                       "deployment":"cloud" if cloud else "self-hosted",
                                       "localModel":local_model.status(),
                                       "support":support_url or None,"statusPage":status_url or None,
-                                      "uploadMaxBytes":MAX_BYTES})
+                                      "uploadMaxBytes":PRODUCT_MAX_BYTES})
             if path.startswith("/api/"):
                 from next_session import binding_matches
                 if registry is None:

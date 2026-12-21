@@ -1,4 +1,5 @@
 export const english = {
+  '选择文件不会自动解析。复核行程后可保存草稿。': 'Review this text to create a draft. Selecting a file does not start parsing.',
   语音输入: 'Voice input',
   该机型暂无可用侧视图: 'Aircraft profile unavailable',
   机型待确认: 'Aircraft type pending',

@@ -1,3 +1,4 @@
+import { openReview, renderSegments } from './capture-preview.mjs';
 import { openDictation } from './dictation.mjs';
 import { t, locale, selectLanguage, preference } from './messages.mjs';
 import { ensureAssets, finishes, hasMask, profile } from './airframe.mjs';
@@ -280,7 +281,14 @@ function currentSessionKey() {
   if (!session) return '';
   return [session.mode || '', session.workspace?.id || '', session.session?.id || ''].join('|');
 }
+let homeDraft;
+function clearHomeDraft() {
+  const draft = homeDraft;
+  homeDraft = null;
+  if (draft && archive?.preview === draft.preview) archive.clearPreview();
+}
 function disposeSelection() {
+  clearHomeDraft();
   if (!selectionOwner) return;
   selectionOwner.dispose();
   selectionOwner = null;
@@ -462,11 +470,28 @@ function today(s) {
     apply(selectNextFlight(currentState.flights, { now, localDay: localDayOf(now) }));
     schedule();
   };
+  function reviewText(record = null) {
+    if (!writable() || session.mode === 'static') return;
+    const owner = selectionForHome();
+    if (record && (owner.current !== record || record.kind !== 'text' || record.truncated)) return;
+    homeDraft ??= {
+      blocked: Boolean(archive.preview || captureText),
+      text: record?.text || '', record, generation: owner.generation, version: 0,
+    };
+    openReview({
+      archive, draft: homeDraft, owner, scope: pageScope, closeDraft: clearHomeDraft, writable,
+      transfer(draft) {
+        captureText = draft.text;
+        homeDraft = null;
+      },
+    });
+  }
   root = lounge({
     s,
     state: currentState,
     selection,
     selectionOwner: selectionForHome(),
+    reviewText,
     globe: (state) => {
       const box = globe(state, selection);
       globeUpdate = box.updateGlobe;
@@ -507,6 +532,7 @@ function today(s) {
     timer = 0;
   });
   view.append(root);
+  if (homeDraft) reviewText(homeDraft.record);
   return {
     refresh(state) {
       currentState = state;
@@ -971,26 +997,14 @@ function capture(s) {
         button(t('清除条码预览'), () => archive.clearPreview()),
       );
     }
-    for (const [i, seg] of parsed.parsed.segments.entries()) {
-      const p = append(
-        el('div', undefined, 'section'),
-        el('h3', locale === 'en' ? `Leg ${seg.index} · ${seg.status}` : `第 ${seg.index} 段 · ${seg.status}`),
-        el('p', seg.text),
-        el('pre', JSON.stringify(seg.fields, null, 2)),
-      );
-      for (const f of ['date', 'from', 'to'])
-        for (const value of seg.choices?.[f] || [])
-          p.append(button(`${f}: ${value}`, () => archive.choose(i, f, value), { disabled: !can }));
-      for (const w of [...(seg.problems || []), ...(seg.warnings || [])]) p.append(el('p', w, 'muted'));
-      previews.append(p);
-    }
+    previews.append(renderSegments(parsed, can ? (i, field, value) => archive.choose(i, field, value) : null));
     if (parsed.parsed.format === 'barcode') capturePanel.querySelector('.action-row').hidden = true;
     capturePanel.append(
       previews,
       button(
         t('保存草稿与待审批提案'),
         async () => {
-          const result = await archive.file(epoch);
+          const result = await archive.file(epoch, parsed);
           captureText = '';
           status(t('提案处理结果：') + result.outcome + t('；尚未批准的航段不会写入。'));
           render();
@@ -1801,6 +1815,7 @@ scope.listen(window, 'hashchange', () => {
 scope.listen(window, 'aerion-auth-required', (e) => invalidate(e.detail?.message || t('会话失效。')));
 window.addEventListener('pagehide', () => {
   question = '';
+  captureText = '';
   disposeSelection();
   session = null;
   dismissSheet();

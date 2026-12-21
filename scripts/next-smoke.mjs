@@ -487,7 +487,13 @@ async function homeComposerJourney(browser, url) {
     await homeReview.locator('.plan-review').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.composer-paste').getAttribute('href'), '#/capture');
     await page.locator('.composer-paste').click();
+    await page.locator('dialog.capture-sheet textarea').fill('2024-03-01 PVG → HKG MU501');
+    await page.locator('.capture-sheet').getByText('Preview', { exact: true }).click();
+    const reviewed = await page.locator('.capture-sheet dl').innerText();
+    await page.locator('dialog.capture-sheet a').click();
     await page.waitForFunction(() => location.hash === '#/capture');
+    assert.equal(await page.locator('#view .capture-review dl').innerText(), reviewed);
+    assert.match(await page.locator('#view textarea').first().inputValue(), /MU501/);
     assert.equal(
       posts.filter((path) => path === '/api/research').length,
       1,
@@ -3482,13 +3488,14 @@ async function selectionPickerJourney(browser, url) {
     assert.equal(await page.locator('.composer-preview').count(), 0, 'replacing an image revokes and removes its preview');
     assert.equal(await page.locator('.composer-text-preview').count(), 1);
     assert.match(await page.locator('.composer-text-preview').innerText(), /PRIVATE_SELECTION_MARKER_186/);
-    assert.match(await page.locator('.composer-chip-note').innerText(), /不会上传、解析或写入档案/);
+    assert.match(await page.locator('.composer-chip-note').innerText(), /选择文件不会自动解析/);
     assert.equal(await search.inputValue(), 'PVG to LHR');
     assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), true);
 
     // Long text is bounded and truncated to 20,000 characters, never stored.
     await pick(documentButton(), longTxtPath, 'click');
     assert.equal(await chipName(), 'long.txt');
+    assert.equal(await page.locator('.review-file').count(), 0);
     const longPreview = await page.locator('.composer-text-preview').innerText();
     assert.ok(longPreview.length <= 241 && longPreview.endsWith('…'));
     assert.equal(longPreview.includes('PRIVATE_SELECTION_MARKER_186'), false);
@@ -3885,6 +3892,8 @@ async function homeDockJourney(browser, url) {
     } else {
       await page.locator('.composer-paste').click();
     }
+    await page.locator('.capture-sheet textarea').waitFor();
+    await page.locator('.capture-sheet a').click();
     await page.waitForFunction(() => location.hash === '#/capture' && !document.querySelector('form.composer'));
     assert.equal(await page.evaluate(() => location.hash), '#/capture', label + ': Paste ' + mode + ' reaches #/capture');
     assert.equal(await page.locator('form.composer').count(), 0, label + ': route leaves no home composer mounted');
@@ -4659,15 +4668,34 @@ try {
   await page.goto(url + '/');
   await page.locator('.lounge').waitFor();
   await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
-  await page.getByRole('link', { name: '录入与复核', exact: true }).click();
-  await page.getByRole('textbox', { name: '待解析行程' }).fill('2024-03-01 PVG → HKG MU501');
-  await page.getByRole('button', { name: '解析预览' }).click();
-  await page.getByRole('button', { name: '保存草稿与待审批提案' }).click();
-  await page.getByRole('button', { name: '批准并写入' }).waitFor();
-  // Verify directly against the isolated node, never against client state.
   const session = await (await fetch(url + '/api/session')).json();
   const auth = { Authorization: 'Bearer ' + session.token };
   const read = async () => (await fetch(url + '/api/state', { headers: auth })).json();
+  const original = await read();
+  const line = '2024-03-01 PVG → HKG MU501';
+  await page.locator('.composer-paste').click();
+  const sheet = page.locator('.capture-sheet');
+  await sheet.locator('textarea').fill(line);
+  await sheet.getByText('解析预览').click();
+  const pasted = await sheet.locator('.capture-review dl').innerText();
+  await sheet.locator('textarea').fill(line + ' ');
+  assert.equal(await sheet.getByText('保存草稿与待审批提案').isVisible(), false);
+  await page.keyboard.press('Escape');
+  assert.ok(await page.locator('.composer-paste').evaluate(a => document.activeElement === a));
+  await page.locator('.composer-inputs input[type=file]').last().setInputFiles({
+    name: 'trip.txt', mimeType: 'text/plain', buffer: Buffer.from(line),
+  });
+  await page.locator('.review-file').click();
+  await sheet.getByText('解析预览').click();
+  assert.equal(await sheet.locator('.capture-review dl').innerText(), pasted);
+  await sheet.locator('summary').first().click();
+  assert.ok(await sheet.locator('q').filter({ hasText: 'PVG' }).count());
+  assert.deepEqual((await read()).state, original.state);
+  await sheet.getByText('保存草稿与待审批提案').click();
+  await sheet.getByText(/提案待审批/).waitFor();
+  assert.ok(!page.url().includes('#/capture'));
+  await sheet.locator('a').click();
+  await page.getByRole('button', { name: '批准并写入' }).waitFor();
   await page.getByText('查看字段来源').click();
   assert.match(await page.locator('#view details[open]').innerText(), /PVG/);
   const proposed = await read();

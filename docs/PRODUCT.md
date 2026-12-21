@@ -560,3 +560,33 @@ use one validated v3 aggregate snapshot. Its hash checks content consistency.
 Opening or downloading this preview publishes nothing. Service-backed signed
 publication, verification and revocation retain the existing profile workflow.
 Annual stories retain their dedicated entry.
+
+### Atelier annual review (#216 Scope 3)
+
+Atelier serves `#/annual` natively with no classic document request and retires
+the `page.annual` classic exit. The route imports `src/next/annual.mjs` on
+demand; that module statically imports `src/annual.mjs` and
+`src/share-card.mjs`, so a cold unrelated visit fetches none of them and the
+first-visit bundle is unchanged. The page preserves the classic annual review:
+year selection, confirmed-only metrics, firsts (new airports, aircraft types and
+airlines; diverted, pending and missing-aircraft counts), the 12-month
+distribution, top airports/operators/aircraft, notes, a 1200 × 630 sharing
+preview and SVG/PNG downloads. Empty years (for example, a year with only
+scheduled or unconfirmed legs) disable both exports and never fill the card with
+planned, cancelled or unconfirmed records; all totals come from
+`src/annual.mjs` only. Airport codes stay hidden by default: the "Include
+airport codes" control starts off on every load, and the preview and both
+downloads omit airport codes (and never include per-leg dates, flight numbers,
+seats, registrations or private notes) unless the visitor explicitly opts in.
+The preview and downloads write no archive or cloud state, and the page is
+bilingual zh/en at 390, 768, 1024 and 1440 widths.
+
+For #135 the route keeps supported extension seams rather than a film surface:
+`src/next/annual.mjs` exports the pure `annualYears`, `annualStory` and
+`annualCardSvg` functions and the `mountAnnual` renderer mount separately, so a
+future story surface can reuse the same year list, review model and card SVG
+without changing the route or storage contract. No film UI, placeholder,
+promised feature or new runtime dependency ships in this scope. `annual.story`
+and `annual.exports` now map to `atelier: ["annual"]` with no retained gap, and
+`page.annual` moves to the shipped action-ledger entry as the classic exit
+registry drops the annual page.

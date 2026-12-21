@@ -975,9 +975,9 @@ static shell, and fails when this table drifts from the JSON. Run
 | research.memory | research | Memory | classic only | Classic keeps memory (#136) |
 | research.missions | research | Mission tools | classic only | Classic keeps mission tools (#136) |
 | profile.passport | profile | Passport | `#/passport` | none |
-| profile.publication | profile | Passport publication | classic only | Classic keeps publication (#136) |
+| profile.publication | profile | Passport publication | classic only | Legacy v3 public profile publication stays classic-only; signed-v4 passport publish is native on #/passport (#136) |
 | profile.preview | profile | Passport preview | `#/passport` | none |
-| profile.revocation | profile | Passport revocation | classic only | Classic keeps revocation (#136) |
+| profile.revocation | profile | Passport revocation | classic only | Legacy v3 public profile revocation stays classic-only; signed-v4 passport revoke is native on #/passport (#136) |
 | annual.story | annual | Annual story | `#/annual` | none |
 | annual.exports | annual | Annual exports | `#/annual` | none |
 | circle.membership | circle | Membership controls | classic only | Membership controls (#136) |

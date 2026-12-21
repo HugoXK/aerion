@@ -208,6 +208,7 @@ function showMirrorBanner() {
   banner.hidden = false;
 }
 const number = (v) => (Number.isFinite(v) ? new Intl.NumberFormat(locale).format(v) : t('未知'));
+const circleClassicHref = classicExitHref('page.circle');
 const routes = () => [
   ['today', t('总览'), 'Today'],
   ['flights', t('飞行档案'), 'Flights'],
@@ -1390,6 +1391,7 @@ function render() {
       case 'passport': {
         const say = (zh, en) => locale === 'en' ? en : zh;
         const body = el('div', say('正在读取护照…', 'Loading passport…'));
+        const signedHost = el('div', undefined, 'passport-signed-host');
         const load = () => import('./passport.mjs')
           .then(({ passport }) => {
             if (body.isConnected) return passport(body, s.flights, airports,
@@ -1399,11 +1401,28 @@ function render() {
             if (body.isConnected) body.append(el('p', say('护照预览暂不可用。', 'Passport preview unavailable.')),
               button(say('重试', 'Retry'), load));
           });
+        const canEdit = writable() && session?.role !== 'viewer' && session?.mode !== 'mirror' && !archiveResolution?.stale;
+        const request = session && session.mode !== 'mirror' && !archiveResolution?.stale && typeof nodeRequest === 'function'
+          ? nodeRequest : null;
+        const identityHref = circleClassicHref;
+        const legacyHref = classicExitHref('profile.publication');
+        const loadSigned = () => import('./circle-passport.mjs')
+          .then(({ circlePassport }) => {
+            if (signedHost.isConnected) return circlePassport(signedHost,
+              { el, append, say, link, request, role: session?.role || '', canEdit,
+                flights: s.flights, airports, ensureRegistries: loadRegistries, download: downloadText,
+                classicIdentityHref: identityHref, classicLegacyHref: legacyHref });
+          })
+          .catch(() => {
+            if (signedHost.isConnected) signedHost.append(el('p', say('签名护照管理暂不可用。', 'Signed passport management unavailable.')),
+              button(say('重试', 'Retry'), loadSigned));
+          });
         view.append(panel(t('个人航空护照'), body, el('p', t('公开内容必须通过正式隐私预览。')),
           append(el('div', undefined, 'action-row'),
-            link(t('正式护照发布及撤销'), classicExitHref('profile.publication')),
             link(t('年度回顾'), '#/annual'))));
+        view.append(append(el('section', undefined, 'panel'), el('h2', say('签名公开护照', 'Signed public passport')), signedHost));
         load();
+        loadSigned();
         break;
       }
       case 'annual': {
@@ -1470,7 +1489,7 @@ function render() {
           billing: classicExitHref('page.billing'),
           coverage: classicExitHref('page.coverage'),
           knowledge: classicExitHref('page.knowledge'),
-          circle: classicExitHref('page.circle'),
+          circle: circleClassicHref,
         };
         view.append(
           panel(

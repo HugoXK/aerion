@@ -2305,3 +2305,65 @@ the known pre-existing timing flake at `scripts/smoke.mjs:451` remains
 documented from earlier verifications and its assertion was not modified. No
 archive/schema migration is involved, so rollback is a normal revert and the
 published passport remains on the node in its existing signed-v4 format.
+
+## Verification: native account and workspace administration in Atelier (#214 slice 1, 2026-12-21)
+
+Code head `e5871d3` on `feat/214-atelier-settings` (rebased onto main
+`9cb7438`), 2026-12-21, Node 22.23.2, Python 3.9.13, Chromium 145.0.7632.6
+(Playwright 1.58.2).
+
+What changed: a workspace session in the Atelier shell answers `#/settings`
+itself, loaded on demand from `src/next/settings.mjs` with its own stylesheet
+(`src/next/settings.css`, neither of them in the service-worker precache, like
+the account gate). It shows the account line and the session controls (rotate,
+leave, log out), the workspace switcher, the member roster with role change,
+ownership transfer and removal, the invitation form whose token is shown once,
+the active sessions with per-device revoke, and the recent identity events in
+the product's words. It speaks to the same node routes as the classic panel,
+with the same confirmation sentences, and the node authorizes every request: a
+control the node would refuse is hidden only because the roster it just read
+says so. Requests go out without the shell's session binding, so a role
+refusal stays a refusal instead of turning into a sign-in gate; a rotate, a
+switch, a leave or a logout reloads the shell, because the shell's binding
+names a session that no longer exists. The surface states whether it is
+loading, ready or failed (`data-state`, `aria-busy`, a status line), queues its
+refreshes instead of dropping one, and hands focus back after an in-place
+repaint. An invitation token is shown once in the page, never reaches browser
+storage or the address bar, and leaves the page when the invitation is revoked.
+The groups that are still classic keep their registered exits, and a single-user
+or static shell shows the classic links only, exactly as before.
+
+The ledgers record what shipped: the `settings.account` parity row and eleven
+action rows with owner `#214`; `settings.identity` and
+`settings.workspace-lifecycle` are retained with the same owner, and
+`docs/DEPLOY.md` is regenerated from the parity ledger.
+
+Measured results:
+
+- `npm run build`: 107 files shipped without comments.
+- `npm test`: 738 / 738 pass (9.304 s).
+- `node --test test/atelier-settings.test.mjs test/atelier-locale.test.mjs test/atelier-routes.test.mjs test/parity-ledger.test.mjs`: 22 / 22 pass.
+- `npm run test:service`: 590 tests OK (82.483 s).
+- `npm run schema:check`: PASS (schema v8). `npm run parity:check`: 47 capabilities on 14 classic pages, 33 retained gaps, 37 classic exits mapped. `npm run action-ledger:check`: 27 shipped, 140 planned capabilities (17 page, 3 action, 17 account, 26 form, 90 command, 7 room, 7 shortcut), 21 ROUTES destinations, 20 classic exits registered.
+- `npm run secrets:check`: 1769 tracked files, no credential patterns.
+- `npm run test:tenancy`: PASS — claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, the same gate served inside the Atelier document, and native Settings with invitations, role change, session revocation, refusal, rotation, workspace switch and logout.
+- `npm run test:a11y`: PASS (378 audits: 15 pages × 5 viewports × 2 themes in the journal edition, the two edition pages in 3 editions, every Hangar room at every viewport in the journal edition and at 390 and 1440 in the other two; 10 Atelier routes × 4 viewports × 1 theme × 2 locales; token contrast, Atelier text contrast, keyboard focus and reflow).
+- `PERF_PORT=4208 npm run test:perf`: PASS — first visit 45 files, 470.7 KB raw → 143.7 KB gzip (budget 200.0 KB), FCP 52 ms, atlas build 63 ms, camera step 0.00 ms, DOM 263, JS heap 42.6 MB, workbench DOM 698 / 1500; on demand 69 files, 981.3 KB raw → 288.8 KB gzip (`next/settings.mjs` 5.9 KB among them); everything 432.5 KB gzip.
+- `npm run test:browser`: PASS on the second run of the same tree (32 s). The first run failed at `scripts/smoke.mjs:451` (`605 !== 600`), the scroll-position assertion that the record of #216 on main already names a known pre-existing timing flake; this slice changes no module the classic document loads, and the assertion was not modified.
+- `node scripts/next-smoke.mjs`: PASS (109 s).
+- `npm run test:locale`, `npm run test:workspace`, `npm run test:admin`, `npm run test:sync`, `npm run test:circle`, `npm run test:billing`, `npm run test:pwa`: PASS.
+- `VISUAL_PORT=4206 npm run test:visual`: FAIL, 8 changed, every one `atelier:capture@<width>/dark/<lang>/input: undefined -> {…}`. This is the known host difference of issue #243, not a change of this branch: a control run on a clean built worktree of main `9cb7438` with the same pinned Chromium fails with the same 8 keys and byte-identical lines (`.tmp/visual-control-main-9cb7438.log`). No baseline was rewritten and no gate input was removed.
+- `npm audit --omit=dev`: 0 vulnerabilities.
+
+Known limits: workspace create, import and export-then-delete, GitHub identity
+linking, sync packages, conflicts, device tokens and backups stay on the
+classic page behind the registered exit, and the searchable settings index and
+the lower-left identity entry are not built yet (#214 slices 2 and 3). The
+native surface is exercised by its own journey in `scripts/tenancy-smoke.mjs`,
+which runs on a node of its own so that it neither depends on what the earlier
+journeys left behind nor spends the first node's 240 requests per minute guard;
+the a11y and visual gates run in single-user mode and never see it, so its
+captions, header scopes, focusable scroll regions, field labels, status live
+region and its fit at 390, 768, 1024 and 1440 px are asserted in the journey
+rather than by those gates. No product policy was decided: every rule on the
+page is the node's.

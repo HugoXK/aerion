@@ -157,13 +157,26 @@ async function homeComposerJourney(browser, url) {
     assert.equal(await input.getAttribute('aria-label'), '航空研究问题');
     assert.equal(await input.getAttribute('maxlength'), '160');
     assert.equal(await page.locator('.composer button[type=submit]').count(), 1);
-    assert.equal(await page.locator('.composer button[type=button]').count(), 2);
+    assert.equal(await page.locator('.composer button[type=button]').count(), 3);
     assert.deepEqual(
       await page.locator('.composer button[type=button]').evaluateAll((nodes) => nodes.map((n) => n.getAttribute('aria-label'))),
-      ['选择图片', '选择文档'],
+      ['选择图片', '选择文档', '语音输入'],
     );
-    assert.equal(await page.locator('.composer button[title*="语音"]').count(), 0, 'no inert microphone');
-    assert.equal(await page.locator('.composer button .glyph').count(), 3, 'two attachments and one send');
+    const voice = page.locator('.composer button[aria-haspopup=dialog]');
+    await input.fill('PVG');
+    await voice.click();
+    const review = page.locator('dialog.dictation textarea');
+    assert.equal(await review.inputValue(), 'PVG');
+    await review.fill('PVG HKG');
+    await page.keyboard.press('Escape');
+    assert.equal(await input.inputValue(), 'PVG');
+    await voice.click();
+    await review.fill('PVG HKG');
+    await page.locator('dialog.dictation').getByText('填入文字').click();
+    assert.equal(await input.inputValue(), 'PVG HKG');
+    assert.equal(await page.locator('dialog.dictation').count(), 0);
+    await input.fill('');
+    assert.equal(await page.locator('.composer button .glyph').count(), 4);
     assert.equal(await page.locator('.composer kbd').isVisible(), true, 'shortcut hint on desktop');
     // Geometry at the issue widths: the first row is the panorama (no empty
     // top strip), the welcome heading is not clipped, and brand/preferences
@@ -3257,7 +3270,7 @@ async function selectionPickerJourney(browser, url) {
     // inputs, no camera capture, accept is only a hint, separate paste path.
     assert.equal(await page.locator('.composer').evaluate((el) => el.tagName), 'FORM');
     assert.equal(await page.locator('.composer input[type=search]').count(), 1);
-    assert.equal(await page.locator('.composer button[type=button]').count(), 2);
+    assert.equal(await page.locator('.composer button[type=button]').count(), 3);
     assert.equal(await page.locator('.composer button[type=submit]').count(), 1);
     assert.deepEqual(
       await page.locator('.composer button[type=button]').evaluateAll((nodes) =>
@@ -3266,6 +3279,7 @@ async function selectionPickerJourney(browser, url) {
       [
         { type: 'button', label: '选择图片' },
         { type: 'button', label: '选择文档' },
+        { type: 'button', label: '语音输入' },
       ],
     );
     const inputs = page.locator('.composer-inputs input[type=file]');
@@ -3757,7 +3771,7 @@ async function homeDockJourney(browser, url) {
     assert.ok(box.y >= -1 && box.bottom <= height + 1, label + ' fits vertically: ' + JSON.stringify(box));
   };
   const assertTargets = (state, label) => {
-    assert.equal(state.attach.length, 2, label + ': two attachment buttons');
+    assert.equal(state.attach.length, 3, label + ': attachments and dictation');
     for (const [index, target] of [...state.attach, state.send].entries()) {
       assert.ok(target && target.w >= 44 && target.h >= 44, label + ': action ' + index + ' is at least 44px');
     }
@@ -5422,10 +5436,10 @@ try {
     const viewerInput = viewerPage.locator('.composer input');
     assert.equal(await viewerInput.isDisabled(), true, 'viewer research input disabled');
     assert.equal(await viewerPage.locator('.composer button[type=submit]').isDisabled(), true, 'viewer submit disabled');
-    assert.equal(await viewerPage.locator('.composer button[type=button]').count(), 2);
+    assert.equal(await viewerPage.locator('.composer button[type=button]').count(), 3);
     assert.deepEqual(
       await viewerPage.locator('.composer button[type=button]').evaluateAll((nodes) => nodes.map((n) => n.disabled)),
-      [true, true],
+      [true, true, true],
       'viewer picker controls disabled',
     );
     assert.deepEqual(

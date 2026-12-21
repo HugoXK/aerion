@@ -1,3 +1,4 @@
+import { openDictation } from './dictation.mjs';
 import { t, locale } from './messages.mjs';
 import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
@@ -141,6 +142,7 @@ const paths = {
   passport: 'M5 2H20V22H5Q3 22 3 20V4Q3 2 5 2 M16 10A4 4 0 1 1 8 10A4 4 0 1 1 16 10 M8 18H16',
   settings: 'M12 2 21 7V17L12 22 3 17V7Z M16 12A4 4 0 1 1 8 12A4 4 0 1 1 16 12',
   capture: 'M4 3H16L20 7V21H4Z M8 11H16M8 16H14',
+  microphone: 'M9 5a3 3 0 0 1 6 0v7a3 3 0 0 1-6 0Z M5 11v1a7 7 0 0 0 14 0v-1 M12 19v3 M8 22h8',
   image: 'M3 3H21V21H3Z M3 18 9 11 13 15 18 10 21 14 M10 7A1 1 0 1 1 8 7A1 1 0 1 1 10 7',
   layers: 'M2 8 12 3 22 8 12 13Z M2 12 12 17 22 12 M2 16 12 21 22 16',
   seat: 'M4 4Q3 2 7 2L11 13H19Q22 13 22 17H9Q6 17 4 4 M10 17 8 22 M18 17 20 22',
@@ -815,7 +817,10 @@ export function lounge({
       if (button.isConnected) button.focus({ preventScroll: true });
     });
   }
-  composer.append(imageButton, documentButton, input, shortcut, send);
+  const voice = action('microphone', t('语音输入'), () => openDictation(input, scope.signal, locale));
+  voice.disabled = !canWrite;
+  voice.setAttribute('aria-haspopup', 'dialog');
+  composer.append(imageButton, documentButton, voice, input, shortcut, send);
   const submit = () => {
     if (!canWrite || composing) return;
     if (selectionOwner?.current) {

@@ -2546,3 +2546,46 @@ captions, header scopes, focusable scroll regions, field labels, status live
 region and its fit at 390, 768, 1024 and 1440 px are asserted in the journey
 rather than by those gates. No product policy was decided: every rule on the
 page is the node's.
+
+### Re-verification after merging main (head `3e1bb62`, 2026-12-21)
+
+Code head `3e1bb62` on `feat/214-atelier-settings` (tree `4b232b5`), 2026-12-21,
+same toolchain as above: Node 22.23.2, Python 3.9.13, Chromium 145.0.7632.6,
+Playwright 1.58.2.
+
+What changed since `e5871d3`: `origin/main` (`dfbff6c`, which carries the #252
+and #253 merges) was merged into the branch as `6561562`, and the shell cache
+generation moved from `aerion-shell-v43` to `aerion-shell-v44` in `3e1bb62`,
+because this slice changes `src/next/main.mjs`, which the service worker
+precaches. No other file of the slice changed. The measurements above stand for
+`e5871d3`; this section is the measurement of the tree proposed for merge, and
+the whole gate set was run again on it (logs in `.tmp/gates-slice1-final/`).
+
+Measured results:
+
+- `npm run build`: 108 files shipped without comments.
+- `npm test`: 746 / 746 pass (9.078 s).
+- `node --test test/atelier-settings.test.mjs test/atelier-locale.test.mjs test/atelier-routes.test.mjs test/parity-ledger.test.mjs`: 22 / 22 pass (0.230 s).
+- `npm run test:service`: 592 tests OK (80.872 s).
+- `npm run schema:check`: PASS (schema v8). `npm run parity:check`: 47 capabilities on 14 classic pages, 31 retained gaps, 35 classic exits mapped. `npm run action-ledger:check`: 28 shipped, 139 planned capabilities (17 page, 3 action, 17 account, 26 form, 90 command, 7 room, 7 shortcut), 21 ROUTES destinations, 19 classic exits registered.
+- `npm run taxonomy:check`, `data:check`, `observations:verify`, `observations:check`, `entities:verify`, `entities:check`, `registry:check`, `tokens:check`, `brand:check`, `bench:check`, `agent:eval:check`, `aviation:eval:check`, `plan:eval:check`, `verify:eval:check`, `test:bench`: PASS.
+- `npm run secrets:check`: 1771 tracked files, no credential patterns.
+- `npm run drill:restore`, `sh deploy/hosted/backup.sh --self-test`, `sh deploy/hosted/scheduled-backup.sh --self-test`, `sh deploy/hosted/hosted-check.sh --self-test`: PASS.
+- `npm run test:tenancy`: PASS (8 s), the same journeys as above.
+- `npm run test:a11y`: PASS (378 audits, 177 s).
+- `npm run test:browser`: PASS on the first run (33 s).
+- `node scripts/next-smoke.mjs`: PASS (114 s).
+- `npm run test:locale`, `test:workspace` (26 s), `test:admin`, `test:sync`, `test:circle`, `test:billing`, `test:pwa`: PASS.
+- `PERF_PORT=4214 npm run test:perf`: PASS — first visit 45 files, 476.2 KB raw → 144.7 KB gzip (budget 200.0 KB), FCP 52 ms, atlas build 74 ms, camera step 0.00 ms, DOM 263, JS heap 42.6 MB, workbench DOM 698 / 1500; on demand 70 files, 996.1 KB raw → 293.4 KB gzip; everything 438.1 KB gzip.
+- `VISUAL_PORT=4216 npm run test:visual`: FAIL, 8 changed, the same eight `atelier:capture@<width>/dark/<lang>/input: undefined -> {…}` keys as above. The eight lines are byte-identical to the clean-main control of `9cb7438` (`.tmp/visual-control-rerun-main-9cb7438.log` in the `main-control` worktree) and to the slice 2 run. No baseline was rewritten and no gate input was removed.
+- `npm audit --omit=dev`: 0 vulnerabilities.
+
+The counts that differ from the record above moved because main moved, not
+because this slice changed: tests 738 → 746, service tests 590 → 592, tracked
+files 1769 → 1771, parity retained gaps 33 → 31 and classic exits 37 → 35, the
+action ledger from 27 shipped / 140 planned with 20 classic exits to 28 shipped
+/ 139 planned with 19, and the first-visit bundle from 143.7 to 144.7 KB gzip.
+Which module accounts for that 1.0 KB was not measured; the budget is 200.0 KB
+and was not raised.
+
+Known limits: unchanged from the record above.

@@ -13,6 +13,7 @@ import {
   ATELIER_ONLY_ROUTES,
   atelierAuthRedirect,
   entryTarget,
+  githubCallback,
   resolveAtelierRoute,
 } from '../src/next/entry-routes.mjs';
 test('supported root fragments stay in Atelier while classic-only and unknown fragments keep the classic fallback', () => {
@@ -31,10 +32,20 @@ test('supported root fragments stay in Atelier while classic-only and unknown fr
   }
   for (const hash of [
     '#/verify', '#/circle',
-    '#/coverage', '#/knowledge', '#/billing', '#/join/token',
+    '#/coverage', '#/knowledge', '#/billing',
     '#/unknown', '#/bad%2Fhash',
   ]) {
     assert.equal(entryTarget({ hash }).mode, 'classic', `${hash} keeps the classic fallback`);
+  }
+  // An invitation link is an account return Atelier answers itself; a malformed
+  // one keeps the registered classic fallback.
+  const join = entryTarget({ hash: '#/join/token' });
+  assert.equal(join.mode, 'atelier');
+  assert.equal(join.join, 'token');
+  for (const hash of ['#/join/', '#/join/a/b', '#/join/bad%2Ftoken', '#/join/%ZZ']) {
+    const target = entryTarget({ hash });
+    assert.equal(target.mode, 'classic', `${hash} keeps the classic fallback`);
+    assert.equal(target.join, undefined, hash);
   }
   for (const hash of ['', '#', '#/', '#/journey', '#/overview']) {
     const target = entryTarget({ hash });
@@ -43,8 +54,32 @@ test('supported root fragments stay in Atelier while classic-only and unknown fr
   }
   assert.equal(entryTarget({ hash: '#/ledger', atNext: true }).mode, 'atelier');
   assert.equal(entryTarget({ hash: '#/flights', search: '?github=signed_in' }).stripGithub, true);
-  assert.equal(entryTarget({ search: '?github=linked' }).mode, 'classic');
-  assert.equal(entryTarget({ search: '?github_error=denied' }).mode, 'classic');
+  // A callback the node sent back is consumed in Atelier, not sent to classic.
+  assert.equal(entryTarget({ search: '?github=linked' }).mode, 'atelier');
+  assert.equal(entryTarget({ search: '?github_error=denied' }).mode, 'atelier');
+  assert.deepEqual(entryTarget({ search: '?github=linked' }).callback, { error: '', github: 'linked' });
+  assert.deepEqual(entryTarget({ search: '?github_error=denied' }).callback, { error: 'denied', github: '' });
+  assert.deepEqual(entryTarget({ hash: '#/flights', search: '?github_error=state' }).callback, { error: 'state', github: '' });
+  assert.deepEqual(entryTarget({ hash: '#/join/token', search: '?github_error=denied' }).callback, { error: 'denied', github: '' });
+  // On a route classic owns, the callback keeps the registered classic
+  // fallback, and the query travels with it.
+  assert.equal(entryTarget({ hash: '#/verify', search: '?github=linked' }).mode, 'classic');
+  assert.equal(entryTarget({ hash: '#/not-a-route', search: '?github_error=denied' }).mode, 'classic');
+  // A sign-in that succeeded, and a value the node never sends, are not
+  // callback contexts.
+  for (const search of ['', '?github=signed_in', '?github=created', '?github=state', '?github=']) {
+    assert.equal(entryTarget({ search }).callback, null, search);
+  }
+});
+
+test('a callback the node sent back is address-bar data, read once', () => {
+  assert.equal(githubCallback(''), null);
+  assert.equal(githubCallback('?github=signed_in'), null);
+  assert.equal(githubCallback('?github=created'), null);
+  assert.deepEqual(githubCallback('?github_error=state&x=1'), { error: 'state', github: '' });
+  assert.deepEqual(githubCallback('?github=linked'), { error: '', github: 'linked' });
+  assert.deepEqual(githubCallback('?github_error=denied&github=linked'), { error: 'denied', github: 'linked' });
+  assert.equal(Object.isFrozen(githubCallback('?github=linked')), true);
 });
 
 test('Atelier routes and legacy bridges resolve without a not-found page', () => {

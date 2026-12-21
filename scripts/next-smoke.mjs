@@ -4763,6 +4763,72 @@ try {
     await fallback.close();
   }
   console.log('PASS: auth_required is gated inside Atelier, and falls back to the classic gate when the gate module cannot load');
+  // An invitation link opens the gate in the Atelier document: the token is in
+  // the form, it is gone from the address bar, and the classic document is
+  // never requested.
+  for (const start of [url + '/#/join/invite-token', url + '/next.html#/join/invite-token']) {
+    const join = await browser.newPage({ locale: 'zh-CN' });
+    const joinClassic = [];
+    join.on('request', (request) => {
+      if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+        joinClassic.push(request.url());
+      }
+    });
+    await join.goto(start);
+    await join.getByRole('heading', { name: '打开飞行档案' }).waitFor();
+    assert.equal(await join.locator('#atelier-gate-accept [name=token]').inputValue(), 'invite-token');
+    assert.equal(await join.locator('#atelier-gate-claim').isVisible(), false);
+    assert.equal(await join.locator('#atelier-gate-github').isVisible(), false, 'a join link offers the invitation only');
+    assert.equal(await join.locator('#view').isVisible(), false);
+    assert.match(await join.locator('#atelier-gate-status').innerText(), /已从邀请链接读取令牌/);
+    assert.equal(new URL(join.url()).hash, '', 'the single-use token leaves the address bar');
+    assert.deepEqual(joinClassic, []);
+    await join.close();
+  }
+  // When the gate module cannot be loaded, the link falls back to the classic
+  // gate with its token intact, and the token is never carried as a return
+  // fragment that a GitHub sign-in could remember.
+  const joinFallback = await browser.newPage({ locale: 'zh-CN', serviceWorkers: 'block' });
+  await joinFallback.route('**/next/account-gate.mjs', (route) => route.abort());
+  await joinFallback.goto(url + '/#/join/invite-token');
+  await joinFallback.getByRole('heading', { name: '打开飞行档案' }).waitFor();
+  const joinLanded = new URL(joinFallback.url());
+  assert.equal(joinLanded.pathname, '/classic.html');
+  assert.equal(joinLanded.hash, '#/join/invite-token');
+  assert.equal(joinLanded.search, '');
+  assert.equal(await joinFallback.locator('#accept-form [name=token]').inputValue(), 'invite-token');
+  await joinFallback.close();
+  // A callback the node sent back is consumed in the Atelier document: the
+  // query leaves the address bar, the sentence is said once in the browser's
+  // language, and the routine answer of /api/session is not quoted as the
+  // request that failed.
+  for (const [locale, sentence] of [
+    ['zh-CN', '已取消 GitHub 授权。'],
+    ['en-US', 'GitHub authorization was cancelled.'],
+  ]) {
+    const callback = await browser.newPage({ locale });
+    await callback.route('**/api/session', authRequired);
+    await callback.goto(url + '/?github_error=denied');
+    await callback.getByRole('heading', { name: /打开飞行档案|Open your flight archive/ }).waitFor();
+    assert.equal(await callback.locator('#atelier-gate-status').innerText(), sentence);
+    assert.equal(new URL(callback.url()).search, '');
+    await callback.reload();
+    await callback.getByRole('heading', { name: /打开飞行档案|Open your flight archive/ }).waitFor();
+    assert.equal(await callback.locator('#atelier-gate-status').innerText(), '', 'the sentence is said once');
+    await callback.close();
+  }
+  // A callback that came back with a session open is said once on the shell's
+  // own status line, and a reload no longer carries it.
+  const linked = await browser.newPage({ locale: 'zh-CN' });
+  await linked.goto(url + '/?github=linked');
+  await linked.locator('.lounge').waitFor();
+  await linked.locator('#status').filter({ hasText: '已关联 GitHub 账户。' }).waitFor();
+  assert.equal(new URL(linked.url()).search, '');
+  await linked.reload();
+  await linked.locator('.lounge').waitFor();
+  await linked.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+  await linked.close();
+  console.log('PASS: an invitation link and a callback the node sent back are answered inside Atelier');
   // Real session boundary: a fresh tenancy node with no signed-in session
   // answers /api/session with 401, and Atelier gates its own document, keeping
   // the validated requested fragment.

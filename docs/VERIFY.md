@@ -2020,3 +2020,72 @@ the test with no failure. Limits: a short value that a deleted row left in a
 page's free space is no longer found by the byte search — the values read back
 from the tables are what the gate asserts now; the check runs against a
 loopback node, not the deployed host.
+
+## Verification: Atelier account gate (#203 slice 1)
+
+Code head `d7b5bb838e56a574f3c485225f0f88fb0de10bdc` on
+`feat/203-atelier-account-gate` (rebased onto main `2e98b40`), 2026-12-21,
+Node 22.23.2, Python 3.9.13, Chromium 145.0.7632.6 (Playwright 1.58.2).
+
+What changed: when the node answers `auth_required` or `workspace_suspended`
+while the Atelier shell starts, `src/next/main.mjs` no longer leaves for the
+classic gate. It drops whatever private state reached memory and mounts a lazy
+`src/next/account-gate.mjs` in the same document. The classic gate stays the
+fallback when that module cannot load, so the registered `account.auth-gate`
+exit is still a real path.
+
+Measured on that head:
+
+- `npm test` PASS 721/721 (9.6 s).
+- `npm run test:service` PASS 590 tests in 82.8 s.
+- `npm run build` PASS 104 files shipped without comments.
+- `npm run test:a11y` PASS 378 audits.
+- `npm run test:perf` PASS: first visit 45 files, 458.7 KB raw → 140.7 KB gzip
+  under the 200.0 KB budget; on demand 66 files, 930.7 KB raw → 273.7 KB gzip;
+  everything 414.4 KB gzip; FCP 40 ms; atlas build 76 ms; DOM 263; JS heap
+  54.2 MB; workbench DOM 698. The gate module and its stylesheet are loaded on
+  demand, so the first-visit file count is unchanged.
+- `npm run test:browser` PASS; `node scripts/next-smoke.mjs` PASS (26 PASS
+  lines), including `PASS: auth_required is gated inside Atelier, and falls
+  back to the classic gate when the gate module cannot load`, `PASS: a real
+  tenancy session boundary is gated inside Atelier with the requested fragment
+  preserved` and `PASS: a GitHub sign-in started from the Atelier gate restores
+  and clears the validated fragment`.
+- `npm run test:locale` PASS; `npm run test:workspace` PASS;
+  `npm run test:tenancy` PASS (claim, roles, invite and session revocation,
+  owner re-entry, hosted claim with a bootstrap token, and the same gate served
+  inside the Atelier document: in place at `/` and `/next.html`, no
+  `/classic.html` document request, every capability false, no horizontal
+  overflow at 390/768/1024/1440, the English catalogue, a revoked viewer
+  session gated in place, and a claim on a third unclaimed node whose wrong
+  proof is refused and dropped); `npm run test:admin` PASS (including the
+  suspended gate inside the Atelier document); `npm run test:sync`,
+  `test:circle`, `test:billing`, `test:pwa` PASS.
+- `npm run action-ledger:check` PASS: 15 shipped, 151 planned capabilities
+  (17 page, 3 action, 16 account, 90 command, 26 form, 7 room, 7 shortcut),
+  21 ROUTES destinations, 20 classic exits registered.
+- `npm run parity:check` PASS: 45 capabilities on 14 classic pages, 32 retained
+  gaps, 37 classic exits mapped.
+- `npm run secrets:check` PASS (1764 tracked files); `npm audit --omit=dev`
+  found 0 vulnerabilities; every other `ci.yml` check (`schema`, `taxonomy`,
+  `data`, `observations`, `entities`, `registry`, `tokens`, `brand`, `bench`,
+  the four eval checks, `test:bench`, `drill:restore` and the three hosted
+  self-tests) exited 0.
+- `npm run test:visual` FAIL on this head: 8 changed, all
+  `atelier:capture@<width>/dark/<lang>/input: undefined -> {…}`. This is the
+  open issue #243, not this branch. Control measured the same day: the same
+  gate on a clean worktree of main `2e98b40` (built from that commit, same
+  pinned Chromium, `VISUAL_PORT=4205`) fails with the same 8 differences and
+  the same computed styles. This macOS Chromium exposes `BarcodeDetector`, so
+  Capture renders the boarding-pass file input that the committed baseline
+  lacks. No gate input was removed and no baseline was rewritten; the
+  `verification` check of PR #249 was green on this same main commit, so the
+  gate passes on the CI runner.
+
+Limits: OAuth callbacks and join returns still land on the classic shell
+(slice 2 of #203). The GitHub hop is stubbed in every smoke, so no real
+provider round-trip ran here; the suspended gate is exercised with a stubbed
+403 answer because a single-process node revokes the workspace's sessions in
+the same transaction and answers 401 first. The gate was measured in Chromium
+at 390/768/1024/1440 only; real iOS Safari and Android Chrome were not
+verified.

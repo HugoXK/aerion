@@ -7,12 +7,14 @@ Every request goes over a real socket, and nothing here leaves the machine.
 Author: HugoXK. Python standard library only.
 """
 import json
+import pathlib
 import sqlite3
+import tempfile
 import unittest
 
 from reports import (MAX_NOTE, MAX_OPEN, MAX_REPORTS, MAX_SUBJECT, MAX_TIER, PARTS, REASONS, ReportError,
                      ReportStore, report_session_key)
-from test_github_routes import Flow, Node
+from test_github_routes import Flow, Node, control_values
 
 ADMIN = "admin-" + "0123456789abcdef" * 2
 MARKER = "REPORT-QUEUE-PRIVATE-MARKER"
@@ -35,6 +37,75 @@ STATE = {
 }
 REPORT = {"subject": "机型 B741 · 747-400", "reason": "wrong", "note": "座位数应为 416",
           "asOf": "2026-09", "tier": "证据包"}
+
+
+def stored_text_hits(values, secrets):
+    """Every (table, column, rowid, secret) where a stored text value holds one
+    of the secrets.
+
+    Only text values are searched. A binary value — a digest, a timestamp, a
+    float — is not a place a flight value, an address or a token is stored in,
+    and its bytes can spell a short value by chance; `LeakCheckTests` shows the
+    case this replaces.
+    """
+    hits = []
+    for table, column, rowid, value in values:
+        if not isinstance(value, str):
+            continue
+        for secret in secrets:
+            if secret in value:
+                hits.append((table, column, rowid, secret))
+    return hits
+
+
+class LeakCheckTests(unittest.TestCase):
+    """The leak check reads the values a table holds, not the page's bytes.
+
+    The check used to search the control database's own bytes for every
+    private value. A three-byte value turns up there by chance: measured on
+    this suite, an index entry whose workspace id ended in "12" and whose next
+    column was a timestamp float — whose first byte is 0x41 — read "12A"
+    together, and no row of any table held a seat. That failed the suite about
+    once in a hundred and fifty runs and named a value nobody had stored.
+    """
+
+    def build(self, rows):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        path = pathlib.Path(directory.name) / "control.db"
+        connection = sqlite3.connect(str(path))
+        connection.execute("CREATE TABLE invites_workspace("
+                           "workspace_id TEXT, expires REAL, used INTEGER, secret_hash BLOB)")
+        connection.executemany("INSERT INTO invites_workspace VALUES (?, ?, ?, ?)", rows)
+        connection.commit()
+        values = list(control_values(path))
+        connection.close()
+        return path, values
+
+    def test_a_short_value_between_two_stored_values_is_not_a_leak(self):
+        # The id ends in "12" and the timestamp beside it begins with 0x41, so
+        # the file's bytes hold "12A" while no value does.
+        path, values = self.build([("ws_7f5b9e1eb93d4e2eaf93da9429b7f012", 1797604282.5, 1, None)])
+        self.assertIn(b"12A", path.read_bytes())
+        self.assertEqual([value for _, _, _, value in values if isinstance(value, str)],
+                         ["ws_7f5b9e1eb93d4e2eaf93da9429b7f012"])
+        self.assertEqual(stored_text_hits(values, ("12A",)), [])
+
+    def test_a_short_value_stored_as_text_is_a_leak(self):
+        # A value the node would never store, written the way a real leak is
+        # stored: as text in a column, read back by the same reader.
+        _, values = self.build([("ws_7f5b9e1eb93d4e2eaf93da9429b7f012", 1797604282.5, 1, None),
+                                ("seat 12A", 1797604282.5, 0, None)])
+        self.assertEqual(stored_text_hits(values, ("12A",)),
+                         [("invites_workspace", "workspace_id", 2, "12A")])
+        self.assertEqual(stored_text_hits(values, ("MU1", "PVG", "B789")), [])
+
+    def test_a_binary_value_is_not_searched(self):
+        _, values = self.build([("ws_7f5b9e1eb93d4e2eaf93da9429b7f012", 1797604282.5, 1,
+                                b"\x31\x32\x41" + bytes(29))])
+        self.assertEqual([value for _, column, _, value in values if column == "secret_hash"],
+                         [b"\x31\x32\x41" + bytes(29)])
+        self.assertEqual(stored_text_hits(values, ("12A",)), [])
 
 
 class ReportQueueTests(Flow, unittest.TestCase):
@@ -198,12 +269,30 @@ class ReportQueueTests(Flow, unittest.TestCase):
         for secret in private + (REPORT["note"],):
             self.assertNotIn(secret, logged)
         # The control database holds no flight value, no token and no session
-        # secret anywhere; a member's address is the identity layer's own
-        # column, and is never in the queue's row.
+        # secret anywhere. Every value of every table is read back and searched
+        # as text, which is how a stored flight value, token or secret would be
+        # there.
+        secrets = (MARKER, "console-flight", "MU1", "B789", "B-1234", "12A", "PVG", owner, viewer, ADMIN,
+                   owner.rsplit(".", 1)[1], viewer.rsplit(".", 1)[1])
+        values = self.node.control_values()
+        self.assertEqual(stored_text_hits(values, secrets), [])
+        # A member's address is the identity layer's own column: it may stand
+        # there, and nowhere else in the control database.
+        addresses = ("owner@example.com", "viewer@example.com")
+        self.assertEqual({(table, column) for table, column, _, _ in stored_text_hits(values, addresses)}
+                         - {("members", "email"), ("invites", "email"), ("identities", "login")}, set())
+        # The file's own bytes are searched as well, for the values long enough
+        # that no page can spell them: a three- or four-byte value (a seat, an
+        # airport code, a flight number, a type) turns up where a text value
+        # ends and the binary value beside it begins. Measured on this suite:
+        # an index entry whose workspace id ended in "12" and whose next column
+        # was a timestamp float, whose first byte is 0x41, read "12A" together
+        # while no row of any table held a seat — about once in a hundred and
+        # fifty runs. LeakCheckTests says both directions of this.
         stored = self.node.control_bytes()
-        for secret in (MARKER, "console-flight", "MU1", "B789", "B-1234", "12A", "PVG", owner, viewer, ADMIN,
-                       owner.rsplit(".", 1)[1], viewer.rsplit(".", 1)[1]):
-            self.assertNotIn(secret.encode("utf-8"), stored)
+        for secret in secrets:
+            if len(secret) >= 6:
+                self.assertNotIn(secret.encode("utf-8"), stored)
         row_blob = json.dumps(rows, ensure_ascii=False)
         for secret in private:
             self.assertNotIn(secret, row_blob)

@@ -1997,3 +1997,26 @@ identifier/reference/report structure instead of guessing an airport. The
 report preview/copy text remains Chinese in the English UI, matching the
 existing classic report builder. Browser journeys ran in Chromium (Playwright)
 only; real iOS Safari, Android Chrome and physical devices were not verified.
+
+Control-database leak check (2026-12-21). `server/test_reports.py` searched the
+control database's own bytes for every private value, and a three-byte value
+turns up there by chance. Measured on this suite: an index entry
+(`invites_workspace`) whose workspace id ended in "12" and whose next column was
+a timestamp float — whose first byte is 0x41 — read "12A" together, while no row
+of any control table held a seat; that failed
+`test_a_stored_report_holds_no_flight_field_no_identifier_and_no_session_token`
+once in the suite run of 2026-12-18, once in 300 runs and once in 98 runs of
+the test alone. The check now reads every value of every control table back
+(`control_values` in `server/test_github_routes.py`) and searches the stored
+text for every private value, keeps the two member addresses to the identity
+layer's own columns (`members.email`, `invites.email`, `identities.login`), and
+searches the file's bytes only for the values of six bytes or more.
+`LeakCheckTests` proves both directions: the same id and timestamp still put
+"12A" in the file's bytes and are not a leak, and a text value that holds "12A"
+is reported with its table, column and rowid. Gates on `07cfe3b` with this
+change: `npm run test:service` 590 tests OK, `npm test` 710/710, `npm run
+secrets:check` 1,762 tracked files with no credential patterns, and 200 runs of
+the test with no failure. Limits: a short value that a deleted row left in a
+page's free space is no longer found by the byte search — the values read back
+from the tables are what the gate asserts now; the check runs against a
+loopback node, not the deployed host.

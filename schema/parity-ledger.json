@@ -237,17 +237,17 @@
       "id": "annual.story",
       "classicPage": "annual",
       "capability": "Annual story",
-      "atelier": [],
-      "retainedReason": "Annual story",
-      "owner": "#136"
+      "atelier": ["annual"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "annual.exports",
       "classicPage": "annual",
       "capability": "Annual exports",
-      "atelier": [],
-      "retainedReason": "Annual exports",
-      "owner": "#136"
+      "atelier": ["annual"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "circle.membership",

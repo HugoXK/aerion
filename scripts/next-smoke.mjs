@@ -3792,6 +3792,271 @@ async function homeDockJourney(browser, url) {
   );
 }
 
+// #216 Scope 3: native #/annual on its own disposable node. The annual and
+// share-card modules stay off a cold unrelated visit, load on demand, and no
+// classic document, page error or archive write is allowed.
+async function annualJourney(browser, url) {
+  const errors = [];
+  const classicDocuments = [];
+  const writes = [];
+  const requests = [];
+  const track = (page, tag = '') => {
+    page.on('pageerror', (error) => errors.push((tag ? tag + ': ' : '') + error.message));
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push((tag ? tag + ': ' : '') + 'console: ' + message.text());
+    });
+    page.on('request', (request) => {
+      const parsed = new URL(request.url());
+      requests.push(parsed.pathname);
+      if (request.resourceType() === 'document' && parsed.pathname.endsWith('/classic.html')) {
+        classicDocuments.push(request.url());
+      }
+      if (request.method() !== 'GET' && request.method() !== 'HEAD' && parsed.pathname.startsWith('/api/')) {
+        writes.push(request.method() + ' ' + parsed.pathname);
+      }
+    });
+    return page;
+  };
+  const previewSvg = (page) => page.evaluate(() => {
+    const img = document.querySelector('#annual-preview');
+    if (!img || img.hidden) return '';
+    const source = img.getAttribute('src') || '';
+    return source.includes(',') ? decodeURIComponent(source.slice(source.indexOf(',') + 1)) : '';
+  });
+  const waitPreview = (page, needle, present = true) => page.waitForFunction(([wanted, shouldContain]) => {
+    const img = document.querySelector('#annual-preview');
+    if (!img || img.hidden) return false;
+    const source = img.getAttribute('src') || '';
+    if (!source.includes(',')) return false;
+    const svg = decodeURIComponent(source.slice(source.indexOf(',') + 1));
+    return shouldContain ? svg.includes(wanted) : !svg.includes(wanted);
+  }, [needle, present]);
+  const assertNoPrivate = (text, label) => {
+    for (const privateValue of ['PRIVATE-ANNUAL-NOTE', '32A', 'B-1234', '2025-03-12', 'MU501', 'CA108', 'MU510', 'MU523']) {
+      assert.equal(text.includes(privateValue), false, label + ' omits ' + privateValue);
+    }
+  };
+  const assertNoAirportCodes = (text, label) => {
+    for (const code of ['HKG', 'PEK', 'PVG', 'NRT']) {
+      assert.equal(text.includes(code), false, label + ' hides airport code ' + code);
+    }
+  };
+  const context = await browser.newContext({
+    locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block',
+  });
+  const page = track(await context.newPage(), 'annual');
+  try {
+    // Cold unrelated visit: neither annual module nor the share-card module is requested.
+    await page.goto(url + '/next.html#/today');
+    await page.locator('.lounge').waitFor();
+    await page.locator('#view .panel').first().waitFor();
+    for (const name of ['/next/annual.mjs', '/annual.mjs', '/share-card.mjs']) {
+      assert.equal(requests.includes(name), false, `cold visit does not load ${name}`);
+    }
+    // The passport route now links to the native annual route; the modules load on entry.
+    await page.locator('#nav a[href="#/passport"]').click();
+    await page.locator('.passport-card').waitFor();
+    const annualLink = page.locator('#view a[href="#/annual"]');
+    assert.equal(await annualLink.innerText(), '年度回顾');
+    await annualLink.click();
+    await page.locator('.annual-review').waitFor();
+    await page.waitForFunction(() => location.hash === '#/annual' && document.querySelector('#heading')?.textContent === '年度回顾');
+    for (const name of ['/next/annual.mjs', '/annual.mjs', '/share-card.mjs']) {
+      assert.ok(requests.includes(name), `opening the annual route loads ${name}`);
+    }
+    await waitPreview(page, '3 confirmed legs');
+    await page.waitForFunction(() => document.querySelector('#annual-year')?.value === '2025');
+    await page.getByLabel('分享卡包含机场代码').waitFor();
+    assert.equal(await page.locator('#annual-include-airports').isChecked(), false, 'airport codes are off by default');
+    const pageText = await page.locator('#view').innerText();
+    assertNoPrivate(pageText, 'annual page');
+    assert.ok(pageText.includes('仅统计已飞与备降航段'), 'review notes are visible');
+    assert.match(await page.locator('.annual-version').innerText(), /^Taxonomy v\S+/);
+
+    // 2025 totals, firsts, months and ranks.
+    assert.match(await page.locator('.annual-status').innerText(), /2025 年 · 3 段已飞 · 4,346 km 估算距离/);
+    assert.deepEqual(
+      await page.locator('.annual-metrics .annual-metric strong').evaluateAll((nodes) => nodes.map((node) => node.textContent)),
+      ['3', '4,346', '3', '2', '2', '2'],
+      'annual metrics match the confirmed-only 2025 review',
+    );
+    const firsts = await page.locator('.annual-firsts').innerText();
+    for (const part of ['+1 座机场', 'PEK', '+1 种机型', 'A359', '+1 家航司', 'CA', '待确认 1 段', '不计入主要数字']) {
+      assert.ok(firsts.includes(part), 'firsts include ' + part + ': ' + firsts);
+    }
+    assert.equal(await page.locator('.annual-firsts .annual-card').count(), 4);
+    assert.equal(await page.locator('.annual-months .annual-month').count(), 12);
+    assert.deepEqual(
+      await page.locator('.annual-months .annual-month').evaluateAll((nodes) => nodes
+        .filter((node) => node.title.includes('1 段') || node.querySelector('.annual-bar')?.style.height === '100%')
+        .map((node) => node.dataset.month)),
+      ['03', '08', '11'],
+    );
+    assert.match(await page.locator('.annual-month[data-month="03"]').getAttribute('title'), /3月 · 1 段 · 1,255 km/);
+    assert.match(await page.locator('.annual-month[data-month="08"]').getAttribute('title'), /8月 · 1 段 · 1,992 km/);
+    assert.match(await page.locator('.annual-month[data-month="11"]').getAttribute('title'), /11月 · 1 段 · 1,099 km/);
+    assert.match(await page.locator('.annual-months').getAttribute('aria-label'), /3月 1 段/);
+    assert.match(await page.locator('.annual-ranks').innerText(), /Hong Kong International Airport/);
+    assert.match(await page.locator('.annual-ranks').innerText(), /China Eastern/);
+    assert.match(await page.locator('.annual-ranks').innerText(), /Air China/);
+    assert.match(await page.locator('.annual-ranks').innerText(), /787-9/);
+    assert.match(await page.locator('.annual-ranks').innerText(), /A350-900/);
+
+    // Default preview and SVG download are redacted; the privacy checkbox is keyboard-operable.
+    let svg = await previewSvg(page);
+    assert.ok(svg.includes('3 confirmed legs') && svg.includes('4,346'));
+    assertNoAirportCodes(svg, 'default preview');
+    assertNoPrivate(svg, 'default preview');
+    await page.locator('#annual-download-svg').focus();
+    const [redactedDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.keyboard.press('Enter'),
+    ]);
+    assert.equal(redactedDownload.suggestedFilename(), 'aerion-annual-2025.svg');
+    const redactedSvg = await readFile(await redactedDownload.path(), 'utf8');
+    assert.match(redactedSvg, /<svg[^>]*aria-label="Aerion annual review 2025"/);
+    assertNoAirportCodes(redactedSvg, 'redacted SVG download');
+    assertNoPrivate(redactedSvg, 'redacted SVG download');
+    await page.waitForFunction(() => document.querySelector('.annual-status')?.textContent.includes('年度卡 SVG 已生成'));
+    await page.locator('#annual-include-airports').focus();
+    await page.keyboard.press('Space');
+    assert.equal(await page.locator('#annual-include-airports').isChecked(), true, 'Space toggles the privacy opt-in');
+    await waitPreview(page, 'HKG · PEK · PVG');
+    svg = await previewSvg(page);
+    assert.match(svg, /HKG · PEK · PVG/);
+    assertNoPrivate(svg, 'opted-in preview');
+    const [sharedDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#annual-download-svg').click(),
+    ]);
+    assert.equal(sharedDownload.suggestedFilename(), 'aerion-annual-2025.svg');
+    const sharedSvg = await readFile(await sharedDownload.path(), 'utf8');
+    assert.match(sharedSvg, /HKG · PEK · PVG/, 'opted-in SVG download includes airport codes');
+    assertNoPrivate(sharedSvg, 'opted-in SVG download');
+    await page.locator('#annual-include-airports').focus();
+    await page.keyboard.press('Space');
+    assert.equal(await page.locator('#annual-include-airports').isChecked(), false);
+    await waitPreview(page, 'HKG · PEK · PVG', false);
+    const [pngDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.locator('#annual-download-png').click(),
+    ]);
+    assert.equal(pngDownload.suggestedFilename(), 'aerion-annual-2025.png');
+    const png = await readFile(await pngDownload.path());
+    assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a', 'PNG download has the PNG signature');
+    assert.ok(png.length > 1000, 'PNG download contains a rendered card');
+    await page.waitForFunction(() => document.querySelector('.annual-status')?.textContent.includes('年度卡 PNG 已生成'));
+
+    // Year switching: 2024 totals and firsts, then the scheduled-only empty 2023.
+    await page.locator('#annual-year').selectOption('2024');
+    await page.waitForFunction(() => document.querySelector('.annual-status')?.textContent.includes('2024 年 · 1 段已飞'));
+    assert.deepEqual(
+      await page.locator('.annual-metrics .annual-metric strong').evaluateAll((nodes) => nodes.map((node) => node.textContent)),
+      ['1', '1,255', '2', '2', '1', '1'],
+    );
+    const firsts2024 = await page.locator('.annual-firsts').innerText();
+    for (const part of ['+2 座机场', 'HKG · PVG', '+1 种机型', 'B789', '+1 家航司', 'MU']) {
+      assert.ok(firsts2024.includes(part), '2024 firsts include ' + part + ': ' + firsts2024);
+    }
+    await waitPreview(page, '1 confirmed legs');
+    await waitPreview(page, '2024');
+    assertNoAirportCodes(await previewSvg(page), '2024 default preview');
+
+    await page.locator('#annual-year').selectOption('2023');
+    await page.waitForFunction(() => document.querySelector('.annual-status')?.textContent.includes('2023 年没有已飞航段'));
+    assert.match(await page.locator('.annual-status').innerText(), /年度卡不会用计划、取消或待确认记录填充/);
+    assert.deepEqual(
+      await page.locator('.annual-metrics .annual-metric strong').evaluateAll((nodes) => nodes.map((node) => node.textContent)),
+      ['0', '0', '0', '0', '0', '0'],
+    );
+    assert.equal(await page.locator('#annual-download-svg').isDisabled(), true, 'empty year disables SVG export');
+    assert.equal(await page.locator('#annual-download-png').isDisabled(), true, 'empty year disables PNG export');
+    assert.match(await page.locator('.annual-firsts').innerText(), /该年度没有已飞航段/);
+    assert.equal(await page.locator('.annual-months .annual-month').evaluateAll((nodes) => nodes.filter((node) => node.title.includes('1 段')).length), 0);
+    assert.equal(await page.locator('.annual-ranks .annual-rank-col').evaluateAll((nodes) => nodes.filter((node) => node.innerText.includes('尚无记录')).length), 3);
+    const emptyText = await page.locator('#view').innerText();
+    assert.equal(emptyText.includes('计划、取消或待确认记录填充'), true);
+    assert.equal(/PVG|HKG|PEK|NRT/.test(await page.locator('.annual-ranks').innerText() + await page.locator('.annual-firsts').innerText()), false);
+    await waitPreview(page, 'No confirmed flights');
+    assertNoAirportCodes(await previewSvg(page), 'empty preview');
+    await page.locator('#annual-year').selectOption('2025');
+    await page.waitForFunction(() => document.querySelector('.annual-status')?.textContent.includes('2025 年 · 3 段已飞'));
+    assert.equal(await page.locator('#annual-download-svg').isDisabled(), false, 'switching back to a non-empty year re-enables exports');
+    assert.equal(await page.locator('#annual-download-png').isDisabled(), false);
+    await waitPreview(page, '3 confirmed legs');
+
+    // The route is responsive at 390, 768, 1024 and 1440 with no horizontal overflow.
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.waitForTimeout(40);
+      const widths = await page.evaluate(() => ({
+        document: document.documentElement.scrollWidth,
+        body: document.body.scrollWidth,
+        viewport: window.innerWidth,
+      }));
+      assert.ok(widths.document <= widths.viewport + 1, `annual does not overflow horizontally at ${width}: ${JSON.stringify(widths)}`);
+      assert.ok(widths.body <= widths.viewport + 1, `annual body does not overflow horizontally at ${width}: ${JSON.stringify(widths)}`);
+      assert.equal(await page.locator('#annual-year').isVisible(), true, `year select visible at ${width}`);
+      assert.equal(await page.locator('#annual-preview').isVisible(), true, `preview visible at ${width}`);
+    }
+
+    // Back/Forward and reload stay native and reload the same route directly.
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.goBack();
+    await page.waitForFunction(() => location.hash === '#/passport');
+    await page.locator('.passport-card').waitFor();
+    await page.goForward();
+    await page.waitForFunction(() => location.hash === '#/annual' && document.querySelector('#heading')?.textContent === '年度回顾');
+    await page.locator('.annual-review').waitFor();
+    await waitPreview(page, '3 confirmed legs');
+    await page.reload();
+    await page.locator('.annual-review').waitFor();
+    await page.waitForFunction(() => document.querySelector('#annual-year')?.value === '2025');
+    await waitPreview(page, '3 confirmed legs');
+  } finally {
+    await context.close();
+  }
+
+  // English at a 390 px viewport keeps the same controls, totals and privacy wording.
+  const englishContext = await browser.newContext({
+    locale: 'en-US', viewport: { width: 390, height: 844 }, serviceWorkers: 'block',
+  });
+  const english = track(await englishContext.newPage(), 'annual-en');
+  try {
+    await english.goto(url + '/next.html#/annual');
+    await english.locator('.annual-review').waitFor();
+    await english.waitForFunction(() => document.querySelector('#heading')?.textContent === 'Year in review');
+    await waitPreview(english, '3 confirmed legs');
+    assert.equal(await english.getByLabel('Year').inputValue(), '2025');
+    assert.equal(await english.getByLabel('Include airport codes in share card').isChecked(), false);
+    assert.match(await english.locator('.annual-status').innerText(), /2025 · 3 flown legs · 4,346 km estimated distance/);
+    for (const label of ['Confirmed legs', 'Estimated km', 'Airports', 'Countries & regions', 'Operators', 'Aircraft types']) {
+      assert.ok((await english.locator('.annual-metrics').innerText()).includes(label), 'English metric label ' + label);
+    }
+    for (const part of ['Numbers', 'Firsts', 'Monthly distribution', 'Most flown']) {
+      assert.ok((await english.locator('.annual-review').innerText()).includes(part), 'English section title ' + part);
+    }
+    assert.match(await english.locator('.annual-notes').innerText(), /Only flown and diverted legs are counted/);
+    assert.equal(await english.getByRole('button', { name: 'Download SVG' }).isVisible(), true);
+    assert.equal(await english.getByRole('button', { name: 'Download PNG' }).isVisible(), true);
+    const englishOverflow = await english.evaluate(() => ({
+      document: document.documentElement.scrollWidth,
+      body: document.body.scrollWidth,
+      viewport: window.innerWidth,
+    }));
+    assert.ok(englishOverflow.document <= englishOverflow.viewport + 1, 'English annual page does not overflow at 390: ' + JSON.stringify(englishOverflow));
+    assert.ok(englishOverflow.body <= englishOverflow.viewport + 1, 'English annual body does not overflow at 390: ' + JSON.stringify(englishOverflow));
+    assertNoAirportCodes(await previewSvg(english), 'English default preview');
+  } finally {
+    await englishContext.close();
+  }
+
+  assert.deepEqual(classicDocuments, [], 'annual journeys never request classic.html');
+  assert.deepEqual(writes, [], 'annual previews and downloads never write archive state');
+  assert.deepEqual(errors, []);
+  console.log('PASS: native annual year switching, empty year, firsts, months, SVG/PNG downloads, redaction, preview, 390/768/1024/1440, English, Back/reload');
+}
+
 let browser;
 try {
   let ready = false;
@@ -4726,6 +4991,40 @@ try {
     await exhibitDetailJourney(browser, detailNode.url);
   } finally {
     await detailNode.close();
+  }
+  const annualNode = await startAtelierNode();
+  try {
+    const annualSeed = await browser.newPage({ locale: 'zh-CN' });
+    try {
+      annualSeed.setDefaultTimeout(10000);
+      await annualSeed.goto(annualNode.url + '/classic.html#/ledger');
+      const annualForm = annualSeed.locator('#flight-form');
+      await annualForm.waitFor();
+      const annualLegs = [
+        { date: '2024-03-10', from: 'PVG', to: 'HKG', aircraft: 'B789', airline: 'MU', number: 'MU501', status: 'flown' },
+        { date: '2025-03-12', from: 'PVG', to: 'HKG', aircraft: 'B789', airline: 'MU', number: 'MU501', status: 'flown', seat: '32A', registration: 'B-1234', note: 'PRIVATE-ANNUAL-NOTE' },
+        { date: '2025-08-20', from: 'HKG', to: 'PEK', aircraft: 'A359', airline: 'CA', number: 'CA108', status: 'flown' },
+        { date: '2025-11-05', from: 'PEK', to: 'PVG', aircraft: 'B789', airline: 'MU', number: 'MU510', status: 'flown' },
+        { date: '2025-12-24', from: 'PVG', to: 'NRT', aircraft: 'B789', airline: 'MU', number: 'MU523', status: 'unknown' },
+        { date: '2023-04-01', from: 'PVG', to: 'PEK', aircraft: 'A359', airline: 'MU', number: 'MU5101', status: 'scheduled' },
+      ];
+      for (const leg of annualLegs) {
+        for (const [field, value] of Object.entries(leg)) {
+          if (field === 'status') continue;
+          await annualForm.locator('[name=' + field + ']').fill(value);
+        }
+        await annualForm.locator('[name=status]').selectOption(leg.status);
+        const annualSaved = annualSeed.waitForResponse((r) => r.url() === annualNode.url + '/api/state' && r.request().method() === 'POST');
+        await annualForm.locator('button[type=submit]').click();
+        assert.ok((await annualSaved).ok());
+        await annualSeed.waitForFunction(() => document.querySelector('#flight-form [name=date]').value === '');
+      }
+    } finally {
+      await annualSeed.close();
+    }
+    await annualJourney(browser, annualNode.url);
+  } finally {
+    await annualNode.close();
   }
   await page.close();
   assert.deepEqual(errors, []);

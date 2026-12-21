@@ -978,8 +978,8 @@ static shell, and fails when this table drifts from the JSON. Run
 | profile.publication | profile | Passport publication | classic only | Classic keeps publication (#136) |
 | profile.preview | profile | Passport preview | `#/passport` | none |
 | profile.revocation | profile | Passport revocation | classic only | Classic keeps revocation (#136) |
-| annual.story | annual | Annual story | classic only | Annual story (#136) |
-| annual.exports | annual | Annual exports | classic only | Annual exports (#136) |
+| annual.story | annual | Annual story | `#/annual` | none |
+| annual.exports | annual | Annual exports | `#/annual` | none |
 | circle.membership | circle | Membership controls | classic only | Membership controls (#136) |
 | circle.sharing | circle | Sharing controls | classic only | Sharing controls (#136) |
 | coverage.datasets | coverage | Dataset coverage | classic only | Dataset coverage (#136) |

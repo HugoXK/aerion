@@ -168,6 +168,18 @@
       "owner": "#200",
       "regressionId": "atelier-routes:account",
       "retirement": "Remove when Atelier serves its own account gate instead of redirecting to the classic gate."
+    },
+    {
+      "id": "page.annual",
+      "kind": "page",
+      "sourceSymbol": "src/next/annual.mjs#mountAnnual",
+      "mode": "atelier",
+      "permission": "read",
+      "destination": "#/annual",
+      "maturity": "shipped",
+      "owner": "#216",
+      "regressionId": "atelier-routes:routes",
+      "retirement": "Keep while the Atelier annual review route (#/annual) is shipped."
     }
   ],
   "planned": [
@@ -194,18 +206,6 @@
       "owner": "#136",
       "regressionId": "atelier-routes:actions",
       "retirement": "Remove when the classic detail page passes its Atelier replacement."
-    },
-    {
-      "id": "page.annual",
-      "kind": "page",
-      "sourceSymbol": "src/shell/worlds.mjs#annual",
-      "mode": "classic-fallback",
-      "permission": "read",
-      "destination": "./classic.html#/annual",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:actions",
-      "retirement": "Remove when the classic annual page passes its Atelier replacement."
     },
     {
       "id": "page.circle",

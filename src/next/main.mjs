@@ -26,6 +26,7 @@ import {
   githubSignInReturn,
   joinTokenFromHash,
   takeAtelierReturn,
+  takeAtelierReturnHash,
 } from './entry-routes.mjs';
 import {
   classicDetailHref,
@@ -1498,28 +1499,31 @@ function render() {
           knowledge: t('知识库'),
           circle: t('航空圈子'),
         };
-        // A workspace session serves its own account and workspace
-        // administration here, loaded on demand; the groups that are still
-        // classic keep their registered exits below. A single-user, static or
-        // offline shell shows the classic links only, exactly as before.
+        // A workspace session serves its own settings index here, loaded on
+        // demand, and that index already lists the groups that are still
+        // classic through their registered exits. A single-user, static or
+        // offline shell shows the classic links only, exactly as before, and
+        // so does a workspace session whose settings module fails to load.
         const native = session?.mode === 'workspace';
         const host = native ? el('div', undefined, 'settings-host') : null;
-        if (host) view.append(host);
-        view.append(
-          panel(
-            t('工作区与设置'),
-            ...(native ? [el('p', t('以下功能仍在正式版中提供。'), 'muted')] : []),
-            ...['settings', 'billing', 'coverage', 'knowledge', 'circle'].map((x) =>
-              append(el('p'), link(settingLabels[x], settingHrefs[x])),
-            ),
+        const classicPanel = panel(
+          t('工作区与设置'),
+          ...(native ? [el('p', t('以下功能仍在正式版中提供。'), 'muted')] : []),
+          ...['settings', 'billing', 'coverage', 'knowledge', 'circle'].map((x) =>
+            append(el('p'), link(settingLabels[x], settingHrefs[x])),
           ),
         );
+        const focusSearch = openSettingsIndex;
+        openSettingsIndex = false;
+        if (host) view.append(host);
+        if (!native) view.append(classicPanel);
         if (host) {
           import('./settings.mjs')
-            .then(({ mountSettings }) => mountSettings(host, { session, reload: () => location.reload() }))
+            .then(({ mountSettings }) => mountSettings(host, { session, reload: () => location.reload(), focusSearch }))
             .catch(() => {
               // The registered classic settings page is the fallback.
               if (host.isConnected) host.remove();
+              if (!classicPanel.isConnected) view.append(classicPanel);
             });
         }
         break;
@@ -1570,6 +1574,22 @@ function showRecovery(resolution, boundary = null) {
   translateShell();
   mountRecovery(resolution, { boundary });
 }
+// The lower-left identity opens the settings index in place: the route is this
+// document's own, and the index's search field takes the focus, so the keyboard
+// starts in the list instead of at the top of the page. A surface that is
+// already mounted is focused at once; otherwise the next render of the route
+// passes the wish to the module.
+let openSettingsIndex = false;
+const identityAnchor = document.querySelector('.identity a');
+if (identityAnchor) {
+  identityAnchor.addEventListener('click', () => {
+    openSettingsIndex = true;
+    const search = document.querySelector('#atelier-settings-search');
+    if (!search) return;
+    openSettingsIndex = false;
+    search.focus();
+  });
+}
 async function start() {
   // Every Atelier route and alias it already serves stays in Atelier, with the
   // account returns it answers itself; classic-only pages and unknown or
@@ -1590,14 +1610,22 @@ async function start() {
     }
   }
   // A callback the node sent back is consumed once: the query leaves the
-  // address bar here, and only its meaning is carried on.
+  // address bar here, and only its meaning is carried on. A link that was
+  // finished, or refused, comes back at the root without a fragment; the
+  // fragment the traveller left from was remembered in this tab when the link
+  // started, so the callback lands where it began. A callback with nothing
+  // remembered stays on the route the address bar names.
+  let callbackReturn = '';
+  if (target.callback) {
+    try { callbackReturn = takeAtelierReturnHash(sessionStorage); } catch {}
+  }
   if (target.callback || (!atNext && (target.stripHome || target.stripGithub))) {
     callback.delete('github');
     callback.delete('github_error');
     history.replaceState(
       null,
       '',
-      location.pathname + (callback.size ? '?' + callback : '') + (target.stripHome ? '' : location.hash),
+      location.pathname + (callback.size ? '?' + callback : '') + (callbackReturn || (target.stripHome ? '' : location.hash)),
     );
   }
   let note = '';

@@ -341,9 +341,9 @@
       "id": "settings.identity",
       "classicPage": "settings",
       "capability": "GitHub identity linking",
-      "atelier": [],
-      "retainedReason": "Classic keeps GitHub linking",
-      "owner": "#214"
+      "atelier": ["settings"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "settings.workspace-lifecycle",

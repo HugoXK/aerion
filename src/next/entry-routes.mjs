@@ -3,13 +3,21 @@ import {
   safeReturnHash,
   rememberAtelierReturn,
   takeAtelierReturn,
+  takeAtelierReturnHash,
   githubSignInReturn,
   decodeRouteSegment,
   joinTokenFromHash,
 } from '../shell/worlds.mjs';
 import { classicGateHref } from './classic-exits.mjs';
 
-export { safeReturnHash, rememberAtelierReturn, takeAtelierReturn, githubSignInReturn, joinTokenFromHash };
+export {
+  safeReturnHash,
+  rememberAtelierReturn,
+  takeAtelierReturn,
+  takeAtelierReturnHash,
+  githubSignInReturn,
+  joinTokenFromHash,
+};
 
 const ATELIER_PAGE_NAMES = Object.freeze([
   'today',

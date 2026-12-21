@@ -7,6 +7,7 @@ import {
   rememberAtelierReturn,
   safeReturnHash,
   takeAtelierReturn,
+  takeAtelierReturnHash,
 } from '../src/shell/worlds.mjs';
 import {
   ATELIER_OLD_ROUTES,
@@ -157,4 +158,22 @@ test('GitHub OAuth return keeps only a validated Atelier fragment in tab-scoped 
   for (const search of ['', '?github=linked', '?github_error=denied', '?github=state', '?github=']) {
     assert.equal(githubSignInReturn(search), false, search);
   }
+});
+
+test('a link callback reads the remembered fragment once and hands it to the shell', () => {
+  const storage = memoryStorage();
+  rememberAtelierReturn(storage, '?return=atelier&returnHash=%23%2Fsettings');
+  // The link callback stays in this document, so it takes the fragment itself
+  // rather than the whole target the sign-in return needs.
+  assert.equal(takeAtelierReturnHash(storage), '#/settings');
+  assert.equal(takeAtelierReturnHash(storage), '', 'the fragment is consumed once');
+  // A value written by hand is validated on the way out as well.
+  storage.setItem(ATELIER_RETURN_KEY, 'javascript:alert(1)');
+  assert.equal(takeAtelierReturnHash(storage), '');
+  const blocked = {
+    getItem() { throw new Error('blocked'); },
+    setItem() { throw new Error('blocked'); },
+    removeItem() { throw new Error('blocked'); },
+  };
+  assert.equal(takeAtelierReturnHash(blocked), '');
 });

@@ -61,7 +61,28 @@ The surface is deliberately small:
 
 The panel in `#/settings` shows the current role, workspace switcher, member roster, pending invites with a revoke action, active sessions with per-device revoke, recent identity events, session controls and export-then-delete. A viewer sees the roster, their own sessions and audit but no write controls; every write is also refused by the service.
 
-A workspace session in the Atelier shell serves the same account and workspace administration at `#/settings`, loaded on demand and speaking to the same routes: the role, the workspace switcher, the member roster with role change, ownership transfer and removal, invitations whose token is shown once, active sessions with per-device revoke, the recent identity events, the session controls, and workspace create, import and export-then-delete. It uses the same confirmation sentences as the panel above (the delete confirmation names the workspace rather than its id), and a rotate, a switch, a leave, a logout, a create or an import reloads the shell because the shell's workspace and session binding names a session that no longer exists. Create, import and delete are shown only to a member the node would let do them: the node requires an owner of the current workspace to create or import, and an owner of the workspace being deleted to delete it. A backup file is read in the browser under the classic panel's own 5 MB limit, and the node restores it. GitHub linking, sync packages, conflicts, device tokens and backups stay on the classic page behind the registered exit.
+A workspace session in the Atelier shell serves the same account and workspace administration at `#/settings`, loaded on demand and speaking to the same routes: the role, the workspace switcher, the member roster with role change, ownership transfer and removal, invitations whose token is shown once, active sessions with per-device revoke, the recent identity events, the session controls, and workspace create, import and export-then-delete. It uses the same confirmation sentences as the panel above (the delete confirmation names the workspace rather than its id), and a rotate, a switch, a leave, a logout, a create or an import reloads the shell because the shell's workspace and session binding names a session that no longer exists. Create, import and delete are shown only to a member the node would let do them: the node requires an owner of the current workspace to create or import, and an owner of the workspace being deleted to delete it. A backup file is read in the browser under the classic panel's own 5 MB limit, and the node restores it. GitHub linking is native here (see the settings index below); sync packages, conflicts, device tokens and backups stay on the classic page behind the registered exit.
+
+### The settings index (`#/settings`)
+
+A workspace session opens the settings index first: a searchable list of every group the product has, with the place each row opens. The search matches the words on screen and the stable terms a row is known by (`github`, `backup`, `tokens`), and the lower-left identity opens the index in place with the keyboard in the search field.
+
+| Group | Rows | Opens |
+| --- | --- | --- |
+| Account | account and session; GitHub linking | this surface |
+| | billing and budget | classic `#/billing` |
+| Workspace | workspaces; create, import and delete; members and invitations | this surface |
+| Privacy | Circle; data coverage | classic `#/circle`, `#/coverage` |
+| Devices | active sessions | this surface |
+| | device sync | Atelier `#/sync` |
+| | sync conflicts; device tokens | classic `#/settings` |
+| Data | identity events | this surface |
+| | backups; knowledge base | classic `#/settings`, `#/knowledge` |
+| Appearance | language; scene | the shell's own header |
+| Support | contact support; service status | the operator's own links, only when the node published them |
+| | request id | shown in the failure notice when a request fails |
+
+A row that opens a classic page uses that page's registered exit and nothing else, and a session that is not a workspace session is shown only the rows that need none. GitHub linking is the node's own `GET /api/auth/github/start?intent=link`: the fragment to return to is remembered in tab-scoped storage before leaving, the callback lands back on `#/settings` with the node's sentence, and the unlink is offered only when the node would allow it — the last owner of a hosted workspace keeps the linked account.
 
 **Upgrading.** On first start, an existing control database gains an additive `revoked` column on `invites`; existing members, sessions, invites and workspace files are unchanged.
 

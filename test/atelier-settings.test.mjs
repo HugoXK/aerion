@@ -8,6 +8,7 @@ import {
   auditLabel,
   mountSettings,
   roleLabel,
+  settingsIndex,
   settingsView,
 } from '../src/next/settings.mjs';
 import { english, selectLanguage } from '../src/next/messages.mjs';
@@ -251,5 +252,184 @@ test('the same view in English says the same things', () => {
   assert.equal(view.invites[0].roleLabel, 'Viewer');
   assert.deepEqual(view.audit.map((row) => row.label), ['Rotate session', 'Default workspace created', 'node.invented']);
   assert.equal(view.audit[1].member, 'System');
+  selectLanguage('zh');
+});
+
+const LINKED = Object.freeze({
+  identities: [{ provider: 'github', subject: '1', login: 'hugo' }],
+  github: { configured: true },
+});
+const UNLINKED = Object.freeze({ identities: [], github: { configured: true } });
+
+test('the settings index lists every group and says where each row opens', () => {
+  const index = settingsIndex({ session: SESSION, identity: UNLINKED });
+  assert.deepEqual(index.groups.map((group) => group.id), [
+    'account',
+    'workspace',
+    'privacy',
+    'devices',
+    'data',
+    'appearance',
+    'support',
+  ]);
+  assert.equal(index.total, index.shown);
+  const rows = index.groups.flatMap((group) => group.rows);
+  const byId = new Map(rows.map((row) => [row.id, row]));
+  // A native row jumps to a section of this surface.
+  for (const id of ['account', 'identity', 'workspaces', 'lifecycle', 'members', 'sessions', 'audit']) {
+    assert.equal(byId.get(id).kind, 'native', id);
+  }
+  // A classic row names a registered exit and nothing else.
+  assert.deepEqual(
+    rows.filter((row) => row.kind === 'classic').map((row) => [row.id, row.exit]),
+    [
+      ['billing', 'page.billing'],
+      ['circle', 'page.circle'],
+      ['coverage', 'page.coverage'],
+      ['conflicts', 'settings.account'],
+      ['tokens', 'settings.device-tokens'],
+      ['backups', 'settings.account'],
+      ['knowledge', 'page.knowledge'],
+    ],
+  );
+  assert.deepEqual([byId.get('sync').kind, byId.get('sync').href], ['route', '#/sync']);
+  assert.deepEqual([byId.get('language').kind, byId.get('language').control], ['shell', 'language']);
+  assert.deepEqual([byId.get('scene').kind, byId.get('scene').control], ['shell', 'scene']);
+  assert.equal(byId.get('request').kind, 'note');
+  // A node that published no support address gets no invented link.
+  assert.equal(rows.some((row) => row.kind === 'external'), false);
+  assert.equal(Object.isFrozen(index), true);
+  assert.equal(Object.isFrozen(index.groups[0].rows[0]), true);
+});
+
+test('the index search matches the words on screen and the terms a row is known by', () => {
+  const all = settingsIndex({ session: SESSION, identity: LINKED });
+  const github = settingsIndex({ session: SESSION, identity: LINKED, query: 'GitHub' });
+  assert.deepEqual(github.groups.map((group) => group.id), ['account']);
+  assert.deepEqual(github.groups[0].rows.map((row) => row.id), ['identity']);
+  assert.equal(github.shown, 1);
+  assert.equal(github.total, all.total);
+  assert.equal(github.groups[0].rows[0].hint, '已关联 @hugo。');
+  // A stable term finds a row whose visible words are in another language.
+  assert.deepEqual(
+    settingsIndex({ session: SESSION, identity: LINKED, query: 'backup' }).groups.flatMap((group) => group.rows.map((row) => row.id)),
+    ['backups'],
+  );
+  assert.deepEqual(
+    settingsIndex({ session: SESSION, identity: LINKED, query: '  设备令牌 ' }).groups.flatMap((group) => group.rows.map((row) => row.id)),
+    ['tokens'],
+  );
+  // Nothing matches: the index says so instead of listing everything.
+  const none = settingsIndex({ session: SESSION, identity: LINKED, query: '不存在' });
+  assert.deepEqual(none.groups, []);
+  assert.equal(none.shown, 0);
+  assert.equal(none.total, all.total);
+});
+
+test('a session that is not a workspace session is shown the rows that need none', () => {
+  for (const session of [null, { mode: 'static' }, { mode: 'local-single-user' }, { mode: 'workspace' }]) {
+    const index = settingsIndex({ session });
+    const rows = index.groups.flatMap((group) => group.rows);
+    assert.equal(rows.some((row) => row.kind === 'native'), false, JSON.stringify(session));
+    assert.deepEqual(rows.map((row) => row.id), [
+      'billing',
+      'circle',
+      'coverage',
+      'sync',
+      'conflicts',
+      'tokens',
+      'backups',
+      'knowledge',
+      'language',
+      'scene',
+      'request',
+    ]);
+    assert.equal(index.total, rows.length);
+  }
+});
+
+test('the index lists only the links the node published', () => {
+  const index = settingsIndex({
+    session: { ...SESSION, support: 'https://aerion.example/support', statusPage: 'https://status.example' },
+    identity: UNLINKED,
+  });
+  const support = index.groups.find((group) => group.id === 'support');
+  assert.deepEqual(support.rows.map((row) => [row.id, row.kind, row.href]), [
+    ['support', 'external', 'https://aerion.example/support'],
+    ['status', 'external', 'https://status.example'],
+    ['request', 'note', undefined],
+  ]);
+  // A value that is not an https or mailto address is never turned into a link.
+  for (const value of ['javascript:alert(1)', 'http://insecure.example', '/relative', '']) {
+    const refused = settingsIndex({ session: { ...SESSION, support: value, statusPage: value }, identity: null });
+    assert.equal(refused.groups.find((group) => group.id === 'support').rows.some((row) => row.kind === 'external'), false, value);
+  }
+});
+
+test('the GitHub identity is shown as the node stated it, and a refusal is not offered', () => {
+  const base = { workspaces: WORKSPACES, roster: ROSTER, sessions: SESSIONS, audit: AUDIT };
+  // A node without a client offers nothing.
+  let view = settingsView({ ...base, session: SESSION, identity: { identities: [], github: { configured: false } } });
+  assert.deepEqual([view.identity.known, view.identity.configured, view.identity.canLink, view.identity.canUnlink], [true, false, false, false]);
+  assert.equal(view.identity.summary, '此节点没有配置 GitHub 登录。');
+  assert.equal(view.identity.note, '');
+  // An identity read that failed offers nothing either.
+  view = settingsView({ ...base, session: SESSION, identity: null });
+  assert.deepEqual([view.identity.known, view.identity.canLink, view.identity.canUnlink], [false, false, false]);
+  assert.equal(view.identity.summary, 'GitHub 关联信息读取失败。');
+  // A configured node with nothing linked offers the link.
+  view = settingsView({ ...base, session: SESSION, identity: UNLINKED });
+  assert.equal(view.identity.canLink, true);
+  assert.equal(view.identity.summary, '尚未关联 GitHub 账户。关联后可以用 GitHub 登录此节点。');
+  assert.equal(view.identity.note, '关联会跳转到 GitHub，完成后回到这里。');
+  // A linked account may be unlinked, and the login is the node's own.
+  view = settingsView({ ...base, session: SESSION, identity: LINKED });
+  assert.deepEqual([view.identity.linked, view.identity.login, view.identity.canLink, view.identity.canUnlink], [true, 'hugo', false, true]);
+  assert.equal(view.identity.summary, '已关联 GitHub 账户 @hugo。');
+  assert.equal(view.identity.note, '解除关联会结束其他设备上用 GitHub 进入的会话。');
+  // The last owner of a hosted workspace keeps the linked account.
+  const alone = { ...ROSTER, members: ROSTER.members.filter((row) => row.role !== 'owner' || row.id === 'mem_1') };
+  view = settingsView({ ...base, session: { ...SESSION, hosted: true }, roster: alone, identity: LINKED });
+  assert.equal(view.identity.canUnlink, false);
+  assert.equal(view.identity.note, '最后一个所有者保留关联的账户，不能解除。');
+  // A second owner, or a node that is not hosted, may unlink.
+  view = settingsView({ ...base, session: { ...SESSION, hosted: true }, identity: LINKED });
+  assert.equal(view.identity.canUnlink, true);
+  view = settingsView({ ...base, session: { ...SESSION, hosted: false }, roster: alone, identity: LINKED });
+  assert.equal(view.identity.canUnlink, true);
+  // A member who is not an owner is offered the same controls as an owner: the
+  // node's rule is about the last owner, not about the role in general.
+  view = settingsView({ ...base, session: { ...SESSION, role: 'viewer' }, roster: alone, identity: LINKED });
+  assert.equal(view.identity.canUnlink, true);
+  // A session that is not a workspace session says nothing.
+  view = settingsView({ ...base, session: { mode: 'static' }, identity: LINKED });
+  assert.equal(view.identity.summary, '');
+  assert.deepEqual([view.identity.canLink, view.identity.canUnlink], [false, false]);
+  assert.equal(Object.isFrozen(view.identity), true);
+});
+
+test('the same index and identity in English say the same things', () => {
+  selectLanguage('en');
+  const view = settingsView({
+    session: SESSION,
+    workspaces: WORKSPACES,
+    roster: ROSTER,
+    sessions: SESSIONS,
+    audit: AUDIT,
+    identity: LINKED,
+  });
+  assert.equal(view.identity.summary, 'GitHub account @hugo is linked.');
+  const index = settingsIndex({ session: SESSION, identity: LINKED });
+  assert.deepEqual(index.groups.map((group) => group.label), [
+    'Account',
+    'Workspace',
+    'Privacy',
+    'Devices',
+    'Data',
+    'Appearance',
+    'Support',
+  ]);
+  assert.equal(index.groups[0].rows[0].label, 'Account and session');
+  assert.equal(index.groups[0].rows[1].hint, 'Linked as @hugo.');
   selectLanguage('zh');
 });

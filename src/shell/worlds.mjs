@@ -153,13 +153,16 @@ export function rememberAtelierReturn(storage, search) {
   } catch { /* storage may be unavailable; fall back to the Atelier home */ }
   return hash;
 }
-export function takeAtelierReturn(storage) {
+export function takeAtelierReturnHash(storage) {
   let raw = '';
   try {
     raw = storage.getItem(ATELIER_RETURN_KEY) || '';
     storage.removeItem(ATELIER_RETURN_KEY);
   } catch { /* storage may be unavailable; fall back to the Atelier home */ }
-  const hash = safeReturnHash(raw);
+  return safeReturnHash(raw);
+}
+export function takeAtelierReturn(storage) {
+  const hash = takeAtelierReturnHash(storage);
   return hash ? './next.html' + hash : '';
 }
 export function githubSignInReturn(search) {

@@ -1001,8 +1001,11 @@ try {
   assert.equal(await settingsPage.locator('#atelier-settings-note').innerText(),
     '轮换会立即撤销旧令牌；退出登录或退出工作区会立即结束当前会话。');
   // The groups that are still classic keep their registered exits.
-  assert.equal(await settingsPage.getByRole('link', {name: '账户及同步'}).isVisible(), true);
-  assert.equal(await settingsPage.getByRole('link', {name: '账单及预算'}).isVisible(), true);
+  // The index is the only list of the groups that are still classic: the
+  // classic link panel is not shown beside it for a workspace session, and a
+  // row that opens a classic page uses that page's registered exit.
+  assert.equal(await settingsPage.getByRole('link', {name: '账户及同步'}).count(), 0);
+  assert.equal(await settingsPage.getByRole('link', {name: '账单及预算'}).getAttribute('href'), './classic.html#/billing');
   assert.equal(await settingsPage.locator('#atelier-settings-workspaces .badge').innerText(), '主档案 · 当前');
   assert.equal(await settingsPage.locator('#atelier-settings-workspaces button').innerText(), '切换到 切换目标');
   // The roster is the node's, and the current member is never given a control
@@ -1291,6 +1294,73 @@ try {
   assert.equal(await settingsPage.evaluate(() => document.activeElement?.id), 'atelier-settings-status');
   assert.equal(await settingsPage.locator('#atelier-settings-workspaces .badge').innerText(), '导入的档案 · 当前');
   assert.equal(await settingsPage.locator('#atelier-settings-workspaces button').count(), 0);
+
+  // --- the settings index and the GitHub identity --------------------------
+  // The index lists every group this surface and the pages it links to have,
+  // says where each row opens, and searches the words on screen.
+  assert.equal(await settingsPage.locator('#atelier-settings-index').isVisible(), true);
+  assert.deepEqual(await settingsPage.locator('#atelier-settings-index-list h3').allInnerTexts(),
+    ['账户', '工作区', '隐私', '设备', '数据', '外观', '支持']);
+  assert.match(await settingsPage.locator('#atelier-settings-index-count').innerText(), /^共 \d+ 项设置$/);
+  assert.equal(await settingsPage.locator('#atelier-settings-index-count').getAttribute('role'), 'status');
+  assert.equal(await settingsPage.locator('#atelier-settings-index-list a[href="./classic.html#/settings"]').count(), 3,
+    'conflicts, device tokens and backups open the classic settings page');
+  assert.equal(await settingsPage.locator('#atelier-settings-index-list a[href="#/sync"]').count(), 1);
+  assert.equal(await settingsPage.locator('#atelier-settings-index-list a[target="_blank"]').count(), 0,
+    'a node that published no support address is shown no link');
+  await settingsPage.locator('#atelier-settings-search').fill('github');
+  assert.match(await settingsPage.locator('#atelier-settings-index-count').innerText(), /^找到 1 \/ \d+ 项设置$/);
+  assert.deepEqual(await settingsPage.locator('#atelier-settings-index-list h3').allInnerTexts(), ['账户']);
+  assert.equal(await settingsPage.locator('#atelier-settings-index-list li').count(), 1);
+  await settingsPage.locator('#atelier-settings-search').fill('不存在');
+  assert.equal(await settingsPage.locator('#atelier-settings-index-list li').count(), 0);
+  assert.match(await settingsPage.locator('#atelier-settings-index-list').innerText(), /没有匹配“不存在”的设置。/);
+  await settingsPage.locator('#atelier-settings-search').fill('');
+  // A native row jumps to its section and leaves the keyboard there.
+  await settingsPage.locator('#atelier-settings-index-list').getByRole('button', {name: '成员与邀请'}).click();
+  assert.equal(await settingsPage.evaluate(() => document.activeElement?.closest('[data-section]')?.dataset.section), 'members');
+  // The lower-left identity opens the index in place: the search field takes
+  // the focus, and the shell never leaves the document.
+  await settingsPage.locator('.identity a').click();
+  assert.equal(await settingsPage.evaluate(() => document.activeElement?.id), 'atelier-settings-search');
+  assert.equal(new URL(settingsPage.url()).hash, '#/settings');
+
+  // The identity is the node's own: the link is its start route, nothing is
+  // linked so no unlink is offered, and the node refuses one anyway.
+  assert.match(await settingsPage.locator('#atelier-settings-identity').innerText(), /尚未关联 GitHub 账户。/);
+  assert.equal(await settingsPage.locator('#atelier-settings-unlink').count(), 0);
+  assert.equal(await settingsPage.locator('#atelier-settings-link').getAttribute('href'), '/api/auth/github/start?intent=link');
+  response = await callSettings('/api/session/identity/github/unlink', {token: settingsOwner, body: {}});
+  assert.equal(response.status, 404, 'the node refuses an unlink when nothing is linked');
+  assert.equal(response.data.code, 'identity_not_found');
+  // Starting the link remembers where to come back to, in this tab only. The
+  // navigation itself is stopped here so no request leaves the node.
+  await settingsPage.evaluate(() => {
+    document.addEventListener('click', (event) => {
+      if (event.target.closest && event.target.closest('#atelier-settings-link')) event.preventDefault();
+    }, {capture: true});
+  });
+  await settingsPage.locator('#atelier-settings-link').click();
+  assert.equal(await settingsPage.evaluate(() => sessionStorage.getItem('aerion.atelier.returnHash')), '#/settings');
+  assert.equal(await settingsPage.evaluate(() => localStorage.getItem('aerion.atelier.returnHash')), null);
+
+  // The callback the node sends back lands on the surface the link started
+  // from, with the query consumed and the node's own sentence on the shell.
+  await settingsPage.goto(settingsBase + '/?github_error=denied');
+  await settingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  assert.equal(new URL(settingsPage.url()).hash, '#/settings', 'a refused link comes back to where it started');
+  assert.equal(new URL(settingsPage.url()).search, '', 'the callback query is consumed');
+  assert.match(await settingsPage.locator('#status').innerText(), /已取消 GitHub 授权。/);
+  assert.equal(await settingsPage.evaluate(() => sessionStorage.getItem('aerion.atelier.returnHash')), null,
+    'the remembered fragment is consumed once');
+  await settingsPage.evaluate(() => sessionStorage.setItem('aerion.atelier.returnHash', '#/settings'));
+  await settingsPage.goto(settingsBase + '/?github=linked');
+  await settingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  assert.equal(new URL(settingsPage.url()).hash, '#/settings');
+  assert.match(await settingsPage.locator('#status').innerText(), /已关联 GitHub 账户。/);
+  // The sentence is the callback's: the node still reports no binding, and the
+  // surface says what the node answered.
+  assert.match(await settingsPage.locator('#atelier-settings-identity').innerText(), /尚未关联 GitHub 账户。/);
 
   // Logging out ends the session and the gate is mounted in place.
   const loggedOut = settingsPage.waitForEvent('load');

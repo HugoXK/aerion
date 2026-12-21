@@ -993,7 +993,7 @@ static shell, and fails when this table drifts from the JSON. Run
 | settings.sync | settings | Device sync | `#/sync` | none |
 | settings.settings | settings | Settings home | `#/settings` | none |
 | settings.account | settings | Account controls | `#/settings` | none |
-| settings.identity | settings | GitHub identity linking | classic only | Classic keeps GitHub linking (#214) |
+| settings.identity | settings | GitHub identity linking | `#/settings` | none |
 | settings.workspace-lifecycle | settings | Workspace create, import and export-then-delete | `#/settings` | none |
 | settings.conflicts | settings | Sync conflicts | classic only | Classic keeps conflicts (#136) |
 | settings.device-tokens | settings | Device tokens | classic only | Classic keeps device tokens (#136) |

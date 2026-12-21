@@ -372,6 +372,30 @@
       "owner": "#214",
       "regressionId": "atelier-routes:forms",
       "retirement": "Remove with the classic settings panel: this row is the native replacement for the classic workspace-delete form."
+    },
+    {
+      "id": "account.github-link",
+      "kind": "account",
+      "sourceSymbol": "src/next/settings.mjs#startLink",
+      "mode": "atelier",
+      "permission": "session",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:account",
+      "retirement": "Remove with the classic settings panel: this row is the native replacement for linking GitHub through the classic gate."
+    },
+    {
+      "id": "account.github-unlink",
+      "kind": "account",
+      "sourceSymbol": "src/next/settings.mjs#runUnlink",
+      "mode": "atelier",
+      "permission": "session",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#214",
+      "regressionId": "atelier-routes:account",
+      "retirement": "Remove with the classic settings panel: this row is the native unlink the classic settings page never offered."
     }
   ],
   "planned": [
@@ -481,7 +505,7 @@
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when the remaining classic settings groups (sync packages and conflicts, device tokens, backups, GitHub linking) pass their Atelier replacement."
+      "retirement": "Remove when the remaining classic settings groups (sync packages and conflicts, device tokens, backups) pass their Atelier replacement."
     },
     {
       "id": "settings.device-tokens",
@@ -1922,18 +1946,6 @@
       "owner": "#136",
       "regressionId": "atelier-routes:account",
       "retirement": "Remove when GitHub sign-in through the classic gate passes its Atelier replacement."
-    },
-    {
-      "id": "account.github-link",
-      "kind": "account",
-      "sourceSymbol": "src/index.html#id=\"github-link\"",
-      "mode": "classic-fallback",
-      "permission": "session",
-      "destination": "./classic.html",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:account",
-      "retirement": "Remove when linking GitHub through the classic gate passes its Atelier replacement."
     },
     {
       "id": "account.claim",

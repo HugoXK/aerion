@@ -19,10 +19,26 @@
 import { api, leaveWorkspace, logout, rotateSession, switchWorkspace } from '../workspace-api.mjs';
 import { formatDateTime } from '../i18n.mjs';
 import { locale, t } from './messages.mjs';
+import { classicExitHref } from './classic-exits.mjs';
+import { rememberAtelierReturn } from '../shell/worlds.mjs';
 
 const STYLE_ID = 'atelier-settings-style';
 const STYLE_HREF = 'next/settings.css';
 const STYLE_TIMEOUT = 1500;
+// The node's own start route for linking. It is a navigation, not a request:
+// the node sends the traveller to GitHub and back to the root.
+const LINK_HREF = '/api/auth/github/start?intent=link';
+// Every group the index can still open on a classic page, through its
+// registered exit. The ids are written out here because a classic exit is
+// never built from a variable.
+const CLASSIC_EXITS = Object.freeze({
+  'settings.account': classicExitHref('settings.account'),
+  'settings.device-tokens': classicExitHref('settings.device-tokens'),
+  'page.billing': classicExitHref('page.billing'),
+  'page.coverage': classicExitHref('page.coverage'),
+  'page.knowledge': classicExitHref('page.knowledge'),
+  'page.circle': classicExitHref('page.circle'),
+});
 // The classic panel's own limit for a workspace backup read in the browser.
 // The node refuses a request body over 5 MB as well; the file is checked here,
 // as it is in the classic panel, before it is read.
@@ -91,7 +107,7 @@ function shortId(value) {
  * ownership or remove a member, never on their own membership, and the current
  * session is ended by logging out rather than by revoking it.
  */
-export function settingsView({ session = null, workspaces = [], roster = null, sessions = [], audit = [] } = {}) {
+export function settingsView({ session = null, workspaces = [], roster = null, sessions = [], audit = [], identity = null } = {}) {
   const workspaceMode = session?.mode === 'workspace' && Boolean(session.workspace?.id);
   const owner = workspaceMode && session.role === 'owner';
   const memberId = session?.member?.id || '';
@@ -100,6 +116,16 @@ export function settingsView({ session = null, workspaces = [], roster = null, s
   if (memberId) names.set(memberId, session?.member?.name || '');
   const active = (roster?.members || []).filter((row) => row.status === 'active');
   for (const row of active) names.set(row.id, row.name);
+  // What the node says about this session's GitHub account, and whether the
+  // node would refuse an unlink: the last owner of a hosted workspace keeps
+  // the linked account, and the roster this surface just read says who that is.
+  const known = Boolean(identity);
+  const configured = known && identity?.github?.configured === true;
+  const linked = (identity?.identities || []).find((row) => row.provider === 'github') || null;
+  const lastOwner =
+    session?.hosted === true &&
+    session?.role === 'owner' &&
+    active.filter((row) => row.role === 'owner').length <= 1;
   const nameOf = (id) => (id ? names.get(id) || shortId(id) : t('系统'));
   const deletable = workspaceMode
     ? (workspaces || []).filter((row) => row.id !== workspace.id && row.role === 'owner')
@@ -128,6 +154,34 @@ export function settingsView({ session = null, workspaces = [], roster = null, s
         : session?.role === 'viewer'
           ? t('只读成员在当前工作区只能查看；只有所有者可以新建、导入或删除工作区、邀请成员或调整角色。')
           : t('只有所有者可以新建、导入或删除工作区、邀请成员或调整角色。'),
+    }),
+    // The GitHub account this session is bound to. A control the node would
+    // refuse is not offered: a node without a client offers nothing, an
+    // unreadable identity offers nothing, and the last owner of a hosted
+    // workspace is not offered the unlink the node refuses.
+    identity: Object.freeze({
+      known,
+      configured,
+      linked: Boolean(linked),
+      login: linked?.login || '',
+      canLink: workspaceMode && configured && !linked,
+      canUnlink: workspaceMode && Boolean(linked) && !lastOwner,
+      summary: !workspaceMode
+        ? ''
+        : !known
+          ? t('GitHub 关联信息读取失败。')
+          : !configured
+            ? t('此节点没有配置 GitHub 登录。')
+            : linked
+              ? fill(t('已关联 GitHub 账户 @{login}。'), { login: linked.login })
+              : t('尚未关联 GitHub 账户。关联后可以用 GitHub 登录此节点。'),
+      note: !workspaceMode || !known || !configured
+        ? ''
+        : linked
+          ? lastOwner
+            ? t('最后一个所有者保留关联的账户，不能解除。')
+            : t('解除关联会结束其他设备上用 GitHub 进入的会话。')
+          : t('关联会跳转到 GitHub，完成后回到这里。'),
     }),
     // What the node would let this session do with the workspace set it read.
     // Creating and importing ask the node for an owner of the current
@@ -226,6 +280,198 @@ export function settingsView({ session = null, workspaces = [], roster = null, s
   });
 }
 
+/**
+ * The settings index: every group this surface knows, where each row opens and
+ * whether it opens here, in the shell's own header, on another Atelier route
+ * or on a page that is still classic. A native row needs a workspace session;
+ * a classic row is always listed, because the page it opens is the same for
+ * every session. The search matches the words the traveller can see plus the
+ * stable terms a row is known by. Pure: no DOM, no storage, no network.
+ */
+export function settingsIndex({ session = null, identity = null, query = '' } = {}) {
+  const workspaceMode = session?.mode === 'workspace' && Boolean(session.workspace?.id);
+  const known = Boolean(identity);
+  const linked = (identity?.identities || []).find((row) => row.provider === 'github') || null;
+  const native = (section, label, hint, terms = '') =>
+    workspaceMode ? { id: section, kind: 'native', section, label, hint, terms } : null;
+  const classic = (id, exit, label, hint, terms = '') => ({ id, kind: 'classic', exit, label, hint, terms });
+  const route = (id, href, label, hint, terms = '') => ({ id, kind: 'route', href, label, hint, terms });
+  const shell = (id, control, label, hint, terms = '') => ({ id, kind: 'shell', control, label, hint, terms });
+  const external = (id, href, label, hint, terms = '') => ({ id, kind: 'external', href, label, hint, terms });
+  const support = /^(?:https:\/\/|mailto:)/i.test(session?.support || '') ? session.support : '';
+  const statusPage = /^https:\/\//i.test(session?.statusPage || '') ? session.statusPage : '';
+  const groups = [
+    {
+      id: 'account',
+      label: t('账户'),
+      rows: [
+        native('account', t('账户与会话'), t('当前工作区、角色与会话到期；轮换、退出工作区、退出登录。'), 'account session'),
+        native(
+          'identity',
+          t('GitHub 关联'),
+          !known
+            ? t('关联信息读取失败。')
+            : linked
+              ? fill(t('已关联 @{login}。'), { login: linked.login })
+              : t('关联或解除 GitHub 账户。'),
+          'github identity link',
+        ),
+        classic('billing', 'page.billing', t('账单及预算'), t('云服务方案、配额与预算。'), 'billing budget'),
+      ],
+    },
+    {
+      id: 'workspace',
+      label: t('工作区'),
+      rows: [
+        native('workspaces', t('工作区'), t('在你可以进入的工作区之间切换。'), 'workspace switch'),
+        native('lifecycle', t('新建、导入与删除'), t('新建工作区、导入完整备份、导出并删除其他工作区。'), 'create import delete export'),
+        native('members', t('成员与邀请'), t('成员角色、所有权移交、移除与邀请。'), 'members invite role'),
+      ],
+    },
+    {
+      id: 'privacy',
+      label: t('隐私'),
+      rows: [
+        classic('circle', 'page.circle', t('航空圈子'), t('公开护照、关注与举报。'), 'circle passport follow'),
+        classic('coverage', 'page.coverage', t('数据覆盖'), t('观测覆盖与数据来源。'), 'coverage data'),
+      ],
+    },
+    {
+      id: 'devices',
+      label: t('设备'),
+      rows: [
+        native('sessions', t('活动会话'), t('各设备的会话；逐个撤销。'), 'sessions devices revoke'),
+        route('sync', '#/sync', t('设备同步'), t('同步包、冲突与恢复。'), 'sync'),
+        classic('conflicts', 'settings.account', t('同步冲突'), t('字段冲突与恢复，仍在正式版中提供。'), 'conflicts merge'),
+        classic('tokens', 'settings.device-tokens', t('设备令牌'), t('只读令牌，仍在正式版中提供。'), 'tokens'),
+      ],
+    },
+    {
+      id: 'data',
+      label: t('数据'),
+      rows: [
+        native('audit', t('身份事件'), t('最近的身份与工作区事件。'), 'audit events'),
+        classic('backups', 'settings.account', t('备份'), t('载入、恢复与下载备份，仍在正式版中提供。'), 'backup restore'),
+        classic('knowledge', 'page.knowledge', t('知识库'), t('术语与背景资料。'), 'knowledge'),
+      ],
+    },
+    {
+      id: 'appearance',
+      label: t('外观'),
+      rows: [
+        shell('language', 'language', t('语言'), t('跟随浏览器、中文或英语；位于页面顶部。'), 'language locale'),
+        shell('scene', 'scene', t('场景'), t('自动、日间、晨昏或夜航；位于页面顶部。'), 'scene theme'),
+      ],
+    },
+    {
+      id: 'support',
+      label: t('支持'),
+      rows: [
+        external('support', support, t('联系支持'), t('运营方提供的支持链接。'), 'support help'),
+        external('status', statusPage, t('服务状态'), t('运营方提供的状态页。'), 'status'),
+        { id: 'request', kind: 'note', label: t('请求编号'), hint: t('请求失败时显示在失败提示中。'), terms: 'request id' },
+      ],
+    },
+  ];
+  const needle = String(query || '').trim().toLowerCase();
+  const matches = (row) => !needle || (row.label + ' ' + row.hint + ' ' + row.terms).toLowerCase().includes(needle);
+  let total = 0;
+  const listed = [];
+  for (const group of groups) {
+    // A link the node never advertised is not listed: nothing is invented for
+    // a node that configured no support address.
+    const rows = group.rows.filter(Boolean).filter((row) => !(row.kind === 'external' && !row.href));
+    total += rows.length;
+    const shown = rows.filter(matches);
+    if (shown.length)
+      listed.push(Object.freeze({ id: group.id, label: group.label, rows: Object.freeze(shown.map((row) => Object.freeze(row))) }));
+  }
+  const count = listed.reduce((sum, group) => sum + group.rows.length, 0);
+  return Object.freeze({ query: needle, groups: Object.freeze(listed), total, shown: count });
+}
+
+// Move to a section of this surface and put the keyboard there: the heading
+// takes the focus, so the next Tab continues from the section, not from the top.
+function jumpTo(root, section) {
+  const target = root.querySelector('[data-section="' + CSS.escape(section) + '"]');
+  if (!target || target.hidden) return false;
+  const heading = target.querySelector('h2');
+  if (!heading) return false;
+  heading.tabIndex = -1;
+  target.scrollIntoView({ block: 'start' });
+  heading.focus({ preventScroll: true });
+  return true;
+}
+
+// A control that lives in the shell's own header, not in this surface.
+function focusShell(control) {
+  const node = document.getElementById(control);
+  if (!node) return false;
+  node.scrollIntoView({ block: 'nearest' });
+  node.focus({ preventScroll: true });
+  return true;
+}
+
+function indexControl(row, ctx) {
+  if (row.kind === 'note') {
+    const note = element('span', '', row.label);
+    note.dataset.row = row.id;
+    return note;
+  }
+  const href = row.kind === 'classic' ? CLASSIC_EXITS[row.exit] || '' : row.kind === 'route' || row.kind === 'external' ? row.href : '';
+  if (href) {
+    const node = element('a', '', row.label);
+    node.href = href;
+    node.dataset.row = row.id;
+    if (row.kind === 'external') {
+      node.target = '_blank';
+      node.rel = 'noopener noreferrer';
+    }
+    return node;
+  }
+  if (row.kind === 'classic' || row.kind === 'route' || row.kind === 'external') {
+    // An exit or a link this build cannot build is named, never linked.
+    const node = element('span', 'muted', row.label);
+    node.dataset.row = row.id;
+    return node;
+  }
+  const node = element('button', 'secondary', row.label);
+  node.type = 'button';
+  node.dataset.row = row.id;
+  node.addEventListener('click', () => {
+    if (row.kind === 'shell') focusShell(row.control);
+    else if (!jumpTo(ctx.root, row.section)) ctx.search.focus();
+  });
+  return node;
+}
+
+function paintIndex(root, ctx) {
+  const index = settingsIndex({ session: ctx.session, identity: ctx.identity, query: ctx.search.value });
+  const list = root.querySelector('#atelier-settings-index-list');
+  const count = root.querySelector('#atelier-settings-index-count');
+  count.textContent =
+    index.shown === index.total
+      ? fill(t('共 {total} 项设置'), { total: index.total })
+      : fill(t('找到 {shown} / {total} 项设置'), { shown: index.shown, total: index.total });
+  list.replaceChildren();
+  if (!index.groups.length) {
+    list.append(element('p', 'muted', fill(t('没有匹配“{query}”的设置。'), { query: String(ctx.search.value || '').trim() })));
+    return;
+  }
+  for (const group of index.groups) {
+    const section = element('section', 'settings-index-group');
+    section.append(element('h3', '', group.label));
+    const items = element('ul', 'settings-index-rows');
+    for (const row of group.rows) {
+      const item = element('li');
+      item.append(indexControl(row, ctx), element('span', 'muted', row.hint));
+      items.append(item);
+    }
+    section.append(items);
+    list.append(section);
+  }
+}
+
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -297,7 +543,25 @@ function build() {
   status.setAttribute('role', 'status');
   status.setAttribute('aria-live', 'polite');
 
+  // The index of everything this surface and the pages it still links to can
+  // do. It is the first thing on the page, so the lower-left identity lands on
+  // a list the traveller can search instead of a wall of sections.
+  const index = element('section', 'panel settings-index');
+  index.id = 'atelier-settings-index';
+  index.append(element('h2', '', t('设置索引')));
+  const search = field({ type: 'search', name: 'query', autocomplete: 'off', spellcheck: false, placeholder: t('搜索设置') });
+  search.id = 'atelier-settings-search';
+  index.append(labelled(t('搜索设置'), search));
+  const indexCount = element('p', 'muted');
+  indexCount.id = 'atelier-settings-index-count';
+  indexCount.setAttribute('role', 'status');
+  indexCount.setAttribute('aria-live', 'polite');
+  const indexList = element('div', 'settings-index-list');
+  indexList.id = 'atelier-settings-index-list';
+  index.append(indexCount, indexList);
+
   const account = element('section', 'panel');
+  account.dataset.section = 'account';
   account.append(element('h2', '', t('账户与会话')));
   const accountLine = element('p', 'settings-account');
   accountLine.id = 'atelier-settings-account';
@@ -306,7 +570,15 @@ function build() {
   const accountActions = element('div', 'action-row');
   account.append(accountLine, accountActions, accountNote);
 
+  const identity = element('section', 'panel');
+  identity.dataset.section = 'identity';
+  identity.append(element('h2', '', t('GitHub 关联')));
+  const identityBox = element('div');
+  identityBox.id = 'atelier-settings-identity';
+  identity.append(identityBox);
+
   const workspaces = element('section', 'panel');
+  workspaces.dataset.section = 'workspaces';
   workspaces.append(element('h2', '', t('工作区')));
   const workspaceBox = element('div', 'settings-workspaces');
   workspaceBox.id = 'atelier-settings-workspaces';
@@ -317,6 +589,7 @@ function build() {
   // is hidden when the node would refuse it.
   const lifecycle = element('section', 'panel');
   lifecycle.id = 'atelier-settings-lifecycle';
+  lifecycle.dataset.section = 'lifecycle';
   lifecycle.append(element('h2', '', t('新建、导入与删除')));
 
   const createForm = element('form', 'form settings-create');
@@ -366,6 +639,7 @@ function build() {
   lifecycle.append(createForm, importForm, deleteForm);
 
   const members = element('section', 'panel');
+  members.dataset.section = 'members';
   members.append(element('h2', '', t('成员与邀请')));
   const memberBox = element('div');
   memberBox.id = 'atelier-settings-members';
@@ -395,20 +669,29 @@ function build() {
   members.append(memberBox, inviteForm, inviteResult);
 
   const sessions = element('section', 'panel');
+  sessions.dataset.section = 'sessions';
   sessions.append(element('h2', '', t('活动会话')));
   const sessionBox = element('div');
   sessionBox.id = 'atelier-settings-sessions';
   sessions.append(sessionBox);
 
   const audit = element('section', 'panel');
+  audit.dataset.section = 'audit';
   audit.append(element('h2', '', t('身份事件')));
   const auditBox = element('div');
   auditBox.id = 'atelier-settings-audit';
   audit.append(auditBox);
 
-  root.append(status, account, workspaces, lifecycle, members, sessions, audit);
+  const support = element('section', 'panel');
+  support.append(element('h2', '', t('支持')));
+  const supportBox = element('div');
+  supportBox.id = 'atelier-settings-support';
+  support.append(supportBox);
+
+  root.append(status, index, account, identity, workspaces, lifecycle, members, sessions, audit, support);
   return {
     root,
+    search,
     accountActions,
     inviteForm,
     inviteResult,
@@ -573,6 +856,47 @@ function paint(root, view, ctx) {
     }
     auditBox.append(list);
   }
+
+  // The GitHub account. The link is the node's own start route, and the unlink
+  // is offered only when the node would let this session use it.
+  const identityBox = $('atelier-settings-identity');
+  identityBox.replaceChildren(element('p', '', view.identity.summary));
+  if (view.identity.note) identityBox.append(element('p', 'muted', view.identity.note));
+  if (view.identity.canLink) {
+    const link = element('a', 'button secondary', t('关联 GitHub 账户'));
+    link.id = 'atelier-settings-link';
+    link.href = LINK_HREF;
+    link.addEventListener('click', ctx.startLink);
+    identityBox.append(link);
+  }
+  if (view.identity.canUnlink) {
+    identityBox.append(actionButton(t('解除 GitHub 关联'), ctx.runUnlink, { id: 'atelier-settings-unlink', onError }));
+  }
+
+  // What the operator of this node published, and nothing else: a node without
+  // a support address says so instead of showing a link nobody configured.
+  const links = [];
+  if (/^(?:https:\/\/|mailto:)/i.test(ctx.session?.support || '')) links.push({ label: t('联系支持'), href: ctx.session.support });
+  if (/^https:\/\//i.test(ctx.session?.statusPage || '')) links.push({ label: t('服务状态'), href: ctx.session.statusPage });
+  const supportBox = $('atelier-settings-support');
+  supportBox.replaceChildren(
+    element(
+      'p',
+      'muted',
+      links.length
+        ? t('运营方提供的链接；请求失败时，失败提示里会显示请求编号。')
+        : t('这个节点没有配置支持链接。请求失败时，失败提示里会显示请求编号。'),
+    ),
+  );
+  for (const item of links) {
+    const anchor = element('a', '', item.label);
+    anchor.href = item.href;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    supportBox.append(anchor);
+  }
+
+  paintIndex(root, ctx);
 }
 
 /**
@@ -582,7 +906,7 @@ function paint(root, view, ctx) {
  * written to browser storage: an invitation token is shown once, in the page,
  * and the shell reloads after any action that changes the session.
  */
-export async function mountSettings(host, { session = null, reload = () => location.reload() } = {}) {
+export async function mountSettings(host, { session = null, reload = () => location.reload(), focusSearch = false } = {}) {
   if (!host || session?.mode !== 'workspace' || !session.workspace?.id) return null;
   const parts = build();
   const root = parts.root;
@@ -619,19 +943,24 @@ export async function mountSettings(host, { session = null, reload = () => locat
   let queue = Promise.resolve();
   const load = async () => {
     try {
-      const [list, roster, sessions, audit] = await Promise.all([
+      // The identity read never fails the surface: a node that cannot answer it
+      // leaves the section saying so, and every other group still paints.
+      const [list, roster, sessions, audit, identity] = await Promise.all([
         api('workspaces'),
         api('workspaces/' + workspaceId + '/members'),
         api('workspaces/' + workspaceId + '/sessions'),
         api('audit?limit=12'),
+        api('session/identity').then((data) => ({ data: data || null }), () => ({ data: null })),
       ]);
       if (!root.isConnected) return;
+      ctx.identity = identity.data;
       paint(root, settingsView({
         session,
         workspaces: list.workspaces || [],
         roster,
         sessions: sessions.sessions || [],
         audit: audit.events || [],
+        identity: ctx.identity,
       }), ctx);
       root.dataset.state = 'ready';
       root.removeAttribute('aria-busy');
@@ -663,6 +992,10 @@ export async function mountSettings(host, { session = null, reload = () => locat
   };
 
   const ctx = {
+    root,
+    session,
+    identity: null,
+    search: parts.search,
     accountActions: parts.accountActions,
     inviteForm: parts.inviteForm,
     lifecycle: parts.lifecycle,
@@ -684,6 +1017,23 @@ export async function mountSettings(host, { session = null, reload = () => locat
       if (!window.confirm(t('退出登录？之后需要用所有者邮箱或邀请令牌重新进入。'))) return;
       await logout();
       reload();
+    },
+    startLink: () => {
+      // The node sends the traveller to GitHub and back to the root, without a
+      // fragment. The fragment to come back to is remembered in this tab first,
+      // so the callback lands on the surface the link was started from.
+      try {
+        rememberAtelierReturn(sessionStorage, 'return=atelier&returnHash=' + encodeURIComponent(location.hash));
+      } catch { /* storage may be unavailable; the callback lands on the home route */ }
+    },
+    runUnlink: async () => {
+      if (!window.confirm(t('解除 GitHub 关联？其他设备上用 GitHub 进入的会话会立即结束。'))) return;
+      await api('session/identity/github/unlink', {});
+      setStatus(t('已解除 GitHub 关联'));
+      await refresh();
+      const link = root.querySelector('#atelier-settings-link');
+      if (link) link.focus();
+      else statusNode.focus();
     },
     runSwitch: async (id) => {
       await switchWorkspace(id);
@@ -899,6 +1249,16 @@ export async function mountSettings(host, { session = null, reload = () => locat
     setStatus(file ? fill(t('已选择 {name}，填写工作区名称后导入。'), { name: file.name }) : '');
   });
 
+  parts.search.addEventListener('input', () => {
+    if (root.dataset.state === 'ready') paintIndex(root, ctx);
+  });
+
   await refresh();
+  // The lower-left identity opens the index: the search field takes the focus
+  // so the keyboard starts in the list rather than at the top of the page.
+  if (focusSearch) {
+    const search = root.querySelector('#atelier-settings-search');
+    if (search) search.focus();
+  }
   return root;
 }

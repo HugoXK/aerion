@@ -2207,14 +2207,17 @@ async function atelierPassportJourney(browser, url) {
 
     await page.locator('.passport-revoke').click();
     await page.locator('.passport-confirm[data-kind="revoke"] .passport-confirm-action').waitFor();
-    const failRevoke = (route) => route.abort('failed');
+    const failRevoke = (route) => route.fulfill({
+      status: 409, contentType: 'application/json',
+      body: JSON.stringify({ error: 'Passport signing key is unavailable', code: 'unknown_issuer' }),
+    });
     await page.route('**/api/circle/passport/revoke', failRevoke);
     await page.locator('.passport-confirm .passport-confirm-action').click();
     await page.locator('.passport-error').waitFor();
     assert.equal(await page.locator('.passport-signed').getAttribute('data-state'), 'published-v4', 'failed revoke keeps prior state');
     assert.equal(await page.locator('.passport-notice').getAttribute('role'), 'status');
     assert.equal(await page.locator('.passport-notice').getAttribute('data-error'), 'true');
-    assert.match(await page.locator('.passport-notice').innerText(), /撤销失败：/);
+    assert.match(await page.locator('.passport-notice').innerText(), /撤销失败：Passport signing key is unavailable/);
     assert.equal(await page.locator('.passport-revoke').isEnabled(), true);
     assert.equal(passportWrites('revoke').length, 1);
     await page.unroute('**/api/circle/passport/revoke', failRevoke);

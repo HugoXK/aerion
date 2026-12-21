@@ -58,15 +58,16 @@ export function verificationLabel(state, say = (zh) => zh) {
 }
 
 // 404/405/501 means an older or non-Circle node: degrade honestly, never fall
-// back to an unsigned publish. 401/409 and suspended workspaces follow the
-// existing session conventions; 403 is a read-only refusal.
+// back to an unsigned publish. Only session/auth errors follow the existing
+// invalidation path; a 409 unknown_issuer (revoke key missing or mismatched)
+// stays a typed failure with Retry. 403 is a read-only refusal.
 export function classifyProbeError(error) {
   const status = Number.isInteger(error?.status) ? error.status : 0;
+  const code = typeof error?.code === 'string' ? error.code : '';
+  if (code === 'auth_required' || code === 'workspace_suspended' || code === 'session_binding_changed') return 'auth';
+  if (status === 401) return 'auth';
   if ([404, 405, 501].includes(status)) return 'unsupported';
-  if (error?.code === 'workspace_suspended') return 'auth';
-  if (status === 401 || status === 409) return 'auth';
   if (status === 403) return 'readonly';
-  if (error?.code === 'auth_required') return 'auth';
   return 'error';
 }
 

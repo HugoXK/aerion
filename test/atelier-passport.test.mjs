@@ -183,6 +183,8 @@ test('classifyProbeError maps unsupported nodes, auth, read-only and transient f
   assert.equal(classifyProbeError({ status: 409, code: 'session_binding_changed' }), 'auth');
   assert.equal(classifyProbeError({ status: 403, code: 'workspace_suspended' }), 'auth');
   assert.equal(classifyProbeError({ status: 403 }), 'readonly');
+  assert.equal(classifyProbeError({ status: 409, code: 'unknown_issuer' }), 'error', 'revoke key failure stays a retryable error');
+  assert.equal(classifyProbeError({ status: 409 }), 'error');
   for (const error of [{ status: 429 }, { status: 500 }, { status: 503 }, new Error('network'), {}, null]) {
     assert.equal(classifyProbeError(error), 'error');
   }

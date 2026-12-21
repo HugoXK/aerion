@@ -214,7 +214,7 @@
       "classicPage": "profile",
       "capability": "Passport publication",
       "atelier": [],
-      "retainedReason": "Classic keeps publication",
+      "retainedReason": "Legacy v3 public profile publication stays classic-only; signed-v4 passport publish is native on #/passport",
       "owner": "#136"
     },
     {
@@ -230,7 +230,7 @@
       "classicPage": "profile",
       "capability": "Passport revocation",
       "atelier": [],
-      "retainedReason": "Classic keeps revocation",
+      "retainedReason": "Legacy v3 public profile revocation stays classic-only; signed-v4 passport revoke is native on #/passport",
       "owner": "#136"
     },
     {

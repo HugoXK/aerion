@@ -2193,3 +2193,115 @@ Limits:
   session answer, on a loopback node and not on the deployed host.
 - Owner re-entry with workspace selection was measured in slice 1 and is not
   re-measured here.
+
+## Verification: native signed-v4 Circle passport management (#216 Scope 2)
+
+Code head `6528ac8b9ea051333ddb76c9bd96b48f887743c3` on
+`feat/216-passport-publish-signed-v4`, merged with main
+`e5785a8cb352ace653e378c794e1597c1bd4625a` (after `260b4d7`; merge commit
+`3c5c16070c0ae07e96bd2658f4895c7bd94fae18`), 2026-12-21, Node 22.22.1,
+Python 3.14.4, Chromium 145.0.7632.6. This paragraph is a docs-only follow-up
+commit. SW stays `aerion-shell-v42` with `'./next/circle-passport.mjs'`,
+`'./passport-crypto.mjs'` and `'./passport-view.mjs'` in the shell and the
+`hosted-ops` pin updated.
+
+`#/passport` now has a native signed-v4 Circle passport panel
+(`src/next/circle-passport.mjs`) on the existing `/api/circle/status`,
+`/api/circle/passport`, `/api/circle/passport/publish` and
+`/api/circle/passport/revoke` endpoints. Publish and re-publish require an
+inline accessible confirmation listing the real public allow-list fields
+(handle, display name, avatar tone, monthly flight counts and estimated km,
+totals, coverage and aircraft/operator code lists), the exclusion of individual
+dates, seats, registrations and notes, and the device-local Ed25519 key-loss
+statement (ADR-0032 §3 lines 51–58, §5 lines 77–83). Revoke keeps the classic
+meaning plus the D1 accurate qualification that previously shared files are
+rejected only after the other party has seen the revocation, that follows stop
+working and that this node's `/passport.json` and embed page show the
+revocation immediately (ADR-0032 §6 lines 84–99). Legacy v3 documents are
+labelled unsigned with their content-consistency hash and re-publish upgrade
+wording (ADR-0032 §8 lines 109–117). Local verification is read-only, never
+pins, uses the typed `passport-view.mjs` states and shows the full issuer
+fingerprint; without WebCrypto Ed25519, server-signed publish/revoke remain
+available while verification is shown as unavailable with no verified badge.
+State (unpublished, signed v4, legacy v3, revoked, stale) comes from node GET
+responses after reload.
+
+Identity and handle setup stays classic-only with a read-only notice and a
+clearly labelled "(Classic)" link to `page.circle` (D2). Legacy v3 public
+profile management (`/api/profile/*`) stays classic-only with a clearly
+labelled "(Classic)" bridge to `profile.publication` (D3); the parity ledger
+keeps `profile.publication` and `profile.revocation` as retained gaps owned by
+`#136`, with `retainedReason` updated to name legacy v3 classic-only plus
+signed-v4 native on `#/passport`; counts stay 45 capabilities / 32 retained
+gaps / 37 classic exits. No native rotate or peer pin-import UI is added (D4),
+no `/api/circle/passports/*` or `/api/profile/*` calls are made from Atelier,
+and no server, session-check contract, schema, runtime dependency, paid API,
+telemetry or egress host changed. Viewer/read-only members can preview,
+download and verify but cannot publish or revoke (the server still answers 403).
+Failures keep the prior node state, announce the message in a `role="status"`
+live region and offer Retry. Security review fixes are included: the
+unsupported-node local preview opens its `summary` before downloading, and only
+`auth_required`/`workspace_suspended`/`session_binding_changed` (and normalized
+401/403) follow the auth path while `409 unknown_issuer` stays a retryable
+error with Retry.
+
+Measured results:
+
+- Focused `node --test test/atelier-passport.test.mjs`: PASS 8/8.
+- `npm test`: PASS 732/732 (17.861 s).
+- `npm run test:service`: PASS 590 tests in 146.979 s, OK (on the merged tree;
+  `e5785a8` contains no `server/` changes).
+- `npm run build`: PASS, 105 files shipped without comments.
+- `npm run parity:build`: regenerated `docs/DEPLOY.md` (4-line ledger update);
+  `npm run parity:check`: PASS, 45 capabilities on 14 classic pages, 32
+  retained gaps, 37 classic exits mapped.
+- `npm run action-ledger:check`: PASS, 16 shipped, 151 planned capabilities
+  (17 page, 3 action, 17 account, 90 command, 26 form, 7 room, 7 shortcut),
+  21 ROUTES destinations, 20 classic exits registered.
+- `CI=true node scripts/next-smoke.mjs`: PASS exit 0, 30 PASS lines. New:
+  `PASS atelier passport: lazy route, publish confirmation/one POST, privacy,
+  download parity, verify, reload, revoke §6, failure retry, revoked embed,
+  re-publish`; `PASS atelier passport: en-US publish/revoke copy, states and
+  zero classic document requests`; `PASS atelier passport: unsupported node
+  fallback, zero signed POSTs and working local preview/download`; `PASS
+  atelier passport: viewer read-only notice, disabled writes, verification and
+  server 403`. The journey covers both zh-CN and en-US, cold-route lazy
+  loading, Escape/Cancel with no POST, exactly one publish POST, `/passport.json`
+  allow-listed fields only with the scheduled leg and private airports, seat,
+  registration, note and flight number excluded, download parity with
+  `/api/circle/passport`, valid verification and full fingerprint, reload,
+  D1 revoke confirmation and ADR §6 citation, simulated `409 unknown_issuer`
+  retaining the published state with Retry succeeding, revoked `/passport.json`
+  and `/passport.html` embed, re-publish with simulated 503 and Retry plus a
+  later `publishedAt`, four-width 390/768/1024/1440 fit, zero `/api/profile`
+  requests, zero classic document loads and a real tenancy viewer with server
+  403. The existing Scope 1 `PASS passport: lazy route, keyboard, public file
+  parity and scheduled leg privacy in two languages` and all earlier journeys
+  (including 10 routes × 4 widths) still pass.
+- `PWA_PORT=4588 npm run test:pwa`: PASS (shell `aerion-shell-v42`, offline
+  read-only mirror/static offline/recovery, private uploads and published
+  documents not cached). The default 4394/4395 pair collided with another
+  process on the shared host (claim 409), so the documented alternate port was
+  used with no assertion change.
+- `VISUAL_PORT=4311 npm run test:visual`: PASS 378 page snapshots + self-test
+  on Chromium 145.0.7632.6 (160 tokens × 2 themes), baseline unchanged.
+- `A11Y_PORT=4599 npm run test:a11y`: PASS 378 audits (15 pages × 5 viewports
+  × 2 themes, edition pages, every Hangar room, 10 Atelier routes × 4 viewports
+  × 2 locales; token/text contrast, keyboard focus and reflow).
+- `npm run schema:check`: PASS (schema v8). `npm run secrets:check`: PASS
+  (1766 tracked files, no credential patterns). `git diff --check`: clean.
+
+Limits: all browser evidence ran in Chromium 145.0.7632.6 (Playwright) only;
+real iOS Safari, Android Chrome and physical devices were not verified.
+Client verification requires WebCrypto Ed25519; browsers without it keep
+server-signed publish/revoke but show verification unavailable and no verified
+badge. Unsupported old-node (404 status probe), `409 unknown_issuer` revoke and
+503 publish paths are simulated with Playwright route interception; no old-node
+binary fixture exists. Native rotate and peer pin-import UI are intentionally
+out of scope (D4); pinning, rotation and revocation remain covered by the
+existing server/widget paths and tests. Legacy v3 public profile management
+stays classic-only (D3). `npm run test:browser` was not rerun for this slice;
+the known pre-existing timing flake at `scripts/smoke.mjs:451` remains
+documented from earlier verifications and its assertion was not modified. No
+archive/schema migration is involved, so rollback is a normal revert and the
+published passport remains on the node in its existing signed-v4 format.

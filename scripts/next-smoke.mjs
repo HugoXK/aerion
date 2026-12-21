@@ -2,7 +2,7 @@
 // Uses only an isolated temporary local-single-user SQLite database.
 import { chromium } from 'playwright';
 import { spawn } from 'node:child_process';
-import { validateSnapshot } from '../src/profile-schema.mjs';
+import { sealSnapshot, validateSnapshot } from '../src/profile-schema.mjs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -2008,6 +2008,508 @@ async function passportJourney(browser, url) {
     }
   }
   console.log('PASS passport: lazy route, keyboard, public file parity and scheduled leg privacy in two languages');
+}
+
+// #216 Scope 2: native Atelier management of the signed-v4 Circle passport.
+// Runs on its own disposable node so it does not share the capture journey's
+// request budget, with zh-CN and en-US locales and no classic document loads.
+async function atelierPassportJourney(browser, url) {
+  const session = await (await fetch(url + '/api/session')).json();
+  const auth = { Authorization: 'Bearer ' + session.token };
+  const write = async (path, body) => fetch(url + path, {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  let seeded = await write('/api/circle/identity', { handle: 'northwind', displayName: 'North Wind', avatarTone: 'sky' });
+  assert.ok(seeded.ok, 'passport identity seeded');
+  seeded = await write('/api/state', {
+    revision: 0,
+    state: {
+      version: 2,
+      flights: [
+        { id: 'f1', date: '2025-03-01', from: 'SFO', to: 'PVG', status: 'flown',
+          marketingCarrier: 'MU', flightNumber: 'MU588', aircraftActual: 'B77W',
+          seat: '12A', registration: 'B-2022', note: 'private-seat-note-216' },
+        { id: 'f2', date: '2030-06-01', from: 'PVG', to: 'HKG', status: 'scheduled',
+          marketingCarrier: 'MU', flightNumber: 'MU5100', aircraftPlanned: 'B789' },
+      ],
+      missions: [],
+      audit: [],
+    },
+  });
+  assert.ok(seeded.ok, 'passport archive seeded');
+
+  const context = await browser.newContext({
+    locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 }, serviceWorkers: 'block',
+  });
+  const page = await context.newPage();
+  const errors = [];
+  const requests = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('request', (request) => {
+    requests.push({
+      method: request.method(),
+      path: new URL(request.url()).pathname,
+      type: request.resourceType(),
+      url: request.url(),
+    });
+  });
+  const classicDocuments = () => requests.filter((r) => r.type === 'document' && r.url.includes('classic.html'));
+  const profileRequests = () => requests.filter((r) => r.path.startsWith('/api/profile'));
+  const passportWrites = (kind) => requests.filter((r) => r.method === 'POST' && r.path === '/api/circle/passport/' + kind);
+  const resourceLoaded = (suffix) => page.evaluate(
+    (name) => performance.getEntriesByType('resource').some((r) => r.name.endsWith(name)), suffix,
+  );
+  try {
+    await page.goto(url + '/next.html#/today');
+    await page.locator('.lounge').waitFor();
+    assert.equal(await resourceLoaded('/next/passport.mjs'), false, 'cold route loads no passport module');
+    assert.equal(await resourceLoaded('/next/circle-passport.mjs'), false, 'cold route loads no signed passport module');
+    await page.locator('#nav a[href="#/passport"]').click();
+    await page.locator('.passport-preview').waitFor();
+    await page.locator('.passport-signed').waitFor();
+    assert.equal(await resourceLoaded('/next/passport.mjs'), true);
+    assert.equal(await resourceLoaded('/next/circle-passport.mjs'), true);
+    assert.equal(await page.locator('.passport-signed').getAttribute('data-state'), 'unpublished');
+    assert.equal(await page.locator('.passport-status strong').innerText(), '未发布');
+    assert.equal(await page.locator('.passport-publish').isEnabled(), true);
+    assert.equal(await page.locator('.passport-download').isDisabled(), true);
+    assert.equal(await page.locator('.passport-verify').isDisabled(), true);
+    assert.equal(await page.locator('.passport-revoke').isDisabled(), true);
+    assert.equal(await page.locator('.passport-verify-result').getAttribute('data-verification-state'), 'unpublished');
+    assert.equal(await page.locator('.passport-identity-notice a').getAttribute('href'), './classic.html#/circle');
+    assert.match(await page.locator('.passport-identity-notice a').innerText(), /\(Classic\)/);
+    assert.equal(await page.locator('.passport-legacy-bridge a').getAttribute('href'), './classic.html#/profile');
+    assert.match(await page.locator('.passport-legacy-bridge a').innerText(), /\(Classic\)/);
+    assert.match(await page.locator('.passport-preview').evaluate((el) => el.textContent), /内容一致性哈希（不验证身份）/);
+
+    // Explicit publish confirmation: public fields, exclusions, key loss,
+    // ADR citation, Escape cancel and button cancel with no POST.
+    await page.locator('.passport-publish').click();
+    const confirm = page.locator('.passport-confirm[data-kind="publish"]');
+    await confirm.waitFor();
+    assert.equal(await confirm.locator('.passport-confirm-title').innerText(), '发布公开护照？');
+    assert.equal(await confirm.locator('.passport-public-fields li').count(), 7);
+    const zhFields = await confirm.locator('.passport-public-fields').innerText();
+    for (const label of ['用户名', '显示名', '头像色调', '按月聚合的飞行次数与估算 KM', '汇总统计', '目录覆盖进度', '机型和航司代码列表']) {
+      assert.ok(zhFields.includes(label), 'publish confirmation lists ' + label);
+    }
+    assert.match(await confirm.locator('.passport-key-loss').innerText(), /Ed25519/);
+    assert.match(await confirm.locator('.passport-key-loss').innerText(), /无法恢复/);
+    assert.match(await confirm.locator('.passport-cite').innerText(), /§3（第 51–58 行）/);
+    assert.match(await confirm.locator('.passport-cite').innerText(), /§5（第 77–83 行）/);
+    assert.equal(await confirm.locator('.passport-confirm-title').evaluate((el) => el === document.activeElement), true);
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await confirm.evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'publish confirmation fits at ' + width);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.keyboard.press('Escape');
+    await confirm.waitFor({ state: 'detached' });
+    assert.equal(passportWrites('publish').length, 0, 'Escape cancel sends no POST');
+    assert.equal(await page.locator('.passport-publish').evaluate((el) => el === document.activeElement), true);
+    await page.locator('.passport-publish').click();
+    await page.locator('.passport-confirm .passport-cancel').click();
+    await confirm.waitFor({ state: 'detached' });
+    assert.equal(passportWrites('publish').length, 0, 'Cancel sends no POST');
+    assert.equal(await page.locator('.passport-publish').evaluate((el) => el === document.activeElement), true);
+
+    // Confirm publishes exactly one signed v4 passport and derives the state
+    // from the node's answer.
+    const published = page.waitForResponse((r) => r.url() === url + '/api/circle/passport/publish' && r.request().method() === 'POST');
+    await page.locator('.passport-publish').click();
+    await page.locator('.passport-confirm .passport-confirm-action').click();
+    assert.equal((await published).status(), 200);
+    await page.locator('.passport-signed[data-state="published-v4"]').waitFor();
+    assert.equal(passportWrites('publish').length, 1, 'one publish POST per confirmation');
+    assert.equal(await page.locator('.passport-status strong').innerText(), '已发布 · Ed25519 签名');
+    assert.match(await page.locator('.passport-notice').innerText(), /护照已发布/);
+    assert.match(await page.locator('.passport-notice').innerText(), /\/passport\.json 已更新/);
+    assert.equal(await page.locator('.passport-download').isEnabled(), true);
+    assert.equal(await page.locator('.passport-verify').isEnabled(), true);
+    assert.equal(await page.locator('.passport-revoke').isEnabled(), true);
+
+    const ownDocument = await (await fetch(url + '/api/circle/passport', { headers: auth })).json();
+    const publicDocument = await (await fetch(url + '/passport.json')).json();
+    assert.deepEqual(publicDocument, ownDocument, '/passport.json matches the own document');
+    assert.deepEqual(
+      Object.keys(publicDocument).sort(),
+      ['avatar', 'displayName', 'format', 'handle', 'issuer', 'months', 'passportId', 'passportVersion', 'publishedAt', 'revokedAt', 'signature', 'snapshot'],
+      'only allow-listed passport fields are published',
+    );
+    assert.deepEqual(Object.keys(publicDocument.issuer).sort(), ['algorithm', 'keyId', 'publicKey']);
+    assert.equal(publicDocument.format, 'aerion-passport-v4');
+    assert.equal(publicDocument.passportVersion, 4);
+    assert.match(publicDocument.signature, /^[0-9a-f]{128}$/);
+    assert.equal(publicDocument.revokedAt, null);
+    assert.equal(publicDocument.handle, 'northwind');
+    assert.equal(publicDocument.months.length, 1, 'scheduled leg is excluded from monthly totals');
+    assert.equal(publicDocument.months[0].month, '2025-03');
+    const validated = validateSnapshot(publicDocument.snapshot);
+    assert.equal(validated.aggregates.flights, 1);
+    const publicText = JSON.stringify(publicDocument);
+    for (const privateValue of ['SFO', 'PVG', 'HKG', '12A', 'B-2022', 'private-seat-note-216', '2025-03-01', 'MU588', 'B789']) {
+      assert.equal(publicText.includes(privateValue), false, 'published passport leaks ' + privateValue);
+    }
+    assert.ok(publicText.includes('B77W'), 'allow-listed flown aircraft code remains public');
+    assert.deepEqual(requests.filter((r) => r.path === '/api/profile' || r.path.startsWith('/api/profile/')), []);
+
+    const identityStatus = await (await fetch(url + '/api/circle/status', { headers: auth })).json();
+    const fingerprint = identityStatus.identity.key.fingerprint;
+    const statusText = await page.locator('.passport-status').innerText();
+    assert.ok(statusText.includes(publicDocument.publishedAt), 'published time comes from node identity');
+    assert.ok(statusText.includes(publicDocument.signature.slice(0, 12)), 'signature prefix shown');
+    assert.ok(statusText.includes(identityStatus.identity.key.keyId.replace(/^pk_/, '').slice(0, 10)), 'key id prefix shown');
+    assert.ok(statusText.includes(fingerprint.slice(0, 12)), 'fingerprint prefix shown');
+    await page.locator('.passport-verify-result[data-verification-state="valid"]').waitFor();
+    assert.equal(await page.locator('.passport-verify-label').innerText(), '公开护照已验证');
+    const verifyText = await page.locator('.passport-verify-result').innerText();
+    assert.ok(verifyText.includes(fingerprint), 'verify row shows the full issuer fingerprint');
+    assert.ok(verifyText.includes(identityStatus.identity.key.keyId), 'verify row shows the issuer key id');
+
+    const downloadReady = page.waitForEvent('download');
+    await page.locator('.passport-download').click();
+    const downloaded = await downloadReady;
+    assert.equal(downloaded.suggestedFilename(), 'aerion-passport-northwind.json');
+    assert.deepEqual(JSON.parse(await readFile(await downloaded.path(), 'utf8')), ownDocument, 'download matches /api/circle/passport');
+    const verifyResponse = page.waitForResponse((r) => r.url() === url + '/api/circle/passport' && r.request().method() === 'GET');
+    await page.locator('.passport-verify').click();
+    assert.equal((await verifyResponse).status(), 200);
+    await page.locator('.passport-notice').filter({ hasText: '已重新核验公开护照' }).waitFor();
+    await page.locator('.passport-verify-result[data-verification-state="valid"]').waitFor();
+
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await page.locator('.passport-signed').evaluate((el) => el.scrollWidth <= el.clientWidth + 1), 'signed panel fits at ' + width);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+
+    await page.reload();
+    await page.locator('.passport-signed[data-state="published-v4"]').waitFor();
+    assert.equal(await page.locator('.passport-status strong').innerText(), '已发布 · Ed25519 签名');
+    assert.ok((await page.locator('.passport-status').innerText()).includes(publicDocument.publishedAt), 'reload state comes from node GET');
+
+    // Revoke confirmation: accurate ADR-0032 §6 qualification, cancel sends
+    // no POST, failed revoke keeps published state, Retry succeeds once.
+    await page.locator('.passport-revoke').click();
+    const revokeConfirm = page.locator('.passport-confirm[data-kind="revoke"]');
+    await revokeConfirm.waitFor();
+    const revokeCopy = await revokeConfirm.locator('.passport-revoke-copy').innerText();
+    assert.match(revokeCopy, /只有在对方看到撤销后才会被拒绝/);
+    assert.match(revokeCopy, /关注关系会失效/);
+    assert.match(revokeCopy, /本节点的 \/passport\.json 和嵌入页会立即显示已撤销/);
+    assert.match(await revokeConfirm.locator('.passport-cite').innerText(), /§6（第 84–99 行）/);
+    await revokeConfirm.locator('.passport-cancel').click();
+    await revokeConfirm.waitFor({ state: 'detached' });
+    assert.equal(passportWrites('revoke').length, 0, 'revoke Cancel sends no POST');
+    assert.equal(await page.locator('.passport-revoke').evaluate((el) => el === document.activeElement), true);
+
+    await page.locator('.passport-revoke').click();
+    await page.locator('.passport-confirm[data-kind="revoke"] .passport-confirm-action').waitFor();
+    const failRevoke = (route) => route.fulfill({
+      status: 409, contentType: 'application/json',
+      body: JSON.stringify({ error: 'Passport signing key is unavailable', code: 'unknown_issuer' }),
+    });
+    await page.route('**/api/circle/passport/revoke', failRevoke);
+    await page.locator('.passport-confirm .passport-confirm-action').click();
+    await page.locator('.passport-error').waitFor();
+    assert.equal(await page.locator('.passport-signed').getAttribute('data-state'), 'published-v4', 'failed revoke keeps prior state');
+    assert.equal(await page.locator('.passport-notice').getAttribute('role'), 'status');
+    assert.equal(await page.locator('.passport-notice').getAttribute('data-error'), 'true');
+    assert.match(await page.locator('.passport-notice').innerText(), /撤销失败：Passport signing key is unavailable/);
+    assert.equal(await page.locator('.passport-revoke').isEnabled(), true);
+    assert.equal(passportWrites('revoke').length, 1);
+    await page.unroute('**/api/circle/passport/revoke', failRevoke);
+    const revokedResponse = page.waitForResponse((r) => r.url() === url + '/api/circle/passport/revoke' && r.request().method() === 'POST');
+    await page.locator('.passport-error .passport-retry').click();
+    assert.equal((await revokedResponse).status(), 200);
+    await page.locator('.passport-signed[data-state="revoked"]').waitFor();
+    assert.equal(passportWrites('revoke').length, 2, 'retry sends one more revoke POST');
+    assert.equal(await page.locator('.passport-status strong').innerText(), '已撤销');
+    assert.match(await page.locator('.passport-notice').innerText(), /护照已撤销/);
+
+    await page.reload();
+    await page.locator('.passport-signed[data-state="revoked"]').waitFor();
+    const revokedStatusText = await page.locator('.passport-status').innerText();
+    assert.match(revokedStatusText, /已撤销/);
+    assert.match(revokedStatusText, /撤销时间/);
+    const revokedDocument = await (await fetch(url + '/passport.json')).json();
+    assert.ok(revokedDocument.revokedAt, '/passport.json shows revocation');
+    assert.equal(revokedDocument.revokedAt, (await (await fetch(url + '/api/circle/status', { headers: auth })).json()).identity.revokedAt);
+    await page.locator('.passport-verify-result[data-verification-state="revoked_passport"]').waitFor();
+    assert.equal(await page.locator('.passport-verify-label').innerText(), '该护照已撤销');
+
+    const embed = await browser.newPage({ locale: 'zh-CN', serviceWorkers: 'block' });
+    try {
+      await embed.goto(url + '/passport.html');
+      await embed.locator('#passport-main[data-state="revoked_passport"]').waitFor();
+      assert.equal(await embed.locator('#passport-status').innerText(), '该护照已撤销');
+      assert.equal(await embed.locator('#passport-body').evaluate((el) => el.hidden), true);
+    } finally {
+      await embed.close();
+    }
+
+    // Re-publish from the revoked state: a failed attempt keeps the revoked
+    // state (no optimistic success) and Retry produces a new signed publication
+    // with a later publishedAt.
+    await page.locator('.passport-publish').click();
+    await page.locator('.passport-confirm[data-kind="publish"] .passport-confirm-action').waitFor();
+    const failPublish = (route) => route.fulfill({
+      status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Unavailable for smoke' }),
+    });
+    await page.route('**/api/circle/passport/publish', failPublish);
+    const publishAttempts = passportWrites('publish').length;
+    await page.locator('.passport-confirm .passport-confirm-action').click();
+    await page.locator('.passport-error').waitFor();
+    assert.equal(await page.locator('.passport-signed').getAttribute('data-state'), 'revoked', 'failed re-publish keeps prior revoked state');
+    assert.match(await page.locator('.passport-notice').innerText(), /发布失败：/);
+    assert.equal(await page.locator('.passport-notice').getAttribute('data-error'), 'true');
+    assert.equal(passportWrites('publish').length, publishAttempts + 1);
+    await page.unroute('**/api/circle/passport/publish', failPublish);
+    const republishedResponse = page.waitForResponse((r) => r.url() === url + '/api/circle/passport/publish' && r.request().method() === 'POST');
+    await page.locator('.passport-error .passport-retry').click();
+    assert.equal((await republishedResponse).status(), 200);
+    await page.locator('.passport-signed[data-state="published-v4"]').waitFor();
+    assert.equal(passportWrites('publish').length, publishAttempts + 2);
+    assert.equal(await page.locator('.passport-status strong').innerText(), '已发布 · Ed25519 签名');
+    const republishedDocument = await (await fetch(url + '/passport.json')).json();
+    assert.equal(republishedDocument.revokedAt, null, 're-publish produces a valid signed passport');
+    assert.ok(Date.parse(republishedDocument.publishedAt) > Date.parse(revokedDocument.revokedAt), 're-publish has a later publishedAt');
+    assert.deepEqual(classicDocuments(), [], 'zh normal flow loads no classic document');
+    assert.deepEqual(profileRequests(), [], 'zh normal flow makes no /api/profile request');
+    assert.deepEqual(errors, []);
+    console.log('PASS atelier passport: lazy route, publish confirmation/one POST, privacy, download parity, verify, reload, revoke §6, failure retry, revoked embed, re-publish');
+  } finally {
+    await context.close();
+  }
+
+  // en-US copy and states on the re-published node.
+  const enContext = await browser.newContext({
+    locale: 'en-US', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 }, serviceWorkers: 'block',
+  });
+  const enPage = await enContext.newPage();
+  const enErrors = [];
+  const enRequests = [];
+  enPage.on('pageerror', (error) => enErrors.push(error.message));
+  enPage.on('request', (request) => {
+    enRequests.push({
+      method: request.method(),
+      path: new URL(request.url()).pathname,
+      type: request.resourceType(),
+      url: request.url(),
+    });
+  });
+  try {
+    await enPage.goto(url + '/next.html#/today');
+    await enPage.locator('.lounge').waitFor();
+    assert.equal(await enPage.evaluate(() => performance.getEntriesByType('resource')
+      .filter((r) => /\/next\/(?:passport|circle-passport)\.mjs$/.test(r.name)).length), 0);
+    await enPage.locator('#nav a[href="#/passport"]').click();
+    await enPage.locator('.passport-signed[data-state="published-v4"]').waitFor();
+    assert.equal(await enPage.locator('.passport-status strong').innerText(), 'Published · Ed25519 signed');
+    await enPage.locator('.passport-verify-result[data-verification-state="valid"]').waitFor();
+    assert.equal(await enPage.locator('.passport-verify-label').innerText(), 'Public passport verified');
+    assert.doesNotMatch(await enPage.locator('.passport-signed').innerText(), /[一-龥]/, 'English signed panel has no Chinese copy');
+    assert.doesNotMatch(await enPage.locator('.passport-verify-result').innerText(), /[一-龥]/, 'English verification has no Chinese copy');
+    assert.match(await enPage.locator('.passport-identity-notice a').innerText(), /\(Classic\)/);
+    assert.match(await enPage.locator('.passport-legacy-bridge a').innerText(), /\(Classic\)/);
+
+    await enPage.locator('.passport-publish').click();
+    const enConfirm = enPage.locator('.passport-confirm[data-kind="publish"]');
+    await enConfirm.waitFor();
+    assert.equal(await enConfirm.locator('.passport-confirm-title').innerText(), 'Publish public passport?');
+    const enFields = await enConfirm.locator('.passport-public-fields').innerText();
+    for (const label of ['Handle', 'Display name', 'Avatar tone', 'Monthly flight counts and estimated km', 'Totals', 'Catalogue coverage', 'Aircraft and operator code lists']) {
+      assert.ok(enFields.includes(label), 'English publish confirmation lists ' + label);
+    }
+    assert.match(await enConfirm.locator('.passport-key-loss').innerText(), /lost key cannot be recovered/);
+    assert.match(await enConfirm.innerText(), /Individual dates, seats, registrations and notes are not included/);
+    assert.match(await enConfirm.locator('.passport-cite').innerText(), /Per ADR-0032 §3 \(lines 51–58\), §5 \(lines 77–83\)/);
+    const enPublishPosts = enRequests.filter((r) => r.method === 'POST' && r.path === '/api/circle/passport/publish').length;
+    await enConfirm.locator('.passport-cancel').click();
+    await enConfirm.waitFor({ state: 'detached' });
+    assert.equal(enRequests.filter((r) => r.method === 'POST' && r.path === '/api/circle/passport/publish').length, enPublishPosts, 'English cancel sends no POST');
+
+    await enPage.locator('.passport-revoke').click();
+    const enRevoke = enPage.locator('.passport-confirm[data-kind="revoke"]');
+    await enRevoke.waitFor();
+    const enRevokeCopy = await enRevoke.locator('.passport-revoke-copy').innerText();
+    assert.match(enRevokeCopy, /Previously shared files are only rejected after the other party has seen the revocation/);
+    assert.match(enRevokeCopy, /follow relationships stop working/);
+    assert.match(enRevokeCopy, /This node's \/passport\.json and embed page show the revocation immediately/);
+    assert.match(await enRevoke.locator('.passport-cite').innerText(), /Per ADR-0032 §6 \(lines 84–99\)/);
+    const enRevokePosts = enRequests.filter((r) => r.method === 'POST' && r.path === '/api/circle/passport/revoke').length;
+    await enRevoke.locator('.passport-cancel').click();
+    await enRevoke.waitFor({ state: 'detached' });
+    assert.equal(enRequests.filter((r) => r.method === 'POST' && r.path === '/api/circle/passport/revoke').length, enRevokePosts, 'English cancel sends no revoke POST');
+    assert.equal(enRequests.filter((r) => r.path.startsWith('/api/profile')).length, 0);
+    assert.equal(enRequests.filter((r) => r.type === 'document' && r.url.includes('classic.html')).length, 0);
+    assert.equal(await enPage.evaluate(() => performance.getEntriesByType('resource')
+      .filter((r) => r.name.endsWith('/next/circle-passport.mjs')).length > 0), true);
+    assert.deepEqual(enErrors, []);
+    console.log('PASS atelier passport: en-US publish/revoke copy, states and zero classic document requests');
+  } finally {
+    await enContext.close();
+  }
+
+  // Unsupported node: the status probe answers 404. No signed actions, no
+  // fabricated signature, no /api/profile fallback; local preview/download work.
+  const unsupportedContext = await browser.newContext({
+    locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 }, serviceWorkers: 'block',
+  });
+  const unsupported = await unsupportedContext.newPage();
+  const unsupportedErrors = [];
+  const unsupportedRequests = [];
+  unsupported.on('pageerror', (error) => unsupportedErrors.push(error.message));
+  unsupported.on('request', (request) => {
+    unsupportedRequests.push({
+      method: request.method(),
+      path: new URL(request.url()).pathname,
+      type: request.resourceType(),
+      url: request.url(),
+    });
+  });
+  await unsupported.route('**/api/circle/status', (route) => route.fulfill({
+    status: 404, contentType: 'application/json', body: JSON.stringify({ error: 'Not found' }),
+  }));
+  try {
+    await unsupported.goto(url + '/next.html#/today');
+    await unsupported.locator('.lounge').waitFor();
+    await unsupported.locator('#nav a[href="#/passport"]').click();
+    const unavailable = unsupported.locator('.passport-unavailable[data-state="unavailable"]');
+    await unavailable.waitFor();
+    assert.equal(await unavailable.getAttribute('data-reason'), 'unsupported-node');
+    const unavailableText = await unavailable.innerText();
+    assert.match(unavailableText, /当前节点不支持签名护照接口/);
+    assert.match(unavailableText, /不会伪造签名/);
+    assert.match(unavailableText, /不会回退到未签名发布/);
+    assert.equal(await unsupported.locator('.passport-publish, .passport-revoke, .passport-verify, .passport-confirm').count(), 0);
+    assert.equal(unsupportedRequests.filter((r) => r.method === 'POST' && r.path.startsWith('/api/circle/passport')).length, 0);
+    assert.equal(unsupportedRequests.filter((r) => r.path.startsWith('/api/profile')).length, 0);
+    const preview = unsupported.locator('.passport-preview');
+    await preview.waitFor();
+    await preview.locator('summary').press('Enter');
+    const localDownload = unsupported.waitForEvent('download');
+    await preview.locator('button').click();
+    const localSnapshot = JSON.parse(await readFile(await (await localDownload).path(), 'utf8'));
+    const localDto = validateSnapshot(localSnapshot);
+    assert.equal(localDto.aggregates.flights, 1, 'local preview still projects the private archive');
+    assert.equal(unsupportedRequests.filter((r) => r.type === 'document' && r.url.includes('classic.html')).length, 0);
+    assert.deepEqual(unsupportedErrors, []);
+    console.log('PASS atelier passport: unsupported node fallback, zero signed POSTs and working local preview/download');
+  } finally {
+    await unsupportedContext.close();
+  }
+
+  // Viewer read-only on an isolated tenancy node: controls disabled, status
+  // and verification visible, no viewer POST, and the server still answers 403.
+  const tenancyTemp = await mkdtemp(join(tmpdir(), 'aerion-next-passport-tenancy-'));
+  const tenancyPort = await freePort();
+  const tenancy = spawn(
+    'python3',
+    ['server/service.py', '--port', String(tenancyPort), '--tenancy', '--db', join(tenancyTemp, 'workspace.db')],
+    {
+      stdio: 'ignore',
+      env: {
+        ...env,
+        AERION_GITHUB_CLIENT_ID: 'Iv1.0000000000000000',
+        AERION_GITHUB_CLIENT_SECRET: 'placeholder-client-secret-0123456789',
+        AERION_PUBLIC_ORIGIN: '',
+        AERION_BOOTSTRAP_TOKEN: '',
+      },
+    },
+  );
+  try {
+    const tenancyUrl = 'http://127.0.0.1:' + tenancyPort;
+    let ready = false;
+    for (let i = 0; i < 150; i++) {
+      try {
+        if ((await fetch(tenancyUrl + '/readyz')).ok) {
+          ready = true;
+          break;
+        }
+      } catch {}
+      await delay(100);
+    }
+    assert.ok(ready, 'isolated passport tenancy node must be ready');
+    const claimResponse = await fetch(tenancyUrl + '/api/session/claim', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: 'Owner', email: 'owner@example.com', workspaceName: 'Passport smoke' }),
+    });
+    assert.ok(claimResponse.ok, 'owner claim on isolated tenancy node');
+    const claim = await claimResponse.json();
+    const ownerHeaders = { 'content-type': 'application/json', authorization: 'Bearer ' + claim.token };
+    let seededTenancy = await fetch(tenancyUrl + '/api/circle/identity', {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({ handle: 'northwind', displayName: 'North Wind', avatarTone: 'sky' }),
+    });
+    assert.ok(seededTenancy.ok, 'owner identity seeded');
+    const viewerSnapshot = sealSnapshot({
+      snapshotVersion: 3,
+      kind: 'aerion-public',
+      generatedAt: new Date().toISOString(),
+      taxonomyVersion: '2026.12.1',
+      aggregates: { flights: 0, airports: 0, airlines: 0, aircraft: 0, km: 0 },
+      coverage: { airlines: { seen: 0, total: 26 }, aircraft: { seen: 0, total: 30 }, families: { seen: 0, total: 16 } },
+      airlines: [],
+      aircraft: [],
+      revokedAt: null,
+    });
+    seededTenancy = await fetch(tenancyUrl + '/api/circle/passport/publish', {
+      method: 'POST',
+      headers: ownerHeaders,
+      body: JSON.stringify({ snapshot: viewerSnapshot }),
+    });
+    assert.ok(seededTenancy.ok, 'owner signed publish on tenancy node');
+    const inviteResponse = await fetch(tenancyUrl + '/api/workspaces/' + claim.workspace.id + '/invites', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + claim.token },
+      body: JSON.stringify({ email: 'viewer@example.com', name: 'Viewer', role: 'viewer' }),
+    });
+    assert.ok(inviteResponse.ok, 'viewer invite on isolated tenancy node');
+    const invite = await inviteResponse.json();
+    const viewerContext = await browser.newContext({
+      locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 }, serviceWorkers: 'block',
+    });
+    try {
+      const viewerPage = await viewerContext.newPage();
+      const viewerErrors = [];
+      const viewerPosts = [];
+      viewerPage.on('pageerror', (error) => viewerErrors.push(error.message));
+      viewerPage.on('request', (request) => {
+        if (request.method() === 'POST') viewerPosts.push(new URL(request.url()).pathname);
+      });
+      const accepted = await viewerContext.request.post(tenancyUrl + '/api/session/accept', { data: { token: invite.token } });
+      assert.ok(accepted.ok(), 'viewer session accepted');
+      await viewerPage.goto(tenancyUrl + '/next.html#/passport');
+      await viewerPage.locator('.passport-signed[data-state="published-v4"]').waitFor();
+      assert.equal(await viewerPage.locator('.passport-status strong').innerText(), '已发布 · Ed25519 签名');
+      assert.equal(await viewerPage.locator('.passport-readonly').innerText(), '只读成员可以预览和核验护照，不能发布或撤销');
+      assert.equal(await viewerPage.locator('.passport-publish').isDisabled(), true);
+      assert.equal(await viewerPage.locator('.passport-revoke').isDisabled(), true);
+      assert.equal(await viewerPage.locator('.passport-download').isEnabled(), true);
+      assert.equal(await viewerPage.locator('.passport-verify').isEnabled(), true);
+      assert.equal(await viewerPage.locator('.passport-verify-result').getAttribute('data-verification-state'), 'valid');
+      assert.equal(await viewerPage.locator('.passport-preview').count(), 1);
+      assert.deepEqual(viewerPosts.filter((path) => path.startsWith('/api/circle/passport/')), [], 'viewer triggers no passport POSTs');
+      const direct = await viewerContext.request.post(tenancyUrl + '/api/circle/passport/revoke', { data: {} });
+      assert.equal(direct.status(), 403, 'the server remains authoritative for viewer writes');
+      assert.deepEqual(viewerErrors, []);
+      console.log('PASS atelier passport: viewer read-only notice, disabled writes, verification and server 403');
+    } finally {
+      await viewerContext.close();
+    }
+  } finally {
+    tenancy.kill();
+    await new Promise((resolve) => {
+      if (tenancy.exitCode !== null || tenancy.signalCode !== null) resolve();
+      else tenancy.once('exit', resolve);
+    });
+    await rm(tenancyTemp, { recursive: true, force: true });
+  }
 }
 
 async function routeOwnershipJourney(browser, url) {
@@ -4856,6 +5358,12 @@ try {
     await exhibitDetailJourney(browser, detailNode.url);
   } finally {
     await detailNode.close();
+  }
+  const atelierPassportNode = await startAtelierNode();
+  try {
+    await atelierPassportJourney(browser, atelierPassportNode.url);
+  } finally {
+    await atelierPassportNode.close();
   }
   await page.close();
   assert.deepEqual(errors, []);

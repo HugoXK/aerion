@@ -817,7 +817,7 @@ export function lounge({
       if (button.isConnected) button.focus({ preventScroll: true });
     });
   }
-  const voice = action('microphone', t('语音输入'), () => openDictation(input, scope.signal, locale));
+  const voice = action('microphone', t('语音输入'), () => openDictation(input, scope.signal, locale, glyph('microphone')));
   voice.disabled = !canWrite;
   voice.setAttribute('aria-haspopup', 'dialog');
   composer.append(imageButton, documentButton, voice, input, shortcut, send);

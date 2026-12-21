@@ -940,6 +940,10 @@ function capture(s) {
     archive.clearPreview();
   };
   const parsed = archive.preview;
+  const voice = button(t('语音输入'), () => openDictation(input, pageScope.signal, locale, glyph('microphone')),
+    { disabled: !can || parsed?.parsed?.format === 'barcode' });
+  voice.prepend(glyph('microphone'));
+  voice.setAttribute('aria-haspopup', 'dialog');
   const capturePanel = panel(
     t('航空记忆录入'),
     el('p', t('粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字或 PDF。'), 'muted'),
@@ -954,8 +958,7 @@ function capture(s) {
         },
         { disabled: !can, primary: true },
       ),
-      button(t('语音输入'), () => openDictation(input, pageScope.signal, locale),
-        { disabled: !can || parsed?.parsed?.format === 'barcode' }),
+      voice,
       link(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import')),
     ),
   );

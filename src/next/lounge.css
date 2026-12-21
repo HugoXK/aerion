@@ -1533,3 +1533,21 @@ body[data-scene='night']:after {
     right: max(14px, env(safe-area-inset-right, 0px));
   }
 }
+
+.dictation {
+  box-sizing: border-box;
+  width: min(92vw, 480px);
+  max-height: 88dvh;
+  overflow: auto;
+  padding: clamp(18px, 4vw, 28px);
+  border: var(--rim);
+  border-radius: 20px;
+  background: linear-gradient(145deg, #213d58, #081729 80%);
+  color: #f7f1e8;
+}
+.dictation::backdrop { background: #020916bb; backdrop-filter: blur(5px); }
+.dictation h2 { margin: 0; color: var(--gold); font: 26px var(--serif); }
+.dictation textarea { width: 100%; font-size: 16px; }
+.dictation button { min-height: 44px; }
+.dictation button:last-child { margin-left: auto; background: #f3cf93; color: #101f33; }
+.dictation [role=status] { font-size: 14px; color: #d1e1f0; }

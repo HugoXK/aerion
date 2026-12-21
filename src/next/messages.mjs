@@ -1,4 +1,5 @@
 export const english = {
+  语音输入: 'Voice input',
   该机型暂无可用侧视图: 'Aircraft profile unavailable',
   机型待确认: 'Aircraft type pending',
   浏览器档案: 'Browser archive',
@@ -96,8 +97,8 @@ export const english = {
   '粘贴航班行程、订票邮件文本或航空记忆': 'Paste an itinerary, booking email or flight memory',
   待解析行程: 'Itinerary text',
   航空记忆录入: 'Add a flight memory',
-  '粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字、语音或 PDF。':
-    'Review the redactions before saving. Local barcodes are supported. OCR, audio and PDF are unavailable.',
+  '粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字或 PDF。':
+    'Review the redactions before saving. Local barcodes are supported. OCR and PDF parsing are unavailable.',
   解析预览: 'Preview',
   '已生成预览，未写入档案。': 'Preview ready. No changes saved.',
   'CSV / JSON 导入及手工编辑': 'Import CSV or JSON and edit manually',

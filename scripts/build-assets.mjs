@@ -1,7 +1,7 @@
-// Build the shipped asset pack and the airline catalogue from the two source
+// Build the shipped asset pack and the airline catalogue from the source
 // archives.
 //
-//   node scripts/build-assets.mjs --v4=<dir> --archive=<dir> [--out=assets] [--catalogue=data/catalogue/airlines.json]
+//   node scripts/build-assets.mjs --v4=<dir> --archive=<dir> --planes=<dir> --logos=<dir> [--out=assets] [--catalogue=data/catalogue/airlines.json]
 //
 // The archives are not in the repository: they carry third-party marks. This
 // script copies the variants the product uses, records where every file came
@@ -42,7 +42,7 @@ const arg = (name, fallback) => {
   return hit ? hit.slice(name.length + 3) : fallback;
 };
 
-const V4 = resolve(arg('v4', join(homedir(), 'Downloads/Aerion_Global_Asset_Archive_v4')));
+const V4 = resolve(arg('v4', join(homedir(), 'Downloads/Aerion_Airline_Vector_Collection_v4')));
 const ARCHIVE = resolve(arg('archive', join(homedir(), 'Downloads/Aerion_Global_Asset_Archive')));
 const OUT = resolve(arg('out', 'assets'));
 const CATALOGUE = resolve(arg('catalogue', 'data/catalogue/airlines.json'));
@@ -50,6 +50,18 @@ const REGISTRY = resolve(arg('registry', 'data/registry/airlines.json'));
 const GENERATED = arg('date', new Date().toISOString().slice(0, 10));
 
 const sha256 = buffer => createHash('sha256').update(buffer).digest('hex');
+
+// Only reviewed, pinned files enter the pack. Validate before clearing output.
+const reviewed = JSON.parse(await readFile(new URL('./lib/reviewed-art.json', import.meta.url)));
+const registryTypes = JSON.parse(await readFile('data/registry/aircraft.json')).types;
+const planeRoot = arg('planes');
+const logoRoot = arg('logos');
+if (!planeRoot || !logoRoot) throw new Error('Supply --planes and --logos (see docs/ARTWORK.md)');
+for (const [root, entries] of [[planeRoot, reviewed.profiles], [logoRoot, reviewed.logos]]) {
+  for (const entry of Object.values(entries)) {
+    if (sha256(await readFile(join(root, entry.path))) !== entry.sha256) throw new Error('Unreviewed bytes: ' + entry.path);
+  }
+}
 
 const SOURCES = {
   vectors: {
@@ -60,6 +72,18 @@ const SOURCES = {
     licence: 'MIT for the catalogue data; the marks are trademarks of their owners and are included for identification only',
     note: 'Vector logos with colour, mono and dark variants; the mono variants use currentColor. The upstream project honours removal requests from a mark owner.',
     verified: true,
+  },
+  planes: {
+    id: 'planeimgs', name: 'PlaneIMGS', version: '9ed7534f164a087dbb44f7bb53c7d1a92fc3d2aa',
+    url: 'https://github.com/abriginets/planeimgs/tree/9ed7534f164a087dbb44f7bb53c7d1a92fc3d2aa',
+    licence: 'MIT (see NOTICE); manufacturer marks for identification only',
+    note: 'Manufacturer profiles. Edge-connected white paper removed from Airbus illustrations.', verified: false,
+  },
+  logos: {
+    id: 'airlines-logos-dataset', name: 'Airlines Logos Dataset', version: '7b001fb8d5d0a2f875d57b2b5a8a8056b2fbc63a',
+    url: 'https://github.com/imgmongelli/airlines-logos-dataset/tree/7b001fb8d5d0a2f875d57b2b5a8a8056b2fbc63a',
+    licence: 'MIT per upstream README; airline marks for identification only',
+    note: 'Selected by name, ICAO and IATA, then visually reviewed.', verified: false,
   },
   archive: {
     id: 'aerion-asset-archive',
@@ -103,6 +127,29 @@ function prepareRaster(buffer) {
     else prepared = { buffer: encodePng(image), size, transparent: transparentShare(image) >= 0.05, background: 'cleared' };
   }
   return { ...prepared, image, usable: opaqueShare(image) >= MIN_OPAQUE, tone: markTone(image) };
+}
+
+// Only trim fully transparent rows and columns. Preserve shadows and antialiasing.
+function frameLogo(prepared) {
+  const { width, height, data } = prepared.image;
+  let left = width, top = height, right = -1, bottom = -1;
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (!data[4 * (y * width + x) + 3]) continue;
+      left = Math.min(left, x);
+      top = Math.min(top, y);
+      right = Math.max(right, x);
+      bottom = Math.max(bottom, y);
+    }
+  }
+  const w = right - left + 1, h = bottom - top + 1;
+  if (w >= width * 0.88 && h >= height * 0.88) return prepared;
+  const pixels = Buffer.alloc(w * h * 4);
+  for (let y = 0; y < h; y++) {
+    const start = 4 * ((y + top) * width + left);
+    data.copy(pixels, y * w * 4, start, start + w * 4);
+  }
+  return prepareRaster(encodePng({ width: w, height: h, data: pixels }));
 }
 
 const VARIANTS = [
@@ -184,7 +231,8 @@ async function main() {
       const relative = `assets/airlines/${code}/${file}`;
       const source = await readFile(from);
       if (file.endsWith('.png')) {
-        const prepared = prepareRaster(source);
+        let prepared = prepareRaster(source);
+        if (prepared.usable && prepared.transparent) prepared = frameLogo(prepared);
         // A file that draws almost nothing is not a mark: publishing it would
         // show an empty plate and call it artwork.
         if (!prepared.usable) {
@@ -288,6 +336,17 @@ async function main() {
     });
   }
 
+  for (const [code, mark] of Object.entries(reviewed.logos)) {
+    const entity = registry.airlines.find(row => row.codeType === 'iata' && row.code === code);
+    if (!entity || entity.icao !== mark.icao || entity.name !== mark.name || taken.has(code)) {
+      throw new Error('Recheck airline identity: ' + code);
+    }
+    await publishAirline({
+      code, name: mark.name, meta: { icao: mark.icao, match: 'name+iata' },
+      source: SOURCES.logos, files: [['logo', join(logoRoot, mark.path), 'logo.png']],
+    });
+  }
+
   // 2. the archive fills the gaps with verified matches only
   for (const airline of archive.airlines || []) {
     const code = String(airline.iata || '').toUpperCase();
@@ -331,13 +390,25 @@ async function main() {
 
   // ---------------------------------------------------------------- aircraft
   let aircraftPublished = 0;
-  for (const type of archive.aircraft || []) {
+  const profiles = new Map((archive.aircraft || []).map(type => [type.code, type]));
+  for (const [code, profile] of Object.entries(reviewed.profiles)) {
+    if (!registryTypes.some(row => row.code === code && row.name === profile.name)) throw new Error('Recheck aircraft: ' + code);
+    profiles.set(code, { code, name: profile.name, art: profile.path, reviewed: true });
+  }
+  for (const type of profiles.values()) {
     if (!type.art) continue;
-    const from = join(ARCHIVE, type.art);
+    const from = join(type.reviewed ? planeRoot : ARCHIVE, type.art);
     if (!existsSync(from)) continue;
     const code = String(type.code).toUpperCase();
     const relative = `assets/aircraft/${code}.png`;
-    const prepared = prepareRaster(await readFile(from));
+    let bytes = await readFile(from);
+    if (type.reviewed && type.art.startsWith('images/airbus/')) {
+      const image = decodePng(bytes);
+      // A loose tolerance erases pale fuselage details along the skyline.
+      if (!clearBackground(image, { tolerance: 3 })) throw new Error('No paper removed: ' + code);
+      bytes = encodePng(image);
+    }
+    const prepared = prepareRaster(bytes);
     if (!prepared.usable) {
       skip.unusable++;
       continue;
@@ -353,10 +424,10 @@ async function main() {
       ...(size ? { w: size.width, h: size.height } : {}),
       transparent: prepared.transparent,
       ...(prepared.background === 'cleared' ? { background: 'cleared' } : {}),
-      ...(tone === 'light' ? { tone: 'light' } : {}),
+      tone,
       orientation: 'nose-right',
       mirrorable: false,
-      source: SOURCES.archive.id,
+      source: type.reviewed ? SOURCES.planes.id : SOURCES.archive.id,
       attribution: `${type.name || code} — manufacturer colour profile`,
       licence: 'trademark-identification',
     };

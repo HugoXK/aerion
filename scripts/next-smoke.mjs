@@ -2926,10 +2926,10 @@ async function exhibitDetailJourney(browser, url) {
     }
 
     // Missing artwork removes only the figure, never the entity.
-    await openDetail(page, 'aircraft', 'A343', 'A340-300');
+    await openDetail(page, 'aircraft', 'B752', '757-200');
     await waitStatus(page, /\S/);
     text = await sheetText(page);
-    for (const needle of ['标识', 'A343', '素材待补：素材包中没有这个条目', '参考', '观测证据', '报告']) {
+    for (const needle of ['标识', 'B752', '素材待补：素材包中没有这个条目', '参考', '观测证据', '报告']) {
       assert.ok(text.includes(needle), 'missing-art detail keeps ' + needle);
     }
     assert.equal(await page.locator(sheet + ' figure').count(), 0, 'missing artwork leaves no figure');
@@ -5083,7 +5083,10 @@ try {
       await page.getByRole('button', { name: '原厂图册' }).click();
       await page.locator('.gallery-mode .plate img').nth(11).waitFor({ state: 'attached' });
       const cards = page.locator('.gallery-mode article');
-      assert.equal(await cards.count(), 12);
+      const entries = JSON.parse(await readFile('assets/manifest.json', 'utf8')).assets;
+      const types = JSON.parse(await readFile('data/registry/aircraft.json', 'utf8')).types;
+      const expected = types.filter(row => entries[row.id]).length;
+      assert.equal(await cards.count(), expected);
       for (const card of await cards.all()) {
         await card.scrollIntoViewIfNeeded();
         const original = card.locator('.plate img');
@@ -5116,7 +5119,7 @@ try {
         if (frame.childElementCount) throw Error('A stale arrival replaced the current aircraft');
         return count;
       });
-      assert.equal(studies, 36);
+      assert.equal(studies, expected * 3);
       await page.getByRole('button', {name:'查看原厂涂装 B789'}).click();
       const preview = page.locator('dialog.studio');
       for (const code of ['MU', 'CZ', 'CX']) {

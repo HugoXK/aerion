@@ -1,0 +1,125 @@
+{
+  "profiles": {
+    "BCS1": {
+      "name": "A220-100",
+      "path": "images/airbus/a220-100.png",
+      "sha256": "067bdd82ec78eca0d41e5633a5717c6fa6ca2adb266739eadc8dc27216184391"
+    },
+    "BCS3": {
+      "name": "A220-300",
+      "path": "images/airbus/a220-300.png",
+      "sha256": "e9ea5c528116492ee9e30eccad2c1cc14452c4fc2a1de5153739feed8699a0d8"
+    },
+    "A20N": {
+      "name": "A320neo",
+      "path": "images/airbus/a320neo.png",
+      "sha256": "8c5718ef7fe2d57968afc45663f61b6c8a2c7e6f61985230a3f6e87c55df3252"
+    },
+    "A21N": {
+      "name": "A321neo",
+      "path": "images/airbus/a321neo.png",
+      "sha256": "aeb89f4815e8997c64627d1d453fdbf6880797f8e4f255299c113ff9fc7cef77"
+    },
+    "A332": {
+      "name": "A330-200",
+      "path": "images/airbus/a330-200.png",
+      "sha256": "ee79d9ed78092b48904c332ee46e8e08d60366a104b0d157080509e7d9830223"
+    },
+    "A333": {
+      "name": "A330-300",
+      "path": "images/airbus/a330-300.png",
+      "sha256": "1f49ad6007468717c8e8fef5ed6113efda58311a58b925aaadccd3b930843f08"
+    },
+    "A339": {
+      "name": "A330-900",
+      "path": "images/airbus/a330-900.png",
+      "sha256": "c07c1d67a157e8c2deb7d20d3d9b4401589f3cdcd040cefdafe75f5431867b79"
+    },
+    "A342": {
+      "name": "A340-200",
+      "path": "images/airbus/a340-200.png",
+      "sha256": "72185d9bcb19f3f31e115daecf7c75929ac778d1e030ea213e27b221a9406270"
+    },
+    "A343": {
+      "name": "A340-300",
+      "path": "images/airbus/a340-300.png",
+      "sha256": "b8162fdb495c5d2452875c7b9098699ce2da29539d19ef0d5dd2b262c814b360"
+    },
+    "A346": {
+      "name": "A340-600",
+      "path": "images/airbus/a340-600.png",
+      "sha256": "2beaf5ab9128d0bca47ea4c30f560eaf7d8d81494754a6eda1442bce63447d5f"
+    },
+    "A359": {
+      "name": "A350-900",
+      "path": "images/airbus/a350-900.png",
+      "sha256": "e7e35e4d3590f95427fbae567154648f230ac4ea6ddad375a8d2483a646b9f6c"
+    },
+    "A35K": {
+      "name": "A350-1000",
+      "path": "images/airbus/a350-1000.png",
+      "sha256": "a6492a496d087b12a7ef810265d9fcaf70974c7b665c73ab156a510c6f785220"
+    },
+    "E170": {
+      "name": "E170",
+      "path": "images/embraer/E170.png",
+      "sha256": "3c868e41fc660ebcc44f3e8ac6a2afae47d3939579b4149786a4b86fab76b6d5"
+    },
+    "E175": {
+      "name": "E175",
+      "path": "images/embraer/E175.png",
+      "sha256": "307248e041ba9ce0544babf1e6a080b9a0df6d03bb571baf9a1f8938d0a065ff"
+    },
+    "E190": {
+      "name": "E190",
+      "path": "images/embraer/E190.png",
+      "sha256": "25e26a091d39008867fdae44d23f2bdd07e7235f5be7765af98e7b5433d1b6c8"
+    },
+    "E195": {
+      "name": "E195",
+      "path": "images/embraer/E195.png",
+      "sha256": "c8b60d9dcab13c0dc31f11323ea2cef60aa4b60607f3d927e1bcfbcd1b5ec16d"
+    },
+    "E290": {
+      "name": "E190-E2",
+      "path": "images/embraer/E190_E2.png",
+      "sha256": "aeee51a75d5b48270553d1369d95cbe9db0b5eb3276af4ecb08b4037f3a477e7"
+    },
+    "E295": {
+      "name": "E195-E2",
+      "path": "images/embraer/E195_E2.png",
+      "sha256": "f1e86c0fa6fa0da295084f5f1420ad618fcc0c129efc644e60e842af14ce3169"
+    },
+    "E145": {
+      "name": "ERJ-145",
+      "path": "images/embraer/ERJ_145.png",
+      "sha256": "848064cd0d963a6545df6924c3fbdb654d6096d23a8dd44cc0bb470befa6a3f3"
+    }
+  },
+  "logos": {
+    "6H": {
+      "name": "Israir Airlines",
+      "icao": "ISR",
+      "path": "images/ISR.png",
+      "sha256": "d228f665d9e9e71f3fed30f283a8ef2b86bc76aa5d909df5b5c6995db2035249"
+    },
+    "NO": {
+      "name": "Neos",
+      "icao": "NOS",
+      "path": "images/NOS.png",
+      "sha256": "b77e4f672e0b639f7a8b1e0f7a1a25886724b5395f7d6098cfb7b069435861ed"
+    },
+    "OO": {
+      "name": "SkyWest Airlines",
+      "icao": "SKW",
+      "path": "images/SKW.png",
+      "sha256": "02527e0e1118464789bc4c271b33f6f9c1f9f642c5a11ed321cc2955f1af49ea"
+    },
+    "S4": {
+      "name": "Azores Airlines",
+      "icao": "RZO",
+      "path": "images/RZO.png",
+      "sha256": "a72b07b74fa6343ab93b9b0d4cbd4a7cbf2f80d6aba7a2e2d0dcfd02fd637d75"
+    }
+  }
+}

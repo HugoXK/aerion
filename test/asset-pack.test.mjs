@@ -86,8 +86,20 @@ test('every shipped file draws something, and its recorded tone is the measured 
   }
 });
 
-test('every aircraft profile is a light picture, which is why it sits on the inverse plate', () => {
-  for (const entry of aircraft) assert.equal(entry.tone, 'light', `${entry.code} must be recorded as light`);
+test('reviewed manufacturer profiles ship at source scale with explicit plate tones', async () => {
+  const approved = JSON.parse(await readFile('scripts/lib/reviewed-art.json'));
+  for (const code of Object.keys(approved.profiles)) {
+    const entry = manifest.assets['aircraft:' + code];
+    assert.equal(entry.source, 'planeimgs');
+    assert.ok(entry.w >= 840);
+    assert.equal(entry.tone, ['E290', 'E295'].includes(code) ? 'dark' : 'light');
+  }
+  for (const [code, mark] of Object.entries(approved.logos)) {
+    const entry = catalogue.rows.find(row => row.code === code);
+    assert.equal(entry.name, mark.name);
+    assert.equal(entry.icao, mark.icao);
+    assert.equal(entry.source, 'airlines-logos-dataset');
+  }
 });
 
 const parseBox = value => {

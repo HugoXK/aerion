@@ -10,7 +10,7 @@
  ],
  "exclusions": {
   "policy": "cargo-only-and-non-airline",
-  "count": 82,
+  "count": 83,
   "codes": [
    "0Q",
    "2Q",
@@ -65,6 +65,7 @@
    "N8",
    "NC",
    "O3",
+   "P3",
    "P8",
    "P9",
    "QT",
@@ -428,6 +429,12 @@
     "name": "SF Airlines",
     "kind": "cargo",
     "reason": "cargo airline"
+   },
+   {
+    "code": "P3",
+    "name": "CargoLogicAir",
+    "kind": "cargo",
+    "reason": "name: cargo"
    },
    {
     "code": "P8",
@@ -1913,6 +1920,14 @@
    "match": "name+iata"
   },
   {
+   "code": "9E",
+   "name": "Endeavor Air",
+   "source": "airlines-logos-dataset",
+   "mark": true,
+   "icao": "FLG",
+   "match": "name+iata"
+  },
+  {
    "code": "9G",
    "name": "Sun PhuQuoc Airways",
    "source": "soaring-symbols",
@@ -2593,20 +2608,19 @@
   },
   {
    "code": "AZ",
-   "name": "Alitalia",
+   "name": "ITA Airways",
    "source": "soaring-symbols",
    "mark": true,
-   "icao": "AZA",
+   "icao": "ITY",
    "country": "IT",
-   "alliance": "SkyTeam",
+   "alliance": "Star Alliance",
    "hubs": [
-    "FCO",
-    "LIN"
+    "FCO"
    ],
    "model": "full-service",
    "flagCarrier": true,
-   "founded": 1946,
-   "website": "https://www.alitalia.com",
+   "founded": 2020,
+   "website": "https://www.ita-airways.com",
    "color": "#006643",
    "match": "catalogue"
   },
@@ -3048,22 +3062,6 @@
    "website": "https://ceibaintercontinentalairlines.com",
    "color": "#b16d03",
    "match": "catalogue"
-  },
-  {
-   "code": "C4",
-   "name": "Conquest Air",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "QAI",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
   },
   {
    "code": "CA",
@@ -4408,22 +4406,6 @@
    "website": "",
    "color": "",
    "match": "name+iata"
-  },
-  {
-   "code": "GP",
-   "name": "APG Airlines",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "RIV",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
   },
   {
    "code": "GQ",
@@ -7106,22 +7088,6 @@
    "match": "name+iata"
   },
   {
-   "code": "P3",
-   "name": "Porter Airlines",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "POE",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
-  },
-  {
    "code": "P4",
    "name": "Air Peace",
    "source": "aerion-asset-archive",
@@ -7143,22 +7109,6 @@
    "source": "aerion-asset-archive",
    "mark": true,
    "icao": "PSC",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
-  },
-  {
-   "code": "PA",
-   "name": "AirBlue",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "ABQ",
    "country": "",
    "alliance": "",
    "hubs": [],
@@ -7200,6 +7150,14 @@
    "website": "https://www.flypgs.com",
    "color": "#fdb913",
    "match": "catalogue"
+  },
+  {
+   "code": "PD",
+   "name": "Porter Airlines",
+   "source": "airlines-logos-dataset",
+   "mark": true,
+   "icao": "POE",
+   "match": "name+iata"
   },
   {
    "code": "PF",
@@ -7832,22 +7790,6 @@
    "match": "name+iata"
   },
   {
-   "code": "R4",
-   "name": "RUS Aviation",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "RLB",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
-  },
-  {
    "code": "R5",
    "name": "Jordan Aviation",
    "source": "aerion-asset-archive",
@@ -8050,18 +7992,10 @@
   },
   {
    "code": "RV",
-   "name": "Caspian Airlines",
-   "source": "aerion-asset-archive",
+   "name": "Air Canada Rouge",
+   "source": "airlines-logos-dataset",
    "mark": true,
-   "icao": "CPN",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
+   "icao": "ROU",
    "match": "name+iata"
   },
   {
@@ -8132,22 +8066,6 @@
    "source": "aerion-asset-archive",
    "mark": true,
    "icao": "SDA",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
-  },
-  {
-   "code": "S9",
-   "name": "FlyBig",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "FLG",
    "country": "",
    "alliance": "",
    "hubs": [],
@@ -8644,22 +8562,6 @@
    "website": "https://www.thaiairways.com",
    "color": "#361d66",
    "match": "catalogue"
-  },
-  {
-   "code": "TI",
-   "name": "Tailwind Airlines",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "TWI",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
   },
   {
    "code": "TJ",
@@ -9808,22 +9710,6 @@
    "match": "catalogue"
   },
   {
-   "code": "WU",
-   "name": "Jetways Airlines",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "JWX",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
-  },
-  {
    "code": "WV",
    "name": "Westair Aviation",
    "source": "aerion-asset-archive",
@@ -10182,19 +10068,11 @@
   },
   {
    "code": "YP",
-   "name": "Perimeter Aviation",
-   "source": "aerion-asset-archive",
+   "name": "Air Premia",
+   "source": "airlines-logos-dataset",
    "mark": true,
-   "icao": "PAG",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
+   "icao": "APZ",
+   "match": "name+iata"
   },
   {
    "code": "YQ",

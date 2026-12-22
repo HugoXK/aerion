@@ -590,14 +590,6 @@
    "bytes": 3220,
    "sha256": "146a104516d5c1b42663b0d2a17f4950e4eb0790976c2ab1f8f43f6ccf448eee"
   },
-  "assets/airlines/AZ/logo.svg": {
-   "bytes": 1695,
-   "sha256": "e56ba614229e6b1b17c6ab7b27523594e502753636c77da5a4452c83b9f7d16b"
-  },
-  "assets/airlines/AZ/logo-mono.svg": {
-   "bytes": 1697,
-   "sha256": "42e3cb29607678530695b788c8c2a64623bad10948ccceb669dc883fec7a25fe"
-  },
   "assets/airlines/NH/logo.svg": {
    "bytes": 874,
    "sha256": "3baa137b717e4706d8edd1585bf7da0c176e36f7d1dad266576ed226c534db87"
@@ -1453,6 +1445,14 @@
   "assets/airlines/QZ/logo-mono.svg": {
    "bytes": 4506,
    "sha256": "b2e6ea5fc98bebfb2a5db75cbcf39b46145900be09b8c502a9d324cf27ffeb2a"
+  },
+  "assets/airlines/AZ/logo.svg": {
+   "bytes": 1586,
+   "sha256": "166e78cd382455e73abbe3ab2136e16e549d5885c90218c01c4c212877676371"
+  },
+  "assets/airlines/AZ/logo-mono.svg": {
+   "bytes": 1767,
+   "sha256": "2c1cdc8a4dc41790fd7283509b4e57142d83f0fbc44ef5778913753db17480cd"
   },
   "assets/airlines/JL/logo.svg": {
    "bytes": 3189,
@@ -2930,6 +2930,22 @@
    "bytes": 6357,
    "sha256": "a72b07b74fa6343ab93b9b0d4cbd4a7cbf2f80d6aba7a2e2d0dcfd02fd637d75"
   },
+  "assets/airlines/9E/logo.png": {
+   "bytes": 10321,
+   "sha256": "539a1ed3208f5a32f6accf711e6abac5a78c3cf1c26d5aa3941ff03838e50121"
+  },
+  "assets/airlines/PD/logo.png": {
+   "bytes": 6171,
+   "sha256": "2c2b06fe00a734943a324ce96c8924e96043887fa92318e7e2f89cabf96e67c7"
+  },
+  "assets/airlines/RV/logo.png": {
+   "bytes": 4773,
+   "sha256": "d3c2a8e0245ec218d6ddfb5613d0b4a8b5dc00fbf637c7b6bd7a2489649b6bd9"
+  },
+  "assets/airlines/YP/logo.png": {
+   "bytes": 9920,
+   "sha256": "79789b0df6ca8d2779fff69003265da758cac92dac88dc4c9bf213c78a9cf631"
+  },
   "assets/airlines/SR/logo.png": {
    "bytes": 2722,
    "sha256": "607025130d5e69870a205996f25c02ec2708370346b389ccf1adaa690fa3f0f9"
@@ -3342,10 +3358,6 @@
    "bytes": 13209,
    "sha256": "b3e2afe2be2654803f491991847e820966e0543a5c7c13e880a1d45f5b825eb6"
   },
-  "assets/airlines/RV/logo.png": {
-   "bytes": 10653,
-   "sha256": "8cf60f348ef22fc437006f8471505e5e8bad8c67d91a012f2a6b3297e783d8cc"
-  },
   "assets/airlines/B3/logo.png": {
    "bytes": 9029,
    "sha256": "d19e1f7b925ed13c346d94c71ee030df44523bd36e0459500eec01acb5d1ffbe"
@@ -3598,10 +3610,6 @@
    "bytes": 13207,
    "sha256": "78486afeb007e855a59f94406dedd7d2c91c074e5e40c3e6878329def0c48cdb"
   },
-  "assets/airlines/P3/logo.png": {
-   "bytes": 6171,
-   "sha256": "2c2b06fe00a734943a324ce96c8924e96043887fa92318e7e2f89cabf96e67c7"
-  },
   "assets/airlines/M5/logo.png": {
    "bytes": 13513,
    "sha256": "b8af98d7894514ed07329bc97f5128d403774785af6cec317e40b3826bd2ff35"
@@ -3850,10 +3858,6 @@
    "bytes": 5555,
    "sha256": "8aad29a4b9ba7d3d361316fc70f4e22bf0771d46b08ad1c8272a0e93630f4147"
   },
-  "assets/airlines/PA/logo.png": {
-   "bytes": 2902,
-   "sha256": "342d2603aae0460129316cd28c1907c2b2287fd2045a64fdccd4a6748ca46807"
-  },
   "assets/airlines/AJ/logo.png": {
    "bytes": 8664,
    "sha256": "d65ffbb1218fbcf22c20d1f0caf85948e6ba47688d886e036fc0c029a83136d2"
@@ -3998,10 +4002,6 @@
    "bytes": 4238,
    "sha256": "0dd48b203483f0673c0e2075a5234b110b257b7e04f6edab0ea70757edcbfb77"
   },
-  "assets/airlines/YP/logo.png": {
-   "bytes": 16138,
-   "sha256": "8f190541666166045eff09c6401cae9ca344f2dbdefce7275e625f8c17e2f92e"
-  },
   "assets/airlines/OG/logo.png": {
    "bytes": 2345,
    "sha256": "dc25f8d08b7b886137c907971710a3a9a3615293450652b85c849385c78df108"
@@ -4094,10 +4094,6 @@
    "bytes": 8659,
    "sha256": "c64ef6907dfa45c428d0f842c855789caafdc48d94d7c63c549f32bcf3842e8b"
   },
-  "assets/airlines/WU/logo.png": {
-   "bytes": 11203,
-   "sha256": "19917f5a7619aba35e8d365b733fe054c3cb57d77da6bae27a75354932394ded"
-  },
   "assets/airlines/QM/logo.png": {
    "bytes": 9890,
    "sha256": "e54ca05fced5e24c1e5a08981e7d42809d287f64312ac77443d50734f1066076"
@@ -4169,10 +4165,6 @@
   "assets/airlines/RD/logo.png": {
    "bytes": 3294,
    "sha256": "983f4e8c9ddab33797d87edb7b076b1f28b7bd9f2066e1ca5b5068e843b91f53"
-  },
-  "assets/airlines/TI/logo.png": {
-   "bytes": 5092,
-   "sha256": "28ae0fbe8c14c8141558a9741d471e000b27762a5ea25b96d27e0db4b940f994"
   },
   "assets/airlines/0V/logo.png": {
    "bytes": 6555,
@@ -4298,10 +4290,6 @@
    "bytes": 11633,
    "sha256": "32531db5544083fe6b910ae3d17543c78daa9d65b77cceebabb3fb66e10f11ce"
   },
-  "assets/airlines/S9/logo.png": {
-   "bytes": 10321,
-   "sha256": "539a1ed3208f5a32f6accf711e6abac5a78c3cf1c26d5aa3941ff03838e50121"
-  },
   "assets/airlines/CN/logo.png": {
    "bytes": 16740,
    "sha256": "5cbbca0036d42ae577ad77c20359deae8e5d31c228401962e03ebc77384688e9"
@@ -4325,10 +4313,6 @@
   "assets/airlines/L5/logo.png": {
    "bytes": 13425,
    "sha256": "5c68ab14769d3ea71522a49efd11b357db373c36cbfc91de46fce5bc7f990bc7"
-  },
-  "assets/airlines/R4/logo.png": {
-   "bytes": 14053,
-   "sha256": "51046c9378210992831839503a6b571178819df435816f67911abedd6fbe2ee8"
   },
   "assets/airlines/5R/logo.png": {
    "bytes": 9740,
@@ -4373,10 +4357,6 @@
   "assets/airlines/0B/logo.png": {
    "bytes": 4706,
    "sha256": "83befd0032518952fc1ebbb133c75dcdfa2cfba54691940eac772b139eaf997e"
-  },
-  "assets/airlines/C4/logo.png": {
-   "bytes": 4167,
-   "sha256": "82290c24b43ab0026fe50f0bb15f7aa22e5e8a9f093ade2d0cf18d224e9a5333"
   },
   "assets/airlines/YI/logo.png": {
    "bytes": 14157,
@@ -4429,10 +4409,6 @@
   "assets/airlines/ZM/logo.png": {
    "bytes": 8935,
    "sha256": "fa2920ed1623d3001228989aa86b69b2096586a478849d3c297387b3f72cc3cb"
-  },
-  "assets/airlines/GP/logo.png": {
-   "bytes": 10320,
-   "sha256": "42aa737f93676c17c2aa72ab59447aadad6867666fb018d00c5999b0d4cbd7f6"
   },
   "assets/airlines/CS/logo.png": {
    "bytes": 6029,

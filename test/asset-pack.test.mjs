@@ -102,6 +102,16 @@ test('reviewed manufacturer profiles ship at source scale with explicit plate to
   }
 });
 
+test('registry identities outrank reused designators and misleading image filenames', async () => {
+  const registry = JSON.parse(await readFile('data/registry/airlines.json'));
+  for (const row of catalogue.rows) {
+    const owner = registry.airlines.find(entry => entry.code === row.code);
+    if (owner?.icao && row.icao) assert.equal(row.icao, owner.icao, row.code);
+  }
+  for (const code of ['R4', 'GP', 'S9', 'TI', 'WU', 'PA', 'P3', 'C4']) assert.equal(manifest.assets['airline:' + code], undefined);
+  assert.equal(manifest.assets['airline:AZ'].name, 'ITA Airways');
+});
+
 const parseBox = value => {
   const numbers = String(value).trim().split(/[\s,]+/).map(Number);
   return numbers.length === 4 && numbers.every(Number.isFinite) ? { x: numbers[0], y: numbers[1], width: numbers[2], height: numbers[3] } : null;

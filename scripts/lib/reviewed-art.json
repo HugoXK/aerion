@@ -120,6 +120,43 @@
       "icao": "RZO",
       "path": "images/RZO.png",
       "sha256": "a72b07b74fa6343ab93b9b0d4cbd4a7cbf2f80d6aba7a2e2d0dcfd02fd637d75"
+    },
+    "9E": {
+      "name": "Endeavor Air",
+      "icao": "FLG",
+      "entity": "Q1145445",
+      "path": "images/FLG.png",
+      "sha256": "539a1ed3208f5a32f6accf711e6abac5a78c3cf1c26d5aa3941ff03838e50121"
+    },
+    "PD": {
+      "name": "Porter Airlines",
+      "icao": "POE",
+      "entity": "Q1811473",
+      "path": "images/POE.png",
+      "sha256": "2c2b06fe00a734943a324ce96c8924e96043887fa92318e7e2f89cabf96e67c7"
+    },
+    "RV": {
+      "name": "Air Canada Rouge",
+      "icao": "ROU",
+      "entity": "Q2828184",
+      "path": "images/ROU.png",
+      "sha256": "d3c2a8e0245ec218d6ddfb5613d0b4a8b5dc00fbf637c7b6bd7a2489649b6bd9"
+    },
+    "YP": {
+      "name": "Air Premia",
+      "icao": "APZ",
+      "entity": "Q106504531",
+      "path": "images/APZ.png",
+      "sha256": "79789b0df6ca8d2779fff69003265da758cac92dac88dc4c9bf213c78a9cf631"
     }
+  },
+  "quarantine": {
+    "R4": "RUS Aviation entry depicts Sunlight Air",
+    "S9": "FlyBig entry depicts Endeavor Air (9E / FLG)",
+    "GP": "APG Airlines entry depicts MAP",
+    "TI": "Tailwind Airlines conflicts with Tropic Ocean Airways",
+    "WU": "Jetways Airlines conflicts with Western Air",
+    "P3": "Porter is merged into PD by the registry",
+    "C4": "The supplied mark reads Conquest Air Cargo"
   }
 }

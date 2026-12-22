@@ -1567,32 +1567,6 @@
     }
    }
   },
-  "airline:AZ": {
-   "kind": "airline",
-   "code": "AZ",
-   "name": "Alitalia",
-   "source": "soaring-symbols",
-   "attribution": "Alitalia — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/AZ/logo.svg",
-     "transparent": true,
-     "w": 64,
-     "h": 15.1152,
-     "framed": true,
-     "sourceViewBox": "0 0 64 64"
-    },
-    "logoMono": {
-     "src": "assets/airlines/AZ/logo-mono.svg",
-     "transparent": true,
-     "w": 64,
-     "h": 15.1141,
-     "framed": true,
-     "sourceViewBox": "0 0 64 64"
-    }
-   }
-  },
   "airline:NH": {
    "kind": "airline",
    "code": "NH",
@@ -3880,6 +3854,32 @@
      "transparent": true,
      "w": 64,
      "h": 27.8852,
+     "framed": true,
+     "sourceViewBox": "0 0 64 64"
+    }
+   }
+  },
+  "airline:AZ": {
+   "kind": "airline",
+   "code": "AZ",
+   "name": "ITA Airways",
+   "source": "soaring-symbols",
+   "attribution": "ITA Airways — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/AZ/logo.svg",
+     "transparent": true,
+     "w": 64,
+     "h": 26.9459,
+     "framed": true,
+     "sourceViewBox": "0 0 64 64"
+    },
+    "logoMono": {
+     "src": "assets/airlines/AZ/logo-mono.svg",
+     "transparent": true,
+     "w": 64,
+     "h": 26.9453,
      "framed": true,
      "sourceViewBox": "0 0 64 64"
     }
@@ -7819,6 +7819,70 @@
     }
    }
   },
+  "airline:9E": {
+   "kind": "airline",
+   "code": "9E",
+   "name": "Endeavor Air",
+   "source": "airlines-logos-dataset",
+   "attribution": "Endeavor Air — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/9E/logo.png",
+     "w": 120,
+     "h": 49,
+     "transparent": true
+    }
+   }
+  },
+  "airline:PD": {
+   "kind": "airline",
+   "code": "PD",
+   "name": "Porter Airlines",
+   "source": "airlines-logos-dataset",
+   "attribution": "Porter Airlines — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/PD/logo.png",
+     "w": 124,
+     "h": 45,
+     "transparent": true
+    }
+   }
+  },
+  "airline:RV": {
+   "kind": "airline",
+   "code": "RV",
+   "name": "Air Canada Rouge",
+   "source": "airlines-logos-dataset",
+   "attribution": "Air Canada Rouge — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/RV/logo.png",
+     "w": 110,
+     "h": 53,
+     "transparent": true
+    }
+   }
+  },
+  "airline:YP": {
+   "kind": "airline",
+   "code": "YP",
+   "name": "Air Premia",
+   "source": "airlines-logos-dataset",
+   "attribution": "Air Premia — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/YP/logo.png",
+     "w": 150,
+     "h": 19,
+     "transparent": true
+    }
+   }
+  },
   "airline:SR": {
    "kind": "airline",
    "code": "SR",
@@ -9471,22 +9535,6 @@
     }
    }
   },
-  "airline:RV": {
-   "kind": "airline",
-   "code": "RV",
-   "name": "Caspian Airlines",
-   "source": "aerion-asset-archive",
-   "attribution": "Caspian Airlines — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/RV/logo.png",
-     "w": 144,
-     "h": 45,
-     "transparent": true
-    }
-   }
-  },
   "airline:B3": {
    "kind": "airline",
    "code": "B3",
@@ -10497,22 +10545,6 @@
     }
    }
   },
-  "airline:P3": {
-   "kind": "airline",
-   "code": "P3",
-   "name": "Porter Airlines",
-   "source": "aerion-asset-archive",
-   "attribution": "Porter Airlines — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/P3/logo.png",
-     "w": 124,
-     "h": 45,
-     "transparent": true
-    }
-   }
-  },
   "airline:M5": {
    "kind": "airline",
    "code": "M5",
@@ -11505,22 +11537,6 @@
     }
    }
   },
-  "airline:PA": {
-   "kind": "airline",
-   "code": "PA",
-   "name": "AirBlue",
-   "source": "aerion-asset-archive",
-   "attribution": "AirBlue — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/PA/logo.png",
-     "w": 120,
-     "h": 24,
-     "transparent": true
-    }
-   }
-  },
   "airline:AJ": {
    "kind": "airline",
    "code": "AJ",
@@ -12097,22 +12113,6 @@
     }
    }
   },
-  "airline:YP": {
-   "kind": "airline",
-   "code": "YP",
-   "name": "Perimeter Aviation",
-   "source": "aerion-asset-archive",
-   "attribution": "Perimeter Aviation — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/YP/logo.png",
-     "w": 145,
-     "h": 37,
-     "transparent": true
-    }
-   }
-  },
   "airline:OG": {
    "kind": "airline",
    "code": "OG",
@@ -12481,22 +12481,6 @@
     }
    }
   },
-  "airline:WU": {
-   "kind": "airline",
-   "code": "WU",
-   "name": "Jetways Airlines",
-   "source": "aerion-asset-archive",
-   "attribution": "Jetways Airlines — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/WU/logo.png",
-     "w": 116,
-     "h": 45,
-     "transparent": true
-    }
-   }
-  },
   "airline:QM": {
    "kind": "airline",
    "code": "QM",
@@ -12781,22 +12765,6 @@
      "src": "assets/airlines/RD/logo.png",
      "w": 150,
      "h": 37,
-     "transparent": true
-    }
-   }
-  },
-  "airline:TI": {
-   "kind": "airline",
-   "code": "TI",
-   "name": "Tailwind Airlines",
-   "source": "aerion-asset-archive",
-   "attribution": "Tailwind Airlines — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/TI/logo.png",
-     "w": 112,
-     "h": 33,
      "transparent": true
     }
    }
@@ -13297,22 +13265,6 @@
     }
    }
   },
-  "airline:S9": {
-   "kind": "airline",
-   "code": "S9",
-   "name": "FlyBig",
-   "source": "aerion-asset-archive",
-   "attribution": "FlyBig — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/S9/logo.png",
-     "w": 120,
-     "h": 49,
-     "transparent": true
-    }
-   }
-  },
   "airline:CN": {
    "kind": "airline",
    "code": "CN",
@@ -13405,22 +13357,6 @@
      "src": "assets/airlines/L5/logo.png",
      "w": 155,
      "h": 33,
-     "transparent": true
-    }
-   }
-  },
-  "airline:R4": {
-   "kind": "airline",
-   "code": "R4",
-   "name": "RUS Aviation",
-   "source": "aerion-asset-archive",
-   "attribution": "RUS Aviation — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/R4/logo.png",
-     "w": 131,
-     "h": 45,
      "transparent": true
     }
    }
@@ -13596,22 +13532,6 @@
     "logo": {
      "src": "assets/airlines/0B/logo.png",
      "w": 146,
-     "h": 45,
-     "transparent": true
-    }
-   }
-  },
-  "airline:C4": {
-   "kind": "airline",
-   "code": "C4",
-   "name": "Conquest Air",
-   "source": "aerion-asset-archive",
-   "attribution": "Conquest Air — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/C4/logo.png",
-     "w": 132,
      "h": 45,
      "transparent": true
     }
@@ -13821,22 +13741,6 @@
      "src": "assets/airlines/ZM/logo.png",
      "w": 150,
      "h": 38,
-     "transparent": true
-    }
-   }
-  },
-  "airline:GP": {
-   "kind": "airline",
-   "code": "GP",
-   "name": "APG Airlines",
-   "source": "aerion-asset-archive",
-   "attribution": "APG Airlines — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/GP/logo.png",
-     "w": 125,
-     "h": 45,
      "transparent": true
     }
    }

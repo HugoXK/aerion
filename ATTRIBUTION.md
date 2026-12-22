@@ -46,6 +46,6 @@ Marks are trademarks of their owners and are shown to identify the airline or th
 | Airlines Logos Dataset | 7b001fb8d5d0a2f875d57b2b5a8a8056b2fbc63a | MIT per upstream README; airline marks for identification only | https://github.com/imgmongelli/airlines-logos-dataset/tree/7b001fb8d5d0a2f875d57b2b5a8a8056b2fbc63a | Selected by name, ICAO and IATA, then visually reviewed. |
 | Aerion global asset archive | 2026-12-13 | marks are trademarks of their owners and are included for identification only | — | Raster operator logos and manufacturer colour profiles collected into a local archive. The upstream licence of the raster logos was not verified; the archive records the identity match only. |
 
-The pack carries 622 assets and was generated on 2026-12-22. Per-asset provenance is in `assets/manifest.json`; the checksums are in `assets/manifest.sha256.json`.
+The pack carries 616 assets and was generated on 2026-12-22. Per-asset provenance is in `assets/manifest.json`; the checksums are in `assets/manifest.sha256.json`.
 
 A mark owner can ask for a mark to be removed by opening an issue at https://github.com/HugoXK/aerion/issues with the airline or aircraft code. The next pack build drops it, and an entity without a mark is still listed and still collectable.

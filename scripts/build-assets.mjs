@@ -225,6 +225,13 @@ async function main() {
 
   const publishAirline = async ({ code, name, meta, source, dir, files }) => {
     if (notPassenger(code, name)) return false;
+    // IATA codes are reused. A matching designator alone must never win
+    // over a different ICAO operator, even if the candidate is a vector.
+    const owner = registry.airlines.find(row => row.code === code);
+    if (Object.hasOwn(reviewed.quarantine, code) || (owner?.icao && meta.icao && owner.icao !== meta.icao)) {
+      skip.unverified++;
+      return false;
+    }
     const variants = {};
     for (const [variant, from, file] of files) {
       if (!existsSync(from)) continue;
@@ -338,7 +345,7 @@ async function main() {
 
   for (const [code, mark] of Object.entries(reviewed.logos)) {
     const entity = registry.airlines.find(row => row.codeType === 'iata' && row.code === code);
-    if (!entity || entity.icao !== mark.icao || entity.name !== mark.name || taken.has(code)) {
+    if (!entity || entity.icao !== mark.icao || (mark.entity && entity.identity?.entity !== mark.entity) || entity.name !== mark.name || taken.has(code)) {
       throw new Error('Recheck airline identity: ' + code);
     }
     await publishAirline({

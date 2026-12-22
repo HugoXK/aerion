@@ -1,5 +1,7 @@
 # Rebuild the Hangar artwork
 
+Status: snapshot dated 2026-12-22. Precedence: [plan/README.md](plan/README.md#0-precedence).
+
 Keep the original Aerion Airline Vector Collection v4 and Global Asset Archive
 outside the worktree. Use the unpacked source roots, including
 [PlaneIMGS](https://github.com/abriginets/planeimgs/tree/9ed7534f164a087dbb44f7bb53c7d1a92fc3d2aa)

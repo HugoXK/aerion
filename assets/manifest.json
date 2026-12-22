@@ -1,6 +1,6 @@
 {
  "format": "aerion-asset-pack-v1",
- "generated": "2026-12-14",
+ "generated": "2026-12-22",
  "policy": "Marks are trademarks of their owners and are shown to identify the airline or the aircraft. No endorsement is claimed or implied. A missing mark never hides an entity and never blocks a collection. The pack is a passenger library: a cargo-only operator is not shipped.",
  "sources": [
   {
@@ -11,6 +11,24 @@
    "licence": "MIT for the catalogue data; the marks are trademarks of their owners and are included for identification only",
    "note": "Vector logos with colour, mono and dark variants; the mono variants use currentColor. The upstream project honours removal requests from a mark owner.",
    "verified": true
+  },
+  {
+   "id": "planeimgs",
+   "name": "PlaneIMGS",
+   "version": "9ed7534f164a087dbb44f7bb53c7d1a92fc3d2aa",
+   "url": "https://github.com/abriginets/planeimgs/tree/9ed7534f164a087dbb44f7bb53c7d1a92fc3d2aa",
+   "licence": "MIT (see NOTICE); manufacturer marks for identification only",
+   "note": "Manufacturer profiles. Edge-connected white paper removed from Airbus illustrations.",
+   "verified": false
+  },
+  {
+   "id": "airlines-logos-dataset",
+   "name": "Airlines Logos Dataset",
+   "version": "7b001fb8d5d0a2f875d57b2b5a8a8056b2fbc63a",
+   "url": "https://github.com/imgmongelli/airlines-logos-dataset/tree/7b001fb8d5d0a2f875d57b2b5a8a8056b2fbc63a",
+   "licence": "MIT per upstream README; airline marks for identification only",
+   "note": "Selected by name, ICAO and IATA, then visually reviewed.",
+   "verified": false
   },
   {
    "id": "aerion-asset-archive",
@@ -1544,32 +1562,6 @@
      "transparent": true,
      "w": 64,
      "h": 27.8228,
-     "framed": true,
-     "sourceViewBox": "0 0 64 64"
-    }
-   }
-  },
-  "airline:AZ": {
-   "kind": "airline",
-   "code": "AZ",
-   "name": "Alitalia",
-   "source": "soaring-symbols",
-   "attribution": "Alitalia — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/AZ/logo.svg",
-     "transparent": true,
-     "w": 64,
-     "h": 15.1152,
-     "framed": true,
-     "sourceViewBox": "0 0 64 64"
-    },
-    "logoMono": {
-     "src": "assets/airlines/AZ/logo-mono.svg",
-     "transparent": true,
-     "w": 64,
-     "h": 15.1141,
      "framed": true,
      "sourceViewBox": "0 0 64 64"
     }
@@ -3862,6 +3854,32 @@
      "transparent": true,
      "w": 64,
      "h": 27.8852,
+     "framed": true,
+     "sourceViewBox": "0 0 64 64"
+    }
+   }
+  },
+  "airline:AZ": {
+   "kind": "airline",
+   "code": "AZ",
+   "name": "ITA Airways",
+   "source": "soaring-symbols",
+   "attribution": "ITA Airways — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/AZ/logo.svg",
+     "transparent": true,
+     "w": 64,
+     "h": 26.9459,
+     "framed": true,
+     "sourceViewBox": "0 0 64 64"
+    },
+    "logoMono": {
+     "src": "assets/airlines/AZ/logo-mono.svg",
+     "transparent": true,
+     "w": 64,
+     "h": 26.9453,
      "framed": true,
      "sourceViewBox": "0 0 64 64"
     }
@@ -7737,6 +7755,134 @@
     }
    }
   },
+  "airline:6H": {
+   "kind": "airline",
+   "code": "6H",
+   "name": "Israir Airlines",
+   "source": "airlines-logos-dataset",
+   "attribution": "Israir Airlines — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/6H/logo.png",
+     "w": 130,
+     "h": 41,
+     "transparent": true
+    }
+   }
+  },
+  "airline:NO": {
+   "kind": "airline",
+   "code": "NO",
+   "name": "Neos",
+   "source": "airlines-logos-dataset",
+   "attribution": "Neos — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/NO/logo.png",
+     "w": 130,
+     "h": 44,
+     "transparent": true
+    }
+   }
+  },
+  "airline:OO": {
+   "kind": "airline",
+   "code": "OO",
+   "name": "SkyWest Airlines",
+   "source": "airlines-logos-dataset",
+   "attribution": "SkyWest Airlines — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/OO/logo.png",
+     "w": 130,
+     "h": 32,
+     "transparent": true
+    }
+   }
+  },
+  "airline:S4": {
+   "kind": "airline",
+   "code": "S4",
+   "name": "Azores Airlines",
+   "source": "airlines-logos-dataset",
+   "attribution": "Azores Airlines — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/S4/logo.png",
+     "w": 118,
+     "h": 45,
+     "transparent": true
+    }
+   }
+  },
+  "airline:9E": {
+   "kind": "airline",
+   "code": "9E",
+   "name": "Endeavor Air",
+   "source": "airlines-logos-dataset",
+   "attribution": "Endeavor Air — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/9E/logo.png",
+     "w": 120,
+     "h": 49,
+     "transparent": true
+    }
+   }
+  },
+  "airline:PD": {
+   "kind": "airline",
+   "code": "PD",
+   "name": "Porter Airlines",
+   "source": "airlines-logos-dataset",
+   "attribution": "Porter Airlines — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/PD/logo.png",
+     "w": 124,
+     "h": 45,
+     "transparent": true
+    }
+   }
+  },
+  "airline:RV": {
+   "kind": "airline",
+   "code": "RV",
+   "name": "Air Canada Rouge",
+   "source": "airlines-logos-dataset",
+   "attribution": "Air Canada Rouge — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/RV/logo.png",
+     "w": 110,
+     "h": 53,
+     "transparent": true
+    }
+   }
+  },
+  "airline:YP": {
+   "kind": "airline",
+   "code": "YP",
+   "name": "Air Premia",
+   "source": "airlines-logos-dataset",
+   "attribution": "Air Premia — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/YP/logo.png",
+     "w": 150,
+     "h": 19,
+     "transparent": true
+    }
+   }
+  },
   "airline:SR": {
    "kind": "airline",
    "code": "SR",
@@ -7907,8 +8053,8 @@
    "variants": {
     "logo": {
      "src": "assets/airlines/8B/logo.png",
-     "w": 100,
-     "h": 45,
+     "w": 74,
+     "h": 44,
      "transparent": true
     }
    }
@@ -8150,7 +8296,7 @@
     "logo": {
      "src": "assets/airlines/XQ/logo.png",
      "w": 130,
-     "h": 43,
+     "h": 36,
      "transparent": true
     }
    }
@@ -8165,7 +8311,7 @@
    "variants": {
     "logo": {
      "src": "assets/airlines/9U/logo.png",
-     "w": 120,
+     "w": 104,
      "h": 40,
      "transparent": true
     }
@@ -8197,8 +8343,8 @@
    "variants": {
     "logo": {
      "src": "assets/airlines/IN/logo.png",
-     "w": 150,
-     "h": 22,
+     "w": 148,
+     "h": 19,
      "transparent": true
     }
    }
@@ -8342,7 +8488,7 @@
     "logo": {
      "src": "assets/airlines/WX/logo.png",
      "w": 130,
-     "h": 30,
+     "h": 19,
      "transparent": true
     }
    }
@@ -8581,8 +8727,8 @@
    "variants": {
     "logo": {
      "src": "assets/airlines/CG/logo.png",
-     "w": 143,
-     "h": 45,
+     "w": 136,
+     "h": 34,
      "transparent": true
     }
    }
@@ -9389,22 +9535,6 @@
     }
    }
   },
-  "airline:RV": {
-   "kind": "airline",
-   "code": "RV",
-   "name": "Caspian Airlines",
-   "source": "aerion-asset-archive",
-   "attribution": "Caspian Airlines — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/RV/logo.png",
-     "w": 144,
-     "h": 45,
-     "transparent": true
-    }
-   }
-  },
   "airline:B3": {
    "kind": "airline",
    "code": "B3",
@@ -10007,8 +10137,8 @@
    "variants": {
     "logo": {
      "src": "assets/airlines/GX/logo.png",
-     "w": 125,
-     "h": 50,
+     "w": 100,
+     "h": 47,
      "transparent": true
     }
    }
@@ -10415,22 +10545,6 @@
     }
    }
   },
-  "airline:P3": {
-   "kind": "airline",
-   "code": "P3",
-   "name": "Porter Airlines",
-   "source": "aerion-asset-archive",
-   "attribution": "Porter Airlines — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/P3/logo.png",
-     "w": 124,
-     "h": 45,
-     "transparent": true
-    }
-   }
-  },
   "airline:M5": {
    "kind": "airline",
    "code": "M5",
@@ -10473,8 +10587,8 @@
    "variants": {
     "logo": {
      "src": "assets/airlines/QW/logo.png",
-     "w": 150,
-     "h": 41,
+     "w": 147,
+     "h": 36,
      "transparent": true
     }
    }
@@ -11018,7 +11132,7 @@
     "logo": {
      "src": "assets/airlines/QE/logo.png",
      "w": 106,
-     "h": 45,
+     "h": 35,
      "transparent": true
     }
    }
@@ -11049,8 +11163,8 @@
    "variants": {
     "logo": {
      "src": "assets/airlines/OI/logo.png",
-     "w": 150,
-     "h": 25,
+     "w": 144,
+     "h": 19,
      "transparent": true
     }
    }
@@ -11419,22 +11533,6 @@
      "src": "assets/airlines/DU/logo.png",
      "w": 150,
      "h": 23,
-     "transparent": true
-    }
-   }
-  },
-  "airline:PA": {
-   "kind": "airline",
-   "code": "PA",
-   "name": "AirBlue",
-   "source": "aerion-asset-archive",
-   "attribution": "AirBlue — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/PA/logo.png",
-     "w": 120,
-     "h": 24,
      "transparent": true
     }
    }
@@ -11849,8 +11947,8 @@
    "variants": {
     "logo": {
      "src": "assets/airlines/QN/logo.png",
-     "w": 150,
-     "h": 30,
+     "w": 149,
+     "h": 26,
      "transparent": true
     }
    }
@@ -12011,22 +12109,6 @@
      "src": "assets/airlines/M9/logo.png",
      "w": 150,
      "h": 34,
-     "transparent": true
-    }
-   }
-  },
-  "airline:YP": {
-   "kind": "airline",
-   "code": "YP",
-   "name": "Perimeter Aviation",
-   "source": "aerion-asset-archive",
-   "attribution": "Perimeter Aviation — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/YP/logo.png",
-     "w": 145,
-     "h": 37,
      "transparent": true
     }
    }
@@ -12399,22 +12481,6 @@
     }
    }
   },
-  "airline:WU": {
-   "kind": "airline",
-   "code": "WU",
-   "name": "Jetways Airlines",
-   "source": "aerion-asset-archive",
-   "attribution": "Jetways Airlines — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/WU/logo.png",
-     "w": 116,
-     "h": 45,
-     "transparent": true
-    }
-   }
-  },
   "airline:QM": {
    "kind": "airline",
    "code": "QM",
@@ -12703,22 +12769,6 @@
     }
    }
   },
-  "airline:TI": {
-   "kind": "airline",
-   "code": "TI",
-   "name": "Tailwind Airlines",
-   "source": "aerion-asset-archive",
-   "attribution": "Tailwind Airlines — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/TI/logo.png",
-     "w": 112,
-     "h": 33,
-     "transparent": true
-    }
-   }
-  },
   "airline:0V": {
    "kind": "airline",
    "code": "0V",
@@ -12825,8 +12875,8 @@
    "variants": {
     "logo": {
      "src": "assets/airlines/9L/logo.png",
-     "w": 150,
-     "h": 26,
+     "w": 148,
+     "h": 21,
      "transparent": true
     }
    }
@@ -13215,22 +13265,6 @@
     }
    }
   },
-  "airline:S9": {
-   "kind": "airline",
-   "code": "S9",
-   "name": "FlyBig",
-   "source": "aerion-asset-archive",
-   "attribution": "FlyBig — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/S9/logo.png",
-     "w": 120,
-     "h": 49,
-     "transparent": true
-    }
-   }
-  },
   "airline:CN": {
    "kind": "airline",
    "code": "CN",
@@ -13327,22 +13361,6 @@
     }
    }
   },
-  "airline:R4": {
-   "kind": "airline",
-   "code": "R4",
-   "name": "RUS Aviation",
-   "source": "aerion-asset-archive",
-   "attribution": "RUS Aviation — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/R4/logo.png",
-     "w": 131,
-     "h": 45,
-     "transparent": true
-    }
-   }
-  },
   "airline:5R": {
    "kind": "airline",
    "code": "5R",
@@ -13423,6 +13441,22 @@
     }
    }
   },
+  "airline:RF": {
+   "kind": "airline",
+   "code": "RF",
+   "name": "Aero K",
+   "source": "aerion-asset-archive",
+   "attribution": "Aero K — mark of its owner",
+   "licence": "trademark-identification",
+   "variants": {
+    "logo": {
+     "src": "assets/airlines/RF/logo.png",
+     "w": 150,
+     "h": 32,
+     "transparent": true
+    }
+   }
+  },
   "airline:3E": {
    "kind": "airline",
    "code": "3E",
@@ -13498,22 +13532,6 @@
     "logo": {
      "src": "assets/airlines/0B/logo.png",
      "w": 146,
-     "h": 45,
-     "transparent": true
-    }
-   }
-  },
-  "airline:C4": {
-   "kind": "airline",
-   "code": "C4",
-   "name": "Conquest Air",
-   "source": "aerion-asset-archive",
-   "attribution": "Conquest Air — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/C4/logo.png",
-     "w": 132,
      "h": 45,
      "transparent": true
     }
@@ -13722,23 +13740,7 @@
     "logo": {
      "src": "assets/airlines/ZM/logo.png",
      "w": 150,
-     "h": 45,
-     "transparent": true
-    }
-   }
-  },
-  "airline:GP": {
-   "kind": "airline",
-   "code": "GP",
-   "name": "APG Airlines",
-   "source": "aerion-asset-archive",
-   "attribution": "APG Airlines — mark of its owner",
-   "licence": "trademark-identification",
-   "variants": {
-    "logo": {
-     "src": "assets/airlines/GP/logo.png",
-     "w": 125,
-     "h": 45,
+     "h": 38,
      "transparent": true
     }
    }
@@ -13908,13 +13910,13 @@
    "code": "A20N",
    "name": "A320neo",
    "src": "assets/aircraft/A20N.png",
-   "w": 271,
-   "h": 82,
+   "w": 1000,
+   "h": 301,
    "transparent": true,
    "tone": "light",
    "orientation": "nose-right",
    "mirrorable": false,
-   "source": "aerion-asset-archive",
+   "source": "planeimgs",
    "attribution": "A320neo — manufacturer colour profile",
    "licence": "trademark-identification"
   },
@@ -13923,14 +13925,44 @@
    "code": "A21N",
    "name": "A321neo",
    "src": "assets/aircraft/A21N.png",
-   "w": 324,
-   "h": 82,
+   "w": 1000,
+   "h": 255,
    "transparent": true,
    "tone": "light",
    "orientation": "nose-right",
    "mirrorable": false,
-   "source": "aerion-asset-archive",
+   "source": "planeimgs",
    "attribution": "A321neo — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:A332": {
+   "kind": "aircraft",
+   "code": "A332",
+   "name": "A330-200",
+   "src": "assets/aircraft/A332.png",
+   "w": 1000,
+   "h": 275,
+   "transparent": true,
+   "tone": "light",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "A330-200 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:A333": {
+   "kind": "aircraft",
+   "code": "A333",
+   "name": "A330-300",
+   "src": "assets/aircraft/A333.png",
+   "w": 1000,
+   "h": 243,
+   "transparent": true,
+   "tone": "light",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "A330-300 — manufacturer colour profile",
    "licence": "trademark-identification"
   },
   "aircraft:A339": {
@@ -13938,13 +13970,13 @@
    "code": "A339",
    "name": "A330-900",
    "src": "assets/aircraft/A339.png",
-   "w": 474,
-   "h": 113,
+   "w": 1000,
+   "h": 240,
    "transparent": true,
    "tone": "light",
    "orientation": "nose-right",
    "mirrorable": false,
-   "source": "aerion-asset-archive",
+   "source": "planeimgs",
    "attribution": "A330-900 — manufacturer colour profile",
    "licence": "trademark-identification"
   },
@@ -13953,13 +13985,13 @@
    "code": "A359",
    "name": "A350-900",
    "src": "assets/aircraft/A359.png",
-   "w": 506,
-   "h": 124,
+   "w": 999,
+   "h": 244,
    "transparent": true,
    "tone": "light",
    "orientation": "nose-right",
    "mirrorable": false,
-   "source": "aerion-asset-archive",
+   "source": "planeimgs",
    "attribution": "A350-900 — manufacturer colour profile",
    "licence": "trademark-identification"
   },
@@ -13968,13 +14000,13 @@
    "code": "A35K",
    "name": "A350-1000",
    "src": "assets/aircraft/A35K.png",
-   "w": 542,
-   "h": 121,
+   "w": 999,
+   "h": 222,
    "transparent": true,
    "tone": "light",
    "orientation": "nose-right",
    "mirrorable": false,
-   "source": "aerion-asset-archive",
+   "source": "planeimgs",
    "attribution": "A350-1000 — manufacturer colour profile",
    "licence": "trademark-identification"
   },
@@ -13983,13 +14015,13 @@
    "code": "BCS1",
    "name": "A220-100",
    "src": "assets/aircraft/BCS1.png",
-   "w": 255,
-   "h": 79,
+   "w": 840,
+   "h": 260,
    "transparent": true,
    "tone": "light",
    "orientation": "nose-right",
    "mirrorable": false,
-   "source": "aerion-asset-archive",
+   "source": "planeimgs",
    "attribution": "A220-100 — manufacturer colour profile",
    "licence": "trademark-identification"
   },
@@ -13998,13 +14030,13 @@
    "code": "BCS3",
    "name": "A220-300",
    "src": "assets/aircraft/BCS3.png",
-   "w": 276,
-   "h": 77,
+   "w": 929,
+   "h": 260,
    "transparent": true,
    "tone": "light",
    "orientation": "nose-right",
    "mirrorable": false,
-   "source": "aerion-asset-archive",
+   "source": "planeimgs",
    "attribution": "A220-300 — manufacturer colour profile",
    "licence": "trademark-identification"
   },
@@ -14086,6 +14118,156 @@
    "mirrorable": false,
    "source": "aerion-asset-archive",
    "attribution": "787-10 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:E190": {
+   "kind": "aircraft",
+   "code": "E190",
+   "name": "E190",
+   "src": "assets/aircraft/E190.png",
+   "w": 940,
+   "h": 321,
+   "transparent": true,
+   "tone": "light",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "E190 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:E195": {
+   "kind": "aircraft",
+   "code": "E195",
+   "name": "E195",
+   "src": "assets/aircraft/E195.png",
+   "w": 940,
+   "h": 321,
+   "transparent": true,
+   "tone": "light",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "E195 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:E290": {
+   "kind": "aircraft",
+   "code": "E290",
+   "name": "E190-E2",
+   "src": "assets/aircraft/E290.png",
+   "w": 940,
+   "h": 321,
+   "transparent": true,
+   "tone": "dark",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "E190-E2 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:E295": {
+   "kind": "aircraft",
+   "code": "E295",
+   "name": "E195-E2",
+   "src": "assets/aircraft/E295.png",
+   "w": 940,
+   "h": 321,
+   "transparent": true,
+   "tone": "dark",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "E195-E2 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:A342": {
+   "kind": "aircraft",
+   "code": "A342",
+   "name": "A340-200",
+   "src": "assets/aircraft/A342.png",
+   "w": 1000,
+   "h": 258,
+   "transparent": true,
+   "tone": "light",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "A340-200 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:A343": {
+   "kind": "aircraft",
+   "code": "A343",
+   "name": "A340-300",
+   "src": "assets/aircraft/A343.png",
+   "w": 1000,
+   "h": 241,
+   "transparent": true,
+   "tone": "light",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "A340-300 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:A346": {
+   "kind": "aircraft",
+   "code": "A346",
+   "name": "A340-600",
+   "src": "assets/aircraft/A346.png",
+   "w": 1000,
+   "h": 211,
+   "transparent": true,
+   "tone": "light",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "A340-600 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:E170": {
+   "kind": "aircraft",
+   "code": "E170",
+   "name": "E170",
+   "src": "assets/aircraft/E170.png",
+   "w": 940,
+   "h": 321,
+   "transparent": true,
+   "tone": "light",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "E170 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:E175": {
+   "kind": "aircraft",
+   "code": "E175",
+   "name": "E175",
+   "src": "assets/aircraft/E175.png",
+   "w": 940,
+   "h": 321,
+   "transparent": true,
+   "tone": "light",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "E175 — manufacturer colour profile",
+   "licence": "trademark-identification"
+  },
+  "aircraft:E145": {
+   "kind": "aircraft",
+   "code": "E145",
+   "name": "ERJ-145",
+   "src": "assets/aircraft/E145.png",
+   "w": 940,
+   "h": 321,
+   "transparent": true,
+   "tone": "light",
+   "orientation": "nose-right",
+   "mirrorable": false,
+   "source": "planeimgs",
+   "attribution": "ERJ-145 — manufacturer colour profile",
    "licence": "trademark-identification"
   }
  }

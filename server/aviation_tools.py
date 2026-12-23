@@ -41,6 +41,13 @@ from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 import net_guard
 import schema_runtime
+from provider_spend import (
+    PROVIDER_PRICE_UNKNOWN,
+    PROVIDER_QUOTA_EXHAUSTED,
+    PROVIDER_SPEND_INVALID_CONFIG,
+    PROVIDER_SPEND_UNAVAILABLE,
+    PROVIDER_SPEND_UNCONFIGURED,
+)
 from research_runtime import retry_delay
 
 CONTRACT_VERSION = 1
@@ -73,6 +80,16 @@ ERROR_TAXONOMY = {
     TIMEOUT: {"retryable": True, "abstain": True, "summary": "the provider did not answer in time"},
     EGRESS_REFUSED: {"retryable": False, "abstain": True, "summary": "the endpoint is not on the provider's allow-list"},
     RESPONSE_TOO_LARGE: {"retryable": False, "abstain": True, "summary": "the answer is larger than the cap"},
+    PROVIDER_SPEND_UNCONFIGURED: {"retryable": False, "abstain": True,
+                                  "summary": "the node provider-spend quota and price table are not configured"},
+    PROVIDER_SPEND_INVALID_CONFIG: {"retryable": False, "abstain": True,
+                                    "summary": "the node provider-spend configuration is invalid"},
+    PROVIDER_PRICE_UNKNOWN: {"retryable": False, "abstain": True,
+                             "summary": "no price entry exists for this provider tool; the cost is unknown"},
+    PROVIDER_QUOTA_EXHAUSTED: {"retryable": False, "abstain": True,
+                               "summary": "the monthly provider-spend quota would be exceeded"},
+    PROVIDER_SPEND_UNAVAILABLE: {"retryable": False, "abstain": True,
+                                 "summary": "provider spend could not be checked or recorded"},
 }
 
 # A parameter whose name looks like a credential never reaches the archive, even
@@ -553,7 +570,8 @@ class AviationToolRegistry:
     never come out of another's budget.
     """
 
-    def __init__(self, clock=time.monotonic, now=time.time, egress=None, trace_limit=500):
+    def __init__(self, clock=time.monotonic, now=time.time, egress=None, trace_limit=500,
+                 spend_gate=None):
         self._specs = {tool: dict(spec) for tool, spec in TOOL_SPECS.items()}
         self._providers = {}
         self._hosts = {}
@@ -568,6 +586,12 @@ class AviationToolRegistry:
         self.clock = clock
         self.now = now
         self.egress = egress if egress is not None else Egress()
+        self._spend_gate = spend_gate
+
+    def set_spend_gate(self, spend_gate):
+        """Attach the node's pre-egress provider-spend gate (operator config)."""
+        self._spend_gate = spend_gate
+        return self
 
     # ---- the contract -----------------------------------------------------
     def specs(self):
@@ -754,12 +778,14 @@ class AviationToolRegistry:
             return result
 
     # ---- the call ---------------------------------------------------------
-    def call(self, tool, payload, workspace, traveller, task=None, budget=None):
+    def call(self, tool, payload, workspace, traveller, task=None, budget=None, run_id=None):
         """One tool call. Every refusal is an answer from the taxonomy; nothing raises.
 
         A cached answer costs nothing and is returned before any budget or rate
         limit is touched. A call that leaves the machine is charged even when the
-        provider fails; a call refused before egress is refunded.
+        provider fails; a call refused before egress is refunded. When a
+        provider-spend gate is attached (#81), the quota and price table are
+        checked and the call is recorded before any egress.
         """
         try:
             spec = self.spec(tool)
@@ -811,6 +837,23 @@ class AviationToolRegistry:
                     self._refund(key, units)
                 return self._abstain(tool, error.code, dict(error.details, tool=tool, provider=provider_id),
                                      message=str(error))
+        decision = None
+        if self._spend_gate is not None:
+            try:
+                decision = self._spend_gate.before_call(
+                    tool=tool, provider=provider_id, workspace=workspace, traveller=traveller,
+                    task=task, run_id=run_id, units=units)
+            except Exception:
+                decision = None
+            if not isinstance(decision, dict) or not decision.get("allowed"):
+                with self._lock:
+                    for key in charged:
+                        self._refund(key, units)
+                code = (decision or {}).get("code") if isinstance(decision, dict) else None
+                message = (decision or {}).get("message") if isinstance(decision, dict) else None
+                return self._abstain(tool, code or PROVIDER_SPEND_UNAVAILABLE,
+                                     {"tool": tool, "provider": provider_id, "stage": "billing"},
+                                     message=message)
         started = self.clock()
         stage = "request"
         failure = None
@@ -830,10 +873,13 @@ class AviationToolRegistry:
                                 "the provider adapter failed at the %s stage: %s" % (stage, type(error).__name__),
                                 {"stage": stage}, retryable=False)
         if failure is not None:
-            if failure.details.get("stage") == "request" or failure.code == EGRESS_REFUSED:
+            pre_egress = failure.details.get("stage") == "request" or failure.code == EGRESS_REFUSED
+            if pre_egress:
                 with self._lock:
                     for key in charged:
                         self._refund(key, units)
+            if decision is not None:
+                self._spend_gate.settle(decision, egressed=not pre_egress)
             with self._lock:
                 self._record(tool, provider_id, request, None, failure, started)
             return self._abstain(tool, failure.code, dict(failure.details, provider=provider_id),

@@ -418,6 +418,24 @@ integration. A cloud workspace is a tenant; a self-hosted node is not.
   sent only to the loopback model endpoint as a Bearer header; rotation
   replaces it, revocation removes it, and deleting the workspace removes it with
   the database.
+- **Provider spend (operator-only, #81).** Provider calls on the aviation-tool
+  provider path are checked and metered before egress. Node-level operator
+  configuration (`AERION_PROVIDER_SPEND_QUOTA` and `AERION_PROVIDER_PRICES_FILE`;
+  see `docs/DEPLOY.md`) sets a monthly UTC, node-wide quota in the price table's
+  single explicit currency, node-wide across every workspace on the node,
+  including deleted ones whose usage is carried into the node-level ledger in
+  the control database at deletion. Unset or invalid configuration, a missing
+  price entry and an exhausted quota all block provider calls before egress
+  with typed abstain answers; missing or unreadable stores fail closed and
+  unknown provider cost is recorded and reported as `unknown` with a reason,
+  never as `0`. Calls are stored additively in `billing_provider_usage`; brief
+  counting, model-draft counting, Free 10, the owner self-cap, plans and
+  invoices are unchanged. Provider cost is readable only through the
+  operator-token route `GET
+  /api/admin/provider-cost` or the node-local `python3 server/provider_spend.py
+  --db <node-db>` command. It never enters any `/api/billing/*` response, the
+  classic `#/billing` page or a workspace session, and there is no admin write
+  API.
 - **Static fallback.** Without a service the page shows an explicit empty
   state. A viewer can read the subscription, usage and invoices but cannot
   change the plan or self-cap, issue an invoice, or see the key panel.

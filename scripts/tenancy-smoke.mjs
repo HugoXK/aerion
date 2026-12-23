@@ -309,6 +309,32 @@ try {
   assert.equal(ownerUpgrade.data.code, 'payment_provider_unavailable');
   assert.equal((await call('/api/billing/subscription', {token: clubAdmin,
     body: {plan: 'free'}})).status, 200, 'an owner can stay on or downgrade to Free');
+
+  // #81: provider cost is operator-only. Workspace sessions (viewer, editor,
+  // owner) never authenticate the operator route, and no /api/billing/*
+  // response carries provider cost. There is no admin write API.
+  for (const roleToken of [viewer, editorSession, clubAdmin]) {
+    assert.equal((await call('/api/admin/provider-cost', {token: roleToken})).status, 401,
+      'a workspace session never authenticates the operator provider-cost route');
+  }
+  assert.equal((await call('/api/admin/provider-cost')).status, 401);
+  const providerCost = await call('/api/admin/provider-cost', {token: ADMIN_TOKEN});
+  assert.equal(providerCost.status, 200, JSON.stringify(providerCost.data));
+  assert.equal(providerCost.data.format, 'aerion-provider-cost-v1');
+  assert.equal(providerCost.data.config.status, 'unconfigured');
+  assert.equal(providerCost.data.config.reason, 'provider_spend_unconfigured');
+  assert.equal(providerCost.data.nodeSpend.calledMinor, null);
+  assert.equal((await call('/api/admin/provider-cost', {token: ADMIN_TOKEN, body: {}})).status, 404,
+    'no admin write API exists for the quota or price table');
+  for (const surface of [viewerBilling.data,
+    (await call('/api/billing/status', {token: clubAdmin})).data,
+    (await call('/api/billing/budget', {token: viewer})).data,
+    (await call('/api/billing/invoices', {token: viewer})).data]) {
+    const text = JSON.stringify(surface);
+    assert.ok(!text.includes('providerSpend'));
+    assert.ok(!text.includes('costMinor'));
+    assert.ok(!text.includes('perTask'));
+  }
   response = await call(`/api/workspaces/${club.id}/members/${ownerMember.id}`, {token: clubAdmin, body: {action: 'role', role: 'viewer'}});
   assert.equal(response.status, 409, 'the last owner cannot be demoted');
 

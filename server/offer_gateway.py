@@ -60,7 +60,7 @@ class OfferGateway:
                 "offers": bool(implementing),
                 "reason": None if implementing else "no configured provider implements flight offers"}
 
-    def search(self, goal, workspace, traveller, task=None, budget=None):
+    def search(self, goal, workspace, traveller, task=None, budget=None, run_id=None):
         """Search offers without presenting any as available or re-priced."""
         if not isinstance(goal, dict):
             return {"status": "invalid_input", "offers": [], "reason": "the goal must be an object"}
@@ -75,7 +75,7 @@ class OfferGateway:
         if goal.get("cabin") is not None:
             payload["cabin"] = goal["cabin"]
         answer = self.registry.call("search_flight_offers", payload, workspace, traveller,
-                                    task=task, budget=budget)
+                                    task=task, budget=budget, run_id=run_id)
         if answer.get("status") != "ok":
             return {"status": answer.get("status"), "offers": [],
                     "reason": (answer.get("error") or {}).get("message") or answer.get("status"),
@@ -98,14 +98,14 @@ class OfferGateway:
         return {"status": "ok", "provider": answer.get("provider"), "offers": offers,
                 "evidence": provenance, "cached": bool(answer.get("cached"))}
 
-    def reprice(self, offer, workspace, traveller, task=None, budget=None):
+    def reprice(self, offer, workspace, traveller, task=None, budget=None, run_id=None):
         """Re-check one offer before it is shown as available."""
         offer_id = offer.get("offerId") if isinstance(offer, dict) else None
         if not isinstance(offer_id, str) or not offer_id:
             return {"status": "invalid_input", "available": False,
                     "reason": "reprice needs an offerId"}
         answer = self.registry.call("reprice_offer", {"offerId": offer_id}, workspace, traveller,
-                                    task=task, budget=budget)
+                                    task=task, budget=budget, run_id=run_id)
         if answer.get("status") != "ok":
             return {"status": answer.get("status"), "offerId": offer_id, "available": False,
                     "reason": (answer.get("error") or {}).get("message") or answer.get("status"),
@@ -139,12 +139,12 @@ class OfferGateway:
         }
         return result
 
-    def search_and_revalidate(self, goal, workspace, traveller, task=None, budget=None):
+    def search_and_revalidate(self, goal, workspace, traveller, task=None, budget=None, run_id=None):
         """Search, re-price every offer, and return only fully evidenced quotes."""
-        found = self.search(goal, workspace, traveller, task=task, budget=budget)
+        found = self.search(goal, workspace, traveller, task=task, budget=budget, run_id=run_id)
         if found.get("status") != "ok":
             return found
-        quotes = [self.reprice(offer, workspace, traveller, task=task, budget=budget)
+        quotes = [self.reprice(offer, workspace, traveller, task=task, budget=budget, run_id=run_id)
                   for offer in found["offers"]]
         return {"status": "ok", "provider": found.get("provider"), "offers": quotes,
                 "evidence": found.get("evidence")}

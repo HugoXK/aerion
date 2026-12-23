@@ -28,6 +28,7 @@ from agent_result import AgentResultError, build_agent_result
 from artefacts import ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, purge_tenant
 from aviation_tools import AviationToolRegistry, ToolError
 from goal_planner import PlanError, plan_goal
+import provider_spend
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
 from metrics import Metrics, route_label
@@ -3535,6 +3536,24 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         # The queue exists only where an operator can read it: without the
         # operator's token nothing could ever answer a report.
         reports=ReportStore(registry.db,registry.lock) if admin_auth.enabled else None
+    if hasattr(tools,"set_spend_gate"):
+        # #81: node-level operator configuration (environment/file), checked
+        # before any provider egress. The quota is node-wide across every
+        # workspace database on this node, including deleted workspaces whose
+        # usage was carried into the node-level ledger. A missing or unreadable
+        # store fails closed instead of being skipped.
+        def provider_billing_store(scope):
+            if scope in (None,"local"):
+                return workspace.billing
+            if registry is not None:
+                try:return registry.provider_spend_store(scope)
+                except Exception:return None
+            return None
+        def provider_billing_stores():
+            if registry is None:
+                return [workspace.billing]
+            return registry.provider_spend_stores()
+        tools.set_spend_gate(provider_spend.ProviderSpendGate(provider_billing_store,provider_billing_stores))
     def export_workspace(workspace_id):
         instance=registry.open(workspace_id)
         archive=instance.backup()
@@ -3891,7 +3910,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             """
             parts=[part for part in path.strip("/").split("/") if part]
             # The log gets a fixed vocabulary, never a caller-supplied string.
-            label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit","metrics","reports") else "other"
+            label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit","metrics","reports","provider-cost") else "other"
             def request_log(status,operator=UNIDENTIFIED,route=label,**fields):
                 log("admin.request",route=route,method=self.command,status=status,operator=operator,
                     requestId=self.request_id,**fields)
@@ -3933,6 +3952,16 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/api/admin/metrics" and self.command=="GET":
                 request_log("ok",operator=operator,route="metrics")
                 return self.send(200,self.metrics_payload())
+            if path=="/api/admin/provider-cost" and self.command=="GET":
+                # Operator-only provider spend readout (#81). It never enters
+                # any /api/billing/* response or a workspace session.
+                request_log("ok",operator=operator,route="provider-cost")
+                month=query.get("month",[""])[0] or None
+                try:
+                    report=provider_spend.build_report(provider_spend.node_database_paths(database),month=month)
+                except ValueError as error:
+                    raise DomainError(str(error),400) from error
+                return self.send(200,report)
             if path=="/api/admin/workspaces" and self.command=="GET":
                 request_log("ok",operator=operator,route="workspaces")
                 return self.send(200,{"workspaces":registry.admin_workspaces()})

@@ -837,6 +837,82 @@ Operational notes:
   internal billing service must add checkout, webhook verification, tax and
   collection before any paid plan is offered; none of that is claimed here.
 
+### Provider spend metering and quota
+
+Provider calls on the aviation-tool provider path are checked and metered
+before any egress. Configuration is node-level and operator-only; there is no
+admin write API and no workspace role can read provider cost through
+`/api/billing/*`.
+
+- `AERION_PROVIDER_SPEND_QUOTA` — a non-negative whole number of minor units of
+  the price-table currency, enforced per calendar month in UTC, node-wide across
+  every workspace on the node, including deleted workspaces whose usage rows
+  were carried into the control database's node-level ledger at deletion. There
+  is **no built-in default**: when it is unset, provider calls are refused
+  fail-closed before egress (`provider_spend_unconfigured`). Research briefs,
+  model drafts, the Free 10 briefs/month plan quota and the owner self-cap are
+  unchanged and keep working without this configuration.
+- `AERION_PROVIDER_PRICES_FILE` — the path to a JSON price table with one
+  explicit 3-letter uppercase currency. Every entry must carry the same
+  currency; a mismatch or any malformed field makes the configuration invalid
+  and blocks all provider calls fail-closed (`provider_spend_invalid_config`).
+  There is no exchange-rate lookup or currency conversion.
+
+```json
+{
+  "format": "aerion-provider-prices-v1",
+  "currency": "USD",
+  "prices": {
+    "provider-id": {
+      "tool-id": {"amountMinor": 25, "currency": "USD"}
+    }
+  }
+}
+```
+
+A missing price entry blocks the call before egress and records provider cost
+as `unknown` with the reason `provider_price_unknown`; unknown is never stored
+or reported as `0`. A call that would exceed the monthly quota is refused with
+`provider_quota_exhausted` and causes no egress. A call that never leaves the
+node (adapter request failure or an egress refusal) is settled as refused and
+is not billed.
+
+The rows are stored additively in `billing_provider_usage` in each workspace
+database (`BillingStore.SCHEMA_SQL`; old databases gain the table on open
+without losing existing usage or invoices). Per-call rows carry workspace,
+traveller, run/task identity when present, provider, tool, units, price lookup
+result, outcome, cost status (`known` or `unknown` with a reason), amount in
+minor units and explicit currency when known, and timestamp. The per-task
+aggregate includes only terminal workflow tasks (`succeeded`, `failed`,
+`skipped`); `pending` and `running` tasks are excluded.
+
+When a workspace is deleted (by its owner or by the operator), its provider
+usage rows are copied into the `provider_spend_ledger` table in the node
+control database before the workspace database, WAL or SHM is removed. The
+node-wide quota and report therefore still count that month's spend across
+delete-and-recreate cycles. If an active workspace store is missing or
+unreadable, the quota gate refuses provider calls before egress
+(`provider_spend_unavailable`) rather than skipping that store and
+undercounting. In the operator report, a missing, corrupt or unreadable source
+sets `readStatus` to `unknown`, records the source in `readErrors`, and returns
+null `calledMinor`/`remainingMinor`/`exhausted` with `provider_spend_read_error`
+— never zero.
+
+Provider cost is operator-only:
+
+- `GET /api/admin/provider-cost` (optionally `?month=YYYY-MM`, default current
+  UTC month) returns the `aerion-provider-cost-v1` report with node spend,
+  configuration state, per-provider totals, per-task totals and refused-call
+  counts. It requires the operator token (`AERION_ADMIN_TOKEN` or the admin
+  token file) and a `--tenancy` node; a workspace session is never accepted.
+- Node-local output works on any node: `python3 server/provider_spend.py --db
+  <node-db> [--month YYYY-MM] [--json]` reads the node database (and, on a
+  tenancy node, every active workspace database plus the control database's
+  node-level ledger) read-only and prints the same report.
+
+The classic `#/billing` UI is unchanged and shows no provider cost; provider
+cost never enters any `/api/billing/*` response.
+
 ### Installable shell and offline reading
 
 `manifest.webmanifest` and `sw.js` ship with the static build, so any HTTPS

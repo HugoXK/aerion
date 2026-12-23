@@ -64,6 +64,33 @@ try {
   assert.equal(plans.pro.unavailableReason, 'payment_provider_unavailable');
   assert.ok(Object.values(plans).every(plan => plan.price.amount === null));
 
+  // 1b. Scoped price-string check: only the billing page and the billing
+  // directory code are scanned, so the legitimate goal budget-currency field
+  // in src/index.html (name="currency", placeholder="CNY") is not matched.
+  const classic = await readFile(join(root, 'src/index.html'), 'utf8');
+  const billingStart = classic.indexOf('<section class="page billing-page" id="billing"');
+  const billingEnd = classic.indexOf('<section class="page settings-page"', billingStart);
+  assert.ok(billingStart > 0 && billingEnd > billingStart, 'the classic billing page exists');
+  const billingPage = classic.slice(billingStart, billingEnd);
+  assert.ok(!billingPage.includes('name="currency"'), 'goal budget currency stays outside the billing page');
+  assert.ok(/<input name="currency"[^>]*placeholder="CNY"/.test(classic),
+    'the legitimate goal budget-currency field remains in src/index.html');
+  const workspace = await readFile(join(root, 'src/workspace.mjs'), 'utf8');
+  const billingCodeStart = workspace.indexOf('const billingPrice=');
+  const billingCodeEnd = workspace.indexOf("window.addEventListener('aerion-change'", billingCodeStart);
+  assert.ok(billingCodeStart > 0 && billingCodeEnd > billingCodeStart, 'the classic billing directory code exists');
+  const billingSurfaces = billingPage + '\n' + workspace.slice(billingCodeStart, billingCodeEnd);
+  const pricePattern = /(?:[¥￥$€£]\s*\d|\b(?:CNY|USD|EUR|GBP|RMB)\s*\d|\d[\d.,]*\s*(?:元|美元|人民币|USD|CNY|EUR|GBP)\b|\d[\d.,]*\s*\/\s*(?:月|年|mo|month|yr|year)\b)/i;
+  assert.doesNotMatch(billingSurfaces, pricePattern, 'billing surfaces carry no numeric subscription price');
+
+  // 1c. Provider cost never appears in a workspace billing response, and a
+  // single-user node without an operator token has no operator cost route.
+  assert.ok(!JSON.stringify(status).includes('providerSpend'));
+  assert.ok(!JSON.stringify(status).includes('costMinor'));
+  assert.ok(!JSON.stringify(status).includes('perTask'));
+  assert.equal((await call('/api/admin/provider-cost')).status, 404,
+    'a node without an operator token exposes no operator provider-cost route');
+
   // 2. A paid plan is refused without a provider; free stays the current plan.
   const upgrade = await call('/api/billing/subscription', {token, body: {plan: 'pro'}});
   assert.equal(upgrade.status, 409, JSON.stringify(upgrade.data));

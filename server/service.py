@@ -3539,22 +3539,20 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     if hasattr(tools,"set_spend_gate"):
         # #81: node-level operator configuration (environment/file), checked
         # before any provider egress. The quota is node-wide across every
-        # non-deleted workspace database on this node.
+        # workspace database on this node, including deleted workspaces whose
+        # usage was carried into the node-level ledger. A missing or unreadable
+        # store fails closed instead of being skipped.
         def provider_billing_store(scope):
             if scope in (None,"local"):
                 return workspace.billing
             if registry is not None:
-                try:return registry.open(scope).billing
+                try:return registry.provider_spend_store(scope)
                 except Exception:return None
             return None
         def provider_billing_stores():
             if registry is None:
                 return [workspace.billing]
-            stores=[]
-            for row in registry.active_workspaces():
-                try:stores.append(registry.open(row["id"]).billing)
-                except Exception:pass
-            return stores
+            return registry.provider_spend_stores()
         tools.set_spend_gate(provider_spend.ProviderSpendGate(provider_billing_store,provider_billing_stores))
     def export_workspace(workspace_id):
         instance=registry.open(workspace_id)

@@ -2672,3 +2672,43 @@ npm run test:service. npm run build, npm run test:workspace,
 npm run test:browser, npm run test:pwa and node scripts/next-smoke.mjs
 passed. Captures at widths 390, 768, 1024 and 1440 stayed local.
 No physical device or hosted deployment was tested for this change.
+
+### Provider spend quota and report review fixes (#81, 2026-12-23)
+
+Fixed the Security FAIL on PR #263: the node-wide monthly quota now carries a
+deleted workspace's usage rows into a `provider_spend_ledger` table in the
+control database inside the deletion transaction (owner and operator delete),
+active missing/unreadable workspace stores fail closed in the gate instead of
+being skipped, and the operator report marks missing/corrupt/unreadable sources
+as `readStatus: unknown` with `readErrors` and null spend rather than zero.
+Regression tests cover owner delete-and-recreate, operator delete, a missing
+active workspace store, an unreadable node store, and corrupt/missing report
+sources.
+
+Measured on the fix working tree at `feat/81-provider-spend-quota`:
+
+- `python3 -m unittest discover -s server -p 'test_provider_spend.py'` — Ran
+  25 tests, OK (2.500 s).
+- `python3 -m unittest discover -s server -p 'test_billing.py'` — Ran 23
+  tests, OK (2.473 s).
+- `python3 -m unittest discover -s server -p 'test_aviation_tools.py'` — Ran
+  57 tests, OK (0.166 s).
+- `python3 -m unittest discover -s server -p 'test_metrics.py'` — Ran 17
+  tests, OK (0.021 s).
+- `python3 -m unittest discover -s server -p 'test_tenancy.py'` — Ran 55
+  tests, OK (7.886 s).
+- `npm test` — 748 / 748 pass (17.743 s); `deploy/hosted/aerion.env.example`
+  documents `AERION_PROVIDER_SPEND_QUOTA` and `AERION_PROVIDER_PRICES_FILE`
+  empty.
+- `npm run test:service` — Ran 617 tests, OK (139.994 s).
+- `npm run build` — Static build complete: dist/ (111 files).
+- `BILLING_PORT=4723 npm run test:billing` — PASS billing: cloud plan, quota,
+  provider refusal, unpriced invoice, reconciliation, key rotation, browser
+  readout.
+
+Known limits: the ledger carry-over happens at owner/operator deletion; any
+workspace database removed outside those paths after this change is an
+external filesystem event, for which the gate now fails closed (missing active
+store) instead of silently treating spend as zero. The gate lock remains
+process-local; a multi-process deployment would need a shared lock/atomic
+ledger. No hosted deployment or real provider was exercised.

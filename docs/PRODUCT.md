@@ -142,15 +142,16 @@ the API and never enters a backup.
 
 Provider calls on the aviation-tool provider path are metered per call and per
 terminal workflow task before egress. The node operator configures a monthly
-UTC provider-spend quota and a price table with one explicit currency; there is
-no built-in default quota, so an unset or invalid configuration, a missing
-price entry or an exhausted quota blocks provider calls fail-closed while
-research briefs, model drafts, Free 10 and the owner self-cap keep working.
-Unknown provider cost is recorded and reported as unknown with a reason, never
-as zero. Provider cost is operator-only (`GET /api/admin/provider-cost` with
-the operator token, or the node-local `server/provider_spend.py` report); it
-never appears in `/api/billing/*` responses or the classic `#/billing` page,
-and no subscription price is added.
+UTC provider-spend quota, node-wide across all workspaces including deleted
+ones, and a price table with one explicit currency; there is no built-in
+default quota, so an unset or invalid configuration, a missing price entry or
+an exhausted quota blocks provider calls fail-closed while research briefs,
+model drafts, Free 10 and the owner self-cap keep working. Unknown provider
+cost or an unreadable store is recorded and reported as unknown with a reason,
+never as zero. Provider cost is operator-only (`GET /api/admin/provider-cost`
+with the operator token, or the node-local `server/provider_spend.py` report);
+it never appears in `/api/billing/*` responses or the classic `#/billing`
+page, and no subscription price is added.
 
 ## 7. Multi-tenant model
 

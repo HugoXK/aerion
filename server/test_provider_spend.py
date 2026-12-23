@@ -18,6 +18,8 @@ from provider_spend import (
     PROVIDER_PRICE_UNKNOWN,
     PROVIDER_QUOTA_EXHAUSTED,
     PROVIDER_SPEND_INVALID_CONFIG,
+    PROVIDER_SPEND_READ_ERROR,
+    PROVIDER_SPEND_UNAVAILABLE,
     PROVIDER_SPEND_UNCONFIGURED,
     ProviderSpendError,
     ProviderSpendGate,
@@ -25,6 +27,7 @@ from provider_spend import (
     load_config,
 )
 from service import Workspace
+from tenancy import Registry
 from test_aviation_tools import FakeOpener, FixtureProvider, build
 
 WORKSPACE = "local"
@@ -333,6 +336,120 @@ class GateTests(unittest.TestCase):
         self.assertEqual(len(opener.requests), 1)
         self.assertEqual(len(self.rows()), 1)
 
+    def test_unreadable_node_store_fails_closed_before_egress(self):
+        class Unreadable:
+            def provider_spend_minor(self, month, currency):
+                raise sqlite3.DatabaseError("store is unreadable")
+
+        registry, provider, opener = self.registry(
+            environment(self.temp.name, quota=1000), stores=[self.ws.billing, Unreadable()])
+        answer = registry.call(TOOL, payload(1), WORKSPACE, TRAVELLER)
+        self.assertEqual(answer["status"], PROVIDER_SPEND_UNAVAILABLE)
+        self.assertTrue(answer["abstain"])
+        self.assertEqual(provider.calls, [])
+        self.assertEqual(opener.requests, [])
+        row = self.rows()[0]
+        self.assertEqual(row["outcome"], "refused")
+        self.assertEqual(row["cost_status"], "unknown")
+        self.assertIsNone(row["cost_minor"])
+        self.assertEqual(row["reason"], PROVIDER_SPEND_UNAVAILABLE)
+
+
+class NodeLedgerTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.temp.name)
+        self.clock = Clock()
+        self.node_db = self.dir / "node.db"
+        self.main = Workspace(str(self.node_db), cloud=True)
+        self.registry = Registry(
+            str(self.dir / "node.db.control.db"),
+            workspace_dir=self.dir / "workspaces",
+            exports_dir=self.dir / "exports",
+            factory=lambda path: Workspace(str(path), cloud=True),
+            clock=lambda: 1781683200.0,
+        )
+        self.main_row = self.registry.adopt(str(self.node_db), "Main")
+        self.registry.attach(self.main_row["id"], self.main)
+        self.owner = self.registry.claim("Hugo", "owner@example.com", "Main")
+
+    def tearDown(self):
+        self.registry.close_all()
+        self.temp.cleanup()
+
+    def gate(self, env):
+        return ProviderSpendGate(self.registry.provider_spend_store,
+                                 self.registry.provider_spend_stores,
+                                 environment=env, clock=self.clock)
+
+    def export(self, ident):
+        target = self.registry.exports_dir / (ident + ".json")
+        target.write_text(json.dumps({"workspace": ident}))
+        return target
+
+    def call(self, scope, env, day):
+        provider = FixtureProvider()
+        opener = FakeOpener()
+        registry = build(provider, opener=opener, now=1781683200.0)
+        registry.enable(scope, TRAVELLER, PROVIDER)
+        registry.set_spend_gate(self.gate(env))
+        answer = registry.call(TOOL, payload(day), scope, TRAVELLER)
+        return answer, provider, opener
+
+    def test_owner_delete_and_recreate_keeps_node_wide_spend(self):
+        env = environment(self.temp.name, quota=25)
+        crew = self.registry.create_workspace(self.owner, "Crew")["workspace"]
+        switched = self.registry.switch(self.owner["token"], crew["id"])
+        allowed, provider, opener = self.call(self.main_row["id"], env, 1)
+        self.assertEqual(allowed["status"], "ok")
+        self.assertEqual(len(provider.calls), 1)
+        self.assertEqual(len(opener.requests), 1)
+        self.registry.delete_workspace(switched, self.main_row["id"], "Main", self.export)
+        self.assertFalse(self.node_db.is_file())
+        extra = self.registry.create_workspace(switched, "Extra")["workspace"]
+        for scope in (crew["id"], extra["id"]):
+            answer, provider, opener = self.call(scope, env, 2)
+            self.assertEqual(answer["status"], PROVIDER_QUOTA_EXHAUSTED)
+            self.assertEqual(provider.calls, [])
+            self.assertEqual(opener.requests, [])
+        report = build_report(provider_spend.node_database_paths(str(self.node_db)),
+                              month=MONTH, environment=env)
+        self.assertEqual(report["readStatus"], "ok")
+        self.assertEqual(report["nodeSpend"]["calledMinor"], 25)
+        self.assertEqual(report["nodeSpend"]["remainingMinor"], 0)
+        self.assertTrue(report["nodeSpend"]["exhausted"])
+        self.assertEqual(report["perProvider"][0]["calls"], 1)
+        self.assertEqual(report["perProvider"][0]["costMinor"], 25)
+
+    def test_operator_delete_keeps_node_wide_spend(self):
+        env = environment(self.temp.name, quota=25)
+        crew = self.registry.create_workspace(self.owner, "Crew")["workspace"]
+        allowed, _, _ = self.call(self.main_row["id"], env, 1)
+        self.assertEqual(allowed["status"], "ok")
+        self.registry.admin_delete(self.main_row["id"], "Main", self.export)
+        answer, provider, opener = self.call(crew["id"], env, 2)
+        self.assertEqual(answer["status"], PROVIDER_QUOTA_EXHAUSTED)
+        self.assertEqual(provider.calls, [])
+        self.assertEqual(opener.requests, [])
+
+    def test_missing_active_workspace_store_blocks_other_workspaces(self):
+        env = environment(self.temp.name, quota=1000)
+        crew = self.registry.create_workspace(self.owner, "Crew")["workspace"]
+        crew_path = self.registry.workspace_path(crew["id"])
+        self.registry.close(crew["id"])
+        Path(crew_path).unlink()
+        answer, provider, opener = self.call(self.main_row["id"], env, 1)
+        self.assertEqual(answer["status"], PROVIDER_SPEND_UNAVAILABLE)
+        self.assertTrue(answer["abstain"])
+        self.assertEqual(provider.calls, [])
+        self.assertEqual(opener.requests, [])
+        rows = [dict(row) for row in self.main.db.execute(
+            "SELECT * FROM billing_provider_usage ORDER BY id").fetchall()]
+        self.assertEqual(rows[0]["outcome"], "refused")
+        self.assertEqual(rows[0]["cost_status"], "unknown")
+        self.assertIsNone(rows[0]["cost_minor"])
+        self.assertEqual(rows[0]["reason"], PROVIDER_SPEND_UNAVAILABLE)
+
 class ReportTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -418,6 +535,22 @@ class ReportTests(unittest.TestCase):
     def test_invalid_month_is_refused(self):
         with self.assertRaises(ValueError):
             build_report([self.ws.billing.db], month="2026-13")
+
+    def test_missing_or_corrupt_source_is_unknown_not_zero(self):
+        corrupt = Path(self.temp.name) / "corrupt.db"
+        corrupt.write_bytes(b"not a sqlite database")
+        missing = Path(self.temp.name) / "missing.db"
+        for source, reason in ((corrupt, "unreadable"), (missing, "missing")):
+            report = build_report([source], month=MONTH,
+                                  environment=environment(self.temp.name, quota=25))
+            self.assertEqual(report["readStatus"], "unknown")
+            self.assertEqual(report["readErrors"],
+                             [{"source": source.name, "reason": reason}])
+            self.assertEqual(report["nodeSpend"]["reason"], PROVIDER_SPEND_READ_ERROR)
+            self.assertIsNone(report["nodeSpend"]["calledMinor"])
+            self.assertIsNone(report["nodeSpend"]["remainingMinor"])
+            self.assertIsNone(report["nodeSpend"]["exhausted"])
+            self.assertEqual(report["perProvider"], [])
 
     def test_old_billing_database_upgrades_additively_without_data_loss(self):
         self.ws.db.execute(

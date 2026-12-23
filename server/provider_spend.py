@@ -7,8 +7,9 @@ written through an API):
 
 - ``AERION_PROVIDER_SPEND_QUOTA``: a non-negative whole number of minor units
   of the price-table currency, enforced per calendar month in UTC across the
-  whole node. There is no built-in default: when it is unset every provider
-  call is refused before egress.
+  whole node, including deleted workspaces whose usage rows were carried into
+  the node-level ledger at deletion. There is no built-in default: when it is
+  unset every provider call is refused before egress.
 - ``AERION_PROVIDER_PRICES_FILE``: a JSON price table with format
   ``aerion-provider-prices-v1``::
 
@@ -36,7 +37,9 @@ never stored or reported as zero. When a call leaves the node it is recorded as
 Provider cost is operator-only. It is readable through ``GET
 /api/admin/provider-cost`` behind the operator token (never a workspace
 session) or the node-local ``python3 server/provider_spend.py --db ...``
-command, and it never enters any ``/api/billing/*`` response.
+command, and it never enters any ``/api/billing/*`` response. A missing or
+unreadable store is never treated as zero: the quota gate blocks egress and
+the report marks node spend unknown with an explicit read error.
 """
 import argparse
 import datetime as dt
@@ -62,6 +65,7 @@ PROVIDER_SPEND_INVALID_CONFIG = "provider_spend_invalid_config"
 PROVIDER_PRICE_UNKNOWN = "provider_price_unknown"
 PROVIDER_QUOTA_EXHAUSTED = "provider_quota_exhausted"
 PROVIDER_SPEND_UNAVAILABLE = "provider_spend_unavailable"
+PROVIDER_SPEND_READ_ERROR = "provider_spend_read_error"
 
 
 class ProviderSpendError(Exception):
@@ -304,25 +308,38 @@ def _open_source(source):
 
 
 def _read_rows(source, month):
-    connection, close = _open_source(source)
-    if connection is None:
-        return [], {}
+    """Read one source's usage and task rows, or report why it is unknown.
+
+    Returns ``(rows, tasks, error)``. A missing, corrupt or unreadable source is
+    an error, never an empty result: the report must not turn unknown spend
+    into zero.
+    """
     try:
-        rows = []
-        try:
-            rows = [dict(row) for row in connection.execute(
-                "SELECT %s FROM billing_provider_usage WHERE month=? ORDER BY id"
-                % ", ".join(USAGE_COLUMNS), (month,)).fetchall()]
-        except sqlite3.Error:
-            rows = []
+        connection, close = _open_source(source)
+    except sqlite3.Error:
+        return [], {}, "unreadable"
+    if connection is None:
+        return [], {}, "missing"
+    try:
+        tables = {row[0] for row in connection.execute(
+            "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+        if "billing_provider_usage" in tables:
+            table = "billing_provider_usage"
+        elif "provider_spend_ledger" in tables:
+            table = "provider_spend_ledger"
+        else:
+            return [], {}, "missing usage table"
+        rows = [dict(row) for row in connection.execute(
+            "SELECT %s FROM %s WHERE month=? ORDER BY id"
+            % (", ".join(USAGE_COLUMNS), table), (month,)).fetchall()]
         tasks = {}
-        try:
+        if "workflow_tasks" in tables:
             for row in connection.execute(
                     "SELECT run_id, task_key, status FROM workflow_tasks").fetchall():
                 tasks[(row["run_id"], row["task_key"])] = row["status"]
-        except sqlite3.Error:
-            tasks = {}
-        return rows, tasks
+        return rows, tasks, None
+    except sqlite3.Error:
+        return [], {}, "unreadable"
     finally:
         if close:
             connection.close()
@@ -392,15 +409,21 @@ def build_report(sources, month=None, environment=None, clock=None):
     seen = set()
     rows = []
     tasks = {}
+    read_errors = []
     for source in sources:
         if isinstance(source, sqlite3.Connection):
             marker = id(source)
+            label = "connection"
         else:
             marker = os.path.abspath(str(source))
+            label = os.path.basename(marker) or marker
         if marker in seen:
             continue
         seen.add(marker)
-        found, task_rows = _read_rows(source, month)
+        found, task_rows, error = _read_rows(source, month)
+        if error is not None:
+            read_errors.append({"source": label, "reason": error})
+            continue
         for entry in found:
             entry["_source"] = marker
         rows.extend(found)
@@ -423,16 +446,28 @@ def build_report(sources, month=None, environment=None, clock=None):
             by_currency[row["currency"]] = by_currency.get(row["currency"], 0) + int(row.get("cost_minor") or 0)
     if config is not None:
         spent = int(by_currency.get(config.currency, 0))
-        node_spend = {
-            "month": month,
-            "currency": config.currency,
-            "quotaMinor": config.quota_minor,
-            "calledMinor": spent,
-            "remainingMinor": max(0, config.quota_minor - spent),
-            "exhausted": spent >= config.quota_minor,
-            "byCurrency": dict(sorted(by_currency.items())),
-            "reason": None,
-        }
+        if read_errors:
+            node_spend = {
+                "month": month,
+                "currency": config.currency,
+                "quotaMinor": config.quota_minor,
+                "calledMinor": None,
+                "remainingMinor": None,
+                "exhausted": None,
+                "byCurrency": {},
+                "reason": PROVIDER_SPEND_READ_ERROR,
+            }
+        else:
+            node_spend = {
+                "month": month,
+                "currency": config.currency,
+                "quotaMinor": config.quota_minor,
+                "calledMinor": spent,
+                "remainingMinor": max(0, config.quota_minor - spent),
+                "exhausted": spent >= config.quota_minor,
+                "byCurrency": dict(sorted(by_currency.items())),
+                "reason": None,
+            }
     else:
         node_spend = {
             "month": month,
@@ -441,8 +476,8 @@ def build_report(sources, month=None, environment=None, clock=None):
             "calledMinor": None,
             "remainingMinor": None,
             "exhausted": None,
-            "byCurrency": dict(sorted(by_currency.items())),
-            "reason": config_state["reason"],
+            "byCurrency": {},
+            "reason": PROVIDER_SPEND_READ_ERROR if read_errors else config_state["reason"],
         }
 
     provider_groups = {}
@@ -497,6 +532,8 @@ def build_report(sources, month=None, environment=None, clock=None):
         "format": REPORT_FORMAT,
         "month": month,
         "config": config_state,
+        "readStatus": "unknown" if read_errors else "ok",
+        "readErrors": read_errors,
         "nodeSpend": node_spend,
         "perProvider": per_provider,
         "perTask": per_task,
@@ -507,12 +544,15 @@ def build_report(sources, month=None, environment=None, clock=None):
 
 
 def node_database_paths(db):
-    """Resolve the workspace databases belonging to one node's --db path.
+    """Resolve the databases belonging to one node's --db path.
 
-    A single-user node has one database. A tenancy node has a control database
-    at ``<db>.control.db`` whose ``workspaces`` table names every tenant
-    database; all non-deleted tenants are included because the operator bill
-    and quota are node-wide.
+    A single-user node has one workspace database. A tenancy node has a control
+    database at ``<db>.control.db`` whose ``workspaces`` table names every
+    tenant database; active tenants and the control database's node-level
+    provider-spend ledger are both included, so deleted workspaces' carried
+    spend stays in the node-wide bill. Every active workspace path is included
+    even when its file is missing, so the report surfaces the read error
+    instead of silently reporting zero.
     """
     if str(db) == ":memory:":
         return []
@@ -522,24 +562,28 @@ def node_database_paths(db):
         if not candidate:
             return
         resolved = os.path.abspath(str(candidate))
-        if os.path.isfile(resolved) and resolved not in paths:
+        if resolved not in paths:
             paths.append(resolved)
 
     text = str(db)
     control = Path(text) if text.endswith(".control.db") else Path(text + ".control.db")
-    if not text.endswith(".control.db"):
-        add(text)
     if control.is_file():
         try:
             connection = sqlite3.connect("file:%s?mode=ro" % control, uri=True)
             try:
                 for row in connection.execute(
-                        "SELECT path FROM workspaces WHERE deleted_at IS NULL").fetchall():
+                        "SELECT path FROM workspaces WHERE deleted_at IS NULL "
+                        "ORDER BY created,id").fetchall():
                     add(row[0])
             finally:
                 connection.close()
         except sqlite3.Error:
+            # The control database is still passed as a source below, so the
+            # report surfaces the read failure instead of dropping the ledger.
             pass
+        add(control)
+    else:
+        add(text)
     return paths
 
 

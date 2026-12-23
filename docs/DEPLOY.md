@@ -846,11 +846,12 @@ admin write API and no workspace role can read provider cost through
 
 - `AERION_PROVIDER_SPEND_QUOTA` — a non-negative whole number of minor units of
   the price-table currency, enforced per calendar month in UTC, node-wide across
-  every non-deleted workspace on the node. There is **no built-in default**:
-  when it is unset, provider calls are refused fail-closed before egress
-  (`provider_spend_unconfigured`). Research briefs, model drafts, the Free 10
-  briefs/month plan quota and the owner self-cap are unchanged and keep working
-  without this configuration.
+  every workspace on the node, including deleted workspaces whose usage rows
+  were carried into the control database's node-level ledger at deletion. There
+  is **no built-in default**: when it is unset, provider calls are refused
+  fail-closed before egress (`provider_spend_unconfigured`). Research briefs,
+  model drafts, the Free 10 briefs/month plan quota and the owner self-cap are
+  unchanged and keep working without this configuration.
 - `AERION_PROVIDER_PRICES_FILE` — the path to a JSON price table with one
   explicit 3-letter uppercase currency. Every entry must carry the same
   currency; a mismatch or any malformed field makes the configuration invalid
@@ -885,6 +886,18 @@ minor units and explicit currency when known, and timestamp. The per-task
 aggregate includes only terminal workflow tasks (`succeeded`, `failed`,
 `skipped`); `pending` and `running` tasks are excluded.
 
+When a workspace is deleted (by its owner or by the operator), its provider
+usage rows are copied into the `provider_spend_ledger` table in the node
+control database before the workspace database, WAL or SHM is removed. The
+node-wide quota and report therefore still count that month's spend across
+delete-and-recreate cycles. If an active workspace store is missing or
+unreadable, the quota gate refuses provider calls before egress
+(`provider_spend_unavailable`) rather than skipping that store and
+undercounting. In the operator report, a missing, corrupt or unreadable source
+sets `readStatus` to `unknown`, records the source in `readErrors`, and returns
+null `calledMinor`/`remainingMinor`/`exhausted` with `provider_spend_read_error`
+— never zero.
+
 Provider cost is operator-only:
 
 - `GET /api/admin/provider-cost` (optionally `?month=YYYY-MM`, default current
@@ -894,8 +907,8 @@ Provider cost is operator-only:
   token file) and a `--tenancy` node; a workspace session is never accepted.
 - Node-local output works on any node: `python3 server/provider_spend.py --db
   <node-db> [--month YYYY-MM] [--json]` reads the node database (and, on a
-  tenancy node, every non-deleted workspace database) read-only and prints the
-  same report.
+  tenancy node, every active workspace database plus the control database's
+  node-level ledger) read-only and prints the same report.
 
 The classic `#/billing` UI is unchanged and shows no provider cost; provider
 cost never enters any `/api/billing/*` response.

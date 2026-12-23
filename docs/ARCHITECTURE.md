@@ -377,6 +377,7 @@ is still shipped as a container and as `npm run workspace`.
 | Multi-device sync and conflict UI | Shipped locally (JSON bundles) |
 | Passports, follows, shared logbooks, twins, moderation queue | Shipped locally (JSON files) |
 | Cloud tenant subscription, plan quotas, unpriced invoices and loopback model key | Shipped behind `--cloud` / `--tenancy` (`server/billing.py`); provider adapter is a stub |
+| Provider-call metering, node-level operator provider-spend quota and price table, operator cost report | Shipped (`server/provider_spend.py`, additive `billing_provider_usage` table in `server/billing.py`); operator-only, no quota default, no admin write API |
 | Payment processor, checkout, tax and hosted billing database | Planned |
 | Offline write queue and background sync | Planned (reads already work offline) |
 | Native mobile apps | Planned (installable PWA first) |

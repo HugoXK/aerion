@@ -348,8 +348,9 @@ def _totals(rows):
     refused = [row for row in rows if row.get("outcome") != "called"]
     called_unknown = [row for row in called if row.get("cost_status") != "known"]
     called_known = [row for row in called if row.get("cost_status") == "known"]
+    refused_unknown = [row for row in refused if row.get("cost_status") != "known"]
     currencies = sorted({row.get("currency") for row in called_known if row.get("currency")})
-    if called_unknown:
+    if called_unknown or (not called and refused_unknown):
         status = "unknown"
     elif called:
         status = "known"

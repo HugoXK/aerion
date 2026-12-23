@@ -2685,6 +2685,15 @@ Regression tests cover owner delete-and-recreate, operator delete, a missing
 active workspace store, an unreadable node store, and corrupt/missing report
 sources.
 
+The Dev Lead review of the same PR also required the workflow adapter to keep
+task identity across runs and to preserve `#71`/`#75` budget semantics on
+pre-egress billing refusal: `BudgetedRegistry.call` now forwards `run_id` to the
+registry, and `PRE_EGRESS_REFUSALS` includes the five billing refusal codes
+(`provider_spend_unconfigured`, `provider_spend_invalid_config`,
+`provider_price_unknown`, `provider_quota_exhausted`,
+`provider_spend_unavailable`) so a pre-egress refusal refunds the kernel budget.
+`server/test_workflow.py` adds `ProviderSpendWorkflowTests` for both cases.
+
 Measured on the fix working tree at `feat/81-provider-spend-quota`:
 
 - `python3 -m unittest discover -s server -p 'test_provider_spend.py'` — Ran
@@ -2697,14 +2706,23 @@ Measured on the fix working tree at `feat/81-provider-spend-quota`:
   tests, OK (0.021 s).
 - `python3 -m unittest discover -s server -p 'test_tenancy.py'` — Ran 55
   tests, OK (7.886 s).
-- `npm test` — 748 / 748 pass (17.743 s); `deploy/hosted/aerion.env.example`
+- `python3 -m unittest discover -s server -p 'test_workflow.py'` — Ran 13
+  tests, OK (7.666 s).
+- `npm test` — 748 / 748 pass (17.798 s); `deploy/hosted/aerion.env.example`
   documents `AERION_PROVIDER_SPEND_QUOTA` and `AERION_PROVIDER_PRICES_FILE`
   empty.
-- `npm run test:service` — Ran 617 tests, OK (139.994 s).
+- `npm run test:service` — Ran 619 tests, OK (136.978 s).
 - `npm run build` — Static build complete: dist/ (111 files).
 - `BILLING_PORT=4723 npm run test:billing` — PASS billing: cloud plan, quota,
   provider refusal, unpriced invoice, reconciliation, key rotation, browser
   readout.
+- `npm run test:tenancy` — PASS tenancy: claim, HttpOnly cookie, workspace
+  isolation, roles, invite and session revocation, ownership transfer, audit,
+  export-on-delete, owner re-entry, loopback-only gate, cross-site refusal,
+  GitHub start redirect and state gate, hosted claim with a bootstrap token,
+  open sign-up gate and workspace caps, the same gate served inside the Atelier
+  document, and native Settings with invitations, role change, session
+  revocation, refusal, rotation, workspace switch and logout.
 
 Known limits: the ledger carry-over happens at owner/operator deletion; any
 workspace database removed outside those paths after this change is an

@@ -38,10 +38,11 @@ def make_legs(count):
 class FakeRegistry:
     """Answers the five verification tools from fixture data, never the network."""
 
-    def __init__(self, on_call=None, delay=0.0):
+    def __init__(self, on_call=None, delay=0.0, refuse=None):
         self.calls = []
         self.on_call = on_call
         self.delay = delay
+        self.refuse = refuse
         self.lock = threading.Lock()
         self.active = 0
         self.max_active = 0
@@ -87,7 +88,7 @@ class FakeRegistry:
                 "cost": {"unit": "call", "units": 1}},
         }
 
-    def call(self, tool, payload, workspace, traveller, task=None, budget=None):
+    def call(self, tool, payload, workspace, traveller, task=None, budget=None, run_id=None):
         with self.lock:
             self.active += 1
             self.max_active = max(self.max_active, self.active)
@@ -95,9 +96,13 @@ class FakeRegistry:
             if self.delay:
                 time.sleep(self.delay)
             with self.lock:
-                self.calls.append({"tool": tool, "payload": dict(payload or {}), "task": task})
+                self.calls.append({"tool": tool, "payload": dict(payload or {}), "task": task,
+                                   "run_id": run_id})
             if self.on_call:
                 self.on_call(tool, payload, workspace, traveller, task)
+            if self.refuse:
+                return {"status": "abstain", "tool": tool, "provider": "workflow-fixture",
+                        "error": {"code": self.refuse, "message": "billing refused", "retryable": False}}
             if self._data(tool, payload) is None:
                 return {"status": "abstain", "tool": tool, "provider": "workflow-fixture",
                         "error": {"code": "unsupported", "message": "fixture has no answer", "retryable": False}}
@@ -479,3 +484,32 @@ class ConcurrencyAndMigrationTests(WorkflowCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ProviderSpendWorkflowTests(WorkflowCase):
+    def test_wrapper_forwards_run_id_to_provider_call(self):
+        legs = make_legs(2)
+        self.seed(legs)
+        registry = FakeRegistry()
+        adapter, kernel = self.adapter(registry)
+        budget = {"task": {"maxCalls": 8}, "traveller": {"maxCalls": 100}}
+        run = adapter.start(legs, "mem_a", budget=budget, max_concurrency=1, now_epoch=1000)
+        adapter.advance(run["id"], now=NOW, now_epoch=1000)
+        self.assertTrue(registry.calls)
+        self.assertTrue(all(call["run_id"] == run["id"] for call in registry.calls))
+        self.assertEqual({call["task"] for call in registry.calls}, {"f1", "f2"})
+
+    def test_pre_egress_billing_refusal_refunds_budget(self):
+        legs = make_legs(2)
+        self.seed(legs)
+        registry = FakeRegistry(refuse="provider_spend_unconfigured")
+        adapter, kernel = self.adapter(registry)
+        budget = {"task": {"maxCalls": 8}, "traveller": {"maxCalls": 100}}
+        run = adapter.start(legs, "mem_a", budget=budget, max_concurrency=1, now_epoch=1000)
+        adapter.advance(run["id"], now=NOW, now_epoch=1000)
+        self.assertTrue(registry.calls)
+        used = kernel.budget_used(run["id"])
+        self.assertEqual(used["traveller"]["calls"], 0)
+        self.assertEqual(used["traveller"]["units"], 0)
+        for task_key in ("f1", "f2"):
+            self.assertEqual(kernel.budget_used(run["id"], task_key)["task"]["calls"], 0)

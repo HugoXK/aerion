@@ -28,7 +28,9 @@ from workflow_runtime import (
 
 APPROVAL_ACTION = "verification.commit"
 PRE_EGRESS_REFUSALS = frozenset({"not_configured", "not_enabled", "unsupported", "invalid_input",
-                                 "invalid_tool", "unknown_tool"})
+                                 "invalid_tool", "unknown_tool", "provider_spend_unconfigured",
+                                 "provider_spend_invalid_config", "provider_price_unknown",
+                                 "provider_quota_exhausted", "provider_spend_unavailable"})
 
 
 class BudgetedRegistry:
@@ -87,7 +89,8 @@ class BudgetedRegistry:
         except (StaleFence, RunCancelled) as error:
             self.stopped = error.code
             return self._refuse(tool, error.code, str(error))
-        result = self.registry.call(tool, payload, workspace, traveller, task=task_key, budget=None)
+        result = self.registry.call(tool, payload, workspace, traveller, task=task_key, budget=None,
+                                    run_id=self.run_id)
         if isinstance(result, dict):
             if result.get("cached"):
                 self._refund()

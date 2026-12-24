@@ -5153,6 +5153,34 @@ try {
       if (process.env.NEXT_RECORD) await page.screenshot({ path: '.tmp/gallery.png', fullPage: true });
       await page.getByRole('button', { name: '全部机型' }).click();
       assert.ok((await page.locator('.collection article').count()) > 12);
+      // Catalogue browsing must not open another document or unlock a mark.
+      const room = page.getByLabel('收藏维度');
+      await room.selectOption('marks');
+      const cardsOnWall = page.locator('.collection .exhibit');
+      await page.locator('.mark-credit').first().waitFor();
+      const marks = JSON.parse(await readFile('data/catalogue/airlines.json', 'utf8')).rows;
+      assert.equal(await cardsOnWall.count(), Math.min(32, marks.length));
+      await page.getByRole('button', {name:'下一页', exact:true}).click();
+      const secondPage = await cardsOnWall.first().locator('strong').innerText();
+      const search = page.getByLabel('搜索展品');
+      await search.fill(' ity ');
+      assert.equal(await cardsOnWall.first().locator('strong').innerText(), 'ITA Airways');
+      await cardsOnWall.first().locator('.mark-credit').click();
+      const original = page.locator('dialog.mark-preview');
+      await original.locator('img').evaluate(img => img.decode());
+      assert.match(await original.innerText(), /Soaring Symbols/);
+      await page.keyboard.press('Escape');
+      await search.fill('no-such-carrier-code');
+      assert.equal(await cardsOnWall.count(), 0);
+      await page.getByRole('button', {name:'清除搜索'}).click();
+      await page.getByRole('button', {name:'下一页', exact:true}).click();
+      await cardsOnWall.first().locator('a').click();
+      await page.locator('dialog.exhibit-sheet').waitFor();
+      await page.keyboard.press('Escape');
+      await page.locator('dialog.exhibit-sheet').waitFor({state:'hidden'});
+      assert.equal(await room.inputValue(), 'marks');
+      assert.equal(await cardsOnWall.first().locator('strong').innerText(), secondPage);
+      assert.equal(new URL(page.url()).hash, '#/hangar');
     }
     await page.locator('#nav a[href="#/today"]').click();
   }

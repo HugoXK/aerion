@@ -838,3 +838,11 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
   .annual-months { gap: 2px; padding: 10px 6px 4px; height: 132px; }
   .annual-month small { font-size: 9px; }
 }
+
+.mark-credit { margin-top: auto; font-size: 13px; }
+.exhibit:has(.mark-credit) { overflow-wrap: anywhere; }
+.exhibit:has(.mark-credit) .plate img { width: 84%; height: 68px; }
+.exhibit:has(.mark-credit) .exhibit-frame button { display: block; padding: 0; width: 100%; border: none; }
+.mark-preview .plate { height: clamp(140px, 28vh, 260px); }
+.mark-preview .plate img { width: 75%; height: 72%; }
+.mark-preview a { display: inline-block; margin-top: 16px; }

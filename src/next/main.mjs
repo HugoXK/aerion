@@ -12,7 +12,8 @@ import { StateStore } from '../storage.mjs';
 import { blank, restore, isConfirmed, arc } from '../core.mjs';
 import { collection } from '../domain/collection.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, loadRegistries } from '../domain/registry.mjs';
-import { assetFor } from '../domain/assets.mjs';
+import { catalogueAirlines, catalogueState, loadCatalogue } from '../domain/catalogue.mjs';
+import { assetFor, assetManifestState } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
@@ -242,6 +243,8 @@ let scope = new Scope(),
   hangarKind = 'aircraft',
   hangarPage = 0,
   hangarQuery = '',
+  factoryOnly = false,
+  catalogueRequest,
   hangarReady = false;
 let rendering = false;
 const NO_CAPABILITIES = Object.freeze({ edits: false, research: false, attachments: false, sync: false });
@@ -515,6 +518,7 @@ function today(s) {
       location.hash = '/explore';
     },
     openHall(kind) {
+      factoryOnly = false;
       hangarKind = kind;
       hangarQuery = '';
       hangarPage = 0;
@@ -751,7 +755,18 @@ function hangar(s) {
     filter.value = hangarQuery;
     kind.value = hangarKind;
   });
-  let factoryOnly = false;
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  function requestMarks(retry = false) {
+    if (!catalogueRequest) {
+      catalogueRequest = Promise.all([
+        catalogueState().state === 'ready' ? null : loadCatalogue(undefined, { force: retry }),
+        ensureAssets(),
+      ]).finally(() => { catalogueRequest = null; });
+    }
+    return catalogueRequest.then(() => {
+      if (root.isConnected && kind.value === 'marks') update();
+    });
+  }
   const gallery = button(t('原厂图册'), () => {
     factoryOnly = !factoryOnly;
     gallery.setAttribute('aria-pressed', String(factoryOnly));
@@ -759,12 +774,14 @@ function hangar(s) {
     hangarPage = 0;
     update();
   });
-  gallery.setAttribute('aria-pressed', 'false');
+  gallery.setAttribute('aria-pressed', String(factoryOnly));
+  if (factoryOnly) gallery.textContent = t('全部机型');
   const kind = el('select');
   for (const [v, label] of [
     ['aircraft', t('机型')],
     ['airline', t('承运航司')],
     ['marketing', t('营销航司')],
+    ['marks', say('航司标志墙', 'Airline logo wall')],
     ['airport', t('到访机场')],
     ['cabin', t('客舱体验')],
   ]) {
@@ -779,6 +796,23 @@ function hangar(s) {
     gallery.hidden = hangarKind !== 'aircraft';
     root.classList.toggle('gallery-mode', !gallery.hidden);
     hangarQuery = filter.value;
+    const wall = hangarKind === 'marks';
+    wallButton.hidden = wall;
+    filter.placeholder = wall ? say('名称、IATA、ICAO、国家或地区', 'Name, IATA, ICAO or country') : t('搜索展品');
+    if (wall) {
+      const state = catalogueState().state;
+      const pack = assetManifestState().state;
+      if (state === 'idle' || catalogueRequest) {
+        root.replaceChildren(el('p', say('正在读取航司目录…', 'Loading airline catalogue…')));
+        requestMarks();
+        return;
+      }
+      if (state !== 'ready' || pack !== 'ready') {
+        root.replaceChildren(el('p', say('航司目录或素材索引暂不可用。', 'Catalogue or artwork index unavailable.')),
+          button(say('重试', 'Retry'), () => requestMarks(true)));
+        return;
+      }
+    }
     if (['airport', 'cabin'].includes(hangarKind)) {
       const counts = new Map();
       for (const f of s.flights.filter(isConfirmed)) {
@@ -815,57 +849,128 @@ function hangar(s) {
           ? activeAircraftRegistry()
           : activeAirlineRegistry(hangarKind === 'marketing' ? 'marketing' : 'operating'),
       c = collection(s.flights, reg);
-    const q = hangarQuery.toUpperCase(),
-      rows = [...c.states, ...c.unknown].filter(
+    const q = hangarQuery.trim().toUpperCase();
+    const records = [...c.states, ...c.unknown];
+    const byCode = new Map(records.map(row => [row.code, row]));
+    const pool = wall ? catalogueAirlines().map(mark => {
+      const record = byCode.get(mark.code);
+      return { ...record, ...mark, state: record?.included ? record.state : 'excluded' };
+    }) : records;
+    const rows = pool.filter(
         (x) =>
           (!factoryOnly || gallery.hidden || assetFor('aircraft', x.code).state === 'ready') &&
-          String(x.code + ' ' + x.name)
+          [x.code, x.name, x.icao, x.iata, x.country, x.manufacturer, x.family].join(' ')
             .toUpperCase()
             .includes(q),
       );
     const ready = (row) => !gallery.hidden && assetFor('aircraft', row.code).state === 'ready';
-    rows.sort((a, b) => (b.legs || 0) - (a.legs || 0) || Number(ready(b)) - Number(ready(a)) || a.code.localeCompare(b.code));
+    const exact = row => q && [row.code, row.icao, row.iata].includes(q) ? 1 : 0;
+    rows.sort((a, b) => exact(b) - exact(a) || (b.legs || 0) - (a.legs || 0) || Number(ready(b)) - Number(ready(a)) || a.code.localeCompare(b.code));
     hangarPage = Math.min(hangarPage, Math.max(0, Math.ceil(rows.length / 32) - 1));
     const p = hangarPage;
+    const card = row => {
+      const item = exhibit(hangarKind === 'aircraft' ? 'aircraft' : 'airline', row);
+      if (!wall) return item;
+      const asset = assetFor('airline', row.code);
+      const source = assetManifestState().sources.find(entry => entry.id === asset.source);
+      const meta = [row.icao, row.country].filter(Boolean).join(' · ');
+      if (meta) item.querySelector('strong').after(el('small', meta));
+      const open = () => {
+        const dialog = el('dialog', undefined, 'studio mark-preview');
+        dialog.setAttribute('aria-label', row.name);
+        const close = button(t('关闭'), () => dialog.close());
+        const stage = el('div', row.code, asset.tone === 'light' ? 'plate inverse' : 'plate');
+        if (asset.state === 'ready' && asset.src?.startsWith('assets/')) {
+          const img = el('img');
+          img.alt = row.name;
+          img.onerror = () => stage.replaceChildren(el('span', row.code + t(' · 素材不可用')));
+          img.src = asset.src;
+          stage.replaceChildren(img);
+        }
+        const version = source?.version || '';
+        dialog.append(append(el('div', undefined, 'action-row'), el('h2', row.name), close),
+          el('p', [row.code, meta].filter(Boolean).join(' · ')), stage,
+          el('p', source ? source.name + ' · ' + version.slice(0, 12) : say('来源未知', 'Source unknown')),
+          el('small', say(row.name + ' 的标志仅用于识别航司，商标归权利人所有。',
+            asset.attribution || 'For identification only. Marks belong to their owners.')));
+        if (source?.url?.startsWith('https://')) {
+          const ref = link(say('查看来源', 'View source'), source.url);
+          ref.target = '_blank';
+          ref.rel = 'noreferrer noopener';
+          dialog.append(ref);
+        }
+        view.append(dialog);
+        dialog.addEventListener('close', () => dialog.remove(), { once: true });
+        dialog.showModal();
+      };
+      const credit = button(say('原图与来源', 'Logo and source'), open);
+      credit.className = 'mark-credit';
+      credit.setAttribute('aria-label', credit.textContent + ' · ' + row.name);
+      const frame = item.querySelector('.exhibit-frame');
+      const zoom = button('', open);
+      zoom.setAttribute('aria-label', say('查看标志', 'View logo') + ' · ' + row.name);
+      zoom.append(frame.firstChild);
+      frame.append(zoom);
+      item.append(credit);
+      return item;
+    };
+    const summary = el('p', wall
+      ? say('航司目录 · ' + catalogueState().generated + ' · 按实际承运记录展示，收录不代表在营或已乘坐。',
+          'Catalogue · ' + catalogueState().generated + ' · Operating carriers. Listing implies neither current service nor a flight.')
+      : locale === 'en'
+        ? `Experienced ${c.flown} / ${c.denominator} in catalogue · ${c.unknown.length} unclassified.`
+        : `已体验 ${c.flown} / ${c.denominator}（当前目录范围）；${c.unknown.length} 项未归类。`, 'muted');
+    const count = el('small', rows.length
+      ? say('共 ' + rows.length + ' 项', rows.length + ' results') + ' · ' + (p + 1) + ' / ' + Math.ceil(rows.length / 32)
+      : say('没有匹配的展品', 'No matching exhibits'));
+    count.setAttribute('role', 'status');
+    const toolbar = append(el('div', undefined, 'action-row'), count);
+    if (hangarQuery) toolbar.append(button(say('清除搜索', 'Clear search'), () => {
+      filter.value = '';
+      hangarPage = 0;
+      update();
+      filter.focus();
+    }));
+    function move(delta) {
+      hangarPage += delta;
+      update();
+      const first = root.querySelector('article a');
+      first?.focus({ preventScroll: true });
+      root.scrollIntoView({ block: 'start' });
+    }
     root.replaceChildren(
-      el(
-        'p',
-        locale === 'en'
-          ? `Experienced ${c.flown} / ${c.denominator} in catalogue · ${c.unknown.length} unclassified.`
-          : `已体验 ${c.flown} / ${c.denominator}（当前目录范围）；${c.unknown.length} 项未归类。`,
-        'muted',
-      ),
+      summary, toolbar,
       append(
         el('div', undefined, 'collection'),
         ...rows
           .slice(p * 32, (p + 1) * 32)
-          .map((x) => exhibit(hangarKind === 'aircraft' ? 'aircraft' : 'airline', x)),
+          .map(card),
       ),
       append(
         el('div', undefined, 'action-row'),
         button(
           t('上一页'),
-          () => {
-            hangarPage--;
-            update();
-          },
+          () => move(-1),
           { disabled: p === 0 },
         ),
         button(
           t('下一页'),
-          () => {
-            hangarPage++;
-            update();
-          },
+          () => move(1),
           { disabled: (p + 1) * 32 >= rows.length },
         ),
       ),
     );
   }
   kind.onchange = () => {
+    filter.value = '';
     hangarPage = 0;
     update();
   };
+  const wallButton = button(say('航司标志墙', 'Airline logo wall'), () => {
+    kind.value = 'marks';
+    kind.onchange();
+    filter.focus();
+  });
   filter.oninput = () => {
     hangarPage = 0;
     update();
@@ -879,7 +984,9 @@ function hangar(s) {
         kind,
         filter,
         gallery,
-        link(t('完整目录与资产来源'), classicExitHref('collections.catalogue')),
+        wallButton,
+        append(el('details'), el('summary', say('更多目录', 'More catalogues')),
+          link(say('扩展资料库（旧版）', 'Extended library (classic)'), classicExitHref('collections.catalogue'))),
       ),
       root,
     ),

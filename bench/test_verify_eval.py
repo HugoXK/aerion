@@ -12,6 +12,7 @@ import copy
 import hashlib
 import io
 import json
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -257,6 +258,16 @@ class VerifyEvalTests(unittest.TestCase):
         self.assertLessEqual(identity["matched"], identity["resolvable"])
         self.assertEqual(identity["coverage"],
                          round(identity["matched"] / max(1, identity["resolvable"]), 4))
+        # The point and its one-sided 95 % Wilson lower bound are both in the
+        # report, and the bound is the Wilson bound of that point.
+        named, correct = identity["named"], identity["correct"]
+        z = 1.6448536269514722
+        share = correct / named
+        wilson = ((share + z * z / (2 * named)
+                   - z * math.sqrt(share * (1 - share) / named + z * z / (4 * named * named)))
+                  / (1 + z * z / named))
+        self.assertAlmostEqual(identity["lowerBound"], wilson, places=5)
+        self.assertLessEqual(identity["lowerBound"], share)
 
 
 if __name__ == "__main__":

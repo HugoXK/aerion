@@ -582,6 +582,7 @@ def summarize(records):
         bucket = buckets.setdefault(row["bucket"], {"cases": 0, "success": 0})
         bucket["cases"] += 1
         bucket["success"] += 1 if row["success"] else 0
+    matched = sum(1 for row in resolvable if row["namedIsTruth"])
     return {
         "cases": len(gated),
         "missionSuccess": round(sum(1 for row in gated if row["success"]) / max(1, len(gated)), 4),
@@ -590,7 +591,8 @@ def summarize(records):
             "errors": len(identity_errors),
             "correct": len(named) - len(identity_errors),
             "lowerBound": round(wilson_lower(len(named) - len(identity_errors), len(named)), 5),
-            "coverage": round(sum(1 for row in resolvable if row["namedIsTruth"]) / max(1, len(resolvable)), 4),
+            "matched": matched,
+            "coverage": round(matched / max(1, len(resolvable)), 4),
             "resolvable": len(resolvable),
             "wrongCases": [row["case"] for row in identity_errors][:20],
         },

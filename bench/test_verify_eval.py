@@ -253,6 +253,10 @@ class VerifyEvalTests(unittest.TestCase):
             "bytes": len(raw),
             "cases": len(json.loads(raw)["cases"]),
         })
+        identity = report["shipped"]["identity"]
+        self.assertLessEqual(identity["matched"], identity["resolvable"])
+        self.assertEqual(identity["coverage"],
+                         round(identity["matched"] / max(1, identity["resolvable"]), 4))
 
 
 if __name__ == "__main__":

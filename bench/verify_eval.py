@@ -27,6 +27,7 @@ through a fake opener, so nothing leaves the machine.
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import socket
@@ -753,8 +754,18 @@ def main():
     candidate = first_candidate(records)
     abstainer = always_unknown(cases)
     conditions, decision = decide(shipped, candidate, abstainer, thresholds, point)
+    raw = CASES.read_bytes()
     report = {
         "format": document["format"],
+        # The fixture this report ran, named by its own format, digest, size
+        # and case count, so the report is never mistaken for the fixture.
+        "fixture": {
+            "path": CASES.relative_to(ROOT).as_posix(),
+            "format": document["format"],
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+            "cases": len(document["cases"]),
+        },
         "dataset": document["dataset"],
         "thresholds": thresholds,
         "operatingPoint": point,

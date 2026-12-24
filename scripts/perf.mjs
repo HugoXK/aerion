@@ -1,7 +1,7 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { join, extname, dirname, normalize } from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
@@ -14,6 +14,45 @@ const BUDGETS = {
   atlasCameraMs: 16.7,
   domNodes: 1500,
   heapBytes: 150 * 1024 * 1024
+};
+
+// Reporting is opt-in and leaves the default gate as it was: `--out [path]`
+// writes the `aerion-perf-report-v1` report (default
+// `.aerion/metrics/perf-report.json`) and `--mobile` adds the cold-run mobile
+// profile to that run. Without `--out` nothing is written; without `--mobile`
+// nothing extra is collected. The mobile profile has no target yet, so its
+// numbers are a baseline to read and never decide the exit code.
+const DEFAULT_REPORT = '.aerion/metrics/perf-report.json';
+const OPTIONS = ['--out', '--mobile'];
+const args = process.argv.slice(2);
+const outPath = args.includes('--out')
+  ? (args[args.indexOf('--out') + 1] && !args[args.indexOf('--out') + 1].startsWith('--') ? args[args.indexOf('--out') + 1] : DEFAULT_REPORT)
+  : null;
+const unknown = args.filter((arg, index) => !(OPTIONS.includes(arg) || (arg === outPath && args[index - 1] === '--out')));
+if (unknown.length) throw new Error(`perf: unknown option ${unknown.join(' ')}`);
+const mobileWanted = args.includes('--mobile');
+// Slow 4G in decimal units: 1.6 Mbps is 1,600,000 bit/s and 750 kbps is
+// 750,000 bit/s, which the browser takes as bytes per second.
+const MOBILE = {
+  runs: 5,
+  profile: 'cold-mobile',
+  viewport: '390x800',
+  cpuThrottlingRate: 4,
+  network: { name: 'Slow 4G', downloadMbps: 1.6, uploadKbps: 750, latencyMs: 150 },
+  downloadBytesPerSecond: 1.6e6 / 8,
+  uploadBytesPerSecond: 750e3 / 8
+};
+// Nearest-rank percentile: of five sorted values the p75 is the fourth. A
+// missing value in the sample leaves the percentile unset rather than
+// dropping that run from the count.
+const nearestRank = (values, share) => values.some(value => value == null) ? null
+  : values.slice().sort((a, b) => a - b)[Math.ceil(share * values.length) - 1];
+const head = () => {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return null;
+  }
 };
 
 async function walk(dir) {
@@ -181,6 +220,92 @@ try {
   }
   console.log(`perf: ${failure ? 'FAIL' : 'PASS'} (first visit ${reachable.size} files, ${(raw / 1024).toFixed(1)} KB raw → ${(gzip / 1024).toFixed(1)} KB gzip; on demand ${onDemand.length} files, ${(onDemandRaw / 1024).toFixed(1)} KB raw → ${(onDemandGzip / 1024).toFixed(1)} KB gzip; everything ${((gzip + onDemandGzip) / 1024).toFixed(1)} KB gzip${measured.atlas ? `, ${measured.atlas.routes} synthetic routes` : ', atlas not present'})`);
   console.log(`perf: on demand — ${onDemand.map(([name, size]) => `${name} ${(size / 1024).toFixed(1)} KB`).join(', ')}`);
+  let mobileReport = null;
+  if (mobileWanted) {
+    const samples = [];
+    for (let run = 1; run <= MOBILE.runs; run++) {
+      // A cold run is a fresh context: no cache, storage or service worker
+      // carried over from the desktop measure or from an earlier run.
+      const cold = await browser.newContext({ viewport: { width: 390, height: 800 } });
+      try {
+        const coldPage = await cold.newPage();
+        const client = await cold.newCDPSession(coldPage);
+        await client.send('Network.enable');
+        await client.send('Network.emulateNetworkConditions', {
+          offline: false,
+          latency: MOBILE.network.latencyMs,
+          downloadThroughput: MOBILE.downloadBytesPerSecond,
+          uploadThroughput: MOBILE.uploadBytesPerSecond
+        });
+        await client.send('Emulation.setCPUThrottlingRate', { rate: MOBILE.cpuThrottlingRate });
+        await coldPage.goto(url, { waitUntil: 'load' });
+        await coldPage.locator('.lounge').waitFor();
+        await coldPage.waitForTimeout(150);
+        samples.push(await coldPage.evaluate(async () => {
+          const paint = performance.getEntriesByName('first-contentful-paint')[0];
+          let atlasBuildMs = null;
+          try {
+            // The same 5,000-route atlas build the desktop measure times.
+            const [{ buildAtlas }, airportsJson] = await Promise.all([
+              import('./atlas.mjs'),
+              fetch('data/airports.json').then(response => response.json())
+            ]);
+            const airports = new Map(airportsJson.map(row => [row[0], row]));
+            const codes = [...airports.keys()];
+            const rows = codes.slice(0, 5000).map((code, index) => ({
+              date: `2025-${String((index % 12) + 1).padStart(2, '0')}-01`,
+              from: code,
+              to: codes[(index + 1) % codes.length],
+              status: ['flown', 'scheduled', 'cancelled', 'unknown'][index % 4],
+              marketingCarrier: 'MU',
+              flightNumber: `MU${index}`
+            }));
+            const started = performance.now();
+            buildAtlas(rows, airports);
+            atlasBuildMs = performance.now() - started;
+          } catch {}
+          return { fcpMs: paint ? paint.startTime : null, atlasBuildMs };
+        }));
+      } finally {
+        await cold.close();
+      }
+    }
+    mobileReport = {
+      runs: MOBILE.runs,
+      profile: MOBILE.profile,
+      viewport: MOBILE.viewport,
+      cpuThrottlingRate: MOBILE.cpuThrottlingRate,
+      network: { ...MOBILE.network },
+      rawRuns: samples,
+      p75: {
+        fcpMs: nearestRank(samples.map(sample => sample.fcpMs), 0.75),
+        atlasBuildMs: nearestRank(samples.map(sample => sample.atlasBuildMs), 0.75)
+      },
+      target: null
+    };
+    const shown = key => {
+      const values = samples.map(sample => sample[key]);
+      const text = value => value == null ? 'not reported' : value.toFixed(0);
+      return `[${values.map(text).join(', ')}] p75 ${text(mobileReport.p75[key])}`;
+    };
+    console.log(`perf: mobile — ${MOBILE.runs} cold runs, ${MOBILE.viewport}, ${MOBILE.cpuThrottlingRate}x CPU, ${MOBILE.network.name} ${MOBILE.network.downloadMbps} Mbps down / ${MOBILE.network.uploadKbps} kbps up / ${MOBILE.network.latencyMs} ms; fcp ms ${shown('fcpMs')}; atlas build ms ${shown('atlasBuildMs')}; no target`);
+  }
+  if (outPath) {
+    const report = {
+      format: 'aerion-perf-report-v1',
+      commit: head(),
+      browser: `chromium ${browser.version()}`,
+      firstVisit: { gzipBytes: gzip, rawBytes: raw, files: reachable.size, budgetBytes: BUDGETS.bundleGzipBytes },
+      // null unless `--mobile` was requested: the mobile metric is then
+      // unmeasured, never a number.
+      mobile: mobileReport
+    };
+    await mkdir(dirname(outPath), { recursive: true });
+    await writeFile(outPath, JSON.stringify(report, null, 2) + '\n');
+    console.log(`perf: report written to ${outPath}`);
+  } else if (mobileWanted) {
+    console.log('perf: mobile was collected without --out, so no report was written');
+  }
   if (failure) process.exitCode = 1;
 } finally {
   await browser?.close();

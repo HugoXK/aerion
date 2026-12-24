@@ -1,0 +1,270 @@
+# Acceptance metrics
+
+Status: current for `v1.2.0`. The seven acceptance metrics are computed on
+the node from its own records and are reported to the operator only. A number
+that was not measured is written as `unmeasured` with its reason, never as
+zero. Precedence: [docs/plan/README.md](plan/README.md#0-precedence).
+
+The seven metrics answer one question each: did a new archive reach ten
+flights, how often verification was right, how often a traveller corrected a
+proposal, what became of an offer after revalidation, whether a notification
+was useful, what a task cost, and how fast the first visit is. They do not
+replace the success targets in [ROADMAP.md](ROADMAP.md#4-success-and-kill-criteria)
+or [PRODUCT.md](PRODUCT.md#8-success-metrics); section 2 says which of those
+targets they do not touch.
+
+## 1. Contract rules
+
+### Status and unknown
+
+Every measurement carries a `status`, and the status is one of two words.
+
+| Status | Meaning | Fields |
+| --- | --- | --- |
+| `measured` | The value was computed from records that exist | `value`, `numerator`, `denominator` are numbers |
+| `unmeasured` | There is nothing to compute from | `value`, `numerator` and `denominator` are `null`, and `reason` is a non-empty text |
+
+- A measured zero is valid only when the denominator exists. Zero of five
+  legs inside the window is `status: "measured"`, `value: 0.0`,
+  `numerator: 0`, `denominator: 5`.
+- Zero samples is `unmeasured`, never `0`.
+- `unknown` is never a number inside a measured value. A cost that cannot be
+  known is a typed field, `externalProviderCost`, with `status: "unknown"`,
+  `value: null` and a `reason` (metric 6).
+- A missing, unreadable, invalid or SHA-mismatched report is `unmeasured`
+  with a reason that names the standard command which produces the report.
+  It is never `0`.
+
+### Measurement rules and boundaries
+
+- Metrics are computed locally on the node. No third-party analytics,
+  telemetry, tracking or egress ([ADR-0015](adr/0015-tool-egress.md)), and no
+  new runtime npm or Python dependency.
+- Output is aggregate only: no workspace id, name or path, no email, no
+  ledger values, no tokens.
+- Reporting is for the operator. There is no traveller UI for these numbers,
+  and the product shows no price.
+- Every target quotes its source or says `unset`. The only stated target is
+  the 40% activation target in [ROADMAP.md](ROADMAP.md#4-success-and-kill-criteria)
+  section 4. No other target or denominator is invented here.
+- The 204,800-byte first-visit bundle budget is a regression gate, not a
+  success target.
+- A value computed on one node is a local sample. It is never presented as
+  the sign-up rate behind the 40% target.
+
+### Owner decisions of record
+
+Each decision is recorded against the metric it governs.
+
+| Decision | Metric | Date |
+| --- | --- | --- |
+| The session boundary is the first 24 hours after archive creation | 1 | 2026-12-19 03:55Z |
+| `workspace_meta` records the creation time of a new empty local archive, and only then | 1 | 2026-12-24 |
+| "Ten flight legs" means confirmed or flown legs only | 1 | 2026-12-24 |
+| A rejected item stays counted as a correction until a rejection reason is captured | 3 | 2026-12-19 03:55Z |
+| No offer provider is configured | 4 | 2026-12-19 03:55Z |
+| Relevance feedback on a notification is positive or negative only | 5 | 2026-12-19 03:55Z |
+| Cost per traveller means cost per workspace or tenant | 6 | 2026-12-19 03:55Z |
+| The mobile profile of the performance report: 390×800, 4× CPU, a named slow network, five cold runs, p75 | 7 | 2026-12-19 03:55Z |
+| The performance report is written on request and the mobile profile is opt-in | 7 | 2026-12-24 |
+
+The decisions dated 2026-12-19 are in the #137 decision comment of that date;
+the two dated 2026-12-24 are in the #137 decision record of that date. Both are
+on the issue and are adjustable later.
+
+## 2. Coverage map
+
+The seven metrics do not cover every criterion in
+[ROADMAP.md](ROADMAP.md#4-success-and-kill-criteria) section 4 or
+[PRODUCT.md](PRODUCT.md#8-success-metrics) section 8.
+
+| Criterion (source) | Status |
+| --- | --- |
+| Activation — first 10 flights in the first session, ≥ 40% of sign-ups (`ROADMAP` section 4, `PRODUCT` section 8) | Covered by metric 1, as a local sample; hosted `unmeasured` until #106 |
+| Habit — a new flight within 7 days of an observed flight, ≥ 30% | `unmeasured` — no event or retention data; outside #137 |
+| Two-device sync conflict rate below 1% with no data loss in replay (`ROADMAP` section 4) | Measured elsewhere by the replay suite and bench; the production conflict rate is not collected |
+| Depth — median airports per active workspace after 90 days, ≥ 12 | `unmeasured` — needs a 90-day cohort, and none exists |
+| Social — active workspaces with at least one follow edge, ≥ 25% | `unmeasured` — the follow graph is outside #137 |
+| Trust — published passports revoked, < 2% | `unmeasured` — no production publish or revocation population exists |
+| H2 — moderation load per 1,000 active users against support capacity | `unmeasured` — a hosted moderation population; #112 operational metrics |
+| H3 — research states an honest unknown for more than 20% of briefs | `unmeasured` — a research quality evaluation, not one of these seven |
+| Quality — p95 API latency 300 ms, 5xx error rate below 1%, restore success 100% (`PRODUCT` section 8) | Measured elsewhere by `GET /api/admin/metrics` and `deploy/hosted/hosted-check.sh` ([ADR-0028](adr/0028-hosted-operations.md)); none measured in production yet |
+
+## 3. The seven metrics
+
+### 1. Onboarding activation
+
+The share of new empty archives that record ten flight legs inside the
+session window.
+
+- Numerator: new empty archives with ten or more confirmed or flown flight
+  legs recorded inside the window.
+- Denominator: new empty archives with at least one save or import attempt
+  inside the window.
+- Session boundary: the first 24 hours after archive creation (Owner
+  decision 2026-12-19 03:55Z). The same decision allows a shorter continuous
+  authenticated session instead; session-end data does not exist, so that
+  rule is a recorded limit and is not applied. A local single-user node
+  without an authenticated session uses the 24-hour window.
+- Empty archive: an archive created with zero flights. A restored or imported
+  archive that already holds flights is excluded.
+- Ten flight legs: only confirmed or flown legs count (Owner decision
+  2026-12-24). Suggested or otherwise unconfirmed flight records do not.
+- Creation time (Owner decision 2026-12-24): a new empty local archive
+  records `createdAt` in the additive local `workspace_meta(key, value)`
+  table. The value is written only when such an archive is created, never on
+  open, upgrade, restore or import. An archive without a recorded creation
+  time is `unmeasured` with the reason "archive creation time not recorded";
+  there is no backfill and no substitute value. The earliest audit row or
+  snapshot may be shown as a separately labelled hint; it never stands in for
+  the creation time, never decides the window and is never the metric value.
+  A hosted workspace uses the `created` time of its control-database record.
+- Limits: hosted sign-up is `unmeasured` until #106. Browser-only static mode
+  has no node and reports `unmeasured`. The value is a local sample and is
+  not the sign-up rate behind the 40% target, which is quoted as its source
+  only.
+- Target: the 40% activation target of `ROADMAP` section 4 is quoted for
+  context. It is not a target for the local sample, which is `unset`.
+
+### 2. Verification precision
+
+How often an automatically accepted verification answer named the truth.
+
+- Precision is `correct / named`, reported with its one-sided 95% Wilson
+  lower bound; the point and the bound are both in the report.
+- Coverage is `matched / resolvable`. Both counts are in the report.
+- The report keeps its companion dimensions: suggestions, conflicts, values,
+  unknown preservation and determinism.
+- Source: `python3 bench/verify_eval.py --out .aerion/metrics/verify-report.json`.
+  The report carries a `fixture` block with the fixture's `path`, `format`,
+  `sha256`, `bytes` and `cases`, so a number can be tied to the exact cases
+  it was computed from.
+- Limits: the fixtures are synthetic. The 20 `not_listed_sibling` cases are
+  excluded and reported separately. The flight facts cover U.S.-endpoint
+  flights in BTS T-100 only. Human adjudication of the cases is pending.
+- Numbers are measured again on the commit that implements this document,
+  with the fixture SHA of that commit; earlier figures are not reused.
+- A missing, invalid or SHA-mismatched report is `unmeasured` with a reason.
+- Target: `unset`.
+
+### 3. Manual corrections
+
+The share of proposed field changes that a traveller corrected before or
+instead of accepting them.
+
+- Denominator: every proposed field change in a change set whose state is
+  `applied` or `rejected`. Change sets that are `proposed`, `approved` or
+  `conflicted` are excluded.
+- Numerator: field changes with `edited` set to `true`, and every field
+  change in a rejected item, including all items of a change set that was
+  rejected as a whole. A rejected item stays counted as a correction until a
+  rejection reason is captured (Owner decision 2026-12-19 03:55Z).
+- Limits: `clearResolvedChangeSets` in `src/changes.mjs` removes decided
+  change sets, so a count covers retained state only. The audit trail has no
+  per-field edits. No rejection-reason field exists, and none is added here.
+- Target: `unset`.
+
+### 4. Offer revalidation
+
+What became of a recorded offer after its price and availability were checked
+again.
+
+- Status: `unmeasured`, never `0`. #77 is closed and shipped provider-neutral
+  plumbing only. No offer provider is configured (Owner decision 2026-12-19
+  03:55Z), so no revalidation outcome is persisted and there is nothing to
+  count.
+- No placeholder table is added for this metric.
+- Target: `unset`.
+
+### 5. Notification precision
+
+The share of delivered notifications a traveller marked as useful.
+
+- Status: `unmeasured`, never `0`. The node has no notifications table and no
+  delivery log (#78 is open; PR #172 is an external pull request and is not
+  touched here).
+- No placeholder table and no instrumentation are added.
+- Once real records exist: precision is
+  `positive / (positive + negative)`, and the response rate is
+  `rated / delivered`. Feedback is positive or negative only (Owner decision
+  2026-12-19 03:55Z).
+- Target: `unset`.
+
+### 6. Cost per task and per workspace or tenant
+
+What the external providers charged for one finished task, and for a
+workspace or tenant over a period.
+
+- External provider cost is the typed field
+  `externalProviderCost: {status: "unknown", value: null, reason: …}`. It is
+  never `0`.
+- The node records provider cost in its operator ledger (#263), and that
+  ledger is not read by the acceptance report. Until it is, cost per task and
+  cost per workspace or tenant are `unmeasured`, and the reason says so.
+- Usage recorded under other names — `billing_usage`, research and agent
+  counts — is reported under those names and is never relabelled as cost.
+- Unit: one terminal task is one terminal research record, which is any
+  record that is no longer `queued` or `running`. Retries and failures count
+  inside that task. `research_runs` and `agent_runs` are attempts and are
+  never counted as tasks. The period is chosen by `finished_at`.
+- All or nothing: a cost aggregate is a number only when every task in it has
+  a known cost. A zero is valid only under the same rule. Otherwise the
+  aggregate is `unknown`, never a partial sum.
+- Zero terminal tasks in the period is `unmeasured`.
+- Cost per traveller means cost per workspace or tenant (Owner decision
+  2026-12-19 03:55Z). The figure is for the operator only; the product shows
+  no price.
+- Target: `unset`.
+
+### 7. First visit and mobile performance
+
+How much a first visit downloads, and how long a cold mobile visit takes to
+paint.
+
+- The first-visit bundle has no denominator. The report carries its raw
+  bytes, gzip bytes and file count. The 204,800-byte budget is a regression
+  gate, not a target.
+- Source: `npm run test:perf -- --mobile --out .aerion/metrics/perf-report.json`.
+  The report is `aerion-perf-report-v1` and holds `commit`, `browser`,
+  `firstVisit` (`gzipBytes`, `rawBytes`, `files`, `budgetBytes`) and
+  `mobile`.
+- The mobile profile is opt-in. The default `npm run test:perf` gate collects
+  no mobile data and is otherwise unchanged. Without a `--mobile` run the
+  mobile metric is `unmeasured`, never `0`.
+- Mobile profile (Owner decision 2026-12-19 03:55Z, confirmed 2026-12-24):
+  Chromium, viewport 390×800, 4× CPU throttling, and the Slow 4G network of
+  1.6 Mbps down, 750 kbps up and 150 ms round-trip time. A cold run is a
+  fresh browser context, with no reused cache and no service worker. There
+  are five cold runs.
+- `mobile` holds `runs`, `profile`, `viewport`, `cpuThrottlingRate`,
+  `network` (`name`, `downloadMbps`, `uploadKbps`, `latencyMs`), the five
+  raw runs in `rawRuns` (`fcpMs` and `atlasBuildMs` each), their `p75`
+  (`fcpMs` and `atlasBuildMs`) and `target`. The p75 is the nearest-rank
+  value, the fourth of the five sorted values, and the five raw runs are
+  reported beside it. `target` is `null`: it stays unset until a baseline is
+  measured and the Owner sets one.
+- Limits: the profile is an emulation, Chromium only, from a small sample.
+  Work on real devices belongs to #4.
+- Target: `unset`.
+
+## 4. Reports, paths and standard commands
+
+The two file-based metrics read a report from the node data directory.
+
+| Report | Path | Standard command |
+| --- | --- | --- |
+| Verification precision | `.aerion/metrics/verify-report.json` | `python3 bench/verify_eval.py --out .aerion/metrics/verify-report.json` |
+| First visit and mobile performance | `.aerion/metrics/perf-report.json` | `npm run test:perf -- --mobile --out .aerion/metrics/perf-report.json` |
+
+- Paths resolve to `<db directory>/metrics/`. With the default local
+  database `.aerion/workspace.db` they are the two paths in the table.
+- Reports are local runtime artifacts of the node and are never committed.
+  Only measured numbers go into [VERIFY.md](VERIFY.md).
+- The verification report's `format` field equals the format of the fixture
+  it ran. The report has no format name of its own: its additive `fixture`
+  block is what tells the report and the fixture apart.
+- The acceptance report never reads `.tmp/`. Test fixtures may live there. A
+  run that wrote its reports elsewhere is made available by copying them to
+  `<db directory>/metrics/`; [DEPLOY.md](DEPLOY.md) gives the step.
+- A missing, unreadable, invalid or SHA-mismatched report leaves its metric
+  `unmeasured`, with a reason that names the standard command.

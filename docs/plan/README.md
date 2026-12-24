@@ -13,7 +13,7 @@ pull request.
 | 1 | A contract a gate enforces | `schema/`, `design/*.json`, `data/` manifests | The machine is the judge: `npm test` and the `*:check` scripts fail on drift |
 | 2 | An accepted decision of record | `docs/adr/*.md` | A decision the machine cannot check; dated, with a revisit trigger |
 | 3 | What was measured | `docs/VERIFY.md` | It names the commands, the date and what is still open |
-| 4 | Meaning and intent | `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/BRAND.md`, `docs/DATA.md`, `docs/THREAT_MODEL.md`, `docs/DEPLOY.md`, `docs/WORKSPACE.md`, `docs/MIGRATIONS.md` | What the product is for and how it is built |
+| 4 | Meaning and intent | `docs/PRODUCT.md`, `docs/ARCHITECTURE.md`, `docs/DESIGN.md`, `docs/BRAND.md`, `docs/DATA.md`, `docs/THREAT_MODEL.md`, `docs/DEPLOY.md`, `docs/METRICS.md`, `docs/WORKSPACE.md`, `docs/MIGRATIONS.md` | What the product is for and how it is built |
 | 5 | What is planned | `docs/ROADMAP.md`, `docs/plan/*` | Not a statement about today |
 | 6 | Dated snapshots | `docs/AUDIT.md`, `docs/DATA_FEASIBILITY.md`, `docs/plan/release-report.md` | True on the date they name, never current |
 

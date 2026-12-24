@@ -134,6 +134,10 @@ map that makes it worth sharing.
 research cannot state an honest “unknown” for more than 20% of briefs without
 losing usefulness.
 
+How the node measures what it can of these criteria, and which of them stay
+`unmeasured`, is defined in [METRICS.md](METRICS.md). It changes no criterion
+and no target stated here.
+
 ## 5. Documents
 
 | Document | Purpose |
@@ -148,6 +152,7 @@ losing usefulness.
 | [`WORKSPACE.md`](WORKSPACE.md) | Local workspace, research runtime and recovery |
 | [`DEPLOY.md`](DEPLOY.md) | Local, container, hosted-node and widget deployment |
 | [`VERIFY.md`](VERIFY.md) | Checks that ran and checks still open |
+| [`METRICS.md`](METRICS.md) | The seven acceptance metrics: status rules, coverage map, reports |
 | [`plan/prs.md`](plan/prs.md) | PR stack, merge order and review gates |
 | [`plan/release-report.md`](plan/release-report.md) | Release gate evidence for the beta |
 | [`adr/`](adr/) | Durable decisions: stack, routes, evidence, runtime, view layer |

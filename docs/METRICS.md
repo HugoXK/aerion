@@ -233,15 +233,18 @@ paint.
   mobile metric is `unmeasured`, never `0`.
 - Mobile profile (Owner decision 2026-12-19 03:55Z, confirmed 2026-12-24):
   Chromium, viewport 390×800, 4× CPU throttling, and the Slow 4G network of
-  1.6 Mbps down, 750 kbps up and 150 ms round-trip time. A cold run is a
-  fresh browser context, with no reused cache and no service worker. There
-  are five cold runs.
+  1.6 Mbps down, 750 kbps up and 150 ms round-trip time. The rates are
+  decimal: 1 Mbps is 1,000,000 bit/s and 1 kbps is 1,000 bit/s, and the
+  browser receives each as bit/s ÷ 8, which is 200,000 bytes/s down and
+  93,750 bytes/s up. A cold run is a fresh browser context, with no reused
+  cache and no service worker. There are five cold runs.
 - `mobile` holds `runs`, `profile`, `viewport`, `cpuThrottlingRate`,
-  `network` (`name`, `downloadMbps`, `uploadKbps`, `latencyMs`), the five
-  raw runs in `rawRuns` (`fcpMs` and `atlasBuildMs` each), their `p75`
-  (`fcpMs` and `atlasBuildMs`) and `target`. The p75 is the nearest-rank
-  value, the fourth of the five sorted values, and the five raw runs are
-  reported beside it. `target` is `null`: it stays unset until a baseline is
+  `network` (`name`, `downloadMbps`, `uploadKbps`, `latencyMs`), `rawRuns`,
+  `p75` and `target`. `runs` is the count of cold runs, 5. `rawRuns` holds
+  the five raw runs, each with `fcpMs` and `atlasBuildMs`. `p75` holds the
+  nearest-rank p75 of each: the fourth value after sorting the five. If any
+  of the five values of a key is `null`, the p75 of that key is `null` and
+  the count stays 5. `target` is `null`: it stays unset until a baseline is
   measured and the Owner sets one.
 - Limits: the profile is an emulation, Chromium only, from a small sample.
   Work on real devices belongs to #4.

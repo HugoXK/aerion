@@ -3,6 +3,7 @@ import { gzipSync } from 'node:zlib';
 import { join, extname, dirname, normalize } from 'node:path';
 import { execFileSync, spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { MOBILE, buildReport, parseOptions, summariseMobile } from './perf-lib.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const PORT = process.env.PERF_PORT || '4201';
@@ -17,36 +18,11 @@ const BUDGETS = {
 };
 
 // Reporting is opt-in and leaves the default gate as it was: `--out [path]`
-// writes the `aerion-perf-report-v1` report (default
-// `.aerion/metrics/perf-report.json`) and `--mobile` adds the cold-run mobile
-// profile to that run. Without `--out` nothing is written; without `--mobile`
-// nothing extra is collected. The mobile profile has no target yet, so its
-// numbers are a baseline to read and never decide the exit code.
-const DEFAULT_REPORT = '.aerion/metrics/perf-report.json';
-const OPTIONS = ['--out', '--mobile'];
-const args = process.argv.slice(2);
-const outPath = args.includes('--out')
-  ? (args[args.indexOf('--out') + 1] && !args[args.indexOf('--out') + 1].startsWith('--') ? args[args.indexOf('--out') + 1] : DEFAULT_REPORT)
-  : null;
-const unknown = args.filter((arg, index) => !(OPTIONS.includes(arg) || (arg === outPath && args[index - 1] === '--out')));
-if (unknown.length) throw new Error(`perf: unknown option ${unknown.join(' ')}`);
-const mobileWanted = args.includes('--mobile');
-// Slow 4G in decimal units: 1.6 Mbps is 1,600,000 bit/s and 750 kbps is
-// 750,000 bit/s, which the browser takes as bytes per second.
-const MOBILE = {
-  runs: 5,
-  profile: 'cold-mobile',
-  viewport: '390x800',
-  cpuThrottlingRate: 4,
-  network: { name: 'Slow 4G', downloadMbps: 1.6, uploadKbps: 750, latencyMs: 150 },
-  downloadBytesPerSecond: 1.6e6 / 8,
-  uploadBytesPerSecond: 750e3 / 8
-};
-// Nearest-rank percentile: of five sorted values the p75 is the fourth. A
-// missing value in the sample leaves the percentile unset rather than
-// dropping that run from the count.
-const nearestRank = (values, share) => values.some(value => value == null) ? null
-  : values.slice().sort((a, b) => a - b)[Math.ceil(share * values.length) - 1];
+// writes the `aerion-perf-report-v1` report and `--mobile` adds the cold-run
+// mobile profile to that run. scripts/perf-lib.mjs holds the options, the
+// profile and the report shape.
+const { outPath, mobile: mobileWanted } = parseOptions(process.argv.slice(2));
+
 const head = () => {
   try {
     return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -270,19 +246,7 @@ try {
         await cold.close();
       }
     }
-    mobileReport = {
-      runs: MOBILE.runs,
-      profile: MOBILE.profile,
-      viewport: MOBILE.viewport,
-      cpuThrottlingRate: MOBILE.cpuThrottlingRate,
-      network: { ...MOBILE.network },
-      rawRuns: samples,
-      p75: {
-        fcpMs: nearestRank(samples.map(sample => sample.fcpMs), 0.75),
-        atlasBuildMs: nearestRank(samples.map(sample => sample.atlasBuildMs), 0.75)
-      },
-      target: null
-    };
+    mobileReport = summariseMobile(samples);
     const shown = key => {
       const values = samples.map(sample => sample[key]);
       const text = value => value == null ? 'not reported' : value.toFixed(0);
@@ -291,15 +255,14 @@ try {
     console.log(`perf: mobile — ${MOBILE.runs} cold runs, ${MOBILE.viewport}, ${MOBILE.cpuThrottlingRate}x CPU, ${MOBILE.network.name} ${MOBILE.network.downloadMbps} Mbps down / ${MOBILE.network.uploadKbps} kbps up / ${MOBILE.network.latencyMs} ms; fcp ms ${shown('fcpMs')}; atlas build ms ${shown('atlasBuildMs')}; no target`);
   }
   if (outPath) {
-    const report = {
-      format: 'aerion-perf-report-v1',
+    // `mobile` is null unless `--mobile` was requested: the mobile metric is
+    // then unmeasured, never a number.
+    const report = buildReport({
       commit: head(),
       browser: `chromium ${browser.version()}`,
       firstVisit: { gzipBytes: gzip, rawBytes: raw, files: reachable.size, budgetBytes: BUDGETS.bundleGzipBytes },
-      // null unless `--mobile` was requested: the mobile metric is then
-      // unmeasured, never a number.
       mobile: mobileReport
-    };
+    });
     await mkdir(dirname(outPath), { recursive: true });
     await writeFile(outPath, JSON.stringify(report, null, 2) + '\n');
     console.log(`perf: report written to ${outPath}`);

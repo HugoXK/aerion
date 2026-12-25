@@ -211,7 +211,8 @@ def onboarding_activation(archives, now=None):
     An archive counts in the denominator when it was created empty, made at
     least one save or import attempt inside the window and its window has
     closed.  A restored archive, one whose window is still open and one that
-    made no attempt are in neither number.  A measured result also carries
+    made no attempt are in neither number; one whose creation time is unknown
+    makes the metric unmeasured.  A measured result also carries
     ``legs``, the breakdown of the legs counted at the end of the window.
     """
     now = now or dt.datetime.now(dt.timezone.utc)

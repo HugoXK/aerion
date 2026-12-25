@@ -1,0 +1,183 @@
+"""Assemble the acceptance report of one node from what the node itself holds.
+
+The report is for the operator only and carries aggregates alone: no workspace
+id, no traveller, no path and no price reaches it.  Every database is opened
+read-only, and nothing here writes, prices a call again or leaves the node.
+A fact the node does not hold is reported as `unmeasured` or `unknown` with
+its reason; it is never turned into a zero.
+
+Author: HugoXK. Python standard library only.
+"""
+import datetime as dt
+import hashlib
+import json
+import sqlite3
+from pathlib import Path
+
+import acceptance_metrics as metrics
+from provider_spend import USAGE_COLUMNS, node_database_paths
+
+ROOT = Path(__file__).resolve().parent.parent
+REPORTS = ROOT / ".aerion" / "metrics"
+FIXTURE = ROOT / "bench" / "verify-cases.json"
+METRIC_NAMES = (("onboardingActivation", "onboarding_activation"),
+                ("manualCorrections", "manual_corrections"),
+                ("verificationPrecision", "verification_precision"),
+                ("offerRevalidation", "offer_revalidation"),
+                ("notificationPrecision", "notification_precision"),
+                ("externalProviderCost", "provider_cost"),
+                ("firstVisitAndMobile", "first_visit_and_mobile"))
+
+
+def _connect(path):
+    connection = sqlite3.connect("file:%s?mode=ro" % path, uri=True)
+    connection.row_factory = sqlite3.Row
+    return connection
+
+
+def _tables(connection):
+    return {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+
+
+def workspaces(control):
+    """The control database's workspace records: ``{path: {"id", "created", "deleted"}}``.
+
+    A node without a control database, or one that cannot be read, has none.
+    """
+    if not Path(control).is_file():
+        return {}
+    try:
+        connection = _connect(control)
+        try:
+            if "workspaces" not in _tables(connection):
+                return {}
+            return {row["path"]: {"id": row["id"], "created": row["created"], "deleted": row["deleted_at"] is not None}
+                    for row in connection.execute("SELECT id,path,created,deleted_at FROM workspaces")}
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        return {}
+
+
+def read_archive(path, created=None):
+    """One workspace database as the archive facts metric 1 reads, or ``None``.
+
+    ``None`` means the file holds no workspace (no ``state`` table), so it is
+    the control database or something else; an unreadable file raises
+    ``sqlite3.Error`` and the caller reports it instead of skipping it.
+    """
+    connection = _connect(path)
+    try:
+        tables = _tables(connection)
+        if "state" not in tables:
+            return None
+        meta = {}
+        if "workspace_meta" in tables:
+            meta = {row["key"]: row["value"] for row in connection.execute("SELECT key,value FROM workspace_meta")}
+        row = connection.execute("SELECT revision,body FROM state").fetchone()
+        snapshots = connection.execute("SELECT id,body,created FROM snapshots ORDER BY id").fetchall() \
+            if "snapshots" in tables else []
+        audit = connection.execute("SELECT event,created FROM audit ORDER BY id").fetchall() \
+            if "audit" in tables else []
+        return {"created_at": meta.get("createdAt") or created, "restored_at": meta.get("restoredAt"),
+                "audit": [{"event": item["event"], "created": item["created"]} for item in audit],
+                "state": {"revision": row["revision"], "state": json.loads(row["body"])},
+                "snapshots": [{"id": item["id"], "created": item["created"], "body": json.loads(item["body"])}
+                              for item in snapshots]}
+    finally:
+        connection.close()
+
+
+def read_usage(path, workspace_ids):
+    """One database's provider ledger rows for metric 6.
+
+    The rows are all-time. A row read from the control database belongs to a
+    workspace the control database no longer lists as active, so it is carried
+    and is attributed to a deleted workspace by its id alone; a row with no
+    workspace is left for the ``unattributed`` bucket.
+    """
+    try:
+        connection = _connect(path)
+    except sqlite3.Error:
+        return None, []
+    try:
+        tables = _tables(connection)
+        table = "billing_provider_usage" if "billing_provider_usage" in tables else \
+            "provider_spend_ledger" if "provider_spend_ledger" in tables else None
+        if table is None:
+            return {"error": "usage_table_missing"}, []
+        rows = [dict(row) for row in connection.execute(
+            "SELECT %s FROM %s ORDER BY id" % (", ".join(USAGE_COLUMNS), table))]
+        tasks = {}
+        if "workflow_tasks" in tables:
+            tasks = {(row["run_id"], row["task_key"]): row["status"] for row in
+                     connection.execute("SELECT run_id,task_key,status FROM workflow_tasks")}
+        known = set(workspace_ids) | {"local"}
+        own = [row for row in rows if not row.get("workspace") or row["workspace"] in known]
+        carried = [dict(row, source_workspace="deleted") for row in rows
+                   if row.get("workspace") and row["workspace"] not in known]
+        return {"rows": own, "tasks": tasks}, carried
+    except sqlite3.Error:
+        return {"error": "source_unreadable"}, []
+    finally:
+        connection.close()
+
+
+def _text(reports, name):
+    try:
+        return (reports / name).read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
+def fixture_sha256():
+    """The SHA-256 of the verification fixture this node ships, or None."""
+    try:
+        return hashlib.sha256(FIXTURE.read_bytes()).hexdigest()
+    except OSError:
+        return None
+
+
+def build_report(database, now=None, reports=None):
+    """The acceptance report of the node whose ``--db`` path is ``database``."""
+    now = now or dt.datetime.now(dt.timezone.utc)
+    reports = Path(reports) if reports else REPORTS
+    paths = node_database_paths(database)
+    control = next((path for path in paths if path.endswith(".control.db")), None)
+    records = workspaces(control) if control else {}
+    active = {record["id"] for record in records.values() if not record["deleted"]}
+
+    archives, unreadable, states = [], 0, []
+    for path in paths:
+        try:
+            archive = read_archive(path, created=records.get(path, {}).get("created"))
+        except (sqlite3.Error, ValueError):
+            unreadable += 1
+            continue
+        if archive is None:
+            continue
+        archives.append(archive)
+        states.append(archive["state"]["state"])
+
+    sources, carried = [], []
+    for path in paths:
+        source, rows = read_usage(path, active if path == control else set())
+        if source is None:
+            source = {"error": "source_unreadable"}
+        if path == control and not source.get("error") and not source["rows"]:
+            continue
+        sources.append(source)
+        carried += rows
+
+    if unreadable:
+        activation = metrics.unmeasured("a workspace database could not be read")
+    else:
+        activation = metrics.onboarding_activation(archives, now)
+    verify, perf = _text(reports, "verify-report.json"), _text(reports, "perf-report.json")
+    values = (activation, metrics.manual_corrections(states),
+              metrics.verification_precision(verify, fixture_sha256()), metrics.offer_revalidation(),
+              metrics.notification_precision(), metrics.provider_cost(sources, carried),
+              metrics.first_visit_and_mobile(perf))
+    return {"generatedAt": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
+            "workspaces": {"read": len(archives), "unreadable": unreadable},
+            "metrics": {name: value for (name, _), value in zip(METRIC_NAMES, values)}}

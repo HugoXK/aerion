@@ -28,6 +28,7 @@ from agent_result import AgentResultError, build_agent_result
 from artefacts import ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, purge_tenant
 from aviation_tools import AviationToolRegistry, ToolError
 from goal_planner import PlanError, plan_goal
+import acceptance_report
 import provider_spend
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
@@ -3979,6 +3980,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 except ValueError as error:
                     raise DomainError(str(error),400) from error
                 return self.send(200,report)
+            if path=="/api/admin/metrics/acceptance" and self.command=="GET":
+                # Operator-only acceptance report (#137): aggregates read from
+                # this node's own databases, each opened read-only. Nothing is
+                # written, no call is priced again and no workspace is named.
+                request_log("ok",operator=operator,route="acceptance")
+                return self.send(200,acceptance_report.build_report(database))
             if path=="/api/admin/workspaces" and self.command=="GET":
                 request_log("ok",operator=operator,route="workspaces")
                 return self.send(200,{"workspaces":registry.admin_workspaces()})

@@ -227,7 +227,7 @@ test('research submit failure keeps the POST consumed and session invalidation d
   assert.equal(c.draft, null);
   assert.deepEqual(calls, ['research/draft', 'research/draft', 'research']);
 });
-test('research draft edits supersede a late preview and actions stay cancel/retry only', async () => {
+test('research draft edits supersede a late preview and unknown actions stay unsupported', async () => {
   let release;
   const actions = [];
   const c = new ResearchController(
@@ -249,12 +249,107 @@ test('research draft edits supersede a late preview and actions stay cancel/retr
   await assert.rejects(previewing, (error) => error.code === 'superseded');
   assert.equal(c.draft, null);
   await assert.rejects(c.action('job-1', 'delete'), (error) => error.code === 'unsupported');
-  assert.deepEqual(actions, []);
+  await assert.rejects(c.action('job-1', 'select'), (error) => error.code === 'invalid-payload');
+  await assert.rejects(
+    c.action('job-1', 'select', { airport: '../../etc' }),
+    (error) => error.code === 'invalid-payload',
+  );
   await c.action('job-1', 'cancel');
   await c.action('job-1', 'retry');
   assert.deepEqual(actions, ['cancel', 'retry']);
   c.invalidate();
   assert.equal(c.draft, null);
+});
+test('research action payloads are validated against the server contract before leaving the client', async () => {
+  const sent = [];
+  const c = new ResearchController(
+    async (path, body) => {
+      sent.push([path, body]);
+      return { id: 'job-1', status: 'queued' };
+    },
+    () => true,
+  );
+  // select: airport required, IATA-like code only.
+  await assert.rejects(c.action('job-1', 'select'), (e) => e.code === 'invalid-payload');
+  await assert.rejects(
+    c.action('job-1', 'select', { airport: 'JFK', extra: 1 }),
+    (e) => e.code === 'invalid-payload' && /extra/.test(e.message),
+  );
+  await c.action('job-1', 'select', { airport: 'JFK' });
+  // review: 1–2000 chars after trim.
+  await assert.rejects(c.action('job-1', 'review', { review: '   ' }), (e) => e.code === 'invalid-payload');
+  await assert.rejects(
+    c.action('job-1', 'review', { review: 'x'.repeat(2001) }),
+    (e) => e.code === 'invalid-payload',
+  );
+  await c.action('job-1', 'review', { review: ' confirmed leg ' });
+  // evidence: HTTPS url + claim 1–1500.
+  await assert.rejects(
+    c.action('job-1', 'evidence', { url: 'http://x.example/', claim: 'c' }),
+    (e) => e.code === 'invalid-payload',
+  );
+  await assert.rejects(
+    c.action('job-1', 'evidence', { url: 'https://x.example/', claim: 'c'.repeat(1501) }),
+    (e) => e.code === 'invalid-payload',
+  );
+  await c.action('job-1', 'evidence', { url: 'https://x.example/a', claim: 'claim' });
+  // schedule: boolean enabled + integer interval 60–86400 when present.
+  await assert.rejects(c.action('job-1', 'schedule', { enabled: 'yes' }), (e) => e.code === 'invalid-payload');
+  await assert.rejects(
+    c.action('job-1', 'schedule', { enabled: true, intervalSeconds: 30 }),
+    (e) => e.code === 'invalid-payload',
+  );
+  await assert.rejects(
+    c.action('job-1', 'schedule', { enabled: true, intervalSeconds: 86401 }),
+    (e) => e.code === 'invalid-payload',
+  );
+  await c.action('job-1', 'schedule', { enabled: false });
+  await c.action('job-1', 'schedule', { enabled: true, intervalSeconds: 86400 });
+  // cancel/retry stay in the allowlist with no payload.
+  await c.action('job-1', 'cancel', {});
+  await c.action('job-1', 'retry', {});
+  assert.deepEqual(sent, [
+    ['research/job-1', { action: 'select', airport: 'JFK' }],
+    ['research/job-1', { action: 'review', review: ' confirmed leg ' }],
+    ['research/job-1', { action: 'evidence', url: 'https://x.example/a', claim: 'claim' }],
+    ['research/job-1', { action: 'schedule', enabled: false }],
+    ['research/job-1', { action: 'schedule', enabled: true, intervalSeconds: 86400 }],
+    ['research/job-1', { action: 'cancel' }],
+    ['research/job-1', { action: 'retry' }],
+  ]);
+});
+test('research actions refuse read-only users, invalid ids, and busy overlap; a session change drops the late write', async () => {
+  const sent = [];
+  let allowWrite = true;
+  let release;
+  const api = async (path, body) => {
+    sent.push(body.action);
+    return new Promise((resolve) => {
+      release = () => resolve({ id: 'job-1', status: 'ready' });
+    });
+  };
+  const c = new ResearchController(api, () => allowWrite);
+  await assert.rejects(c.action('', 'cancel'), (e) => e.code === 'invalid-payload');
+  allowWrite = false;
+  await assert.rejects(
+    c.action('job-1', 'select', { airport: 'JFK' }),
+    (e) => e.code === 'read-only' && sent.length === 0,
+  );
+  allowWrite = true;
+  // Busy lock: one action at a time.
+  const busy = new ResearchController(api, () => true);
+  const first = busy.action('job-1', 'select', { airport: 'JFK' });
+  await Promise.resolve();
+  await assert.rejects(busy.action('job-1', 'cancel'), (e) => e.code === 'busy');
+  release();
+  await first;
+  // Session invalidation mid-flight drops the late response.
+  const sessionChange = new ResearchController(api, () => true);
+  const inFlight = sessionChange.action('job-1', 'cancel');
+  await Promise.resolve();
+  sessionChange.invalidate();
+  release();
+  await assert.rejects(inFlight, (e) => e.code === 'session');
 });
 test('scene clock boundaries and camera wrap', () => {
   const d = (h) => new Date(2026, 0, 1, h);

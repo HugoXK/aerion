@@ -10,6 +10,7 @@ import { resolveArchiveMode } from '../archive-mode.mjs';
 import { ArchiveWriteBoundary } from '../archive-write.mjs';
 import { StateStore } from '../storage.mjs';
 import { blank, restore, isConfirmed, arc } from '../core.mjs';
+import { FILE_LIMITS } from '../capture-file.mjs';
 import { collection } from '../domain/collection.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, loadRegistries } from '../domain/registry.mjs';
 import { catalogueAirlines, catalogueState, loadCatalogue } from '../domain/catalogue.mjs';
@@ -1091,6 +1092,13 @@ function capture(s) {
     if (!file) return;
     if (!can) {
       status(t('当前无法编辑档案。'));
+      return;
+    }
+    // The size ceiling is checked before the file is read into memory: an
+    // oversized upload is refused without an arrayBuffer() call, so a huge
+    // file never occupies the page's heap.
+    if (file.size > FILE_LIMITS.bytes) {
+      status(t('文件超过 5 MB 上限，未读取文件。'));
       return;
     }
     fileInput.disabled = true;

@@ -180,9 +180,12 @@ const REDACTION_RULES = [
     pattern: /(?:常旅客(?:卡)?号?|会员(?:卡)?号|里程(?:卡)?号|FFP|frequent\s*flyer(?:\s*(?:no|number))?|mileage(?:\s*(?:no|number))?)\s*[:#：]?\s*([A-Z0-9][A-Z0-9-]{5,19})(?![A-Z0-9-])/gi,
   },
 ];
-const NAME_LABEL = /(?:旅客姓名|乘客姓名|姓名|旅客|乘客|passenger(?:\s*name)?|pax)\s*[:#：]?\s*/gi;
+// Exported so the file-capture parsers recognise the same personal-name labels
+// as the pasted-text pipeline: a "pax" field in a pass.json is as personal as
+// "passenger name" in pasted text.
+export const NAME_LABEL = /(?:旅客姓名|乘客姓名|姓名|旅客|乘客|passenger(?:\s*name)?|pax)\s*[:#：]?\s*/gi;
 const NAME_TOKEN = /^[^\d\s,;，；。\n]+/;
-const NAME_LABEL_TOKEN = /^(?:旅客姓名|乘客姓名|姓名|旅客|乘客|passenger|pax|name)$/i;
+export const NAME_LABEL_TOKEN = /^(?:旅客姓名|乘客姓名|姓名|旅客|乘客|passenger|pax|name)$/i;
 const CONNECTOR_TOKEN = /^(?:[-–—→~＞>]+|至|到|飞往|前往|飞|to|from|via)$/i;
 const LATIN_TOKEN = /^[A-Za-z][A-Za-z'.-]*$/;
 // Words that are facts, never part of a name. A Latin name may run to three

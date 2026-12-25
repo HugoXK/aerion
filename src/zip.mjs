@@ -138,6 +138,18 @@ export async function inflateRaw(data, maxBytes) {
   return out;
 }
 
+// An imported archive is untrusted: an entry name is only a flat relative
+// path. Traversal segments, absolute paths and backslashes are refused before
+// any bytes are used — nothing here is ever extracted to disk, and the check
+// keeps a hostile name from reaching code that assumes a safe one.
+export function safeEntryName(name) {
+  if (typeof name !== 'string' || !name || name.includes('\\') || name.startsWith('/')) return false;
+  if (/^[A-Za-z]:/.test(name)) return false;
+  const segments = name.split('/');
+  return segments.every(segment =>
+    segment && segment !== '.' && segment !== '..' && /^[A-Za-z0-9._-]+$/.test(segment));
+}
+
 // A general zip reader for imported files: STORE entries pass through and
 // DEFLATE entries are inflated with a per-entry and total ceiling. Every entry
 // is CRC-checked like the stored-only reader above.
@@ -145,11 +157,13 @@ export async function readZipAuto(input, options = {}) {
   const maxEntries = options.maxEntries ?? 64;
   const maxEntryBytes = options.maxEntryBytes ?? 10 * 1024 * 1024;
   const maxTotalBytes = options.maxTotalBytes ?? 20 * 1024 * 1024;
-  const entries = readZipDirectory(input);
-  if (entries.length > maxEntries) throw new Error('zip archive has too many entries');
+  const entries = readZipDirectory(input, maxEntries);
   let total = 0;
   const result = [];
   for (const entry of entries) {
+    if (!safeEntryName(entry.name)) {
+      throw new Error('zip entry ' + entry.name + ' is not a safe archive path');
+    }
     if (entry.method !== 0 && entry.method !== 8) {
       throw new Error('unsupported zip compression method ' + entry.method + ' for ' + entry.name);
     }
@@ -164,7 +178,7 @@ export async function readZipAuto(input, options = {}) {
 }
 
 // Parse the central directory into raw entries, deferring decompression.
-function readZipDirectory(input) {
+function readZipDirectory(input, maxEntries = Infinity) {
   const bytes = bytesOf(input);
   if (bytes.length < 22) throw new Error('not a zip archive');
   const dv = view(bytes);
@@ -177,9 +191,15 @@ function readZipDirectory(input) {
   const centralSize = dv.getUint32(eocd + 12, true);
   const centralAt = dv.getUint32(eocd + 16, true);
   if (centralAt + centralSize > bytes.length) throw new Error('zip central directory exceeds the file');
+  // Entry-count ceilings run before any entry data is copied: a declared count
+  // above the ceiling (and any record past the ceiling once parsing) is
+  // rejected up front, so an archive of N records sharing one large entry
+  // costs N small reads instead of N copies of the entry bytes.
+  if (count > maxEntries) throw new Error('zip archive has too many entries');
   const entries = [];
   let at = centralAt;
   for (let i = 0; i < count; i += 1) {
+    if (entries.length >= maxEntries) throw new Error('zip archive has too many entries');
     if (at + 46 > bytes.length || dv.getUint32(at, true) !== 0x02014b50) throw new Error('corrupt zip central directory');
     const method = dv.getUint16(at + 10, true);
     const crc = dv.getUint32(at + 16, true);

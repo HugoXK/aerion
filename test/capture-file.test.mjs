@@ -14,6 +14,7 @@ import {
 } from '../src/capture-file.mjs';
 import { readZipAuto, writeZip, crc32 } from '../src/zip.mjs';
 import { planIngest, fileIngest } from '../src/ingest.mjs';
+import { sha256Hex } from '../src/profile-schema.mjs';
 
 const AIRPORTS = { PVG: 1, LHR: 1, HGH: 1 };
 const INDEX = [
@@ -71,9 +72,9 @@ test('an .ics fixture with a full leg parses to a ready segment with spans', () 
     assert.ok(span.start < span.end, field + ' span is ordered');
     assert.ok(span.quote.length > 0, field + ' span quotes the file');
   }
-  // The artifact is the file: identified, hashed, retained on device.
+  // The artifact is the redacted file: identified, hashed, retained on device.
   assert.match(out.artifact.id, /^file-[0-9a-f]{32}$/);
-  assert.equal(out.artifact.bytes, encoder.encode(icsFixture).length);
+  assert.equal(out.artifact.bytes, encoder.encode(out.text).length);
   assert.equal(out.artifact.retention, 'device');
 });
 
@@ -100,6 +101,36 @@ test('an .ics without VEVENT stays inspectable and proposes nothing', () => {
   const out = parseCalendar('empty.ics', encoder.encode(empty), OPTIONS);
   assert.equal(out.segments.length, 0);
   assert.ok(out.warnings.some(w => w.includes('VEVENT')));
+});
+
+test('an .ics artifact keeps a static origin and hashes only the redacted text', () => {
+  // A file name is personal data (it can carry the traveller's name): it must
+  // not enter the archive, and the digest must cover the redacted text, the
+  // same contract the pasted-text pipeline uses (src/ingest.mjs).
+  const name = 'Zhang-San-trip.ics';
+  const out = parseCalendar(name, encoder.encode(icsFixture), OPTIONS);
+  const artifact = out.artifact;
+  assert.ok(!artifact.origin.includes('Zhang'), 'the file name never reaches the artifact origin');
+  assert.ok(!artifact.origin.includes(name), 'no trace of the file name in the origin');
+  assert.ok(artifact.origin.length > 0, 'the origin still names the source kind');
+  assert.equal(artifact.contentSha256, sha256Hex(out.text), 'the digest covers the redacted text');
+  assert.equal(artifact.bytes, encoder.encode(out.text).length, 'bytes counts the redacted text');
+  assert.equal(artifact.id, 'file-' + artifact.contentSha256.slice(0, 32), 'the artifact id derives from the redacted digest');
+  assert.notEqual(artifact.contentSha256, sha256Hex(icsFixture), 'the digest is not the hash of the raw file');
+});
+
+test('a .pkpass artifact keeps a static origin and hashes only the redacted text', async () => {
+  const raw = JSON.stringify(buildPass(), null, 2);
+  const zip = writeZip([{ name: 'pass.json', data: encoder.encode(raw) }]);
+  const out = await parsePass('Zhang-San-boarding.pkpass', zip, OPTIONS);
+  const artifact = out.artifact;
+  assert.ok(!artifact.origin.includes('Zhang'), 'the file name never reaches the artifact origin');
+  assert.ok(!artifact.origin.includes('boarding'), 'no trace of the file name in the origin');
+  assert.equal(artifact.contentSha256, sha256Hex(out.text), 'the digest covers the fully redacted text');
+  assert.equal(artifact.bytes, encoder.encode(out.text).length, 'bytes counts the redacted text');
+  assert.notEqual(artifact.contentSha256, sha256Hex(raw), 'the digest is not the hash of the raw pass.json');
+  assert.notEqual(artifact.contentSha256, sha256Hex(zip), 'the digest is not the hash of the raw archive bytes');
+  assert.ok(!out.text.includes('ZHANG SAN'), 'the hashed text carries no passenger name');
 });
 
 test('an .ics with the route in one property keeps spans pointing at the file bytes', () => {
@@ -212,6 +243,49 @@ test('a .pkpass passenger name never survives into text or spans', async () => {
     for (const span of segment.spans || []) assert.ok(!span.quote.includes('ZHANG'));
     assert.ok(!segment.text.includes('ZHANG'));
     assert.ok(!segment.text.includes('ZHANG SAN'));
+  }
+});
+
+test('a .pkpass passenger name behind a "pax" label is redacted, never rendered', async () => {
+  // The text pipeline counts "pax" as a passenger-name label (NAME_LABEL /
+  // NAME_LABEL_TOKEN in src/ingest.mjs); the pass parser must agree, or a
+  // field like {key:'pax', label:'PAX', value:'JOHN DOE'} leaks the name.
+  const pass = buildPass();
+  pass.boardingPass.secondaryFields = [
+    { key: 'date', label: 'Date', value: '2026-03-01' },
+    { key: 'pax', label: 'PAX', value: 'JOHN DOE' },
+  ];
+  const zip = writeZip([{ name: 'pass.json', data: encoder.encode(JSON.stringify(pass, null, 2)) }]);
+  const out = await parsePass('pass.pkpass', zip, OPTIONS);
+  const names = out.redactions.filter(row => row.kind === 'name');
+  assert.ok(names.length >= 1, 'the pax field is counted as a redaction, got ' + out.redactions.length);
+  assert.ok(!out.text.includes('JOHN DOE'), 'the masked file text keeps no trace of the name');
+  for (const segment of out.segments) {
+    assert.ok(!segment.text.includes('JOHN DOE'), 'the readable excerpt keeps no trace of the name');
+    assert.ok(!segment.text.includes('PAX'), 'the pax field itself is not part of the excerpt');
+    for (const span of segment.spans || []) {
+      assert.ok(!span.quote.includes('JOHN'), 'no span quotes the name');
+      assert.ok(!String(span.value).includes('JOHN'), 'no span value carries the name');
+    }
+  }
+});
+
+test('a .pkpass passenger name repeated twice in the file is masked at both places', async () => {
+  // A pass can repeat the traveller's name in several fields. Only the first
+  // occurrence used to be masked; every occurrence must be.
+  const pass = buildPass();
+  pass.boardingPass.secondaryFields = [
+    { key: 'date', label: 'Date', value: '2026-03-01' },
+    { key: 'pax', label: 'PAX', value: 'JOHN DOE' },
+    { key: 'note', label: 'Note', value: 'Guest JOHN DOE' },
+  ];
+  const zip = writeZip([{ name: 'pass.json', data: encoder.encode(JSON.stringify(pass, null, 2)) }]);
+  const out = await parsePass('pass.pkpass', zip, OPTIONS);
+  assert.ok(!out.text.includes('JOHN DOE'), 'both occurrences are masked in the file text');
+  assert.ok(!out.text.includes('JOHN'), 'not even a fragment survives the file text');
+  for (const segment of out.segments) {
+    assert.ok(!segment.text.includes('JOHN DOE'), 'the readable excerpt keeps no trace of the name');
+    for (const span of segment.spans || []) assert.ok(!span.quote.includes('JOHN'), 'no span quotes either occurrence');
   }
 });
 
@@ -342,6 +416,70 @@ test('readZipAuto refuses too many entries', async () => {
   for (let i = 0; i < 70; i++) entries.push({ name: 'f' + i + '.txt', data: encoder.encode('x') });
   const zip = writeZip(entries);
   await assert.rejects(() => readZipAuto(zip, { maxEntries: 64 }), /too many entries/);
+});
+
+test('readZipAuto rejects a huge declared entry count before copying entry data', async () => {
+  // Adversarial archive: 1500 central-directory records all pointing at the
+  // same 1 MiB stored entry. Reading it entry by entry would copy the 1 MiB
+  // 1500 times (~1.5 GB) before noticing the entry-count ceiling; the
+  // ceiling is checked up front, before any entry data is copied, so the
+  // rejection must happen with a bounded heap footprint.
+  const data = new Uint8Array(1024 * 1024).fill(0x41);
+  const base = writeZip([{ name: 'a.bin', data }]);
+  const bdv = new DataView(base.buffer, base.byteOffset, base.byteLength);
+  let baseEocd = -1;
+  for (let at = base.length - 22; at >= 0; at -= 1) {
+    if (bdv.getUint32(at, true) === 0x06054b50) { baseEocd = at; break; }
+  }
+  const centralAt = bdv.getUint32(baseEocd + 16, true);
+  const record = base.subarray(centralAt, base.length - 22); // one central record
+  const count = 1500;
+  const hostile = new Uint8Array(centralAt + record.length * count + 22);
+  hostile.set(base.subarray(0, centralAt), 0); // the local header plus the 1 MiB entry
+  for (let i = 0; i < count; i += 1) hostile.set(record, centralAt + record.length * i);
+  const hdv = new DataView(hostile.buffer);
+  const eocdAt = hostile.length - 22;
+  hdv.setUint32(eocdAt, 0x06054b50, true); // end-of-central-directory signature
+  hdv.setUint16(eocdAt + 4, 0, true); // disk number
+  hdv.setUint16(eocdAt + 6, 0, true); // central directory start disk
+  hdv.setUint16(eocdAt + 8, count, true); // entries on this disk
+  hdv.setUint16(eocdAt + 10, count, true); // total entries
+  hdv.setUint32(eocdAt + 12, record.length * count, true); // central directory size
+  hdv.setUint32(eocdAt + 16, centralAt, true); // central directory offset
+  const heapBefore = process.memoryUsage().heapUsed;
+  await assert.rejects(() => readZipAuto(hostile), /too many entries/);
+  // Generous bound: nowhere near the 1500 x 1 MiB the old code copied first.
+  const growth = process.memoryUsage().heapUsed - heapBefore;
+  assert.ok(growth < 32 * 1024 * 1024, 'heap grew ' + growth + ' bytes; entry data was copied before rejection');
+});
+
+test('readZipAuto refuses path-traversal entry names', async () => {
+  // writeZip writes what it is given; a hostile archive is built by hand here
+  // by renaming an entry in a valid archive the writer produced.
+  const build = names => {
+    const entries = names.map(name => ({ name, data: encoder.encode('x') }));
+    return writeZip(entries);
+  };
+  const cases = [
+    ['../evil.txt'],
+    ['pass/../pass.json'],
+    ['/absolute/pass.json'],
+    ['C:\\\\windows\\\\evil'],
+    ['..'],
+    ['a/../../b.txt'],
+  ];
+  for (const names of cases) {
+    await assert.rejects(() => readZipAuto(build(names)), /not a safe archive path/, JSON.stringify(names));
+  }
+});
+
+test('readZipAuto accepts well-formed subdirectory names', async () => {
+  const zip = writeZip([
+    { name: 'pass.json', data: encoder.encode('{}') },
+    { name: 'icons/icon.png', data: encoder.encode('png') },
+  ]);
+  const entries = await readZipAuto(zip);
+  assert.deepEqual(entries.map(entry => entry.name), ['pass.json', 'icons/icon.png']);
 });
 
 // --- End-to-end through the #65 pipeline -------------------------------------

@@ -109,6 +109,7 @@ export const english = {
   '支持本机 .ics 日历与 .pkpass 登机牌文件：解析为草稿与证据，无需账号。':
     'Local .ics calendar and .pkpass boarding pass files parse into drafts with evidence. No account needed.',
   '正在读取文件…': 'Reading file…',
+  '文件超过 5 MB 上限，未读取文件。': 'The file exceeds the 5 MB limit; it was not read.',
   '文件解析失败：': 'Could not parse the file: ',
   '文件解析失败，请核对文件内容。': 'Could not parse the file. Check its contents.',
   '来源 · 日历文件（本机解析）': 'Source · Calendar file (parsed on device)',

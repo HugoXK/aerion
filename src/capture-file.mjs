@@ -9,7 +9,7 @@
 // keeps only what the file states, and what it cannot state is a blocker the
 // traveller resolves in the preview. Personal fields (passenger name) are
 // masked before any text is kept and are never quoted.
-import { buildPlaces, redactText, parseSegment, recompute, placeMatch, findFlights, INGEST_LIMITS } from './ingest.mjs';
+import { buildPlaces, redactText, parseSegment, recompute, placeMatch, findFlights, INGEST_LIMITS, NAME_LABEL, NAME_LABEL_TOKEN } from './ingest.mjs';
 import { sha256Hex } from './profile-schema.mjs';
 import { readZipAuto } from './zip.mjs';
 
@@ -35,6 +35,13 @@ export class CaptureFileError extends Error {
 }
 
 const decoder = new TextDecoder();
+const textEncoder = new TextEncoder();
+
+// Static origins, the same contract the pasted-text pipeline uses: the
+// uploaded file name is personal data (it can carry the traveller's name) and
+// never enters the archive. The digest below covers the redacted text.
+const ICS_ORIGIN = '日历文件（.ics，本机解析）';
+const PKPASS_ORIGIN = '登机牌 pass 文件（.pkpass，本机解析）';
 
 function bytesOf(input) {
   if (input instanceof Uint8Array) return input;
@@ -43,16 +50,15 @@ function bytesOf(input) {
   throw new CaptureFileError('capture_input', 'expected file bytes');
 }
 
-function artifactFor(name, bytes, now) {
-  const data = bytesOf(bytes);
-  const sha = sha256Hex(data);
+function artifactFor(origin, redactedText, now) {
+  const sha = sha256Hex(redactedText);
   return {
     id: 'file-' + sha.slice(0, 32),
     kind: 'file',
-    origin: String(name || 'import').slice(0, 500),
+    origin,
     receivedAt: now,
     contentSha256: sha,
-    bytes: data.length,
+    bytes: textEncoder.encode(redactedText).length,
     retention: 'device',
   };
 }
@@ -174,7 +180,7 @@ export function parseCalendar(name, bytes, options = {}) {
     throw new CaptureFileError('capture_too_long', `日历文本超过 ${FILE_LIMITS.text} 字。`, { length: masked.length });
   }
   const lines = logicalLines(masked);
-  const artifact = artifactFor(name, data, now);
+  const artifact = artifactFor(ICS_ORIGIN, masked, now);
   const warnings = [];
   const segments = [];
 
@@ -339,6 +345,21 @@ function locateValue(text, value) {
   return { start: at, end: at + needle.length };
 }
 
+// Every occurrence of a JSON value in the file text, not only the first: a
+// personal value is masked wherever the file repeats it, under whichever
+// label, and one pass can show the same name in several fields.
+function locateValueAll(text, value) {
+  const needle = typeof value === 'string' ? JSON.stringify(value).slice(1, -1) : JSON.stringify(value);
+  const ranges = [];
+  if (!needle) return ranges;
+  let at = text.indexOf(needle);
+  while (at >= 0 && ranges.length < 100) {
+    ranges.push({ start: at, end: at + needle.length });
+    at = text.indexOf(needle, at + needle.length);
+  }
+  return ranges;
+}
+
 function passSpan(field, value, range, masked) {
   if (!range) return null;
   return { field, value: String(value).slice(0, 500), start: range.start, end: range.end, quote: masked.slice(range.start, range.end).slice(0, 200) };
@@ -370,23 +391,23 @@ export async function parsePass(name, bytes, options = {}) {
   } catch {
     throw new CaptureFileError('capture_pass_invalid', 'pass.json 不是有效的 JSON。');
   }
-  const artifact = artifactFor(name, data, now);
+  // The passenger field is masked before anything is kept: a name is personal
+  // data, the archive never needs it, and no span ever quotes it. The
+  // redaction runs before the boardingPass check so a non-boarding pass is
+  // also recorded with the digest of its redacted text.
+  const { text: masked, redactions } = redactText(raw, { places: buildPlaces(options.index, options.airports) });
   const warnings = [];
   const segments = [];
 
   const boarding = pass?.boardingPass;
   if (!boarding || typeof boarding !== 'object') {
     warnings.push('这不是登机牌 pass（没有 boardingPass）：没有可提议的航段。');
-    return { format: 'pkpass', artifact, redactions: [], segments, warnings, text: '' };
+    return { format: 'pkpass', artifact: artifactFor(PKPASS_ORIGIN, masked, now), redactions: [], segments, warnings, text: '' };
   }
   if (boarding.transitType && boarding.transitType !== 'Air') {
     warnings.push(`pass 的交通类型是 ${boarding.transitType}，不是 Air：字段按原样读取，请核对。`);
   }
 
-  // The passenger field is masked before anything is kept: a name is personal
-  // data, the archive never needs it, and no span ever quotes it.
-  const { text: masked, redactions } = redactText(raw, { places: buildPlaces(options.index, options.airports) });
-  const privateMask = [];
   const fields = [];
   for (const group of PASS_FIELD_ORDER) {
     const rows = Array.isArray(boarding[group]) ? boarding[group] : [];
@@ -399,24 +420,72 @@ export async function parsePass(name, bytes, options = {}) {
       fields.push({ key, label, value, range: locateValue(masked, value) });
     }
   }
-  const isPersonal = field => /passenger|name|姓名|乘客|旅客/i.test(field.key) || /passenger|name|姓名|乘客|旅客/i.test(field.label);
+  // The same personal-name label set the pasted-text pipeline uses
+  // (NAME_LABEL / NAME_LABEL_TOKEN, "pax" included), so a passenger name
+  // cannot slip through a label the text pipeline would have redacted. The
+  // NAME_LABEL copy drops the global flag: a stateless test is safe per field.
+  const nameLabel = new RegExp(NAME_LABEL.source, 'i');
+  const isPersonal = field => NAME_LABEL_TOKEN.test(field.key) || NAME_LABEL_TOKEN.test(field.label)
+    || nameLabel.test(field.key) || nameLabel.test(field.label);
+  const personalValues = new Set();
+  const privateRedactions = [];
   for (const field of fields) {
-    if (isPersonal(field) && field.range) privateMask.push(field.range);
+    if (!isPersonal(field)) continue;
+    // The value of a personal field is masked at every occurrence in the
+    // file, not only the first: a pass can repeat a name in several fields.
+    for (const range of locateValueAll(masked, field.value)) {
+      privateRedactions.push({ kind: 'name', label: '姓名', start: range.start, end: range.end });
+    }
+    if (typeof field.value === 'string' && field.value.trim()) personalValues.add(field.value);
   }
+  // Merge the new mask ranges so the count the traveller sees covers every
+  // distinct span, and one mask per region of the file.
+  privateRedactions.sort((a, b) => a.start - b.start || b.end - a.end);
+  const privateMask = [];
+  for (const span of privateRedactions) {
+    const last = privateMask[privateMask.length - 1];
+    if (last && span.start < last.end) { last.end = Math.max(last.end, span.end); continue; }
+    privateMask.push({ start: span.start, end: span.end });
+  }
+  // A value that equals a personal value is that value wherever the file
+  // repeats it, under whichever label: it is still the traveller's name.
+  const isKept = field => !isPersonal(field) && !personalValues.has(field.value);
   // Masking replaces characters one-for-one, so every other offset survives.
   const text = privateMask.length ? maskSpans(masked, privateMask) : masked;
+  // The redaction count the traveller sees covers the text pipeline's
+  // redactions and the pass-field personal masks together.
+  const allRedactions = [...redactions, ...privateMask.map(span => ({ kind: 'name', label: '姓名', start: span.start, end: span.end }))]
+    .sort((a, b) => a.start - b.start || b.end - a.end);
+  const mergedRedactions = [];
+  for (const span of allRedactions) {
+    const last = mergedRedactions[mergedRedactions.length - 1];
+    if (last && span.start < last.end) { last.end = Math.max(last.end, span.end); continue; }
+    mergedRedactions.push({ ...span });
+  }
   for (const field of fields) {
     if (!field.range) warnings.push(`字段 ${field.key || '(无键)'} 的值无法在 pass.json 中定位：未提议。`);
-    else if (isPersonal(field)) field.range = null;
+    else if (!isKept(field)) field.range = null;
   }
 
   const ctx = makeCtx({ text }, { ...options, today: options.today || now.slice(0, 10) });
   // The review excerpt shows the pass fields as the traveller reads them on
   // the card, not the raw JSON: the file itself stays on the device. A
-  // personal field (passenger name) is never part of the excerpt.
+  // personal field (passenger name) is never part of the excerpt, and a
+  // personal value is masked inside any other field that repeats it.
+  const maskPersonalValue = value => {
+    let out = String(value);
+    for (const personal of personalValues) {
+      let at = out.indexOf(personal);
+      while (at >= 0) {
+        out = out.slice(0, at) + '\u2022'.repeat(personal.length) + out.slice(at + personal.length);
+        at = out.indexOf(personal, at + personal.length);
+      }
+    }
+    return out;
+  };
   const readable = fields
-    .filter(field => typeof field.value === 'string' && field.value.trim() && !isPersonal(field))
-    .map(field => `${field.label || field.key}: ${field.value}`)
+    .filter(field => typeof field.value === 'string' && field.value.trim() && isKept(field))
+    .map(field => `${field.label || field.key}: ${maskPersonalValue(field.value)}`)
     .join('\n');
   const segment = {
     start: 0,
@@ -552,7 +621,10 @@ export async function parsePass(name, bytes, options = {}) {
   recompute(segment);
   segment.index = segments.length + 1;
   segments.push(segment);
-  return { format: 'pkpass', artifact, redactions, segments, warnings, text };
+  // The artifact digest covers the fully redacted text: the raw file's hash
+  // would fingerprint the unredacted pass, so it is never computed here.
+  const artifact = artifactFor(PKPASS_ORIGIN, text, now);
+  return { format: 'pkpass', artifact, redactions: mergedRedactions, segments, warnings, text };
 }
 
 function maskSpans(text, spans) {

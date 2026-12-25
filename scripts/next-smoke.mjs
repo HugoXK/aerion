@@ -606,8 +606,29 @@ async function captureFileJourney(browser, url) {
     await page.locator('#view button', { hasText: /保存草稿|Save drafts/ }).click();
     await page.waitForFunction(() => !document.querySelector('#view .capture-review'));
     assert.equal(posts.filter((path) => path === '/api/state').length, statePosts + 1, 'saving files exactly one proposal');
+    // An over-limit file is refused before it is read into memory: the
+    // arrayBuffer() call is counted through a prototype patch, and an
+    // oversized upload must leave the counter at zero.
+    const oversized = Buffer.alloc(6 * 1024 * 1024, 0x20);
+    await page.evaluate(() => {
+      window.__captureReads = 0;
+      const original = File.prototype.arrayBuffer;
+      window.__restoreCaptureFileReads = () => { File.prototype.arrayBuffer = original; };
+      File.prototype.arrayBuffer = function () {
+        window.__captureReads += 1;
+        return original.call(this);
+      };
+    });
+    try {
+      await page.locator('.capture-file-input').setInputFiles({ name: 'big.ics', mimeType: 'text/calendar', buffer: oversized });
+      await page.waitForFunction(() => /文件超过 5 MB|exceeds the 5 MB/.test(document.body.textContent));
+      assert.equal(await page.evaluate(() => window.__captureReads), 0, 'the oversized file was never read into memory');
+    } finally {
+      await page.evaluate(() => window.__restoreCaptureFileReads());
+    }
+    assert.equal(posts.filter((path) => path === '/api/state').length, statePosts + 1, 'the refusal files nothing');
     assert.deepEqual(errors, []);
-    console.log('PASS capture files: .ics and .pkpass import on device, spans quote the file, passenger redacted, voice not configured, no mailbox');
+    console.log('PASS capture files: .ics and .pkpass import on device, spans quote the file, passenger redacted, voice not configured, no mailbox, oversized upload refused before reading');
   } finally {
     await context.close();
   }

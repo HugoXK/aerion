@@ -505,6 +505,153 @@ async function homeComposerJourney(browser, url) {
     await context.close();
   }
 }
+
+// Scoped journey for #74: .ics and .pkpass files import as drafts with
+// evidence on the device, no account and no network POST, and voice reports
+// not-configured in a browser without speech support. Mailbox capture does
+// not exist yet and must not appear either.
+async function captureFileJourney(browser, url) {
+  const errors = [];
+  const posts = [];
+  const context = await browser.newContext({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  // This journey's premise is a browser WITHOUT speech support, but headless
+  // Chromium can expose a configured SpeechRecognition (the engine-present
+  // branch of src/next/dictation.mjs:99-101), which made the earlier
+  // not-configured check always pass on this machine. Remove the engine
+  // before page scripts run so the not-ready branch is reached
+  // deterministically; the assertion below then tests exactly that branch.
+  await page.addInitScript(() => {
+    delete window.SpeechRecognition;
+    delete window.webkitSpeechRecognition;
+  });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('request', (r) => {
+    if (r.method() === 'POST') posts.push(new URL(r.url()).pathname);
+  });
+  try {
+    await page.goto(url + '/next.html#/capture');
+    await page.locator('.capture-file-input').waitFor();
+    // Voice answers not-configured in this browser: the dictation engine is
+    // gated behind a local speech pack that is not installed here. The
+    // recorder's own note is a separate status; the dictation status is the
+    // dialog's direct child. Only the not-ready texts count: the
+    // engine-present texts ("Start to use the microphone", :100-101) are what
+    // a configured browser shows, so accepting them here made the check
+    // always pass. In the not-ready branch the start control is hidden
+    // (src/next/dictation.mjs:93); assert that too, so a future regression
+    // to the engine-present branch fails on the control, not only the text.
+    // The start button is the dialog's own direct-child action row; the
+    // recorder clip inside the dialog has action-row buttons of its own.
+    const voice = page.locator('.action-row button[aria-haspopup=dialog]');
+    await voice.click();
+    await page.locator('dialog.dictation').waitFor();
+    await page.waitForFunction(() => {
+      const nodes = [...document.querySelectorAll('dialog.dictation > [role=status]')];
+      const start = document.querySelector('dialog.dictation > .action-row button');
+      return nodes.length === 1 && /^本机听写未就绪|^On-device dictation unavailable/.test(nodes[0].textContent)
+        && start && start.hidden;
+    });
+    await page.keyboard.press('Escape');
+    // Mailbox capture does not exist yet: no OAuth, no mail button.
+    assert.equal(await page.getByText(/mailbox|邮箱授权|OAuth/).count(), 0, 'no mailbox capture surface exists');
+    // An .ics file: choose with a real input event, no network POST.
+    const ics = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Smoke//EN',
+      'BEGIN:VEVENT',
+      'SUMMARY:Flight MU 583',
+      'DTSTART;TZID=Asia/Shanghai:20260301T0930',
+      'DTEND;TZID=America/Los_Angeles:20260301T1630',
+      'LOCATION:PVG to LAX',
+      'DESCRIPTION:MU 583 Seat 12A Cabin Business',
+      'STATUS:CONFIRMED',
+      'END:VEVENT', 'END:VCALENDAR', '',
+    ].join('\r\n');
+    await page.locator('.capture-file-input').setInputFiles({ name: 'trip.ics', mimeType: 'text/calendar', buffer: Buffer.from(ics, 'utf8') });
+    await page.locator('#view .capture-review').waitFor();
+    const icsReview = await page.locator('#view .capture-review').innerText();
+    assert.match(icsReview, /PVG/);
+    assert.match(icsReview, /LAX/);
+    assert.match(icsReview, /MU/);
+    // Spans quote the uploaded file behind the disclosure.
+    await page.locator('#view .capture-review details summary').first().click();
+    assert.match(await page.locator('#view .capture-review').innerText(), /2026-03-01/);
+    await page.locator('#view button', { hasText: '清除文件预览' }).click();
+    // A .pkpass file: a real archive with a passenger name that must never
+    // appear anywhere in the rendered review.
+    const passJson = JSON.stringify({
+      formatVersion: 1,
+      relevantDate: '2026-03-01T09:30:00+08:00',
+      boardingPass: {
+        transitType: 'Air',
+        headerFields: [{ key: 'flight', label: 'Flight', value: 'MU 583' }],
+        primaryFields: [
+          { key: 'origin', label: 'From', value: 'PVG' },
+          { key: 'destination', label: 'To', value: 'LAX' },
+        ],
+        secondaryFields: [
+          { key: 'date', label: 'Date', value: '2026-03-01' },
+          { key: 'passenger-name', label: 'Passenger', value: 'ZHANG SAN' },
+        ],
+        auxiliaryFields: [
+          { key: 'seat', label: 'Seat', value: '12A' },
+          { key: 'cabin', label: 'Cabin', value: 'Business' },
+        ],
+      },
+    }, null, 2);
+    // The pkpass bytes are built with the product's own zip writer here in
+    // Node (the node serves dist/, not src/): a real archive with the same
+    // shape Apple Wallet writes.
+    const { writeZip } = await import('../src/zip.mjs');
+    const pkpass = writeZip([
+      { name: 'pass.json', data: Buffer.from(passJson, 'utf8') },
+      { name: 'manifest.json', data: Buffer.from('{}', 'utf8') },
+    ]);
+    await page.locator('.capture-file-input').setInputFiles({ name: 'pass.pkpass', mimeType: 'application/vnd.apple.pkpass', buffer: Buffer.from(pkpass) });
+    await page.locator('#view .capture-review').waitFor();
+    const view = await page.locator('#view').innerText();
+    const review = await page.locator('#view .capture-review').innerText();
+    assert.match(review, /PVG/);
+    assert.match(review, /LAX/);
+    assert.match(review, /MU/);
+    assert.doesNotMatch(view, /ZHANG SAN/, 'the passenger name never reaches the view');
+    assert.match(view, /登机牌 pass 文件|Boarding pass file/);
+    // Filing proposes one change set via the existing pipeline (one POST to
+    // /api/state); nothing leaves the device before the explicit save.
+    const statePosts = posts.filter((path) => path === '/api/state').length;
+    await page.locator('#view button', { hasText: /保存草稿|Save drafts/ }).click();
+    await page.waitForFunction(() => !document.querySelector('#view .capture-review'));
+    assert.equal(posts.filter((path) => path === '/api/state').length, statePosts + 1, 'saving files exactly one proposal');
+    // An over-limit file is refused before it is read into memory: the
+    // arrayBuffer() call is counted through a prototype patch, and an
+    // oversized upload must leave the counter at zero.
+    const oversized = Buffer.alloc(6 * 1024 * 1024, 0x20);
+    await page.evaluate(() => {
+      window.__captureReads = 0;
+      const original = File.prototype.arrayBuffer;
+      window.__restoreCaptureFileReads = () => { File.prototype.arrayBuffer = original; };
+      File.prototype.arrayBuffer = function () {
+        window.__captureReads += 1;
+        return original.call(this);
+      };
+    });
+    try {
+      await page.locator('.capture-file-input').setInputFiles({ name: 'big.ics', mimeType: 'text/calendar', buffer: oversized });
+      await page.waitForFunction(() => /文件超过 5 MB|exceeds the 5 MB/.test(document.body.textContent));
+      assert.equal(await page.evaluate(() => window.__captureReads), 0, 'the oversized file was never read into memory');
+    } finally {
+      await page.evaluate(() => window.__restoreCaptureFileReads());
+    }
+    assert.equal(posts.filter((path) => path === '/api/state').length, statePosts + 1, 'the refusal files nothing');
+    assert.deepEqual(errors, []);
+    console.log('PASS capture files: .ics and .pkpass import on device, spans quote the file, passenger redacted, voice not configured, no mailbox, oversized upload refused before reading');
+  } finally {
+    await context.close();
+  }
+}
 // Scoped journey for #183: the floating hint is hidden at rest, follows canvas
 // hover/focus/touch state, never covers the flight card and leaves one Atlas
 // action in the camera controls. Geometry and computed styles are asserted,
@@ -5691,6 +5838,7 @@ try {
     await nextFlightSyncJourney(browser, nextNode.url);
     await nextFlightLongHorizonJourney(browser, nextNode.url);
     await homeComposerJourney(browser, nextNode.url);
+    await captureFileJourney(browser, nextNode.url);
   } finally {
     await nextNode.close();
   }

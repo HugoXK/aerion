@@ -109,7 +109,34 @@ session window.
 - Empty archive: an archive created with zero flights. A restored or imported
   archive that already holds flights is excluded.
 - Ten flight legs: only confirmed or flown legs count (Owner decision
-  2026-12-24). Suggested or otherwise unconfirmed flight records do not.
+  2026-12-24). Suggested or otherwise unconfirmed flight records do not. A
+  ledger flight record counts when either rule holds. The rule is a
+  proposed default on #137 pending the Owner's sign-off:
+  - its `experience` is `confirmed_by_traveller` or `evidenced`, whatever
+    its `status`; or
+  - its `status` is `flown` and its `experience` is not `disputed`.
+
+  A record whose `experience` is `unconfirmed` and whose status is not
+  `flown` does not count. A record with status `scheduled`, `cancelled`,
+  `diverted` or `unknown` and no confirmed or evidenced experience does not
+  count. A disputed record never counts.
+- A measured result also reports the leg breakdown, counted at the end of
+  the window over the archives in the denominator. `confirmedOrEvidenced`
+  and `flownOnly` are the two counted groups and add up to the count.
+  `excludedDisputed` is the number of disputed records, and
+  `confirmedNotFlown` the number of counted records whose status is not
+  `flown`. Three points stay open pending the Owner's sign-off: a confirmed
+  experience on a leg that did not fly, `evidenced` counting as confirmed,
+  and a flown leg whose experience is `unconfirmed`.
+- Inside the window: the window starts at the creation time and ends 24
+  hours later; a save made exactly at the end is outside it. A save or
+  import attempt is a `state.saved` audit row inside the window.
+- The legs are counted as the archive stood at the end of the window. When
+  later writes replaced that state, it is read from the snapshot the first
+  later write left. Only the last twenty snapshots are kept, so an archive
+  with more than twenty later writes leaves the metric `unmeasured`, with
+  the reason "the state at the end of the window is no longer retained".
+- An archive whose window has not closed yet is in neither number.
 - Creation time (Owner decision 2026-12-24): a new empty local archive
   records `createdAt` in the additive local `workspace_meta(key, value)`
   table. The value is written only when such an archive is created, never on
@@ -193,27 +220,53 @@ The share of delivered notifications a traveller marked as useful.
 ### 6. Cost per task and per workspace or tenant
 
 What the external providers charged for one finished task, and for a
-workspace or tenant over a period.
+workspace or tenant over time. The wiring is a proposed default on #137
+pending the Owner's sign-off.
 
-- External provider cost is the typed field
-  `externalProviderCost: {status: "unknown", value: null, reason: …}`. It is
-  never `0`.
-- The node records provider cost in its operator ledger (#263), and that
-  ledger is not read by the acceptance report. Until it is, cost per task and
-  cost per workspace or tenant are `unmeasured`, and the reason says so.
+- Source: the provider ledger of #263. Every provider call is recorded with
+  the price that applied when it was made, so the metric reads stored costs
+  and never prices a call again. The monthly quota is not part of this
+  metric.
+- Unit: one terminal task is one row of `workflow_tasks` whose status is
+  `succeeded`, `failed` or `skipped`. Every ledger row of that task belongs
+  to it, however many calls or retries it took. A `pending` or `running`
+  task is not included, and an attempt is never counted as a task.
+- Window: all time, written as `"window": "all-time"`. `workflow_tasks`
+  records no finish time, so a 24-hour window would need a stand-in and is
+  not derived.
+- Per workspace: a row belongs to the workspace whose database holds it. A
+  deleted workspace's rows were carried into the control database; they are
+  reported separately, as deleted, and never added to a task's cost.
+- `externalProviderCost` is the typed field `{status, value, reason}` for
+  the node, with `currency`, `tasks`, `calls`, `pricedCalls`,
+  `unpricedCalls` and `refusedCalls`. Each workspace has a figure of the
+  same shape.
+  - `measured` only when at least one task is included, every ledger was
+    read and every included task has a known cost in one currency. `value`
+    is the sum in minor units. Zero is valid only in this case.
+  - `unknown` when a task is included but one of its calls is unpriced or
+    its priced calls name more than one currency, or when a ledger could not
+    be read. `value` is `null`, and the reason says which.
+  - `unmeasured`, with the reason "no terminal workflow task with a recorded
+    provider call", when no task is included.
+- The node figure is all or nothing: it is a number only when every
+  workspace with an included task has a number and no ledger failed to read.
+- Rows outside an included task are counted in their own buckets and never
+  dropped: `carriedFromDeletedWorkspaces`, `excludedNonTerminalCalls`,
+  `unattributedCalls`, `callsOutsideWorkflowTasks` and
+  `tasksWithoutRecordedCalls`. A task with no ledger row is not assumed to
+  cost zero.
+- No cost per task is derived, because that denominator is the Owner's to
+  define.
+- The figures name no workspace, traveller, run or task; a per-workspace
+  figure is one item of a list, without the workspace id. The output is for
+  the operator only, and the product shows no price.
 - Usage recorded under other names — `billing_usage`, research and agent
   counts — is reported under those names and is never relabelled as cost.
-- Unit: one terminal task is one terminal research record, which is any
-  record that is no longer `queued` or `running`. Retries and failures count
-  inside that task. `research_runs` and `agent_runs` are attempts and are
-  never counted as tasks. The period is chosen by `finished_at`.
-- All or nothing: a cost aggregate is a number only when every task in it has
-  a known cost. A zero is valid only under the same rule. Otherwise the
-  aggregate is `unknown`, never a partial sum.
-- Zero terminal tasks in the period is `unmeasured`.
-- Cost per traveller means cost per workspace or tenant (Owner decision
-  2026-12-19 03:55Z). The figure is for the operator only; the product shows
-  no price.
+- Limits: this unit differs from the acceptance text of record, which names
+  one terminal research record. Three choices are open: the window, whether
+  a task without a recorded call is left out or counted as zero, and
+  whether carried rows stay outside the per-task figure.
 - Target: `unset`.
 
 ### 7. First visit and mobile performance

@@ -735,6 +735,13 @@ def load_cases():
     return json.loads(CASES.read_text(encoding="utf-8"))
 
 
+def write_report(path, text):
+    """Write the report to ``path``, creating the folder it names when that does not exist yet."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="emit JSON instead of a table")
@@ -783,7 +790,7 @@ def main():
     if args.json or args.out:
         text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
         if args.out:
-            Path(args.out).write_text(text, encoding="utf-8")
+            write_report(args.out, text)
         if args.json:
             sys.stdout.write(text)
     if not args.json:

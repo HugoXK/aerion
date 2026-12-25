@@ -70,6 +70,20 @@ class AcceptanceAdapterTests(unittest.TestCase):
         self.assertEqual((first["status"], first["value"]), ("measured", 204800))
         self.assertEqual(first["mobile"]["status"], "unmeasured")
 
+    def test_the_command_line_form_prints_the_same_report(self):
+        with tempfile.TemporaryDirectory() as root:
+            path = str(Path(root) / "workspace.db")
+            workspace = Workspace(path, first_creation=True)
+            workspace.db.close()
+            with mock.patch("sys.stdout", new_callable=__import__("io").StringIO) as out:
+                self.assertEqual(report.main(["--db", path]), 0)
+            lines = out.getvalue().splitlines()
+            self.assertEqual(len(lines), 1 + len(report.METRIC_NAMES))
+            self.assertTrue(lines[1].startswith("onboardingActivation: unmeasured — "), lines[1])
+            with mock.patch("sys.stdout", new_callable=__import__("io").StringIO) as out:
+                self.assertEqual(report.main(["--db", path, "--json"]), 0)
+            self.assertEqual(sorted(json.loads(out.getvalue())), ["generatedAt", "metrics", "workspaces"])
+
     def test_the_report_names_no_workspace_traveller_path_or_price(self):
         workspace = self.workspace(first_creation=True)
         workspace.db.execute("INSERT INTO billing_provider_usage(id,at,month,workspace,traveller,run_id,task_key,"

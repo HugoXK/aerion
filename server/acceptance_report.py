@@ -15,10 +15,10 @@ import sqlite3
 from pathlib import Path
 
 import acceptance_metrics as metrics
+from acceptance_metrics import MEASURED
 from provider_spend import USAGE_COLUMNS, node_database_paths
 
 ROOT = Path(__file__).resolve().parent.parent
-REPORTS = ROOT / ".aerion" / "metrics"
 FIXTURE = ROOT / "bench" / "verify-cases.json"
 METRIC_NAMES = (("onboardingActivation", "onboarding_activation"),
                 ("manualCorrections", "manual_corrections"),
@@ -141,7 +141,8 @@ def fixture_sha256():
 def build_report(database, now=None, reports=None):
     """The acceptance report of the node whose ``--db`` path is ``database``."""
     now = now or dt.datetime.now(dt.timezone.utc)
-    reports = Path(reports) if reports else REPORTS
+    # The report paths resolve to <db directory>/metrics/ (docs/METRICS.md).
+    reports = Path(reports) if reports else Path(database).parent / "metrics"
     paths = node_database_paths(database)
     control = next((path for path in paths if path.endswith(".control.db")), None)
     records = workspaces(control) if control else {}
@@ -181,3 +182,42 @@ def build_report(database, now=None, reports=None):
     return {"generatedAt": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "workspaces": {"read": len(archives), "unreadable": unreadable},
             "metrics": {name: value for (name, _), value in zip(METRIC_NAMES, values)}}
+
+
+def _line(figure):
+    if figure["status"] != MEASURED:
+        return "%s — %s" % (figure["status"], figure["reason"])
+    if figure.get("numerator") is not None and figure.get("denominator"):
+        return "measured %d of %d (%d%%)" % (figure["numerator"], figure["denominator"],
+                                             round(100 * figure["numerator"] / figure["denominator"]))
+    return "measured %s" % figure["value"]
+
+
+def main(argv=None):
+    """The command-line form of the report: the same JSON, or one line per metric."""
+    import argparse
+    import sys
+    parser = argparse.ArgumentParser(description="The acceptance report of one node, read from its databases.")
+    parser.add_argument("--db", required=True, help="the node database path (same as server --db)")
+    parser.add_argument("--json", action="store_true", help="emit JSON instead of one line per metric")
+    args = parser.parse_args(argv)
+    body = build_report(args.db)
+    if args.json:
+        sys.stdout.write(json.dumps(body, ensure_ascii=False, sort_keys=True, indent=2) + "\n")
+        return 0
+    print("acceptance report · %s · workspaces read %d, unreadable %d" % (
+        body["generatedAt"], body["workspaces"]["read"], body["workspaces"]["unreadable"]))
+    for name, _ in METRIC_NAMES:
+        figure = body["metrics"][name]
+        if name == "externalProviderCost":
+            figure = figure["externalProviderCost"]
+        line = "%s: %s" % (name, _line(figure))
+        mobile = body["metrics"][name].get("mobile")
+        if mobile:
+            line += " · mobile: %s" % _line(mobile)
+        print(line)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

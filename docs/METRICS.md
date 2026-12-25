@@ -339,3 +339,22 @@ The two file-based metrics read a report from the node data directory.
   `<db directory>/metrics/`; [DEPLOY.md](DEPLOY.md) gives the step.
 - A missing, unreadable, invalid or SHA-mismatched report leaves its metric
   `unmeasured`, with a reason that names the standard command.
+
+### The acceptance report
+
+The seven metrics come together in one operator-only report, as aggregates
+that name no workspace, traveller, run or task. Its keys are
+`generatedAt`, `workspaces` (`read` and `unreadable` counts) and `metrics`,
+with `onboardingActivation`, `manualCorrections`, `verificationPrecision`,
+`offerRevalidation`, `notificationPrecision`, `externalProviderCost` (which
+holds the node's `externalProviderCost` figure, the per-workspace list
+without ids, the buckets and `window`) and `firstVisitAndMobile`.
+
+- `GET /api/admin/metrics/acceptance` answers the operator token only, with
+  GET only, and is never cached. `docs/DEPLOY.md` describes the operator
+  surface; there is no admin UI.
+- `python3 server/acceptance_report.py --db <node-db> [--json]` prints the
+  same report from the node's databases, each opened read-only.
+- A database that cannot be read is counted in `workspaces.unreadable`; the
+  metrics it feeds are then `unmeasured` or `unknown` with the reason, never
+  zero.

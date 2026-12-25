@@ -103,8 +103,10 @@ def leg_class(flight):
     """Classify one ledger flight record for the activation count.
 
     ``experience`` is a leg the traveller confirmed or that is evidenced,
-    ``flown`` is a leg that flew without either, ``disputed`` is a leg
-    somebody disputed, and ``unconfirmed`` is every other record.
+    ``flown`` is a leg that flew with an ``unconfirmed`` or missing
+    experience, ``disputed`` is a leg somebody disputed, and ``unconfirmed``
+    is every other record.  A missing ``experience`` is never read as
+    confirmed.
     """
     if not isinstance(flight, dict):
         return "unconfirmed"
@@ -123,12 +125,12 @@ def counts_toward_activation(flight):
 def leg_breakdown(flights):
     """The counted legs of one state body, split by the rule that counts them.
 
-    ``confirmedOrEvidenced`` and ``flownOnly`` are the two counted groups and
+    ``confirmedOrEvidenced`` and ``flownUnconfirmed`` are the two counted groups and
     add up to the count.  ``confirmedNotFlown`` is the part of the first
     group whose status is not ``flown`` and ``excludedDisputed`` the legs the
     rule leaves out; both are reported so an open point stays visible.
     """
-    legs = {"confirmedOrEvidenced": 0, "flownOnly": 0, "excludedDisputed": 0, "confirmedNotFlown": 0}
+    legs = {"confirmedOrEvidenced": 0, "flownUnconfirmed": 0, "excludedDisputed": 0, "confirmedNotFlown": 0}
     for flight in flights:
         kind = leg_class(flight)
         if kind == "experience":
@@ -136,7 +138,7 @@ def leg_breakdown(flights):
             if flight.get("status") != FLYING_STATUS:
                 legs["confirmedNotFlown"] += 1
         elif kind == "flown":
-            legs["flownOnly"] += 1
+            legs["flownUnconfirmed"] += 1
         elif kind == "disputed":
             legs["excludedDisputed"] += 1
     return legs
@@ -218,7 +220,7 @@ def onboarding_activation(archives, now=None):
     now = now or dt.datetime.now(dt.timezone.utc)
     activated = decided = 0
     reasons = []
-    legs = {"confirmedOrEvidenced": 0, "flownOnly": 0, "excludedDisputed": 0, "confirmedNotFlown": 0}
+    legs = {"confirmedOrEvidenced": 0, "flownUnconfirmed": 0, "excludedDisputed": 0, "confirmedNotFlown": 0}
     for archive in archives:
         outcome, reason, body = _evaluate(archive, now)
         if outcome == "activated":

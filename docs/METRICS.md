@@ -122,7 +122,10 @@ session window.
   count. A disputed record never counts.
 - A measured result also reports the leg breakdown, counted at the end of
   the window over the archives in the denominator. `confirmedOrEvidenced`
-  and `flownOnly` are the two counted groups and add up to the count.
+  and `flownUnconfirmed` are the two counted groups and add up to the
+  count. A flown leg whose experience is `unconfirmed` or missing is counted
+  in `flownUnconfirmed` on its own and is never merged into the confirmed
+  numbers; a missing `experience` reads as `unconfirmed`, never as confirmed.
   `excludedDisputed` is the number of disputed records, and
   `confirmedNotFlown` the number of counted records whose status is not
   `flown`. Three points stay open pending the Owner's sign-off: a confirmed
@@ -261,9 +264,18 @@ pending the Owner's sign-off.
     is the sum in minor units. Zero is valid only in this case.
   - `unknown` when a task is included but one of its calls is unpriced or
     its priced calls name more than one currency, or when a ledger could not
-    be read. `value` is `null`, and the reason says which.
+    be read. `value` is `null`, and the reason says which. The node figure is
+    also `unknown`, with the reason `mixed_currencies`, when the included
+    workspaces do not share one currency; costs in different currencies are
+    never summed.
   - `unmeasured`, with the reason "no terminal workflow task with a recorded
     provider call", when no task is included.
+- The node's `externalProviderCost` is the cost of the included terminal
+  tasks only, not the node's total spend. Next to it, `buckets` carries
+  `carriedFromDeletedWorkspaces`, `unattributedCalls`,
+  `callsOutsideWorkflowTasks` and `excludedNonTerminalCalls`, each with its
+  priced and unpriced call counts. The metric divides by task, workspace or
+  tenant and never by traveller: there is no traveller denominator.
 - The node figure is all or nothing: it is a number only when every
   workspace with an included task has a number and no ledger failed to read.
 - Rows outside an included task are counted in their own buckets and never

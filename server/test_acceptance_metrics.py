@@ -65,7 +65,7 @@ class StatusRuleTests(unittest.TestCase):
         created = NOW - 10 * DAY
         share = metrics.onboarding_activation([archive(created, saves=[created + HOUR], flights=ten())], NOW)
         self.assertEqual(sorted(share), ["denominator", "legs", "numerator", "reason", "status", "value"])
-        self.assertEqual(share["legs"], {"confirmedOrEvidenced": 0, "flownOnly": 10, "excludedDisputed": 0,
+        self.assertEqual(share["legs"], {"confirmedOrEvidenced": 0, "flownUnconfirmed": 10, "excludedDisputed": 0,
                                          "confirmedNotFlown": 0})
 
 
@@ -92,7 +92,7 @@ class OnboardingActivationTests(unittest.TestCase):
         flights = [leg("flown"), leg("flown", "confirmed_by_traveller"), leg("scheduled", "evidenced"),
                    leg("cancelled", "confirmed_by_traveller"), leg("flown", "disputed"), leg("scheduled")]
         self.assertEqual(metrics.leg_breakdown(flights), {
-            "confirmedOrEvidenced": 3, "flownOnly": 1, "excludedDisputed": 1, "confirmedNotFlown": 2})
+            "confirmedOrEvidenced": 3, "flownUnconfirmed": 1, "excludedDisputed": 1, "confirmedNotFlown": 2})
 
     def test_an_archive_without_a_creation_time_is_unmeasured(self):
         share = metrics.onboarding_activation([archive(None, saves=[NOW - DAY], flights=ten())], NOW)
@@ -268,6 +268,35 @@ class ProviderCostTests(unittest.TestCase):
         self.assertEqual((cost["status"], cost["value"], cost["currency"], cost["tasks"]), ("measured", 40, "CNY", 2))
         self.assertEqual((cost["calls"], cost["pricedCalls"], cost["unpricedCalls"], cost["refusedCalls"]), (3, 3, 0, 0))
         self.assertEqual(report["window"], "all-time")
+
+    def test_workspaces_in_different_currencies_leave_the_node_cost_unknown(self):
+        report = metrics.provider_cost([{"rows": [usage(currency="EUR")], "tasks": TERMINAL},
+                                        {"rows": [usage(currency="USD")], "tasks": TERMINAL}])
+        node = report["externalProviderCost"]
+        self.assertEqual((node["status"], node["value"], node["reason"]), ("unknown", None, "mixed_currencies"))
+        self.assertEqual([figure["status"] for figure in report["workspaces"]], ["measured", "measured"])
+
+    def test_the_four_buckets_sit_next_to_the_headline_with_their_counts(self):
+        tasks = dict(TERMINAL)
+        tasks[("r1", "t2")] = "pending"
+        report = metrics.provider_cost(
+            [{"rows": [usage(), usage(run="r9", task="missing"), usage(task=None), usage(task="t2")], "tasks": tasks}],
+            carried_rows=[dict(usage(), source_workspace="gone")])
+        self.assertEqual(sorted(report), ["buckets", "externalProviderCost", "window", "workspaces"])
+        buckets = report["buckets"]
+        self.assertEqual([buckets[name]["calls"] for name in ("unattributedCalls", "callsOutsideWorkflowTasks",
+                                                              "excludedNonTerminalCalls")], [1, 1, 1])
+        self.assertEqual(buckets["excludedNonTerminalCalls"]["pricedCalls"], 1)
+        self.assertEqual((len(buckets["carriedFromDeletedWorkspaces"]),
+                          buckets["carriedFromDeletedWorkspaces"][0]["calls"]), (1, 1))
+        self.assertEqual(report["externalProviderCost"]["calls"], 1)
+
+    def test_a_flown_leg_without_a_confirmed_experience_has_its_own_sub_count(self):
+        legs = metrics.leg_breakdown([{"status": "flown"}, {"status": "flown", "experience": "unconfirmed"},
+                                      {"status": "flown", "experience": "confirmed_by_traveller"}])
+        self.assertEqual((legs["flownUnconfirmed"], legs["confirmedOrEvidenced"]), (2, 1))
+        self.assertEqual(metrics.leg_class({"status": "scheduled"}), "unconfirmed")
+        self.assertFalse(metrics.counts_toward_activation({"status": "scheduled"}))
 
     def test_an_unpriced_or_mixed_cost_is_unknown_and_never_zero(self):
         unpriced = metrics.provider_cost([{"rows": [usage(), usage(cost=None, known=False, currency=None,

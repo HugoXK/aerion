@@ -2881,3 +2881,57 @@ workspace database present) reports the same reasons as above: verification
 precision measured 690 of 690, first visit measured 160,558 bytes with the
 mobile p75 964 ms, and every other metric `unmeasured` or `unknown` with a
 null value.
+
+### Review fixes re-measured on head `ead541f` (2026-12-25)
+
+The Lead's review of the fix on `e779bc2` found one more defect of the same
+class. A tenancy node whose control database could not be read was treated as
+one that lists no workspace, so every provider row booked for an active
+workspace was counted as carried from a deleted workspace. Commit `ead541f`
+separates "could not be read" (not a database, an error on reading, no
+`workspaces` table) from "read, and it lists nothing". When the node has a
+control database whose records cannot be read, no row is booked as deleted:
+the rows are counted under `callsWithUnknownWorkspaceState` and the node
+figure is `unknown` with the reason "the node's active workspace set could
+not be read". A node with no control database keeps its own rows; a row
+booked there for another workspace, which nothing on that node can call
+active or deleted, is counted under the same bucket and gives the node figure
+the same reason. Five tests were added to `server/test_acceptance_report.py`,
+which now has 17. The gates below ran on `ead541f` in a clean worktree; the
+commit that adds this section changes documents only. The sections above stay
+as measured on `c6f8bab` and `e779bc2`.
+
+| Command | Result on `ead541f` |
+|---|---|
+| `npm test` | 756 tests, 756 pass, 0 fail |
+| `npm run test:service` | 675 tests OK (153 s); 5 more than on `e779bc2` |
+| `npm run build` | exit 0 |
+| `npm run test:browser` | PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors. This is the second run: the first stopped before any check with `listen EADDRINUSE: address already in use 127.0.0.1:4197`, the fixed port of `scripts/smoke.mjs`, which another process on this machine held at that time; no process held the port a minute later and the same checkout then passed |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix |
+| `npm run test:bench` | 60 tests OK |
+| `npm run verify:eval:check` | exit 0; conflicts reported 60/60; suggestions naming the preferred source 40/40 (lower bound 0.93665); identity precision bound 0.99609 |
+| `npm run test:perf` (default, no arguments) | exit 0; 7 of 7 budgets ok; no mobile profile collected |
+| `npm run test:perf -- --mobile --out .aerion/metrics/perf-report.json` | exit 0; report `aerion-perf-report-v1` written, naming commit `ead541fb56039131c537e63b737c555170c3924e` |
+| `python3 server/test_net_guard.py` | 19 tests OK |
+| `python3 bench/verify_eval.py --out .aerion/metrics/verify-report.json` | exit 0; fixture SHA-256 `ea4311e8a05ee047c730a50faac2e56741e6abe10e03f9dd709d16c81b08b26d`, 2,768,367 bytes, 1,665 cases (1,645 shipped, 20 known-limit) |
+| `node --test test/docs.test.mjs test/hosted-deploy.test.mjs test/hosted-ops.test.mjs test/dockerfile.test.mjs` | 23 tests, 23 pass, 0 fail |
+| `git diff --check origin/main...HEAD` | clean |
+| `git log origin/main..HEAD --format='%an <%ae>'` | one author: `HugoXK <87640074+HugoXK@users.noreply.github.com>` |
+| `git ls-files` for `.tmp/`, `.aerion/`, `*.log`, `metrics/*report*.json` | none tracked |
+| `git diff --stat origin/main...HEAD -- schema/` | empty: `schema/archive.json` unchanged |
+
+Performance on `ead541f`, same machine and settings as above. Desktop,
+default run: first-visit bundle 160,558 bytes gzip (unchanged), first
+contentful paint 128 ms, atlas build of 5,000 legs 223 ms. Mobile, the
+`--mobile` run: first contentful paint per run 956, 976, 980, 988, 952 ms,
+nearest-rank p75 980 ms; atlas build per run 1000.5, 888.8, 944.7, 925.9,
+902.8 ms, p75 944.7 ms. The timings differ from the ones on `e779bc2` (136 ms,
+221 ms, 964 ms, 963.7 ms) by run-to-run variation; `ead541f` changes no file
+of the web bundle, and the bundle size is the same.
+
+The acceptance report on this checkout
+(`python3 server/acceptance_report.py --db .aerion/workspace.db`, no
+readable workspace database present) reports the same reasons as on
+`e779bc2`: verification precision measured 690 of 690, first visit measured
+160,558 bytes with the mobile p75 980 ms, and every other metric `unmeasured`
+or `unknown` with a null value.

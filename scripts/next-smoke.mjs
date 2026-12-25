@@ -505,6 +505,109 @@ async function homeComposerJourney(browser, url) {
     await context.close();
   }
 }
+
+// Scoped journey for #74: .ics and .pkpass files import as drafts with
+// evidence on the device, no account and no network POST, and voice reports
+// not-configured in a browser without speech support. Mailbox capture does
+// not exist yet and must not appear either.
+async function captureFileJourney(browser, url) {
+  const errors = [];
+  const posts = [];
+  const context = await browser.newContext({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('request', (r) => {
+    if (r.method() === 'POST') posts.push(new URL(r.url()).pathname);
+  });
+  try {
+    await page.goto(url + '/next.html#/capture');
+    await page.locator('.capture-file-input').waitFor();
+    // Voice answers not-configured in this browser: no engine is installed.
+    const voice = page.locator('.action-row button[aria-haspopup=dialog]');
+    await voice.click();
+    await page.locator('dialog.dictation').waitFor();
+    await page.waitForFunction(() => {
+      const node = document.querySelector('dialog.dictation [role=status]');
+      return node && /本机听写未就绪|On-device dictation unavailable/.test(node.textContent);
+    });
+    await page.keyboard.press('Escape');
+    // Mailbox capture does not exist yet: no OAuth, no mail button.
+    assert.equal(await page.getByText(/mailbox|邮箱授权|OAuth/).count(), 0, 'no mailbox capture surface exists');
+    // An .ics file: choose with a real input event, no network POST.
+    const ics = [
+      'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Smoke//EN',
+      'BEGIN:VEVENT',
+      'SUMMARY:Flight MU 583',
+      'DTSTART;TZID=Asia/Shanghai:20260301T0930',
+      'DTEND;TZID=America/Los_Angeles:20260301T1630',
+      'LOCATION:PVG to LAX',
+      'DESCRIPTION:MU 583 Seat 12A Cabin Business',
+      'STATUS:CONFIRMED',
+      'END:VEVENT', 'END:VCALENDAR', '',
+    ].join('\r\n');
+    await page.locator('.capture-file-input').setInputFiles({ name: 'trip.ics', mimeType: 'text/calendar', buffer: Buffer.from(ics, 'utf8') });
+    await page.locator('#view .capture-review').waitFor();
+    const icsReview = await page.locator('#view .capture-review').innerText();
+    assert.match(icsReview, /PVG/);
+    assert.match(icsReview, /LAX/);
+    assert.match(icsReview, /MU/);
+    // Spans quote the uploaded file behind the disclosure.
+    await page.locator('#view .capture-review details summary').first().click();
+    assert.match(await page.locator('#view .capture-review').innerText(), /2026-03-01/);
+    await page.locator('#view button', { hasText: '清除文件预览' }).click();
+    // A .pkpass file: a real archive with a passenger name that must never
+    // appear anywhere in the rendered review.
+    const passJson = JSON.stringify({
+      formatVersion: 1,
+      relevantDate: '2026-03-01T09:30:00+08:00',
+      boardingPass: {
+        transitType: 'Air',
+        headerFields: [{ key: 'flight', label: 'Flight', value: 'MU 583' }],
+        primaryFields: [
+          { key: 'origin', label: 'From', value: 'PVG' },
+          { key: 'destination', label: 'To', value: 'LAX' },
+        ],
+        secondaryFields: [
+          { key: 'date', label: 'Date', value: '2026-03-01' },
+          { key: 'passenger-name', label: 'Passenger', value: 'ZHANG SAN' },
+        ],
+        auxiliaryFields: [
+          { key: 'seat', label: 'Seat', value: '12A' },
+          { key: 'cabin', label: 'Cabin', value: 'Business' },
+        ],
+      },
+    }, null, 2);
+    const pkpass = await page.evaluate(async (json) => {
+      const { writeZip } = await import('/src/zip.mjs');
+      const enc = new TextEncoder();
+      return writeZip([
+        { name: 'pass.json', data: enc.encode(json) },
+        { name: 'manifest.json', data: enc.encode('{}') },
+      ]);
+    }, passJson);
+    await page.locator('.capture-file-input').setInputFiles({ name: 'pass.pkpass', mimeType: 'application/vnd.apple.pkpass', buffer: Buffer.from(pkpass) });
+    await page.locator('#view .capture-review').waitFor();
+    const review = await page.locator('#view .capture-review').innerText();
+    assert.match(review, /PVG/);
+    assert.match(review, /LAX/);
+    assert.match(review, /MU/);
+    assert.doesNotMatch(review, /ZHANG SAN/, 'the passenger name never reaches the view');
+    assert.match(review, /登机牌 pass 文件|Boarding pass file/);
+    // Filing proposes one change set via the existing pipeline (one POST to
+    // /api/state); nothing leaves the device before the explicit save.
+    const statePosts = posts.filter((path) => path === '/api/state').length;
+    await page.locator('#view button', { hasText: /保存草稿|Save drafts/ }).click();
+    await page.waitForFunction(() => !document.querySelector('#view .capture-review'));
+    assert.equal(posts.filter((path) => path === '/api/state').length, statePosts + 1, 'saving files exactly one proposal');
+    assert.deepEqual(errors, []);
+    console.log('PASS capture files: .ics and .pkpass import on device, spans quote the file, passenger redacted, voice not configured, no mailbox');
+  } finally {
+    await context.close();
+  }
+}
 // Scoped journey for #183: the floating hint is hidden at rest, follows canvas
 // hover/focus/touch state, never covers the flight card and leaves one Atlas
 // action in the camera controls. Geometry and computed styles are asserted,
@@ -5691,6 +5794,7 @@ try {
     await nextFlightSyncJourney(browser, nextNode.url);
     await nextFlightLongHorizonJourney(browser, nextNode.url);
     await homeComposerJourney(browser, nextNode.url);
+    await captureFileJourney(browser, nextNode.url);
   } finally {
     await nextNode.close();
   }

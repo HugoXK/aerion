@@ -1077,6 +1077,36 @@ function capture(s) {
     { disabled: !can || parsed?.parsed?.format === 'barcode' });
   voice.prepend(glyph('microphone'));
   voice.setAttribute('aria-haspopup', 'dialog');
+  // Calendar and Wallet files: parsed on the device into the same preview the
+  // pasted-text path uses. No account, no upload.
+  const fileInput = el('input');
+  fileInput.type = 'file';
+  fileInput.accept = '.ics,.pkpass';
+  fileInput.className = 'capture-file-input';
+  fileInput.setAttribute('aria-label', t('导入 .ics 日历或 .pkpass 登机牌文件'));
+  const fileNote = el('p', t('支持本机 .ics 日历与 .pkpass 登机牌文件：解析为草稿与证据，无需账号。'), 'muted');
+  fileInput.onchange = async () => {
+    const file = fileInput.files[0];
+    fileInput.value = '';
+    if (!file) return;
+    if (!can) {
+      status(t('当前无法编辑档案。'));
+      return;
+    }
+    fileInput.disabled = true;
+    status(t('正在读取文件…'));
+    try {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      await archive.parse({ captureFile: { name: file.name, bytes } });
+      captureText = '';
+      input.value = '';
+      status(t('已生成预览，未写入档案。'));
+    } catch (e) {
+      status(e?.code ? t('文件解析失败：') + e.message : t('文件解析失败，请核对文件内容。'));
+    } finally {
+      fileInput.disabled = false;
+    }
+  };
   const capturePanel = panel(
     t('航空记忆录入'),
     el('p', t('粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字或 PDF。'), 'muted'),
@@ -1094,6 +1124,8 @@ function capture(s) {
       voice,
       link(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import')),
     ),
+    fileInput,
+    fileNote,
   );
   if (parsed) {
     const previews = el('div');
@@ -1103,6 +1135,15 @@ function capture(s) {
         el('p', t('来源 · 登机牌条码（已脱敏）')),
         button(t('清除条码预览'), () => archive.clearPreview()),
       );
+    }
+    if (parsed.parsed.format === 'ics') {
+      previews.append(el('p', t('来源 · 日历文件（本机解析）')));
+    }
+    if (parsed.parsed.format === 'pkpass') {
+      previews.append(el('p', t('来源 · 登机牌 pass 文件（本机解析，乘客姓名已脱敏）')));
+    }
+    if (parsed.parsed.format === 'ics' || parsed.parsed.format === 'pkpass') {
+      previews.append(button(t('清除文件预览'), () => archive.clearPreview()));
     }
     previews.append(renderSegments(parsed, can ? (i, field, value) => archive.choose(i, field, value) : null));
     if (parsed.parsed.format === 'barcode') capturePanel.querySelector('.action-row').hidden = true;

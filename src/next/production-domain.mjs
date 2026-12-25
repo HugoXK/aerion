@@ -1,21 +1,30 @@
 import * as core from '../core.mjs';
 import * as ingest from '../ingest.mjs';
 import * as changes from '../changes.mjs';
+import { parseCaptureFile } from '../capture-file.mjs';
 import { auditChanges } from '../domain/archive-audit.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, lifecycleFacts } from '../domain/registry.mjs';
 
 export function createDomain(airports, index) {
   const opts = { airports };
+  const parseOptions = () => ({
+    airports,
+    index: index.airports || [],
+    carriers: activeAirlineRegistry().entities,
+    aircraft: activeAircraftRegistry().entities,
+    ceased: lifecycleFacts(),
+  });
   return {
     parse(text) {
-      if (typeof text !== 'string') return text.pass.parse(text.years, airports);
-      return ingest.parseItinerary(text, {
-        airports,
-        index: index.airports || [],
-        carriers: activeAirlineRegistry().entities,
-        aircraft: activeAircraftRegistry().entities,
-        ceased: lifecycleFacts(),
-      });
+      if (typeof text !== 'string') {
+        // A calendar or wallet file: parsed on the device, no account, the
+        // same pipeline as pasted text after the parse.
+        if (text && typeof text === 'object' && text.captureFile) {
+          return parseCaptureFile(text.captureFile.name, text.captureFile.bytes, parseOptions());
+        }
+        return text.pass.parse(text.years, airports);
+      }
+      return ingest.parseItinerary(text, parseOptions());
     },
     plan: (state, parsed) => ingest.planIngest(state, parsed, opts),
     choose: ingest.chooseCandidate,

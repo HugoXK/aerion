@@ -552,7 +552,7 @@ function maskSpans(text, spans) {
   const sorted = [...spans].sort((a, b) => a.start - b.start);
   let masked = text;
   for (const span of sorted) {
-    masked = masked.slice(0, span.start) + '•'.repeat(span.end - span.start) + masked.slice(span.end);
+    masked = masked.slice(0, span.start) + '\u2022'.repeat(span.end - span.start) + masked.slice(span.end);
   }
   return masked;
 }

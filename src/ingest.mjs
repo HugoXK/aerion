@@ -540,7 +540,9 @@ const FLIGHT_TOKEN = /\b([A-Z][A-Z0-9]|[A-Z0-9][A-Z]|[A-Z]{3})\s?-?\s?(\d{1,4}[A
 const DESIGNATOR = /^[A-Z]\d{3,4}$/;
 const AIRCRAFT_LABEL = /(计划机型|执飞机型|实际机型|机型|飞机型号|planned\s+equipment|actual\s+equipment|equipment|aircraft(?:\s*type)?)\s*[:#：]?\s*([A-Z0-9]{2,4})(?![A-Z0-9-])/gi;
 
-function findFlights(text, ctx) {
+// Exported for the file-import front ends: a flight token scanner that needs
+// the same carrier, aircraft and place tables the text pipeline uses.
+export function findFlights(text, ctx) {
   const found = [];
   for (const m of text.matchAll(FLIGHT_TOKEN)) {
     const start = m.index;
@@ -763,7 +765,9 @@ function splitSegments(text) {
   return out;
 }
 
-function recompute(segment) {
+// Recompute a segment's problems after its fields change. Exported for the
+// file-import front ends, which build segments in this same shape.
+export function recompute(segment) {
   const problems = [...segment.blockers];
   const fields = segment.fields;
   const choices = segment.choices;
@@ -780,7 +784,9 @@ function recompute(segment) {
   return segment;
 }
 
-function parseSegment(range, ctx) {
+// Exported for the file-import front ends, which build their own logical text
+// view (calendar lines, pass fields) and reuse the same field extraction.
+export function parseSegment(range, ctx) {
   const local = ctx.redacted.slice(range.start, range.end);
   const base = range.start;
   const spans = [];

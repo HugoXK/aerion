@@ -115,6 +115,8 @@ export const english = {
   '来源 · 日历文件（本机解析）': 'Source · Calendar file (parsed on device)',
   '来源 · 登机牌 pass 文件（本机解析，乘客姓名已脱敏）':
     'Source · Boarding pass file (parsed on device, passenger name redacted)',
+  '日历文件（.ics，本机解析）': 'Calendar file (.ics, parsed on device)',
+  '登机牌 pass 文件（.pkpass，本机解析）': 'Boarding pass file (.pkpass, parsed on device)',
   清除文件预览: 'Clear file preview',
   保存草稿与待审批提案: 'Save drafts and propose changes',
   '提案处理结果：': 'Proposal outcome: ',

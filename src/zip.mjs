@@ -157,7 +157,7 @@ export async function readZipAuto(input, options = {}) {
   const maxEntries = options.maxEntries ?? 64;
   const maxEntryBytes = options.maxEntryBytes ?? 10 * 1024 * 1024;
   const maxTotalBytes = options.maxTotalBytes ?? 20 * 1024 * 1024;
-  const entries = readZipDirectory(input, maxEntries);
+  const entries = readZipDirectory(input, maxEntries, maxEntryBytes, maxTotalBytes);
   let total = 0;
   const result = [];
   for (const entry of entries) {
@@ -178,7 +178,14 @@ export async function readZipAuto(input, options = {}) {
 }
 
 // Parse the central directory into raw entries, deferring decompression.
-function readZipDirectory(input, maxEntries = Infinity) {
+// Size ceilings run before any entry data is copied, the same rule as the
+// entry-count ceiling: the declared sizes of one entry (uncompressed, and
+// compressed because that is what the slice copies) and the running total
+// are checked before each slice, so an archive of N records sharing one
+// large entry costs N small reads instead of N copies of the entry bytes.
+// The numbers are readZipAuto's own limits, unchanged; after decompression
+// it still enforces them against the real inflated sizes.
+function readZipDirectory(input, maxEntries = Infinity, maxEntryBytes = Infinity, maxTotalBytes = Infinity) {
   const bytes = bytesOf(input);
   if (bytes.length < 22) throw new Error('not a zip archive');
   const dv = view(bytes);
@@ -198,6 +205,7 @@ function readZipDirectory(input, maxEntries = Infinity) {
   if (count > maxEntries) throw new Error('zip archive has too many entries');
   const entries = [];
   let at = centralAt;
+  let totalDeclared = 0;
   for (let i = 0; i < count; i += 1) {
     if (entries.length >= maxEntries) throw new Error('zip archive has too many entries');
     if (at + 46 > bytes.length || dv.getUint32(at, true) !== 0x02014b50) throw new Error('corrupt zip central directory');
@@ -216,6 +224,9 @@ function readZipDirectory(input, maxEntries = Infinity) {
     const localExtra = dv.getUint16(localAt + 28, true);
     const dataAt = localAt + 30 + localName + localExtra;
     if (dataAt + compressed > bytes.length) throw new Error('zip entry ' + name + ' exceeds the file');
+    if (size > maxEntryBytes || compressed > maxEntryBytes) throw new Error('zip entry ' + name + ' exceeds the size limit');
+    totalDeclared += Math.max(size, compressed);
+    if (totalDeclared > maxTotalBytes) throw new Error('zip archive expands beyond the total size limit');
     entries.push({ name, method, crc, size, data: bytes.slice(dataAt, dataAt + compressed) });
   }
   return entries;

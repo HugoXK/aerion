@@ -429,7 +429,10 @@ with zipfile.ZipFile(${JSON.stringify(path)}, 'w', zipfile.ZIP_DEFLATED) as z:
   ]);
   await assert.rejects(
     () => readZipAuto(readFileSync(path), { maxEntryBytes: 1024 * 1024, maxTotalBytes: 1024 * 1024 }),
-    /beyond the (size|total) limit/,
+    // Either rejection is correct: the declared size is now checked before
+    // the entry data is copied (S2), and the inflated size is still checked
+    // after decompression for an entry that declares less than it expands to.
+    /exceeds the size limit|beyond the (size|total) limit/,
   );
 });
 
@@ -490,6 +493,47 @@ test('readZipAuto rejects a huge declared entry count before copying entry data'
   const heapBefore = process.memoryUsage().heapUsed;
   await assert.rejects(() => readZipAuto(hostile), /too many entries/);
   // Generous bound: nowhere near the 1500 x 1 MiB the old code copied first.
+  const growth = process.memoryUsage().heapUsed - heapBefore;
+  assert.ok(growth < 32 * 1024 * 1024, 'heap grew ' + growth + ' bytes; entry data was copied before rejection');
+});
+
+test('readZipAuto rejects entry sizes above the ceiling before copying entry data', async () => {
+  // Adversarial archive: 64 central-directory records (at the entry ceiling)
+  // all pointing at the same 5,141,603-byte stored entry, so the archive
+  // itself stays under the 5 MB file cap. Copying each record's data before
+  // checking the size ceilings would allocate ~64 x 5 MiB (~312 MB RSS,
+  // measured) before the rejection; the declared-size ceilings run before
+  // any slice, so the rejection must happen with a bounded heap footprint.
+  // The limits are the capture path's own FILE_LIMITS, unchanged.
+  const data = new Uint8Array(5141603).fill(0x41);
+  const base = writeZip([{ name: 'a.bin', data }]);
+  const bdv = new DataView(base.buffer, base.byteOffset, base.byteLength);
+  let baseEocd = -1;
+  for (let at = base.length - 22; at >= 0; at -= 1) {
+    if (bdv.getUint32(at, true) === 0x06054b50) { baseEocd = at; break; }
+  }
+  const centralAt = bdv.getUint32(baseEocd + 16, true);
+  const record = base.subarray(centralAt, base.length - 22); // one central record
+  const count = 64;
+  const hostile = new Uint8Array(centralAt + record.length * count + 22);
+  hostile.set(base.subarray(0, centralAt), 0); // the local header plus the stored entry
+  for (let i = 0; i < count; i += 1) hostile.set(record, centralAt + record.length * i);
+  const hdv = new DataView(hostile.buffer);
+  const eocdAt = hostile.length - 22;
+  hdv.setUint32(eocdAt, 0x06054b50, true); // end-of-central-directory signature
+  hdv.setUint16(eocdAt + 4, 0, true); // disk number
+  hdv.setUint16(eocdAt + 6, 0, true); // central directory start disk
+  hdv.setUint16(eocdAt + 8, count, true); // entries on this disk
+  hdv.setUint16(eocdAt + 10, count, true); // total entries
+  hdv.setUint32(eocdAt + 12, record.length * count, true); // central directory size
+  hdv.setUint32(eocdAt + 16, centralAt, true); // central directory offset
+  assert.ok(hostile.length <= 5 * 1024 * 1024, 'the archive stays under the 5 MB file cap');
+  const heapBefore = process.memoryUsage().heapUsed;
+  await assert.rejects(
+    () => readZipAuto(hostile, { maxEntries: FILE_LIMITS.zipEntries, maxEntryBytes: FILE_LIMITS.entryBytes, maxTotalBytes: FILE_LIMITS.totalBytes }),
+    /exceeds the size limit/,
+  );
+  // Generous bound: nowhere near the ~312 MB the old code copied first.
   const growth = process.memoryUsage().heapUsed - heapBefore;
   assert.ok(growth < 32 * 1024 * 1024, 'heap grew ' + growth + ' bytes; entry data was copied before rejection');
 });

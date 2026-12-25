@@ -1214,7 +1214,7 @@ function capture(s) {
               el('li'),
               el('strong', span.field + ' · ' + span.value),
               el('p', '“' + span.quote + '”'),
-              el('small', (source?.origin || t('来源未知')) + ' · ' + (source?.receivedAt || t('时间未知'))),
+              el('small', (source?.origin ? t(source.origin) : t('来源未知')) + ' · ' + (source?.receivedAt || t('时间未知'))),
               el('small', span.artifactId + ' [' + span.start + ', ' + span.end + ')'),
             ),
           );

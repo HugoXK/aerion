@@ -243,5 +243,65 @@ class ReportReadingTests(unittest.TestCase):
         self.assertEqual(missing_value["mobile"]["status"], "measured")
 
 
+def usage(run="r1", task="t1", outcome="called", known=True, cost=25, currency="CNY", reason=None):
+    return {"run_id": run, "task_key": task, "outcome": outcome, "cost_status": "known" if known else "unknown",
+            "cost_minor": cost if known else None, "currency": currency, "reason": reason,
+            "traveller": "traveller-secret", "workspace": "ws-secret"}
+
+
+TERMINAL = {("r1", "t1"): "succeeded", ("r1", "t2"): "failed", ("r1", "t3"): "succeeded", ("r2", "t1"): "succeeded"}
+
+
+class ProviderCostTests(unittest.TestCase):
+    def test_a_numeric_figure_sums_every_included_task_in_one_currency(self):
+        report = metrics.provider_cost([{"rows": [usage(task="t1"), usage(task="t1", cost=5), usage(task="t2", cost=10)],
+                                         "tasks": TERMINAL}])
+        cost = report["externalProviderCost"]
+        self.assertEqual((cost["status"], cost["value"], cost["currency"], cost["tasks"]), ("measured", 40, "CNY", 2))
+        self.assertEqual((cost["calls"], cost["pricedCalls"], cost["unpricedCalls"], cost["refusedCalls"]), (3, 3, 0, 0))
+        self.assertEqual(report["window"], "all-time")
+
+    def test_an_unpriced_or_mixed_cost_is_unknown_and_never_zero(self):
+        unpriced = metrics.provider_cost([{"rows": [usage(), usage(cost=None, known=False, currency=None,
+                                                     reason="provider_price_unknown")], "tasks": TERMINAL}])
+        cost = unpriced["externalProviderCost"]
+        self.assertEqual((cost["status"], cost["value"], cost["reason"]), ("unknown", None, "provider_price_unknown"))
+        self.assertEqual((cost["pricedCalls"], cost["unpricedCalls"]), (1, 1))
+        mixed = metrics.provider_cost([{"rows": [usage(task="t1"), usage(task="t2", currency="USD")], "tasks": TERMINAL}])
+        self.assertEqual((mixed["externalProviderCost"]["status"], mixed["externalProviderCost"]["reason"]), ("unknown", "mixed_currencies"))
+
+    def test_no_included_task_is_unmeasured_and_a_refusal_only_task_is_a_measured_zero(self):
+        empty = metrics.provider_cost([{"rows": [usage(task="t1", outcome="refused", known=False, cost=None, currency=None)],
+                                         "tasks": {("r1", "t1"): "pending"}}])
+        self.assertEqual((empty["externalProviderCost"]["status"], empty["externalProviderCost"]["value"]), ("unmeasured", None))
+        self.assertEqual(empty["externalProviderCost"]["reason"], metrics.NO_RECORDED_CALL)
+        self.assertEqual(empty["buckets"]["excludedNonTerminalCalls"]["calls"], 1)
+        refused = metrics.provider_cost([{"rows": [usage(outcome="refused", known=False, cost=None, currency=None)], "tasks": TERMINAL}])
+        self.assertEqual((refused["externalProviderCost"]["status"], refused["externalProviderCost"]["value"]), ("measured", 0))
+
+    def test_rows_outside_an_included_task_keep_their_own_buckets(self):
+        carried = [dict(usage(), source_workspace="gone-a"), dict(usage(), source_workspace="gone-b")]
+        report = metrics.provider_cost([{"rows": [usage(run="r9", task="missing"), usage(("r1"), "t1") if False else usage(task=None)],
+                                         "tasks": {("r1", "t1"): "weird", ("r2", "t1"): "succeeded"}}], carried)
+        buckets = report["buckets"]
+        self.assertEqual((buckets["unattributedCalls"]["calls"], buckets["callsOutsideWorkflowTasks"]["calls"]), (1, 1))
+        self.assertEqual(buckets["tasksWithoutRecordedCalls"], {"tasks": 1})
+        self.assertEqual([entry["workspaceState"] for entry in buckets["carriedFromDeletedWorkspaces"]], ["deleted", "deleted"])
+
+    def test_the_node_figure_is_all_or_nothing(self):
+        good = {"rows": [usage()], "tasks": TERMINAL}
+        blocked = {"rows": [usage(known=False, cost=None, currency=None)], "tasks": TERMINAL}
+        self.assertEqual(metrics.provider_cost([good])["externalProviderCost"]["value"], 25)
+        self.assertEqual(metrics.provider_cost([good, blocked])["externalProviderCost"]["status"], "unknown")
+        self.assertEqual(metrics.provider_cost([good, {"error": "source_unreadable"}])["externalProviderCost"]["status"], "unknown")
+        self.assertEqual(metrics.provider_cost([])["externalProviderCost"]["status"], "unmeasured")
+
+    def test_the_cost_report_names_no_workspace_traveller_run_or_task(self):
+        report = metrics.provider_cost([{"rows": [usage()], "tasks": TERMINAL}], [dict(usage(), source_workspace="gone-a")])
+        text = json.dumps(report)
+        for secret in ("ws-secret", "traveller-secret", "gone-a", '"r1"', '"t1"'):
+            self.assertNotIn(secret, text)
+
+
 if __name__ == "__main__":
     unittest.main()

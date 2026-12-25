@@ -43,6 +43,17 @@ PERF_COMMAND = "npm run test:perf -- --mobile --out .aerion/metrics/perf-report.
 PERF_FORMAT = "aerion-perf-report-v1"
 MOBILE_FIELDS = ("runs", "profile", "viewport", "cpuThrottlingRate", "network", "rawRuns", "p75", "target")
 
+# Metric 6.  The figures come from the provider ledger of #263, over all
+# time.  The rule is a proposed default on #137 pending the Owner's sign-off.
+TASK_STATUSES = ("pending", "running", "succeeded", "failed", "skipped")
+TERMINAL_TASK_STATUSES = ("succeeded", "failed", "skipped")
+COST_WINDOW = "all-time"
+NO_RECORDED_CALL = "no terminal workflow task with a recorded provider call"
+READ_ERRORS = {"source_unreadable": "a provider ledger could not be read",
+               "source_missing": "a provider ledger is missing",
+               "usage_table_missing": "a provider ledger has no usage table"}
+ROW_BUCKETS = ("excludedNonTerminalCalls", "unattributedCalls", "callsOutsideWorkflowTasks")
+
 # Metric 3.  Only a change set that was applied or rejected has been decided.
 DECIDED_CHANGE_SETS = ("applied", "rejected")
 
@@ -338,3 +349,129 @@ def first_visit_and_mobile(text):
 
 def _number(value):
     return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def _tally(rows):
+    """Count provider calls by what the ledger says about their cost."""
+    return {"calls": len(rows),
+            "pricedCalls": sum(1 for row in rows
+                               if row.get("outcome") == "called" and row.get("cost_status") == "known"),
+            "unpricedCalls": sum(1 for row in rows if row.get("cost_status") != "known"),
+            "refusedCalls": sum(1 for row in rows if row.get("outcome") != "called")}
+
+
+def _task_cost(rows):
+    """The cost of one terminal task: ``(minor units, currency, reason)``.
+
+    A refused call never left the node and costs nothing.  A task is unknown
+    when one of its calls is unpriced, or when its priced calls name more
+    than one currency; the reason is then set and the cost is None.
+    """
+    called = [row for row in rows if row.get("outcome") == "called"]
+    unpriced = [row for row in called if row.get("cost_status") != "known"]
+    if unpriced:
+        reasons = sorted({str(row.get("reason") or "cost not recorded") for row in unpriced})
+        return None, None, "; ".join(reasons)
+    currencies = sorted({row["currency"] for row in called if row.get("currency")})
+    if len(currencies) > 1:
+        return None, None, "mixed_currencies"
+    return (sum(int(row.get("cost_minor") or 0) for row in called),
+            currencies[0] if currencies else None, None)
+
+
+def _cost_figure(status, value, reason, currency, tally, tasks):
+    return dict({"status": status, "value": value, "reason": reason, "currency": currency,
+                 "tasks": tasks}, **tally)
+
+
+def _sum_tallies(tallies):
+    return {name: sum(tally[name] for tally in tallies) for name in ("calls", "pricedCalls",
+                                                                      "unpricedCalls", "refusedCalls")}
+
+
+def provider_cost(sources, carried_rows=()):
+    """Metric 6: what the external providers charged, per workspace and for the node.
+
+    ``sources`` has one entry per workspace database read: ``rows`` (its
+    provider usage rows) and ``tasks`` (a mapping of ``(run_id, task_key)``
+    to the task status), or ``error`` (a key of ``READ_ERRORS``) when the
+    database could not be read.  ``carried_rows`` are the usage rows a
+    deleted workspace left in the control database, each with
+    ``source_workspace``.
+
+    A figure is numeric only when every included task has a known cost in
+    one currency; otherwise it is ``unknown`` or, with no included task,
+    ``unmeasured``.  Nothing is emitted that names a workspace, a traveller,
+    a run or a task: the per-workspace figures are a list in the order of
+    ``sources``.
+    """
+    workspaces = []
+    buckets = {name: _tally([]) for name in ROW_BUCKETS}
+    buckets["tasksWithoutRecordedCalls"] = {"tasks": 0}
+    carried = {}
+    for row in carried_rows or []:
+        carried.setdefault(str(row.get("source_workspace")), []).append(row)
+    read_errors, blocked, numeric = [], [], []
+    idle = False
+    tallies, included_total = [], 0
+    for source in sources:
+        if source.get("error"):
+            reason = READ_ERRORS.get(source["error"], READ_ERRORS["source_unreadable"])
+            read_errors.append(source["error"])
+            workspaces.append(_cost_figure(UNKNOWN, None, reason, None, _tally([]), 0))
+            tallies.append(_tally([]))
+            continue
+        tasks = source.get("tasks") or {}
+        attributed = {}
+        for row in source.get("rows") or []:
+            status = tasks.get((row.get("run_id"), row.get("task_key"))) if row.get("task_key") else None
+            if not row.get("task_key"):
+                bucket = "callsOutsideWorkflowTasks"
+            elif status not in TASK_STATUSES:
+                bucket = "unattributedCalls"
+            elif status not in TERMINAL_TASK_STATUSES:
+                bucket = "excludedNonTerminalCalls"
+            else:
+                attributed.setdefault((row.get("run_id"), row.get("task_key")), []).append(row)
+                continue
+            for name, value in _tally([row]).items():
+                buckets[bucket][name] += value
+        tasks_cost = [_task_cost(rows) + (rows,) for rows in attributed.values()]
+        buckets["tasksWithoutRecordedCalls"]["tasks"] += sum(
+            1 for key, status in tasks.items()
+            if status in TERMINAL_TASK_STATUSES and key not in attributed)
+        tally = _tally([row for part in tasks_cost for row in part[3]])
+        tallies.append(tally)
+        included_total += len(tasks_cost)
+        if not tasks_cost:
+            idle = True
+            workspaces.append(_cost_figure(UNMEASURED, None, NO_RECORDED_CALL, None, tally, 0))
+            continue
+        reasons = sorted({part[2] for part in tasks_cost if part[2]})
+        currencies = sorted({part[1] for part in tasks_cost if part[1] is not None})
+        if reasons or len(currencies) > 1:
+            reason = "; ".join(reasons) if reasons else "mixed_currencies"
+            blocked.append(reason)
+            workspaces.append(_cost_figure(UNKNOWN, None, reason, None, tally, len(tasks_cost)))
+            continue
+        cost = sum(part[0] for part in tasks_cost)
+        currency = currencies[0] if currencies else None
+        numeric.append((cost, currency))
+        workspaces.append(_cost_figure(MEASURED, cost, None, currency, tally, len(tasks_cost)))
+    buckets["carriedFromDeletedWorkspaces"] = [
+        dict({"workspaceState": "deleted"}, **_tally(rows)) for key, rows in sorted(carried.items())]
+    total = _sum_tallies(tallies)
+    if read_errors:
+        node = _cost_figure(UNKNOWN, None, READ_ERRORS.get(read_errors[0], READ_ERRORS["source_unreadable"]),
+                            None, total, included_total)
+    elif blocked:
+        node = _cost_figure(UNKNOWN, None, "; ".join(sorted(set(blocked))), None, total, included_total)
+    elif not numeric:
+        node = _cost_figure(UNMEASURED, None, NO_RECORDED_CALL, None, total, included_total)
+    elif len({currency for cost, currency in numeric if currency is not None}) > 1:
+        node = _cost_figure(UNKNOWN, None, "mixed_currencies", None, total, included_total)
+    else:
+        currencies = {currency for cost, currency in numeric if currency is not None}
+        node = _cost_figure(MEASURED, sum(cost for cost, currency in numeric),
+                            None, sorted(currencies)[0] if currencies else None, total, included_total)
+    return {"window": COST_WINDOW, "externalProviderCost": node, "workspaces": workspaces, "buckets": buckets}

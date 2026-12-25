@@ -515,6 +515,16 @@ async function captureFileJourney(browser, url) {
   const posts = [];
   const context = await browser.newContext({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
   const page = await context.newPage();
+  // This journey's premise is a browser WITHOUT speech support, but headless
+  // Chromium can expose a configured SpeechRecognition (the engine-present
+  // branch of src/next/dictation.mjs:99-101), which made the earlier
+  // not-configured check always pass on this machine. Remove the engine
+  // before page scripts run so the not-ready branch is reached
+  // deterministically; the assertion below then tests exactly that branch.
+  await page.addInitScript(() => {
+    delete window.SpeechRecognition;
+    delete window.webkitSpeechRecognition;
+  });
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
@@ -528,13 +538,22 @@ async function captureFileJourney(browser, url) {
     // Voice answers not-configured in this browser: the dictation engine is
     // gated behind a local speech pack that is not installed here. The
     // recorder's own note is a separate status; the dictation status is the
-    // dialog's direct child.
+    // dialog's direct child. Only the not-ready texts count: the
+    // engine-present texts ("Start to use the microphone", :100-101) are what
+    // a configured browser shows, so accepting them here made the check
+    // always pass. In the not-ready branch the start control is hidden
+    // (src/next/dictation.mjs:93); assert that too, so a future regression
+    // to the engine-present branch fails on the control, not only the text.
+    // The start button is the dialog's own direct-child action row; the
+    // recorder clip inside the dialog has action-row buttons of its own.
     const voice = page.locator('.action-row button[aria-haspopup=dialog]');
     await voice.click();
     await page.locator('dialog.dictation').waitFor();
     await page.waitForFunction(() => {
       const nodes = [...document.querySelectorAll('dialog.dictation > [role=status]')];
-      return nodes.length === 1 && /本机听写未就绪|点击开始后才会使用麦克风|On-device dictation unavailable|Start to use the microphone/.test(nodes[0].textContent);
+      const start = document.querySelector('dialog.dictation > .action-row button');
+      return nodes.length === 1 && /^本机听写未就绪|^On-device dictation unavailable/.test(nodes[0].textContent)
+        && start && start.hidden;
     });
     await page.keyboard.press('Escape');
     // Mailbox capture does not exist yet: no OAuth, no mail button.

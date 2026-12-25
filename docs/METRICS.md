@@ -152,7 +152,9 @@ session window.
   `createdAt` as it is; a failed restore writes nothing. An archive that has
   `restoredAt` is `unmeasured`, with the reason "archive restored from a
   backup, so it is not counted as created empty". One with neither row keeps
-  the reason above.
+  the reason above. The acceptance wording excludes only a restored populated
+  archive; limiting the marker to populated archives would need a definition
+  of populated that nobody has picked yet.
 - Limits: hosted sign-up is `unmeasured` until #106. Browser-only static mode
   has no node and reports `unmeasured`. The value is a local sample and is
   not the sign-up rate behind the 40% target, which is quoted as its source

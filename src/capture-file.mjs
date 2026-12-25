@@ -411,10 +411,17 @@ export async function parsePass(name, bytes, options = {}) {
   }
 
   const ctx = makeCtx({ text }, { ...options, today: options.today || now.slice(0, 10) });
+  // The review excerpt shows the pass fields as the traveller reads them on
+  // the card, not the raw JSON: the file itself stays on the device. A
+  // personal field (passenger name) is never part of the excerpt.
+  const readable = fields
+    .filter(field => typeof field.value === 'string' && field.value.trim() && !isPersonal(field))
+    .map(field => `${field.label || field.key}: ${field.value}`)
+    .join('\n');
   const segment = {
     start: 0,
     end: text.length,
-    text: text.slice(0, INGEST_LIMITS.segment),
+    text: readable.slice(0, INGEST_LIMITS.segment),
     fields: {},
     hints: {},
     choices: {},

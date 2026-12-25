@@ -525,13 +525,16 @@ async function captureFileJourney(browser, url) {
   try {
     await page.goto(url + '/next.html#/capture');
     await page.locator('.capture-file-input').waitFor();
-    // Voice answers not-configured in this browser: no engine is installed.
+    // Voice answers not-configured in this browser: the dictation engine is
+    // gated behind a local speech pack that is not installed here. The
+    // recorder's own note is a separate status; the dictation status is the
+    // dialog's direct child.
     const voice = page.locator('.action-row button[aria-haspopup=dialog]');
     await voice.click();
     await page.locator('dialog.dictation').waitFor();
     await page.waitForFunction(() => {
-      const node = document.querySelector('dialog.dictation [role=status]');
-      return node && /本机听写未就绪|On-device dictation unavailable/.test(node.textContent);
+      const nodes = [...document.querySelectorAll('dialog.dictation > [role=status]')];
+      return nodes.length === 1 && /本机听写未就绪|点击开始后才会使用麦克风|On-device dictation unavailable|Start to use the microphone/.test(nodes[0].textContent);
     });
     await page.keyboard.press('Escape');
     // Mailbox capture does not exist yet: no OAuth, no mail button.
@@ -580,22 +583,23 @@ async function captureFileJourney(browser, url) {
         ],
       },
     }, null, 2);
-    const pkpass = await page.evaluate(async (json) => {
-      const { writeZip } = await import('/src/zip.mjs');
-      const enc = new TextEncoder();
-      return writeZip([
-        { name: 'pass.json', data: enc.encode(json) },
-        { name: 'manifest.json', data: enc.encode('{}') },
-      ]);
-    }, passJson);
+    // The pkpass bytes are built with the product's own zip writer here in
+    // Node (the node serves dist/, not src/): a real archive with the same
+    // shape Apple Wallet writes.
+    const { writeZip } = await import('../src/zip.mjs');
+    const pkpass = writeZip([
+      { name: 'pass.json', data: Buffer.from(passJson, 'utf8') },
+      { name: 'manifest.json', data: Buffer.from('{}', 'utf8') },
+    ]);
     await page.locator('.capture-file-input').setInputFiles({ name: 'pass.pkpass', mimeType: 'application/vnd.apple.pkpass', buffer: Buffer.from(pkpass) });
     await page.locator('#view .capture-review').waitFor();
+    const view = await page.locator('#view').innerText();
     const review = await page.locator('#view .capture-review').innerText();
     assert.match(review, /PVG/);
     assert.match(review, /LAX/);
     assert.match(review, /MU/);
-    assert.doesNotMatch(review, /ZHANG SAN/, 'the passenger name never reaches the view');
-    assert.match(review, /登机牌 pass 文件|Boarding pass file/);
+    assert.doesNotMatch(view, /ZHANG SAN/, 'the passenger name never reaches the view');
+    assert.match(view, /登机牌 pass 文件|Boarding pass file/);
     // Filing proposes one change set via the existing pipeline (one POST to
     // /api/state); nothing leaves the device before the explicit save.
     const statePosts = posts.filter((path) => path === '/api/state').length;

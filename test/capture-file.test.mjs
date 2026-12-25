@@ -211,6 +211,7 @@ test('a .pkpass passenger name never survives into text or spans', async () => {
   for (const segment of out.segments) {
     for (const span of segment.spans || []) assert.ok(!span.quote.includes('ZHANG'));
     assert.ok(!segment.text.includes('ZHANG'));
+    assert.ok(!segment.text.includes('ZHANG SAN'));
   }
 });
 

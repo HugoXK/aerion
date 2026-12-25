@@ -222,6 +222,16 @@ newest backup archive on a timer, which is what "restore success" can mean
 before a restore is needed. No hosted node has run long enough to report a
 number, so they are still targets ([ADR-0028](adr/0028-hosted-operations.md)).
 
+The seven acceptance metrics the node can compute are defined in
+[METRICS.md](METRICS.md). They are local and aggregate and are reported to the
+operator only, which keeps them separate from the hosted operational metrics
+that `GET /api/admin/metrics` reports (#112,
+[ADR-0028](adr/0028-hosted-operations.md)). They do not cover every row and
+criterion above: the coverage map in
+[METRICS.md](METRICS.md#2-coverage-map) lists which are measured by one of the
+seven, which stay `unmeasured` and which are measured elsewhere. The table and
+the targets above are unchanged by it.
+
 ## 9. Non-goals
 
 - Live flight status, fares, availability or booking.

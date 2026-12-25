@@ -27,6 +27,7 @@ through a fake opener, so nothing leaves the machine.
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import socket
@@ -581,6 +582,7 @@ def summarize(records):
         bucket = buckets.setdefault(row["bucket"], {"cases": 0, "success": 0})
         bucket["cases"] += 1
         bucket["success"] += 1 if row["success"] else 0
+    matched = sum(1 for row in resolvable if row["namedIsTruth"])
     return {
         "cases": len(gated),
         "missionSuccess": round(sum(1 for row in gated if row["success"]) / max(1, len(gated)), 4),
@@ -589,7 +591,8 @@ def summarize(records):
             "errors": len(identity_errors),
             "correct": len(named) - len(identity_errors),
             "lowerBound": round(wilson_lower(len(named) - len(identity_errors), len(named)), 5),
-            "coverage": round(sum(1 for row in resolvable if row["namedIsTruth"]) / max(1, len(resolvable)), 4),
+            "matched": matched,
+            "coverage": round(matched / max(1, len(resolvable)), 4),
             "resolvable": len(resolvable),
             "wrongCases": [row["case"] for row in identity_errors][:20],
         },
@@ -753,8 +756,18 @@ def main():
     candidate = first_candidate(records)
     abstainer = always_unknown(cases)
     conditions, decision = decide(shipped, candidate, abstainer, thresholds, point)
+    raw = CASES.read_bytes()
     report = {
         "format": document["format"],
+        # The fixture this report ran, named by its own format, digest, size
+        # and case count, so the report is never mistaken for the fixture.
+        "fixture": {
+            "path": CASES.relative_to(ROOT).as_posix(),
+            "format": document["format"],
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+            "cases": len(document["cases"]),
+        },
         "dataset": document["dataset"],
         "thresholds": thresholds,
         "operatingPoint": point,

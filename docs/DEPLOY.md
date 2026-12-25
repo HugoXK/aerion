@@ -910,6 +910,28 @@ Provider cost is operator-only:
   tenancy node, every active workspace database plus the control database's
   node-level ledger) read-only and prints the same report.
 
+Acceptance metrics are operator-only as well (#137), and every figure is an
+aggregate: the report names no workspace, traveller, run or task.
+
+- `GET /api/admin/metrics/acceptance` returns the seven acceptance metrics of
+  `docs/METRICS.md`. It requires the operator token and accepts GET only; a
+  workspace session is never accepted, and the answer is never cached
+  (`Cache-Control: no-store`). There is no admin UI for it.
+- `python3 server/acceptance_report.py --db <node-db> [--json]` prints the
+  same report from the node's databases, each opened read-only. Add `--json`
+  for the body the route returns.
+- Each metric is `measured`, `unmeasured` or `unknown`. A fact the node does
+  not hold is `unmeasured` or `unknown` with its reason and a `null` value;
+  it is never reported as zero. Metric 2 and metric 7 read the local reports
+  `.aerion/metrics/verify-report.json` and `.aerion/metrics/perf-report.json`
+  beside the checkout; without them both are `unmeasured`, and the reason
+  names the command that writes the report. The node reads them from
+  `<db directory>/metrics/`; with the default database path that folder is
+  `.aerion/metrics/`, where the standard commands write them. To make a run
+  that wrote its reports elsewhere available to the node, copy the two files
+  into `<db directory>/metrics/`. They are local runtime artifacts and are
+  never committed.
+
 The classic `#/billing` UI is unchanged and shows no provider cost; provider
 cost never enters any `/api/billing/*` response.
 

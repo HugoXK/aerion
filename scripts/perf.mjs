@@ -1,8 +1,9 @@
-import { readdir, readFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { join, extname, dirname, normalize } from 'node:path';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
+import { MOBILE, buildReport, parseOptions, summariseMobile } from './perf-lib.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const PORT = process.env.PERF_PORT || '4201';
@@ -14,6 +15,20 @@ const BUDGETS = {
   atlasCameraMs: 16.7,
   domNodes: 1500,
   heapBytes: 150 * 1024 * 1024
+};
+
+// Reporting is opt-in and leaves the default gate as it was: `--out [path]`
+// writes the `aerion-perf-report-v1` report and `--mobile` adds the cold-run
+// mobile profile to that run. scripts/perf-lib.mjs holds the options, the
+// profile and the report shape.
+const { outPath, mobile: mobileWanted } = parseOptions(process.argv.slice(2));
+
+const head = () => {
+  try {
+    return execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch {
+    return null;
+  }
 };
 
 async function walk(dir) {
@@ -181,6 +196,79 @@ try {
   }
   console.log(`perf: ${failure ? 'FAIL' : 'PASS'} (first visit ${reachable.size} files, ${(raw / 1024).toFixed(1)} KB raw → ${(gzip / 1024).toFixed(1)} KB gzip; on demand ${onDemand.length} files, ${(onDemandRaw / 1024).toFixed(1)} KB raw → ${(onDemandGzip / 1024).toFixed(1)} KB gzip; everything ${((gzip + onDemandGzip) / 1024).toFixed(1)} KB gzip${measured.atlas ? `, ${measured.atlas.routes} synthetic routes` : ', atlas not present'})`);
   console.log(`perf: on demand — ${onDemand.map(([name, size]) => `${name} ${(size / 1024).toFixed(1)} KB`).join(', ')}`);
+  let mobileReport = null;
+  if (mobileWanted) {
+    const samples = [];
+    for (let run = 1; run <= MOBILE.runs; run++) {
+      // A cold run is a fresh context: no cache, storage or service worker
+      // carried over from the desktop measure or from an earlier run.
+      const cold = await browser.newContext({ viewport: { width: 390, height: 800 } });
+      try {
+        const coldPage = await cold.newPage();
+        const client = await cold.newCDPSession(coldPage);
+        await client.send('Network.enable');
+        await client.send('Network.emulateNetworkConditions', {
+          offline: false,
+          latency: MOBILE.network.latencyMs,
+          downloadThroughput: MOBILE.downloadBytesPerSecond,
+          uploadThroughput: MOBILE.uploadBytesPerSecond
+        });
+        await client.send('Emulation.setCPUThrottlingRate', { rate: MOBILE.cpuThrottlingRate });
+        await coldPage.goto(url, { waitUntil: 'load' });
+        await coldPage.locator('.lounge').waitFor();
+        await coldPage.waitForTimeout(150);
+        samples.push(await coldPage.evaluate(async () => {
+          const paint = performance.getEntriesByName('first-contentful-paint')[0];
+          let atlasBuildMs = null;
+          try {
+            // The same 5,000-route atlas build the desktop measure times.
+            const [{ buildAtlas }, airportsJson] = await Promise.all([
+              import('./atlas.mjs'),
+              fetch('data/airports.json').then(response => response.json())
+            ]);
+            const airports = new Map(airportsJson.map(row => [row[0], row]));
+            const codes = [...airports.keys()];
+            const rows = codes.slice(0, 5000).map((code, index) => ({
+              date: `2025-${String((index % 12) + 1).padStart(2, '0')}-01`,
+              from: code,
+              to: codes[(index + 1) % codes.length],
+              status: ['flown', 'scheduled', 'cancelled', 'unknown'][index % 4],
+              marketingCarrier: 'MU',
+              flightNumber: `MU${index}`
+            }));
+            const started = performance.now();
+            buildAtlas(rows, airports);
+            atlasBuildMs = performance.now() - started;
+          } catch {}
+          return { fcpMs: paint ? paint.startTime : null, atlasBuildMs };
+        }));
+      } finally {
+        await cold.close();
+      }
+    }
+    mobileReport = summariseMobile(samples);
+    const shown = key => {
+      const values = samples.map(sample => sample[key]);
+      const text = value => value == null ? 'not reported' : value.toFixed(0);
+      return `[${values.map(text).join(', ')}] p75 ${text(mobileReport.p75[key])}`;
+    };
+    console.log(`perf: mobile — ${MOBILE.runs} cold runs, ${MOBILE.viewport}, ${MOBILE.cpuThrottlingRate}x CPU, ${MOBILE.network.name} ${MOBILE.network.downloadMbps} Mbps down / ${MOBILE.network.uploadKbps} kbps up / ${MOBILE.network.latencyMs} ms; fcp ms ${shown('fcpMs')}; atlas build ms ${shown('atlasBuildMs')}; no target`);
+  }
+  if (outPath) {
+    // `mobile` is null unless `--mobile` was requested: the mobile metric is
+    // then unmeasured, never a number.
+    const report = buildReport({
+      commit: head(),
+      browser: `chromium ${browser.version()}`,
+      firstVisit: { gzipBytes: gzip, rawBytes: raw, files: reachable.size, budgetBytes: BUDGETS.bundleGzipBytes },
+      mobile: mobileReport
+    });
+    await mkdir(dirname(outPath), { recursive: true });
+    await writeFile(outPath, JSON.stringify(report, null, 2) + '\n');
+    console.log(`perf: report written to ${outPath}`);
+  } else if (mobileWanted) {
+    console.log('perf: mobile was collected without --out, so no report was written');
+  }
   if (failure) process.exitCode = 1;
 } finally {
   await browser?.close();

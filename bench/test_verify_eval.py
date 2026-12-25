@@ -7,8 +7,13 @@ green table would mean nothing.
 
 Author: HugoXK. Python standard library only.
 """
+import contextlib
 import copy
+import hashlib
+import io
 import json
+import math
+import sys
 import unittest
 from pathlib import Path
 
@@ -228,6 +233,41 @@ class VerifyEvalTests(unittest.TestCase):
         for row in self.records:
             self.assertGreaterEqual(row["unknownExpected"] + row["verified"] + row["wrong"] + row["missed"]
                                     + row["conflictedExpected"], len(verification.DIMENSIONS))
+
+
+    def test_the_report_names_its_format_and_the_fixture_it_ran(self):
+        raw = verify_eval.CASES.read_bytes()
+        out = io.StringIO()
+        argv = sys.argv
+        try:
+            sys.argv = ["verify_eval.py", "--json"]
+            with contextlib.redirect_stdout(out):
+                verify_eval.main()
+        finally:
+            sys.argv = argv
+        report = json.loads(out.getvalue())
+        self.assertEqual(report["format"], "aerion-verify-cases-v1")
+        self.assertEqual(report["fixture"], {
+            "path": "bench/verify-cases.json",
+            "format": "aerion-verify-cases-v1",
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+            "cases": len(json.loads(raw)["cases"]),
+        })
+        identity = report["shipped"]["identity"]
+        self.assertLessEqual(identity["matched"], identity["resolvable"])
+        self.assertEqual(identity["coverage"],
+                         round(identity["matched"] / max(1, identity["resolvable"]), 4))
+        # The point and its one-sided 95 % Wilson lower bound are both in the
+        # report, and the bound is the Wilson bound of that point.
+        named, correct = identity["named"], identity["correct"]
+        z = 1.6448536269514722
+        share = correct / named
+        wilson = ((share + z * z / (2 * named)
+                   - z * math.sqrt(share * (1 - share) / named + z * z / (4 * named * named)))
+                  / (1 + z * z / named))
+        self.assertAlmostEqual(identity["lowerBound"], wilson, places=5)
+        self.assertLessEqual(identity["lowerBound"], share)
 
 
 if __name__ == "__main__":

@@ -2730,3 +2730,208 @@ external filesystem event, for which the gate now fails closed (missing active
 store) instead of silently treating spend as zero. The gate lock remains
 process-local; a multi-process deployment would need a shared lock/atomic
 ledger. No hosted deployment or real provider was exercised.
+
+## Verification: acceptance metrics (#137, 2026-12-25)
+
+Seven acceptance metrics with a typed `measured` / `unmeasured` / `unknown`
+status, the local creation and restore stamps an honest onboarding count
+needs, an operator-only report route and command, and a written performance
+report contract. Head measured: `c6f8bab` on `feat/137-acceptance-metrics`
+(code final; the commit that adds this section changes documents only).
+Commands ran in a clean worktree of that head on this machine; nothing from
+`.tmp/` or `.aerion/` is tracked.
+
+Gates, each with what it measured:
+
+| Command | Result |
+|---|---|
+| `npm test` | 756 tests, 756 pass, 0 fail |
+| `npm run test:service` | 667 tests OK (125 s) |
+| `npm run build` | exit 0 |
+| `npm run test:browser` | PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix |
+| `npm run test:bench` | 60 tests OK |
+| `npm run verify:eval:check` | exit 0; conflicts reported 60/60; suggestions naming the preferred source 40/40 (lower bound 0.93665) |
+| `npm run test:perf` (default, no arguments) | exit 0; 7 of 7 budgets ok; no mobile profile collected |
+| `npm run test:perf -- --mobile --out .aerion/metrics/perf-report.json` | exit 0; report `aerion-perf-report-v1` written |
+| `python3 server/test_net_guard.py` | 19 tests OK |
+| `git diff --check origin/main...HEAD` | clean |
+| `git log origin/main..HEAD --format='%an <%ae>'` | one author: `HugoXK <87640074+HugoXK@users.noreply.github.com>` |
+| `git ls-files` for `.tmp/`, `.aerion/`, `*.log`, `metrics/*report*.json` | none tracked |
+| `git diff --stat origin/main...HEAD -- schema/` | empty: `schema/archive.json` unchanged |
+
+`python3 server/test_acceptance_metrics.py` ran 29 tests OK,
+`server/test_workspace_meta.py` 10 and `server/test_acceptance_report.py` 9
+(the last two inside the service suite).
+
+Verification report (`python3 bench/verify_eval.py --out
+.aerion/metrics/verify-report.json`): fixture `bench/verify-cases.json`,
+format `aerion-verify-cases-v1`, SHA-256
+`ea4311e8a05ee047c730a50faac2e56741e6abe10e03f9dd709d16c81b08b26d`,
+2,768,367 bytes, 1,665 cases. Accepted verification answers named the truth
+690 of 690 times (coverage 1.0); the one-sided 95% Wilson lower bound is
+0.99609. The documented known limit stays: 20 cases where a sibling of the
+traveller's airline is listed.
+
+Performance on the final head. Desktop, default run: first-visit bundle
+160,558 bytes gzip (raw 524,532 bytes, 49 files; budget 204,800 bytes), first
+contentful paint 132 ms, atlas build of 5,000 legs 232 ms. Mobile, the
+`--mobile` run: Chromium 390x800, 4x CPU, Slow 4G (1.6 Mbps down, 750 kbps
+up, 150 ms RTT), 5 cold starts in a fresh context each. First contentful
+paint per run 940, 960, 944, 940, 948 ms, nearest-rank p75 948 ms; atlas
+build per run 962.4, 992.5, 1035.4, 887.7, 988.5 ms, p75 992.5 ms. There is
+no mobile target (`target: null`); these numbers are the first baseline.
+The default run collected no mobile profile, and its report file did not
+change.
+
+The acceptance report on this checkout
+(`python3 server/acceptance_report.py --db .aerion/workspace.db`, no
+workspace database present): verification precision measured 690 of 690;
+first visit measured 160,558 bytes with the mobile p75 948 ms; the rest
+carried a reason and a null value, never a zero:
+
+- onboarding activation: a workspace database could not be read. On a node
+  with databases, an archive without a creation stamp reports "archive
+  creation time not recorded"; one with a restore stamp reports "archive
+  restored from a backup, so it is not counted as created empty"; a node
+  whose archives made no attempt in a closed window reports "no new empty
+  archive made a save or import attempt inside a closed 24-hour window".
+- manual corrections: no field change has been applied or rejected yet.
+- offer revalidation: no offer provider is configured, so no revalidation
+  outcome is recorded (#77 shipped provider-neutral plumbing only).
+- notification precision: the node records no notification delivery or
+  feedback (#78 is open).
+- external provider cost: a provider ledger could not be read. With no
+  terminal task that has a recorded call it is `unmeasured` with "no
+  terminal workflow task with a recorded provider call".
+- Without the two report files in `<db directory>/metrics/`, verification
+  precision and first visit are `unmeasured`, and the reason names the
+  command that writes the report. Without a `--mobile` run the mobile
+  profile is `unmeasured` with "the mobile profile was not collected".
+- Hosted sign-up is `unmeasured` until #106; browser-only static mode has no
+  node and reports `unmeasured`.
+
+Proposed defaults on #137, pending the Owner's sign-off: the leg rule and
+its breakdown for metric 1 (confirmed or evidenced experience, or flown and
+not disputed; flown legs with an unconfirmed or missing experience counted
+apart); the `restoredAt` marker written on every successful restore, with
+metric 1 `unmeasured` for such an archive; metric 6 read from the #263
+provider ledger over all time, per terminal `workflow_tasks` row, carried
+rows outside the per-task figure, refused calls with an unknown cost status
+left `unknown`, and no workspace id in the output.
+
+A `ResourceWarning` ("unclosed resource") appears in the service suite. Its
+source is a test fixture response, an `HTTPError 404` raised for the "no
+answer" case, which the fixture does not close. It is recorded here and no
+assertion was changed or masked.
+
+Known limits: no hosted deployment, real provider or tenancy node with live
+data was exercised; the hosted paths are covered by loopback tests with a
+fake GitHub. The local activation value is a local sample and is not the
+sign-up rate behind the 40% target of `ROADMAP` section 4. The mobile
+numbers are one baseline from one machine. A route whose report cannot be
+built answers 5xx; a specific code was not chosen. An archive created before
+this change has no creation stamp and stays `unmeasured`; there is no
+backfill.
+
+### Review fixes re-measured on head `e779bc2` (2026-12-25)
+
+Security's review of PR #265 on head `eb50be6` found two defects in the
+acceptance report. On a tenancy node every workspace database was read with
+no known workspace id, so an active workspace's provider rows were booked as
+carried from a deleted workspace and left out of the node value. The operator
+request was also logged as answered before its report was built. Commit
+`e779bc2` passes the node's active workspace ids on every path, keeps a
+carried row when the control database holds no row of its own, and logs the
+request only after the report exists. Three tests were added to
+`server/test_acceptance_report.py`, which now has 12. The gates below ran on
+`e779bc2` in a clean worktree; the commit that adds this section changes
+documents only. The table above stays as measured on `c6f8bab`.
+
+| Command | Result on `e779bc2` |
+|---|---|
+| `npm test` | 756 tests, 756 pass, 0 fail |
+| `npm run test:service` | 670 tests OK (134 s); 3 more than on `c6f8bab` |
+| `npm run build` | exit 0 |
+| `npm run test:browser` | PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix |
+| `npm run test:bench` | 60 tests OK |
+| `npm run verify:eval:check` | exit 0; conflicts reported 60/60; suggestions naming the preferred source 40/40 (lower bound 0.93665); identity precision bound 0.99609 |
+| `npm run test:perf` (default, no arguments) | exit 0; 7 of 7 budgets ok; no mobile profile collected |
+| `npm run test:perf -- --mobile --out .aerion/metrics/perf-report.json` | exit 0; report `aerion-perf-report-v1` written, naming commit `e779bc284f4f415ba5b74915933aee259caf0d8e` |
+| `python3 server/test_net_guard.py` | 19 tests OK |
+| `node --test test/docs.test.mjs test/hosted-deploy.test.mjs test/hosted-ops.test.mjs test/dockerfile.test.mjs` | 23 tests, 23 pass, 0 fail |
+| `git diff --check origin/main...HEAD` | clean |
+| `git log origin/main..HEAD --format='%an <%ae>'` | one author: `HugoXK <87640074+HugoXK@users.noreply.github.com>` |
+| `git ls-files` for `.tmp/`, `.aerion/`, `*.log`, `metrics/*report*.json` | none tracked |
+| `git diff --stat origin/main...HEAD -- schema/` | empty: `schema/archive.json` unchanged |
+
+Performance on `e779bc2`, same machine and settings as above. Desktop,
+default run: first-visit bundle 160,558 bytes gzip (unchanged), first
+contentful paint 136 ms, atlas build of 5,000 legs 221 ms. Mobile, the
+`--mobile` run: first contentful paint per run 964, 964, 956, 944, 956 ms,
+nearest-rank p75 964 ms; atlas build per run 968.6, 890.3, 963.7, 959.7,
+884.9 ms, p75 963.7 ms. The timings differ from the ones above (132 ms,
+232 ms, 948 ms, 992.5 ms) by run-to-run variation; `e779bc2` changes no file
+of the web bundle, and the bundle size is the same.
+
+The acceptance report on this checkout
+(`python3 server/acceptance_report.py --db .aerion/workspace.db`, no
+workspace database present) reports the same reasons as above: verification
+precision measured 690 of 690, first visit measured 160,558 bytes with the
+mobile p75 964 ms, and every other metric `unmeasured` or `unknown` with a
+null value.
+
+### Review fixes re-measured on head `ead541f` (2026-12-25)
+
+The Lead's review of the fix on `e779bc2` found one more defect of the same
+class. A tenancy node whose control database could not be read was treated as
+one that lists no workspace, so every provider row booked for an active
+workspace was counted as carried from a deleted workspace. Commit `ead541f`
+separates "could not be read" (not a database, an error on reading, no
+`workspaces` table) from "read, and it lists nothing". When the node has a
+control database whose records cannot be read, no row is booked as deleted:
+the rows are counted under `callsWithUnknownWorkspaceState` and the node
+figure is `unknown` with the reason "the node's active workspace set could
+not be read". A node with no control database keeps its own rows; a row
+booked there for another workspace, which nothing on that node can call
+active or deleted, is counted under the same bucket and gives the node figure
+the same reason. Five tests were added to `server/test_acceptance_report.py`,
+which now has 17. The gates below ran on `ead541f` in a clean worktree; the
+commit that adds this section changes documents only. The sections above stay
+as measured on `c6f8bab` and `e779bc2`.
+
+| Command | Result on `ead541f` |
+|---|---|
+| `npm test` | 756 tests, 756 pass, 0 fail |
+| `npm run test:service` | 675 tests OK (153 s); 5 more than on `e779bc2` |
+| `npm run build` | exit 0 |
+| `npm run test:browser` | PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors. This is the second run: the first stopped before any check with `listen EADDRINUSE: address already in use 127.0.0.1:4197`, the fixed port of `scripts/smoke.mjs`, which another process on this machine held at that time; no process held the port a minute later and the same checkout then passed |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix |
+| `npm run test:bench` | 60 tests OK |
+| `npm run verify:eval:check` | exit 0; conflicts reported 60/60; suggestions naming the preferred source 40/40 (lower bound 0.93665); identity precision bound 0.99609 |
+| `npm run test:perf` (default, no arguments) | exit 0; 7 of 7 budgets ok; no mobile profile collected |
+| `npm run test:perf -- --mobile --out .aerion/metrics/perf-report.json` | exit 0; report `aerion-perf-report-v1` written, naming commit `ead541fb56039131c537e63b737c555170c3924e` |
+| `python3 server/test_net_guard.py` | 19 tests OK |
+| `python3 bench/verify_eval.py --out .aerion/metrics/verify-report.json` | exit 0; fixture SHA-256 `ea4311e8a05ee047c730a50faac2e56741e6abe10e03f9dd709d16c81b08b26d`, 2,768,367 bytes, 1,665 cases (1,645 shipped, 20 known-limit) |
+| `node --test test/docs.test.mjs test/hosted-deploy.test.mjs test/hosted-ops.test.mjs test/dockerfile.test.mjs` | 23 tests, 23 pass, 0 fail |
+| `git diff --check origin/main...HEAD` | clean |
+| `git log origin/main..HEAD --format='%an <%ae>'` | one author: `HugoXK <87640074+HugoXK@users.noreply.github.com>` |
+| `git ls-files` for `.tmp/`, `.aerion/`, `*.log`, `metrics/*report*.json` | none tracked |
+| `git diff --stat origin/main...HEAD -- schema/` | empty: `schema/archive.json` unchanged |
+
+Performance on `ead541f`, same machine and settings as above. Desktop,
+default run: first-visit bundle 160,558 bytes gzip (unchanged), first
+contentful paint 128 ms, atlas build of 5,000 legs 223 ms. Mobile, the
+`--mobile` run: first contentful paint per run 956, 976, 980, 988, 952 ms,
+nearest-rank p75 980 ms; atlas build per run 1000.5, 888.8, 944.7, 925.9,
+902.8 ms, p75 944.7 ms. The timings differ from the ones on `e779bc2` (136 ms,
+221 ms, 964 ms, 963.7 ms) by run-to-run variation; `ead541f` changes no file
+of the web bundle, and the bundle size is the same.
+
+The acceptance report on this checkout
+(`python3 server/acceptance_report.py --db .aerion/workspace.db`, no
+readable workspace database present) reports the same reasons as on
+`e779bc2`: verification precision measured 690 of 690, first visit measured
+160,558 bytes with the mobile p75 980 ms, and every other metric `unmeasured`
+or `unknown` with a null value.

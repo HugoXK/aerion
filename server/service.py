@@ -1862,7 +1862,8 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
     }
 
 class Workspace:
-    def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None):
+    def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None, *,
+                 first_creation=False):
         self.path = str(path)
         self.cloud = bool(cloud)
         if self.path != ":memory:":
@@ -1912,6 +1913,14 @@ class Workspace:
             self.db.close()
             raise
         self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
+        # Local bookkeeping that is never part of the archive: when a new
+        # empty local archive was created, and when it was last restored from
+        # a backup.  The table is additive and stays out of the state body,
+        # the export, the backup archive and sync.  Only the node start says
+        # ``first_creation``, and only for a database file that did not exist.
+        self.db.execute("CREATE TABLE IF NOT EXISTS workspace_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+        if first_creation and self.path != ":memory:":
+            self.db.execute("INSERT OR IGNORE INTO workspace_meta(key,value) VALUES('createdAt',?)",(now(),))
         self.sync=SyncStore(self.db)
         self.circle=CircleStore(self.db, validate_snapshot=self._public_snapshot_body)
         if artefacts_dir is None and self.path != ":memory:":
@@ -2386,6 +2395,9 @@ class Workspace:
                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                       (r["id"],r["title"],status,json.dumps(req),json.dumps(r.get("result")),r.get("created",now()),now(),
                        0,None,r.get("selected"),str(r.get("review","")),json.dumps(r.get("evidence",[]))))
+                # A restore keeps the creation time and marks the restore.
+                self.db.execute("INSERT INTO workspace_meta(key,value) VALUES('restoredAt',?) "
+                                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",(now(),))
                 self.db.execute("INSERT INTO audit(event,created) VALUES('workspace.restored',?)",(now(),))
                 self.db.execute("COMMIT")
             except Exception:
@@ -3493,7 +3505,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     artefacts_dir=(os.environ.get("AERION_ARTEFACT_DIR","").strip() or
                    (None if database==":memory:" else str(Path(database).parent/"artefacts")))
     readiness=Readiness()
-    workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud,artefacts_dir=artefacts_dir)
+    # A local database that does not exist yet is a new empty archive, and
+    # this is the only place its creation time is recorded.  A hosted node
+    # runs with tenancy and keeps its own record of the creation time.
+    first_creation=bool(not tenancy and database!=":memory:" and not Path(database).exists())
+    workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud,artefacts_dir=artefacts_dir,
+                        first_creation=first_creation)
     local_model=LocalModel.from_env()
     token=secrets.token_urlsafe(32)
     limiter=RateLimiter()

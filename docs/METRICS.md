@@ -146,6 +146,13 @@ session window.
   snapshot may be shown as a separately labelled hint; it never stands in for
   the creation time, never decides the window and is never the metric value.
   A hosted workspace uses the `created` time of its control-database record.
+- Restore marker (proposed default on #137, pending the Owner's sign-off):
+  every successful restore into a local archive writes `restoredAt` in
+  `workspace_meta`, including a restore of an empty backup, and leaves
+  `createdAt` as it is; a failed restore writes nothing. An archive that has
+  `restoredAt` is `unmeasured`, with the reason "archive restored from a
+  backup, so it is not counted as created empty". One with neither row keeps
+  the reason above.
 - Limits: hosted sign-up is `unmeasured` until #106. Browser-only static mode
   has no node and reports `unmeasured`. The value is a local sample and is
   not the sign-up rate behind the 40% target, which is quoted as its source
@@ -227,13 +234,19 @@ pending the Owner's sign-off.
   the price that applied when it was made, so the metric reads stored costs
   and never prices a call again. The monthly quota is not part of this
   metric.
-- Unit: one terminal task is one row of `workflow_tasks` whose status is
+- Unit: one terminal task is one row of `workflow_tasks` (`run_id` plus
+  `task_key`) whose status is
   `succeeded`, `failed` or `skipped`. Every ledger row of that task belongs
   to it, however many calls or retries it took. A `pending` or `running`
   task is not included, and an attempt is never counted as a task.
 - Window: all time, written as `"window": "all-time"`. `workflow_tasks`
-  records no finish time, so a 24-hour window would need a stand-in and is
-  not derived.
+  has no `finished_at` column and its rows do not join to research records,
+  so a 24-hour window would need a stand-in and is not derived.
+- Refused calls: a refused ledger row with a known cost status is a
+  measured zero. A refused row with an unknown cost status stays `unknown`,
+  never 0, as in `server/provider_spend.py`: a task whose only rows are such
+  calls is `unknown`, and such a row beside a priced call does not change a
+  known cost.
 - Per workspace: a row belongs to the workspace whose database holds it. A
   deleted workspace's rows were carried into the control database; they are
   reported separately, as deleted, and never added to a task's cost.
@@ -264,9 +277,9 @@ pending the Owner's sign-off.
 - Usage recorded under other names — `billing_usage`, research and agent
   counts — is reported under those names and is never relabelled as cost.
 - Limits: this unit differs from the acceptance text of record, which names
-  one terminal research record. Three choices are open: the window, whether
-  a task without a recorded call is left out or counted as zero, and
-  whether carried rows stay outside the per-task figure.
+  one terminal research record with its `finished_at`. That wording is
+  superseded by the unit, the terminal set, the window and the carried-row
+  rule above (proposed default on #137, pending the Owner's sign-off).
 - Target: `unset`.
 
 ### 7. First visit and mobile performance

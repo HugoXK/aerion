@@ -30,6 +30,8 @@ DISPUTED_EXPERIENCE = "disputed"
 CONFIRMED_EXPERIENCES = ("confirmed_by_traveller", "evidenced")
 COUNTED_LEG_CLASSES = ("experience", "flown")
 CREATION_NOT_RECORDED = "archive creation time not recorded"
+RESTORED_ARCHIVE = ("archive restored from a backup, so it is not counted "
+                     "as created empty")
 # Every write that replaces the state body stores the body it replaced as a
 # snapshot stamped with the time of the write, and keeps the last twenty.
 SNAPSHOTED_EVENTS = ("state.saved", "sync.merged")
@@ -178,16 +180,16 @@ def _evaluate(archive, now):
 def activation_outcome(archive, now):
     """Classify one archive for metric 1.
 
-    ``archive`` holds ``created_at`` (the creation stamp, or None), ``audit``
+    ``archive`` holds ``created_at`` (the creation stamp, or None), ``restored_at``
+    (the time of the last successful restore, or None), ``audit``
     (its audit rows, each with ``event`` and ``created``), ``state`` (its
     current state body) and ``snapshots`` (its retained snapshots, each with
     ``id``, ``created`` and ``body``).  The answer is ``("excluded", None)``,
     ``("activated", None)``, ``("not_activated", None)`` or
     ``("unknown", reason)``.
     """
-    if any(isinstance(row, dict) and row.get("event") == "workspace.restored"
-           for row in archive.get("audit") or []):
-        return "excluded", None
+    if archive.get("restored_at"):
+        return "unknown", RESTORED_ARCHIVE
     created = moment(archive.get("created_at"))
     if created is None:
         return "unknown", CREATION_NOT_RECORDED
@@ -363,12 +365,17 @@ def _tally(rows):
 def _task_cost(rows):
     """The cost of one terminal task: ``(minor units, currency, reason)``.
 
-    A refused call never left the node and costs nothing.  A task is unknown
-    when one of its calls is unpriced, or when its priced calls name more
-    than one currency; the reason is then set and the cost is None.
+    A refused call whose cost status is known never left the node and costs
+    nothing.  A task is unknown when one of its calls is unpriced, when its
+    only rows are refused calls with an unknown cost status, or when its
+    priced calls name more than one currency; the reason is then set and the
+    cost is None.
     """
     called = [row for row in rows if row.get("outcome") == "called"]
     unpriced = [row for row in called if row.get("cost_status") != "known"]
+    if not called:
+        unpriced += [row for row in rows if row.get("outcome") != "called"
+                     and row.get("cost_status") != "known"]
     if unpriced:
         reasons = sorted({str(row.get("reason") or "cost not recorded") for row in unpriced})
         return None, None, "; ".join(reasons)

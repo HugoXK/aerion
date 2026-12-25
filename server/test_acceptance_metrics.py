@@ -27,9 +27,8 @@ def archive(created=NOW - 10 * DAY, saves=(), merges=(), flights=(), restored=Fa
     text = lambda value: value.isoformat() if isinstance(value, dt.datetime) else value
     audit = [{"event": "state.saved", "created": text(stamp)} for stamp in saves]
     audit += [{"event": "sync.merged", "created": text(stamp)} for stamp in merges]
-    if restored:
-        audit.append({"event": "workspace.restored", "created": NOW.isoformat()})
-    return {"created_at": None if created is None else created.isoformat(), "audit": audit,
+    return {"created_at": None if created is None else created.isoformat(),
+            "restored_at": NOW.isoformat() if restored else None, "audit": audit,
             "state": {"flights": list(flights)}, "snapshots": list(snapshots)}
 
 
@@ -103,13 +102,22 @@ class OnboardingActivationTests(unittest.TestCase):
 
     def test_restored_open_and_unattempted_archives_are_in_neither_number(self):
         created = NOW - 10 * DAY
-        excluded = [archive(created, saves=[created + HOUR], flights=ten(), restored=True),
-                    archive(NOW - 2 * HOUR, saves=[NOW - HOUR], flights=ten()),
+        excluded = [archive(NOW - 2 * HOUR, saves=[NOW - HOUR], flights=ten()),
                     archive(created, saves=[created + 30 * HOUR], flights=ten()),
                     archive(created, merges=[created + HOUR], flights=ten())]
         share = metrics.onboarding_activation(excluded, NOW)
         self.assertEqual(share["status"], "unmeasured")
         self.assertIn("no new empty archive made a save or import attempt", share["reason"])
+
+    def test_a_restored_archive_is_unmeasured_and_never_counted_as_created_empty(self):
+        created = NOW - 10 * DAY
+        restored = archive(created, saves=[created + HOUR], flights=ten(), restored=True)
+        share = metrics.onboarding_activation([restored], NOW)
+        self.assertEqual((share["status"], share["value"]), ("unmeasured", None))
+        self.assertEqual(share["reason"], "archive restored from a backup, so it is not counted as created empty")
+        self.assertEqual(metrics.onboarding_activation([dict(restored, restored_at=None)], NOW)["value"], 1.0)
+        neither = metrics.onboarding_activation([dict(restored, restored_at=None, created_at=None)], NOW)
+        self.assertEqual(neither["reason"], "archive creation time not recorded")
 
     def test_legs_recorded_after_the_window_do_not_count(self):
         created = NOW - 10 * DAY
@@ -270,14 +278,19 @@ class ProviderCostTests(unittest.TestCase):
         mixed = metrics.provider_cost([{"rows": [usage(task="t1"), usage(task="t2", currency="USD")], "tasks": TERMINAL}])
         self.assertEqual((mixed["externalProviderCost"]["status"], mixed["externalProviderCost"]["reason"]), ("unknown", "mixed_currencies"))
 
-    def test_no_included_task_is_unmeasured_and_a_refusal_only_task_is_a_measured_zero(self):
+    def test_no_included_task_is_unmeasured_and_a_refusal_only_task_is_unknown_or_zero(self):
         empty = metrics.provider_cost([{"rows": [usage(task="t1", outcome="refused", known=False, cost=None, currency=None)],
                                          "tasks": {("r1", "t1"): "pending"}}])
         self.assertEqual((empty["externalProviderCost"]["status"], empty["externalProviderCost"]["value"]), ("unmeasured", None))
         self.assertEqual(empty["externalProviderCost"]["reason"], metrics.NO_RECORDED_CALL)
         self.assertEqual(empty["buckets"]["excludedNonTerminalCalls"]["calls"], 1)
-        refused = metrics.provider_cost([{"rows": [usage(outcome="refused", known=False, cost=None, currency=None)], "tasks": TERMINAL}])
-        self.assertEqual((refused["externalProviderCost"]["status"], refused["externalProviderCost"]["value"]), ("measured", 0))
+        unknown = metrics.provider_cost([{"rows": [usage(outcome="refused", known=False, cost=None, currency=None)], "tasks": TERMINAL}])
+        self.assertEqual((unknown["externalProviderCost"]["status"], unknown["externalProviderCost"]["value"]), ("unknown", None))
+        self.assertTrue(unknown["externalProviderCost"]["reason"])
+        known = metrics.provider_cost([{"rows": [usage(outcome="refused", known=True, cost=0, currency=None)], "tasks": TERMINAL}])
+        self.assertEqual((known["externalProviderCost"]["status"], known["externalProviderCost"]["value"]), ("measured", 0))
+        mixed = metrics.provider_cost([{"rows": [usage(), usage(outcome="refused", known=False, cost=None, currency=None)], "tasks": TERMINAL}])
+        self.assertEqual(mixed["externalProviderCost"]["status"], "measured")
 
     def test_rows_outside_an_included_task_keep_their_own_buckets(self):
         carried = [dict(usage(), source_workspace="gone-a"), dict(usage(), source_workspace="gone-b")]

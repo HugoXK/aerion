@@ -289,6 +289,47 @@ test('a .pkpass passenger name repeated twice in the file is masked at both plac
   }
 });
 
+test('a .pkpass passenger name behind a "*name*" key or label is redacted, never rendered', async () => {
+  // NAME_LABEL_TOKEN is anchored to whole tokens, so "firstName", "First
+  // Name", "fullName", "givenName", "travelerName" and "nameEn" only carry
+  // "name" as a substring. A pass parser that drops the substring rule leaks
+  // the traveller's name through exactly the field names real passes use.
+  const pass = buildPass();
+  pass.boardingPass.secondaryFields = [
+    { key: 'date', label: 'Date', value: '2026-03-01' },
+    { key: 'firstName', label: 'First Name', value: 'JOHN DOE' },
+    { key: 'lastName', label: 'Last Name', value: 'JANE ROE' },
+    { key: 'fullName', label: 'Full Name', value: 'ALICE BLUE' },
+    { key: 'givenName', label: 'Given Name', value: 'BOB GREEN' },
+    { key: 'travelerName', label: 'Traveler', value: 'CAROL GREY' },
+    { key: 'nameEn', label: 'Name (EN)', value: 'DAVE BLACK' },
+    { key: 'flight', label: 'Flight', value: 'MU5101' },
+  ];
+  const zip = writeZip([{ name: 'pass.json', data: encoder.encode(JSON.stringify(pass, null, 2)) }]);
+  const out = await parsePass('pass.pkpass', zip, OPTIONS);
+  const names = out.redactions.filter(row => row.kind === 'name');
+  assert.ok(names.length >= 6, 'every *name* field is counted as a redaction, got ' + names.length);
+  const values = ['JOHN DOE', 'JANE ROE', 'ALICE BLUE', 'BOB GREEN', 'CAROL GREY', 'DAVE BLACK'];
+  const fragments = ['JOHN', 'JANE', 'ALICE', 'BOB', 'CAROL', 'DAVE'];
+  for (const value of values) {
+    assert.ok(!out.text.includes(value), 'the masked file text keeps no trace of ' + value);
+  }
+  for (const fragment of fragments) {
+    assert.ok(!out.text.includes(fragment), 'not even a fragment survives the file text: ' + fragment);
+  }
+  for (const segment of out.segments) {
+    for (const value of values) {
+      assert.ok(!segment.text.includes(value), 'the readable excerpt keeps no trace of ' + value);
+    }
+    for (const span of segment.spans || []) {
+      for (const fragment of fragments) {
+        assert.ok(!span.quote.includes(fragment), 'no span quotes a masked name: ' + fragment);
+        assert.ok(!String(span.value).includes(fragment), 'no span value carries a masked name: ' + fragment);
+      }
+    }
+  }
+});
+
 test('a .pkpass without pass.json is refused with a named error', async () => {
   const zip = writeZip([{ name: 'manifest.json', data: encoder.encode('{}') }]);
   await assert.rejects(() => parsePass('bad.pkpass', zip, OPTIONS), error => {

@@ -424,9 +424,14 @@ export async function parsePass(name, bytes, options = {}) {
   // (NAME_LABEL / NAME_LABEL_TOKEN, "pax" included), so a passenger name
   // cannot slip through a label the text pipeline would have redacted. The
   // NAME_LABEL copy drops the global flag: a stateless test is safe per field.
+  // NAME_LABEL_TOKEN is anchored to whole tokens, so a key or label that only
+  // contains "name" as a substring ("firstName", "First Name", "fullName",
+  // "travelerName") needs the explicit substring rule as well; without it the
+  // name leaks through every *name* field a pass.json may use.
   const nameLabel = new RegExp(NAME_LABEL.source, 'i');
   const isPersonal = field => NAME_LABEL_TOKEN.test(field.key) || NAME_LABEL_TOKEN.test(field.label)
-    || nameLabel.test(field.key) || nameLabel.test(field.label);
+    || nameLabel.test(field.key) || nameLabel.test(field.label)
+    || /name/i.test(field.key) || /name/i.test(field.label);
   const personalValues = new Set();
   const privateRedactions = [];
   for (const field of fields) {

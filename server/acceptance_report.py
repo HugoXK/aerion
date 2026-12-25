@@ -42,21 +42,23 @@ def _tables(connection):
 def workspaces(control):
     """The control database's workspace records: ``{path: {"id", "created", "deleted"}}``.
 
-    A node without a control database, or one that cannot be read, has none.
+    ``None`` means the records could not be read: the file is not there, is
+    not a database, raises, or has no ``workspaces`` table.  An empty mapping
+    means they were read and list no workspace; the two are never confused.
     """
     if not Path(control).is_file():
-        return {}
+        return None
     try:
         connection = _connect(control)
         try:
             if "workspaces" not in _tables(connection):
-                return {}
+                return None
             return {row["path"]: {"id": row["id"], "created": row["created"], "deleted": row["deleted_at"] is not None}
                     for row in connection.execute("SELECT id,path,created,deleted_at FROM workspaces")}
         finally:
             connection.close()
     except sqlite3.Error:
-        return {}
+        return None
 
 
 def read_archive(path, created=None):
@@ -97,6 +99,12 @@ def read_usage(path, workspace_ids):
     row in whichever database holds it; a row booked for any other workspace is
     carried and attributed to a deleted workspace by its id alone. A row with
     no workspace stays with the database that holds it.
+
+    ``workspace_ids`` is ``None`` when the active workspace set could not be
+    read: the node then has no ground to call any workspace deleted, so every
+    row booked for a workspace is set aside as ``source_workspace="unknown"``
+    and none is carried.  A row with no workspace or ``local`` stays with the
+    database that holds it in either state.
     """
     try:
         connection = _connect(path)
@@ -114,9 +122,10 @@ def read_usage(path, workspace_ids):
         if "workflow_tasks" in tables:
             tasks = {(row["run_id"], row["task_key"]): row["status"] for row in
                      connection.execute("SELECT run_id,task_key,status FROM workflow_tasks")}
-        known = set(workspace_ids) | {"local"}
+        known = set(workspace_ids or ()) | {"local"}
         own = [row for row in rows if not row.get("workspace") or row["workspace"] in known]
-        carried = [dict(row, source_workspace="deleted") for row in rows
+        state = "unknown" if workspace_ids is None else "deleted"
+        carried = [dict(row, source_workspace=state) for row in rows
                    if row.get("workspace") and row["workspace"] not in known]
         return {"rows": own, "tasks": tasks}, carried
     except sqlite3.Error:
@@ -148,7 +157,15 @@ def build_report(database, now=None, reports=None):
     paths = node_database_paths(database)
     control = next((path for path in paths if path.endswith(".control.db")), None)
     records = workspaces(control) if control else {}
-    active = {record["id"] for record in records.values() if not record["deleted"]}
+    # `active` is None when the active workspace set is unknown: the control
+    # database is one of the node's paths and its records could not be read,
+    # or the node has no control database.  No row is then booked as carried
+    # from a deleted workspace.  A node without a control database has a
+    # record of no workspace but `local`, so only a row booked for another
+    # workspace is set aside; its rows are otherwise its own as before.
+    active = None if records is None or control is None else \
+        {record["id"] for record in records.values() if not record["deleted"]}
+    records = records or {}
 
     archives, unreadable, states = [], 0, []
     for path in paths:
@@ -168,15 +185,17 @@ def build_report(database, now=None, reports=None):
         # column names the workspace it was booked for, so an active
         # workspace's row is its own row in its database as much as in the
         # control database, and only a row of a workspace the node no longer
-        # lists as active is carried from a deleted workspace.
+        # lists as active is carried from a deleted workspace.  With an
+        # unknown active set (`active` is None) nothing is carried.
         source, rows = read_usage(path, active)
         if source is None:
             source = {"error": "source_unreadable"}
         # Carried rows are kept from every database before the control
         # database is judged: it is a source only for rows of its own, but it
-        # is where a deletion leaves a deleted workspace's rows.
+        # is where a deletion leaves a deleted workspace's rows.  A database
+        # whose every row was set aside is likewise no source of its own.
         carried += rows
-        if path == control and not source.get("error") and not source["rows"]:
+        if not source.get("error") and not source["rows"] and (path == control or rows):
             continue
         sources.append(source)
 
@@ -187,7 +206,8 @@ def build_report(database, now=None, reports=None):
     verify, perf = _text(reports, "verify-report.json"), _text(reports, "perf-report.json")
     values = (activation, metrics.manual_corrections(states),
               metrics.verification_precision(verify, fixture_sha256()), metrics.offer_revalidation(),
-              metrics.notification_precision(), metrics.provider_cost(sources, carried),
+              metrics.notification_precision(),
+              metrics.provider_cost(sources, carried, active_set_unreadable=active is None and control is not None),
               metrics.first_visit_and_mobile(perf))
     return {"generatedAt": now.replace(microsecond=0).isoformat().replace("+00:00", "Z"),
             "workspaces": {"read": len(archives), "unreadable": unreadable},

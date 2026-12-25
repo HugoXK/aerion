@@ -54,6 +54,9 @@ NO_RECORDED_CALL = "no terminal workflow task with a recorded provider call"
 READ_ERRORS = {"source_unreadable": "a provider ledger could not be read",
                "source_missing": "a provider ledger is missing",
                "usage_table_missing": "a provider ledger has no usage table"}
+# Metric 6.  The one reason for a node whose active workspace set could not be read.
+ACTIVE_SET_UNREADABLE = "the node's active workspace set could not be read"
+UNKNOWN_WORKSPACE_BUCKET = "callsWithUnknownWorkspaceState"
 ROW_BUCKETS = ("excludedNonTerminalCalls", "unattributedCalls", "callsOutsideWorkflowTasks")
 
 # Metric 3.  Only a change set that was applied or rejected has been decided.
@@ -399,15 +402,22 @@ def _sum_tallies(tallies):
                                                                       "unpricedCalls", "refusedCalls")}
 
 
-def provider_cost(sources, carried_rows=()):
+def provider_cost(sources, carried_rows=(), active_set_unreadable=False):
     """Metric 6: what the external providers charged, per workspace and for the node.
 
     ``sources`` has one entry per workspace database read: ``rows`` (its
     provider usage rows) and ``tasks`` (a mapping of ``(run_id, task_key)``
     to the task status), or ``error`` (a key of ``READ_ERRORS``) when the
-    database could not be read.  ``carried_rows`` are the usage rows a
-    deleted workspace left in the control database, each with
-    ``source_workspace``.
+    database could not be read.  ``carried_rows`` are the usage rows set
+    aside, each with ``source_workspace``: ``deleted`` for a row of a
+    workspace the node no longer lists as active, ``unknown`` for a row of a
+    workspace whose state the node could not read.  The latter are counted
+    under ``callsWithUnknownWorkspaceState`` and never called deleted.
+
+    ``active_set_unreadable`` is set when the node's control database is one
+    of its paths and its records could not be read; the node value is then
+    ``unknown`` with one static reason, as it is when any row was set aside
+    as unknown, and never a number.
 
     A figure is numeric only when every included task has a known cost in
     one currency; otherwise it is ``unknown`` or, with no included task,
@@ -418,8 +428,13 @@ def provider_cost(sources, carried_rows=()):
     workspaces = []
     buckets = {name: _tally([]) for name in ROW_BUCKETS}
     buckets["tasksWithoutRecordedCalls"] = {"tasks": 0}
+    buckets[UNKNOWN_WORKSPACE_BUCKET] = _tally([])
     carried = {}
     for row in carried_rows or []:
+        if row.get("source_workspace") == "unknown":
+            for name, value in _tally([row]).items():
+                buckets[UNKNOWN_WORKSPACE_BUCKET][name] += value
+            continue
         carried.setdefault(str(row.get("source_workspace")), []).append(row)
     read_errors, blocked, numeric = [], [], []
     idle = False
@@ -471,7 +486,9 @@ def provider_cost(sources, carried_rows=()):
     buckets["carriedFromDeletedWorkspaces"] = [
         dict({"workspaceState": "deleted"}, **_tally(rows)) for key, rows in sorted(carried.items())]
     total = _sum_tallies(tallies)
-    if read_errors:
+    if active_set_unreadable or buckets[UNKNOWN_WORKSPACE_BUCKET]["calls"]:
+        node = _cost_figure(UNKNOWN, None, ACTIVE_SET_UNREADABLE, None, total, included_total)
+    elif read_errors:
         node = _cost_figure(UNKNOWN, None, READ_ERRORS.get(read_errors[0], READ_ERRORS["source_unreadable"]),
                             None, total, included_total)
     elif blocked:

@@ -258,6 +258,19 @@ pending the Owner's sign-off.
   in the control database. Only a row of a workspace that is no longer active,
   carried into the control database at deletion, is reported separately, as
   deleted, and never added to a task's cost.
+- The active set must be read before any row is called deleted. "The control
+  database could not be read" (not a database, an error on reading, no
+  `workspaces` table) is not the same as "read, and it lists nothing". When
+  the node has a control database and its workspace records cannot be read,
+  the attribution is unknown: no row is booked as carried from a deleted
+  workspace, every row booked for a workspace is counted under
+  `callsWithUnknownWorkspaceState`, and the node figure is `unknown` with
+  the reason "the node's active workspace set could not be read". A node
+  with no control database reports its rows without a workspace and its
+  `local` rows as its own, as before; a row booked there for another
+  workspace is counted under the same bucket and gives the node figure the
+  same reason, because nothing on that node can say whether that workspace
+  is active or deleted.
 - `externalProviderCost` is the typed field `{status, value, reason}` for
   the node, with `currency`, `tasks`, `calls`, `pricedCalls`,
   `unpricedCalls` and `refusedCalls`. Each workspace has a figure of the
@@ -266,26 +279,28 @@ pending the Owner's sign-off.
     read and every included task has a known cost in one currency. `value`
     is the sum in minor units. Zero is valid only in this case.
   - `unknown` when a task is included but one of its calls is unpriced or
-    its priced calls name more than one currency, or when a ledger could not
-    be read. `value` is `null`, and the reason says which. The node figure is
-    also `unknown`, with the reason `mixed_currencies`, when the included
-    workspaces do not share one currency; costs in different currencies are
-    never summed.
+    its priced calls name more than one currency, when a ledger could not
+    be read, or when the active workspace set could not be read. `value`
+    is `null`, and the reason says which. The node figure is also `unknown`,
+    with the reason `mixed_currencies`, when the included workspaces do not
+    share one currency; costs in different currencies are never summed.
   - `unmeasured`, with the reason "no terminal workflow task with a recorded
     provider call", when no task is included.
 - The node's `externalProviderCost` is the cost of the included terminal
   tasks only, not the node's total spend. Next to it, `buckets` carries
-  `carriedFromDeletedWorkspaces`, `unattributedCalls`,
-  `callsOutsideWorkflowTasks` and `excludedNonTerminalCalls`, each with its
-  priced and unpriced call counts. The metric divides by task, workspace or
-  tenant and never by traveller: there is no traveller denominator.
-- The node figure is all or nothing: it is a number only when every
-  workspace with an included task has a number and no ledger failed to read.
-- Rows outside an included task are counted in their own buckets and never
-  dropped: `carriedFromDeletedWorkspaces`, `excludedNonTerminalCalls`,
+  `carriedFromDeletedWorkspaces`, `callsWithUnknownWorkspaceState`,
   `unattributedCalls`, `callsOutsideWorkflowTasks` and
-  `tasksWithoutRecordedCalls`. A task with no ledger row is not assumed to
-  cost zero.
+  `excludedNonTerminalCalls`, each with its priced and unpriced call counts.
+  The metric divides by task, workspace or tenant and never by traveller:
+  there is no traveller denominator.
+- The node figure is all or nothing: it is a number only when every
+  workspace with an included task has a number, no ledger failed to read and
+  the active workspace set was read.
+- Rows outside an included task are counted in their own buckets and never
+  dropped: `carriedFromDeletedWorkspaces`, `callsWithUnknownWorkspaceState`,
+  `excludedNonTerminalCalls`, `unattributedCalls`, `callsOutsideWorkflowTasks`
+  and `tasksWithoutRecordedCalls`. A task with no ledger row is not assumed
+  to cost zero.
 - No cost per task is derived, because that denominator is the Owner's to
   define.
 - The figures name no workspace, traveller, run or task; a per-workspace

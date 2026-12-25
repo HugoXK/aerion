@@ -104,6 +104,15 @@ class AcceptanceAdapterTests(unittest.TestCase):
              "VALUES(1,'2026-01-01T00:00:00Z','2026-01',?,NULL,'run-1','task-1','provider-x','tool-x',"
              "1,'price-x','called','known',2500,'USD','')")
 
+    # The provider ledger the control database carries.
+    LEDGER = """
+        CREATE TABLE billing_provider_usage(
+          id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, month TEXT NOT NULL, workspace TEXT,
+          traveller TEXT, run_id TEXT, task_key TEXT, provider TEXT NOT NULL, tool TEXT NOT NULL,
+          units INTEGER NOT NULL, price_lookup TEXT NOT NULL, outcome TEXT NOT NULL,
+          cost_status TEXT NOT NULL, cost_minor INTEGER, currency TEXT, reason TEXT);
+    """
+
     def tenancy_node(self, deleted):
         """A tenancy node: a control database listing one workspace and that workspace's database.
 
@@ -127,12 +136,7 @@ class AcceptanceAdapterTests(unittest.TestCase):
                 CREATE TABLE workspaces(id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'personal',
                   path TEXT NOT NULL UNIQUE, created TEXT NOT NULL, suspended_at TEXT, suspended_reason TEXT,
                   deleted_at TEXT, deleted_reason TEXT, export_path TEXT);
-                CREATE TABLE billing_provider_usage(
-                  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, month TEXT NOT NULL, workspace TEXT,
-                  traveller TEXT, run_id TEXT, task_key TEXT, provider TEXT NOT NULL, tool TEXT NOT NULL,
-                  units INTEGER NOT NULL, price_lookup TEXT NOT NULL, outcome TEXT NOT NULL,
-                  cost_status TEXT NOT NULL, cost_minor INTEGER, currency TEXT, reason TEXT);
-            """)
+            """ + self.LEDGER)
             connection.execute("INSERT INTO workspaces(id,name,path,created,deleted_at)VALUES('ws_abc','Archive',?,"
                                "'2026-01-01T00:00:00Z',?)", (str(tenant), "2026-01-02T00:00:00Z" if deleted else None))
             if deleted:
@@ -161,6 +165,76 @@ class AcceptanceAdapterTests(unittest.TestCase):
         self.assertEqual([(bucket["workspaceState"], bucket["calls"], bucket["pricedCalls"])
                           for bucket in cost["buckets"]["carriedFromDeletedWorkspaces"]], [("deleted", 1, 1)])
         self.assertNotIn("ws_abc", json.dumps(cost))
+
+    UNKNOWN_REASON = "the node's active workspace set could not be read"
+
+    def unreadable_control(self, with_table):
+        """A tenancy node whose control database holds one priced row for the active `ws_abc`.
+
+        The workspace listing cannot be read: with ``with_table`` the
+        ``workspaces`` table lacks the columns the node reads, so reading it
+        raises ``sqlite3.Error``; without it the table is missing.  Either
+        way the ledger row stays readable.
+        """
+        connection = sqlite3.connect(self.dir / "node.db.control.db")
+        try:
+            if with_table:
+                connection.execute("CREATE TABLE workspaces(id TEXT PRIMARY KEY)")
+            connection.executescript(self.LEDGER)
+            connection.execute(self.USAGE, ("ws_abc",))
+            connection.commit()
+        finally:
+            connection.close()
+        return str(self.dir / "node.db")
+
+    def assert_attribution_is_unknown(self, database):
+        """The row is counted as neither deleted nor active, and the node value says why."""
+        cost = report.build_report(database, reports=self.dir)["metrics"]["externalProviderCost"]
+        node = cost["externalProviderCost"]
+        self.assertEqual((node["status"], node["value"], node["reason"]), ("unknown", None, self.UNKNOWN_REASON))
+        self.assertEqual(cost["buckets"]["carriedFromDeletedWorkspaces"], [])
+        self.assertEqual(cost["buckets"]["callsWithUnknownWorkspaceState"],
+                         {"calls": 1, "pricedCalls": 1, "unpricedCalls": 0, "refusedCalls": 0})
+        self.assertEqual(cost["workspaces"], [])
+        self.assertNotIn("ws_abc", json.dumps(cost))
+        return cost
+
+    def test_a_control_database_that_raises_on_read_is_not_taken_as_listing_no_workspace(self):
+        self.assert_attribution_is_unknown(self.unreadable_control(with_table=True))
+
+    def test_a_control_database_without_the_workspaces_table_is_not_taken_as_listing_no_workspace(self):
+        self.assert_attribution_is_unknown(self.unreadable_control(with_table=False))
+
+    def test_a_control_database_that_is_not_a_database_leaves_the_node_value_unknown(self):
+        (self.dir / "node.db.control.db").write_bytes(b"not a database")
+        cost = report.build_report(str(self.dir / "node.db"), reports=self.dir)
+        node = cost["metrics"]["externalProviderCost"]["externalProviderCost"]
+        self.assertEqual((node["status"], node["value"], node["reason"]), ("unknown", None, self.UNKNOWN_REASON))
+        self.assertEqual(cost["metrics"]["externalProviderCost"]["buckets"]["carriedFromDeletedWorkspaces"], [])
+        self.assertEqual(cost["workspaces"], {"read": 0, "unreadable": 1})
+
+    def test_a_tenant_database_read_without_its_control_database_books_nothing_as_deleted(self):
+        self.tenancy_node(deleted=False)
+        # The same tenant database, reached by a --db path with no control database beside it.
+        self.assert_attribution_is_unknown(str(self.dir / "ws_abc.db"))
+
+    def test_a_local_node_whose_rows_are_its_own_is_not_affected(self):
+        database = str(self.dir / "local.db")
+        Workspace(database).db.close()
+        connection = sqlite3.connect(database)
+        try:
+            connection.execute(self.USAGE, ("local",))
+            connection.execute("INSERT INTO workflow_tasks(run_id,task_key,status,created,updated)"
+                               "VALUES('run-1','task-1','succeeded','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+            connection.commit()
+        finally:
+            connection.close()
+        cost = report.build_report(database, reports=self.dir)["metrics"]["externalProviderCost"]
+        self.assertEqual((cost["externalProviderCost"]["status"], cost["externalProviderCost"]["value"]),
+                         ("measured", 2500))
+        self.assertEqual(cost["buckets"]["carriedFromDeletedWorkspaces"], [])
+        self.assertEqual(cost["buckets"]["callsWithUnknownWorkspaceState"],
+                         {"calls": 0, "pricedCalls": 0, "unpricedCalls": 0, "refusedCalls": 0})
 
 
 class AcceptanceRouteTests(OperatorNode):

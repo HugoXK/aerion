@@ -6,6 +6,7 @@ onboarding window and its leg filter, the correction share, and the two
 metrics that stay unmeasured until a source exists.
 """
 import datetime as dt
+import json
 import unittest
 
 import acceptance_metrics as metrics
@@ -40,7 +41,8 @@ class StatusRuleTests(unittest.TestCase):
     def test_a_measured_zero_needs_a_real_denominator(self):
         created = NOW - 10 * DAY
         share = metrics.onboarding_activation([archive(created, saves=[created + HOUR], flights=ten()[:5])], NOW)
-        self.assertEqual(share, {"status": "measured", "value": 0.0, "numerator": 0, "denominator": 1, "reason": None})
+        self.assertEqual({key: share[key] for key in ("status", "value", "numerator", "denominator", "reason")},
+                         {"status": "measured", "value": 0.0, "numerator": 0, "denominator": 1, "reason": None})
 
     def test_zero_samples_is_unmeasured_and_never_zero(self):
         for share in (metrics.onboarding_activation([], NOW), metrics.manual_corrections([{"changeSets": []}]),
@@ -63,7 +65,9 @@ class StatusRuleTests(unittest.TestCase):
     def test_a_measurement_carries_no_workspace_detail(self):
         created = NOW - 10 * DAY
         share = metrics.onboarding_activation([archive(created, saves=[created + HOUR], flights=ten())], NOW)
-        self.assertEqual(sorted(share), ["denominator", "numerator", "reason", "status", "value"])
+        self.assertEqual(sorted(share), ["denominator", "legs", "numerator", "reason", "status", "value"])
+        self.assertEqual(share["legs"], {"confirmedOrEvidenced": 0, "flownOnly": 10, "excludedDisputed": 0,
+                                         "confirmedNotFlown": 0})
 
 
 class OnboardingActivationTests(unittest.TestCase):
@@ -75,13 +79,21 @@ class OnboardingActivationTests(unittest.TestCase):
         self.assertEqual((share["value"], share["numerator"], share["denominator"]), (0.5, 1, 2))
 
     def test_only_confirmed_or_flown_legs_count(self):
-        counted = [leg("flown"), leg("diverted"), leg("scheduled", "evidenced"), leg("cancelled", "confirmed_by_traveller")]
-        not_counted = [leg("scheduled"), leg("cancelled"), leg("unknown"), leg("scheduled", "unconfirmed"),
-                       leg("unknown", "disputed"), {"draft": True}, None]
+        counted = [leg("flown"), leg("flown", "unconfirmed"), leg("scheduled", "evidenced"),
+                   leg("cancelled", "confirmed_by_traveller"), leg("diverted", "evidenced")]
+        not_counted = [leg("scheduled"), leg("cancelled"), leg("diverted"), leg("unknown"),
+                       leg("scheduled", "unconfirmed"), leg("flown", "disputed"), leg("scheduled", "disputed"),
+                       {"draft": True}, None]
         for flight in counted:
             self.assertTrue(metrics.counts_toward_activation(flight), flight)
         for flight in not_counted:
             self.assertFalse(metrics.counts_toward_activation(flight), flight)
+
+    def test_the_leg_breakdown_separates_the_two_rules_and_the_open_points(self):
+        flights = [leg("flown"), leg("flown", "confirmed_by_traveller"), leg("scheduled", "evidenced"),
+                   leg("cancelled", "confirmed_by_traveller"), leg("flown", "disputed"), leg("scheduled")]
+        self.assertEqual(metrics.leg_breakdown(flights), {
+            "confirmedOrEvidenced": 3, "flownOnly": 1, "excludedDisputed": 1, "confirmedNotFlown": 2})
 
     def test_an_archive_without_a_creation_time_is_unmeasured(self):
         share = metrics.onboarding_activation([archive(None, saves=[NOW - DAY], flights=ten())], NOW)
@@ -153,6 +165,82 @@ class UnmeasuredUntilASourceExistsTests(unittest.TestCase):
             self.assertEqual(share["status"], "unmeasured")
             self.assertIn(words, share["reason"])
             self.assertIsNone(share["value"])
+
+
+class ReportReadingTests(unittest.TestCase):
+    SHA = "a" * 64
+
+    def verify_report(self, **changes):
+        identity = {"named": 40, "correct": 39, "lowerBound": 0.9133, "matched": 38, "resolvable": 39}
+        identity.update(changes.pop("identity", {}))
+        report = {"format": "aerion-verify-cases-v1", "fixture": {"path": "bench/verify-cases.json", "sha256": self.SHA},
+                  "shipped": {"identity": identity}}
+        report.update(changes)
+        return json.dumps(report)
+
+    def perf_report(self, mobile="keep"):
+        report = {"format": "aerion-perf-report-v1", "commit": "abc", "browser": "chromium 1",
+                  "firstVisit": {"gzipBytes": 160558, "rawBytes": 524532, "files": 49, "budgetBytes": 204800},
+                  "mobile": {"runs": 2, "profile": "cold-mobile", "viewport": "390x800", "cpuThrottlingRate": 4,
+                             "network": {"name": "Slow 4G"}, "rawRuns": [{"fcpMs": 944, "atlasBuildMs": 843.4},
+                                                                        {"fcpMs": 948, "atlasBuildMs": 832.6}],
+                             "p75": {"fcpMs": 948, "atlasBuildMs": 843.4}, "target": None}}
+        if mobile == "none":
+            report["mobile"] = None
+        elif isinstance(mobile, dict):
+            report["mobile"].update(mobile)
+        return json.dumps(report)
+
+    def test_verification_precision_is_read_with_its_bound_and_coverage(self):
+        share = metrics.verification_precision(self.verify_report(), self.SHA)
+        self.assertEqual((share["status"], share["value"], share["numerator"], share["denominator"]),
+                         ("measured", 0.975, 39, 40))
+        self.assertEqual(share["lowerBound"], 0.9133)
+        self.assertEqual(share["coverage"], {"status": "measured", "value": 0.9744, "numerator": 38,
+                                             "denominator": 39, "reason": None})
+        zero = metrics.verification_precision(self.verify_report(identity={"correct": 0}), self.SHA)
+        self.assertEqual((zero["status"], zero["value"], zero["numerator"]), ("measured", 0.0, 0))
+        none = metrics.verification_precision(self.verify_report(identity={"resolvable": 0, "matched": 0}), self.SHA)
+        self.assertEqual(none["coverage"]["status"], "unmeasured")
+
+    def test_a_missing_invalid_or_other_fixture_verification_report_is_unmeasured(self):
+        cases = [None, "not json", json.dumps([]),
+                 self.verify_report(fixture=None),
+                 self.verify_report(fixture={"sha256": "b" * 64}),
+                 self.verify_report(identity={"named": 0, "correct": 0}),
+                 self.verify_report(identity={"lowerBound": None}),
+                 self.verify_report(identity={"matched": 45})]
+        for text in cases:
+            share = metrics.verification_precision(text, self.SHA)
+            self.assertEqual(share["status"], "unmeasured", text)
+            self.assertIsNone(share["value"])
+            self.assertIn(metrics.VERIFY_COMMAND, share["reason"])
+        self.assertEqual(metrics.verification_precision(self.verify_report(), None)["status"], "unmeasured")
+
+    def test_the_first_visit_bundle_is_a_number_and_mobile_needs_its_run(self):
+        share = metrics.first_visit_and_mobile(self.perf_report())
+        self.assertEqual((share["status"], share["value"]), ("measured", 160558))
+        self.assertIsNone(share["numerator"])
+        self.assertEqual(share["mobile"]["status"], "measured")
+        self.assertEqual((share["mobile"]["value"], share["mobile"]["runs"]), (948, 2))
+        without = metrics.first_visit_and_mobile(self.perf_report(mobile="none"))
+        self.assertEqual((without["status"], without["value"]), ("measured", 160558))
+        self.assertEqual(without["mobile"]["status"], "unmeasured")
+        self.assertIn(metrics.PERF_COMMAND, without["mobile"]["reason"])
+        self.assertIsNone(without["mobile"]["value"])
+
+    def test_a_missing_or_invalid_performance_report_is_unmeasured(self):
+        cases = [None, "not json", json.dumps({"format": "something-else", "firstVisit": {}}),
+                 json.dumps({"format": "aerion-perf-report-v1", "firstVisit": {"gzipBytes": "160558"}}),
+                 self.perf_report(mobile={"runs": 5}), self.perf_report(mobile={"rawRuns": []}),
+                 self.perf_report(mobile={"p75": None})]
+        for text in cases:
+            share = metrics.first_visit_and_mobile(text)
+            self.assertEqual(share["status"], "unmeasured", text)
+            self.assertIsNone(share["value"])
+            self.assertIn(metrics.PERF_COMMAND, share["reason"])
+        missing_value = metrics.first_visit_and_mobile(self.perf_report(mobile={"rawRuns": [{"fcpMs": None, "atlasBuildMs": 832.6}, {"fcpMs": 948, "atlasBuildMs": 1}]}))
+        self.assertEqual(missing_value["mobile"]["status"], "measured")
 
 
 if __name__ == "__main__":

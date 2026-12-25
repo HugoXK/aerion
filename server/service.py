@@ -3984,8 +3984,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 # Operator-only acceptance report (#137): aggregates read from
                 # this node's own databases, each opened read-only. Nothing is
                 # written, no call is priced again and no workspace is named.
+                report=acceptance_report.build_report(database)
+                # Logged only once the report exists, so a report that cannot
+                # be built is never recorded as an answered request.
                 request_log("ok",operator=operator,route="acceptance")
-                return self.send(200,acceptance_report.build_report(database))
+                return self.send(200,report)
             if path=="/api/admin/workspaces" and self.command=="GET":
                 request_log("ok",operator=operator,route="workspaces")
                 return self.send(200,{"workspaces":registry.admin_workspaces()})

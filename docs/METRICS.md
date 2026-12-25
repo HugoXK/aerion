@@ -252,9 +252,12 @@ pending the Owner's sign-off.
   never 0, as in `server/provider_spend.py`: a task whose only rows are such
   calls is `unknown`, and such a row beside a priced call does not change a
   known cost.
-- Per workspace: a row belongs to the workspace whose database holds it. A
-  deleted workspace's rows were carried into the control database; they are
-  reported separately, as deleted, and never added to a task's cost.
+- Per workspace: a row belongs to the workspace named in its own `workspace`
+  column, whichever database holds it. A row of a workspace the node still
+  lists as active is that workspace's own row, in its own database as much as
+  in the control database. Only a row of a workspace that is no longer active,
+  carried into the control database at deletion, is reported separately, as
+  deleted, and never added to a task's cost.
 - `externalProviderCost` is the typed field `{status, value, reason}` for
   the node, with `currency`, `tasks`, `calls`, `pricedCalls`,
   `unpricedCalls` and `refusedCalls`. Each workspace has a figure of the

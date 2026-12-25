@@ -98,6 +98,70 @@ class AcceptanceAdapterTests(unittest.TestCase):
         self.assertEqual(cost["buckets"]["unattributedCalls"]["calls"], 1)
         self.assertEqual(cost["externalProviderCost"]["calls"], 0)
 
+    # One priced call, 2,500 minor units, for one workflow task.
+    USAGE = ("INSERT INTO billing_provider_usage(id,at,month,workspace,traveller,run_id,task_key,"
+             "provider,tool,units,price_lookup,outcome,cost_status,cost_minor,currency,reason)"
+             "VALUES(1,'2026-01-01T00:00:00Z','2026-01',?,NULL,'run-1','task-1','provider-x','tool-x',"
+             "1,'price-x','called','known',2500,'USD','')")
+
+    def tenancy_node(self, deleted):
+        """A tenancy node: a control database listing one workspace and that workspace's database.
+
+        The workspace database holds one priced call for one terminal task.
+        With ``deleted`` the workspace is marked deleted and its row sits in
+        the control database's ledger, which is where a deletion carries it.
+        """
+        control, tenant = self.dir / "node.db.control.db", self.dir / "ws_abc.db"
+        Workspace(str(tenant)).db.close()
+        connection = sqlite3.connect(tenant)
+        try:
+            connection.execute(self.USAGE, ("ws_abc",))
+            connection.execute("INSERT INTO workflow_tasks(run_id,task_key,status,created,updated)"
+                               "VALUES('run-1','task-1','succeeded','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z')")
+            connection.commit()
+        finally:
+            connection.close()
+        connection = sqlite3.connect(control)
+        try:
+            connection.executescript("""
+                CREATE TABLE workspaces(id TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'personal',
+                  path TEXT NOT NULL UNIQUE, created TEXT NOT NULL, suspended_at TEXT, suspended_reason TEXT,
+                  deleted_at TEXT, deleted_reason TEXT, export_path TEXT);
+                CREATE TABLE billing_provider_usage(
+                  id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, month TEXT NOT NULL, workspace TEXT,
+                  traveller TEXT, run_id TEXT, task_key TEXT, provider TEXT NOT NULL, tool TEXT NOT NULL,
+                  units INTEGER NOT NULL, price_lookup TEXT NOT NULL, outcome TEXT NOT NULL,
+                  cost_status TEXT NOT NULL, cost_minor INTEGER, currency TEXT, reason TEXT);
+            """)
+            connection.execute("INSERT INTO workspaces(id,name,path,created,deleted_at)VALUES('ws_abc','Archive',?,"
+                               "'2026-01-01T00:00:00Z',?)", (str(tenant), "2026-01-02T00:00:00Z" if deleted else None))
+            if deleted:
+                connection.execute(self.USAGE, ("ws_abc",))
+            connection.commit()
+        finally:
+            connection.close()
+        return str(self.dir / "node.db")
+
+    def test_an_active_workspace_spend_is_its_own_and_reaches_the_node_value(self):
+        database = self.tenancy_node(deleted=False)
+        cost = report.build_report(database, reports=self.dir)["metrics"]["externalProviderCost"]
+        node = cost["externalProviderCost"]
+        self.assertEqual((node["status"], node["value"], node["calls"]), ("measured", 2500, 1))
+        self.assertEqual([(figure["status"], figure["value"]) for figure in cost["workspaces"]],
+                         [("measured", 2500)])
+        self.assertEqual(cost["buckets"]["carriedFromDeletedWorkspaces"], [])
+        self.assertNotIn("ws_abc", json.dumps(cost))
+
+    def test_only_a_deleted_workspace_spend_is_carried_and_stays_out_of_the_node_value(self):
+        database = self.tenancy_node(deleted=True)
+        cost = report.build_report(database, reports=self.dir)["metrics"]["externalProviderCost"]
+        node = cost["externalProviderCost"]
+        self.assertEqual((node["status"], node["value"], node["calls"]), ("unmeasured", None, 0))
+        self.assertEqual(cost["workspaces"], [])
+        self.assertEqual([(bucket["workspaceState"], bucket["calls"], bucket["pricedCalls"])
+                          for bucket in cost["buckets"]["carriedFromDeletedWorkspaces"]], [("deleted", 1, 1)])
+        self.assertNotIn("ws_abc", json.dumps(cost))
+
 
 class AcceptanceRouteTests(OperatorNode):
     def test_the_route_answers_the_operator_token_and_nothing_else(self):
@@ -133,6 +197,25 @@ class AcceptanceRouteTests(OperatorNode):
             answered = self.admin("GET", ROUTE)
         self.assertGreaterEqual(answered.status, 500)
         self.assertEqual(answered.header("cache-control"), "no-store")
+        # A request whose report was never built is not logged as answered.
+        self.assertEqual(self.acceptance_log(), [])
+
+    def test_the_request_is_logged_as_answered_only_after_the_report_was_built(self):
+        real, while_building = report.build_report, {}
+
+        def build(database):
+            while_building["statuses"] = self.acceptance_log()
+            return real(database)
+
+        with mock.patch.object(report, "build_report", side_effect=build):
+            answered = self.admin("GET", ROUTE)
+        self.assertEqual(answered.status, 200, answered.raw)
+        self.assertEqual(while_building["statuses"], [])
+        self.assertEqual(self.acceptance_log(), ["ok"])
+
+    def acceptance_log(self):
+        return [record["status"] for record in self.node.records
+                if record["event"] == "admin.request" and record.get("route") == "acceptance"]
 
     def test_the_route_is_named_in_the_vocabulary_under_admin_metrics(self):
         self.assertEqual(vocabulary.route_label(ROUTE), ROUTE)

@@ -91,10 +91,12 @@ def read_archive(path, created=None):
 def read_usage(path, workspace_ids):
     """One database's provider ledger rows for metric 6.
 
-    The rows are all-time. A row read from the control database belongs to a
-    workspace the control database no longer lists as active, so it is carried
-    and is attributed to a deleted workspace by its id alone; a row with no
-    workspace is left for the ``unattributed`` bucket.
+    The rows are all-time. ``workspace_ids`` are the ids of the workspaces the
+    node lists as active, and the row's own ``workspace`` column decides on
+    every path: a row booked for an active workspace is that workspace's own
+    row in whichever database holds it; a row booked for any other workspace is
+    carried and attributed to a deleted workspace by its id alone. A row with
+    no workspace stays with the database that holds it.
     """
     try:
         connection = _connect(path)
@@ -162,13 +164,21 @@ def build_report(database, now=None, reports=None):
 
     sources, carried = [], []
     for path in paths:
-        source, rows = read_usage(path, active if path == control else set())
+        # The same active ids on every path: a ledger row's own `workspace`
+        # column names the workspace it was booked for, so an active
+        # workspace's row is its own row in its database as much as in the
+        # control database, and only a row of a workspace the node no longer
+        # lists as active is carried from a deleted workspace.
+        source, rows = read_usage(path, active)
         if source is None:
             source = {"error": "source_unreadable"}
+        # Carried rows are kept from every database before the control
+        # database is judged: it is a source only for rows of its own, but it
+        # is where a deletion leaves a deleted workspace's rows.
+        carried += rows
         if path == control and not source.get("error") and not source["rows"]:
             continue
         sources.append(source)
-        carried += rows
 
     if unreadable:
         activation = metrics.unmeasured("a workspace database could not be read")

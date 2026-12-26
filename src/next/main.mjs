@@ -1,6 +1,7 @@
 import { openReview, renderSegments } from './capture-preview.mjs';
 import { openDictation } from './dictation.mjs';
 import { t, locale, selectLanguage, preference } from './messages.mjs';
+import { formatDateTime, formatNumber } from '../i18n.mjs';
 import { ensureAssets, finishes, hasMask, profile } from './airframe.mjs';
 import { preferences } from './preferences.mjs';
 import { glyph, lounge } from './lounge.mjs';
@@ -1285,6 +1286,323 @@ function capture(s) {
     );
   view.append(append(el('div', undefined, 'section'), facts));
 }
+// The review form posts the server's existing review action (selected →
+// reviewed). It prefills the saved review, enforces the server's 1–2000
+// characters client-side, and surfaces the server's refusal verbatim: the
+// server checks the archive for a matching confirmed leg before accepting.
+async function renderReviewForm(job, { onRefresh = null } = {}) {
+  const root = el('section', undefined, 'research-review');
+  root.append(el('h3', t('飞行后复盘')));
+  root.append(
+    el(
+      'p',
+      t('复盘条件：档案中需存在一段日期不早于任务创建、状态为已飞或备降且涉及所选机场的真实航程；缺少实际机型或航司时，系统会拒绝复盘，而不是猜测。'),
+      'muted',
+    ),
+  );
+  const form = el('form');
+  form.className = 'review-form';
+  const label = el('label', t('复盘记录'));
+  const text = el('textarea');
+  text.name = 'review';
+  text.required = true;
+  text.maxLength = 2000;
+  text.value = job.review || '';
+  text.setAttribute('aria-label', t('飞行体验复盘'));
+  label.append(text);
+  const submit = el('button', t('保存复盘'));
+  submit.type = 'submit';
+  form.append(label, submit);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await research.action(job.id, 'review', { review: text.value });
+    } catch (err) {
+      status(err.message, true);
+      return;
+    }
+    // The panel's refresh is local to explore(); the form receives it as
+    // a callback so a saved review re-renders without a ReferenceError.
+    if (onRefresh) onRefresh();
+  };
+  root.append(form);
+  return root;
+}
+// The evidence form reaches the server's evidence action: an HTTPS source
+// URL plus the claim it supports. The field limits mirror the server's own
+// validation (url max 2000, claim 1–1500 after trim); the server stays the
+// authority and its refusal is surfaced verbatim. The server applies this
+// action in every job state, so the form follows the writer session, not a
+// status gate.
+async function renderEvidenceForm(job, { onRefresh = null } = {}) {
+  const root = el('section', undefined, 'research-evidence');
+  root.append(el('h3', t('补充资料')));
+  root.append(
+    el(
+      'p',
+      t('资料要求：HTTPS 链接与一句话声明；链接最长 2000 字符，声明 1–1500 字符，由服务器核验。'),
+      'muted',
+    ),
+  );
+  const form = el('form');
+  form.className = 'evidence-form';
+  const urlLabel = el('label', t('资料链接（HTTPS）'));
+  const url = el('input');
+  url.type = 'url';
+  url.name = 'url';
+  url.required = true;
+  url.maxLength = 2000;
+  url.placeholder = 'https://';
+  url.setAttribute('aria-label', t('资料链接'));
+  urlLabel.append(url);
+  const claimLabel = el('label', t('资料声明'));
+  const claim = el('textarea');
+  claim.name = 'claim';
+  claim.required = true;
+  claim.maxLength = 1500;
+  claim.setAttribute('aria-label', t('资料声明'));
+  claimLabel.append(claim);
+  const submit = el('button', t('提交资料'));
+  submit.type = 'submit';
+  form.append(urlLabel, claimLabel, submit);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await research.action(job.id, 'evidence', { url: url.value, claim: claim.value });
+    } catch (err) {
+      status(err.message, true);
+      return;
+    }
+    // Same injection: the evidence form re-renders the panel through the
+    // caller's callback, not a refresh it cannot see.
+    if (onRefresh) onRefresh();
+  };
+  root.append(form);
+  return root;
+}
+// Research status names, zh text first. Values come from the server's status
+// machine (server/service.py): queued, running, ready, selected, reviewed,
+// failed, cancelled, no_covered_path, budget_exhausted. An unknown status is
+// shown as its raw value, never as a fabricated label.
+const RESEARCH_STATUS = {
+  queued: ['排队中', 'Queued'],
+  running: ['运行中', 'Running'],
+  ready: ['已就绪', 'Ready'],
+  selected: ['已选定', 'Selected'],
+  reviewed: ['已复盘', 'Reviewed'],
+  failed: ['失败', 'Failed'],
+  cancelled: ['已取消', 'Cancelled'],
+  no_covered_path: ['无覆盖路径', 'No covered path'],
+  budget_exhausted: ['预算用尽', 'Budget exhausted'],
+};
+function researchStatusText(status) {
+  const label = RESEARCH_STATUS[status];
+  return label ? t(label[0]) : status || 'Unknown';
+}
+// One distinct, human-readable recovery line per failure kind. The server is
+// the authority: each row shows the failure kind verbatim when unmapped.
+const RECOVERY_HINTS = {
+  network: ['连接中断。结果未知；请查看任务列表确认后再重试，不会自动重试。', 'Connection interrupted. The result is unknown; check the job list before retrying. Writes are never retried automatically.'],
+  lease_expired: ['上一次运行在完成前中断，租约已过期。可直接重试。', 'The previous run was interrupted before finishing and its lease expired. You can retry now.'],
+  budget: ['研究预算已用尽。重试前请先核对预算。', 'The research budget is exhausted. Check the budget before retrying.'],
+  no_covered_path: ['在现有数据覆盖范围内没有可行路径。请调整研究条件后重试。', 'No covered path within the current data coverage. Adjust the constraints and retry.'],
+  timeout: ['执行超时。可直接重试；若反复超时，请缩小研究范围。', 'Execution timed out. Retry directly; if it keeps timing out, narrow the research scope.'],
+  tool_budget: ['工具预算已用尽。重试前请先核对预算。', 'The tool budget is exhausted. Check the budget before retrying.'],
+  approval: ['缺少审批。请先在工作区完成对应审批，再重试。', 'An approval is missing. Complete that approval in the workspace, then retry.'],
+  mission: ['任务定义错误。请修正研究请求后重试。', 'The mission definition is invalid. Fix the research request and retry.'],
+  internal: ['服务内部错误，结果未知。请查看任务状态后再重试。', 'An internal server error occurred and the outcome is unknown. Check the job state before retrying.'],
+};
+function recoveryHint(failureKind) {
+  const hint = RECOVERY_HINTS[failureKind];
+  return hint ? t(hint[0]) : null;
+}
+// Event rendering follows the server's own event vocabulary
+// (server/service.py `_append_event`): badge names, trigger names and failure
+// labels map the kinds the server writes today; an unknown kind keeps its raw
+// value and its payload is shown verbatim, never interpreted into a fact.
+const EVENT_BADGES = {
+  'run.started': ['运行开始', 'Run started'],
+  tool: ['工具调用', 'Tool call'],
+  'run.completed': ['运行完成', 'Run completed'],
+  'run.failed': ['运行失败', 'Run failed'],
+  'run.retry': ['等待重试', 'Retry pending'],
+  'run.expired': ['租约过期', 'Lease expired'],
+  'run.discarded': ['迟到写入被拒绝', 'Late write rejected'],
+  'research.enqueued': ['任务入队', 'Enqueued'],
+  'research.cancelled': ['任务取消', 'Cancelled'],
+  'research.retried': ['手动重试', 'Manually retried'],
+  'schedule.enabled': ['启用周期', 'Schedule enabled'],
+  'schedule.disabled': ['暂停周期', 'Schedule disabled'],
+  'schedule.paused': ['自动暂停', 'Schedule paused'],
+};
+const TRIGGER_NAMES = { manual: ['手动', 'manual'], schedule: ['周期', 'scheduled'] };
+const FAILURE_LABELS = {
+  timeout: ['执行超时', 'timed out'],
+  lease_expired: ['租约过期', 'lease expired'],
+  internal: ['内部错误', 'internal error'],
+  mission: ['任务定义错误', 'invalid mission definition'],
+  approval: ['缺少审批', 'missing approval'],
+  tool_budget: ['工具预算耗尽', 'tool budget exhausted'],
+};
+function failureLabel(kind) {
+  const label = FAILURE_LABELS[kind];
+  return label ? t(label[0]) : kind || '';
+}
+function stampText(value) {
+  return Number.isFinite(Date.parse(value)) ? formatDateTime(value, locale) : String(value || '');
+}
+function eventDetail(event) {
+  const data = event.payload || {};
+  switch (event.kind) {
+    case 'tool':
+      if (data.ok === false) return t('失败') + '：' + [data.error, data.outcome].filter(Boolean).join(' · ');
+      return data.outcome || t('完成');
+    case 'run.started': {
+      const trigger = TRIGGER_NAMES[data.trigger] ? t(TRIGGER_NAMES[data.trigger][0]) : data.trigger || '';
+      const attempts =
+        t('尝试 ') +
+        formatNumber(data.attempt || 1, locale) +
+        (data.maxAttempts ? ' / ' + formatNumber(data.maxAttempts, locale) : '');
+      return [trigger, attempts, data.resumed ? t('从检查点恢复') : ''].filter(Boolean).join(' · ');
+    }
+    case 'run.retry':
+      return [
+        failureLabel(data.failureKind),
+        Number.isFinite(data.retryInSeconds) ? formatNumber(data.retryInSeconds, locale) + t(' 秒后重试') : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    case 'run.completed':
+      return data.nextRunAt ? t('下次运行 ') + stampText(data.nextRunAt) : '';
+    case 'run.failed':
+      return [failureLabel(data.failureKind), data.error].filter(Boolean).join(' · ');
+    case 'run.expired':
+      return t('旧运行已过期，租约可由新运行接管');
+    case 'run.discarded':
+      return t('fence 已递增，旧写入被拒绝');
+    case 'research.cancelled':
+    case 'research.retried':
+      return data.from || data.previousStatus ? t('原状态：') + (data.from || data.previousStatus) : '';
+    case 'schedule.paused':
+      return data.reason || '';
+    case 'research.enqueued':
+      return [
+        TRIGGER_NAMES[data.trigger] ? t(TRIGGER_NAMES[data.trigger][0]) : data.trigger || '',
+        data.intervalSeconds ? t('每 ') + formatNumber(data.intervalSeconds, locale) + t(' 秒') : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    case 'schedule.enabled':
+      return [
+        data.intervalSeconds ? t('每 ') + formatNumber(data.intervalSeconds, locale) + t(' 秒') : '',
+        data.nextRunAt ? t('下次运行 ') + stampText(data.nextRunAt) : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    default:
+      return Object.keys(data).length ? JSON.stringify(data) : '';
+  }
+}
+// Deduplicate events on the server's own identity: the seq it stamps every
+// event with (server/service.py `_append_event`). A row without a seq (this
+// server always writes one) falls back to its at+kind pair, so a repeated
+// poll can never double a row.
+function dedupeEvents(events) {
+  const seen = new Set();
+  const rows = [];
+  for (const event of events) {
+    if (!event || typeof event.kind !== 'string') continue;
+    const identity =
+      typeof event.seq === 'number' ? 'seq:' + event.seq : 'at:' + event.at + ':' + event.kind;
+    if (seen.has(identity)) continue;
+    seen.add(identity);
+    rows.push(event);
+  }
+  return rows;
+}
+// The runtime panel renders real schedule state, failure kinds, run history
+// and the action surface, from the job DTO the server returned. Nothing here
+// simulates a run: every line comes from a server field, and a missing value
+// is rendered as its raw absence. Viewer sessions see the same read-only
+// presentation plus the reason (read-only access), never silent disabled
+// buttons.
+async function renderResearchRuntime(job, { can, onRefresh = null } = {}) {
+  const root = el('section', undefined, 'research-runtime');
+  const schedule = job.schedule || {};
+  const lines = [];
+  if (schedule.enabled) {
+    lines.push(t('周期研究已启用') + (schedule.intervalSeconds ? ' · ' + t('每 ') + schedule.intervalSeconds + t(' 秒') : ''));
+    if (schedule.nextRunAt) lines.push(t('下次运行 ') + String(schedule.nextRunAt));
+  } else lines.push(t('周期研究未启用'));
+  if (job.lastRunAt) lines.push(t('上次完成 ') + String(job.lastRunAt));
+  if (job.failureKind) {
+    lines.push(t('失败类型：') + (job.failureKind || 'Unknown'));
+    const hint = recoveryHint(job.failureKind);
+    if (hint) lines.push(hint);
+    if (job.maxAttempts) lines.push(t('尝试 ') + (job.attempts ?? 'Unknown') + ' / ' + job.maxAttempts);
+  }
+  root.append(el('p', lines.join(' · '), 'muted'));
+  if (!can) {
+    root.append(el('p', t('只读访问：此视图不提供写操作。'), 'muted'));
+    return root;
+  }
+  const actions = el('div', undefined, 'action-row');
+  if (['queued', 'running', 'failed'].includes(job.status))
+    actions.append(
+      button(t('取消任务'), async () => {
+        await research.action(job.id, 'cancel');
+        if (onRefresh) onRefresh();
+      }),
+    );
+  if (['failed', 'cancelled', 'no_covered_path', 'budget_exhausted'].includes(job.status))
+    actions.append(
+      button(t('重试'), async () => {
+        await research.action(job.id, 'retry');
+        if (onRefresh) onRefresh();
+      }),
+    );
+  if (schedule.enabled)
+    actions.append(
+      button(t('暂停周期'), async () => {
+        await research.action(job.id, 'schedule', { enabled: false });
+        if (onRefresh) onRefresh();
+      }),
+    );
+  else if (['ready', 'failed', 'no_covered_path', 'budget_exhausted', 'cancelled'].includes(job.status)) {
+    // Interval choices: only what the server already accepts. The DoR default
+    // is a fixed small set (daily/weekly/monthly) — proposed default, pending
+    // Owner sign-off. The server default 86400s stays first.
+    const intervals = [
+      [86400, '每日'],
+      [604800, '每周'],
+      [0, '每月（固定上限内不可用）'],
+    ];
+    const pick = el('select');
+    pick.setAttribute('aria-label', t('周期研究间隔'));
+    for (const [value, label] of intervals) {
+      const option = el('option', t(label));
+      option.value = String(value);
+      if (value === (schedule.intervalSeconds || 86400)) option.selected = true;
+      pick.append(option);
+    }
+    actions.append(pick);
+    actions.append(
+      button(t('启用周期研究'), async () => {
+        const seconds = Number(pick.value);
+        if (!Number.isSafeInteger(seconds) || seconds < 60) {
+          status(t('请选择一个服务器支持的间隔。'), true);
+          return;
+        }
+        if (!confirm(t('确认启用周期研究？周期研究将按所选间隔重复运行同一研究请求。')))
+          return;
+        await research.action(job.id, 'schedule', { enabled: true, intervalSeconds: seconds });
+        if (onRefresh) onRefresh();
+      }),
+    );
+  }
+  if (actions.childElementCount) root.append(actions);
+  return root;
+}
 function explore() {
   const can = canResearch();
   const planHost = el('div', undefined, 'plan-host');
@@ -1434,31 +1752,56 @@ function explore() {
         );
       if (id) {
         jobs.dataset.jobId = id;
-        body.append(el('h3', job.title + ' · ' + job.status));
+        body.append(el('h3', job.title + ' · ' + researchStatusText(job.status)));
         if (job.result || job.evidence?.length) {
           const { renderDecision, renderClaimInspector } = await import('./decisions.mjs');
           renderInspectorPanel = renderClaimInspector;
           if (!active || id !== selectedJob) return;
-          body.append(renderDecision(job, { inspectedFactId: inspector?.factId || '', onInspect: openInspector }));
+          body.append(
+            renderDecision(job, {
+              inspectedFactId: inspector?.factId || '',
+              onInspect: openInspector,
+              canWrite: can,
+              // A select action goes through the allowlisted controller; the
+              // server stays the authority on state and may refuse with 409.
+              onCandidateAction: can
+                ? async ({ airport }) => {
+                    try {
+                      await research.action(job.id, 'select', { airport });
+                    } catch (e) {
+                      status(e.message, true);
+                      return;
+                    }
+                    // The server pauses a schedule when a candidate is
+                    // selected; a refresh shows that outcome instead of
+                    // silently dropping it.
+                    refresh();
+                  }
+                : null,
+            }),
+          );
+          // Writing a review: the server's review action, reachable only
+          // after a candidate is selected. No new content model, no
+          // free-text opinion beyond the server's 1–2000 field (proposed
+          // default, pending Owner sign-off).
+          if (can && ['selected', 'reviewed'].includes(job.status))
+            body.append(await renderReviewForm(job, { onRefresh: refresh }));
         }
-        for (const event of eventResult.events || [])
-          body.append(
-            append(el('div', undefined, 'row'), el('span', event.kind, 'event-kind'), el('small', event.at)),
+        // Evidence is reachable in every job state for a writer (the server
+        // applies the action without a status gate).
+        if (can) body.append(await renderEvidenceForm(job, { onRefresh: refresh }));
+        body.append(await renderResearchRuntime(job, { can, onRefresh: refresh }));
+        for (const event of dedupeEvents(eventResult.events || [])) {
+          const badge = EVENT_BADGES[event.kind];
+          const row = append(
+            el('div', undefined, 'row'),
+            el('span', badge ? t(badge[0]) : event.kind, 'event-kind'),
+            el('small', stampText(event.at)),
           );
-        if (can && ['queued', 'running', 'failed'].includes(job.status))
-          body.append(
-            button(t('取消任务'), async () => {
-              await research.action(job.id, 'cancel');
-              refresh();
-            }),
-          );
-        if (can && ['failed', 'cancelled', 'no_covered_path', 'budget_exhausted'].includes(job.status))
-          body.append(
-            button(t('重试'), async () => {
-              await research.action(job.id, 'retry');
-              refresh();
-            }),
-          );
+          const detail = eventDetail(event);
+          if (detail) row.append(el('small', detail));
+          body.append(row);
+        }
       } else delete jobs.dataset.jobId;
       previous = signature;
       jobs.replaceChildren(el('h2', t('研究任务及执行事件')), body);
@@ -1483,6 +1826,14 @@ function explore() {
   refresh();
   const interval = setInterval(refresh, 6000);
   pageScope.add(() => clearInterval(interval));
+  // A hidden tab pauses polling (the document.hidden early return in
+  // refresh); becoming visible again resumes at once with a fresh fetch.
+  // Event rows are deduplicated on the server's event seq, so an overlapping
+  // or repeated response cannot double a row, and a response for a job the
+  // user has already left is dropped by the selectedJob check in refresh.
+  pageScope.listen(document, 'visibilitychange', () => {
+    if (!document.hidden) refresh();
+  });
 }
 function render() {
   if (rendering || recoveryVisible) return;

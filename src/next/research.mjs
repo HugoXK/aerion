@@ -95,9 +95,87 @@ export class ResearchController {
     this.#operationEpoch++;
     return this.#run(() => this.api('research', d.body), { draftOperation: true });
   }
-  async action(id, action) {
-    if (!['cancel', 'retry'].includes(action)) throw failure('unsupported', 'Unsupported action.');
-    return this.#run(() => this.api('research/' + encodeURIComponent(id), { action }));
+  // Typed payload specs for every server-supported action. The allowlist is
+  // derived from server/service.py action(): fields, types, ranges and the
+  // shape of the value sent to the server. Nothing outside this table can be
+  // sent, and every field is validated client-side before the request, so a
+  // server 409 or 400 stays a typed refusal rather than a silent no-op.
+  static #ACTIONS = {
+    cancel: { fields: {} },
+    retry: { fields: {} },
+    select: {
+      fields: {
+        airport: { type: 'string', required: true, test: (v) => /^[A-Za-z]{3,4}$/.test(v) },
+      },
+    },
+    review: {
+      fields: {
+        review: { type: 'string', required: true, test: (v) => v.trim().length >= 1 && v.trim().length <= 2000 },
+      },
+    },
+    evidence: {
+      fields: {
+        url: {
+          type: 'string',
+          required: true,
+          test: (v) => /^https:\/\/\S+$/i.test(v) && v.length <= 2000,
+        },
+        claim: {
+          type: 'string',
+          required: true,
+          test: (v) => v.trim().length >= 1 && v.trim().length <= 1500,
+        },
+      },
+    },
+    schedule: {
+      fields: {
+        enabled: { type: 'boolean', required: true },
+        intervalSeconds: {
+          type: 'number',
+          required: false,
+          integer: true,
+          min: 60,
+          max: 86400,
+        },
+      },
+    },
+  };
+  #validatePayload(action, payload) {
+    const spec = ResearchController.#ACTIONS[action];
+    if (!spec) throw failure('unsupported', 'Unsupported action.');
+    const body = { action };
+    for (const [name, rule] of Object.entries(spec.fields)) {
+      const value = payload?.[name];
+      if (value === undefined || value === null || value === '') {
+        if (rule.required) throw failure('invalid-payload', `Missing ${name} for ${action}.`);
+        continue;
+      }
+      if (rule.type === 'boolean') {
+        if (typeof value !== 'boolean') throw failure('invalid-payload', `${name} must be a boolean.`);
+      } else if (rule.type === 'number') {
+        if (typeof value !== 'number' || (rule.integer && !Number.isSafeInteger(value)))
+          throw failure('invalid-payload', `${name} must be an integer.`);
+        if (rule.min !== undefined && value < rule.min) throw failure('invalid-payload', `${name} must be >= ${rule.min}.`);
+        if (rule.max !== undefined && value > rule.max) throw failure('invalid-payload', `${name} must be <= ${rule.max}.`);
+      } else if (rule.type === 'string') {
+        if (typeof value !== 'string') throw failure('invalid-payload', `${name} must be a string.`);
+        if (rule.test && !rule.test(value)) throw failure('invalid-payload', `${name} is not valid for ${action}.`);
+      }
+      if (rule.required || value !== undefined) body[name] = value;
+    }
+    for (const key of Object.keys(payload || {})) {
+      if (!(key in spec.fields) && key !== 'action')
+        throw failure('invalid-payload', `Unknown field ${key} for ${action}.`);
+    }
+    return body;
+  }
+  async action(id, action, payload = {}) {
+    if (!this.canWrite()) throw failure('read-only', 'Read-only or signed out.');
+    if (typeof id !== 'string' || !id) throw failure('invalid-payload', 'A research id is required.');
+    const body = this.#validatePayload(action, payload);
+    // The server is the authority on state; the client allowlist only stops
+    // junk from leaving the browser. 409 responses surface as typed refusals.
+    return this.#run(() => this.api('research/' + encodeURIComponent(id), body));
   }
   list() {
     return this.api('research');

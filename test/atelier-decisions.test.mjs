@@ -95,3 +95,17 @@ test('the exploration-only filter is reversible and changes nothing in the repor
   assert.equal(filter.getAttribute('aria-pressed'), 'false');
   assert.equal(JSON.stringify(job), before);
 });
+
+test('an availability version this build does not understand renders as if the field were absent', () => {
+  const other = structuredClone(routeEvidence);
+  for (const c of other.candidates) c.availability = {version: 2, level: 'geographic_candidate', explorationOnly: true};
+  const model = decisionModel({agentResult: other});
+  assert.equal(model.state, 'ready');
+  assert.deepEqual(evidenceGroups(model.candidates).map(([level, members]) => [level, members.length]), [[null, 20]]);
+  const view = withDocument(() => renderDecision({result: {agentResult: other}}));
+  assert.equal(descendants(view, n => n.tagName === 'H4').length, 0);
+  assert.equal(descendants(view, n => n.className === 'decision-filter').length, 0);
+  assert.equal(descendants(view, n => n.className === 'decision-exploration').length, 0);
+  assert.equal(descendants(view, n => n.className === 'decision-option').length, 20);
+  assert.ok(descendants(view, n => typeof n.textContent === 'string' && /Criteria match, service unconfirmed|仅匹配条件，航线待核实/.test(n.textContent)).length);
+});

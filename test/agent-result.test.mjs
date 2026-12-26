@@ -107,11 +107,16 @@ test('claim provenance fields validate without touching provider wording', () =>
   assert.deepEqual(validateAgentResult(extended), extended);
 });
 
+test('an availability version this build does not understand is skipped, not rejected', () => {
+  const other = JSON.parse(JSON.stringify(routeEvidence));
+  for (const c of other.candidates) c.availability = {version: 2, level: 'nonsense'};
+  assert.doesNotThrow(() => validateAgentResult(other));
+});
+
 test('availability is optional and strictly checked, as on the Python side', () => {
   assert.equal(golden.candidates.some(c => c.availability !== undefined), false);
   assert.doesNotThrow(() => validateAgentResult(routeEvidence));
   for (const [change, fragment] of [
-    [a => { a.version++; }, '.version'],
     [a => { a.level = 'direct_flight'; }, '.level'],
     [a => { a.evidence = 'guess'; }, '.evidence'],
     [a => { a.explorationOnly = false; }, '.explorationOnly'],

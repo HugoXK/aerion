@@ -28,7 +28,13 @@ class AgentResultContractTests(unittest.TestCase):
                                      "evidence": "observed_in_window", "explorationOnly": False,
                                      "reasons": [], "currentService": "unknown"}
         self.assertIs(validate_agent_result(result), result)
-        for change, fragment in ((dict(version=2), ".version"), (dict(level="direct_flight"), ".level"),
+        # Another version of the field is not understood and never rejects the document.
+        candidate["availability"] = {"version": 2, "level": "nonsense"}
+        self.assertIs(validate_agent_result(result), result)
+        candidate["availability"] = {"version": 1, "level": "historical_observation",
+                                     "evidence": "observed_in_window", "explorationOnly": False,
+                                     "reasons": [], "currentService": "unknown"}
+        for change, fragment in ((dict(level="direct_flight"), ".level"),
                                  (dict(evidence="guess"), ".evidence"),
                                  (dict(explorationOnly=True), ".explorationOnly"),
                                  (dict(currentService="scheduled"), ".currentService"),

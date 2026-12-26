@@ -1116,6 +1116,8 @@ function renderBrief(agent,panel){
  panel.append(node('h4','数据覆盖'),node('p',(agent.executionStatus.coverage||[]).map(c=>capabilityLabels[c]||c).join('、')||'无','muted'));
 }
 function statusBadge(status,labels){return node('span',labels[status]||status,'status check-'+status)}
+// Route evidence level of a candidate's availability assessment (issue #229).
+const ROUTE_LEVELS={published_schedule:'已发布班表，在有效期内',historical_observation:'历史观测到该航线',unknown_or_conflicting:'服务情况不明或相互冲突',geographic_candidate:'仅探索 · 没有航线证据，不能当作直飞'};
 function evidenceBadge(badge){const value=badge?.status||'not_covered';return node('span',badge?.label||'未覆盖','status evidence-'+value)}
 function claimValue(value){return typeof value==='object'&&value!==null?JSON.stringify(value):String(value??'—')}
 function renderAgentResult(job,agent){
@@ -1155,6 +1157,7 @@ function renderAgentResult(job,agent){
  for(const candidate of agent.candidates){
   const tr=node('tr'),airport=node('td');airport.append(link(candidate.code+' · '+candidate.name,'#/detail/airport/'+candidate.code),node('small',candidate.reason));
   const evidence=node('td');evidence.append(evidenceBadge(candidate.evidenceBadge));
+  const level=candidate.availability?.version===1?ROUTE_LEVELS[candidate.availability.level]:undefined;if(level)evidence.append(node('small',level,candidate.availability.explorationOnly?'muted':undefined));
   if(candidate.observed){evidence.append(node('small',(candidate.observed.targetSegments?'目标匹配 '+candidate.observed.targetSegments+' 段':'观测 '+candidate.observed.segments+' 段')+(candidate.observed.months?.length?' · '+candidate.observed.months.join('、'):'')))}
   else evidence.append(node('small','没有已存观测','muted'));
   const evidenceLinks=node('div',undefined,'claim-links');

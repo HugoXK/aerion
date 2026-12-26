@@ -106,27 +106,24 @@ def validate_agent_result(value):
                 or not isinstance(badge.get("label"), str):
             errors.append(where + ".evidenceBadge must carry status and label strings")
         availability = candidate.get("availability")
-        if availability is not None:
+        # An availability this build does not understand (not an object, or
+        # another version) is skipped: it never rejects the whole document.
+        if _is_object(availability) and availability.get("version") == AVAILABILITY_VERSION:
             at = where + ".availability"
-            if not _is_object(availability):
-                errors.append(at + " must be an object")
-            else:
-                if availability.get("version") != AVAILABILITY_VERSION:
-                    errors.append(at + ".version must be %d" % AVAILABILITY_VERSION)
-                if availability.get("level") not in AVAILABILITY_LEVELS:
-                    errors.append(at + ".level is invalid")
-                if availability.get("evidence") not in EVIDENCE_STATES:
-                    errors.append(at + ".evidence is invalid")
-                if not isinstance(availability.get("explorationOnly"), bool) or \
-                        availability["explorationOnly"] != (availability.get("level") == EXPLORATION_ONLY_LEVEL):
-                    errors.append(at + ".explorationOnly must be true exactly when the level is the exploration-only level")
-                if not isinstance(availability.get("reasons"), list) or \
-                        not all(isinstance(item, str) for item in availability["reasons"]):
-                    errors.append(at + ".reasons must be an array of strings")
-                service = availability.get("currentService")
-                if service not in CURRENT_SERVICE_VALUES or \
-                        (service == "scheduled") != (availability.get("evidence") == "scheduled"):
-                    errors.append(at + ".currentService is scheduled exactly when the evidence is a valid schedule")
+            if availability.get("level") not in AVAILABILITY_LEVELS:
+                errors.append(at + ".level is invalid")
+            if availability.get("evidence") not in EVIDENCE_STATES:
+                errors.append(at + ".evidence is invalid")
+            if not isinstance(availability.get("explorationOnly"), bool) or \
+                    availability["explorationOnly"] != (availability.get("level") == EXPLORATION_ONLY_LEVEL):
+                errors.append(at + ".explorationOnly must be true exactly when the level is the exploration-only level")
+            if not isinstance(availability.get("reasons"), list) or \
+                    not all(isinstance(item, str) for item in availability["reasons"]):
+                errors.append(at + ".reasons must be an array of strings")
+            service = availability.get("currentService")
+            if service not in CURRENT_SERVICE_VALUES or \
+                    (service == "scheduled") != (availability.get("evidence") == "scheduled"):
+                errors.append(at + ".currentService is scheduled exactly when the evidence is a valid schedule")
         for i, claim in enumerate(_list(errors, candidate, "claims", where)):
             if not _is_object(claim) or not isinstance(claim.get("id"), str) or not claim.get("id"):
                 errors.append(where + ".claims[%d] must carry an id" % i)

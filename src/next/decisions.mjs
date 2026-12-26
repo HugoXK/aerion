@@ -1,6 +1,6 @@
 // Read-only presentation of the node's report. Comparing two options never
 // selects either airport or creates a job.
-import { AVAILABILITY_LEVELS, EXPLORATION_ONLY_LEVEL, validateAgentResult } from '../agent-result.mjs';
+import { AVAILABILITY_LEVELS, AVAILABILITY_VERSION, EXPLORATION_ONLY_LEVEL, validateAgentResult } from '../agent-result.mjs';
 import { formatNumber, formatDateTime } from '../i18n.mjs';
 import { locale } from './messages.mjs';
 
@@ -42,10 +42,13 @@ const label = key => Object.hasOwn(words, key) ? say(...words[key]) : key;
 // Route evidence (issue #229).  Candidates are grouped by the level of their
 // availability assessment, strongest first; a report written before the
 // assessment existed keeps one group without a heading.
+const understood = c => c.availability?.version === AVAILABILITY_VERSION;
+
 export function evidenceGroups(candidates) {
   const groups = new Map([...AVAILABILITY_LEVELS, null].map(level => [level, []]));
   for (const c of candidates) {
-    const level = AVAILABILITY_LEVELS.includes(c.availability?.level) ? c.availability.level : null;
+    // Another version of the field is not understood: no grouping, no labels.
+    const level = understood(c) && AVAILABILITY_LEVELS.includes(c.availability.level) ? c.availability.level : null;
     groups.get(level).push(c);
   }
   return [...groups].filter(([, members]) => members.length);
@@ -53,7 +56,7 @@ export function evidenceGroups(candidates) {
 
 const evidenceReason = c => {
   const a = c.availability;
-  if (!a) return null;
+  if (!understood(c)) return null;
   const parts = [];
   if (evidenceWords[a.evidence]) parts.push(say(...evidenceWords[a.evidence]));
   if (a.sameCityAsOrigin?.status === 'unknown') {
@@ -449,7 +452,7 @@ export function renderDecision(job, { inspectedFactId = '', onInspect = null } =
     for (const [level, members] of groups) {
       if (level !== null) root.append(node('h4', label(level) + ' · ' + members.length));
       for (const c of members) {
-        const status = c.availability ? label(c.availability.level)
+        const status = understood(c) ? label(c.availability.level)
           : c.qualification === 'eligible' && !c.observed?.segments
             ? say('仅匹配条件，航线待核实', 'Criteria match, service unconfirmed') : label(c.qualification);
         const card = disclosure(c.origin + ' / ' + c.code + ' · ' + c.name + ' · ' + status);

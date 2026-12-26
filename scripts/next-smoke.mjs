@@ -5113,15 +5113,21 @@ try {
   // idle poll can re-render between resolving the button and dispatching the
   // click (a detached click sends nothing, so nothing is lost server-side);
   // the journey retries the click until the response arrives.
+  // The candidate cards are disclosures: open the target candidate first so
+  // its select control is visible, then click it. The idle poll re-renders
+  // closed cards, so the click retries until the POST response arrives.
+  const candidateCard = page.locator('.decision-option').filter({ hasText: airport }).first();
+  await candidateCard.locator('summary').click();
   let selectOk = false;
   for (let attempt = 0; attempt < 6 && !selectOk; attempt++) {
+    if (!(await candidateCard.evaluate((el) => el.open))) await candidateCard.locator('summary').click();
     const selectResponse = page
       .waitForResponse(
         (r) => r.url().includes('/api/research/' + jobs[0].id) && r.request().method() === 'POST',
         { timeout: 4000 },
       )
       .catch(() => null);
-    await page.getByRole('button', { name: '选择候选 ' + airport }).click();
+    await candidateCard.getByRole('button', { name: '选择候选 ' + airport }).click();
     const response = await selectResponse;
     if (response) {
       assert.ok(response.ok());

@@ -35,7 +35,7 @@ const evidenceWords = {
   conflicting: ['有效证据相互冲突', 'Valid evidence disagrees'],
   scheduled_not_operated: ['有效班表显示所请求的日期不运营', 'A valid schedule shows no operation on the requested date'],
   no_operation_observed: ['出发地在观测覆盖内，窗口内未见该航段', 'The origin is covered and no segment was observed in the window'],
-  not_covered: ['本次研究未读取到该航段对的观测', 'No observation of this pair was read for this research'],
+  not_covered: ['本次研究没有支持该航段对的观测', 'No observation of this pair supports a route for this research'],
   no_evidence: ['未能读取观测数据', 'No observation dataset could be read'],
 };
 const label = key => Object.hasOwn(words, key) ? say(...words[key]) : key;

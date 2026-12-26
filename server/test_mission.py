@@ -243,7 +243,7 @@ class AvailabilityTests(unittest.TestCase):
             self.assert_only_geography(assessment, "not_covered")
             self.assertEqual(assessment["direction"], "%s->%s" % (origin, destination))
             self.assertEqual(assessment["sameCityAsOrigin"]["status"], "unknown")
-            self.assertTrue(any("no observation of %s->%s was read" % (origin, destination) in reason for reason in assessment["reasons"]))
+            self.assertTrue(any("no observation of %s->%s supports a route for this research" % (origin, destination) in reason for reason in assessment["reasons"]))
 
     def test_no_evidence_is_distinct_from_evidence_of_no_operation(self):
         candidate = {"code": "LHR", "origin": "JFK", "km": 5540}
@@ -260,7 +260,7 @@ class AvailabilityTests(unittest.TestCase):
         coverage = dict(self.COVERED_PVG, pairInScope=False)
         assessment = availability_assessment(candidate, coverage=coverage)
         self.assert_only_geography(assessment, "not_covered")
-        self.assertTrue(any("no observation of PVG->SHA was read" in reason for reason in assessment["reasons"]))
+        self.assertTrue(any("no observation of PVG->SHA supports a route for this research" in reason for reason in assessment["reasons"]))
         # Inside the scope the same absence is explicit evidence of no operation.
         self.assert_only_geography(availability_assessment(candidate, coverage=dict(coverage, pairInScope=True)),
                                    "no_operation_observed")

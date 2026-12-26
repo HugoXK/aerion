@@ -696,7 +696,7 @@ def availability_assessment(candidate, scoped=(), coverage=None, requested=None)
         reasons.append("no observation dataset could be read; only geography is known")
     elif origin not in (coverage.get("originsCovered") or []) or coverage.get("pairInScope") is not True:
         level, evidence = "geographic_candidate", "not_covered"
-        reasons.append("no observation of %s was read for this research; only geography is known" % direction)
+        reasons.append("no observation of %s supports a route for this research; only geography is known" % direction)
     else:
         level, evidence = "geographic_candidate", "no_operation_observed"
         reasons.append("origin %s is covered and no passenger segment to %s was observed in %s" % (

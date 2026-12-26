@@ -1877,6 +1877,19 @@ def observation_coverage(candidate, evidence, targeted, queried):
             "pairInScope": in_scope}
 
 
+def observation_lookup(origins, candidates, variant=None, airline=None, months_limit=EVIDENCE_MONTHS):
+    """One observation lookup together with the airports it was asked about.
+
+    ``queried`` is returned beside the evidence it describes. A lookup that
+    replaces an earlier one, as a resumed run does, brings its own set: an
+    airport the earlier lookup was asked about and this one was not is left
+    out of it.
+    """
+    evidence = observation_evidence(variant=variant, airline=airline, origins=origins,
+                                    candidates=candidates, months_limit=months_limit)
+    return evidence, {str(code) for code in candidates or ()}
+
+
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
     """Aggregate observed segments for a research target.
 
@@ -3160,7 +3173,8 @@ class Workspace:
             lookup_codes = [c["code"] for c in candidates[:60]]
             # A resumed run asked about the airports its record names. A record
             # that names none was written before the set was stored, and then
-            # no pair is in scope.
+            # no pair is in scope. A lookup the run makes itself brings the
+            # airports it asked about and replaces this set.
             queried = ({str(code) for code in resume.get("queried") or ()}
                        if resumed_evidence is not None else set(lookup_codes))
 
@@ -3179,11 +3193,9 @@ class Workspace:
                 for window_index, window in enumerate(windows):
                     if window_index < start_index:
                         continue
-                    evidence = registry.invoke(
+                    evidence, queried = registry.invoke(
                         "observation.match",
-                        lambda w=window: observation_evidence(
-                            variant=variant, airline=airline, origins=origins,
-                            candidates=lookup_codes, months_limit=w),
+                        lambda w=window: observation_lookup(origins, lookup_codes, variant, airline, w),
                         outcome="observed window %d month(s)" % window)
                     adaptive["attempts"].append({"months": window,
                                                  "targetDestinations": len(evidence.get("targetDestinations") or {}),
@@ -3213,9 +3225,8 @@ class Workspace:
                         record_adaptive_stop(window)
                         break
             if evidence is None:
-                evidence = observation_evidence(variant=variant, airline=airline, origins=origins,
-                                                candidates=[c["code"] for c in candidates[:60]],
-                                                months_limit=EVIDENCE_MONTHS)
+                evidence, queried = observation_lookup(origins, [c["code"] for c in candidates[:60]],
+                                                       variant, airline, EVIDENCE_MONTHS)
             adaptive["widened"] = len(adaptive["attempts"]) > 1
 
             for candidate in candidates:

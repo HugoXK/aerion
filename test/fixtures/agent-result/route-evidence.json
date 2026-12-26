@@ -724,7 +724,7 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "no observation of SHA->PVG was read for this research; only geography is known"
+          "no observation of SHA->PVG supports a route for this research; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -813,7 +813,7 @@
         },
         "reasons": [
           "a PVG->NGB leg does not establish PVG->SHA",
-          "no observation of PVG->SHA was read for this research; only geography is known"
+          "no observation of PVG->SHA supports a route for this research; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -902,7 +902,7 @@
         },
         "reasons": [
           "unsupported evidence kind: marketing_relationship",
-          "no observation of PVG->SHA was read for this research; only geography is known"
+          "no observation of PVG->SHA supports a route for this research; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -990,7 +990,7 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "no observation of PVG->SHA was read for this research; only geography is known"
+          "no observation of PVG->SHA supports a route for this research; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -1078,7 +1078,7 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "no observation of HGH->YIW was read for this research; only geography is known"
+          "no observation of HGH->YIW supports a route for this research; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -1166,7 +1166,7 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "no observation of JFK->SJU was read for this research; only geography is known"
+          "no observation of JFK->SJU supports a route for this research; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",

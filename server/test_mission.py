@@ -18,6 +18,8 @@ from mission import (
     constraint_checks,
     eligibility,
     plan_mission,
+    rank_by_evidence,
+    scoped_observations,
     validate_mission,
 )
 
@@ -328,3 +330,34 @@ class AvailabilityTests(unittest.TestCase):
     def test_the_levels_are_ordered_strongest_first(self):
         self.assertEqual(AVAILABILITY_LEVELS[0], "published_schedule")
         self.assertEqual(AVAILABILITY_LEVELS[-1], "geographic_candidate")
+
+    def test_ranking_groups_by_evidence_level_and_keeps_distance_for_ties(self):
+        def candidate(code, km, level, verdict="eligible", observed=None):
+            item = {"code": code, "origin": "PVG", "km": km, "observed": observed,
+                    "verdict": {"verdict": verdict, "reasons": []}}
+            if level:
+                item["availability"] = {"level": level}
+            return item
+        near = candidate("SHA", 33, "geographic_candidate")
+        route = candidate("NGB", 220, "historical_observation", observed={"segments": 2})
+        conflict = candidate("HGH", 170, "unknown_or_conflicting")
+        unassessed = candidate("SZX", 1200, None)
+        violated = candidate("WUX", 60, "published_schedule", verdict="ineligible")
+        # Strongest evidence first; a violated hard constraint stays last; a
+        # near airport with no route evidence no longer outranks a route.
+        self.assertEqual([item["code"] for item in rank_by_evidence(
+            [near, unassessed, violated, route, conflict])], ["NGB", "HGH", "SHA", "SZX", "WUX"])
+        ties = [candidate("B", 200, "geographic_candidate"), candidate("A", 100, "geographic_candidate")]
+        self.assertEqual([item["code"] for item in rank_by_evidence(ties)], ["A", "B"])
+
+    def test_scoped_observations_come_only_from_the_stored_bucket(self):
+        dataset = {"id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments"}
+        observed = {"segments": 2, "firstMonth": "2026-01", "lastMonth": "2026-06", "carriers": ["MU"]}
+        entry = scoped_observations({"code": "SHA", "origin": "PVG", "observed": observed}, dataset)
+        self.assertEqual(len(entry), 1)
+        self.assertEqual((entry[0]["kind"], entry[0]["direction"], entry[0]["operators"]),
+                         ("historical_observation", "PVG->SHA", ["MU"]))
+        self.assertEqual((entry[0]["source"]["id"], entry[0]["window"]),
+                         ("bts-t100-intl", {"first": "2026-01", "last": "2026-06"}))
+        self.assertEqual(scoped_observations({"code": "SHA", "origin": "PVG", "observed": {}}, dataset), [])
+        self.assertEqual(scoped_observations({"code": "SHA", "origin": "PVG"}, dataset), [])

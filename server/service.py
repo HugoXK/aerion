@@ -41,6 +41,7 @@ from mission import (
     MissionError,
     adaptive_evidence_windows,
     annotate_claims,
+    availability_assessment,
     build_claims,
     candidate_verdict,
     compile_mission,
@@ -49,6 +50,8 @@ from mission import (
     constraint_value,
     eligibility,
     plan_mission,
+    rank_by_evidence,
+    scoped_observations,
     validate_mission,
 )
 from tenancy import Registry, TenancyError, SESSION_TTL, require as require_role
@@ -1852,6 +1855,7 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
         "candidateEvidence": candidates_evidence,
         "targetDestinations": target_destinations,
         "originsObserved": bool(origin_set) and all(origin_departures.get(code) for code in origin_set),
+        "originsCovered": sorted(code for code, count in origin_departures.items() if count),
         "scope": "Only segments with a U.S. endpoint are observed; other origins and destinations stay uncovered.",
         "eligibility": {
             "passengerOnly": bool(passenger_only),
@@ -3143,19 +3147,24 @@ class Workspace:
                     candidate["claims"] = annotate_claims(
                         build_claims(mission, candidate, evidence["dataset"], generated),
                         evidence["dataset"], generated)
+                    # Availability is derived beside eligibility, from the
+                    # stored observation only: this node loads no schedule.
+                    date = constraint_value(mission, "date")
+                    candidate["availability"] = availability_assessment(
+                        candidate, scoped=scoped_observations(candidate, evidence["dataset"]),
+                        coverage={"available": evidence["available"],
+                                  "originsCovered": evidence.get("originsCovered", []),
+                                  "months": evidence["months"]},
+                        requested={"date": date if isinstance(date, str) else (date or {}).get("from"),
+                                   "dateEnd": None if isinstance(date, str) else (date or {}).get("to"),
+                                   "airline": airline})
                     seen = candidate.get("observed") or {}
                     candidate["selectable"] = candidate["verdict"]["verdict"] == "eligible"
                     candidate["evidenceBadge"] = (
                         {"status": "target_observed", "label": "目标机型/航司历史观测"} if seen.get("targetSegments")
                         else {"status": "route_observed", "label": "航段历史观测"} if seen.get("segments")
                         else {"status": "not_covered", "label": "未覆盖"})
-                candidates.sort(key=lambda x: (0 if (x.get("verdict") or {}).get("verdict") == "eligible"
-                                               else 1 if (x.get("verdict") or {}).get("verdict") == "needs_verification"
-                                               else 2,
-                                               0 if (x.get("observed") or {}).get("targetSegments")
-                                               else 1 if x.get("observed") else 2,
-                                               x["km"], x["code"]))
-                return candidates[:12]
+                return rank_by_evidence(candidates)[:12]
             top = registry.invoke("candidate.rank", rank_candidates,
                                   outcome="ranked %d candidate(s); the report keeps 12" % len(candidates))
             claims = [claim for candidate in top for claim in candidate.get("claims", [])]
@@ -3187,7 +3196,7 @@ class Workspace:
                      {"tool": "mission.plan",
                       "outcome": plan["status"] + " · " + str(len(plan["steps"])) + " planned step(s)"},
                      {"tool": "airport.filter", "outcome": str(len(candidates)) + " matching airports"},
-                     {"tool": "distance.rank", "outcome": "evidence-weighted, then great-circle ascending"},
+                     {"tool": "distance.rank", "outcome": "grouped by route evidence level, strongest first, then great-circle ascending"},
                      {"tool": "observation.match",
                       "outcome": ("%d observed route(s) for the target" % evidence.get("matchedRoutes", 0))
                       if evidence["available"] else "observation pack unavailable"}]

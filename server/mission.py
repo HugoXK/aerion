@@ -635,7 +635,8 @@ def availability_assessment(candidate, scoped=(), coverage=None, requested=None)
             if not date:
                 rejected.append("the mission requests no date, so the schedule cannot be judged valid")
                 continue
-            if not month_covers(entry.get("window") or {}, date):
+            if not all(month_covers(entry.get("window") or {}, day)
+                       for day in (date, requested.get("dateEnd") or date)):
                 rejected.append("the schedule does not cover the requested date")
                 continue
             if not operators:
@@ -688,6 +689,48 @@ def availability_assessment(candidate, scoped=(), coverage=None, requested=None)
                  "currentService": "scheduled" if scheduled else "unknown",
                  "sameCityAsOrigin": dict(SAME_CITY_UNKNOWN),
                  "reasons": reasons}, **dict(UNKNOWN_FACTS, service="scheduled" if scheduled else "unknown"))
+
+
+def scoped_observations(candidate, dataset):
+    """The explicit scoped evidence the stored observation holds for one pair.
+
+    The observation bucket is already directional (research origin to the
+    candidate airport) and holds passenger-eligible rows only, so it is one
+    ``historical_observation`` entry whose source, window and operators are
+    the dataset's.  Nothing else on the node is turned into an entry.
+    """
+    observed = candidate.get("observed") or {}
+    if not observed.get("segments"):
+        return []
+    return [{"kind": "historical_observation",
+             "direction": "%s->%s" % (candidate.get("origin"), candidate.get("code")),
+             "source": {"kind": "open_dataset", "id": dataset.get("id"),
+                        "semantics": dataset.get("semantics"), "scope": dataset.get("scope")},
+             "window": {"first": observed.get("firstMonth"), "last": observed.get("lastMonth")},
+             "operators": sorted(observed.get("carriers") or []),
+             "passenger": True, "operated": True}]
+
+
+def rank_by_evidence(candidates):
+    """Order candidates by evidence level, strongest applicable first.
+
+    A candidate that violates a hard constraint stays after every other: it
+    cannot be selected whatever its evidence.  Inside a group the earlier
+    order is kept: eligible before needs_verification, a candidate with an
+    observed target first, then one with an observed route, then ascending
+    great-circle distance and code.  A candidate without an assessment ranks
+    with the weakest evidence.
+    """
+    def key(candidate):
+        verdict = (candidate.get("verdict") or {}).get("verdict")
+        level = (candidate.get("availability") or {}).get("level")
+        observed = candidate.get("observed") or {}
+        return (1 if verdict == "ineligible" else 0,
+                AVAILABILITY_LEVELS.index(level) if level in AVAILABILITY_LEVELS else len(AVAILABILITY_LEVELS),
+                0 if verdict == "eligible" else 1 if verdict == "needs_verification" else 2,
+                0 if observed.get("targetSegments") else 1 if observed else 2,
+                candidate.get("km", 0), candidate.get("code", ""))
+    return sorted(candidates, key=key)
 
 
 def verify_claim(claim, dataset, now=None):

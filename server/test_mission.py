@@ -399,4 +399,3 @@ class AvailabilityTests(unittest.TestCase):
         none = availability_assessment(candidate, coverage=dict(coverage, months=[]))["reasons"][-1]
         self.assertTrue(single.endswith("was observed in 2026-04"), single)
         self.assertTrue(none.endswith("was observed in the window"), none)
-

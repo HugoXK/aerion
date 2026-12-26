@@ -1847,7 +1847,8 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
 
     Every row of the pack has a U.S. endpoint by the pack's own country
     columns, but the airport registry codes some U.S. territories separately
-    (3,185 of 110,494 rows in the 2026-09 pack), so this is deliberately a
+    (by that field, 3,185 of the 110,494 rows across the 12 loaded
+    months have no U.S. endpoint), so this is deliberately a
     bounded evidence lookup rather than a route planner. Candidate evidence is directional
     (research origin -> candidate airport) and target evidence keeps the
     carrier, variant and month it came from. Nothing here becomes a current

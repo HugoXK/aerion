@@ -593,6 +593,30 @@ def month_covers(window, date):
         return False
 
 
+def _following_month(month):
+    """The month after a ``YYYY-MM`` string, or None when the string is not one."""
+    year, _, number = str(month).partition("-")
+    try:
+        return "%04d-%02d" % (int(year) + (int(number) == 12), int(number) % 12 + 1) if 1 <= int(number) <= 12 else None
+    except ValueError:
+        return None
+
+
+def observed_window_text(months):
+    """The months a statement was checked over, named without overstating them.
+
+    A range ("2026-04 to 2026-09") is written only when the months run from
+    one to the next without a gap; months with a gap are listed one by one, so
+    a month that was not loaded is never implied to have been checked.
+    """
+    months = [str(month) for month in (months or [])]
+    if not months:
+        return "the window"
+    if all(_following_month(months[index]) == months[index + 1] for index in range(len(months) - 1)):
+        return months[0] + " to " + months[-1] if len(months) > 1 else months[0]
+    return ", ".join(months)
+
+
 def availability_assessment(candidate, scoped=(), coverage=None, requested=None):
     """Derive one candidate's availability from explicit scoped evidence only.
 
@@ -676,7 +700,7 @@ def availability_assessment(candidate, scoped=(), coverage=None, requested=None)
     else:
         level, evidence = "geographic_candidate", "no_operation_observed"
         reasons.append("origin %s is covered and no passenger segment to %s was observed in %s" % (
-            origin, code, " to ".join(str(item) for item in (coverage.get("months") or [])[-2:]) or "the window"))
+            origin, code, observed_window_text(coverage.get("months"))))
     operators = sorted({str(item) for entry in accepted for item in entry.get("operators") or []})
     scheduled = evidence == "scheduled"
     # A valid schedule supports scheduled service and nothing more: a seat,

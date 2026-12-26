@@ -178,30 +178,110 @@ class WorkspaceTests(unittest.TestCase):
         pair=next(candidate for candidate in result["candidates"] if (candidate["origin"],candidate["code"])==("PVG","SHA"))
         self.assertEqual(pair["availability"]["evidence"],"not_covered")
         self.assertEqual(pair["verdict"]["verdict"],"eligible")
-    def test_a_territory_pair_outside_the_registry_scope_is_never_read_as_no_operation(self):
+    def test_only_a_pair_the_pack_could_hold_is_in_scope(self):
         # Measured on the 2026-09 pack: its own country columns give every row
-        # a US endpoint, but the registry codes Puerto Rico and the Virgin
-        # Islands as PR and VG. The scope test reads the registry, the
-        # conservative side, so a missing row is never read as no operation.
-        from service import pair_in_observation_scope
+        # exactly one US endpoint, and the pack lists San Juan as the United
+        # States. A pair with two US endpoints by those columns (a domestic
+        # pair, or a mainland-to-territory pair) cannot appear in it, and an
+        # airport it has never listed is unknown: no row of this pack speaks
+        # for either, so a missing row is never read as no operation.
+        import service
+        from service import observation_evidence, pair_in_observation_scope
         from mission import availability_assessment
-        for origin, destination in (("SJU", "EIS"), ("EIS", "SJU"), ("XXX", "EIS"), ("SJU", "XXX")):
-            self.assertFalse(pair_in_observation_scope({"origin": origin, "code": destination}))
-        self.assertTrue(pair_in_observation_scope({"origin": "JFK", "code": "LHR"}))
-        candidate = {"code": "EIS", "origin": "SJU", "km": 300}
-        coverage = {"available": True, "originsCovered": ["SJU"], "months": ["2026-01", "2026-06"],
-                    "pairInScope": pair_in_observation_scope(candidate)}
-        assessment = availability_assessment(candidate, coverage=coverage)
-        self.assertEqual((assessment["level"], assessment["evidence"]), ("geographic_candidate", "not_covered"))
-        self.assertEqual((assessment["service"], assessment["currentService"]), ("unknown", "unknown"))
-        self.assertTrue(any("does not cover SJU->EIS" in reason for reason in assessment["reasons"]))
-        # A row that is present is evidence, whatever the endpoints' registry countries.
+        dataset = observation_evidence(origins=["JFK"], candidates=["LHR"])["dataset"]
+        scope = lambda origin, code: pair_in_observation_scope({"origin": origin, "code": code}, dataset)
+        for origin, destination in (("JFK", "BDL"), ("JFK", "SJU"), ("SJU", "JFK"), ("PVG", "SHA")):
+            self.assertFalse(scope(origin, destination), origin + "->" + destination)
+        for origin, destination in (("JFK", "LHR"), ("ELP", "CJS"), ("SJU", "EIS")):
+            self.assertTrue(scope(origin, destination), origin + "->" + destination)
+        unlisted = next(code for code in sorted(service.AIRPORTS)
+                        if service.AIRPORTS[code][4] != "US" and code not in service.pack_countries(dataset))
+        self.assertFalse(scope("JFK", unlisted), unlisted)
+        # A dataset that is not the pack on this node states nothing.
+        self.assertFalse(pair_in_observation_scope({"origin": "JFK", "code": "LHR"}, {"id": "another-pack"}))
+        # A valid row that is present is evidence, whatever the pair's scope.
         row = {"kind": "historical_observation", "direction": "SJU->EIS", "source": {"kind": "open_dataset",
                "id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments"},
                "window": {"first": "2026-01", "last": "2026-06"}, "operators": ["B6"],
                "passenger": True, "operated": True}
-        assessment = availability_assessment(candidate, scoped=[row], coverage=coverage)
+        assessment = availability_assessment({"code": "EIS", "origin": "SJU", "km": 300}, scoped=[row],
+                                             coverage={"available": True, "originsCovered": [], "months": [], "pairInScope": False})
         self.assertEqual((assessment["level"], assessment["evidence"]), ("historical_observation", "observed_in_window"))
+
+    def test_the_pack_countries_are_read_once_from_every_month(self):
+        import service
+        from unittest import mock
+        columns = ["carrier", "origin", "originCountry", "destination", "destinationCountry", "typeCode", "config",
+                   "serviceClass", "departuresScheduled", "departuresPerformed", "seats", "passengers", "distanceMiles", "variantId"]
+        index = {"datasetId": "bts-t100-intl", "semantics": "observed", "columns": columns,
+                 "months": [{"month": "2098-12", "sha256": "a"}, {"month": "2099-01", "sha256": "b"}]}
+        rows = {"2098-12": [["UA", "JFK", "US", "LHR", "GB"] + [0] * 9],
+                "2099-01": [["UA", "SJU", "US", "EIS", "VG"] + [0] * 9, ["UA", "BDL", "US", "XXX", "US"] + [0] * 9]}
+        dataset = {"id": "bts-t100-intl"}
+        with mock.patch.object(service, "_observation_index", return_value=index), \
+                mock.patch.object(service, "_observation_part", side_effect=lambda entry, columns: {"rows": rows[entry["month"]]}) as part:
+            self.assertEqual(service.pack_countries(dataset),
+                             {"JFK": "US", "LHR": "GB", "SJU": "US", "EIS": "VG", "BDL": "US", "XXX": "US"})
+            scope = lambda origin, code: service.pair_in_observation_scope({"origin": origin, "code": code}, dataset)
+            self.assertTrue(scope("JFK", "EIS"))
+            self.assertFalse(scope("JFK", "BDL"))
+            self.assertFalse(scope("JFK", "PVG"))
+            # Every month is read once; later candidates share the map.
+            self.assertEqual(part.call_count, 2)
+            self.assertTrue(scope("LHR", "JFK"))
+            self.assertEqual(part.call_count, 2)
+
+    def availability_on_the_pack(self, origin, code, km):
+        """The assessment the production steps derive for one pair on the real pack."""
+        from service import observation_evidence, pair_in_observation_scope
+        from mission import availability_assessment, scoped_observations
+        candidate = {"code": code, "origin": origin, "km": km}
+        evidence = observation_evidence(origins=[origin], candidates=[code])
+        self.assertIn(origin, evidence["originsCovered"])
+        return availability_assessment(
+            candidate, scoped=scoped_observations(candidate, evidence["dataset"]),
+            coverage={"available": evidence["available"], "originsCovered": evidence["originsCovered"],
+                      "months": evidence["months"], "pairInScope": pair_in_observation_scope(candidate, evidence["dataset"])},
+            requested={"date": None, "dateEnd": None, "airline": None})
+
+    def test_a_pair_the_pack_lists_as_us_foreign_is_read_on_its_rows(self):
+        # By the pack's own country columns SJU is the United States and EIS
+        # is VG, so SJU->EIS is a pair the pack could hold. With no row in the
+        # window it is read as not operated in the window; a row is evidence.
+        import service
+        from unittest import mock
+        from mission import eligibility
+        self.assertEqual(eligibility("F", 100)["verdict"], "eligible")
+        columns = ["carrier", "origin", "originCountry", "destination", "destinationCountry", "typeCode", "config",
+                   "serviceClass", "departuresScheduled", "departuresPerformed", "seats", "passengers", "distanceMiles", "variantId"]
+        index = {"datasetId": "bts-t100-intl", "semantics": "observed", "columns": columns,
+                 "months": [{"month": "2097-06", "sha256": "c"}]}
+        rows = [["B6", "SJU", "US", "PUJ", "DO", "T", "C", "F", 10, 10, 100, 80, 0, None],
+                ["B6", "STT", "US", "EIS", "VG", "T", "C", "F", 10, 10, 100, 80, 0, None]]
+        with mock.patch.object(service, "_observation_index", return_value=index), \
+                mock.patch.object(service, "_observation_part", side_effect=lambda entry, columns: {"rows": rows}):
+            availability = self.availability_on_the_pack("SJU", "EIS", 71)
+            self.assertEqual((availability["level"], availability["evidence"]), ("geographic_candidate", "no_operation_observed"))
+            rows.append(["B6", "SJU", "US", "EIS", "VG", "T", "C", "F", 10, 10, 100, 80, 0, None])
+            availability = self.availability_on_the_pack("SJU", "EIS", 71)
+            self.assertEqual((availability["level"], availability["evidence"]), ("historical_observation", "observed_in_window"))
+
+    def test_a_domestic_pair_is_never_read_as_no_operation(self):
+        # A covered US origin and a domestic candidate airport: no row can
+        # exist, so the pair is not covered and the service stays unknown.
+        availability = self.availability_on_the_pack("JFK", "BDL", 171)
+        self.assertEqual((availability["level"], availability["evidence"]), ("geographic_candidate", "not_covered"))
+        self.assertEqual((availability["service"], availability["currentService"]), ("unknown", "unknown"))
+        self.assertTrue(any("does not cover JFK->BDL" in reason for reason in availability["reasons"]))
+
+    def test_a_us_foreign_pair_without_a_segment_is_read_as_not_operated(self):
+        # ELP -> CJS: both airports are in the pack with one US endpoint by its
+        # own columns, and the window holds no row in either direction.
+        availability = self.availability_on_the_pack("ELP", "CJS", 20)
+        self.assertEqual((availability["level"], availability["evidence"]), ("geographic_candidate", "no_operation_observed"))
+        self.assertEqual((availability["service"], availability["currentService"]), ("unknown", "unknown"))
+        self.assertRegex(availability["reasons"][-1], r"^origin ELP is covered and no passenger segment to CJS was observed in \d{4}-\d{2} to \d{4}-\d{2}$")
+
     def test_agent_result_is_the_render_contract(self):
         from agent_result import AgentResultError, validate_agent_result
         job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,

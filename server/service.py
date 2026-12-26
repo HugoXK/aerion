@@ -1772,21 +1772,74 @@ def build_temporal_verdicts(month=None, as_of=None):
 EVIDENCE_MONTHS = 6
 
 # Measured on the pinned BTS T-100 International pack (dataset version
-# 2026-09, 110,494 rows): by the pack's own country columns every row has a
-# U.S. endpoint, but by the airport registry's country field 3,185 rows (415
-# pairs, for example PUJ<->SJU or GUM<->ICN) have none, because the registry
-# codes Puerto Rico, Guam and the Virgin Islands separately from "US". The
-# scope test below reads the registry, the conservative side: when the window
-# holds no row for such a pair, the pair is reported as not covered and never
-# as evidence of no operation. A row that is present is evidence whatever its
-# endpoints.
+# 2026-09, 110,494 rows): by the pack's own country columns every row has
+# exactly one U.S. endpoint, and the pack lists San Juan and Guam as the
+# United States. The airport registry codes those territories separately (by
+# its country field 3,185 rows in 415 pairs, for example PUJ<->SJU or
+# GUM<->ICN, have no U.S. endpoint). The scope test below reads the pack, not
+# the registry: a pair with two U.S. endpoints by the pack's columns (a
+# domestic pair, or a mainland-to-territory pair such as JFK<->SJU) cannot
+# appear in the pack, and an airport the pack has never listed is unknown.
+# When the window holds no row for such a pair, the pair is reported as not
+# covered and never as evidence of no operation. A row that is present is
+# evidence whatever its endpoints.
 OBSERVATION_SCOPE_COUNTRY = "US"
 
 
-def pair_in_observation_scope(candidate):
-    """Whether the stored observation could hold this pair: one endpoint is in the scope's country."""
-    return any((AIRPORTS.get(code) or (None,) * 5)[4] == OBSERVATION_SCOPE_COUNTRY
-               for code in (candidate.get("origin"), candidate.get("code")))
+_PACK_COUNTRIES = OrderedDict()
+_PACK_COUNTRIES_LOCK = threading.Lock()
+
+
+def pack_countries(dataset):
+    """Airport code -> country by the observation pack's own country columns.
+
+    Every airport in every month of the pack the dataset names is listed,
+    whichever month and direction it appears in. The map is built once per
+    pack and the cache holds one pack: its key carries the dataset id and
+    every month's recorded hash, so a reloaded pack is read again.
+    """
+    try:
+        index = _observation_index()
+    except DomainError:
+        return {}
+    months = index["months"]
+    key = (str((dataset or {}).get("id")), index.get("datasetId"),
+           tuple((entry.get("month"), entry.get("sha256")) for entry in months))
+    if key[0] != key[1]:
+        # The pack on this node is not the one the dataset names: nothing is known.
+        return {}
+    with _PACK_COUNTRIES_LOCK:
+        if key not in _PACK_COUNTRIES:
+            columns = index["columns"]
+            try:
+                origin, origin_country = columns.index("origin"), columns.index("originCountry")
+                destination, destination_country = columns.index("destination"), columns.index("destinationCountry")
+            except ValueError as error:
+                raise DomainError("Observation pack has an unexpected contract", 503) from error
+            countries = {}
+            for entry in months:
+                for row in _observation_part(entry, columns)["rows"]:
+                    countries.setdefault(row[origin], row[origin_country])
+                    countries.setdefault(row[destination], row[destination_country])
+            _PACK_COUNTRIES.clear()
+            _PACK_COUNTRIES[key] = countries
+        return _PACK_COUNTRIES[key]
+
+
+def pair_in_observation_scope(candidate, dataset):
+    """Whether the stored observation could hold this pair.
+
+    True only when both airports appear in the pack the dataset names and, by
+    the pack's own country columns, exactly one of them is in the scope's
+    country. The pack holds segments with one U.S. endpoint and counts a U.S.
+    territory as the United States, so a pair with two U.S. endpoints by those
+    columns (a domestic pair, or a mainland-to-territory pair) and any airport
+    the pack has never listed are out of scope: no row of this pack can speak
+    for them, and an absent row is never read as an absent operation.
+    """
+    countries = pack_countries(dataset)
+    ends = [countries.get(code) for code in (candidate.get("origin"), candidate.get("code"))]
+    return all(ends) and sum(country == OBSERVATION_SCOPE_COUNTRY for country in ends) == 1
 
 
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
@@ -1800,7 +1853,7 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
     carrier, variant and month it came from. Nothing here becomes a current
     schedule, a fare or a bookable seat.
     """
-    dataset = {"id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments by the pack's own country columns; 3,185 of 110,494 rows have no US endpoint by the airport registry's country field"}
+    dataset = {"id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments by the pack's own country columns; every row has exactly one US endpoint, and the pack counts a US territory such as San Juan as the United States"}
     if not observations_available():
         return {"available": False, "dataset": dataset, "months": [], "routes": [], "candidateEvidence": {},
                 "originsObserved": False, "reason": "observation_pack_missing"}
@@ -1877,7 +1930,7 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
         "targetDestinations": target_destinations,
         "originsObserved": bool(origin_set) and all(origin_departures.get(code) for code in origin_set),
         "originsCovered": sorted(code for code, count in origin_departures.items() if count),
-        "scope": "Only segments with a U.S. endpoint are observed; other origins and destinations stay uncovered.",
+        "scope": "US-touching international segments by the pack's own country columns; a pair with two US endpoints by those columns, or an airport the pack has never listed, is not covered.",
         "eligibility": {
             "passengerOnly": bool(passenger_only),
             "counts": eligibility_counts,
@@ -3176,7 +3229,7 @@ class Workspace:
                         coverage={"available": evidence["available"],
                                   "originsCovered": evidence.get("originsCovered", []),
                                   "months": evidence["months"],
-                                  "pairInScope": pair_in_observation_scope(candidate)},
+                                  "pairInScope": pair_in_observation_scope(candidate, evidence["dataset"])},
                         requested={"date": date if isinstance(date, str) else (date or {}).get("from"),
                                    "dateEnd": None if isinstance(date, str) else (date or {}).get("to"),
                                    "airline": airline})

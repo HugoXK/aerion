@@ -92,6 +92,13 @@ def evaluate(cases):
     return report
 
 
+def scope_premise_mismatches(document, cases):
+    """Frozen cases whose stated pairInScope differs from the shipped rule on the node's pack."""
+    import service  # noqa: E402  (imported here: only this check needs the node module)
+    return [case["id"] for case in cases
+            if case["coverage"].get("pairInScope") is not service.pair_in_observation_scope(case["candidate"], document["dataset"])]
+
+
 def passed(report):
     return (report["falsePositiveCurrentServiceClaims"] == 0 and report["falsePositiveRouteClaims"] == 0
             and report["unexpectedAbstentions"] == 0 and not report["expectationMismatches"])
@@ -159,6 +166,7 @@ def main(argv=None):
     if args.write_fixture:
         FIXTURE.write_text(json.dumps(response, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     report = evaluate(document["cases"])
+    report["scopePremiseMismatches"] = scope_premise_mismatches(document, document["cases"])
     fixture = json.loads(FIXTURE.read_text(encoding="utf-8")) if FIXTURE.is_file() else None
     report["fixture"] = {"path": FIXTURE.relative_to(ROOT).as_posix(),
                          "matches": bool(fixture is not None and fixture_matches(response, fixture))}
@@ -170,7 +178,9 @@ def main(argv=None):
         print("abstentions %d (unexpected %d) · coverage %s · expectation mismatches %d · fixture matches %s"
               % (report["abstentions"], report["unexpectedAbstentions"], report["coverage"],
                  len(report["expectationMismatches"]), report["fixture"]["matches"]))
-    if args.check and not (passed(report) and report["fixture"]["matches"]):
+        print("scope premise mismatches %d · %s" % (len(report["scopePremiseMismatches"]),
+                                                    ", ".join(report["scopePremiseMismatches"]) or "none"))
+    if args.check and not (passed(report) and report["fixture"]["matches"] and not report["scopePremiseMismatches"]):
         return 1
     return 0
 

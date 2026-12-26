@@ -384,3 +384,19 @@ class AvailabilityTests(unittest.TestCase):
                          ("bts-t100-intl", {"first": "2026-01", "last": "2026-06"}))
         self.assertEqual(scoped_observations({"code": "SHA", "origin": "PVG", "observed": {}}, dataset), [])
         self.assertEqual(scoped_observations({"code": "SHA", "origin": "PVG"}, dataset), [])
+    def test_the_reason_names_a_window_without_a_gap_as_a_range(self):
+        coverage = dict(self.COVERED, months=["2026-04", "2026-05", "2026-06", "2026-07", "2026-08", "2026-09"])
+        reason = availability_assessment({"code": "LHR", "origin": "JFK", "km": 5540}, coverage=coverage)["reasons"][-1]
+        self.assertTrue(reason.endswith("no passenger segment to LHR was observed in 2026-04 to 2026-09"), reason)
+
+    def test_the_reason_lists_a_window_with_a_gap_month_by_month(self):
+        candidate = {"code": "LHR", "origin": "JFK", "km": 5540}
+        coverage = dict(self.COVERED, months=["2026-04", "2026-09"])
+        reason = availability_assessment(candidate, coverage=coverage)["reasons"][-1]
+        self.assertTrue(reason.endswith("was observed in 2026-04, 2026-09"), reason)
+        # One month is named alone; no month leaves the window unnamed.
+        single = availability_assessment(candidate, coverage=dict(coverage, months=["2026-04"]))["reasons"][-1]
+        none = availability_assessment(candidate, coverage=dict(coverage, months=[]))["reasons"][-1]
+        self.assertTrue(single.endswith("was observed in 2026-04"), single)
+        self.assertTrue(none.endswith("was observed in the window"), none)
+

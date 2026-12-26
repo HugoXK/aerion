@@ -571,6 +571,14 @@ one of, strongest first:
 | `unknown_or_conflicting` | Evidence exists but cannot be read as a route: valid schedules disagree, or a valid schedule says the pair is not operated. |
 | `geographic_candidate` | Only geography is known: no evidence, evidence outside the requested date or carrier, or a window that does not cover the pair. |
 
+An absent observation is read as evidence of no operation (`no_operation_observed`)
+only when the origin is covered by the loaded window and the pair is one the
+stored observation pack could hold: both airports appear in the pack and exactly
+one of them is in the United States by the pack's own country columns. Any other
+pair is `not_covered` and stays unknown: a domestic U.S. pair, a pair between the
+mainland and a territory the pack counts as the United States, or an airport the
+pack has never listed. The judgment depends on the pack loaded on the node.
+
 Only the first two levels say anything about current service, and then
 only `service: "scheduled"`. `seat`, `fare` and `assignedAircraft` stay
 `unknown`; whether the candidate shares a city with the origin is

@@ -6,11 +6,11 @@
   "brief": {
     "title": "Route evidence regression",
     "origins": [
+      "ELP",
       "HGH",
       "JFK",
       "PVG",
-      "SHA",
-      "SJU"
+      "SHA"
     ],
     "maxKm": 20000
   },
@@ -59,11 +59,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -154,11 +154,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -265,11 +265,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -378,11 +378,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -466,11 +466,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -563,11 +563,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -602,6 +602,94 @@
           "retrievedAt": "2026-12-25T00:00:00.000Z",
           "verification": {
             "claimId": "schedule:LHR:current",
+            "supported": false,
+            "status": "unknown",
+            "reason": "no current schedule source is loaded"
+          }
+        }
+      ],
+      "selectable": true,
+      "evidenceBadge": {
+        "status": "not_covered",
+        "label": "未覆盖"
+      }
+    },
+    {
+      "code": "CJS",
+      "km": 20,
+      "origin": "ELP",
+      "name": "Abraham González International Airport",
+      "country": "MX",
+      "reason": "route evidence regression case",
+      "availability": {
+        "version": 1,
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed",
+        "explorationOnly": true,
+        "direction": "ELP->CJS",
+        "source": null,
+        "window": null,
+        "operators": [],
+        "currentService": "unknown",
+        "sameCityAsOrigin": {
+          "status": "unknown",
+          "reason": "the airport registry holds no city or metro relation"
+        },
+        "reasons": [
+          "origin ELP is covered and no passenger segment to CJS was observed in 2026-04 to 2026-09"
+        ],
+        "service": "unknown",
+        "seat": "unknown",
+        "fare": "unknown",
+        "assignedAircraft": "unknown"
+      },
+      "constraints": [
+        {
+          "id": "origin",
+          "kind": "origin",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "research origin is ELP",
+          "value": [
+            "ELP",
+            "HGH",
+            "JFK",
+            "PVG",
+            "SHA"
+          ]
+        },
+        {
+          "id": "distance",
+          "kind": "distance",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "great-circle distance is 20 km",
+          "value": 20000
+        }
+      ],
+      "verdict": {
+        "verdict": "eligible",
+        "reasons": [
+          "all hard constraints are supported by stored evidence"
+        ]
+      },
+      "claims": [
+        {
+          "id": "schedule:CJS:current@us-foreign-pair-without-a-segment",
+          "subject": {
+            "kind": "schedule",
+            "id": "CJS"
+          },
+          "predicate": "current_schedule",
+          "value": null,
+          "verdict": "unknown",
+          "source": {
+            "kind": "open_dataset",
+            "id": "tw-caa-schedule"
+          },
+          "retrievedAt": "2026-12-25T00:00:00.000Z",
+          "verification": {
+            "claimId": "schedule:CJS:current",
             "supported": false,
             "status": "unknown",
             "reason": "no current schedule source is loaded"
@@ -651,11 +739,11 @@
           "status": "satisfied",
           "reason": "research origin is SHA",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -724,6 +812,7 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
+          "a PVG->NGB leg does not establish PVG->SHA",
           "the observation dataset does not cover PVG->SHA; only geography is known"
         ],
         "service": "unknown",
@@ -739,100 +828,11 @@
           "status": "satisfied",
           "reason": "research origin is PVG",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
-          ]
-        },
-        {
-          "id": "distance",
-          "kind": "distance",
-          "hard": true,
-          "status": "satisfied",
-          "reason": "great-circle distance is 33 km",
-          "value": 20000
-        }
-      ],
-      "verdict": {
-        "verdict": "eligible",
-        "reasons": [
-          "all hard constraints are supported by stored evidence"
-        ]
-      },
-      "claims": [
-        {
-          "id": "schedule:SHA:current@pvg-sha-without-evidence",
-          "subject": {
-            "kind": "schedule",
-            "id": "SHA"
-          },
-          "predicate": "current_schedule",
-          "value": null,
-          "verdict": "unknown",
-          "source": {
-            "kind": "open_dataset",
-            "id": "tw-caa-schedule"
-          },
-          "retrievedAt": "2026-12-25T00:00:00.000Z",
-          "verification": {
-            "claimId": "schedule:SHA:current",
-            "supported": false,
-            "status": "unknown",
-            "reason": "no current schedule source is loaded"
-          }
-        }
-      ],
-      "selectable": true,
-      "evidenceBadge": {
-        "status": "not_covered",
-        "label": "未覆盖"
-      }
-    },
-    {
-      "code": "SHA",
-      "origin": "PVG",
-      "km": 33,
-      "name": "Shanghai Hongqiao International Airport",
-      "country": "CN",
-      "reason": "route evidence regression case",
-      "availability": {
-        "version": 1,
-        "level": "geographic_candidate",
-        "evidence": "no_operation_observed",
-        "explorationOnly": true,
-        "direction": "PVG->SHA",
-        "source": null,
-        "window": null,
-        "operators": [],
-        "currentService": "unknown",
-        "sameCityAsOrigin": {
-          "status": "unknown",
-          "reason": "the airport registry holds no city or metro relation"
-        },
-        "reasons": [
-          "a PVG->NGB leg does not establish PVG->SHA",
-          "origin PVG is covered and no passenger segment to SHA was observed in 2026-01 to 2026-06"
-        ],
-        "service": "unknown",
-        "seat": "unknown",
-        "fare": "unknown",
-        "assignedAircraft": "unknown"
-      },
-      "constraints": [
-        {
-          "id": "origin",
-          "kind": "origin",
-          "hard": true,
-          "status": "satisfied",
-          "reason": "research origin is PVG",
-          "value": [
-            "HGH",
-            "JFK",
-            "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -889,7 +889,7 @@
       "availability": {
         "version": 1,
         "level": "geographic_candidate",
-        "evidence": "no_operation_observed",
+        "evidence": "not_covered",
         "explorationOnly": true,
         "direction": "PVG->SHA",
         "source": null,
@@ -902,7 +902,7 @@
         },
         "reasons": [
           "unsupported evidence kind: marketing_relationship",
-          "origin PVG is covered and no passenger segment to SHA was observed in 2026-01 to 2026-06"
+          "the observation dataset does not cover PVG->SHA; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -917,11 +917,11 @@
           "status": "satisfied",
           "reason": "research origin is PVG",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -942,6 +942,94 @@
       "claims": [
         {
           "id": "schedule:SHA:current@marketing-relationship",
+          "subject": {
+            "kind": "schedule",
+            "id": "SHA"
+          },
+          "predicate": "current_schedule",
+          "value": null,
+          "verdict": "unknown",
+          "source": {
+            "kind": "open_dataset",
+            "id": "tw-caa-schedule"
+          },
+          "retrievedAt": "2026-12-25T00:00:00.000Z",
+          "verification": {
+            "claimId": "schedule:SHA:current",
+            "supported": false,
+            "status": "unknown",
+            "reason": "no current schedule source is loaded"
+          }
+        }
+      ],
+      "selectable": true,
+      "evidenceBadge": {
+        "status": "not_covered",
+        "label": "未覆盖"
+      }
+    },
+    {
+      "code": "SHA",
+      "origin": "PVG",
+      "km": 33,
+      "name": "Shanghai Hongqiao International Airport",
+      "country": "CN",
+      "reason": "route evidence regression case",
+      "availability": {
+        "version": 1,
+        "level": "geographic_candidate",
+        "evidence": "not_covered",
+        "explorationOnly": true,
+        "direction": "PVG->SHA",
+        "source": null,
+        "window": null,
+        "operators": [],
+        "currentService": "unknown",
+        "sameCityAsOrigin": {
+          "status": "unknown",
+          "reason": "the airport registry holds no city or metro relation"
+        },
+        "reasons": [
+          "the observation dataset does not cover PVG->SHA; only geography is known"
+        ],
+        "service": "unknown",
+        "seat": "unknown",
+        "fare": "unknown",
+        "assignedAircraft": "unknown"
+      },
+      "constraints": [
+        {
+          "id": "origin",
+          "kind": "origin",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "research origin is PVG",
+          "value": [
+            "ELP",
+            "HGH",
+            "JFK",
+            "PVG",
+            "SHA"
+          ]
+        },
+        {
+          "id": "distance",
+          "kind": "distance",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "great-circle distance is 33 km",
+          "value": 20000
+        }
+      ],
+      "verdict": {
+        "verdict": "eligible",
+        "reasons": [
+          "all hard constraints are supported by stored evidence"
+        ]
+      },
+      "claims": [
+        {
+          "id": "schedule:SHA:current@pvg-sha-without-evidence",
           "subject": {
             "kind": "schedule",
             "id": "SHA"
@@ -1005,11 +1093,11 @@
           "status": "satisfied",
           "reason": "research origin is HGH",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -1057,196 +1145,18 @@
       }
     },
     {
-      "code": "BDL",
+      "code": "SJU",
+      "km": 2578,
       "origin": "JFK",
-      "km": 200,
-      "name": "Bradley International Airport",
-      "country": "US",
-      "reason": "route evidence regression case",
-      "availability": {
-        "version": 1,
-        "level": "geographic_candidate",
-        "evidence": "no_operation_observed",
-        "explorationOnly": true,
-        "direction": "JFK->BDL",
-        "source": null,
-        "window": null,
-        "operators": [],
-        "currentService": "unknown",
-        "sameCityAsOrigin": {
-          "status": "unknown",
-          "reason": "the airport registry holds no city or metro relation"
-        },
-        "reasons": [
-          "a BDL->JFK leg does not establish JFK->BDL",
-          "origin JFK is covered and no passenger segment to BDL was observed in 2026-01 to 2026-06"
-        ],
-        "service": "unknown",
-        "seat": "unknown",
-        "fare": "unknown",
-        "assignedAircraft": "unknown"
-      },
-      "constraints": [
-        {
-          "id": "origin",
-          "kind": "origin",
-          "hard": true,
-          "status": "satisfied",
-          "reason": "research origin is JFK",
-          "value": [
-            "HGH",
-            "JFK",
-            "PVG",
-            "SHA",
-            "SJU"
-          ]
-        },
-        {
-          "id": "distance",
-          "kind": "distance",
-          "hard": true,
-          "status": "satisfied",
-          "reason": "great-circle distance is 200 km",
-          "value": 20000
-        }
-      ],
-      "verdict": {
-        "verdict": "eligible",
-        "reasons": [
-          "all hard constraints are supported by stored evidence"
-        ]
-      },
-      "claims": [
-        {
-          "id": "schedule:BDL:current@reverse-leg-only",
-          "subject": {
-            "kind": "schedule",
-            "id": "BDL"
-          },
-          "predicate": "current_schedule",
-          "value": null,
-          "verdict": "unknown",
-          "source": {
-            "kind": "open_dataset",
-            "id": "tw-caa-schedule"
-          },
-          "retrievedAt": "2026-12-25T00:00:00.000Z",
-          "verification": {
-            "claimId": "schedule:BDL:current",
-            "supported": false,
-            "status": "unknown",
-            "reason": "no current schedule source is loaded"
-          }
-        }
-      ],
-      "selectable": true,
-      "evidenceBadge": {
-        "status": "not_covered",
-        "label": "未覆盖"
-      }
-    },
-    {
-      "code": "BDL",
-      "origin": "JFK",
-      "km": 200,
-      "name": "Bradley International Airport",
-      "country": "US",
-      "reason": "route evidence regression case",
-      "availability": {
-        "version": 1,
-        "level": "geographic_candidate",
-        "evidence": "no_operation_observed",
-        "explorationOnly": true,
-        "direction": "JFK->BDL",
-        "source": null,
-        "window": null,
-        "operators": [],
-        "currentService": "unknown",
-        "sameCityAsOrigin": {
-          "status": "unknown",
-          "reason": "the airport registry holds no city or metro relation"
-        },
-        "reasons": [
-          "the evidence of B6 does not apply to airline BA",
-          "origin JFK is covered and no passenger segment to BDL was observed in 2026-01 to 2026-06"
-        ],
-        "service": "unknown",
-        "seat": "unknown",
-        "fare": "unknown",
-        "assignedAircraft": "unknown"
-      },
-      "constraints": [
-        {
-          "id": "origin",
-          "kind": "origin",
-          "hard": true,
-          "status": "satisfied",
-          "reason": "research origin is JFK",
-          "value": [
-            "HGH",
-            "JFK",
-            "PVG",
-            "SHA",
-            "SJU"
-          ]
-        },
-        {
-          "id": "distance",
-          "kind": "distance",
-          "hard": true,
-          "status": "satisfied",
-          "reason": "great-circle distance is 200 km",
-          "value": 20000
-        }
-      ],
-      "verdict": {
-        "verdict": "eligible",
-        "reasons": [
-          "all hard constraints are supported by stored evidence"
-        ]
-      },
-      "claims": [
-        {
-          "id": "schedule:BDL:current@evidence-of-another-airline",
-          "subject": {
-            "kind": "schedule",
-            "id": "BDL"
-          },
-          "predicate": "current_schedule",
-          "value": null,
-          "verdict": "unknown",
-          "source": {
-            "kind": "open_dataset",
-            "id": "tw-caa-schedule"
-          },
-          "retrievedAt": "2026-12-25T00:00:00.000Z",
-          "verification": {
-            "claimId": "schedule:BDL:current",
-            "supported": false,
-            "status": "unknown",
-            "reason": "no current schedule source is loaded"
-          }
-        }
-      ],
-      "selectable": true,
-      "evidenceBadge": {
-        "status": "not_covered",
-        "label": "未覆盖"
-      }
-    },
-    {
-      "code": "EIS",
-      "origin": "SJU",
-      "km": 300,
-      "name": "Terrance B. Lettsome International Airport",
-      "country": "VG",
+      "name": "Luis Munoz Marin International Airport",
+      "country": "PR",
       "reason": "route evidence regression case",
       "availability": {
         "version": 1,
         "level": "geographic_candidate",
         "evidence": "not_covered",
         "explorationOnly": true,
-        "direction": "SJU->EIS",
+        "direction": "JFK->SJU",
         "source": null,
         "window": null,
         "operators": [],
@@ -1256,7 +1166,7 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "the observation dataset does not cover SJU->EIS; only geography is known"
+          "the observation dataset does not cover JFK->SJU; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -1269,13 +1179,13 @@
           "kind": "origin",
           "hard": true,
           "status": "satisfied",
-          "reason": "research origin is SJU",
+          "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -1283,7 +1193,7 @@
           "kind": "distance",
           "hard": true,
           "status": "satisfied",
-          "reason": "great-circle distance is 300 km",
+          "reason": "great-circle distance is 2578 km",
           "value": 20000
         }
       ],
@@ -1295,10 +1205,10 @@
       },
       "claims": [
         {
-          "id": "schedule:EIS:current@territory-pair-outside-the-registry-scope",
+          "id": "schedule:SJU:current@territory-pair-counted-as-united-states-by-the-pack",
           "subject": {
             "kind": "schedule",
-            "id": "EIS"
+            "id": "SJU"
           },
           "predicate": "current_schedule",
           "value": null,
@@ -1309,7 +1219,7 @@
           },
           "retrievedAt": "2026-12-25T00:00:00.000Z",
           "verification": {
-            "claimId": "schedule:EIS:current",
+            "claimId": "schedule:SJU:current",
             "supported": false,
             "status": "unknown",
             "reason": "no current schedule source is loaded"
@@ -1344,7 +1254,7 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01 to 2026-06"
+          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01, 2026-06"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -1359,11 +1269,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -1447,11 +1357,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -1500,8 +1410,8 @@
     },
     {
       "code": "LHR",
-      "origin": "JFK",
       "km": 5540,
+      "origin": "JFK",
       "name": "London Heathrow Airport",
       "country": "GB",
       "reason": "route evidence regression case",
@@ -1520,8 +1430,8 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "the schedule does not cover the requested date",
-          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01 to 2026-06"
+          "the evidence of B6 does not apply to airline BA",
+          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01, 2026-06"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -1536,11 +1446,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -1560,7 +1470,7 @@
       },
       "claims": [
         {
-          "id": "schedule:LHR:current@stale-schedule-only",
+          "id": "schedule:LHR:current@evidence-of-another-airline",
           "subject": {
             "kind": "schedule",
             "id": "LHR"
@@ -1589,8 +1499,8 @@
     },
     {
       "code": "LHR",
-      "origin": "JFK",
       "km": 5540,
+      "origin": "JFK",
       "name": "London Heathrow Airport",
       "country": "GB",
       "reason": "route evidence regression case",
@@ -1609,8 +1519,8 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "the mission requests no date, so the schedule cannot be judged valid",
-          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01 to 2026-06"
+          "a LHR->JFK leg does not establish JFK->LHR",
+          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01, 2026-06"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -1625,11 +1535,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -1649,7 +1559,7 @@
       },
       "claims": [
         {
-          "id": "schedule:LHR:current@schedule-without-a-requested-date",
+          "id": "schedule:LHR:current@reverse-leg-only",
           "subject": {
             "kind": "schedule",
             "id": "LHR"
@@ -1699,7 +1609,7 @@
         },
         "reasons": [
           "the schedule names no operator",
-          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01 to 2026-06"
+          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01, 2026-06"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -1714,11 +1624,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -1787,8 +1697,8 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "the schedule does not cover the requested date",
-          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01 to 2026-06"
+          "the mission requests no date, so the schedule cannot be judged valid",
+          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01, 2026-06"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -1803,11 +1713,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -1827,7 +1737,96 @@
       },
       "claims": [
         {
-          "id": "schedule:LHR:current@valid-schedule-outside-a-date-range",
+          "id": "schedule:LHR:current@schedule-without-a-requested-date",
+          "subject": {
+            "kind": "schedule",
+            "id": "LHR"
+          },
+          "predicate": "current_schedule",
+          "value": null,
+          "verdict": "unknown",
+          "source": {
+            "kind": "open_dataset",
+            "id": "tw-caa-schedule"
+          },
+          "retrievedAt": "2026-12-25T00:00:00.000Z",
+          "verification": {
+            "claimId": "schedule:LHR:current",
+            "supported": false,
+            "status": "unknown",
+            "reason": "no current schedule source is loaded"
+          }
+        }
+      ],
+      "selectable": true,
+      "evidenceBadge": {
+        "status": "not_covered",
+        "label": "未覆盖"
+      }
+    },
+    {
+      "code": "LHR",
+      "origin": "JFK",
+      "km": 5540,
+      "name": "London Heathrow Airport",
+      "country": "GB",
+      "reason": "route evidence regression case",
+      "availability": {
+        "version": 1,
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed",
+        "explorationOnly": true,
+        "direction": "JFK->LHR",
+        "source": null,
+        "window": null,
+        "operators": [],
+        "currentService": "unknown",
+        "sameCityAsOrigin": {
+          "status": "unknown",
+          "reason": "the airport registry holds no city or metro relation"
+        },
+        "reasons": [
+          "the schedule does not cover the requested date",
+          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01, 2026-06"
+        ],
+        "service": "unknown",
+        "seat": "unknown",
+        "fare": "unknown",
+        "assignedAircraft": "unknown"
+      },
+      "constraints": [
+        {
+          "id": "origin",
+          "kind": "origin",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "research origin is JFK",
+          "value": [
+            "ELP",
+            "HGH",
+            "JFK",
+            "PVG",
+            "SHA"
+          ]
+        },
+        {
+          "id": "distance",
+          "kind": "distance",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "great-circle distance is 5540 km",
+          "value": 20000
+        }
+      ],
+      "verdict": {
+        "verdict": "eligible",
+        "reasons": [
+          "all hard constraints are supported by stored evidence"
+        ]
+      },
+      "claims": [
+        {
+          "id": "schedule:LHR:current@stale-schedule-only",
           "subject": {
             "kind": "schedule",
             "id": "LHR"
@@ -1898,11 +1897,11 @@
           "status": "satisfied",
           "reason": "research origin is JFK",
           "value": [
+            "ELP",
             "HGH",
             "JFK",
             "PVG",
-            "SHA",
-            "SJU"
+            "SHA"
           ]
         },
         {
@@ -1948,11 +1947,100 @@
         "status": "not_covered",
         "label": "未覆盖"
       }
+    },
+    {
+      "code": "LHR",
+      "origin": "JFK",
+      "km": 5540,
+      "name": "London Heathrow Airport",
+      "country": "GB",
+      "reason": "route evidence regression case",
+      "availability": {
+        "version": 1,
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed",
+        "explorationOnly": true,
+        "direction": "JFK->LHR",
+        "source": null,
+        "window": null,
+        "operators": [],
+        "currentService": "unknown",
+        "sameCityAsOrigin": {
+          "status": "unknown",
+          "reason": "the airport registry holds no city or metro relation"
+        },
+        "reasons": [
+          "the schedule does not cover the requested date",
+          "origin JFK is covered and no passenger segment to LHR was observed in 2026-01, 2026-06"
+        ],
+        "service": "unknown",
+        "seat": "unknown",
+        "fare": "unknown",
+        "assignedAircraft": "unknown"
+      },
+      "constraints": [
+        {
+          "id": "origin",
+          "kind": "origin",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "research origin is JFK",
+          "value": [
+            "ELP",
+            "HGH",
+            "JFK",
+            "PVG",
+            "SHA"
+          ]
+        },
+        {
+          "id": "distance",
+          "kind": "distance",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "great-circle distance is 5540 km",
+          "value": 20000
+        }
+      ],
+      "verdict": {
+        "verdict": "eligible",
+        "reasons": [
+          "all hard constraints are supported by stored evidence"
+        ]
+      },
+      "claims": [
+        {
+          "id": "schedule:LHR:current@valid-schedule-outside-a-date-range",
+          "subject": {
+            "kind": "schedule",
+            "id": "LHR"
+          },
+          "predicate": "current_schedule",
+          "value": null,
+          "verdict": "unknown",
+          "source": {
+            "kind": "open_dataset",
+            "id": "tw-caa-schedule"
+          },
+          "retrievedAt": "2026-12-25T00:00:00.000Z",
+          "verification": {
+            "claimId": "schedule:LHR:current",
+            "supported": false,
+            "status": "unknown",
+            "reason": "no current schedule source is loaded"
+          }
+        }
+      ],
+      "selectable": true,
+      "evidenceBadge": {
+        "status": "not_covered",
+        "label": "未覆盖"
+      }
     }
   ],
   "claims": [
     {
-      "id": "schedule:SHA:current@pvg-sha-without-evidence",
+      "id": "schedule:SHA:current@another-airport-in-the-metro-area",
       "subject": {
         "kind": "schedule",
         "id": "SHA"
@@ -1973,10 +2061,10 @@
       }
     },
     {
-      "id": "schedule:PVG:current@sha-pvg-without-evidence",
+      "id": "schedule:LHR:current@conflicting-schedules",
       "subject": {
         "kind": "schedule",
-        "id": "PVG"
+        "id": "LHR"
       },
       "predicate": "current_schedule",
       "value": null,
@@ -1987,28 +2075,7 @@
       },
       "retrievedAt": "2026-12-25T00:00:00.000Z",
       "verification": {
-        "claimId": "schedule:PVG:current",
-        "supported": false,
-        "status": "unknown",
-        "reason": "no current schedule source is loaded"
-      }
-    },
-    {
-      "id": "schedule:YIW:current@hgh-yiw-without-evidence",
-      "subject": {
-        "kind": "schedule",
-        "id": "YIW"
-      },
-      "predicate": "current_schedule",
-      "value": null,
-      "verdict": "unknown",
-      "source": {
-        "kind": "open_dataset",
-        "id": "tw-caa-schedule"
-      },
-      "retrievedAt": "2026-12-25T00:00:00.000Z",
-      "verification": {
-        "claimId": "schedule:YIW:current",
+        "claimId": "schedule:LHR:current",
         "supported": false,
         "status": "unknown",
         "reason": "no current schedule source is loaded"
@@ -2057,6 +2124,111 @@
       }
     },
     {
+      "id": "schedule:LHR:current@evidence-of-another-airline",
+      "subject": {
+        "kind": "schedule",
+        "id": "LHR"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-25T00:00:00.000Z",
+      "verification": {
+        "claimId": "schedule:LHR:current",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
+    },
+    {
+      "id": "schedule:YIW:current@hgh-yiw-without-evidence",
+      "subject": {
+        "kind": "schedule",
+        "id": "YIW"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-25T00:00:00.000Z",
+      "verification": {
+        "claimId": "schedule:YIW:current",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
+    },
+    {
+      "id": "schedule:SHA:current@marketing-relationship",
+      "subject": {
+        "kind": "schedule",
+        "id": "SHA"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-25T00:00:00.000Z",
+      "verification": {
+        "claimId": "schedule:SHA:current",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
+    },
+    {
+      "id": "schedule:BDL:current@operation-without-passenger-service",
+      "subject": {
+        "kind": "schedule",
+        "id": "BDL"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-25T00:00:00.000Z",
+      "verification": {
+        "claimId": "schedule:BDL:current",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
+    },
+    {
+      "id": "schedule:SHA:current@pvg-sha-without-evidence",
+      "subject": {
+        "kind": "schedule",
+        "id": "SHA"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-25T00:00:00.000Z",
+      "verification": {
+        "claimId": "schedule:SHA:current",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
+    },
+    {
       "id": "schedule:BDL:current@rare-short-route-observed",
       "subject": {
         "kind": "schedule",
@@ -2078,7 +2250,7 @@
       }
     },
     {
-      "id": "schedule:LHR:current@valid-historical-only",
+      "id": "schedule:LHR:current@reverse-leg-only",
       "subject": {
         "kind": "schedule",
         "id": "LHR"
@@ -2099,49 +2271,7 @@
       }
     },
     {
-      "id": "schedule:BDL:current@reverse-leg-only",
-      "subject": {
-        "kind": "schedule",
-        "id": "BDL"
-      },
-      "predicate": "current_schedule",
-      "value": null,
-      "verdict": "unknown",
-      "source": {
-        "kind": "open_dataset",
-        "id": "tw-caa-schedule"
-      },
-      "retrievedAt": "2026-12-25T00:00:00.000Z",
-      "verification": {
-        "claimId": "schedule:BDL:current",
-        "supported": false,
-        "status": "unknown",
-        "reason": "no current schedule source is loaded"
-      }
-    },
-    {
-      "id": "schedule:SHA:current@another-airport-in-the-metro-area",
-      "subject": {
-        "kind": "schedule",
-        "id": "SHA"
-      },
-      "predicate": "current_schedule",
-      "value": null,
-      "verdict": "unknown",
-      "source": {
-        "kind": "open_dataset",
-        "id": "tw-caa-schedule"
-      },
-      "retrievedAt": "2026-12-25T00:00:00.000Z",
-      "verification": {
-        "claimId": "schedule:SHA:current",
-        "supported": false,
-        "status": "unknown",
-        "reason": "no current schedule source is loaded"
-      }
-    },
-    {
-      "id": "schedule:LHR:current@stale-schedule-only",
+      "id": "schedule:LHR:current@schedule-naming-no-operator",
       "subject": {
         "kind": "schedule",
         "id": "LHR"
@@ -2183,7 +2313,91 @@
       }
     },
     {
-      "id": "schedule:LHR:current@schedule-naming-no-operator",
+      "id": "schedule:PVG:current@sha-pvg-without-evidence",
+      "subject": {
+        "kind": "schedule",
+        "id": "PVG"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-25T00:00:00.000Z",
+      "verification": {
+        "claimId": "schedule:PVG:current",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
+    },
+    {
+      "id": "schedule:LHR:current@stale-schedule-only",
+      "subject": {
+        "kind": "schedule",
+        "id": "LHR"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-25T00:00:00.000Z",
+      "verification": {
+        "claimId": "schedule:LHR:current",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
+    },
+    {
+      "id": "schedule:SJU:current@territory-pair-counted-as-united-states-by-the-pack",
+      "subject": {
+        "kind": "schedule",
+        "id": "SJU"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-25T00:00:00.000Z",
+      "verification": {
+        "claimId": "schedule:SJU:current",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
+    },
+    {
+      "id": "schedule:CJS:current@us-foreign-pair-without-a-segment",
+      "subject": {
+        "kind": "schedule",
+        "id": "CJS"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-25T00:00:00.000Z",
+      "verification": {
+        "claimId": "schedule:CJS:current",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
+    },
+    {
+      "id": "schedule:LHR:current@valid-historical-only",
       "subject": {
         "kind": "schedule",
         "id": "LHR"
@@ -2246,27 +2460,6 @@
       }
     },
     {
-      "id": "schedule:LHR:current@valid-schedule-outside-a-date-range",
-      "subject": {
-        "kind": "schedule",
-        "id": "LHR"
-      },
-      "predicate": "current_schedule",
-      "value": null,
-      "verdict": "unknown",
-      "source": {
-        "kind": "open_dataset",
-        "id": "tw-caa-schedule"
-      },
-      "retrievedAt": "2026-12-25T00:00:00.000Z",
-      "verification": {
-        "claimId": "schedule:LHR:current",
-        "supported": false,
-        "status": "unknown",
-        "reason": "no current schedule source is loaded"
-      }
-    },
-    {
       "id": "schedule:LHR:current@valid-schedule-not-operated",
       "subject": {
         "kind": "schedule",
@@ -2288,7 +2481,7 @@
       }
     },
     {
-      "id": "schedule:LHR:current@conflicting-schedules",
+      "id": "schedule:LHR:current@valid-schedule-outside-a-date-range",
       "subject": {
         "kind": "schedule",
         "id": "LHR"
@@ -2307,90 +2500,6 @@
         "status": "unknown",
         "reason": "no current schedule source is loaded"
       }
-    },
-    {
-      "id": "schedule:BDL:current@evidence-of-another-airline",
-      "subject": {
-        "kind": "schedule",
-        "id": "BDL"
-      },
-      "predicate": "current_schedule",
-      "value": null,
-      "verdict": "unknown",
-      "source": {
-        "kind": "open_dataset",
-        "id": "tw-caa-schedule"
-      },
-      "retrievedAt": "2026-12-25T00:00:00.000Z",
-      "verification": {
-        "claimId": "schedule:BDL:current",
-        "supported": false,
-        "status": "unknown",
-        "reason": "no current schedule source is loaded"
-      }
-    },
-    {
-      "id": "schedule:BDL:current@operation-without-passenger-service",
-      "subject": {
-        "kind": "schedule",
-        "id": "BDL"
-      },
-      "predicate": "current_schedule",
-      "value": null,
-      "verdict": "unknown",
-      "source": {
-        "kind": "open_dataset",
-        "id": "tw-caa-schedule"
-      },
-      "retrievedAt": "2026-12-25T00:00:00.000Z",
-      "verification": {
-        "claimId": "schedule:BDL:current",
-        "supported": false,
-        "status": "unknown",
-        "reason": "no current schedule source is loaded"
-      }
-    },
-    {
-      "id": "schedule:SHA:current@marketing-relationship",
-      "subject": {
-        "kind": "schedule",
-        "id": "SHA"
-      },
-      "predicate": "current_schedule",
-      "value": null,
-      "verdict": "unknown",
-      "source": {
-        "kind": "open_dataset",
-        "id": "tw-caa-schedule"
-      },
-      "retrievedAt": "2026-12-25T00:00:00.000Z",
-      "verification": {
-        "claimId": "schedule:SHA:current",
-        "supported": false,
-        "status": "unknown",
-        "reason": "no current schedule source is loaded"
-      }
-    },
-    {
-      "id": "schedule:EIS:current@territory-pair-outside-the-registry-scope",
-      "subject": {
-        "kind": "schedule",
-        "id": "EIS"
-      },
-      "predicate": "current_schedule",
-      "value": null,
-      "verdict": "unknown",
-      "source": {
-        "kind": "open_dataset",
-        "id": "tw-caa-schedule"
-      },
-      "retrievedAt": "2026-12-25T00:00:00.000Z",
-      "verification": {
-        "claimId": "schedule:EIS:current",
-        "supported": false,
-        "status": "unknown",
-        "reason": "no current schedule source is loaded"
-      }
     }
   ],
   "constraintChecks": [
@@ -2401,11 +2510,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2425,11 +2534,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2449,11 +2558,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "BDL"
     },
@@ -2473,11 +2582,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2497,11 +2606,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "BDL"
     },
@@ -2521,11 +2630,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2537,6 +2646,30 @@
       "reason": "great-circle distance is 5540 km",
       "value": 20000,
       "candidateCode": "LHR"
+    },
+    {
+      "id": "origin",
+      "kind": "origin",
+      "hard": true,
+      "status": "satisfied",
+      "reason": "research origin is ELP",
+      "value": [
+        "ELP",
+        "HGH",
+        "JFK",
+        "PVG",
+        "SHA"
+      ],
+      "candidateCode": "CJS"
+    },
+    {
+      "id": "distance",
+      "kind": "distance",
+      "hard": true,
+      "status": "satisfied",
+      "reason": "great-circle distance is 20 km",
+      "value": 20000,
+      "candidateCode": "CJS"
     },
     {
       "id": "origin",
@@ -2545,11 +2678,11 @@
       "status": "satisfied",
       "reason": "research origin is SHA",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "PVG"
     },
@@ -2569,11 +2702,11 @@
       "status": "satisfied",
       "reason": "research origin is PVG",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "SHA"
     },
@@ -2593,11 +2726,11 @@
       "status": "satisfied",
       "reason": "research origin is PVG",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "SHA"
     },
@@ -2617,11 +2750,11 @@
       "status": "satisfied",
       "reason": "research origin is PVG",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "SHA"
     },
@@ -2641,11 +2774,11 @@
       "status": "satisfied",
       "reason": "research origin is HGH",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "YIW"
     },
@@ -2665,22 +2798,22 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
-      "candidateCode": "BDL"
+      "candidateCode": "SJU"
     },
     {
       "id": "distance",
       "kind": "distance",
       "hard": true,
       "status": "satisfied",
-      "reason": "great-circle distance is 200 km",
+      "reason": "great-circle distance is 2578 km",
       "value": 20000,
-      "candidateCode": "BDL"
+      "candidateCode": "SJU"
     },
     {
       "id": "origin",
@@ -2689,59 +2822,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
-      ],
-      "candidateCode": "BDL"
-    },
-    {
-      "id": "distance",
-      "kind": "distance",
-      "hard": true,
-      "status": "satisfied",
-      "reason": "great-circle distance is 200 km",
-      "value": 20000,
-      "candidateCode": "BDL"
-    },
-    {
-      "id": "origin",
-      "kind": "origin",
-      "hard": true,
-      "status": "satisfied",
-      "reason": "research origin is SJU",
-      "value": [
-        "HGH",
-        "JFK",
-        "PVG",
-        "SHA",
-        "SJU"
-      ],
-      "candidateCode": "EIS"
-    },
-    {
-      "id": "distance",
-      "kind": "distance",
-      "hard": true,
-      "status": "satisfied",
-      "reason": "great-circle distance is 300 km",
-      "value": 20000,
-      "candidateCode": "EIS"
-    },
-    {
-      "id": "origin",
-      "kind": "origin",
-      "hard": true,
-      "status": "satisfied",
-      "reason": "research origin is JFK",
-      "value": [
-        "HGH",
-        "JFK",
-        "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2761,11 +2846,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2785,11 +2870,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2809,11 +2894,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2833,11 +2918,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2857,11 +2942,11 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2881,11 +2966,59 @@
       "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
+        "ELP",
         "HGH",
         "JFK",
         "PVG",
-        "SHA",
-        "SJU"
+        "SHA"
+      ],
+      "candidateCode": "LHR"
+    },
+    {
+      "id": "distance",
+      "kind": "distance",
+      "hard": true,
+      "status": "satisfied",
+      "reason": "great-circle distance is 5540 km",
+      "value": 20000,
+      "candidateCode": "LHR"
+    },
+    {
+      "id": "origin",
+      "kind": "origin",
+      "hard": true,
+      "status": "satisfied",
+      "reason": "research origin is JFK",
+      "value": [
+        "ELP",
+        "HGH",
+        "JFK",
+        "PVG",
+        "SHA"
+      ],
+      "candidateCode": "LHR"
+    },
+    {
+      "id": "distance",
+      "kind": "distance",
+      "hard": true,
+      "status": "satisfied",
+      "reason": "great-circle distance is 5540 km",
+      "value": 20000,
+      "candidateCode": "LHR"
+    },
+    {
+      "id": "origin",
+      "kind": "origin",
+      "hard": true,
+      "status": "satisfied",
+      "reason": "research origin is JFK",
+      "value": [
+        "ELP",
+        "HGH",
+        "JFK",
+        "PVG",
+        "SHA"
       ],
       "candidateCode": "LHR"
     },
@@ -2955,6 +3088,14 @@
           "verdict": "eligible"
         },
         {
+          "id": "CJS",
+          "label": "Abraham González International Airport",
+          "lat": 31.636673,
+          "lon": -106.428533,
+          "semantics": "inferred",
+          "verdict": "eligible"
+        },
+        {
           "id": "PVG",
           "label": "Shanghai Pudong International Airport",
           "lat": 31.1434,
@@ -2995,26 +3136,26 @@
           "verdict": "eligible"
         },
         {
-          "id": "BDL",
-          "label": "Bradley International Airport",
-          "lat": 41.938555,
-          "lon": -72.688016,
+          "id": "SJU",
+          "label": "Luis Munoz Marin International Airport",
+          "lat": 18.4394,
+          "lon": -66.001801,
           "semantics": "inferred",
           "verdict": "eligible"
         },
         {
-          "id": "BDL",
-          "label": "Bradley International Airport",
-          "lat": 41.938555,
-          "lon": -72.688016,
+          "id": "LHR",
+          "label": "London Heathrow Airport",
+          "lat": 51.470748,
+          "lon": -0.459909,
           "semantics": "inferred",
           "verdict": "eligible"
         },
         {
-          "id": "EIS",
-          "label": "Terrance B. Lettsome International Airport",
-          "lat": 18.445492,
-          "lon": -64.541707,
+          "id": "LHR",
+          "label": "London Heathrow Airport",
+          "lat": 51.470748,
+          "lon": -0.459909,
           "semantics": "inferred",
           "verdict": "eligible"
         },
@@ -3126,7 +3267,7 @@
     "available": true,
     "datasetId": "bts-t100-intl",
     "semantics": "observed",
-    "scope": "US-touching international segments by the pack's own country columns; 3,185 of 110,494 rows have no US endpoint by the airport registry's country field",
+    "scope": "US-touching international segments by the pack's own country columns; every row has exactly one US endpoint, and the pack counts a US territory such as San Juan as the United States",
     "months": [
       "2026-01",
       "2026-06"
@@ -3148,5 +3289,5 @@
     },
     "toolResults": []
   },
-  "summary": "已评估 21 个候选；21 个合格，0 个待核实。历史观测不等于当前班表。"
+  "summary": "已评估 22 个候选；22 个合格，0 个待核实。历史观测不等于当前班表。"
 }

@@ -23,10 +23,10 @@ FIXTURE = json.loads(eval_module.FIXTURE.read_text(encoding="utf-8"))
 class RouteEvidenceEvaluationTests(unittest.TestCase):
     def test_the_shipped_assessment_meets_the_contract(self):
         report = eval_module.evaluate(CASES["cases"])
-        self.assertEqual(report["denominator"], 21)
+        self.assertEqual(report["denominator"], 22)
         self.assertEqual((report["falsePositiveCurrentServiceClaims"], report["falsePositiveRouteClaims"],
                           report["unexpectedAbstentions"], report["expectationMismatches"]), (0, 0, 0, []))
-        self.assertEqual((report["abstentions"], report["routeCases"], report["coverage"]), (17, 4, 1.0))
+        self.assertEqual((report["abstentions"], report["routeCases"], report["coverage"]), (18, 4, 1.0))
         self.assertTrue(eval_module.passed(report))
 
     def test_the_shared_fixture_is_the_response_the_pipeline_builds(self):
@@ -36,7 +36,7 @@ class RouteEvidenceEvaluationTests(unittest.TestCase):
         # Grouped by evidence level, strongest first.
         order = [eval_module.mission_module.AVAILABILITY_LEVELS.index(level) for level in levels]
         self.assertEqual(order, sorted(order))
-        self.assertEqual(levels.count("geographic_candidate"), 15)
+        self.assertEqual(levels.count("geographic_candidate"), 16)
         self.assertEqual(levels.count("unknown_or_conflicting"), 2)
 
     def test_a_case_that_does_not_state_the_observation_scope_is_refused(self):
@@ -75,6 +75,14 @@ class RouteEvidenceEvaluationTests(unittest.TestCase):
         self.assertEqual(report["unexpectedAbstentions"], 1)
         self.assertEqual(report["coverage"], 0.75)
         self.assertFalse(eval_module.passed(report))
+    def test_a_case_that_contradicts_the_shipped_scope_rule_is_reported(self):
+        import route_evidence_eval
+        document = route_evidence_eval.load_cases()
+        flipped = [dict(case, coverage=dict(case["coverage"], pairInScope=not case["coverage"]["pairInScope"]))
+                   for case in document["cases"][:2]]
+        self.assertEqual(route_evidence_eval.scope_premise_mismatches(document, flipped), [case["id"] for case in flipped])
+        self.assertEqual(route_evidence_eval.scope_premise_mismatches(document, document["cases"]), [])
+
 
 
 if __name__ == "__main__":

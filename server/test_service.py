@@ -155,6 +155,28 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn("source_verified",verdicts)
         self.assertNotIn("inferred",verdicts)
         self.assertTrue(all("verification" in claim for claim in result["claims"]))
+    def test_research_result_carries_availability_and_groups_by_evidence_level(self):
+        # A local research run replayed through the job queue. The stored
+        # observation is US-touching only, so an Asian origin gives
+        # exploration-only suggestions that are never described as routes.
+        from mission import AVAILABILITY_LEVELS
+        job=self.ws.enqueue({"title":"Nearby airports","origins":["PVG"],"maxKm":400})
+        self.ws.tick();job=self.ws.get(job["id"])
+        self.assertEqual(job["status"],"ready")
+        result=job["result"]
+        levels=[candidate["availability"]["level"] for candidate in result["candidates"]]
+        order=[AVAILABILITY_LEVELS.index(level) for level in levels]
+        self.assertEqual(order,sorted(order))
+        for candidate in result["candidates"]:
+            availability=candidate["availability"]
+            self.assertEqual(availability["version"],1)
+            self.assertEqual(availability["direction"],"PVG->"+candidate["code"])
+            self.assertEqual(availability["explorationOnly"],availability["level"]=="geographic_candidate")
+            self.assertEqual((availability["service"],availability["currentService"]),("unknown","unknown"))
+        # PVG / SHA stays inspectable and is not described as a direct flight.
+        pair=next(candidate for candidate in result["candidates"] if (candidate["origin"],candidate["code"])==("PVG","SHA"))
+        self.assertEqual(pair["availability"]["evidence"],"not_covered")
+        self.assertEqual(pair["verdict"]["verdict"],"eligible")
     def test_agent_result_is_the_render_contract(self):
         from agent_result import AgentResultError, validate_agent_result
         job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,

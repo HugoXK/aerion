@@ -1770,6 +1770,18 @@ def build_temporal_verdicts(month=None, as_of=None):
 
 EVIDENCE_MONTHS = 6
 
+# The stored observation holds US-touching international segments only. A pair
+# without a U.S. endpoint could never appear in it, so its absence there says
+# nothing about the route.
+OBSERVATION_SCOPE_COUNTRY = "US"
+
+
+def pair_in_observation_scope(candidate):
+    """Whether the stored observation could hold this pair: one endpoint is in the scope's country."""
+    return any((AIRPORTS.get(code) or (None,) * 5)[4] == OBSERVATION_SCOPE_COUNTRY
+               for code in (candidate.get("origin"), candidate.get("code")))
+
+
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
     """Aggregate observed segments for a research target.
 
@@ -3154,7 +3166,8 @@ class Workspace:
                         candidate, scoped=scoped_observations(candidate, evidence["dataset"]),
                         coverage={"available": evidence["available"],
                                   "originsCovered": evidence.get("originsCovered", []),
-                                  "months": evidence["months"]},
+                                  "months": evidence["months"],
+                                  "pairInScope": pair_in_observation_scope(candidate)},
                         requested={"date": date if isinstance(date, str) else (date or {}).get("from"),
                                    "dateEnd": None if isinstance(date, str) else (date or {}).get("to"),
                                    "airline": airline})

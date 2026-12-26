@@ -243,7 +243,7 @@ class AvailabilityTests(unittest.TestCase):
             self.assert_only_geography(assessment, "not_covered")
             self.assertEqual(assessment["direction"], "%s->%s" % (origin, destination))
             self.assertEqual(assessment["sameCityAsOrigin"]["status"], "unknown")
-            self.assertTrue(any("does not cover origin" in reason for reason in assessment["reasons"]))
+            self.assertTrue(any("does not cover %s->%s" % (origin, destination) in reason for reason in assessment["reasons"]))
 
     def test_no_evidence_is_distinct_from_evidence_of_no_operation(self):
         candidate = {"code": "LHR", "origin": "JFK", "km": 5540}
@@ -252,6 +252,18 @@ class AvailabilityTests(unittest.TestCase):
         self.assert_only_geography(availability_assessment(candidate, coverage=self.COVERED), "no_operation_observed")
         # Nothing could be read at all.
         self.assert_only_geography(availability_assessment(candidate, coverage={"available": False}), "no_evidence")
+
+    def test_a_pair_the_dataset_cannot_observe_is_not_evidence_of_no_operation(self):
+        # The origin has observed departures, but a segment without an endpoint
+        # in the dataset's scope can never appear, so its absence says nothing.
+        candidate = {"code": "SHA", "origin": "PVG", "km": 33}
+        coverage = dict(self.COVERED_PVG, pairInScope=False)
+        assessment = availability_assessment(candidate, coverage=coverage)
+        self.assert_only_geography(assessment, "not_covered")
+        self.assertTrue(any("does not cover PVG->SHA" in reason for reason in assessment["reasons"]))
+        # Inside the scope the same absence is explicit evidence of no operation.
+        self.assert_only_geography(availability_assessment(candidate, coverage=dict(coverage, pairInScope=True)),
+                                   "no_operation_observed")
 
     def test_a_rare_short_route_with_scoped_evidence_is_a_historical_observation(self):
         candidate = {"code": "SHA", "origin": "PVG", "km": 33}

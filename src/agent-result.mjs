@@ -94,12 +94,11 @@ export function validateAgentResult(value) {
     list(candidate, 'claims', where).forEach((claim, i) => {
       if (!isObject(claim) || typeof claim.id !== 'string' || !claim.id) fail(where + '.claims[' + i + '] must carry an id');
     });
-    // An availability this build does not understand (not an object, or another
-    // version) is skipped: it never rejects the whole document.
-    if (isObject(candidate.availability) && candidate.availability.version === AVAILABILITY_VERSION) {
+    if (candidate.availability !== undefined) {
       const at = where + '.availability';
       const a = candidate.availability;
-      {
+      if (!isObject(a)) fail(at + ' must be an object');
+      else if (a.version === AVAILABILITY_VERSION) {
         if (!AVAILABILITY_LEVELS.includes(a.level)) fail(at + '.level is invalid');
         if (!EVIDENCE_STATES.includes(a.evidence)) fail(at + '.evidence is invalid');
         if (typeof a.explorationOnly !== 'boolean' || a.explorationOnly !== (a.level === EXPLORATION_ONLY_LEVEL)) {
@@ -110,6 +109,7 @@ export function validateAgentResult(value) {
           fail(at + '.currentService is scheduled exactly when the evidence is a valid schedule');
         }
       }
+      // A version this build does not understand is skipped, never rejected.
     }
   }
 

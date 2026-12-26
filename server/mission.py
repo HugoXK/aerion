@@ -603,7 +603,9 @@ def availability_assessment(candidate, scoped=(), coverage=None, requested=None)
     ``operators`` it applies to, whether it is ``passenger`` service and, for
     a schedule, whether the pair is ``operated``.  ``coverage`` says whether
     the observation dataset was read (``available``) and which origins it
-    covers (``originsCovered``).  ``requested`` carries the mission's
+    covers (``originsCovered``) and whether the pair is inside its scope
+    (``pairInScope``): a pair the dataset could not have observed is
+    never read as evidence of no operation.  ``requested`` carries the mission's
     requested ``date`` and ``airline`` when it has them.
 
     A reverse leg, a schedule that does not cover the requested date, an
@@ -666,9 +668,9 @@ def availability_assessment(candidate, scoped=(), coverage=None, requested=None)
     elif not coverage.get("available"):
         level, evidence = "geographic_candidate", "no_evidence"
         reasons.append("no observation dataset could be read; only geography is known")
-    elif origin not in (coverage.get("originsCovered") or []):
+    elif origin not in (coverage.get("originsCovered") or []) or not coverage.get("pairInScope", True):
         level, evidence = "geographic_candidate", "not_covered"
-        reasons.append("the observation dataset does not cover origin %s; only geography is known" % origin)
+        reasons.append("the observation dataset does not cover %s; only geography is known" % direction)
     else:
         level, evidence = "geographic_candidate", "no_operation_observed"
         reasons.append("origin %s is covered and no passenger segment to %s was observed in %s" % (

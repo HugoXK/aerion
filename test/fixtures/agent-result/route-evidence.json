@@ -629,7 +629,7 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "the observation dataset does not cover origin SHA; only geography is known"
+          "the observation dataset does not cover SHA->PVG; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -716,7 +716,7 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "the observation dataset does not cover origin PVG; only geography is known"
+          "the observation dataset does not cover PVG->SHA; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",
@@ -979,7 +979,7 @@
           "reason": "the airport registry holds no city or metro relation"
         },
         "reasons": [
-          "the observation dataset does not cover origin HGH; only geography is known"
+          "the observation dataset does not cover HGH->YIW; only geography is known"
         ],
         "service": "unknown",
         "seat": "unknown",

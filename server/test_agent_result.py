@@ -28,7 +28,12 @@ class AgentResultContractTests(unittest.TestCase):
                                      "evidence": "observed_in_window", "explorationOnly": False,
                                      "reasons": [], "currentService": "unknown"}
         self.assertIs(validate_agent_result(result), result)
-        # Another version of the field is not understood and never rejects the document.
+        # Present but not an object is malformed; another version is not understood and is skipped.
+        for malformed in ("none", 7, []):
+            candidate["availability"] = malformed
+            with self.assertRaises(AgentResultError) as caught:
+                validate_agent_result(result)
+            self.assertTrue(any(".availability must be an object" in error for error in caught.exception.errors))
         candidate["availability"] = {"version": 2, "level": "nonsense"}
         self.assertIs(validate_agent_result(result), result)
         candidate["availability"] = {"version": 1, "level": "historical_observation",

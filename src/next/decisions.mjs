@@ -425,7 +425,9 @@ export function renderDecision(job, { inspectedFactId = '', onInspect = null, on
           if (job.selected === c.code) {
             act.disabled = true;
           } else {
-            act.onclick = () => onCandidateAction({ kind: 'select', airport: c.code });
+            // The callback receives exactly the select payload the allowlist
+            // accepts: one airport code from this report's candidates.
+            act.onclick = () => onCandidateAction({ airport: c.code });
             // Keyboard path: the button is a native control in tab order, so
             // Enter and Space reach it without extra handlers.
             act.setAttribute('aria-label', say('选择候选 ', 'Select option ') + c.code);

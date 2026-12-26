@@ -233,6 +233,23 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertTrue(a["pareto"] if "pareto" in a else True)
         self.assertNotIn("bestId", {})
 
+    def test_open_destination_prices_only_matching_routes(self):
+        goal = dict(GOAL, origin="PVG", maxConnections=0)
+        del goal["destination"]
+        quote = dict(offer(), origin="PVG", destination="LAX", status="ok", available=True,
+                     source="fixture", retrievedAt="2026-12-18T11:00:00+00:00")
+        plan = plan_goal(goal, offers=[quote], now=quote["retrievedAt"])
+        destinations = {row["destination"] for row in plan["candidates"]}
+        self.assertIn("LAX", destinations)
+        self.assertGreater(len(destinations), 1)
+        for row in plan["candidates"]:
+            if row["destination"] == "LAX":
+                self.assertTrue(row["price"]["available"])
+            else:
+                self.assertNotIn("offerId", row)
+                self.assertIsNone(row["price"]["amount"])
+                self.assertFalse(row["price"]["available"])
+
     def test_revalidated_offer_prices_candidate_and_budget_constraint(self):
         registry = fixture_registry({"offers": [offer(amount=980.0)]}, {
             "offerId": "off_1", "amount": 980.0, "currency": "CNY",

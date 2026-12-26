@@ -379,10 +379,10 @@ def _constraint(kind, hard, status, reason, value=None):
     return {"kind": kind, "hard": hard, "status": status, "reason": reason, "value": value}
 
 
-def _price_matches(offer, goal):
-    if offer.get("origin") != goal["origin"]:
+def _price_matches(offer, goal, candidate):
+    if offer.get("origin") != candidate["origin"]:
         return False
-    if goal["destination"] is not None and offer.get("destination") != goal["destination"]:
+    if offer.get("destination") != candidate["destination"]:
         return False
     if goal["cabin"] is not None and offer.get("cabin") not in (None, goal["cabin"]):
         return False
@@ -772,7 +772,7 @@ def plan_goal(goal, *, memory=None, flown_carriers=None, offers=None, pack_dir=N
     raw_candidates = []
     for path in paths:
         base = _candidate_base(path, pack, normalized)
-        matching = [offer for offer in offer_list if _price_matches(offer, normalized)]
+        matching = [offer for offer in offer_list if _price_matches(offer, normalized, base)]
         if not matching:
             candidate = dict(base)
             candidate["price"] = _price_block(None, now_iso)

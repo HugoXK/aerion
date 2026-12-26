@@ -568,8 +568,8 @@ one of, strongest first:
 |---|---|
 | `published_schedule` | A valid schedule for the requested date names a carrier for the pair. |
 | `historical_observation` | A passenger segment for the pair was observed in the covered window. |
-| `unknown_or_conflicting` | Evidence exists but cannot be read as a route: valid schedules disagree, or a valid schedule says the pair is not operated. |
-| `geographic_candidate` | Only geography is known: no evidence, evidence outside the requested date or carrier, or a window that does not cover the pair. |
+| `unknown_or_conflicting` | Evidence exists but cannot be read as a route: valid schedules disagree on whether the pair is operated. |
+| `geographic_candidate` | Only geography is known: no evidence, evidence outside the requested date or carrier, a window that does not cover the pair, or a valid schedule that says the pair is not operated. |
 
 An absent observation is read as evidence of no operation (`no_operation_observed`)
 only when the origin is covered by the loaded window and the pair is one the
@@ -577,7 +577,9 @@ stored observation pack could hold: both airports appear in the pack and exactly
 one of them is in the United States by the pack's own country columns. Any other
 pair is `not_covered` and stays unknown: a domestic U.S. pair, a pair between the
 mainland and a territory the pack counts as the United States, or an airport the
-pack has never listed. The judgment depends on the pack loaded on the node.
+pack has never listed. A research that states neither a variant nor an airline
+reads no candidate from the pack, so every pair of it is `not_covered`.
+The judgment depends on the pack loaded on the node.
 
 Only the first two levels say anything about current service, and then
 only `service: "scheduled"`. `seat`, `fare` and `assignedAircraft` stay

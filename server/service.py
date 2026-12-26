@@ -1842,6 +1842,41 @@ def pair_in_observation_scope(candidate, dataset):
     return all(ends) and sum(country == OBSERVATION_SCOPE_COUNTRY for country in ends) == 1
 
 
+def attach_observation(candidate, bucket):
+    """Copy the bucket ``observation_evidence`` holds for one candidate onto it.
+
+    ``scoped_observations`` reads ``candidate["observed"]``. A candidate with
+    no bucket, or with an empty one, gets no field.
+    """
+    if bucket and bucket.get("segments"):
+        candidate["observed"] = {"segments": bucket["segments"],
+                                 "departuresPerformed": bucket["departuresPerformed"],
+                                 "targetSegments": bucket["targetSegments"],
+                                 "targetDepartures": bucket["targetDepartures"],
+                                 "firstMonth": bucket["months"][0],
+                                 "lastMonth": bucket["months"][-1],
+                                 "months": bucket["months"][-3:],
+                                 "carriers": bucket["carriers"][:6],
+                                 "variants": bucket["variants"][:6]}
+
+
+def observation_coverage(candidate, evidence, targeted, queried):
+    """The coverage ``availability_assessment`` reads for one candidate.
+
+    ``pairInScope`` is true only when the lookup could have read the pair: the
+    research states a variant or an airline (``targeted``), the candidate is
+    one of the airports the lookup was asked about (``queried``), and the pair
+    is one the pack could hold. Otherwise the lookup fills no bucket for the
+    pair, an absent bucket is not an absent row, and the pair is not covered.
+    """
+    in_scope = (bool(targeted) and candidate.get("code") in (queried or ())
+                and pair_in_observation_scope(candidate, evidence["dataset"]))
+    return {"available": evidence["available"],
+            "originsCovered": evidence.get("originsCovered", []),
+            "months": evidence["months"],
+            "pairInScope": in_scope}
+
+
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
     """Aggregate observed segments for a research target.
 
@@ -3122,6 +3157,12 @@ class Workspace:
                 windows = [EVIDENCE_MONTHS]
                 start_index = 0
             evidence = resumed_evidence
+            lookup_codes = [c["code"] for c in candidates[:60]]
+            # A resumed run asked about the airports its record names. A record
+            # that names none was written before the set was stored, and then
+            # no pair is in scope.
+            queried = ({str(code) for code in resume.get("queried") or ()}
+                       if resumed_evidence is not None else set(lookup_codes))
 
             def record_adaptive_stop(window):
                 if not adaptive["enabled"]:
@@ -3142,7 +3183,7 @@ class Workspace:
                         "observation.match",
                         lambda w=window: observation_evidence(
                             variant=variant, airline=airline, origins=origins,
-                            candidates=[c["code"] for c in candidates[:60]], months_limit=w),
+                            candidates=lookup_codes, months_limit=w),
                         outcome="observed window %d month(s)" % window)
                     adaptive["attempts"].append({"months": window,
                                                  "targetDestinations": len(evidence.get("targetDestinations") or {}),
@@ -3164,6 +3205,7 @@ class Workspace:
                                      {"stage": "evidence", "plan": plan, "coverage": coverage,
                                       "candidates": seed_candidates, "adaptive": adaptive,
                                       "windows": windows, "windowIndex": window_index,
+                                      "queried": sorted(queried),
                                       "window": window, "evidence": evidence, "terminal": stop_now,
                                       "toolCalls": registry.calls})
                     deadline.check("observation.adapt")
@@ -3176,19 +3218,8 @@ class Workspace:
                                                 months_limit=EVIDENCE_MONTHS)
             adaptive["widened"] = len(adaptive["attempts"]) > 1
 
-            def attach(candidate, bucket):
-                if bucket and bucket.get("segments"):
-                    candidate["observed"] = {"segments": bucket["segments"],
-                                             "departuresPerformed": bucket["departuresPerformed"],
-                                             "targetSegments": bucket["targetSegments"],
-                                             "targetDepartures": bucket["targetDepartures"],
-                                             "firstMonth": bucket["months"][0],
-                                             "lastMonth": bucket["months"][-1],
-                                             "months": bucket["months"][-3:],
-                                             "carriers": bucket["carriers"][:6],
-                                             "variants": bucket["variants"][:6]}
             for candidate in candidates:
-                attach(candidate, evidence["candidateEvidence"].get(candidate["code"]))
+                attach_observation(candidate, evidence["candidateEvidence"].get(candidate["code"]))
             # Observed target routes can point at airports beyond the nearest
             # distance band. They are real candidates and must not be dropped
             # just because they are farther than the 60 closest airports.
@@ -3210,7 +3241,7 @@ class Workspace:
                                  "aircraft": "unknown", "schedule": "unknown", "price": "unknown"}
                     by_code[code] = candidate
                     candidates.append(candidate)
-                attach(candidate, bucket)
+                attach_observation(candidate, bucket)
             candidates.sort(key=lambda x: (0 if (x.get("observed") or {}).get("targetSegments")
                                            else 1 if x.get("observed") else 2,
                                            x["km"], x["code"]))
@@ -3227,10 +3258,7 @@ class Workspace:
                     date = constraint_value(mission, "date")
                     candidate["availability"] = availability_assessment(
                         candidate, scoped=scoped_observations(candidate, evidence["dataset"]),
-                        coverage={"available": evidence["available"],
-                                  "originsCovered": evidence.get("originsCovered", []),
-                                  "months": evidence["months"],
-                                  "pairInScope": pair_in_observation_scope(candidate, evidence["dataset"])},
+                        coverage=observation_coverage(candidate, evidence, variant or airline, queried),
                         requested={"date": date if isinstance(date, str) else (date or {}).get("from"),
                                    "dateEnd": None if isinstance(date, str) else (date or {}).get("to"),
                                    "airline": airline})

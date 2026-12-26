@@ -1285,6 +1285,46 @@ function capture(s) {
     );
   view.append(append(el('div', undefined, 'section'), facts));
 }
+// The review form posts the server's existing review action (selected →
+// reviewed). It prefills the saved review, enforces the server's 1–2000
+// characters client-side, and surfaces the server's refusal verbatim: the
+// server checks the archive for a matching confirmed leg before accepting.
+async function renderReviewForm(job) {
+  const root = el('section', undefined, 'research-review');
+  root.append(el('h3', t('飞行后复盘')));
+  root.append(
+    el(
+      'p',
+      t('复盘条件：档案中需存在一段日期不早于任务创建、状态为已飞或备降且涉及所选机场的真实航程；缺少实际机型或航司时，系统会拒绝复盘，而不是猜测。'),
+      'muted',
+    ),
+  );
+  const form = el('form');
+  form.className = 'review-form';
+  const label = el('label', t('复盘记录'));
+  const text = el('textarea');
+  text.name = 'review';
+  text.required = true;
+  text.maxLength = 2000;
+  text.value = job.review || '';
+  text.setAttribute('aria-label', t('飞行体验复盘'));
+  label.append(text);
+  const submit = el('button', t('保存复盘'));
+  submit.type = 'submit';
+  form.append(label, submit);
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    try {
+      await research.action(job.id, 'review', { review: text.value });
+    } catch (err) {
+      status(err.message, true);
+      return;
+    }
+    refresh();
+  };
+  root.append(form);
+  return root;
+}
 // Research status names, zh text first. Values come from the server's status
 // machine (server/service.py): queued, running, ready, selected, reviewed,
 // failed, cancelled, no_covered_path, budget_exhausted. An unknown status is
@@ -1553,7 +1593,35 @@ function explore() {
           const { renderDecision, renderClaimInspector } = await import('./decisions.mjs');
           renderInspectorPanel = renderClaimInspector;
           if (!active || id !== selectedJob) return;
-          body.append(renderDecision(job, { inspectedFactId: inspector?.factId || '', onInspect: openInspector }));
+          body.append(
+            renderDecision(job, {
+              inspectedFactId: inspector?.factId || '',
+              onInspect: openInspector,
+              canWrite: can,
+              // A select action goes through the allowlisted controller; the
+              // server stays the authority on state and may refuse with 409.
+              onCandidateAction: can
+                ? async ({ airport }) => {
+                    try {
+                      await research.action(job.id, 'select', { airport });
+                    } catch (e) {
+                      status(e.message, true);
+                      return;
+                    }
+                    // The server pauses a schedule when a candidate is
+                    // selected; a refresh shows that outcome instead of
+                    // silently dropping it.
+                    refresh();
+                  }
+                : null,
+            }),
+          );
+          // Writing a review: the server's review action, reachable only
+          // after a candidate is selected. No new content model, no
+          // free-text opinion beyond the server's 1–2000 field (proposed
+          // default, pending Owner sign-off).
+          if (can && ['selected', 'reviewed'].includes(job.status))
+            body.append(await renderReviewForm(job));
         }
         body.append(await renderResearchRuntime(job, { can }));
         for (const event of eventResult.events || [])

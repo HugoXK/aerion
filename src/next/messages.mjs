@@ -238,6 +238,20 @@ export const english = {
   已就绪: 'Ready',
   已选定: 'Selected',
   已复盘: 'Reviewed',
+  飞行后复盘: 'Post-flight review',
+  复盘记录: 'Review notes',
+  保存复盘: 'Save review',
+  飞行体验复盘: 'Flight experience review',
+  '复盘条件：档案中需存在一段日期不早于任务创建、状态为已飞或备降且涉及所选机场的真实航程；缺少实际机型或航司时，系统会拒绝复盘，而不是猜测。':
+    'Review conditions: the archive must hold a real leg dated on or after this research was created, in flown or diversion state, involving the selected airport; when the actual aircraft or airline is missing the review is refused, not guessed.',
+  '当前没有可确定的候选：以下方案均未满足必要条件或证据不足。':
+    'No candidate can be selected yet: every option below fails a required condition or lacks evidence.',
+  下一步: 'Next safe steps',
+  选择候选: 'Select option',
+  '该候选暂不可选定：': 'This option cannot be selected: ',
+  '存在未知硬约束，补齐证据后才能选定。': 'a required constraint is unknown; supply the evidence first.',
+  '硬约束不满足。': 'a required constraint is not met.',
+  '选择候选 ': 'Select option ',
   '连接中断。结果未知；请查看任务列表确认后再重试，不会自动重试。':
     'Connection interrupted. The result is unknown; check the job list before retrying. Writes are never retried automatically.',
   '上一次运行在完成前中断，租约已过期。可直接重试。':

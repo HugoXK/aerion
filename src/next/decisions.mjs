@@ -358,7 +358,7 @@ function renderComparison(root, candidates) {
   update();
 }
 
-export function renderDecision(job, { inspectedFactId = '', onInspect = null } = {}) {
+export function renderDecision(job, { inspectedFactId = '', onInspect = null, onCandidateAction = null, canWrite = false } = {}) {
   const root = node('section', undefined, 'decision');
   const model = decisionModel(job.result);
   root.dataset.state = model.state;
@@ -370,11 +370,24 @@ export function renderDecision(job, { inspectedFactId = '', onInspect = null } =
   if (model.state === 'ready') {
     const {candidates, questions} = model;
     const eligible = candidates.filter(c => c.qualification === 'eligible').length;
+    // The abstention path: when nothing is selectable the view says so and
+    // offers the recorded next safe step instead of an empty list (issue
+    // #210, absorbed from #209's deferral).
+    const selectableCandidates = candidates.filter(c => c.selectable === true);
     root.append(node('h3', say('方案比较', 'Compare options')),
       node('p', candidates.length ? say(eligible + ' / ' + candidates.length + ' 个方案符合研究条件',
         eligible + ' of ' + candidates.length + ' options meet the research criteria')
         : say('暂无候选，请调整研究条件。', 'No options. Try changing the constraints.')),
       node('p', say('以下是候选机场。距离按大圆计算，实际航线、班表、余票和价格仍需核实。', 'These are airport pairs. Check service, schedules, seats and fares before planning a flight.'), 'muted'));
+    if (candidates.length && !selectableCandidates.length) {
+      root.append(node('p', say('当前没有可确定的候选：以下方案均未满足必要条件或证据不足。', 'No candidate can be selected yet: every option below fails a required condition or lacks evidence.'), 'decision-abstain'));
+      const suggested = (job.result?.agentResult?.suggestedActions || []).filter(a => a && a.id && a.label);
+      if (suggested.length) {
+        const next = node('ul', undefined, 'decision-next-steps');
+        for (const action of suggested) next.append(node('li', action.label));
+        root.append(node('p', say('下一步', 'Next safe steps')), next);
+      }
+    }
     const staleClaims = model.claims.filter(c => c.verdict === 'stale' || c.verification?.status === 'stale');
     const conflicts = claimConflicts(model.claims);
     if (!model.claims.length) root.append(emptyView());
@@ -397,6 +410,35 @@ export function renderDecision(job, { inspectedFactId = '', onInspect = null } =
         card.append(factRow(fact, { inspectedFactId, onInspect, candidateCode: c.code }));
       }
       if (!c.facts.length) card.append(node('p', say('暂无关联证据', 'No linked evidence'), 'decision-option-empty'));
+      // Candidate selection (issue #210, absorbed from #209): eligible
+      // candidates carry a real select control reachable by click and by
+      // keyboard; ineligible ones stay visible with their reason and carry
+      // no control at all — never a disabled button. Selection requires the
+      // server state (ready/selected) via the caller's action callback.
+      const selectable = c.selectable === true && ['ready', 'selected'].includes(job.status);
+      if (typeof onCandidateAction === 'function') {
+        if (selectable) {
+          const row = node('div', undefined, 'decision-option-action');
+          const act = node('button', job.selected === c.code
+            ? say('已选定', 'Selected') : say('选择候选', 'Select option'), 'primary');
+          act.type = 'button';
+          if (job.selected === c.code) {
+            act.disabled = true;
+          } else {
+            act.onclick = () => onCandidateAction({ kind: 'select', airport: c.code });
+            // Keyboard path: the button is a native control in tab order, so
+            // Enter and Space reach it without extra handlers.
+            act.setAttribute('aria-label', say('选择候选 ', 'Select option ') + c.code);
+          }
+          row.append(act);
+          card.append(row);
+        } else if (c.selectable !== true) {
+          card.append(node('p', say('该候选暂不可选定：', 'This option cannot be selected: ')
+            + (c.qualification === 'needs_verification'
+              ? say('存在未知硬约束，补齐证据后才能选定。', 'a required constraint is unknown; supply the evidence first.')
+              : say('硬约束不满足。', 'a required constraint is not met.')), 'decision-option-blocked'));
+        }
+      }
       root.append(card);
     }
     for (const fact of model.claims) if (!referenced.has(fact.id)) root.append(factRow(fact, { inspectedFactId, onInspect }));

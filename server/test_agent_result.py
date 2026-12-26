@@ -15,6 +15,28 @@ class AgentResultContractTests(unittest.TestCase):
         result = copy.deepcopy(GOLDEN)
         self.assertIs(validate_agent_result(result), result)
 
+    def test_availability_is_optional_and_strictly_checked(self):
+        # A v1 document without the field still validates; with it, the field is checked.
+        result = copy.deepcopy(GOLDEN)
+        candidate = result["candidates"][0]
+        self.assertNotIn("availability", candidate)
+        candidate["availability"] = {"version": 1, "level": "historical_observation",
+                                     "evidence": "observed_in_window", "explorationOnly": False,
+                                     "reasons": [], "currentService": "unknown"}
+        self.assertIs(validate_agent_result(result), result)
+        for change, fragment in ((dict(version=2), ".version"), (dict(level="direct_flight"), ".level"),
+                                 (dict(evidence="guess"), ".evidence"),
+                                 (dict(explorationOnly=True), ".explorationOnly"),
+                                 (dict(currentService="scheduled"), ".currentService"),
+                                 (dict(reasons="none"), ".reasons")):
+            with self.subTest(str(change)):
+                broken = copy.deepcopy(result)
+                broken["candidates"][0]["availability"].update(change)
+                with self.assertRaises(AgentResultError) as caught:
+                    validate_agent_result(broken)
+                self.assertTrue(any(fragment in error for error in caught.exception.errors),
+                                (change, caught.exception.errors))
+
     def test_deleting_steps_does_not_affect_the_contract(self):
         result = copy.deepcopy(GOLDEN)
         result.pop("steps", None)

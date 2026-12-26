@@ -557,6 +557,139 @@ def candidate_verdict(mission, checks):
     return {"verdict": "eligible", "reasons": ["all hard constraints are supported by stored evidence"]}
 
 
+# Availability (issue #229).  Eligibility asks whether a candidate meets the
+# mission's constraints; availability asks what evidence there is that a route
+# exists for the requested date, origin and direction.  They are reported side
+# by side and never merged: a satisfied distance says nothing about service.
+AVAILABILITY_VERSION = 1
+# Strongest first.  `unknown_or_conflicting` means evidence exists but cannot
+# be read as a route; `geographic_candidate` means no route evidence at all.
+AVAILABILITY_LEVELS = ("published_schedule", "historical_observation",
+                       "unknown_or_conflicting", "geographic_candidate")
+EXPLORATION_ONLY_LEVEL = "geographic_candidate"
+# What the evidence says about the pair, independent of how strong it is.
+EVIDENCE_STATES = (
+    "scheduled",                              # a valid published schedule operates the pair
+    "observed_in_window",                     # passenger segments were observed in the window
+    "operation_without_passenger_service",    # rows exist, none of them passenger service
+    "conflicting",                            # valid evidence for the date disagrees
+    "scheduled_not_operated",                 # a valid schedule says the pair is not operated
+    "no_operation_observed",                  # the origin is covered and the window holds no segment
+    "not_covered",                            # the observation dataset does not cover this origin
+    "no_evidence",                            # no observation dataset could be read
+)
+CURRENT_SERVICE_VALUES = ("scheduled", "unknown")
+SAME_CITY_UNKNOWN = {"status": "unknown",
+                    "reason": "the airport registry holds no city or metro relation"}
+UNKNOWN_FACTS = {"service": "unknown", "seat": "unknown", "fare": "unknown", "assignedAircraft": "unknown"}
+
+
+def month_covers(window, date):
+    """Whether a ``YYYY-MM-DD`` date falls in a ``{"first", "last"}`` window of months."""
+    try:
+        month = str(date)[:7]
+        return bool(month) and str(window.get("first")) <= month <= str(window.get("last"))
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def availability_assessment(candidate, scoped=(), coverage=None, requested=None):
+    """Derive one candidate's availability from explicit scoped evidence only.
+
+    ``scoped`` lists the evidence that exists for this pair (origin,
+    candidate).  Each entry names its ``kind`` (``historical_observation`` or
+    ``published_schedule``), its ``direction`` (``origin->candidate`` to
+    count), its ``source``, its ``window`` (``first`` and ``last`` month), the
+    ``operators`` it applies to, whether it is ``passenger`` service and, for
+    a schedule, whether the pair is ``operated``.  ``coverage`` says whether
+    the observation dataset was read (``available``) and which origins it
+    covers (``originsCovered``).  ``requested`` carries the mission's
+    requested ``date`` and ``airline`` when it has them.
+
+    A reverse leg, a schedule that does not cover the requested date, an
+    operation without passenger service and evidence that does not apply to
+    the requested airline never establish a route.  Nothing here turns a
+    distance into service, a seat, a fare or an assigned aircraft.
+    """
+    origin, code = candidate.get("origin"), candidate.get("code")
+    direction = "%s->%s" % (origin, code)
+    requested = requested or {}
+    date, airline = requested.get("date"), requested.get("airline")
+    reasons, accepted, rejected = [], [], []
+    for entry in scoped or ():
+        kind = entry.get("kind")
+        if entry.get("direction") != direction:
+            rejected.append("a %s leg does not establish %s" % (entry.get("direction"), direction))
+            continue
+        if kind not in ("historical_observation", "published_schedule"):
+            rejected.append("unsupported evidence kind: %s" % kind)
+            continue
+        operators = sorted(str(item) for item in entry.get("operators") or [])
+        if airline and airline not in operators:
+            rejected.append("the evidence of %s does not apply to airline %s" % (", ".join(operators) or "no operator", airline))
+            continue
+        if entry.get("passenger") is False:
+            rejected.append("operation observed without passenger service")
+            continue
+        if kind == "published_schedule":
+            if not date:
+                rejected.append("the mission requests no date, so the schedule cannot be judged valid")
+                continue
+            if not month_covers(entry.get("window") or {}, date):
+                rejected.append("the schedule does not cover the requested date")
+                continue
+            if not operators:
+                rejected.append("the schedule names no operator")
+                continue
+        accepted.append(entry)
+    schedules = [entry for entry in accepted if entry["kind"] == "published_schedule"]
+    operated = [entry for entry in schedules if entry.get("operated", True)]
+    observations = [entry for entry in accepted if entry["kind"] == "historical_observation"]
+    coverage = coverage or {}
+    reasons += rejected
+    strongest = None
+    if schedules and len({bool(entry.get("operated", True)) for entry in schedules}) > 1:
+        level, evidence = "unknown_or_conflicting", "conflicting"
+        strongest = schedules[0]
+        reasons.append("valid schedules disagree on whether the pair is operated")
+    elif operated:
+        level, evidence, strongest = "published_schedule", "scheduled", operated[0]
+    elif observations:
+        level, evidence, strongest = "historical_observation", "observed_in_window", observations[0]
+    elif schedules:
+        level, evidence, strongest = "geographic_candidate", "scheduled_not_operated", schedules[0]
+    elif any("passenger service" in reason for reason in rejected):
+        level, evidence = "unknown_or_conflicting", "operation_without_passenger_service"
+    elif any("valid schedules disagree" in reason for reason in reasons):
+        level, evidence = "unknown_or_conflicting", "conflicting"
+    elif not coverage.get("available"):
+        level, evidence = "geographic_candidate", "no_evidence"
+        reasons.append("no observation dataset could be read; only geography is known")
+    elif origin not in (coverage.get("originsCovered") or []):
+        level, evidence = "geographic_candidate", "not_covered"
+        reasons.append("the observation dataset does not cover origin %s; only geography is known" % origin)
+    else:
+        level, evidence = "geographic_candidate", "no_operation_observed"
+        reasons.append("origin %s is covered and no passenger segment to %s was observed in %s" % (
+            origin, code, " to ".join(str(item) for item in (coverage.get("months") or [])[-2:]) or "the window"))
+    operators = sorted({str(item) for entry in accepted for item in entry.get("operators") or []})
+    scheduled = evidence == "scheduled"
+    # A valid schedule supports scheduled service and nothing more: a seat,
+    # a fare and the assigned aircraft stay unknown on every piece of
+    # evidence this node can hold.
+    return dict({"version": AVAILABILITY_VERSION,
+                 "level": level,
+                 "evidence": evidence,
+                 "explorationOnly": level == EXPLORATION_ONLY_LEVEL,
+                 "direction": direction,
+                 "source": (strongest or {}).get("source"),
+                 "window": (strongest or {}).get("window"),
+                 "operators": operators,
+                 "currentService": "scheduled" if scheduled else "unknown",
+                 "sameCityAsOrigin": dict(SAME_CITY_UNKNOWN),
+                 "reasons": reasons}, **dict(UNKNOWN_FACTS, service="scheduled" if scheduled else "unknown"))
+
+
 def verify_claim(claim, dataset, now=None):
     """Re-check a claim against stored rows. Returns a verdict, never a new fact."""
     source = claim.get("source") or {}

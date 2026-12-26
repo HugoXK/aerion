@@ -1290,7 +1290,7 @@ function capture(s) {
 // reviewed). It prefills the saved review, enforces the server's 1–2000
 // characters client-side, and surfaces the server's refusal verbatim: the
 // server checks the archive for a matching confirmed leg before accepting.
-async function renderReviewForm(job) {
+async function renderReviewForm(job, { onRefresh = null } = {}) {
   const root = el('section', undefined, 'research-review');
   root.append(el('h3', t('飞行后复盘')));
   root.append(
@@ -1321,7 +1321,9 @@ async function renderReviewForm(job) {
       status(err.message, true);
       return;
     }
-    refresh();
+    // The panel's refresh is local to explore(); the form receives it as
+    // a callback so a saved review re-renders without a ReferenceError.
+    if (onRefresh) onRefresh();
   };
   root.append(form);
   return root;
@@ -1332,7 +1334,7 @@ async function renderReviewForm(job) {
 // authority and its refusal is surfaced verbatim. The server applies this
 // action in every job state, so the form follows the writer session, not a
 // status gate.
-async function renderEvidenceForm(job) {
+async function renderEvidenceForm(job, { onRefresh = null } = {}) {
   const root = el('section', undefined, 'research-evidence');
   root.append(el('h3', t('补充资料')));
   root.append(
@@ -1371,7 +1373,9 @@ async function renderEvidenceForm(job) {
       status(err.message, true);
       return;
     }
-    refresh();
+    // Same injection: the evidence form re-renders the panel through the
+    // caller's callback, not a refresh it cannot see.
+    if (onRefresh) onRefresh();
   };
   root.append(form);
   return root;
@@ -1522,7 +1526,7 @@ function dedupeEvents(events) {
 // is rendered as its raw absence. Viewer sessions see the same read-only
 // presentation plus the reason (read-only access), never silent disabled
 // buttons.
-async function renderResearchRuntime(job, { can }) {
+async function renderResearchRuntime(job, { can, onRefresh = null } = {}) {
   const root = el('section', undefined, 'research-runtime');
   const schedule = job.schedule || {};
   const lines = [];
@@ -1547,21 +1551,21 @@ async function renderResearchRuntime(job, { can }) {
     actions.append(
       button(t('取消任务'), async () => {
         await research.action(job.id, 'cancel');
-        refresh();
+        if (onRefresh) onRefresh();
       }),
     );
   if (['failed', 'cancelled', 'no_covered_path', 'budget_exhausted'].includes(job.status))
     actions.append(
       button(t('重试'), async () => {
         await research.action(job.id, 'retry');
-        refresh();
+        if (onRefresh) onRefresh();
       }),
     );
   if (schedule.enabled)
     actions.append(
       button(t('暂停周期'), async () => {
         await research.action(job.id, 'schedule', { enabled: false });
-        refresh();
+        if (onRefresh) onRefresh();
       }),
     );
   else if (['ready', 'failed', 'no_covered_path', 'budget_exhausted', 'cancelled'].includes(job.status)) {
@@ -1592,7 +1596,7 @@ async function renderResearchRuntime(job, { can }) {
         if (!confirm(t('确认启用周期研究？周期研究将按所选间隔重复运行同一研究请求。')))
           return;
         await research.action(job.id, 'schedule', { enabled: true, intervalSeconds: seconds });
-        refresh();
+        if (onRefresh) onRefresh();
       }),
     );
   }
@@ -1781,12 +1785,12 @@ function explore() {
           // free-text opinion beyond the server's 1–2000 field (proposed
           // default, pending Owner sign-off).
           if (can && ['selected', 'reviewed'].includes(job.status))
-            body.append(await renderReviewForm(job));
+            body.append(await renderReviewForm(job, { onRefresh: refresh }));
         }
         // Evidence is reachable in every job state for a writer (the server
         // applies the action without a status gate).
-        if (can) body.append(await renderEvidenceForm(job));
-        body.append(await renderResearchRuntime(job, { can }));
+        if (can) body.append(await renderEvidenceForm(job, { onRefresh: refresh }));
+        body.append(await renderResearchRuntime(job, { can, onRefresh: refresh }));
         for (const event of dedupeEvents(eventResult.events || [])) {
           const badge = EVENT_BADGES[event.kind];
           const row = append(

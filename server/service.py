@@ -4597,14 +4597,16 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if path=="/api/plan" and self.command=="POST":
                     if not observations_available():raise DomainError("Observation pack not built",404)
                     goal=body.get("goal")
-                    state=active.state() if hasattr(active,"state") else {}
-                    memory=state.get("memory") if isinstance(state,dict) else []
-                    flown=set()
-                    for flight in (state.get("flights") if isinstance(state,dict) else []) or []:
-                        if not isinstance(flight,dict):continue
-                        for key in ("airline","marketingCarrier","operatingCarrier"):
-                            code=str(flight.get(key) or "").strip().upper()
-                            if 2<=len(code)<=3 and code.isalnum():flown.add(code)
+                    archive = active.state()["state"]
+                    memory = archive.get("memory", [])
+                    flown = set()
+                    for flight in archive.get("flights", []):
+                        if not is_confirmed(flight):
+                            continue
+                        # Mirror experiencedCarrier in src/domain/semantics.mjs.
+                        carrier = flight.get("operatingCarrier") or flight.get("marketingCarrier")
+                        if carrier and re.fullmatch(r"[A-Z0-9]{2,3}", carrier.upper()):
+                            flown.add(carrier.upper())
                     # ADR-0026: no HTTP route calls a tool that can egress. The
                     # local planner never invokes a provider; offers stay empty
                     # until a node-side offer gateway is configured by decision.

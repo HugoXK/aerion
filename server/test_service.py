@@ -155,6 +155,256 @@ class WorkspaceTests(unittest.TestCase):
         self.assertNotIn("source_verified",verdicts)
         self.assertNotIn("inferred",verdicts)
         self.assertTrue(all("verification" in claim for claim in result["claims"]))
+    def test_research_result_carries_availability_and_groups_by_evidence_level(self):
+        # A local research run replayed through the job queue. The stored
+        # observation holds no row with two Asian endpoints, so an Asian
+        # origin gives exploration-only suggestions that are never described
+        # as routes.
+        from mission import AVAILABILITY_LEVELS
+        job=self.ws.enqueue({"title":"Nearby airports","origins":["PVG"],"maxKm":400})
+        self.ws.tick();job=self.ws.get(job["id"])
+        self.assertEqual(job["status"],"ready")
+        result=job["result"]
+        levels=[candidate["availability"]["level"] for candidate in result["candidates"]]
+        order=[AVAILABILITY_LEVELS.index(level) for level in levels]
+        self.assertEqual(order,sorted(order))
+        for candidate in result["candidates"]:
+            availability=candidate["availability"]
+            self.assertEqual(availability["version"],1)
+            self.assertEqual(availability["direction"],"PVG->"+candidate["code"])
+            self.assertEqual(availability["explorationOnly"],availability["level"]=="geographic_candidate")
+            self.assertEqual((availability["service"],availability["currentService"]),("unknown","unknown"))
+        # PVG / SHA stays inspectable and is not described as a direct flight.
+        pair=next(candidate for candidate in result["candidates"] if (candidate["origin"],candidate["code"])==("PVG","SHA"))
+        self.assertEqual(pair["availability"]["evidence"],"not_covered")
+        self.assertEqual(pair["verdict"]["verdict"],"eligible")
+    def test_only_a_pair_the_pack_could_hold_is_in_scope(self):
+        # Measured on the 2026-09 pack: its own country columns give every row
+        # exactly one US endpoint, and the pack lists San Juan as the United
+        # States. A pair with two US endpoints by those columns (a domestic
+        # pair, or a mainland-to-territory pair) cannot appear in it, and an
+        # airport it has never listed is unknown: no row of this pack speaks
+        # for either, so a missing row is never read as no operation.
+        import service
+        from service import observation_evidence, pair_in_observation_scope
+        from mission import availability_assessment
+        dataset = observation_evidence(origins=["JFK"], candidates=["LHR"])["dataset"]
+        scope = lambda origin, code: pair_in_observation_scope({"origin": origin, "code": code}, dataset)
+        for origin, destination in (("JFK", "BDL"), ("JFK", "SJU"), ("SJU", "JFK"), ("PVG", "SHA")):
+            self.assertFalse(scope(origin, destination), origin + "->" + destination)
+        for origin, destination in (("JFK", "LHR"), ("ELP", "CJS"), ("SJU", "EIS")):
+            self.assertTrue(scope(origin, destination), origin + "->" + destination)
+        unlisted = next(code for code in sorted(service.AIRPORTS)
+                        if service.AIRPORTS[code][4] != "US" and code not in service.pack_countries(dataset))
+        self.assertFalse(scope("JFK", unlisted), unlisted)
+        # A dataset that is not the pack on this node states nothing.
+        self.assertFalse(pair_in_observation_scope({"origin": "JFK", "code": "LHR"}, {"id": "another-pack"}))
+        # A valid row that is present is evidence, whatever the pair's scope.
+        row = {"kind": "historical_observation", "direction": "SJU->EIS", "source": {"kind": "open_dataset",
+               "id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments"},
+               "window": {"first": "2026-01", "last": "2026-06"}, "operators": ["B6"],
+               "passenger": True, "operated": True}
+        assessment = availability_assessment({"code": "EIS", "origin": "SJU", "km": 300}, scoped=[row],
+                                             coverage={"available": True, "originsCovered": [], "months": [], "pairInScope": False})
+        self.assertEqual((assessment["level"], assessment["evidence"]), ("historical_observation", "observed_in_window"))
+
+    def test_the_pack_countries_are_read_once_from_every_month(self):
+        import service
+        from unittest import mock
+        columns = ["carrier", "origin", "originCountry", "destination", "destinationCountry", "typeCode", "config",
+                   "serviceClass", "departuresScheduled", "departuresPerformed", "seats", "passengers", "distanceMiles", "variantId"]
+        index = {"datasetId": "bts-t100-intl", "semantics": "observed", "columns": columns,
+                 "months": [{"month": "2098-12", "sha256": "a"}, {"month": "2099-01", "sha256": "b"}]}
+        rows = {"2098-12": [["UA", "JFK", "US", "LHR", "GB"] + [0] * 9],
+                "2099-01": [["UA", "SJU", "US", "EIS", "VG"] + [0] * 9, ["UA", "BDL", "US", "XXX", "US"] + [0] * 9]}
+        dataset = {"id": "bts-t100-intl"}
+        with mock.patch.object(service, "_observation_index", return_value=index), \
+                mock.patch.object(service, "_observation_part", side_effect=lambda entry, columns: {"rows": rows[entry["month"]]}) as part:
+            self.assertEqual(service.pack_countries(dataset),
+                             {"JFK": "US", "LHR": "GB", "SJU": "US", "EIS": "VG", "BDL": "US", "XXX": "US"})
+            scope = lambda origin, code: service.pair_in_observation_scope({"origin": origin, "code": code}, dataset)
+            self.assertTrue(scope("JFK", "EIS"))
+            self.assertFalse(scope("JFK", "BDL"))
+            self.assertFalse(scope("JFK", "PVG"))
+            # Every month is read once; later candidates share the map.
+            self.assertEqual(part.call_count, 2)
+            self.assertTrue(scope("LHR", "JFK"))
+            self.assertEqual(part.call_count, 2)
+
+    def availability_on_the_pack(self, origin, code, km, airline="B6", queried=None):
+        """The assessment the production steps derive for one pair.
+
+        ``airline`` is the research target, as a research request states it;
+        ``queried`` is the set of airports the lookup was asked about.
+        """
+        from service import attach_observation, observation_coverage, observation_evidence
+        from mission import availability_assessment, scoped_observations
+        candidate = {"code": code, "origin": origin, "km": km}
+        evidence = observation_evidence(origins=[origin], candidates=[code], airline=airline)
+        self.assertIn(origin, evidence["originsCovered"])
+        attach_observation(candidate, evidence["candidateEvidence"].get(code))
+        return availability_assessment(
+            candidate, scoped=scoped_observations(candidate, evidence["dataset"]),
+            coverage=observation_coverage(candidate, evidence, bool(airline), [code] if queried is None else queried),
+            requested={"date": None, "dateEnd": None, "airline": None})
+
+    def test_a_pair_the_pack_lists_as_us_foreign_is_read_on_its_rows(self):
+        # By the pack's own country columns SJU is the United States and EIS
+        # is VG, so SJU->EIS is a pair the pack could hold. With no row in the
+        # window it is read as not operated in the window; a row is evidence.
+        import service
+        from unittest import mock
+        from mission import eligibility
+        self.assertEqual(eligibility("F", 100)["verdict"], "eligible")
+        columns = ["carrier", "origin", "originCountry", "destination", "destinationCountry", "typeCode", "config",
+                   "serviceClass", "departuresScheduled", "departuresPerformed", "seats", "passengers", "distanceMiles", "variantId"]
+        index = {"datasetId": "bts-t100-intl", "semantics": "observed", "columns": columns,
+                 "months": [{"month": "2097-06", "sha256": "c"}]}
+        rows = [["B6", "SJU", "US", "PUJ", "DO", "T", "C", "F", 10, 10, 100, 80, 0, None],
+                ["B6", "STT", "US", "EIS", "VG", "T", "C", "F", 10, 10, 100, 80, 0, None]]
+        with mock.patch.object(service, "_observation_index", return_value=index), \
+                mock.patch.object(service, "_observation_part", side_effect=lambda entry, columns: {"rows": rows}):
+            availability = self.availability_on_the_pack("SJU", "EIS", 71)
+            self.assertEqual((availability["level"], availability["evidence"]), ("geographic_candidate", "no_operation_observed"))
+            rows.append(["B6", "SJU", "US", "EIS", "VG", "T", "C", "F", 10, 10, 100, 80, 0, None])
+            availability = self.availability_on_the_pack("SJU", "EIS", 71)
+            self.assertEqual((availability["level"], availability["evidence"]), ("historical_observation", "observed_in_window"))
+
+    def test_a_research_without_a_target_never_reads_a_pair_as_not_operated(self):
+        # Without a variant or an airline the lookup fills no candidate bucket,
+        # so an absent bucket is not an absent row. The pack here holds the
+        # row SJU -> EIS: a research without a target still reports the pair
+        # as not covered, and its reason claims no check of the window.
+        import service
+        from unittest import mock
+        columns = ["carrier", "origin", "originCountry", "destination", "destinationCountry", "typeCode", "config",
+                   "serviceClass", "departuresScheduled", "departuresPerformed", "seats", "passengers", "distanceMiles", "variantId"]
+        index = {"datasetId": "bts-t100-intl", "semantics": "observed", "columns": columns,
+                 "months": [{"month": "2097-06", "sha256": "c"}]}
+        rows = [["B6", "SJU", "US", "EIS", "VG", "T", "C", "F", 10, 10, 100, 80, 0, None]]
+        with mock.patch.object(service, "_observation_index", return_value=index), \
+                mock.patch.object(service, "_observation_part", side_effect=lambda entry, columns: {"rows": rows}):
+            self.assertEqual(self.availability_on_the_pack("SJU", "EIS", 71)["evidence"], "observed_in_window")
+            untargeted = self.availability_on_the_pack("SJU", "EIS", 71, airline=None)
+        self.assertEqual((untargeted["level"], untargeted["evidence"]), ("geographic_candidate", "not_covered"))
+        self.assertEqual((untargeted["service"], untargeted["currentService"]), ("unknown", "unknown"))
+        self.assertTrue(any("no observation of SJU->EIS supports a route for this research" in reason for reason in untargeted["reasons"]))
+        self.assertFalse(any("was observed" in reason for reason in untargeted["reasons"]))
+
+    def test_a_candidate_the_lookup_was_not_asked_about_is_never_read_as_not_operated(self):
+        # The lookup is asked about 60 airports and the ranking assesses the
+        # first 40 after a sort, so an assessed candidate need not be one of
+        # them. ELP -> CJS has no row in the window: asked about, it is read as
+        # not operated; not asked about, an absent bucket is not an absent
+        # row and the pair is not covered.
+        asked = self.availability_on_the_pack("ELP", "CJS", 20)
+        self.assertEqual(asked["evidence"], "no_operation_observed")
+        unasked = self.availability_on_the_pack("ELP", "CJS", 20, queried=["LHR"])
+        self.assertEqual((unasked["level"], unasked["evidence"]), ("geographic_candidate", "not_covered"))
+        self.assertEqual((unasked["service"], unasked["currentService"]), ("unknown", "unknown"))
+        self.assertTrue(any("no observation of ELP->CJS supports a route for this research" in reason for reason in unasked["reasons"]))
+        self.assertFalse(any("was observed" in reason for reason in unasked["reasons"]))
+
+    def test_a_lookup_bringing_its_own_queried_set_leaves_out_an_earlier_airport(self):
+        # A resumed run asks the pack again and keeps the new answer. The
+        # airports it asked about come back beside that answer, so a code in
+        # the record that this lookup did not ask about is not in the set:
+        # the pair reads as not covered, never as not operated.
+        from service import attach_observation, observation_coverage, observation_lookup
+        from mission import availability_assessment, scoped_observations
+        origins = ["JFK"]
+        earlier, earlier_queried = observation_lookup(origins, ["ELP", "CJS"], airline="B6")
+        current, queried = observation_lookup(origins, ["ELP"], airline="B6")
+        self.assertEqual(earlier_queried, {"ELP", "CJS"})
+        self.assertEqual(queried, {"ELP"})
+        self.assertIn("JFK", current["originsCovered"])
+        candidate = {"code": "CJS", "origin": "JFK", "km": 20}
+        attach_observation(candidate, current["candidateEvidence"].get("CJS"))
+        self.assertNotIn("observed", candidate)
+        availability = availability_assessment(
+            candidate, scoped=scoped_observations(candidate, current["dataset"]),
+            coverage=observation_coverage(candidate, current, True, queried),
+            requested={"date": None, "dateEnd": None, "airline": None})
+        self.assertEqual((availability["level"], availability["evidence"]), ("geographic_candidate", "not_covered"))
+        self.assertEqual((availability["service"], availability["currentService"]), ("unknown", "unknown"))
+
+    def test_a_resumed_run_asks_the_pack_again_and_keeps_only_what_it_asked(self):
+        # The record of an interrupted run names CJS among the airports its
+        # lookup was asked about, while CJS sits past the 60 airports the run
+        # asks about. The run asks the pack again, the answer comes back with
+        # the airports that lookup asked about, CJS is not one of them, and
+        # the pair is not covered. The checkpoint the run writes names that
+        # same set.
+        import json
+        import service
+        from unittest import mock
+        asked = [code for code in sorted(service.AIRPORTS) if code not in ("CJS", "ELP", "LHR")][:59] + ["LHR"]
+        record = {"stage": "evidence",
+                  "adaptive": {"enabled": True, "widened": False, "attempts": [], "stop": "no_target"},
+                  "windows": [3, 6], "windowIndex": 0, "queried": asked + ["CJS"], "window": 3,
+                  "evidence": {"available": True}, "terminal": False,
+                  "candidates": [{"code": code, "origin": "ELP", "km": 30 if code == "LHR" else 5000} for code in asked]
+                  + [{"code": "CJS", "origin": "ELP", "km": 20}]}
+        job = self.ws.enqueue({"title": "Resumed lookup", "origins": ["ELP"], "targetAirline": "B6"})
+        self.ws.db.execute("UPDATE research SET checkpoint=? WHERE id=?", (json.dumps(record), job["id"]))
+        with mock.patch.object(self.ws, "_checkpoint", wraps=self.ws._checkpoint) as wrote:
+            self.ws.tick()
+        job = self.ws.get(job["id"])
+        self.assertEqual(job["status"], "ready", job.get("error"))
+        stale = next(candidate for candidate in job["result"]["candidates"] if candidate["code"] == "CJS")
+        self.assertEqual((stale["availability"]["level"], stale["availability"]["evidence"]),
+                         ("geographic_candidate", "not_covered"))
+        self.assertEqual((stale["availability"]["service"], stale["availability"]["currentService"]), ("unknown", "unknown"))
+        # The run states the airline and the origin is covered: an airport the
+        # lookup was asked about, in scope and without a row, is read as not
+        # operated. The stale airport differs only by not having been asked.
+        asked_about = next(candidate for candidate in job["result"]["candidates"] if candidate["code"] == "LHR")
+        self.assertEqual(asked_about["availability"]["evidence"], "no_operation_observed")
+        written = wrote.call_args_list[-1].args[3]
+        self.assertEqual(written["queried"], sorted(asked))
+        self.assertEqual(written["window"], 6)
+
+    def test_an_observation_of_another_airline_is_not_described_as_unread(self):
+        # The research asks about airline B6. A candidate the lookup was not
+        # asked about carries a bucket of rows other airlines flew: that
+        # observation was read, but it does not apply to the requested
+        # airline and supports no route for this research. The pair stays not
+        # covered, and no reason says the pair was not read.
+        from service import attach_observation, observation_coverage, observation_evidence
+        from mission import availability_assessment, scoped_observations
+        evidence = observation_evidence(origins=["ELP"], candidates=["LHR"], airline="B6")
+        self.assertIn("ELP", evidence["originsCovered"])
+        candidate = {"code": "CJS", "origin": "ELP", "km": 20}
+        attach_observation(candidate, {"segments": 3, "departuresPerformed": 12, "targetSegments": 0,
+                                       "targetDepartures": 0, "months": ["2097-05", "2097-06"],
+                                       "carriers": ["AA"], "variants": []})
+        availability = availability_assessment(
+            candidate, scoped=scoped_observations(candidate, evidence["dataset"]),
+            coverage=observation_coverage(candidate, evidence, True, {"LHR"}),
+            requested={"date": None, "dateEnd": None, "airline": "B6"})
+        self.assertEqual((availability["level"], availability["evidence"]), ("geographic_candidate", "not_covered"))
+        self.assertTrue(any("does not apply to airline B6" in reason for reason in availability["reasons"]))
+        self.assertTrue(any("no observation of ELP->CJS supports a route for this research" in reason
+                            for reason in availability["reasons"]))
+        self.assertFalse(any("was read" in reason for reason in availability["reasons"]))
+        self.assertFalse(any("was observed" in reason for reason in availability["reasons"]))
+
+    def test_a_domestic_pair_is_never_read_as_no_operation(self):
+        # A covered US origin and a domestic candidate airport: no row can
+        # exist, so the pair is not covered and the service stays unknown.
+        availability = self.availability_on_the_pack("JFK", "BDL", 171)
+        self.assertEqual((availability["level"], availability["evidence"]), ("geographic_candidate", "not_covered"))
+        self.assertEqual((availability["service"], availability["currentService"]), ("unknown", "unknown"))
+        self.assertTrue(any("no observation of JFK->BDL supports a route for this research" in reason for reason in availability["reasons"]))
+
+    def test_a_us_foreign_pair_without_a_segment_is_read_as_not_operated(self):
+        # ELP -> CJS: both airports are in the pack with one US endpoint by its
+        # own columns, and the window holds no row in either direction.
+        availability = self.availability_on_the_pack("ELP", "CJS", 20)
+        self.assertEqual((availability["level"], availability["evidence"]), ("geographic_candidate", "no_operation_observed"))
+        self.assertEqual((availability["service"], availability["currentService"]), ("unknown", "unknown"))
+        self.assertRegex(availability["reasons"][-1], r"^origin ELP is covered and no passenger segment to CJS was observed in \d{4}-\d{2} to \d{4}-\d{2}$")
+
     def test_agent_result_is_the_render_contract(self):
         from agent_result import AgentResultError, validate_agent_result
         job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,

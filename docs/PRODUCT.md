@@ -556,6 +556,47 @@ historical observations, source identifiers, time bounds and missing facts.
 Unchanged polls preserve the open evidence and comparison. Older or
 invalid reports without a usable AgentResult cannot support comparison.
 
+#### Route evidence level (#229)
+
+A criteria match can rest on geography alone, so the research report
+grades what is actually known about each airport pair separately from
+whether the airport satisfies the constraints. Every candidate carries a
+versioned `availability` assessment beside its eligibility. Its level is
+one of, strongest first:
+
+| Level | Meaning |
+|---|---|
+| `published_schedule` | A valid schedule for the requested date names a carrier for the pair. |
+| `historical_observation` | A passenger segment for the pair was observed in the covered window. |
+| `unknown_or_conflicting` | Evidence exists but cannot be read as a route: valid schedules disagree on whether the pair is operated. |
+| `geographic_candidate` | Only geography is known: no evidence, evidence outside the requested date or carrier, a window that does not cover the pair, or a valid schedule that says the pair is not operated. |
+
+An absent observation is read as evidence of no operation (`no_operation_observed`)
+only when the origin is covered by the loaded window and the pair is one the
+stored observation pack could hold: both airports appear in the pack and exactly
+one of them is in the United States by the pack's own country columns. Any other
+pair is `not_covered` and stays unknown: a domestic U.S. pair, a pair between the
+mainland and a territory the pack counts as the United States, or an airport the
+pack has never listed. A research that states neither a variant nor an airline
+reads no candidate from the pack, so every pair of it is `not_covered`.
+The judgment depends on the pack loaded on the node.
+
+Only the first two levels say anything about current service, and then
+only `service: "scheduled"`. `seat`, `fare` and `assignedAircraft` stay
+`unknown`; whether the candidate shares a city with the origin is
+`unknown`, because the airport registry holds no city or metro relation.
+The Explore decision view groups candidates by this level, strongest
+first, names the level on each card and states the reason when the level
+is weaker than the evidence suggests. A `geographic_candidate` is marked
+as exploration only and can be hidden by a switch in the filter row; the
+switch changes the view, never the report, and it is reversed by
+switching it back. Ranking never excludes a candidate for its geography:
+a pair may be ruled out by a hard constraint or by evidence that it is
+not operated, not by distance. An `availability` object whose version
+this build does not understand is skipped rather than rejecting the
+report. The ranking rule and the level order are proposed defaults,
+pending Owner sign-off.
+
 ### Explore claim inspector and fact-state views (#209)
 
 Each fact in an Explore report opens a local inspector without a page reload.

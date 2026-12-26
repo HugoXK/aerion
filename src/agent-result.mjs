@@ -14,6 +14,14 @@ export const SEMANTICS = ['observed', 'scheduled', 'announced', 'inferred', 'unk
 export const CLAIM_SEMANTICS = ['observed', 'scheduled', 'announced', 'inferred', 'historical', 'unknown'];
 export const CONFIDENCES = ['high', 'medium', 'low'];
 export const ACTION_KINDS = ['select', 'exclude', 'research', 'edit'];
+// Availability (issue #229): optional on a candidate and checked when present.
+export const AVAILABILITY_VERSION = 1;
+export const AVAILABILITY_LEVELS = ['published_schedule', 'historical_observation',
+  'unknown_or_conflicting', 'geographic_candidate'];
+export const EVIDENCE_STATES = ['scheduled', 'observed_in_window', 'operation_without_passenger_service',
+  'conflicting', 'scheduled_not_operated', 'no_operation_observed', 'not_covered', 'no_evidence'];
+export const EXPLORATION_ONLY_LEVEL = 'geographic_candidate';
+export const CURRENT_SERVICE_VALUES = ['scheduled', 'unknown'];
 export const EXECUTION_STATES = ['queued', 'running', 'ready', 'selected', 'reviewed', 'failed',
   'cancelled', 'no_covered_path', 'budget_exhausted'];
 
@@ -85,7 +93,23 @@ export function validateAgentResult(value) {
     }
     list(candidate, 'claims', where).forEach((claim, i) => {
       if (!isObject(claim) || typeof claim.id !== 'string' || !claim.id) fail(where + '.claims[' + i + '] must carry an id');
-    });
+    });    if (candidate.availability !== undefined) {
+      const at = where + '.availability';
+      const a = candidate.availability;
+      if (!isObject(a)) { fail(at + ' must be an object'); }
+      else {
+        if (a.version !== AVAILABILITY_VERSION) fail(at + '.version must be ' + AVAILABILITY_VERSION);
+        if (!AVAILABILITY_LEVELS.includes(a.level)) fail(at + '.level is invalid');
+        if (!EVIDENCE_STATES.includes(a.evidence)) fail(at + '.evidence is invalid');
+        if (typeof a.explorationOnly !== 'boolean' || a.explorationOnly !== (a.level === EXPLORATION_ONLY_LEVEL)) {
+          fail(at + '.explorationOnly must be true exactly when the level is the exploration-only level');
+        }
+        if (!Array.isArray(a.reasons) || a.reasons.some(reason => typeof reason !== 'string')) fail(at + '.reasons must be an array of strings');
+        if (!CURRENT_SERVICE_VALUES.includes(a.currentService) || (a.currentService === 'scheduled') !== (a.evidence === 'scheduled')) {
+          fail(at + '.currentService is scheduled exactly when the evidence is a valid schedule');
+        }
+      }
+    }
   }
 
   for (const [index, claim] of list(value, 'claims', 'result').entries()) {

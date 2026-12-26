@@ -74,7 +74,7 @@
     "route:eval": "python3 bench/route_eval.py",
     "route:eval:check": "python3 bench/route_eval.py --check",
     "aviation:eval": "python3 bench/aviation_eval.py",
-    "aviation:eval:check": "python3 bench/build_aviation_cases.py --check && python3 bench/aviation_eval.py --check",
+    "aviation:eval:check": "python3 bench/build_aviation_cases.py --check && python3 bench/aviation_eval.py --check && python3 bench/route_evidence_eval.py --check",
     "plan:eval": "python3 bench/plan_eval.py",
     "plan:eval:check": "python3 bench/plan_eval.py --check",
     "verify:eval": "python3 bench/verify_eval.py",

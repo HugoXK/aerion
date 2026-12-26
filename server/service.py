@@ -41,6 +41,7 @@ from mission import (
     MissionError,
     adaptive_evidence_windows,
     annotate_claims,
+    availability_assessment,
     build_claims,
     candidate_verdict,
     compile_mission,
@@ -49,6 +50,8 @@ from mission import (
     constraint_value,
     eligibility,
     plan_mission,
+    rank_by_evidence,
+    scoped_observations,
     validate_mission,
 )
 from tenancy import Registry, TenancyError, SESSION_TTL, require as require_role
@@ -1056,7 +1059,8 @@ def build_domain(kind, code, month=None, passenger=False):
         "latestMonth": covered[-1] if covered else None,
         "notes": [
             "Counts describe the pinned BTS T-100 month, not a current schedule or bookable service.",
-            "The pack covers international segments with a US endpoint; a missing month is a pack gap, not proof of no operation.",
+            "Every row has a US endpoint by the pack's own country columns; 3,185 of 110,494 rows (415 pairs) have none by the airport registry's country field.",
+            "A missing month is a pack gap, not proof of no operation.",
             "Load factor is reported passengers divided by reported seats for performed departures.",
             "An unmapped identity is a pack/code-space gap and does not invalidate the observed rows.",
         ],
@@ -1767,16 +1771,138 @@ def build_temporal_verdicts(month=None, as_of=None):
 
 EVIDENCE_MONTHS = 6
 
+# Measured on the pinned BTS T-100 International pack (dataset version
+# 2026-09, 110,494 rows): by the pack's own country columns every row has
+# exactly one U.S. endpoint, and the pack lists San Juan and Guam as the
+# United States. The airport registry codes those territories separately (by
+# its country field 3,185 rows in 415 pairs, for example PUJ<->SJU or
+# GUM<->ICN, have no U.S. endpoint). The scope test below reads the pack, not
+# the registry: a pair with two U.S. endpoints by the pack's columns (a
+# domestic pair, or a mainland-to-territory pair such as JFK<->SJU) cannot
+# appear in the pack, and an airport the pack has never listed is unknown.
+# When the window holds no row for such a pair, the pair is reported as not
+# covered and never as evidence of no operation. A row that is present is
+# evidence whatever its endpoints.
+OBSERVATION_SCOPE_COUNTRY = "US"
+
+
+_PACK_COUNTRIES = OrderedDict()
+_PACK_COUNTRIES_LOCK = threading.Lock()
+
+
+def pack_countries(dataset):
+    """Airport code -> country by the observation pack's own country columns.
+
+    Every airport in every month of the pack the dataset names is listed,
+    whichever month and direction it appears in. The map is built once per
+    pack and the cache holds one pack: its key carries the dataset id and
+    every month's recorded hash, so a reloaded pack is read again.
+    """
+    try:
+        index = _observation_index()
+    except DomainError:
+        return {}
+    months = index["months"]
+    key = (str((dataset or {}).get("id")), index.get("datasetId"),
+           tuple((entry.get("month"), entry.get("sha256")) for entry in months))
+    if key[0] != key[1]:
+        # The pack on this node is not the one the dataset names: nothing is known.
+        return {}
+    with _PACK_COUNTRIES_LOCK:
+        if key not in _PACK_COUNTRIES:
+            columns = index["columns"]
+            try:
+                origin, origin_country = columns.index("origin"), columns.index("originCountry")
+                destination, destination_country = columns.index("destination"), columns.index("destinationCountry")
+            except ValueError as error:
+                raise DomainError("Observation pack has an unexpected contract", 503) from error
+            countries = {}
+            for entry in months:
+                for row in _observation_part(entry, columns)["rows"]:
+                    countries.setdefault(row[origin], row[origin_country])
+                    countries.setdefault(row[destination], row[destination_country])
+            _PACK_COUNTRIES.clear()
+            _PACK_COUNTRIES[key] = countries
+        return _PACK_COUNTRIES[key]
+
+
+def pair_in_observation_scope(candidate, dataset):
+    """Whether the stored observation could hold this pair.
+
+    True only when both airports appear in the pack the dataset names and, by
+    the pack's own country columns, exactly one of them is in the scope's
+    country. The pack holds segments with one U.S. endpoint and counts a U.S.
+    territory as the United States, so a pair with two U.S. endpoints by those
+    columns (a domestic pair, or a mainland-to-territory pair) and any airport
+    the pack has never listed are out of scope: no row of this pack can speak
+    for them, and an absent row is never read as an absent operation.
+    """
+    countries = pack_countries(dataset)
+    ends = [countries.get(code) for code in (candidate.get("origin"), candidate.get("code"))]
+    return all(ends) and sum(country == OBSERVATION_SCOPE_COUNTRY for country in ends) == 1
+
+
+def attach_observation(candidate, bucket):
+    """Copy the bucket ``observation_evidence`` holds for one candidate onto it.
+
+    ``scoped_observations`` reads ``candidate["observed"]``. A candidate with
+    no bucket, or with an empty one, gets no field.
+    """
+    if bucket and bucket.get("segments"):
+        candidate["observed"] = {"segments": bucket["segments"],
+                                 "departuresPerformed": bucket["departuresPerformed"],
+                                 "targetSegments": bucket["targetSegments"],
+                                 "targetDepartures": bucket["targetDepartures"],
+                                 "firstMonth": bucket["months"][0],
+                                 "lastMonth": bucket["months"][-1],
+                                 "months": bucket["months"][-3:],
+                                 "carriers": bucket["carriers"][:6],
+                                 "variants": bucket["variants"][:6]}
+
+
+def observation_coverage(candidate, evidence, targeted, queried):
+    """The coverage ``availability_assessment`` reads for one candidate.
+
+    ``pairInScope`` is true only when the lookup could have read the pair: the
+    research states a variant or an airline (``targeted``), the candidate is
+    one of the airports the lookup was asked about (``queried``), and the pair
+    is one the pack could hold. Otherwise the lookup fills no bucket for the
+    pair, an absent bucket is not an absent row, and the pair is not covered.
+    """
+    in_scope = (bool(targeted) and candidate.get("code") in (queried or ())
+                and pair_in_observation_scope(candidate, evidence["dataset"]))
+    return {"available": evidence["available"],
+            "originsCovered": evidence.get("originsCovered", []),
+            "months": evidence["months"],
+            "pairInScope": in_scope}
+
+
+def observation_lookup(origins, candidates, variant=None, airline=None, months_limit=EVIDENCE_MONTHS):
+    """One observation lookup together with the airports it was asked about.
+
+    ``queried`` is returned beside the evidence it describes. A lookup that
+    replaces an earlier one, as a resumed run does, brings its own set: an
+    airport the earlier lookup was asked about and this one was not is left
+    out of it.
+    """
+    evidence = observation_evidence(variant=variant, airline=airline, origins=origins,
+                                    candidates=candidates, months_limit=months_limit)
+    return evidence, {str(code) for code in candidates or ()}
+
+
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
     """Aggregate observed segments for a research target.
 
-    The pack is US-touching only, so this is deliberately a bounded evidence
-    lookup rather than a route planner. Candidate evidence is directional
+    Every row of the pack has a U.S. endpoint by the pack's own country
+    columns, but the airport registry codes some U.S. territories separately
+    (by that field, 3,185 of the 110,494 rows across the 12 loaded
+    months have no U.S. endpoint), so this is deliberately a
+    bounded evidence lookup rather than a route planner. Candidate evidence is directional
     (research origin -> candidate airport) and target evidence keeps the
     carrier, variant and month it came from. Nothing here becomes a current
     schedule, a fare or a bookable seat.
     """
-    dataset = {"id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments"}
+    dataset = {"id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments by the pack's own country columns; every row has exactly one US endpoint, and the pack counts a US territory such as San Juan as the United States"}
     if not observations_available():
         return {"available": False, "dataset": dataset, "months": [], "routes": [], "candidateEvidence": {},
                 "originsObserved": False, "reason": "observation_pack_missing"}
@@ -1852,7 +1978,8 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
         "candidateEvidence": candidates_evidence,
         "targetDestinations": target_destinations,
         "originsObserved": bool(origin_set) and all(origin_departures.get(code) for code in origin_set),
-        "scope": "Only segments with a U.S. endpoint are observed; other origins and destinations stay uncovered.",
+        "originsCovered": sorted(code for code, count in origin_departures.items() if count),
+        "scope": "US-touching international segments by the pack's own country columns; a pair with two US endpoints by those columns, or an airport the pack has never listed, is not covered.",
         "eligibility": {
             "passengerOnly": bool(passenger_only),
             "counts": eligibility_counts,
@@ -3043,6 +3170,13 @@ class Workspace:
                 windows = [EVIDENCE_MONTHS]
                 start_index = 0
             evidence = resumed_evidence
+            lookup_codes = [c["code"] for c in candidates[:60]]
+            # A resumed run asked about the airports its record names. A record
+            # that names none was written before the set was stored, and then
+            # no pair is in scope. A lookup the run makes itself brings the
+            # airports it asked about and replaces this set.
+            queried = ({str(code) for code in resume.get("queried") or ()}
+                       if resumed_evidence is not None else set(lookup_codes))
 
             def record_adaptive_stop(window):
                 if not adaptive["enabled"]:
@@ -3059,11 +3193,9 @@ class Workspace:
                 for window_index, window in enumerate(windows):
                     if window_index < start_index:
                         continue
-                    evidence = registry.invoke(
+                    evidence, queried = registry.invoke(
                         "observation.match",
-                        lambda w=window: observation_evidence(
-                            variant=variant, airline=airline, origins=origins,
-                            candidates=[c["code"] for c in candidates[:60]], months_limit=w),
+                        lambda w=window: observation_lookup(origins, lookup_codes, variant, airline, w),
                         outcome="observed window %d month(s)" % window)
                     adaptive["attempts"].append({"months": window,
                                                  "targetDestinations": len(evidence.get("targetDestinations") or {}),
@@ -3085,6 +3217,7 @@ class Workspace:
                                      {"stage": "evidence", "plan": plan, "coverage": coverage,
                                       "candidates": seed_candidates, "adaptive": adaptive,
                                       "windows": windows, "windowIndex": window_index,
+                                      "queried": sorted(queried),
                                       "window": window, "evidence": evidence, "terminal": stop_now,
                                       "toolCalls": registry.calls})
                     deadline.check("observation.adapt")
@@ -3092,24 +3225,12 @@ class Workspace:
                         record_adaptive_stop(window)
                         break
             if evidence is None:
-                evidence = observation_evidence(variant=variant, airline=airline, origins=origins,
-                                                candidates=[c["code"] for c in candidates[:60]],
-                                                months_limit=EVIDENCE_MONTHS)
+                evidence, queried = observation_lookup(origins, [c["code"] for c in candidates[:60]],
+                                                       variant, airline, EVIDENCE_MONTHS)
             adaptive["widened"] = len(adaptive["attempts"]) > 1
 
-            def attach(candidate, bucket):
-                if bucket and bucket.get("segments"):
-                    candidate["observed"] = {"segments": bucket["segments"],
-                                             "departuresPerformed": bucket["departuresPerformed"],
-                                             "targetSegments": bucket["targetSegments"],
-                                             "targetDepartures": bucket["targetDepartures"],
-                                             "firstMonth": bucket["months"][0],
-                                             "lastMonth": bucket["months"][-1],
-                                             "months": bucket["months"][-3:],
-                                             "carriers": bucket["carriers"][:6],
-                                             "variants": bucket["variants"][:6]}
             for candidate in candidates:
-                attach(candidate, evidence["candidateEvidence"].get(candidate["code"]))
+                attach_observation(candidate, evidence["candidateEvidence"].get(candidate["code"]))
             # Observed target routes can point at airports beyond the nearest
             # distance band. They are real candidates and must not be dropped
             # just because they are farther than the 60 closest airports.
@@ -3131,7 +3252,7 @@ class Workspace:
                                  "aircraft": "unknown", "schedule": "unknown", "price": "unknown"}
                     by_code[code] = candidate
                     candidates.append(candidate)
-                attach(candidate, bucket)
+                attach_observation(candidate, bucket)
             candidates.sort(key=lambda x: (0 if (x.get("observed") or {}).get("targetSegments")
                                            else 1 if x.get("observed") else 2,
                                            x["km"], x["code"]))
@@ -3143,19 +3264,22 @@ class Workspace:
                     candidate["claims"] = annotate_claims(
                         build_claims(mission, candidate, evidence["dataset"], generated),
                         evidence["dataset"], generated)
+                    # Availability is derived beside eligibility, from the
+                    # stored observation only: this node loads no schedule.
+                    date = constraint_value(mission, "date")
+                    candidate["availability"] = availability_assessment(
+                        candidate, scoped=scoped_observations(candidate, evidence["dataset"]),
+                        coverage=observation_coverage(candidate, evidence, variant or airline, queried),
+                        requested={"date": date if isinstance(date, str) else (date or {}).get("from"),
+                                   "dateEnd": None if isinstance(date, str) else (date or {}).get("to"),
+                                   "airline": airline})
                     seen = candidate.get("observed") or {}
                     candidate["selectable"] = candidate["verdict"]["verdict"] == "eligible"
                     candidate["evidenceBadge"] = (
                         {"status": "target_observed", "label": "目标机型/航司历史观测"} if seen.get("targetSegments")
                         else {"status": "route_observed", "label": "航段历史观测"} if seen.get("segments")
                         else {"status": "not_covered", "label": "未覆盖"})
-                candidates.sort(key=lambda x: (0 if (x.get("verdict") or {}).get("verdict") == "eligible"
-                                               else 1 if (x.get("verdict") or {}).get("verdict") == "needs_verification"
-                                               else 2,
-                                               0 if (x.get("observed") or {}).get("targetSegments")
-                                               else 1 if x.get("observed") else 2,
-                                               x["km"], x["code"]))
-                return candidates[:12]
+                return rank_by_evidence(candidates)[:12]
             top = registry.invoke("candidate.rank", rank_candidates,
                                   outcome="ranked %d candidate(s); the report keeps 12" % len(candidates))
             claims = [claim for candidate in top for claim in candidate.get("claims", [])]
@@ -3187,7 +3311,7 @@ class Workspace:
                      {"tool": "mission.plan",
                       "outcome": plan["status"] + " · " + str(len(plan["steps"])) + " planned step(s)"},
                      {"tool": "airport.filter", "outcome": str(len(candidates)) + " matching airports"},
-                     {"tool": "distance.rank", "outcome": "evidence-weighted, then great-circle ascending"},
+                     {"tool": "distance.rank", "outcome": "grouped by route evidence level, strongest first, then great-circle ascending"},
                      {"tool": "observation.match",
                       "outcome": ("%d observed route(s) for the target" % evidence.get("matchedRoutes", 0))
                       if evidence["available"] else "observation pack unavailable"}]

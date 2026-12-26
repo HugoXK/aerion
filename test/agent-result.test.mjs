@@ -10,6 +10,9 @@ import {
 const golden = JSON.parse(await readFile(new URL('./fixtures/agent-result/golden.json', import.meta.url)));
 
 const clone = () => JSON.parse(JSON.stringify(golden));
+// The response the route evidence evaluation freezes; the Atelier tests and the
+// Python API test (server/test_agent_result.py) read the same file.
+const routeEvidence = JSON.parse(await readFile(new URL('./fixtures/agent-result/route-evidence.json', import.meta.url)));
 
 test('the golden AgentResult is canonical', () => {
   assert.equal(golden.schemaVersion, AGENT_RESULT_VERSION);
@@ -102,4 +105,35 @@ test('claim provenance fields validate without touching provider wording', () =>
   extended.claims[0].span = { start: 0, end: 5, quote: 'exact' };
   extended.claims[0].source.url = 'https://example.invalid/source';
   assert.deepEqual(validateAgentResult(extended), extended);
+});
+
+test('an unknown availability version is skipped; a field that is not an object still fails', () => {
+  const other = JSON.parse(JSON.stringify(routeEvidence));
+  for (const c of other.candidates) c.availability = {version: 2, level: 'nonsense'};
+  assert.doesNotThrow(() => validateAgentResult(other));
+  for (const malformed of ['none', 7, []]) {
+    const broken = JSON.parse(JSON.stringify(routeEvidence));
+    broken.candidates[0].availability = malformed;
+    assert.throws(() => validateAgentResult(broken), error => error.errors.some(message => message.includes('.availability must be an object')));
+  }
+});
+
+test('availability is optional and strictly checked, as on the Python side', () => {
+  assert.equal(golden.candidates.some(c => c.availability !== undefined), false);
+  assert.doesNotThrow(() => validateAgentResult(routeEvidence));
+  for (const [change, fragment] of [
+    [a => { a.level = 'direct_flight'; }, '.level'],
+    [a => { a.evidence = 'guess'; }, '.evidence'],
+    [a => { a.explorationOnly = false; }, '.explorationOnly'],
+    [a => { a.currentService = 'scheduled'; }, '.currentService'],
+    [a => { a.reasons = 'none'; }, '.reasons'],
+  ]) {
+    const broken = JSON.parse(JSON.stringify(routeEvidence));
+    // The last candidate is exploration only, so flipping the flag breaks it.
+    change(broken.candidates[broken.candidates.length - 1].availability);
+    assert.throws(() => validateAgentResult(broken), error => {
+      assert.ok(error instanceof AgentResultError);
+      return error.errors.some(message => message.includes(fragment));
+    });
+  }
 });

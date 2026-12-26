@@ -1,6 +1,6 @@
 // Read-only presentation of the node's report. Comparing two options never
 // selects either airport or creates a job.
-import { validateAgentResult } from '../agent-result.mjs';
+import { AVAILABILITY_LEVELS, AVAILABILITY_VERSION, EXPLORATION_ONLY_LEVEL, validateAgentResult } from '../agent-result.mjs';
 import { formatNumber, formatDateTime } from '../i18n.mjs';
 import { locale } from './messages.mjs';
 
@@ -21,8 +21,51 @@ const words = {
   announced: ['已公布', 'Announced'], high: ['高', 'High'], medium: ['中', 'Medium'], low: ['低', 'Low'],
   observed_target_departures: ['历史目标起飞次数', 'Historical matching departures'],
   current_schedule: ['当前班表', 'Current schedule'],
+  // Route evidence levels of a candidate's availability assessment (issue #229).
+  published_schedule: ['已发布班表，在有效期内', 'Published schedule, valid for the date'],
+  historical_observation: ['历史观测到该航线', 'Route observed historically'],
+  unknown_or_conflicting: ['服务情况不明或相互冲突', 'Service unknown or conflicting'],
+  geographic_candidate: ['仅探索 · 没有航线证据', 'Exploration only · no route evidence'],
+};
+// What the evidence says about the pair; shown as the reason a suggestion is exploration only.
+const evidenceWords = {
+  scheduled: ['班表覆盖所请求的日期', 'The schedule covers the requested date'],
+  observed_in_window: ['观测窗口内见过客运航段', 'Passenger segments were observed in the window'],
+  operation_without_passenger_service: ['只见非客运运营', 'Only non-passenger operation was observed'],
+  conflicting: ['有效证据相互冲突', 'Valid evidence disagrees'],
+  scheduled_not_operated: ['有效班表显示所请求的日期不运营', 'A valid schedule shows no operation on the requested date'],
+  no_operation_observed: ['出发地在观测覆盖内，窗口内未见该航段', 'The origin is covered and no segment was observed in the window'],
+  not_covered: ['本次研究没有支持该航段对的观测', 'No observation of this pair supports a route for this research'],
+  no_evidence: ['未能读取观测数据', 'No observation dataset could be read'],
 };
 const label = key => Object.hasOwn(words, key) ? say(...words[key]) : key;
+// Route evidence (issue #229).  Candidates are grouped by the level of their
+// availability assessment, strongest first; a report written before the
+// assessment existed keeps one group without a heading.
+const understood = c => c.availability?.version === AVAILABILITY_VERSION;
+
+export function evidenceGroups(candidates) {
+  const groups = new Map([...AVAILABILITY_LEVELS, null].map(level => [level, []]));
+  for (const c of candidates) {
+    // Another version of the field is not understood: no grouping, no labels.
+    const level = understood(c) && AVAILABILITY_LEVELS.includes(c.availability.level) ? c.availability.level : null;
+    groups.get(level).push(c);
+  }
+  return [...groups].filter(([, members]) => members.length);
+}
+
+const evidenceReason = c => {
+  const a = c.availability;
+  if (!understood(c)) return null;
+  const parts = [];
+  if (evidenceWords[a.evidence]) parts.push(say(...evidenceWords[a.evidence]));
+  if (a.sameCityAsOrigin?.status === 'unknown') {
+    parts.push(say('与出发地是否同城：未知（机场登记表没有城市或都市圈关系）',
+      'Same city as the origin: unknown (the airport registry holds no city or metro relation)'));
+  }
+  return parts.join(' · ') || null;
+};
+
 const printable = v => typeof v === 'string' && v.trim() ? v :
   typeof v === 'boolean' ? (v ? say('是', 'Yes') : say('否', 'No')) : Number.isFinite(v) ? formatNumber(v, locale) : label('unknown');
 
@@ -394,55 +437,86 @@ export function renderDecision(job, { inspectedFactId = '', onInspect = null, on
     if (staleClaims.length) root.append(staleView(staleClaims, model.claims));
     if (conflicts.length) root.append(conflictView(conflicts, model.claims));
     renderComparison(root, candidates);
-    const referenced = new Set();
-    for (const c of candidates) {
-      const status = c.qualification === 'eligible' && !c.observed?.segments
-        ? say('仅匹配条件，航线待核实', 'Criteria match, service unconfirmed') : label(c.qualification);
-      const card = disclosure(c.origin + ' / ' + c.code + ' · ' + c.name + ' · ' + status);
-      card.className = 'decision-option';
-      if (inspectedFactId && c.facts.some(f => f.id === inspectedFactId)) card.open = true;
-      for (const check of c.constraints) {
-        card.append(node('p', [label(check.kind), check.hard ? say('必要', 'Required') : say('偏好', 'Preference'),
-          label(check.status), explanation(check, c)].filter(Boolean).join(' · ')));
-      }
-      for (const fact of c.facts) {
-        referenced.add(fact.id);
-        card.append(factRow(fact, { inspectedFactId, onInspect, candidateCode: c.code }));
-      }
-      if (!c.facts.length) card.append(node('p', say('暂无关联证据', 'No linked evidence'), 'decision-option-empty'));
-      // Candidate selection (issue #210, absorbed from #209): eligible
-      // candidates carry a real select control reachable by click and by
-      // keyboard; ineligible ones stay visible with their reason and carry
-      // no control at all — never a disabled button. Selection requires the
-      // server state (ready/selected) via the caller's action callback.
-      const selectable = c.selectable === true && ['ready', 'selected'].includes(job.status);
-      if (typeof onCandidateAction === 'function') {
-        if (selectable) {
-          const row = node('div', undefined, 'decision-option-action');
-          const act = node('button', job.selected === c.code
-            ? say('已选定', 'Selected') : say('选择候选', 'Select option'), 'primary');
-          act.type = 'button';
-          if (job.selected === c.code) {
-            act.disabled = true;
-          } else {
-            // The callback receives exactly the select payload the allowlist
-            // accepts: one airport code from this report's candidates.
-            act.onclick = () => onCandidateAction({ airport: c.code });
-            // Keyboard path: the button is a native control in tab order, so
-            // Enter and Space reach it without extra handlers.
-            act.setAttribute('aria-label', say('选择候选 ', 'Select option ') + c.code);
-          }
-          row.append(act);
-          card.append(row);
-        } else if (c.selectable !== true) {
-          card.append(node('p', say('该候选暂不可选定：', 'This option cannot be selected: ')
-            + (c.qualification === 'needs_verification'
-              ? say('存在未知硬约束，补齐证据后才能选定。', 'a required constraint is unknown; supply the evidence first.')
-              : say('硬约束不满足。', 'a required constraint is not met.')), 'decision-option-blocked'));
-        }
-      }
-      root.append(card);
+    // Exploration-only suggestions stay visible by default, grouped and
+    // labelled; the filter hides them for this view and can be undone.
+    const groups = evidenceGroups(candidates);
+    const exploration = groups.find(([level]) => level === EXPLORATION_ONLY_LEVEL)?.[1] || [];
+    const section = node('div', undefined, 'decision-exploration');
+    if (exploration.length) {
+      const filter = node('button', say('隐藏仅探索建议', 'Hide exploration-only suggestions'), 'secondary');
+      const note = node('span', '', 'muted');
+      const count = exploration.length;
+      filter.type = 'button';
+      filter.setAttribute('aria-pressed', 'false');
+      filter.onclick = () => {
+        const hidden = section.hidden !== true;
+        section.hidden = hidden;
+        filter.textContent = hidden ? say('显示 ' + count + ' 个仅探索建议', 'Show ' + count + ' exploration-only suggestions')
+          : say('隐藏仅探索建议', 'Hide exploration-only suggestions');
+        filter.setAttribute('aria-pressed', String(hidden));
+        note.textContent = hidden ? say('已隐藏 ' + count + ' 个仅探索建议：没有航线证据，不能当作直飞。',
+          count + ' exploration-only suggestions are hidden: they have no route evidence and are not direct flights.') : '';
+      };
+      const bar = node('p', undefined, 'decision-filter');
+      bar.append(filter, note);
+      root.append(bar);
     }
+    const referenced = new Set();
+    for (const [level, members] of groups) {
+      if (level !== null) root.append(node('h4', label(level) + ' · ' + members.length));
+      for (const c of members) {
+        const status = understood(c) ? label(c.availability.level)
+          : c.qualification === 'eligible' && !c.observed?.segments
+            ? say('仅匹配条件，航线待核实', 'Criteria match, service unconfirmed') : label(c.qualification);
+        const card = disclosure(c.origin + ' / ' + c.code + ' · ' + c.name + ' · ' + status);
+        card.className = 'decision-option';
+        if (inspectedFactId && c.facts.some(f => f.id === inspectedFactId)) card.open = true;
+        const reason = evidenceReason(c);
+        if (reason) card.append(node('p', reason, 'decision-option-evidence'));
+        for (const check of c.constraints) {
+          card.append(node('p', [label(check.kind), check.hard ? say('必要', 'Required') : say('偏好', 'Preference'),
+            label(check.status), explanation(check, c)].filter(Boolean).join(' · ')));
+        }
+        for (const fact of c.facts) {
+          referenced.add(fact.id);
+          card.append(factRow(fact, { inspectedFactId, onInspect, candidateCode: c.code }));
+        }
+        if (!c.facts.length) card.append(node('p', say('暂无关联证据', 'No linked evidence'), 'decision-option-empty'));
+        // Candidate selection (issue #210, absorbed from #209): eligible
+        // candidates carry a real select control reachable by click and by
+        // keyboard; ineligible ones stay visible with their reason and carry
+        // no control at all — never a disabled button. Selection requires the
+        // server state (ready/selected) via the caller's action callback.
+        const selectable = c.selectable === true && ['ready', 'selected'].includes(job.status);
+        if (typeof onCandidateAction === 'function') {
+          if (selectable) {
+            const row = node('div', undefined, 'decision-option-action');
+            const act = node('button', job.selected === c.code
+              ? say('已选定', 'Selected') : say('选择候选', 'Select option'), 'primary');
+            act.type = 'button';
+            if (job.selected === c.code) {
+              act.disabled = true;
+            } else {
+              // The callback receives exactly the select payload the allowlist
+              // accepts: one airport code from this report's candidates.
+              act.onclick = () => onCandidateAction({ airport: c.code });
+              // Keyboard path: the button is a native control in tab order, so
+              // Enter and Space reach it without extra handlers.
+              act.setAttribute('aria-label', say('选择候选 ', 'Select option ') + c.code);
+            }
+            row.append(act);
+            card.append(row);
+          } else if (c.selectable !== true) {
+            card.append(node('p', say('该候选暂不可选定：', 'This option cannot be selected: ')
+              + (c.qualification === 'needs_verification'
+                ? say('存在未知硬约束，补齐证据后才能选定。', 'a required constraint is unknown; supply the evidence first.')
+                : say('硬约束不满足。', 'a required constraint is not met.')), 'decision-option-blocked'));
+          }
+        }
+        (level === EXPLORATION_ONLY_LEVEL ? section : root).append(card);
+      }
+    }
+    if (exploration.length) root.append(section);
     for (const fact of model.claims) if (!referenced.has(fact.id)) root.append(factRow(fact, { inspectedFactId, onInspect }));
     if (questions.length) {
       const pending = disclosure(say('仍需核实', 'Still to check') + ' · ' + questions.length);

@@ -1059,7 +1059,8 @@ def build_domain(kind, code, month=None, passenger=False):
         "latestMonth": covered[-1] if covered else None,
         "notes": [
             "Counts describe the pinned BTS T-100 month, not a current schedule or bookable service.",
-            "The pack covers international segments with a US endpoint; a missing month is a pack gap, not proof of no operation.",
+            "Every row has a US endpoint by the pack's own country columns; 3,185 of 110,494 rows (415 pairs) have none by the airport registry's country field.",
+            "A missing month is a pack gap, not proof of no operation.",
             "Load factor is reported passengers divided by reported seats for performed departures.",
             "An unmapped identity is a pack/code-space gap and does not invalidate the observed rows.",
         ],
@@ -1770,9 +1771,15 @@ def build_temporal_verdicts(month=None, as_of=None):
 
 EVIDENCE_MONTHS = 6
 
-# The stored observation holds US-touching international segments only. A pair
-# without a U.S. endpoint could never appear in it, so its absence there says
-# nothing about the route.
+# Measured on the pinned BTS T-100 International pack (dataset version
+# 2026-09, 110,494 rows): by the pack's own country columns every row has a
+# U.S. endpoint, but by the airport registry's country field 3,185 rows (415
+# pairs, for example PUJ<->SJU or GUM<->ICN) have none, because the registry
+# codes Puerto Rico, Guam and the Virgin Islands separately from "US". The
+# scope test below reads the registry, the conservative side: when the window
+# holds no row for such a pair, the pair is reported as not covered and never
+# as evidence of no operation. A row that is present is evidence whatever its
+# endpoints.
 OBSERVATION_SCOPE_COUNTRY = "US"
 
 
@@ -1785,13 +1792,15 @@ def pair_in_observation_scope(candidate):
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
     """Aggregate observed segments for a research target.
 
-    The pack is US-touching only, so this is deliberately a bounded evidence
-    lookup rather than a route planner. Candidate evidence is directional
+    Every row of the pack has a U.S. endpoint by the pack's own country
+    columns, but the airport registry codes some U.S. territories separately
+    (3,185 of 110,494 rows in the 2026-09 pack), so this is deliberately a
+    bounded evidence lookup rather than a route planner. Candidate evidence is directional
     (research origin -> candidate airport) and target evidence keeps the
     carrier, variant and month it came from. Nothing here becomes a current
     schedule, a fare or a bookable seat.
     """
-    dataset = {"id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments"}
+    dataset = {"id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments by the pack's own country columns; 3,185 of 110,494 rows have no US endpoint by the airport registry's country field"}
     if not observations_available():
         return {"available": False, "dataset": dataset, "months": [], "routes": [], "candidateEvidence": {},
                 "originsObserved": False, "reason": "observation_pack_missing"}

@@ -234,7 +234,7 @@
           "kind": "open_dataset",
           "id": "bts-t100-intl",
           "semantics": "observed",
-          "scope": "US-touching international segments"
+          "scope": "US-touching international segments by the pack's own country columns; 3,185 of 110,494 rows have no US endpoint by the airport registry's country field"
         },
         "window": {
           "first": "2026-01",
@@ -344,7 +344,7 @@
           "kind": "open_dataset",
           "id": "bts-t100-intl",
           "semantics": "observed",
-          "scope": "US-touching international segments"
+          "scope": "US-touching international segments by the pack's own country columns; 3,185 of 110,494 rows have no US endpoint by the airport registry's country field"
         },
         "window": {
           "first": "2026-01",
@@ -2944,7 +2944,7 @@
     "available": true,
     "datasetId": "bts-t100-intl",
     "semantics": "observed",
-    "scope": "US-touching international segments",
+    "scope": "US-touching international segments by the pack's own country columns; 3,185 of 110,494 rows have no US endpoint by the airport registry's country field",
     "months": [
       "2026-01",
       "2026-06"

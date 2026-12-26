@@ -157,8 +157,9 @@ class WorkspaceTests(unittest.TestCase):
         self.assertTrue(all("verification" in claim for claim in result["claims"]))
     def test_research_result_carries_availability_and_groups_by_evidence_level(self):
         # A local research run replayed through the job queue. The stored
-        # observation is US-touching only, so an Asian origin gives
-        # exploration-only suggestions that are never described as routes.
+        # observation holds no row with two Asian endpoints, so an Asian
+        # origin gives exploration-only suggestions that are never described
+        # as routes.
         from mission import AVAILABILITY_LEVELS
         job=self.ws.enqueue({"title":"Nearby airports","origins":["PVG"],"maxKm":400})
         self.ws.tick();job=self.ws.get(job["id"])
@@ -177,6 +178,30 @@ class WorkspaceTests(unittest.TestCase):
         pair=next(candidate for candidate in result["candidates"] if (candidate["origin"],candidate["code"])==("PVG","SHA"))
         self.assertEqual(pair["availability"]["evidence"],"not_covered")
         self.assertEqual(pair["verdict"]["verdict"],"eligible")
+    def test_a_territory_pair_outside_the_registry_scope_is_never_read_as_no_operation(self):
+        # Measured on the 2026-09 pack: its own country columns give every row
+        # a US endpoint, but the registry codes Puerto Rico and the Virgin
+        # Islands as PR and VG. The scope test reads the registry, the
+        # conservative side, so a missing row is never read as no operation.
+        from service import pair_in_observation_scope
+        from mission import availability_assessment
+        for origin, destination in (("SJU", "EIS"), ("EIS", "SJU"), ("XXX", "EIS"), ("SJU", "XXX")):
+            self.assertFalse(pair_in_observation_scope({"origin": origin, "code": destination}))
+        self.assertTrue(pair_in_observation_scope({"origin": "JFK", "code": "LHR"}))
+        candidate = {"code": "EIS", "origin": "SJU", "km": 300}
+        coverage = {"available": True, "originsCovered": ["SJU"], "months": ["2026-01", "2026-06"],
+                    "pairInScope": pair_in_observation_scope(candidate)}
+        assessment = availability_assessment(candidate, coverage=coverage)
+        self.assertEqual((assessment["level"], assessment["evidence"]), ("geographic_candidate", "not_covered"))
+        self.assertEqual((assessment["service"], assessment["currentService"]), ("unknown", "unknown"))
+        self.assertTrue(any("does not cover SJU->EIS" in reason for reason in assessment["reasons"]))
+        # A row that is present is evidence, whatever the endpoints' registry countries.
+        row = {"kind": "historical_observation", "direction": "SJU->EIS", "source": {"kind": "open_dataset",
+               "id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments"},
+               "window": {"first": "2026-01", "last": "2026-06"}, "operators": ["B6"],
+               "passenger": True, "operated": True}
+        assessment = availability_assessment(candidate, scoped=[row], coverage=coverage)
+        self.assertEqual((assessment["level"], assessment["evidence"]), ("historical_observation", "observed_in_window"))
     def test_agent_result_is_the_render_contract(self):
         from agent_result import AgentResultError, validate_agent_result
         job=self.ws.enqueue({"title":"Target 787-10","origins":["JFK"],"maxKm":20000,

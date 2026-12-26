@@ -123,6 +123,9 @@ def build_response(cases, document):
         candidate["verdict"] = mission_module.candidate_verdict(spec, candidate["constraints"])
         candidate["claims"] = mission_module.annotate_claims(
             mission_module.build_claims(spec, candidate, document["dataset"], generated), document["dataset"], generated)
+        # One airport can appear in several cases; a claim id is unique in a report.
+        for claim in candidate["claims"]:
+            claim["id"] = "%s@%s" % (claim["id"], case["id"])
         claims += candidate["claims"]
         candidates.append(candidate)
     candidates = mission_module.rank_by_evidence(candidates)

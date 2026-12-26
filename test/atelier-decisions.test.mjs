@@ -1,7 +1,42 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-import {decisionModel, comparableRows} from '../src/next/decisions.mjs';
+import {decisionModel, comparableRows, evidenceGroups, renderDecision} from '../src/next/decisions.mjs';
+
+// The response the route evidence evaluation freezes (bench/route_evidence_eval.py);
+// the Python API test reads the same file.
+const routeEvidence = JSON.parse(readFileSync('test/fixtures/agent-result/route-evidence.json', 'utf8'));
+
+// The smallest document the decision view needs; nothing is laid out.
+class FakeElement {
+  constructor(tag, ownerDocument) {
+    Object.assign(this, {tagName: String(tag).toUpperCase(), ownerDocument, attributes: new Map(), dataset: {},
+      children: [], options: [], rows: [], parentNode: null, hidden: false, disabled: false, open: false, value: '', textContent: '', className: '', id: ''});
+  }
+  setAttribute(name, value) { this.attributes.set(name, String(value)); }
+  getAttribute(name) { return this.attributes.has(name) ? this.attributes.get(name) : null; }
+  append(...nodes) { for (const item of nodes) { if (!item) continue; item.parentNode = this; this.children.push(item); } }
+  click() { this.onclick?.(); }
+  add(...items) { this.options.push(...items); this.append(...items); }
+  replaceChildren(...items) { for (const child of this.children) child.parentNode = null; this.children = []; this.rows = []; this.append(...items); }
+  createTHead() { return this.part('thead'); }
+  createTBody() { return this.part('tbody'); }
+  part(tag) { const item = new FakeElement(tag, this.ownerDocument); this.append(item); return item; }
+  insertRow() { const row = this.part('tr'); this.rows.push(row); return row; }
+  insertCell() { return this.part('td'); }
+}
+const withDocument = run => {
+  const previous = globalThis.document, previousOption = globalThis.Option;
+  globalThis.document = {activeElement: null, createElement: tag => new FakeElement(tag)};
+  globalThis.Option = class { constructor(text, value) { this.text = text; this.value = value; } };
+  try { return run(); } finally { globalThis.document = previous; globalThis.Option = previousOption; }
+};
+const descendants = (root, predicate) => {
+  const found = [];
+  const visit = item => { if (predicate(item)) found.push(item); for (const child of item.children ?? []) visit(child); };
+  visit(root);
+  return found;
+};
 
 const golden = JSON.parse(readFileSync('test/fixtures/agent-result/golden.json', 'utf8'));
 test('Atelier resolves evidence references without changing the report or elevating history', () => {
@@ -28,4 +63,35 @@ test('invalid, contradictory or ambiguous reports fail closed', () => {
     change(agentResult);
     assert.equal(decisionModel({agentResult}).state, 'invalid');
   }
+});
+
+test('the shared route evidence response is grouped by level, exploration-only suggestions last', () => {
+  const input = structuredClone(routeEvidence);
+  const model = decisionModel({agentResult: input});
+  assert.equal(model.state, 'ready');
+  assert.deepEqual(evidenceGroups(model.candidates).map(([level, members]) => [level, members.length]), [
+    ['published_schedule', 2], ['historical_observation', 2], ['unknown_or_conflicting', 2], ['geographic_candidate', 14]]);
+  for (const [, members] of evidenceGroups(model.candidates)) {
+    for (const c of members) assert.equal(c.availability.explorationOnly, c.availability.level === 'geographic_candidate');
+  }
+  assert.deepEqual(input, routeEvidence);
+});
+
+test('the exploration-only filter is reversible and changes nothing in the report', () => {
+  const job = {result: {agentResult: structuredClone(routeEvidence)}};
+  const before = JSON.stringify(job);
+  const view = withDocument(() => renderDecision(job));
+  assert.equal(view.dataset.state, 'ready');
+  const filter = descendants(descendants(view, n => n.className === 'decision-filter')[0], n => n.tagName === 'BUTTON')[0];
+  const section = descendants(view, n => n.className === 'decision-exploration')[0];
+  assert.equal(descendants(section, n => n.className === 'decision-option').length, 14);
+  assert.ok(descendants(view, n => n.tagName === 'H4').some(n => /Exploration only|仅探索/.test(n.textContent)));
+  filter.click();
+  assert.equal(section.hidden, true);
+  assert.equal(filter.getAttribute('aria-pressed'), 'true');
+  assert.match(filter.textContent, /Show 14|显示 14/);
+  filter.click();
+  assert.equal(section.hidden, false);
+  assert.equal(filter.getAttribute('aria-pressed'), 'false');
+  assert.equal(JSON.stringify(job), before);
 });

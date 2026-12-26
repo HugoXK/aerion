@@ -272,8 +272,8 @@ export const english = {
   '服务内部错误，结果未知。请查看任务状态后再重试。':
     'An internal server error occurred and the outcome is unknown. Check the job state before retrying.',
   补充资料: 'Add evidence',
-  '资料要求：HTTPS 链接与一句话声明；链接 ≤2000 字符，声明 1–1500 字符，由服务器核验。':
-    'Evidence needs an HTTPS link and one claim; URL ≤ 2000 characters, claim 1–1500, validated by the server.',
+  '资料要求：HTTPS 链接与一句话声明；链接最长 2000 字符，声明 1–1500 字符，由服务器核验。':
+    'Evidence needs an HTTPS link and one claim; URL up to 2000 characters, claim 1–1500, validated by the server.',
   '资料链接（HTTPS）': 'Source URL (HTTPS)',
   资料链接: 'Source URL',
   资料声明: 'Evidence claim',

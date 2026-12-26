@@ -1328,7 +1328,7 @@ async function renderReviewForm(job) {
 }
 // The evidence form reaches the server's evidence action: an HTTPS source
 // URL plus the claim it supports. The field limits mirror the server's own
-// validation (url ≤ 2000, claim 1–1500 after trim); the server stays the
+// validation (url max 2000, claim 1–1500 after trim); the server stays the
 // authority and its refusal is surfaced verbatim. The server applies this
 // action in every job state, so the form follows the writer session, not a
 // status gate.
@@ -1338,7 +1338,7 @@ async function renderEvidenceForm(job) {
   root.append(
     el(
       'p',
-      t('资料要求：HTTPS 链接与一句话声明；链接 ≤2000 字符，声明 1–1500 字符，由服务器核验。'),
+      t('资料要求：HTTPS 链接与一句话声明；链接最长 2000 字符，声明 1–1500 字符，由服务器核验。'),
       'muted',
     ),
   );

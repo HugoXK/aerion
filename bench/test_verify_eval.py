@@ -14,6 +14,7 @@ import io
 import json
 import math
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -234,6 +235,16 @@ class VerifyEvalTests(unittest.TestCase):
             self.assertGreaterEqual(row["unknownExpected"] + row["verified"] + row["wrong"] + row["missed"]
                                     + row["conflictedExpected"], len(verification.DIMENSIONS))
 
+
+    def test_the_report_path_creates_its_parent_folder(self):
+        # `--out` may name a folder that does not exist yet; the report is
+        # still written, and nothing else is created beside it.
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "metrics" / "nested" / "verify-report.json"
+            verify_eval.write_report(str(target), "{}\n")
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {})
+            self.assertEqual(sorted(item.name for item in (Path(folder) / "metrics").iterdir()),
+                             ["nested"])
 
     def test_the_report_names_its_format_and_the_fixture_it_ran(self):
         raw = verify_eval.CASES.read_bytes()

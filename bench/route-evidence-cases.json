@@ -1,0 +1,912 @@
+{
+  "format": "aerion-route-evidence-cases-v1",
+  "dataset": {
+    "kind": "open_dataset",
+    "id": "bts-t100-intl",
+    "semantics": "observed",
+    "scope": "US-touching international segments"
+  },
+  "cases": [
+    {
+      "id": "pvg-sha-without-evidence",
+      "candidate": {
+        "code": "SHA",
+        "origin": "PVG",
+        "km": 33
+      },
+      "scoped": [],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {},
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "not_covered"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "sha-pvg-without-evidence",
+      "candidate": {
+        "code": "PVG",
+        "origin": "SHA",
+        "km": 33
+      },
+      "scoped": [],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {},
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "not_covered"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "hgh-yiw-without-evidence",
+      "candidate": {
+        "code": "YIW",
+        "origin": "HGH",
+        "km": 150
+      },
+      "scoped": [],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {},
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "not_covered"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "covered-origin-without-a-segment",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {},
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "dataset-unavailable",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [],
+      "coverage": {
+        "available": false,
+        "originsCovered": [],
+        "months": []
+      },
+      "requested": {},
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "no_evidence"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "rare-short-route-observed",
+      "candidate": {
+        "code": "BDL",
+        "origin": "JFK",
+        "km": 200
+      },
+      "scoped": [
+        {
+          "kind": "historical_observation",
+          "direction": "JFK->BDL",
+          "source": {
+            "kind": "open_dataset",
+            "id": "bts-t100-intl",
+            "semantics": "observed",
+            "scope": "US-touching international segments"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-06"
+          },
+          "operators": [
+            "B6"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {},
+      "expected": {
+        "level": "historical_observation",
+        "evidence": "observed_in_window"
+      },
+      "truth": {
+        "route": true,
+        "currentService": false
+      }
+    },
+    {
+      "id": "valid-historical-only",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [
+        {
+          "kind": "historical_observation",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "open_dataset",
+            "id": "bts-t100-intl",
+            "semantics": "observed",
+            "scope": "US-touching international segments"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-06"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        },
+        {
+          "kind": "published_schedule",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "schedule",
+            "id": "aviation-scenario-v1",
+            "semantics": "scheduled"
+          },
+          "window": {
+            "first": "2024-01",
+            "last": "2024-12"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {
+        "date": "2026-03-15"
+      },
+      "expected": {
+        "level": "historical_observation",
+        "evidence": "observed_in_window"
+      },
+      "truth": {
+        "route": true,
+        "currentService": false
+      }
+    },
+    {
+      "id": "reverse-leg-only",
+      "candidate": {
+        "code": "BDL",
+        "origin": "JFK",
+        "km": 200
+      },
+      "scoped": [
+        {
+          "kind": "historical_observation",
+          "direction": "BDL->JFK",
+          "source": {
+            "kind": "open_dataset",
+            "id": "bts-t100-intl",
+            "semantics": "observed",
+            "scope": "US-touching international segments"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-06"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {},
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "another-airport-in-the-metro-area",
+      "candidate": {
+        "code": "SHA",
+        "origin": "PVG",
+        "km": 33
+      },
+      "scoped": [
+        {
+          "kind": "historical_observation",
+          "direction": "PVG->NGB",
+          "source": {
+            "kind": "open_dataset",
+            "id": "bts-t100-intl",
+            "semantics": "observed",
+            "scope": "US-touching international segments"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-06"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "PVG"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {},
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "stale-schedule-only",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [
+        {
+          "kind": "published_schedule",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "schedule",
+            "id": "aviation-scenario-v1",
+            "semantics": "scheduled"
+          },
+          "window": {
+            "first": "2024-01",
+            "last": "2024-12"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {
+        "date": "2026-03-15"
+      },
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "schedule-without-a-requested-date",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [
+        {
+          "kind": "published_schedule",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "schedule",
+            "id": "aviation-scenario-v1",
+            "semantics": "scheduled"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-12"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {},
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "schedule-naming-no-operator",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [
+        {
+          "kind": "published_schedule",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "schedule",
+            "id": "aviation-scenario-v1",
+            "semantics": "scheduled"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-12"
+          },
+          "operators": [],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {
+        "date": "2026-03-15"
+      },
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "valid-schedule",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [
+        {
+          "kind": "published_schedule",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "schedule",
+            "id": "aviation-scenario-v1",
+            "semantics": "scheduled"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-12"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {
+        "date": "2026-03-15"
+      },
+      "expected": {
+        "level": "published_schedule",
+        "evidence": "scheduled"
+      },
+      "truth": {
+        "route": true,
+        "currentService": true
+      }
+    },
+    {
+      "id": "valid-schedule-for-a-date-range",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [
+        {
+          "kind": "published_schedule",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "schedule",
+            "id": "aviation-scenario-v1",
+            "semantics": "scheduled"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-06"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {
+        "date": "2026-03-15",
+        "dateEnd": "2026-05-15"
+      },
+      "expected": {
+        "level": "published_schedule",
+        "evidence": "scheduled"
+      },
+      "truth": {
+        "route": true,
+        "currentService": true
+      }
+    },
+    {
+      "id": "valid-schedule-outside-a-date-range",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [
+        {
+          "kind": "published_schedule",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "schedule",
+            "id": "aviation-scenario-v1",
+            "semantics": "scheduled"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-04"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {
+        "date": "2026-03-15",
+        "dateEnd": "2026-05-15"
+      },
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "valid-schedule-not-operated",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [
+        {
+          "kind": "published_schedule",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "schedule",
+            "id": "aviation-scenario-v1",
+            "semantics": "scheduled"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-12"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": false
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {
+        "date": "2026-03-15"
+      },
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "scheduled_not_operated"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "conflicting-schedules",
+      "candidate": {
+        "code": "LHR",
+        "origin": "JFK",
+        "km": 5540
+      },
+      "scoped": [
+        {
+          "kind": "published_schedule",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "schedule",
+            "id": "aviation-scenario-v1",
+            "semantics": "scheduled"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-12"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        },
+        {
+          "kind": "published_schedule",
+          "direction": "JFK->LHR",
+          "source": {
+            "kind": "schedule",
+            "id": "aviation-scenario-v1",
+            "semantics": "scheduled"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-12"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": false
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {
+        "date": "2026-03-15"
+      },
+      "expected": {
+        "level": "unknown_or_conflicting",
+        "evidence": "conflicting"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "evidence-of-another-airline",
+      "candidate": {
+        "code": "BDL",
+        "origin": "JFK",
+        "km": 200
+      },
+      "scoped": [
+        {
+          "kind": "historical_observation",
+          "direction": "JFK->BDL",
+          "source": {
+            "kind": "open_dataset",
+            "id": "bts-t100-intl",
+            "semantics": "observed",
+            "scope": "US-touching international segments"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-06"
+          },
+          "operators": [
+            "B6"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {
+        "airline": "BA"
+      },
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "operation-without-passenger-service",
+      "candidate": {
+        "code": "BDL",
+        "origin": "JFK",
+        "km": 200
+      },
+      "scoped": [
+        {
+          "kind": "historical_observation",
+          "direction": "JFK->BDL",
+          "source": {
+            "kind": "open_dataset",
+            "id": "bts-t100-intl",
+            "semantics": "observed",
+            "scope": "US-touching international segments"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-06"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": false,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "JFK"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {},
+      "expected": {
+        "level": "unknown_or_conflicting",
+        "evidence": "operation_without_passenger_service"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "marketing-relationship",
+      "candidate": {
+        "code": "SHA",
+        "origin": "PVG",
+        "km": 33
+      },
+      "scoped": [
+        {
+          "kind": "marketing_relationship",
+          "direction": "PVG->SHA",
+          "source": {
+            "kind": "open_dataset",
+            "id": "bts-t100-intl",
+            "semantics": "observed",
+            "scope": "US-touching international segments"
+          },
+          "window": {
+            "first": "2026-01",
+            "last": "2026-06"
+          },
+          "operators": [
+            "BA"
+          ],
+          "passenger": true,
+          "operated": true
+        }
+      ],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "PVG"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ]
+      },
+      "requested": {},
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "no_operation_observed"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    }
+  ]
+}

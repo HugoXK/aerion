@@ -4,9 +4,13 @@ import unittest
 from pathlib import Path
 
 from agent_result import AGENT_RESULT_VERSION, AgentResultError, build_agent_result, validate_agent_result
+from mission import AVAILABILITY_LEVELS, EXPLORATION_ONLY_LEVEL
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = json.loads((ROOT / "test/fixtures/agent-result/golden.json").read_text())
+# The response the route evidence evaluation (bench/route_evidence_eval.py) freezes; the
+# Atelier tests in test/atelier-decisions.test.mjs read the same file.
+ROUTE_EVIDENCE = json.loads((ROOT / "test/fixtures/agent-result/route-evidence.json").read_text())
 
 
 class AgentResultContractTests(unittest.TestCase):
@@ -36,6 +40,24 @@ class AgentResultContractTests(unittest.TestCase):
                     validate_agent_result(broken)
                 self.assertTrue(any(fragment in error for error in caught.exception.errors),
                                 (change, caught.exception.errors))
+
+    def test_the_shared_route_evidence_response_groups_candidates_by_level(self):
+        result = copy.deepcopy(ROUTE_EVIDENCE)
+        self.assertIs(validate_agent_result(result), result)
+        levels = [candidate["availability"]["level"] for candidate in result["candidates"]]
+        order = [AVAILABILITY_LEVELS.index(level) for level in levels]
+        self.assertEqual(order, sorted(order))
+        # Every geographic suggestion is exploration only and claims no current service.
+        for candidate in result["candidates"]:
+            availability = candidate["availability"]
+            self.assertEqual(availability["explorationOnly"], availability["level"] == EXPLORATION_ONLY_LEVEL)
+            if availability["level"] == EXPLORATION_ONLY_LEVEL:
+                self.assertEqual(availability["currentService"], "unknown")
+        # PVG / SHA is in the response and is not described as a direct flight.
+        pair = {(candidate["origin"], candidate["code"]): candidate for candidate in result["candidates"]}
+        for origin, destination in (("PVG", "SHA"), ("SHA", "PVG")):
+            self.assertEqual(pair[(origin, destination)]["availability"]["evidence"], "not_covered")
+            self.assertEqual(pair[(origin, destination)]["availability"]["service"], "unknown")
 
     def test_deleting_steps_does_not_affect_the_contract(self):
         result = copy.deepcopy(GOLDEN)

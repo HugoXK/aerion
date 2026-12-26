@@ -1285,6 +1285,120 @@ function capture(s) {
     );
   view.append(append(el('div', undefined, 'section'), facts));
 }
+// Research status names, zh text first. Values come from the server's status
+// machine (server/service.py): queued, running, ready, selected, reviewed,
+// failed, cancelled, no_covered_path, budget_exhausted. An unknown status is
+// shown as its raw value, never as a fabricated label.
+const RESEARCH_STATUS = {
+  queued: ['排队中', 'Queued'],
+  running: ['运行中', 'Running'],
+  ready: ['已就绪', 'Ready'],
+  selected: ['已选定', 'Selected'],
+  reviewed: ['已复盘', 'Reviewed'],
+  failed: ['失败', 'Failed'],
+  cancelled: ['已取消', 'Cancelled'],
+  no_covered_path: ['无覆盖路径', 'No covered path'],
+  budget_exhausted: ['预算用尽', 'Budget exhausted'],
+};
+function researchStatusText(status) {
+  const label = RESEARCH_STATUS[status];
+  return label ? t(label[0]) : status || 'Unknown';
+}
+// One distinct, human-readable recovery line per failure kind. The server is
+// the authority: each row shows the failure kind verbatim when unmapped.
+const RECOVERY_HINTS = {
+  network: ['连接中断。结果未知；请查看任务列表确认后再重试，不会自动重试。', 'Connection interrupted. The result is unknown; check the job list before retrying. Writes are never retried automatically.'],
+  lease_expired: ['上一次运行在完成前中断，租约已过期。可直接重试。', 'The previous run was interrupted before finishing and its lease expired. You can retry now.'],
+  budget: ['研究预算已用尽。重试前请先核对预算。', 'The research budget is exhausted. Check the budget before retrying.'],
+  no_covered_path: ['在现有数据覆盖范围内没有可行路径。请调整研究条件后重试。', 'No covered path within the current data coverage. Adjust the constraints and retry.'],
+};
+function recoveryHint(failureKind) {
+  const hint = RECOVERY_HINTS[failureKind];
+  return hint ? t(hint[0]) : null;
+}
+// The runtime panel renders real schedule state, failure kinds, run history
+// and the action surface, from the job DTO the server returned. Nothing here
+// simulates a run: every line comes from a server field, and a missing value
+// is rendered as its raw absence. Viewer sessions see the same read-only
+// presentation plus the reason (read-only access), never silent disabled
+// buttons.
+async function renderResearchRuntime(job, { can }) {
+  const root = el('section', undefined, 'research-runtime');
+  const schedule = job.schedule || {};
+  const lines = [];
+  if (schedule.enabled) {
+    lines.push(t('周期研究已启用') + (schedule.intervalSeconds ? ' · ' + t('每 ') + schedule.intervalSeconds + t(' 秒') : ''));
+    if (schedule.nextRunAt) lines.push(t('下次运行 ') + String(schedule.nextRunAt));
+  } else lines.push(t('周期研究未启用'));
+  if (job.lastRunAt) lines.push(t('上次完成 ') + String(job.lastRunAt));
+  if (job.failureKind) {
+    lines.push(t('失败类型：') + (job.failureKind || 'Unknown'));
+    const hint = recoveryHint(job.failureKind);
+    if (hint) lines.push(hint);
+    if (job.maxAttempts) lines.push(t('尝试 ') + (job.attempts ?? 'Unknown') + ' / ' + job.maxAttempts);
+  }
+  root.append(el('p', lines.join(' · '), 'muted'));
+  if (!can) {
+    root.append(el('p', t('只读访问：此视图不提供写操作。'), 'muted'));
+    return root;
+  }
+  const actions = el('div', undefined, 'action-row');
+  if (['queued', 'running', 'failed'].includes(job.status))
+    actions.append(
+      button(t('取消任务'), async () => {
+        await research.action(job.id, 'cancel');
+        refresh();
+      }),
+    );
+  if (['failed', 'cancelled', 'no_covered_path', 'budget_exhausted'].includes(job.status))
+    actions.append(
+      button(t('重试'), async () => {
+        await research.action(job.id, 'retry');
+        refresh();
+      }),
+    );
+  if (schedule.enabled)
+    actions.append(
+      button(t('暂停周期'), async () => {
+        await research.action(job.id, 'schedule', { enabled: false });
+        refresh();
+      }),
+    );
+  else if (['ready', 'failed', 'no_covered_path', 'budget_exhausted', 'cancelled'].includes(job.status)) {
+    // Interval choices: only what the server already accepts. The DoR default
+    // is a fixed small set (daily/weekly/monthly) — proposed default, pending
+    // Owner sign-off. The server default 86400s stays first.
+    const intervals = [
+      [86400, '每日'],
+      [604800, '每周'],
+      [0, '每月（固定上限内不可用）'],
+    ];
+    const pick = el('select');
+    pick.setAttribute('aria-label', t('周期研究间隔'));
+    for (const [value, label] of intervals) {
+      const option = el('option', t(label));
+      option.value = String(value);
+      if (value === (schedule.intervalSeconds || 86400)) option.selected = true;
+      pick.append(option);
+    }
+    actions.append(pick);
+    actions.append(
+      button(t('启用周期研究'), async () => {
+        const seconds = Number(pick.value);
+        if (!Number.isSafeInteger(seconds) || seconds < 60) {
+          status(t('请选择一个服务器支持的间隔。'), true);
+          return;
+        }
+        if (!confirm(t('确认启用周期研究？周期研究将按所选间隔重复运行同一研究请求。')))
+          return;
+        await research.action(job.id, 'schedule', { enabled: true, intervalSeconds: seconds });
+        refresh();
+      }),
+    );
+  }
+  if (actions.childElementCount) root.append(actions);
+  return root;
+}
 function explore() {
   const can = canResearch();
   const planHost = el('div', undefined, 'plan-host');
@@ -1434,30 +1548,17 @@ function explore() {
         );
       if (id) {
         jobs.dataset.jobId = id;
-        body.append(el('h3', job.title + ' · ' + job.status));
+        body.append(el('h3', job.title + ' · ' + researchStatusText(job.status)));
         if (job.result || job.evidence?.length) {
           const { renderDecision, renderClaimInspector } = await import('./decisions.mjs');
           renderInspectorPanel = renderClaimInspector;
           if (!active || id !== selectedJob) return;
           body.append(renderDecision(job, { inspectedFactId: inspector?.factId || '', onInspect: openInspector }));
         }
+        body.append(await renderResearchRuntime(job, { can }));
         for (const event of eventResult.events || [])
           body.append(
             append(el('div', undefined, 'row'), el('span', event.kind, 'event-kind'), el('small', event.at)),
-          );
-        if (can && ['queued', 'running', 'failed'].includes(job.status))
-          body.append(
-            button(t('取消任务'), async () => {
-              await research.action(job.id, 'cancel');
-              refresh();
-            }),
-          );
-        if (can && ['failed', 'cancelled', 'no_covered_path', 'budget_exhausted'].includes(job.status))
-          body.append(
-            button(t('重试'), async () => {
-              await research.action(job.id, 'retry');
-              refresh();
-            }),
           );
       } else delete jobs.dataset.jobId;
       previous = signature;

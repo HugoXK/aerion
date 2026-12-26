@@ -70,7 +70,7 @@ test('the shared route evidence response is grouped by level, exploration-only s
   const model = decisionModel({agentResult: input});
   assert.equal(model.state, 'ready');
   assert.deepEqual(evidenceGroups(model.candidates).map(([level, members]) => [level, members.length]), [
-    ['published_schedule', 2], ['historical_observation', 2], ['unknown_or_conflicting', 2], ['geographic_candidate', 14]]);
+    ['published_schedule', 2], ['historical_observation', 2], ['unknown_or_conflicting', 2], ['geographic_candidate', 15]]);
   for (const [, members] of evidenceGroups(model.candidates)) {
     for (const c of members) assert.equal(c.availability.explorationOnly, c.availability.level === 'geographic_candidate');
   }
@@ -84,12 +84,12 @@ test('the exploration-only filter is reversible and changes nothing in the repor
   assert.equal(view.dataset.state, 'ready');
   const filter = descendants(descendants(view, n => n.className === 'decision-filter')[0], n => n.tagName === 'BUTTON')[0];
   const section = descendants(view, n => n.className === 'decision-exploration')[0];
-  assert.equal(descendants(section, n => n.className === 'decision-option').length, 14);
+  assert.equal(descendants(section, n => n.className === 'decision-option').length, 15);
   assert.ok(descendants(view, n => n.tagName === 'H4').some(n => /Exploration only|仅探索/.test(n.textContent)));
   filter.click();
   assert.equal(section.hidden, true);
   assert.equal(filter.getAttribute('aria-pressed'), 'true');
-  assert.match(filter.textContent, /Show 14|显示 14/);
+  assert.match(filter.textContent, /Show 15|显示 15/);
   filter.click();
   assert.equal(section.hidden, false);
   assert.equal(filter.getAttribute('aria-pressed'), 'false');
@@ -101,11 +101,11 @@ test('an availability version this build does not understand renders as if the f
   for (const c of other.candidates) c.availability = {version: 2, level: 'geographic_candidate', explorationOnly: true};
   const model = decisionModel({agentResult: other});
   assert.equal(model.state, 'ready');
-  assert.deepEqual(evidenceGroups(model.candidates).map(([level, members]) => [level, members.length]), [[null, 20]]);
+  assert.deepEqual(evidenceGroups(model.candidates).map(([level, members]) => [level, members.length]), [[null, 21]]);
   const view = withDocument(() => renderDecision({result: {agentResult: other}}));
   assert.equal(descendants(view, n => n.tagName === 'H4').length, 0);
   assert.equal(descendants(view, n => n.className === 'decision-filter').length, 0);
   assert.equal(descendants(view, n => n.className === 'decision-exploration').length, 0);
-  assert.equal(descendants(view, n => n.className === 'decision-option').length, 20);
+  assert.equal(descendants(view, n => n.className === 'decision-option').length, 21);
   assert.ok(descendants(view, n => typeof n.textContent === 'string' && /Criteria match, service unconfirmed|仅匹配条件，航线待核实/.test(n.textContent)).length);
 });

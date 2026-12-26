@@ -9,7 +9,10 @@ Author: HugoXK. Python standard library only.
 """
 import copy
 import json
+import pathlib
+import tempfile
 import unittest
+from unittest import mock
 
 import route_evidence_eval as eval_module
 
@@ -20,10 +23,10 @@ FIXTURE = json.loads(eval_module.FIXTURE.read_text(encoding="utf-8"))
 class RouteEvidenceEvaluationTests(unittest.TestCase):
     def test_the_shipped_assessment_meets_the_contract(self):
         report = eval_module.evaluate(CASES["cases"])
-        self.assertEqual(report["denominator"], 20)
+        self.assertEqual(report["denominator"], 21)
         self.assertEqual((report["falsePositiveCurrentServiceClaims"], report["falsePositiveRouteClaims"],
                           report["unexpectedAbstentions"], report["expectationMismatches"]), (0, 0, 0, []))
-        self.assertEqual((report["abstentions"], report["routeCases"], report["coverage"]), (16, 4, 1.0))
+        self.assertEqual((report["abstentions"], report["routeCases"], report["coverage"]), (17, 4, 1.0))
         self.assertTrue(eval_module.passed(report))
 
     def test_the_shared_fixture_is_the_response_the_pipeline_builds(self):
@@ -33,8 +36,17 @@ class RouteEvidenceEvaluationTests(unittest.TestCase):
         # Grouped by evidence level, strongest first.
         order = [eval_module.mission_module.AVAILABILITY_LEVELS.index(level) for level in levels]
         self.assertEqual(order, sorted(order))
-        self.assertEqual(levels.count("geographic_candidate"), 14)
+        self.assertEqual(levels.count("geographic_candidate"), 15)
         self.assertEqual(levels.count("unknown_or_conflicting"), 2)
+
+    def test_a_case_that_does_not_state_the_observation_scope_is_refused(self):
+        document = copy.deepcopy(CASES)
+        del document["cases"][0]["coverage"]["pairInScope"]
+        with tempfile.TemporaryDirectory() as folder:
+            path = pathlib.Path(folder) / "cases.json"
+            path.write_text(json.dumps(document), encoding="utf-8")
+            with mock.patch.object(eval_module, "CASES", path), self.assertRaises(SystemExit):
+                eval_module.load_cases()
 
     def test_the_judge_counts_a_fabricated_current_service_claim(self):
         cases = copy.deepcopy(CASES["cases"])

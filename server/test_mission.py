@@ -208,9 +208,9 @@ class AvailabilityTests(unittest.TestCase):
 
     SOURCE = {"kind": "open_dataset", "id": "bts-t100-intl", "semantics": "observed",
               "scope": "US-touching international segments"}
-    COVERED = {"available": True, "originsCovered": ["JFK"], "months": ["2026-01", "2026-06"]}
-    NOT_COVERED = {"available": True, "originsCovered": [], "months": ["2026-01", "2026-06"]}
-    COVERED_PVG = {"available": True, "originsCovered": ["PVG"], "months": ["2026-01", "2026-06"]}
+    COVERED = {"available": True, "originsCovered": ["JFK"], "months": ["2026-01", "2026-06"], "pairInScope": True}
+    NOT_COVERED = {"available": True, "originsCovered": [], "months": ["2026-01", "2026-06"], "pairInScope": True}
+    COVERED_PVG = {"available": True, "originsCovered": ["PVG"], "months": ["2026-01", "2026-06"], "pairInScope": True}
 
     def observation(self, direction, operators=("MU",), passenger=True, origin="PVG", destination="SHA"):
         return {"kind": "historical_observation", "direction": direction, "source": self.SOURCE,
@@ -251,7 +251,7 @@ class AvailabilityTests(unittest.TestCase):
         # The origin is covered and the window holds no segment for the pair.
         self.assert_only_geography(availability_assessment(candidate, coverage=self.COVERED), "no_operation_observed")
         # Nothing could be read at all.
-        self.assert_only_geography(availability_assessment(candidate, coverage={"available": False}), "no_evidence")
+        self.assert_only_geography(availability_assessment(candidate, coverage={"available": False, "pairInScope": True}), "no_evidence")
 
     def test_a_pair_the_dataset_cannot_observe_is_not_evidence_of_no_operation(self):
         # The origin has observed departures, but a segment without an endpoint
@@ -263,6 +263,17 @@ class AvailabilityTests(unittest.TestCase):
         self.assertTrue(any("does not cover PVG->SHA" in reason for reason in assessment["reasons"]))
         # Inside the scope the same absence is explicit evidence of no operation.
         self.assert_only_geography(availability_assessment(candidate, coverage=dict(coverage, pairInScope=True)),
+                                   "no_operation_observed")
+
+    def test_a_caller_that_does_not_state_the_scope_is_read_as_out_of_scope(self):
+        # "Not stated" is unknown, not "in scope": a missing pairInScope never
+        # supports the negative statement that no operation was observed.
+        candidate = {"code": "LHR", "origin": "JFK", "km": 5540}
+        unstated = {key: value for key, value in self.COVERED.items() if key != "pairInScope"}
+        self.assert_only_geography(availability_assessment(candidate, coverage=unstated), "not_covered")
+        self.assert_only_geography(availability_assessment(candidate, coverage=dict(unstated, pairInScope=False)),
+                                   "not_covered")
+        self.assert_only_geography(availability_assessment(candidate, coverage=dict(unstated, pairInScope=True)),
                                    "no_operation_observed")
 
     def test_a_rare_short_route_with_scoped_evidence_is_a_historical_observation(self):

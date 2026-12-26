@@ -1157,7 +1157,7 @@ function renderAgentResult(job,agent){
  for(const candidate of agent.candidates){
   const tr=node('tr'),airport=node('td');airport.append(link(candidate.code+' · '+candidate.name,'#/detail/airport/'+candidate.code),node('small',candidate.reason));
   const evidence=node('td');evidence.append(evidenceBadge(candidate.evidenceBadge));
-  const level=candidate.availability?.version===1?ROUTE_LEVELS[candidate.availability.level]:undefined;if(level)evidence.append(node('small',level,candidate.availability.explorationOnly?'muted':undefined));
+  const level=candidate.availability?.version===1?(Object.hasOwn(ROUTE_LEVELS,candidate.availability.level)?ROUTE_LEVELS[candidate.availability.level]:undefined):undefined;if(level)evidence.append(node('small',level,candidate.availability.explorationOnly?'muted':undefined));
   if(candidate.observed){evidence.append(node('small',(candidate.observed.targetSegments?'目标匹配 '+candidate.observed.targetSegments+' 段':'观测 '+candidate.observed.segments+' 段')+(candidate.observed.months?.length?' · '+candidate.observed.months.join('、'):'')))}
   else evidence.append(node('small','没有已存观测','muted'));
   const evidenceLinks=node('div',undefined,'claim-links');

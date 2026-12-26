@@ -23,7 +23,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
@@ -51,7 +52,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
@@ -79,7 +81,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
@@ -107,7 +110,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
@@ -130,7 +134,8 @@
       "coverage": {
         "available": false,
         "originsCovered": [],
-        "months": []
+        "months": [],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
@@ -178,7 +183,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
@@ -244,7 +250,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {
         "date": "2026-03-15"
@@ -294,7 +301,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
@@ -342,7 +350,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
@@ -389,7 +398,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {
         "date": "2026-03-15"
@@ -438,7 +448,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
@@ -483,7 +494,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {
         "date": "2026-03-15"
@@ -532,7 +544,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {
         "date": "2026-03-15"
@@ -581,7 +594,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {
         "date": "2026-03-15",
@@ -631,7 +645,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {
         "date": "2026-03-15",
@@ -681,7 +696,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {
         "date": "2026-03-15"
@@ -748,7 +764,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {
         "date": "2026-03-15"
@@ -798,7 +815,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {
         "airline": "BA"
@@ -848,7 +866,8 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
@@ -896,12 +915,42 @@
         "months": [
           "2026-01",
           "2026-06"
-        ]
+        ],
+        "pairInScope": true
       },
       "requested": {},
       "expected": {
         "level": "geographic_candidate",
         "evidence": "no_operation_observed"
+      },
+      "truth": {
+        "route": false,
+        "currentService": false
+      }
+    },
+    {
+      "id": "territory-pair-outside-the-registry-scope",
+      "candidate": {
+        "code": "EIS",
+        "origin": "SJU",
+        "km": 300
+      },
+      "scoped": [],
+      "coverage": {
+        "available": true,
+        "originsCovered": [
+          "SJU"
+        ],
+        "months": [
+          "2026-01",
+          "2026-06"
+        ],
+        "pairInScope": false
+      },
+      "requested": {},
+      "expected": {
+        "level": "geographic_candidate",
+        "evidence": "not_covered"
       },
       "truth": {
         "route": false,

@@ -52,6 +52,10 @@ def load_cases():
     document = json.loads(CASES.read_text(encoding="utf-8"))
     if document.get("format") != CASES_FORMAT:
         raise SystemExit("unsupported case file: %s" % document.get("format"))
+    unstated = [case["id"] for case in document["cases"] if "pairInScope" not in (case.get("coverage") or {})]
+    if unstated:
+        # The scope is a premise of the assessment; a frozen case must state it.
+        raise SystemExit("cases do not state the observation scope (pairInScope): %s" % ", ".join(unstated))
     return document
 
 

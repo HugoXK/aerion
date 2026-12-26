@@ -9,7 +9,8 @@
       "HGH",
       "JFK",
       "PVG",
-      "SHA"
+      "SHA",
+      "SJU"
     ],
     "maxKm": 20000
   },
@@ -61,7 +62,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -155,7 +157,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -265,7 +268,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -377,7 +381,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -464,7 +469,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -560,7 +566,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -647,7 +654,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -734,7 +742,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -822,7 +831,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -910,7 +920,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -997,7 +1008,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -1085,7 +1097,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -1173,7 +1186,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -1208,6 +1222,94 @@
           "retrievedAt": "2026-12-25T00:00:00.000Z",
           "verification": {
             "claimId": "schedule:BDL:current",
+            "supported": false,
+            "status": "unknown",
+            "reason": "no current schedule source is loaded"
+          }
+        }
+      ],
+      "selectable": true,
+      "evidenceBadge": {
+        "status": "not_covered",
+        "label": "未覆盖"
+      }
+    },
+    {
+      "code": "EIS",
+      "origin": "SJU",
+      "km": 300,
+      "name": "Terrance B. Lettsome International Airport",
+      "country": "VG",
+      "reason": "route evidence regression case",
+      "availability": {
+        "version": 1,
+        "level": "geographic_candidate",
+        "evidence": "not_covered",
+        "explorationOnly": true,
+        "direction": "SJU->EIS",
+        "source": null,
+        "window": null,
+        "operators": [],
+        "currentService": "unknown",
+        "sameCityAsOrigin": {
+          "status": "unknown",
+          "reason": "the airport registry holds no city or metro relation"
+        },
+        "reasons": [
+          "the observation dataset does not cover SJU->EIS; only geography is known"
+        ],
+        "service": "unknown",
+        "seat": "unknown",
+        "fare": "unknown",
+        "assignedAircraft": "unknown"
+      },
+      "constraints": [
+        {
+          "id": "origin",
+          "kind": "origin",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "research origin is SJU",
+          "value": [
+            "HGH",
+            "JFK",
+            "PVG",
+            "SHA",
+            "SJU"
+          ]
+        },
+        {
+          "id": "distance",
+          "kind": "distance",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "great-circle distance is 300 km",
+          "value": 20000
+        }
+      ],
+      "verdict": {
+        "verdict": "eligible",
+        "reasons": [
+          "all hard constraints are supported by stored evidence"
+        ]
+      },
+      "claims": [
+        {
+          "id": "schedule:EIS:current@territory-pair-outside-the-registry-scope",
+          "subject": {
+            "kind": "schedule",
+            "id": "EIS"
+          },
+          "predicate": "current_schedule",
+          "value": null,
+          "verdict": "unknown",
+          "source": {
+            "kind": "open_dataset",
+            "id": "tw-caa-schedule"
+          },
+          "retrievedAt": "2026-12-25T00:00:00.000Z",
+          "verification": {
+            "claimId": "schedule:EIS:current",
             "supported": false,
             "status": "unknown",
             "reason": "no current schedule source is loaded"
@@ -1260,7 +1362,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -1347,7 +1450,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -1435,7 +1539,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -1523,7 +1628,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -1611,7 +1717,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -1699,7 +1806,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -1793,7 +1901,8 @@
             "HGH",
             "JFK",
             "PVG",
-            "SHA"
+            "SHA",
+            "SJU"
           ]
         },
         {
@@ -2261,6 +2370,27 @@
         "status": "unknown",
         "reason": "no current schedule source is loaded"
       }
+    },
+    {
+      "id": "schedule:EIS:current@territory-pair-outside-the-registry-scope",
+      "subject": {
+        "kind": "schedule",
+        "id": "EIS"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-25T00:00:00.000Z",
+      "verification": {
+        "claimId": "schedule:EIS:current",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
     }
   ],
   "constraintChecks": [
@@ -2274,7 +2404,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2297,7 +2428,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2320,7 +2452,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "BDL"
     },
@@ -2343,7 +2476,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2366,7 +2500,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "BDL"
     },
@@ -2389,7 +2524,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2412,7 +2548,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "PVG"
     },
@@ -2435,7 +2572,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "SHA"
     },
@@ -2458,7 +2596,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "SHA"
     },
@@ -2481,7 +2620,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "SHA"
     },
@@ -2504,7 +2644,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "YIW"
     },
@@ -2527,7 +2668,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "BDL"
     },
@@ -2550,7 +2692,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "BDL"
     },
@@ -2568,12 +2711,37 @@
       "kind": "origin",
       "hard": true,
       "status": "satisfied",
+      "reason": "research origin is SJU",
+      "value": [
+        "HGH",
+        "JFK",
+        "PVG",
+        "SHA",
+        "SJU"
+      ],
+      "candidateCode": "EIS"
+    },
+    {
+      "id": "distance",
+      "kind": "distance",
+      "hard": true,
+      "status": "satisfied",
+      "reason": "great-circle distance is 300 km",
+      "value": 20000,
+      "candidateCode": "EIS"
+    },
+    {
+      "id": "origin",
+      "kind": "origin",
+      "hard": true,
+      "status": "satisfied",
       "reason": "research origin is JFK",
       "value": [
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2596,7 +2764,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2619,7 +2788,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2642,7 +2812,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2665,7 +2836,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2688,7 +2860,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2711,7 +2884,8 @@
         "HGH",
         "JFK",
         "PVG",
-        "SHA"
+        "SHA",
+        "SJU"
       ],
       "candidateCode": "LHR"
     },
@@ -2833,6 +3007,14 @@
           "label": "Bradley International Airport",
           "lat": 41.938555,
           "lon": -72.688016,
+          "semantics": "inferred",
+          "verdict": "eligible"
+        },
+        {
+          "id": "EIS",
+          "label": "Terrance B. Lettsome International Airport",
+          "lat": 18.445492,
+          "lon": -64.541707,
           "semantics": "inferred",
           "verdict": "eligible"
         },
@@ -2966,5 +3148,5 @@
     },
     "toolResults": []
   },
-  "summary": "已评估 20 个候选；20 个合格，0 个待核实。历史观测不等于当前班表。"
+  "summary": "已评估 21 个候选；21 个合格，0 个待核实。历史观测不等于当前班表。"
 }

@@ -5135,7 +5135,19 @@ try {
     }
   }
   assert.ok(selectOk, 'the select action reaches the server');
-  await page.locator('.decision[data-state="selected"]').waitFor();
+  // The product never renders data-state="selected": the decision root's
+  // data-state carries the report model state (legacy/invalid/ready), not
+  // the server job status. The real signals of a selection are the review
+  // form becoming reachable (its status gate) and the chosen candidate's
+  // control reporting the selection; the idle poll re-renders the candidate
+  // disclosure closed, so open it before reading the control.
+  await page.locator('.research-review').waitFor();
+  if (!(await candidateCard.evaluate((el) => el.open))) await candidateCard.locator('summary').click();
+  assert.equal(
+    (await candidateCard.locator('.decision-option-action button').innerText()).trim(),
+    '已选定',
+    'the selected candidate control reports the selection',
+  );
   const pausedRow = jobsPanel.locator('.row', { hasText: '自动暂停' }).filter({ hasText: 'candidate selected' });
   await pausedRow.first().waitFor();
   page.off('request', trackJobPosts);
@@ -5169,7 +5181,16 @@ try {
   );
   await page.getByRole('button', { name: '保存复盘' }).click();
   assert.ok((await reviewResponse).ok());
-  await page.locator('.decision[data-state="reviewed"]').waitFor();
+  // data-state="reviewed" is never rendered either: the decision root's
+  // data-state carries the report model state, not the server job status.
+  // The reviewed state surfaces as the job header's status label, and the
+  // re-rendered review form carries the persisted text from the server.
+  await page.locator('h3').filter({ hasText: '· 已复盘' }).waitFor();
+  assert.equal(
+    await page.locator('.research-review textarea').inputValue(),
+    '实测复盘：这段航程体验符合研究预期。',
+    'the saved review round-trips through the server',
+  );
   // Evidence: the real action with the server's own field limits.
   await page.locator('.research-evidence input[name=url]').fill('https://example.com/atelier-evidence');
   await page.locator('.research-evidence textarea[name=claim]').fill('实测：页面记录了用户提供的资料声明。');
@@ -5218,7 +5239,11 @@ try {
   await page.reload();
   await jobRowButton('我的宽体机探索').waitFor();
   await jobRowButton('我的宽体机探索').click();
-  await page.locator('.decision[data-state="reviewed"]').waitFor();
+  // No data-state after reload either: the review form being reachable
+  // (its status gate admits selected/reviewed only) and its textarea
+  // carrying the persisted review is the product's own record that the
+  // job came back reviewed.
+  await page.locator('.research-review').waitFor();
   assert.equal(
     await page.locator('.research-review textarea').inputValue(),
     '实测复盘：这段航程体验符合研究预期。',

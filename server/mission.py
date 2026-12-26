@@ -574,8 +574,8 @@ EVIDENCE_STATES = (
     "operation_without_passenger_service",    # rows exist, none of them passenger service
     "conflicting",                            # valid evidence for the date disagrees
     "scheduled_not_operated",                 # a valid schedule says the pair is not operated
-    "no_operation_observed",                  # the origin is covered and the window holds no segment
-    "not_covered",                            # the observation dataset does not cover this origin
+    "no_operation_observed",                  # the pair is in the dataset's scope and the window holds no segment for it
+    "not_covered",                            # the observation dataset does not cover this pair
     "no_evidence",                            # no observation dataset could be read
 )
 CURRENT_SERVICE_VALUES = ("scheduled", "unknown")

@@ -54,10 +54,14 @@ class AgentResultContractTests(unittest.TestCase):
             if availability["level"] == EXPLORATION_ONLY_LEVEL:
                 self.assertEqual(availability["currentService"], "unknown")
         # PVG / SHA is in the response and is not described as a direct flight.
-        pair = {(candidate["origin"], candidate["code"]): candidate for candidate in result["candidates"]}
+        # (One pair can appear in more than one case, so every match is checked.)
         for origin, destination in (("PVG", "SHA"), ("SHA", "PVG")):
-            self.assertEqual(pair[(origin, destination)]["availability"]["evidence"], "not_covered")
-            self.assertEqual(pair[(origin, destination)]["availability"]["service"], "unknown")
+            pairs = [item for item in result["candidates"] if (item["origin"], item["code"]) == (origin, destination)]
+            self.assertTrue(pairs)
+            self.assertIn("not_covered", [item["availability"]["evidence"] for item in pairs])
+            for candidate in pairs:
+                self.assertTrue(candidate["availability"]["explorationOnly"])
+                self.assertEqual(candidate["availability"]["service"], "unknown")
 
     def test_deleting_steps_does_not_affect_the_contract(self):
         result = copy.deepcopy(GOLDEN)

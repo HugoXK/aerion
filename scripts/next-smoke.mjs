@@ -5201,7 +5201,15 @@ try {
   assert.ok((await evidenceResponse).ok());
   const evidenceNotes = page.locator('details').filter({ hasText: '用户提供的资料' });
   await evidenceNotes.first().waitFor();
-  assert.ok((await evidenceNotes.first().innerText()).includes('实测：页面记录了用户提供的资料声明。'));
+  // The evidence notes render inside a disclosure that starts closed, and
+  // innerText only covers rendered text: a closed details carries its
+  // summary alone, so the rows never surface that way. Open it and read in
+  // one atomic evaluate so an idle-poll re-render cannot race the read.
+  const evidenceText = await evidenceNotes.first().evaluate((el) => {
+    el.open = true;
+    return el.innerText;
+  });
+  assert.ok(evidenceText.includes('实测：页面记录了用户提供的资料声明。'));
   // AC7: polling pauses while the tab is hidden and resumes on visibility,
   // without duplicating rows. The counter watches the real network layer.
   await page.evaluate(() => {

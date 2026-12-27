@@ -4783,6 +4783,131 @@ async function annualJourney(browser, url) {
   console.log('PASS: native annual year switching, empty year, firsts, months, SVG/PNG downloads, redaction, preview, 390/768/1024/1440, English, Back/reload');
 }
 
+// #188: a boarding-pass image chosen in the home composer is scanned inside
+// the itinerary disclosure, on the same shared surface Capture uses. The
+// chip stays visible while the detection runs; the review, save and approval
+// steps are the ones the text itinerary already uses.
+async function homeScanJourney(browser, url) {
+  const errors = [];
+  const context = await browser.newContext({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  try {
+    await page.goto(url + '/');
+    await page.locator('.lounge').waitFor();
+    await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+    const supported = await page.evaluate(async () => (await import('./next/boarding-pass.mjs')).formats());
+    if (!supported.includes('pdf417')) {
+      console.log('SKIP home boarding-pass journey: this browser has no native PDF417 detector');
+      return;
+    }
+    const session = await (await fetch(url + '/api/session')).json();
+    const auth = { Authorization: 'Bearer ' + session.token };
+    const read = async () => (await fetch(url + '/api/state', { headers: auth })).json();
+    const original = await read();
+    await page.locator('.composer-inputs input[type=file]').first().setInputFiles('test/fixtures/capture/bcbp.png');
+    // The chip stays visible while the disclosure opens on the scan surface.
+    const chip = page.locator('.composer-chip');
+    await chip.waitFor();
+    assert.ok(await chip.locator('img.composer-preview').isVisible());
+    const sheet = page.locator('.itinerary');
+    await sheet.locator('.pass-scan').waitFor();
+    await page.getByLabel('第 1 段出发年份').fill('2025');
+    await page.getByRole('button', { name: '核对登机牌' }).click();
+    await sheet.getByText(/sequence=00001/).waitFor();
+    assert.ok(await chip.isVisible(), 'the composer chip stays visible after the scan');
+    await sheet.getByText('保存草稿与待审批提案').click();
+    await sheet.getByText(/提案待审批/).waitFor();
+    assert.ok(!page.url().includes('#/capture'), 'the proposal is reviewed in place on home');
+    await sheet.locator('a.capture-review-approvals').click();
+    await page.getByRole('button', { name: '批准并写入' }).waitFor();
+    const proposed = await read();
+    assert.equal(proposed.state.flights.length, original.state.flights.length, 'the save alone writes no flight');
+    assert.equal(proposed.state.artifacts.at(-1).kind, 'barcode');
+    assert.equal(proposed.state.drafts.at(-1).seat, '012A');
+    await page.getByRole('button', { name: '批准并写入' }).click();
+    await page.locator('#status').filter({ hasText: '审批结果：applied' }).waitFor();
+    const committed = await read();
+    assert.equal(committed.state.flights.length, original.state.flights.length + 1);
+    assert.ok(committed.revision > proposed.revision);
+  } finally {
+    await context.close();
+  }
+  assert.deepEqual(errors, []);
+  console.log('PASS: home boarding-pass scan to proposal and approval, chip held, no raw barcode text');
+}
+
+// #188: without a native barcode detector both surfaces keep the image on a
+// useful path: the local preview, retry, remove and manual entry stay, and
+// no request leaves the page.
+async function unsupportedScanJourney(browser, url) {
+  const errors = [];
+  const writes = [];
+  const context = await browser.newContext({ locale: 'zh-CN', timezoneId: 'Asia/Shanghai', viewport: { width: 1440, height: 900 } });
+  const page = await context.newPage();
+  // The page is born without the detector, as an older browser would be.
+  await page.addInitScript(() => {
+    delete globalThis.BarcodeDetector;
+  });
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  page.on('request', (r) => {
+    if (r.method() !== 'GET' && r.method() !== 'HEAD') writes.push(r.method() + ' ' + new URL(r.url()).pathname);
+  });
+  try {
+    await page.goto(url + '/');
+    await page.locator('.lounge').waitFor();
+    await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+    const hash = new URL(page.url()).hash;
+    // Home: the chip and the scan surface keep the image useful.
+    await page.locator('.composer-inputs input[type=file]').first().setInputFiles('test/fixtures/capture/bcbp.png');
+    const chip = page.locator('.composer-chip');
+    await chip.waitFor();
+    assert.ok(await chip.locator('img.composer-preview').isVisible());
+    assert.ok(
+      (await page.locator('.composer-chip-note').innerText()).includes('识别登机牌条码'),
+      'the chip note states the barcode is read locally',
+    );
+    const scan = page.locator('.pass-scan');
+    await scan.waitFor();
+    await scan.getByText(/设备不支持登机牌条码/).waitFor();
+    assert.ok(await scan.locator('img.pass-scan-preview').isVisible());
+    assert.equal(await scan.getByRole('button', { name: '重试' }).isVisible(), true);
+    assert.equal(await scan.getByRole('button', { name: '移除' }).isVisible(), true);
+    assert.equal(await scan.getByRole('button', { name: '手动录入' }).isVisible(), true);
+    assert.equal(await scan.getByRole('button', { name: '核对登机牌' }).isVisible(), false);
+    // Manual entry moves the focus into the disclosure's own text input.
+    await scan.getByRole('button', { name: '手动录入' }).click();
+    assert.ok(await page.locator('.itinerary textarea').evaluate((el) => document.activeElement === el));
+    // Remove clears the chip and the surface, stays on the page.
+    await scan.getByRole('button', { name: '移除' }).click();
+    await chip.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.pass-scan-controls').isHidden(), true);
+    assert.equal(new URL(page.url()).hash, hash, 'removing stays on home');
+    // Capture: the one merged picker still takes the image to the same surface.
+    await page.locator('#nav a[href="#/capture"]').click();
+    await page.locator('.capture-file-input').waitFor();
+    assert.equal(await page.locator('.capture-file-input').isDisabled(), false);
+    await page.locator('.capture-file-input').setInputFiles('test/fixtures/capture/bcbp.png');
+    const captureScan = page.locator('.pass-scan');
+    await captureScan.waitFor();
+    await captureScan.getByText(/设备不支持登机牌条码/).waitFor();
+    assert.ok(await captureScan.locator('img.pass-scan-preview').isVisible());
+    assert.equal(await captureScan.getByRole('button', { name: '手动录入' }).isVisible(), true);
+    assert.equal(await captureScan.getByRole('button', { name: '核对登机牌' }).isVisible(), false);
+    assert.deepEqual(writes, [], 'nothing leaves the page without a detector');
+  } finally {
+    await context.close();
+  }
+  assert.deepEqual(errors, []);
+  console.log('PASS: boarding-pass scan unsupported path: chip, local preview, manual entry, remove, capture picker, zero writes');
+}
+
 let browser;
 try {
   let ready = false;
@@ -5570,7 +5695,7 @@ try {
   await page.locator('#nav a[href="#/capture"]').click();
   const supported = await page.evaluate(async () => (await import('./next/boarding-pass.mjs')).formats());
   if (supported.includes('pdf417')) {
-    await page.getByLabel('登机牌图片').setInputFiles('test/fixtures/capture/bcbp.png');
+    await page.getByLabel('导入 .ics 日历、.pkpass 登机牌或登机牌图片').setInputFiles('test/fixtures/capture/bcbp.png');
     await page.getByLabel('第 1 段出发年份').fill('2025');
     await page.getByRole('button', { name: '核对登机牌' }).click();
     await page.getByText(/sequence=00001/).waitFor();
@@ -6145,6 +6270,18 @@ try {
     await annualJourney(browser, annualNode.url);
   } finally {
     await annualNode.close();
+  }
+  const homeScanNode = await startAtelierNode();
+  try {
+    await homeScanJourney(browser, homeScanNode.url);
+  } finally {
+    await homeScanNode.close();
+  }
+  const unsupportedScanNode = await startAtelierNode();
+  try {
+    await unsupportedScanJourney(browser, unsupportedScanNode.url);
+  } finally {
+    await unsupportedScanNode.close();
   }
   await page.close();
   assert.deepEqual(errors, []);

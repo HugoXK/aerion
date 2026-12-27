@@ -302,9 +302,11 @@ function clearHomeDraft() {
 // page drops both through clearCaptureDraft().
 let captureDraft = null;
 let captureSync = null;
+let captureScan = null;
 function clearCaptureDraft() {
   captureText = '';
-  captureDraft = captureSync = null;
+  captureScan?.dispose();
+  captureDraft = captureSync = captureScan = null;
 }
 function disposeSelection() {
   clearHomeDraft();
@@ -511,6 +513,9 @@ function today(s) {
     // itinerary. The composer's image picker is the only picker; this
     // surface takes the File the host hands it and keeps the capability
     // probe, the detection, the year confirmation and the local preview.
+    // A re-render replaces it: the previous surface's preview URL is
+    // revoked and its in-flight scan drops its result.
+    homeScan?.dispose();
     homeScan = mountBoardingScan({
       archive,
       signal: pageScope.signal,
@@ -1138,6 +1143,11 @@ function capture(s) {
       // Removing resets this surface only: no preview or chip exists here.
     },
   });
+  // A re-render replaces the surface: the previous one's local preview URL
+  // is revoked and its in-flight scan drops its result.
+  captureScan?.dispose();
+  captureScan = passScan;
+  const scanPanel = panel(t('登机牌条码'), passScan.element);
   // Calendar, Wallet and boarding-pass image files: the calendar and pass
   // files are parsed on the device into the same preview the pasted-text path
   // uses; an image goes to the scan surface, whose own 8 MB rule applies
@@ -1202,6 +1212,9 @@ function capture(s) {
     if (input.value !== draft.text) input.value = draft.text;
     input.disabled = !can || fromBarcode();
     actions.hidden = fromBarcode();
+    // The scan panel hides behind a preview and returns as soon as the
+    // preview is withdrawn, without waiting for a full re-render.
+    scanPanel.hidden = !!draft.preview;
     extras.replaceChildren();
     const format = draft.preview?.parsed?.format;
     if (format === 'barcode') extras.append(el('p', t('来源 · 登机牌条码（已脱敏）')), button(t('清除条码预览'), () => review.edit(draft.text)));
@@ -1213,8 +1226,7 @@ function capture(s) {
   captureSync = sync;
   capturePanel.append(extras, review.element);
   sync();
-  if (!draft.preview) view.append(panel(t('登机牌条码'), passScan.element));
-  view.append(capturePanel);
+  view.append(scanPanel, capturePanel);
   const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status));
   const queue = panel(t('待处理变更'));
   const drafts = new Map(s.drafts.map((d) => [d.id, d]));

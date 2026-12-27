@@ -1,4 +1,5 @@
 import { createDraft, homeBlocked, mountItinerary, mountReview, previewStrings, withdrawPreview } from './capture-preview.mjs';
+import { mountBoardingScan } from './boarding-pass-ui.mjs';
 import { openDictation } from './dictation.mjs';
 import { t, locale, selectLanguage, preference } from './messages.mjs';
 import { formatDateTime, formatNumber } from '../i18n.mjs';
@@ -1029,67 +1030,6 @@ function hangar(s) {
     });
   }
 }
-function boardingPass(can, signal) {
-  const box = panel(t('登机牌条码'));
-  const message = el('p', t('正在检查设备支持…'), 'muted');
-  message.setAttribute('role', 'status');
-  box.append(message);
-  if (!can) {
-    message.textContent = t('当前无法编辑档案。');
-    return box;
-  }
-  const manual = () => {
-    message.textContent = t('设备不支持登机牌条码，请粘贴行程或手动录入。');
-  };
-  import('./boarding-pass.mjs')
-    .then(async (mod) => {
-      const supported = await mod.formats();
-      if (signal.aborted) return;
-      if (!supported.length) return manual();
-      message.textContent =
-        t('仅在设备上识别 ') + supported.join('、') + t('。图片、姓名和订座记录编号不会保存。');
-      const file = el('input'),
-        result = el('div');
-      file.type = 'file';
-      file.accept = 'image/png,image/jpeg,image/webp';
-      file.setAttribute('aria-label', t('登机牌图片'));
-      box.append(file, result);
-      file.onchange = async () => {
-        const image = file.files[0];
-        file.value = '';
-        if (!image) return;
-        file.disabled = true;
-        result.replaceChildren(el('p', t('正在读取条码…')));
-        try {
-          const pass = await mod.scan(image, supported);
-          if (signal.aborted) return;
-          result.replaceChildren();
-          const years = Array.from({ length: pass.count }, (_, i) => {
-            const year = el('input');
-            year.inputMode = 'numeric';
-            year.maxLength = 4;
-            result.append(append(el('label', t('第 ') + (i + 1) + t(' 段出发年份')), year));
-            return year;
-          });
-          result.append(
-            button(t('核对登机牌'), async () => {
-              await archive.parse({ pass, years: years.map((y) => y.value) });
-              status(t('请逐段核对年份、航班及座位，尚未写入档案。'));
-            }),
-            button(t('清除图片识别结果'), () => result.replaceChildren()),
-          );
-        } catch (e) {
-          result.replaceChildren(
-            el('p', e.name === 'Error' ? e.message : t('识别失败，请裁剪图片或手动录入。')),
-          );
-        } finally {
-          file.disabled = false;
-        }
-      };
-    })
-    .catch(manual);
-  return box;
-}
 function capture(s) {
   const epoch = archive.epoch,
     can = writable(),
@@ -1129,20 +1069,54 @@ function capture(s) {
     { disabled: !can || fromBarcode() });
   voice.prepend(glyph('microphone'));
   voice.setAttribute('aria-haspopup', 'dialog');
-  // Calendar and Wallet files: parsed on the device into the same preview the
-  // pasted-text path uses. No account, no upload.
+  // The boarding-pass scan surface: the file input below is the only picker
+  // on this page; the capability probe, the detection, the year confirmation
+  // and the local preview all belong to the shared module, which never opens
+  // a picker of its own.
+  const passScan = mountBoardingScan({
+    archive,
+    signal: pageScope.signal,
+    writable,
+    isCurrent: () => captureDraft === draft,
+    // A replaced image withdraws only the candidates this surface produced:
+    // a barcode preview from an earlier confirmed scan, cleared by the same
+    // edit the extras button performs.
+    onClearCandidates() {
+      if (draft.preview?.parsed?.format === 'barcode') review.edit(draft.text);
+    },
+    onManual() {
+      input.focus();
+    },
+    onParsed() {
+      review.show(archive.preview);
+      status(t('请逐段核对年份、航班及座位，尚未写入档案。'));
+    },
+    onRemove() {
+      // Removing resets this surface only: no preview or chip exists here.
+    },
+  });
+  // Calendar, Wallet and boarding-pass image files: the calendar and pass
+  // files are parsed on the device into the same preview the pasted-text path
+  // uses; an image goes to the scan surface, whose own 8 MB rule applies
+  // before anything is decoded. No account, no upload.
   const fileInput = el('input');
   fileInput.type = 'file';
-  fileInput.accept = '.ics,.pkpass';
+  fileInput.accept = '.ics,.pkpass,image/png,image/jpeg,image/webp';
   fileInput.className = 'capture-file-input';
-  fileInput.setAttribute('aria-label', t('导入 .ics 日历或 .pkpass 登机牌文件'));
-  const fileNote = el('p', t('支持本机 .ics 日历与 .pkpass 登机牌文件：解析为草稿与证据，无需账号。'), 'muted');
+  fileInput.setAttribute('aria-label', t('导入 .ics 日历、.pkpass 登机牌或登机牌图片'));
+  const fileNote = el('p', t('支持本机 .ics 日历、.pkpass 登机牌文件与 8 MB 以内登机牌图片（本机识别条码）：解析为草稿与证据，无需账号。'), 'muted');
   fileInput.onchange = async () => {
     const file = fileInput.files[0];
     fileInput.value = '';
     if (!file) return;
     if (!can) {
       status(t('当前无法编辑档案。'));
+      return;
+    }
+    // A boarding-pass image belongs to the scan surface, which applies its
+    // own media and size rule (8 MB) before anything is read.
+    if (file.type === 'image/png' || file.type === 'image/jpeg' || file.type === 'image/webp') {
+      passScan.handleFile(file);
       return;
     }
     // The size ceiling is checked before the file is read into memory: an
@@ -1196,7 +1170,7 @@ function capture(s) {
   captureSync = sync;
   capturePanel.append(extras, review.element);
   sync();
-  if (!draft.preview) view.append(boardingPass(can, pageScope.signal));
+  if (!draft.preview) view.append(panel(t('登机牌条码'), passScan.element));
   view.append(capturePanel);
   const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status));
   const queue = panel(t('待处理变更'));

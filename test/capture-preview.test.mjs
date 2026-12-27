@@ -147,12 +147,15 @@ function archiveDouble(options = {}) {
 function reviewRig(options = {}) {
   const archive = archiveDouble(options);
   const updates = [];
+  const reasons = [];
   const draft = createDraft({ generation: 1 }, SOURCE);
   let live = true;
   const review = mountReview({
-    archive, draft, writable: () => true, isCurrent: () => live, onUpdate: () => updates.push(draft.preview),
+    archive, draft, writable: () => true, isCurrent: () => live,
+    onUpdate: (reason) => { updates.push(draft.preview); reasons.push(reason); },
+    transfer: options.transfer, clears: options.clears,
   });
-  return { archive, draft, review, updates, end: () => { live = false; } };
+  return { archive, draft, review, updates, reasons, end: () => { live = false; } };
 }
 
 function homeRig(options = {}) {
@@ -165,7 +168,7 @@ function homeRig(options = {}) {
   const isCurrent = () => live && !owner.disposed &&
     (!draft.record || (draft.record === owner.current && draft.generation === owner.generation));
   const mount = () => mountItinerary({
-    archive, draft, owner, isCurrent, scope, writable: () => options.writable ?? true,
+    archive, draft, owner, isCurrent, scope, writable: () => options.writable ?? true, transfer: options.transfer,
   });
   return { archive, scope, owner, draft, mount, end: () => { live = false; } };
 }
@@ -489,4 +492,130 @@ test('the home review sheet says what became of a save once it has succeeded', a
   assert.equal(draft.text, '');
   assert.match(notice.textContent, /提案待审批/);
   assert.equal(document.activeElement.textContent, '录入与复核');
+});
+
+test('the Capture link belongs to a host that takes the draft over; only a plain click hands it over', async () => {
+  selectLanguage('zh');
+  const handed = [];
+  const plain = { button: 0 };
+  const home = reviewRig({ transfer: (draft) => handed.push(draft) });
+  assert.equal(home.review.more.href, '#/capture');
+  assert.equal(home.review.more.textContent, '录入与复核');
+  assert.equal(home.review.more.hidden, false);
+  home.review.more.onclick(plain);
+  assert.deepEqual(handed, [home.draft], 'the draft itself is handed over, in memory');
+  for (const event of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }, { button: 2 }]) {
+    home.review.more.onclick(event);
+  }
+  assert.equal(handed.length, 1, 'a modified click or another button stays the browser\'s own link');
+  home.end();
+  home.review.more.onclick(plain);
+  assert.equal(handed.length, 1, 'nothing is handed over after the visit ended');
+
+  // While a save runs, and once it has succeeded, the draft is no longer handed over.
+  const saved = reviewRig({ transfer: (draft) => handed.push(draft) });
+  await saved.review.preview();
+  const saving = saved.review.saveDraft();
+  assert.equal(saved.review.more.hidden, true);
+  saved.review.more.onclick(plain);
+  await saving;
+  assert.equal(saved.review.more.hidden, false);
+  saved.review.more.onclick(plain);
+  assert.equal(handed.length, 1, 'a draft that is being saved, or was saved, is not handed over');
+  assert.equal(saved.archive.calls.file.length, 1, 'the link saves nothing by itself');
+});
+
+test('a host without a hand-over, such as the Capture page, shows the approvals link only', () => {
+  const capture = reviewRig();
+  assert.equal(capture.review.more, null);
+  const links = all(capture.review.element, (node) => node.tagName === 'A');
+  assert.equal(links.length, 1);
+  assert.equal(links[0], capture.review.approvals);
+});
+
+test('the home disclosure hands its draft over through the same Capture link', () => {
+  const handed = [];
+  const home = homeRig({ transfer: (draft) => handed.push(draft) });
+  const itinerary = home.mount();
+  assert.equal(itinerary.review.more.href, '#/capture');
+  itinerary.review.more.onclick({ button: 0 });
+  assert.deepEqual(handed, [home.draft]);
+  // Without a hand-over the disclosure has the approvals link only.
+  const plain = homeRig().mount();
+  assert.equal(plain.review.more, null);
+});
+
+test('Escape closes the disclosure, keeps the text and brings focus back to the Paste control', () => {
+  const home = homeRig();
+  const itinerary = home.mount();
+  const paste = document.createElement('a');
+  itinerary.open(paste);
+  assert.equal(itinerary.toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(document.activeElement, itinerary.input, 'opening on a paste puts focus on the text');
+  itinerary.input.value = SOURCE;
+  itinerary.input.oninput();
+  const [escape] = itinerary.element.listeners.get('keydown');
+  let consumed = 0;
+  const event = () => ({ key: 'Escape', preventDefault: () => consumed++, stopPropagation: () => consumed++ });
+  escape(event());
+  assert.equal(itinerary.toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(itinerary.region.hidden, true);
+  assert.equal(home.draft.text, SOURCE, 'closing keeps the text; only Cancel discards it');
+  assert.equal(document.activeElement, paste);
+  assert.equal(consumed, 2, 'the disclosure consumes the Escape it acted on');
+
+  // A save in progress keeps the disclosure open and leaves the key alone.
+  itinerary.open(paste);
+  home.draft.saving = true;
+  escape(event());
+  assert.equal(itinerary.toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(consumed, 2);
+  home.draft.saving = false;
+
+  // Cancel discards the text and returns focus to the same control.
+  itinerary.cancel();
+  assert.equal(itinerary.toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(home.draft.text, '');
+  assert.equal(document.activeElement, paste);
+
+  // An opener that has left the page is not focused; the trigger takes its place.
+  let focused = 0;
+  itinerary.open({ focus: () => focused++, isConnected: false });
+  escape(event());
+  assert.equal(focused, 0);
+  assert.equal(document.activeElement, itinerary.toggle);
+});
+
+test('the host is told why the shared review changed', async () => {
+  const rig = reviewRig();
+  rig.review.edit(SOURCE);
+  await rig.review.preview();
+  rig.review.choose('choice:0:from:SHA', false);
+  await rig.review.saveDraft();
+  assert.deepEqual(rig.reasons, ['edit', 'preview', 'choose', 'save']);
+});
+
+test('a host can keep its own clear control for some previews and show a preview it produced', () => {
+  const rig = reviewRig({ clears: (previewed) => previewed.parsed.format === 'text' });
+  rig.review.edit(SOURCE);
+  assert.equal(rig.review.clear.hidden, true, 'nothing to clear before a preview');
+  rig.draft.preview = sample();
+  rig.draft.preview.parsed.format = 'ics';
+  rig.review.draw();
+  assert.equal(rig.review.clear.hidden, true, 'the host keeps its own control for a file preview');
+  assert.equal(rig.review.save.hidden, false, 'the save stays with the review');
+  rig.draft.preview = sample();
+  rig.review.draw();
+  assert.equal(rig.review.clear.hidden, false);
+
+  // A file the host parsed by an explicit action replaces the text that was there.
+  const produced = sample();
+  rig.review.show(produced);
+  assert.equal(rig.draft.preview, produced);
+  assert.equal(rig.draft.text, '');
+  assert.equal(rig.draft.saved, null);
+  assert.equal(rig.review.results.hidden, false);
+  assert.equal(rig.review.check.hidden, true);
+  assert.equal(rig.archive.calls.parse.length, 0, 'showing is not a second parse');
+  assert.equal(rig.archive.calls.file.length, 0, 'showing saves nothing');
 });

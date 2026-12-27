@@ -449,7 +449,19 @@ const gp=page.locator('#goal-planner');await gp.waitFor();
  const motionForm=motion.locator('#explore-form');await motionForm.locator('[name=anchor]').fill('PVG');await motionForm.getByRole('button').click();await motion.waitForSelector('#gap-list article');
  const motionMounted=name=>motion.waitForFunction(n=>{const sections=[...document.querySelectorAll('main [data-page]')];return sections.length===1&&sections[0].dataset.page.split(' ').includes(n)},name);
  const motionTop=()=>motion.evaluate(()=>window.scrollY);
- await motion.evaluate(()=>window.scrollTo({top:600,behavior:'instant'}));assert.equal(await motionTop(),600);
+ // The search can start a smooth jump. Wait for that jump and layout to settle
+ // before establishing the baseline for the settled-position case.
+ await motion.evaluate(async()=>{
+   await document.fonts.ready;
+   let last=window.scrollY,stable=0;
+   for(let frames=0;stable<4&&frames<180;frames++){
+     await new Promise(resolve=>requestAnimationFrame(resolve));
+     stable=window.scrollY===last?stable+1:0;
+     last=window.scrollY;
+   }
+   window.scrollTo({top:600,behavior:'instant'});
+ });
+ assert.equal(await motionTop(),600);
  await motion.evaluate(()=>{location.hash='#/ledger'});await motionMounted('ledger');
  assert.equal(await motionTop(),0,'a route change from a settled position starts at the top at once');
  // While a smooth jump is still in flight the same must hold; one frame later is when a running animation would otherwise add its last step to the new position.

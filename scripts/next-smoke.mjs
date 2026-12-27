@@ -5156,6 +5156,7 @@ try {
   await page.locator('.research-review textarea').fill('实测复盘：请先被服务器拒绝一次。');
   await page.getByRole('button', { name: '保存复盘' }).click();
   await page.locator('#status').filter({ hasText: 'confirmed passenger experience' }).waitFor();
+  assert.equal(await page.locator('.research-review textarea').inputValue(), '实测复盘：请先被服务器拒绝一次。');
   // Prepare the archive through the real state API: one leg with a confirmed
   // passenger experience, dated today, touching the selected airport and the
   // report targets, so the server's review conditions can be met honestly.
@@ -5179,7 +5180,12 @@ try {
   const reviewResponse = page.waitForResponse(
     (r) => r.url().includes('/api/research/' + jobs[0].id) && r.request().method() === 'POST',
   );
-  await page.getByRole('button', { name: '保存复盘' }).click();
+  // Leave an unsent claim focused while a real review write changes the job.
+  await page.locator('.research-evidence input[name=url]').fill('https://example.com/atelier-evidence');
+  await page.locator('.research-evidence textarea[name=claim]').fill('实测：页面记录了用户提供的资料声明。');
+  const pendingClaim = page.locator('.research-evidence textarea[name=claim]');
+  await pendingClaim.evaluate(el => el.setSelectionRange(2, 5));
+  await page.locator('.review-form').evaluate(form => form.requestSubmit());
   assert.ok((await reviewResponse).ok());
   // data-state="reviewed" is never rendered either: the decision root's
   // data-state carries the report model state, not the server job status.
@@ -5192,8 +5198,10 @@ try {
     'the saved review round-trips through the server',
   );
   // Evidence: the real action with the server's own field limits.
-  await page.locator('.research-evidence input[name=url]').fill('https://example.com/atelier-evidence');
-  await page.locator('.research-evidence textarea[name=claim]').fill('实测：页面记录了用户提供的资料声明。');
+  assert.equal(await page.locator('.research-evidence input[name=url]').inputValue(), 'https://example.com/atelier-evidence');
+  assert.equal(await pendingClaim.inputValue(), '实测：页面记录了用户提供的资料声明。');
+  assert.ok(await pendingClaim.evaluate(el => document.activeElement === el && el.selectionStart === 2 && el.selectionEnd === 5));
+  await page.locator('.research-review textarea').fill('尚未提交的复盘补充');
   const evidenceResponse = page.waitForResponse(
     (r) => r.url().includes('/api/research/' + jobs[0].id) && r.request().method() === 'POST',
   );
@@ -5210,6 +5218,9 @@ try {
     return el.innerText;
   });
   assert.ok(evidenceText.includes('实测：页面记录了用户提供的资料声明。'));
+  assert.equal(await pendingClaim.inputValue(), '');
+  assert.equal(await page.locator('.research-evidence input[name=url]').inputValue(), '');
+  assert.equal(await page.locator('.research-review textarea').inputValue(), '尚未提交的复盘补充');
   // AC7: polling pauses while the tab is hidden and resumes on visibility,
   // without duplicating rows. The counter watches the real network layer.
   await page.evaluate(() => {
@@ -5275,6 +5286,7 @@ try {
   assert.ok(secondCompleted, 'second real research job completes');
   await jobRowButton('我的宽体机探索').click();
   await jobRowButton('第二轮研究').waitFor({ timeout: 15000 });
+  await pendingClaim.fill('只属于第一轮研究');
   await jobRowButton('第二轮研究').click();
   await page.waitForFunction(
     (id) => {
@@ -5285,6 +5297,7 @@ try {
     },
     secondJob.id,
   );
+  assert.equal(await pendingClaim.inputValue(), '', 'drafts never follow the user to another job');
   assert.equal(await jobsPanel.locator('.decision').count(), 1);
 
   let markOldStarted;

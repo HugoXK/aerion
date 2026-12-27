@@ -1290,7 +1290,7 @@ function capture(s) {
 // reviewed). It prefills the saved review, enforces the server's 1–2000
 // characters client-side, and surfaces the server's refusal verbatim: the
 // server checks the archive for a matching confirmed leg before accepting.
-async function renderReviewForm(job, { onRefresh = null } = {}) {
+function renderReviewForm(job, { onRefresh = null } = {}) {
   const root = el('section', undefined, 'research-review');
   root.append(el('h3', t('飞行后复盘')));
   root.append(
@@ -1307,7 +1307,7 @@ async function renderReviewForm(job, { onRefresh = null } = {}) {
   text.name = 'review';
   text.required = true;
   text.maxLength = 2000;
-  text.value = job.review || '';
+  text.defaultValue = job.review || '';
   text.setAttribute('aria-label', t('飞行体验复盘'));
   label.append(text);
   const submit = el('button', t('保存复盘'));
@@ -1315,15 +1315,20 @@ async function renderReviewForm(job, { onRefresh = null } = {}) {
   form.append(label, submit);
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (!root.isConnected || selectedJob !== job.id || submit.disabled) return;
+    const review = text.value;
+    submit.disabled = true;
     try {
-      await research.action(job.id, 'review', { review: text.value });
+      const saved = await research.action(job.id, 'review', { review });
+      if (text.value === review) text.value = saved.review ?? review.trim();
+      text.defaultValue = saved.review ?? review.trim();
     } catch (err) {
-      status(err.message, true);
+      if (root.isConnected) status(err.message, true);
       return;
+    } finally {
+      submit.disabled = false;
     }
-    // The panel's refresh is local to explore(); the form receives it as
-    // a callback so a saved review re-renders without a ReferenceError.
-    if (onRefresh) onRefresh();
+    if (root.isConnected && onRefresh) onRefresh();
   };
   root.append(form);
   return root;
@@ -1334,7 +1339,7 @@ async function renderReviewForm(job, { onRefresh = null } = {}) {
 // authority and its refusal is surfaced verbatim. The server applies this
 // action in every job state, so the form follows the writer session, not a
 // status gate.
-async function renderEvidenceForm(job, { onRefresh = null } = {}) {
+function renderEvidenceForm(job, { onRefresh = null } = {}) {
   const root = el('section', undefined, 'research-evidence');
   root.append(el('h3', t('补充资料')));
   root.append(
@@ -1367,15 +1372,19 @@ async function renderEvidenceForm(job, { onRefresh = null } = {}) {
   form.append(urlLabel, claimLabel, submit);
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (!root.isConnected || selectedJob !== job.id || submit.disabled) return;
+    const draft = { url: url.value, claim: claim.value };
+    submit.disabled = true;
     try {
-      await research.action(job.id, 'evidence', { url: url.value, claim: claim.value });
+      await research.action(job.id, 'evidence', draft);
+      if (url.value === draft.url && claim.value === draft.claim) form.reset();
     } catch (err) {
-      status(err.message, true);
+      if (root.isConnected) status(err.message, true);
       return;
+    } finally {
+      submit.disabled = false;
     }
-    // Same injection: the evidence form re-renders the panel through the
-    // caller's callback, not a refresh it cannot see.
-    if (onRefresh) onRefresh();
+    if (root.isConnected && onRefresh) onRefresh();
   };
   root.append(form);
   return root;
@@ -1609,6 +1618,33 @@ function explore() {
   const can = canResearch();
   const planHost = el('div', undefined, 'plan-host');
   const jobs = panel(t('研究任务及执行事件'));
+  // Keep live controls attached across polls, including during IME composition.
+  // The fields themselves are the only draft storage for this page.
+  const editors = el('div'), reportHost = el('div'), timelineHost = el('div');
+  let editorJob = '', reviewAirport = '';
+  function syncEditors(job) {
+    const id = can && canResearch() && job ? job.id : '';
+    if (id !== editorJob) {
+      editors.replaceChildren();
+      editorJob = id;
+      reviewAirport = '';
+      if (id) editors.append(renderEvidenceForm(job, { onRefresh: refresh }));
+    }
+    const airport = id && ['selected', 'reviewed'].includes(job.status) ? job.selected : '';
+    if (airport !== reviewAirport) {
+      editors.querySelector('.research-review')?.remove();
+      reviewAirport = airport;
+      if (airport) editors.prepend(renderReviewForm(job, { onRefresh: refresh }));
+    } else if (airport) {
+      const field = editors.querySelector('[name=review]');
+      const saved = job.review || '';
+      if (field.defaultValue !== saved) {
+        if (field.value === field.defaultValue) field.value = saved;
+        field.defaultValue = saved;
+      }
+    }
+    editors.hidden = !id;
+  }
   const inspectorHost = el('div', undefined, 'claim-inspector-host');
   let renderInspectorPanel = null;
   let lastJob = null;
@@ -1740,7 +1776,7 @@ function explore() {
       // Preserve comparison state, disclosure focus and scroll on idle polls.
       const signature = JSON.stringify([rows, id, job, eventResult]);
       if (signature === previous) return;
-      const body = el('div');
+      const body = el('div'), timeline = el('div');
       for (const job of rows.slice(0, 30))
         body.append(
           append(
@@ -1753,7 +1789,6 @@ function explore() {
           ),
         );
       if (id) {
-        jobs.dataset.jobId = id;
         body.append(el('h3', job.title + ' · ' + researchStatusText(job.status)));
         if (job.result || job.evidence?.length) {
           const { renderDecision, renderClaimInspector } = await import('./decisions.mjs');
@@ -1782,17 +1817,8 @@ function explore() {
                 : null,
             }),
           );
-          // Writing a review: the server's review action, reachable only
-          // after a candidate is selected. No new content model, no
-          // free-text opinion beyond the server's 1–2000 field (proposed
-          // default, pending Owner sign-off).
-          if (can && ['selected', 'reviewed'].includes(job.status))
-            body.append(await renderReviewForm(job, { onRefresh: refresh }));
         }
-        // Evidence is reachable in every job state for a writer (the server
-        // applies the action without a status gate).
-        if (can) body.append(await renderEvidenceForm(job, { onRefresh: refresh }));
-        body.append(await renderResearchRuntime(job, { can, onRefresh: refresh }));
+        timeline.append(await renderResearchRuntime(job, { can, onRefresh: refresh }));
         for (const event of dedupeEvents(eventResult.events || [])) {
           const badge = EVENT_BADGES[event.kind];
           const row = append(
@@ -1802,12 +1828,19 @@ function explore() {
           );
           const detail = eventDetail(event);
           if (detail) row.append(el('small', detail));
-          body.append(row);
+          timeline.append(row);
         }
-      } else delete jobs.dataset.jobId;
+      }
+      if (!active || id !== selectedJob) return;
+      if (id) jobs.dataset.jobId = id;
+      else delete jobs.dataset.jobId;
+      if (!rows.length) body.append(el('p', t('尚无研究任务。'), 'empty'));
+      syncEditors(job);
+      reportHost.replaceChildren(body);
+      timelineHost.replaceChildren(timeline);
+      if (editors.parentNode !== jobs)
+        jobs.replaceChildren(el('h2', t('研究任务及执行事件')), reportHost, editors, timelineHost);
       previous = signature;
-      jobs.replaceChildren(el('h2', t('研究任务及执行事件')), body);
-      if (!rows.length) jobs.append(el('p', t('尚无研究任务。'), 'empty'));
       if (inspector) {
         if (!renderInspector()) {
           inspector = null;
@@ -1816,7 +1849,11 @@ function explore() {
       } else inspectorHost.replaceChildren();
     } catch (e) {
       previous = '';
-      if (active) jobs.replaceChildren(el('h2', t('研究任务及执行事件')), el('p', e.message, 'muted'));
+      if (active) {
+        if (e.status === 401 || e.status === 403 || e.status === 404 || !canResearch()) syncEditors(null);
+        delete jobs.dataset.jobId;
+        jobs.replaceChildren(el('h2', t('研究任务及执行事件')), el('p', e.message, 'muted'));
+      }
     } finally {
       busy = false;
       if (active && pendingRefresh) {

@@ -846,3 +846,55 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 .mark-preview .plate { height: clamp(140px, 28vh, 260px); }
 .mark-preview .plate img { width: 75%; height: 72%; }
 .mark-preview a { display: inline-block; margin-top: 16px; }
+
+/* A local-time pair on each ticket, with no implicit arrival date. */
+.departure-board { min-width: 0; margin-bottom: 20px; }
+.departure-board h2 { margin-bottom: 4px; }
+.departure-board > p { margin: 0 0 14px; }
+.departure-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  align-items: start;
+  gap: 12px;
+}
+.departure-ticket {
+  min-width: 0;
+  border-radius: 18px;
+  border: 1px solid var(--line);
+  background: linear-gradient(135deg, var(--panel), #0b1c2c);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.departure-ticket:first-child { border-color: var(--accent); }
+.departure-ticket summary {
+  display: grid;
+  gap: 16px;
+  padding: 18px;
+  border-radius: inherit;
+  list-style: none;
+  cursor: pointer;
+  color: inherit;
+}
+.departure-ticket summary::-webkit-details-marker { display: none; }
+.departure-strip, .departure-route {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+}
+.departure-strip strong { letter-spacing: .06em; }
+.departure-count, .departure-toggle { color: var(--accent); text-align: end; }
+.departure-route { padding: 4px 0; }
+.departure-port { display: grid; gap: 4px; font-size: 16px; }
+.departure-port:last-child { text-align: end; }
+.departure-port strong { font-size: clamp(24px, 3vw, 34px); line-height: 1.1; letter-spacing: .04em; }
+.departure-port small, .departure-strip:last-child { color: #c4d5e4; }
+.departure-path { flex: 1; text-align: center; color: var(--accent); font-size: 22px; }
+.departure-strip:last-child { border-top: 1px dashed #58728a; padding-top: 12px; }
+.departure-toggle { white-space: nowrap; }
+.departure-toggle::after { content: " +"; }
+.departure-ticket[open] .departure-toggle::after { content: " -"; }
+.departure-info { padding: 0 18px 14px; font-size: 14px; line-height: 1.5; }
+.departure-info p { margin: 4px 0; }
+.departure-board > button { margin-top: 12px; }

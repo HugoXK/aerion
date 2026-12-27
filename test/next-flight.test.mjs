@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   selectNextFlight,
+  upcomingDepartures,
+  scheduleMinutes,
   resolveDeparture,
   localDayOf,
   nextFlightFacts,
@@ -326,4 +328,32 @@ test('card formatter keeps missing and invalid fields unknown and never infers a
   assert.equal(cleaned.cabin, null);
   assert.equal(cleaned.aircraftPlanned, 'A359', 'legacy explicit equipment remains the recorded plan');
   assert.deepEqual(cleaned.source, { kind: null, ref: null });
+});
+
+test('board follows Today across departures without altering the archive', () => {
+  const first = leg({ departureTime: '08:00', departureZone: 'Asia/Shanghai' });
+  const later = leg({ id: 'later', date: '2025-03-02' });
+  const rows = Object.freeze([later, leg({ status: 'cancelled' }), first,
+    leg({ experience: 'confirmed_by_traveller' }), leg({ status: 'unknown' })]);
+  const options = { now: '2025-02-28T23:59:01Z', localDay: '2025-03-01' };
+  const board = upcomingDepartures(rows, options);
+  assert.deepEqual(board.map(x => x.leg), [first, later]);
+  assert.equal(selectNextFlight(rows, options).leg, board[0].leg);
+  assert.equal(scheduleMinutes(board[0], Date.parse(options.now)).remaining, 1);
+  assert.deepEqual(upcomingDepartures(rows, { ...options, now: '2025-03-01T00:00Z' }).map(x => x.leg), [later]);
+});
+
+test('duration uses both local dates and zones and never guesses missing or repeated clocks', () => {
+  const now = Date.parse('2025-02-28T00:00:00Z');
+  const facts = fields => scheduleMinutes(upcomingDepartures([leg({
+    departureZone: 'Asia/Shanghai', departureTime: '23:30',
+    arrivalDate: '2025-03-02', arrivalTime: '03:00', arrivalZone: 'Asia/Tokyo', ...fields,
+  })], { now })[0], now);
+  assert.equal(facts({}).duration, 150);
+  assert.equal(facts({ arrivalDate: '' }).duration, null);
+  assert.equal(facts({ arrivalZone: '' }).duration, null);
+  assert.equal(facts({ arrivalDate: '2025-03-01' }).inconsistent, true);
+  assert.equal(facts({ arrivalDate: '2025-11-02', arrivalZone: 'America/New_York', arrivalTime: '01:30' }).duration, null);
+  assert.equal(facts({ date: '2025-11-02', departureZone: 'America/New_York', departureTime: '01:30' }).remaining, null);
+  assert.equal(facts({ departureZone: '' }).remaining, null);
 });

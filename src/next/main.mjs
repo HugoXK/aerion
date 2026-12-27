@@ -287,10 +287,12 @@ function currentSessionKey() {
   if (!session) return '';
   return [session.mode || '', session.workspace?.id || '', session.session?.id || ''].join('|');
 }
-let homeDraft, homeReview;
+let homeDraft, homeScan, homeReview;
 function clearHomeDraft() {
   const draft = homeDraft;
-  homeDraft = homeReview = null;
+  homeScan?.dispose();
+  homeScan = homeReview = null;
+  homeDraft = null;
   // Only the home draft's own preview leaves the controller: a file or
   // barcode preview Capture produced itself stays where it is.
   withdrawPreview(archive, draft);
@@ -505,6 +507,37 @@ function today(s) {
     const owner = selectionForHome();
     homeDraft ??= createDraft(owner);
     const draft = homeDraft;
+    // The shared scan surface lives in the same disclosure as the text
+    // itinerary. The composer's image picker is the only picker; this
+    // surface takes the File the host hands it and keeps the capability
+    // probe, the detection, the year confirmation and the local preview.
+    homeScan = mountBoardingScan({
+      archive,
+      signal: pageScope.signal,
+      writable,
+      isCurrent: () => homeDraft === draft && !owner.disposed &&
+        (!draft.record || (draft.record === owner.current && draft.generation === owner.generation)),
+      // Replacing the image withdraws only the barcode preview this draft's
+      // own confirmed scan produced; Capture's preview is not ours to touch.
+      onClearCandidates() {
+        if (draft.preview?.parsed?.format === 'barcode') {
+          withdrawPreview(archive, draft);
+          draft.version++;
+          draft.preview = null;
+          homeReview?.review.draw();
+        }
+      },
+      onManual() {
+        homeReview?.expand('input');
+      },
+      onParsed(preview) {
+        homeReview?.review.show(preview);
+      },
+      onRemove() {
+        // The image left the scan surface; the composer chip goes with it.
+        owner.clear();
+      },
+    });
     homeReview = mountItinerary({
       archive, draft, owner, writable,
       isCurrent: () => homeDraft === draft && !owner.disposed &&
@@ -512,8 +545,11 @@ function today(s) {
       // The rule of main's review window, read live: an itinerary still open
       // in Capture takes precedence over a new import.
       isBlocked: () => homeBlocked({ captureText, preview: archive.preview, draftPreview: draft.preview }),
+      scan: homeScan.element,
       transfer(draft) {
         captureText = draft.text;
+        homeScan?.dispose();
+        homeScan = null;
         homeDraft = homeReview = null;
       },
     });
@@ -525,6 +561,13 @@ function today(s) {
     selection,
     selectionOwner: selectionForHome(),
     reviewText,
+    // A boarding-pass image chosen in the composer: the disclosure opens on
+    // the scan surface, which takes the File from the host's own picker. The
+    // composer chip stays visible while the detection runs.
+    scanImage: (file, opener) => {
+      homeReview?.open(opener);
+      homeScan?.handleFile(file);
+    },
     itinerary: homeItinerary()?.element,
     globe: (state) => {
       const box = globe(state, selection);

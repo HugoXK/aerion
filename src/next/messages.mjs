@@ -105,9 +105,9 @@ export const english = {
   'CSV / JSON 导入及手工编辑': 'Import CSV or JSON and edit manually',
   '来源 · 登机牌条码（已脱敏）': 'Source · Redacted boarding pass',
   清除条码预览: 'Clear barcode preview',
-  '导入 .ics 日历或 .pkpass 登机牌文件': 'Import an .ics calendar or .pkpass boarding pass file',
-  '支持本机 .ics 日历与 .pkpass 登机牌文件：解析为草稿与证据，无需账号。':
-    'Local .ics calendar and .pkpass boarding pass files parse into drafts with evidence. No account needed.',
+  '导入 .ics 日历、.pkpass 登机牌或登机牌图片': 'Import an .ics calendar, a .pkpass pass or a boarding-pass image',
+  '支持本机 .ics 日历、.pkpass 登机牌文件与 8 MB 以内登机牌图片（本机识别条码）：解析为草稿与证据，无需账号。':
+    'Local .ics calendars, .pkpass passes and boarding-pass images up to 8 MB (barcode read on the device) parse into drafts with evidence. No account needed.',
   '正在读取文件…': 'Reading file…',
   '文件超过 5 MB 上限，未读取文件。': 'The file exceeds the 5 MB limit; it was not read.',
   '文件解析失败：': 'Could not parse the file: ',
@@ -406,8 +406,12 @@ export const english = {
   'UTF-8 文本': 'UTF-8 text',
   'PDF（未解析）': 'PDF (not parsed)',
   文件: 'File',
-  '图片仅在本机预览，不会上传、解析或附加到研究。':
-    'Image previews locally only; it is not uploaded, parsed or attached to research.',
+  '图片仅在本机预览并识别登机牌条码，不会上传；姓名和订座记录编号不会保存。':
+    'The image stays on this device: the boarding-pass barcode is read locally, nothing is uploaded, and names and booking references are not saved.',
+  手动录入: 'Enter manually',
+  '识别到 ': 'Detected ',
+  ' 段航段，请填写出发年份后核对。': ' legs. Enter each departure year, then confirm.',
+  '所选登机牌图片的本地预览': 'Local preview of the chosen boarding-pass image',
   '文本仅在本机预览，不会上传、解析或写入档案。':
     'Text previews locally only; it is not uploaded, parsed or saved.',
   '文本仅在本机预览，超过 20,000 字符的部分已截断；不会上传、解析或写入档案。':

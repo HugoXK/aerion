@@ -243,6 +243,7 @@ export function lounge({
   selection,
   selectionOwner,
   reviewText,
+  scanImage,
   itinerary,
   state,
   globe,
@@ -726,7 +727,7 @@ export function lounge({
   const selectionNote = (record) => {
     const base =
       record?.kind === 'image'
-        ? t('图片仅在本机预览，不会上传、解析或附加到研究。')
+        ? t('图片仅在本机预览并识别登机牌条码，不会上传；姓名和订座记录编号不会保存。')
         : record?.kind === 'text'
           ? record.truncated
             ? t('文本仅在本机预览，超过 20,000 字符的部分已截断；不会上传、解析或写入档案。')
@@ -810,6 +811,10 @@ export function lounge({
       if (attempt !== pickerAttempt || selectionOwner.disposed) return;
       feedback.textContent = t('已在本机选择证据，尚未上传。');
       feedback.dataset.error = 'false';
+      // A boarding-pass image goes to the host's scan surface on top of the
+      // selection; the chip this selection drew stays visible while the
+      // detection runs.
+      if (kind === 'image' && scanImage) scanImage(file, button);
     } catch (error) {
       if (attempt !== pickerAttempt || selectionOwner.disposed) return;
       feedback.textContent = t(error?.key || '无法读取所选文件，已保留之前的选择。');

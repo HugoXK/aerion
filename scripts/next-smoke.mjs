@@ -444,7 +444,14 @@ async function homeComposerJourney(browser, url) {
     await timelineLink.click();
     await page.waitForFunction(() => location.hash === '#/explore');
     await page.locator('.event-kind').first().waitFor();
-    assert.equal(await page.locator('.event-kind').first().innerText(), 'research.enqueued');
+    // The badge is the readable name for the server's kind; the row also
+    // carries the trigger and interval from the event payload.
+    assert.equal(await page.locator('.event-kind').first().innerText(), 'Enqueued');
+    const enqueuedRow = await page
+      .locator('.event-kind')
+      .first()
+      .evaluate((node) => node.parentElement.innerText);
+    assert.ok(enqueuedRow.includes('manual'), 'enqueued event renders its payload detail');
     assert.equal(page.url() === homeUrl, false, 'timeline link opens Explore');
     await page.locator('#nav a[href="#/today"]').click();
     await page.locator('.lounge').waitFor();
@@ -4810,7 +4817,8 @@ try {
     ...(process.env.NEXT_RECORD ? { recordVideo: { dir: '.tmp', size: { width: 1440, height: 1000 } } } : {}),
   });
   page.on('pageerror', (e) => errors.push(e.message));
-  page.on('dialog', (d) => d.accept());
+  const autoAcceptDialog = (d) => d.accept();
+  page.on('dialog', autoAcceptDialog);
   // Return to the Atelier home for the capture journey below.
   await page.goto(url + '/');
   await page.locator('.lounge').waitFor();
@@ -4871,7 +4879,9 @@ try {
   const timeline = await (
     await fetch(url + '/api/research/' + jobs[0].id + '/events', { headers: auth })
   ).json();
-  assert.equal(await page.locator('.event-kind').first().innerText(), timeline.events[0].kind);
+  // The badge is the readable name of the server's kind on this zh-locale page.
+  assert.equal(timeline.events[0].kind, 'research.enqueued');
+  assert.equal(await page.locator('.event-kind').first().innerText(), '任务入队');
   const result = page.locator('.decision[data-state="ready"]');
   await result.waitFor({timeout:30000});
   const completed = await (await fetch(url + '/api/research/' + jobs[0].id, {headers:auth})).json();
@@ -5065,6 +5075,188 @@ try {
   fixtureReport = null;
   await page.unroute('**/api/research/**', fixtureHandler);
   console.log('PASS: claim inspector, Back focus/query and empty/stale/conflict views');
+
+  // #210 PR 1: real candidate selection, schedule actions, review, evidence
+  // and hidden-tab polling on this real job. The archive is prepared through
+  // the same /api/state write the ledger UI uses; the server's own conditions
+  // (409s included) decide every outcome.
+  await jobRowButton('我的宽体机探索').click();
+  await page.locator('.decision[data-state="ready"]').waitFor();
+  const eligibleIndex = report.candidates.findIndex(c => c.selectable === true);
+  assert.ok(eligibleIndex >= 0, 'the ready report has an eligible candidate');
+  const airport = report.candidates[eligibleIndex].code;
+  // AC8: enabling a schedule needs the confirmation step — a dismissed dialog
+  // must not write anything. The page-level auto-accept handler steps aside
+  // for this one interaction and is restored right after.
+  let schedulePosts = 0;
+  const trackJobPosts = (request) => {
+    if (request.method() === 'POST' && request.url().includes('/api/research/' + jobs[0].id))
+      schedulePosts++;
+  };
+  page.on('request', trackJobPosts);
+  page.off('dialog', autoAcceptDialog);
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.getByRole('button', { name: '启用周期研究' }).click();
+  await page.waitForTimeout(150);
+  assert.equal(schedulePosts, 0, 'a dismissed confirmation sends no schedule write');
+  page.on('dialog', autoAcceptDialog);
+  await page.getByRole('button', { name: '启用周期研究' }).click();
+  const enabledRuntime = page.locator('.research-runtime').filter({ hasText: '周期研究已启用' });
+  await enabledRuntime.waitFor();
+  assert.ok((await enabledRuntime.innerText()).includes('下次运行'), 'the enabled schedule shows its next run');
+  await page.getByRole('button', { name: '暂停周期' }).click();
+  await page.locator('.research-runtime').filter({ hasText: '周期研究未启用' }).waitFor();
+  await page.getByRole('button', { name: '启用周期研究' }).click();
+  await enabledRuntime.waitFor();
+  // Selection: a real POST through the controller allowlist; the server
+  // pauses the enabled schedule and records the outcome as an event. The
+  // idle poll can re-render between resolving the button and dispatching the
+  // click (a detached click sends nothing, so nothing is lost server-side);
+  // the journey retries the click until the response arrives.
+  // The candidate cards are disclosures: open the target candidate first so
+  // its select control is visible, then click it. The idle poll re-renders
+  // closed cards, so the click retries until the POST response arrives.
+  const candidateCard = page.locator('.decision-option').filter({ hasText: airport }).first();
+  await candidateCard.locator('summary').click();
+  let selectOk = false;
+  for (let attempt = 0; attempt < 6 && !selectOk; attempt++) {
+    if (!(await candidateCard.evaluate((el) => el.open))) await candidateCard.locator('summary').click();
+    const selectResponse = page
+      .waitForResponse(
+        (r) => r.url().includes('/api/research/' + jobs[0].id) && r.request().method() === 'POST',
+        { timeout: 4000 },
+      )
+      .catch(() => null);
+    await candidateCard.getByRole('button', { name: '选择候选 ' + airport }).click();
+    const response = await selectResponse;
+    if (response) {
+      assert.ok(response.ok());
+      selectOk = true;
+    }
+  }
+  assert.ok(selectOk, 'the select action reaches the server');
+  // The product never renders data-state="selected": the decision root's
+  // data-state carries the report model state (legacy/invalid/ready), not
+  // the server job status. The real signals of a selection are the review
+  // form becoming reachable (its status gate) and the chosen candidate's
+  // control reporting the selection; the idle poll re-renders the candidate
+  // disclosure closed, so open it before reading the control.
+  await page.locator('.research-review').waitFor();
+  if (!(await candidateCard.evaluate((el) => el.open))) await candidateCard.locator('summary').click();
+  assert.equal(
+    (await candidateCard.locator('.decision-option-action button').innerText()).trim(),
+    '已选定',
+    'the selected candidate control reports the selection',
+  );
+  const pausedRow = jobsPanel.locator('.row', { hasText: '自动暂停' }).filter({ hasText: 'candidate selected' });
+  await pausedRow.first().waitFor();
+  page.off('request', trackJobPosts);
+  // Review refusal first: with no confirmed leg the server answers 409 and
+  // the refusal surfaces verbatim, never a silent no-op.
+  await page.locator('.research-review textarea').fill('实测复盘：请先被服务器拒绝一次。');
+  await page.getByRole('button', { name: '保存复盘' }).click();
+  await page.locator('#status').filter({ hasText: 'confirmed passenger experience' }).waitFor();
+  // Prepare the archive through the real state API: one leg with a confirmed
+  // passenger experience, dated today, touching the selected airport and the
+  // report targets, so the server's review conditions can be met honestly.
+  const targets = completed.request?.targets || {};
+  const archive = await read();
+  const leg = archive.state.flights[0];
+  leg.from = 'PVG';
+  leg.to = airport;
+  leg.date = new Date().toISOString().slice(0, 10);
+  leg.status = 'flown';
+  leg.experience = 'confirmed_by_traveller';
+  if (targets.variant) leg.aircraftActual = targets.variant;
+  if (targets.airline) leg.marketingCarrier = targets.airline;
+  const legSaved = await fetch(url + '/api/state', {
+    method: 'POST',
+    headers: { ...auth, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ state: archive.state, revision: archive.revision }),
+  });
+  assert.ok(legSaved.ok, 'the confirmed leg is written through the real state API');
+  await page.locator('.research-review textarea').fill('实测复盘：这段航程体验符合研究预期。');
+  const reviewResponse = page.waitForResponse(
+    (r) => r.url().includes('/api/research/' + jobs[0].id) && r.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: '保存复盘' }).click();
+  assert.ok((await reviewResponse).ok());
+  // data-state="reviewed" is never rendered either: the decision root's
+  // data-state carries the report model state, not the server job status.
+  // The reviewed state surfaces as the job header's status label, and the
+  // re-rendered review form carries the persisted text from the server.
+  await page.locator('h3').filter({ hasText: '· 已复盘' }).waitFor();
+  assert.equal(
+    await page.locator('.research-review textarea').inputValue(),
+    '实测复盘：这段航程体验符合研究预期。',
+    'the saved review round-trips through the server',
+  );
+  // Evidence: the real action with the server's own field limits.
+  await page.locator('.research-evidence input[name=url]').fill('https://example.com/atelier-evidence');
+  await page.locator('.research-evidence textarea[name=claim]').fill('实测：页面记录了用户提供的资料声明。');
+  const evidenceResponse = page.waitForResponse(
+    (r) => r.url().includes('/api/research/' + jobs[0].id) && r.request().method() === 'POST',
+  );
+  await page.getByRole('button', { name: '提交资料' }).click();
+  assert.ok((await evidenceResponse).ok());
+  const evidenceNotes = page.locator('details').filter({ hasText: '用户提供的资料' });
+  await evidenceNotes.first().waitFor();
+  // The evidence notes render inside a disclosure that starts closed, and
+  // innerText only covers rendered text: a closed details carries its
+  // summary alone, so the rows never surface that way. Open it and read in
+  // one atomic evaluate so an idle-poll re-render cannot race the read.
+  const evidenceText = await evidenceNotes.first().evaluate((el) => {
+    el.open = true;
+    return el.innerText;
+  });
+  assert.ok(evidenceText.includes('实测：页面记录了用户提供的资料声明。'));
+  // AC7: polling pauses while the tab is hidden and resumes on visibility,
+  // without duplicating rows. The counter watches the real network layer.
+  await page.evaluate(() => {
+    window.__researchPolls = 0;
+    window.__originalFetch = window.fetch;
+    window.fetch = function (...args) {
+      if (String(args[0]).includes('/api/research') && String(args[1]?.method || 'GET').toUpperCase() === 'GET')
+        window.__researchPolls++;
+      return window.__originalFetch.apply(this, args);
+    };
+  });
+  const rowsBeforeHidden = await jobsPanel.locator('.event-kind').count();
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true });
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForTimeout(6500);
+  assert.equal(await page.evaluate(() => window.__researchPolls), 0, 'a hidden tab polls no research endpoints');
+  await page.evaluate(() => {
+    delete document.hidden;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  await page.waitForFunction(() => window.__researchPolls >= 1, null, { timeout: 15000 });
+  assert.equal(
+    await jobsPanel.locator('.event-kind').count(),
+    rowsBeforeHidden,
+    'resumed polling duplicates no event rows',
+  );
+  await page.evaluate(() => {
+    window.fetch = window.__originalFetch;
+    delete window.__researchPolls;
+    delete window.__originalFetch;
+  });
+  // AC2: revisited after reload, the same job keeps its state.
+  await page.reload();
+  await jobRowButton('我的宽体机探索').waitFor();
+  await jobRowButton('我的宽体机探索').click();
+  // No data-state after reload either: the review form being reachable
+  // (its status gate admits selected/reviewed only) and its textarea
+  // carrying the persisted review is the product's own record that the
+  // job came back reviewed.
+  await page.locator('.research-review').waitFor();
+  assert.equal(
+    await page.locator('.research-review textarea').inputValue(),
+    '实测复盘：这段航程体验符合研究预期。',
+    'the saved review survives reload',
+  );
 
   // Slow old response racing a newly selected real job must never overwrite it.
   const secondResponse = await fetch(url + '/api/research', {
@@ -5722,6 +5914,18 @@ try {
       'Read-only members cannot submit research questions.',
       'viewer explanation is localized',
     );
+    // #210 PR 1: Explore presents read-only for a viewer — the reason shows
+    // and none of the research write controls render at all.
+    await viewerPage.locator('#nav a[href="#/explore"]').click();
+    await viewerPage.locator('.plan-readonly').waitFor();
+    assert.equal(
+      await viewerPage.locator('.plan-readonly').innerText(),
+      'Read-only members cannot submit research questions.',
+      'viewer sees why Explore offers no research actions',
+    );
+    assert.equal(await viewerPage.getByRole('button', { name: 'Enable scheduled research' }).count(), 0);
+    assert.equal(await viewerPage.getByRole('button', { name: 'Save review' }).count(), 0);
+    assert.equal(await viewerPage.getByRole('button', { name: 'Submit evidence' }).count(), 0);
     await viewerContext.close();
     console.log('PASS: real tenancy viewer sees the read-only explanation and cannot submit the home composer');
   } finally {

@@ -277,3 +277,33 @@ test('a fact opens an inspector with safe diagnostics and exact source wording',
     globalThis.document = previous;
   }
 });
+test('the select control sends exactly the allowlisted select payload', () => {
+  const previous = globalThis.document;
+  globalThis.document = fakeDocument();
+  try {
+    // #210: the select callback must carry only the fields the research
+    // controller's payload allowlist accepts (airport); an extra field is a
+    // typed refusal and the write never leaves the browser. One candidate
+    // avoids the comparison table in this DOM test, as in the tests above.
+    const report = clone(golden);
+    report.candidates = [report.candidates[0]];
+    const captured = [];
+    const root = renderDecision(
+      { result: { agentResult: report }, status: 'ready' },
+      { onCandidateAction: (payload) => captured.push(payload), canWrite: true },
+    );
+    assert.equal(root.dataset.state, 'ready');
+    const actionRows = byClassAll(root, 'decision-option-action');
+    assert.ok(actionRows.length, 'an eligible candidate carries a select control');
+    const control = actionRows[0].children.find(node => node.tagName === 'BUTTON');
+    assert.ok(
+      ['选择候选 ', 'Select option '].some((prefix) => control.getAttribute('aria-label').startsWith(prefix)),
+    );
+    control.onclick();
+    assert.equal(captured.length, 1);
+    assert.deepEqual(Object.keys(captured[0]).sort(), ['airport']);
+    assert.match(captured[0].airport, /^[A-Za-z]{3,4}$/);
+  } finally {
+    globalThis.document = previous;
+  }
+});

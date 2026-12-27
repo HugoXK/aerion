@@ -243,6 +243,7 @@ export function lounge({
   selection,
   selectionOwner,
   reviewText,
+  itinerary,
   state,
   globe,
   el,
@@ -712,7 +713,7 @@ export function lounge({
   if (canWrite) paste.onclick = event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    reviewText();
+    reviewText(null, paste);
   };
   const selectionTypeText = (record) =>
     ({
@@ -776,7 +777,7 @@ export function lounge({
     if (canWrite && record.kind === 'text' && !record.truncated) {
       const review = el('button', locale === 'en' ? 'Review itinerary' : '复核行程', 'review-file');
       review.type = 'button';
-      review.onclick = () => reviewText(record);
+      review.onclick = () => reviewText(record, review);
       meta.append(review);
     }
     chip.append(meta, remove);
@@ -871,6 +872,7 @@ export function lounge({
     feedback,
     paste,
   );
+  if (itinerary) assistant.append(itinerary);
   if (!canWrite) assistant.append(el('p', t('只读成员无法提交研究问题。'), 'composer-note'));
   if (canWrite) {
     const overlayOpen = () => {

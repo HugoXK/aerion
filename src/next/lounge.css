@@ -1465,12 +1465,17 @@ body[data-scene='night']:after {
   .lounge.composer-dock .copilot > .hall-title {
     display: none;
   }
-  .lounge.composer-dock .copilot .composer-paste {
+  .lounge.composer-dock .copilot .composer-paste,
+  .lounge.composer-dock .copilot .itinerary-toggle {
     display: none;
   }
   .lounge.composer-dock .copilot form.composer[data-expanded="true"] ~ .composer-paste,
   .lounge.composer-dock .copilot .composer-evidence:not([hidden]) ~ .composer-paste {
     display: inline-block;
+  }
+  .lounge.composer-dock .copilot form.composer[data-expanded="true"] ~ .itinerary .itinerary-toggle,
+  .lounge.composer-dock .copilot .itinerary[data-open='true'] .itinerary-toggle {
+    display: inline-flex;
   }
   .lounge.composer-dock .copilot form.composer {
     display: flex;
@@ -1561,24 +1566,7 @@ body[data-scene='night']:after {
 .dictation button[hidden] { display: none; }
 .dictation .voice-clip .action-row button { margin: 0; background-color: #102738; color: #ffe6bc; }
 
-.capture-sheet {
-  box-sizing: border-box;
-  width: min(94vw, 700px);
-  max-height: 90dvh;
-  padding: clamp(16px, 3vw, 30px);
-  color: #f9f2e5;
-  background: linear-gradient(145deg, #183550, #081526 75%);
-  border: var(--rim);
-  border-radius: 20px;
-  overscroll-behavior: contain;
-}
-.capture-sheet::backdrop { background: #020916b8; backdrop-filter: blur(6px); }
-.capture-sheet h2 { margin-top: 0; color: var(--gold); font: 26px var(--serif); }
-.capture-sheet textarea { width: 100%; max-height: 28dvh; resize: vertical; }
-.capture-sheet .action-row { margin-top: 16px; flex-wrap: wrap; }
-.capture-sheet button, .review-file { min-height: 44px; }
-.capture-sheet button[hidden], .capture-sheet textarea[hidden], .capture-sheet a[hidden] { display: none; }
-.capture-sheet .action-row button:nth-child(2), .review-file { background: #f3cf93; color: #101f33; }
+.review-file { min-height: 44px; background: #f3cf93; color: #101f33; }
 .capture-review { overflow-wrap: anywhere; }
 .capture-review dl { display: grid; grid-template-columns: minmax(6em, 35%) 1fr; gap: 8px; }
 .capture-review dt { color: #c4d3e3; }
@@ -1587,3 +1575,64 @@ body[data-scene='night']:after {
 .review-counts { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--gold); }
 .capture-review summary { color: var(--gold); cursor: pointer; padding: 8px 0; }
 .capture-review q { margin-inline-start: 12px; }
+
+/* Shared review: the home disclosure and the Capture panel read the same view. */
+.capture-review-panel { margin-top: 12px; overflow-wrap: anywhere; }
+.capture-review-panel[hidden],
+.capture-review-panel [hidden] { display: none; }
+.capture-review-status { margin: 8px 0 0; font-size: 13px; color: #e8f0f8; }
+.capture-review-status:empty,
+.capture-review-error:empty { display: none; }
+.capture-review-error { margin: 8px 0 0; font-size: 13px; color: #ffd0bd; }
+.capture-review-results { margin-top: 12px; }
+.capture-review-results:focus-visible,
+.capture-review-approvals:focus-visible,
+.capture-review-more:focus-visible { outline: 2px solid #ffe2aa; outline-offset: 2px; }
+.capture-review-panel .action-row { margin-top: 12px; flex-wrap: wrap; }
+.capture-review-panel button,
+.capture-review-approvals,
+.capture-review-more { min-height: 44px; }
+.capture-review-approvals,
+.capture-review-more {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+  font-size: 13px;
+  text-underline-offset: 3px;
+}
+
+/* Inline itinerary disclosure below the home composer. The spacing sits on the
+   visible trigger, so a closed disclosure adds no height to the composer dock,
+   whose measured height feeds --dock-height and the lounge's bottom padding. */
+.itinerary-toggle {
+  display: inline-flex;
+  margin-top: 4px;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: #ffe1ae;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.itinerary-toggle:focus-visible { outline: 2px solid #ffe2aa; outline-offset: 2px; }
+.itinerary-region {
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: clamp(12px, 2vw, 18px);
+  border: var(--rim);
+  border-radius: 14px;
+  background: #0b1c2ecc;
+}
+.itinerary-region[hidden] { display: none; }
+.itinerary-text {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 28dvh;
+  resize: vertical;
+  white-space: pre-wrap;
+}
+.itinerary-region .muted { margin: 8px 0 0; font-size: 12px; color: #c4d3e3; }

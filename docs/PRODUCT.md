@@ -413,7 +413,7 @@ non-submitting buttons open native single-file pickers for PNG/JPEG/WebP
 images (8 MiB scan limit) and UTF-8 `.txt` (20,000 characters, excess
 truncated) or PDF documents (the existing attachment schema byte bound,
 never parsed); each picker calls `input.click()` synchronously and `accept`
-is only a hint. A separate Paste itinerary text link opens Capture. A picked
+is only a hint. A separate Paste or load itinerary text control opens the inline itinerary disclosure below the composer (Home itinerary review, #187). A picked
 file stays private in memory: validation rejects empty, oversized, unsupported,
 mismatched MIME/extension/signature, binary or non-UTF-8 input before replacing
 the prior selection; cancel preserves the selection, focus and question; the
@@ -692,15 +692,50 @@ registry drops the annual page.
 
 ### Home itinerary review (#187)
 
-Home can preview pasted text or a complete UTF-8 TXT selection in place.
-The original file stays on the device. No truncated selection can be submitted.
-Preview shares the Capture parser, redaction, source excerpts, candidate
-resolution and change planner. Editing invalidates the previous review.
-Continuing to Capture carries the current text and choices within this session.
-An existing Capture draft takes precedence over a new import. Cancel discards
-the sheet edits and leaves the selected file available on Home.
+Below the home composer, Paste or load itinerary text opens an inline
+disclosure. It takes text pasted into it or a complete UTF-8 TXT selection
+from the composer; the original file stays on the device. A selection the
+owner had to cut short at 20,000 characters is refused as a whole and never
+parsed in part, and a paste over the limit is refused without replacing the
+text. Preview and save apply to the itinerary text only; they never start
+research.
 
-Only explicit save can file drafts and propose changes. The node must
-acknowledge the archive revision. Approval is separate and a flight with
-unknown experience remains outside collection totals. No automatic retry
-follows an ambiguous save. PDFs and pictures retain their existing paths.
+Preview shares the Capture parser, redaction, source excerpts, candidate
+resolution and change planner through one review panel and one archive
+controller per session. Editing the text invalidates the previous preview
+and its Save. A preview result is applied only when the selection
+generation and the archive revision are both the ones it started with.
+
+An existing Capture draft takes precedence over a new import, as in the
+earlier review window. The home disclosure is blocked while Capture holds
+unsaved text, or while the archive controller holds a preview the home draft
+did not produce itself, such as a file or barcode preview of Capture's. It
+then says so, previews and saves nothing, accepts no document and hands
+nothing over to Capture. The rule is read each time the disclosure is drawn,
+again as each action runs and again when the controller changes, so it holds
+even when a preview of Capture's lands after home was drawn. A preview the
+home draft produced itself does not block it.
+
+Only an explicit save files drafts and proposes changes, once per reviewed
+preview. A failed validation, a revision conflict or a repeated click
+creates no duplicate and loses no text: the text stays, the stale preview
+is withdrawn and the traveller previews again; nothing is retried on its
+own. After a save the review shows the returned proposal status and an
+Open approvals link that the traveller follows. Nothing is approved or
+navigated automatically, and a saved proposal is not a flown leg.
+
+The disclosure stays open, with its text, through a re-render or an
+interface-language change, and focus returns to the control last used.
+Cancel discards the text and returns focus. Leaving home discards the draft,
+as it did before: its raw text goes and its own preview is withdrawn from the
+controller, while a preview Capture produced itself stays. Signing out or
+changing the workspace purges the raw text the same way; it never enters
+storage, history or the archive. Static and viewer sessions never show the
+form. PDFs and pictures retain their existing paths.
+
+The home disclosure keeps the link to Capture that the earlier review
+window had. A plain click hands the draft over in memory and opens Capture
+with the same text and preview. Nothing is written to storage or history,
+and nothing is handed over by a click with a modifier key, by a draft that
+is saved or being saved, by a blocked disclosure, or by an automatic
+navigation. The Capture panel itself offers only the Open approvals link.

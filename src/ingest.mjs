@@ -603,8 +603,39 @@ const STATUS_MAP = {
 // A bare word is read only when it cannot mean anything else: "取消" also
 // appears in a cancellation policy and "计划" in a plan, so those two need the
 // status label in front of them.
-const STATUS_STRONG = /(已飞|已执飞|已取消|已备降|备降|待确认|未知|flown|cancelled|canceled|diverted|scheduled|unknown)(?![A-Za-z])/gi;
-const STATUS_LABELLED = /(?:状态|status)\s*[:#：]?\s*(已飞|已执飞|已取消|取消|备降|计划|已计划|待确认|未知|flown|cancelled|canceled|diverted|scheduled|unknown)(?![A-Za-z])/gi;
+// A label may introduce additional words, but never overrides contradictory
+// evidence. Keep the original match offsets for the preview and audit trail.
+const STATUS_TOKEN = /(?:(?:状态|\bstatus)\s*[:#：]?\s*(取消|已计划|计划)|(已飞|已执飞|已取消|已备降|备降|待确认|未知|\b(?:flown|cancelled|canceled|diverted|scheduled|unknown)\b))/gi;
+// Only inspect nearby text in the same clause. Never infer the opposite
+// status from a denial (e.g. "not cancelled" does not prove boarding).
+const STATUS_DOUBT = /(?:\b(?:not|never|if|whether|possibly|maybe|unsure|unconfirmed|might|could|would|cannot)\b|n['’]t\b|\bno\s*$|未|不|没有|并非|是否|有无|可能|假如|如果|若|疑似|无法确认)/i;
+
+// A flight can operate without the traveller. A no-show in this same leg
+// rules out using the operation as an affirmative passenger status.
+const MISSED_FLIGHT = /(?:\bno[- ]show\b|(?:\bnot|\bnever|n['’]t)\s+(?:board(?:ed)?|travel(?:l?ed)?|fly)\b|(?:未能?|没有|没|不曾)(?:登机|乘坐|搭乘|乘机)|误机)/gi;
+
+function statusEvidence(text) {
+  const matches = [];
+  let uncertain = false;
+  for (const match of text.matchAll(STATUS_TOKEN)) {
+    const word = match[1] || match[2];
+    const end = match.index + match[0].length;
+    const start = end - word.length;
+    const before = text.slice(Math.max(0, start - 64), start).split(/[,，。;；!！?？\n]/).pop();
+    const after = text.slice(end, end + 32);
+    if (STATUS_DOUBT.test(before) || /^\s*(?:[?？]|吗|么|与否|不确定|待核实|or\b|uncertain\b|待确认|[:：=]\s*(?:no\b|false\b|否))/i.test(after)) {
+      uncertain = true;
+    }
+    matches.push({ start, end, value: STATUS_MAP[word.toLowerCase()] });
+  }
+  if (!matches.length) return null;
+  // A trailing passenger qualifier may have been removed by name redaction.
+  // Keep it masked. Do not try to recover its meaning from the original text.
+  const maskedQualifier = text.slice(matches[0].end).match(/^\s*[,，]?\s*passenger\s*[:：]?\s*•/i);
+  const missed = [...text.matchAll(MISSED_FLIGHT)];
+  const conflict = matches.some(row => row.value !== matches[0].value);
+  return { matches, missed, ambiguous: uncertain || conflict || missed.length > 0 || Boolean(maskedQualifier) };
+}
 
 const first = (text, pattern) => {
   const m = pattern.exec(text);
@@ -945,13 +976,19 @@ export function parseSegment(range, ctx) {
 
   // Status: an explicit word, or what the date implies. Never "flown" by
   // inference — an unconfirmed leg must not count.
-  const statusMatch = first(local, STATUS_LABELLED) || first(local, STATUS_STRONG);
+  const evidence = statusEvidence(local);
   let derivedStatus = false;
-  if (statusMatch) {
-    const word = statusMatch[1];
-    fields.proposedStatus = STATUS_MAP[word.toLowerCase()] || STATUS_MAP[word] || 'unknown';
-    addSpan('status', fields.proposedStatus, statusMatch.index + statusMatch[0].length - word.length, statusMatch.index + statusMatch[0].length);
-    claim(statusMatch.index, statusMatch.index + statusMatch[0].length);
+  if (evidence) {
+    for (const row of evidence.matches) claim(row.start, row.end);
+    for (const match of evidence.missed) claim(match.index, match.index + match[0].length);
+    if (evidence.ambiguous) {
+      fields.proposedStatus = 'unknown';
+      warnings.push('航段状态有否定、疑问或冲突，已保留为待确认。请核对实际乘坐情况。');
+    } else {
+      const { start, end, value } = evidence.matches[0];
+      fields.proposedStatus = value;
+      addSpan('status', value, start, end);
+    }
   } else if (fields.date) {
     fields.proposedStatus = fields.date > ctx.today ? 'scheduled' : 'unknown';
     derivedStatus = true;

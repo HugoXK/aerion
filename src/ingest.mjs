@@ -608,11 +608,11 @@ const STATUS_MAP = {
 const STATUS_TOKEN = /(?:(?:状态|\bstatus)\s*[:#：]?\s*(取消|已计划|计划)|(已飞|已执飞|已取消|已备降|备降|待确认|未知|\b(?:flown|cancelled|canceled|diverted|scheduled|unknown)\b))/gi;
 // Only inspect nearby text in the same clause. Never infer the opposite
 // status from a denial (e.g. "not cancelled" does not prove boarding).
-const STATUS_DOUBT = /(?:\b(?:not|never|if|whether|possibly|maybe|unsure|unconfirmed|might|could|would|cannot)\b|n['’]t\b|\bno\s*$|未|不|没有|并非|是否|有无|可能|假如|如果|若|疑似|无法确认)/i;
+const STATUS_DOUBT = /(?:\b(?:not|never|if|whether|possibly|maybe|unsure|unconfirmed|might|could|would|cannot)\b|n['\u2019]t\b|\bno\s*$|未|不|没有|并非|是否|有无|可能|假如|如果|若|疑似|无法确认)/i;
 
 // A flight can operate without the traveller. A no-show in this same leg
 // rules out using the operation as an affirmative passenger status.
-const MISSED_FLIGHT = /(?:\bno[- ]show\b|(?:\bnot|\bnever|n['’]t)\s+(?:board(?:ed)?|travel(?:l?ed)?|fly)\b|(?:未能?|没有|没|不曾)(?:登机|乘坐|搭乘|乘机)|误机)/gi;
+const MISSED_FLIGHT = /(?:\bno[- ]show\b|(?:\bnot|\bnever|n['\u2019]t)\s+(?:board(?:ed)?|travel(?:l?ed)?|fly)\b|(?:未能?|没有|没|不曾)(?:登机|乘坐|搭乘|乘机)|误机)/gi;
 
 function statusEvidence(text) {
   const matches = [];
@@ -621,7 +621,7 @@ function statusEvidence(text) {
     const word = match[1] || match[2];
     const end = match.index + match[0].length;
     const start = end - word.length;
-    const before = text.slice(Math.max(0, start - 64), start).split(/[,，。;；!！?？\n]/).pop();
+    const before = text.slice(Math.max(0, start - 64), start).split(/[,，。;；!\uff01?？\n]/).pop();
     const after = text.slice(end, end + 32);
     if (STATUS_DOUBT.test(before) || /^\s*(?:[?？]|吗|么|与否|不确定|待核实|or\b|uncertain\b|待确认|[:：=]\s*(?:no\b|false\b|否))/i.test(after)) {
       uncertain = true;
@@ -631,10 +631,10 @@ function statusEvidence(text) {
   if (!matches.length) return null;
   // A trailing passenger qualifier may have been removed by name redaction.
   // Keep it masked. Do not try to recover its meaning from the original text.
-  const maskedQualifier = text.slice(matches[0].end).match(/^\s*[,，]?\s*passenger\s*[:：]?\s*•/i);
+  const maskedQualifier = text.slice(matches[0].end).match(/^\s*[,，]?\s*passenger\s*[:：]?\s*(\S)/i)?.[1] === MASK;
   const missed = [...text.matchAll(MISSED_FLIGHT)];
   const conflict = matches.some(row => row.value !== matches[0].value);
-  return { matches, missed, ambiguous: uncertain || conflict || missed.length > 0 || Boolean(maskedQualifier) };
+  return { matches, missed, ambiguous: uncertain || conflict || missed.length > 0 || maskedQualifier };
 }
 
 const first = (text, pattern) => {

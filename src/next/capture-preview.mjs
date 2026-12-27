@@ -252,8 +252,7 @@ function savedText(strings, outcome) {
 // The review both surfaces share: redacted results, a no-save status, and the
 // only two ways to change the archive — an explicit preview and one explicit
 // save. Callbacks are injected; the panel holds no session state of its own.
-export function mountReview({ archive, draft, isCurrent, writable, strings = previewStrings(), onUpdate = () => {} }) {
-  const focusables = new Map();
+export function mountReview({ archive, draft, isCurrent, writable, strings = previewStrings(), onUpdate = () => {}, focusables = new Map() }) {
   const live = () => isCurrent();
   const can = () => live() && writable();
   const results = register(focusables, node('div', undefined, 'capture-review-results'), 'results');
@@ -353,10 +352,8 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
       }
     } finally {
       draft.parsing = false;
-      if (live() && version === draft.version) {
-        draw();
-        onUpdate();
-      }
+      draw();
+      if (live() && version === draft.version) onUpdate();
     }
   }
 
@@ -384,10 +381,8 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
       draft.focus = 'preview';
     } finally {
       draft.saving = false;
-      if (live()) {
-        draw();
-        onUpdate();
-      }
+      draw();
+      if (live()) onUpdate();
     }
   }
 
@@ -417,7 +412,7 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   input.placeholder = strings.placeholder;
   const source = node('p', undefined, 'muted itinerary-source');
   const hint = node('p', strings.hint, 'muted');
-  const review = mountReview({ archive, draft, isCurrent, writable, strings, onUpdate: restore });
+  const review = mountReview({ archive, draft, isCurrent, writable, strings, onUpdate: restore, focusables });
   const cancel = register(focusables, action(strings.cancel, cancelDraft), 'cancel');
   let returnFocus = null;
 

@@ -1,3 +1,4 @@
+import { buildDirectHistory } from './lib/direct-history.mjs';
 import {cp, mkdir, rm, readFile, readdir, writeFile} from 'node:fs/promises';
 import {execFileSync} from 'node:child_process';
 import {dirname, join} from 'node:path';
@@ -16,6 +17,7 @@ async function listFiles(dir, prefix = '') {
 await rm('dist', {recursive: true, force: true});
 await mkdir('dist/data', {recursive: true});
 await cp('src', 'dist', {recursive: true});
+await writeFile('dist/direct-history.json', JSON.stringify(await buildDirectHistory()));
 // Keep the complete archive workspace addressable across cutovers.
 const entry = process.env.AERION_ENTRY || 'atelier';
 if (!['classic', 'atelier'].includes(entry)) throw Error('Expected AERION_ENTRY=atelier or classic');

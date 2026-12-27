@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v51';
+const VERSION = 'aerion-shell-v52';
 
 const SHELL = [
   './',
@@ -141,6 +141,7 @@ const SHELL = [
 const NETWORK_ONLY = pathname =>
   pathname.startsWith('/api/') ||
   pathname === '/healthz' ||
+  pathname.endsWith('/direct-history.json') ||
   pathname === '/readyz' ||
   pathname === '/profile.json' ||
   pathname === '/passport.json';

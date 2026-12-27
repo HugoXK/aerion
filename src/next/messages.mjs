@@ -408,7 +408,6 @@ export const english = {
   文件: 'File',
   '图片仅在本机预览并识别登机牌条码，不会上传；姓名和订座记录编号不会保存。':
     'The image stays on this device: the boarding-pass barcode is read locally, nothing is uploaded, and names and booking references are not saved.',
-  手动录入: 'Enter manually',
   '识别到 ': 'Detected ',
   ' 段航段，请填写出发年份后核对。': ' legs. Enter each departure year, then confirm.',
   '所选登机牌图片的本地预览': 'Local preview of the chosen boarding-pass image',

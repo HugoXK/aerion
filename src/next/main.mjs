@@ -564,12 +564,16 @@ function departureBoard(flights, search) {
   };
   let visible = 3, timer, items = [], boundary, clocks = [];
   function stop() { clearTimeout(timer); }
+  function syncVisibility() {
+    if (!items.length || search.value.trim()) root.remove();
+    else if (root.parentNode !== view) view.prepend(root);
+  }
   function refresh() {
     stop();
     if (document.hidden) return;
     const now = Date.now();
     items = upcomingDepartures(flights, { now });
-    root.hidden = !items.length || !!search.value.trim();
+    syncVisibility();
     if (!items.length) return;
     boundary = items.reduce((at, item) => Math.min(at, item.nextReevaluation), Infinity);
     heading.textContent = say('即将出发', 'Upcoming departures') + ' · ' + items.length;
@@ -637,10 +641,9 @@ function departureBoard(flights, search) {
   };
   pageScope.listen(document, 'visibilitychange', refresh);
   pageScope.listen(window, 'pageshow', refresh);
-  pageScope.listen(search, 'input', () => { root.hidden = !items.length || !!search.value.trim(); });
+  pageScope.listen(search, 'input', syncVisibility);
   pageScope.add(stop);
   refresh();
-  return root;
 }
 function flights(s) {
   const input = el('input');
@@ -648,7 +651,7 @@ function flights(s) {
   input.placeholder = t('航班号、机场、日期、机型');
   input.value = flightQuery;
   input.setAttribute('aria-label', t('搜索飞行档案'));
-  view.append(departureBoard(s.flights, input));
+  departureBoard(s.flights, input);
   const list = el('div');
   const update = () => {
     flightQuery = input.value;

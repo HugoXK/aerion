@@ -1601,10 +1601,12 @@ body[data-scene='night']:after {
   text-underline-offset: 3px;
 }
 
-/* Inline itinerary disclosure below the home composer. */
-.itinerary { margin-top: 4px; }
+/* Inline itinerary disclosure below the home composer. The spacing sits on the
+   visible trigger, so a closed disclosure adds no height to the composer dock,
+   whose measured height feeds --dock-height and the lounge's bottom padding. */
 .itinerary-toggle {
   display: inline-flex;
+  margin-top: 4px;
   align-items: center;
   min-height: 44px;
   padding: 0 2px;

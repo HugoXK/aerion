@@ -598,6 +598,7 @@ export function openReview({ archive, draft, owner, scope, closeDraft, transfer,
         draft.record = null;
         owner.clear();
       }
+      draw();
     } catch (error) {
       if (valid()) notice.textContent = error.message;
     } finally {

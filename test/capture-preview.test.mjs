@@ -4,10 +4,12 @@ import {
   createDraft,
   mountItinerary,
   mountReview,
+  openReview,
   previewModel,
   renderSegments,
   reviewableText,
 } from '../src/next/capture-preview.mjs';
+import { parseItinerary, planIngest } from '../src/ingest.mjs';
 import { selectLanguage } from '../src/next/messages.mjs';
 import { createSelection, TEXT_MAX_CHARS } from '../src/next/selection.mjs';
 
@@ -58,8 +60,21 @@ class Element {
   focus() {
     if (!this.disabled && !this.hidden) this.ownerDocument.activeElement = this;
   }
+  // A dialog opens and closes, and a node leaves its parent, as in a browser.
+  showModal() {
+    this.open = true;
+  }
+  close() {
+    this.open = false;
+  }
+  remove() {
+    if (!this.parentNode) return;
+    this.parentNode.children = this.parentNode.children.filter((child) => child !== this);
+    this.parentNode = null;
+  }
 }
 const document = { activeElement: null, createElement: (tag) => new Element(tag, document) };
+document.body = new Element('body', document);
 globalThis.document = document;
 
 const all = (root, predicate) => {
@@ -435,4 +450,43 @@ test('a UTF-8 document keeps its BOM-free line breaks; invalid bytes never reach
   assert.equal(owner.current.truncated, true);
   assert.equal(itinerary.load(owner.current), false);
   assert.equal(home.archive.calls.parse.length, 1);
+});
+
+test('the home review sheet says what became of a save once it has succeeded', async () => {
+  selectLanguage('zh');
+  const parsed = parseItinerary('2024-03-01 PVG → HKG MU501');
+  const preview = { parsed, plan: planIngest({}, parsed), epoch: 1 };
+  let filed = 0;
+  const archive = {
+    preview: null,
+    parse: async () => (archive.preview = preview),
+    file: async () => {
+      filed++;
+      return { outcome: 'proposed' };
+    },
+    clearPreview: () => {
+      archive.preview = null;
+    },
+  };
+  const owner = { disposed: false, current: null, generation: 0, clear() {} };
+  const draft = createDraft(owner, '2024-03-01 PVG → HKG MU501');
+  openReview({ archive, draft, owner, scope: new AbortController(), closeDraft() {}, transfer() {}, writable: () => true });
+  const sheet = document.body.children.at(-1);
+  const button = (label) => {
+    const found = all(sheet, (el) => el.tagName === 'BUTTON' && el.textContent === label)[0];
+    assert.ok(found, `no button named ${label}`);
+    return found;
+  };
+  const notice = all(sheet, (el) => el.getAttribute('role') === 'status')[0];
+
+  await button('解析预览').onclick({});
+  assert.equal(button('保存草稿与待审批提案').hidden, false);
+  await button('保存草稿与待审批提案').onclick({});
+
+  // One save, the text is spent, and the sheet reports the outcome instead of
+  // staying on "Saving…".
+  assert.equal(filed, 1);
+  assert.equal(draft.text, '');
+  assert.match(notice.textContent, /提案待审批/);
+  assert.equal(document.activeElement.textContent, '录入与复核');
 });

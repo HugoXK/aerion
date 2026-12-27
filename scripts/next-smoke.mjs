@@ -5206,8 +5206,12 @@ try {
   }
   await page.locator('#nav a[href="#/today"]').click();
   await globe.waitFor();
-  await page.locator('canvas[data-surface="texture"]').waitFor();
+  // A cached texture is marked synchronously, before the first animation frame.
+  // Capture the baseline only after draw() has painted the home view.
+  await page.locator('canvas[data-surface="texture"][data-longitude][data-home]').waitFor();
   await globe.focus();
+  await page.evaluate(() => document.fonts.ready.then(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))));
   const pixels = () => globe.evaluate((node) => node.toDataURL());
   const before = await pixels();
   await globe.press('ArrowRight');

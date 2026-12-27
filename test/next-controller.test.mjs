@@ -260,6 +260,20 @@ test('research draft edits supersede a late preview and unknown actions stay uns
   c.invalidate();
   assert.equal(c.draft, null);
 });
+test('prototype-chain research action names reject as unsupported without a request', async () => {
+  const requested = [];
+  const c = new ResearchController(
+    async (path, body) => {
+      requested.push([path, body?.action]);
+      return { ok: true };
+    },
+    () => true,
+  );
+  for (const action of ['constructor', '__proto__', 'toString', 'hasOwnProperty']) {
+    await assert.rejects(c.action('job-1', action), (error) => error.code === 'unsupported');
+  }
+  assert.deepEqual(requested, []);
+});
 test('research action payloads are validated against the server contract before leaving the client', async () => {
   const sent = [];
   const c = new ResearchController(

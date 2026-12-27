@@ -141,7 +141,7 @@ export class ResearchController {
     },
   };
   #validatePayload(action, payload) {
-    const spec = ResearchController.#ACTIONS[action];
+    const spec = Object.hasOwn(ResearchController.#ACTIONS, action) ? ResearchController.#ACTIONS[action] : null;
     if (!spec) throw failure('unsupported', 'Unsupported action.');
     const body = { action };
     for (const [name, rule] of Object.entries(spec.fields)) {

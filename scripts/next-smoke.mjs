@@ -494,10 +494,10 @@ async function homeComposerJourney(browser, url) {
     await homeReview.locator('.plan-review').waitFor({ state: 'hidden' });
     assert.equal(await page.locator('.composer-paste').getAttribute('href'), '#/capture');
     await page.locator('.composer-paste').click();
-    await page.locator('dialog.capture-sheet textarea').fill('2024-03-01 PVG → HKG MU501');
-    await page.locator('.capture-sheet').getByText('Preview', { exact: true }).click();
-    const reviewed = await page.locator('.capture-sheet dl').innerText();
-    await page.locator('dialog.capture-sheet a').click();
+    await page.locator('.itinerary textarea').fill('2024-03-01 PVG → HKG MU501');
+    await page.locator('.itinerary').getByText('Preview', { exact: true }).click();
+    const reviewed = await page.locator('.itinerary dl').innerText();
+    await page.locator('.itinerary a.capture-review-more').click();
     await page.waitForFunction(() => location.hash === '#/capture');
     assert.equal(await page.locator('#view .capture-review dl').innerText(), reviewed);
     assert.match(await page.locator('#view textarea').first().inputValue(), /MU501/);
@@ -4046,8 +4046,8 @@ async function homeDockJourney(browser, url) {
     } else {
       await page.locator('.composer-paste').click();
     }
-    await page.locator('.capture-sheet textarea').waitFor();
-    await page.locator('.capture-sheet a').click();
+    await page.locator('.itinerary textarea').waitFor();
+    await page.locator('.itinerary a.capture-review-more').click();
     await page.waitForFunction(() => location.hash === '#/capture' && !document.querySelector('form.composer'));
     assert.equal(await page.evaluate(() => location.hash), '#/capture', label + ': Paste ' + mode + ' reaches #/capture');
     assert.equal(await page.locator('form.composer').count(), 0, label + ': route leaves no home composer mounted');
@@ -4829,7 +4829,7 @@ try {
   const original = await read();
   const line = '2024-03-01 PVG → HKG MU501';
   await page.locator('.composer-paste').click();
-  const sheet = page.locator('.capture-sheet');
+  const sheet = page.locator('.itinerary');
   await sheet.locator('textarea').fill(line);
   await sheet.getByText('解析预览').click();
   const pasted = await sheet.locator('.capture-review dl').innerText();
@@ -4849,7 +4849,7 @@ try {
   await sheet.getByText('保存草稿与待审批提案').click();
   await sheet.getByText(/提案待审批/).waitFor();
   assert.ok(!page.url().includes('#/capture'));
-  await sheet.locator('a').click();
+  await sheet.locator('a.capture-review-approvals').click();
   await page.getByRole('button', { name: '批准并写入' }).waitFor();
   await page.getByText('查看字段来源').click();
   assert.match(await page.locator('#view details[open]').innerText(), /PVG/);

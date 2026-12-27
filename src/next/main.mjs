@@ -1085,7 +1085,8 @@ function boardingPass(can, signal) {
   return box;
 }
 function capture(s) {
-  const can = writable(),
+  const epoch = archive.epoch,
+    can = writable(),
     input = el('textarea');
   input.placeholder = t('粘贴航班行程、订票邮件文本或航空记忆');
   input.setAttribute('aria-label', t('待解析行程'));

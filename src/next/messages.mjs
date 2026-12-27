@@ -234,6 +234,7 @@ export const english = {
   '只读访问：此视图不提供写操作。': 'Read-only access: no write actions in this view.',
   '每日': 'Daily',
   '每周': 'Weekly',
+  '每周（固定上限内不可用）': 'Weekly (not available within the fixed limit)',
   '每月（固定上限内不可用）': 'Monthly (not available within the fixed limit)',
   已就绪: 'Ready',
   已选定: 'Selected',

@@ -1569,12 +1569,14 @@ async function renderResearchRuntime(job, { can, onRefresh = null } = {}) {
       }),
     );
   else if (['ready', 'failed', 'no_covered_path', 'budget_exhausted', 'cancelled'].includes(job.status)) {
-    // Interval choices: only what the server already accepts. The DoR default
-    // is a fixed small set (daily/weekly/monthly) — proposed default, pending
-    // Owner sign-off. The server default 86400s stays first.
+    // Interval choices: the server accepts 60–86400 seconds, and the client
+    // allow-list caps intervalSeconds at the same 86400, so weekly (604800)
+    // and monthly are offered as unavailable within that fixed limit. The DoR
+    // default is a fixed small set (daily/weekly/monthly) — proposed default,
+    // pending Owner sign-off. The server default 86400s stays first.
     const intervals = [
       [86400, '每日'],
-      [604800, '每周'],
+      [604800, '每周（固定上限内不可用）'],
       [0, '每月（固定上限内不可用）'],
     ];
     const pick = el('select');
@@ -1589,7 +1591,7 @@ async function renderResearchRuntime(job, { can, onRefresh = null } = {}) {
     actions.append(
       button(t('启用周期研究'), async () => {
         const seconds = Number(pick.value);
-        if (!Number.isSafeInteger(seconds) || seconds < 60) {
+        if (!Number.isSafeInteger(seconds) || seconds < 60 || seconds > 86400) {
           status(t('请选择一个服务器支持的间隔。'), true);
           return;
         }

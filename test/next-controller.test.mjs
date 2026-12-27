@@ -347,6 +347,13 @@ test('research action payloads are validated against the server contract before 
   );
   await c.action('job-1', 'schedule', { enabled: false });
   await c.action('job-1', 'schedule', { enabled: true, intervalSeconds: 86400 });
+  // The UI's 每周 option is 604800; the client cap keeps it unreachable, so
+  // scheduling it must reject with the typed code and never send.
+  await assert.rejects(
+    c.action('job-1', 'schedule', { enabled: true, intervalSeconds: 604800 }),
+    (e) => e.code === 'invalid-payload',
+  );
+  assert.equal(sent.length, 5);
   // cancel/retry stay in the allowlist with no payload.
   await c.action('job-1', 'cancel', {});
   await c.action('job-1', 'retry', {});

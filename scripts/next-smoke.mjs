@@ -4856,6 +4856,7 @@ try {
   const proposed = await read();
   assert.equal(proposed.state.flights.length, 0);
   assert.equal(proposed.state.changeSets.length, 1);
+  assert.equal(proposed.state.drafts.length, original.state.drafts.length + 1, 'the save files one draft');
   await page.getByRole('button', { name: '批准并写入' }).click();
   await page.locator('#status').filter({ hasText: '审批结果：applied' }).waitFor();
   const committed = await read();

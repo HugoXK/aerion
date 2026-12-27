@@ -720,3 +720,10 @@ Cancel discards the text and returns focus. Leaving home, signing out or
 changing the workspace purges the raw text; it never enters storage,
 history or the archive. Static and viewer sessions never show the form.
 PDFs and pictures retain their existing paths.
+
+The home disclosure keeps the link to Capture that the earlier review
+window had. A plain click hands the draft over in memory and opens Capture
+with the same text and preview. Nothing is written to storage or history,
+and nothing is handed over by a click with a modifier key, by a draft that
+is saved or being saved, or by an automatic navigation. The Capture panel
+itself offers only the Open approvals link.

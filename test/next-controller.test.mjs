@@ -274,6 +274,34 @@ test('prototype-chain research action names reject as unsupported without a requ
   }
   assert.deepEqual(requested, []);
 });
+test('prototype-chain payload field names reject as invalid and known fields still send exactly the spec', async () => {
+  const sent = [];
+  const c = new ResearchController(
+    async (path, body) => {
+      sent.push(body);
+      return { ok: true };
+    },
+    () => true,
+  );
+  await assert.rejects(
+    c.action('job-1', 'select', { airport: 'LHR', constructor: 'x' }),
+    (error) => error.code === 'invalid-payload' && /constructor/.test(error.message),
+  );
+  await assert.rejects(
+    c.action('job-1', 'select', { airport: 'LHR', toString: 'x' }),
+    (error) => error.code === 'invalid-payload' && /toString/.test(error.message),
+  );
+  // JSON.parse keeps __proto__ as an own property; the spread copies it as one.
+  const withProto = { airport: 'LHR', ...JSON.parse('{"__proto__":"x"}') };
+  await assert.rejects(
+    c.action('job-1', 'select', withProto),
+    (error) => error.code === 'invalid-payload' && /__proto__/.test(error.message),
+  );
+  assert.deepEqual(sent, []);
+  await c.action('job-1', 'select', { airport: 'JFK' });
+  await c.action('job-1', 'cancel', {});
+  assert.deepEqual(sent, [{ action: 'select', airport: 'JFK' }, { action: 'cancel' }]);
+});
 test('research action payloads are validated against the server contract before leaving the client', async () => {
   const sent = [];
   const c = new ResearchController(

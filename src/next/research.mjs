@@ -164,7 +164,10 @@ export class ResearchController {
       if (rule.required || value !== undefined) body[name] = value;
     }
     for (const key of Object.keys(payload || {})) {
-      if (!(key in spec.fields) && key !== 'action')
+      // Object.hasOwn, not `in`: a payload key named after an Object.prototype
+      // member (constructor, toString, an own __proto__ from JSON) must reject
+      // as unknown like any other, not slip through the spec's prototype chain.
+      if (!Object.hasOwn(spec.fields, key) && key !== 'action')
         throw failure('invalid-payload', `Unknown field ${key} for ${action}.`);
     }
     return body;

@@ -103,6 +103,10 @@ export function previewStrings() {
     checkSource: pick('请核对原文。预览不会保存或提交研究。', 'Check the source text. Preview does not save or start research.'),
     // The Capture page starts no research, so its no-save line leaves that out.
     checkSourceCapture: pick('请核对原文。预览不会保存。', 'Check the source text. Preview does not save.'),
+    // The rule main already had, in main's wording: an itinerary still open in
+    // Capture takes precedence over a new import.
+    captureFirst: pick('录入页还有未完成的行程。请先完成或清除，再导入新的文本。',
+      'An itinerary is still open in Capture. Finish or clear it before importing new text.'),
     previewStatus: pick('以下为脱敏预览，尚未保存。', 'Redacted preview. Nothing saved yet.'),
     noLegs: pick('未识别出航段，请检查日期和机场。', 'No legs found. Check dates and airports.'),
     saving: pick('正在保存…', 'Saving…'),
@@ -252,10 +256,30 @@ function savedText(strings, outcome) {
   return outcome === 'unknown' ? strings.saved.unknown : strings.savedOther(outcome);
 }
 
+// The rule of main's review window, for the host to read live rather than once
+// when the draft is made: an itinerary still open in Capture takes precedence
+// over a new import. That is Capture's unsaved text, or a preview the
+// controller holds that this home draft did not produce itself — the
+// controller keeps one preview, so a file or barcode preview of Capture's is
+// displaced by none but Capture. A preview the draft produced is not a block.
+export function homeBlocked({ captureText, preview, draftPreview }) {
+  return Boolean(captureText) || Boolean(preview && preview !== draftPreview);
+}
+
+// Leaving home withdraws the home draft's preview from the controller, and
+// only that one: a preview Capture produced itself, such as a file or barcode
+// preview, is not the home draft's to withdraw.
+export function withdrawPreview(archive, draft) {
+  if (draft && archive?.preview === draft.preview) archive.clearPreview();
+}
+
 // The review both surfaces share: redacted results, a no-save status, and the
 // only two ways to change the archive — an explicit preview and one explicit
 // save. Callbacks are injected; the panel holds no session state of its own.
-export function mountReview({ archive, draft, isCurrent, writable, strings = previewStrings(), onUpdate = () => {}, focusables = new Map(), transfer = null, clears = null }) {
+// A host that passes `blocked` keeps the draft from previewing, saving,
+// resolving a candidate or handing itself over while the host says it is
+// blocked; the rule is read when the panel draws and again when an action runs.
+export function mountReview({ archive, draft, isCurrent, writable, strings = previewStrings(), onUpdate = () => {}, focusables = new Map(), transfer = null, clears = null, blocked = () => false }) {
   const live = () => isCurrent();
   const can = () => live() && writable();
   const results = register(focusables, node('div', undefined, 'capture-review-results'), 'results');
@@ -277,7 +301,7 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
     more.onclick = (event) => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       if (event.button !== undefined && event.button !== 0) return;
-      if (live() && !draft.saved && !draft.saving) transfer(draft);
+      if (live() && !blocked() && !draft.saved && !draft.saving) transfer(draft);
     };
   }
   const check = register(focusables, action(strings.previewAction, () => preview()), 'preview');
@@ -290,19 +314,22 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
   element.append(results, alert, notice, bar);
 
   function draw() {
-    const previewed = draft.preview;
+    // Read on every draw, so a state that flipped since the last one leaves
+    // no result and no action on screen.
+    const held = blocked();
+    const previewed = held ? null : draft.preview;
     const active = can();
     for (const key of focusables.keys()) if (key.startsWith('choice:')) focusables.delete(key);
     results.replaceChildren();
-    results.hidden = !previewed;
+    results.hidden = held || !previewed;
     if (previewed) results.append(renderModel(previewModel(previewed, strings), active ? choose : null, focusables));
     alert.textContent = draft.error && live() ? draft.error : '';
     alert.hidden = !alert.textContent;
-    check.hidden = !!previewed || !!draft.saved;
-    save.hidden = !previewed || !previewed.plan.drafts.length;
+    check.hidden = held || !!previewed || !!draft.saved;
+    save.hidden = held || !previewed || !previewed.plan.drafts.length;
     // A host that names `clears` keeps its own control for some previews,
     // such as the file and barcode previews of the Capture page.
-    clear.hidden = !previewed || Boolean(clears && !clears(previewed));
+    clear.hidden = held || !previewed || Boolean(clears && !clears(previewed));
     approvals.hidden = !draft.saved;
     if (more) more.hidden = draft.saving;
     check.disabled = !active || !draft.text.trim() || draft.parsing || draft.saving;
@@ -310,6 +337,10 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
     clear.disabled = draft.saving;
     if (!live()) {
       notice.textContent = '';
+      return;
+    }
+    if (held) {
+      notice.textContent = strings.captureFirst;
       return;
     }
     notice.textContent = draft.saving ? strings.saving
@@ -320,7 +351,7 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
 
   function choose(key, pressed) {
     const previewed = draft.preview;
-    if (!pressed && can() && !draft.saving && previewed) {
+    if (!pressed && can() && !blocked() && !draft.saving && previewed) {
       const [, index, field, ...value] = key.split(':');
       try {
         archive.choose(Number(index), field, value.join(':'));
@@ -337,6 +368,9 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
   }
 
   function edit(text) {
+    // A blocked draft neither takes new text nor withdraws anything: the
+    // controller may be holding Capture's own preview.
+    if (blocked()) return;
     draft.version++;
     draft.text = String(text ?? '');
     draft.preview = null;
@@ -354,7 +388,7 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
   }
 
   async function preview() {
-    if (!can() || draft.saving || draft.parsing || !draft.text.trim()) return;
+    if (!can() || blocked() || draft.saving || draft.parsing || !draft.text.trim()) return;
     draft.parsing = true;
     const version = ++draft.version;
     draft.error = null;
@@ -395,7 +429,7 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
   // stale preview goes, and the traveller previews again.
   async function saveDraft() {
     const reviewed = draft.preview;
-    if (!can() || !reviewed || draft.saving || draft.parsing) return;
+    if (!can() || blocked() || !reviewed || draft.saving || draft.parsing) return;
     draft.saving = true;
     draft.error = null;
     draw();
@@ -428,10 +462,32 @@ let disclosures = 0;
 // The inline disclosure below the home composer. Its state is the host's draft,
 // so a re-render or an interface-language change re-mounts it open, with the
 // same text, and focus returns to the control the traveller last used.
-export function mountItinerary({ archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope = null, transfer = null }) {
+export function mountItinerary({ archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope = null, transfer = null, isBlocked = null }) {
   // A static or viewer session never sees a writable proposal form.
   if (!writable() || !isCurrent()) return null;
   const focusables = new Map();
+  // The host's rule, read live: on every draw and again as each action runs,
+  // because the controller can change without this page drawing again. The
+  // moment the draft is blocked, a preview it still holds is dropped: the
+  // controller has moved on to another preview, and none of it may be saved.
+  let shown = false;
+  const blocked = () => {
+    const held = Boolean(isBlocked && isBlocked());
+    shown = held;
+    if (held) draft.preview = null;
+    return held;
+  };
+  // For the host to call when the controller changes while this page stays
+  // as it is, such as when a file Capture started parsing lands in it: the
+  // panel is drawn again if that turned the rule over, and only then. Focus
+  // is left where the traveller put it.
+  const refresh = () => {
+    if (draft.parsing || draft.saving) return;
+    if (Boolean(isBlocked && isBlocked()) !== shown) {
+      review.draw();
+      sync();
+    }
+  };
   const region = node('div', undefined, 'itinerary-region');
   region.id = 'itinerary-region-' + ++disclosures;
   const toggle = register(focusables, action(strings.disclosureLabel, () => (draft.open ? collapse() : expand('input'))), 'toggle');
@@ -445,7 +501,7 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   input.placeholder = strings.placeholder;
   const source = node('p', undefined, 'muted itinerary-source');
   const hint = node('p', strings.hint, 'muted');
-  const review = mountReview({ archive, draft, isCurrent, writable, strings, onUpdate: restore, focusables, transfer });
+  const review = mountReview({ archive, draft, isCurrent, writable, strings, onUpdate: restore, focusables, transfer, blocked });
   const cancel = register(focusables, action(strings.cancel, cancelDraft), 'cancel');
   let returnFocus = null;
   // Focus comes back to the control that opened the disclosure while it is
@@ -457,7 +513,7 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
     element.setAttribute('data-open', String(draft.open));
     toggle.setAttribute('aria-expanded', String(draft.open));
     input.value = draft.text;
-    input.hidden = !!draft.saved;
+    input.hidden = blocked() || !!draft.saved;
     source.hidden = !draft.record;
     source.textContent = draft.record ? strings.sourceNote(draft.record.name || '') : '';
     cancel.textContent = draft.saved ? strings.close : strings.cancel;
@@ -502,7 +558,9 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
     draft.open = false;
     draft.error = null;
     draft.saved = null;
-    archive.clearPreview();
+    // While blocked, the controller may be holding Capture's own preview,
+    // which is not this draft's to withdraw.
+    if (!blocked() || archive.preview === draft.preview) archive.clearPreview();
     draft.version++;
     draft.preview = null;
     review.draw();
@@ -511,6 +569,13 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   }
   // A document chosen in the composer. Parsing stays an explicit step.
   function load(record, opener = null) {
+    // A blocked import is not accepted: no text is taken in, nothing of the
+    // controller's is touched, and the disclosure opens on the notice.
+    if (blocked()) {
+      returnFocus = opener;
+      expand('more');
+      return false;
+    }
     const text = reviewableText(record);
     returnFocus = opener;
     draft.version++;
@@ -583,5 +648,5 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   });
   sync();
   if (draft.open) restore();
-  return { element, toggle, region, input, review, open, expand, collapse, cancel: cancelDraft, load, release, restore };
+  return { element, toggle, region, input, review, open, expand, collapse, cancel: cancelDraft, load, release, restore, refresh };
 }

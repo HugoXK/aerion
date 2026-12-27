@@ -2,11 +2,13 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   createDraft,
+  homeBlocked,
   mountItinerary,
   mountReview,
   previewModel,
   renderSegments,
   reviewableText,
+  withdrawPreview,
 } from '../src/next/capture-preview.mjs';
 import { parseItinerary, planIngest } from '../src/ingest.mjs';
 import { selectLanguage } from '../src/next/messages.mjs';
@@ -168,6 +170,7 @@ function homeRig(options = {}) {
     (!draft.record || (draft.record === owner.current && draft.generation === owner.generation));
   const mount = () => mountItinerary({
     archive, draft, owner, isCurrent, scope, writable: () => options.writable ?? true, transfer: options.transfer,
+    isBlocked: options.isBlocked,
   });
   return { archive, scope, owner, draft, mount, end: () => { live = false; } };
 }
@@ -605,4 +608,173 @@ test('after a save the home disclosure says what became of it, and keeps the tex
   itinerary.review.more.onclick({ button: 0 });
   assert.equal(handed.length, 0, 'a saved draft is not handed over to Capture');
   assert.equal(home.archive.calls.file.length, 1);
+});
+
+// The rule of main's review window: an itinerary still open in Capture takes
+// precedence over a new import. These tests stand where the rule runs — the
+// home disclosure and the host's withdrawal on leaving home — because the
+// archive controller itself does not change for it.
+const CAPTURE_FIRST_ZH = '录入页还有未完成的行程。请先完成或清除，再导入新的文本。';
+const CAPTURE_FIRST_EN = 'An itinerary is still open in Capture. Finish or clear it before importing new text.';
+// A home draft whose host reads the rule the way src/next/main.mjs does: from
+// Capture's text and the one preview the controller holds. `capture.text`
+// stands for the text Capture's own draft keeps between saves.
+function ruledHome(captureText = '') {
+  const handed = [];
+  const capture = { text: captureText };
+  const home = homeRig({
+    transfer: (draft) => handed.push(draft),
+    isBlocked: () => homeBlocked({
+      captureText: capture.text, preview: home.archive.preview, draftPreview: home.draft.preview,
+    }),
+  });
+  return { ...home, handed, capture };
+}
+
+test('Capture text or a preview the controller holds for Capture blocks a home import; the draft’s own preview does not', () => {
+  const own = sample(), foreign = sample();
+  assert.equal(homeBlocked({ captureText: '', preview: null, draftPreview: null }), false);
+  assert.equal(homeBlocked({ captureText: '', preview: own, draftPreview: own }), false, 'the preview the draft produced is not a block');
+  assert.equal(homeBlocked({ captureText: '', preview: foreign, draftPreview: own }), true, 'the controller holds a preview the draft did not produce');
+  assert.equal(homeBlocked({ captureText: '', preview: foreign, draftPreview: null }), true);
+  assert.equal(homeBlocked({ captureText: '2024-03-01 PVG → HKG MU501', preview: null, draftPreview: null }), true);
+  assert.equal(homeBlocked({ captureText: '2024-03-01 PVG → HKG MU501', preview: own, draftPreview: own }), true, 'Capture’s text comes first');
+});
+
+test('a blocked home disclosure previews, saves, hands over and imports nothing, and says so in both languages', async () => {
+  const home = ruledHome('2024-03-01 PVG → HKG MU501');
+  const itinerary = home.mount();
+  itinerary.open();
+  assert.equal(itinerary.input.hidden, true);
+  assert.equal(itinerary.review.check.hidden, true);
+  assert.equal(itinerary.review.notice.textContent, CAPTURE_FIRST_ZH);
+  await itinerary.review.preview();
+  await itinerary.review.saveDraft();
+  itinerary.review.more.onclick({ button: 0 });
+  assert.equal(home.archive.calls.parse.length, 0, 'nothing is parsed');
+  assert.equal(home.archive.calls.file.length, 0, 'nothing is saved');
+  assert.equal(home.handed.length, 0, 'the link does not overwrite Capture’s text with a hand-over');
+  assert.equal(itinerary.load(file([SOURCE], 'itinerary.txt', 'text/plain')), false, 'a document import is not accepted');
+  assert.equal(home.draft.text, '', 'no text is taken in');
+  assert.equal(home.archive.calls.clear, 0, 'nothing of the controller’s is withdrawn');
+  selectLanguage('en');
+  try {
+    assert.equal(home.mount().review.notice.textContent, CAPTURE_FIRST_EN);
+  } finally {
+    selectLanguage('zh');
+  }
+});
+
+test('the home draft’s own preview does not block it, and a block lifts when Capture’s text is cleared', async () => {
+  const home = ruledHome('2024-03-01 PVG → HKG MU501');
+  const itinerary = home.mount();
+  itinerary.open();
+  itinerary.input.value = SOURCE;
+  itinerary.input.oninput();
+  await itinerary.review.preview();
+  assert.equal(home.archive.calls.parse.length, 0, 'blocked by Capture’s text');
+  home.capture.text = '';
+  itinerary.refresh();
+  assert.equal(itinerary.input.hidden, false);
+  assert.equal(itinerary.review.check.hidden, false);
+  assert.equal(itinerary.review.notice.textContent, '请核对原文。预览不会保存或提交研究。');
+  itinerary.input.value = SOURCE;
+  itinerary.input.oninput();
+  await itinerary.review.preview();
+  assert.equal(home.archive.calls.parse.length, 1, 'released, the same text previews');
+  assert.equal(itinerary.review.results.hidden, false);
+  assert.equal(itinerary.review.save.hidden, false);
+  assert.equal(home.archive.preview, home.draft.preview, 'the controller holds the draft’s own preview');
+  assert.equal(itinerary.review.notice.textContent, '以下为脱敏预览，尚未保存。');
+});
+
+test('a hand-over leaves the draft’s own preview in the controller, next to its text, for Capture', async () => {
+  const home = ruledHome();
+  const itinerary = home.mount();
+  itinerary.open();
+  itinerary.input.value = SOURCE;
+  itinerary.input.oninput();
+  await itinerary.review.preview();
+  const clears = home.archive.calls.clear;
+  itinerary.review.more.onclick({ button: 0 });
+  assert.deepEqual(home.handed, [home.draft]);
+  assert.equal(home.archive.calls.clear, clears, 'the preview travels with the text');
+  assert.equal(home.archive.preview, home.draft.preview);
+});
+
+test('blocked is read again when an action runs, not only when the panel drew', async () => {
+  const home = ruledHome();
+  const itinerary = home.mount();
+  itinerary.open();
+  assert.equal(itinerary.review.check.hidden, false);
+  // A file Capture started parsing lands in the controller after home was
+  // drawn, and nothing draws home again.
+  const foreign = sample();
+  home.archive.preview = foreign;
+  assert.equal(itinerary.review.check.hidden, false, 'the panel has not drawn again');
+  await itinerary.review.preview();
+  itinerary.review.more.onclick({ button: 0 });
+  assert.equal(home.archive.calls.parse.length, 0, 'the preview is refused as it runs');
+  assert.equal(home.handed.length, 0, 'the hand-over is refused as it runs');
+  assert.equal(itinerary.load(file([SOURCE], 'itinerary.txt', 'text/plain')), false, 'the import is refused as it runs');
+  assert.equal(home.archive.calls.clear, 0, 'Capture’s preview stays in the controller');
+  assert.equal(home.archive.preview, foreign);
+  assert.equal(home.draft.text, '', 'no text is taken in');
+});
+
+test('a block that arrives after a preview hides the result and the save, and leaves no old preview', async () => {
+  const home = ruledHome();
+  const itinerary = home.mount();
+  itinerary.open();
+  itinerary.input.value = SOURCE;
+  itinerary.input.oninput();
+  await itinerary.review.preview();
+  assert.equal(itinerary.review.results.hidden, false);
+  assert.equal(itinerary.review.save.hidden, false);
+  // The controller moved on to a preview of Capture's while the page stayed.
+  const foreign = sample();
+  home.archive.preview = foreign;
+  itinerary.refresh();
+  assert.equal(itinerary.review.results.hidden, true);
+  assert.equal(itinerary.review.save.hidden, true);
+  assert.equal(itinerary.review.check.hidden, true);
+  assert.equal(itinerary.input.hidden, true);
+  assert.equal(itinerary.review.notice.textContent, CAPTURE_FIRST_ZH);
+  assert.equal(home.draft.preview, null, 'the old preview is not kept for later');
+  await itinerary.review.saveDraft();
+  assert.equal(home.archive.calls.file.length, 0, 'nothing of it is saved');
+  itinerary.cancel();
+  assert.equal(home.archive.preview, foreign, 'Cancel while blocked withdraws nothing of Capture’s');
+});
+
+test('leaving home withdraws the home draft’s preview only; Capture then shows empty text and no preview', () => {
+  // Home previewed, and the traveller leaves by navigation.
+  const home = homeRig();
+  const own = sample();
+  home.draft.preview = home.archive.preview = own;
+  withdrawPreview(home.archive, home.draft);
+  assert.equal(home.archive.preview, null);
+  assert.equal(home.archive.calls.clear, 1);
+  // What capture() mounts next: Capture's text is empty and the controller
+  // holds nothing, so there is no result and nothing to save.
+  const capture = mountReview({ archive: home.archive, draft: createDraft(null, '', null), isCurrent: () => true, writable: () => true });
+  assert.equal(capture.results.hidden, true);
+  assert.equal(capture.save.hidden, true);
+  // A preview Capture produced itself, such as a file or barcode preview,
+  // is not the home draft's to withdraw.
+  const other = homeRig();
+  const foreign = sample();
+  other.archive.preview = foreign;
+  withdrawPreview(other.archive, other.draft);
+  withdrawPreview(other.archive, null);
+  assert.equal(other.archive.calls.clear, 0);
+  assert.equal(other.archive.preview, foreign);
+});
+
+test('a saved Capture draft leaves no text for its host to keep, as on main', async () => {
+  const rig = reviewRig();
+  await rig.review.preview();
+  await rig.review.saveDraft();
+  assert.equal(rig.draft.text, '');
+  assert.equal(rig.reasons.at(-1), 'save', 'the host is told after the save and copies the empty text');
 });

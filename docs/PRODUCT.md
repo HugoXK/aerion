@@ -706,6 +706,16 @@ controller per session. Editing the text invalidates the previous preview
 and its Save. A preview result is applied only when the selection
 generation and the archive revision are both the ones it started with.
 
+An existing Capture draft takes precedence over a new import, as in the
+earlier review window. The home disclosure is blocked while Capture holds
+unsaved text, or while the archive controller holds a preview the home draft
+did not produce itself, such as a file or barcode preview of Capture's. It
+then says so, previews and saves nothing, accepts no document and hands
+nothing over to Capture. The rule is read each time the disclosure is drawn,
+again as each action runs and again when the controller changes, so it holds
+even when a preview of Capture's lands after home was drawn. A preview the
+home draft produced itself does not block it.
+
 Only an explicit save files drafts and proposes changes, once per reviewed
 preview. A failed validation, a revision conflict or a repeated click
 creates no duplicate and loses no text: the text stays, the stale preview
@@ -716,14 +726,16 @@ navigated automatically, and a saved proposal is not a flown leg.
 
 The disclosure stays open, with its text, through a re-render or an
 interface-language change, and focus returns to the control last used.
-Cancel discards the text and returns focus. Leaving home, signing out or
-changing the workspace purges the raw text; it never enters storage,
-history or the archive. Static and viewer sessions never show the form.
-PDFs and pictures retain their existing paths.
+Cancel discards the text and returns focus. Leaving home discards the draft,
+as it did before: its raw text goes and its own preview is withdrawn from the
+controller, while a preview Capture produced itself stays. Signing out or
+changing the workspace purges the raw text the same way; it never enters
+storage, history or the archive. Static and viewer sessions never show the
+form. PDFs and pictures retain their existing paths.
 
 The home disclosure keeps the link to Capture that the earlier review
 window had. A plain click hands the draft over in memory and opens Capture
 with the same text and preview. Nothing is written to storage or history,
 and nothing is handed over by a click with a modifier key, by a draft that
-is saved or being saved, or by an automatic navigation. The Capture panel
-itself offers only the Open approvals link.
+is saved or being saved, by a blocked disclosure, or by an automatic
+navigation. The Capture panel itself offers only the Open approvals link.

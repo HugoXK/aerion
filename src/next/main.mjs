@@ -1,4 +1,4 @@
-import { createDraft, mountItinerary, mountReview, previewStrings } from './capture-preview.mjs';
+import { createDraft, homeBlocked, mountItinerary, mountReview, previewStrings, withdrawPreview } from './capture-preview.mjs';
 import { openDictation } from './dictation.mjs';
 import { t, locale, selectLanguage, preference } from './messages.mjs';
 import { formatDateTime, formatNumber } from '../i18n.mjs';
@@ -290,7 +290,9 @@ let homeDraft, homeReview;
 function clearHomeDraft() {
   const draft = homeDraft;
   homeDraft = homeReview = null;
-  if (draft && archive?.preview === draft.preview) archive.clearPreview();
+  // Only the home draft's own preview leaves the controller: a file or
+  // barcode preview Capture produced itself stays where it is.
+  withdrawPreview(archive, draft);
 }
 // The Capture page keeps one draft for the visit, next to its text, and the
 // panel on screen that shows it. A sign-out, a failed session or leaving the
@@ -506,6 +508,9 @@ function today(s) {
       archive, draft, owner, writable,
       isCurrent: () => homeDraft === draft && !owner.disposed &&
         (!draft.record || (draft.record === owner.current && draft.generation === owner.generation)),
+      // The rule of main's review window, read live: an itinerary still open
+      // in Capture takes precedence over a new import.
+      isBlocked: () => homeBlocked({ captureText, preview: archive.preview, draftPreview: draft.preview }),
       transfer(draft) {
         captureText = draft.text;
         homeDraft = homeReview = null;
@@ -2086,6 +2091,9 @@ function onArchiveChange() {
   if (!rendering && route.name === 'today' && todayLive && archive?.state) {
     view.setAttribute('aria-busy', String(!!archive.busy));
     todayLive.refresh(archive.state);
+    // The rule that blocks the home disclosure reads the controller, which
+    // can change while this page stays as it is.
+    homeReview?.refresh();
     return;
   }
   render();

@@ -99,6 +99,7 @@ export function previewStrings() {
     saveAction: pick('保存草稿与待审批提案', 'Save drafts and propose changes'),
     clearAction: pick('清除预览', 'Clear preview'),
     openApprovals: pick('打开审批', 'Open approvals'),
+    more: t('录入与复核'),
     checkSource: pick('请核对原文。预览不会保存或提交研究。', 'Check the source text. Preview does not save or start research.'),
     previewStatus: pick('以下为脱敏预览，尚未保存。', 'Redacted preview. Nothing saved yet.'),
     noLegs: pick('未识别出航段，请检查日期和机场。', 'No legs found. Check dates and airports.'),
@@ -252,7 +253,7 @@ function savedText(strings, outcome) {
 // The review both surfaces share: redacted results, a no-save status, and the
 // only two ways to change the archive — an explicit preview and one explicit
 // save. Callbacks are injected; the panel holds no session state of its own.
-export function mountReview({ archive, draft, isCurrent, writable, strings = previewStrings(), onUpdate = () => {}, focusables = new Map() }) {
+export function mountReview({ archive, draft, isCurrent, writable, strings = previewStrings(), onUpdate = () => {}, focusables = new Map(), transfer = null, clears = null }) {
   const live = () => isCurrent();
   const can = () => live() && writable();
   const results = register(focusables, node('div', undefined, 'capture-review-results'), 'results');
@@ -265,12 +266,25 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
   const approvals = register(focusables, node('a', strings.openApprovals, 'capture-review-approvals'), 'approvals');
   // A link the traveller follows; nothing here navigates on its own.
   approvals.href = '#/capture';
+  // "Review in Capture" belongs to the home disclosure only: a host that
+  // passes `transfer` gets the link, and it hands the draft over in memory on
+  // a plain click. The Capture page passes nothing and shows `approvals` only.
+  const more = transfer ? register(focusables, node('a', strings.more, 'capture-review-more'), 'more') : null;
+  if (more) {
+    more.href = '#/capture';
+    more.onclick = (event) => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (event.button !== undefined && event.button !== 0) return;
+      if (live() && !draft.saved && !draft.saving) transfer(draft);
+    };
+  }
   const check = register(focusables, action(strings.previewAction, () => preview()), 'preview');
   const save = register(focusables, action(strings.saveAction, () => saveDraft()), 'save');
   const clear = register(focusables, action(strings.clearAction, () => clearDraft()), 'clear');
   const bar = node('div', undefined, 'action-row');
   const element = node('div', undefined, 'capture-review-panel');
   bar.append(check, save, clear, approvals);
+  if (more) bar.append(more);
   element.append(results, alert, notice, bar);
 
   function draw() {
@@ -284,8 +298,11 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
     alert.hidden = !alert.textContent;
     check.hidden = !!previewed || !!draft.saved;
     save.hidden = !previewed || !previewed.plan.drafts.length;
-    clear.hidden = !previewed;
+    // A host that names `clears` keeps its own control for some previews,
+    // such as the file and barcode previews of the Capture page.
+    clear.hidden = !previewed || Boolean(clears && !clears(previewed));
     approvals.hidden = !draft.saved;
+    if (more) more.hidden = draft.saving;
     check.disabled = !active || !draft.text.trim() || draft.parsing || draft.saving;
     save.disabled = !active || draft.saving;
     clear.disabled = draft.saving;
@@ -314,7 +331,7 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
       }
     }
     draw();
-    onUpdate();
+    onUpdate('choose');
   }
 
   function edit(text) {
@@ -325,7 +342,7 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
     draft.error = null;
     archive.clearPreview();
     draw();
-    onUpdate();
+    onUpdate('edit');
   }
 
   function clearDraft() {
@@ -353,8 +370,21 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
     } finally {
       draft.parsing = false;
       draw();
-      if (live() && version === draft.version) onUpdate();
+      if (live() && version === draft.version) onUpdate('preview');
     }
+  }
+
+  // The host produced a preview by another explicit action, such as a chosen
+  // calendar or pass file: the review shows that result and forgets the text
+  // that was there before. Nothing is saved.
+  function show(previewed) {
+    draft.version++;
+    draft.preview = previewed || null;
+    draft.text = '';
+    draft.saved = null;
+    draft.error = null;
+    draft.focus = 'results';
+    draw();
   }
 
   // One save for one reviewed preview. A second click, a failed validation and
@@ -382,12 +412,12 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
     } finally {
       draft.saving = false;
       draw();
-      if (live()) onUpdate();
+      if (live()) onUpdate('save');
     }
   }
 
   draw();
-  return { element, results, notice, alert, check, save, clear, approvals, draw, edit, choose, preview, saveDraft, focusables };
+  return { element, results, notice, alert, check, save, clear, approvals, more, draw, edit, choose, preview, saveDraft, show, focusables };
 }
 
 let disclosures = 0;
@@ -395,7 +425,7 @@ let disclosures = 0;
 // The inline disclosure below the home composer. Its state is the host's draft,
 // so a re-render or an interface-language change re-mounts it open, with the
 // same text, and focus returns to the control the traveller last used.
-export function mountItinerary({ archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope }) {
+export function mountItinerary({ archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope, transfer = null }) {
   // A static or viewer session never sees a writable proposal form.
   if (!writable() || !isCurrent()) return null;
   const focusables = new Map();
@@ -412,9 +442,12 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   input.placeholder = strings.placeholder;
   const source = node('p', undefined, 'muted itinerary-source');
   const hint = node('p', strings.hint, 'muted');
-  const review = mountReview({ archive, draft, isCurrent, writable, strings, onUpdate: restore, focusables });
+  const review = mountReview({ archive, draft, isCurrent, writable, strings, onUpdate: restore, focusables, transfer });
   const cancel = register(focusables, action(strings.cancel, cancelDraft), 'cancel');
   let returnFocus = null;
+  // Focus comes back to the control that opened the disclosure while it is
+  // still in the page, otherwise to the disclosure's own trigger.
+  const back = () => (returnFocus && returnFocus.focus && returnFocus.isConnected !== false ? returnFocus : toggle);
 
   function sync() {
     region.hidden = !draft.open;
@@ -445,11 +478,18 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
     sync();
     restore();
   }
+  // Collapsing keeps the text; only Cancel discards it.
   function collapse() {
     if (draft.saving) return;
     draft.open = false;
     sync();
-    toggle.focus();
+    back().focus();
+  }
+  // The composer's Paste control opens the disclosure on the text and hands
+  // itself over as the place focus returns to.
+  function open(opener = null) {
+    returnFocus = opener;
+    expand('input');
   }
   // Cancel is the traveller's own discard: the text goes, focus comes back.
   function cancelDraft() {
@@ -464,7 +504,7 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
     draft.preview = null;
     review.draw();
     sync();
-    (returnFocus && returnFocus.focus ? returnFocus : toggle).focus();
+    back().focus();
   }
   // A document chosen in the composer. Parsing stays an explicit step.
   function load(record, opener = null) {
@@ -529,9 +569,17 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   const element = node('div', undefined, 'itinerary');
   region.append(source, input, review.element, hint, cancel);
   element.append(toggle, region);
+  // Escape closes the disclosure without discarding, and is consumed here so
+  // nothing outside the disclosure reacts to it as well.
+  element.addEventListener?.('keydown', (event) => {
+    if (event.key !== 'Escape' || draft.saving || !draft.open) return;
+    event.preventDefault?.();
+    event.stopPropagation?.();
+    collapse();
+  });
   sync();
   if (draft.open) restore();
-  return { element, toggle, region, input, review, expand, collapse, cancel: cancelDraft, load, release, restore };
+  return { element, toggle, region, input, review, open, expand, collapse, cancel: cancelDraft, load, release, restore };
 }
 
 // The sheet owns its textarea. The parent owns its short-lived draft, so a

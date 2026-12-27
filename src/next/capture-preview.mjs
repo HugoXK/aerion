@@ -14,9 +14,13 @@ function action(label, run) {
   b.onclick = run;
   return b;
 }
+function freeze(value) {
+  Object.freeze(value);
+  return value;
+}
 
-function diagnostic(text) {
-  if (locale !== 'en') return text;
+function diagnostic(text, en = locale === 'en') {
+  if (!en) return text;
   const known = {
     '日期有多种读法，请在预览里选择。': 'Choose a date below.',
     '没有识别到日期。': 'Departure date missing.',
@@ -36,72 +40,502 @@ function diagnostic(text) {
   return text;
 }
 
-// Only the domain's redacted excerpts and normalized fields reach this view.
-export function renderSegments(preview, choose) {
-  const { parsed, plan } = preview;
-  const root = node('div', undefined, 'capture-review');
-  const labels = {
-    date: say('日期', 'Date'), from: say('出发', 'From'), to: say('到达', 'To'),
-    marketingCarrier: say('营销航司', 'Marketing carrier'), flightNumber: say('航班号', 'Flight'),
-    operatingCarrier: say('承运航司', 'Operator'), aircraftPlanned: say('计划机型', 'Planned type'),
-    aircraftActual: say('实际机型', 'Actual type'), departureTime: say('出发时间', 'Departure'),
-    arrivalDate: say('到达日期', 'Arrival date'), arrivalTime: say('到达时间', 'Arrival'),
-    cabin: say('舱位', 'Cabin'), seat: say('座位', 'Seat'), registration: say('注册号', 'Registration'),
-    bookingClass: say('订座舱位', 'Booking class'), proposedStatus: say('建议状态', 'Proposed status'),
+// Every sentence the review shows, in both interface languages. Production
+// reads the locale once per mount; a host or a test may pass its own table.
+export function previewStrings() {
+  const en = locale === 'en';
+  const pick = (zh, english) => (en ? english : zh);
+  // The controller reports in English whatever the interface language.
+  const errors = en ? {} : {
+    'An archive operation is in progress.': '档案操作正在进行，请稍候。',
+    'Archive is not available.': '档案尚未载入。',
+    'Read-only or signed out.': '当前为只读或未登录。',
+    'Archive changed; parse again.': '档案已变化，请重新预览。',
+    'Preview expired.': '预览已过期，请重新预览。',
+    'Invalid candidate.': '无效的候选项。',
+    'Archive changed; review again.': '档案已变化，请重新预览后再保存。',
+    'Session or archive changed.': '会话或档案已变化。',
+    'Session changed after saving.': '保存后会话已变化。',
+    'Session changed.': '会话已变化。',
   };
+  const unconfirmed = 'Save not confirmed. Reload the archive before retrying. ';
+  return freeze({
+    leg: (index) => (en ? 'Leg ' + index : '第 ' + index + ' 段'),
+    ready: pick('可复核', 'Ready for review'),
+    incomplete: pick('待补全', 'Incomplete'),
+    changes: pick('拟变更', 'Changes'),
+    duplicates: pick('重复', 'Duplicates'),
+    conflicts: pick('冲突', 'Conflicts'),
+    redactions: pick('已脱敏', 'Redactions'),
+    checkSources: pick('核对字段来源', 'Check sources'),
+    conflict: pick('冲突字段', 'Conflict'),
+    archive: pick('档案 ', 'Archive '),
+    incoming: pick('本次 ', 'Incoming '),
+    confirmAfterApproval: pick('批准后仍须确认乘坐才计入收藏和护照。',
+      'Confirm the journey after approval to count it in collections and your passport.'),
+    incompleteSaved: pick('资料不全的航段只存为草稿。', 'Incomplete legs are saved as drafts only.'),
+    fields: freeze({
+      date: pick('日期', 'Date'), from: pick('出发', 'From'), to: pick('到达', 'To'),
+      marketingCarrier: pick('营销航司', 'Marketing carrier'), flightNumber: pick('航班号', 'Flight'),
+      operatingCarrier: pick('承运航司', 'Operator'), aircraftPlanned: pick('计划机型', 'Planned type'),
+      aircraftActual: pick('实际机型', 'Actual type'), departureTime: pick('出发时间', 'Departure'),
+      arrivalDate: pick('到达日期', 'Arrival date'), arrivalTime: pick('到达时间', 'Arrival'),
+      cabin: pick('舱位', 'Cabin'), seat: pick('座位', 'Seat'), registration: pick('注册号', 'Registration'),
+      bookingClass: pick('订座舱位', 'Booking class'), proposedStatus: pick('建议状态', 'Proposed status'),
+    }),
+    proposedStatus: freeze({
+      unknown: pick('待确认', 'Unconfirmed'), scheduled: pick('计划', 'Scheduled'),
+      cancelled: pick('已取消', 'Cancelled'), flown: pick('已飞', 'Flown'), diverted: pick('备降', 'Diverted'),
+    }),
+    diagnostic: (text) => diagnostic(text, en),
+    error(error) {
+      const message = String(error?.message ?? error ?? 'Unknown');
+      if (en) return message;
+      if (message.startsWith(unconfirmed)) return '未能确认保存。请先重新载入档案再重试。' + message.slice(unconfirmed.length);
+      return errors[message] || message;
+    },
+    // Actions and statuses of the shared review.
+    previewAction: pick('解析预览', 'Preview'),
+    saveAction: pick('保存草稿与待审批提案', 'Save drafts and propose changes'),
+    clearAction: pick('清除预览', 'Clear preview'),
+    openApprovals: pick('打开审批', 'Open approvals'),
+    checkSource: pick('请核对原文。预览不会保存或提交研究。', 'Check the source text. Preview does not save or start research.'),
+    previewStatus: pick('以下为脱敏预览，尚未保存。', 'Redacted preview. Nothing saved yet.'),
+    noLegs: pick('未识别出航段，请检查日期和机场。', 'No legs found. Check dates and airports.'),
+    saving: pick('正在保存…', 'Saving…'),
+    saved: {
+      proposed: pick('草稿已保存，提案待审批。航班尚未写入。', 'Draft saved. Proposal pending approval. No flights added.'),
+      duplicate: pick('已有相同提案，未重复提交。', 'Matching proposal already exists.'),
+      nothing_to_propose: pick('已保存草稿，没有可提交的变更。', 'Draft saved. No changes to propose.'),
+      unknown: pick('保存结果未知。请重新载入档案并核对；没有自动重试。', 'Save outcome Unknown. Reload the archive and check; nothing was retried.'),
+    },
+    savedOther: (outcome) => pick('档案返回了未识别的结果：', 'The archive returned an unrecognised result: ') + outcome,
+    // The home disclosure.
+    disclosureLabel: pick('粘贴或载入行程文字', 'Paste or load itinerary text'),
+    inputLabel: t('待解析行程'),
+    placeholder: t('粘贴航班行程、订票邮件文本或航空记忆'),
+    hint: pick('预览和保存只针对上面的行程文字，不会提交研究问题。',
+      'Preview and save apply only to the itinerary text above. They do not start research.'),
+    cancel: pick('取消', 'Cancel'),
+    close: pick('关闭', 'Close'),
+    pasteTooLong: pick('超过 20,000 字符，原文未替换。请分批粘贴。', 'Over 20,000 characters. Paste in smaller batches.'),
+    tooLongDocument: pick('文本超过 20,000 字符，未载入。请拆分文件后重试。', 'Over 20,000 characters. Nothing was loaded. Split the file and try again.'),
+    notTextDocument: pick('只能载入 UTF-8 文本文件。', 'Only a UTF-8 text document can be loaded.'),
+    sourceNote: (name) => pick('来源 · ' + name + ' · UTF-8 文本（本机读取）', 'Source · ' + name + ' · UTF-8 text (read on this device)'),
+  });
+}
+
+// A frozen, display-ready copy of a preview. The view reads this and nothing
+// else: no archive, no live draft, and only the domain's redacted excerpts.
+export function previewModel(preview, strings = previewStrings()) {
+  const { parsed, plan } = preview;
+  const { fields, proposedStatus } = strings;
+  const label = (key) => fields[key] || key;
+  const shown = ([key, value]) => key === 'proposedStatus'
+    ? (proposedStatus[value] || String(value))
+    : String(value);
+  const legs = (parsed.segments || []).map((seg, index) => freeze({
+    title: strings.leg(seg.index) + ' · ' + (seg.status === 'ready' ? strings.ready : strings.incomplete),
+    excerpt: String(seg.text ?? ''),
+    fields: freeze(Object.entries(seg.fields || {}).map(([key, value]) => freeze({ label: label(key), value: shown([key, value]) }))),
+    sources: freeze((seg.spans || []).filter((span) => span.quote).map((span) => freeze({
+      label: label(span.field), quote: String(span.quote) }))),
+    choices: freeze(['date', 'from', 'to'].flatMap((key) => (seg.choices?.[key] || []).map((value) => freeze({
+      key: 'choice:' + index + ':' + key + ':' + value,
+      label: label(key) + ' · ' + value,
+      pressed: seg.fields?.[key] === value,
+    })))),
+    messages: freeze([...(seg.problems || []), ...(seg.warnings || [])].map((message) => strings.diagnostic(message))),
+  }));
+  return freeze({
+    counts: freeze([
+      freeze({ label: strings.changes, count: plan.items.length }),
+      freeze({ label: strings.incomplete, count: plan.needsInput }),
+      freeze({ label: strings.duplicates, count: plan.duplicates }),
+      freeze({ label: strings.conflicts, count: plan.conflicts.length }),
+      freeze({ label: strings.redactions, count: plan.redactions.length }),
+    ]),
+    legs,
+    warnings: freeze((parsed.warnings || []).map((message) => strings.diagnostic(message))),
+    conflicts: freeze(plan.conflicts.map((row) => freeze({
+      text: strings.conflict + ' · ' + label(row.column) + ' · ' + strings.archive + row.existingValue +
+        ' / ' + strings.incoming + row.incomingValue,
+    }))),
+    invalid: freeze(plan.invalid.map((row) => freeze({ text: row.error || row.code }))),
+    pendingUnknown: !!plan.pendingUnknown,
+    needsInput: !!plan.needsInput,
+    drafts: plan.drafts.length,
+    checkSources: strings.checkSources,
+    confirmAfterApproval: strings.confirmAfterApproval,
+    incompleteSaved: strings.incompleteSaved,
+  });
+}
+
+function register(focusables, element, key) {
+  if (!focusables) return element;
+  element.setAttribute('data-focus', key);
+  focusables.set(key, element);
+  return element;
+}
+
+export function renderModel(model, choose, focusables = null) {
+  const root = node('div', undefined, 'capture-review');
   const metrics = node('div', undefined, 'review-counts');
-  for (const [label, count] of [
-    [say('拟变更', 'Changes'), plan.items.length], [say('待补全', 'Incomplete'), plan.needsInput],
-    [say('重复', 'Duplicates'), plan.duplicates], [say('冲突', 'Conflicts'), plan.conflicts.length],
-    [say('已脱敏', 'Redactions'), plan.redactions.length],
-  ]) metrics.append(node('span', label + ' · ' + count));
+  for (const { label, count } of model.counts) metrics.append(node('span', label + ' · ' + count));
   root.append(metrics);
-  for (const [i, seg] of parsed.segments.entries()) {
+  for (const leg of model.legs) {
     const card = node('section', undefined, 'section');
-    const status = seg.status === 'ready' ? say('可复核', 'Ready for review') : say('待补全', 'Incomplete');
-    card.append(node('h3', (locale === 'en' ? 'Leg ' + seg.index : '第 ' + seg.index + ' 段') + ' · ' + status),
-      node('p', seg.text, 'source-excerpt'));
+    card.append(node('h3', leg.title), node('p', leg.excerpt, 'source-excerpt'));
     const fields = node('dl');
-    for (const [key, value] of Object.entries(seg.fields)) {
-      fields.append(node('dt', labels[key] || key), node('dd', key === 'proposedStatus'
-        ? ({ unknown: say('待确认', 'Unconfirmed'), scheduled: say('计划', 'Scheduled'),
-          cancelled: say('已取消', 'Cancelled'), flown: say('已飞', 'Flown'), diverted: say('备降', 'Diverted') }[value] || value)
-        : String(value)));
-    }
+    for (const { label, value } of leg.fields) fields.append(node('dt', label), node('dd', value));
     card.append(fields);
-    const spans = (seg.spans || []).filter(span => span.quote);
-    if (spans.length) {
+    if (leg.sources.length) {
       const details = node('details');
-      details.append(node('summary', say('核对字段来源', 'Check sources')));
-      for (const span of spans) {
+      details.append(node('summary', model.checkSources));
+      for (const { label, quote } of leg.sources) {
         const line = node('p');
-        line.append(node('strong', labels[span.field] || span.field), node('q', span.quote));
+        line.append(node('strong', label), node('q', quote));
         details.append(line);
       }
       card.append(details);
     }
-    for (const key of ['date', 'from', 'to']) {
-      for (const value of seg.choices?.[key] || []) {
-        const pick = action(labels[key] + ' · ' + value, () => choose(i, key, value));
-        pick.disabled = !choose;
-        pick.setAttribute('aria-pressed', String(seg.fields[key] === value));
-        card.append(pick);
-      }
+    for (const { key, label, pressed } of leg.choices) {
+      const pick = action(label, () => choose(key, pressed));
+      pick.disabled = !choose;
+      pick.setAttribute('aria-pressed', String(pressed));
+      card.append(register(focusables, pick, key));
     }
-    for (const message of [...(seg.problems || []), ...(seg.warnings || [])])
-      card.append(node('p', diagnostic(message), 'muted'));
+    for (const message of leg.messages) card.append(node('p', message, 'muted'));
     root.append(card);
   }
-  for (const warning of parsed.warnings || []) root.append(node('p', diagnostic(warning)));
-  for (const conflict of plan.conflicts) {
-    root.append(node('p', say('冲突字段', 'Conflict') + ' · ' + (labels[conflict.column] || conflict.column) +
-      ' · ' + say('档案 ', 'Archive ') + conflict.existingValue + ' / ' + say('本次 ', 'Incoming ') + conflict.incomingValue));
-  }
-  for (const invalid of plan.invalid) root.append(node('p', invalid.error || invalid.code));
-  if (plan.pendingUnknown) root.append(node('p', say('批准后仍须确认乘坐才计入收藏和护照。',
-    'Confirm the journey after approval to count it in collections and your passport.')));
-  if (plan.needsInput) root.append(node('p', say('资料不全的航段只存为草稿。', 'Incomplete legs are saved as drafts only.')));
+  for (const warning of model.warnings) root.append(node('p', warning));
+  for (const { text } of model.conflicts) root.append(node('p', text));
+  for (const { text } of model.invalid) root.append(node('p', text));
+  if (model.pendingUnknown) root.append(node('p', model.confirmAfterApproval));
+  if (model.needsInput) root.append(node('p', model.incompleteSaved));
   return root;
+}
+
+// Only the domain's redacted excerpts and normalized fields reach this view.
+// `choose(index, field, value)` resolves a candidate; without it the view is read-only.
+export function renderSegments(preview, choose) {
+  return renderModel(previewModel(preview), choose ? (key, pressed) => {
+    const [, index, field, ...value] = key.split(':');
+    if (!pressed) choose(Number(index), field, value.join(':'));
+  } : null);
+}
+
+// The text a review may read: a pasted string, or the record of a selected
+// document. A document the owner had to cut short is refused as a whole; it is
+// never parsed in part. Returns null when the source cannot be reviewed.
+export function reviewableText(source) {
+  if (typeof source === 'string') return source;
+  if (!source || source.kind !== 'text' || source.truncated) return null;
+  return String(source.text ?? '');
+}
+
+// A draft belongs to the host, which keeps it for the life of one signed-in
+// visit. It holds raw text in memory only: never storage, history or the archive.
+export function createDraft(owner, text = '', record = null) {
+  return {
+    text: String(text ?? ''), record, generation: owner?.generation ?? 0, version: 0,
+    preview: null, parsing: false, saving: false, saved: null, error: null,
+    open: false, focus: '',
+  };
+}
+
+function savedText(strings, outcome) {
+  if (Object.hasOwn(strings.saved, outcome)) return strings.saved[outcome];
+  return outcome === 'unknown' ? strings.saved.unknown : strings.savedOther(outcome);
+}
+
+// The review both surfaces share: redacted results, a no-save status, and the
+// only two ways to change the archive — an explicit preview and one explicit
+// save. Callbacks are injected; the panel holds no session state of its own.
+export function mountReview({ archive, draft, isCurrent, writable, strings = previewStrings(), onUpdate = () => {} }) {
+  const focusables = new Map();
+  const live = () => isCurrent();
+  const can = () => live() && writable();
+  const results = register(focusables, node('div', undefined, 'capture-review-results'), 'results');
+  results.tabIndex = -1;
+  const notice = node('p', undefined, 'capture-review-status');
+  notice.setAttribute('role', 'status');
+  notice.setAttribute('aria-live', 'polite');
+  const alert = node('p', undefined, 'capture-review-error');
+  alert.setAttribute('role', 'alert');
+  const approvals = register(focusables, node('a', strings.openApprovals, 'capture-review-approvals'), 'approvals');
+  // A link the traveller follows; nothing here navigates on its own.
+  approvals.href = '#/capture';
+  const check = register(focusables, action(strings.previewAction, () => preview()), 'preview');
+  const save = register(focusables, action(strings.saveAction, () => saveDraft()), 'save');
+  const clear = register(focusables, action(strings.clearAction, () => clearDraft()), 'clear');
+  const bar = node('div', undefined, 'action-row');
+  const element = node('div', undefined, 'capture-review-panel');
+  bar.append(check, save, clear, approvals);
+  element.append(results, alert, notice, bar);
+
+  function draw() {
+    const previewed = draft.preview;
+    const active = can();
+    for (const key of focusables.keys()) if (key.startsWith('choice:')) focusables.delete(key);
+    results.replaceChildren();
+    results.hidden = !previewed;
+    if (previewed) results.append(renderModel(previewModel(previewed, strings), active ? choose : null, focusables));
+    alert.textContent = draft.error && live() ? draft.error : '';
+    alert.hidden = !alert.textContent;
+    check.hidden = !!previewed || !!draft.saved;
+    save.hidden = !previewed || !previewed.plan.drafts.length;
+    clear.hidden = !previewed;
+    approvals.hidden = !draft.saved;
+    check.disabled = !active || !draft.text.trim() || draft.parsing || draft.saving;
+    save.disabled = !active || draft.saving;
+    clear.disabled = draft.saving;
+    if (!live()) {
+      notice.textContent = '';
+      return;
+    }
+    notice.textContent = draft.saving ? strings.saving
+      : draft.saved ? savedText(strings, draft.saved)
+        : previewed ? (previewed.plan.drafts.length ? strings.previewStatus : strings.noLegs)
+          : strings.checkSource;
+  }
+
+  function choose(key, pressed) {
+    const previewed = draft.preview;
+    if (!pressed && can() && !draft.saving && previewed) {
+      const [, index, field, ...value] = key.split(':');
+      try {
+        archive.choose(Number(index), field, value.join(':'));
+        draft.preview = archive.preview;
+        draft.error = null;
+        draft.focus = 'choice:' + index + ':' + field + ':' + value.join(':');
+      } catch (error) {
+        if (archive.preview !== previewed) draft.preview = archive.preview;
+        draft.error = strings.error(error);
+      }
+    }
+    draw();
+    onUpdate();
+  }
+
+  function edit(text) {
+    draft.version++;
+    draft.text = String(text ?? '');
+    draft.preview = null;
+    draft.saved = null;
+    draft.error = null;
+    archive.clearPreview();
+    draw();
+    onUpdate();
+  }
+
+  function clearDraft() {
+    if (draft.saving) return;
+    edit(draft.text);
+    check.focus();
+  }
+
+  async function preview() {
+    if (!can() || draft.saving || draft.parsing || !draft.text.trim()) return;
+    draft.parsing = true;
+    const version = ++draft.version;
+    draft.error = null;
+    draw();
+    try {
+      const previewed = await archive.parse(draft.text, () => live() && version === draft.version);
+      if (!live() || version !== draft.version) return;
+      draft.preview = previewed;
+      draft.focus = 'results';
+    } catch (error) {
+      if (live() && version === draft.version) {
+        draft.error = strings.error(error);
+        draft.focus = 'preview';
+      }
+    } finally {
+      draft.parsing = false;
+      if (live() && version === draft.version) {
+        draw();
+        onUpdate();
+      }
+    }
+  }
+
+  // One save for one reviewed preview. A second click, a failed validation and
+  // a revision conflict all end here without a retry: the text stays, the
+  // stale preview goes, and the traveller previews again.
+  async function saveDraft() {
+    const reviewed = draft.preview;
+    if (!can() || !reviewed || draft.saving || draft.parsing) return;
+    draft.saving = true;
+    draft.error = null;
+    draw();
+    try {
+      const result = await archive.file(reviewed.epoch, reviewed);
+      if (!live()) return;
+      draft.preview = null;
+      draft.text = '';
+      draft.saved = typeof result?.outcome === 'string' && result.outcome ? result.outcome : 'unknown';
+      draft.focus = 'approvals';
+    } catch (error) {
+      if (!live()) return;
+      archive.clearPreview();
+      draft.preview = null;
+      draft.error = strings.error(error);
+      draft.focus = 'preview';
+    } finally {
+      draft.saving = false;
+      if (live()) {
+        draw();
+        onUpdate();
+      }
+    }
+  }
+
+  draw();
+  return { element, results, notice, alert, check, save, clear, approvals, draw, edit, choose, preview, saveDraft, focusables };
+}
+
+let disclosures = 0;
+
+// The inline disclosure below the home composer. Its state is the host's draft,
+// so a re-render or an interface-language change re-mounts it open, with the
+// same text, and focus returns to the control the traveller last used.
+export function mountItinerary({ archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope }) {
+  // A static or viewer session never sees a writable proposal form.
+  if (!writable() || !isCurrent()) return null;
+  const focusables = new Map();
+  const region = node('div', undefined, 'itinerary-region');
+  region.id = 'itinerary-region-' + ++disclosures;
+  const toggle = register(focusables, action(strings.disclosureLabel, () => (draft.open ? collapse() : expand('input'))), 'toggle');
+  toggle.className = 'itinerary-toggle';
+  toggle.setAttribute('aria-expanded', 'false');
+  toggle.setAttribute('aria-controls', region.id);
+  const input = register(focusables, node('textarea', undefined, 'itinerary-text'), 'input');
+  input.rows = 5;
+  input.maxLength = TEXT_MAX_CHARS;
+  input.setAttribute('aria-label', strings.inputLabel);
+  input.placeholder = strings.placeholder;
+  const source = node('p', undefined, 'muted itinerary-source');
+  const hint = node('p', strings.hint, 'muted');
+  const review = mountReview({ archive, draft, isCurrent, writable, strings, onUpdate: restore });
+  const cancel = register(focusables, action(strings.cancel, cancelDraft), 'cancel');
+  let returnFocus = null;
+
+  function sync() {
+    region.hidden = !draft.open;
+    toggle.setAttribute('aria-expanded', String(draft.open));
+    input.value = draft.text;
+    input.hidden = !!draft.saved;
+    source.hidden = !draft.record;
+    source.textContent = draft.record ? strings.sourceNote(draft.record.name || '') : '';
+    cancel.textContent = draft.saved ? strings.close : strings.cancel;
+  }
+  function restore() {
+    sync();
+    if (!draft.open) return;
+    if (region.contains?.(document.activeElement)) return;
+    const order = [draft.focus, 'input', 'approvals', 'toggle'];
+    for (const key of order) {
+      const target = focusables.get(key);
+      if (target && !target.hidden && !target.disabled) {
+        target.focus();
+        return;
+      }
+    }
+  }
+  function expand(focus) {
+    draft.open = true;
+    draft.focus = focus;
+    sync();
+    restore();
+  }
+  function collapse() {
+    if (draft.saving) return;
+    draft.open = false;
+    sync();
+    toggle.focus();
+  }
+  // Cancel is the traveller's own discard: the text goes, focus comes back.
+  function cancelDraft() {
+    if (draft.saving) return;
+    draft.text = '';
+    draft.record = null;
+    draft.open = false;
+    draft.error = null;
+    draft.saved = null;
+    archive.clearPreview();
+    draft.version++;
+    draft.preview = null;
+    review.draw();
+    sync();
+    (returnFocus && returnFocus.focus ? returnFocus : toggle).focus();
+  }
+  // A document chosen in the composer. Parsing stays an explicit step.
+  function load(record, opener = null) {
+    const text = reviewableText(record);
+    returnFocus = opener;
+    draft.version++;
+    draft.preview = null;
+    draft.saved = null;
+    draft.error = null;
+    archive.clearPreview();
+    if (text === null) {
+      draft.text = '';
+      draft.record = null;
+      draft.error = record?.truncated ? strings.tooLongDocument : strings.notTextDocument;
+      draft.focus = 'preview';
+    } else {
+      draft.text = text;
+      draft.record = record;
+      draft.generation = owner?.generation ?? draft.generation;
+      draft.focus = 'preview';
+    }
+    review.draw();
+    expand(draft.focus);
+    return text !== null;
+  }
+  // The traveller removed the document from the composer: the loaded text
+  // stays as editable text until the session ends.
+  function release() {
+    draft.record = null;
+    sync();
+  }
+
+  input.oninput = () => {
+    draft.record = null;
+    review.edit(input.value);
+  };
+  input.onpaste = (event) => {
+    const text = event.clipboardData?.getData('text/plain');
+    if (text && text.length + input.value.length - (input.selectionEnd - input.selectionStart) > input.maxLength) {
+      event.preventDefault();
+      review.alert.textContent = strings.pasteTooLong;
+      review.alert.hidden = false;
+    }
+  };
+  region.addEventListener?.('focusin', (event) => {
+    const key = event.target?.getAttribute?.('data-focus');
+    if (key) draft.focus = key;
+  });
+  // Dispose ends the visit: raw text leaves memory with the page.
+  const purge = () => {
+    draft.text = '';
+    draft.record = null;
+    draft.preview = null;
+    draft.saved = null;
+    draft.error = null;
+    input.value = '';
+    source.textContent = '';
+    review.draw();
+  };
+  scope.signal.addEventListener?.('abort', purge, { once: true });
+
+  const element = node('div', undefined, 'itinerary');
+  region.append(source, input, review.element, hint, cancel);
+  element.append(toggle, region);
+  sync();
+  if (draft.open) restore();
+  return { element, toggle, region, input, review, expand, collapse, cancel: cancelDraft, load, release, restore };
 }
 
 // The sheet owns its textarea. The parent owns its short-lived draft, so a
@@ -168,7 +602,6 @@ export function openReview({ archive, draft, owner, scope, closeDraft, transfer,
         draft.record = null;
         owner.clear();
       }
-      draw();
     } catch (error) {
       if (valid()) notice.textContent = error.message;
     } finally {

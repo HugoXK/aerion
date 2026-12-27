@@ -243,6 +243,7 @@ export function lounge({
   selection,
   selectionOwner,
   reviewText,
+  itinerary,
   state,
   globe,
   el,
@@ -871,6 +872,7 @@ export function lounge({
     feedback,
     paste,
   );
+  if (itinerary) assistant.append(itinerary);
   if (!canWrite) assistant.append(el('p', t('只读成员无法提交研究问题。'), 'composer-note'));
   if (canWrite) {
     const overlayOpen = () => {

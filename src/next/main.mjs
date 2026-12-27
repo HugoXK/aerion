@@ -561,7 +561,8 @@ function today(s) {
     timer = 0;
   });
   view.append(root);
-  if (homeDraft) reviewText(homeDraft.record);
+  // The disclosure mounts from the visit's draft: one that was open is open
+  // again after this render, with the same text and place focus returns to.
   return {
     refresh(state) {
       currentState = state;

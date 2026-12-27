@@ -367,12 +367,14 @@ test('an open disclosure survives a re-mount and cancel restores focus', () => {
   selectLanguage('en');
   const second = home.mount();
   assert.equal(second.toggle.getAttribute('aria-expanded'), 'true');
+  assert.equal(second.element.getAttribute('data-open'), 'true');
   assert.equal(second.input.value, SOURCE);
   assert.equal(second.toggle.textContent, 'Paste or load itinerary text');
   assert.equal(document.activeElement, second.input);
 
   second.cancel();
   assert.equal(second.toggle.getAttribute('aria-expanded'), 'false');
+  assert.equal(second.element.getAttribute('data-open'), 'false');
   assert.equal(home.draft.text, '');
   assert.equal(document.activeElement, second.toggle);
   selectLanguage('zh');

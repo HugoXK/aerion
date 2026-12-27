@@ -418,6 +418,7 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
 
   function sync() {
     region.hidden = !draft.open;
+    element.setAttribute('data-open', String(draft.open));
     toggle.setAttribute('aria-expanded', String(draft.open));
     input.value = draft.text;
     input.hidden = !!draft.saved;

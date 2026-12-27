@@ -1465,12 +1465,17 @@ body[data-scene='night']:after {
   .lounge.composer-dock .copilot > .hall-title {
     display: none;
   }
-  .lounge.composer-dock .copilot .composer-paste {
+  .lounge.composer-dock .copilot .composer-paste,
+  .lounge.composer-dock .copilot .itinerary-toggle {
     display: none;
   }
   .lounge.composer-dock .copilot form.composer[data-expanded="true"] ~ .composer-paste,
   .lounge.composer-dock .copilot .composer-evidence:not([hidden]) ~ .composer-paste {
     display: inline-block;
+  }
+  .lounge.composer-dock .copilot form.composer[data-expanded="true"] ~ .itinerary .itinerary-toggle,
+  .lounge.composer-dock .copilot .itinerary[data-open='true'] .itinerary-toggle {
+    display: inline-flex;
   }
   .lounge.composer-dock .copilot form.composer {
     display: flex;
@@ -1587,3 +1592,59 @@ body[data-scene='night']:after {
 .review-counts { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--gold); }
 .capture-review summary { color: var(--gold); cursor: pointer; padding: 8px 0; }
 .capture-review q { margin-inline-start: 12px; }
+
+/* Shared review: the home disclosure and the Capture panel read the same view. */
+.capture-review-panel { margin-top: 12px; overflow-wrap: anywhere; }
+.capture-review-panel[hidden],
+.capture-review-panel [hidden] { display: none; }
+.capture-review-status { margin: 8px 0 0; font-size: 13px; color: #e8f0f8; }
+.capture-review-status:empty,
+.capture-review-error:empty { display: none; }
+.capture-review-error { margin: 8px 0 0; font-size: 13px; color: #ffd0bd; }
+.capture-review-results { margin-top: 12px; }
+.capture-review-results:focus-visible,
+.capture-review-approvals:focus-visible { outline: 2px solid #ffe2aa; outline-offset: 2px; }
+.capture-review-panel .action-row { margin-top: 12px; flex-wrap: wrap; }
+.capture-review-panel button,
+.capture-review-approvals { min-height: 44px; }
+.capture-review-approvals {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: auto;
+  font-size: 13px;
+  text-underline-offset: 3px;
+}
+
+/* Inline itinerary disclosure below the home composer. */
+.itinerary { margin-top: 4px; }
+.itinerary-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 2px;
+  border: 0;
+  background: none;
+  color: #ffe1ae;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.itinerary-toggle:focus-visible { outline: 2px solid #ffe2aa; outline-offset: 2px; }
+.itinerary-region {
+  box-sizing: border-box;
+  margin-top: 8px;
+  padding: clamp(12px, 2vw, 18px);
+  border: var(--rim);
+  border-radius: 14px;
+  background: #0b1c2ecc;
+}
+.itinerary-region[hidden] { display: none; }
+.itinerary-text {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 28dvh;
+  resize: vertical;
+  white-space: pre-wrap;
+}
+.itinerary-region .muted { margin: 8px 0 0; font-size: 12px; color: #c4d3e3; }

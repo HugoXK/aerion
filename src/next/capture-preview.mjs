@@ -101,6 +101,8 @@ export function previewStrings() {
     openApprovals: pick('打开审批', 'Open approvals'),
     more: t('录入与复核'),
     checkSource: pick('请核对原文。预览不会保存或提交研究。', 'Check the source text. Preview does not save or start research.'),
+    // The Capture page starts no research, so its no-save line leaves that out.
+    checkSourceCapture: pick('请核对原文。预览不会保存。', 'Check the source text. Preview does not save.'),
     previewStatus: pick('以下为脱敏预览，尚未保存。', 'Redacted preview. Nothing saved yet.'),
     noLegs: pick('未识别出航段，请检查日期和机场。', 'No legs found. Check dates and airports.'),
     saving: pick('正在保存…', 'Saving…'),
@@ -385,6 +387,7 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
     draft.error = null;
     draft.focus = 'results';
     draw();
+    onUpdate('show');
   }
 
   // One save for one reviewed preview. A second click, a failed validation and
@@ -425,7 +428,7 @@ let disclosures = 0;
 // The inline disclosure below the home composer. Its state is the host's draft,
 // so a re-render or an interface-language change re-mounts it open, with the
 // same text, and focus returns to the control the traveller last used.
-export function mountItinerary({ archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope, transfer = null }) {
+export function mountItinerary({ archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope = null, transfer = null }) {
   // A static or viewer session never sees a writable proposal form.
   if (!writable() || !isCurrent()) return null;
   const focusables = new Map();
@@ -553,7 +556,8 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
     const key = event.target?.getAttribute?.('data-focus');
     if (key) draft.focus = key;
   });
-  // Dispose ends the visit: raw text leaves memory with the page.
+  // A host that hands over a scope ends the visit with it, and the raw text
+  // leaves memory with the page. A host may instead drop the draft it owns.
   const purge = () => {
     draft.text = '';
     draft.record = null;
@@ -564,7 +568,7 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
     source.textContent = '';
     review.draw();
   };
-  scope.signal.addEventListener?.('abort', purge, { once: true });
+  scope?.signal?.addEventListener?.('abort', purge, { once: true });
 
   const element = node('div', undefined, 'itinerary');
   region.append(source, input, review.element, hint, cancel);
@@ -580,148 +584,4 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   sync();
   if (draft.open) restore();
   return { element, toggle, region, input, review, open, expand, collapse, cancel: cancelDraft, load, release, restore };
-}
-
-// The sheet owns its textarea. The parent owns its short-lived draft, so a
-// locale refresh can remount it without copying text to storage or history.
-export function openReview({ archive, draft, owner, scope, closeDraft, transfer, writable }) {
-  const dialog = node('dialog', undefined, 'capture-sheet');
-  dialog.setAttribute('aria-label', t('航空记忆录入'));
-  const input = node('textarea');
-  input.rows = 5;
-  input.maxLength = TEXT_MAX_CHARS;
-  input.setAttribute('aria-label', t('待解析行程'));
-  input.placeholder = t('粘贴航班行程、订票邮件文本或航空记忆');
-  input.value = draft.text;
-  const notice = node('p');
-  notice.setAttribute('role', 'status');
-  const results = node('div');
-  const more = node('a', t('录入与复核'));
-  more.href = '#/capture';
-  more.onclick = event => {
-    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-    if (valid() && !draft.saved && !draft.saving) transfer(draft);
-  };
-  const cancel = action(say('取消', 'Cancel'), () => dismiss());
-  const bar = node('div', undefined, 'action-row');
-  const valid = () => dialog.open && !scope.signal.aborted && !owner.disposed &&
-    (!draft.record || (draft.record === owner.current && draft.generation === owner.generation));
-  function dismiss() {
-    if (draft.saving) return;
-    closeDraft();
-    dispose();
-  }
-  dialog.oncancel = e => { e.preventDefault(); dismiss(); };
-  const check = action(t('解析预览'), async () => {
-    if (!valid() || !writable() || !draft.text.trim()) return;
-    check.disabled = true;
-    const version = ++draft.version;
-    try {
-      const preview = await archive.parse(draft.text, () => valid() && version === draft.version);
-      if (!valid()) return;
-      draft.preview = preview;
-      draw();
-      results.focus();
-    } catch (error) {
-      if (valid() && version === draft.version) notice.textContent = error.message;
-    } finally {
-      if (valid()) check.disabled = !draft.text.trim() || draft.saving;
-    }
-  });
-  const save = action(t('保存草稿与待审批提案'), async () => {
-    const reviewed = draft.preview;
-    if (!valid() || !reviewed || !writable() || draft.saving) return;
-    draft.saving = true;
-    input.disabled = check.disabled = save.disabled = cancel.disabled = true;
-    more.hidden = true;
-    results.inert = true;
-    notice.textContent = say('正在保存…', 'Saving…');
-    try {
-      const result = await archive.file(reviewed.epoch, reviewed);
-      if (!valid()) return;
-      draft.preview = null;
-      draft.text = input.value = '';
-      draft.saved = result.outcome;
-      if (draft.record) {
-        draft.record = null;
-        owner.clear();
-      }
-      draw();
-    } catch (error) {
-      if (valid()) notice.textContent = error.message;
-    } finally {
-      draft.saving = false;
-      if (valid()) {
-        results.inert = more.hidden = false;
-        input.disabled = check.disabled = save.disabled = cancel.disabled = false;
-        if (draft.saved) more.focus();
-      }
-    }
-  });
-  function draw() {
-    const preview = draft.preview;
-    results.replaceChildren();
-    save.hidden = !preview || !preview.plan.drafts.length;
-    check.hidden = !!preview;
-    if (preview && !preview.plan.drafts.length) {
-      notice.textContent = say('未识别出航段，请检查日期和机场。', 'No legs found. Check dates and airports.');
-      return;
-    }
-    check.disabled = !draft.text.trim();
-    if (draft.saved) {
-      input.hidden = check.hidden = true;
-      cancel.textContent = say('关闭', 'Close');
-      notice.textContent = draft.saved === 'proposed' ? say('草稿已保存，提案待审批。航班尚未写入。', 'Draft saved. Proposal pending approval. No flights added.')
-        : draft.saved === 'duplicate' ? say('已有相同提案，未重复提交。', 'Matching proposal already exists.')
-        : say('已保存草稿，没有可提交的变更。', 'Draft saved. No changes to propose.');
-      return;
-    }
-    notice.textContent = preview ? say('以下为脱敏预览，尚未保存。', 'Redacted preview. Nothing saved yet.')
-      : say('请核对原文。预览不会保存或提交研究。', 'Check the source text. Preview does not save or start research.');
-    if (preview) results.append(renderSegments(preview, (i, key, value) => {
-      if (!valid() || archive.preview !== preview || !writable()) return;
-      archive.choose(i, key, value);
-      draft.preview = archive.preview;
-      draw();
-      results.focus();
-    }));
-  }
-  input.oninput = () => {
-    draft.version++;
-    draft.text = input.value;
-    draft.preview = null;
-    archive.clearPreview();
-    draw();
-  };
-  input.onpaste = event => {
-    const text = event.clipboardData?.getData('text/plain');
-    if (text && text.length + input.value.length - (input.selectionEnd - input.selectionStart) > input.maxLength) {
-      event.preventDefault();
-      notice.textContent = say('超过 20,000 字符，原文未替换。请分批粘贴。', 'Over 20,000 characters. Paste in smaller batches.');
-    }
-  };
-  results.tabIndex = -1;
-  bar.append(check, save, more, cancel);
-  dialog.append(node('h2', t('航空记忆录入')), input, notice, results, bar);
-  document.body.append(dialog);
-  function dispose() {
-    scope.signal.removeEventListener('abort', dispose);
-    input.value = '';
-    dialog.close();
-    dialog.remove();
-  }
-  scope.signal.addEventListener('abort', dispose, { once: true });
-  if (draft.blocked) {
-    input.hidden = check.hidden = save.hidden = true;
-    notice.textContent = say('录入页还有未完成的行程。请先完成或清除，再导入新的文本。',
-      'An itinerary is still open in Capture. Finish or clear it before importing new text.');
-    more.onclick = null;
-    dialog.showModal();
-    more.focus();
-    return;
-  }
-  draw();
-  dialog.showModal();
-  if (draft.saved) more.focus();
-  else input.focus();
 }

@@ -4,7 +4,6 @@ import {
   createDraft,
   mountItinerary,
   mountReview,
-  openReview,
   previewModel,
   renderSegments,
   reviewableText,
@@ -455,45 +454,6 @@ test('a UTF-8 document keeps its BOM-free line breaks; invalid bytes never reach
   assert.equal(home.archive.calls.parse.length, 1);
 });
 
-test('the home review sheet says what became of a save once it has succeeded', async () => {
-  selectLanguage('zh');
-  const parsed = parseItinerary('2024-03-01 PVG → HKG MU501');
-  const preview = { parsed, plan: planIngest({}, parsed), epoch: 1 };
-  let filed = 0;
-  const archive = {
-    preview: null,
-    parse: async () => (archive.preview = preview),
-    file: async () => {
-      filed++;
-      return { outcome: 'proposed' };
-    },
-    clearPreview: () => {
-      archive.preview = null;
-    },
-  };
-  const owner = { disposed: false, current: null, generation: 0, clear() {} };
-  const draft = createDraft(owner, '2024-03-01 PVG → HKG MU501');
-  openReview({ archive, draft, owner, scope: new AbortController(), closeDraft() {}, transfer() {}, writable: () => true });
-  const sheet = document.body.children.at(-1);
-  const button = (label) => {
-    const found = all(sheet, (el) => el.tagName === 'BUTTON' && el.textContent === label)[0];
-    assert.ok(found, `no button named ${label}`);
-    return found;
-  };
-  const notice = all(sheet, (el) => el.getAttribute('role') === 'status')[0];
-
-  await button('解析预览').onclick({});
-  assert.equal(button('保存草稿与待审批提案').hidden, false);
-  await button('保存草稿与待审批提案').onclick({});
-
-  // One save, the text is spent, and the sheet reports the outcome instead of
-  // staying on "Saving…".
-  assert.equal(filed, 1);
-  assert.equal(draft.text, '');
-  assert.match(notice.textContent, /提案待审批/);
-  assert.equal(document.activeElement.textContent, '录入与复核');
-});
-
 test('the Capture link belongs to a host that takes the draft over; only a plain click hands it over', async () => {
   selectLanguage('zh');
   const handed = [];
@@ -618,4 +578,31 @@ test('a host can keep its own clear control for some previews and show a preview
   assert.equal(rig.review.check.hidden, true);
   assert.equal(rig.archive.calls.parse.length, 0, 'showing is not a second parse');
   assert.equal(rig.archive.calls.file.length, 0, 'showing saves nothing');
+});
+
+test('after a save the home disclosure says what became of it, and keeps the text out of Capture', async () => {
+  selectLanguage('zh');
+  const handed = [];
+  const home = homeRig({ transfer: (draft) => handed.push(draft) });
+  const itinerary = home.mount();
+  itinerary.open();
+  itinerary.input.value = SOURCE;
+  itinerary.input.oninput();
+  assert.equal(itinerary.review.notice.textContent, '请核对原文。预览不会保存或提交研究。');
+  await itinerary.review.preview();
+  assert.equal(itinerary.review.notice.textContent, '以下为脱敏预览，尚未保存。');
+  assert.equal(home.archive.calls.file.length, 0, 'a preview writes nothing');
+  const saving = itinerary.review.saveDraft();
+  assert.equal(itinerary.review.notice.textContent, '正在保存…');
+  await saving;
+  assert.equal(home.draft.saved, 'proposed');
+  assert.equal(itinerary.review.notice.textContent, '草稿已保存，提案待审批。航班尚未写入。');
+  assert.equal(itinerary.review.approvals.hidden, false);
+  assert.equal(itinerary.review.approvals.href, '#/capture');
+  assert.equal(itinerary.review.save.hidden, true);
+  assert.equal(itinerary.input.hidden, true);
+  assert.equal(home.draft.text, '', 'the saved text does not linger');
+  itinerary.review.more.onclick({ button: 0 });
+  assert.equal(handed.length, 0, 'a saved draft is not handed over to Capture');
+  assert.equal(home.archive.calls.file.length, 1);
 });

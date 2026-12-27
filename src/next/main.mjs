@@ -1,4 +1,4 @@
-import { openReview, renderSegments } from './capture-preview.mjs';
+import { createDraft, mountItinerary, mountReview, previewStrings } from './capture-preview.mjs';
 import { openDictation } from './dictation.mjs';
 import { t, locale, selectLanguage, preference } from './messages.mjs';
 import { formatDateTime, formatNumber } from '../i18n.mjs';
@@ -286,11 +286,20 @@ function currentSessionKey() {
   if (!session) return '';
   return [session.mode || '', session.workspace?.id || '', session.session?.id || ''].join('|');
 }
-let homeDraft;
+let homeDraft, homeReview;
 function clearHomeDraft() {
   const draft = homeDraft;
-  homeDraft = null;
+  homeDraft = homeReview = null;
   if (draft && archive?.preview === draft.preview) archive.clearPreview();
+}
+// The Capture page keeps one draft for the visit, next to its text, and the
+// panel on screen that shows it. A sign-out, a failed session or leaving the
+// page drops both through clearCaptureDraft().
+let captureDraft = null;
+let captureSync = null;
+function clearCaptureDraft() {
+  captureText = '';
+  captureDraft = captureSync = null;
 }
 function disposeSelection() {
   clearHomeDraft();
@@ -327,7 +336,7 @@ function invalidate(message) {
   if (researchPlan) researchPlan.reset();
   else research?.invalidate();
   selectedJob = '';
-  captureText = '';
+  clearCaptureDraft();
   flightQuery = '';
   hangarQuery = '';
   archive?.invalidate();
@@ -352,7 +361,7 @@ function forgetPrivateState() {
   if (researchPlan) researchPlan.reset();
   else research?.invalidate();
   selectedJob = '';
-  captureText = '';
+  clearCaptureDraft();
   flightQuery = '';
   hangarQuery = '';
   archive?.invalidate();
@@ -475,21 +484,34 @@ function today(s) {
     apply(selectNextFlight(currentState.flights, { now, localDay: localDayOf(now) }));
     schedule();
   };
-  function reviewText(record = null) {
-    if (!writable() || session.mode === 'static') return;
+  // The composer's Paste control and a selected text document both open the
+  // one disclosure below the composer; its text is the visit's own draft.
+  function reviewText(record = null, opener = null) {
+    if (!writable() || session.mode === 'static' || !homeReview) return;
     const owner = selectionForHome();
     if (record && (owner.current !== record || record.kind !== 'text' || record.truncated)) return;
-    homeDraft ??= {
-      blocked: Boolean(archive.preview || captureText),
-      text: record?.text || '', record, generation: owner.generation, version: 0,
-    };
-    openReview({
-      archive, draft: homeDraft, owner, scope: pageScope, closeDraft: clearHomeDraft, writable,
+    if (record) homeReview.load(record, opener);
+    else homeReview.open(opener);
+  }
+  // One disclosure per render of home, always on the visit's draft, so a
+  // re-render keeps the text, the open state and the place focus returns to.
+  // The text reaches Capture in memory only when the traveller follows the
+  // link there; nothing is written to storage or history.
+  function homeItinerary() {
+    if (!writable() || session.mode === 'static') return null;
+    const owner = selectionForHome();
+    homeDraft ??= createDraft(owner);
+    const draft = homeDraft;
+    homeReview = mountItinerary({
+      archive, draft, owner, writable,
+      isCurrent: () => homeDraft === draft && !owner.disposed &&
+        (!draft.record || (draft.record === owner.current && draft.generation === owner.generation)),
       transfer(draft) {
         captureText = draft.text;
-        homeDraft = null;
+        homeDraft = homeReview = null;
       },
     });
+    return homeReview;
   }
   root = lounge({
     s,
@@ -497,6 +519,7 @@ function today(s) {
     selection,
     selectionOwner: selectionForHome(),
     reviewText,
+    itinerary: homeItinerary()?.element,
     globe: (state) => {
       const box = globe(state, selection);
       globeUpdate = box.updateGlobe;
@@ -1062,21 +1085,41 @@ function boardingPass(can, signal) {
   return box;
 }
 function capture(s) {
-  const epoch = archive.epoch,
-    can = writable(),
+  const can = writable(),
     input = el('textarea');
   input.placeholder = t('粘贴航班行程、订票邮件文本或航空记忆');
   input.setAttribute('aria-label', t('待解析行程'));
   input.value = captureText;
   input.disabled = !can;
   input.maxLength = 20000;
+  // One review for the visit, shared with home: the page shows whatever
+  // preview the session's controller holds, whichever explicit action made it.
+  const draft = captureDraft ??= createDraft(null);
+  draft.text = captureText;
+  draft.preview = archive.preview || null;
+  const fromBarcode = () => draft.preview?.parsed?.format === 'barcode';
+  const strings = previewStrings();
+  const review = mountReview({
+    archive, draft, writable,
+    isCurrent: () => captureDraft === draft,
+    strings: { ...strings, checkSource: strings.checkSourceCapture },
+    // A file or barcode preview keeps its own control, drawn below the panel.
+    clears: (previewed) => previewed.parsed?.format === 'text',
+    onUpdate(reason) {
+      captureText = draft.text;
+      // The controller's change re-renders this page, so the panel on screen
+      // can be younger than the review that reported: it is the one to update.
+      if (captureSync) captureSync();
+      if (reason === 'save') render();
+    },
+  });
   input.oninput = () => {
+    // The text is noted first: clearing a preview re-renders the page.
     captureText = input.value;
-    archive.clearPreview();
+    review.edit(input.value);
   };
-  const parsed = archive.preview;
   const voice = button(t('语音输入'), () => openDictation(input, pageScope.signal, locale, glyph('microphone')),
-    { disabled: !can || parsed?.parsed?.format === 'barcode' });
+    { disabled: !can || fromBarcode() });
   voice.prepend(glyph('microphone'));
   voice.setAttribute('aria-haspopup', 'dialog');
   // Calendar and Wallet files: parsed on the device into the same preview the
@@ -1106,71 +1149,47 @@ function capture(s) {
     status(t('正在读取文件…'));
     try {
       const bytes = new Uint8Array(await file.arrayBuffer());
-      await archive.parse({ captureFile: { name: file.name, bytes } });
-      captureText = '';
-      input.value = '';
+      await archive.parse({ captureFile: { name: file.name, bytes } }, () => captureDraft === draft);
+      if (captureDraft !== draft) return;
+      review.show(archive.preview);
       status(t('已生成预览，未写入档案。'));
     } catch (e) {
-      status(e?.code ? t('文件解析失败：') + e.message : t('文件解析失败，请核对文件内容。'));
+      if (captureDraft === draft) status(e?.code ? t('文件解析失败：') + e.message : t('文件解析失败，请核对文件内容。'));
     } finally {
       fileInput.disabled = false;
     }
   };
+  const actions = append(
+    el('div', undefined, 'action-row'),
+    voice,
+    link(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import')),
+  );
   const capturePanel = panel(
     t('航空记忆录入'),
     el('p', t('粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字或 PDF。'), 'muted'),
     input,
-    append(
-      el('div', undefined, 'action-row'),
-      button(
-        t('解析预览'),
-        async () => {
-          await archive.parse(captureText);
-          status(t('已生成预览，未写入档案。'));
-        },
-        { disabled: !can, primary: true },
-      ),
-      voice,
-      link(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import')),
-    ),
+    actions,
     fileInput,
     fileNote,
   );
-  if (parsed) {
-    const previews = el('div');
-    if (parsed.parsed.format === 'barcode') {
-      input.disabled = true;
-      previews.append(
-        el('p', t('来源 · 登机牌条码（已脱敏）')),
-        button(t('清除条码预览'), () => archive.clearPreview()),
-      );
-    }
-    if (parsed.parsed.format === 'ics') {
-      previews.append(el('p', t('来源 · 日历文件（本机解析）')));
-    }
-    if (parsed.parsed.format === 'pkpass') {
-      previews.append(el('p', t('来源 · 登机牌 pass 文件（本机解析，乘客姓名已脱敏）')));
-    }
-    if (parsed.parsed.format === 'ics' || parsed.parsed.format === 'pkpass') {
-      previews.append(button(t('清除文件预览'), () => archive.clearPreview()));
-    }
-    previews.append(renderSegments(parsed, can ? (i, field, value) => archive.choose(i, field, value) : null));
-    if (parsed.parsed.format === 'barcode') capturePanel.querySelector('.action-row').hidden = true;
-    capturePanel.append(
-      previews,
-      button(
-        t('保存草稿与待审批提案'),
-        async () => {
-          const result = await archive.file(epoch, parsed);
-          captureText = '';
-          status(t('提案处理结果：') + result.outcome + t('；尚未批准的航段不会写入。'));
-          render();
-        },
-        { disabled: !can, primary: true },
-      ),
-    );
-  }
-  if (!parsed) view.append(boardingPass(can, pageScope.signal));
+  // Where a file or barcode preview came from, and the control that clears it.
+  const extras = el('div');
+  const sync = () => {
+    if (input.value !== draft.text) input.value = draft.text;
+    input.disabled = !can || fromBarcode();
+    actions.hidden = fromBarcode();
+    extras.replaceChildren();
+    const format = draft.preview?.parsed?.format;
+    if (format === 'barcode') extras.append(el('p', t('来源 · 登机牌条码（已脱敏）')), button(t('清除条码预览'), () => review.edit(draft.text)));
+    if (format === 'ics') extras.append(el('p', t('来源 · 日历文件（本机解析）')));
+    if (format === 'pkpass') extras.append(el('p', t('来源 · 登机牌 pass 文件（本机解析，乘客姓名已脱敏）')));
+    if (format === 'ics' || format === 'pkpass') extras.append(button(t('清除文件预览'), () => review.edit(draft.text)));
+    review.draw();
+  };
+  captureSync = sync;
+  capturePanel.append(extras, review.element);
+  sync();
+  if (!draft.preview) view.append(boardingPass(can, pageScope.signal));
   view.append(capturePanel);
   const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status));
   const queue = panel(t('待处理变更'));
@@ -2324,7 +2343,7 @@ scope.listen(window, 'hashchange', () => {
 scope.listen(window, 'aerion-auth-required', (e) => invalidate(e.detail?.message || t('会话失效。')));
 window.addEventListener('pagehide', () => {
   question = '';
-  captureText = '';
+  clearCaptureDraft();
   disposeSelection();
   session = null;
   dismissSheet();

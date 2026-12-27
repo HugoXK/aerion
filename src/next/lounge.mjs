@@ -713,7 +713,7 @@ export function lounge({
   if (canWrite) paste.onclick = event => {
     if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    reviewText();
+    reviewText(null, paste);
   };
   const selectionTypeText = (record) =>
     ({
@@ -777,7 +777,7 @@ export function lounge({
     if (canWrite && record.kind === 'text' && !record.truncated) {
       const review = el('button', locale === 'en' ? 'Review itinerary' : '复核行程', 'review-file');
       review.type = 'button';
-      review.onclick = () => reviewText(record);
+      review.onclick = () => reviewText(record, review);
       meta.append(review);
     }
     chip.append(meta, remove);

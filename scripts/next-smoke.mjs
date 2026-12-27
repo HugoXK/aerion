@@ -446,6 +446,27 @@ async function homeComposerJourney(browser, url) {
     await page.locator('.event-kind').first().waitFor();
     assert.equal(await page.locator('.event-kind').first().innerText(), 'research.enqueued');
     assert.equal(page.url() === homeUrl, false, 'timeline link opens Explore');
+    // Direct history runs only on explicit submit, outside the itinerary shortlist.
+    const historyPanel = page.locator('details.panel').filter({ has: page.locator('.plan-history-results') });
+    await historyPanel.locator('summary').first().click();
+    for (const [name, value] of Object.entries({
+      origin: 'PVG', destination: 'LAX', dateFrom: '2027-02-01', dateTo: '2027-02-28',
+    })) await historyPanel.locator('[name="' + name + '"]').fill(value);
+    await historyPanel.locator('button').click();
+    const records = historyPanel.locator('.plan-history-results');
+    await records.getByText(/bts-t100-intl:.*:PVG:LAX:/).first().waitFor();
+    assert.ok((await records.innerText()).includes('2027-02-01'));
+    const previousSize = page.viewportSize();
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await historyPanel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'history fits ' + width);
+    }
+    await page.setViewportSize(previousSize);
+    await historyPanel.locator('[name="destination"]').fill('ICN');
+    assert.equal(await records.innerText(), '');
+    await historyPanel.locator('button').click();
+    await historyPanel.getByText(/美国以外|outside the US/).waitFor();
+    assert.equal(await records.locator('details').count(), 0);
     await page.locator('#nav a[href="#/today"]').click();
     await page.locator('.lounge').waitFor();
     assert.equal(await page.locator('.composer input').inputValue(), draft, 'returning home keeps the question');

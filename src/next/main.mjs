@@ -18,6 +18,7 @@ import { assetFor, assetManifestState } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
+import { mountRouteHistory } from './route-history.mjs';
 import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
@@ -1335,6 +1336,11 @@ function explore() {
       planHost,
     ),
   );
+  if (can && typeof nodeRequest === 'function') {
+    const comparison = mountRouteHistory({ request: nodeRequest, airports, locale, canResearch });
+    view.append(comparison.root);
+    pageScope.add(comparison.dispose);
+  }
   view.append(append(el('div', undefined, 'section'), jobs), inspectorHost);
   let previous = '', pendingRefresh = false;
   let active = true,

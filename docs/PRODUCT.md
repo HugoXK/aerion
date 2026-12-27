@@ -399,6 +399,17 @@ to a flown cabin. Only the selected fields and supplied years enter the
 proposal. No photo, raw barcode, name or record locator is uploaded.
 Use pasted text or the ledger form when detection is unavailable.
 
+The same scan surface runs from home: choosing a boarding-pass image in
+the composer opens the itinerary disclosure on the scan, keeps the image
+chip visible while the detection runs, and holds the year confirmation,
+review, proposal and approval in that disclosure. Removing the image from
+the surface clears the chip. The Capture file input is the single picker
+on that page and hands a boarding-pass image to the same surface next to
+the calendar and pass files, with the image size and media rule of the
+scanner (8 MB, PNG/JPEG/WebP) in place of the 5 MB file rule. A device
+without the detector keeps the image useful on both surfaces: a local
+preview with retry, removal and manual entry, and nothing is sent.
+
 ### Flight Lounge
 
 Atelier's overview combines the device clock, upcoming flight, globe,

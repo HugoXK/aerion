@@ -923,3 +923,29 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 .booking-match { color: #ffe0a1; }
 .booking-stat { display: grid; gap: 3px; padding: 8px 0; border-top: 1px dashed #597289; font-size: 14px; }
 .booking-stat strong { color: #bcebe2; }
+
+.leg-editor {
+  width: min(620px, 94vw);
+  max-height: 88dvh;
+  box-sizing: border-box;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  color: inherit;
+  background: var(--panel);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.leg-editor::backdrop { background: #030d1cbd; }
+.leg-editor fieldset {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 12px;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+.leg-editor :is(input, select, label, textarea) { min-width: 0; width: 100%; box-sizing: border-box; }
+.leg-editor :is(input, select, button) { min-height: 44px; font-size: 16px; }
+.leg-editor .action-row { position: sticky; bottom: 0; background: var(--panel); padding-block: 8px; }

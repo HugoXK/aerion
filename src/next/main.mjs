@@ -804,6 +804,138 @@ function departureBoard(flights, search) {
   pageScope.add(stop);
   refresh();
 }
+// The dialog belongs to this render. No private fields or record IDs go in
+// the URL, browser history, or a second draft store.
+function flightEditor(leg = null) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const epoch = archive.epoch;
+  const editable = writable() && !archive.preview;
+  const dialog = el('dialog', undefined, 'leg-editor');
+  const title = el('h2', leg ? leg.from + ' → ' + leg.to : say('添加航班', 'Add flight'));
+  title.id = 'leg-editor-title';
+  dialog.setAttribute('aria-labelledby', title.id);
+  const form = el('form', undefined, 'form');
+  form.autocomplete = 'off';
+  const controls = new Map();
+  const problem = el('p', '', 'plan-warning');
+  problem.setAttribute('role', 'alert');
+  const group = (zh, en) => {
+    const fieldset = append(el('fieldset'), el('legend', say(zh, en)));
+    form.append(fieldset);
+    return fieldset;
+  };
+  const field = (parent, name, zh, en, type = 'text', choices = null) => {
+    const control = el(choices ? 'select' : type === 'textarea' ? 'textarea' : 'input');
+    if (choices) {
+      for (const [value, label] of choices) control.append(new Option(label, value));
+    } else if (type !== 'textarea') control.type = type;
+    control.name = name;
+    control.disabled = !editable;
+    control.required = ['date', 'from', 'to', 'status'].includes(name);
+    control.value = leg?.[name] || (name === 'status' ? 'scheduled' : '');
+    if (name.endsWith('Zone')) control.placeholder = 'Asia/Shanghai';
+    if (name === 'note') control.maxLength = 500;
+    controls.set(name, control);
+    parent.append(append(el('label', say(zh, en)), control));
+    return control;
+  };
+  const route = group('航段', 'Journey');
+  const date = field(route, 'date', '出发日期', 'Departure date', 'date');
+  const state = field(route, 'status', '状态', 'Status', 'select', [
+    ['scheduled', say('计划', 'Scheduled')], ['flown', say('已乘坐', 'Flown')],
+    ['cancelled', say('已取消', 'Cancelled')], ['diverted', say('备降', 'Diverted')],
+    ['unknown', say('待确认', 'Unknown')],
+  ]);
+  let explicit = !!leg;
+  state.onchange = () => { explicit = true; };
+  date.onchange = () => {
+    if (!explicit) state.value = date.value && date.value <= localDayOf() ? 'flown' : 'scheduled';
+  };
+  field(route, 'from', '出发机场 IATA', 'From (IATA)');
+  field(route, 'to', '到达机场 IATA', 'To (IATA)');
+  field(route, 'flightNumber', '航班号', 'Flight number');
+  field(route, 'marketingCarrier', '销售航司代码', 'Marketing carrier code');
+  field(route, 'operatingCarrier', '实际承运航司代码', 'Operator code');
+  const time = group('当地时间', 'Local times');
+  field(time, 'departureTime', '出发时间', 'Departure time', 'time');
+  field(time, 'departureZone', '出发时区', 'Departure zone');
+  field(time, 'arrivalDate', '到达日期（跨日）', 'Arrival date (overnight)', 'date');
+  field(time, 'arrivalTime', '到达时间', 'Arrival time', 'time');
+  field(time, 'arrivalZone', '到达时区', 'Arrival zone');
+  const cabin = group('乘坐体验', 'On board');
+  field(cabin, 'aircraftPlanned', '计划机型代码', 'Planned aircraft code');
+  field(cabin, 'aircraftActual', '实际机型代码', 'Actual aircraft code');
+  field(cabin, 'registration', '飞机注册号', 'Registration');
+  field(cabin, 'seat', '座位', 'Seat');
+  field(cabin, 'cabin', '舱位', 'Cabin', 'select', [
+    ['', say('未知', 'Unknown')], ['F', say('头等舱', 'First')], ['J', say('公务舱', 'Business')],
+    ['W', say('超级经济舱', 'Premium economy')], ['Y', say('经济舱', 'Economy')],
+  ]);
+  field(form, 'note', '私人备注', 'Private note', 'textarea');
+  const values = () => Object.fromEntries(new FormData(form));
+  const initial = JSON.stringify(values());
+  const cancel = () => {
+    if (!editable || initial === JSON.stringify(values()) ||
+        confirm(say('放弃未保存的修改？', 'Discard unsaved changes?'))) dialog.close();
+  };
+  dialog.oncancel = event => { event.preventDefault(); cancel(); };
+  const preventLoss = event => {
+    if (editable && dialog.open && initial !== JSON.stringify(values())) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+  };
+  window.addEventListener('beforeunload', preventLoss);
+  const release = () => window.removeEventListener('beforeunload', preventLoss);
+  const signal = pageScope.signal;
+  signal.addEventListener('abort', release, { once: true });
+  dialog.onclose = () => {
+    release();
+    signal.removeEventListener('abort', release);
+    dialog.remove();
+  };
+  const actions = append(el('div', undefined, 'action-row'), button(t('关闭'), cancel));
+  const commit = async action => {
+    const fields = values();
+    if (action === 'delete' && !confirm(say('删除此航段？', 'Delete this flight? ') + title.textContent + ' · ' + leg.date)) return;
+    if (action !== 'delete' && ['flown', 'diverted'].includes(fields.status) && fields.status !== leg?.status &&
+        !confirm(say('确认本人乘坐了这个航段？', 'Confirm you travelled on this flight?'))) return;
+    try {
+      await archive.changeFlight({ action, id: leg?.id, revision: leg?.revision, fields }, epoch);
+      if (dialog.isConnected) dialog.close();
+      status(action === 'delete' ? say('航段已删除。', 'Flight deleted.') : say('航段已保存。', 'Flight saved.'));
+    } catch (error) {
+      const messages = {
+        duplicate_flight: say('已有相同航段，请编辑原记录。', 'This flight already exists. Edit the original record.'),
+        attached_flight: say('请先在完整编辑器中处理关联附件。', 'Manage linked files in the full editor before deleting.'),
+        stale_flight: say('航段已变化，请重新打开。', 'Flight changed. Reopen the record.'),
+      };
+      const message = messages[error.code] || error.message;
+      if (!dialog.isConnected) return status(message, true);
+      problem.textContent = message;
+      const control = controls.get(error.details?.path?.split('.').pop());
+      if (control) {
+        control.setCustomValidity(message);
+        control.oninput = () => { control.setCustomValidity(''); problem.textContent = ''; };
+        control.reportValidity();
+      }
+    }
+  };
+  form.onsubmit = event => { event.preventDefault(); if (editable) commit(leg ? 'edit' : 'create'); };
+  if (editable) {
+    const save = el('button', say('保存航班', 'Save flight'), 'primary');
+    save.type = 'submit';
+    actions.append(save);
+    if (leg) actions.append(button(say('删除航段', 'Delete flight'), () => commit('delete')));
+  } else if (archive.preview) form.append(el('p', say('请先完成行程复核。', 'Finish your itinerary review first.')));
+  if (leg) form.append(el('small', isConfirmed(leg) ? say('档案已确认乘坐', 'Confirmed in archive')
+    : say('档案未确认乘坐', 'Unconfirmed in archive'), 'muted'));
+  form.append(problem, actions);
+  dialog.append(title, form);
+  view.append(dialog);
+  dialog.showModal();
+}
+
 function flights(s) {
   const input = el('input');
   input.type = 'search';
@@ -850,6 +982,7 @@ function flights(s) {
     );
     if (changes) summary.append(el('p', say('已记录机型变更 · ', 'Recorded aircraft changes · ') + changes));
   }
+  const add = button(say('添加航班', 'Add flight'), () => flightEditor(), { primary: true });
   function routeRow(f) {
     const row = flightRow(f);
     const details = [];
@@ -870,7 +1003,12 @@ function flights(s) {
     const page = Math.min(flightPage, Math.max(0, Math.ceil(rows.length / 30) - 1));
     flightPage = page;
     list.replaceChildren(
-      ...rows.slice(page * 30, (page + 1) * 30).map(route ? routeRow : flightRow),
+      ...rows.slice(page * 30, (page + 1) * 30).map(f => {
+        const row = route || f.status === 'cancelled' || f.experience === 'disputed' ? routeRow(f) : flightRow(f);
+        const open = button(writable() && !archive.preview ? say('编辑', 'Edit') : say('详情', 'Details'), () => flightEditor(f));
+        row.append(open);
+        return row;
+      }),
       el(
         'p',
         locale === 'en'
@@ -913,6 +1051,7 @@ function flights(s) {
         link(t('录入'), '#/capture'),
         link(t('完整编辑、导入与备份'), classicExitHref('ledger.editing')),
       ),
+      ...(writable() && !archive.preview ? [add] : []),
       hint, summary, reverse, list,
     ),
   );
@@ -1446,6 +1585,7 @@ function capture(s) {
   );
   const capturePanel = panel(
     t('航空记忆录入'),
+    ...(can && !archive.preview ? [button(locale === 'en' ? 'Add flight' : '添加航班', () => flightEditor())] : []),
     el('p', t('粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字或 PDF。'), 'muted'),
     input,
     actions,

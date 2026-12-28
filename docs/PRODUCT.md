@@ -391,6 +391,14 @@ The date-only clock resolution is deterministic but not a policy decision
 about DST overlaps: the earlier occurrence is used so a leg stops being
 upcoming after the first stated minute.
 
+In Atelier Flights, **Add flight** and **Edit** open the native flight editor.
+Capture also offers manual entry when there is no review in progress.
+The editor uses the archive schema, revision checks and the same write
+boundary as approvals. It keeps the scheduled aircraft separate from the
+actual aircraft. Confirming travel is explicit. Read-only archives allow
+inspection. A flight with linked files must still be deleted through the
+full editor so its files are handled together with the record.
+
 In Atelier Capture, choose one boarding-pass image on a device that supports
 native barcode detection. Supply each departure year from the ticket. The
 review shows the operating designator, flight, airports, seat and coded

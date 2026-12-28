@@ -2,8 +2,19 @@ import * as core from '../core.mjs';
 import * as ingest from '../ingest.mjs';
 import * as changes from '../changes.mjs';
 import { parseCaptureFile } from '../capture-file.mjs';
+import { artifactsForLeg } from '../artefacts.mjs';
 import { auditChanges } from '../domain/archive-audit.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, lifecycleFacts } from '../domain/registry.mjs';
+
+const EDIT_FIELDS = [
+  'from', 'to', 'date', 'status', 'arrivalDate', 'departureTime', 'arrivalTime',
+  'departureZone', 'arrivalZone', 'flightNumber', 'operatingCarrier', 'marketingCarrier',
+  'aircraftPlanned', 'aircraftActual', 'cabin', 'seat', 'registration', 'note',
+];
+
+function flightError(code) {
+  throw Object.assign(new Error(code), { code });
+}
 
 export function createDomain(airports, index) {
   const opts = { airports };
@@ -28,6 +39,24 @@ export function createDomain(airports, index) {
     },
     plan: (state, parsed) => ingest.planIngest(state, parsed, opts),
     choose: ingest.chooseCandidate,
+    changeFlight(state, { action, id, revision, fields = {} }) {
+      if (!['create', 'edit', 'delete'].includes(action)) flightError('invalid_command');
+      const old = action === 'create' ? null : state.flights.find(row => row.id === id);
+      if (action !== 'create' && (!old || old.revision !== revision)) flightError('stale_flight');
+      if (action === 'delete') {
+        if (artifactsForLeg(state, id).length) flightError('attached_flight');
+        return { state: { ...state, flights: state.flights.filter(row => row.id !== id) } };
+      }
+      const patch = Object.fromEntries(EDIT_FIELDS.filter(key => Object.hasOwn(fields, key))
+        .map(key => [key, fields[key]]));
+      const leg = old ? core.applyUserEdit(old, {
+        ...old, ...patch, occurrence: undefined, experience: undefined,
+      }, airports) : core.flight(patch, airports);
+      if (old && EDIT_FIELDS.every(key => old[key] === leg[key])) return { state, leg: old };
+      if (state.flights.some(row => row !== old && core.key(row) === core.key(leg))) flightError('duplicate_flight');
+      const flights = old ? state.flights.map(row => row === old ? leg : row) : [...state.flights, leg];
+      return { state: { ...state, flights }, leg };
+    },
     file(state, plan) {
       const result = ingest.fileIngest(state, plan);
       if (result.changeSet && !result.duplicate)

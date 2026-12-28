@@ -26,6 +26,18 @@
       "retirement": "Keep while the Atelier flights route (ledger/logbook/ledger) is shipped."
     },
     {
+      "id": "ledger.native-editor",
+      "kind": "command",
+      "sourceSymbol": "src/next/main.mjs#flightEditor",
+      "mode": "atelier",
+      "permission": "write",
+      "destination": "#/flights",
+      "maturity": "shipped",
+      "owner": "#205",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Keep while native flight entry and editing are available."
+    },
+    {
       "id": "page.atlas",
       "kind": "page",
       "sourceSymbol": "src/shell/worlds.mjs#atlas",

@@ -2052,6 +2052,12 @@ async function nextFlightDetailsJourney(browser, url) {
   const dialog = page.locator('dialog.flight-details');
   await dialog.waitFor();
   assert.equal(await dialog.locator('h2').innerText(), 'MU5301');
+  const brief = dialog.locator('.collection-brief');
+  assert.equal(await brief.locator('.brief-fact').count(), 3);
+  assert.match(await brief.innerText(), /CX \/ B789/);
+  assert.doesNotMatch(await brief.innerText(), /MU5301/);
+  assert.equal(await brief.locator('[data-state=empty]').count(), 3);
+  assert.ok(await brief.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   const detailA = await dialog.innerText();
   for (const part of [
     '计划',
@@ -2141,6 +2147,8 @@ async function nextFlightDetailsJourney(browser, url) {
   await page.getByRole('button', { name: '查看详情' }).click();
   await dialog.waitFor();
   assert.equal(await dialog.locator('h2').innerText(), 'MU5302');
+  assert.equal(await brief.locator('[data-state=missing]').count(), 1);
+  assert.doesNotMatch(await brief.innerText(), /CX \/ B789/);
   const detailB = await dialog.innerText();
   assert.match(detailB, /原厂侧视图/);
   assert.doesNotMatch(detailB, /MU5301/);
@@ -2212,6 +2220,7 @@ async function nextFlightDetailsJourney(browser, url) {
   await page.getByRole('button', { name: 'View details' }).click();
   const enDialog = page.locator('dialog.flight-details');
   await enDialog.waitFor();
+  assert.match(await enDialog.locator('.collection-brief').innerText(), /No confirmed history/);
   const enDetail = await enDialog.innerText();
   for (const part of [
     'Scheduled',

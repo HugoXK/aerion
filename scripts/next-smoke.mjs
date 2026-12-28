@@ -114,6 +114,15 @@ async function nativeLedgerJourney(browser, url) {
       departureTime: '23:55', departureZone: 'Asia/Shanghai', arrivalDate: '2025-01-02',
       arrivalTime: '02:25', arrivalZone: 'Asia/Hong_Kong', seat: '2A',
     })) await field(name).fill(value);
+    await dialog.locator('[name=from][role=combobox]').waitFor();
+    await field('from').fill('Pudong');
+    await dialog.locator('[role=option][data-code=PVG]').click();
+    assert.equal(await field('from').inputValue(), 'PVG');
+    await field('aircraftPlanned').fill('A359');
+    await field('aircraftPlanned').press('ArrowDown');
+    await field('aircraftPlanned').press('Enter');
+    assert.equal(await field('aircraftPlanned').inputValue(), 'A359');
+    assert.equal(await field('aircraftActual').inputValue(), '');
     await field('status').selectOption('scheduled');
     assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
     await save.click();

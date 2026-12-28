@@ -102,6 +102,9 @@ class FakeElement {
 }
 
 class FakeDocument {
+  removeEventListener(type, listener) {
+    this.listeners.set(type, this.listeners.get(type).filter(value => value !== listener));
+  }
   constructor() {
     this.activeElement = null;
     this.listeners = new Map();
@@ -261,4 +264,37 @@ test('an async prepare callback refreshes an open listbox once more rows arrive'
   assert.equal(controller.listbox.hidden, false);
   assert.equal(controller.listbox.children.length, 1);
   assert.equal(controller.listbox.children[0].dataset.code, 'FR');
+}));
+
+test('the flight editor selects one role at a time and releases all document listeners', () => withDom(async document => {
+  const { connectSearch } = await import('../src/next/editor-search.mjs');
+  const controls = new Map();
+  for (const name of ['from', 'to', 'marketingCarrier', 'operatingCarrier', 'aircraftPlanned', 'aircraftActual']) {
+    const input = document.createElement('input');
+    document.createElement('label').append(input);
+    controls.set(name, input);
+  }
+  let ready;
+  const packs = new Promise(resolve => { ready = resolve; });
+  const dispose = connectSearch({
+    controls, airports: new Map([['PVG', ['PVG', 'Shanghai Pudong International Airport']]]),
+    airportNames: [['PVG', 'ZSPD', '上海浦东', 'Shanghai Pudong']], say: (_, en) => en,
+    loadRegistries: () => packs,
+  });
+  const pick = (name, query) => {
+    const input = controls.get(name);
+    document.activeElement = input;
+    input.value = query;
+    input.dispatchEvent(new FakeEvent('input'));
+    for (const key of ['ArrowDown', 'Enter']) input.dispatchEvent(Object.assign(new FakeEvent('keydown'), { key }));
+    return input.value;
+  };
+  assert.equal(pick('from', '浦东'), 'PVG');
+  assert.equal(pick('aircraftPlanned', 'A359'), 'A359');
+  assert.equal(pick('marketingCarrier', 'MU'), 'MU');
+  for (const key of ['aircraftActual', 'operatingCarrier', 'to']) assert.ok(!controls.get(key).value);
+  dispose();
+  ready();
+  await packs;
+  assert.equal(document.listeners.get('pointerdown').length, 0);
 }));

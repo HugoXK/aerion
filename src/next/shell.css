@@ -898,3 +898,28 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 .departure-info { padding: 0 18px 14px; font-size: 14px; line-height: 1.5; }
 .departure-info p { margin: 4px 0; }
 .departure-board > button { margin-top: 12px; }
+
+.booking-compare { margin-top: 16px; min-width: 0; }
+.booking-compare summary { font-weight: 600; }
+.booking-options {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr));
+  gap: 14px;
+  margin-block: 16px;
+}
+.booking-options fieldset, .booking-result {
+  min-inline-size: 0;
+  border: 1px solid #597289;
+  border-radius: 15px;
+  margin: 0;
+  padding: 14px;
+  overflow-wrap: anywhere;
+}
+.booking-options legend { padding: 0 6px; color: var(--accent); }
+.booking-options label { display: grid; gap: 6px; margin-top: 8px; font-size: 14px; }
+.booking-options select { min-width: 0; width: 100%; max-width: 100%; font-size: 16px; text-overflow: ellipsis; }
+.booking-result { background: linear-gradient(130deg, #1a384c, #0e2032); }
+.booking-result h3 { margin: 0 0 10px; }
+.booking-match { color: #ffe0a1; }
+.booking-stat { display: grid; gap: 3px; padding: 8px 0; border-top: 1px dashed #597289; font-size: 14px; }
+.booking-stat strong { color: #bcebe2; }

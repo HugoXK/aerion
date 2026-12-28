@@ -536,7 +536,11 @@ function today(s) {
         }
       },
       onManual() {
+        // The manual button is already inside the disclosure. Its normal
+        // restore path preserves in-panel focus, but this explicit action
+        // must move the traveller to the editable itinerary.
         homeReview?.expand('input');
+        if (homeReview && !homeReview.input.hidden) homeReview.input.focus();
       },
       onParsed(preview) {
         homeReview?.review.show(preview);

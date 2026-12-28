@@ -202,14 +202,20 @@ export function upcomingDepartures(flights, options = {}) {
 
 // Duration is schedule arithmetic only. Require both dates and both zones,
 // even for what looks like an overnight trip or a same-day connection.
-export function scheduleMinutes(item, nowMs) {
+export function scheduleMinutes(item, nowMs, next) {
   const card = nextFlightCard(item);
   const arrival = card && resolveDeparture({
     date: card.arrival.date, departureTime: card.arrival.time, departureZone: card.arrival.zone,
   });
   const start = item?.ambiguous ? undefined : item?.instant;
   const end = arrival?.ambiguous ? undefined : arrival?.instant;
+  // Only compare adjacent board entries. Equal airport codes with conflicting
+  // zones may indicate an import error. Never infer ticketing or feasibility.
+  const comparable = end > start && next?.instant > start && !next.ambiguous &&
+    item.leg.experience !== 'disputed' && next.leg.experience !== 'disputed' &&
+    card.to && card.to === next.leg.from && card.arrival.zone === next.leg.departureZone;
   return {
+    gap: comparable ? (next.instant - end) / 60000 : null,
     remaining: start > nowMs ? Math.ceil((start - nowMs) / 60000) : null,
     duration: end > start ? (end - start) / 60000 : null,
     inconsistent: end <= start,

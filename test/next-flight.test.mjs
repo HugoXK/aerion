@@ -399,3 +399,41 @@ test('duration uses both local dates and zones and never guesses missing or repe
   assert.equal(facts({ date: '2025-11-02', departureZone: 'America/New_York', departureTime: '01:30' }).remaining, null);
   assert.equal(facts({ departureZone: '' }).remaining, null);
 });
+
+function boardGap(inbound = {}, outbound = {}) {
+  const now = Date.parse('2025-02-28T00:00Z');
+  const first = Object.freeze(leg({ departureTime: '20:00', departureZone: 'Asia/Shanghai',
+    arrivalDate: '2025-03-01', arrivalTime: '23:50', arrivalZone: 'Asia/Hong_Kong', ...inbound }));
+  const second = Object.freeze(leg({ id: 'f2', from: 'HKG', to: 'SIN', date: '2025-03-02',
+    departureTime: '01:05', departureZone: 'Asia/Hong_Kong', ...outbound }));
+  const rows = upcomingDepartures(Object.freeze([second, first]), { now });
+  return scheduleMinutes(rows[0], now, rows[1]).gap;
+}
+
+test('adjacent same-airport schedules distinguish overnight gaps, zero and overlaps', () => {
+  assert.equal(boardGap(), 75);
+  assert.equal(boardGap({ arrivalDate: '2025-03-02', arrivalTime: '01:05' }), 0);
+  assert.equal(boardGap({ arrivalDate: '2025-03-02', arrivalTime: '01:30' }), -25);
+  assert.equal(boardGap({}, { status: 'cancelled' }), null);
+  assert.equal(boardGap({}, { from: 'SZX' }), null);
+  assert.equal(boardGap({}, { experience: 'disputed' }), null);
+  assert.equal(boardGap({ experience: 'disputed' }), null);
+});
+
+test('gaps need a consistent inbound and matching explicit airport zones', () => {
+  for (const fields of [{ arrivalDate: '' }, { arrivalTime: '' }, { departureZone: '' },
+    { arrivalTime: '19:00' }, { arrivalZone: 'Asia/Tokyo' }]) assert.equal(boardGap(fields), null);
+  for (const fields of [{ departureZone: '' }, { departureTime: '' },
+    { departureZone: 'Asia/Tokyo' }]) assert.equal(boardGap({}, fields), null);
+});
+
+test('scheduled gaps count elapsed minutes across DST and reject skipped or repeated clocks', () => {
+  const gap = (date, arrivalTime, departureTime) => boardGap({
+    date, from: 'BOS', to: 'JFK', departureTime: '00:05', departureZone: 'America/New_York',
+    arrivalDate: date, arrivalTime, arrivalZone: 'America/New_York',
+  }, { date, from: 'JFK', departureZone: 'America/New_York', departureTime });
+  assert.equal(gap('2025-03-09', '01:30', '03:30'), 60);
+  assert.equal(gap('2025-03-09', '01:30', '02:30'), null);
+  assert.equal(gap('2025-11-02', '00:55', '01:30'), null);
+  assert.equal(gap('2025-11-02', '01:30', '02:30'), null);
+});

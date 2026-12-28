@@ -2938,9 +2938,10 @@ or `unknown` with a null value.
 
 ## Verification: boarding-pass scan in place (#188, 2026-12-28)
 
-Base `115fd70dca464fcee3b0bed8de657323dd0e0350`; head before the fix below
-`aeb132e43128d19dbe99b8f3db2c2130568677ad`; fix commit
-`035f4b207885459a7488c5ff13f0f139d0f7f96a` (PR #287).
+Base `115fd70dca464fcee3b0bed8de657323dd0e0350`; head before the fixes below
+`aeb132e43128d19dbe99b8f3db2c2130568677ad`; fix commits
+`035f4b207885459a7488c5ff13f0f139d0f7f96a` (scroll) and
+`e290dfc2610777e38bd37d317415c3ac83d4a27b` (preview URL) (PR #287).
 
 ### Selection-picker scroll regression, found by interleaved contrast
 
@@ -2956,6 +2957,19 @@ the head moved the window (`scrollY` 0 -> 439); the base did not.
 - Fix: that path opens the disclosure quietly — `expand(focus, { quiet })`
   skips the focus restore, focus stays with the composer — while every
   existing open path keeps its behavior.
+
+### Second red point, one run later on the same head
+
+With the disclosure quiet, the same journey's next assertion failed: one
+image pick created two object URLs (`assert.equal(afterSelect.created.length,
+clickMark.beforeSpy.created.length + 1)`, actual 2 vs expected 1). The
+selection's own URL for the composer chip is the first; the scan surface
+created a second for the same File.
+
+- Fix: the scan surface borrows the URL the host's selection already holds
+  (`borrowPreviewUrl`), never creates one and never revokes one it does not
+  own; a pick creates exactly one URL and replacement revokes it once,
+  through the selection.
 
 Interleaved contrast, one run per checkout with a fresh build, stopped early
 by ruling after four runs:
@@ -2981,7 +2995,7 @@ contrast was run for it in this change. The evidence on record:
 - 2026-12-27, PR #280: an interleaved contrast on main `77d73ff3` failed this
   assertion in 2 of 5 base runs (`:5395` on that checkout); the section is
   unchanged since.
-- Neither `aeb132e` nor the fix commit `035f4b2` changes that section.
+- Neither `aeb132e` nor the fix commits changes that section.
 - In this round's contrast, base `115fd70` passed it in 2 of 2 runs.
 - On `aeb132e`, the two single runs named above failed at `:5521`
   (actual false / expected true).

@@ -24,6 +24,47 @@ const leg = (over = {}) => ({
   ...over,
 });
 
+const booking = leg({ marketingCarrier: 'MU', operatingCarrier: 'CX', aircraftPlanned: 'B789', cabin: 'Y' });
+const history = (id, fields = {}) => Object.freeze(leg({ id, status: 'flown',
+  experience: 'confirmed_by_traveller', date: '2024-03-01', ...fields }));
+
+test('a new pairing is distinct from two familiar items and wish matching is private', () => {
+  const flights = Object.freeze([booking,
+    history('a', { operatingCarrier: 'CX', aircraftActual: 'A359', aircraftPlanned: 'B789' }),
+    history('b', { operatingCarrier: 'MU', aircraftActual: 'B789', from: 'HKG', to: 'PVG' })]);
+  const wishes = [{ kind: 'airline', code: 'MU' }, { kind: 'airline', code: 'CX', note: 'private' },
+    { kind: 'aircraft', code: 'B789' }, { kind: 'airport', code: 'HKG' }, { kind: 'cabin', code: 'Y' }];
+  const result = collectionPreview(booking, { flights, wishes });
+  assert.deepEqual(result.facts.map(f => f.state), ['repeat', 'repeat', 'possible']);
+  assert.deepEqual(result.wishes.map(w => w.code), ['CX', 'B789', 'HKG', 'Y']);
+  assert.ok(!JSON.stringify(result).includes('private'));
+  assert.equal(result.routeCount, 1);
+  assert.equal(result.latest.aircraft, 'A359');
+  assert.equal(result.confirmed, 2);
+});
+
+test('unknown facts only block firsts that they could change', () => {
+  const past = history('a', { marketingCarrier: 'CX', aircraftActual: 'A359' });
+  const result = collectionPreview(booking, { flights: [past] });
+  assert.deepEqual(result.facts.map(f => f.state), ['incomplete', 'possible', 'possible']);
+  const incomplete = history('b', { operatingCarrier: 'CX', aircraftPlanned: 'B789' });
+  const next = collectionPreview(booking, { flights: [past, incomplete] });
+  assert.deepEqual(next.facts.map(f => f.state), ['repeat', 'incomplete', 'incomplete']);
+  assert.equal(next.facts[2].gaps, 1);
+  const missing = collectionPreview(leg({ marketingCarrier: 'MU', aircraftActual: 'B789' }), { flights: [past] });
+  assert.ok(missing.facts.every(f => f.state === 'missing'));
+});
+
+test('only passenger evidence counts, and a plan never unlocks anything', () => {
+  const ignored = [booking, history('a', { experience: 'disputed' }),
+    history('b', { status: 'cancelled', experience: 'unconfirmed' })];
+  assert.ok(collectionPreview(booking, { flights: ignored }).facts.every(f => f.state === 'empty'));
+  const confirmed = history('c', { operatingCarrier: 'CX', aircraftActual: 'B789', experience: 'evidenced' });
+  assert.ok(collectionPreview(booking, { flights: [...ignored, confirmed] }).facts.every(f => f.count === 1));
+  assert.equal(collectionPreview(confirmed), null);
+  assert.equal(collectionPreview({ ...booking, experience: 'disputed' }), null);
+});
+
 test('two same-day timed legs in known zones advance after the earlier scheduled instant', () => {
   const a = leg({ id: 'a', departureTime: '08:00', departureZone: 'Asia/Shanghai' });
   const b = leg({ id: 'b', departureTime: '10:00', departureZone: 'Asia/Shanghai' });
@@ -327,45 +368,4 @@ test('card formatter keeps missing and invalid fields unknown and never infers a
   assert.equal(cleaned.cabin, null);
   assert.equal(cleaned.aircraftPlanned, 'A359', 'legacy explicit equipment remains the recorded plan');
   assert.deepEqual(cleaned.source, { kind: null, ref: null });
-});
-
-const booking = leg({ marketingCarrier: 'MU', operatingCarrier: 'CX', aircraftPlanned: 'B789', cabin: 'Y' });
-const history = (id, fields = {}) => Object.freeze(leg({ id, status: 'flown',
-  experience: 'confirmed_by_traveller', date: '2024-03-01', ...fields }));
-
-test('a new pairing is distinct from two familiar items and wish matching is private', () => {
-  const flights = Object.freeze([booking,
-    history('a', { operatingCarrier: 'CX', aircraftActual: 'A359', aircraftPlanned: 'B789' }),
-    history('b', { operatingCarrier: 'MU', aircraftActual: 'B789', from: 'HKG', to: 'PVG' })]);
-  const wishes = [{ kind: 'airline', code: 'MU' }, { kind: 'airline', code: 'CX', note: 'private' },
-    { kind: 'aircraft', code: 'B789' }, { kind: 'airport', code: 'HKG' }, { kind: 'cabin', code: 'Y' }];
-  const result = collectionPreview(booking, { flights, wishes });
-  assert.deepEqual(result.facts.map(f => f.state), ['repeat', 'repeat', 'possible']);
-  assert.deepEqual(result.wishes.map(w => w.code), ['CX', 'B789', 'HKG', 'Y']);
-  assert.ok(!JSON.stringify(result).includes('private'));
-  assert.equal(result.routeCount, 1);
-  assert.equal(result.latest.aircraft, 'A359');
-  assert.equal(result.confirmed, 2);
-});
-
-test('unknown facts only block firsts that they could change', () => {
-  const past = history('a', { marketingCarrier: 'CX', aircraftActual: 'A359' });
-  const result = collectionPreview(booking, { flights: [past] });
-  assert.deepEqual(result.facts.map(f => f.state), ['incomplete', 'possible', 'possible']);
-  const incomplete = history('b', { operatingCarrier: 'CX', aircraftPlanned: 'B789' });
-  const next = collectionPreview(booking, { flights: [past, incomplete] });
-  assert.deepEqual(next.facts.map(f => f.state), ['repeat', 'incomplete', 'incomplete']);
-  assert.equal(next.facts[2].gaps, 1);
-  const missing = collectionPreview(leg({ marketingCarrier: 'MU', aircraftActual: 'B789' }), { flights: [past] });
-  assert.ok(missing.facts.every(f => f.state === 'missing'));
-});
-
-test('only passenger evidence counts, and a plan never unlocks anything', () => {
-  const ignored = [booking, history('a', { experience: 'disputed' }),
-    history('b', { status: 'cancelled', experience: 'unconfirmed' })];
-  assert.ok(collectionPreview(booking, { flights: ignored }).facts.every(f => f.state === 'empty'));
-  const confirmed = history('c', { operatingCarrier: 'CX', aircraftActual: 'B789', experience: 'evidenced' });
-  assert.ok(collectionPreview(booking, { flights: [...ignored, confirmed] }).facts.every(f => f.count === 1));
-  assert.equal(collectionPreview(confirmed), null);
-  assert.equal(collectionPreview({ ...booking, experience: 'disputed' }), null);
 });

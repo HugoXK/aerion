@@ -114,6 +114,14 @@ export class ArchiveController {
       this.#emit();
     }
   }
+  async addWish(input, expectedEpoch) {
+    if (this.#preview) throw new Error('Finish the current itinerary review first.');
+    return this.#mutate(expectedEpoch, state => this.domain.addWish(state, input));
+  }
+  async removeWish(id, expectedEpoch) {
+    if (this.#preview) throw new Error('Finish the current itinerary review first.');
+    return this.#mutate(expectedEpoch, state => this.domain.removeWish(state, id));
+  }
   async file(expectedEpoch, reviewed = this.#preview) {
     const preview = this.#preview;
     if (!preview || preview !== reviewed || preview.epoch !== expectedEpoch) throw new Error('Preview expired.');

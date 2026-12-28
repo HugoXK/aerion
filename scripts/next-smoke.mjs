@@ -2094,7 +2094,7 @@ async function nextFlightDetailsJourney(browser, url) {
   ])
     assert.ok(detailA.includes(part), `details should include ${part}: ${detailA}`);
   assert.match(
-    await dialog.getByRole('link', { name: '打开完整编辑器' }).getAttribute('href'),
+    await dialog.getByRole('link', { name: /打开完整编辑器.*旧版/ }).getAttribute('href'),
     /classic\.html#\/ledger$/,
   );
   for (const id of ids) assert.equal(page.url().includes(id), false, 'no flight id in the URL');
@@ -6325,7 +6325,39 @@ async function staticHistoryJourney(browser, url) {
         requests.push([request.method(), target.pathname + target.search, request.postData()]);
       }
     });
-    await page.goto(url + '/next.html#/explore');
+    const documents = [];
+    context.on('request', request => {
+      if (request.resourceType() === 'document') documents.push(new URL(request.url()).pathname);
+    });
+    await page.goto(url + '/next.html#/today');
+    await page.locator('.local-tools').waitFor();
+    assert.deepEqual(await page.locator('.local-tools a').evaluateAll(links =>
+      links.map(a => a.getAttribute('href'))), ['#/flights', '#/capture', '#/settings']);
+    await page.locator('.itinerary-toggle').click();
+    await page.locator('.itinerary-text').waitFor();
+    await page.locator('.local-tools a[href="#/settings"]').click();
+    await page.locator('#view a[href="#/favorites"]').click();
+    const wishes = page.locator('.wish-form');
+    await wishes.locator('select').selectOption('airport');
+    await wishes.locator('input').first().fill('hkg');
+    await wishes.locator('button').click();
+    await page.locator('#view .row strong').filter({ hasText: 'HKG' }).waitFor();
+    await page.reload();
+    await page.locator('#view .row strong').filter({ hasText: 'HKG' }).waitFor();
+    await page.locator('#nav a[href="#/settings"]').click();
+    await page.locator('#view a[href="#/sync"]').click();
+    const backup = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Back up JSON' }).click();
+    const stream = await (await backup).createReadStream();
+    let content = '';
+    stream.setEncoding('utf8');
+    for await (const chunk of stream) content += chunk;
+    assert.equal(JSON.parse(content).wishes[0].code, 'HKG');
+    assert.equal(JSON.parse(content).flights.length, 0);
+    await page.locator('#nav a[href="#/atlas"]').click();
+    await page.locator('.atlas-filters button').click();
+    await page.locator('#nav a[href="#/explore"]').click();
+    assert.ok(documents.every(path => path === '/next.html'), documents.join(', '));
     const panel = page.locator('details.panel').filter({ has: page.locator('.plan-history-results') });
     for (const [name, value] of Object.entries({
       origin: 'PVG', destination: 'LAX', dateFrom: '2027-02-01', dateTo: '2027-02-28',

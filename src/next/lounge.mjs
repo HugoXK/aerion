@@ -248,6 +248,7 @@ export function lounge({
   globe,
   el,
   link,
+  advancedLink = link,
   append,
   scope,
   question,
@@ -508,7 +509,7 @@ export function lounge({
       add(...detailRow(t('附件证据'), attachments.length + ' · ' + t('在完整编辑器中查看')));
     }
     const actions = el('div', undefined, 'action-row flight-details-actions');
-    actions.append(link(t('打开完整编辑器'), classicExitHref('ledger.editing')));
+    actions.append(advancedLink(t('打开完整编辑器'), classicExitHref('ledger.editing')));
     const brief = personalBrief(leg);
     details.body.replaceChildren(...(brief ? [brief, list, actions] : [list, actions]));
   };
@@ -706,9 +707,10 @@ export function lounge({
     return attachNextFlight(block('lounge', block('panorama', welcome, orbit, flight, apron), collection,
       block('copilot', title('flights', t('浏览器档案'), 'Archive'),
         block('composer local-tools',
-          jump(t('打开本地工作区'), classicExitHref('legacy.journey'), 'flights'),
-          jump(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import'), 'capture'),
-          jump(t('账户及同步'), classicExitHref('settings.account'), 'settings')))));
+          jump(t('飞行档案'), '#/flights', 'flights'),
+          jump(t('录入与复核'), '#/capture', 'capture'),
+          jump(t('设置'), '#/settings', 'settings')),
+        ...(itinerary ? [itinerary] : []))));
   }
   const input = el('input');
   input.type = 'search';

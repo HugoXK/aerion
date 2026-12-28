@@ -37,8 +37,8 @@
       "id": "atlas.filters",
       "classicPage": "atlas",
       "capability": "Map filters",
-      "atelier": [],
-      "retainedReason": "Classic keeps filters",
+      "atelier": ["atlas"],
+      "retainedReason": "Classic keeps additional map filters",
       "owner": "#136"
     },
     {
@@ -77,8 +77,8 @@
       "id": "ledger.import",
       "classicPage": "ledger",
       "capability": "Import and backup",
-      "atelier": [],
-      "retainedReason": "Classic keeps import and backup",
+      "atelier": ["settings", "sync"],
+      "retainedReason": "Classic keeps bulk import and attachment backups",
       "owner": "#136"
     },
     {
@@ -141,9 +141,9 @@
       "id": "collections.wishes",
       "classicPage": "collections",
       "capability": "Wish editing",
-      "atelier": [],
-      "retainedReason": "Classic keeps wish editing",
-      "owner": "#136"
+      "atelier": ["favorites"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "detail.identifiers",

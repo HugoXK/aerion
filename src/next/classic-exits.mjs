@@ -26,13 +26,6 @@ const EXITS = {
     mode: 'return',
     retirement: 'Remove when Atelier serves its own account gate instead of redirecting to the classic gate.',
   },
-  'legacy.journey': {
-    target: 'journey',
-    page: 'overview',
-    mode: 'classic-fallback',
-    static: [{ file: 'src/next.html', match: './classic.html#/journey', count: 1 }],
-    retirement: 'Remove when Atelier provides the full workspace entry represented by this link.',
-  },
   'page.verify': {
     target: 'verify',
     page: 'verify',
@@ -111,18 +104,6 @@ const EXITS = {
     page: 'collections',
     mode: 'classic-fallback',
     retirement: 'Remove when the full catalogue and asset provenance pass their Atelier replacement.',
-  },
-  'collections.wishes': {
-    target: 'collections',
-    page: 'collections',
-    mode: 'classic-fallback',
-    retirement: 'Remove when wishlist management passes its Atelier replacement.',
-  },
-  'research.planner': {
-    target: 'research',
-    page: 'research',
-    mode: 'classic-fallback',
-    retirement: 'Remove when research planning passes its Atelier replacement.',
   },
   'atlas.filters': {
     target: 'atlas',

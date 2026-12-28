@@ -713,7 +713,7 @@ function departureBoard(flights, search) {
     const focused = cards.contains(document.activeElement) ? document.activeElement.closest('details')?.dataset.id : null;
     cards.replaceChildren();
     clocks = [];
-    for (const item of items.slice(0, visible)) {
+    for (const [index, item] of items.slice(0, visible).entries()) {
       const { leg } = item;
       const card = nextFlightCard(item);
       const row = el('details', undefined, 'departure-ticket');
@@ -729,7 +729,8 @@ function departureBoard(flights, search) {
         el('small', point.date || say('日期待补充', 'Date missing')));
       route.append(port(card.from, card.departure), el('span', '→', 'departure-path'), port(card.to, card.arrival));
       face.append(route);
-      const { duration, inconsistent } = scheduleMinutes(item, now);
+      const next = items[index + 1];
+      const { duration, inconsistent, gap } = scheduleMinutes(item, now, next);
       const facts = [duration && span(duration), card.aircraftPlanned && say('计划 ', 'Planned ') + card.aircraftPlanned,
         leg.seat && say('座位 ', 'Seat ') + leg.seat].filter(Boolean);
       face.append(append(el('span', undefined, 'departure-strip'), el('span', facts.join(' · ')),
@@ -744,6 +745,32 @@ function departureBoard(flights, search) {
         'Arrival is not after departure. Check dates and zones.')));
       else if (!duration) body.append(el('p', say('计算时长需要两端明确的日期、时间和时区。',
         'Duration requires unambiguous dates, times and zones at both airports.')));
+      if (gap !== null) {
+        const onward = next.leg;
+        const label = [flightLabel(onward), onward.to].filter(Boolean).join(' · ');
+        const interval = gap < 0 ? say('时间重叠 ', 'Overlap ') + span(-gap)
+          : gap === 0 ? say('到达与起飞同时', 'No time between flights')
+          : say('计划间隔 ', 'Scheduled gap ') + span(gap);
+        face.insertBefore(append(el('span', undefined, 'departure-strip'),
+          el('span', say('下一段 ', 'Next ') + label),
+          el('strong', interval, gap <= 0 ? 'plan-warning' : '')), face.lastElementChild);
+        body.append(el('p', [card.to, card.arrival.date + ' ' + card.arrival.time + say(' 到达', ' arrival'),
+          onward.date + ' ' + next.time + say(' 起飞', ' departure')].join(' · ')),
+        el('p', gap <= 0 ? say('请核对两段航班的日期、时间和时区。', 'Check both dates, times and zones.')
+          : say('仅按计划时间计算。能否衔接请向航司确认。', 'Based on scheduled times. Check transfer requirements with the airline.')),
+        button(say('查看下一段 ', 'View next flight ') + label, () => {
+          if (index + 1 >= visible) {
+            visible += 6;
+            refresh();
+          }
+          const target = [...cards.children].find(ticket => ticket.dataset.id === String(onward.id));
+          if (target) {
+            target.open = true;
+            target.querySelector('summary').focus();
+            target.scrollIntoView({ block: 'nearest' });
+          }
+        }));
+      }
       row.append(face, body);
       cards.append(row);
       if (focused === leg.id) face.focus({ preventScroll: true });

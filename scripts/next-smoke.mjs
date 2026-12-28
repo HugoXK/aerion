@@ -6066,6 +6066,7 @@ try {
     }
     await seed.close();
     await nextFlightSyncJourney(browser, nextNode.url);
+    await staticHistoryJourney(browser, nextNode.url);
     await nextFlightLongHorizonJourney(browser, nextNode.url);
     await homeComposerJourney(browser, nextNode.url);
     await captureFileJourney(browser, nextNode.url);
@@ -6224,4 +6225,40 @@ async function globeBounds(browser, base) {
     }
     console.log('PASS globe pixels: six sizes, reset and max zoom');
   } finally { await page.close(); }
+}
+
+// Reuse the built dist/ tree with the same health response as a fresh static host.
+async function staticHistoryJourney(browser, url) {
+  const context = await browser.newContext({
+    locale: 'en-US', viewport: { width: 390, height: 844 }, serviceWorkers: 'block',
+  });
+  try {
+    const page = await context.newPage();
+    await page.route('**/healthz', route => route.fulfill({ status: 404, body: '' }));
+    const requests = [];
+    page.on('request', request => {
+      const target = new URL(request.url());
+      if (target.pathname === '/direct-history.json' || target.pathname.startsWith('/api/')) {
+        requests.push([request.method(), target.pathname + target.search, request.postData()]);
+      }
+    });
+    await page.goto(url + '/next.html#/explore');
+    const panel = page.locator('details.panel').filter({ has: page.locator('.plan-history-results') });
+    for (const [name, value] of Object.entries({
+      origin: 'PVG', destination: 'LAX', dateFrom: '2027-02-01', dateTo: '2027-02-28',
+    })) await panel.locator('[name="' + name + '"]').fill(value);
+    assert.deepEqual(requests, [], 'typing does not load the snapshot or call a node');
+    await panel.locator('button').click();
+    const records = panel.locator('.plan-history-results');
+    await records.getByText(/bts-t100-intl:.*:PVG:LAX:/).first().waitFor();
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await panel.locator('[name="destination"]').fill('ICN');
+    assert.equal(await records.innerText(), '');
+    await panel.locator('button').click();
+    await panel.getByText(/美国以外|outside the US/).waitFor();
+    assert.deepEqual(requests, [['GET', '/direct-history.json', null]],
+      'two comparisons share a public snapshot without sending the query');
+  } finally {
+    await context.close();
+  }
 }

@@ -8,6 +8,8 @@
 FROM node:22.13.1-bookworm-slim AS web
 WORKDIR /build
 COPY scripts/build.mjs scripts/minify.mjs ./scripts/
+COPY scripts/lib/direct-history.mjs ./scripts/lib/
+COPY data/observations/bts-t100-intl/ ./data/observations/bts-t100-intl/
 COPY src ./src
 COPY design ./design
 COPY brand ./brand

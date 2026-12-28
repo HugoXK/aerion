@@ -19,7 +19,7 @@ import { assetFor, assetManifestState } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
-import { mountRouteHistory } from './route-history.mjs';
+import { mountRouteHistory, staticHistoryRequest } from './route-history.mjs';
 import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
@@ -1924,6 +1924,15 @@ function render() {
         sync: classicExitHref('settings.device-tokens'),
       };
       if (Object.hasOwn(tools, route.name)) {
+        if (route.name === 'explore') {
+          const comparison = mountRouteHistory({
+            request: staticHistoryRequest(airports), airports, locale, local: true,
+            canResearch: () => archiveResolution?.mode === 'static',
+          });
+          comparison.root.open = true;
+          view.append(comparison.root);
+          pageScope.add(comparison.dispose);
+        }
         view.append(panel(t('浏览器档案'), link(t('打开本地工作区'), tools[route.name])));
         return;
       }

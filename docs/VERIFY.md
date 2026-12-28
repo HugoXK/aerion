@@ -2940,8 +2940,9 @@ or `unknown` with a null value.
 
 Base `115fd70dca464fcee3b0bed8de657323dd0e0350`; head before the fixes below
 `aeb132e43128d19dbe99b8f3db2c2130568677ad`; fix commits
-`035f4b207885459a7488c5ff13f0f139d0f7f96a` (scroll) and
-`e290dfc2610777e38bd37d317415c3ac83d4a27b` (preview URL) (PR #287).
+`035f4b207885459a7488c5ff13f0f139d0f7f96a` (scroll) and `e290dfc` +
+`6f512ffa216474c1894e6264cbee7a6c6125715c` (preview URL, in two steps)
+(PR #287).
 
 ### Selection-picker scroll regression, found by interleaved contrast
 
@@ -2966,10 +2967,13 @@ clickMark.beforeSpy.created.length + 1)`, actual 2 vs expected 1). The
 selection's own URL for the composer chip is the first; the scan surface
 created a second for the same File.
 
-- Fix: the scan surface borrows the URL the host's selection already holds
-  (`borrowPreviewUrl`), never creates one and never revokes one it does not
-  own; a pick creates exactly one URL and replacement revokes it once,
-  through the selection.
+- Fix (commits `e290dfc` and `6f512ff` together): the scan surface borrows
+  the URL the host's selection already holds (`borrowPreviewUrl`) and never
+  revokes one it does not own; a pick on the home page creates exactly one
+  URL and replacement revokes it once, through the selection. Where no URL
+  can be borrowed — the Capture page has no selection — the surface creates
+  exactly one URL of its own for its local preview and revokes it on image
+  replacement, removal and dispose.
 
 Interleaved contrast, one run per checkout with a fresh build, stopped early
 by ruling after four runs:

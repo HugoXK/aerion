@@ -16,6 +16,42 @@ class PlannerRouteTests(unittest.TestCase):
         self.node = Node(self)
         self.token = self.node.local_token()
 
+    def test_plan_uses_confirmed_operators_and_current_preferences(self):
+        goal = dict(GOAL, origin="PVG", destination="LAX", newCarrier=True, maxConnections=0)
+        leg = {"id": "leg1", "date": "2026-09-01", "from": "PVG", "to": "LAX",
+               "status": "flown", "experience": "confirmed_by_traveller",
+               "operatingCarrier": "UA", "marketingCarrier": "MU"}
+        pending = dict(leg, id="leg2", date="2026-09-02", operatingCarrier="DL",
+                       status="scheduled", experience="unconfirmed")
+        home = {"id": "home", "kind": "home_airport", "value": "PVG",
+                "source": {"kind": "user"}, "updatedAt": "2026-09-01T00:00:00Z"}
+
+        def save(revision, flights, memory):
+            state = {"version": 8, "missions": [], "flights": flights, "memory": memory}
+            result = self.node.call("POST", "/api/state", token=self.token,
+                                    body={"revision": revision, "state": state})
+            self.assertEqual(result.status, 200, result.raw)
+
+        def novelty(request):
+            result = self.node.call("POST", "/api/plan", token=self.token, body={"goal": request})
+            self.assertEqual(result.status, 200, result.raw)
+            return {row["carriers"][0]: row["newCarrier"] for row in result.json()["candidates"]}
+
+        save(0, [leg, pending], [home])
+        flags = novelty(goal)
+        self.assertFalse(flags["UA"])
+        self.assertTrue(flags["MU"])
+        self.assertTrue(flags["DL"])
+        inferred = dict(goal)
+        del inferred["origin"]
+        self.assertEqual(novelty(inferred), flags)
+        save(1, [dict(leg, operatingCarrier="")], [])
+        self.assertFalse(novelty(goal)["MU"])
+        result = self.node.call("POST", "/api/plan", token=self.token, body={"goal": inferred})
+        self.assertEqual(result.status, 400)
+        save(2, [], [])
+        self.assertTrue(novelty(goal)["MU"])
+
     def test_plan_needs_the_local_token(self):
         response = self.node.call("POST", "/api/plan", body={"goal": GOAL})
         self.assertEqual(response.status, 401)

@@ -46,6 +46,18 @@ class PlannerRouteTests(unittest.TestCase):
                                   token=self.token)
         self.assertEqual(response.status, 400)
 
+    def test_direct_history_explains_geography_and_partial_overlap(self):
+        goal = dict(historyOnly=True, origin="PVG", destination="ICN",
+                    dateFrom="2026-09-15", dateTo="2026-10-15")
+        response = self.node.call("POST", "/api/plan", body={"goal": goal}, token=self.token)
+        self.assertEqual(response.status, 200, response.raw)
+        result = response.json()
+        self.assertEqual(result["history"]["status"], "outside_us_scope")
+        self.assertEqual(result["history"]["windowCoverage"], "partial")
+        self.assertEqual(result["pack"]["matchingMonths"], ["2026-09"])
+        self.assertEqual(result["history"]["segments"], [])
+        self.assertEqual(result["candidates"], [])
+
     def test_plan_does_not_invent_schedule_for_uncovered_dates(self):
         response = self.node.call("POST", "/api/plan",
                                   body={"goal": dict(GOAL, dateFrom="2015-01-01", dateTo="2015-01-31")},

@@ -150,6 +150,31 @@ class OfferGatewayTests(unittest.TestCase):
 
 
 class GoalPlannerTests(unittest.TestCase):
+    def test_future_history_is_separate_and_directional(self):
+        goal = dict(historyOnly=True, origin="PVG", destination="LAX",
+                    dateFrom="2027-02-01", dateTo="2027-02-28")
+        result = plan_goal(goal, offers=[offer()])
+        self.assertEqual(result["goal"]["dateFrom"], goal["dateFrom"])
+        self.assertEqual(result["history"]["windowCoverage"], "none")
+        self.assertEqual(result["candidates"], [])
+        self.assertEqual(result["pareto"], [])
+        self.assertEqual(result["offers"]["items"], [])
+        self.assertTrue(result["history"]["segments"])
+        for row in result["history"]["segments"]:
+            self.assertEqual((row["origin"], row["destination"]), ("PVG", "LAX"))
+            self.assertGreater(row["departuresPerformed"], 0)
+            self.assertIn(row["month"], row["evidenceRef"])
+            self.assertNotIn("price", row)
+        self.assertEqual(result["pack"]["source"]["semantics"], "observed")
+        self.assertNotIn("history", plan_goal({k: v for k, v in goal.items() if k != "historyOnly"}))
+
+    def test_history_requires_explicit_direct_route_and_rejects_silent_filters(self):
+        for extra in ({"destination": None}, {"budget": 42}, {"historyOnly": "true"}):
+            goal = dict(historyOnly=True, origin="PVG", destination="ICN",
+                        dateFrom="2027-01-01", dateTo="2027-01-02")
+            with self.assertRaises(PlanError):
+                plan_goal(dict(goal, **extra))
+
     def test_goal_produces_local_candidates_without_inventing_price(self):
         plan = plan_goal(GOAL)
         self.assertEqual(plan["format"], "aerion-goal-plan-v1")

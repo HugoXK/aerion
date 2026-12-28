@@ -6346,6 +6346,7 @@ async function staticHistoryJourney(browser, url) {
     await page.locator('.itinerary-text').waitFor();
     await page.locator('#nav a[href="#/settings"]').click();
     await page.locator('#view a[href="#/favorites"]').click();
+    await page.locator('.wish-editor summary').click();
     const wishes = page.locator('.wish-form');
     await wishes.locator('select').selectOption('airport');
     await wishes.locator('input').first().fill('hkg');
@@ -6364,6 +6365,7 @@ async function staticHistoryJourney(browser, url) {
     assert.equal(JSON.parse(content).wishes[0].code, 'HKG');
     assert.equal(JSON.parse(content).flights.length, 0);
     await page.locator('#nav a[href="#/atlas"]').click();
+    await page.locator('.atlas-options summary').click();
     await page.locator('.atlas-filters button').click();
     await page.locator('#nav a[href="#/explore"]').click();
     assert.ok(documents.every(path => path === '/next.html'), documents.join(', '));

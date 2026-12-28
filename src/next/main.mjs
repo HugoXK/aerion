@@ -408,6 +408,16 @@ function advancedLink(label, href) {
   return entry;
 }
 
+// Keep long controls out of the reading flow. Mount once on first use so
+// collapsing and reopening preserves the filter selection or unsaved note.
+function toolDisclosure(name, label, content) {
+  const details = append(el('details', undefined, name), el('summary', label));
+  details.addEventListener('toggle', () => {
+    if (details.open && !content.parentNode) details.append(content);
+  });
+  return details;
+}
+
 function atlasPanel(state) {
   const say = (zh, en) => locale === 'en' ? en : zh;
   const confirmed = state.flights.filter(isConfirmed);
@@ -441,7 +451,8 @@ function atlasPanel(state) {
     draw();
   }));
   draw();
-  return panel(t('航空地图'), filters, summary, host,
+  return panel(t('航空地图'),
+    toolDisclosure('atlas-options', say('按年份或机场筛选', 'Filter by year or airport'), filters), summary, host,
     append(el('details'), el('summary', say('更多图层', 'More layers')),
       advancedLink(t('完整航图、筛选及观测网络'), classicExitHref('atlas.filters'))));
 }
@@ -2311,7 +2322,7 @@ function wishPanel(state) {
       await archive.addWish({ kind: kind.value, code: code.value, note: note.value }, epoch);
     } catch (error) { status(error.message, true); }
   };
-  root.append(form);
+  root.append(toolDisclosure('wish-editor', say('添加心愿', 'Add a wish'), form));
   loadRegistries().then(() => { if (root.isConnected) draw(); });
   return root;
 }

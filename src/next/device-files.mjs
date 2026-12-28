@@ -85,16 +85,16 @@ export function downloadBytes(name, data, type) {
   setTimeout(() => URL.revokeObjectURL(url), 30000);
 }
 
-export function manageFiles({ archive, leg, view, say, el, append, button, status }) {
+export function manageFiles({ archive, leg, view, say, el, append, button, status, readOnly = false, binding = null }) {
   const epoch = archive.epoch;
   const dialog = el('dialog', undefined, 'leg-editor archive-tools');
   const message = el('p');
   message.setAttribute('role', 'status');
   const title = [leg.date, leg.flightNumber, leg.from, '→', leg.to].filter(Boolean).join(' ');
   dialog.setAttribute('aria-label', title);
-  dialog.append(el('h2', title), el('p', say('仅保存在本机 · 图片或 PDF · 单个文件上限 25 MB',
+  dialog.append(el('h2', title), el('p', readOnly ? (binding ? say('工作区', 'Workspace') : say('本机', 'This device')) : say('仅保存在本机 · 图片或 PDF · 单个文件上限 25 MB',
     'On this device only · Images or PDF · 25 MB per file')), message);
-  const current = () => dialog.isConnected && dialog.open && archive.canRestore() && archive.epoch === epoch;
+  const current = () => dialog.isConnected && dialog.open && (readOnly || archive.canRestore()) && archive.epoch === epoch;
   const action = (label, run) => button(label, async () => {
     if (!current()) return;
     try { await run(); }
@@ -106,7 +106,7 @@ export function manageFiles({ archive, leg, view, say, el, append, button, statu
   const input = el('input');
   input.type = 'file';
   input.accept = 'image/jpeg,image/png,image/gif,image/webp,application/pdf';
-  dialog.append(append(el('label', say('选择文件', 'Choose a file')), input),
+  if (!readOnly) dialog.append(append(el('label', say('选择文件', 'Choose a file')), input),
     action(say('添加附件', 'Add file'), async () => {
       if (!input.files.length) { message.textContent = say('请先选择文件。', 'Select a file first.'); return; }
       await archive.attachLocal(leg.id, input.files[0], epoch);
@@ -116,7 +116,14 @@ export function manageFiles({ archive, leg, view, say, el, append, button, statu
     const label = legBinding(a).contentType + ' · ' + a.bytes + ' B · ' + a.receivedAt;
     dialog.append(append(el('div', undefined, 'action-row'), el('p', label),
       action(say('下载', 'Download'), async () => {
-        const record = await getDeviceBlob(a.id);
+        const hosted = a.retention === 'workspace';
+        if (hosted && !binding) {
+          message.textContent = say('请切换至原工作区。', 'Open the original workspace.');
+          return;
+        }
+        const record = hosted
+          ? await (await import('../workspace-api.mjs')).hostedArtefactContent(a.id, { binding })
+          : await getDeviceBlob(a.id);
         if (!current()) return;
         if (!matches(a, record?.bytes)) {
           message.textContent = say('文件缺失或损坏，保留元数据。', 'File missing or damaged. Metadata retained.') + ' ' + a.id;
@@ -124,7 +131,7 @@ export function manageFiles({ archive, leg, view, say, el, append, button, statu
         }
         downloadBytes(attachmentFileName(a).split('/').pop(), record.bytes, legBinding(a).contentType);
       }),
-      action(say('移除', 'Remove'), async () => {
+      readOnly ? '' : action(say('移除', 'Remove'), async () => {
         if (!confirm(say('从本机删除这个文件？', 'Delete this file from the device?') + '\n' + label)) return;
         await archive.detachLocal(leg.id, a.id, epoch);
         status(say('已移除附件。', 'File removed.'));

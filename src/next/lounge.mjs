@@ -297,6 +297,7 @@ export function lounge({
   selection,
   selectionOwner,
   reviewText,
+  attachFile,
   scanImage,
   itinerary,
   state,
@@ -828,12 +829,12 @@ export function lounge({
   const selectionNote = (record) => {
     const base =
       record?.kind === 'image'
-        ? t('图片仅在本机预览并识别登机牌条码，不会上传；姓名和订座记录编号不会保存。')
+        ? say('在本机识别登机牌条码。关联航班将保存完整原图。', 'The boarding-pass barcode is read locally. Attaching saves the full image. ')
         : record?.kind === 'text'
           ? record.truncated
             ? t('文本仅在本机预览，超过 20,000 字符的部分已截断；不会上传、解析或写入档案。')
             : t('选择文件不会自动解析。复核行程后可保存草稿。')
-          : t('PDF 仅在本机保留，不会解析、上传或写入档案。');
+          : say('PDF 仅在本机预览文件信息，确认保存前不会上传，不会提取行程。', 'PDF stays local until you save. No itinerary is extracted. ');
     return local ? base + say('移除文件后可继续提问。', 'Remove the file to ask another question.') : base + t('移除后可单独提交文字研究。');
   };
   const applySendState = () => {
@@ -876,6 +877,20 @@ export function lounge({
       feedback.dataset.error = 'false';
       if (target.isConnected) target.focus({ preventScroll: true });
     };
+    if (canWrite && attachFile && ['image', 'pdf'].includes(record.kind)) {
+      const attach = el('button', say('关联到航班', 'Attach to flight'), 'review-file');
+      attach.type = 'button';
+      attach.onclick = async () => {
+        if (attach.ariaBusy === 'true') return;
+        attach.ariaBusy = 'true';
+        try { await attachFile(record, attach, feedback, record.kind === 'pdf' ? documentButton : imageButton); }
+        catch {
+          feedback.dataset.error = 'true';
+          feedback.textContent = say('暂时无法打开，请检查连接和档案权限。', 'Check your connection and archive access, then try again.');
+        } finally { attach.ariaBusy = 'false'; }
+      };
+      meta.append(attach);
+    }
     if (canWrite && record.kind === 'text' && !record.truncated) {
       const review = el('button', locale === 'en' ? 'Review itinerary' : '复核行程', 'review-file');
       review.type = 'button';

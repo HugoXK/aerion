@@ -782,3 +782,17 @@ unavailable, enter the itinerary manually. Each leg shows its route and
 flight number. Enter the departure year printed on the ticket and check
 the resulting date, especially for December connections and leap years.
 Two different passes require cropping. A scan never proves travel.
+
+## Attach a document from Today
+
+Choose an image or PDF and use **Attach to flight**. Search by date, flight
+number or airport code, select a record and check the destination before
+saving. Search results include the archive row number to distinguish similar
+flights. PDFs are stored without parsing. Attaching an image retains the
+original, including any personal data. The local barcode reader is separate.
+
+Workspace saves upload the file to the current workspace. In static and
+single-user mode the file stays in this browser, even when metadata lives
+on a local node. Open **Flights → Files** to download a verified copy.
+Cancelling keeps the selection on Today. Leaving Today clears it. If a save
+cannot be confirmed, reload and check the selected flight before retrying.

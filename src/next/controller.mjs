@@ -148,22 +148,30 @@ export class ArchiveController {
     return this.#mutate(expectedEpoch, () => result);
   }
   async attachLocal(legId, file, epoch) {
+    if (!this.canRestore()) throw new Error('Local archive required.');
+    return this.attachSelection(legId, file, epoch, () => this.canRestore());
+  }
+  async attachSelection(legId, file, epoch, active) {
     const { saveLegAttachment } = await import('../attachment-save.mjs');
     const { insertDeviceBlob } = await import('../artefacts.mjs');
     this.#assertWrite();
-    if (!file?.size || this.#preview || epoch !== this.#epoch || !this.canRestore())
-      throw new Error('Select a nonempty file in the current local archive.');
+    const target = () => this.repository.attachmentTarget
+      ? this.repository.attachmentTarget()
+      : this.canRestore() ? { role: 'local', mode: 'device' } : null;
+    const destination = target();
     const state = this.#state;
-    const current = () => this.canRestore() && this.canWrite() && epoch === this.#epoch;
+    const current = () => active() && this.canWrite() && !this.#preview && epoch === this.#epoch &&
+      !!destination && target()?.mode === destination.mode;
+    if (!file?.size || !current()) throw Object.assign(new Error('Expired selection.'), { code: 'expired' });
     this.#busy = true;
     this.#emit();
-    let attempted = false;
+    let attempted = false, refreshed;
     try {
       const result = await saveLegAttachment({
-        state, legId, file, role: 'local', mode: 'device',
+        ...destination, state, legId, file, current, preventDuplicate: true,
         device: { put: this.repository.device?.insert || insertDeviceBlob, remove: this.repository.device?.remove },
         repository: {
-          load: () => this.repository.load(),
+          load: async () => (refreshed = await this.repository.load()),
           saveLocked: next => {
             attempted = true;
             if (!current()) throw new Error('Archive changed.');
@@ -171,13 +179,18 @@ export class ArchiveController {
           },
         },
       });
-      if (!current()) throw new Error('Reload the local archive.');
+      if (epoch !== this.#epoch) throw new Error('Archive changed.');
       this.#state = result.state;
       this.#epoch++;
       return result.metadata;
     } catch (error) {
       // Reconciliation may have refreshed the underlying storage snapshot.
-      if (attempted) this.invalidate();
+      if (attempted && epoch === this.#epoch) {
+        if (refreshed && this.canWrite()) {
+          this.#state = refreshed;
+          this.#epoch++;
+        } else this.invalidate();
+      }
       throw error;
     } finally {
       this.#busy = false;

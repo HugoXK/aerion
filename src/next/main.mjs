@@ -1,3 +1,4 @@
+import { legBinding } from '../artefacts.mjs';
 import { createDraft, homeBlocked, mountItinerary, mountReview, previewStrings, withdrawPreview } from './capture-preview.mjs';
 import { mountBoardingScan } from './boarding-pass-ui.mjs';
 import { openDictation } from './dictation.mjs';
@@ -638,6 +639,16 @@ function today(s) {
     selection,
     selectionOwner: selectionForHome(),
     reviewText,
+    attachFile: capabilities.attachments && (async (record, trigger, feedback, fallback) => {
+      const owner = selectionOwner, signal = pageScope.signal, key = currentSessionKey(), controller = archive;
+      const active = () => !signal.aborted && owner?.current === record && controller === archive &&
+        capabilities.attachments && key === currentSessionKey();
+      const { chooseFlight } = await import('./flight-files.mjs');
+      if (!active()) return;
+      if (!writable() || archive.preview) throw Error('Busy');
+      chooseFlight({ archive, owner, record, trigger, feedback, fallback, view, signal, active, session,
+        say: (zh, en) => locale === 'en' ? en : zh, el, button, status });
+    }),
     advancedLink,
     // A boarding-pass image chosen in the composer: the disclosure opens on
     // the scan surface, which takes the File from the host's own picker and
@@ -1087,6 +1098,11 @@ function importAction() {
 }
 
 function flights(s) {
+  const linked = new Map();
+  for (const a of s.artifacts || []) {
+    const id = legBinding(a)?.legId;
+    if (id) linked.set(id, (linked.get(id) || 0) + 1);
+  }
   const input = el('input');
   input.type = 'search';
   input.placeholder = t('航班号、机场、日期、机型');
@@ -1157,13 +1173,17 @@ function flights(s) {
         const row = route || f.status === 'cancelled' || f.experience === 'disputed' ? routeRow(f) : flightRow(f);
         const open = button(writable() && !archive.preview ? say('编辑', 'Edit') : say('详情', 'Details'), () => flightEditor(f));
         row.append(open);
-        if (writable() && !archive.preview && archive.canRestore() && capabilities.attachments) {
+        const count = linked.get(f.id);
+        if (count) row.firstElementChild.append(el('small', say('附件 ', 'Files · ') + count));
+        if (writable() && !archive.preview && (archive.canRestore() || count) && capabilities.attachments) {
           row.classList.add('with-files');
           row.append(button(say('附件', 'Files'), async () => {
             const owner = archive, signal = pageScope.signal;
             const { manageFiles } = await import('./device-files.mjs');
             if (!signal.aborted && archive === owner && owner.state === s && writable() && !owner.preview)
-              manageFiles({ archive, leg: f, view, say, el, append, button, status });
+              manageFiles({ archive, leg: f, view, say, el, append, button, status,
+                readOnly: !owner.canRestore(), binding: session.mode === 'workspace'
+                  ? { workspace: session.workspace.id, session: session.session.id } : null });
           }));
         }
         return row;
@@ -3052,6 +3072,11 @@ async function start() {
     };
     archive = new ArchiveController({
       repository: {
+        attachmentTarget() {
+          if (!session || !capabilities.attachments || !boundary.bindingCurrent()) return null;
+          if (binding) return { mode: 'hosted', binding, role: session.role, uploadBound: session.uploadMaxBytes };
+          return ['static', 'local-single-user'].includes(session.mode) ? { mode: 'device', role: 'local' } : null;
+        },
         device: resolution.mode === 'static' ? {
           referenced(ids) {
             const raw = store.storage.getItem(store.key);

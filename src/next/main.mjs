@@ -624,10 +624,9 @@ function compareBookings(state) {
     }
   }
   const clear = () => { message.textContent = ''; results.replaceChildren(); };
-  let loaded = false;
   root.addEventListener('toggle', () => {
-    if (!root.open || loaded) return;
-    loaded = true;
+    if (!root.open || form.parentNode) return;
+    root.append(form);
     populate();
     loadRegistries().then(() => {
       if (root.isConnected) populate();
@@ -640,7 +639,6 @@ function compareBookings(state) {
   const reset = el('button', say('清空', 'Clear'));
   reset.type = 'reset';
   form.append(hint, grid, append(el('div', undefined, 'action-row'), submit, reset), message, results);
-  root.append(form);
   form.onsubmit = event => {
     event.preventDefault();
     clear();

@@ -2,7 +2,7 @@ import { createDraft, homeBlocked, mountItinerary, mountReview, previewStrings, 
 import { openDictation } from './dictation.mjs';
 import { t, locale, selectLanguage, preference } from './messages.mjs';
 import { formatDateTime, formatNumber } from '../i18n.mjs';
-import { ensureAssets, finishes, hasMask, profile } from './airframe.mjs';
+import { flightLabel, ensureAssets, finishes, hasMask, profile } from './airframe.mjs';
 import { preferences } from './preferences.mjs';
 import { glyph, lounge } from './lounge.mjs';
 import { bootstrap, api, ServerStore } from '../workspace-api.mjs';
@@ -24,7 +24,7 @@ import { mountRouteHistory, staticHistoryRequest } from './route-history.mjs';
 import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
-import { selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
+import { upcomingDepartures, scheduleMinutes, nextFlightCard, selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
 import { createSelection } from './selection.mjs';
 import {
   resolveAtelierRoute,
@@ -579,12 +579,112 @@ function today(s) {
     },
   };
 }
+// Read-only, page-scoped board. Keep the archive and its search independent.
+function departureBoard(flights, search) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const root = el('section', undefined, 'departure-board');
+  const heading = el('h2');
+  const cards = el('div', undefined, 'departure-cards');
+  const more = el('button');
+  more.type = 'button';
+  root.append(append(el('div', undefined, 'action-row'), heading,
+    button(say('搜索档案', 'Search archive'), () => search.focus())), el('p', say('按档案中的当地时间显示，非实时航班动态。',
+    'Local times from your archive. No live flight updates.'), 'muted'), cards, more);
+  const span = minutes => {
+    const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24, mins = minutes % 60;
+    return [days && days + say('天', 'd'), hours && hours + say('小时', 'h'),
+      mins && mins + say('分钟', 'm')].filter(Boolean).join(' ');
+  };
+  let visible = 3, timer, items = [], boundary, clocks = [];
+  function stop() { clearTimeout(timer); }
+  function syncVisibility() {
+    if (!items.length || search.value.trim()) root.remove();
+    else if (root.parentNode !== view) view.prepend(root);
+  }
+  function refresh() {
+    stop();
+    if (document.hidden) return;
+    const now = Date.now();
+    items = upcomingDepartures(flights, { now });
+    syncVisibility();
+    if (!items.length) return;
+    boundary = items.reduce((at, item) => Math.min(at, item.nextReevaluation), Infinity);
+    heading.textContent = say('即将出发', 'Upcoming departures') + ' · ' + items.length;
+    const expanded = new Set([...cards.querySelectorAll('details[open]')].map(row => row.dataset.id));
+    const focused = cards.contains(document.activeElement) ? document.activeElement.closest('details')?.dataset.id : null;
+    cards.replaceChildren();
+    clocks = [];
+    for (const item of items.slice(0, visible)) {
+      const { leg } = item;
+      const card = nextFlightCard(item);
+      const row = el('details', undefined, 'departure-ticket');
+      row.dataset.id = leg.id;
+      row.open = expanded.has(leg.id);
+      const face = el('summary');
+      const count = el('span', undefined, 'departure-count');
+      const number = leg.flightNumber ? flightLabel(leg) : say('航班号待补充', 'Flight number missing');
+      face.append(append(el('span', undefined, 'departure-strip'), el('strong', number), count));
+      const route = el('span', undefined, 'departure-route');
+      const port = (code, point) => append(el('span', undefined, 'departure-port'),
+        el('strong', code), el('span', point.time || say('时间待补充', 'Time missing')),
+        el('small', point.date || say('日期待补充', 'Date missing')));
+      route.append(port(card.from, card.departure), el('span', '→', 'departure-path'), port(card.to, card.arrival));
+      face.append(route);
+      const { duration, inconsistent } = scheduleMinutes(item, now);
+      const facts = [duration && span(duration), card.aircraftPlanned && say('计划 ', 'Planned ') + card.aircraftPlanned,
+        leg.seat && say('座位 ', 'Seat ') + leg.seat].filter(Boolean);
+      face.append(append(el('span', undefined, 'departure-strip'), el('span', facts.join(' · ')),
+        el('span', say('详情', 'Details'), 'departure-toggle')));
+      const body = el('div', undefined, 'departure-info');
+      for (const [code, point] of [[card.from, card.departure], [card.to, card.arrival]]) {
+        body.append(el('p', (airports.get(code)?.[1] || code) + ' · ' +
+          (point.zone || say('时区未记录', 'Zone missing'))));
+      }
+      if (leg.operatingCarrier) body.append(el('p', say('承运航司 ', 'Operator ') + leg.operatingCarrier));
+      if (inconsistent) body.append(el('p', say('到达时间未晚于出发时间，请核对日期和时区。',
+        'Arrival is not after departure. Check dates and zones.')));
+      else if (!duration) body.append(el('p', say('计算时长需要两端明确的日期、时间和时区。',
+        'Duration requires unambiguous dates, times and zones at both airports.')));
+      row.append(face, body);
+      cards.append(row);
+      if (focused === leg.id) face.focus({ preventScroll: true });
+      if (item.precision === 'minute' && !item.ambiguous) clocks.push({ count, at: item.instant });
+      else count.textContent = item.reason === 'date-only' ? say('仅日期', 'Date only')
+        : say('请核对时间和时区', 'Check time and zone');
+    }
+    more.hidden = items.length <= visible;
+    more.textContent = say('再看 ', 'Show ') + Math.min(Math.max(0, items.length - visible), 6) + say(' 段', ' more');
+    tick();
+  }
+  function tick() {
+    const now = Date.now();
+    if (document.hidden) return;
+    if (now >= boundary) return refresh();
+    for (const { count, at } of clocks) {
+      const value = span(Math.ceil((at - now) / 60000));
+      count.textContent = say('计划起飞还有 ' + value, 'Scheduled in ' + value);
+    }
+    timer = setTimeout(tick, Math.min(timerDelayFor(boundary, now), 60000 - now % 60000));
+  }
+  more.onclick = () => {
+    const first = visible;
+    visible += 6;
+    refresh();
+    cards.children[first]?.querySelector('summary')?.focus();
+  };
+  pageScope.listen(document, 'visibilitychange', refresh);
+  pageScope.listen(window, 'pageshow', refresh);
+  pageScope.listen(search, 'input', syncVisibility);
+  pageScope.add(stop);
+  refresh();
+}
 function flights(s) {
   const input = el('input');
   input.type = 'search';
   input.placeholder = t('航班号、机场、日期、机型');
   input.value = flightQuery;
   input.setAttribute('aria-label', t('搜索飞行档案'));
+  departureBoard(s.flights, input);
   const list = el('div');
   const say = (zh, en) => locale === 'en' ? en : zh;
   const hint = el('p', say('按方向搜索，如 PVG → ICN 或 PVG-ICN。', 'Search a direction, e.g. PVG → ICN or PVG-ICN.'), 'muted');

@@ -147,6 +147,28 @@ async function nextFlightLongHorizonJourney(browser, url) {
   assert.ok(delays.length > 0);
   assert.ok(delays.every((d) => d <= 2147483647), 'all delays capped: ' + delays.join(','));
   assert.ok(delays.includes(2147483647), '30-day boundary uses the capped delay: ' + delays.join(','));
+  await page.goto(url + '/#/flights');
+  const board = page.locator('.departure-board');
+  await board.waitFor();
+  assert.equal(await board.locator('details').count(), 1);
+  assert.match(await board.innerText(), /CX5202/);
+  assert.match(await board.innerText(), /计划起飞还有/);
+  await board.locator('summary').click();
+  assert.match(await board.innerText(), /Asia\/Shanghai/);
+  for (const width of [390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.ok(await board.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  }
+  await board.getByRole('button', { name: '搜索档案' }).click();
+  const query = page.locator('#view input[type=search]');
+  assert.ok(await query.evaluate(el => el === document.activeElement));
+  await query.fill('CX5202');
+  assert.ok(await board.isHidden());
+  await query.fill('');
+  await board.waitFor();
+  await page.clock.setSystemTime(new Date('2030-08-16T00:05:00+08:00'));
+  await page.clock.fastForward(61000);
+  await board.waitFor({ state: 'hidden' });
   await timed.context.close();
   assert.deepEqual(errors, []);
   console.log('PASS next-flight long-horizon (42-day date-only, 30-day timed, capped timers)');

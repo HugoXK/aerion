@@ -187,7 +187,7 @@ function evaluate(leg, nowMs, localDay) {
 // `now` is injectable as a Date, epoch milliseconds or ISO string.
 // `localDay` can be supplied for tests; by default it is the device-local
 // calendar date of `now`, matching the previous localDay() eligibility.
-export function selectNextFlight(flights, options = {}) {
+export function upcomingDepartures(flights, options = {}) {
   const nowDate = options.now instanceof Date ? options.now : new Date(options.now ?? Date.now());
   const nowMs = nowDate.getTime();
   if (!Number.isFinite(nowMs)) throw new TypeError('Invalid now');
@@ -197,8 +197,27 @@ export function selectNextFlight(flights, options = {}) {
     const item = evaluate(leg, nowMs, localDay);
     if (item) evaluated.push(item);
   }
-  evaluated.sort(compareNextCandidates);
-  const chosen = evaluated[0];
+  return evaluated.sort(compareNextCandidates);
+}
+
+// Duration is schedule arithmetic only. Require both dates and both zones,
+// even for what looks like an overnight trip or a same-day connection.
+export function scheduleMinutes(item, nowMs) {
+  const card = nextFlightCard(item);
+  const arrival = card && resolveDeparture({
+    date: card.arrival.date, departureTime: card.arrival.time, departureZone: card.arrival.zone,
+  });
+  const start = item?.ambiguous ? undefined : item?.instant;
+  const end = arrival?.ambiguous ? undefined : arrival?.instant;
+  return {
+    remaining: start > nowMs ? Math.ceil((start - nowMs) / 60000) : null,
+    duration: end > start ? (end - start) / 60000 : null,
+    inconsistent: end <= start,
+  };
+}
+
+export function selectNextFlight(flights, options = {}) {
+  const chosen = upcomingDepartures(flights, options)[0];
   if (!chosen) {
     return {
       leg: null,

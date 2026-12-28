@@ -1,3 +1,4 @@
+import { ZIP_LIMIT, downloadBytes, exportDevice, unpackDevice } from './device-files.mjs';
 import { parseTable, restore, auditEntry } from '../core.mjs';
 import { LIMITS } from '../schema.mjs';
 import { sha256Hex } from '../profile-schema.mjs';
@@ -46,10 +47,20 @@ export function reviewBackup(state, airports, bytes) {
   // references to blobs that are absent from this device.
   if ([state, incoming].some(s => s.artifacts.some(a => a.origin?.startsWith('leg:') ||
       ['image', 'pdf'].includes(a.kind)))) fail('attachments');
+  return compare(state, incoming);
+}
+
+export async function reviewZip(state, airports, bytes) {
+  const { incoming, writes, missing } = await unpackDevice(bytes, airports);
+  const summary = compare(state, incoming, writes);
+  return { summary, missing, count: writes.length };
+}
+
+function compare(state, incoming, writes) {
   const summary = {};
   for (const key of ['flights', 'missions', 'wishes', 'drafts', 'changeSets', 'artifacts', 'assertions', 'memory', 'entityFacts', 'audit'])
     summary[key] = [state[key]?.length ?? 0, incoming[key].length];
-  pending.set(summary, { state, incoming });
+  pending.set(summary, { state, incoming, writes });
   return summary;
 }
 
@@ -58,7 +69,7 @@ export function materialize(state, review, canRestore) {
   if (!record || record.state !== state) fail('stale');
   if (record.incoming) {
     if (!canRestore) fail('local');
-    return { state: record.incoming, outcome: 'restore' };
+    return { state: record.incoming, outcome: 'restore', writes: record.writes };
   }
   const result = applyImport(state, record.plan, { sha256: record.hash, bytes: record.bytes });
   if (result.outcome !== 'proposed') return { ...result, state };
@@ -82,7 +93,7 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
   dialog.setAttribute('aria-label', heading.textContent);
   const input = el('input');
   input.type = 'file';
-  input.accept = local ? '.csv,.json' : '.csv';
+  input.accept = local ? '.csv,.json,.zip' : '.csv';
   const encoding = el('select');
   for (const name of ['UTF-8', 'GB18030', 'Big5']) encoding.append(new Option(name, name));
   const mapping = el('div'), result = el('div'), notice = el('p', '', 'muted');
@@ -90,6 +101,8 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
   let generation = 0;
   const current = n => dialog.open && dialog.isConnected && generation === n && archive.epoch === epoch && !archive.preview;
   const errors = {
+    zipSize: say('ZIP 文件及解包内容各限 128 MiB。', 'ZIP and expanded contents are each limited to 128 MiB.'),
+    binding: say('附件和航班记录不匹配，已停止恢复。', 'File or flight mismatch. Restore stopped.'),
     empty: say('还没有上一版备份。', 'No previous backup yet.'),
     stale: say('另一页面已修改档案，请刷新。', 'The archive changed in another tab. Reload first.'),
     size: say('文件为空或超过 5 MB。', 'Empty file or over 5 MB.'),
@@ -122,16 +135,40 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
       else status(error.message, true);
     }
   };
-  const showBackup = (bytes, n) => {
+  const exportAll = async () => {
+    const n = generation;
+    if (!current(n) || !local || !archive.canRestore()) return;
+    try {
+      const pack = await exportDevice(state);
+      if (!current(n) || !archive.canRestore()) return;
+      if (pack.missing.length && !confirm(say('文件缺失或损坏，仅保留其元数据。继续导出？', 'Files unavailable. Keep their metadata only and export?') +
+        ' (' + pack.missing.length + ')\n' + pack.missing.slice(0, 10).join('\n'))) return;
+      downloadBytes('aerion.private.with-files.zip', pack.bytes, 'application/zip');
+      status(say('已导出附件数 ', 'Files exported ') + pack.count);
+    } catch (e) { if (current(n)) notice.textContent = errors[e.code] || e.message; }
+  };
+  const showBackup = (bytes, n, pack) => {
     if (!local) fail('local');
-    const review = reviewBackup(state, airports, bytes);
+    const review = pack?.summary || reviewBackup(state, airports, bytes);
     notice.textContent = say('整份替换，包含设置。当前记录数 → 恢复后记录数', 'Full replacement including settings. Current → restored counts');
     const labels = ['航段', '任务', '心愿', '草稿', '变更提案', '证据', '断言', '记忆', '实体事实', '审计'];
     Object.entries(review).forEach(([key, counts], index) =>
       result.append(el('p', say(labels[index], key) + ' · ' + counts.join(' → '))));
-    result.append(button(say('先备份当前档案', 'Download current backup'), () =>
-      downloadText('aerion-before-restore.private.json', JSON.stringify(state, null, 2))),
-      button(say('替换本机档案', 'Replace browser archive'), () => submit(review, n, true)));
+    if (pack) {
+      result.append(el('p', say('校验通过的附件 ', 'Verified files ') + pack.count));
+      if (pack.missing.length) {
+        const warning = el('details');
+        warning.open = true;
+        warning.append(el('summary', say('以下附件缺失，恢复后仅保留元数据 ', 'Missing files, metadata only ') + pack.missing.length),
+          el('pre', pack.missing.join('\n')));
+        result.append(warning);
+      }
+    }
+    if (state.artifacts.some(a => a.origin?.startsWith('leg:'))) {
+      result.append(button(say('先备份当前档案和附件', 'Back up current archive with files'), exportAll));
+    } else result.append(button(say('先备份当前档案', 'Download current backup'), () =>
+      downloadText('aerion-before-restore.private.json', JSON.stringify(state, null, 2))));
+    result.append(button(say('替换本机档案', 'Replace browser archive'), () => submit(review, n, true)));
   };
   const showCSV = (bytes, n) => {
     const table = openTable(bytes, encoding.value);
@@ -205,12 +242,17 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
     const file = input.files[0];
     if (!file) return;
     const json = /\.json$/i.test(file.name);
-    encoding.disabled = json;
+    const zip = /\.zip$/i.test(file.name);
+    encoding.disabled = json || zip;
     try {
-      if (!file.size || file.size > limit) fail('size');
+      if (zip && !local) fail('local');
+      if (!file.size || file.size > (zip ? ZIP_LIMIT : limit)) fail(zip ? 'zipSize' : 'size');
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (!current(n)) return;
-      if (json) showBackup(bytes, n);
+      if (zip) {
+        const pack = await reviewZip(state, airports, bytes);
+        if (current(n)) showBackup(null, n, pack);
+      } else if (json) showBackup(bytes, n);
       else showCSV(bytes, n);
     } catch (error) { if (current(n)) report(error); }
   };
@@ -218,7 +260,8 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
   dialog.onclose = () => { generation++; dialog.remove(); };
   dialog.append(heading, el('p', say('CSV 只生成待审批提案。预览和取消不会写入档案。',
     'CSV creates proposals only. Preview and cancel leave the archive untouched.')),
-    append(el('label', local ? 'CSV / JSON · 5 MB' : 'CSV · 5 MB'), input),
+    ...(local ? [button(say('导出私密 ZIP（含附件）', 'Export private ZIP with files'), exportAll)] : []),
+    append(el('label', local ? 'CSV / JSON · 5 MB · ZIP 128 MiB' : 'CSV · 5 MB'), input),
     append(el('label', say('CSV 编码', 'CSV encoding')), encoding),
     ...(local && previousStore ? [append(el('details'),
       el('summary', say('上一次保存前的副本', 'Previous browser backup')),

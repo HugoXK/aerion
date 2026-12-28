@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { blank, flight, restore } from '../src/core.mjs';
 import { StateStore } from '../src/storage.mjs';
 import { ArchiveWriteBoundary } from '../src/archive-write.mjs';
-import { openTable, reviewBackup, previousCopy } from '../src/next/archive-tools.mjs';
+import { exportDevice, stageFiles } from '../src/next/device-files.mjs';
+import { reviewZip, openTable, reviewBackup, previousCopy } from '../src/next/archive-tools.mjs';
 import { ArchiveController } from '../src/next/controller.mjs';
 import { createDomain } from '../src/next/production-domain.mjs';
 
@@ -139,4 +140,97 @@ test('previous browser copy is scoped, compared and restored only after explicit
   assert.equal(JSON.parse(previousCopy(store)).flights.length, 0);
   records.set('archive', JSON.stringify(blank()));
   assert.throws(() => previousCopy(store), { code: 'stale' });
+});
+
+function deviceFor(archive) {
+  const blobs = new Map();
+  archive.repository.device = {
+    insert: async (id, bytes) => {
+      if (blobs.has(id)) throw Error('collision');
+      blobs.set(id, { bytes: bytes.slice() });
+    },
+    remove: async id => blobs.delete(id),
+  };
+  return blobs;
+}
+const pdf = new File(['%PDF-1.4\n%%EOF'], 'ticket.pdf', { type: 'application/pdf' });
+
+test('flight attachment → private ZIP → reviewed restore → reload → download and removal', async () => {
+  const { archive } = await fixture(original());
+  const blobs = deviceFor(archive);
+  const leg = archive.state.flights[0].id;
+  const a = await archive.attachLocal(leg, pdf, archive.epoch);
+  const pack = await exportDevice(archive.state, id => blobs.get(id));
+  assert.equal(pack.count, 1);
+  const review = await reviewZip(archive.state, airports, pack.bytes);
+  assert.equal(blobs.size, 1);
+  assert.equal(review.count, 1);
+  assert.deepEqual(review.missing, []);
+  await archive.commitFile(review.summary, archive.epoch);
+  await archive.load();
+  const restored = archive.state.artifacts[0];
+  assert.notEqual(restored.id, a.id);
+  assert.deepEqual(blobs.get(restored.id), blobs.get(a.id));
+  assert.equal((await exportDevice(archive.state, id => blobs.get(id))).count, 1);
+  await assert.rejects(archive.detachLocal('other', restored.id, archive.epoch));
+  assert.equal(blobs.size, 2);
+  await archive.detachLocal(leg, restored.id, archive.epoch);
+  assert.equal(archive.state.artifacts.length, 0);
+  assert.deepEqual([...blobs.keys()], [a.id]);
+  assert.equal(archive.state.audit.at(-1).kind, 'artifact.delete');
+});
+
+test('unavailable bytes are disclosed and cannot bind to an unrelated local file', async () => {
+  const { archive } = await fixture(original());
+  const blobs = deviceFor(archive);
+  const a = await archive.attachLocal(archive.state.flights[0].id, pdf, archive.epoch);
+  blobs.get(a.id).bytes[0] ^= 1;
+  const pack = await exportDevice(archive.state, id => blobs.get(id));
+  assert.deepEqual(pack.missing, [a.id]);
+  const review = await reviewZip(archive.state, airports, pack.bytes);
+  assert.deepEqual(review.missing, [a.id]);
+  await archive.commitFile(review.summary, archive.epoch);
+  assert.notEqual(archive.state.artifacts[0].id, a.id);
+  assert.equal(archive.state.artifacts[0].contentSha256, a.contentSha256);
+  assert.equal(blobs.size, 1);
+  const corrupt = pack.bytes.slice();
+  corrupt[60] ^= 1;
+  await assert.rejects(reviewZip(archive.state, airports, corrupt), /CRC/);
+});
+
+test('save failure rolls back only new IDs, preserves the primary archive and original bytes', async () => {
+  const { archive, records, store } = await fixture(original());
+  const blobs = deviceFor(archive);
+  const a = await archive.attachLocal(archive.state.flights[0].id, pdf, archive.epoch);
+  const snapshot = records.get('archive');
+  const pack = await exportDevice(archive.state, id => blobs.get(id));
+  const review = await reviewZip(archive.state, airports, pack.bytes);
+  store.saveLocked = async () => { throw Error('quota'); };
+  await assert.rejects(archive.commitFile(review.summary, archive.epoch), /quota/);
+  assert.equal(records.get('archive'), snapshot);
+  assert.deepEqual([...blobs.keys()], [a.id]);
+});
+
+test('second insert collision rolls back first only, ambiguous durable saves retain bytes', async () => {
+  const holder = { repository: {} };
+  const blobs = deviceFor(holder);
+  const device = holder.repository.device;
+  blobs.set('owned', 'old');
+  const writes = ['new', 'owned'].map(id => ({ id, bytes: bytes('file') }));
+  await assert.rejects(stageFiles(writes, () => assert.fail(), device), /collision/);
+  assert.deepEqual([...blobs], [['owned', 'old']]);
+  device.referenced = ids => ids.includes('new');
+  await assert.rejects(stageFiles(writes.slice(0, 1), () => { throw Error('late'); }, device), /late/);
+  assert.ok(blobs.has('new'));
+});
+
+test('hosted modes cannot access device files and oversize input is never read', async () => {
+  for (const local of [true, false]) {
+    const { archive } = await fixture(original(), local);
+    const blobs = deviceFor(archive);
+    const leg = archive.state.flights[0].id;
+    const file = local ? { type: pdf.type, size: 25000001, arrayBuffer: () => assert.fail() } : pdf;
+    await assert.rejects(archive.attachLocal(leg, file, archive.epoch));
+    assert.equal(blobs.size, 0);
+  }
 });

@@ -15,7 +15,7 @@
 
 import { auditEntry } from './schema.mjs';
 import { sha256Hex } from './profile-schema.mjs';
-import { readZip, writeZip } from './zip.mjs';
+import { readZip, readZipAuto, writeZip } from './zip.mjs';
 
 export const ATTACH_KINDS = Object.freeze(['image', 'pdf']);
 export const KIND_LABELS = Object.freeze({ image: '图片', pdf: 'PDF' });
@@ -195,6 +195,11 @@ async function withStore(mode, action) {
   }
 }
 
+// Restoration must never overwrite an existing object, even on an ID collision.
+export async function insertDeviceBlob(id, bytes, contentType) {
+  await withStore('readwrite', store => store.add({ id, contentType, bytes: new Uint8Array(bytes) }));
+}
+
 export async function putDeviceBlob(id, bytes, contentType) {
   const copy = bytes instanceof Uint8Array ? bytes.slice() : new Uint8Array(bytes);
   await withStore('readwrite', store => store.put({ id, contentType, bytes: copy }));
@@ -245,7 +250,16 @@ export function buildExportZip({ state, files, now = new Date().toISOString() })
 }
 
 export function parseExportZip(input) {
-  const entries = new Map(readZip(input).map(entry => [entry.name, entry.data]));
+  return parseEntries(readZip(input));
+}
+
+export async function parseBoundedExport(input, limits) {
+  return parseEntries(await readZipAuto(input, limits));
+}
+
+function parseEntries(rows) {
+  const entries = new Map(rows.map(entry => [entry.name, entry.data]));
+  if (entries.size !== rows.length) throw new Error('Duplicate ZIP entry');
   const manifestBytes = entries.get('manifest.json');
   const archiveBytes = entries.get('archive.json');
   if (!manifestBytes || !archiveBytes) throw new Error('导出包缺少 manifest.json 或 archive.json');

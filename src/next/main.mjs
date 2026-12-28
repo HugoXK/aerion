@@ -907,7 +907,7 @@ function flightEditor(leg = null) {
     } catch (error) {
       const messages = {
         duplicate_flight: say('已有相同航段，请编辑原记录。', 'This flight already exists. Edit the original record.'),
-        attached_flight: say('请先在完整编辑器中处理关联附件。', 'Manage linked files in the full editor before deleting.'),
+        attached_flight: say('请先从航班列表中移除关联附件。', 'Remove linked files from the flight list before deleting.'),
         stale_flight: say('航段已变化，请重新打开。', 'Flight changed. Reopen the record.'),
       };
       const message = messages[error.code] || error.message;
@@ -1020,6 +1020,15 @@ function flights(s) {
         const row = route || f.status === 'cancelled' || f.experience === 'disputed' ? routeRow(f) : flightRow(f);
         const open = button(writable() && !archive.preview ? say('编辑', 'Edit') : say('详情', 'Details'), () => flightEditor(f));
         row.append(open);
+        if (writable() && !archive.preview && archive.canRestore() && capabilities.attachments) {
+          row.classList.add('with-files');
+          row.append(button(say('附件', 'Files'), async () => {
+            const owner = archive, signal = pageScope.signal;
+            const { manageFiles } = await import('./device-files.mjs');
+            if (!signal.aborted && archive === owner && owner.state === s && writable() && !owner.preview)
+              manageFiles({ archive, leg: f, view, say, el, append, button, status });
+          }));
+        }
         return row;
       }),
       el(
@@ -2787,6 +2796,14 @@ async function start() {
     };
     archive = new ArchiveController({
       repository: {
+        device: resolution.mode === 'static' ? {
+          referenced(ids) {
+            const raw = store.storage.getItem(store.key);
+            if (!raw) return false;
+            const staged = new Set(ids);
+            return (JSON.parse(raw).artifacts || []).some(a => staged.has(a.id));
+          },
+        } : undefined,
         load: async () => remember((await boundary.load()) || blank()),
         saveLocked: async (state) => remember(await boundary.saveLocked(state)),
       },

@@ -100,7 +100,15 @@ export class ArchiveController {
       const next = restoring ? result.state : this.domain.finalize(previous, result.state);
       let committed;
       try {
-        committed = await this.repository.saveLocked(next);
+        if (restoring && result.writes?.length) {
+          const { stageFiles } = await import('./device-files.mjs');
+          committed = await stageFiles(result.writes, async () => {
+            if (!this.canRestore() || !this.canWrite() || generation !== this.#generation ||
+                expectedEpoch !== this.#epoch) throw new Error('Archive changed during restore.');
+            return this.repository.saveLocked(next);
+          }, this.repository.device);
+          delete result.writes;
+        } else committed = await this.repository.saveLocked(next);
       } catch (error) {
         // Ambiguous network outcome: never automatically retry a mutation.
         // A fresh read is required, even when the server actually committed.
@@ -130,6 +138,51 @@ export class ArchiveController {
     const result = this.domain.changeFlight(this.#state, command);
     if (result.state === this.#state) return result;
     return this.#mutate(expectedEpoch, () => result);
+  }
+  async attachLocal(legId, file, epoch) {
+    const { saveLegAttachment } = await import('../attachment-save.mjs');
+    const { insertDeviceBlob } = await import('../artefacts.mjs');
+    this.#assertWrite();
+    if (!file?.size || this.#preview || epoch !== this.#epoch || !this.canRestore())
+      throw new Error('Select a nonempty file in the current local archive.');
+    const state = this.#state;
+    const current = () => this.canRestore() && this.canWrite() && epoch === this.#epoch;
+    this.#busy = true;
+    this.#emit();
+    let attempted = false;
+    try {
+      const result = await saveLegAttachment({
+        state, legId, file, role: 'local', mode: 'device',
+        device: { put: this.repository.device?.insert || insertDeviceBlob, remove: this.repository.device?.remove },
+        repository: {
+          load: () => this.repository.load(),
+          saveLocked: next => {
+            attempted = true;
+            if (!current()) throw new Error('Archive changed.');
+            return this.repository.saveLocked(this.domain.finalize(state, next));
+          },
+        },
+      });
+      if (!current()) throw new Error('Reload the local archive.');
+      this.#state = result.state;
+      this.#epoch++;
+      return result.metadata;
+    } catch (error) {
+      // Reconciliation may have refreshed the underlying storage snapshot.
+      if (attempted) this.invalidate();
+      throw error;
+    } finally {
+      this.#busy = false;
+      this.#emit();
+    }
+  }
+  async detachLocal(legId, id, epoch) {
+    const { artifactsForLeg, withoutAttachment, deleteDeviceBlob } = await import('../artefacts.mjs');
+    if (!this.canRestore() || this.#preview || !artifactsForLeg(this.#state, legId).some(a => a.id === id))
+      throw new Error('Attachment unavailable.');
+    await this.#mutate(epoch, state => ({ state: withoutAttachment(state, id) }));
+    // A validation error (e.g. evidence still in use) must leave the bytes intact.
+    await (this.repository.device?.remove || deleteDeviceBlob)(id);
   }
   async commitFile(review, expectedEpoch) {
     const { materialize } = await import('./archive-tools.mjs');

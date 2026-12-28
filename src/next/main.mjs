@@ -971,7 +971,7 @@ function flightEditor(leg = null) {
     } catch (error) {
       const messages = {
         duplicate_flight: say('已有相同航段，请编辑原记录。', 'This flight already exists. Edit the original record.'),
-        attached_flight: say('请先在完整编辑器中处理关联附件。', 'Manage linked files in the full editor before deleting.'),
+        attached_flight: say('请先从航班列表中移除关联附件。', 'Remove linked files from the flight list before deleting.'),
         stale_flight: say('航段已变化，请重新打开。', 'Flight changed. Reopen the record.'),
       };
       const message = messages[error.code] || error.message;
@@ -1007,6 +1007,19 @@ function flightEditor(leg = null) {
         problem.textContent = say('搜索暂不可用，请直接填写代码。', 'Search unavailable. Enter codes directly.');
     });
   }
+}
+
+function importAction() {
+  const local = session.mode === 'static';
+  const label = local ? (locale === 'en' ? 'Import or restore' : '导入或恢复档案') :
+    (locale === 'en' ? 'Import CSV' : '导入 CSV');
+  return button(label, async () => {
+    const signal = pageScope.signal, owner = archive;
+    const { openArchiveTools } = await import('./archive-tools.mjs');
+    if (!signal.aborted && owner === archive && writable() && !archive.preview)
+      openArchiveTools({ archive, airports, local, locale, view, el, append, button, downloadText, status,
+        previousStore: local && archive.canRestore() ? staticStore : null });
+  });
 }
 
 function flights(s) {
@@ -1080,6 +1093,15 @@ function flights(s) {
         const row = route || f.status === 'cancelled' || f.experience === 'disputed' ? routeRow(f) : flightRow(f);
         const open = button(writable() && !archive.preview ? say('编辑', 'Edit') : say('详情', 'Details'), () => flightEditor(f));
         row.append(open);
+        if (writable() && !archive.preview && archive.canRestore() && capabilities.attachments) {
+          row.classList.add('with-files');
+          row.append(button(say('附件', 'Files'), async () => {
+            const owner = archive, signal = pageScope.signal;
+            const { manageFiles } = await import('./device-files.mjs');
+            if (!signal.aborted && archive === owner && owner.state === s && writable() && !owner.preview)
+              manageFiles({ archive, leg: f, view, say, el, append, button, status });
+          }));
+        }
         return row;
       }),
       el(
@@ -1125,7 +1147,7 @@ function flights(s) {
         ...(session.mode === 'static' ? [link(locale === 'en' ? 'Back up' : '备份', '#/sync')] : []),
         advancedLink(t('完整编辑、导入与备份'), classicExitHref('ledger.editing')),
       ),
-      ...(writable() && !archive.preview ? [add] : []),
+      ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
       hint, summary, reverse, list,
     ),
   );
@@ -1659,6 +1681,7 @@ function capture(s) {
   );
   const capturePanel = panel(
     t('航空记忆录入'),
+    ...(can && !archive.preview ? [importAction()] : []),
     ...(can && !archive.preview ? [button(locale === 'en' ? 'Add flight' : '添加航班', () => flightEditor())] : []),
     el('p', t('粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字或 PDF。'), 'muted'),
     input,
@@ -1685,7 +1708,7 @@ function capture(s) {
   sync();
   if (!draft.preview) view.append(boardingPass(can, pageScope.signal));
   view.append(capturePanel);
-  const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status));
+  const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status)).reverse();
   const queue = panel(t('待处理变更'));
   const drafts = new Map(s.drafts.map((d) => [d.id, d]));
   const artifacts = new Map(s.artifacts.map((a) => [a.id, a]));
@@ -1699,7 +1722,9 @@ function capture(s) {
           : `${set.author} · ${set.status} · ${set.items.length} 项`,
       ),
     );
-    for (const [i, item] of set.items.slice(0, 20).entries()) {
+    const items = el('div');
+    block.append(items);
+    function renderItem(item, i) {
       const itemRow = append(
         el('div', undefined, 'row'),
         append(
@@ -1743,23 +1768,39 @@ function capture(s) {
             { disabled: !can },
           ),
         );
-      block.append(itemRow);
+      items.append(itemRow);
     }
-    if (set.items.length > 20)
-      block.append(el('p', t('本页仅展示前20项。请在完整审批页核对全部内容。'), 'muted'));
     const actions = el('div', undefined, 'action-row');
-    if (set.status === 'proposed' && set.items.length <= 20)
-      actions.append(
-        button(
+    const approve = button(
           t('批准并写入'),
           async () => {
-            if (!confirm(t('确认上述全部未排除的变更？'))) return;
+            if (!confirm(t('确认上述全部未排除的变更？') + ' · ' + included)) return;
             const r = await archive.decide(set.id, 'approve', epoch);
             status(t('审批结果：') + r.outcome);
           },
           { disabled: !can, primary: true },
-        ),
-      );
+        );
+    const included = set.items.filter(item => item.status !== 'rejected').length;
+    const pager = el('div', undefined, 'action-row');
+    let offset = 0, reachedEnd = false;
+    function page() {
+      items.replaceChildren();
+      const end = Math.min(offset + 20, set.items.length);
+      for (let i = offset; i < end; i++) renderItem(set.items[i], i);
+      reachedEnd ||= end === set.items.length;
+      approve.disabled = !can || !included || !reachedEnd;
+      if (set.items.length > 20) {
+        pager.replaceChildren(
+          button(t('上一页'), () => { offset -= 20; page(); }, { disabled: !offset }),
+          el('span', (offset + 1) + '–' + end + ' / ' + set.items.length),
+          button(t('下一页'), () => { offset += 20; page(); }, { disabled: end === set.items.length }),
+          el('small', reachedEnd ? (locale === 'en' ? 'Included ' : '已纳入 ') + included :
+            (locale === 'en' ? 'Review all pages before approval.' : '请逐页核对后再批准。')));
+      }
+    }
+    page();
+    if (set.items.length > 20) block.append(pager);
+    if (set.status === 'proposed') actions.append(approve);
     if (set.status === 'conflicted')
       actions.append(
         button(t('重新计算'), () => archive.decide(set.id, 'rebase', epoch), { disabled: !can }),
@@ -2673,6 +2714,7 @@ function render() {
         break;
       }
       case 'settings': {
+        if (writable() && !archive.preview) view.append(importAction());
         const settingHrefs = {
           settings: classicExitHref('settings.account'),
           billing: classicExitHref('page.billing'),
@@ -2938,11 +2980,20 @@ async function start() {
     };
     archive = new ArchiveController({
       repository: {
+        device: resolution.mode === 'static' ? {
+          referenced(ids) {
+            const raw = store.storage.getItem(store.key);
+            if (!raw) return false;
+            const staged = new Set(ids);
+            return (JSON.parse(raw).artifacts || []).some(a => staged.has(a.id));
+          },
+        } : undefined,
         load: async () => remember((await boundary.load()) || blank()),
         saveLocked: async (state) => remember(await boundary.saveLocked(state)),
       },
       domain: createDomain(airports, index),
       canWrite: () => !!session && capabilities.edits === true,
+      canRestore: () => resolution.mode === 'static' && session?.mode === 'static' && boundary === staticBoundary,
       onChange: onArchiveChange,
     });
     research = new ResearchController(bound, () => canResearch());

@@ -970,3 +970,15 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 .leg-editor .entity-option-code { color: var(--accent); font-weight: 700; }
 .leg-editor .entity-option-meta { display: block; color: var(--muted); font-size: .85em; }
 .leg-editor form > .action-row { position: sticky; bottom: 0; background: var(--panel); padding-block: 8px; }
+
+.archive-tools { overflow-wrap: anywhere; }
+.archive-tools label { display: grid; gap: 6px; margin-block: 10px; }
+.archive-tools summary { cursor: pointer; padding-block: 10px; }
+.archive-fields { display: grid; gap: 6px 12px; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); }
+.archive-tools button { margin-block: 5px; }
+
+@media (max-width: 560px) {
+  .row.with-files { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  .row.with-files button { min-height: 44px; }
+  .archive-tools input[type=file] { max-width: 100%; min-width: 0; }
+}

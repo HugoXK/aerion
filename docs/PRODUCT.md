@@ -391,6 +391,21 @@ The date-only clock resolution is deterministic but not a policy decision
 about DST overlaps: the earlier occurrence is used so a leg stops being
 upcoming after the first stated minute.
 
+**Import CSV** opens a local file review in Flights, Capture and Settings.
+Map date, origin and destination, then inspect duplicates and excluded rows.
+Only proposing changes writes a pending set. Review the items in Capture
+before approval. The browser archive also accepts a private JSON backup
+with a replacement summary and separate confirmation. The limit is 5 MiB.
+In a browser archive, **Files** on a flight accepts images and PDFs up to
+25 MB each. Use **Export private ZIP with files** to include their bytes.
+The ZIP contains private history and settings. Store it privately. Both
+the input and expanded contents are limited to 128 MiB in this dialog.
+Missing or unverifiable files are listed before export. Their metadata
+survives the round trip. Restore verifies checksums, assigns fresh device
+IDs and stages files before replacing the archive. An interrupted restore
+can leave unreferenced bytes. Older files are retained across replacement.
+Workspace replacement remains outside this dialog.
+
 In Atelier Flights, **Add flight** and **Edit** open the native flight editor.
 Capture also offers manual entry when there is no review in progress.
 The editor uses the archive schema, revision checks and the same write

@@ -38,6 +38,18 @@
       "retirement": "Keep while native flight entry and editing are available."
     },
     {
+      "id": "ledger.file-review",
+      "kind": "command",
+      "sourceSymbol": "src/next/archive-tools.mjs#openArchiveTools",
+      "mode": "atelier",
+      "permission": "write",
+      "destination": "#/flights",
+      "maturity": "shipped",
+      "owner": "#206",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Keep while the native import review is available."
+    },
+    {
       "id": "page.atlas",
       "kind": "page",
       "sourceSymbol": "src/shell/worlds.mjs#atlas",

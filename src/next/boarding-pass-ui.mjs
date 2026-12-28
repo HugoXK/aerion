@@ -39,6 +39,7 @@ export function mountBoardingScan({
   onManual,
   onParsed,
   onClearCandidates,
+  borrowPreviewUrl = () => '',
 }) {
   const message = node('p', t('正在检查设备支持…'), 'muted pass-scan-status');
   message.setAttribute('role', 'status');
@@ -66,7 +67,7 @@ export function mountBoardingScan({
   // removed, the page changed or the visit ended.
   let generation = 0;
   let held = null; // the File the host handed in
-  let previewUrl = '';
+  let previewUrl = ''; // borrowed from the host, never created here
   let supported = null; // null until probed; [] means capability missing
   let probing = false;
   let scanning = false; // scan() in flight; a replace or remove may abort it
@@ -80,11 +81,8 @@ export function mountBoardingScan({
   const stale = (gen) => gen !== generation || Boolean(signal?.aborted) || !isCurrent();
 
   function disposePreview() {
-    if (previewUrl) {
-      try {
-        URL.revokeObjectURL(previewUrl);
-      } catch {}
-    }
+    // The URL is borrowed from the host's selection, which owns its
+    // lifetime; dropping the reference here must not revoke it.
     previewUrl = '';
   }
 
@@ -167,7 +165,11 @@ export function mountBoardingScan({
     }
     generation++;
     const gen = generation;
-    disposePreview();
+    // The host already holds an object URL for this file when its composer
+    // made the selection; borrow it instead of creating a second one. The
+    // owner revokes it on replacement or removal, and this surface only
+    // drops the reference, never revoking what it does not own.
+    previewUrl = borrowedPreviewUrl;
     pass = null;
     yearInputs = [];
     error = '';
@@ -179,12 +181,6 @@ export function mountBoardingScan({
       error = t('请选择 8 MB 以内的 PNG、JPEG 或 WebP。');
       draw();
       return;
-    }
-    try {
-      previewUrl = URL.createObjectURL(file);
-    } catch {
-      // Without an object URL the scan still runs; only the preview is gone.
-      previewUrl = '';
     }
     const go = () => {
       if (stale(gen)) return;

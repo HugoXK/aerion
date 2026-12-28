@@ -513,13 +513,16 @@ function today(s) {
     // itinerary. The composer's image picker is the only picker; this
     // surface takes the File the host hands it and keeps the capability
     // probe, the detection, the year confirmation and the local preview.
-    // A re-render replaces it: the previous surface's preview URL is
-    // revoked and its in-flight scan drops its result.
+    // A re-render replaces it: its in-flight scan drops its result, and the
+    // URL it borrowed goes back unrevoked to the selection that owns it.
     homeScan?.dispose();
     homeScan = mountBoardingScan({
       archive,
       signal: pageScope.signal,
       writable,
+      // The composer's selection owns the preview URL; the scan surface only
+      // borrows the current one, and only for an image that is a selection.
+      borrowPreviewUrl: () => (owner.current?.kind === 'image' ? owner.current?.previewUrl : '') || '',
       isCurrent: () => homeDraft === draft && !owner.disposed &&
         (!draft.record || (draft.record === owner.current && draft.generation === owner.generation)),
       // Replacing the image withdraws only the barcode preview this draft's
@@ -567,11 +570,12 @@ function today(s) {
     selectionOwner: selectionForHome(),
     reviewText,
     // A boarding-pass image chosen in the composer: the disclosure opens on
-    // the scan surface, which takes the File from the host's own picker. The
-    // composer chip stays visible while the detection runs, and the page does
-    // not move: focus stays with the composer, as the composer's own focus
-    // calls already promise, and the scan surface reports through its live
-    // region.
+    // the scan surface, which takes the File from the host's own picker and
+    // borrows the object URL the composer's selection already holds, so a
+    // pick still creates exactly one URL for the page. The composer chip
+    // stays visible while the detection runs, and the page does not move:
+    // focus stays with the composer, as the composer's own focus calls
+    // already promise, and the scan surface reports through its live region.
     scanImage: (file, opener) => {
       homeReview?.open(opener, { quiet: true });
       homeScan?.handleFile(file);
@@ -1128,6 +1132,9 @@ function capture(s) {
     archive,
     signal: pageScope.signal,
     writable,
+    // Capture's page has no selection: no URL exists to borrow, and this
+    // surface's preview shows only while the detection runs.
+    borrowPreviewUrl: () => '',
     isCurrent: () => captureDraft === draft,
     // A replaced image withdraws only the candidates this surface produced:
     // a barcode preview from an earlier confirmed scan, cleared by the same
@@ -1146,8 +1153,8 @@ function capture(s) {
       // Removing resets this surface only: no preview or chip exists here.
     },
   });
-  // A re-render replaces the surface: the previous one's local preview URL
-  // is revoked and its in-flight scan drops its result.
+  // A re-render replaces the surface: the previous one's in-flight scan
+  // drops its result.
   captureScan?.dispose();
   captureScan = passScan;
   const scanPanel = panel(t('登机牌条码'), passScan.element);

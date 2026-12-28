@@ -982,3 +982,16 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
   .row.with-files button { min-height: 44px; }
   .archive-tools input[type=file] { max-width: 100%; min-width: 0; }
 }
+.pass-scan { min-width: 0; overflow-wrap: anywhere; }
+.pass-scan-preview {
+  display: block;
+  object-fit: contain;
+  max-width: 100%;
+  max-height: min(30dvh, 240px);
+  border-radius: 12px;
+}
+.pass-scan-years { display: grid; gap: 12px; }
+.pass-scan-years label { display: grid; gap: 4px; min-width: 0; }
+.pass-scan-years input { min-width: 0; min-height: 44px; font-size: 16px; }
+.pass-scan-years input[aria-invalid=true] { outline: 2px solid var(--accent); }
+.pass-scan [hidden] { display: none; }

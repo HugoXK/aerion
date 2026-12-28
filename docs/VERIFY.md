@@ -2935,3 +2935,78 @@ readable workspace database present) reports the same reasons as on
 `e779bc2`: verification precision measured 690 of 690, first visit measured
 160,558 bytes with the mobile p75 980 ms, and every other metric `unmeasured`
 or `unknown` with a null value.
+
+## Verification: boarding-pass scan in place (#188, 2026-12-28)
+
+Base `115fd70dca464fcee3b0bed8de657323dd0e0350`; head before the fixes below
+`aeb132e43128d19dbe99b8f3db2c2130568677ad`; fix commits
+`035f4b207885459a7488c5ff13f0f139d0f7f96a` (scroll) and `e290dfc` +
+`6f512ffa216474c1894e6264cbee7a6c6125715c` (preview URL, in two steps)
+(PR #287).
+
+### Selection-picker scroll regression, found by interleaved contrast
+
+The existing selection-picker journey asserts `selection keeps URL, history,
+draft and scroll` — `assert.deepEqual(afterState, beforeState)` at
+`scripts/next-smoke.mjs:3539` on both sides. After an image is chosen there,
+the head moved the window (`scrollY` 0 -> 439); the base did not.
+
+- Cause: the composer's image pick now opens the home itinerary disclosure
+  (`src/next/lounge.mjs` `scanImage` dispatch -> `src/next/main.mjs` ->
+  `src/next/capture-preview.mjs` `open()` -> `expand()` -> `restore()`), and
+  the restored textarea focus scrolled it into view.
+- Fix: that path opens the disclosure quietly — `expand(focus, { quiet })`
+  skips the focus restore, focus stays with the composer — while every
+  existing open path keeps its behavior.
+
+### Second red point, one run later on the same head
+
+With the disclosure quiet, the same journey's next assertion failed: one
+image pick created two object URLs (`assert.equal(afterSelect.created.length,
+clickMark.beforeSpy.created.length + 1)`, actual 2 vs expected 1). The
+selection's own URL for the composer chip is the first; the scan surface
+created a second for the same File.
+
+- Fix (commits `e290dfc` and `6f512ff` together): the scan surface borrows
+  the URL the host's selection already holds (`borrowPreviewUrl`) and never
+  revokes one it does not own; a pick on the home page creates exactly one
+  URL and replacement revokes it once, through the selection. Where no URL
+  can be borrowed — the Capture page has no selection — the surface creates
+  exactly one URL of its own for its local preview and revokes it on image
+  replacement, removal and dispose.
+
+Interleaved contrast, one run per checkout with a fresh build, stopped early
+by ruling after four runs:
+
+| run | window (UTC) | rc | load1 | PASS lines | red point |
+| --- | --- | --- | --- | --- | --- |
+| base 1 | 00:37:13 -> 00:41:42 | 0 | 1.31 | 32 | none |
+| head 1 | 00:42:22 -> 00:45:56 | 1 | 1.20 | 23 | `:3539`, `scrollY` 439 vs 0 |
+| base 2 | 00:46:37 -> 00:51:07 | 0 | 1.64 | 32 | none |
+| head 2 | 00:51:48 -> 00:55:24 | 1 | 1.62 | 23 | `:3539`, `scrollY` 439 vs 0 |
+
+Fact, recorded without cause or classification: on the same `aeb132e`, the
+red point moved between runs — the two single runs before the contrast
+(00:12:15 -> 00:13:21 and 00:13:35 -> 00:14:42, both rc 1) failed at the
+globe pixel assertion below, while both contrast failures failed at `:3539`.
+
+### Globe pixel assertion, record without a new contrast
+
+`assert.ok(before === (await pixels()))` — head
+`scripts/next-smoke.mjs:5509/:5515/:5521`, base `:5384/:5390/:5396`. No
+contrast was run for it in this change. The evidence on record:
+
+- 2026-12-27, PR #280: an interleaved contrast on main `77d73ff3` failed this
+  assertion in 2 of 5 base runs (`:5395` on that checkout); the section is
+  unchanged since.
+- Neither `aeb132e` nor the fix commits changes that section.
+- In this round's contrast, base `115fd70` passed it in 2 of 2 runs.
+- On `aeb132e`, the two single runs named above failed at `:5521`
+  (actual false / expected true).
+- The final head's run of this gate is recorded in the PR #287 body.
+
+### Zero page-error gate
+
+Reaching `assert.deepEqual(errors, [])` — head
+`scripts/next-smoke.mjs:6287`, base `:6150` — proves the two new journeys of
+this change both ran: they are invoked before that gate.

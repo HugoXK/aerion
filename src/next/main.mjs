@@ -1,8 +1,10 @@
 import { createDraft, homeBlocked, mountItinerary, mountReview, previewStrings, withdrawPreview } from './capture-preview.mjs';
+import { mountBoardingScan } from './boarding-pass-ui.mjs';
 import { openDictation } from './dictation.mjs';
 import { t, locale, selectLanguage, preference } from './messages.mjs';
 import { formatDateTime, formatNumber } from '../i18n.mjs';
 import { flightLabel, ensureAssets, finishes, hasMask, profile } from './airframe.mjs';
+import { wishState, WISH_KINDS, findWish } from '../domain/wishes.mjs';
 import { preferences } from './preferences.mjs';
 import { glyph, lounge } from './lounge.mjs';
 import { bootstrap, api, ServerStore } from '../workspace-api.mjs';
@@ -11,7 +13,7 @@ import { resolveArchiveMode } from '../archive-mode.mjs';
 import { ArchiveWriteBoundary } from '../archive-write.mjs';
 import { StateStore } from '../storage.mjs';
 import { searchArchive, equipmentChanged } from '../domain/semantics.mjs';
-import { blank, restore, isConfirmed, arc } from '../core.mjs';
+import { blank, restore, isConfirmed, arc, toCSV } from '../core.mjs';
 import { FILE_LIMITS } from '../capture-file.mjs';
 import { collection } from '../domain/collection.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, loadRegistries } from '../domain/registry.mjs';
@@ -25,7 +27,7 @@ import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
 import { collectionPreview, upcomingDepartures, scheduleMinutes, nextFlightCard, selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
-import { createSelection } from './selection.mjs';
+import { checkedImageType, createSelection, selectionErrorKey } from './selection.mjs';
 import {
   resolveAtelierRoute,
   entryTarget,
@@ -97,8 +99,8 @@ async function probeHealth() {
     return null;
   }
 }
-function downloadText(name, text) {
-  const url = URL.createObjectURL(new Blob([String(text)], { type: 'application/json' }));
+function downloadText(name, text, type = 'application/json') {
+  const url = URL.createObjectURL(new Blob([String(text)], { type }));
   const anchor = el('a');
   anchor.href = url;
   anchor.download = name;
@@ -289,10 +291,12 @@ function currentSessionKey() {
   if (!session) return '';
   return [session.mode || '', session.workspace?.id || '', session.session?.id || ''].join('|');
 }
-let homeDraft, homeReview;
+let homeDraft, homeScan, homeReview;
 function clearHomeDraft() {
   const draft = homeDraft;
-  homeDraft = homeReview = null;
+  homeScan?.dispose();
+  homeScan = homeReview = null;
+  homeDraft = null;
   // Only the home draft's own preview leaves the controller: a file or
   // barcode preview Capture produced itself stays where it is.
   withdrawPreview(archive, draft);
@@ -302,9 +306,11 @@ function clearHomeDraft() {
 // page drops both through clearCaptureDraft().
 let captureDraft = null;
 let captureSync = null;
+let captureScan = null;
 function clearCaptureDraft() {
   captureText = '';
-  captureDraft = captureSync = null;
+  captureScan?.dispose();
+  captureDraft = captureSync = captureScan = null;
 }
 function disposeSelection() {
   clearHomeDraft();
@@ -401,7 +407,63 @@ const fetchJSON = async (url) => {
   if (!response.ok) throw Error(t('无法读取 ') + url);
   return response.json();
 };
-function globe(state, selection) {
+function advancedLink(label, href) {
+  const entry = link(label + (locale === 'en' ? ' (Classic, new tab)' : '（旧版，新标签页）'), href);
+  entry.target = '_blank';
+  entry.rel = 'noopener noreferrer';
+  return entry;
+}
+
+// Keep long controls out of the reading flow. Mount once on first use so
+// collapsing and reopening preserves the filter selection or unsaved note.
+function toolDisclosure(name, label, content) {
+  const details = append(el('details', undefined, name), el('summary', label));
+  details.addEventListener('toggle', () => {
+    if (details.open && !content.parentNode) details.append(content);
+  });
+  return details;
+}
+
+function atlasPanel(state) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const confirmed = state.flights.filter(isConfirmed);
+  const year = el('select'), port = el('select');
+  const filters = el('div', undefined, 'action-row atlas-filters');
+  for (const [field, label, options] of [
+    [year, say('全部年份', 'All years'), [...new Set(confirmed.map(f => f.date?.slice(0, 4)).filter(Boolean))].sort().reverse()],
+    [port, say('全部机场', 'All airports'), [...new Set(confirmed.flatMap(f => [f.from, f.to]).filter(Boolean))].sort()],
+  ]) {
+    field.setAttribute('aria-label', label);
+    field.append(new Option(label, ''));
+    for (const value of options) field.append(new Option(value, value));
+    filters.append(field);
+  }
+  const summary = el('p', '', 'muted');
+  summary.setAttribute('role', 'status');
+  const host = el('div');
+  let mapScope;
+  pageScope.add(() => mapScope?.close());
+  const draw = () => {
+    const selected = confirmed.filter(f => (!year.value || f.date?.startsWith(year.value)) &&
+      (!port.value || f.from === port.value || f.to === port.value));
+    summary.textContent = number(selected.length) + say(' 段已确认乘坐', ' confirmed flights');
+    mapScope?.close();
+    mapScope = new Scope();
+    host.replaceChildren(globe({ flights: year.value || port.value ? selected : state.flights }, undefined, mapScope));
+  };
+  year.onchange = port.onchange = draw;
+  filters.append(button(say('重置筛选', 'Reset filters'), () => {
+    year.value = port.value = '';
+    draw();
+  }));
+  draw();
+  return panel(t('航空地图'),
+    toolDisclosure('atlas-options', say('按年份或机场筛选', 'Filter by year or airport'), filters), summary, host,
+    append(el('details'), el('summary', say('更多图层', 'More layers')),
+      advancedLink(t('完整航图、筛选及观测网络'), classicExitHref('atlas.filters'))));
+}
+
+function globe(state, selection, scope = pageScope) {
   const canvas = el('canvas');
   canvas.tabIndex = 0;
   canvas.setAttribute('aria-label', t('个人航空地球，方向键旋转，正负键缩放，Home 重置'));
@@ -418,7 +480,7 @@ function globe(state, selection) {
     isConfirmed,
     selection,
   });
-  pageScope.add(() => controller.dispose());
+  scope.add(() => controller.dispose());
   box.updateGlobe = (nextSelection, nextFlights) => controller.update(nextSelection, nextFlights);
   requestAnimationFrame(() => {
     if (canvas.isConnected)
@@ -494,7 +556,7 @@ function today(s) {
   // The composer's Paste control and a selected text document both open the
   // one disclosure below the composer; its text is the visit's own draft.
   function reviewText(record = null, opener = null) {
-    if (!writable() || session.mode === 'static' || !homeReview) return;
+    if (!writable() || !homeReview) return;
     const owner = selectionForHome();
     if (record && (owner.current !== record || record.kind !== 'text' || record.truncated)) return;
     if (record) homeReview.load(record, opener);
@@ -505,10 +567,55 @@ function today(s) {
   // The text reaches Capture in memory only when the traveller follows the
   // link there; nothing is written to storage or history.
   function homeItinerary() {
-    if (!writable() || session.mode === 'static') return null;
+    if (!writable()) return null;
     const owner = selectionForHome();
     homeDraft ??= createDraft(owner);
     const draft = homeDraft;
+    // The shared scan surface lives in the same disclosure as the text
+    // itinerary. The composer's image picker is the only picker; this
+    // surface takes the File the host hands it and keeps the capability
+    // probe, the detection, the year confirmation and the local preview.
+    // A re-render replaces it: its in-flight scan drops its result, and the
+    // URL it borrowed goes back unrevoked to the selection that owns it.
+    homeScan?.dispose();
+    homeScan = mountBoardingScan({
+      archive,
+      signal: pageScope.signal,
+      writable,
+      // The composer's selection owns the preview URL; the scan surface only
+      // borrows the current one, and only for an image that is a selection.
+      borrowPreviewUrl: () => (owner.current?.kind === 'image' ? owner.current?.previewUrl : '') || '',
+      isCurrent: () => homeDraft === draft && !owner.disposed &&
+        (!draft.record || (draft.record === owner.current && draft.generation === owner.generation)),
+      // Replacing the image withdraws only the barcode preview this draft's
+      // own confirmed scan produced; Capture's preview is not ours to touch.
+      onClearCandidates() {
+        if (draft.preview?.parsed?.format === 'barcode') {
+          withdrawPreview(archive, draft);
+          draft.version++;
+          draft.preview = null;
+          homeReview?.review.draw();
+        }
+      },
+      onManual() {
+        // The manual button is already inside the disclosure. Its normal
+        // restore path preserves in-panel focus, but this explicit action
+        // must move the traveller to the editable itinerary.
+        homeReview?.expand('input');
+        if (homeReview && !homeReview.input.hidden) homeReview.input.focus();
+      },
+      onParsed(preview) {
+        homeReview?.review.show(preview);
+      },
+      onRemove() {
+        // The image left the scan surface; the composer chip goes with it.
+        owner.clear();
+      },
+    });
+    // A successful replace emits before the new image is handed to the
+    // scanner. Failed replacements keep the previous selection and scan.
+    const scan = homeScan;
+    pageScope.add(owner.subscribe(() => scan.release()));
     homeReview = mountItinerary({
       archive, draft, owner, writable,
       isCurrent: () => homeDraft === draft && !owner.disposed &&
@@ -516,8 +623,11 @@ function today(s) {
       // The rule of main's review window, read live: an itinerary still open
       // in Capture takes precedence over a new import.
       isBlocked: () => homeBlocked({ captureText, preview: archive.preview, draftPreview: draft.preview }),
+      scan: homeScan.element,
       transfer(draft) {
         captureText = draft.text;
+        homeScan?.dispose();
+        homeScan = null;
         homeDraft = homeReview = null;
       },
     });
@@ -529,6 +639,19 @@ function today(s) {
     selection,
     selectionOwner: selectionForHome(),
     reviewText,
+    advancedLink,
+    // A boarding-pass image chosen in the composer: the disclosure opens on
+    // the scan surface, which takes the File from the host's own picker and
+    // borrows the object URL the composer's selection already holds, so a
+    // pick still creates exactly one URL for the page. The composer chip
+    // stays visible while the detection runs, and the page does not move:
+    // focus stays with the composer, as the composer's own focus calls
+    // already promise, and the scan surface reports through its live region.
+    scanImage: (file, opener) => {
+      homeReview?.open(opener, { quiet: true });
+      const type = selectionForHome().current?.type;
+      homeScan?.handleFile(type && type !== file.type ? file.slice(0, file.size, type) : file);
+    },
     itinerary: homeItinerary()?.element,
     globe: (state) => {
       const box = globe(state, selection);
@@ -542,8 +665,9 @@ function today(s) {
     question,
     onQuestion: (value) => (question = value),
     plan: researchPlan,
-    canWrite: canResearch(),
+    canWrite: session.mode === 'static' ? writable() : canResearch(),
     local: session.mode === 'static',
+    filterFlights(value) { flightQuery = value; },
     openResearch(text) {
       researchPlan.beginHomeReview(text);
     },
@@ -1085,7 +1209,8 @@ function flights(s) {
         el('div', undefined, 'action-row'),
         input,
         link(t('录入'), '#/capture'),
-        link(t('完整编辑、导入与备份'), classicExitHref('ledger.editing')),
+        ...(session.mode === 'static' ? [link(locale === 'en' ? 'Back up' : '备份', '#/sync')] : []),
+
       ),
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
       hint, summary, reverse, list,
@@ -1465,7 +1590,7 @@ function hangar(s) {
         gallery,
         wallButton,
         append(el('details'), el('summary', say('更多目录', 'More catalogues')),
-          link(say('扩展资料库（旧版）', 'Extended library (classic)'), classicExitHref('collections.catalogue'))),
+          advancedLink(say('扩展资料库', 'Extended library'), classicExitHref('collections.catalogue'))),
       ),
       root,
     ),
@@ -1476,67 +1601,6 @@ function hangar(s) {
       if (root.isConnected) update();
     });
   }
-}
-function boardingPass(can, signal) {
-  const box = panel(t('登机牌条码'));
-  const message = el('p', t('正在检查设备支持…'), 'muted');
-  message.setAttribute('role', 'status');
-  box.append(message);
-  if (!can) {
-    message.textContent = t('当前无法编辑档案。');
-    return box;
-  }
-  const manual = () => {
-    message.textContent = t('设备不支持登机牌条码，请粘贴行程或手动录入。');
-  };
-  import('./boarding-pass.mjs')
-    .then(async (mod) => {
-      const supported = await mod.formats();
-      if (signal.aborted) return;
-      if (!supported.length) return manual();
-      message.textContent =
-        t('仅在设备上识别 ') + supported.join('、') + t('。图片、姓名和订座记录编号不会保存。');
-      const file = el('input'),
-        result = el('div');
-      file.type = 'file';
-      file.accept = 'image/png,image/jpeg,image/webp';
-      file.setAttribute('aria-label', t('登机牌图片'));
-      box.append(file, result);
-      file.onchange = async () => {
-        const image = file.files[0];
-        file.value = '';
-        if (!image) return;
-        file.disabled = true;
-        result.replaceChildren(el('p', t('正在读取条码…')));
-        try {
-          const pass = await mod.scan(image, supported);
-          if (signal.aborted) return;
-          result.replaceChildren();
-          const years = Array.from({ length: pass.count }, (_, i) => {
-            const year = el('input');
-            year.inputMode = 'numeric';
-            year.maxLength = 4;
-            result.append(append(el('label', t('第 ') + (i + 1) + t(' 段出发年份')), year));
-            return year;
-          });
-          result.append(
-            button(t('核对登机牌'), async () => {
-              await archive.parse({ pass, years: years.map((y) => y.value) });
-              status(t('请逐段核对年份、航班及座位，尚未写入档案。'));
-            }),
-            button(t('清除图片识别结果'), () => result.replaceChildren()),
-          );
-        } catch (e) {
-          result.replaceChildren(
-            el('p', e.name === 'Error' ? e.message : t('识别失败，请裁剪图片或手动录入。')),
-          );
-        } finally {
-          file.disabled = false;
-        }
-      };
-    })
-    .catch(manual);
-  return box;
 }
 function capture(s) {
   const epoch = archive.epoch,
@@ -1577,20 +1641,78 @@ function capture(s) {
     { disabled: !can || fromBarcode() });
   voice.prepend(glyph('microphone'));
   voice.setAttribute('aria-haspopup', 'dialog');
-  // Calendar and Wallet files: parsed on the device into the same preview the
-  // pasted-text path uses. No account, no upload.
+  // The boarding-pass scan surface: the file input below is the only picker
+  // on this page; the capability probe, the detection, the year confirmation
+  // and the local preview all belong to the shared module, which never opens
+  // a picker of its own.
+  const passScan = mountBoardingScan({
+    archive,
+    signal: pageScope.signal,
+    writable,
+    // Capture's page has no selection, so no URL exists to borrow: the scan
+    // surface creates and owns its own local preview URL while the image is
+    // in play, and revokes it on replace, removal and dispose.
+    borrowPreviewUrl: () => '',
+    isCurrent: () => captureDraft === draft,
+    // A replaced image withdraws only the candidates this surface produced:
+    // a barcode preview from an earlier confirmed scan, cleared by the same
+    // edit the extras button performs.
+    onClearCandidates() {
+      if (draft.preview?.parsed?.format === 'barcode') review.edit(draft.text);
+    },
+    onManual() {
+      input.focus();
+    },
+    onParsed() {
+      review.show(archive.preview);
+      status(t('请逐段核对年份、航班及座位，尚未写入档案。'));
+    },
+    onRemove() {
+      // Removing resets this surface only: no preview or chip exists here.
+    },
+  });
+  // A re-render replaces the surface: the previous one's in-flight scan
+  // drops its result, and its own preview URL, if it created one, is
+  // revoked in dispose; a borrowed one is left with its owner.
+  captureScan?.dispose();
+  captureScan = passScan;
+  const scanPanel = panel(t('登机牌条码'), passScan.element);
+  // Calendar, Wallet and boarding-pass image files: the calendar and pass
+  // files are parsed on the device into the same preview the pasted-text path
+  // uses; an image goes to the scan surface, whose own 8 MB rule applies
+  // before anything is decoded. No account, no upload.
   const fileInput = el('input');
   fileInput.type = 'file';
-  fileInput.accept = '.ics,.pkpass';
+  fileInput.accept = '.ics,.pkpass,image/png,image/jpeg,image/webp';
   fileInput.className = 'capture-file-input';
-  fileInput.setAttribute('aria-label', t('导入 .ics 日历或 .pkpass 登机牌文件'));
-  const fileNote = el('p', t('支持本机 .ics 日历与 .pkpass 登机牌文件：解析为草稿与证据，无需账号。'), 'muted');
+  fileInput.setAttribute('aria-label', t('导入 .ics 日历、.pkpass 登机牌或登机牌图片'));
+  const fileNote = el('p', t('支持本机 .ics 日历、.pkpass 登机牌文件与 8 MB 以内登机牌图片（本机识别条码）：解析为草稿与证据，无需账号。'), 'muted');
   fileInput.onchange = async () => {
     const file = fileInput.files[0];
     fileInput.value = '';
     if (!file) return;
     if (!can) {
       status(t('当前无法编辑档案。'));
+      return;
+    }
+    // A boarding-pass image belongs to the scan surface, which applies its
+    // own media and size rule (8 MB) before anything is read.
+    if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name)) {
+      const owner = archive;
+      fileInput.disabled = true;
+      try {
+        const type = await checkedImageType(file);
+        if (owner !== archive || captureScan !== passScan || !fileInput.isConnected || !writable()) return;
+        // Clearing any earlier review can synchronously mount a new scanner.
+        // Give the file to the live instance, never the retired one.
+        if (draft.preview) review.edit(draft.text);
+        if (captureDraft === draft && owner === archive)
+          captureScan?.handleFile(file.type === type ? file : file.slice(0, file.size, type));
+      } catch (error) {
+        if (captureScan === passScan) status(t(selectionErrorKey(error.code)), true);
+      } finally {
+        fileInput.disabled = false;
+      }
       return;
     }
     // The size ceiling is checked before the file is read into memory: an
@@ -1617,7 +1739,7 @@ function capture(s) {
   const actions = append(
     el('div', undefined, 'action-row'),
     voice,
-    link(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import')),
+
   );
   const capturePanel = panel(
     t('航空记忆录入'),
@@ -1635,6 +1757,9 @@ function capture(s) {
     if (input.value !== draft.text) input.value = draft.text;
     input.disabled = !can || fromBarcode();
     actions.hidden = fromBarcode();
+    // The scan panel hides behind a preview and returns as soon as the
+    // preview is withdrawn, without waiting for a full re-render.
+    scanPanel.hidden = !!draft.preview;
     extras.replaceChildren();
     const format = draft.preview?.parsed?.format;
     if (format === 'barcode') extras.append(el('p', t('来源 · 登机牌条码（已脱敏）')), button(t('清除条码预览'), () => review.edit(draft.text)));
@@ -1646,14 +1771,12 @@ function capture(s) {
   captureSync = sync;
   capturePanel.append(extras, review.element);
   sync();
-  if (!draft.preview) view.append(boardingPass(can, pageScope.signal));
-  view.append(capturePanel);
+  view.append(scanPanel, capturePanel);
   const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status)).reverse();
   const queue = panel(t('待处理变更'));
   const drafts = new Map(s.drafts.map((d) => [d.id, d]));
   const artifacts = new Map(s.artifacts.map((a) => [a.id, a]));
-  if (sets.length > 30) queue.append(link(t('查看全部 ') + sets.length + t(' 份提案'), classicExitHref('ledger.approval')));
-  for (const set of sets.slice(0, 30)) {
+  function appendProposal(set) {
     const block = append(
       el('div', undefined, 'section'),
       el(
@@ -1748,11 +1871,23 @@ function capture(s) {
       );
     actions.append(
       button(t('拒绝提案'), () => archive.decide(set.id, 'reject', epoch), { disabled: !can }),
-      link(t('完整审批'), classicExitHref('ledger.approval')),
+
     );
     block.append(actions);
     queue.append(block);
   }
+  let shown = 0;
+  const more = button('', showPage);
+  function showPage() {
+    more.remove();
+    for (const set of sets.slice(shown, shown + 30)) appendProposal(set);
+    shown += 30;
+    if (shown < sets.length) {
+      more.textContent = (locale === 'en' ? 'Show more proposals · ' : '更多提案 · ') + number(sets.length - shown);
+      queue.append(more);
+    }
+  }
+  showPage();
   if (!sets.length) queue.append(el('p', t('没有待审批提案。'), 'empty'));
   view.append(append(el('div', undefined, 'section'), queue));
   const facts = panel(
@@ -2373,6 +2508,112 @@ function explore() {
     if (!document.hidden) refresh();
   });
 }
+function archiveTools(state) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const local = session.mode === 'static';
+  const confirmed = state.flights.filter(isConfirmed).length;
+  const summary = [
+    number(state.flights.length) + say(' 个航段', ' flights'),
+    number(confirmed) + say(' 段已确认乘坐', ' confirmed experiences'),
+    number(state.wishes.length) + say(' 项心愿', ' wishes'),
+  ].join(' · ');
+  const root = panel(local ? t('浏览器档案') : t('工作区与设置'), el('p', summary),
+    append(el('div', undefined, 'action-row'), link(t('飞行档案'), '#/flights'),
+      link(t('收藏夹'), '#/favorites'), link(t('航空护照'), '#/passport')));
+  if (session.mode === 'mirror') return root;
+  if (getRoute().name !== 'sync') root.append(link(t('同步与设备'), '#/sync'));
+  if (writable()) root.append(append(el('p'), link(t('录入与复核'), '#/capture')));
+  if (!local) return root;
+  if (getRoute().name === 'sync' && writable() && !archive.preview) root.append(importAction());
+  root.append(el('p', say('记录仅保存在当前浏览器，不会自动同步到其他设备。清除网站数据前请先备份。',
+    'Records stay in this browser. There is no automatic device sync. Back up before clearing site data.')),
+    el('h3', say('导出私人档案', 'Export private archive')),
+    el('p', say('JSON 包含备注和档案记录，不含附件原件。CSV 仅含航段。请妥善保管下载文件。',
+      'JSON includes notes and records, excluding attachment files. CSV contains flights only. Keep both files private.'), 'muted'),
+    append(el('div', undefined, 'action-row'),
+      button(say('备份 JSON', 'Back up JSON'), () => downloadText('aerion.private.json', JSON.stringify(state, null, 2))),
+      button(say('导出航段 CSV', 'Export flights CSV'), () =>
+        downloadText('aerion-flights.csv', toCSV(state.flights), 'text/csv;charset=utf-8'), { disabled: !state.flights.length })));
+  return root;
+}
+
+function wishPanel(state) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const root = panel(t('我的心愿'));
+  const epoch = archive.epoch;
+  const labels = {
+    airline: say('航司', 'Airline'), aircraft: say('机型', 'Aircraft'),
+    airport: say('机场', 'Airport'), cabin: say('舱位', 'Cabin'),
+  };
+  const list = el('div', undefined, 'rows');
+  const editable = writable() && !archive.preview;
+  const draw = () => {
+    list.replaceChildren();
+    for (const wish of state.wishes) {
+      const result = wishState(wish, state.flights);
+      const progress = result.state === 'achieved' ? say('已达成', 'Achieved') + ' · ' + result.achievedAt
+        : result.state === 'pending' ? say('待确认', 'Pending') : say('未达成', 'Open');
+      const info = append(el('div'), el('strong', labels[wish.kind] + ' · ' + wish.code),
+        el('small', progress), el('small', wish.note || ''));
+      const actions = el('div', undefined, 'action-row');
+      if (canResearch()) actions.append(button(t('研究这个目标'), () => {
+        researchPlan.setTitle(wish.code);
+        researchPlan.discardPreview();
+        location.hash = '/explore';
+      }));
+      if (editable) actions.append(button(say('移除', 'Remove'), async () => {
+        if (confirm(say('移除此心愿？', 'Remove this wish? ') + wish.code))
+          await archive.removeWish(wish.id, epoch);
+      }));
+      list.append(append(el('div', undefined, 'row'), info, actions));
+    }
+    if (!state.wishes.length) list.append(el('p', t('还没有收藏的心愿。')));
+  };
+  draw();
+  root.append(list);
+  if (!editable) {
+    if (archive.preview) root.append(link(say('先处理待复核的行程', 'Finish the current itinerary review first'), '#/capture'));
+    return root;
+  }
+  const form = el('form', undefined, 'form wish-form');
+  form.autocomplete = 'off';
+  const kind = el('select');
+  for (const value of WISH_KINDS) kind.append(new Option(labels[value], value));
+  const code = el('input');
+  code.required = true;
+  code.maxLength = 12;
+  const note = el('input');
+  note.maxLength = 500;
+  const message = el('p', '', 'muted');
+  message.setAttribute('role', 'status');
+  const examples = { aircraft: 'B789', airline: 'CX', airport: 'HKG', cabin: 'F / J / W / Y' };
+  kind.onchange = () => {
+    code.value = '';
+    code.placeholder = examples[kind.value];
+    code.pattern = kind.value === 'cabin' ? '[FJWYfjwy]' : '[A-Za-z0-9]{1,12}';
+  };
+  kind.onchange();
+  const submit = el('button', say('添加心愿', 'Add wish'), 'primary');
+  submit.type = 'submit';
+  form.append(append(el('label', say('类别', 'Category')), kind),
+    append(el('label', say('代码', 'Code')), code),
+    append(el('label', say('备注（选填）', 'Note (optional)')), note), submit, message);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (!form.isConnected || !writable() || archive.preview || epoch !== archive.epoch) return;
+    if (findWish(state.wishes, kind.value, code.value)) {
+      message.textContent = say('这项心愿已在列表中。', 'This wish is already on the list.');
+      return;
+    }
+    try {
+      await archive.addWish({ kind: kind.value, code: code.value, note: note.value }, epoch);
+    } catch (error) { status(error.message, true); }
+  };
+  root.append(toolDisclosure('wish-editor', say('添加心愿', 'Add a wish'), form));
+  loadRegistries().then(() => { if (root.isConnected) draw(); });
+  return root;
+}
+
 function render() {
   if (rendering || recoveryVisible) return;
   rendering = true;
@@ -2422,26 +2663,17 @@ function render() {
       );
       return;
     }
-    if (archiveResolution?.mode === 'static') {
-      const tools = {
-        explore: classicExitHref('research.planner'),
-        sync: classicExitHref('settings.device-tokens'),
-      };
-      if (Object.hasOwn(tools, route.name)) {
-        if (route.name === 'explore') {
-          const comparison = mountRouteHistory({
-            request: staticHistoryRequest(airports), airports, locale, local: true,
-            canResearch: () => archiveResolution?.mode === 'static',
-          });
-          comparison.root.open = true;
-          view.append(comparison.root);
-          pageScope.add(comparison.dispose);
-        }
-        view.append(panel(t('浏览器档案'), link(t('打开本地工作区'), tools[route.name])));
-        return;
-      }
-    }
     const s = archive.state;
+    if (archiveResolution?.mode === 'static' && route.name === 'explore') {
+      const comparison = mountRouteHistory({
+        request: staticHistoryRequest(airports), airports, locale, local: true,
+        canResearch: () => archiveResolution?.mode === 'static',
+      });
+      comparison.root.open = true;
+      view.append(comparison.root, compareBookings(s));
+      pageScope.add(comparison.dispose);
+      return;
+    }
     switch (route.name) {
       case 'today':
         todayLive = today(s);
@@ -2450,7 +2682,7 @@ function render() {
         flights(s);
         break;
       case 'atlas':
-        view.append(panel(t('航空地图'), globe(s), link(t('完整航图、筛选及观测网络'), classicExitHref('atlas.filters'))));
+        view.append(atlasPanel(s));
         break;
       case 'hangar':
         hangar(s);
@@ -2494,9 +2726,11 @@ function render() {
         view.append(panel(t('个人航空护照'), body, el('p', t('公开内容必须通过正式隐私预览。')),
           append(el('div', undefined, 'action-row'),
             link(t('年度回顾'), '#/annual'))));
-        view.append(append(el('section', undefined, 'panel'), el('h2', say('签名公开护照', 'Signed public passport')), signedHost));
         load();
-        loadSigned();
+        if (session.mode !== 'static') {
+          view.append(append(el('section', undefined, 'panel'), el('h2', say('签名公开护照', 'Signed public passport')), signedHost));
+          loadSigned();
+        }
         break;
       }
       case 'annual': {
@@ -2516,29 +2750,16 @@ function render() {
         break;
       }
       case 'favorites': {
-        const wishes = panel(t('我的心愿'));
-        for (const wish of s.wishes) {
-          wishes.append(
-            append(
-              el('div', undefined, 'row'),
-              el('strong', wish.code),
-              el('span', wish.note || ''),
-              button(t('研究这个目标'), () => {
-                researchPlan.setTitle(wish.code);
-                researchPlan.discardPreview();
-                location.hash = '/explore';
-              }),
-            ),
-          );
-        }
-        if (!s.wishes.length) wishes.append(el('p', t('还没有收藏的心愿。')));
-        wishes.append(link(t('管理心愿'), classicExitHref('collections.wishes')));
-        view.append(wishes, compareBookings(s));
+        view.append(wishPanel(s), compareBookings(s));
         break;
       }
       case 'sync': {
+        if (session.mode === 'static') {
+          view.append(archiveTools(s));
+          break;
+        }
         const summary = el('p', t('正在读取同步状态…'));
-        const sync = panel(t('设备同步'), summary, link(t('管理同步包、冲突与设备令牌'), classicExitHref('settings.device-tokens')));
+        const sync = panel(t('设备同步'), summary, advancedLink(t('管理同步包、冲突与设备令牌'), classicExitHref('settings.device-tokens')));
         view.append(sync);
         nodeRequest('sync/status')
           .then((data) => {
@@ -2573,28 +2794,44 @@ function render() {
           knowledge: t('知识库'),
           circle: t('航空圈子'),
         };
-        // A workspace session serves its own account and workspace
-        // administration here, loaded on demand; the groups that are still
-        // classic keep their registered exits below. A single-user, static or
-        // offline shell shows the classic links only, exactly as before.
-        const native = session?.mode === 'workspace';
-        const host = native ? el('div', undefined, 'settings-host') : null;
+        const say = (zh, en) => locale === 'en' ? en : zh;
+        const host = session.mode === 'workspace' ? el('div', undefined, 'settings-host') : null;
+        view.append(archiveTools(s));
         if (host) view.append(host);
-        view.append(
-          panel(
-            t('工作区与设置'),
-            ...(native ? [el('p', t('以下功能仍在正式版中提供。'), 'muted')] : []),
-            ...['settings', 'billing', 'coverage', 'knowledge', 'circle'].map((x) =>
-              append(el('p'), link(settingLabels[x], settingHrefs[x])),
-            ),
-          ),
-        );
+        if (session.mode === 'mirror') break;
+        const guide = panel(t('知识库'));
+        for (const [title, text] of [
+          [say('机场代码', 'Airport codes'), say('航段使用三字 IATA 机场代码，四字 ICAO 代码用于航空运行。',
+            'Use three-letter IATA airport codes for flights. Four-letter ICAO codes are used in operations.')],
+          [say('航班与机型', 'Flight and aircraft'), say('航班号可能来自销售航司。请分开记录实际承运航司和实际机型，计划机型不会点亮收藏。',
+            'The flight number may belong to a marketing carrier. Record the operator and actual aircraft separately. Planned types do not unlock a collection.')],
+          [t('航空地图'), say('地图连接的是两座机场之间的大圆航线，不代表实际飞行轨迹。',
+            'Map arcs show great-circle routes between airports, not recorded flight tracks.')],
+        ]) guide.append(append(el('details'), el('summary', title), el('p', text)));
+        guide.append(link(t('航空图鉴'), '#/hangar'));
+        view.append(guide);
+        const advanced = append(el('details', undefined, 'panel'),
+          el('summary', say('旧版高级工具（在新标签页打开）', 'Advanced Classic tools (open in a new tab)')));
+        advanced.append(append(el('p'), advancedLink(t('完整编辑、导入与备份'), classicExitHref('ledger.editing'))),
+          append(el('p'), advancedLink(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import'))),
+          append(el('p'), advancedLink(t('完整审批'), classicExitHref('ledger.approval'))));
+        const groups = session.mode === 'static' ? ['coverage', 'knowledge'] :
+          ['settings', 'billing', 'coverage', 'knowledge', 'circle'];
+        for (const key of groups) {
+          const entry = link(settingLabels[key], settingHrefs[key]);
+          entry.target = '_blank';
+          entry.rel = 'noopener noreferrer';
+          advanced.append(append(el('p'), entry));
+        }
+        view.append(advanced);
         if (host) {
           import('./settings.mjs')
             .then(({ mountSettings }) => mountSettings(host, { session, reload: () => location.reload() }))
             .catch(() => {
-              // The registered classic settings page is the fallback.
-              if (host.isConnected) host.remove();
+              if (host.isConnected) {
+                host.replaceChildren(el('p', say('账户设置加载失败。', 'Could not load account settings.')),
+                  button(t('重试连接'), () => render()));
+              }
             });
         }
         break;
@@ -2915,7 +3152,7 @@ function translateShell() {
     $('scene').options[i].textContent = t(key);
   document.querySelector('label[for=scene]').textContent = t('场景');
   document.querySelector('.identity a').textContent = t('账户');
-  document.querySelector('.notice a').textContent = t('更多工作区功能');
+  document.querySelector('.notice a').textContent = t('同步与设备');
   $('reload').textContent = t('重新载入');
   if (archiveResolution?.mode === 'mirror') {
     $('identity').textContent = t('只读缓存');

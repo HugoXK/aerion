@@ -360,6 +360,42 @@
       "owner": "#214",
       "regressionId": "atelier-routes:account",
       "retirement": "Remove with the classic settings panel: this row is the native replacement for classic workspace switching."
+    },
+    {
+      "id": "legacy.journey",
+      "kind": "action",
+      "sourceSymbol": "src/next/lounge.mjs#archiveReply",
+      "mode": "atelier",
+      "permission": "read",
+      "destination": "#/today",
+      "maturity": "shipped",
+      "owner": "#294",
+      "regressionId": "atelier-routes:actions",
+      "retirement": "Keep while the native home archive assistant is available."
+    },
+    {
+      "id": "collections.wishes",
+      "kind": "command",
+      "sourceSymbol": "src/next/main.mjs#wishPanel",
+      "mode": "atelier",
+      "permission": "write",
+      "destination": "#/favorites",
+      "maturity": "shipped",
+      "owner": "#294",
+      "regressionId": "atelier-routes:actions",
+      "retirement": "Keep while this native favorites action is available."
+    },
+    {
+      "id": "research.local-history",
+      "kind": "command",
+      "sourceSymbol": "src/next/main.mjs#staticHistoryRequest",
+      "mode": "atelier",
+      "permission": "read",
+      "destination": "#/explore",
+      "maturity": "shipped",
+      "owner": "#294",
+      "regressionId": "atelier-routes:actions",
+      "retirement": "Keep while local route history is available in Explore."
     }
   ],
   "planned": [
@@ -448,18 +484,6 @@
       "retirement": "Remove when the classic fallback build and service-worker shell recovery are retired."
     },
     {
-      "id": "legacy.journey",
-      "kind": "action",
-      "sourceSymbol": "src/next/classic-exits.mjs#legacy.journey",
-      "mode": "classic-fallback",
-      "permission": "read",
-      "destination": "./classic.html#/journey",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when Atelier provides the full workspace entry represented by this link."
-    },
-    {
       "id": "settings.account",
       "kind": "command",
       "sourceSymbol": "src/next/classic-exits.mjs#settings.account",
@@ -532,21 +556,9 @@
       "retirement": "Remove when the full catalogue and asset provenance passes its Atelier replacement."
     },
     {
-      "id": "collections.wishes",
-      "kind": "command",
-      "sourceSymbol": "src/next/classic-exits.mjs#collections.wishes",
-      "mode": "classic-fallback",
-      "permission": "write",
-      "destination": "./classic.html#/collections",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when wishlist management passes its Atelier replacement."
-    },
-    {
       "id": "research.planner",
       "kind": "command",
-      "sourceSymbol": "src/next/classic-exits.mjs#research.planner",
+      "sourceSymbol": "src/index.html#id=\"research-form\"",
       "mode": "classic-fallback",
       "permission": "write",
       "destination": "./classic.html#/research",

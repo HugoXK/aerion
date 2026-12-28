@@ -2,7 +2,8 @@ import { openDictation } from './dictation.mjs';
 import { t, locale } from './messages.mjs';
 import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
-import { collectionPreview, nextFlightCard, nextFlightFacts } from './next-flight.mjs';
+import { isConfirmed, searchArchive } from '../domain/semantics.mjs';
+import { selectNextFlight, collectionPreview, nextFlightCard, nextFlightFacts } from './next-flight.mjs';
 import { formatSelectionSize } from './selection.mjs';
 import { mountPlanReview } from './research-plan.mjs';
 import { icon } from '../icons.mjs';
@@ -237,21 +238,77 @@ export function glyph(name) {
   if (paths[name]) svg.firstChild.setAttribute('d', paths[name]);
   return svg;
 }
+// On a static host questions are answered from this tab's archive only.
+// Return display text and an internal destination, never raw archive rows.
+export function archiveReply(text, state, { language = locale, now = new Date(), previousRoute = '' } = {}) {
+  const say = (zh, en) => language === 'en' ? en : zh;
+  const flights = state.flights || [];
+  const units = (n, word, plural = word + 's') => n + ' ' + (n === 1 ? word : plural);
+  const query = text.trim().toUpperCase();
+  const pair = /(?:^|[^A-Z])([A-Z]{3})\s*(?:->|→|[-–—]|到|至|TO)\s*([A-Z]{3})(?![A-Z])/.exec(query);
+  let route = pair && pair.slice(1).join('-');
+  if (!route && /返程|反过来|回程|\b(REVERSE|RETURN|OTHER WAY)\b/.test(query) &&
+      /^[A-Z]{3}-[A-Z]{3}$/.test(previousRoute))
+    route = previousRoute.split('-').reverse().join('-');
+  if (route) {
+    const { rows, route: facts } = searchArchive(flights, route);
+    const types = facts.types.slice(0, 5);
+    const latest = rows.find(isConfirmed);
+    return {
+      text: [route, say('共 ' + rows.length + ' 条记录，已确认乘坐 ' + facts.confirmed + ' 次',
+        units(rows.length, 'record') + ', ' + units(facts.confirmed, 'confirmed flight')),
+        latest && say('最近乘坐 ', 'Last flown ') + latest.date, types.join(' / ')].filter(Boolean).join(' · '),
+      route, href: '#/flights',
+    };
+  }
+  if (/下一(次|段|趟|班)|下个航班|即将出发|\b(NEXT|UPCOMING)\b/.test(query)) {
+    const { leg } = selectNextFlight(flights, { now });
+    return { text: leg ? [say('下一段计划航班', 'Next scheduled flight'), leg.date, leg.departureTime,
+      flightLabel(leg), leg.from + ' → ' + leg.to].filter(Boolean).join(' · ')
+      : say('档案里还没有即将出发的航班。可以从行程单录入。', 'No upcoming flight in your archive. Add an itinerary to get started.'),
+      href: leg ? '#/flights' : '#/capture' };
+  }
+  if (/心愿|愿望|\b(WISHES|WISHLIST|WISH LIST)\b/.test(query)) {
+    const wishes = state.wishes || [];
+    return { text: say('已保存 ' + wishes.length + ' 项心愿', units(wishes.length, 'saved wish', 'saved wishes')) +
+      (wishes.length ? ' · ' + wishes.slice(0, 5).map(item => item.code).join(' / ') : ''), href: '#/favorites' };
+  }
+  if (/飞了几|飞过几|飞了多少|飞过多少|飞行统计|飞行总结|飞行记录|坐过几|坐过多少|\b(STATS|SUMMARY|HOW MANY)\b/.test(query)) {
+    const current = new Date(now).getFullYear();
+    const year = query.match(/\b(?:19|20)\d{2}\b/)?.[0] ||
+      (/今年|THIS YEAR/.test(query) ? String(current) : /去年|LAST YEAR/.test(query) ? String(current - 1) : '');
+    const confirmed = flights.filter(f => isConfirmed(f) && (!year || f.date?.startsWith(year + '-')));
+    const count = field => new Set(confirmed.map(f => f[field]).filter(Boolean)).size;
+    const ports = new Set(confirmed.flatMap(f => [f.from, f.to]).filter(Boolean)).size;
+    return { text: [year, say('确认乘坐 ' + confirmed.length + ' 段', units(confirmed.length, 'confirmed flight')),
+      say(ports + ' 座机场', units(ports, 'airport')),
+      say('已记录 ' + count('operatingCarrier') + ' 家承运航司', units(count('operatingCarrier'), 'recorded operator')),
+      say(count('aircraftActual') + ' 种实际机型', units(count('aircraftActual'), 'recorded aircraft type'))].filter(Boolean).join(' · '),
+      href: '#/flights', year };
+  }
+  return { text: say('本机可查下一班航班、飞行统计、心愿和航线记录。试试输入 PVG-HKG。实时票价和班表需要另行核实。',
+    'Ask about your next flight, flight stats, wishes or a route like PVG-HKG. Live fares and schedules are unavailable here.'),
+    href: '#/explore' };
+}
+
 export function lounge({
   s,
   upcoming,
   selection,
   selectionOwner,
   reviewText,
+  scanImage,
   itinerary,
   state,
   globe,
   el,
   link,
+  advancedLink = link,
   append,
   scope,
   question,
   onQuestion,
+  filterFlights,
   plan,
   openResearch,
   openHall,
@@ -508,7 +565,7 @@ export function lounge({
       add(...detailRow(t('附件证据'), attachments.length + ' · ' + t('在完整编辑器中查看')));
     }
     const actions = el('div', undefined, 'action-row flight-details-actions');
-    actions.append(link(t('打开完整编辑器'), classicExitHref('ledger.editing')));
+    actions.append(advancedLink(t('打开完整编辑器'), classicExitHref('ledger.editing')));
     const brief = personalBrief(leg);
     details.body.replaceChildren(...(brief ? [brief, list, actions] : [list, actions]));
   };
@@ -702,19 +759,17 @@ export function lounge({
     ),
     cards,
   );
-  if (local) {
-    return attachNextFlight(block('lounge', block('panorama', welcome, orbit, flight, apron), collection,
-      block('copilot', title('flights', t('浏览器档案'), 'Archive'),
-        block('composer local-tools',
-          jump(t('打开本地工作区'), classicExitHref('legacy.journey'), 'flights'),
-          jump(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import'), 'capture'),
-          jump(t('账户及同步'), classicExitHref('settings.account'), 'settings')))));
-  }
+  const say = (zh, en) => locale === 'en' ? en : zh;
   const input = el('input');
   input.type = 'search';
   input.setAttribute('aria-label', t('航空研究问题'));
   input.placeholder = t('例如，帮我规划一次上海到伦敦的宽体机旅行。');
   input.maxLength = 160;
+  if (local) {
+    input.placeholder = say('问问我的飞行记录，例如 PVG-HKG', 'Ask about your flights, e.g. PVG-HKG');
+    input.setAttribute('aria-label', say('查询我的飞行档案', 'Ask my flight archive'));
+    input.autocomplete = 'off';
+  }
   input.value = question;
   input.oninput = () => onQuestion(input.value);
   let composing = false;
@@ -723,7 +778,7 @@ export function lounge({
   input.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && (e.isComposing || composing)) e.preventDefault();
   });
-  const send = action('send', t('准备研究计划'), () => {});
+  const send = action('send', local ? say('发送问题', 'Send question') : t('准备研究计划'), () => {});
   send.type = 'submit';
   const shortcut = el('kbd', 'Ctrl / Cmd K', 'shortcut');
   shortcut.setAttribute('aria-hidden', 'true');
@@ -773,13 +828,13 @@ export function lounge({
   const selectionNote = (record) => {
     const base =
       record?.kind === 'image'
-        ? t('图片仅在本机预览，不会上传、解析或附加到研究。')
+        ? t('图片仅在本机预览并识别登机牌条码，不会上传；姓名和订座记录编号不会保存。')
         : record?.kind === 'text'
           ? record.truncated
             ? t('文本仅在本机预览，超过 20,000 字符的部分已截断；不会上传、解析或写入档案。')
             : t('选择文件不会自动解析。复核行程后可保存草稿。')
           : t('PDF 仅在本机保留，不会解析、上传或写入档案。');
-    return base + t('移除后可单独提交文字研究。');
+    return local ? base + say('移除文件后可继续提问。', 'Remove the file to ask another question.') : base + t('移除后可单独提交文字研究。');
   };
   const applySendState = () => {
     send.disabled = !canWrite || !!selectionOwner?.current;
@@ -857,6 +912,10 @@ export function lounge({
       if (attempt !== pickerAttempt || selectionOwner.disposed) return;
       feedback.textContent = t('已在本机选择证据，尚未上传。');
       feedback.dataset.error = 'false';
+      // A boarding-pass image goes to the host's scan surface on top of the
+      // selection; the chip this selection drew stays visible while the
+      // detection runs.
+      if (kind === 'image' && scanImage) scanImage(file, button);
     } catch (error) {
       if (attempt !== pickerAttempt || selectionOwner.disposed) return;
       feedback.textContent = t(error?.key || '无法读取所选文件，已保留之前的选择。');
@@ -881,16 +940,67 @@ export function lounge({
   voice.disabled = !canWrite;
   voice.setAttribute('aria-haspopup', 'dialog');
   composer.append(imageButton, documentButton, voice, input, shortcut, send);
+  const conversation = el('div', undefined, 'archive-chat');
+  const log = el('div', undefined, 'archive-log');
+  log.setAttribute('role', 'log');
+  log.setAttribute('aria-label', say('本次对话', 'This conversation'));
+  const prompts = el('div', undefined, 'archive-prompts');
+  let previousRoute = '';
+  const reply = text => {
+    const result = archiveReply(text, liveState, { previousRoute });
+    previousRoute = result.route || '';
+    const destination = link({
+      '#/flights': t('飞行档案'), '#/capture': t('录入与复核'),
+      '#/favorites': t('收藏夹'), '#/explore': t('探索研究'),
+    }[result.href], result.href);
+    if (result.href === '#/flights') destination.onclick = event => {
+      if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey)
+        filterFlights(result.route || result.year || '');
+    };
+    const answer = block('archive-turn', el('p', text), el('p', result.text), destination);
+    if (result.route) {
+      const reverse = el('button', say('查返程', 'Reverse route'));
+      reverse.type = 'button';
+      reverse.onclick = () => reply(result.route.split('-').reverse().join('-'));
+      answer.append(reverse);
+    }
+    log.append(answer);
+    while (log.childElementCount > 6) log.firstElementChild.remove();
+    log.scrollTop = log.scrollHeight;
+    answer.scrollIntoView({ block: 'nearest' });
+  };
+  if (local) {
+    for (const prompt of [say('下一班航班', 'Next flight'), say('今年飞了多少次', 'Stats this year'), say('我的心愿', 'My wishes')]) {
+      const choice = el('button', prompt);
+      choice.type = 'button';
+      choice.onclick = () => reply(prompt);
+      prompts.append(choice);
+    }
+    const clear = el('button', say('清空对话', 'Clear chat'));
+    clear.type = 'button';
+    clear.onclick = () => {
+      log.replaceChildren();
+      previousRoute = '';
+      input.focus();
+    };
+    prompts.append(clear);
+    conversation.append(log, prompts);
+  }
   const submit = () => {
     if (!canWrite || composing) return;
     if (selectionOwner?.current) {
-      feedback.textContent = t('请先移除所选证据，再单独提交文字研究。');
+      feedback.textContent = local ? say('请先移除文件再提问。', 'Remove the file before asking a question.')
+        : t('请先移除所选证据，再单独提交文字研究。');
       feedback.dataset.error = 'true';
       input.focus({ preventScroll: true });
       return;
     }
     const text = input.value.trim();
-    if (text) openResearch(text);
+    if (text && local) {
+      reply(text);
+      input.value = '';
+      onQuestion('');
+    } else if (text) openResearch(text);
     else input.focus();
   };
   composer.addEventListener('submit', (e) => {
@@ -912,7 +1022,8 @@ export function lounge({
   } else renderSelection(null);
   const assistant = block(
     'copilot',
-    title('explore', t('航空助手'), 'Aerion Agent'),
+    title('explore', t('航空助手'), local ? say('本机档案问答', 'Local archive') : 'Aerion Agent'),
+    ...(local ? [conversation] : []),
     composer,
     selectionInputs,
     selectionRegion,
@@ -937,7 +1048,7 @@ export function lounge({
     });
   }
   let reviewHost = null;
-  if (plan) {
+  if (plan && !local) {
     reviewHost = el('div', undefined, 'plan-home');
     reviewHost.hidden = !plan.reviewOpen;
     const reviewView = mountPlanReview(reviewHost, {

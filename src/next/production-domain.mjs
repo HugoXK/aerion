@@ -1,3 +1,4 @@
+import { findWish } from '../domain/wishes.mjs';
 import * as core from '../core.mjs';
 import * as ingest from '../ingest.mjs';
 import * as changes from '../changes.mjs';
@@ -26,6 +27,15 @@ export function createDomain(airports, index) {
     ceased: lifecycleFacts(),
   });
   return {
+    addWish(state, { kind, code, note }) {
+      const item = core.wish({ kind, code: code.trim().toUpperCase(), note: note?.trim() || undefined });
+      if (findWish(state.wishes, item.kind, item.code)) return { state, duplicate: true };
+      return { state: { ...state, wishes: [...state.wishes, item] } };
+    },
+    removeWish(state, id) {
+      const wishes = state.wishes.filter(item => item.id !== id);
+      return { state: wishes.length === state.wishes.length ? state : { ...state, wishes } };
+    },
     parse(text) {
       if (typeof text !== 'string') {
         // A calendar or wallet file: parsed on the device, no account, the

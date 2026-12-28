@@ -150,7 +150,7 @@ export function mountBoardingScan({
       // size/media rule, an unclear crop, or a malformed barcode.
       if (!stale(gen)) error = e?.name === 'Error' ? e.message : t('识别失败，请裁剪图片或手动录入。');
     } finally {
-      scanning = false;
+      if (gen === generation) scanning = false;
       if (!stale(gen)) draw();
     }
   }
@@ -172,7 +172,7 @@ export function mountBoardingScan({
     } catch (e) {
       if (!stale(gen)) error = e?.name === 'Error' ? e.message : t('识别失败，请裁剪图片或手动录入。');
     } finally {
-      parsing = false;
+      if (gen === generation) parsing = false;
       if (!stale(gen)) draw();
     }
   }
@@ -185,6 +185,7 @@ export function mountBoardingScan({
     }
     generation++;
     const gen = generation;
+    scanning = false;
     // The host may already hold an object URL for this file when its composer
     // made the selection: borrow it and create none. When it does not — the
     // Capture page has no selection — this surface creates and owns exactly
@@ -213,15 +214,25 @@ export function mountBoardingScan({
     draw();
   }
 
-  function removeFile() {
-    if (parsing) return;
+  // Selection changes come from the host too. Invalidate pending work
+  // without calling back into owner.clear() or revoking its borrowed URL.
+  function release() {
+    if (!held) return;
     generation++;
+    scanning = false;
+    parsing = false;
     disposePreview();
     held = null;
     pass = null;
     yearInputs = [];
     error = '';
+    onClearCandidates?.();
     draw();
+  }
+
+  function removeFile() {
+    if (parsing) return;
+    release();
     onRemove?.();
   }
 
@@ -306,5 +317,5 @@ export function mountBoardingScan({
 
   if (writable()) ensureProbed();
   draw();
-  return { element, handleFile, remove: removeFile, dispose, isBusy: () => scanning || parsing };
+  return { element, handleFile, release, remove: removeFile, dispose, isBusy: () => scanning || parsing };
 }

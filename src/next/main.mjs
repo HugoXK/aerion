@@ -546,6 +546,10 @@ function today(s) {
         owner.clear();
       },
     });
+    // A successful replace emits before the new image is handed to the
+    // scanner. Failed replacements keep the previous selection and scan.
+    const scan = homeScan;
+    pageScope.add(owner.subscribe(() => scan.release()));
     homeReview = mountItinerary({
       archive, draft, owner, writable,
       isCurrent: () => homeDraft === draft && !owner.disposed &&

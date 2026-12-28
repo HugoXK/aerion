@@ -4340,10 +4340,18 @@ async function homeDockJourney(browser, url) {
     const removed = await stateOf(page);
     assertDock(removed, 768, 900, '768x900 after removing selection');
     assert.equal(removed.chip, null, 'selection chip is gone after removal');
+    assert.equal(await page.locator('.pass-scan-preview[src]').count(), 0, 'chip removal releases the borrowed image');
+    assert.equal(await page.locator('.pass-scan-years input').count(), 0);
+    assert.ok(await page.locator('.pass-scan-controls').isHidden());
     assert.equal(removed.expanded, 'true', 'removing the selection while expanded keeps the dock open while focus stays on the composer control');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForTimeout(160);
-
+    // The scanner expands the document. A scroll event from bringing the
+    // trigger into view dismisses native popovers, so settle before opening.
+    await page.evaluate(async () => {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
     await page.locator('#language-trigger').click();
     await page.locator('#language-choices button[data-value="en"]').click();
     await page.locator('#language-choices').waitFor({ state: 'hidden' });

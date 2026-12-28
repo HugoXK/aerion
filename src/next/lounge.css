@@ -1134,13 +1134,19 @@ html[lang='en'] .flight-actions :is(a, button) {
   font-size: 13px;
   text-underline-offset: 4px;
 }
-.lounge .local-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 12px;
+.archive-chat { min-width: 0; }
+.archive-log { max-height: min(28dvh, 260px); overflow-y: auto; overscroll-behavior: contain; }
+.archive-turn { padding: 10px 14px; background: #0b2035ed; border-radius: 16px; overflow-wrap: anywhere; }
+.archive-turn + .archive-turn { margin-top: 6px; }
+.archive-turn p { margin: 0 0 6px; font-size: 14px; line-height: 1.45; }
+.archive-turn p:first-child { text-align: end; color: #f3d49f; }
+.archive-prompts { display: flex; gap: 6px; overflow-x: auto; padding: 6px 0; }
+.archive-prompts button, .archive-turn button, .archive-turn a {
+  font: inherit; font-size: 13px; white-space: nowrap; flex: none; padding: 6px 10px;
+  min-height: 36px; color: #f5dfb6; background: #10283de6; border: var(--rim); border-radius: 20px;
 }
-.lounge .local-tools a { flex: 1 1 160px; }
-.lounge .local-tools a span { display: inline; }
+.archive-turn button { margin-inline-start: 8px; }
+.archive-log:empty + .archive-prompts button:last-child { display: none; }
 
 body[data-scene='day']:after {
   background: linear-gradient(180deg, #071c3740, #06132112 50%, #041126b5 78%, #020d1ce0);

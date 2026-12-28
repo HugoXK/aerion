@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { researchShortcutAllowed, dockViewportOffset } from '../src/next/lounge.mjs';
+import { archiveReply, researchShortcutAllowed, dockViewportOffset } from '../src/next/lounge.mjs';
 
 const field = { tagName: 'INPUT', isContentEditable: false };
 const body = { tagName: 'BODY', isContentEditable: false };
@@ -41,7 +41,8 @@ test('the home Ask bar and its grid track are gone; one form owns the composer',
   assert.match(lounge, /composer\.addEventListener\('submit'/);
   assert.match(lounge, /send\.type = 'submit'/);
   assert.match(lounge, /input\.maxLength = 160/);
-  assert.match(lounge, /attachNextFlight\(block\('lounge', block\('panorama'/);
+  assert.equal(lounge.match(/const root = attachNextFlight\(/g)?.length, 1);
+  assert.doesNotMatch(lounge, /return attachNextFlight\(/, 'static home also reaches the composer');
 });
 
 test('the compact dock keyboard offset only applies to an unpinched visual viewport gap', () => {
@@ -68,7 +69,6 @@ test('the compact home dock is scoped to the mounted form, reserves once and hid
   assert.match(dock, /form\.composer\[data-expanded="true"\] ~ \.composer-paste/);
   assert.match(dock, /body:has\(dialog\[open\]\) \.lounge\.composer-dock \.copilot\s*\{[\s\S]*?visibility:\s*hidden;/);
   assert.doesNotMatch(dock, /form\.composer\s*\{[\s\S]*?position:\s*fixed;/, 'the mounted form stays in the dock flow');
-  assert.doesNotMatch(dock, /\.composer\.local-tools[^{]*\{[^}]*position:\s*fixed/, 'local tools keep their in-flow layout');
   assert.match(lounge, /root\.classList\.add\('composer-dock'\)/);
   assert.match(lounge, /const dock = composer\.closest\?\.\('\.copilot'\) \|\| composer/);
   assert.match(lounge, /observer\.observe\(dock\)/);
@@ -107,4 +107,31 @@ test('home pickers are native buttons with synchronous single-file inputs and a 
   assert.match(lounge, /documentButton\.disabled = !canWrite/);
   assert.match(css, /\.composer-evidence\s*\{/);
   assert.match(css, /\.composer-chip\s*\{/);
+});
+
+test('static home answers from confirmed records and keeps route follow-ups directional', () => {
+  const row = { date: '2025-02-03', from: 'PVG', to: 'HKG', status: 'flown',
+    operatingCarrier: 'CX', aircraftActual: 'A359', note: 'private note' };
+  const state = { flights: [row, { ...row, date: '2025-02-06', status: 'scheduled', aircraftActual: 'B789' },
+    { ...row, date: '2024-01-05', from: 'HKG', to: 'PVG' }], wishes: [{ code: 'J', note: 'private note' }] };
+  const options = { language: 'en', now: '2025-02-04T12:00Z' };
+  const answer = archiveReply('从 PVG 到 HKG 飞过几次', state, options);
+  assert.equal(answer.route, 'PVG-HKG');
+  assert.match(answer.text, /2 records, 1 confirmed flight.*A359/);
+  assert.doesNotMatch(answer.text, /B789|private note/);
+  const back = archiveReply('返程呢', state, { ...options, language: 'zh', previousRoute: answer.route });
+  assert.equal(back.route, 'HKG-PVG');
+  assert.match(back.text, /2024-01-05/);
+  assert.match(archiveReply('Next flight', state, options).text, /2025-02-06/);
+  assert.match(archiveReply('今年飞了多少次', state, options).text, /2025.*1 confirmed/);
+  assert.match(archiveReply('My wishes', state, options).text, /J$/);
+  assert.doesNotMatch(archiveReply('My wishes', state, options).text, /private note/);
+});
+
+test('empty and unsupported requests lead to native tools without pretending to search live data', () => {
+  const options = { language: 'en' };
+  assert.equal(archiveReply('Next flight', {}, options).href, '#/capture');
+  assert.equal(archiveReply('PVG-HKG', {}, options).href, '#/flights');
+  assert.match(archiveReply('Find me a fare', {}, options).text, /unavailable/);
+  assert.equal(archiveReply('Return?', {}, options).href, '#/explore');
 });

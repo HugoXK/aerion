@@ -1053,12 +1053,12 @@ static shell, and fails when this table drifts from the JSON. Run
 | overview.first-run | overview | First-run cards | classic only | Classic keeps first-run cards (#136) |
 | overview.editions | overview | Edition controls | classic only | Classic keeps edition controls (#136) |
 | atlas.map | atlas | Atlas map | `#/atlas` | none |
-| atlas.filters | atlas | Map filters | classic only | Classic keeps filters (#136) |
+| atlas.filters | atlas | Map filters | `#/atlas` | Classic keeps additional map filters (#136) |
 | atlas.observation-layers | atlas | Observation layers | classic only | Classic keeps observation layers (#136) |
 | ledger.flights | ledger | Flight ledger | `#/flights` | none |
 | ledger.capture | ledger | Capture and review | `#/capture` | none |
 | ledger.editing | ledger | Flight editing and attachments | classic only | Classic keeps editing and attachments (#136) |
-| ledger.import | ledger | Import and backup | classic only | Classic keeps import and backup (#136) |
+| ledger.import | ledger | Import and backup | `#/settings`, `#/sync` | Classic keeps bulk import and attachment backups (#136) |
 | ledger.recovery | ledger | Recovery | classic only | Classic keeps recovery (#136) |
 | ledger.approval | ledger | Full approval | classic only | Classic keeps full approval (#136) |
 | verify.reports | verify | Verification reports | classic only | Verification reports (#136) |
@@ -1066,7 +1066,7 @@ static shell, and fails when this table drifts from the JSON. Run
 | collections.hangar | collections | Hangar collections | `#/hangar` | none |
 | collections.favorites | collections | Favorites | `#/favorites` | none |
 | collections.catalogue | collections | Full catalogue and sources | classic only | Classic keeps the full catalogue and sources (#136) |
-| collections.wishes | collections | Wish editing | classic only | Classic keeps wish editing (#136) |
+| collections.wishes | collections | Wish editing | `#/favorites` | none |
 | detail.identifiers | detail | Entity identifiers | `#/hangar` | none |
 | detail.references | detail | Entity references | `#/hangar` | none |
 | detail.reports | detail | Entity reports | `#/hangar` | Advanced report classic bridge (#136) |

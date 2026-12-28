@@ -451,3 +451,39 @@ test('a superseded selection cannot publish its parse or file a replacement at t
   assert.equal(f.c.preview, fresh);
   assert.equal(f.writes, 0);
 });
+
+test('native wishes use production validation, stale-write guards and the same archive audit', async () => {
+  const { createDomain } = await import('../src/next/production-domain.mjs');
+  const { blank } = await import('../src/core.mjs');
+  const { wishState } = await import('../src/domain/wishes.mjs');
+  let state = blank(), allowed = true, writes = 0;
+  const archive = new ArchiveController({
+    repository: {
+      load: async () => structuredClone(state),
+      saveLocked: async next => { writes++; state = structuredClone(next); return state; },
+    },
+    domain: createDomain(new Map(), {}),
+    canWrite: () => allowed,
+  });
+  await archive.load();
+  const start = archive.epoch;
+  await archive.addWish({ kind: 'airport', code: ' hkg ', note: 'private note' }, start);
+  const [item] = state.wishes;
+  assert.equal(item.code, 'HKG');
+  assert.equal(wishState(item, state.flights).state, 'open');
+  assert.equal(state.flights.length, 0);
+  assert.ok(!JSON.stringify(state.audit).includes('private note'));
+  await archive.addWish({ kind: 'airport', code: 'hkg' }, archive.epoch);
+  await assert.rejects(archive.removeWish(item.id, start), /changed/);
+  allowed = false;
+  await assert.rejects(archive.removeWish(item.id, archive.epoch), /Read-only/);
+  await assert.rejects(archive.addWish({ kind: 'cabin', code: 'J' }, archive.epoch), /Read-only/);
+  assert.equal(writes, 1);
+  allowed = true;
+  await archive.load();
+  assert.equal(archive.state.wishes[0].id, item.id);
+  await archive.removeWish(item.id, archive.epoch);
+  assert.equal(state.wishes.length, 0);
+  assert.equal(writes, 2);
+  assert.match(JSON.stringify(state.audit), /wish\.add.*wish\.delete/);
+});

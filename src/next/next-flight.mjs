@@ -187,7 +187,7 @@ function evaluate(leg, nowMs, localDay) {
 // `now` is injectable as a Date, epoch milliseconds or ISO string.
 // `localDay` can be supplied for tests; by default it is the device-local
 // calendar date of `now`, matching the previous localDay() eligibility.
-export function selectNextFlight(flights, options = {}) {
+export function upcomingDepartures(flights, options = {}) {
   const nowDate = options.now instanceof Date ? options.now : new Date(options.now ?? Date.now());
   const nowMs = nowDate.getTime();
   if (!Number.isFinite(nowMs)) throw new TypeError('Invalid now');
@@ -197,8 +197,33 @@ export function selectNextFlight(flights, options = {}) {
     const item = evaluate(leg, nowMs, localDay);
     if (item) evaluated.push(item);
   }
-  evaluated.sort(compareNextCandidates);
-  const chosen = evaluated[0];
+  return evaluated.sort(compareNextCandidates);
+}
+
+// Duration is schedule arithmetic only. Require both dates and both zones,
+// even for what looks like an overnight trip or a same-day connection.
+export function scheduleMinutes(item, nowMs, next) {
+  const card = nextFlightCard(item);
+  const arrival = card && resolveDeparture({
+    date: card.arrival.date, departureTime: card.arrival.time, departureZone: card.arrival.zone,
+  });
+  const start = item?.ambiguous ? undefined : item?.instant;
+  const end = arrival?.ambiguous ? undefined : arrival?.instant;
+  // Only compare adjacent board entries. Equal airport codes with conflicting
+  // zones may indicate an import error. Never infer ticketing or feasibility.
+  const comparable = end > start && next?.instant > start && !next.ambiguous &&
+    item.leg.experience !== 'disputed' && next.leg.experience !== 'disputed' &&
+    card.to && card.to === next.leg.from && card.arrival.zone === next.leg.departureZone;
+  return {
+    gap: comparable ? (next.instant - end) / 60000 : null,
+    remaining: start > nowMs ? Math.ceil((start - nowMs) / 60000) : null,
+    duration: end > start ? (end - start) / 60000 : null,
+    inconsistent: end <= start,
+  };
+}
+
+export function selectNextFlight(flights, options = {}) {
+  const chosen = upcomingDepartures(flights, options)[0];
   if (!chosen) {
     return {
       leg: null,
@@ -312,4 +337,47 @@ export function nextFlightFacts(selection) {
 export const MAX_TIMER_DELAY = 2147483647;
 export function timerDelayFor(boundary, now) {
   return Math.min(MAX_TIMER_DELAY, Math.max(0, boundary - now));
+}
+
+// A booking can match a wish but it cannot grant an experience. Only a
+// stated operator and flown equipment provide evidence for a past pairing.
+export function collectionPreview(leg, { flights = [], wishes = [] } = {}) {
+  if (!leg || leg.status !== 'scheduled' || isConfirmed(leg) || leg.experience === 'disputed') return null;
+  const operator = leg.operatingCarrier || '';
+  const aircraft = leg.aircraftPlanned || '';
+  const rows = [
+    ['airline', operator], ['aircraft', aircraft], ['airport', leg.to], ['cabin', leg.cabin],
+  ].filter(([, code]) => code).map(([kind, code]) => ({
+    kind, code, wished: wishes.some(w => w.kind === kind && w.code === code),
+  }));
+  const facts = ['operator', 'aircraft', 'pair'].map(kind => ({ kind, count: 0, gaps: 0 }));
+  let confirmed = 0, routeCount = 0, latest = null;
+  for (const past of flights) {
+    if (past === leg || (leg.id && past.id === leg.id) || !isConfirmed(past)) continue;
+    confirmed++;
+    const op = past.operatingCarrier, type = past.aircraftActual;
+    if (!op) facts[0].gaps++;
+    else if (op === operator) facts[0].count++;
+    if (!type) facts[1].gaps++;
+    else if (type === aircraft) facts[1].count++;
+    // A known mismatch already rules out this combination.
+    if ((!op || op === operator) && (!type || type === aircraft)) {
+      if (op && type) facts[2].count++;
+      else facts[2].gaps++;
+    }
+    if (past.from === leg.from && past.to === leg.to) {
+      routeCount++;
+      if (!latest || past.date > latest.date)
+        latest = { date: past.date, operator: op || null, aircraft: type || null };
+    }
+  }
+  const targets = [operator, aircraft, operator && aircraft ? operator + ' / ' + aircraft : ''];
+  return {
+    confirmed, routeCount, latest,
+    wishes: rows.filter(row => row.wished).map(({ kind, code }) => ({ kind, code })),
+    facts: facts.map(({ kind, count, gaps }, i) => ({
+      kind, code: targets[i], count, gaps,
+      state: !targets[i] ? 'missing' : count ? 'repeat' : !confirmed ? 'empty' : gaps ? 'incomplete' : 'possible',
+    })),
+  };
 }

@@ -750,3 +750,12 @@ with the same text and preview. Nothing is written to storage or history,
 and nothing is handed over by a click with a modifier key, by a draft that
 is saved or being saved, by a blocked disclosure, or by an automatic
 navigation. The Capture panel itself offers only the Open approvals link.
+
+### Checking a boarding pass
+
+Capture reads PNG, JPEG and WebP boarding pass barcodes on device, up to
+8 MiB. The browser must support the barcode format. When recognition is
+unavailable, enter the itinerary manually. Each leg shows its route and
+flight number. Enter the departure year printed on the ticket and check
+the resulting date, especially for December connections and leap years.
+Two different passes require cropping. A scan never proves travel.

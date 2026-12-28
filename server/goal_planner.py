@@ -20,6 +20,7 @@ Inputs:
            whose `available` is True and whose expiry is after `now`.
 """
 import datetime as dt
+import functools
 import hashlib
 import json
 import math
@@ -379,10 +380,10 @@ def _constraint(kind, hard, status, reason, value=None):
     return {"kind": kind, "hard": hard, "status": status, "reason": reason, "value": value}
 
 
-def _price_matches(offer, goal):
-    if offer.get("origin") != goal["origin"]:
+def _price_matches(offer, goal, candidate):
+    if offer.get("origin") != candidate["origin"]:
         return False
-    if goal["destination"] is not None and offer.get("destination") != goal["destination"]:
+    if offer.get("destination") != candidate["destination"]:
         return False
     if goal["cabin"] is not None and offer.get("cabin") not in (None, goal["cabin"]):
         return False
@@ -709,6 +710,55 @@ def pareto_front(candidates, weights=None):
     return ranked
 
 
+def _route_history(goal, pack_dir):
+    """An explicit, read-only comparison. Never rank observations as trip options."""
+    allowed = {"historyOnly", "origin", "destination", "dateFrom", "dateTo"}
+    if set(goal) - allowed:
+        raise PlanError("invalid_goal", "history accepts only endpoints and a travel window")
+    route = normalize_goal({key: value for key, value in goal.items() if key != "historyOnly"})
+    origin, destination = route["origin"], route["destination"]
+    if not destination:
+        raise PlanError("invalid_goal", "direct history requires a destination")
+    pack = _pack(pack_dir)
+    covered = sorted({entry["month"] for entry in pack["months"]})
+    overlap = _matching_months(pack, route["start"], route["end"])
+    requested = ((route["end"].year - route["start"].year) * 12
+                 + route["end"].month - route["start"].month + 1)
+    rows = [row for row in pack["adjacency"].get(origin, ())
+            if row["destination"] == destination and row["serviceClass"] == "F"
+            and row["departuresPerformed"] > 0]
+    rows.sort(key=lambda row: row["month"], reverse=True)
+    status = "observed" if rows else "no_observations"
+    if not rows:
+        countries = _airport_countries()
+        endpoints = (countries.get(origin), countries.get(destination))
+        if all(endpoints) and "US" not in endpoints:
+            status = "outside_us_scope"
+    fields = ("month", "origin", "destination", "carrier", "aircraftType",
+              "departuresPerformed", "evidenceRef")
+    return {
+        "format": "aerion-direct-history-v1",
+        "goal": {key: route[key] for key in ("origin", "destination", "dateFrom", "dateTo")},
+        "pack": {"source": pack["source"], "coveredMonths": covered, "matchingMonths": overlap},
+        "history": {
+            "status": status,
+            "windowCoverage": "none" if not overlap else "full" if len(overlap) == requested else "partial",
+            "segments": [{key: row[key] for key in fields} for row in rows[:200]],
+            "truncated": len(rows) > 200,
+        },
+        "candidates": [], "pareto": [], "offers": {"status": "not_requested", "items": []},
+    }
+
+
+@functools.lru_cache(maxsize=1)
+def _airport_countries():
+    try:
+        rows = json.loads((ROOT / "data/airports.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {row[0]: row[4] for row in rows if isinstance(row, list) and len(row) > 4}
+
+
 def plan_goal(goal, *, memory=None, flown_carriers=None, offers=None, pack_dir=None, now=None):
     """Plan candidate itineraries over the pinned pack.
 
@@ -716,6 +766,8 @@ def plan_goal(goal, *, memory=None, flown_carriers=None, offers=None, pack_dir=N
     candidate only gets a price when an offer is available, unexpired and for
     the same route (and cabin when the goal states one).
     """
+    if isinstance(goal, dict) and goal.get("historyOnly") is True:
+        return _route_history(goal, pack_dir)
     normalized = normalize_goal(goal, memory=memory, flown_carriers=flown_carriers)
     pack = _pack(pack_dir)
     months = _matching_months(pack, normalized["start"], normalized["end"])
@@ -772,7 +824,7 @@ def plan_goal(goal, *, memory=None, flown_carriers=None, offers=None, pack_dir=N
     raw_candidates = []
     for path in paths:
         base = _candidate_base(path, pack, normalized)
-        matching = [offer for offer in offer_list if _price_matches(offer, normalized)]
+        matching = [offer for offer in offer_list if _price_matches(offer, normalized, base)]
         if not matching:
             candidate = dict(base)
             candidate["price"] = _price_block(None, now_iso)

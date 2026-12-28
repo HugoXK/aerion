@@ -105,6 +105,29 @@ async function nextFlightLongHorizonJourney(browser, url) {
   assert.ok(delays.length > 0);
   assert.ok(delays.every((d) => d <= 2147483647), 'all delays capped: ' + delays.join(','));
   assert.ok(delays.includes(2147483647), '42-day boundary uses the capped delay: ' + delays.join(','));
+  // The same scheduled leg is searchable in the archive but cannot count as flown.
+  await page.goto(url + '/#/flights');
+  const archiveSearch = page.locator('#view input[type="search"]');
+  await archiveSearch.fill('pvg-hkg');
+  const archiveSummary = page.locator('#view [role="status"]').filter({ hasText: 'PVG → HKG' });
+  // This node also contains the earlier clock journey's timedLegs.
+  const archiveRows = page.locator('#view .row');
+  assert.match(await archiveSummary.innerText(), /已确认乘坐 0 \/ 3/);
+  assert.equal(await archiveRows.count(), 3);
+  for (const [number, planned] of [['MU5201', 'B789'], ['MU5103', 'B789'], ['MU5100', 'B77W']]) {
+    const row = await archiveRows.filter({ hasText: number }).innerText();
+    assert.ok(row.includes('计划机型 ' + planned));
+    assert.ok(row.includes('实际机型未知'));
+  }
+  await page.getByRole('button', { name: '查看反向航线' }).click();
+  assert.equal(await archiveSearch.inputValue(), 'HKG → PVG');
+  assert.match(await page.locator('#view [role="status"]').filter({ hasText: 'HKG → PVG' }).innerText(), /已确认乘坐 0 \/ 1/);
+  assert.match(await archiveRows.innerText(), /MU5102/);
+  await archiveSearch.fill('PVG-LAX');
+  assert.equal(await archiveRows.count(), 0);
+  assert.match(await page.locator('#view').innerText(), /档案中没有此方向的记录/);
+  await archiveSearch.fill('CX5202');
+  assert.match(await page.locator('#view .row').innerText(), /HKG → PEK/);
   await day.context.close();
   // 2030-07-16 00:05 +08:00: the date-only leg expired at local midnight;
   // the 2030-08-15 12:00 timed leg is 30.5 days away.
@@ -124,6 +147,44 @@ async function nextFlightLongHorizonJourney(browser, url) {
   assert.ok(delays.length > 0);
   assert.ok(delays.every((d) => d <= 2147483647), 'all delays capped: ' + delays.join(','));
   assert.ok(delays.includes(2147483647), '30-day boundary uses the capped delay: ' + delays.join(','));
+  await page.goto(url + '/#/flights');
+  const board = page.locator('.departure-board');
+  await board.waitFor();
+  assert.equal(await board.locator('details').count(), 1);
+  assert.match(await board.innerText(), /CX5202/);
+  assert.match(await board.innerText(), /计划起飞还有/);
+  await board.locator('summary').click();
+  assert.match(await board.innerText(), /Asia\/Shanghai/);
+  for (const width of [390, 768, 1024, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    assert.ok(await board.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  }
+  await board.getByRole('button', { name: '搜索档案' }).click();
+  const query = page.locator('#view input[type=search]');
+  assert.ok(await query.evaluate(el => el === document.activeElement));
+  await query.fill('CX5202');
+  assert.ok(await board.isHidden());
+  await query.fill('');
+  await board.waitFor();
+  await page.clock.setSystemTime(new Date('2030-08-16T00:05:00+08:00'));
+  await page.clock.fastForward(61000);
+  await board.waitFor({ state: 'hidden' });
+  await page.goto(url + '/#/favorites');
+  await page.setViewportSize({ width: 390, height: 844 });
+  const compare = page.locator('.booking-compare');
+  await compare.locator('summary').click();
+  await compare.locator('[name=operatingCarrier0]').selectOption('MU');
+  await compare.locator('[name=aircraftPlanned0]').selectOption('B789');
+  await compare.locator('[name=operatingCarrier1]').selectOption('CX');
+  await compare.locator('[type=submit]').click();
+  assert.equal(await compare.locator('.booking-result').count(), 2);
+  assert.match(await compare.locator('.booking-result').first().innerText(), /MU \/ B789/);
+  assert.match(await compare.locator('.booking-result').last().innerText(), /待核对/);
+  assert.ok(await compare.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await compare.locator('[name=aircraftPlanned1]').selectOption('A359');
+  assert.equal(await compare.locator('.booking-result').count(), 0);
+  await compare.locator('[type=reset]').click();
+  assert.equal(await compare.locator('[name=operatingCarrier0]').inputValue(), '');
   await timed.context.close();
   assert.deepEqual(errors, []);
   console.log('PASS next-flight long-horizon (42-day date-only, 30-day timed, capped timers)');
@@ -453,6 +514,27 @@ async function homeComposerJourney(browser, url) {
       .evaluate((node) => node.parentElement.innerText);
     assert.ok(enqueuedRow.includes('manual'), 'enqueued event renders its payload detail');
     assert.equal(page.url() === homeUrl, false, 'timeline link opens Explore');
+    // Direct history runs only on explicit submit, outside the itinerary shortlist.
+    const historyPanel = page.locator('details.panel').filter({ has: page.locator('.plan-history-results') });
+    await historyPanel.locator('summary').first().click();
+    for (const [name, value] of Object.entries({
+      origin: 'PVG', destination: 'LAX', dateFrom: '2027-02-01', dateTo: '2027-02-28',
+    })) await historyPanel.locator('[name="' + name + '"]').fill(value);
+    await historyPanel.locator('button').click();
+    const records = historyPanel.locator('.plan-history-results');
+    await records.getByText(/bts-t100-intl:.*:PVG:LAX:/).first().waitFor();
+    assert.ok((await records.innerText()).includes('2027-02-01'));
+    const previousSize = page.viewportSize();
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await historyPanel.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'history fits ' + width);
+    }
+    await page.setViewportSize(previousSize);
+    await historyPanel.locator('[name="destination"]').fill('ICN');
+    assert.equal(await records.innerText(), '');
+    await historyPanel.locator('button').click();
+    await historyPanel.getByText(/美国以外|outside the US/).waitFor();
+    assert.equal(await records.locator('details').count(), 0);
     await page.locator('#nav a[href="#/today"]').click();
     await page.locator('.lounge').waitFor();
     assert.equal(await page.locator('.composer input').inputValue(), draft, 'returning home keeps the question');
@@ -1986,6 +2068,12 @@ async function nextFlightDetailsJourney(browser, url) {
   const dialog = page.locator('dialog.flight-details');
   await dialog.waitFor();
   assert.equal(await dialog.locator('h2').innerText(), 'MU5301');
+  const brief = dialog.locator('.collection-brief');
+  assert.equal(await brief.locator('.brief-fact').count(), 3);
+  assert.match(await brief.innerText(), /CX \/ B789/);
+  assert.doesNotMatch(await brief.innerText(), /MU5301/);
+  assert.equal(await brief.locator('[data-state=empty]').count(), 3);
+  assert.ok(await brief.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
   const detailA = await dialog.innerText();
   for (const part of [
     '计划',
@@ -2075,6 +2163,8 @@ async function nextFlightDetailsJourney(browser, url) {
   await page.getByRole('button', { name: '查看详情' }).click();
   await dialog.waitFor();
   assert.equal(await dialog.locator('h2').innerText(), 'MU5302');
+  assert.equal(await brief.locator('[data-state=missing]').count(), 1);
+  assert.doesNotMatch(await brief.innerText(), /CX \/ B789/);
   const detailB = await dialog.innerText();
   assert.match(detailB, /原厂侧视图/);
   assert.doesNotMatch(detailB, /MU5301/);
@@ -2146,6 +2236,7 @@ async function nextFlightDetailsJourney(browser, url) {
   await page.getByRole('button', { name: 'View details' }).click();
   const enDialog = page.locator('dialog.flight-details');
   await enDialog.waitFor();
+  assert.match(await enDialog.locator('.collection-brief').innerText(), /No confirmed history/);
   const enDetail = await enDialog.innerText();
   for (const part of [
     'Scheduled',
@@ -4809,8 +4900,21 @@ async function homeScanJourney(browser, url) {
     await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
     const supported = await page.evaluate(async () => (await import('./next/boarding-pass.mjs')).formats());
     if (!supported.includes('pdf417')) {
-      console.log('SKIP home boarding-pass journey: this browser has no native PDF417 detector');
-      return;
+      console.log('SKIP native PDF417 decoding. Exercise review and SQLite approval with a detector fixture.');
+      await page.addInitScript(() => {
+        Object.defineProperty(globalThis, 'BarcodeDetector', {
+          configurable: true,
+          value: class {
+            static async getSupportedFormats() { return ['pdf417']; }
+            async detect() {
+              return [{ rawValue: 'M1' + 'PRIVATE'.padEnd(20) + 'E' + 'SECRET PVGPEKMU 5101 060Y012A00001100' }];
+            }
+          },
+        });
+      });
+      await page.reload();
+      await page.locator('.lounge').waitFor();
+      await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
     }
     const session = await (await fetch(url + '/api/session')).json();
     const auth = { Authorization: 'Bearer ' + session.token };
@@ -4836,6 +4940,8 @@ async function homeScanJourney(browser, url) {
     assert.equal(proposed.state.flights.length, original.state.flights.length, 'the save alone writes no flight');
     assert.equal(proposed.state.artifacts.at(-1).kind, 'barcode');
     assert.equal(proposed.state.drafts.at(-1).seat, '012A');
+    if (!supported.includes('pdf417')) assert.doesNotMatch(JSON.stringify(proposed.state), /PRIVATE|SECRET/);
+    page.once('dialog', d => d.accept());
     await page.getByRole('button', { name: '批准并写入' }).click();
     await page.locator('#status').filter({ hasText: '审批结果：applied' }).waitFor();
     const committed = await read();
@@ -5290,6 +5396,7 @@ try {
   await page.locator('.research-review textarea').fill('实测复盘：请先被服务器拒绝一次。');
   await page.getByRole('button', { name: '保存复盘' }).click();
   await page.locator('#status').filter({ hasText: 'confirmed passenger experience' }).waitFor();
+  assert.equal(await page.locator('.research-review textarea').inputValue(), '实测复盘：请先被服务器拒绝一次。');
   // Prepare the archive through the real state API: one leg with a confirmed
   // passenger experience, dated today, touching the selected airport and the
   // report targets, so the server's review conditions can be met honestly.
@@ -5313,7 +5420,12 @@ try {
   const reviewResponse = page.waitForResponse(
     (r) => r.url().includes('/api/research/' + jobs[0].id) && r.request().method() === 'POST',
   );
-  await page.getByRole('button', { name: '保存复盘' }).click();
+  // Leave an unsent claim focused while a real review write changes the job.
+  await page.locator('.research-evidence input[name=url]').fill('https://example.com/atelier-evidence');
+  await page.locator('.research-evidence textarea[name=claim]').fill('实测：页面记录了用户提供的资料声明。');
+  const pendingClaim = page.locator('.research-evidence textarea[name=claim]');
+  await pendingClaim.evaluate(el => el.setSelectionRange(2, 5));
+  await page.locator('.review-form').evaluate(form => form.requestSubmit());
   assert.ok((await reviewResponse).ok());
   // data-state="reviewed" is never rendered either: the decision root's
   // data-state carries the report model state, not the server job status.
@@ -5326,8 +5438,10 @@ try {
     'the saved review round-trips through the server',
   );
   // Evidence: the real action with the server's own field limits.
-  await page.locator('.research-evidence input[name=url]').fill('https://example.com/atelier-evidence');
-  await page.locator('.research-evidence textarea[name=claim]').fill('实测：页面记录了用户提供的资料声明。');
+  assert.equal(await page.locator('.research-evidence input[name=url]').inputValue(), 'https://example.com/atelier-evidence');
+  assert.equal(await pendingClaim.inputValue(), '实测：页面记录了用户提供的资料声明。');
+  assert.ok(await pendingClaim.evaluate(el => document.activeElement === el && el.selectionStart === 2 && el.selectionEnd === 5));
+  await page.locator('.research-review textarea').fill('尚未提交的复盘补充');
   const evidenceResponse = page.waitForResponse(
     (r) => r.url().includes('/api/research/' + jobs[0].id) && r.request().method() === 'POST',
   );
@@ -5344,6 +5458,9 @@ try {
     return el.innerText;
   });
   assert.ok(evidenceText.includes('实测：页面记录了用户提供的资料声明。'));
+  assert.equal(await pendingClaim.inputValue(), '');
+  assert.equal(await page.locator('.research-evidence input[name=url]').inputValue(), '');
+  assert.equal(await page.locator('.research-review textarea').inputValue(), '尚未提交的复盘补充');
   // AC7: polling pauses while the tab is hidden and resumes on visibility,
   // without duplicating rows. The counter watches the real network layer.
   await page.evaluate(() => {
@@ -5409,6 +5526,7 @@ try {
   assert.ok(secondCompleted, 'second real research job completes');
   await jobRowButton('我的宽体机探索').click();
   await jobRowButton('第二轮研究').waitFor({ timeout: 15000 });
+  await pendingClaim.fill('只属于第一轮研究');
   await jobRowButton('第二轮研究').click();
   await page.waitForFunction(
     (id) => {
@@ -5419,6 +5537,7 @@ try {
     },
     secondJob.id,
   );
+  assert.equal(await pendingClaim.inputValue(), '', 'drafts never follow the user to another job');
   assert.equal(await jobsPanel.locator('.decision').count(), 1);
 
   let markOldStarted;
@@ -5511,8 +5630,12 @@ try {
   }
   await page.locator('#nav a[href="#/today"]').click();
   await globe.waitFor();
-  await page.locator('canvas[data-surface="texture"]').waitFor();
+  // A cached texture is marked synchronously, before the first animation frame.
+  // Capture the baseline only after draw() has painted the home view.
+  await page.locator('canvas[data-surface="texture"][data-longitude][data-home]').waitFor();
   await globe.focus();
+  await page.evaluate(() => document.fonts.ready.then(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))));
   const pixels = () => globe.evaluate((node) => node.toDataURL());
   const before = await pixels();
   await globe.press('ArrowRight');
@@ -6174,6 +6297,7 @@ try {
     }
     await seed.close();
     await nextFlightSyncJourney(browser, nextNode.url);
+    await staticHistoryJourney(browser, nextNode.url);
     await nextFlightLongHorizonJourney(browser, nextNode.url);
     await homeComposerJourney(browser, nextNode.url);
     await captureFileJourney(browser, nextNode.url);
@@ -6344,4 +6468,40 @@ async function globeBounds(browser, base) {
     }
     console.log('PASS globe pixels: six sizes, reset and max zoom');
   } finally { await page.close(); }
+}
+
+// Reuse the built dist/ tree with the same health response as a fresh static host.
+async function staticHistoryJourney(browser, url) {
+  const context = await browser.newContext({
+    locale: 'en-US', viewport: { width: 390, height: 844 }, serviceWorkers: 'block',
+  });
+  try {
+    const page = await context.newPage();
+    await page.route('**/healthz', route => route.fulfill({ status: 404, body: '' }));
+    const requests = [];
+    page.on('request', request => {
+      const target = new URL(request.url());
+      if (target.pathname === '/direct-history.json' || target.pathname.startsWith('/api/')) {
+        requests.push([request.method(), target.pathname + target.search, request.postData()]);
+      }
+    });
+    await page.goto(url + '/next.html#/explore');
+    const panel = page.locator('details.panel').filter({ has: page.locator('.plan-history-results') });
+    for (const [name, value] of Object.entries({
+      origin: 'PVG', destination: 'LAX', dateFrom: '2027-02-01', dateTo: '2027-02-28',
+    })) await panel.locator('[name="' + name + '"]').fill(value);
+    assert.deepEqual(requests, [], 'typing does not load the snapshot or call a node');
+    await panel.locator('button').click();
+    const records = panel.locator('.plan-history-results');
+    await records.getByText(/bts-t100-intl:.*:PVG:LAX:/).first().waitFor();
+    assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await panel.locator('[name="destination"]').fill('ICN');
+    assert.equal(await records.innerText(), '');
+    await panel.locator('button').click();
+    await panel.getByText(/美国以外|outside the US/).waitFor();
+    assert.deepEqual(requests, [['GET', '/direct-history.json', null]],
+      'two comparisons share a public snapshot without sending the query');
+  } finally {
+    await context.close();
+  }
 }

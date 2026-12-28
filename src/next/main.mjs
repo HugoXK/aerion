@@ -3,7 +3,7 @@ import { mountBoardingScan } from './boarding-pass-ui.mjs';
 import { openDictation } from './dictation.mjs';
 import { t, locale, selectLanguage, preference } from './messages.mjs';
 import { formatDateTime, formatNumber } from '../i18n.mjs';
-import { ensureAssets, finishes, hasMask, profile } from './airframe.mjs';
+import { flightLabel, ensureAssets, finishes, hasMask, profile } from './airframe.mjs';
 import { preferences } from './preferences.mjs';
 import { glyph, lounge } from './lounge.mjs';
 import { bootstrap, api, ServerStore } from '../workspace-api.mjs';
@@ -11,6 +11,7 @@ import { readServerFlag, writeServerFlag, readMirror, writeMirror, registerServi
 import { resolveArchiveMode } from '../archive-mode.mjs';
 import { ArchiveWriteBoundary } from '../archive-write.mjs';
 import { StateStore } from '../storage.mjs';
+import { searchArchive, equipmentChanged } from '../domain/semantics.mjs';
 import { blank, restore, isConfirmed, arc } from '../core.mjs';
 import { FILE_LIMITS } from '../capture-file.mjs';
 import { collection } from '../domain/collection.mjs';
@@ -20,11 +21,12 @@ import { assetFor, assetManifestState } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
+import { mountRouteHistory, staticHistoryRequest } from './route-history.mjs';
 import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
-import { selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
-import { createSelection } from './selection.mjs';
+import { collectionPreview, upcomingDepartures, scheduleMinutes, nextFlightCard, selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
+import { checkedImageType, createSelection, selectionErrorKey } from './selection.mjs';
 import {
   resolveAtelierRoute,
   entryTarget,
@@ -345,6 +347,7 @@ function invalidate(message) {
   selectedJob = '';
   clearCaptureDraft();
   flightQuery = '';
+  flightPage = 0;
   hangarQuery = '';
   archive?.invalidate();
   $('identity').textContent = t('未连接');
@@ -370,6 +373,7 @@ function forgetPrivateState() {
   selectedJob = '';
   clearCaptureDraft();
   flightQuery = '';
+  flightPage = 0;
   hangarQuery = '';
   archive?.invalidate();
   setCapabilities(NO_CAPABILITIES);
@@ -586,7 +590,8 @@ function today(s) {
     // already promise, and the scan surface reports through its live region.
     scanImage: (file, opener) => {
       homeReview?.open(opener, { quiet: true });
-      homeScan?.handleFile(file);
+      const type = selectionForHome().current?.type;
+      homeScan?.handleFile(type && type !== file.type ? file.slice(0, file.size, type) : file);
     },
     itinerary: homeItinerary()?.element,
     globe: (state) => {
@@ -639,29 +644,298 @@ function today(s) {
     },
   };
 }
+// A private what-if comparison. These choices never enter the flight ledger.
+function compareBookings(state) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const root = el('details', undefined, 'panel booking-compare');
+  root.append(el('summary', say('选航班 · 对比收藏机会', 'Compare flights for your collection')));
+  const form = el('form');
+  form.autocomplete = 'off';
+  const grid = el('div', undefined, 'booking-options');
+  const results = el('div', undefined, 'booking-options');
+  const message = el('p', '', 'muted');
+  message.setAttribute('role', 'status');
+  const fields = [];
+  const hint = el('p', say('按订票页填写实际承运航司和计划机型。只对比本机档案，不查余票，不保存。',
+    'Use the operator and planned type from the booking page. Local comparison only. No availability check or save.'), 'muted');
+  const title = i => say('方案 ', 'Option ') + (i ? 'B' : 'A');
+  for (let i = 0; i < 2; i++) {
+    const group = el('fieldset');
+    group.append(el('legend', title(i)));
+    const pair = {};
+    for (const [key, label] of [['operatingCarrier', say('承运航司', 'Operating airline')],
+      ['aircraftPlanned', say('计划机型', 'Planned aircraft')]]) {
+      const select = el('select');
+      select.name = key + i;
+      select.append(new Option(say('尚未确定', 'Unknown'), ''));
+      group.append(append(el('label', label), select));
+      pair[key] = select;
+    }
+    grid.append(group);
+    fields.push(pair);
+  }
+  function populate() {
+    const airlines = activeAirlineRegistry().entities;
+    const types = activeAircraftRegistry().entities;
+    for (const pair of fields) {
+      for (const [key, entries] of [['operatingCarrier', airlines], ['aircraftPlanned', types]]) {
+        const select = pair[key];
+        const previous = select.value;
+        select.length = 1;
+        for (const row of entries.filter(x => x.included !== false).sort((a, b) => a.code.localeCompare(b.code)))
+          select.append(new Option(row.code + ' · ' + row.name, row.code));
+        select.value = previous;
+      }
+    }
+  }
+  const clear = () => { message.textContent = ''; results.replaceChildren(); };
+  root.addEventListener('toggle', () => {
+    if (!root.open || form.parentNode) return;
+    root.append(form);
+    populate();
+    loadRegistries().then(() => {
+      if (root.isConnected) populate();
+    });
+  });
+  form.oninput = clear;
+  form.onreset = clear;
+  const submit = el('button', say('对比', 'Compare'), 'primary');
+  submit.type = 'submit';
+  const reset = el('button', say('清空', 'Clear'));
+  reset.type = 'reset';
+  form.append(hint, grid, append(el('div', undefined, 'action-row'), submit, reset), message, results);
+  form.onsubmit = event => {
+    event.preventDefault();
+    clear();
+    const options = fields.map(pair => ({
+      status: 'scheduled', operatingCarrier: pair.operatingCarrier.value, aircraftPlanned: pair.aircraftPlanned.value,
+    }));
+    if (options.some(x => !x.operatingCarrier && !x.aircraftPlanned)) {
+      message.textContent = say('请为每个方案至少选择一项。', 'Choose at least one field per option.');
+      return;
+    }
+    const reports = options.map(option => collectionPreview(option, state));
+    const names = [say('航司', 'Airline'), say('机型', 'Aircraft'), say('组合', 'Pairing')];
+    for (const [i, report] of reports.entries()) {
+      const card = el('section', undefined, 'booking-result');
+      card.append(el('h3', title(i)));
+      if (report.wishes.length) card.append(el('p', say('命中心愿 · ', 'Wish match · ') +
+        report.wishes.map(w => w.code).join(' · '), 'booking-match'));
+      for (const [index, fact] of report.facts.entries()) {
+        const text = {
+          repeat: say('已乘坐 ' + fact.count + ' 次', 'Confirmed trips · ' + fact.count),
+          possible: say('有望首次记录', 'Potential first'),
+          missing: say('待核对', 'Check booking'),
+          incomplete: say(fact.gaps + ' 段信息不全', 'Incomplete records · ' + fact.gaps),
+          empty: say('暂无已确认行程', 'No confirmed history'),
+        }[fact.state];
+        card.append(append(el('div', undefined, 'booking-stat'),
+          el('span', names[index] + (fact.code ? ' · ' + fact.code : '')), el('strong', text)));
+      }
+      results.append(card);
+    }
+    const [a, b] = reports.map(report => report.wishes);
+    const only = (left, right) => left.filter(w => !right.some(x => x.kind === w.kind && x.code === w.code));
+    const differences = [only(a, b), only(b, a)].map((rows, i) => rows.length
+      ? title(i) + say(' 独有心愿 · ', ' uniquely matches · ') + rows.map(x => x.code).join(' · ') : '').filter(Boolean);
+    message.textContent = differences.join(' / ') || say('两项方案命中的心愿相同。', 'Both options match the same wishes.');
+    if (!a.length && !b.length) message.textContent = say('两个方案均未命中已保存的心愿。', 'Neither option matches a saved wish.');
+  };
+  return root;
+}
+
+function departureBoard(flights, search) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const root = el('section', undefined, 'departure-board');
+  const heading = el('h2');
+  const cards = el('div', undefined, 'departure-cards');
+  const more = el('button');
+  more.type = 'button';
+  root.append(append(el('div', undefined, 'action-row'), heading,
+    button(say('搜索档案', 'Search archive'), () => search.focus())), el('p', say('按档案中的当地时间显示，非实时航班动态。',
+    'Local times from your archive. No live flight updates.'), 'muted'), cards, more);
+  const span = minutes => {
+    const days = Math.floor(minutes / 1440), hours = Math.floor(minutes / 60) % 24, mins = minutes % 60;
+    return [days && days + say('天', 'd'), hours && hours + say('小时', 'h'),
+      mins && mins + say('分钟', 'm')].filter(Boolean).join(' ');
+  };
+  let visible = 3, timer, items = [], boundary, clocks = [];
+  function stop() { clearTimeout(timer); }
+  function syncVisibility() {
+    if (!items.length || search.value.trim()) root.remove();
+    else if (root.parentNode !== view) view.prepend(root);
+  }
+  function refresh() {
+    stop();
+    if (document.hidden) return;
+    const now = Date.now();
+    items = upcomingDepartures(flights, { now });
+    syncVisibility();
+    if (!items.length) return;
+    boundary = items.reduce((at, item) => Math.min(at, item.nextReevaluation), Infinity);
+    heading.textContent = say('即将出发', 'Upcoming departures') + ' · ' + items.length;
+    const expanded = new Set([...cards.querySelectorAll('details[open]')].map(row => row.dataset.id));
+    const focused = cards.contains(document.activeElement) ? document.activeElement.closest('details')?.dataset.id : null;
+    cards.replaceChildren();
+    clocks = [];
+    for (const [index, item] of items.slice(0, visible).entries()) {
+      const { leg } = item;
+      const card = nextFlightCard(item);
+      const row = el('details', undefined, 'departure-ticket');
+      row.dataset.id = leg.id;
+      row.open = expanded.has(leg.id);
+      const face = el('summary');
+      const count = el('span', undefined, 'departure-count');
+      const number = leg.flightNumber ? flightLabel(leg) : say('航班号待补充', 'Flight number missing');
+      face.append(append(el('span', undefined, 'departure-strip'), el('strong', number), count));
+      const route = el('span', undefined, 'departure-route');
+      const port = (code, point) => append(el('span', undefined, 'departure-port'),
+        el('strong', code), el('span', point.time || say('时间待补充', 'Time missing')),
+        el('small', point.date || say('日期待补充', 'Date missing')));
+      route.append(port(card.from, card.departure), el('span', '→', 'departure-path'), port(card.to, card.arrival));
+      face.append(route);
+      const next = items[index + 1];
+      const { duration, inconsistent, gap } = scheduleMinutes(item, now, next);
+      const facts = [duration && span(duration), card.aircraftPlanned && say('计划 ', 'Planned ') + card.aircraftPlanned,
+        leg.seat && say('座位 ', 'Seat ') + leg.seat].filter(Boolean);
+      face.append(append(el('span', undefined, 'departure-strip'), el('span', facts.join(' · ')),
+        el('span', say('详情', 'Details'), 'departure-toggle')));
+      const body = el('div', undefined, 'departure-info');
+      for (const [code, point] of [[card.from, card.departure], [card.to, card.arrival]]) {
+        body.append(el('p', (airports.get(code)?.[1] || code) + ' · ' +
+          (point.zone || say('时区未记录', 'Zone missing'))));
+      }
+      if (leg.operatingCarrier) body.append(el('p', say('承运航司 ', 'Operator ') + leg.operatingCarrier));
+      if (inconsistent) body.append(el('p', say('到达时间未晚于出发时间，请核对日期和时区。',
+        'Arrival is not after departure. Check dates and zones.')));
+      else if (!duration) body.append(el('p', say('计算时长需要两端明确的日期、时间和时区。',
+        'Duration requires unambiguous dates, times and zones at both airports.')));
+      if (gap !== null) {
+        const onward = next.leg;
+        const label = [flightLabel(onward), onward.to].filter(Boolean).join(' · ');
+        const interval = gap < 0 ? say('时间重叠 ', 'Overlap ') + span(-gap)
+          : gap === 0 ? say('到达与起飞同时', 'No time between flights')
+          : say('计划间隔 ', 'Scheduled gap ') + span(gap);
+        face.insertBefore(append(el('span', undefined, 'departure-strip'),
+          el('span', say('下一段 ', 'Next ') + label),
+          el('strong', interval, gap <= 0 ? 'plan-warning' : '')), face.lastElementChild);
+        body.append(el('p', [card.to, card.arrival.date + ' ' + card.arrival.time + say(' 到达', ' arrival'),
+          onward.date + ' ' + next.time + say(' 起飞', ' departure')].join(' · ')),
+        el('p', gap <= 0 ? say('请核对两段航班的日期、时间和时区。', 'Check both dates, times and zones.')
+          : say('仅按计划时间计算。能否衔接请向航司确认。', 'Based on scheduled times. Check transfer requirements with the airline.')),
+        button(say('查看下一段 ', 'View next flight ') + label, () => {
+          if (index + 1 >= visible) {
+            visible += 6;
+            refresh();
+          }
+          const target = [...cards.children].find(ticket => ticket.dataset.id === String(onward.id));
+          if (target) {
+            target.open = true;
+            target.querySelector('summary').focus();
+            target.scrollIntoView({ block: 'nearest' });
+          }
+        }));
+      }
+      row.append(face, body);
+      cards.append(row);
+      if (focused === leg.id) face.focus({ preventScroll: true });
+      if (item.precision === 'minute' && !item.ambiguous) clocks.push({ count, at: item.instant });
+      else count.textContent = item.reason === 'date-only' ? say('仅日期', 'Date only')
+        : say('请核对时间和时区', 'Check time and zone');
+    }
+    more.hidden = items.length <= visible;
+    more.textContent = say('再看 ', 'Show ') + Math.min(Math.max(0, items.length - visible), 6) + say(' 段', ' more');
+    tick();
+  }
+  function tick() {
+    const now = Date.now();
+    if (document.hidden) return;
+    if (now >= boundary) return refresh();
+    for (const { count, at } of clocks) {
+      const value = span(Math.ceil((at - now) / 60000));
+      count.textContent = say('计划起飞还有 ' + value, 'Scheduled in ' + value);
+    }
+    timer = setTimeout(tick, Math.min(timerDelayFor(boundary, now), 60000 - now % 60000));
+  }
+  more.onclick = () => {
+    const first = visible;
+    visible += 6;
+    refresh();
+    cards.children[first]?.querySelector('summary')?.focus();
+  };
+  pageScope.listen(document, 'visibilitychange', refresh);
+  pageScope.listen(window, 'pageshow', refresh);
+  pageScope.listen(search, 'input', syncVisibility);
+  pageScope.add(stop);
+  refresh();
+}
 function flights(s) {
   const input = el('input');
   input.type = 'search';
   input.placeholder = t('航班号、机场、日期、机型');
   input.value = flightQuery;
   input.setAttribute('aria-label', t('搜索飞行档案'));
+  departureBoard(s.flights, input);
   const list = el('div');
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const hint = el('p', say('按方向搜索，如 PVG → ICN 或 PVG-ICN。', 'Search a direction, e.g. PVG → ICN or PVG-ICN.'), 'muted');
+  hint.id = 'archive-search-hint';
+  input.setAttribute('aria-describedby', hint.id);
+  const summary = el('div');
+  summary.setAttribute('role', 'status');
+  const reverse = button(say('查看反向航线', 'Reverse route'), () => {
+    const { from, to } = direction;
+    input.value = to + ' → ' + from;
+    flightPage = 0;
+    update();
+    input.focus();
+  });
+  let direction;
+  function showRoute(route, count) {
+    direction = route;
+    reverse.hidden = !route;
+    summary.replaceChildren();
+    if (!route) return;
+    const { from, to, confirmed, operators, types, changes, unknownOperator, unknownType } = route;
+    summary.append(el('h3', from + ' → ' + to));
+    if (!count) {
+      summary.append(el('p', say('档案中没有此方向的记录。', 'No entries in your archive for this direction.')));
+      return;
+    }
+    summary.append(el('p', say('已确认乘坐 ', 'Confirmed journeys · ') + confirmed + ' / ' + count));
+    if (!confirmed) return;
+    const codes = (items, missing) => {
+      const known = items.length ? items.join(' · ') : '';
+      const unknown = missing ? say('未知 ', 'Unknown on ') + missing + say(' 段', ' legs') : '';
+      return [known, unknown].filter(Boolean).join(' / ');
+    };
+    summary.append(
+      el('p', say('实际承运 · ', 'Operators · ') + codes(operators, unknownOperator)),
+      el('p', say('实际机型 · ', 'Flown aircraft · ') + codes(types, unknownType)),
+    );
+    if (changes) summary.append(el('p', say('已记录机型变更 · ', 'Recorded aircraft changes · ') + changes));
+  }
+  function routeRow(f) {
+    const row = flightRow(f);
+    const details = [];
+    if (f.operatingCarrier) details.push(say('承运 ', 'Operated by ') + f.operatingCarrier);
+    if (f.marketingCarrier && f.marketingCarrier !== f.operatingCarrier)
+      details.push(say('销售 ', 'Marketed by ') + f.marketingCarrier);
+    if (f.aircraftPlanned) details.push(say('计划机型 ', 'Planned ') + f.aircraftPlanned);
+    if (isConfirmed(f) && equipmentChanged(f)) details.push(say('实际改为 ', 'Changed to ') + f.aircraftActual);
+    if (details.length) row.firstElementChild.append(el('small', details.join(' · ')));
+    if (!isConfirmed(f) && f.experience === 'disputed') row.lastElementChild.textContent = say('有争议', 'Disputed');
+    else if (!isConfirmed(f) && f.status === 'cancelled') row.lastElementChild.textContent = say('已取消', 'Cancelled');
+    return row;
+  }
   const update = () => {
     flightQuery = input.value;
-    const q = flightQuery.toUpperCase();
-    const rows = s.flights
-      .filter((f) =>
-        [f.from, f.to, f.date, f.flightNumber, f.aircraftActual, f.operatingCarrier].some((x) =>
-          String(x || '')
-            .toUpperCase()
-            .includes(q),
-        ),
-      )
-      .sort((a, b) => b.date.localeCompare(a.date));
+    const { rows, route } = searchArchive(s.flights, flightQuery);
+    showRoute(route, rows.length);
     const page = Math.min(flightPage, Math.max(0, Math.ceil(rows.length / 30) - 1));
     flightPage = page;
     list.replaceChildren(
-      ...rows.slice(page * 30, (page + 1) * 30).map(flightRow),
+      ...rows.slice(page * 30, (page + 1) * 30).map(route ? routeRow : flightRow),
       el(
         'p',
         locale === 'en'
@@ -704,7 +978,7 @@ function flights(s) {
         link(t('录入'), '#/capture'),
         link(t('完整编辑、导入与备份'), classicExitHref('ledger.editing')),
       ),
-      list,
+      hint, summary, reverse, list,
     ),
   );
 }
@@ -1188,8 +1462,22 @@ function capture(s) {
     }
     // A boarding-pass image belongs to the scan surface, which applies its
     // own media and size rule (8 MB) before anything is read.
-    if (file.type === 'image/png' || file.type === 'image/jpeg' || file.type === 'image/webp') {
-      passScan.handleFile(file);
+    if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name)) {
+      const owner = archive;
+      fileInput.disabled = true;
+      try {
+        const type = await checkedImageType(file);
+        if (owner !== archive || captureScan !== passScan || !fileInput.isConnected || !writable()) return;
+        // Clearing any earlier review can synchronously mount a new scanner.
+        // Give the file to the live instance, never the retired one.
+        if (draft.preview) review.edit(draft.text);
+        if (captureDraft === draft && owner === archive)
+          captureScan?.handleFile(file.type === type ? file : file.slice(0, file.size, type));
+      } catch (error) {
+        if (captureScan === passScan) status(t(selectionErrorKey(error.code)), true);
+      } finally {
+        fileInput.disabled = false;
+      }
       return;
     }
     // The size ceiling is checked before the file is read into memory: an
@@ -1365,7 +1653,7 @@ function capture(s) {
 // reviewed). It prefills the saved review, enforces the server's 1–2000
 // characters client-side, and surfaces the server's refusal verbatim: the
 // server checks the archive for a matching confirmed leg before accepting.
-async function renderReviewForm(job, { onRefresh = null } = {}) {
+function renderReviewForm(job, { onRefresh = null } = {}) {
   const root = el('section', undefined, 'research-review');
   root.append(el('h3', t('飞行后复盘')));
   root.append(
@@ -1382,7 +1670,7 @@ async function renderReviewForm(job, { onRefresh = null } = {}) {
   text.name = 'review';
   text.required = true;
   text.maxLength = 2000;
-  text.value = job.review || '';
+  text.defaultValue = job.review || '';
   text.setAttribute('aria-label', t('飞行体验复盘'));
   label.append(text);
   const submit = el('button', t('保存复盘'));
@@ -1390,15 +1678,20 @@ async function renderReviewForm(job, { onRefresh = null } = {}) {
   form.append(label, submit);
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (!root.isConnected || selectedJob !== job.id || submit.disabled) return;
+    const review = text.value;
+    submit.disabled = true;
     try {
-      await research.action(job.id, 'review', { review: text.value });
+      const saved = await research.action(job.id, 'review', { review });
+      if (text.value === review) text.value = saved.review ?? review.trim();
+      text.defaultValue = saved.review ?? review.trim();
     } catch (err) {
-      status(err.message, true);
+      if (root.isConnected) status(err.message, true);
       return;
+    } finally {
+      submit.disabled = false;
     }
-    // The panel's refresh is local to explore(); the form receives it as
-    // a callback so a saved review re-renders without a ReferenceError.
-    if (onRefresh) onRefresh();
+    if (root.isConnected && onRefresh) onRefresh();
   };
   root.append(form);
   return root;
@@ -1409,7 +1702,7 @@ async function renderReviewForm(job, { onRefresh = null } = {}) {
 // authority and its refusal is surfaced verbatim. The server applies this
 // action in every job state, so the form follows the writer session, not a
 // status gate.
-async function renderEvidenceForm(job, { onRefresh = null } = {}) {
+function renderEvidenceForm(job, { onRefresh = null } = {}) {
   const root = el('section', undefined, 'research-evidence');
   root.append(el('h3', t('补充资料')));
   root.append(
@@ -1442,15 +1735,19 @@ async function renderEvidenceForm(job, { onRefresh = null } = {}) {
   form.append(urlLabel, claimLabel, submit);
   form.onsubmit = async (e) => {
     e.preventDefault();
+    if (!root.isConnected || selectedJob !== job.id || submit.disabled) return;
+    const draft = { url: url.value, claim: claim.value };
+    submit.disabled = true;
     try {
-      await research.action(job.id, 'evidence', { url: url.value, claim: claim.value });
+      await research.action(job.id, 'evidence', draft);
+      if (url.value === draft.url && claim.value === draft.claim) form.reset();
     } catch (err) {
-      status(err.message, true);
+      if (root.isConnected) status(err.message, true);
       return;
+    } finally {
+      submit.disabled = false;
     }
-    // Same injection: the evidence form re-renders the panel through the
-    // caller's callback, not a refresh it cannot see.
-    if (onRefresh) onRefresh();
+    if (root.isConnected && onRefresh) onRefresh();
   };
   root.append(form);
   return root;
@@ -1684,6 +1981,33 @@ function explore() {
   const can = canResearch();
   const planHost = el('div', undefined, 'plan-host');
   const jobs = panel(t('研究任务及执行事件'));
+  // Keep live controls attached across polls, including during IME composition.
+  // The fields themselves are the only draft storage for this page.
+  const editors = el('div'), reportHost = el('div'), timelineHost = el('div');
+  let editorJob = '', reviewAirport = '';
+  function syncEditors(job) {
+    const id = can && canResearch() && job ? job.id : '';
+    if (id !== editorJob) {
+      editors.replaceChildren();
+      editorJob = id;
+      reviewAirport = '';
+      if (id) editors.append(renderEvidenceForm(job, { onRefresh: refresh }));
+    }
+    const airport = id && ['selected', 'reviewed'].includes(job.status) ? job.selected : '';
+    if (airport !== reviewAirport) {
+      editors.querySelector('.research-review')?.remove();
+      reviewAirport = airport;
+      if (airport) editors.prepend(renderReviewForm(job, { onRefresh: refresh }));
+    } else if (airport) {
+      const field = editors.querySelector('[name=review]');
+      const saved = job.review || '';
+      if (field.defaultValue !== saved) {
+        if (field.value === field.defaultValue) field.value = saved;
+        field.defaultValue = saved;
+      }
+    }
+    editors.hidden = !id;
+  }
   const inspectorHost = el('div', undefined, 'claim-inspector-host');
   let renderInspectorPanel = null;
   let lastJob = null;
@@ -1730,6 +2054,11 @@ function explore() {
       planHost,
     ),
   );
+  if (can && typeof nodeRequest === 'function') {
+    const comparison = mountRouteHistory({ request: nodeRequest, airports, locale, canResearch });
+    view.append(comparison.root);
+    pageScope.add(comparison.dispose);
+  }
   view.append(append(el('div', undefined, 'section'), jobs), inspectorHost);
   let previous = '', pendingRefresh = false;
   let active = true,
@@ -1815,7 +2144,7 @@ function explore() {
       // Preserve comparison state, disclosure focus and scroll on idle polls.
       const signature = JSON.stringify([rows, id, job, eventResult]);
       if (signature === previous) return;
-      const body = el('div');
+      const body = el('div'), timeline = el('div');
       for (const job of rows.slice(0, 30))
         body.append(
           append(
@@ -1828,7 +2157,6 @@ function explore() {
           ),
         );
       if (id) {
-        jobs.dataset.jobId = id;
         body.append(el('h3', job.title + ' · ' + researchStatusText(job.status)));
         if (job.result || job.evidence?.length) {
           const { renderDecision, renderClaimInspector } = await import('./decisions.mjs');
@@ -1857,17 +2185,8 @@ function explore() {
                 : null,
             }),
           );
-          // Writing a review: the server's review action, reachable only
-          // after a candidate is selected. No new content model, no
-          // free-text opinion beyond the server's 1–2000 field (proposed
-          // default, pending Owner sign-off).
-          if (can && ['selected', 'reviewed'].includes(job.status))
-            body.append(await renderReviewForm(job, { onRefresh: refresh }));
         }
-        // Evidence is reachable in every job state for a writer (the server
-        // applies the action without a status gate).
-        if (can) body.append(await renderEvidenceForm(job, { onRefresh: refresh }));
-        body.append(await renderResearchRuntime(job, { can, onRefresh: refresh }));
+        timeline.append(await renderResearchRuntime(job, { can, onRefresh: refresh }));
         for (const event of dedupeEvents(eventResult.events || [])) {
           const badge = EVENT_BADGES[event.kind];
           const row = append(
@@ -1877,12 +2196,19 @@ function explore() {
           );
           const detail = eventDetail(event);
           if (detail) row.append(el('small', detail));
-          body.append(row);
+          timeline.append(row);
         }
-      } else delete jobs.dataset.jobId;
+      }
+      if (!active || id !== selectedJob) return;
+      if (id) jobs.dataset.jobId = id;
+      else delete jobs.dataset.jobId;
+      if (!rows.length) body.append(el('p', t('尚无研究任务。'), 'empty'));
+      syncEditors(job);
+      reportHost.replaceChildren(body);
+      timelineHost.replaceChildren(timeline);
+      if (editors.parentNode !== jobs)
+        jobs.replaceChildren(el('h2', t('研究任务及执行事件')), reportHost, editors, timelineHost);
       previous = signature;
-      jobs.replaceChildren(el('h2', t('研究任务及执行事件')), body);
-      if (!rows.length) jobs.append(el('p', t('尚无研究任务。'), 'empty'));
       if (inspector) {
         if (!renderInspector()) {
           inspector = null;
@@ -1891,7 +2217,11 @@ function explore() {
       } else inspectorHost.replaceChildren();
     } catch (e) {
       previous = '';
-      if (active) jobs.replaceChildren(el('h2', t('研究任务及执行事件')), el('p', e.message, 'muted'));
+      if (active) {
+        if (e.status === 401 || e.status === 403 || e.status === 404 || !canResearch()) syncEditors(null);
+        delete jobs.dataset.jobId;
+        jobs.replaceChildren(el('h2', t('研究任务及执行事件')), el('p', e.message, 'muted'));
+      }
     } finally {
       busy = false;
       if (active && pendingRefresh) {
@@ -1967,6 +2297,15 @@ function render() {
         sync: classicExitHref('settings.device-tokens'),
       };
       if (Object.hasOwn(tools, route.name)) {
+        if (route.name === 'explore') {
+          const comparison = mountRouteHistory({
+            request: staticHistoryRequest(airports), airports, locale, local: true,
+            canResearch: () => archiveResolution?.mode === 'static',
+          });
+          comparison.root.open = true;
+          view.append(comparison.root);
+          pageScope.add(comparison.dispose);
+        }
         view.append(panel(t('浏览器档案'), link(t('打开本地工作区'), tools[route.name])));
         return;
       }
@@ -2063,7 +2402,7 @@ function render() {
         }
         if (!s.wishes.length) wishes.append(el('p', t('还没有收藏的心愿。')));
         wishes.append(link(t('管理心愿'), classicExitHref('collections.wishes')));
-        view.append(wishes);
+        view.append(wishes, compareBookings(s));
         break;
       }
       case 'sync': {

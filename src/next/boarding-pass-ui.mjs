@@ -1,4 +1,5 @@
 import { t } from './messages.mjs';
+import { imageAccepted } from './selection.mjs';
 
 // The boarding-pass scan surface shared by home and Capture. The host owns
 // the one file picker; this module never opens one. Everything after a File
@@ -7,8 +8,6 @@ import { t } from './messages.mjs';
 // image, so a replaced or removed file leaves no object URL, no bitmap and
 // no candidate behind. The raw barcode, passenger name and booking
 // reference are never rendered: only leg counts, years and typed errors.
-const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
-const IMAGE_MAX_BYTES = 8 * 1024 * 1024;
 
 function node(tag, text, cls) {
   const element = document.createElement(tag);
@@ -22,12 +21,6 @@ function action(label, run) {
   b.type = 'button';
   b.onclick = run;
   return b;
-}
-
-// Same media and size rule as scan(): checked before the file is previewed
-// or decoded, so an oversized or foreign file is refused without a decode.
-function imageAccepted(file) {
-  return Boolean(file) && IMAGE_TYPES.includes(file.type) && file.size <= IMAGE_MAX_BYTES;
 }
 
 export function mountBoardingScan({
@@ -72,6 +65,7 @@ export function mountBoardingScan({
   let previewUrl = '';
   let ownedPreviewUrl = '';
   let supported = null; // null until probed; [] means capability missing
+  let disposed = false;
   let probing = false;
   let scanning = false; // scan() in flight; a replace or remove may abort it
   let parsing = false; // archive.parse in flight; nothing may replace it
@@ -81,7 +75,7 @@ export function mountBoardingScan({
   let mod = null;
   let probePromise = null;
 
-  const stale = (gen) => gen !== generation || Boolean(signal?.aborted) || !isCurrent();
+  const stale = (gen) => disposed || gen !== generation || Boolean(signal?.aborted) || !isCurrent();
 
   function createPreviewUrl(file) {
     try {
@@ -178,7 +172,7 @@ export function mountBoardingScan({
   }
 
   function handleFile(file) {
-    if (!file || parsing) return;
+    if (!file || parsing || disposed || signal?.aborted) return;
     if (!writable()) {
       message.textContent = t('当前无法编辑档案。');
       return;
@@ -191,8 +185,7 @@ export function mountBoardingScan({
     // Capture page has no selection — this surface creates and owns exactly
     // one URL itself, revoked on the next image, on removal and on dispose.
     disposePreview();
-    const borrowedPreviewUrl = borrowPreviewUrl();
-    previewUrl = borrowedPreviewUrl || createPreviewUrl(file);
+    if (imageAccepted(file)) previewUrl = borrowPreviewUrl() || createPreviewUrl(file);
     pass = null;
     yearInputs = [];
     error = '';
@@ -237,7 +230,7 @@ export function mountBoardingScan({
   }
 
   function retryScan() {
-    if (scanning || parsing) return;
+    if (disposed || scanning || parsing || probing || !imageAccepted(held)) return;
     if (supported === null || supported.length === 0) {
       // Re-probe the capability: a browser can expose the detector late.
       supported = null;
@@ -256,8 +249,14 @@ export function mountBoardingScan({
   }
 
   const dispose = () => {
+    disposed = true;
     generation++;
+    scanning = parsing = false;
     disposePreview();
+    preview.removeAttribute('src');
+    preview.hidden = true;
+    yearsRow.replaceChildren();
+    element.hidden = true;
     held = null;
     pass = null;
     yearInputs = [];
@@ -265,6 +264,7 @@ export function mountBoardingScan({
   signal?.addEventListener?.('abort', dispose, { once: true });
 
   function draw() {
+    if (disposed) return;
     if (!writable()) {
       message.textContent = t('当前无法编辑档案。');
       alert.textContent = '';
@@ -300,7 +300,23 @@ export function mountBoardingScan({
     if (pass) {
       yearInputs.forEach((year, i) => {
         const label = node('label', t('第 ') + (i + 1) + t(' 段出发年份'));
-        label.append(year);
+        const route = pass.routes[i];
+        const caption = node('small', route.from + ' → ' + route.to + ' · ' + route.carrier + ' ' + route.number);
+        const date = node('small');
+        date.setAttribute('aria-live', 'polite');
+        const update = () => {
+          const value = year.value.trim();
+          try {
+            date.textContent = value ? mod.departureDate(route.day, value) : '';
+            year.removeAttribute('aria-invalid');
+          } catch (e) {
+            date.textContent = e.message;
+            year.setAttribute('aria-invalid', 'true');
+          }
+        };
+        year.oninput = update;
+        update();
+        label.append(caption, year, date);
         yearsRow.append(label);
       });
     }
@@ -310,7 +326,7 @@ export function mountBoardingScan({
     // Retry and remove are pointless without a file to work on; manual
     // entry stays reachable whenever an image is in play.
     controls.hidden = !held;
-    retry.disabled = scanning || parsing;
+    retry.disabled = scanning || parsing || probing || !imageAccepted(held);
     remove.disabled = parsing;
     manual.disabled = parsing;
   }

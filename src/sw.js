@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v50';
+const VERSION = 'aerion-shell-v57';
 
 const SHELL = [
   './',
@@ -97,6 +97,7 @@ const SHELL = [
   './next/airframe.mjs',
   './next/annual.mjs',
   './next/boarding-pass.mjs',
+  './next/boarding-pass-ui.mjs',
   './next/classic-exits.mjs',
   './next/capture-preview.mjs',
   './next/controller.mjs',
@@ -115,6 +116,7 @@ const SHELL = [
   './next/recorder.mjs',
   './next/research.mjs',
   './next/research-plan.mjs',
+  './next/route-history.mjs',
   './next/selection.mjs',
   './next/day.webp',
   './next/night.webp',
@@ -140,6 +142,7 @@ const SHELL = [
 const NETWORK_ONLY = pathname =>
   pathname.startsWith('/api/') ||
   pathname === '/healthz' ||
+  pathname.endsWith('/direct-history.json') ||
   pathname === '/readyz' ||
   pathname === '/profile.json' ||
   pathname === '/passport.json';

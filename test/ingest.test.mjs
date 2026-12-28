@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { LIMITS, normalizeArchive } from '../src/schema.mjs';
+import { isConfirmed } from '../src/domain/semantics.mjs';
 import { blank } from '../src/core.mjs';
 import { approveAndCommit, setItemStatus } from '../src/changes.mjs';
 import {
@@ -453,4 +454,48 @@ test('without the fact the parser says nothing, and a leg with two carriers is f
   assert.doesNotMatch(ceasedWarnings(alone)[0], /并入/);
   // A prototype key is not a carrier.
   assert.deepEqual(ceasedWarnings(parse('2026-12-20 ABC123 NRT → ICN', { ceased: {} }).segments[0]), []);
+});
+
+test('ambiguous status text stays unconfirmed through approval and grants no passenger experience', () => {
+  for (const phrase of [
+    'not flown', 'NOT YET FLOWN', "wasn’t diverted", 'status: not cancelled',
+    '未备降', '是否已飞', '状态：已飞吗？', 'flown?', 'flown cancelled',
+    'status: flown, status: cancelled', '状态：取消，已飞', 'never flown', '已执飞但本人未登机', 'flown: no',
+    'flown, no-show', 'flown, passenger no-show', "flown but I didn't board",
+  ]) {
+    const parsed = parse(LEG + ' ' + phrase);
+    const segment = parsed.segments[0];
+    assert.equal(segment.fields.proposedStatus, 'unknown', phrase);
+    assert.ok(segment.warnings.some(w => w.includes('待确认')), phrase);
+    assert.ok(!segment.spans.some(span => span.field === 'status'), phrase);
+    const preview = plan(blank(), parsed);
+    assert.equal(preview.pendingUnknown, 1, phrase);
+    const filed = fileIngest(blank(), preview, { now: NOW });
+    const { state } = approveAndCommit(filed.state, filed.changeSet.id, { airports, now: NOW });
+    assert.equal(state.flights.length, 1);
+    assert.equal(state.flights[0].status, 'unknown', phrase);
+    assert.equal(isConfirmed(state.flights[0]), false, phrase);
+  }
+});
+
+test('status tokens respect boundaries, independent legs and affirmative source spans', () => {
+  for (const word of ['unflown', 'overflown', 'rescheduled', 'flown123']) {
+    assert.equal(parse(LEG + ' ' + word).segments[0].fields.proposedStatus, 'unknown', word);
+  }
+  const parsed = parse(LEG + ' not flown\n2025-03-02 PEK → PVG Status: FLOWN');
+  assert.deepEqual(parsed.segments.map(s => s.fields.proposedStatus), ['unknown', 'flown']);
+  const span = parsed.segments[1].spans.find(row => row.field === 'status');
+  assert.equal(parsed.text.slice(span.start, span.end), 'FLOWN');
+  assert.equal(parse(LEG + ' 状态：已计划').segments[0].fields.proposedStatus, 'scheduled');
+  assert.equal(parse(LEG + ' 已飞 flown').segments[0].fields.proposedStatus, 'flown');
+  assert.equal(parse('2030-01-01 MU5101 PVG → PEK not diverted').segments[0].fields.proposedStatus, 'unknown');
+});
+
+test('ambiguous re-import can add a seat without rewriting an existing confirmed experience', () => {
+  const first = fileIngest(blank(), plan(blank(), parse(LEG + ' 已飞')), { now: NOW });
+  const { state } = approveAndCommit(first.state, first.changeSet.id, { airports, now: NOW });
+  assert.ok(isConfirmed(state.flights[0]));
+  const preview = plan(state, parse(LEG + ' 是否已飞 座位 14C'));
+  assert.equal(preview.added, 0);
+  assert.deepEqual(preview.items[0].changes, [{ field: 'seat', to: '14C' }]);
 });

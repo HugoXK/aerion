@@ -3,7 +3,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
+  collectionPreview,
   selectNextFlight,
+  upcomingDepartures,
+  scheduleMinutes,
   resolveDeparture,
   localDayOf,
   nextFlightFacts,
@@ -21,6 +24,47 @@ const leg = (over = {}) => ({
   status: 'scheduled',
   experience: 'unconfirmed',
   ...over,
+});
+
+const booking = leg({ marketingCarrier: 'MU', operatingCarrier: 'CX', aircraftPlanned: 'B789', cabin: 'Y' });
+const history = (id, fields = {}) => Object.freeze(leg({ id, status: 'flown',
+  experience: 'confirmed_by_traveller', date: '2024-03-01', ...fields }));
+
+test('a new pairing is distinct from two familiar items and wish matching is private', () => {
+  const flights = Object.freeze([booking,
+    history('a', { operatingCarrier: 'CX', aircraftActual: 'A359', aircraftPlanned: 'B789' }),
+    history('b', { operatingCarrier: 'MU', aircraftActual: 'B789', from: 'HKG', to: 'PVG' })]);
+  const wishes = [{ kind: 'airline', code: 'MU' }, { kind: 'airline', code: 'CX', note: 'private' },
+    { kind: 'aircraft', code: 'B789' }, { kind: 'airport', code: 'HKG' }, { kind: 'cabin', code: 'Y' }];
+  const result = collectionPreview(booking, { flights, wishes });
+  assert.deepEqual(result.facts.map(f => f.state), ['repeat', 'repeat', 'possible']);
+  assert.deepEqual(result.wishes.map(w => w.code), ['CX', 'B789', 'HKG', 'Y']);
+  assert.ok(!JSON.stringify(result).includes('private'));
+  assert.equal(result.routeCount, 1);
+  assert.equal(result.latest.aircraft, 'A359');
+  assert.equal(result.confirmed, 2);
+});
+
+test('unknown facts only block firsts that they could change', () => {
+  const past = history('a', { marketingCarrier: 'CX', aircraftActual: 'A359' });
+  const result = collectionPreview(booking, { flights: [past] });
+  assert.deepEqual(result.facts.map(f => f.state), ['incomplete', 'possible', 'possible']);
+  const incomplete = history('b', { operatingCarrier: 'CX', aircraftPlanned: 'B789' });
+  const next = collectionPreview(booking, { flights: [past, incomplete] });
+  assert.deepEqual(next.facts.map(f => f.state), ['repeat', 'incomplete', 'incomplete']);
+  assert.equal(next.facts[2].gaps, 1);
+  const missing = collectionPreview(leg({ marketingCarrier: 'MU', aircraftActual: 'B789' }), { flights: [past] });
+  assert.ok(missing.facts.every(f => f.state === 'missing'));
+});
+
+test('only passenger evidence counts, and a plan never unlocks anything', () => {
+  const ignored = [booking, history('a', { experience: 'disputed' }),
+    history('b', { status: 'cancelled', experience: 'unconfirmed' })];
+  assert.ok(collectionPreview(booking, { flights: ignored }).facts.every(f => f.state === 'empty'));
+  const confirmed = history('c', { operatingCarrier: 'CX', aircraftActual: 'B789', experience: 'evidenced' });
+  assert.ok(collectionPreview(booking, { flights: [...ignored, confirmed] }).facts.every(f => f.count === 1));
+  assert.equal(collectionPreview(confirmed), null);
+  assert.equal(collectionPreview({ ...booking, experience: 'disputed' }), null);
 });
 
 test('two same-day timed legs in known zones advance after the earlier scheduled instant', () => {
@@ -326,4 +370,70 @@ test('card formatter keeps missing and invalid fields unknown and never infers a
   assert.equal(cleaned.cabin, null);
   assert.equal(cleaned.aircraftPlanned, 'A359', 'legacy explicit equipment remains the recorded plan');
   assert.deepEqual(cleaned.source, { kind: null, ref: null });
+});
+
+test('board follows Today across departures without altering the archive', () => {
+  const first = leg({ departureTime: '08:00', departureZone: 'Asia/Shanghai' });
+  const later = leg({ id: 'later', date: '2025-03-02' });
+  const rows = Object.freeze([later, leg({ status: 'cancelled' }), first,
+    leg({ experience: 'confirmed_by_traveller' }), leg({ status: 'unknown' })]);
+  const options = { now: '2025-02-28T23:59:01Z', localDay: '2025-03-01' };
+  const board = upcomingDepartures(rows, options);
+  assert.deepEqual(board.map(x => x.leg), [first, later]);
+  assert.equal(selectNextFlight(rows, options).leg, board[0].leg);
+  assert.equal(scheduleMinutes(board[0], Date.parse(options.now)).remaining, 1);
+  assert.deepEqual(upcomingDepartures(rows, { ...options, now: '2025-03-01T00:00Z' }).map(x => x.leg), [later]);
+});
+
+test('duration uses both local dates and zones and never guesses missing or repeated clocks', () => {
+  const now = Date.parse('2025-02-28T00:00:00Z');
+  const facts = fields => scheduleMinutes(upcomingDepartures([leg({
+    departureZone: 'Asia/Shanghai', departureTime: '23:30',
+    arrivalDate: '2025-03-02', arrivalTime: '03:00', arrivalZone: 'Asia/Tokyo', ...fields,
+  })], { now })[0], now);
+  assert.equal(facts({}).duration, 150);
+  assert.equal(facts({ arrivalDate: '' }).duration, null);
+  assert.equal(facts({ arrivalZone: '' }).duration, null);
+  assert.equal(facts({ arrivalDate: '2025-03-01' }).inconsistent, true);
+  assert.equal(facts({ arrivalDate: '2025-11-02', arrivalZone: 'America/New_York', arrivalTime: '01:30' }).duration, null);
+  assert.equal(facts({ date: '2025-11-02', departureZone: 'America/New_York', departureTime: '01:30' }).remaining, null);
+  assert.equal(facts({ departureZone: '' }).remaining, null);
+});
+
+function boardGap(inbound = {}, outbound = {}) {
+  const now = Date.parse('2025-02-28T00:00Z');
+  const first = Object.freeze(leg({ departureTime: '20:00', departureZone: 'Asia/Shanghai',
+    arrivalDate: '2025-03-01', arrivalTime: '23:50', arrivalZone: 'Asia/Hong_Kong', ...inbound }));
+  const second = Object.freeze(leg({ id: 'f2', from: 'HKG', to: 'SIN', date: '2025-03-02',
+    departureTime: '01:05', departureZone: 'Asia/Hong_Kong', ...outbound }));
+  const rows = upcomingDepartures(Object.freeze([second, first]), { now });
+  return scheduleMinutes(rows[0], now, rows[1]).gap;
+}
+
+test('adjacent same-airport schedules distinguish overnight gaps, zero and overlaps', () => {
+  assert.equal(boardGap(), 75);
+  assert.equal(boardGap({ arrivalDate: '2025-03-02', arrivalTime: '01:05' }), 0);
+  assert.equal(boardGap({ arrivalDate: '2025-03-02', arrivalTime: '01:30' }), -25);
+  assert.equal(boardGap({}, { status: 'cancelled' }), null);
+  assert.equal(boardGap({}, { from: 'SZX' }), null);
+  assert.equal(boardGap({}, { experience: 'disputed' }), null);
+  assert.equal(boardGap({ experience: 'disputed' }), null);
+});
+
+test('gaps need a consistent inbound and matching explicit airport zones', () => {
+  for (const fields of [{ arrivalDate: '' }, { arrivalTime: '' }, { departureZone: '' },
+    { arrivalTime: '19:00' }, { arrivalZone: 'Asia/Tokyo' }]) assert.equal(boardGap(fields), null);
+  for (const fields of [{ departureZone: '' }, { departureTime: '' },
+    { departureZone: 'Asia/Tokyo' }]) assert.equal(boardGap({}, fields), null);
+});
+
+test('scheduled gaps count elapsed minutes across DST and reject skipped or repeated clocks', () => {
+  const gap = (date, arrivalTime, departureTime) => boardGap({
+    date, from: 'BOS', to: 'JFK', departureTime: '00:05', departureZone: 'America/New_York',
+    arrivalDate: date, arrivalTime, arrivalZone: 'America/New_York',
+  }, { date, from: 'JFK', departureZone: 'America/New_York', departureTime });
+  assert.equal(gap('2025-03-09', '01:30', '03:30'), 60);
+  assert.equal(gap('2025-03-09', '01:30', '02:30'), null);
+  assert.equal(gap('2025-11-02', '00:55', '01:30'), null);
+  assert.equal(gap('2025-11-02', '01:30', '02:30'), null);
 });

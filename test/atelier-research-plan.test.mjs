@@ -396,3 +396,47 @@ test('review component keeps confirmation explicit, clears stale results and sur
   view.dispose();
   readOnlyView.dispose();
 });
+
+test('direct history clears old evidence on edit, late response and disposal', async () => {
+  const { mountRouteHistory } = await import('../src/next/route-history.mjs');
+  let resolve;
+  const request = (path, { goal }) => {
+    assert.equal(path, 'plan');
+    assert.equal(goal.historyOnly, true);
+    return new Promise(done => {
+      resolve = () => done({
+        format: 'aerion-direct-history-v1', goal,
+        pack: { source: { semantics: 'observed', name: 'fixture', version: 'v1' }, matchingMonths: [] },
+        history: { status: 'outside_us_scope', segments: [] },
+      });
+    });
+  };
+  const { root, dispose } = mountRouteHistory({
+    request, doc: fakeDocument(), airports: new Set(['PVG', 'ICN']), locale: 'en', canResearch: () => true,
+  });
+  const form = root.children.find(child => child.tagName === 'FORM');
+  const fields = byClass(form, 'plan-fields');
+  const values = ['PVG', 'ICN', '2027-01-01', '2027-01-31'];
+  fields.children.forEach((field, i) => { field.children[0].value = values[i]; });
+  const submit = () => form.onsubmit({ preventDefault() {} });
+  const status = byClass(form, 'plan-feedback');
+  const results = byClass(form, 'plan-history-results');
+  const first = submit();
+  const stale = resolve;
+  form.oninput();
+  const second = submit();
+  resolve();
+  await second;
+  assert.match(status.textContent, /outside the US/);
+  assert.ok(results.children.length);
+  form.oninput();
+  stale();
+  await first;
+  assert.equal(results.children.length, 0);
+  const third = submit();
+  dispose();
+  resolve();
+  await third;
+  assert.equal(status.textContent, '');
+  assert.equal(results.children.length, 0);
+});

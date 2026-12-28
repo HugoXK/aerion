@@ -44,6 +44,53 @@ const timedLegs = [
 // F1 regression for #192: legs more than 2^31-1 ms (~24.85 days) ahead must
 // keep the card, apron and camera focus, with every requested timer delay
 // capped so neither Chromium nor Node fires the boundary timer immediately.
+async function archiveImportJourney(browser, url) {
+  const context = await browser.newContext({
+    locale: 'en-US', serviceWorkers: 'block', viewport: { width: 390, height: 844 },
+  });
+  try {
+    const page = await context.newPage();
+    const documents = [];
+    page.on('request', request => {
+      if (request.resourceType() === 'document') documents.push(new URL(request.url()).pathname);
+    });
+    await page.route('**/healthz', route => route.fulfill({ status: 404, body: '' }));
+    await page.goto(url + '/next.html#/flights');
+    const dialog = page.locator('dialog.archive-tools');
+    const open = page.getByRole('button', { name: 'Import or restore' });
+    const upload = (name, mimeType, data) => dialog.locator('input[type=file]').setInputFiles({
+      name, mimeType, buffer: Buffer.from(data),
+    });
+    await open.waitFor();
+    const before = await page.evaluate(() => localStorage.getItem('aerion.v1'));
+    await open.click();
+    const lines = Array.from({ length: 21 }, (_, i) => '2025-01-01,PVG,HKG,CX' + i);
+    await upload('flights.csv', 'text/csv', ['date,from,to,flightNumber', ...lines, lines[0]].join('\n'));
+    await dialog.getByText(/New 21.*Duplicates 1/).waitFor();
+    assert.equal(await page.evaluate(() => localStorage.getItem('aerion.v1')), before);
+    await dialog.getByRole('button', { name: /Propose changes/ }).click();
+    const queue = page.locator('section.panel').filter({ has: page.getByRole('heading', { name: 'Pending changes' }) });
+    const approve = queue.getByRole('button', { name: 'Approve and save' });
+    await approve.waitFor();
+    assert.ok(await approve.isDisabled());
+    await queue.getByRole('button', { name: 'Next', exact: true }).click();
+    await queue.getByText(/Item 21/).waitFor();
+    page.once('dialog', d => d.accept());
+    await approve.click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('aerion.v1')).flights.length === 21);
+    const saved = await page.evaluate(() => localStorage.getItem('aerion.v1'));
+    await page.locator('#nav a[href="#/settings"]').click();
+    await open.click();
+    await upload('backup.json', 'application/json', saved);
+    await dialog.getByText('flights · 21 → 21').waitFor();
+    await dialog.getByRole('button', { name: 'Close' }).click();
+    assert.equal(await page.evaluate(() => localStorage.getItem('aerion.v1')), saved);
+    assert.ok(documents.every(path => path === '/next.html'), documents.join(', '));
+  } finally {
+    await context.close();
+  }
+}
+
 async function nativeLedgerJourney(browser, url) {
   const context = await browser.newContext({
     locale: 'en-US', serviceWorkers: 'block', viewport: { width: 390, height: 844 },
@@ -6200,6 +6247,7 @@ try {
     }
     await seed.close();
     await nextFlightSyncJourney(browser, nextNode.url);
+    await archiveImportJourney(browser, nextNode.url);
     await nativeLedgerJourney(browser, nextNode.url);
     await staticHistoryJourney(browser, nextNode.url);
     await nextFlightLongHorizonJourney(browser, nextNode.url);

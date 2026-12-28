@@ -391,6 +391,14 @@ The date-only clock resolution is deterministic but not a policy decision
 about DST overlaps: the earlier occurrence is used so a leg stops being
 upcoming after the first stated minute.
 
+**Import CSV** opens a local file review in Flights, Capture and Settings.
+Map date, origin and destination, then inspect duplicates and excluded rows.
+Only proposing changes writes a pending set. Review the items in Capture
+before approval. The browser archive also accepts a private JSON backup
+with a replacement summary and separate confirmation. The limit is 5 MiB.
+Use the full ZIP tools for linked attachments. Workspace JSON replacement
+remains outside this dialog.
+
 In Atelier Flights, **Add flight** and **Edit** open the native flight editor.
 Capture also offers manual entry when there is no review in progress.
 The editor uses the archive schema, revision checks and the same write

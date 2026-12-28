@@ -20,6 +20,7 @@ export const SNAPSHOT_FIELDS = Object.freeze({
   airlines: 'pairs',
   aircraft: 'pairs',
   revokedAt: 'iso-date|null',
+  // `signature` is the v3 wire field name for the content-consistency hash.
   signature: 'hex64',
 });
 
@@ -108,7 +109,7 @@ export function sha256Hex(input) {
 }
 
 // Serialise only allow-listed fields, in the declared order, so preview,
-// publish and signature always see the same bytes.
+// publish and consistency hash always see the same bytes.
 export function canonicalSnapshot(dto) {
   const out = {};
   for (const field of Object.keys(SNAPSHOT_FIELDS)) {
@@ -186,8 +187,8 @@ export function validateSnapshot(input) {
   requirePairs(input.airlines, 'airlines');
   requirePairs(input.aircraft, 'aircraft');
   if (input.revokedAt !== null) requireIso(input.revokedAt, 'revokedAt');
-  if (typeof input.signature !== 'string' || !HEX64.test(input.signature)) fail('invalid_snapshot', '公开快照缺少内容签名');
-  if (signSnapshot(input) !== input.signature) fail('signature_mismatch', '公开快照内容签名不匹配，可能被修改');
+  if (typeof input.signature !== 'string' || !HEX64.test(input.signature)) fail('invalid_snapshot', '公开快照缺少内容一致性哈希');
+  if (signSnapshot(input) !== input.signature) fail('signature_mismatch', '公开快照内容一致性哈希不匹配，可能被修改');
   if (input.revokedAt) fail('revoked_snapshot', `该公开快照已于 ${input.revokedAt} 撤销，请重新发布`);
   return input;
 }

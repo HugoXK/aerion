@@ -451,7 +451,7 @@ try {
 
   // --- a suspended workspace tells the traveller what happened, and where to
   //     turn: the id of the request that failed and the operator's own links --
-  const gateContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const gateContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
   const gatePage = await gateContext.newPage();
   gatePage.on('pageerror', error => errors.push(error.message));
   // The route belongs to the context: the callback page below opens the same
@@ -464,7 +464,7 @@ try {
       claim: false, signup: 'invite', github: {configured: false},
       support: 'https://support.example/aerion', statusPage: 'https://status.example/'}),
   }));
-  await gatePage.goto(base + '/');
+  await gatePage.goto(base + '/classic.html');
   await gatePage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.match(await gatePage.locator('#gate-status').innerText(), /已被运营方暂停/);
   const gateSupport = await gatePage.locator('#gate-support').innerText();
@@ -477,16 +477,53 @@ try {
   }
   const callbackPage = await gateContext.newPage();
   callbackPage.on('pageerror', error => errors.push(error.message));
+  // The node sends a callback back to the root, where the Atelier document
+  // consumes it: the same suspended sentence, the id of the request that
+  // failed, and an address bar without the query.
   await callbackPage.goto(base + '/?github_error=workspace_suspended');
+  await callbackPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.match(await callbackPage.locator('#atelier-gate-status').innerText(), /已被运营方暂停/);
+  await callbackPage.locator('#atelier-gate-support').filter({hasText: '请求编号：0123456789abcdef'}).waitFor();
+  assert.equal(callbackPage.url().includes('github_error'), false, 'the address bar is cleaned');
+  // The classic gate still answers the same callback when classic is the
+  // document that was loaded.
+  await callbackPage.goto(base + '/classic.html?github_error=workspace_suspended');
   await callbackPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.match(await callbackPage.locator('#gate-status').innerText(), /已被运营方暂停/);
   assert.match(await callbackPage.locator('#gate-support').innerText(), /请求编号：0123456789abcdef/);
+  assert.equal(callbackPage.url().includes('github_error'), false, 'the address bar is cleaned');
+  // The same answer in the Atelier document: the gate is mounted in place, the
+  // shell stays hidden, and the support line carries the failed request's id.
+  // The Atelier gate speaks the browser's language, so this page names its own.
+  const atelierGateContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  await atelierGateContext.route('**/api/session', route => route.fulfill({
+    status: 403,
+    contentType: 'application/json',
+    headers: {'X-Request-Id': '0123456789abcdef'},
+    body: JSON.stringify({error: 'This workspace is suspended', code: 'workspace_suspended', hosted: false,
+      claim: false, signup: 'invite', github: {configured: false},
+      support: 'https://support.example/aerion', statusPage: 'https://status.example/'}),
+  }));
+  const atelierGatePage = await atelierGateContext.newPage();
+  atelierGatePage.on('pageerror', error => errors.push(error.message));
+  await atelierGatePage.goto(base + '/next.html#/today');
+  await atelierGatePage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(new URL(atelierGatePage.url()).pathname, '/next.html');
+  assert.match(await atelierGatePage.locator('#atelier-gate-status').innerText(), /已被运营方暂停/);
+  await atelierGatePage.locator('#atelier-gate-support').filter({hasText: '请求编号：0123456789abcdef'}).waitFor();
+  assert.match(await atelierGatePage.locator('#atelier-gate-support').innerText(), /联系支持/);
+  assert.match(await atelierGatePage.locator('#atelier-gate-support').innerText(), /服务状态/);
+  assert.equal(await atelierGatePage.locator('#atelier-gate-support a').count(), 2);
+  for (const anchor of await atelierGatePage.locator('#atelier-gate-support a').all()) {
+    assert.equal(await anchor.getAttribute('rel'), 'noopener noreferrer');
+  }
+  assert.equal(await atelierGatePage.locator('#view').isVisible(), false);
 
   // A GitHub sign-in that came back as a redirect failed in a request this
   // page never saw, and the routine 401 of /api/session is not that request:
   // the reason and the links, and no id that would point the operator at the
   // wrong line of the log.
-  const deniedContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const deniedContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
   const deniedPage = await deniedContext.newPage();
   deniedPage.on('pageerror', error => errors.push(error.message));
   await deniedPage.route('**/api/session', route => route.fulfill({
@@ -499,16 +536,16 @@ try {
   }));
   await deniedPage.goto(base + '/?github_error=denied');
   await deniedPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
-  assert.match(await deniedPage.locator('#gate-status').innerText(), /已取消 GitHub 授权/);
-  const deniedSupport = await deniedPage.locator('#gate-support').innerText();
-  assert.match(deniedSupport, /联系支持/);
+  assert.match(await deniedPage.locator('#atelier-gate-status').innerText(), /已取消 GitHub 授权/);
+  await deniedPage.locator('#atelier-gate-support').filter({hasText: '联系支持'}).waitFor();
+  const deniedSupport = await deniedPage.locator('#atelier-gate-support').innerText();
   assert.match(deniedSupport, /服务状态/);
   assert.doesNotMatch(deniedSupport, /请求编号/);
   assert.equal(deniedPage.url().includes('github_error'), false, 'the address bar is cleaned');
 
   // --- a node without links: a gate that only asks for a sign-in says
   //     nothing, and a failure says that there is no support link ------------
-  await plainPage.goto(plainBase + '/');
+  await plainPage.goto(plainBase + '/classic.html');
   await plainPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.equal(await plainPage.locator('#gate-support').isVisible(), false);
   const bareContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
@@ -520,7 +557,7 @@ try {
     headers: {'X-Request-Id': 'fedcba9876543210'},
     body: JSON.stringify({error: 'Service unavailable'}),
   }));
-  await barePage.goto(plainBase + '/');
+  await barePage.goto(plainBase + '/classic.html');
   await barePage.locator('#support-line').filter({hasText: '请求编号：fedcba9876543210'}).waitFor();
   assert.match(await barePage.locator('#support-line').innerText(), /这个节点没有配置支持链接/);
 
@@ -530,7 +567,7 @@ try {
   const appPage = await appContext.newPage();
   appPage.on('pageerror', error => errors.push(error.message));
   appPage.on('dialog', dialog => dialog.accept());
-  await appPage.goto(base + '/');
+  await appPage.goto(base + '/classic.html');
   await appPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   // Nothing failed: the gate shows the links alone, without a request id.
   assert.match(await appPage.locator('#gate-support').innerText(), /联系支持/);
@@ -542,7 +579,7 @@ try {
   // --- the traveller's side: on a node with an operator the block offers the
   //     node the same words the preview shows, and the node answers with a
   //     receipt. A read-only member may file: a report changes no archive.
-  await appPage.goto(base + '/#/detail/aircraft/B789');
+  await appPage.goto(base + '/classic.html#/detail/aircraft/B789');
   const block = appPage.locator('details.data-report');
   await block.waitFor();
   await block.locator('summary').click();
@@ -565,8 +602,30 @@ try {
     [preview[2].replace('条目：', ''), 'wrong', '这个机型的最大座位数应为 416',
       marked ? marked[1] : (cutoff === '未标注' ? '' : cutoff), marked ? marked[2] : '']);
   assert.equal(filed.data.reports[0].status, 'open');
+  // The Atelier detail sheet offers the same operator submission for the
+  // migrated native reports, and the node stores the same five words.
+  await appPage.goto(base + '/next.html#/detail/aircraft/B789');
+  await appPage.locator('dialog.exhibit-sheet[open] .sheet-body h2').filter({hasText: '787-9'}).waitFor();
+  const nativeReport = appPage.locator('dialog.exhibit-sheet[open] section.sheet-reports details.sheet-report');
+  await nativeReport.waitFor();
+  await nativeReport.locator('summary').click();
+  const nativeSubmit = nativeReport.getByRole('button', {name: /提交给节点运营方|Submit to the node operator/});
+  assert.equal(await nativeSubmit.isVisible(), true);
+  await nativeReport.locator('select').selectOption('wrong');
+  await nativeReport.locator('textarea').fill('下一个报告：最大座位数应为 300');
+  await nativeSubmit.click();
+  await nativeReport.locator('.report-status').filter({hasText: /已提交给节点运营方|Submitted to the node operator/}).waitFor();
+  assert.match(await nativeReport.locator('.report-status').innerText(), /rp_[0-9a-f]{16}/);
+  assert.match(await nativeReport.locator('button').filter({hasText: /已提交|Submitted/}).innerText(), /已提交|Submitted/);
+  const nativeFiled = await call('/api/admin/reports?status=open', {token: ADMIN});
+  assert.equal(nativeFiled.data.reports.length, 2);
+  const nativeRow = nativeFiled.data.reports.find((report) => report.note === '下一个报告：最大座位数应为 300');
+  assert.ok(nativeRow, 'the node stores the native report note');
+  assert.equal(nativeRow.reason, 'wrong');
+  assert.match(nativeRow.subject, /机型 B789 · 787-9/);
+  assert.equal(nativeRow.status, 'open');
 
-  await appPage.goto(base + '/#/settings');
+  await appPage.goto(base + '/classic.html#/settings');
   await appPage.waitForLoadState('networkidle');
   await appPage.route('**/api/state', route => route.fulfill({
     status: 500,

@@ -8,6 +8,8 @@
 FROM node:22.13.1-bookworm-slim AS web
 WORKDIR /build
 COPY scripts/build.mjs scripts/minify.mjs ./scripts/
+COPY scripts/lib/direct-history.mjs ./scripts/lib/
+COPY data/observations/bts-t100-intl/ ./data/observations/bts-t100-intl/
 COPY src ./src
 COPY design ./design
 COPY brand ./brand
@@ -17,13 +19,14 @@ COPY data/airports.json data/airports.metadata.json data/world.json data/search-
 COPY data/registry/aircraft.json data/registry/airlines.json data/registry/index.json ./data/registry/
 COPY data/catalogue/airlines.json ./data/catalogue/
 COPY data/library/passenger-library.json ./data/library/
+ARG AERION_ENTRY=atelier
 RUN node scripts/build.mjs
 
 FROM python:3.12.8-slim-bookworm AS runtime
 LABEL org.opencontainers.image.title="Aerion" \
       org.opencontainers.image.description="Local-first aviation experience intelligence" \
       org.opencontainers.image.authors="HugoXK" \
-      org.opencontainers.image.version="1.1.0-beta.1" \
+      org.opencontainers.image.version="1.2.0" \
       org.opencontainers.image.source="https://github.com/HugoXK/aerion"
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \

@@ -272,6 +272,8 @@ def _normalize_record(name, value, airports=None, generate_id=False):
                 raise _field_error("target", "airport_target", "airport missions target exactly one airport")
         else:
             result.pop("airport", None)
+    if name == "entityFact" and result.get("validFrom") and result.get("validTo") and result["validTo"] < result["validFrom"]:
+        raise _field_error("validTo", "before_valid_from", "validTo must not be before validFrom")
     return result
 
 
@@ -752,6 +754,30 @@ def normalize_archive(value, airports=None, now=None):
                                   {"id": draft_id, "changeSet": change_set["id"]})
         change_sets.append(change_set)
 
+    # Personal memory is the traveller's own authorised preference store. It is
+    # never a ledger fact: nothing that counts reads it, every item names its
+    # source and updatedAt, and a one-off trip item (scope "trip") is kept apart
+    # from permanent preferences.
+    memory = []
+    memory_ids = set()
+    for row in collection("memory", LIMITS["memory"]):
+        item = _normalize_record("memory", row)
+        if item["id"] in memory_ids:
+            raise SchemaError("duplicate_memory_id", "Duplicate memory id " + item["id"], {"id": item["id"]})
+        memory_ids.add(item["id"])
+        memory.append(item)
+
+    # Time-versioned entity facts carry their own validity window and source.
+    # A lookup never falls back to a fact outside the leg's date.
+    entity_facts = []
+    fact_ids = set()
+    for row in collection("entityFacts", LIMITS["entityFacts"]):
+        fact = _normalize_record("entityFact", row)
+        if fact["id"] in fact_ids:
+            raise SchemaError("duplicate_entity_fact_id", "Duplicate entity fact id " + fact["id"], {"id": fact["id"]})
+        fact_ids.add(fact["id"])
+        entity_facts.append(fact)
+
     # Settings are the traveller's own interface choices and never a ledger
     # fact: nothing that counts reads them. The key is optional, so an archive
     # without one normalises to an empty object, and a value this build cannot
@@ -766,4 +792,4 @@ def normalize_archive(value, airports=None, now=None):
             settings = {}
     return {"version": SCHEMA_VERSION, "flights": flights, "missions": missions, "wishes": wishes,
             "audit": audit, "drafts": drafts, "assertions": assertions, "artifacts": artifacts,
-            "changeSets": change_sets, "settings": settings}
+            "changeSets": change_sets, "memory": memory, "entityFacts": entity_facts, "settings": settings}

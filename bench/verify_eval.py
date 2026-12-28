@@ -27,6 +27,7 @@ through a fake opener, so nothing leaves the machine.
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import socket
@@ -354,6 +355,42 @@ def judge(case, report, opener):
     conflict_fields = sorted(conflict.get("field") for conflict in report.get("conflicts") or [])
     if conflict_fields != sorted(expect.get("conflicts") or []):
         problems.append("conflicts %s, not %s" % (conflict_fields, expect.get("conflicts")))
+    expected_suggestions = expect.get("suggestions") or {}
+    source_conflicts = [conflict for conflict in report.get("conflicts") or []
+                        if conflict.get("kind") == "source_vs_source"]
+    suggestion_sample = suggestions_named = 0
+    suggestions_declined = suggestions_declined_correct = 0
+    for conflict in source_conflicts:
+        field = conflict.get("field")
+        if field not in expected_suggestions:
+            problems.append("a source-versus-source conflict for %s has no gold suggestion" % field)
+            continue
+        preferred_tool = expected_suggestions[field]
+        proposal = conflict.get("proposed")
+        if preferred_tool is None:
+            suggestions_declined += 1
+            if proposal is not None:
+                problems.append("a suggestion was proposed for %s where the rule proposes none" % field)
+            else:
+                suggestions_declined_correct += 1
+            continue
+        suggestion_sample += 1
+        preferred_source = next((source for source in conflict.get("sources") or []
+                                 if source.get("tool") == preferred_tool), None)
+        if preferred_source is None:
+            problems.append("the preferred source %s is not in the conflict" % preferred_tool)
+        elif not isinstance(proposal, dict):
+            problems.append("no suggestion names the preferred source %s (%s)" % (
+                preferred_tool, preferred_source.get("value")))
+        elif not same(proposal.get("to"), preferred_source.get("value")):
+            problems.append("suggestion names %s, not the preferred source %s (%s)" % (
+                proposal.get("to"), preferred_tool, preferred_source.get("value")))
+        else:
+            suggestions_named += 1
+    reported_source_fields = {conflict.get("field") for conflict in source_conflicts}
+    for field in expected_suggestions:
+        if field not in reported_source_fields:
+            problems.append("no source-versus-source conflict carries the gold suggestion for %s" % field)
     proposals = report.get("proposals") or []
     writable = sorted(item["field"] for item in proposals if item.get("writable"))
     if writable != sorted(expect.get("proposals") or []):
@@ -444,6 +481,8 @@ def judge(case, report, opener):
     return {
         "case": case["id"], "bucket": case["bucket"], "limit": bool(case.get("limit")), "truth": truth,
         "problems": problems, "success": not problems and traceable and collection_safe,
+        "suggestionsExpected": suggestion_sample, "suggestionsNamed": suggestions_named,
+        "suggestionsDeclined": suggestions_declined, "suggestionsDeclinedCorrect": suggestions_declined_correct,
         "verified": verified, "wrong": wrong, "missed": missed,
         "conflictedExpected": conflicted_expected, "conflictedFound": conflicted_found, "per": per,
         "unknownExpected": unknown_expected, "unknownPreserved": unknown_preserved, "fabricated": fabricated,
@@ -518,6 +557,10 @@ def summarize(records):
     unknown_expected = sum(row["unknownExpected"] for row in gated)
     unknown_preserved = sum(row["unknownPreserved"] for row in gated)
     limits = [row for row in records if row["limit"]]
+    suggestions_expected = sum(row["suggestionsExpected"] for row in gated)
+    suggestions_named = sum(row["suggestionsNamed"] for row in gated)
+    suggestions_declined = sum(row["suggestionsDeclined"] for row in gated)
+    suggestions_declined_correct = sum(row["suggestionsDeclinedCorrect"] for row in gated)
     dimensions = {}
     for name in verification.DIMENSIONS:
         expected = sum(row["per"][name]["expected"] for row in gated)
@@ -539,6 +582,7 @@ def summarize(records):
         bucket = buckets.setdefault(row["bucket"], {"cases": 0, "success": 0})
         bucket["cases"] += 1
         bucket["success"] += 1 if row["success"] else 0
+    matched = sum(1 for row in resolvable if row["namedIsTruth"])
     return {
         "cases": len(gated),
         "missionSuccess": round(sum(1 for row in gated if row["success"]) / max(1, len(gated)), 4),
@@ -547,7 +591,8 @@ def summarize(records):
             "errors": len(identity_errors),
             "correct": len(named) - len(identity_errors),
             "lowerBound": round(wilson_lower(len(named) - len(identity_errors), len(named)), 5),
-            "coverage": round(sum(1 for row in resolvable if row["namedIsTruth"]) / max(1, len(resolvable)), 4),
+            "matched": matched,
+            "coverage": round(matched / max(1, len(resolvable)), 4),
             "resolvable": len(resolvable),
             "wrongCases": [row["case"] for row in identity_errors][:20],
         },
@@ -571,6 +616,13 @@ def summarize(records):
         "conflicts": {
             "expected": sum(row["conflictedExpected"] for row in gated),
             "reported": sum(row["conflictedFound"] for row in gated),
+            "preferredSource": {
+                "sample": suggestions_expected,
+                "named": suggestions_named,
+                "lowerBound": round(wilson_lower(suggestions_named, suggestions_expected), 5),
+                "declined": suggestions_declined,
+                "declinedCorrectly": suggestions_declined_correct,
+            },
         },
         "values": {
             "expected": sum(row["verified"] + row["wrong"] + row["missed"] for row in gated),
@@ -660,6 +712,10 @@ def decide(shipped, candidate, abstainer, thresholds, point):
         "unknown stays unknown": (shipped["unknown"]["violations"] == 0 and shipped["unknown"]["rate"] >= 0.99),
         "what the world states is verified": (shipped["values"]["wrong"] == 0 and shipped["values"]["missed"] == 0),
         "every disagreement is reported as one": shipped["conflicts"]["reported"] == shipped["conflicts"]["expected"],
+        "every suggestion names the preferred source": (
+            shipped["conflicts"]["preferredSource"]["named"] == shipped["conflicts"]["preferredSource"]["sample"]
+            and shipped["conflicts"]["preferredSource"]["declinedCorrectly"]
+            == shipped["conflicts"]["preferredSource"]["declined"]),
         "every conclusion cites its artefact": shipped["traceability"] == 1.0,
         "nothing a traveller may not approve": shipped["collectionViolations"] == 0,
         "nothing leaves without a provider": shipped["egressWithoutProvider"] == 0,
@@ -677,6 +733,13 @@ def decide(shipped, candidate, abstainer, thresholds, point):
 
 def load_cases():
     return json.loads(CASES.read_text(encoding="utf-8"))
+
+
+def write_report(path, text):
+    """Write the report to ``path``, creating the folder it names when that does not exist yet."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(text, encoding="utf-8")
 
 
 def main():
@@ -700,8 +763,18 @@ def main():
     candidate = first_candidate(records)
     abstainer = always_unknown(cases)
     conditions, decision = decide(shipped, candidate, abstainer, thresholds, point)
+    raw = CASES.read_bytes()
     report = {
         "format": document["format"],
+        # The fixture this report ran, named by its own format, digest, size
+        # and case count, so the report is never mistaken for the fixture.
+        "fixture": {
+            "path": CASES.relative_to(ROOT).as_posix(),
+            "format": document["format"],
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+            "cases": len(document["cases"]),
+        },
         "dataset": document["dataset"],
         "thresholds": thresholds,
         "operatingPoint": point,
@@ -717,7 +790,7 @@ def main():
     if args.json or args.out:
         text = json.dumps(report, indent=2, ensure_ascii=False) + "\n"
         if args.out:
-            Path(args.out).write_text(text, encoding="utf-8")
+            write_report(args.out, text)
         if args.json:
             sys.stdout.write(text)
     if not args.json:
@@ -741,6 +814,10 @@ def main():
                              ("unknown violations", shipped["unknown"]["violations"]),
                              ("conflicts reported", "%d/%d" % (shipped["conflicts"]["reported"],
                                                                shipped["conflicts"]["expected"])),
+                             ("suggestions name preferred source", "%d/%d (lower bound %.5f)" % (
+                                 shipped["conflicts"]["preferredSource"]["named"],
+                                 shipped["conflicts"]["preferredSource"]["sample"],
+                                 shipped["conflicts"]["preferredSource"]["lowerBound"])),
                              ("values verified", shipped["values"]["verified"]),
                              ("values wrong", shipped["values"]["wrong"]),
                              ("values missed", shipped["values"]["missed"]),

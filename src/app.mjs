@@ -7,6 +7,8 @@ import {experiencedCarrier} from './domain/semantics.mjs';
 import {arc,blank,flight,key,parseTable,toCSV,stats,ledgerStats,mission,runMission,restore,addEvidence,applyUserEdit,auditEntry,isConfirmed,carriersOf,equipmentChanged,distance,wish,draft,downgradeArchive,factsFor} from './core.mjs';
 import {formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
 import {airportLabels,pathForSegments,buildAtlas,LAYERS,PRESETS,zoomCamera,panCamera,normalizeCamera,cameraViewBox,project} from './atlas.mjs';
+import {buildSnapshot,publishSnapshot,revokeSnapshot} from './profile.mjs';
+import {serializeSnapshot,snapshotView,sha256Hex} from './profile-schema.mjs';
 // The import pipeline and the approval queue are used only when the traveller
 // opens them, so they are loaded on demand: the first paint does not wait for
 // them, and the bundle gate measures what the first paint needs. The service
@@ -23,9 +25,18 @@ const loadIngest=async()=>ingestModule||(ingestModule=await import('./ingest.mjs
 let annualModule=null,cardModule=null;
 const loadAnnual=async()=>annualModule||(annualModule=await import('./annual.mjs'));
 const loadCard=async()=>cardModule||(cardModule=await import('./share-card.mjs'));
-import {api,ServerStore,bootstrap,setNodeLinks} from './workspace-api.mjs';
+import {api,ServerStore,bootstrap,setNodeLinks,uploadHostedArtefact,hostedArtefactContent,deleteHostedArtefact} from './workspace-api.mjs';
+// Attachment metadata, device storage and zip export/import are used only
+// when the traveller opens a leg's attachments or exports/imports with files,
+// so they are loaded on demand: the first paint does not wait for them, and
+// the bundle gate measures what the first paint needs. The service worker
+// still precaches both modules, so attaching and exporting keep working offline.
+let artefactsModule=null;
+const loadArtefacts=async()=>artefactsModule||(artefactsModule=await import('./artefacts.mjs'));
 import {showSessionGate} from './session-gate.mjs';
 import {StateStore} from './storage.mjs';
+import {resolveArchiveMode} from './archive-mode.mjs';
+import {ArchiveWriteBoundary} from './archive-write.mjs';
 import {gaps,passport,rarity,TAXONOMY_VERSION} from './discovery.mjs';
 import {versionLabel} from './domain/freshness.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry,lifecycleFacts} from './domain/registry.mjs';
@@ -358,6 +369,170 @@ function journeyFields(r){
  if(r.note)rows.push(['备注',r.note]);
  return rows;
 }
+const hostedWorkspace=()=>window.aerionService===true&&window.aerionSession?.mode==='workspace';
+const classicBinding=()=>hostedWorkspace()&&window.aerionSession?.workspace?.id&&window.aerionSession?.session?.id?{workspace:window.aerionSession.workspace.id,session:window.aerionSession.session.id}:null;
+const classicAttachmentRepository=()=>({
+ load:async()=>repository.load(),
+ saveLocked:async next=>{
+  if(saving)throw Error('正在保存，请稍候');
+  saving=true;
+  try{
+   const flightsChanged=next.flights!==state.flights;
+   if(flightsChanged)next={...next,missions:next.missions.map(m=>runMission(m,next.flights,airports))};
+   next={...next,audit:auditChanges(state,next)};
+   return await repository.saveLocked(next);
+  }finally{saving=false}
+ }
+});
+function attachmentSaveMessage(error){
+ if(!error)return '未知错误';
+ switch(error.code){
+  case 'leg_missing':return '所选航段已不存在，请刷新档案后重试。';
+  case 'read_only':return '只读成员不能修改档案。请让所有者或编辑成员操作。';
+  case 'binding_required':return '会话已变更，请重新载入档案。';
+  case 'too_large':case 'unsupported_type':case 'invalid_size':case 'invalid_file':case 'file_read_failed':return error.message;
+  case 'checksum_mismatch':return '附件上传后校验失败'+(error.recovery?'，无法清理已上传文件，请刷新后检查。':'');
+  case 'attachment_exists':return '附件已经存在。';
+  case 'upload_rejected':case 'save_rejected':return (error.message||'附件保存失败')+(error.cause?.message?'：'+error.cause.message:'');
+  case 'save_not_committed':return '无法保存档案：'+(error.cause?.message||error.message);
+  case 'upload_uncertain':case 'save_uncertain':return '保存结果未确认，请重新载入档案确认后再重试。';
+  case 'device_store_failed':return '无法保存本地附件文件：'+(error.cause?.message||error.message);
+  default:return error.message||'附件添加失败';
+ }
+}
+async function loadVerifiedAttachment(artifact){
+ const artefacts=await loadArtefacts();
+ let bytes=null,contentType=artefacts.legBinding(artifact)?.contentType||'';
+ try{
+  if(hostedWorkspace()){const got=await hostedArtefactContent(artifact.id,{binding:classicBinding()});bytes=got.bytes;contentType=got.contentType||contentType}
+  else{const record=await artefacts.getDeviceBlob(artifact.id);bytes=record?.bytes||null;contentType=record?.contentType||contentType}
+ }catch{bytes=null}
+ const verified=artefacts.verifyBlob(artifact,bytes);
+ return {...verified,bytes,contentType};
+}
+async function attachFileToLeg(leg,input){
+ const file=input.files?.[0];input.value='';if(!file)return;
+ try{
+  if(offlineReadOnly){status('离线只读：重新连接后即可添加附件。');return}
+  if(window.aerionCapabilities&&window.aerionCapabilities.attachments!==true){status('当前模式不支持添加附件。');return}
+  if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return}
+  const hosted=hostedWorkspace();
+  const {saveLegAttachment}=await import('./attachment-save.mjs');
+  const result=await saveLegAttachment({
+   repository:classicAttachmentRepository(),
+   state,
+   mode:hosted?'hosted':'device',
+   role:hosted?(window.aerionRole||window.aerionSession?.role||'viewer'):'local',
+   binding:hosted?classicBinding():null,
+   legId:leg.id,
+   file,
+   uploadBound:hosted?window.aerionSession?.uploadMaxBytes:undefined,
+  });
+  state=result.state;render();window.dispatchEvent(new Event('aerion-change'));
+  status(hosted?'附件已上传到工作区。':'附件已保存在此设备；档案只保留元数据。');
+ }catch(error){status('附件添加失败：'+attachmentSaveMessage(error))}
+}
+async function downloadAttachment(artifact){
+ try{
+  const artefacts=await loadArtefacts();
+  const loaded=await loadVerifiedAttachment(artifact);
+  if(loaded.status!=='ok'){status('文件缺失 · SHA-256 '+loaded.hash);return}
+  const ext=artefacts.extensionFor(loaded.contentType);
+  download(artifact.id+'.'+ext,loaded.bytes,loaded.contentType||'application/octet-stream');
+  status('已校验哈希并下载附件。');
+ }catch(error){status('附件下载失败：'+error.message)}
+}
+async function deleteAttachment(artifact){
+ if(window.aerionCapabilities&&window.aerionCapabilities.attachments!==true){status('当前模式不支持删除附件。');return}
+ if(!confirm('删除这个附件及其文件？'))return;
+ try{
+  const artefacts=await loadArtefacts();
+  if(hostedWorkspace()){
+   await deleteHostedArtefact(artifact.id,{binding:classicBinding()});
+   if(!(await persist(artefacts.withoutAttachment(state,artifact.id))))status('无法保存档案删除。');
+   else status('附件与文件已删除。');
+   return;
+  }
+  const record=await artefacts.getDeviceBlob(artifact.id);
+  await artefacts.deleteDeviceBlob(artifact.id);
+  try{
+   const saved=await persist(artefacts.withoutAttachment(state,artifact.id));
+   if(!saved&&record)await artefacts.putDeviceBlob(record.id,record.bytes,record.contentType).catch(()=>{});
+   else if(saved)status('附件与文件已删除。');
+  }catch(error){if(record)await artefacts.putDeviceBlob(record.id,record.bytes,record.contentType).catch(()=>{});throw error}
+ }catch(error){status('删除附件失败：'+error.message)}
+}
+async function deleteLegWithAttachments(leg){
+ const artefacts=await loadArtefacts();
+ const bound=artefacts.artifactsForLeg(state,leg.id);
+ if(offlineReadOnly){status('离线只读：重新连接后即可删除。');return}
+ if(bound.length&&window.aerionCapabilities&&window.aerionCapabilities.attachments!==true){status('当前模式不支持删除附件。');return}
+ if(window.aerionRole==='viewer'){status('只读成员不能修改档案。请让所有者或编辑成员操作。');return}
+ if(!confirm(bound.length?'删除这条飞行及其 '+bound.length+' 个附件？':'删除这条飞行？'))return;
+ const records=new Map();
+ if(!hostedWorkspace()&&bound.length)for(const artifact of bound){const record=await artefacts.getDeviceBlob(artifact.id);if(record)records.set(artifact.id,record)}
+ try{
+  for(const artifact of bound){
+   if(hostedWorkspace())await deleteHostedArtefact(artifact.id,{binding:classicBinding()});
+   else await artefacts.deleteDeviceBlob(artifact.id);
+  }
+  let next={...state,flights:state.flights.filter(x=>x.id!==leg.id)};
+  for(const artifact of bound)next=artefacts.withoutAttachment(next,artifact.id);
+  const saved=await persist(next);
+  if(!saved){if(!hostedWorkspace())for(const [id,record] of records)await artefacts.putDeviceBlob(id,record.bytes,record.contentType).catch(()=>{});status('无法保存删除。');}
+ }catch(error){
+  if(!hostedWorkspace())for(const [id,record] of records)await artefacts.putDeviceBlob(id,record.bytes,record.contentType).catch(()=>{});
+  status('删除飞行失败：'+error.message);
+ }
+}
+function attachmentSection(leg){
+ const section=el('section',undefined,'attachments');
+ const head=el('div',undefined,'attachment-head');
+ head.append(el('h4','附件'),el('span','图片 / PDF · 元数据在档案，文件在本机','muted attachment-note'));
+ const label=el('label','添加附件（图片 / PDF，单个不超过 25 MB）','button secondary attach-button');
+ const input=el('input');input.type='file';input.className='attach-input';input.hidden=true;input.accept='image/jpeg,image/png,image/webp,image/gif,application/pdf';input.setAttribute('aria-label','为 '+leg.date+' '+leg.from+' 至 '+leg.to+' 添加图片或 PDF 附件（单个不超过 25 MB）');
+ input.onchange=()=>attachFileToLeg(leg,input);
+ label.append(input);
+ head.append(label);
+ section.append(head);
+ loadArtefacts().then(artefacts=>{
+  const items=artefacts.artifactsForLeg(state,leg.id);
+  if(!items.length){section.append(el('p','尚无附件。','muted attachment-empty'));return}
+  const list=el('ul',undefined,'attachment-list');
+  for(const artifact of items){
+   const item=el('li',undefined,'attachment');item.dataset.artifactId=artifact.id;
+   const preview=el('div',undefined,'attachment-preview');
+   const info=el('div',undefined,'attachment-info');
+   const kind=artefacts.KIND_LABELS[artifact.kind]||artifact.kind;
+   info.append(el('strong',kind+' · '+formatNumber(artifact.bytes)+' 字节'),el('small',artifact.id,'attachment-id'));
+   const actions=el('div',undefined,'attachment-actions');
+   const dl=btn(artifact.kind==='image'?'下载图片':'下载 PDF',()=>downloadAttachment(artifact));dl.className='secondary';actions.append(dl,btn('删除',()=>deleteAttachment(artifact)));
+   info.append(actions);
+   item.append(preview,info);
+   list.append(item);
+   loadVerifiedAttachment(artifact).then(loaded=>{
+    if(!item.isConnected)return;
+    if(loaded.status!=='ok'){
+     preview.replaceChildren(el('p','文件缺失','attachment-missing'),el('code','SHA-256 '+loaded.hash,'attachment-hash'));
+     item.dataset.state='missing';
+     return;
+    }
+    item.dataset.state='ready';
+    if(artifact.kind==='image'){
+     const img=el('img',undefined,'attachment-thumb');img.alt='附件图片 '+artifact.id;
+     const url=URL.createObjectURL(new Blob([loaded.bytes],{type:loaded.contentType||'image/jpeg'}));
+     img.src=url;
+     img.onload=()=>URL.revokeObjectURL(url);
+     preview.append(img);
+    }else{
+     preview.append(el('span','PDF','attachment-pdf'));
+    }
+   }).catch(()=>{});
+  }
+  section.append(list);
+ }).catch(()=>{});
+ return section;
+}
 function journeyRecord(r){
  const item=el('li',undefined,'record journey-record');
  const time=el('time',undefined,'journey-date');time.dateTime=r.date;
@@ -388,13 +563,14 @@ function journeyRecord(r){
  const list=el('dl',undefined,'journey-fields');
  for(const [term,value] of journeyFields(r))list.append(el('dt',term),el('dd',value));
  details.append(list);
+ details.append(attachmentSection(r));
  const actions=el('div',undefined,'journey-actions');
  const stripes=el('i',undefined,'ticket-stripes');
  stripes.setAttribute('aria-hidden','true');
  actions.append(stripes);
  const share=isConfirmed(r)?btn('分享卡',()=>shareFlight(r)):null;if(share)share.className='secondary';
  const mark=r.status==='unknown'?btn('确认已飞',()=>confirmFlown([r])):null;
- actions.append(btn('编辑',()=>edit(r)),...(share?[share]:[]),...(mark?[mark]:[]),btn('删除',async()=>{if(confirm('删除这条飞行？'))await persist({...state,flights:state.flights.filter(x=>x.id!==r.id)})}));
+ actions.append(btn('编辑',()=>edit(r)),...(share?[share]:[]),...(mark?[mark]:[]),btn('删除',()=>deleteLegWithAttachments(r)));
  item.append(time,body,actions,details);
  return item;
 }
@@ -514,7 +690,7 @@ const loadSearchIndex=()=>searchIndexPromise||(searchIndexPromise=load('search-i
 const ingestFieldLabels={date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',bookingClass:'订座舱位',seat:'座位',registration:'注册号',status:'状态',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期'};
 const ingestHowNames={code:'按代码',name:'按全名',substring:'按名称片段',words:'按名称词','words-minus-one':'按名称词（缺一词）'};
 function renderIngestRoot(){const root=$('ingest');if(root)root.hidden=window.aerionRole==='viewer'}
-export function resetIngest(){ingestParsed=null;ingestPreview=null;$('ingest-text').value='';$('ingest-preview').replaceChildren();$('ingest-status').textContent=''}
+function resetIngest(){ingestParsed=null;ingestPreview=null;$('ingest-text').value='';$('ingest-preview').replaceChildren();$('ingest-status').textContent=''}
 function renderIngest(){
  const box=$('ingest-preview');box.replaceChildren();
  const parsed=ingestParsed;if(!parsed)return;
@@ -548,7 +724,7 @@ function refreshIngest(){
  ingestPreview=ingestModule.planIngest(state,ingestParsed,{airports});
  renderIngest();
 }
-export async function parseIngest(){
+async function parseIngest(){
  const text=$('ingest-text').value;
  if(!text.trim()){status('请先粘贴行程文字。');return}
  const mod=await loadIngest();
@@ -841,15 +1017,59 @@ async function shareFlight(row){
 function edit(r){editing=r.id;const form=$('flight-form'),names={marketingCarrier:'airline',aircraftActual:'aircraft',flightNumber:'number'};for(const [k,v] of Object.entries(r)){const field=form.elements.namedItem(names[k]||k);if(field)field.value=v}statusManual=true;equipmentNote();$('cancel-edit').hidden=false;form.elements.date.focus({preventScroll:true});form.parentElement.scrollIntoView({block:'start'})}
 function resetEdit(){editing=null;statusManual=false;$('flight-form').reset();$('flight-form').elements.status.value='flown';$('equipment-note').hidden=true;$('cancel-edit').hidden=true;snapshotForm()}
 function download(name,data,type='application/json'){const a=el('a');a.href=URL.createObjectURL(new Blob([data],{type}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}
+async function exportWithFiles(){
+ try{
+  const artefacts=await loadArtefacts();
+  const files=new Map();
+  for(const artifact of state.artifacts||[]){
+   if(!artefacts.legBinding(artifact))continue;
+   const loaded=await loadVerifiedAttachment(artifact);
+   if(loaded.status==='ok')files.set(artifact.id,{bytes:loaded.bytes});
+  }
+  const zip=artefacts.buildExportZip({state,files,now:new Date().toISOString()});
+  download('aerion.private.with-files.zip',zip,'application/zip');
+  status('已导出 JSON 元数据与 '+files.size+' 个附件文件。');
+ }catch(error){status('导出（含附件）失败：'+error.message)}
+}
+async function restoreExportZip(file){
+ const artefacts=await loadArtefacts();
+ const parsed=artefacts.parseExportZip(new Uint8Array(await file.arrayBuffer()));
+ if(!confirm('完整备份与附件文件将替换当前档案及任务，请先下载当前备份。继续？'))return false;
+ const restored=restore(parsed.archive,airports);
+ if(hostedWorkspace()){
+  const oversized=artefacts.oversizedRestoreIds(restored.artifacts,parsed.files);
+  if(oversized.length)throw Error('备份中有 '+oversized.length+' 个附件超过单个文件 '+artefacts.PRODUCT_BYTE_CAP/1000000+' MB 的上限，无法恢复到工作区；请改用 JSON 备份，或压缩后重新添加。');
+  const mapping=new Map(),replacements=new Map();
+  for(const artifact of restored.artifacts||[]){
+   const data=parsed.files.get(artifact.id);if(!data)continue;
+   const binding=artefacts.legBinding(artifact);if(!binding)continue;
+   const view=await uploadHostedArtefact(data.bytes,{kind:artifact.kind,contentType:binding.contentType,binding:classicBinding()});
+   const metadata=artefacts.makeHostedMetadata({legId:binding.legId,contentType:binding.contentType,view});
+   mapping.set(artifact.id,metadata.id);replacements.set(artifact.id,metadata);
+  }
+  const withIds={...restored,artifacts:restored.artifacts.map(artifact=>replacements.get(artifact.id)||artifact)};
+  const remapped=artefacts.remapArtifactIds(withIds,mapping);
+  if(await persist(restore(remapped,airports))){status('备份与附件已恢复到工作区。');return true}
+  return false;
+ }
+ const written=[];
+ try{
+  for(const artifact of restored.artifacts||[]){
+   const data=parsed.files.get(artifact.id);if(!data)continue;
+   if(artifact.contentSha256&&artifact.contentSha256!==data.sha256)throw Error('附件哈希与档案记录不一致：'+artifact.id);
+   await artefacts.putDeviceBlob(artifact.id,data.bytes,data.contentType||artefacts.legBinding(artifact)?.contentType);
+   written.push(artifact.id);
+  }
+  if(await persist(restored)){status('备份与附件已恢复。');return true}
+ }catch(error){for(const id of written)await artefacts.deleteDeviceBlob(id).catch(()=>{});throw error}
+ return false;
+}
 const profileKey='aerion.profile.published';
-// The public snapshot is built, sealed and rendered on demand: a first visit
-// carries neither the snapshot schema nor its builder, and the page that needs
-// them — the profile, or the export button — loads them when it is used.
-async function renderProfilePreview(dto){const {snapshotView}=await import('./profile-schema.mjs');const view=snapshotView(dto),box=$('profile-preview');box.replaceChildren(el('p','AVIATION PASSPORT','eyebrow'),el('h2',view.heading));const metrics=el('div',undefined,'metrics');for(const item of view.summary){const d=el('div',undefined,'metric');d.append(el('span',item.label),el('strong',formatNumber(item.value)));metrics.append(d)}box.append(metrics);const coverage=el('section',undefined,'profile-coverage');coverage.append(el('h2','收藏覆盖'));for(const item of view.coverage){const row=el('div',undefined,'coverage-row'),head=el('div',undefined,'coverage-head');head.append(el('strong',item.label),el('small',formatNumber(item.seen)+' / '+formatNumber(item.total)));const meter=el('div',undefined,'coverage-meter');meter.setAttribute('aria-hidden','true');const seen=el('span',undefined,'coverage-meter-covered');seen.style.width=item.percent?(item.percent*100)+'%':'0%';meter.append(seen);row.append(head,meter,el('p',formatPercent(item.percent)+' 的分类已飞过','muted'));coverage.append(row)}box.append(coverage);for(const collection of view.collections){const cards=el('div',undefined,'cards');for(const row of collection.rows){const card=el('div',undefined,'collection');card.append(el('b',row.code),el('small',formatNumber(row.count)+' 段'));cards.append(card)}if(!collection.rows.length)cards.append(el('p','尚无记录','muted'));box.append(el('p',collection.label,'eyebrow'),cards)}box.append(el('p',view.notes.join(' '),'muted'));box.append(el('p',versionLabel(dto.taxonomyVersion)+' · 生成于 '+formatDateTime(view.generatedAt)+(dto.revokedAt?' · 已撤销 '+formatDateTime(dto.revokedAt):''),'muted'));$('profile-status').textContent=(dto.revokedAt?'上次导出已撤销':'预览与导出使用同一份快照')+' · 签名 '+dto.signature.slice(0,12)+'…'}
+function renderProfilePreview(dto){const view=snapshotView(dto),box=$('profile-preview');box.replaceChildren(el('p','AVIATION PASSPORT','eyebrow'),el('h2',view.heading));const metrics=el('div',undefined,'metrics');for(const item of view.summary){const d=el('div',undefined,'metric');d.append(el('span',item.label),el('strong',formatNumber(item.value)));metrics.append(d)}box.append(metrics);const coverage=el('section',undefined,'profile-coverage');coverage.append(el('h2','收藏覆盖'));for(const item of view.coverage){const row=el('div',undefined,'coverage-row'),head=el('div',undefined,'coverage-head');head.append(el('strong',item.label),el('small',formatNumber(item.seen)+' / '+formatNumber(item.total)));const meter=el('div',undefined,'coverage-meter');meter.setAttribute('aria-hidden','true');const seen=el('span',undefined,'coverage-meter-covered');seen.style.width=item.percent?(item.percent*100)+'%':'0%';meter.append(seen);row.append(head,meter,el('p',formatPercent(item.percent)+' 的分类已飞过','muted'));coverage.append(row)}box.append(coverage);for(const collection of view.collections){const cards=el('div',undefined,'cards');for(const row of collection.rows){const card=el('div',undefined,'collection');card.append(el('b',row.code),el('small',formatNumber(row.count)+' 段'));cards.append(card)}if(!collection.rows.length)cards.append(el('p','尚无记录','muted'));box.append(el('p',collection.label,'eyebrow'),cards)}box.append(el('p',view.notes.join(' '),'muted'));box.append(el('p',versionLabel(dto.taxonomyVersion)+' · 生成于 '+formatDateTime(view.generatedAt)+(dto.revokedAt?' · 已撤销 '+formatDateTime(dto.revokedAt):''),'muted'));$('profile-status').textContent=(dto.revokedAt?'上次导出已撤销':'预览与导出使用同一份快照')+' · 内容一致性哈希 '+dto.signature.slice(0,12)+'…'}
 function readPublished(){try{return JSON.parse(localStorage.getItem(profileKey)||'null')}catch{return null}}
-async function publishCurrentProfile(){const [{buildSnapshot,publishSnapshot},{serializeSnapshot}]=await Promise.all([import('./profile.mjs'),import('./profile-schema.mjs')]);const published=publishSnapshot(buildSnapshot(state.flights,airports));localStorage.setItem(profileKey,serializeSnapshot(published));await renderProfilePreview(published);download('profile.json',serializeSnapshot(published));status('公开档案已下载，仅包含汇总统计。')}
-async function publishProfileToService(){if(!window.aerionService)throw Error('暂时无法发布，请稍后重试。');const [{buildSnapshot,publishSnapshot},{serializeSnapshot}]=await Promise.all([import('./profile.mjs'),import('./profile-schema.mjs')]);const published=publishSnapshot(buildSnapshot(state.flights,airports));const result=await api('profile/publish',{snapshot:JSON.parse(serializeSnapshot(published))});localStorage.setItem(profileKey,serializeSnapshot(published));await renderProfilePreview(published);$('publish-state').textContent='公开档案已发布 · 签名 '+result.signature.slice(0,12)+'… · 发布于 '+result.publishedAt}
-async function revokeCurrentProfile(){try{const [{revokeSnapshot},{serializeSnapshot}]=await Promise.all([import('./profile.mjs'),import('./profile-schema.mjs')]);if(window.aerionService){const current=await api('profile/snapshot');const revoked=revokeSnapshot(current,{now:new Date().toISOString()});const result=await api('profile/publish',{snapshot:JSON.parse(serializeSnapshot(revoked))});$('publish-state').textContent='公开档案已撤销 · '+(result.revokedAt||'')+' · 旧快照会被组件拒绝';return}const last=readPublished();if(!last){status('尚无已导出的公开快照');return}const revoked=revokeSnapshot(last,{now:new Date().toISOString()});localStorage.setItem(profileKey,serializeSnapshot(revoked));await renderProfilePreview(revoked);download('profile.json',serializeSnapshot(revoked));status('已下载撤销文件，请替换之前分享的文件。')}catch(e){status('撤销失败：'+e.message)}}
+function publishCurrentProfile(){const published=publishSnapshot(buildSnapshot(state.flights,airports));localStorage.setItem(profileKey,serializeSnapshot(published));renderProfilePreview(published);download('profile.json',serializeSnapshot(published));status('公开档案已下载，仅包含汇总统计。')}
+async function publishProfileToService(){if(!window.aerionService)throw Error('暂时无法发布，请稍后重试。');const published=publishSnapshot(buildSnapshot(state.flights,airports));const result=await api('profile/publish',{snapshot:JSON.parse(serializeSnapshot(published))});localStorage.setItem(profileKey,serializeSnapshot(published));renderProfilePreview(published);$('publish-state').textContent='公开档案已发布 · 内容一致性哈希 '+result.signature.slice(0,12)+'… · 发布于 '+result.publishedAt}
+async function revokeCurrentProfile(){try{if(window.aerionService){const current=await api('profile/snapshot');const revoked=revokeSnapshot(current,{now:new Date().toISOString()});const result=await api('profile/publish',{snapshot:JSON.parse(serializeSnapshot(revoked))});$('publish-state').textContent='公开档案已撤销 · '+(result.revokedAt||'')+' · 旧快照会被组件拒绝';return}const last=readPublished();if(!last){status('尚无已导出的公开快照');return}const revoked=revokeSnapshot(last,{now:new Date().toISOString()});localStorage.setItem(profileKey,serializeSnapshot(revoked));renderProfilePreview(revoked);download('profile.json',serializeSnapshot(revoked));status('已下载撤销文件，请替换之前分享的文件。')}catch(e){status('撤销失败：'+e.message)}}
 let pendingImport=null,lastImportReport=null;
 const importFieldLabels={date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'营销航司',operatingCarrier:'实际承运',flightNumber:'航班号',aircraftActual:'实际机型',aircraftPlanned:'计划机型',cabin:'舱位',seat:'座位',registration:'注册号',note:'备注',status:'状态',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期',departureZone:'出发时区',arrivalZone:'到达时区',id:'ID'};
 function resetImport(){pendingImport=null;lastImportReport=null;$('import-panel').hidden=true;$('import-actions').hidden=true;$('import-summary').replaceChildren();$('import-invalid').replaceChildren();$('import-warnings').replaceChildren();$('import-detected').textContent='';$('import-mapping').replaceChildren()}
@@ -997,8 +1217,8 @@ function wire(){
  $('ingest-file').onclick=()=>{fileIngest().catch(error=>status('无法提交：'+error.message))};
  $('ingest-report').onclick=async()=>{try{if(!ingestParsed){status('请先解析预览。');return}const mod=await loadIngest();const preview=ingestPreview||mod.planIngest(state,ingestParsed,{airports});download('aerion-ingest-report.json',JSON.stringify(mod.ingestReport(preview),null,2))}catch(error){status('无法生成报告：'+error.message)}};
  $('ingest-clear').onclick=()=>{resetIngest();status('已清空粘贴内容，档案未改变。')};
- $('backup').onclick=()=>download('aerion.private.json',JSON.stringify(state,null,2));$('backup-v3').onclick=()=>{try{exportV3()}catch(e){status('无法导出 v3 兼容文件：'+e.message)}};$('csv').onclick=()=>download('aerion-flights.csv',toCSV(state.flights),'text/csv;charset=utf-8');$('profile').onclick=()=>publishCurrentProfile().catch(e=>status('无法导出公开档案：'+e.message));$('publish-profile').onclick=()=>publishProfileToService().catch(e=>status(e.message));$('revoke-profile').onclick=revokeCurrentProfile;
- $('import').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{resetImport();if(file.size>5*1024*1024)throw Error('文件超过 5 MB');if(file.name.toLowerCase().endsWith('.json')){const incoming=restore(JSON.parse(await file.text()),airports);if(confirm('完整备份将替换当前档案及任务，请先下载当前 JSON 备份。继续？')){if(await persist(incoming))status('备份已恢复')}return}const buffer=await file.arrayBuffer(),table=parseTable(new TextDecoder().decode(buffer));const mod=await loadImport();pendingImport={file,table,adapter:mod.detectAdapter(table.headers),hash:await sha256(buffer)};renderMapping(mod,table.headers,mod.resolveMapping(table.headers));$('import-panel').hidden=false;$('import-apply').disabled=false;await previewPending()}catch(err){resetImport();status('导入预览失败：'+err.message)}finally{e.target.value=''}};
+ $('backup').onclick=()=>download('aerion.private.json',JSON.stringify(state,null,2));$('backup-files').onclick=()=>exportWithFiles();$('backup-v3').onclick=()=>{try{exportV3()}catch(e){status('无法导出 v3 兼容文件：'+e.message)}};$('csv').onclick=()=>download('aerion-flights.csv',toCSV(state.flights),'text/csv;charset=utf-8');$('profile').onclick=publishCurrentProfile;$('publish-profile').onclick=()=>publishProfileToService().catch(e=>status(e.message));$('revoke-profile').onclick=revokeCurrentProfile;
+ $('import').onchange=async e=>{const file=e.target.files[0];if(!file)return;try{resetImport();if(file.name.toLowerCase().endsWith('.zip')){await restoreExportZip(file);return}if(file.size>5*1024*1024)throw Error('文件超过 5 MB');if(file.name.toLowerCase().endsWith('.json')){const incoming=restore(JSON.parse(await file.text()),airports);if(confirm('完整备份将替换当前档案及任务，请先下载当前 JSON 备份。继续？')){if(await persist(incoming))status('备份已恢复')}return}const buffer=await file.arrayBuffer(),table=parseTable(new TextDecoder().decode(buffer));const mod=await loadImport();pendingImport={file,table,adapter:mod.detectAdapter(table.headers),hash:await sha256(buffer)};renderMapping(mod,table.headers,mod.resolveMapping(table.headers));$('import-panel').hidden=false;$('import-apply').disabled=false;await previewPending()}catch(err){resetImport();status('导入预览失败：'+err.message)}finally{e.target.value=''}};
  $('import-preview').onclick=()=>{if(!pendingImport)return;previewPending().then(()=>status('已重新生成预览，尚未写入档案')).catch(e=>status('预览失败：'+e.message))};
  $('import-apply').onclick=async()=>{if(!pendingImport?.preview)return;$('import-apply').disabled=true;const preview=pendingImport.preview;try{const {applyImport,importReport}=await loadImport();const result=applyImport(state,preview,{sha256:pendingImport.hash,bytes:pendingImport.file.size});if(result.outcome==='nothing_to_propose'){status('没有需要提议的变更：每一行都已在档案中。');$('import-apply').disabled=false;return}const entries=result.duplicate?[]:[auditEntry('change.propose',result.changeSet.id)];if(await persist({...result.state,audit:[...(state.audit||[]),...entries]})){lastImportReport=importReport(preview,{sha256:pendingImport.hash});$('import-actions').hidden=false;status(result.duplicate?'这份文件已经提议过，档案没有变化。':'已提交 '+result.changeSet.items.length+' 项变更提案：在下方“待批准的变更”里批准后才会写入航段。')}else{$('import-apply').disabled=false}}catch(error){status('无法提交提案：'+error.message);$('import-apply').disabled=false}};
  $('import-cancel').onclick=()=>{resetImport();status('已取消导入，档案未改变')};
@@ -1031,38 +1251,58 @@ function wireConnectivity(){
  });
 }
 async function boot(){
+let staticStore=null;
 try{const [a,w]=await Promise.all([load('airports'),load('world')]);airports=new Map(a.map(x=>[x[0],x]));world=w;
-let server=false;try{const r=await fetch('/healthz',{cache:'no-store'});server=r.ok&&(r.headers.get('content-type')||'').includes('application/json');if(server)setNodeLinks(await r.json().catch(()=>null))}catch{}
-if(server){
- try{window.aerionSession=await bootstrap()}catch(error){if(error.code==='auth_required'||error.code==='workspace_suspended'){showSessionGate({claimable:error.claim,github:error.github,hosted:error.hosted,signup:error.signup,suspended:error.code==='workspace_suspended'},error);return}throw error}
+let health=null;try{const r=await fetch('/healthz',{cache:'no-store'}),json=(r.headers.get('content-type')||'').includes('application/json');let data=null,malformed=false;if(json){try{data=await r.json();malformed=!data||typeof data!=='object'}catch{malformed=true}}health={ok:r.ok,status:r.status,json,malformed};if(health.ok&&json&&!malformed)setNodeLinks(data)}catch{}
+const flag=readServerFlag(),mirror=readMirror(),online=navigator.onLine;
+let sessionStatus='unknown',sessionError=null;
+let resolution=resolveArchiveMode({health,serverFlag:flag,sessionStatus:'unknown',session:null,online,mirror});
+if(resolution.mode==='connecting'){
+ try{window.aerionSession=await bootstrap();sessionStatus='authenticated'}
+ catch(error){sessionError=error;sessionStatus=error.code==='auth_required'?'revoked':error.code==='workspace_suspended'?'suspended':'error'}
+ resolution=resolveArchiveMode({health,serverFlag:flag,sessionStatus,session:window.aerionSession,online,mirror});
+}
+if(resolution.mode==='auth-required'||resolution.mode==='suspended'){
+ showSessionGate({claimable:sessionError?.claim,github:sessionError?.github,hosted:sessionError?.hosted,signup:sessionError?.signup,suspended:resolution.mode==='suspended'},sessionError);return;
+}
+if(resolution.mode==='error'){const error=sessionError||Error('节点暂时不可用，请稍后重试。');error.code=error.code||resolution.reason;throw error}
+window.aerionCapabilities=resolution.capabilities;
+if(resolution.mode==='local-single-user'||resolution.mode==='workspace'){
  writeServerFlag(window.aerionSession);
- const store=new ServerStore(x=>restore(x,airports));
+ const binding=resolution.mode==='workspace'?{workspace:window.aerionSession.workspace?.id,session:window.aerionSession.session?.id}:null;
+ if(binding&&(!binding.workspace||!binding.session))throw Error('缺少工作区会话绑定。');
+ const store=new ServerStore(x=>restore(x,airports),{binding});
+ const remember=async state=>{writeMirror(window.aerionSession,state);return state};
+ const boundary=new ArchiveWriteBoundary({store,capabilities:resolution.capabilities,binding,sessionProvider:()=>window.aerionSession,onBindingLost:()=>window.dispatchEvent(new CustomEvent('aerion-auth-required',{detail:{}}))});
  repository={
-  load:async()=>{const loaded=await store.load();writeMirror(window.aerionSession,loaded);return loaded},
-  saveLocked:async next=>{const saved=await store.saveLocked(next);writeMirror(window.aerionSession,saved);return saved},
-  recoverLocked:async()=>{const saved=await store.recoverLocked();writeMirror(window.aerionSession,saved);return saved}
+  load:async()=>remember(await boundary.load()),
+  saveLocked:async next=>remember(await boundary.saveLocked(next)),
+  recoverLocked:async()=>remember(await boundary.recoverLocked())
  };
  state=await repository.load()||blank();
- window.aerionService=true;offlineMode=window.aerionSession?.mode==='workspace'?'workspace':'server';
+ window.aerionService=true;offlineMode=resolution.mode==='workspace'?'workspace':'server';
 }else{
- const flag=readServerFlag(),mirror=readMirror();
  const readOnly={load:async()=>state,saveLocked:async()=>{throw Error('离线只读')},recoverLocked:async()=>{throw Error('离线只读')}};
- if(flag?.mode==='workspace'){
+ if(resolution.mode==='workspace-offline'){
   offlineMode='workspace';state=blank();repository=readOnly;window.aerionService=false;
-  setReadOnlyOffline('离线 · 工作区「'+((flag.workspace&&flag.workspace.name)||'当前')+'」需要连接服务；界面来自缓存，档案不会下载到浏览器。');
- }else if(flag?.mode==='local-single-user'&&mirror?.state){
-  offlineMode='mirror';repository=readOnly;window.aerionSession=mirror.session;
-  try{state=restore(mirror.state,airports)||blank()}catch{state=blank()}
+  setReadOnlyOffline('离线 · 工作区「'+((flag?.workspace&&flag.workspace.name)||'当前')+'」需要连接服务；界面来自缓存，档案不会下载到浏览器。');
+ }else if(resolution.mode==='mirror'){
+  offlineMode='mirror';repository=readOnly;window.aerionSession=mirror?.session||null;
+  try{state=restore(mirror.state,airports)||blank()}catch(error){state=blank();status('离线缓存无法读取：'+error.message)}
   window.aerionService=false;
   const at=mirror.at?formatDateTime(new Date(mirror.at)):'上次';
   setReadOnlyOffline('离线只读 · '+at+' 的缓存档案；恢复连接后可继续编辑。');
- }else if(flag?.mode==='local-single-user'){
+ }else if(resolution.mode==='mirror-empty'){
   offlineMode='mirror';state=blank();repository=readOnly;window.aerionService=false;
   setReadOnlyOffline('离线 · 尚无可读缓存；恢复连接后载入档案。');
- }else{
-  offlineMode='static';repository=new StateStore(localStorage,storage,x=>restore(x,airports));state=await repository.load()||blank();window.aerionService=false;
+ }else if(resolution.mode==='static'){
+  offlineMode='static';
+  staticStore=new StateStore(localStorage,storage,x=>restore(x,airports));
+  const staticBoundary=new ArchiveWriteBoundary({store:staticStore,capabilities:resolution.capabilities,allowRecovery:true});
+  repository=staticBoundary;
+  state=await repository.load()||blank();window.aerionService=false;
   if(!navigator.onLine)offlineBanner('离线 · 更改仅保存在此浏览器。',false);
- }
+ }else throw Error('无法确定档案模式：'+resolution.mode);
 }
 window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=render;window.aerionRenderAnnual=renderAnnual;window.aerionPersist=persist;
 // Dismissing the first-run cards is the traveller's own choice about the
@@ -1070,13 +1310,9 @@ window.aerionState=()=>state;window.aerionAirports=airports;window.aerionRender=
 // moves, no leg, fact, collection or denominator is touched, and an older
 // build simply does not see it.
 window.aerionDismissFirstRun=async()=>{const saved=await persist({...state,settings:{...(state.settings||{}),firstRunDismissedAt:new Date().toISOString()}});if(saved)status('已不再提示这条引导。');return saved};if(window.aerionSession?.mode==='workspace'){window.aerionRole=window.aerionSession.role;if(window.aerionRole==='viewer')document.documentElement.dataset.role='viewer'}
-attachEntityInputs();wire();wireConnectivity();render();snapshotForm();
-// A Web Share Target: the worker answered the POST with this shell and the shared words already in the paste box. They are parsed on this device and
-// nothing is written until the traveller files the proposal.
-if(location.pathname==='/share')import('./quick.mjs').then(module=>module.receiveShare()).catch(error=>status('无法读取分享的文字：'+error.message));
-window.aerionBooted=true;window.dispatchEvent(new Event('aerion-ready'))
-}catch(e){if(offlineMode==='static'){$('recovery').hidden=false;
-$('download-original').onclick=()=>download('aerion-recovery.private.json',localStorage.getItem(storage)||'null');
+attachEntityInputs();wire();wireConnectivity();render();snapshotForm();window.aerionBooted=true;window.dispatchEvent(new Event('aerion-ready'))
+}catch(e){if(offlineMode==='static'){if(staticStore)repository=new ArchiveWriteBoundary({store:staticStore,capabilities:{},allowRecovery:true});window.aerionCapabilities=Object.freeze({edits:false,research:false,attachments:false,sync:false});$('recovery').hidden=false;
+$('download-original').onclick=()=>download('aerion-recovery.private.json',repository.readOriginal?.()??localStorage.getItem(storage)??'null');
 $('restore-previous').onclick=async()=>{try{await repository.recoverLocked();location.reload()}catch(err){status(err.message)}};}
 status('初始化失败：'+e.message)}
 }

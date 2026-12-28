@@ -314,7 +314,7 @@ the first upload passed its bytes through a UTF-8 string.
   no-ledger-access test.
 - **Review focus:** private by default; no DMs; comparison never becomes a
   public leaderboard.
-- **Changes shipped:** `server/circle.py` (signed passport v3, follow handshake,
+- **Changes shipped:** `server/circle.py` (passport v3 with a content-consistency hash, follow handshake,
   blocks, local reports/moderation, trip reports, allow-listed shares, twins,
   status), `server/service.py` routes and `/passport.json`, `#/circle` in
   `src/index.html` / `src/workspace.mjs` / `src/style.css`, `server/test_circle.py`,
@@ -331,7 +331,7 @@ the first upload passed its bytes through a UTF-8 string.
   screenshots at 1440 and 390 px in light and dark, and a deep comparison of
   `/api/state` before and after import.
 - **Deliberately local:** no server account, discovery, background replication,
-  follower ranking, DM or push. The passport signature is a content hash, not
+  follower ranking, DM or push. The passport content-consistency hash is a SHA-256 hash, not
   proof of human identity; the trust boundary is the out-of-band exchange.
 - **Status:** merged as #43.
 - **Rollback:** revert the merge commit; the Circle tables and files are unused

@@ -8,7 +8,7 @@ import vm from 'node:vm';
 // fake network, and read the page's own module for the contracts that are not
 // reachable from Node.
 const SHELL = `<!doctype html><html lang="zh-CN"><head><title>Aerion</title></head><body>
-<textarea id="ingest-text" rows="6" maxlength="20000" placeholder="行程"></textarea>
+<textarea id="incoming-share" rows="6" maxlength="20000" placeholder="行程"></textarea>
 </body></html>`;
 
 async function worker({shell = SHELL, cached = null, offline = false} = {}) {
@@ -63,7 +63,7 @@ test('the shared words land in the paste box, escaped, and nothing is stored', a
   assert.equal(answer.headers.get('cache-control'), 'no-store', 'the answer holds the traveller\'s words and is never stored');
   assert.equal(answer.headers.get('content-security-policy'), "default-src 'self'", 'the shell\'s own policy travels with it');
   const html = await answer.text();
-  const box = /<textarea id="ingest-text"[^>]*>([\s\S]*?)<\/textarea>/.exec(html);
+  const box = /<textarea id="incoming-share"[^>]*>([\s\S]*?)<\/textarea>/.exec(html);
   assert.ok(box, 'the paste box is still one element');
   assert.equal(box[1].includes('</textarea>'), false, 'a closing tag in the words cannot end the box');
   assert.equal(box[1].includes('<script>'), false, 'markup in the words stays text');
@@ -81,7 +81,7 @@ test('the shared words land in the paste box, escaped, and nothing is stored', a
 test('empty parts are dropped and the words are clipped to the paste box limit', async () => {
   const {listeners} = await worker();
   const answer = await post(listeners, {title: '  ', text: '字'.repeat(20000) + '多余', url: ''});
-  const box = /<textarea id="ingest-text"[^>]*>([\s\S]*?)<\/textarea>/.exec(await answer.text());
+  const box = /<textarea id="incoming-share"[^>]*>([\s\S]*?)<\/textarea>/.exec(await answer.text());
   assert.equal(Array.from(box[1]).length, 20000, 'the limit counts characters, not bytes');
   assert.equal(box[1].includes('多余'), false);
 
@@ -133,8 +133,8 @@ test('the manifest declares the share target and the shortcut opens the form', a
   const worker = await readFile(new URL('../src/sw.js', import.meta.url), 'utf8');
   assert.ok(worker.includes("'./quick.mjs'"), 'the quick sheet is part of the offline shell');
   // The worker looks for the paste box by its opening tag; the shell must still open it that way.
-  const index = await readFile(new URL('../src/index.html', import.meta.url), 'utf8');
-  assert.match(index, /<textarea id="ingest-text"[^>]*>/, 'the paste box opens the way the worker looks for it');
+  const index = await readFile(new URL('../src/next.html', import.meta.url), 'utf8');
+  assert.match(index, /<textarea id="incoming-share"[^>]*>/, 'the paste box opens the way the worker looks for it');
 });
 
 test('the quick sheet is a second door to the same save, and it neither stores nor sends', async () => {
@@ -145,7 +145,6 @@ test('the quick sheet is a second door to the same save, and it neither stores n
   }
   const app = await readFile(new URL('../src/app.mjs', import.meta.url), 'utf8');
   assert.match(app, /import\('\.\/quick\.mjs'\)\.then\(module=>module\.openQuick\(\)\)/, 'the record button loads the sheet on demand');
-  assert.match(app, /location\.pathname==='\/share'\)import\('\.\/quick\.mjs'\)\.then\(module=>module\.receiveShare\(\)\)/, 'the share landing is handled at boot');
   assert.match(app, /export async function saveFlight\(form\)/, 'the full form and the sheet share one save');
   assert.match(quick, /if \(formHasUnsavedContent\(\)\) \{ message\.textContent = STALE; return; \}/, 'the sheet never saves over unsaved content');
   assert.match(app, /export const formHasUnsavedContent=/, 'and the form itself says whether it holds any');

@@ -31,8 +31,10 @@ server {
 
     # A workspace export or a sync bundle is at most 5 MB and the service
     # refuses anything larger with 413. nginx's own default is 1 MB, which
-    # would refuse a legitimate bundle before the service saw it.
-    client_max_body_size 8m;
+    # would refuse a legitimate bundle before the service saw it. A leg
+    # attachment may be up to 25 MB (issue #116), so the limit also covers a
+    # file at that cap plus the request's own overhead.
+    client_max_body_size 26m;
 
     location / {
         proxy_pass http://aerion;

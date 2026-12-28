@@ -1,4 +1,5 @@
 import { accept, api, claim, reenter } from './workspace-api.mjs';
+import { atelierReturnTarget, joinTokenFromHash, rememberAtelierReturn } from './shell/worlds.mjs';
 
 const $ = id => document.getElementById(id);
 let canClaim = true;
@@ -53,8 +54,7 @@ function status(message) {
 }
 
 function joinToken() {
-  const match = /^#\/join\/(.+)$/.exec(location.hash);
-  return match ? decodeURIComponent(match[1]) : '';
+  return joinTokenFromHash(location.hash);
 }
 
 function fillWorkspaces(choices) {
@@ -165,6 +165,13 @@ export function showSessionGate({ claimable = true, reason = '', github = false,
   }
   document.querySelector('.gate-deck').textContent = deckText(github, open);
   const gate = $('session-gate');
+  if (gate && !document.getElementById('atelier-gate')) {
+    const style = document.createElement('link');
+    style.id = 'atelier-gate';
+    style.rel = 'stylesheet';
+    style.href = 'next/gate.css';
+    document.head.append(style);
+  }
   if (gate) gate.hidden = false;
   if (canClaim) showClaim();
   else {
@@ -200,8 +207,7 @@ export function initSessionGate() {
     status('正在创建工作区所有者…');
     try {
       await claim(Object.fromEntries(new FormData(claimForm)));
-      location.hash = '#/overview';
-      location.reload();
+      enterArchive();
     } catch (error) {
       const token = claimForm.elements.bootstrapToken;
       // The proof is single-use and never kept: drop it from the page on any failure.
@@ -224,8 +230,7 @@ export function initSessionGate() {
     status('正在接受邀请…');
     try {
       await accept(new FormData(acceptForm).get('token'));
-      location.hash = '#/overview';
-      location.reload();
+      enterArchive();
     } catch (error) {
       status(inviteMessage(error.message));
       showSupport(error.requestId, true);
@@ -246,8 +251,7 @@ export function initSessionGate() {
     try {
       const data = Object.fromEntries(new FormData(reenterForm));
       await reenter(data.email, data.workspaceId);
-      location.hash = '#/overview';
-      location.reload();
+      enterArchive();
     } catch (error) {
       if (error.details?.choices?.length) {
         fillWorkspaces(error.details.choices);
@@ -260,7 +264,23 @@ export function initSessionGate() {
       button.disabled = false;
     }
   });
+  // The GitHub sign-in is a full navigation through the provider; keep the
+  // validated Atelier fragment for the callback to restore on this tab.
+  const githubSignin = $('github-signin');
+  githubSignin?.addEventListener('click', () => {
+    try { rememberAtelierReturn(sessionStorage, location.search); } catch {}
+  });
   if (joinToken()) showSessionGate({ claimable: false });
 }
 
 initSessionGate();
+
+function enterArchive() {
+  const target = atelierReturnTarget(location.search);
+  if (target) {
+    location.replace(target);
+    return;
+  }
+  location.hash = '#/overview';
+  location.reload();
+}

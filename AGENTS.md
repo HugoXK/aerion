@@ -1,6 +1,6 @@
 # Working in this repository as an agent
 
-Status: current for `v1.1.0-beta.1`. Precedence: [docs/plan/README.md](docs/plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [docs/plan/README.md](docs/plan/README.md#0-precedence).
 
 Read this before changing anything. It is the short list of things that have
 been broken, or nearly broken, by a well-meaning change. Each line has a gate

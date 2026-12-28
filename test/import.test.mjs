@@ -203,3 +203,20 @@ test('10k rows parse and preview within the provisional budget', () => {
   assert.equal(preview.invalid.length, 0);
   assert.ok(elapsed < 5000, `10k import preview took ${elapsed.toFixed(0)}ms (provisional budget 5000ms)`);
 });
+
+test('export-with-files zip restores metadata and hashes on a fresh profile', async () => {
+  const { normalizeArchive } = await import('../src/schema.mjs');
+  const { sha256Hex } = await import('../src/profile-schema.mjs');
+  const { buildExportZip, makeLocalMetadata, parseExportZip, withAttachment } = await import('../src/artefacts.mjs');
+  const data = new Uint8Array([37, 80, 78, 71, 1, 2, 3, 4]);
+  const metadata = makeLocalMetadata({ id: 'art_' + '9'.repeat(32), legId: 'leg-1', contentType: 'image/png', bytes: data.length, sha256: sha256Hex(data), now: '2026-12-19T00:00:00.000Z' });
+  const state = { ...withAttachment(blank(), metadata, metadata.receivedAt), flights: [flight(existingRow, airports)] };
+  const zip = buildExportZip({ state, files: new Map([[metadata.id, { bytes: data }]]) });
+  const parsed = parseExportZip(zip);
+  const restored = normalizeArchive(parsed.archive, airports);
+  assert.equal(restored.flights.length, 1);
+  assert.equal(restored.artifacts.length, 1);
+  assert.equal(restored.artifacts[0].contentSha256, metadata.contentSha256);
+  assert.equal(sha256Hex(parsed.files.get(metadata.id).bytes), metadata.contentSha256);
+  assert.equal(parsed.files.get(metadata.id).fileName, 'artefacts/' + metadata.id + '.png');
+});

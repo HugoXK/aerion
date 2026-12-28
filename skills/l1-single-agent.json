@@ -1,0 +1,159 @@
+{
+  "id": "l1-single-agent",
+  "name": "One agent with tools",
+  "level": "L1",
+  "description": "An image or an incomplete draft uses one agent with the allow-listed tools to fill the gap; missing values stay unknown.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "flightNumber": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string"
+      },
+      "image": {
+        "type": "string"
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "aircraft",
+          "airline",
+          "airport",
+          "route",
+          "fleet"
+        ]
+      },
+      "origins": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "destination": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "maxKm": {
+        "type": "integer"
+      },
+      "targetVariant": {
+        "type": "string"
+      },
+      "targetAirline": {
+        "type": "string"
+      },
+      "cabin": {
+        "type": "string"
+      },
+      "target": {
+        "type": "integer"
+      },
+      "text": {
+        "type": "string"
+      },
+      "unknowns": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "confidence": {
+        "type": "number"
+      },
+      "codeshare": {
+        "type": "boolean"
+      },
+      "duplicateFlightNumbers": {
+        "type": "boolean"
+      },
+      "memoryAgeYears": {
+        "type": "number"
+      },
+      "fuzzy": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "type": "string",
+        "enum": [
+          "L0",
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ]
+      },
+      "conclusion": {
+        "type": "string",
+        "enum": [
+          "observed",
+          "scheduled",
+          "announced",
+          "inferred",
+          "unknown",
+          "conflict"
+        ]
+      },
+      "evidence": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "unknowns": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "requiresApproval": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "level",
+      "conclusion",
+      "evidence",
+      "unknowns"
+    ]
+  },
+  "allowedTools": [
+    "search_flight_candidates",
+    "get_flight_occurrence",
+    "entity.resolve",
+    "ledger.read"
+  ],
+  "coverageConstraints": {
+    "requireEvidence": true,
+    "missingValue": "unknown",
+    "maxSources": 1
+  },
+  "budget": {
+    "source": "config",
+    "key": "levelBudgets.L1",
+    "unset": "refuse"
+  },
+  "errorPolicy": {
+    "onToolError": "abstain",
+    "onInvalidOutput": "unknown",
+    "maxRetries": 0
+  },
+  "eval": {
+    "suite": "bench/route-cases.json",
+    "cases": [
+      "RT-03",
+      "RT-04",
+      "RT-05",
+      "RT-13"
+    ]
+  }
+}

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the **shipped** section describes `v1.1.0-beta.1` and can be verified in
+Status: the **shipped** section describes `v1.2.0` and can be verified in
 this repository, including the opt-in local identity layer. The **target**
 section describes the hosted, multi-tenant service; it is a design, not a
 claim: it marks what is already shipped locally, and §3 lists what is not
@@ -70,10 +70,12 @@ the database, its `-wal` and `-shm` files.
 | `src/ingest.mjs` | Pasted itinerary text: privacy filter, format detection, segments with a provenance span per field, place resolution against the airport table and the bilingual name index, planning against the archive, filing drafts and one proposal ([ADR-0019](adr/0019-pasted-itinerary-ingestion.md)) |
 | `src/taxonomy*.mjs` | Compatibility surface over `src/domain/registry.mjs`: curated core, lookups, four-state resolver |
 | `src/domain/*` | Pure domain layer: flight semantics, geodesy, collection states and denominators, registry, asset and catalogue contracts, the lit/unlit experience index, data-cutoff dates, report text and the dataset wording map; no DOM, no I/O |
+| `src/memory-panel.mjs` | Lazily imported personal-memory settings panel; creates its own markup on demand and keeps memory/temporal/dimensions modules off the first-visit bundle (`test:perf` budget) while the service worker precaches them |
+| `src/domain/memory.mjs`, `src/domain/temporal.mjs`, `src/domain/dimensions.mjs` | Traveller-owned aviation memory (source, updated-at, per-item edit/export/delete, permanent vs trip scope, one-off refusal); dated entity facts with validity windows and date-specific leg resolution; the ten collection dimensions with explicit sample source and `not_assessed` rarity below the sample floor; no DOM, no I/O |
 | `src/discovery.mjs` | Compatibility surface over `src/domain/collection.mjs`: completion, family rollup, gaps, firsts, passport, rarity with `taxonomyVersion` |
 | `src/annual.mjs` | Deterministic annual review; confirmed-only totals, explicit pending counts, firsts against prior years, month and distance arithmetic |
 | `src/share-card.mjs` | Self-contained 1200×630 SVG for a year or one confirmed flight; token-only colours, outlined wordmark, opt-in airport detail |
-| `src/profile.mjs`, `src/profile-schema.mjs` | `ProfileSnapshot` builder, allow-list, SHA-256 signature, strict validator, publish and revoke |
+| `src/profile.mjs`, `src/profile-schema.mjs` | `ProfileSnapshot` builder, allow-list, SHA-256 content-consistency hash, strict validator, publish and revoke |
 | `src/widget.mjs` | Validates a separately published aggregate; no private access |
 | `src/mission.mjs` | Offline deterministic mission execution, interval mode, lock, atomic replace |
 | `src/workspace.mjs` | Research UI, candidates, evidence, review |
@@ -85,6 +87,8 @@ the database, its `-wal` and `-shm` files.
 | `server/github_auth.py` | GitHub OAuth client: authorize URL, single-use state bound to a browser nonce cookie, PKCE S256, two-host egress allow-list, public-origin validation; the access token lives for one callback ([ADR-0012](adr/0012-github-identity.md)) |
 | `server/workflow_runtime.py` | Tenant-scoped durable workflow kernel: runs, tasks, fence-checked mutations, leases, checkpoints, approvals, atomic per-task/traveller budget, events, replay and trace |
 | `server/verification_workflow.py` | Verification adapter: bounded fan-out, budget-gated tool registry proxy, pause for traveller approval, idempotent change-set commit ([ADR-0004](adr/0004-durable-mission-runtime.md)) |
+| `server/agent_team.py` | L0-L4 level router driven by draft completeness and conflict/gap state, strict skill-file loader, additive `agent_runs` records, optional per-level budgets, budget-gated tool execution and untrusted-result handling |
+| `skills/*.json` | Skills as data: input/output schema, allowed tools, coverage constraints, budget reference, error policy and eval reference; one file per level |
 | `server/net_guard.py` | URL validation for evidence links and for the two GitHub endpoints (allow-list before DNS, public addresses only), and the in-process fixed-window rate limiter |
 | `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |
 | `src/offline.mjs`, `src/sw.js`, `src/manifest.webmanifest` | Installable shell, versioned asset cache, server-only API policy, single-user read-only mirror, workspace flag without secrets |
@@ -109,10 +113,19 @@ the database, its `-wal` and `-shm` files.
   mutation checks the tenant from the authenticated principal and the
   fence; the verification adapter pauses for traveller approval before
   any archive write and commits change sets idempotently with CAS.
+- **Agent team routing.** `server/agent_team.py` picks L0-L4 from draft
+  completeness and the conflict/gap state, and writes the chosen level and a
+  non-empty reason to `agent_runs`; L2+ rows cannot be stored without one.
+  Skill files under `skills/` declare schemas, allowed tools, coverage and
+  an eval reference, with no numeric budget defaults; per-level budgets
+  come only from optional configuration and an unset level cannot spend.
+  Tool results are untrusted data and cannot change permissions or trigger
+  actions.
 - **Public snapshot.** `SNAPSHOT_FIELDS` is the allow-list; anything else is
-  rejected. `coverage` is `{seen, total}` per entity class. The signature is a
-  SHA-256 hash over the canonical payload, verified identically in Node and the
-  browser. Revocation re-signs with `revokedAt`.
+  rejected. `coverage` is `{seen, total}` per entity class. The content-consistency
+  hash is a SHA-256 hash over the canonical payload, verified identically in
+  Node and the browser. Revocation recomputes it with `revokedAt`.
+- **Memory and dated facts.** Schema v8 adds `memory` and `entityFacts` to the archive (and to the SQLite relations) with additive migration from v7; items store source and updated time, exports use `aerion-memory-v1`, and deletion removes the item. `data/curation/temporal.json` pins curated entity facts with `validFrom`/`validTo`; resolution at a date never falls back to today's value, and a missing fact is `unknown`. Rarity for fact-backed dimensions is `not_assessed` below the sample floor.
 - **Four states.** `OBSERVED`, `SCHEDULED`, `ANNOUNCED`, `INFERRED` are never
   merged; `Unknown` is a visible value. A great-circle estimate is never
   rendered as a schedule or an operated aircraft.
@@ -181,9 +194,11 @@ node refuses sign-ups until it has an owner, and `AERION_MAX_WORKSPACES` /
 ([ADR-0018](adr/0018-cloud-sign-up.md)).
 
 Shipped locally: an operator console for tenants behind `AERION_ADMIN_TOKEN`
-([ADR-0020](adr/0020-operator-console.md)). `/api/admin/*` exists only when the
-token is set, takes the token as a bearer header and never a session, and
-returns metadata only. Suspension revokes a workspace's sessions and refuses
+or a mode-checked `0600` token file (`AERION_ADMIN_TOKEN_FILE`, re-read per
+request for rotation and labelled identities)
+([ADR-0020](adr/0020-operator-console.md)). `/api/admin/*` exists only when a
+token source is configured, takes the token as a bearer header and never a
+session, and returns metadata only. Suspension revokes a workspace's sessions and refuses
 every way in until it is resumed; deletion exports first and refuses the last
 workspace. The console is a standalone page the app does not link to and the
 service worker never caches.
@@ -247,21 +262,32 @@ same per-workspace SQLite file. There is no background replication and no
 server authority.
 
 - Every local save and restore writes only the fields that changed into
-  `sync_ops`, plus one last-writer register per field in `sync_fields`. Entity
-  rows carry the natural key and a tombstone.
+  `sync_ops` (tagged with its `collection`), plus one last-writer register per
+  field: flights keep `sync_fields`/`sync_entities`, while drafts, assertions,
+  artifacts and change sets use the additive `sync_item_fields`/`sync_items`
+  tables. Entity rows carry the natural key (or item id) and a tombstone.
 - A bundle is a plain JSON file (`aerion-sync-v1`) of operations after a cursor.
   Two devices exchange files; `GET /api/sync/changes` can also be read with an
-  optional `aer1p_` pairing token, which is read-only and revocable.
+  optional `aer1p_` pairing token, which is read-only and revocable. Operations
+  are ordered artifacts, flights, drafts, assertions, change sets on merge.
 - Flights merge on the natural identity (`date, from, to, marketing carrier,
   flight number`, fallback `date, from, to`). Two offline-created ids for one
   identity converge on the smaller id instead of failing the archive's
-  duplicate-key rule.
+  duplicate-key rule. The four newer collections merge per field on item id with
+  the same last-writer-wins rule and tombstones.
 - Field conflicts resolve last-writer-wins with `(timestamp, device id)`. The
-  losing value is kept in `sync_conflicts`; the UI can restore it, which becomes
-  a new local edit. Deletions are tombstones and beat older edits.
+  losing value is kept in `sync_conflicts`; the UI can restore a flight field,
+  which becomes a new local edit. Deletions are tombstones and beat older edits.
+  A dangling draft/assertion/change-set reference is kept in the sync store,
+  reported as a `__reference__` conflict and withheld from the materialised
+  archive until the artifact or draft arrives; a change set syncs only as a
+  proposal, and a stale `base` revision against the local leg is reported as a
+  `__base__` conflict without writing a leg.
 - A bundle from another workspace epoch is refused once the local node has
   data; an empty node adopts the epoch. After a bundle merges, the server
-  materialises only the touched flights and keeps missions and audit.
+  materialises the touched flights and the four synced collections (with
+  artifacts before their dependants) while keeping missions, wishes, audit,
+  memory and entity facts.
 - Research runs do not sync while running; a finished run syncs its report and
   evidence as immutable records (hosted, planned).
 
@@ -274,7 +300,7 @@ availability or confidentiality guarantee; see `docs/THREAT_MODEL.md`.
 
 Shipped locally (PR-46) in `server/circle.py`, in the same per-workspace
 database. It is a file-exchange protocol, not a hosted social network: every
-document is a signed JSON file the user moves by hand.
+document is a JSON file sealed with a content-consistency hash that the user moves by hand.
 
 | Scope | Visible to | Default |
 | --- | --- | --- |
@@ -282,13 +308,23 @@ document is a signed JSON file the user moves by hand.
 | `passport` | Anyone with the file or `/passport.json` | Handle, avatar, month-level aggregates, public snapshot |
 | `followers` | Accepted follows, per selected leg | Allow-listed flight fields and an explicit trip report |
 
-- A **passport** (`aerion-passport-v3`) embeds the existing signed public
-  snapshot v3 and adds a stable `pp_<32hex>` id, handle, display name, initials
-  avatar and month-level `{month, flights, km}` aggregates. The server derives
-  months from `flown` and `diverted` legs only; scheduled, cancelled and unknown
-  legs never enter the document. Dates, routes, flight numbers, registrations,
-  seats and notes are absent.
-- A **follow** is a two-sided handshake of signed `aerion-follow-v1` documents:
+- A **passport** embeds the existing public snapshot v3 (with its
+  content-consistency hash) and adds a stable `pp_<32hex>` id, handle,
+  display name, initials avatar and month-level `{month, flights, km}`
+  aggregates. The current format `aerion-passport-v4` adds an `issuer`
+  (`keyId`, `algorithm: "Ed25519"`, `publicKey`) and a real Ed25519
+  `signature` over the canonical passport content; a device-local key pair is
+  generated on first publish. Peers pin a key by fingerprint only after
+  explicit confirmation, rotation creates a new key id and re-signs, and the
+  holder signs revocation. Existing `aerion-passport-v3` documents remain
+  accepted as unsigned content-consistency-hash documents and are labelled
+  honestly with a re-publish-as-signed offer. See
+  [ADR-0032](adr/0032-signed-passport-v4.md). The server derives months from
+  `flown` and `diverted` legs only; scheduled, cancelled and unknown legs never
+  enter the document. Dates, routes, flight numbers, registrations, seats and
+  notes are absent.
+- A **follow** is a two-sided handshake of `aerion-follow-v1` documents, each
+  sealed with a content-consistency hash:
   request → import → accept → import. A pending request grants nothing, and a
   follow never grants ledger access. Both sides must hold an accepted state
   before either can share.
@@ -306,8 +342,8 @@ document is a signed JSON file the user moves by hand.
   shared logbook and the local flown legs on the same flight identity. It is
   bound to one accepted, non-blocked, non-revoked peer and is never aggregated
   across peers, so it cannot become a leaderboard.
-- The signature is a SHA-256 content hash. It proves integrity and revocation,
-  not human identity; trust is the out-of-band exchange itself. See
+- The content-consistency hash is a SHA-256 hash. It proves integrity and
+  revocation, not human identity; trust is the out-of-band exchange itself. See
   `docs/THREAT_MODEL.md` for that limit.
 - Still planned for the hosted service: server-side identity, discovery,
   follower counts, push notifications, encrypted transport and a published
@@ -341,6 +377,7 @@ is still shipped as a container and as `npm run workspace`.
 | Multi-device sync and conflict UI | Shipped locally (JSON bundles) |
 | Passports, follows, shared logbooks, twins, moderation queue | Shipped locally (JSON files) |
 | Cloud tenant subscription, plan quotas, unpriced invoices and loopback model key | Shipped behind `--cloud` / `--tenancy` (`server/billing.py`); provider adapter is a stub |
+| Provider-call metering, node-level operator provider-spend quota and price table, operator cost report | Shipped (`server/provider_spend.py`, additive `billing_provider_usage` table in `server/billing.py` and node carry-over `provider_spend_ledger` in the control database); operator-only, no quota default, no admin write API |
 | Payment processor, checkout, tax and hosted billing database | Planned |
 | Offline write queue and background sync | Planned (reads already work offline) |
 | Native mobile apps | Planned (installable PWA first) |

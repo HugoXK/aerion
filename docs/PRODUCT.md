@@ -1,6 +1,6 @@
 # Product position
 
-Status: current for `v1.1.0-beta.1`. The product described here runs locally
+Status: current for `v1.2.0`. The product described here runs locally
 today. The hosted multi-tenant node is merged and is not deployed
 ([#106](https://github.com/HugoXK/aerion/issues/106)); the social layer is a
 local file exchange, not a hosted network. Architecture details live in
@@ -54,13 +54,16 @@ research the next airport → fly it → write the review → record the real fl
 | Verification workbench | Review persisted verification findings for the archive in a keyboard-first room; accept, edit, reject or bulk-decide each finding, and every action becomes a persisted change set with evidence ids, base revision and audit through the existing proposal path; supplied reports are read locally and evidence is text-only | Shipped (local; no network fetch) |
 | Atlas | Great-circle routes, personal layers, observed-network overlay | Shipped |
 | Hangar | The entity library, the collection and the picture coverage kept apart; six rooms — aircraft, airlines, airports, families, mark wall, whole-library search — with four states, explicit gaps and a gap strip that hands a goal to the agent | Shipped |
+| Conditional agent team | Deterministic L0-L4 routing: complete drafts go direct, images/incomplete drafts use one agent, codeshares/duplicates use parallel sources, years-old fuzzy memory uses the team, and conflicts/gaps stop for human confirmation or unknown; every run records its level and reason, and per-level budgets refuse when unset | Shipped locally (server routing contract; no autonomous action) |
 | Research | Aviation goals (a wishlist whose state is derived from confirmed legs), research briefs, phases derived from the validated result, deterministic candidates, observed evidence, review gate | Shipped |
+| Experience-goal planner | Search by an experience goal over the pinned BTS T-100 observation pack: hard constraints (dates, budget, connection time) first, segment combination, cost only from re-priced offers, and the Pareto front rather than one "best"; the research page panel is lazily imported and says plainly when no offer provider is configured | Shipped locally (no offer provider; no price invented; see [ADR-0026](adr/0026-aviation-tool-gateway.md)) |
 | Coverage | Region × capability matrix derived from source manifests | Shipped |
-| Passport | Signed, revocable public profile with aggregates only | Shipped (local publish) |
+| Passport | Public profile with a content-consistency hash, signed Ed25519 v4 documents with revocation and aggregates only; the embeddable `passport.html` page verifies signature and revocation client-side, labels unsigned v3 documents honestly, withholds content until an unpinned issuer key is explicitly confirmed, and renders only allow-listed fields | Shipped (local publish; embed page is non-precached) |
 | Accounts and sync | Local identity/workspaces with invite and session revocation and ownership transfer; file-based device sync shipped; hosted identity and sharing scopes | Hosted planned |
-| Circle | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Shipped locally (signed JSON files) |
-| Offline shell | Installable PWA, cached interface, read-only archive when the node is unreachable, explicit reconnect state | Shipped for a single-user node; background sync and an offline write queue are planned |
+| Circle | Passport v3, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Shipped locally (content-consistency-hash JSON files) |
+| Offline shell | Installable PWA, cached classic and Atelier interfaces, editable static browser archive, read-only single-user mirror, no workspace mirror, recovery panel with protected original export and previous-copy restore, explicit retry/reconnect | Shipped; background sync and an offline write queue are planned |
 | First run | Three doors from an empty archive to the first lit collection — paste, import, add — and a first confirmed leg named from its own data | Shipped ([ADR-0029](adr/0029-first-run-and-settings.md)) |
+| Personal memory and temporal facts | Settings holds a traveller-owned personal aviation memory (home airports, preferences, budget, holidays, connection time, trade-offs, past research) where every item records its source and updated time, can be edited, exported locally or deleted, and a one-off trip request never becomes a permanent preference. Entity facts carry valid-from/valid-to windows, so an old flight resolves against its own year rather than today's data. Ten collection dimensions (maker, family, sub-type, individual aircraft, livery, alliance, cabin product, airport experience, special route, milestone) report `not_assessed` when the sample is below the floor and record their sample source | Shipped (local; schema v8) |
 
 ## 4. Who it is for
 
@@ -137,6 +140,19 @@ currency or automatic collection exists yet. An owner may also store a loopback
 model key in a `0600` file beside the workspace database; it is never returned by
 the API and never enters a backup.
 
+Provider calls on the aviation-tool provider path are metered per call and per
+terminal workflow task before egress. The node operator configures a monthly
+UTC provider-spend quota, node-wide across all workspaces including deleted
+ones, and a price table with one explicit currency; there is no built-in
+default quota, so an unset or invalid configuration, a missing price entry or
+an exhausted quota blocks provider calls fail-closed while research briefs,
+model drafts, Free 10 and the owner self-cap keep working. Unknown provider
+cost or an unreadable store is recorded and reported as unknown with a reason,
+never as zero. Provider cost is operator-only (`GET /api/admin/provider-cost`
+with the operator token, or the node-local `server/provider_spend.py` report);
+it never appears in `/api/billing/*` responses or the classic `#/billing`
+page, and no subscription price is added.
+
 ## 7. Multi-tenant model
 
 The current service is local: by default it is single-user and stores one SQLite
@@ -171,6 +187,20 @@ is merged and not deployed. The cloud changes the deployment, not the domain:
   encryption is planned; see the target topology in
   [`ARCHITECTURE.md`](ARCHITECTURE.md).
 
+Attachment writes follow the same boundary. The classic page sends the
+workspace and session identifiers on hosted upload, content read and delete
+requests; the node validates the pair before reading, writing or deleting bytes
+and refuses a stale pair with `409 session_binding_changed`, while callers that
+send no pair keep working. The shared lazy attachment service
+(`src/attachment-save.mjs`) validates that the target leg still exists and the
+caller may write, checks the schema bound and the upload bound the node
+advertises, hashes the selected bytes, stores hosted content on the node or an
+eligible device blob in IndexedDB, and keeps the committed revision and audit
+path. A definite refusal never reports success; a possible commit is reconciled
+against the archive before cleanup; an unclear outcome retains the object and
+asks for a reload instead of deleting a blob that already existed or was
+deduplicated.
+
 ## 8. Success metrics
 
 | Stage | Metric | Target |
@@ -191,6 +221,16 @@ since the process started, and `deploy/hosted/hosted-check.sh` verifies the
 newest backup archive on a timer, which is what "restore success" can mean
 before a restore is needed. No hosted node has run long enough to report a
 number, so they are still targets ([ADR-0028](adr/0028-hosted-operations.md)).
+
+The seven acceptance metrics the node can compute are defined in
+[METRICS.md](METRICS.md). They are local and aggregate and are reported to the
+operator only, which keeps them separate from the hosted operational metrics
+that `GET /api/admin/metrics` reports (#112,
+[ADR-0028](adr/0028-hosted-operations.md)). They do not cover every row and
+criterion above: the coverage map in
+[METRICS.md](METRICS.md#2-coverage-map) lists which are measured by one of the
+seven, which stay `unmeasured` and which are measured elsewhere. The table and
+the targets above are unchanged by it.
 
 ## 9. Non-goals
 
@@ -224,13 +264,155 @@ It uses the node archive and approval queue. A pasted itinerary produces a
 masked draft with inspectable source spans. Approval writes the proposed legs
 without certifying boarding. Research plans require separate confirmation.
 The timeline reads node events. A changed session or uncertain save calls for
-a fresh load. No private offline copy is made. The root application remains
-the entry for full editing, publishing, account management and offline use.
+a fresh load. The root application remains the entry for full editing,
+publishing and account management.
+
+Atelier and the classic application share one side-effect-free archive
+posture resolver and one write boundary around the existing browser and server
+stores, so validation, `navigator.locks`, revision checks, the previous-copy
+backup, session binding, audit and multi-tab conflicts stay in one place. The
+resolved mode exposes independent capabilities for archive edits, research,
+attachments and sync. On a static host the browser archive stays editable,
+including offline. A single-user node mirrors its archive for read-only
+offline reading; the mirror is marked stale and offers no edit controls. A
+shared workspace is never mirrored: when its node is unreachable, the shell
+shows the node requirement and refuses local edits, and a prior workspace flag
+never authorizes the writable browser archive. A failed or malformed health
+response, 401/403/5xx, revoked or suspended session, or damaged browser archive
+never falls back to blank data; Atelier mounts an archive recovery panel with
+a safe retry, protected download of the damaged original and previous-copy
+restore with confirmation. The damaged original is preserved in
+`aerion.v1.recovery-original` before replacement. The service worker caches
+only the interface and public shell assets: no API response, private upload,
+published profile/passport, operator console, workspace archive or token enters
+the cache, and reconnecting never replays an offline change. Background sync
+and queued offline writes remain out of scope.
+
+The built root `/` opens Atelier for every route and classic-world alias it
+already serves (`#/today` through `#/settings`, including `#/ledger`, `#/add`
+and `#/profile`), keeping the shared alias in the fragment; the two home
+aliases and the bare root keep their existing strip-to-home behaviour.
+Classic-only pages, account and invitation returns, and unknown or malformed
+root fragments keep the classic fallback. Atelier Settings keeps a visible
+**Account and sync** link through the registered `settings.account` classic
+exit, and Atelier Sync keeps **Manage bundles, conflicts and device tokens**
+through `settings.device-tokens`, so the classic sync panel stays reachable
+from the new frontend. A direct or shared `/next.html`
+fragment opens its Atelier route, reload and history restore it, and an
+unknown Atelier fragment shows a not-found panel with a link back to the
+overview. Fragments are decoded once; malformed percent escapes, encoded path
+separators and unknown detail kinds are rejected without redirecting
+off-origin, and no personal payload is placed in a URL. Route ownership and
+every remaining classic exit are recorded in the action ledger
+(`schema/action-ledger.json`); an unregistered new classic reference fails the
+test suite. Atelier has one visible h1 for the current route, a skip link to
+its main content, and keyboard focus rings of at least 2 px; its accessibility
+and visual baselines run against an isolated local node in CI.
 
 Atelier centres its globe on the next scheduled departure or most recent
 confirmed arrival with coordinates. Home resets the camera. The land layer
 uses the shipped world polygons and illustrative lighting from the device
 clock or the selected scene. Only confirmed routes appear on the globe.
+
+The next flight is selected by one rule for the boarding card, the apron and
+the camera. Cancelled legs and confirmed passenger experiences are excluded.
+A scheduled leg with a stated date, departure time and valid IANA departure
+zone is compared by its resolved local departure instant; a date without a
+time, a time without a zone, or a local time that does not exist in that zone
+keeps the earlier day-only rule (today or later on the device's local day).
+A repeated local time in a DST fall-back uses the earlier occurrence. Missing
+times stay unknown and are never inferred from arrival times. When the
+selected leg has no airport coordinates, the camera does not substitute
+another upcoming leg; the most recent confirmed arrival remains a separate
+fallback labelled by its source. Date-only selection is shown as date-only on
+the card, not as a precise departure.
+
+The selection is reevaluated on its next departure boundary, at local date
+rollover, on returning to a visible tab and when the archive refreshes. Only a
+changed selection or changed rendered facts updates the card, apron and
+camera; unchanged reevaluations perform no DOM write and no paint fetch. The
+update cancels a stale apron request, keeps the research question, input
+focus and globe interaction, and writes no archive state. With no next flight
+the apron is empty and no aircraft is shown.
+
+The home boarding card has separate empty and scheduled layouts. With no
+selected leg it shows **Where to next?** with only **Record or import**
+(`#/capture`) and **Explore** (`#/explore`) actions and an empty apron. A
+scheduled leg shows the saved route, flight label or pending flight number,
+departure date, available local departure and arrival clocks with their stated
+dates, zones and a day gap printed as `(+N)` only when two dates were stated,
+the booked cabin and the planned type. The operating carrier is shown only
+when it differs from the marketing carrier. Missing fields stay unknown or
+omitted: an arrival date is never inferred from an arrival clock that reads
+earlier than departure, and a missing arrival date leaves its date and
+rollover unknown. Its actions are **View details**, **Add trip** and
+**Explore**. The details control re-resolves the saved leg by stable id
+before opening a native modal dialog; the flight id is never placed in the
+URL. The dialog shows status, route, date, available clocks, cabin, planned
+type, operating carrier when different, the side-view provenance (factory
+profile, operator colour study with the fleet/paint notice, or missing art),
+the recorded source and a link to the existing full ledger editor. Evidence
+URLs are rendered as external links only for `http(s)` references; other
+references stay text. If an archive refresh removes or changes the featured
+leg while the dialog is open, the dialog closes safely and the status area
+says so; otherwise the dialog re-renders with the latest record. Closing
+restores focus to the details control. No check-in or seat action is shown
+because no trusted capability exists. The card never introduces a private
+flight id in the URL, writes archive state, adds a vendor integration,
+purchase, itinerary mutation, guessed livery or automatic dispatch, and its
+content remains unclipped at supported widths and low heights.
+
+In Hangar, entity detail opens at `#/detail/{aircraft|airline|airport}/{code}`
+as a native modal sheet in the same Atelier document; no iframe, classic
+document or hidden classic boot is used. The sheet resolves library-backed
+aircraft and airlines by Wikidata Q id or catalogue code and airports by
+OurAirports code, keeping shared codes unresolvable instead of guessing.
+Airports carry no Q-id index in the shipped data, so an airport Q-id route
+shows the requested id with "name unavailable" instead of inventing a match.
+The sheet lists identifiers (Q id, designator or candidate designators and
+reason, IATA/ICAO, makers, aliases, catalogue/reporting codes, country,
+coordinates), the asset figure, and references: library source link, licence,
+retrieval date and rule, Wikidata link, registry cutoff and sources,
+observation evidence, OurAirports/BTS source notes and artwork credit. Missing
+artwork removes only the figure and never hides the entity or changes
+collections; unavailable intelligence shows its own fallback message while
+identifiers, references and reports remain. Reports are native: problem type,
+note, live preview, copy, GitHub prefill link and an operator submit button
+only on a workspace node whose session reports an operator, with the same
+no-flight-record boundary as classic and a clearly labelled "Advanced report
+(Classic)" bridge for the classic advanced report; nothing is uploaded
+automatically. The sheet is right-aligned at `min(100%, 540px)` (full width on
+phones), keeps the Hangar query, page, focus and Back/Forward history, and
+closing restores Hangar. Opening the detail sheet or the colour study writes
+no archive state and leaves collection counts unchanged; the colour study
+stays a separate Hangar dialog from the detail sheet.
+
+The date-only clock resolution is deterministic but not a policy decision
+about DST overlaps: the earlier occurrence is used so a leg stops being
+upcoming after the first stated minute.
+
+**Import CSV** opens a local file review in Flights, Capture and Settings.
+Map date, origin and destination, then inspect duplicates and excluded rows.
+Only proposing changes writes a pending set. Review the items in Capture
+before approval. The browser archive also accepts a private JSON backup
+with a replacement summary and separate confirmation. The limit is 5 MiB.
+In a browser archive, **Files** on a flight accepts images and PDFs up to
+25 MB each. Use **Export private ZIP with files** to include their bytes.
+The ZIP contains private history and settings. Store it privately. Both
+the input and expanded contents are limited to 128 MiB in this dialog.
+Missing or unverifiable files are listed before export. Their metadata
+survives the round trip. Restore verifies checksums, assigns fresh device
+IDs and stages files before replacing the archive. An interrupted restore
+can leave unreferenced bytes. Older files are retained across replacement.
+Workspace replacement remains outside this dialog.
+
+In Atelier Flights, **Add flight** and **Edit** open the native flight editor.
+Capture also offers manual entry when there is no review in progress.
+The editor uses the archive schema, revision checks and the same write
+boundary as approvals. It keeps the scheduled aircraft separate from the
+actual aircraft. Confirming travel is explicit. Read-only archives allow
+inspection. A flight with linked files must still be deleted through the
+full editor so its files are handled together with the record.
 
 In Atelier Capture, choose one boarding-pass image on a device that supports
 native barcode detection. Supply each departure year from the ticket. The
@@ -240,16 +422,104 @@ to a flown cabin. Only the selected fields and supplied years enter the
 proposal. No photo, raw barcode, name or record locator is uploaded.
 Use pasted text or the ledger form when detection is unavailable.
 
+The same scan surface runs from home: choosing a boarding-pass image in
+the composer opens the itinerary disclosure on the scan, keeps the image
+chip visible while the detection runs, and holds the year confirmation,
+review, proposal and approval in that disclosure. Removing the image from
+the surface clears the chip. The Capture file input is the single picker
+on that page and hands a boarding-pass image to the same surface next to
+the calendar and pass files, with the image size and media rule of the
+scanner (8 MB, PNG/JPEG/WebP) in place of the 5 MB file rule. A device
+without the detector keeps the image useful on both surfaces: a local
+preview with retry, removal and manual entry, and nothing is sent.
+
 ### Flight Lounge
 
 Atelier's overview combines the device clock, upcoming flight, globe,
-collection rooms and a research composer. The displayed time zone is the
-device setting. Gold points mark catalogue airports. Toggle the layer to
-isolate personal routes. A scheduled flight can position the camera but
-cannot unlock an exhibit. The aircraft and airline cover images are illustrative
-examples. Only confirmed legs populate the airport and cabin
-rooms. The composer stages a question in research for review before any
-submission. Favorites reads the archive wishes and Sync reads node status.
+collection rooms and one research composer beneath the collections. The
+displayed time zone is the device setting. Gold points mark catalogue
+airports. Toggle the layer to isolate personal routes. A scheduled flight can
+position the camera but cannot unlock an exhibit. The aircraft and airline
+cover images are illustrative examples. Only confirmed legs populate the
+airport and cabin rooms. The composer is a single labelled form with one
+research input (160-character limit) and one submit control. Two
+non-submitting buttons open native single-file pickers for PNG/JPEG/WebP
+images (8 MiB scan limit) and UTF-8 `.txt` (20,000 characters, excess
+truncated) or PDF documents (the existing attachment schema byte bound,
+never parsed); each picker calls `input.click()` synchronously and `accept`
+is only a hint. A separate Paste or load itinerary text control opens the inline itinerary disclosure below the composer (Home itinerary review, #187). A picked
+file stays private in memory: validation rejects empty, oversized, unsupported,
+mismatched MIME/extension/signature, binary or non-UTF-8 input before replacing
+the prior selection; cancel preserves the selection, focus and question; the
+same file can be picked twice; escaped, truncated filenames and a local preview
+are the only display; image blob URLs are revoked on replace/remove/leaving
+home/pagehide/logout/workspace change; sending is disabled while unconsumed
+evidence is selected; and a locale rerender keeps the selection and preview. Cmd/Ctrl+K focuses and
+scrolls to the field once per home view, ignoring composition, key repeat,
+conflicting modifiers, open dialogs/popovers and unrelated editable elements.
+Enter and the send control use the same submit handler; whitespace keeps
+focus and IME composition never submits. The question state survives language
+and route rerenders; submitting opens the inline research plan editor on home
+with the text intact and without a hash change. Opening or cancelling that
+editor creates no job, and cancelling returns focus to the composer input.
+Read-only
+members see why submission is unavailable and cannot submit; the static
+browser archive keeps its working local-workspace link in the local tools
+section. Favorites reads the archive wishes and Sync reads node status.
+
+On compact home widths (up to 940 CSS px) the single composer dock stays
+reachable at the bottom of the viewport without duplicating the form. The
+mounted `form.composer` stays in its original DOM position and in the flow of
+the dock; at compact widths the enclosing copilot becomes the fixed bottom
+dock. Collapsed, it is one row with the two attachment buttons, the research
+input and Send. Focusing the research input expands it without reparenting or
+rebuilding the input, its buttons or the form, keeping focus, text and caret;
+attachment buttons do not shift under a tap. The selected-evidence chip,
+validation feedback and Paste itinerary link remain part of the dock; Paste
+appears when the dock is expanded or a selection is present. The dock stays
+expanded while focus or pointer interaction remains within the dock, so Paste
+and the chip remove control stay visible through mouse, touch and keyboard
+activation instead of collapsing before the click or tap completes. The dock reserves
+its measured height plus `env(safe-area-inset-bottom)` once in the scrolling
+content and scroll padding, so the last collection card and last flight action
+can scroll above it. Layout viewport height (`dvh`) comes first; a scoped
+`visualViewport` resize/scroll adjustment supplies only the unpinched keyboard
+gap without global viewport changes. A ResizeObserver tracks the dock only
+while the home view is mounted and disconnects on leaving home; the measured
+CSS custom properties are cleared on exit. Rotate, resize, keyboard shrink and
+restore, blur and reopen keep the input, Send, text, focus and caret usable;
+launch and route return do not auto-focus the input, and Cmd/Ctrl+K still
+focuses it on tablet widths. Action targets are at least 44 CSS px, 320 px
+layouts do not overflow horizontally, and the globe keeps its touch area and
+scrollable gutters. Open modal dialogs hide and suspend the dock. At desktop
+widths the composer remains in normal flow. Local-workspace and read-only
+semantics are unchanged: read-only members still see why submission is
+unavailable, and the static browser archive keeps the local tools link.
+
+The home globe keeps one Atlas link in its camera controls; the floating
+hint is non-interactive guidance and is hidden at rest. A fine pointer reveals
+it over the globe canvas on hover, explaining that a click enables wheel zoom.
+After pointer focus it explains drag and wheel; keyboard focus explains the
+arrow keys, plus and minus, and Home. Escape dismisses the hint until the next
+pointer entry or focus. Touch shows a one-time brief tip with horizontal drag
+and the zoom buttons, never wheel instructions. The canvas refers to the hint
+through aria-describedby. The full Atlas page keeps its own separate help and
+no persistent onboarding preference is stored.
+
+The globe owns at most one pointer at a time. Mouse and pen drag rotate
+immediately; touch waits for a 10 px horizontal threshold and then rotates
+longitude only. A tap or a vertical touch swipe never moves the camera, and a
+vertical swipe that starts on the globe scrolls the page to the collections.
+Touch keeps `pan-y pinch-zoom`, so browser pinch zoom and the zoom controls
+remain available and no gesture locks page scrolling globally. Wheel zoom
+applies only while the canvas is focused and Ctrl/Meta is not held; unfocused
+wheel events and Ctrl/Meta+wheel stay with the browser. Keyboard focus supports
+arrows, plus/minus, Home reset and Tab exit. Zoom clamps to 0.7–1.6 and Home
+restores the initial camera. Pointer cancel, lost capture, canvas or window
+blur, a hidden tab and route change cancel an active drag; at most one
+animation frame is pending and navigation disposes it. The home and Atlas
+pages use the same scroll-safe globe and preserve the selected camera focus
+across remounts.
 
 The background is decorative, generated for this interface. It depicts no
 specific airport, carrier or aircraft. The globe uses the supplied Flight
@@ -258,11 +528,11 @@ Studio conversion of NASA Blue Marble via basemap_data. Imagery credit
 Lighting and airport overlay are local visual treatments. No endorsement
 or current weather is implied.
 
-The four Atelier room covers and selected aircraft illustrations are
-AI illustrations. A per-card toggle reveals the original catalogue plate.
-A failed illustration falls back to the original plate or the entity code.
-Illustrations are independent of the registry and cannot verify aircraft,
-liveries, cabins, operators or travel.
+Room covers are decorative AI illustrations. Aircraft exhibits show
+manufacturer profiles from the source manifest with mild edge enhancement.
+The original image, dimensions and markings are retained. Paint studies use
+the same silhouette and independent operator marks and colours. These
+previews say nothing about fleet membership or the actual paint on a leg.
 
 Atelier uses the browser language by default (Chinese for zh locales,
 English otherwise). The language control changes the interface in place.
@@ -271,6 +541,244 @@ returning to the browser setting clears it. If storage is unavailable the
 selection lasts for the page. The setting is independent of archive data.
 Source quotations, registry names and user input retain their own language.
 
-The Illustrations filter in Aircraft shows the twelve types with original
-catalogue profiles and illustrated alternatives. All aircraft returns to
-the full index. Filtering the room leaves the registry denominator intact.
+The factory profile filter narrows the catalogue without changing its
+denominator. The apron uses only the scheduled type and stated operating
+carrier. Missing paint or carrier falls back to the factory profile.
+Missing geometry leaves the flight visible with no substitute aircraft.
+The apron records whether it shows a factory profile, an operator colour
+study or missing art, and labels the factory profile and colour study
+distinctly. The card does not repeat the terminal photograph inside its own
+panel.
+
+The clock chooses day, dusk or night in device time. The scene button
+stores an override in aerion.scene until Auto is selected. Three decorative
+AI lounge backgrounds share the same viewpoint. These are independent of
+airport identity, current weather and scheduled aircraft.
+
+### Reviewing research plans in Atelier
+
+Home and Explore share one inline plan editor backed by the single
+`ResearchController`. The editor owns the title (160-character limit), up to
+five known origin airports and a 100–20000 km range. A missing or unknown
+origin prompts for input at the field instead of choosing an airport; no file is
+reinterpreted as a research question. Preview alone calls `research.preview`,
+and every edit clears the reviewed draft and disables confirmation. Unresolved
+entities are listed explicitly and block confirmation; unknowns and source
+metadata are shown without inventing values. Fields, constraints, source and
+unresolved items are human-readable, while the escaped structured payload stays
+behind a closed disclosure rather than being the primary UI.
+
+Confirmation is an explicit accessible button, not a browser confirm dialog.
+Confirm alone calls `submit()`, consumes the draft before the request leaves the
+client, and disables while busy, read-only or unresolved. Repeated Enter or
+clicks and refreshes cannot replay the POST; session and operation epochs drop
+late responses. A created job shows its real id and status plus an optional link
+to the existing Explore timeline. When the submission outcome is uncertain the
+editable brief is preserved and the user is directed to the real job list
+before any retry; only cancel and retry actions exist. A language change keeps
+the brief and a revoked session or sign-out clears it. Explore deep links and
+its job, timeline, evidence and comparison coverage remain intact.
+
+### Comparing research candidates in Atelier
+
+Explore compares two candidate airports against the same research brief.
+The comparison is local to the report. Switching either column or showing
+only differences does not select a candidate or send another research job.
+A criteria match can be based on geography alone. Current service requires
+separate evidence. Expand an airport pair to inspect its constraints,
+historical observations, source identifiers, time bounds and missing facts.
+Unchanged polls preserve the open evidence and comparison. Older or
+invalid reports without a usable AgentResult cannot support comparison.
+
+#### Route evidence level (#229)
+
+A criteria match can rest on geography alone, so the research report
+grades what is actually known about each airport pair separately from
+whether the airport satisfies the constraints. Every candidate carries a
+versioned `availability` assessment beside its eligibility. Its level is
+one of, strongest first:
+
+| Level | Meaning |
+|---|---|
+| `published_schedule` | A valid schedule for the requested date names a carrier for the pair. |
+| `historical_observation` | A passenger segment for the pair was observed in the covered window. |
+| `unknown_or_conflicting` | Evidence exists but cannot be read as a route: valid schedules disagree on whether the pair is operated. |
+| `geographic_candidate` | Only geography is known: no evidence, evidence outside the requested date or carrier, a window that does not cover the pair, or a valid schedule that says the pair is not operated. |
+
+An absent observation is read as evidence of no operation (`no_operation_observed`)
+only when the origin is covered by the loaded window and the pair is one the
+stored observation pack could hold: both airports appear in the pack and exactly
+one of them is in the United States by the pack's own country columns. Any other
+pair is `not_covered` and stays unknown: a domestic U.S. pair, a pair between the
+mainland and a territory the pack counts as the United States, or an airport the
+pack has never listed. A research that states neither a variant nor an airline
+reads no candidate from the pack, so every pair of it is `not_covered`.
+The judgment depends on the pack loaded on the node.
+
+Only the first two levels say anything about current service, and then
+only `service: "scheduled"`. `seat`, `fare` and `assignedAircraft` stay
+`unknown`; whether the candidate shares a city with the origin is
+`unknown`, because the airport registry holds no city or metro relation.
+The Explore decision view groups candidates by this level, strongest
+first, names the level on each card and states the reason when the level
+is weaker than the evidence suggests. A `geographic_candidate` is marked
+as exploration only and can be hidden by a switch in the filter row; the
+switch changes the view, never the report, and it is reversed by
+switching it back. Ranking never excludes a candidate for its geography:
+a pair may be ruled out by a hard constraint or by evidence that it is
+not operated, not by distance. An `availability` object whose version
+this build does not understand is skipped rather than rejecting the
+report. The ranking rule and the level order are proposed defaults,
+pending Owner sign-off.
+
+### Explore claim inspector and fact-state views (#209)
+
+Each fact in an Explore report opens a local inspector without a page reload.
+It shows the supporting span with its quoted source text, source identity and
+dataset version, observation time, valid period, confidence, conflict group,
+and the claim semantics when present; `announced`, `inferred`, `scheduled`,
+`historical` and `observed` stay distinct. "Source verified" wording appears
+only when the verification verdict is `source_verified`, verification status
+is `verified`, and the required evidence is present (dataset id, version and
+content hash for an open dataset; source URL and retrieval time for user
+supplied data). An empty report, a stale job and conflicting claims each have
+their own view instead of falling back to the last good content. Optional
+diagnostics stay behind a closed disclosure, list whitelisted fields only and
+never render private payloads. Opening an inspector writes candidate, fact and
+brief state to history; Back closes the inspector, restores the candidate and
+query, and returns focus to the same fact control. Reload keeps that state.
+Research-plan structured JSON remains inside a closed disclosure, as introduced
+for home and Explore by #191; #209 does not re-open it as the primary view.
+
+### Atelier passport preview (#216)
+
+The private passport reports confirmed journeys, pending records and missing
+distance or equipment data. The collapsed public preview and local JSON download
+use one validated v3 aggregate snapshot. Its hash checks content consistency.
+Opening or downloading this preview publishes nothing.
+
+The signed public passport panel manages the Circle signed-v4 passport
+(`/api/circle/passport/*`) natively: publish, download, read-only local
+verification and revoke, with status derived from the node's GET responses
+after reload. Publishing requires an explicit inline confirmation that lists
+the real public allow-list fields (handle, display name, avatar tone, monthly
+flight counts and estimated km, totals, coverage and aircraft/operator code
+lists), states that individual dates, seats, registrations and notes are not
+included, and states that the document is signed by a device-local Ed25519 key
+whose loss cannot be recovered (ADR-0032 §3 lines 51–58, §5 lines 77–83).
+Revocation requires an explicit inline confirmation that keeps the classic
+meaning plus the accurate qualification that previously shared files are only
+rejected after the other party has seen the revocation, that follow
+relationships stop working, and that this node's `/passport.json` and embed
+page show the revocation immediately (ADR-0032 §6 lines 84–99). Verification is
+local and read-only: it never auto-pins and maps documents to the typed
+`passport-view.mjs` states (`valid`, `unsigned`, `tampered_content`,
+`revoked_passport`, `unknown_issuer`, `invalid_passport`); without WebCrypto
+Ed25519, server-signed publish and revoke remain available while verification
+is shown as unavailable and never as a verified badge. Failed or cancelled
+publish/revoke keeps the prior node state, announces the error in a live region
+and offers Retry; viewers (read-only members) can preview, download and verify
+but cannot publish or revoke.
+
+Identity and handle setup stays in classic Circle: the panel shows a read-only
+notice with a clearly labelled "(Classic)" link and disables signed publishing
+until a handle exists (the server remains authoritative). Legacy v3 public
+profile management (`/api/profile/*`) stays classic-only and is recorded as
+retained gaps `profile.publication` and `profile.revocation` (owner #136),
+reachable through a clearly labelled "(Classic)" legacy v3 bridge; re-publishing
+upgrades an own v3 passport to signed v4. Native key rotation and peer
+pin-import UI are out of scope for this slice (import/embed and widget paths
+keep pinning, rotation and revocation checks), and no server contract,
+dependency, telemetry or egress is added. Unsupported nodes (404/405/501 on the
+status probe) show an honest unavailable state with no fabricated signature and
+no fallback to unsigned publishing; offline, static and mirror states keep
+local preview and download.
+
+### Atelier annual review (#216 Scope 3)
+
+Atelier serves `#/annual` natively with no classic document request and retires
+the `page.annual` classic exit. The route imports `src/next/annual.mjs` on
+demand; that module statically imports `src/annual.mjs` and
+`src/share-card.mjs`, so a cold unrelated visit fetches none of them and the
+first-visit bundle is unchanged. The page preserves the classic annual review:
+year selection, confirmed-only metrics, firsts (new airports, aircraft types and
+airlines; diverted, pending and missing-aircraft counts), the 12-month
+distribution, top airports/operators/aircraft, notes, a 1200 × 630 sharing
+preview and SVG/PNG downloads. Empty years (for example, a year with only
+scheduled or unconfirmed legs) disable both exports and never fill the card with
+planned, cancelled or unconfirmed records; all totals come from
+`src/annual.mjs` only. Airport codes stay hidden by default: the "Include
+airport codes" control starts off on every load, and the preview and both
+downloads omit airport codes (and never include per-leg dates, flight numbers,
+seats, registrations or private notes) unless the visitor explicitly opts in.
+The preview and downloads write no archive or cloud state, and the page is
+bilingual zh/en at 390, 768, 1024 and 1440 widths.
+
+For #135 the route keeps supported extension seams rather than a film surface:
+`src/next/annual.mjs` exports the pure `annualYears`, `annualStory` and
+`annualCardSvg` functions and the `mountAnnual` renderer mount separately, so a
+future story surface can reuse the same year list, review model and card SVG
+without changing the route or storage contract. No film UI, placeholder,
+promised feature or new runtime dependency ships in this scope. `annual.story`
+and `annual.exports` now map to `atelier: ["annual"]` with no retained gap, and
+`page.annual` moves to the shipped action-ledger entry as the classic exit
+registry drops the annual page.
+
+### Home itinerary review (#187)
+
+Below the home composer, Paste or load itinerary text opens an inline
+disclosure. It takes text pasted into it or a complete UTF-8 TXT selection
+from the composer; the original file stays on the device. A selection the
+owner had to cut short at 20,000 characters is refused as a whole and never
+parsed in part, and a paste over the limit is refused without replacing the
+text. Preview and save apply to the itinerary text only; they never start
+research.
+
+Preview shares the Capture parser, redaction, source excerpts, candidate
+resolution and change planner through one review panel and one archive
+controller per session. Editing the text invalidates the previous preview
+and its Save. A preview result is applied only when the selection
+generation and the archive revision are both the ones it started with.
+
+An existing Capture draft takes precedence over a new import, as in the
+earlier review window. The home disclosure is blocked while Capture holds
+unsaved text, or while the archive controller holds a preview the home draft
+did not produce itself, such as a file or barcode preview of Capture's. It
+then says so, previews and saves nothing, accepts no document and hands
+nothing over to Capture. The rule is read each time the disclosure is drawn,
+again as each action runs and again when the controller changes, so it holds
+even when a preview of Capture's lands after home was drawn. A preview the
+home draft produced itself does not block it.
+
+Only an explicit save files drafts and proposes changes, once per reviewed
+preview. A failed validation, a revision conflict or a repeated click
+creates no duplicate and loses no text: the text stays, the stale preview
+is withdrawn and the traveller previews again; nothing is retried on its
+own. After a save the review shows the returned proposal status and an
+Open approvals link that the traveller follows. Nothing is approved or
+navigated automatically, and a saved proposal is not a flown leg.
+
+The disclosure stays open, with its text, through a re-render or an
+interface-language change, and focus returns to the control last used.
+Cancel discards the text and returns focus. Leaving home discards the draft,
+as it did before: its raw text goes and its own preview is withdrawn from the
+controller, while a preview Capture produced itself stays. Signing out or
+changing the workspace purges the raw text the same way; it never enters
+storage, history or the archive. Static and viewer sessions never show the
+form. PDFs and pictures retain their existing paths.
+
+The home disclosure keeps the link to Capture that the earlier review
+window had. A plain click hands the draft over in memory and opens Capture
+with the same text and preview. Nothing is written to storage or history,
+and nothing is handed over by a click with a modifier key, by a draft that
+is saved or being saved, by a blocked disclosure, or by an automatic
+navigation. The Capture panel itself offers only the Open approvals link.
+
+### Checking a boarding pass
+
+Capture reads PNG, JPEG and WebP boarding pass barcodes on device, up to
+8 MiB. The browser must support the barcode format. When recognition is
+unavailable, enter the itinerary manually. Each leg shows its route and
+flight number. Enter the departure year printed on the ticket and check
+the resulting date, especially for December connections and leap years.
+Two different passes require cropping. A scan never proves travel.

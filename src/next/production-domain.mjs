@@ -1,24 +1,72 @@
+import { findWish } from '../domain/wishes.mjs';
 import * as core from '../core.mjs';
 import * as ingest from '../ingest.mjs';
 import * as changes from '../changes.mjs';
+import { artifactsForLeg } from '../artefacts.mjs';
 import { auditChanges } from '../domain/archive-audit.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, lifecycleFacts } from '../domain/registry.mjs';
 
+const EDIT_FIELDS = [
+  'from', 'to', 'date', 'status', 'arrivalDate', 'departureTime', 'arrivalTime',
+  'departureZone', 'arrivalZone', 'flightNumber', 'operatingCarrier', 'marketingCarrier',
+  'aircraftPlanned', 'aircraftActual', 'cabin', 'seat', 'registration', 'note',
+];
+
+function flightError(code) {
+  throw Object.assign(new Error(code), { code });
+}
+
 export function createDomain(airports, index) {
   const opts = { airports };
+  const parseOptions = () => ({
+    airports,
+    index: index.airports || [],
+    carriers: activeAirlineRegistry().entities,
+    aircraft: activeAircraftRegistry().entities,
+    ceased: lifecycleFacts(),
+  });
   return {
+    addWish(state, { kind, code, note }) {
+      const item = core.wish({ kind, code: code.trim().toUpperCase(), note: note?.trim() || undefined });
+      if (findWish(state.wishes, item.kind, item.code)) return { state, duplicate: true };
+      return { state: { ...state, wishes: [...state.wishes, item] } };
+    },
+    removeWish(state, id) {
+      const wishes = state.wishes.filter(item => item.id !== id);
+      return { state: wishes.length === state.wishes.length ? state : { ...state, wishes } };
+    },
     parse(text) {
-      if (typeof text !== 'string') return text.pass.parse(text.years, airports);
-      return ingest.parseItinerary(text, {
-        airports,
-        index: index.airports || [],
-        carriers: activeAirlineRegistry().entities,
-        aircraft: activeAircraftRegistry().entities,
-        ceased: lifecycleFacts(),
-      });
+      if (typeof text !== 'string') {
+        // A calendar or wallet file: parsed on the device, no account, the
+        // same pipeline as pasted text after the parse.
+        if (text && typeof text === 'object' && text.captureFile) {
+          return import('../capture-file.mjs').then(({ parseCaptureFile }) =>
+            parseCaptureFile(text.captureFile.name, text.captureFile.bytes, parseOptions()));
+        }
+        return text.pass.parse(text.years, airports);
+      }
+      return ingest.parseItinerary(text, parseOptions());
     },
     plan: (state, parsed) => ingest.planIngest(state, parsed, opts),
     choose: ingest.chooseCandidate,
+    changeFlight(state, { action, id, revision, fields = {} }) {
+      if (!['create', 'edit', 'delete'].includes(action)) flightError('invalid_command');
+      const old = action === 'create' ? null : state.flights.find(row => row.id === id);
+      if (action !== 'create' && (!old || old.revision !== revision)) flightError('stale_flight');
+      if (action === 'delete') {
+        if (artifactsForLeg(state, id).length) flightError('attached_flight');
+        return { state: { ...state, flights: state.flights.filter(row => row.id !== id) } };
+      }
+      const patch = Object.fromEntries(EDIT_FIELDS.filter(key => Object.hasOwn(fields, key))
+        .map(key => [key, fields[key]]));
+      const leg = old ? core.applyUserEdit(old, {
+        ...old, ...patch, occurrence: undefined, experience: undefined,
+      }, airports) : core.flight(patch, airports);
+      if (old && EDIT_FIELDS.every(key => old[key] === leg[key])) return { state, leg: old };
+      if (state.flights.some(row => row !== old && core.key(row) === core.key(leg))) flightError('duplicate_flight');
+      const flights = old ? state.flights.map(row => row === old ? leg : row) : [...state.flights, leg];
+      return { state: { ...state, flights }, leg };
+    },
     file(state, plan) {
       const result = ingest.fileIngest(state, plan);
       if (result.changeSet && !result.duplicate)

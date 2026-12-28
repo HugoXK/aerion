@@ -1,0 +1,125 @@
+/* Loaded only when Settings opens for a workspace session. Every selector is
+   scoped to the surface src/next/settings.mjs mounts, so the rest of the
+   Atelier document is unchanged. The tables scroll inside their own region
+   instead of widening the page, so a roster stays usable on a phone. */
+.settings-native {
+  display: grid;
+  gap: 16px;
+  margin-bottom: 16px;
+}
+.settings-native .settings-status {
+  margin: 0;
+  min-height: 1.2em;
+  color: var(--muted);
+}
+.settings-native .settings-status[data-error='true'] {
+  color: #ffb9a9;
+}
+.settings-native .settings-account {
+  overflow-wrap: anywhere;
+}
+.settings-native .settings-workspaces {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.settings-native .badge {
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 12px;
+  color: var(--accent);
+}
+.settings-native table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.settings-native caption {
+  text-align: left;
+  color: var(--muted);
+  padding-bottom: 8px;
+}
+.settings-native :is(th, td) {
+  text-align: left;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+.settings-native thead th {
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+.settings-native tbody th {
+  font-weight: 600;
+}
+.settings-native .settings-scroll {
+  max-width: 100%;
+  overflow-x: auto;
+}
+.settings-native .settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.settings-native .settings-actions select {
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.settings-native .settings-invites {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.settings-native .settings-invites li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+.settings-native .settings-invite {
+  margin-top: 16px;
+}
+.settings-native .settings-invite-result {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+.settings-native .settings-invite-result code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  background: #091a2a;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.settings-native .settings-audit {
+  margin: 8px 0 0;
+  padding-left: 20px;
+  display: grid;
+  gap: 6px;
+  font-size: 13px;
+}
+.settings-native .settings-audit li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+@media (max-width: 680px) {
+  .settings-native table {
+    min-width: 520px;
+  }
+  .settings-native :is(th, td) {
+    padding: 6px 8px;
+  }
+}

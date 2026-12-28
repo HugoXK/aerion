@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'">
 <title>Aerion · 飞行图鉴</title>
 <link rel="canonical" href="https://aerion.hugoxk.online/">
 <meta property="og:url" content="https://aerion.hugoxk.online/">
@@ -30,10 +30,10 @@
 <div class="gate-mast">
 <img class="brand-logo logo-light" src="brand/logo.svg" alt="Aerion" width="132" height="31">
 <img class="brand-logo logo-dark" src="brand/logo-inverse.svg" alt="Aerion" width="132" height="31">
-<span>AERION  /  FLIGHT JOURNAL</span>
+<span>Atelier</span>
 </div>
 <div class="gate-plate">
-<p class="kicker">AERION ACCOUNT</p>
+<p class="kicker">Aerion Atelier</p>
 <h2 id="gate-title" tabindex="-1">打开飞行档案</h2>
 <p class="gate-deck">创建个人档案，或凭邀请加入已有工作区。</p>
 <a class="button github-entry" id="github-signin" href="/api/auth/github/start?intent=signin" hidden>使用 GitHub 登录</a>
@@ -61,7 +61,7 @@
 </div>
 </section>
 <header class="top">
-<a class="brand" href="#/journey" aria-label="Aerion 飞行图鉴">
+<a class="brand" href="./next.html" aria-label="Aerion Atelier">
 <img class="brand-logo logo-light" src="brand/logo.svg" alt="Aerion" width="112" height="26">
 <img class="brand-logo logo-dark" src="brand/logo-inverse.svg" alt="Aerion" width="112" height="26">
 </a>
@@ -291,9 +291,10 @@
 </details>
 <div class="tools export-tools">
 <button id="backup" class="secondary">JSON 备份</button>
+<button id="backup-files" class="secondary">导出（含附件文件）</button>
 <button id="backup-v3" class="secondary">JSON 备份（v3 兼容）</button>
 <button id="csv" class="secondary">CSV 导出</button>
-<label class="button secondary">导入 CSV / JSON<input id="import" type="file" accept=".csv,.json" hidden></label>
+<label class="button secondary">导入 CSV / JSON<input id="import" type="file" accept=".csv,.json,.zip" hidden></label>
 </div>
 <div id="import-panel" class="import-panel" hidden>
 <p class="kicker">Import preview</p>
@@ -540,6 +541,26 @@
 <div class="section-head"><div><p class="kicker">Research queue</p><h2>我的研究</h2></div></div>
 <div id="research-list" class="entity-grid"></div>
 </section>
+<section class="sheet-block" id="goal-planner">
+<div class="section-head">
+<div><p class="kicker">Experience goal planner</p><h2>按体验目标规划</h2></div>
+<span class="badge" id="goal-planner-offers">报价：未配置</span>
+</div>
+<p class="muted">只使用固定 BTS T-100 观测数据规划候选与 Pareto 前沿；未配置报价提供方时不显示任何报价，连接时间与预算保持未知。</p>
+<form id="goal-planner-form" class="inline">
+<label>出发机场<input name="origin" required maxlength="3" placeholder="CLT" autocomplete="off"></label>
+<label>到达机场（可选）<input name="destination" maxlength="3" placeholder="LHR" autocomplete="off"></label>
+<label>开始日期<input name="dateFrom" type="date" required></label>
+<label>结束日期<input name="dateTo" type="date" required></label>
+<label>预算<input name="budget" type="number" min="0" step="0.01" placeholder="1200"></label>
+<label>币种<input name="currency" maxlength="3" placeholder="CNY" autocomplete="off"></label>
+<label>最多中转<select name="maxConnections"><option value="0">直达</option><option value="1" selected>1 次</option></select></label>
+<label><input name="newCarrier" type="checkbox" checked> 优先未飞过的航司</label>
+<button type="submit">规划候选</button>
+</form>
+<p id="goal-planner-status" class="muted" role="status" aria-live="polite"></p>
+<div id="goal-planner-results"></div>
+</section>
 <section class="sheet-block" id="research-detail" hidden></section>
 <section class="sheet-block" id="explore">
 <div class="section-head"><div><p class="kicker">Next flight research</p><h2>探索下一段飞行</h2></div></div>
@@ -751,7 +772,7 @@
 <section class="page circle-page" id="circle" data-page="circle" hidden>
 <section class="sheet-block" id="circle-passport">
 <div class="section-head"><div><p class="kicker">Circle</p><h2>航空护照 · 圈子</h2></div><span class="badge" id="circle-passport-badge">私人档案</span></div>
-<p>护照公开用户名、头像、月份和汇总统计。双方确认关注后，你可以逐段选择要分享的航程。</p>
+<p>护照公开用户名、头像、月份和汇总统计。v4 护照用本机 Ed25519 密钥签名；对方导入时需确认密钥指纹。双方确认关注后，你可以逐段选择要分享的航程。</p>
 <form id="circle-identity-form" class="inline-form">
 <label>用户名<input name="handle" maxlength="24" pattern="[a-z][a-z0-9_-]{2,23}" placeholder="例如 northwind" autocomplete="off" required></label>
 <label>显示名<input name="displayName" maxlength="60" placeholder="例如 North Wind" autocomplete="off"></label>
@@ -762,6 +783,7 @@
 <button id="circle-publish" type="button">发布护照</button>
 <button id="circle-export" type="button" class="secondary">导出护照</button>
 <button id="circle-revoke" type="button" class="secondary">撤销护照</button>
+<button id="circle-rotate" type="button" class="secondary">更换密钥并重签</button>
 <a href="/passport.json" class="button secondary" target="_blank" rel="noopener">打开 passport.json<svg class="glyph glyph-trail" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-arrow-up-right"/></svg></a>
 </div>
 <p id="circle-passport-status" class="muted" role="status" aria-live="polite"></p>

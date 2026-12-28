@@ -148,6 +148,7 @@ function forget() {
   $('admin-report-summary').textContent = '';
   $('admin-report-history').replaceChildren();
   $('admin-report-note').value = '';
+  $('admin-security').textContent = '';
   $('admin-report-body').hidden = true;
   for (const id of ['admin-overview', 'admin-health', 'admin-workspaces', 'admin-detail', 'admin-audit',
     'admin-reports', 'admin-report-detail']) $(id).hidden = true;
@@ -196,8 +197,15 @@ function renderOverview(overview) {
     [counts.identities, '身份绑定'],
     [counts.pendingInvites, '待接受邀请'],
     [fmtBytes(overview.bytes), '占用'],
+    [overview.admin ? overview.admin.failedAttempts : '—', '认证失败'],
   ];
   $('admin-metrics').replaceChildren(...metrics.map(([value, label]) => metric(value, label)));
+  const admin = overview.admin;
+  $('admin-security').textContent = admin ? [
+    `令牌来源：${admin.source === 'file' ? '0600 令牌文件' : admin.source === 'env' ? '环境变量' : '未配置'}`,
+    `连续失败 ${admin.consecutiveFailures} 次（${admin.threshold == null ? '未配置告警阈值' : `阈值 ${admin.threshold}`}）`,
+    ...(admin.thresholdReached ? ['已触发失败告警，请检查节点日志和令牌文件'] : []),
+  ].join(' · ') : '';
   const node = overview.node;
   $('admin-node').textContent = [
     node.hosted ? '托管节点' : '自建节点',
@@ -537,7 +545,7 @@ $('admin-connect').addEventListener('submit', event => {
       await refresh();
     } catch (error) {
       forget();
-      if (error.status === 404) throw fail('这个节点没有运营控制台（未配置 AERION_ADMIN_TOKEN）。', 404);
+      if (error.status === 404) throw fail('这个节点没有运营控制台（未配置 AERION_ADMIN_TOKEN 或 AERION_ADMIN_TOKEN_FILE）。', 404);
       if (error.status === 401) throw fail('令牌无效，请核对后重试。', 401);
       throw error;
     }

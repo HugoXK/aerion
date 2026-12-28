@@ -16,6 +16,7 @@ const runtimeData = (() => {
 })();
 
 const copiedData = new Set();
+const historyInput = "observations/bts-t100-intl/";
 for (const line of dockerfile.split('\n')) {
   const match = line.match(/^COPY\s+(.+)$/);
   if (!match) continue;
@@ -36,7 +37,7 @@ test('every runtime data file is copied into the image build stage', () => {
 });
 
 test('the image does not copy data files the build script would reject', () => {
-  const unexpected = [...copiedData].filter(file => !runtimeData.includes(file));
+  const unexpected = [...copiedData].filter(file => file !== historyInput && !runtimeData.includes(file));
   assert.deepEqual(unexpected, [], `Dockerfile copies data the bundle does not ship: ${unexpected.join(', ')}`);
 });
 
@@ -47,4 +48,11 @@ test('the image ships the asset pack the build script copies', () => {
     .filter(line => /^COPY\s+/.test(line))
     .map(line => line.replace(/^COPY\s+/, '').split(/\s+/).slice(0, -1));
   assert.ok(copies.some(sources => sources.includes('assets')), 'Dockerfile must COPY assets');
+});
+
+test('image builds the public projection without copying the raw pack into dist', () => {
+  assert.ok(copiedData.has(historyInput));
+  assert.ok(dockerfile.includes('COPY scripts/lib/direct-history.mjs ./scripts/lib/'));
+  assert.ok(!runtimeData.some(file => file.startsWith('observations/')));
+  assert.ok(build.includes("writeFile('dist/direct-history.json'"));
 });

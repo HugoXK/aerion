@@ -1,255 +1,257 @@
 {
-  "name": "v5-change-sets",
-  "expect": "accept",
-  "archive": {
-    "version": 5,
-    "flights": [
-      {
-        "id": "f1",
-        "date": "2025-01-01",
-        "status": "flown",
-        "from": "PVG",
-        "to": "SFO",
-        "marketingCarrier": "MU",
-        "flightNumber": "MU1",
-        "revision": 2
-      }
-    ],
-    "missions": [],
-    "wishes": [],
-    "artifacts": [
-      {
-        "id": "art1",
-        "kind": "file",
-        "origin": "flights.csv",
-        "receivedAt": "2026-01-01T00:00:00.000Z",
-        "contentSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
-      }
-    ],
-    "changeSets": [
-      {
-        "id": "cs1",
-        "author": "import",
-        "status": "proposed",
-        "idempotencyKey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        "source": {
-          "kind": "import",
-          "ref": "flights.csv"
-        },
-        "createdAt": "2026-01-01T00:00:00.000Z",
-        "updatedAt": "2026-01-01T00:00:00.000Z",
-        "items": [
-          {
-            "legId": "f1",
-            "base": 2,
-            "row": 1,
-            "evidenceIds": [
-              "art1"
-            ],
-            "changes": [
-              {
-                "field": "seat",
-                "from": "12A",
-                "to": "14C"
-              },
-              {
-                "field": "cabin",
-                "to": "J",
-                "edited": true
-              }
-            ]
-          },
-          {
-            "row": 2,
-            "evidenceIds": [
-              "art1"
-            ],
-            "changes": [
-              {
-                "field": "date",
-                "to": "2025-03-03"
-              },
-              {
-                "field": "from",
-                "to": "PVG"
-              },
-              {
-                "field": "to",
-                "to": "HKG"
-              },
-              {
-                "field": "marketingCarrier",
-                "to": "CX"
-              },
-              {
-                "field": "flightNumber",
-                "to": "CX1"
-              }
-            ]
-          }
-        ]
-      },
-      {
-        "id": "cs2",
-        "author": "agent",
-        "status": "conflicted",
-        "idempotencyKey": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
-        "createdAt": "2026-01-02T00:00:00.000Z",
-        "updatedAt": "2026-01-03T00:00:00.000Z",
-        "items": [
-          {
-            "legId": "f1",
-            "base": 1,
-            "changes": [
-              {
-                "field": "aircraftActual",
-                "to": "A359"
-              }
-            ]
-          }
-        ],
-        "conflicts": [
-          {
-            "item": 0,
-            "reason": "stale_revision",
-            "legId": "f1",
-            "revision": 2,
-            "detail": "proposed against revision 1, the leg is at 2"
-          }
-        ]
-      }
+ "name": "v5-change-sets",
+ "expect": "accept",
+ "archive": {
+  "version": 5,
+  "flights": [
+   {
+    "id": "f1",
+    "date": "2025-01-01",
+    "status": "flown",
+    "from": "PVG",
+    "to": "SFO",
+    "marketingCarrier": "MU",
+    "flightNumber": "MU1",
+    "revision": 2
+   }
+  ],
+  "missions": [],
+  "wishes": [],
+  "artifacts": [
+   {
+    "id": "art1",
+    "kind": "file",
+    "origin": "flights.csv",
+    "receivedAt": "2026-01-01T00:00:00.000Z",
+    "contentSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+   }
+  ],
+  "changeSets": [
+   {
+    "id": "cs1",
+    "author": "import",
+    "status": "proposed",
+    "idempotencyKey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "source": {
+     "kind": "import",
+     "ref": "flights.csv"
+    },
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z",
+    "items": [
+     {
+      "legId": "f1",
+      "base": 2,
+      "row": 1,
+      "evidenceIds": [
+       "art1"
+      ],
+      "changes": [
+       {
+        "field": "seat",
+        "from": "12A",
+        "to": "14C"
+       },
+       {
+        "field": "cabin",
+        "to": "J",
+        "edited": true
+       }
+      ]
+     },
+     {
+      "row": 2,
+      "evidenceIds": [
+       "art1"
+      ],
+      "changes": [
+       {
+        "field": "date",
+        "to": "2025-03-03"
+       },
+       {
+        "field": "from",
+        "to": "PVG"
+       },
+       {
+        "field": "to",
+        "to": "HKG"
+       },
+       {
+        "field": "marketingCarrier",
+        "to": "CX"
+       },
+       {
+        "field": "flightNumber",
+        "to": "CX1"
+       }
+      ]
+     }
     ]
-  },
-  "normalized": {
-    "version": 7,
-    "flights": [
-      {
-        "id": "f1",
-        "date": "2025-01-01",
-        "status": "flown",
-        "from": "PVG",
-        "to": "SFO",
-        "marketingCarrier": "MU",
-        "flightNumber": "MU1",
-        "revision": 2,
-        "occurrence": "operated",
-        "experience": "confirmed_by_traveller",
-        "source": {
-          "kind": "user"
-        }
-      }
+   },
+   {
+    "id": "cs2",
+    "author": "agent",
+    "status": "conflicted",
+    "idempotencyKey": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-03T00:00:00.000Z",
+    "items": [
+     {
+      "legId": "f1",
+      "base": 1,
+      "changes": [
+       {
+        "field": "aircraftActual",
+        "to": "A359"
+       }
+      ]
+     }
     ],
-    "missions": [],
-    "wishes": [],
-    "audit": [],
-    "drafts": [],
-    "assertions": [],
-    "artifacts": [
-      {
-        "id": "art1",
-        "kind": "file",
-        "origin": "flights.csv",
-        "receivedAt": "2026-01-01T00:00:00.000Z",
-        "contentSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
-        "retention": "device"
-      }
+    "conflicts": [
+     {
+      "item": 0,
+      "reason": "stale_revision",
+      "legId": "f1",
+      "revision": 2,
+      "detail": "proposed against revision 1, the leg is at 2"
+     }
+    ]
+   }
+  ]
+ },
+ "normalized": {
+  "version": 8,
+  "flights": [
+   {
+    "id": "f1",
+    "date": "2025-01-01",
+    "status": "flown",
+    "from": "PVG",
+    "to": "SFO",
+    "marketingCarrier": "MU",
+    "flightNumber": "MU1",
+    "revision": 2,
+    "occurrence": "operated",
+    "experience": "confirmed_by_traveller",
+    "source": {
+     "kind": "user"
+    }
+   }
+  ],
+  "missions": [],
+  "wishes": [],
+  "audit": [],
+  "drafts": [],
+  "assertions": [],
+  "artifacts": [
+   {
+    "id": "art1",
+    "kind": "file",
+    "origin": "flights.csv",
+    "receivedAt": "2026-01-01T00:00:00.000Z",
+    "contentSha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "retention": "device"
+   }
+  ],
+  "changeSets": [
+   {
+    "id": "cs1",
+    "author": "import",
+    "status": "proposed",
+    "idempotencyKey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "source": {
+     "kind": "import",
+     "ref": "flights.csv"
+    },
+    "items": [
+     {
+      "legId": "f1",
+      "base": 2,
+      "status": "proposed",
+      "changes": [
+       {
+        "field": "seat",
+        "from": "12A",
+        "to": "14C"
+       },
+       {
+        "field": "cabin",
+        "to": "J",
+        "edited": true
+       }
+      ],
+      "evidenceIds": [
+       "art1"
+      ],
+      "row": 1
+     },
+     {
+      "status": "proposed",
+      "changes": [
+       {
+        "field": "date",
+        "to": "2025-03-03"
+       },
+       {
+        "field": "from",
+        "to": "PVG"
+       },
+       {
+        "field": "to",
+        "to": "HKG"
+       },
+       {
+        "field": "marketingCarrier",
+        "to": "CX"
+       },
+       {
+        "field": "flightNumber",
+        "to": "CX1"
+       }
+      ],
+      "evidenceIds": [
+       "art1"
+      ],
+      "row": 2
+     }
     ],
-    "changeSets": [
-      {
-        "id": "cs1",
-        "author": "import",
-        "status": "proposed",
-        "idempotencyKey": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        "source": {
-          "kind": "import",
-          "ref": "flights.csv"
-        },
-        "items": [
-          {
-            "legId": "f1",
-            "base": 2,
-            "status": "proposed",
-            "changes": [
-              {
-                "field": "seat",
-                "from": "12A",
-                "to": "14C"
-              },
-              {
-                "field": "cabin",
-                "to": "J",
-                "edited": true
-              }
-            ],
-            "evidenceIds": [
-              "art1"
-            ],
-            "row": 1
-          },
-          {
-            "status": "proposed",
-            "changes": [
-              {
-                "field": "date",
-                "to": "2025-03-03"
-              },
-              {
-                "field": "from",
-                "to": "PVG"
-              },
-              {
-                "field": "to",
-                "to": "HKG"
-              },
-              {
-                "field": "marketingCarrier",
-                "to": "CX"
-              },
-              {
-                "field": "flightNumber",
-                "to": "CX1"
-              }
-            ],
-            "evidenceIds": [
-              "art1"
-            ],
-            "row": 2
-          }
-        ],
-        "createdAt": "2026-01-01T00:00:00.000Z",
-        "updatedAt": "2026-01-01T00:00:00.000Z"
-      },
-      {
-        "id": "cs2",
-        "author": "agent",
-        "status": "conflicted",
-        "idempotencyKey": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
-        "items": [
-          {
-            "legId": "f1",
-            "base": 1,
-            "status": "proposed",
-            "changes": [
-              {
-                "field": "aircraftActual",
-                "to": "A359"
-              }
-            ]
-          }
-        ],
-        "conflicts": [
-          {
-            "item": 0,
-            "reason": "stale_revision",
-            "legId": "f1",
-            "revision": 2,
-            "detail": "proposed against revision 1, the leg is at 2"
-          }
-        ],
-        "createdAt": "2026-01-02T00:00:00.000Z",
-        "updatedAt": "2026-01-03T00:00:00.000Z"
-      }
+    "createdAt": "2026-01-01T00:00:00.000Z",
+    "updatedAt": "2026-01-01T00:00:00.000Z"
+   },
+   {
+    "id": "cs2",
+    "author": "agent",
+    "status": "conflicted",
+    "idempotencyKey": "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
+    "items": [
+     {
+      "legId": "f1",
+      "base": 1,
+      "status": "proposed",
+      "changes": [
+       {
+        "field": "aircraftActual",
+        "to": "A359"
+       }
+      ]
+     }
     ],
-    "settings": {}
-  }
+    "conflicts": [
+     {
+      "item": 0,
+      "reason": "stale_revision",
+      "legId": "f1",
+      "revision": 2,
+      "detail": "proposed against revision 1, the leg is at 2"
+     }
+    ],
+    "createdAt": "2026-01-02T00:00:00.000Z",
+    "updatedAt": "2026-01-03T00:00:00.000Z"
+   }
+  ],
+  "memory": [],
+  "entityFacts": [],
+  "settings": {}
+ }
 }

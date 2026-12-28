@@ -10,6 +10,9 @@ import {
 const golden = JSON.parse(await readFile(new URL('./fixtures/agent-result/golden.json', import.meta.url)));
 
 const clone = () => JSON.parse(JSON.stringify(golden));
+// The response the route evidence evaluation freezes; the Atelier tests and the
+// Python API test (server/test_agent_result.py) read the same file.
+const routeEvidence = JSON.parse(await readFile(new URL('./fixtures/agent-result/route-evidence.json', import.meta.url)));
 
 test('the golden AgentResult is canonical', () => {
   assert.equal(golden.schemaVersion, AGENT_RESULT_VERSION);
@@ -73,4 +76,64 @@ test('an invalid execution status is rejected', () => {
   result.executionStatus.state = 'ready';
   result.executionStatus.toolCalls = -1;
   assert.throws(() => validateAgentResult(result), AgentResultError);
+});
+
+test('claim provenance fields validate without touching provider wording', () => {
+  const result = clone();
+  for (const change of [
+    x => { x.claims[0].confidence = '95%'; },
+    x => { x.claims[0].semantics = 'probably'; },
+    x => { x.claims[0].span = { start: 4, end: 4, quote: 'x' }; },
+    x => { x.claims[0].span = { start: -1, end: 2, quote: 'x' }; },
+    x => { x.claims[0].span = { start: 0, end: 2, quote: '' }; },
+    x => { x.claims[0].span = 'a quote'; },
+    x => { x.claims[0].conflict = { note: 'missing group' }; },
+    x => { x.claims[0].conflictGroup = ''; },
+    x => { x.claims[0].source = { kind: 'open_dataset' }; },
+    x => { x.claims[0].observedAt = 202606; },
+    x => { x.claims[0].verification.supported = 'yes'; },
+  ]) {
+    const broken = clone();
+    change(broken);
+    assert.throws(() => validateAgentResult(broken), AgentResultError);
+  }
+  const extended = clone();
+  extended.claims[0].confidence = 'medium';
+  extended.claims[0].semantics = 'inferred';
+  extended.claims[0].conflictGroup = 'g1';
+  extended.claims[0].conflict = { group: 'g1', note: 'two sources disagree' };
+  extended.claims[0].span = { start: 0, end: 5, quote: 'exact' };
+  extended.claims[0].source.url = 'https://example.invalid/source';
+  assert.deepEqual(validateAgentResult(extended), extended);
+});
+
+test('an unknown availability version is skipped; a field that is not an object still fails', () => {
+  const other = JSON.parse(JSON.stringify(routeEvidence));
+  for (const c of other.candidates) c.availability = {version: 2, level: 'nonsense'};
+  assert.doesNotThrow(() => validateAgentResult(other));
+  for (const malformed of ['none', 7, []]) {
+    const broken = JSON.parse(JSON.stringify(routeEvidence));
+    broken.candidates[0].availability = malformed;
+    assert.throws(() => validateAgentResult(broken), error => error.errors.some(message => message.includes('.availability must be an object')));
+  }
+});
+
+test('availability is optional and strictly checked, as on the Python side', () => {
+  assert.equal(golden.candidates.some(c => c.availability !== undefined), false);
+  assert.doesNotThrow(() => validateAgentResult(routeEvidence));
+  for (const [change, fragment] of [
+    [a => { a.level = 'direct_flight'; }, '.level'],
+    [a => { a.evidence = 'guess'; }, '.evidence'],
+    [a => { a.explorationOnly = false; }, '.explorationOnly'],
+    [a => { a.currentService = 'scheduled'; }, '.currentService'],
+    [a => { a.reasons = 'none'; }, '.reasons'],
+  ]) {
+    const broken = JSON.parse(JSON.stringify(routeEvidence));
+    // The last candidate is exploration only, so flipping the flag breaks it.
+    change(broken.candidates[broken.candidates.length - 1].availability);
+    assert.throws(() => validateAgentResult(broken), error => {
+      assert.ok(error instanceof AgentResultError);
+      return error.errors.some(message => message.includes(fragment));
+    });
+  }
 });

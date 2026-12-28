@@ -60,12 +60,12 @@ test('an arrival date is stated only when the leg lands on another day', () => {
 
 test('a v6 archive migrates to v7 with the same identity key, and the clock is optional', () => {
   const migrated = normalizeArchive({ version: 6, flights: [LEG], missions: [] }, airports);
-  assert.equal(migrated.version, 7);
+  assert.equal(migrated.version, 8);
   assert.equal(flightKey(migrated.flights[0]), '2025-03-01|PVG|SFO|MU|5101');
   for (const key of Object.keys(CLOCK)) assert.equal(key in migrated.flights[0], false, `a v6 leg has no ${key}`);
   const timed = flight({ ...LEG, ...CLOCK }, airports);
   assert.equal(flightKey(timed), flightKey(migrated.flights[0]), 'a clock never enters the identity key');
-  const down = downgradeArchive(normalizeArchive({ version: 7, flights: [{ ...LEG, ...CLOCK }], missions: [] }, airports), { to: 6 });
+  const down = downgradeArchive(normalizeArchive({ version: 8, flights: [{ ...LEG, ...CLOCK }], missions: [] }, airports), { to: 6 });
   assert.equal(down.version, 6);
   for (const key of Object.keys(CLOCK)) assert.equal(key in down.flights[0], false, `the v6 export drops ${key}`);
   assert.equal(down.flights[0].marketingCarrier, 'MU');

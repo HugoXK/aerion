@@ -23,9 +23,13 @@ except ImportError:  # pragma: no cover - Windows
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
+from admin_auth import AdminAuth, AdminAuthError, UNIDENTIFIED
 from agent_result import AgentResultError, build_agent_result
-from artefacts import ArtefactError, ArtefactStore, MAX_BYTES, purge_tenant
+from artefacts import ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, purge_tenant
 from aviation_tools import AviationToolRegistry, ToolError
+from goal_planner import PlanError, plan_goal
+import acceptance_report
+import provider_spend
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
 from metrics import Metrics, route_label
@@ -37,6 +41,7 @@ from mission import (
     MissionError,
     adaptive_evidence_windows,
     annotate_claims,
+    availability_assessment,
     build_claims,
     candidate_verdict,
     compile_mission,
@@ -45,6 +50,8 @@ from mission import (
     constraint_value,
     eligibility,
     plan_mission,
+    rank_by_evidence,
+    scoped_observations,
     validate_mission,
 )
 from tenancy import Registry, TenancyError, SESSION_TTL, require as require_role
@@ -58,6 +65,7 @@ from workflow_runtime import (
     ensure_schema as ensure_workflow_schema,
     principal_tenant,
 )
+from agent_team import AgentTeam, ensure_schema as ensure_agent_schema
 from reports import ReportError, ReportStore, parts as report_parts, report_session_key
 from research_runtime import (
     ApprovalRequired,
@@ -1051,7 +1059,8 @@ def build_domain(kind, code, month=None, passenger=False):
         "latestMonth": covered[-1] if covered else None,
         "notes": [
             "Counts describe the pinned BTS T-100 month, not a current schedule or bookable service.",
-            "The pack covers international segments with a US endpoint; a missing month is a pack gap, not proof of no operation.",
+            "Every row has a US endpoint by the pack's own country columns; 3,185 of 110,494 rows (415 pairs) have none by the airport registry's country field.",
+            "A missing month is a pack gap, not proof of no operation.",
             "Load factor is reported passengers divided by reported seats for performed departures.",
             "An unmapped identity is a pack/code-space gap and does not invalidate the observed rows.",
         ],
@@ -1762,16 +1771,138 @@ def build_temporal_verdicts(month=None, as_of=None):
 
 EVIDENCE_MONTHS = 6
 
+# Measured on the pinned BTS T-100 International pack (dataset version
+# 2026-09, 110,494 rows): by the pack's own country columns every row has
+# exactly one U.S. endpoint, and the pack lists San Juan and Guam as the
+# United States. The airport registry codes those territories separately (by
+# its country field 3,185 rows in 415 pairs, for example PUJ<->SJU or
+# GUM<->ICN, have no U.S. endpoint). The scope test below reads the pack, not
+# the registry: a pair with two U.S. endpoints by the pack's columns (a
+# domestic pair, or a mainland-to-territory pair such as JFK<->SJU) cannot
+# appear in the pack, and an airport the pack has never listed is unknown.
+# When the window holds no row for such a pair, the pair is reported as not
+# covered and never as evidence of no operation. A row that is present is
+# evidence whatever its endpoints.
+OBSERVATION_SCOPE_COUNTRY = "US"
+
+
+_PACK_COUNTRIES = OrderedDict()
+_PACK_COUNTRIES_LOCK = threading.Lock()
+
+
+def pack_countries(dataset):
+    """Airport code -> country by the observation pack's own country columns.
+
+    Every airport in every month of the pack the dataset names is listed,
+    whichever month and direction it appears in. The map is built once per
+    pack and the cache holds one pack: its key carries the dataset id and
+    every month's recorded hash, so a reloaded pack is read again.
+    """
+    try:
+        index = _observation_index()
+    except DomainError:
+        return {}
+    months = index["months"]
+    key = (str((dataset or {}).get("id")), index.get("datasetId"),
+           tuple((entry.get("month"), entry.get("sha256")) for entry in months))
+    if key[0] != key[1]:
+        # The pack on this node is not the one the dataset names: nothing is known.
+        return {}
+    with _PACK_COUNTRIES_LOCK:
+        if key not in _PACK_COUNTRIES:
+            columns = index["columns"]
+            try:
+                origin, origin_country = columns.index("origin"), columns.index("originCountry")
+                destination, destination_country = columns.index("destination"), columns.index("destinationCountry")
+            except ValueError as error:
+                raise DomainError("Observation pack has an unexpected contract", 503) from error
+            countries = {}
+            for entry in months:
+                for row in _observation_part(entry, columns)["rows"]:
+                    countries.setdefault(row[origin], row[origin_country])
+                    countries.setdefault(row[destination], row[destination_country])
+            _PACK_COUNTRIES.clear()
+            _PACK_COUNTRIES[key] = countries
+        return _PACK_COUNTRIES[key]
+
+
+def pair_in_observation_scope(candidate, dataset):
+    """Whether the stored observation could hold this pair.
+
+    True only when both airports appear in the pack the dataset names and, by
+    the pack's own country columns, exactly one of them is in the scope's
+    country. The pack holds segments with one U.S. endpoint and counts a U.S.
+    territory as the United States, so a pair with two U.S. endpoints by those
+    columns (a domestic pair, or a mainland-to-territory pair) and any airport
+    the pack has never listed are out of scope: no row of this pack can speak
+    for them, and an absent row is never read as an absent operation.
+    """
+    countries = pack_countries(dataset)
+    ends = [countries.get(code) for code in (candidate.get("origin"), candidate.get("code"))]
+    return all(ends) and sum(country == OBSERVATION_SCOPE_COUNTRY for country in ends) == 1
+
+
+def attach_observation(candidate, bucket):
+    """Copy the bucket ``observation_evidence`` holds for one candidate onto it.
+
+    ``scoped_observations`` reads ``candidate["observed"]``. A candidate with
+    no bucket, or with an empty one, gets no field.
+    """
+    if bucket and bucket.get("segments"):
+        candidate["observed"] = {"segments": bucket["segments"],
+                                 "departuresPerformed": bucket["departuresPerformed"],
+                                 "targetSegments": bucket["targetSegments"],
+                                 "targetDepartures": bucket["targetDepartures"],
+                                 "firstMonth": bucket["months"][0],
+                                 "lastMonth": bucket["months"][-1],
+                                 "months": bucket["months"][-3:],
+                                 "carriers": bucket["carriers"][:6],
+                                 "variants": bucket["variants"][:6]}
+
+
+def observation_coverage(candidate, evidence, targeted, queried):
+    """The coverage ``availability_assessment`` reads for one candidate.
+
+    ``pairInScope`` is true only when the lookup could have read the pair: the
+    research states a variant or an airline (``targeted``), the candidate is
+    one of the airports the lookup was asked about (``queried``), and the pair
+    is one the pack could hold. Otherwise the lookup fills no bucket for the
+    pair, an absent bucket is not an absent row, and the pair is not covered.
+    """
+    in_scope = (bool(targeted) and candidate.get("code") in (queried or ())
+                and pair_in_observation_scope(candidate, evidence["dataset"]))
+    return {"available": evidence["available"],
+            "originsCovered": evidence.get("originsCovered", []),
+            "months": evidence["months"],
+            "pairInScope": in_scope}
+
+
+def observation_lookup(origins, candidates, variant=None, airline=None, months_limit=EVIDENCE_MONTHS):
+    """One observation lookup together with the airports it was asked about.
+
+    ``queried`` is returned beside the evidence it describes. A lookup that
+    replaces an earlier one, as a resumed run does, brings its own set: an
+    airport the earlier lookup was asked about and this one was not is left
+    out of it.
+    """
+    evidence = observation_evidence(variant=variant, airline=airline, origins=origins,
+                                    candidates=candidates, months_limit=months_limit)
+    return evidence, {str(code) for code in candidates or ()}
+
+
 def observation_evidence(variant=None, airline=None, origins=None, candidates=None, months_limit=EVIDENCE_MONTHS, limit=20, passenger_only=True):
     """Aggregate observed segments for a research target.
 
-    The pack is US-touching only, so this is deliberately a bounded evidence
-    lookup rather than a route planner. Candidate evidence is directional
+    Every row of the pack has a U.S. endpoint by the pack's own country
+    columns, but the airport registry codes some U.S. territories separately
+    (by that field, 3,185 of the 110,494 rows across the 12 loaded
+    months have no U.S. endpoint), so this is deliberately a
+    bounded evidence lookup rather than a route planner. Candidate evidence is directional
     (research origin -> candidate airport) and target evidence keeps the
     carrier, variant and month it came from. Nothing here becomes a current
     schedule, a fare or a bookable seat.
     """
-    dataset = {"id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments"}
+    dataset = {"id": "bts-t100-intl", "semantics": "observed", "scope": "US-touching international segments by the pack's own country columns; every row has exactly one US endpoint, and the pack counts a US territory such as San Juan as the United States"}
     if not observations_available():
         return {"available": False, "dataset": dataset, "months": [], "routes": [], "candidateEvidence": {},
                 "originsObserved": False, "reason": "observation_pack_missing"}
@@ -1847,7 +1978,8 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
         "candidateEvidence": candidates_evidence,
         "targetDestinations": target_destinations,
         "originsObserved": bool(origin_set) and all(origin_departures.get(code) for code in origin_set),
-        "scope": "Only segments with a U.S. endpoint are observed; other origins and destinations stay uncovered.",
+        "originsCovered": sorted(code for code, count in origin_departures.items() if count),
+        "scope": "US-touching international segments by the pack's own country columns; a pair with two US endpoints by those columns, or an airport the pack has never listed, is not covered.",
         "eligibility": {
             "passengerOnly": bool(passenger_only),
             "counts": eligibility_counts,
@@ -1858,7 +1990,8 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
     }
 
 class Workspace:
-    def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None):
+    def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None, *,
+                 first_creation=False):
         self.path = str(path)
         self.cloud = bool(cloud)
         if self.path != ":memory:":
@@ -1900,6 +2033,7 @@ class Workspace:
         """)
         self._ensure_research_schema()
         ensure_workflow_schema(self.db)
+        ensure_agent_schema(self.db)
         try:
             if migrate:
                 self.migrate()
@@ -1907,6 +2041,14 @@ class Workspace:
             self.db.close()
             raise
         self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
+        # Local bookkeeping that is never part of the archive: when a new
+        # empty local archive was created, and when it was last restored from
+        # a backup.  The table is additive and stays out of the state body,
+        # the export, the backup archive and sync.  Only the node start says
+        # ``first_creation``, and only for a database file that did not exist.
+        self.db.execute("CREATE TABLE IF NOT EXISTS workspace_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+        if first_creation and self.path != ":memory:":
+            self.db.execute("INSERT OR IGNORE INTO workspace_meta(key,value) VALUES('createdAt',?)",(now(),))
         self.sync=SyncStore(self.db)
         self.circle=CircleStore(self.db, validate_snapshot=self._public_snapshot_body)
         if artefacts_dir is None and self.path != ":memory:":
@@ -2053,6 +2195,28 @@ class Workspace:
         with self.lock:
             r = self.db.execute("SELECT * FROM state").fetchone()
             return {"revision":r["revision"],"state":json.loads(r["body"])}
+    @staticmethod
+    def _snapshot_body(body):
+        data = json.loads(body) if isinstance(body,str) else body
+        if isinstance(data,dict):
+            data = dict(data)
+            data["memory"] = []
+            data["entityFacts"] = []
+        return json.dumps(data)
+    def _remember_snapshot(self, body):
+        self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(self._snapshot_body(body),now()))
+        self.db.execute("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT 20)")
+        for row in self.db.execute("SELECT id,body FROM snapshots").fetchall():
+            try:
+                data = json.loads(row["body"])
+            except (TypeError,ValueError):
+                continue
+            if not isinstance(data,dict) or (not data.get("memory") and not data.get("entityFacts")):
+                continue
+            cleaned = dict(data)
+            cleaned["memory"] = []
+            cleaned["entityFacts"] = []
+            self.db.execute("UPDATE snapshots SET body=? WHERE id=?",(json.dumps(cleaned),row["id"]))
     def save(self, state, revision):
         state = validate_state(state)
         with self.lock:
@@ -2061,8 +2225,7 @@ class Workspace:
                 old = self.db.execute("SELECT * FROM state").fetchone()
                 if revision != old["revision"]:
                     raise DomainError("Workspace changed. Reload before saving.",409)
-                self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
-                self.db.execute("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT 20)")
+                self._remember_snapshot(old["body"])
                 self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(state),))
                 self.sync.record(json.loads(old["body"]),state)
                 self.db.execute("INSERT INTO audit(event,created) VALUES('state.saved',?)",(now(),))
@@ -2093,8 +2256,7 @@ class Workspace:
                         body=json.dumps(merged)
                         old=self.db.execute("SELECT body FROM state WHERE id=1").fetchone()
                         if body!=old["body"]:
-                            self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
-                            self.db.execute("DELETE FROM snapshots WHERE id NOT IN (SELECT id FROM snapshots ORDER BY id DESC LIMIT 20)")
+                            self._remember_snapshot(old["body"])
                             self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(body,))
                             self.db.execute("INSERT INTO audit(event,created) VALUES('sync.merged',?)",(now(),))
                             state_changed=True
@@ -2161,13 +2323,23 @@ class Workspace:
             result=self.circle.revoke_passport()
             self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.revoked',?)",(now(),))
             return result
+    def circle_rotate_key(self):
+        with self.lock:
+            result=self.circle.rotate_key()
+            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.rotated',?)",(now(),))
+            return result
     def circle_passport(self):
         with self.lock:
             return self.circle.passport_document()
-    def circle_import_passport(self,document):
+    def circle_import_passport(self,document,confirm_pin=False):
         with self.lock:
-            result=self.circle.import_passport(document)
+            result=self.circle.import_passport(document,confirm_pin=bool(confirm_pin))
             self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.imported',?)",(now(),))
+            return result
+    def circle_delist_passport(self,peer_id):
+        with self.lock:
+            result=self.circle.delist_passport(peer_id)
+            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.delisted',?)",(now(),))
             return result
     def circle_passports(self):
         with self.lock:
@@ -2338,7 +2510,7 @@ class Workspace:
                 recovery=Path(self.path).with_name("before-restore-"+str(time.time_ns())+".private.json")
                 with open(recovery,"x",encoding="utf-8") as out:json.dump(self.backup(),out,ensure_ascii=False)
                 os.chmod(recovery,0o600)
-                self.db.execute("INSERT INTO snapshots(body,created) VALUES(?,?)",(old["body"],now()))
+                self._remember_snapshot(old["body"])
                 self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(state),))
                 self.sync.record(json.loads(old["body"]),state)
                 self.db.execute("DELETE FROM research")
@@ -2351,6 +2523,9 @@ class Workspace:
                       VALUES(?,?,?,?,?,?,?,?,?,?,?,?)""",
                       (r["id"],r["title"],status,json.dumps(req),json.dumps(r.get("result")),r.get("created",now()),now(),
                        0,None,r.get("selected"),str(r.get("review","")),json.dumps(r.get("evidence",[]))))
+                # A restore keeps the creation time and marks the restore.
+                self.db.execute("INSERT INTO workspace_meta(key,value) VALUES('restoredAt',?) "
+                                "ON CONFLICT(key) DO UPDATE SET value=excluded.value",(now(),))
                 self.db.execute("INSERT INTO audit(event,created) VALUES('workspace.restored',?)",(now(),))
                 self.db.execute("COMMIT")
             except Exception:
@@ -2374,6 +2549,15 @@ class Workspace:
         """
         tenant = LOCAL_TENANT if principal is None else principal_tenant(principal)
         return WorkflowRuntime(self.db, self.lock, tenant)
+
+    def agent_team(self, principal=None, config=None):
+        """Return the L0-L4 level router scoped to the authenticated principal.
+
+        The tenant is derived exactly as for :meth:`workflow`; per-level
+        budgets come only from ``config`` and stay unset when not supplied.
+        """
+        tenant = LOCAL_TENANT if principal is None else principal_tenant(principal)
+        return AgentTeam(self.db, self.lock, tenant, config=config)
 
     def _append_event(self, research_id, kind, payload=None, run_id=None, at=None):
         """Append one bounded event. The newest 200 events per brief are kept."""
@@ -2704,9 +2888,9 @@ class Workspace:
                     raise DomainError("Invalid public snapshot collections")
         signature = snapshot.get("signature")
         if not isinstance(signature, str) or not re.fullmatch(r"[0-9a-f]{64}", signature):
-            raise DomainError("Public snapshot needs a content signature")
+            raise DomainError("Public snapshot needs a content-consistency hash")
         if self._snapshot_signature(snapshot) != signature:
-            raise DomainError("Public snapshot signature does not match its content")
+            raise DomainError("Public snapshot content-consistency hash does not match its content")
         body = json.dumps(snapshot, ensure_ascii=False, sort_keys=True)
         if len(body.encode()) > 64 * 1024:
             raise DomainError("Public snapshot exceeds 64 KB", 413)
@@ -2986,6 +3170,13 @@ class Workspace:
                 windows = [EVIDENCE_MONTHS]
                 start_index = 0
             evidence = resumed_evidence
+            lookup_codes = [c["code"] for c in candidates[:60]]
+            # A resumed run asked about the airports its record names. A record
+            # that names none was written before the set was stored, and then
+            # no pair is in scope. A lookup the run makes itself brings the
+            # airports it asked about and replaces this set.
+            queried = ({str(code) for code in resume.get("queried") or ()}
+                       if resumed_evidence is not None else set(lookup_codes))
 
             def record_adaptive_stop(window):
                 if not adaptive["enabled"]:
@@ -3002,11 +3193,9 @@ class Workspace:
                 for window_index, window in enumerate(windows):
                     if window_index < start_index:
                         continue
-                    evidence = registry.invoke(
+                    evidence, queried = registry.invoke(
                         "observation.match",
-                        lambda w=window: observation_evidence(
-                            variant=variant, airline=airline, origins=origins,
-                            candidates=[c["code"] for c in candidates[:60]], months_limit=w),
+                        lambda w=window: observation_lookup(origins, lookup_codes, variant, airline, w),
                         outcome="observed window %d month(s)" % window)
                     adaptive["attempts"].append({"months": window,
                                                  "targetDestinations": len(evidence.get("targetDestinations") or {}),
@@ -3028,6 +3217,7 @@ class Workspace:
                                      {"stage": "evidence", "plan": plan, "coverage": coverage,
                                       "candidates": seed_candidates, "adaptive": adaptive,
                                       "windows": windows, "windowIndex": window_index,
+                                      "queried": sorted(queried),
                                       "window": window, "evidence": evidence, "terminal": stop_now,
                                       "toolCalls": registry.calls})
                     deadline.check("observation.adapt")
@@ -3035,24 +3225,12 @@ class Workspace:
                         record_adaptive_stop(window)
                         break
             if evidence is None:
-                evidence = observation_evidence(variant=variant, airline=airline, origins=origins,
-                                                candidates=[c["code"] for c in candidates[:60]],
-                                                months_limit=EVIDENCE_MONTHS)
+                evidence, queried = observation_lookup(origins, [c["code"] for c in candidates[:60]],
+                                                       variant, airline, EVIDENCE_MONTHS)
             adaptive["widened"] = len(adaptive["attempts"]) > 1
 
-            def attach(candidate, bucket):
-                if bucket and bucket.get("segments"):
-                    candidate["observed"] = {"segments": bucket["segments"],
-                                             "departuresPerformed": bucket["departuresPerformed"],
-                                             "targetSegments": bucket["targetSegments"],
-                                             "targetDepartures": bucket["targetDepartures"],
-                                             "firstMonth": bucket["months"][0],
-                                             "lastMonth": bucket["months"][-1],
-                                             "months": bucket["months"][-3:],
-                                             "carriers": bucket["carriers"][:6],
-                                             "variants": bucket["variants"][:6]}
             for candidate in candidates:
-                attach(candidate, evidence["candidateEvidence"].get(candidate["code"]))
+                attach_observation(candidate, evidence["candidateEvidence"].get(candidate["code"]))
             # Observed target routes can point at airports beyond the nearest
             # distance band. They are real candidates and must not be dropped
             # just because they are farther than the 60 closest airports.
@@ -3074,7 +3252,7 @@ class Workspace:
                                  "aircraft": "unknown", "schedule": "unknown", "price": "unknown"}
                     by_code[code] = candidate
                     candidates.append(candidate)
-                attach(candidate, bucket)
+                attach_observation(candidate, bucket)
             candidates.sort(key=lambda x: (0 if (x.get("observed") or {}).get("targetSegments")
                                            else 1 if x.get("observed") else 2,
                                            x["km"], x["code"]))
@@ -3086,19 +3264,22 @@ class Workspace:
                     candidate["claims"] = annotate_claims(
                         build_claims(mission, candidate, evidence["dataset"], generated),
                         evidence["dataset"], generated)
+                    # Availability is derived beside eligibility, from the
+                    # stored observation only: this node loads no schedule.
+                    date = constraint_value(mission, "date")
+                    candidate["availability"] = availability_assessment(
+                        candidate, scoped=scoped_observations(candidate, evidence["dataset"]),
+                        coverage=observation_coverage(candidate, evidence, variant or airline, queried),
+                        requested={"date": date if isinstance(date, str) else (date or {}).get("from"),
+                                   "dateEnd": None if isinstance(date, str) else (date or {}).get("to"),
+                                   "airline": airline})
                     seen = candidate.get("observed") or {}
                     candidate["selectable"] = candidate["verdict"]["verdict"] == "eligible"
                     candidate["evidenceBadge"] = (
                         {"status": "target_observed", "label": "目标机型/航司历史观测"} if seen.get("targetSegments")
                         else {"status": "route_observed", "label": "航段历史观测"} if seen.get("segments")
                         else {"status": "not_covered", "label": "未覆盖"})
-                candidates.sort(key=lambda x: (0 if (x.get("verdict") or {}).get("verdict") == "eligible"
-                                               else 1 if (x.get("verdict") or {}).get("verdict") == "needs_verification"
-                                               else 2,
-                                               0 if (x.get("observed") or {}).get("targetSegments")
-                                               else 1 if x.get("observed") else 2,
-                                               x["km"], x["code"]))
-                return candidates[:12]
+                return rank_by_evidence(candidates)[:12]
             top = registry.invoke("candidate.rank", rank_candidates,
                                   outcome="ranked %d candidate(s); the report keeps 12" % len(candidates))
             claims = [claim for candidate in top for claim in candidate.get("claims", [])]
@@ -3130,7 +3311,7 @@ class Workspace:
                      {"tool": "mission.plan",
                       "outcome": plan["status"] + " · " + str(len(plan["steps"])) + " planned step(s)"},
                      {"tool": "airport.filter", "outcome": str(len(candidates)) + " matching airports"},
-                     {"tool": "distance.rank", "outcome": "evidence-weighted, then great-circle ascending"},
+                     {"tool": "distance.rank", "outcome": "grouped by route evidence level, strongest first, then great-circle ascending"},
                      {"tool": "observation.match",
                       "outcome": ("%d observed route(s) for the target" % evidence.get("matchedRoutes", 0))
                       if evidence["available"] else "observation pack unavailable"}]
@@ -3428,16 +3609,18 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             return value
         max_workspaces=env_count("AERION_MAX_WORKSPACES",5)
         max_tenants=env_count("AERION_MAX_TENANTS",0)
-    # The operator's token enables /api/admin/*. Without it the routes do not
-    # exist; with it they are the only way to suspend, resume or delete a
-    # tenant. Surrounding whitespace is ignored so a secret read from a file
-    # works unchanged.
-    admin_token=os.environ.get("AERION_ADMIN_TOKEN","").strip()
-    if admin_token:
-        if not tenancy:
-            raise SystemExit("AERION_ADMIN_TOKEN needs the identity layer: start with --tenancy")
-        if len(admin_token)<32:
-            raise SystemExit("AERION_ADMIN_TOKEN must be at least 32 characters")
+    # The operator's tokens enable /api/admin/*. Without a configured token
+    # source the routes do not exist; with one they are the only way to
+    # suspend, resume or delete a tenant. A mode-checked 0600 file is re-read
+    # on every request (rotation without restart); AERION_ADMIN_TOKEN is the
+    # fallback when no file is configured. An unusable configuration fails
+    # closed before the database is opened.
+    try:
+        admin_auth=AdminAuth()
+    except AdminAuthError as error:
+        raise SystemExit(str(error))
+    if admin_auth.enabled and not tenancy:
+        raise SystemExit("operator token configuration needs the identity layer: start with --tenancy")
     # The traveller's support path and the directory the node looks into for the
     # newest backup. Both are read before the database is opened, so a value
     # the node cannot use is a refusal and not a half-configured node.
@@ -3447,7 +3630,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     artefacts_dir=(os.environ.get("AERION_ARTEFACT_DIR","").strip() or
                    (None if database==":memory:" else str(Path(database).parent/"artefacts")))
     readiness=Readiness()
-    workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud,artefacts_dir=artefacts_dir)
+    # A local database that does not exist yet is a new empty archive, and
+    # this is the only place its creation time is recorded.  A hosted node
+    # runs with tenancy and keeps its own record of the creation time.
+    first_creation=bool(not tenancy and database!=":memory:" and not Path(database).exists())
+    workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud,artefacts_dir=artefacts_dir,
+                        first_creation=first_creation)
     local_model=LocalModel.from_env()
     token=secrets.token_urlsafe(32)
     limiter=RateLimiter()
@@ -3489,7 +3677,25 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         registry.attach(adopted["id"],workspace)
         # The queue exists only where an operator can read it: without the
         # operator's token nothing could ever answer a report.
-        reports=ReportStore(registry.db,registry.lock) if admin_token else None
+        reports=ReportStore(registry.db,registry.lock) if admin_auth.enabled else None
+    if hasattr(tools,"set_spend_gate"):
+        # #81: node-level operator configuration (environment/file), checked
+        # before any provider egress. The quota is node-wide across every
+        # workspace database on this node, including deleted workspaces whose
+        # usage was carried into the node-level ledger. A missing or unreadable
+        # store fails closed instead of being skipped.
+        def provider_billing_store(scope):
+            if scope in (None,"local"):
+                return workspace.billing
+            if registry is not None:
+                try:return registry.provider_spend_store(scope)
+                except Exception:return None
+            return None
+        def provider_billing_stores():
+            if registry is None:
+                return [workspace.billing]
+            return registry.provider_spend_stores()
+        tools.set_spend_gate(provider_spend.ProviderSpendGate(provider_billing_store,provider_billing_stores))
     def export_workspace(workspace_id):
         instance=registry.open(workspace_id)
         archive=instance.backup()
@@ -3574,7 +3780,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         def _extra_headers(self,content_type,length,headers=None):
             extra={"Content-Type":content_type,"Content-Length":str(length),"Cache-Control":"no-store",
                    "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
-                   "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
+                   "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
             if hosted:extra["Strict-Transport-Security"]="max-age=31536000"
             extra.update(headers or {})
             # The id is the node's own, whatever a caller passed in `headers`.
@@ -3660,7 +3866,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             The tenant is derived from the authenticated principal (or the local
             single-user tenant), never from the path or query; every lookup
             filters by that tenant. No public URL and no storage path is returned.
+            The optional workspace/session binding pair is validated here before
+            any bytes are read, written or deleted, so a stale page cannot act on
+            the session that replaced it.
             """
+            from next_session import binding_matches
+            if not binding_matches(self.headers,principal):
+                return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
             tenant=LOCAL_TENANT if registry is None else principal["workspace"]["id"]
             store=active.artefacts
             parts=[part for part in path.strip("/").split("/") if part]
@@ -3690,8 +3902,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 try:length=int(raw)
                 except (TypeError,ValueError):
                     raise ArtefactError("Invalid Content-Length",400,"invalid_length")
-                if length<0 or length>MAX_BYTES:
-                    raise ArtefactError("Upload exceeds the schema size bound",413,"too_large")
+                if length<0 or length>PRODUCT_MAX_BYTES:
+                    raise ArtefactError("Upload exceeds the product attachment cap",413,"too_large")
                 session_expires=None
                 if registry is not None:
                     try:
@@ -3739,10 +3951,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                      "localModel":local_model.status(),
                      "github":github.status(),
                      "support":support_url or None,"statusPage":status_url or None,
+                     # The bound the node actually enforces, advertised so the
+                     # client refuses a file before it reads it.
+                     "uploadMaxBytes":PRODUCT_MAX_BYTES,
                      # Whether an operator console exists on this node. A
                      # traveller's report is handed to an operator, so the
                      # page offers that button only when there is one.
-                     "operator":bool(admin_token)}
+                     "operator":admin_auth.enabled}
             if self.expose_token():payload["token"]=principal["token"]
             return payload
         def github_route(self,path,query):
@@ -3829,41 +4044,80 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         def admin_route(self,path,query):
             """The operator's routes: metadata about tenants, never tenant data.
 
-            They are reached with the node's admin token and nothing else. A
-            session is never consulted, a cookie is never accepted, and the
-            token is compared in constant time and never written anywhere.
+            They are reached with a configured operator token and nothing else.
+            A session is never consulted, a cookie is never accepted, and the
+            tokens are compared in constant time and never written anywhere.
+            Every request log line carries the authenticated operator label, or
+            ``unidentified`` when the request did not authenticate.
             """
             parts=[part for part in path.strip("/").split("/") if part]
             # The log gets a fixed vocabulary, never a caller-supplied string.
-            label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit","metrics","reports") else "other"
+            label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit","metrics","reports","provider-cost") else "other"
+            def request_log(status,operator=UNIDENTIFIED,route=label,**fields):
+                log("admin.request",route=route,method=self.command,status=status,operator=operator,
+                    requestId=self.request_id,**fields)
             if self.headers.get("Sec-Fetch-Site")=="cross-site":
-                log("admin.request",route=label,method=self.command,status="cross_site",requestId=self.request_id)
+                request_log("cross_site")
                 raise DomainError("Forbidden",403)
             if not admin_limiter.allow(self.client_ip()):
-                log("admin.request",route=label,method=self.command,status="rate_limited",requestId=self.request_id)
+                request_log("rate_limited")
                 raise DomainError("Too many requests",429)
             header=self.headers.get("Authorization","")
             offered=header[7:].encode("utf-8") if header.startswith("Bearer ") else b""
-            if not secrets.compare_digest(offered,admin_token.encode("utf-8")):
-                log("admin.request",route=label,method=self.command,status="unauthorized",requestId=self.request_id)
+            try:
+                operator=admin_auth.authenticate(offered)
+            except AdminAuthError:
+                # Fail closed: a token file that became unreadable or looser
+                # stops serving instead of falling back to anything else.
+                request_log("config_invalid")
+                return self.send(503,{"error":"Admin authentication unavailable","code":"admin_unavailable"})
+            if operator is None:
+                request_log("unauthorized")
+                fired,run=admin_auth.record_failure()
+                if fired:
+                    log("admin.failure.threshold",route=label,method=self.command,status="threshold",
+                        operator=UNIDENTIFIED,failedAttempts=run,threshold=admin_auth.failure_threshold,
+                        requestId=self.request_id)
                 return self.send(401,{"error":"Unauthorized","code":"admin_unauthorized"})
             if path=="/api/admin/overview" and self.command=="GET":
-                log("admin.request",route="overview",method=self.command,status="ok",requestId=self.request_id)
+                request_log("ok",operator=operator,route="overview")
                 overview=registry.admin_overview()
                 overview["node"]["support"]={"configured":bool(support_url),"url":support_url}
                 overview["node"]["statusPage"]={"configured":bool(status_url),"url":status_url}
                 # A count of the reports waiting, never a traveller's words:
                 # the console shows the backlog without reading the queue.
                 overview["reports"]=reports.summary()
+                # Token source and failed-attempt counter: never a token value,
+                # and nothing leaves this node.
+                overview["admin"]=admin_auth.snapshot()
                 return self.send(200,overview)
             if path=="/api/admin/metrics" and self.command=="GET":
-                log("admin.request",route="metrics",method=self.command,status="ok",requestId=self.request_id)
+                request_log("ok",operator=operator,route="metrics")
                 return self.send(200,self.metrics_payload())
+            if path=="/api/admin/provider-cost" and self.command=="GET":
+                # Operator-only provider spend readout (#81). It never enters
+                # any /api/billing/* response or a workspace session.
+                request_log("ok",operator=operator,route="provider-cost")
+                month=query.get("month",[""])[0] or None
+                try:
+                    report=provider_spend.build_report(provider_spend.node_database_paths(database),month=month)
+                except ValueError as error:
+                    raise DomainError(str(error),400) from error
+                return self.send(200,report)
+            if path=="/api/admin/metrics/acceptance" and self.command=="GET":
+                # Operator-only acceptance report (#137): aggregates read from
+                # this node's own databases, each opened read-only. Nothing is
+                # written, no call is priced again and no workspace is named.
+                report=acceptance_report.build_report(database)
+                # Logged only once the report exists, so a report that cannot
+                # be built is never recorded as an answered request.
+                request_log("ok",operator=operator,route="acceptance")
+                return self.send(200,report)
             if path=="/api/admin/workspaces" and self.command=="GET":
-                log("admin.request",route="workspaces",method=self.command,status="ok",requestId=self.request_id)
+                request_log("ok",operator=operator,route="workspaces")
                 return self.send(200,{"workspaces":registry.admin_workspaces()})
             if path=="/api/admin/audit" and self.command=="GET":
-                log("admin.request",route="audit",method=self.command,status="ok",requestId=self.request_id)
+                request_log("ok",operator=operator,route="audit")
                 return self.send(200,{"events":registry.admin_audit(query.get("limit",["100"])[0],
                                                                      query.get("workspace",[""])[0] or None)})
             if parts[2:3]==["reports"]:
@@ -3871,33 +4125,33 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 # the catalogue, and the operator's decisions on them. The text
                 # is the report; nothing from any archive is in this table.
                 if path=="/api/admin/reports" and self.command=="GET":
-                    log("admin.request",route="reports",method=self.command,status="ok",requestId=self.request_id)
+                    request_log("ok",operator=operator,route="reports")
                     return self.send(200,reports.listing(query.get("status",[""])[0],query.get("limit",["100"])[0]))
                 if len(parts)==4 and self.command=="GET":
-                    log("admin.request",route="reports",method=self.command,status="ok",requestId=self.request_id)
+                    request_log("ok",operator=operator,route="reports")
                     return self.send(200,{"report":reports.get(parts[3])})
                 if len(parts)==5 and parts[4]=="resolve" and self.command=="POST":
                     body=self.read_body()
                     result=reports.resolve(parts[3],body.get("status"),body.get("note"))
-                    registry.record_operator_action("report.triaged",{"report":parts[3],"status":result["status"]})
-                    log("admin.request",route="reports",method=self.command,status="resolve",requestId=self.request_id)
+                    registry.record_operator_action("report.triaged",{"report":parts[3],"status":result["status"]},operator=operator)
+                    request_log("resolve",operator=operator,route="reports")
                     return self.send(200,{"report":result})
             if len(parts)>=4 and parts[2]=="workspaces":
                 ident=parts[3]
                 if len(parts)==4 and self.command=="GET":
-                    log("admin.request",route="workspaces",method=self.command,status="ok",requestId=self.request_id)
+                    request_log("ok",operator=operator,route="workspaces")
                     return self.send(200,registry.admin_workspace(ident))
                 if len(parts)==5 and self.command=="POST" and parts[4] in ("suspend","resume","delete"):
                     body=self.read_body()
                     if parts[4]=="suspend":
-                        result=registry.suspend(ident,body.get("reason"))
+                        result=registry.suspend(ident,body.get("reason"),operator=operator)
                     elif parts[4]=="resume":
-                        result=registry.resume(ident)
+                        result=registry.resume(ident,operator=operator)
                     else:
-                        deleted=registry.admin_delete(ident,body.get("confirm"),export_workspace,cleanup_workspace)
+                        deleted=registry.admin_delete(ident,body.get("confirm"),export_workspace,cleanup_workspace,operator=operator)
                         # The operator learns the export's name, never a server path.
                         result={"deleted":deleted["deleted"],"export":Path(deleted["export"]).name}
-                    log("admin.request",route="workspaces",method=self.command,status=parts[4])
+                    request_log(parts[4],operator=operator,route="workspaces")
                     return self.send(200,result)
             raise DomainError("Not found",404)
         def identity_route(self,path,query):
@@ -4116,8 +4370,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if registry is None:raise DomainError("Not found",404)
                 return self.github_route(path,query)
             if path=="/api/admin" or path.startswith("/api/admin/"):
-                # A node without an admin token does not have these routes at all.
-                if not admin_token:raise DomainError("Not found",404)
+                # A node without an admin token source does not have these routes at all.
+                if not admin_auth.enabled:raise DomainError("Not found",404)
                 return self.admin_route(path,query)
             if path.startswith("/api/sync/") and self.sync_peer_route(path,query) is not False:
                 return None
@@ -4131,7 +4385,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 return self.send(200,{"token":token,"mode":"local-single-user",
                                       "deployment":"cloud" if cloud else "self-hosted",
                                       "localModel":local_model.status(),
-                                      "support":support_url or None,"statusPage":status_url or None})
+                                      "support":support_url or None,"statusPage":status_url or None,
+                                      "uploadMaxBytes":PRODUCT_MAX_BYTES})
             if path.startswith("/api/"):
                 from next_session import binding_matches
                 if registry is None:
@@ -4209,13 +4464,17 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     return self.send(200,active.circle_publish(body.get("snapshot")))
                 if path=="/api/circle/passport/revoke" and self.command=="POST":
                     return self.send(200,active.circle_revoke_passport())
+                if path=="/api/circle/passport/rotate" and self.command=="POST":
+                    return self.send(200,active.circle_rotate_key())
                 if path=="/api/circle/passports":
                     if self.command=="GET":return self.send(200,active.circle_passports())
                     if self.command=="POST":
-                        return self.send(200,active.circle_import_passport(body.get("document",body)))
+                        return self.send(200,active.circle_import_passport(body.get("document",body),body.get("confirmPin")))
                     raise DomainError("Not found",404)
                 if path=="/api/circle/passports/import" and self.command=="POST":
-                    return self.send(200,active.circle_import_passport(body.get("document",body)))
+                    return self.send(200,active.circle_import_passport(body.get("document",body),body.get("confirmPin")))
+                if path=="/api/circle/passports/delist" and self.command=="POST":
+                    return self.send(200,active.circle_delist_passport(body.get("peerId")))
                 if path=="/api/circle/follows":
                     if self.command!="GET":raise DomainError("Not found",404)
                     return self.send(200,active.circle_follows())
@@ -4332,9 +4591,35 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     with active.lock:
                         row=active.db.execute("SELECT body FROM snapshots ORDER BY id DESC LIMIT 1").fetchone()
                         if row is None:raise DomainError("No previous snapshot",404)
-                        return self.send(200,{"state":json.loads(row[0])})
+                        return self.send(200,{"state":json.loads(active._snapshot_body(row[0]))})
                 if path=="/api/backup" and self.command=="GET":return self.send(200,active.backup())
                 if path=="/api/coverage" and self.command=="GET":return self.send(200,build_coverage())
+                if path=="/api/plan" and self.command=="POST":
+                    if not observations_available():raise DomainError("Observation pack not built",404)
+                    goal=body.get("goal")
+                    archive = active.state()["state"]
+                    memory = archive.get("memory", [])
+                    flown = set()
+                    for flight in archive.get("flights", []):
+                        if not is_confirmed(flight):
+                            continue
+                        # Mirror experiencedCarrier in src/domain/semantics.mjs.
+                        carrier = flight.get("operatingCarrier") or flight.get("marketingCarrier")
+                        if carrier and re.fullmatch(r"[A-Z0-9]{2,3}", carrier.upper()):
+                            flown.add(carrier.upper())
+                    # ADR-0026: no HTTP route calls a tool that can egress. The
+                    # local planner never invokes a provider; offers stay empty
+                    # until a node-side offer gateway is configured by decision.
+                    offers_status="not_configured" if not tools.providers() else "not_enabled"
+                    offers={"status":offers_status,"offers":[],"items":[]}
+                    try:
+                        plan=plan_goal(goal,memory=memory,flown_carriers=sorted(flown),offers=offers)
+                    except PlanError as error:
+                        raise DomainError(error.message,400) from error
+                    plan["offers"]["reason"]=("no offer provider configured on this node; local-data-only results"
+                                              if offers_status=="not_configured" else
+                                              "offer invocation is not exposed over HTTP; use the node-side offer gateway")
+                    return self.send(200,plan)
                 if path=="/api/profile" and self.command=="GET":return self.send(200,active.profile_state())
                 if path=="/api/profile/snapshot" and self.command=="GET":return self.send(200,active.profile_snapshot())
                 if path=="/api/profile/publish" and self.command=="POST":return self.send(200,active.publish_profile(body.get("snapshot")))
@@ -4468,7 +4753,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 self.send(e.status,{"error":str(e)})
             except CircleError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
-                self.send(e.status,{"error":str(e)})
+                payload={"error":str(e),**e.details}
+                if e.code:payload["code"]=e.code
+                self.send(e.status,payload)
             except ArtefactError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e),"code":e.code})
@@ -4518,9 +4805,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     migration_thread=threading.Thread(target=boot,daemon=True)
     migration_thread.start()
     log("boot.listening", port=port, host=host)
-    if admin_token:
-        # The line says that the operator routes are on; it never says with what.
-        log("boot.admin", status="enabled")
+    if admin_auth.enabled:
+        # The line says that the operator routes are on and from which source;
+        # it never says a token value.
+        log("boot.admin", status="enabled", source=admin_auth.source)
     try:server.serve_forever()
     finally:
         stop.set()

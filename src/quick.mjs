@@ -1,15 +1,5 @@
-// Quick entry and the landing of a Web Share Target. Both are loaded on
-// demand: a first visit does not wait for this module and the first-visit
-// bundle does not carry it.
-//
-// The sheet is a second front door to the form that already exists, never a
-// second parser or a second save: it shows four fields, copies them into the
-// full form and hands the save to the same `saveFlight` the full form runs, so
-// the record it writes is the record the full form would write. The share
-// landing puts words another app handed to this one into the paste channel,
-// where they are masked and parsed on this device; nothing is written until
-// the traveller files the proposal.
-import { attachEntityInputs, editing, formHasUnsavedContent, parseIngest, resetIngest, saveFlight, status, todayISO } from './app.mjs';
+// Classic quick entry shares the full form and persistence boundary.
+import { attachEntityInputs, editing, formHasUnsavedContent, saveFlight, status, todayISO } from './app.mjs';
 // The full form lives in the ledger's section, which is detached whenever another
 // page is on screen; this `byId` resolves an id in a detached section too.
 import { byId } from './shell/dom.mjs';
@@ -91,6 +81,8 @@ function build() {
     message,
     element('p', '其余字段在完整表单补充；这里保存的记录与完整表单保存的记录相同。', 'muted'),
   );
+  let pending = false;
+  dialog.oncancel = event => { if (pending) event.preventDefault(); };
   dialog.append(form);
   document.body.append(dialog);
   // The airport fields become the same comboboxes the full form uses.
@@ -101,6 +93,8 @@ function build() {
     event.preventDefault();
     message.textContent = '';
     if (formHasUnsavedContent()) { message.textContent = STALE; return; }
+    if (save.disabled || blocked()) { message.textContent = blocked() || STALE; return; }
+    pending = save.disabled = full.disabled = cancel.disabled = true;
     const target = byId('flight-form');
     for (const name of FIELDS) target.elements[name].value = form.elements[name].value;
     // The sheet states no status of its own: a leg dated today or earlier is
@@ -113,7 +107,7 @@ function build() {
     } catch (error) {
       pristine();
       message.textContent = error.message;
-    }
+    } finally { pending = save.disabled = full.disabled = cancel.disabled = false; }
   });
   sheet = {dialog, form, message, stale, save};
   return sheet;
@@ -133,30 +127,4 @@ export function openQuick() {
   save.disabled = unsaved;
   dialog.showModal();
   form.elements.number.focus();
-}
-
-/**
- * The page was opened by a share target: the worker answered the POST with
- * this shell and the shared words already in the paste box. The address bar
- * goes back to the product's own URL, the paste panel opens, and the words are
- * parsed here — masked first, written to nothing.
- */
-export async function receiveShare() {
-  const box = byId('ingest-text');
-  const lost = document.documentElement.dataset.share === 'lost';
-  const text = box.value.trim();
-  if (location.hash !== '#/logbook') location.hash = '#/logbook';
-  history.replaceState(null, '', (location.pathname.replace(/\/share$/, '') || '/') + '#/logbook');
-  if (window.aerionRole === 'viewer') {
-    resetIngest();
-    status('只读成员不能提交提案：分享的文字没有进入档案。');
-    return;
-  }
-  byId('ingest').open = true;
-  if (lost || !text) {
-    status('分享的文字没有送达：请在粘贴框里重试。');
-    return;
-  }
-  await parseIngest();
-  status('已从其他应用收到文字：已在本机解析并遮蔽，尚未写入任何航段。');
 }

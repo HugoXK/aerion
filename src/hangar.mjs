@@ -29,7 +29,6 @@ import { isConfirmed } from './domain/semantics.mjs';
 import { byId, queryAll } from './shell/dom.mjs';
 import { addWish, prefillResearch } from './explore.mjs';
 import { stampUnlocks } from './motion.mjs';
-import { reportBlock } from './report.mjs';
 
 const SOURCE_KEY = 'aerion.registry.v1';
 
@@ -811,7 +810,10 @@ function renderDisclosure() {
     const signature = freshness.label + '|' + (active ? 'pack' : 'core');
     if (holder.dataset.signature !== signature) {
       holder.dataset.signature = signature;
-      holder.replaceChildren(reportBlock({ asOf: freshness.date, tier: active ? '扩展目录' : '精选目录' }));
+      import('./report.mjs').then(({ reportBlock }) => {
+        if (holder.dataset.signature !== signature) return;
+        holder.replaceChildren(reportBlock({ asOf: freshness.date, tier: active ? '扩展目录' : '精选目录' }));
+      }).catch(() => { delete holder.dataset.signature; });
     }
   }
 }

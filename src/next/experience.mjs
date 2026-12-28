@@ -39,11 +39,28 @@ export class Scope {
 // `update` is returned so a language change redraws the label at once instead
 // of waiting for the next tick.
 export function environmentClock(root, label, select, scope) {
+  let generation = 0;
+  scope.add(() => generation++);
+  function load(scene) {
+    const request = ++generation;
+    const image = new Image();
+    // CSS paints immediately from the selected scene. A failed load
+    // keeps a scene-specific fallback and can be retried without a reload.
+    root.dataset.backdrop = 'loading';
+    image.onload = () => {
+      if (request === generation) root.dataset.backdrop = scene;
+    };
+    image.onerror = () => {
+      if (request === generation) root.dataset.backdrop = 'fallback';
+    };
+    image.src = 'next/' + (scene === 'dusk' ? 'lounge' : scene) + '.webp';
+  }
   const update = () => {
     const now = new Date();
     const scene = sceneFor(now, select.value);
     if (root.dataset.scene !== scene) {
       root.dataset.scene = scene;
+      load(scene);
       document.dispatchEvent(new Event('aerion-scene'));
     }
     label.textContent = new Intl.DateTimeFormat(locale, {
@@ -53,7 +70,13 @@ export function environmentClock(root, label, select, scope) {
     }).format(now);
   };
   update();
-  scope.listen(select, 'change', update);
+  const retry = () => {
+    update();
+    if (root.dataset.backdrop === 'fallback') load(root.dataset.scene);
+  };
+  scope.listen(select, 'change', retry);
+  scope.listen(window, 'online', retry);
+  scope.listen(window, 'pageshow', retry);
   scope.listen(document, 'visibilitychange', update);
   const timer = setInterval(update, 15000);
   scope.add(() => clearInterval(timer));

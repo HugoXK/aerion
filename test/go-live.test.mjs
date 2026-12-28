@@ -197,3 +197,20 @@ test('the command exits 0 on a node, 1 on an edge and 2 on a usage error', async
   assert.equal(unknown.code, 2);
   assert.match(unknown.stderr, /unknown option --nope/);
 });
+
+test('release verification rejects a healthy stale home and missing or mixed apron modules', async t => {
+  const bundle = {'/': HOSTED['/next.html'][2], '/next/airframe.mjs': 'current'};
+  const options = {...FAST, bundle};
+  const current = {...HOSTED, '/':[200, HOSTED['/'][1], bundle['/']]};
+  for (const [routes, valid] of [
+    [HOSTED, false],
+    [current, false],
+    [{...current, '/next/airframe.mjs':[200, {}, 'previous']}, false],
+    [{...current, '/next/airframe.mjs':[200, {}, 'current']}, true],
+  ]) {
+    const node = await serve(routes);
+    t.after(() => node.close());
+    const report = await probeOrigin(node.origin, options);
+    assert.equal(report.ok, valid);
+  }
+});

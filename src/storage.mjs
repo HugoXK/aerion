@@ -1,3 +1,15 @@
+function scrubBackup(raw) {
+  try {
+    const value = JSON.parse(raw);
+    if (value && typeof value === 'object' && !Array.isArray(value) && ('memory' in value || 'entityFacts' in value)) {
+      const copy = {...value};
+      if ('memory' in copy) copy.memory = [];
+      if ('entityFacts' in copy) copy.entityFacts = [];
+      return JSON.stringify(copy);
+    }
+  } catch {}
+  return raw;
+}
 export class StateStore {
   constructor(storage, key, validate) {
     this.storage = storage;
@@ -31,7 +43,8 @@ export class StateStore {
     if (current !== this.snapshot) throw Error('另一个页面已更新档案，请刷新后重试；当前表单仍保留');
     const encoded = JSON.stringify(checked);
     // Backup must succeed before replacement; quota errors leave the primary unchanged.
-    if (current !== null) this.storage.setItem(this.key + '.previous', current);
+    // Personal memory and archive entity facts are never retained in the browser backup.
+    if (current !== null) this.storage.setItem(this.key + '.previous', scrubBackup(current));
     this.storage.setItem(this.key, encoded);
     this.snapshot = encoded;
     return checked;

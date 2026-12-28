@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-12-18
+Amended: 2026-12-19 (#140 source-versus-source ranking, Decision §4)
 
 ## Context
 
@@ -75,9 +76,11 @@ argued, and every later step is a question about the flight that was confirmed.
    left to the traveller. A conflict between the leg and one source carries a
    suggested resolution — the source's value, with its reason — which never
    becomes a ledger proposal, because a field the traveller stated is never
-   written. A conflict between two sources, and an identity conflict, carry
-   none: ranking sources against each other is a policy the product has not
-   decided. Only a definite occurrence
+   written. A conflict between two sources carries a suggested resolution
+   only under the adopted rule (#140, amended below): the answer that states a
+   basis is preferred, and when both or neither answer states a basis no
+   ranking is proposed. An identity conflict still carries none: ranking
+   there would be a separate decision. Only a definite occurrence
    status — `departed`, `arrived`, `diverted`, `cancelled` — can conflict with
    the leg; a `scheduled` or `unknown` source status cannot, because a source
    that does not know what happened cannot contradict the traveller.
@@ -179,6 +182,29 @@ argued, and every later step is a question about the flight that was confirmed.
     gated precision, and a unit test pins the behaviour so that changing it is
     a change to this ADR.
 
+### Amendment 2026-12-19 · source-versus-source ranking (#140)
+
+The Owner decision of 2026-12-19 06:34Z adopted the missing rule: a
+source-versus-source conflict prefers the answer that states a basis; when
+both or neither answer states a basis, no ranking is proposed. A source
+states a basis only when its own answer carried one, recorded as
+`basisStated`; the engine's provenance labels (`the occurrence's operating
+carrier`, `the type observed with the registration`) are not a stated basis,
+and an observation timestamp is not treated as one either. Each conflict
+keeps both sources with their value, basis and `basisStated` flag.
+
+The suggestion is `{to, reason}` on the conflict record, exactly like the
+leg-versus-source suggestion, and never a ledger proposal: a field the
+traveller stated stays a conflict and the dimension stays `conflict` with no
+value until the traveller decides. `validate_report` refuses a
+source-versus-source conflict whose suggestion names an answer the rule does
+not prefer, ranks two answers where both or neither state a basis, or omits a
+suggestion the rule requires; it also refuses an identity conflict that
+proposes one. The evaluation gold expectation in `bench/verify-cases.json`
+records the preferred source for every source-versus-source case (40 cases),
+and the report states the preferred-source sample, hit count and Wilson lower
+bound.
+
 ## Consequences
 
 - Measured on this branch: `server/test_verification.py` 56 tests (no network,
@@ -202,12 +228,11 @@ argued, and every later step is a question about the flight that was confirmed.
 - The ledger cross-check: 1,200 change sets applied, 4,140 fields written,
   1,145 entities newly lit, none from an assumed value, 0 violations.
 - Issue #69 asks every conflict to carry a proposed resolution. This engine
-  carries one only when the leg and a single source disagree; two sources
-  disagreeing, and an identity conflict, carry none and the dimension stays
-  unknown. The traveller decides in every case, which is the issue's own rule,
-  but the narrower reading is a deliberate deviation from that scope bullet and
-  is the one part of the issue's scope this change does not implement; it is
-  tracked as #140.
+  carries one when the leg and a single source disagree, and for a
+  source-versus-source conflict only when exactly one answer states a basis
+  (#140); when both or neither answer states a basis the conflict carries
+  none. An identity conflict carries none. The traveller decides in every case
+  and the dimension keeps no value (unknown for an identity conflict).
 - No real aviation data reaches the product with this change. With no provider
   configured the engine abstains without a single call, so a node's outbound
   hosts are unchanged; the engine is useful the day #68 connects a source
@@ -248,6 +273,7 @@ argued, and every later step is a question about the flight that was confirmed.
 | Move a leg's date to the date a source states | The date is the traveller's own fact. A flight that exists on another date is reported, never used. |
 | Write verified facts straight into the ledger | ADR-0017: a proposal is filed, the traveller decides. The engine's output is a change set with `status: proposed`. |
 | An HTTP route that verifies a leg on demand | It would be a route that can cause egress, with no server-side budget policy behind it. |
+| Prefer the observing tool over the codeshare resolver, or prefer the more recent observation | The Owner decision of 2026-12-19 06:34Z adopted "prefer the answer that states a basis"; source-brand and recency ranking were rejected. |
 | A hosted provider in the evaluation | No licence exists for one, and an evaluation that depends on a network is not reproducible. The providers are fixtures and say so. |
 | Ship a mock provider so the product looks alive | The product would answer with invented flights, aircraft and registrations. The repository's rule is the opposite. |
 
@@ -266,8 +292,7 @@ argued, and every later step is a question about the flight that was confirmed.
 - The hint weights, the thresholds or the page limit change, or a new case
   bucket produces a wrong identity. The sweep and `--check` are the place to
   settle it.
-- Two sources — two tools of one provider, or two providers — answer the same
-  question differently. Today that is a conflict with unknown preserved and no
-  proposed resolution; a ranking between sources would be a new decision, and
-  it is the missing half of #69's adjudication bullet, tracked as #140.
+- The basis rule for source-versus-source conflicts changes (#140), or a
+  source tool gains or loses a stated `basis` in its output contract; the
+  rule, the validator and the evaluation gold expectations change together.
 - The archive's change-set or evidence model changes.

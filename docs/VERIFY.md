@@ -1,6 +1,6 @@
 # Verification
 
-Status: current for `v1.1.0-beta.1`; the table records the run of 2026-12-13, and later changes are noted in the paragraph below it and in the pull request that made them. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`; the table records the run of 2026-12-13, and later changes are noted in the paragraph below it and in the pull request that made them. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 ## Current release — 2026-12-13
 
@@ -303,6 +303,8 @@ with a workspace and no route deletes one; the queue is per node, with no mail
 and no forwarding; the console's text is fetched only on request; no container
 step ran on this machine and only Chromium was measured.
 
+Experience-goal planner and provider-neutral offers (2026-12-19). `server/goal_planner.py` searches the pinned BTS T-100 observation pack for an experience goal: it applies hard constraints first (date coverage, avoided carriers, connection limit, budget, connection time), combines one observed month's scheduled passenger segments up to the goal's connection limit, carries schedule/equipment/source evidence on every candidate, and returns the Pareto front plus a weighted ordering inside the front instead of one "best". `server/offer_gateway.py` is the provider-neutral adapter over `search_flight_offers` / `reprice_offer`: search results are never available before re-pricing, every quote carries source, retrieved-at and expiry, missing provenance is refused, and expired or unavailable quotes are not shown as available. No provider is registered in the product: `POST /api/plan` returns local observation candidates with `offers.status = not_configured` and an empty offer list, never calls a tool and never causes egress (ADR-0026). The research page gains a lazily imported `src/goal-planner.mjs` panel (no amount is shown without an available re-priced quote; static mode says no node data and shows no offer), precached in the service-worker shell. `#76` permanent memory supplies home airport, cabin, budget/currency, holiday window, connection time, carrier preference and trade-off weights; trip-scoped memory is ignored. Fixture providers exist only in tests and the planner evaluation. Measured on 2026-12-19 on branch `feat/77-discover-planner-offers` from main `baa9970`: `npm test` 588/588 pass, `npm run test:service` 551/551 tests OK (including 13 planner/offer unit tests and 4 planner route HTTP tests), `npm run test:bench` 57/57 OK, `npm run plan:eval:check` holds (8 local-model cases plus 6 planner contract cases: local-only, uncovered dates, memory preferences, Pareto front, fixture offer, expired offer), `npm run agent:eval:check` holds, `npm run verify:eval:check` 0 violations, `npm run test:browser` PASS including the planner panel in static mode showing no offer, `npm run test:workspace` PASS including the node planner panel showing candidates with no price and "未配置报价提供方", `npm run test:pwa` PASS with the planner module in the shell cache, `npm run test:a11y` PASS 288 audits, `npm run test:visual` PASS 288 page snapshots and 160 tokens × 2 themes, `npm run test:perf` PASS with first-visit bundle 194.6 KB gzip under the 200.0 KB budget (47 files, 713.3 KB raw; on-demand 41 files, 369.9 KB raw → 123.3 KB gzip), `npm run build` 83 files shipped, and `npm run secrets:check` 1704 tracked files with no credential patterns. Limits: the observation pack is monthly historical evidence with no clock times or cabin product data, so connection time and cabin stay unknown; no offer provider is configured by Owner decision (2026-12-19 03:55Z), so prices, budget and real availability stay unknown and only local-data-only candidates are produced; the curated route search uses one observed month per itinerary; real offers remain blocked on the paid API, egress host and commercial-terms decision; only Chromium was measured.
+
 ## Historical log
 
 The entries below are the running record from the v0.9 foundation to the beta.
@@ -458,6 +460,37 @@ decoded all twelve illustrated cards and their twelve original profiles,
 then restored the full catalogue. This covers availability and interaction,
 not the accuracy of the illustrations.
 
+Atelier home globe guidance (2026-12-19, issue #183, branch
+`feat/183-atelier-globe-guidance` from main `5fd3d46`). The home globe keeps
+one Atlas action in `.camera-tools`; the floating hint is non-interactive
+(`pointer-events: none`, no link), hidden at rest at 390, 768, 1024 and 1440
+in Chinese and English, and connected to the canvas through a per-mount
+`aria-describedby` id. `node scripts/next-smoke.mjs` measured on the real
+SQLite node: hovering the flight card shows no hint; hovering the canvas
+reveals one hint inside the globe canvas bounds and clear of the flight card,
+without changing globe or collection bounding boxes; leaving hides it;
+Tab focus shows arrow keys, `+ / -` and Home, Escape hides the hint while
+keeping canvas focus, and refocusing shows it again; the wheel leaves the
+camera pixel-identical before focus and changes zoom after pointer focus;
+mouse focus alone does not keep the hint open after the pointer leaves; the
+Atlas control reaches `#/atlas`, browser Back returns home and the next mount
+uses a new hint id; in the touch context where fine-pointer hover is
+unavailable, Tab focus still reveals the keyboard guidance and Escape keeps
+focus; touch tapping shows drag and `+ / -` guidance without any wheel or
+scroll wording, hides it after its 2.5 s tip, does not repeat per mount, and
+switching routes mid-tip leaves no stale hint or console error;
+`prefers-reduced-motion: reduce` makes the hint transition duration `0s`.
+Gates: `npm test` 604/604; `npm run test:service` 570 tests OK (one earlier
+run failed `test_timeout_retry_uses_backoff_then_succeeds` under parallel
+load, isolated and full reruns passed); `npm run build` 89 files;
+`npm run test:browser` PASS; `npm run test:workspace` PASS;
+`node scripts/next-smoke.mjs` PASS (including the new globe guidance journey);
+`npm run test:perf` PASS first visit 302.0 KB raw → 95.3 KB gzip / 200.0 KB
+budget (on demand 837.6 KB raw → 241.4 KB gzip); `npm run schema:check` v8;
+`npm run secrets:check` 1716 tracked files clean. `test:a11y` and
+`test:visual` target the classic pages, not `next.html`, and were not rerun;
+screen-reader and physical touch devices were not tested.
+
 Aviation agent evaluation (2026-12-18). `bench/aviation_eval.py` adds a
 stratified evaluation over 48 frozen cases in `bench/aviation-cases.json`
 (fixture version `1.0.0`, provenance and month hashes recorded in the file):
@@ -552,59 +585,2438 @@ bytes are in the data-directory backup and deletion purge but not in the JSON
 workspace export or the per-collection sync routes (#84); the upload routes are
 not yet called by the product UI or archive ingestion, and these gates ran on
 loopback nodes, not the deployed host.
+Personal aviation memory and time-versioned entity facts (2026-12-18). Schema v8 adds the `memory` and `entityFacts` archive collections with additive migration from v7. `src/domain/memory.mjs` implements fifteen memory kinds with source, updated-at, edit, local `aerion-memory-v1` export, per-item delete and clear, permanent versus trip scope and refusal of a one-off request. `src/domain/temporal.mjs` resolves dated entity facts by `validFrom`/`validTo` (`fieldAt`, `entityAt`, `legAt`), so a 2015 leg uses the 2015 view and an uncovered field stays unknown; `data/curation/temporal.json` pins two curated facts with HTTP(S) sources valid from 2026-12-17 (Asiana operating ceased, alliance none), and an archive fact wins a same-day `validFrom` tie over the curated pack. `src/domain/dimensions.mjs` adds ten collection dimensions over confirmed legs only, records each sample's source and denominator, and reports rarity as `not_assessed` below the 20-leg floor or when no dated fact resolves. The settings memory panel lives in `src/memory-panel.mjs` and is dynamically imported from the settings route; `dimensions.mjs` and its temporal chain are loaded through a dynamic import from `src/discovery.mjs`, and the in-app report block (`report.mjs`) and AgentResult validation (`agent-result.mjs`) are also dynamically imported, so the first-visit budget stays under 200 KB with margin across zlib builds while the service-worker SHELL (cache `aerion-shell-v26`) precaches `memory-panel.mjs`, `domain/memory.mjs`, `domain/dimensions.mjs`, `domain/temporal.mjs`, `temporal-data.mjs`, `report.mjs`, `domain/report.mjs` and `agent-result.mjs` for offline use. The panel has keyboard-reachable controls, a 390 px layout, local export and confirmed deletion. Deletion leaves no residual copy apart from explicit backups or exports: node save scrubs memory and entityFacts from `snapshots` and `GET /api/previous`, browser `StateStore` scrubs them from `localStorage` `.previous`, and a sync merge carries the local `memory` and `entityFacts` collections untouched instead of dropping them. Known trade-offs: rolling back via `.previous` restores memory as `[]` (privacy choice), `recover()` may keep the corrupted current archive in `.recovery-original` for manual recovery, and memory/entityFacts are not merged across devices. Measured shipped result on 2026-12-18 after merging main `963d538` (keeping the #149 reports, #153 uploads, #75 agent-team, #114 locale and #76 memory sections): `npm test` 584/584 pass, `npm run test:service` 529/529 tests OK (including the 14-test sync file and node snapshot privacy test), `npm run schema:check` schema v8 generated files match, `npm run data:check` 7 sources and 605 assets verify with attribution matching, `npm run test:browser` PASS including the memory add/edit/export/reload/delete/clear flow at 390 px with zero page errors and no deleted memory in `.previous`, `npm run test:a11y` PASS 288 audits (14 pages × 5 viewports × 2 themes in the journal edition, two edition pages in three editions, every Hangar room; settings waits explicitly for the lazy panel), `npm run test:visual` PASS 288 page snapshots and 160 tokens × 2 themes (baseline unchanged; the sampler does not select the new memory panel classes), `npm run test:workspace` PASS, `npm run test:pwa` PASS (including cold-offline loading of the memory panel and dimensions from the shell cache), `npm run test:sync` PASS, `npm run test:perf` PASS with first-visit bundle 194.0 KB gzip under the 200.0 KB budget (47 files, 711.0 KB raw; on-demand 40 files, 365.2 KB raw → 121.4 KB gzip), `npm run verify:eval:check` holds (0 violations), `npm run build` 82 files shipped, and `npm run secrets:check` 1696 tracked files with no credential patterns. Limits: the curated temporal pack currently covers only the two Asiana facts; the memory panel is local-archive UI and is not a hosted sync surface; fact-backed dimensions remain `not_assessed` without dated facts; no graph database, embedding service, new egress host, paid API or new licensed source was added, and collection denominators and the confirmed-experience rule are unchanged.
 
-First-visit headroom (2026-12-18). `src/app.mjs` no longer statically imports
-the public snapshot builder (`src/profile.mjs`) or its schema
-(`src/profile-schema.mjs`): exporting, publishing and revoking load them with a
-dynamic import, and the preview those actions render awaits them, so a first
-visit carries neither (684 B and 3,506 B gzip). Both modules stay in the
-service-worker shell (`aerion-shell-v24`), so an export still works offline.
-Measured on 2026-12-18 on `cc36f88`: the entry graph falls from 50 files and
-204,685 gzip bytes (115 bytes of headroom) to 48 files and 200,530 gzip bytes
-(4,270 bytes of headroom); `npm run test:perf` reports 195.8 KB of the 200.0 KB
-budget, first contentful paint 48 ms, 392 DOM nodes and a 42.6 MB heap. Full
-gates on the pinned toolchain (Playwright 1.58.2, Chromium 145.0.7632.6): the
-35-gate battery with every gate exit 0, `npm test` 567/567, `npm run
-test:service` 512 tests OK, `npm run test:bench` 50 tests OK, `npm run
-aviation:eval:check` holding, `npm run test:a11y` 288 audits, `npm run
-test:visual` 288 snapshots with the self-test passing, `npm run build` 77 files,
-`npm run drill:restore` ok with 1 recovery file, `npm run secrets:check` 1,674
-tracked files. Limits: the first click on 「导出公开档案」, 「发布」 or 「撤销」
-waits for two same-origin module fetches, which the shell precaches, so a second
-visit and an offline visit pay nothing; a session that publishes still fetches
-the two modules and only a session that never publishes is lighter; no state,
-denominator, collection, audit row or string changes.
+Conditional agent team (2026-12-18). `server/agent_team.py` adds the
+deterministic L0-L4 level router, a strict skill-file loader and an additive
+`agent_runs` table; `skills/*.json` holds one structured skill per level with
+input/output schema, allowed tools, coverage constraints, a budget reference, an
+error policy and an eval reference. Every routed run persists its chosen level
+and a non-empty reason; a database CHECK rejects L2, L3 or L4 without one. The
+router picks L0 for a complete draft, L1 for an image, incomplete fields or
+unknowns, L2 for codeshare or duplicate flight numbers, L3 for a years-old
+fuzzy memory, and L4 for a conflict or coverage gap (human confirmation or
+unknown, no tools). Per-level budgets come only from optional configuration;
+there are no default caps, and an unset level refuses tool execution without
+calling the executor. Tool results are stored as untrusted data; control-looking
+keys are stripped, and an injected instruction inside a tool result leaves
+level, reason, budget, permissions and approval unchanged. `server/service.py`
+adds `ensure_agent_schema` and `Workspace.agent_team(principal, config)` with
+the tenant derived from the authenticated principal (`local` in single-user
+mode). Measured shipped result on 2026-12-18: `server/test_agent_team.py` 13/13
+pass (skill validation and injection inertness, router precedence, persisted
+L2+ reason, no default caps, unset budget refuses, per-level call/unit budget,
+tool-result injection inertness, tenant isolation, additive schema).
+`bench/route_eval.py --check` routes 13 frozen cases (levels L0-L4, including
+adversarial case RT-13) and the 16 agent/model eval-set briefs: all route cases
+match their expected level and reason code, all costs equal `fixtureConfig`,
+the injection case executed once and changed nothing, and the combined level
+distribution is L0=2, L1=20, L2=2, L3=1, L4=4 with total fixture cost maxCalls
+21 / maxUnits 21 (fixture data only, not product defaults). Gates: `npm test`
+567/567 pass, `npm run test:service` 525/525 tests OK, `npm run test:bench`
+55/55 tests OK, `npm run bench:check` 48 cases and 48 gold cases match,
+`npm run plan:eval:check` 8/8 cases and contract holds, `npm run
+agent:eval:check` holds including `route:eval --check`, `npm run
+verify:eval:check` holds (0 violations), `npm run build` 77 files,
+`npm run secrets:check` 1,684 tracked files with no credential patterns. Limits:
+the router and skill runner are exercised offline with an in-process executor;
+no model, provider, network, paid API or new egress host is involved. Routing
+is not yet wired to the existing research execution path or the UI; L4 and all
+skill files expose no write or external action, and external actions still
+require approval. Budget caps remain unset until the owner configures them.
 
-A quick sheet and a share target (2026-12-18). The record control on the masthead
-opens a compact sheet with four fields — date, flight number, departure and
-arrival airport — loaded on demand as `src/quick.mjs`; it copies them into the
-full form's own fields and calls the same `saveFlight`, so the record equals the
-one the full form writes for the same four fields, which `npm run test:browser`
-asserts by comparing the two ([ADR-0032](adr/0032-quick-entry-and-share-target.md)).
-The sheet refuses for a read-only member, for an offline read-only archive and
-while a leg is being edited, and never saves over content the traveller typed in
-the full form: it opens, says so and disables its save until that content is
-saved or cleared. The installed shortcut 记录飞行 opens `#/add`. A Web Share
-Target posts `title`, `text` and `url` to `/share`, which the service worker
-(`aerion-shell-v25`) answers itself with the shell and the words in the paste
-box — escaped, clipped to 20,000 characters, `Cache-Control: no-store`, nothing
-cached — and the page then parses them locally through the paste channel; a
-read-only member's share is dropped with a sentence. Measured on 2026-12-18 on
-the tree rebased onto `main` with the first-visit headroom change (#155): the
-35-gate battery on the pinned toolchain (Playwright 1.58.2, Chromium
-145.0.7632.6) with every gate exit 0. `npm test` 574 / 574, `npm run
-test:service` 512 tests OK, `npm run test:bench` 50 tests OK, `npm run
-aviation:eval:check` holding, `npm run test:perf` 196.1 KB of the 200.0 KB
-first-visit budget (200,803 of 204,800 bytes, 48 files, 3,997 bytes of
-headroom), first contentful paint 52 ms, 392 DOM nodes, 48.1 MB heap, `npm run
-test:a11y` 288 audits, `npm run test:visual` 288 snapshots with the self-test
-passing, `npm run test:pwa` including the share target and the private uploads,
-`npm run build` 78 files, `npm run drill:restore` ok with 1 recovery file, `npm
-run secrets:check` 1,677 tracked files. Its limits: the offline write queue that
-issue #110 also asks for is neither decided nor built, so the issue stays open
-for that half; the sheet opens from the masthead's record control rather than
-from the phone's bottom bar, which keeps its five items; a share needs the worker
-to be installed, and a share that arrives while the sign-in gate is showing is
-lost; the paste channel's existing sentence says parsing is local and offline
-while `parseIngest` fetches the same-origin `data/search-index.json`; the sheet
-is Chinese-only; only Chromium was measured.
+Locale formatting gate (2026-12-18). Stage 1's first half shipped in #139; this
+change closes the remaining gate and test gaps without changing copy, state,
+denominators or the viewer-time-zone decision. `test/i18n.test.mjs` reads every
+file under `src/` and rejects `.toLocaleString()`, `.toLocaleDateString()` and
+`.toLocaleTimeString()` that omit the locale, pass `undefined`, or pass only an
+options object, and rejects `Intl` number, date, relative-time, collation, list
+and plural formatters without an explicit locale. `src/share-card.mjs` is the
+one declared English exception (`CARD_LOCALE = 'en-US'`); the test names it and
+keeps checking that its pin is explicit. `src/next/lounge.mjs` passes the
+selected `locale` when it reads the resolved time zone. A node test runs the
+route-table expressions in a German host in `Europe/Berlin` and a Chinese host
+in `Asia/Shanghai` and asserts identical route values (`9,877` km, `10,428`
+observations, recorded date string) while the two hosts print different number
+formats; the browser locale smoke now runs the two contexts in `Asia/Shanghai`
+and `America/Los_Angeles` and compares the whole route row, route detail and
+passport card. Measured on 2026-12-18: `npm test` 567/567 pass, `npm run
+test:locale` PASS (route table, route detail and passport card read `9,877` in
+both contexts), `npm run test:browser` PASS, `npm run build` 77 files,
+`npm run secrets:check` 1,684 tracked files clean, `npm run verify:eval:check`
+0 violations. Limits: `formatDateTime` and `formatClock` still render an
+instant in the viewer's time zone, which is a pending maintainer decision (UTC
+versus an airport zone); `localeCompare` calls that sort codes and dates are
+not covered by this gate.
+
+Collection sync for drafts, assertions, artifacts and change sets (#84) measured on 2026-12-18. `server/sync.py` extends the operation log with a `collection` column and additive tables `sync_items`/`sync_item_fields`, reuses schema-derived per-collection field lists and bounds, orders merge application artifacts → flights → drafts → assertions → change sets, and materialises only valid rows so a dangling reference is reported as a `__reference__` conflict while the archive still loads; the row appears once the artifact or draft arrives and the conflict is marked resolved. Change sets sync as proposals only: a stale `base` revision against the local leg is reported as a `__base__` conflict and no leg is written by sync. The status response and bundle carry the four collection counts, the settings sync panel shows them, and the export ops name their collection. Five new `server/test_sync.py` cases cover draft arrival with timestamps, tombstones for all four collections, dangling-reference reporting plus ordering resolution, proposal approval/no-write and stale-base conflict, and two-device replay never dropping a collection; `scripts/sync-smoke.mjs` exercises the same five cases against three services and Chromium, and `scripts/workspace-smoke.mjs` checks the panel summary and exported collections. Recorded in the same run: `npm test` 584/584 pass (19.95 s), `npm run test:service` 534 tests OK (128.1 s), `npm run test:sync` PASS, `npm run test:workspace` PASS, `npm run build` 82 files, `npm run test:browser` PASS, `npm run secrets:check` 1,696 tracked files clean, `npm run verify:eval:check` 0 violations. Limits: artifact bytes (not metadata) still do not cross devices; reference and base conflicts are reported, not auto-adjudicated, and only flight field conflicts can be restored; missions, wishes, audit, memory and entity facts remain carry-over-only; runs and captures were on this Linux machine with SQLite and Chromium, not on a second physical device.
+
+Private artefact attachments (#116) measured on 2026-12-19. The attach UI
+exposes image and PDF only (the other schema kinds stay out of the attach UI);
+the archive keeps metadata only, with the existing `origin` field binding a
+record to its leg and media type as `leg:<flightId>|<media-type>`, and the
+supported audit kinds add `artifact.add` and `artifact.delete` without a schema
+version change. Static and local modes store bytes in device-local IndexedDB
+`aerion-artefacts-v1` (store `blobs`) keyed by artefact id and verify
+`contentSha256` on read; a missing or corrupted blob renders `文件缺失` with its
+hash rather than an empty image. The leg detail lists attachments (image
+thumbnail, download for PDF), attaches and deletes them with bytes and metadata
+together, and falls back to the hosted tenant upload store in a shared
+workspace without writing bytes to `localStorage`, IndexedDB or the
+service-worker cache. Export-with-files writes a zip with `manifest.json`
+(artefact id → file name → sha256), `archive.json` (metadata only) and
+`artefacts/<id>.<ext>`; import verifies every file hash and restores metadata
+and bytes. `test/artefacts.test.mjs` adds 7 tests and one `test/import.test.mjs`
+case covers the zip round trip; `scripts/smoke.mjs` exercises static
+attach/list/open/download/corrupt/missing/atomic delete/audit/zip restore on a
+fresh profile, and `scripts/pwa-smoke.mjs` checks a hosted workspace keeps
+artefact metadata and bytes out of browser storage and caches. Measured on
+`a68e130`: `npm test` 592/592 pass (19.65 s), `npm run build` 84 files,
+`npm run schema:check` schema v8, `npm run test:browser` PASS,
+`npm run test:pwa` PASS (including hosted no-browser-storage), `npm run
+test:workspace` PASS, `npm run test:service` 534 tests OK (117.024 s),
+`npm run secrets:check` 1,699 tracked files with no credential patterns.
+Limits: the product attachment size limit remains a pending Owner decision
+(only the schema `artifact.bytes.max` bound is enforced, not stated as a
+product cap); a device-local blob is lost if browser site data is cleared (the
+zip export is the backup); the fresh-profile restore was exercised on the same
+Linux machine, not a second physical device; the hosted import-with-files path
+is covered by unit remap tests, not a browser gate; OCR, barcode, camera UI and
+syncing bytes remain out of scope (#66/#84).
+
+## Attachment bundle follow-up (2026-12-19)
+
+PR #160 first-visit bundle exceeded the 200.0 KB gzip budget because
+`src/app.mjs` statically imported `artefacts.mjs` and `zip.mjs`. On `c575f21`
+the attachment UI, metadata and zip export/import helpers load on demand via
+dynamic `import('./artefacts.mjs')`; both modules remain in the service worker
+precache (`aerion-shell-v27`). Measured on `c575f21` with Chromium
+`chromium_headless_shell-1208`: `npm run test:perf` PASS — first-visit bundle
+197.7 KB gzip / 200.0 KB budget (47 files, 724.6 KB raw; `artefacts.mjs`
+3.5 KB and `zip.mjs` 1.5 KB charged on demand), FCP 192 ms / 1500,
+atlas build 322 ms / 1500, DOM nodes 392 / 1500, heap 28.0 MB / 150 MB;
+`npm test` 592/592 pass (20.11 s), `npm run build` 84 files,
+`npm run schema:check` schema v8, `npm run test:browser` PASS,
+`PWA_PORT=4481 npm run test:pwa` PASS, `npm run test:workspace` PASS,
+`npm run test:service` 534 tests OK (105.987 s), `npm run secrets:check`
+1,699 tracked files clean.
+
+## Operator token lifecycle, identities and failure counter (2026-12-19)
+
+Issue #100 implements the four Owner decisions of 2026-12-19 06:34Z.
+`server/admin_auth.py` adds `AERION_ADMIN_TOKEN_FILE` (regular file owned by the
+node user, mode no looser than `0600`, re-read on every admin request) with
+`AERION_ADMIN_TOKEN` as the fallback only when no file is configured. A file
+holds one token per line as `<label>:<token>` or a bare token (label
+`operator`), so adding a line and then removing the retired line rotates
+tokens without a restart or a dropped tenant session. An unusable file fails
+closed: startup refuses before opening the database, and a file that becomes
+invalid during rotation makes admin routes answer `503 admin_unavailable`.
+Every `admin.request` log line carries `operator` (matched label or
+`unidentified`); operator audit entries (`workspace.suspended`,
+`workspace.resumed`, `workspace.deleted`, `report.triaged`) carry the label in
+`detail.operator` and in `/api/admin/audit`'s top-level `operator`. Unauthorized
+attempts are counted in memory; when the operator sets
+`AERION_ADMIN_FAILURE_THRESHOLD` (whole number >= 1), a consecutive run
+reaching it emits one `admin.failure.threshold` log line per run. There is no
+built-in threshold: unset disables only that log event, while the counters,
+`thresholdReached` and the `/admin.html` disabled state appear on
+`/api/admin/overview` under `admin`. The 60-per-minute per-address rate limit and constant-time
+comparison are unchanged; no new egress, dependency or schema change was
+added (`src/sw.js` stays `aerion-shell-v28`).
+
+Measured on `b35ea71`: `npm test` 596/596 pass (16.77 s), `npm run
+test:service` 563 tests OK (135.412 s), `npm run test:admin` PASS, `npm run
+test:tenancy` PASS, `npm run test:workspace` PASS, `npm run test:browser`
+PASS, `npm run build` Static build complete: dist/ (85 files shipped
+without comments), `npm run schema:check` schema v8, `npm run secrets:check`
+1,708 tracked files clean. Browser gates used Chromium
+`chromium_headless_shell-1208`; the browser gate passed on its third run after
+its first two runs hit the scroll assertion at `scripts/smoke.mjs:376` (619 and
+607 against 600) on unchanged main-app code. `test:perf` was not rerun for
+#100 because the first-visit entry graph is unchanged (only
+`admin.html`/`admin.mjs`, on demand, and server code changed). Known limits:
+the failed-attempt counter and latch are per-process and reset on restart; the
+threshold log exists only when the operator sets `AERION_ADMIN_FAILURE_THRESHOLD`;
+there is no lockout beyond the existing rate limit, because the chosen channel
+is logs plus the admin surface; token file rotation relies on an atomic rename
+by the operator.
+
+## Verification: suggested resolution for source-versus-source conflicts (2026-12-19)
+
+Issue #140 implements the Owner decision of 2026-12-19 06:34Z in
+`server/verification.py`: a source-versus-source conflict prefers the answer
+that states a basis, and when both or neither answer states a basis no ranking
+is proposed. A source row records `basisStated` only when its own answer
+carried a basis (`resolve_codeshare` and `get_actual_aircraft`); the engine's
+provenance labels and observation times do not count. `rank_source_groups`
+returns the preferred group or none with the reason. The conflict record keeps
+both evidences and adds `proposed: {to, reason}` only where the rule allows;
+`validate_report` refuses a suggestion naming another answer, a suggestion
+where both or neither state a basis, a missing required suggestion, and an
+identity conflict carrying a proposal. The suggestion never becomes a ledger
+proposal; the dimension stays `conflict` with no value and the existing
+leg-versus-source suggestion shape is unchanged. `bench/verify-cases.json`
+gold expectations now record the preferred source for the 40
+source-versus-source cases; `bench/verify_eval.py` reports preferred-source
+sample, named count and Wilson lower bound (40/40, lower bound 0.93665, 0
+declined) and the ledger cross-check stays at 0 violations. ADR-0027 records
+the amendment. No schema, egress, dependency or service-worker change
+(`src/sw.js` stays `aerion-shell-v28`).
+
+Measured on `8040888` (code/test state; the ADR-0027 amendment and this record
+add docs only): `npm test` 596/596 pass (15.68 s), `npm run test:bench` 59
+tests OK (31.385 s), `npm run test:service` 570 tests OK (149.257 s; the first
+full run hit a transient Python segmentation fault, clean on rerun),
+`npm run verify:eval:check` cases match 1,665, contract holds, ledger
+cross-check 1,200 change sets / 0 violations, `npm run build` 85 files,
+`npm run schema:check` schema v8, `npm run secrets:check` 1,708 tracked files
+clean. Known limits: the rule ranks only the sources the engine already has;
+identity conflicts still propose nothing; the 40 source-versus-source
+evaluation cases are synthetic fixtures and all state a basis on exactly one
+side, so the both/neither classes are covered by unit and validator tests
+rather than the frozen evaluation; no UI code, route or product wording
+changed.
+
+Passport wording (#174 `feat/174-consistency-hash-wording`): the canonical SHA-256 over the public snapshot and Circle documents is a content-consistency hash, not a cryptographic signature. UI and widget copy (`src/app.mjs`, `src/widget.mjs`, `src/widget.html`, `src/profile-schema.mjs`, `src/workspace.mjs`), server messages (`server/circle.py`, `server/service.py`), README, CHANGELOG and current documentation now say "content-consistency hash" / "内容一致性哈希". The v3 `signature` wire field, error codes, canonicalisation and verification behaviour are unchanged. Earlier entries in this append-only record used "signature" for the same hash; that term was inaccurate and is corrected here. `test/consistency-hash-wording.test.mjs` guards the wording and `test/profile.test.mjs` pins the v3 wire field.
+
+Measured on `544d4a8` (this paragraph adds docs only): `npm test` 600/600 pass (18.06 s), `npm run test:service` 570 tests OK (241.333 s), `npm run build` 85 files, `npm run schema:check` schema v8, `npm run secrets:check` 1,709 tracked files clean (re-measured after correction: 1,709 on both `544d4a8` and the docs-only `b1cc50a`, which included the new test file; the earlier 1,708 was an undercount), `npm run test:browser` PASS (first attempt hit a transient `EADDRINUSE` on port 4197, second the known scroll assertion at `scripts/smoke.mjs:376` (619 !== 600) on unchanged main-app code, third passed), `npm run test:workspace` PASS, `npm run test:a11y` PASS (288 audits: 14 pages × 5 viewports × 2 themes in the journal edition, the two edition pages in 3 editions, every Hangar room at every viewport in the journal edition and at 390 and 1440 in the other two; token contrast, keyboard focus and reflow), `npm run test:visual` PASS (288 page snapshots on Chromium 145.0.7632.6, 160 tokens × 2 themes; self-test PASS), `npm run test:circle` PASS. No schema, egress, dependency, service-worker (`aerion-shell-v28`) or v3 wire-format change.
+
+## Verification: signed passport v4 (2026-12-19)
+
+Issue #175 implements the Owner decision of 2026-12-19 14:17Z across
+`server/circle.py`, `server/ed25519.py`, `src/passport-crypto.mjs`, the Circle
+UI and API, and ADR-0032. Passports are `aerion-passport-v4`: each own passport
+carries an Ed25519 issuer block (`keyId`, `algorithm`, `publicKey`) and a
+signature over the canonical v4 document (fixed field order, structured
+avatar/months/issuer/snapshot; the SHA-256 content-consistency hash is
+unchanged for v3). Ed25519 is implemented in pure Python (RFC 8032) and
+verified in browsers with WebCrypto; RFC 8032 test vectors 1–3 and a
+Python-to-WebCrypto cross-check pass. Import pins a key only on explicit
+confirmation (`confirmPin`; `unknown_issuer` returns HTTP 409 with key ID,
+fingerprint, rotation flag and `requiresConfirmation`), verifies the signature
+before pinning or revocation checks, and keeps accepting unsigned v3 documents
+(re-publish upgrades an own v3 passport to v4). Pins are written only after
+self, block, downgrade, revocation and replay checks pass; a pinned v4
+identity cannot be replaced by an unsigned v3 document or by a follow/share
+signed with another key, and embedded senders in follow/share documents never
+create a pin. Rotation is traveller-initiated
+(`POST /api/circle/passport/rotate`), issues a new key and re-signs; there is no
+automatic rotation period/expiry and no key escrow/recovery in v1.1. Revocation
+is signed by the holder (or a v3 content-consistency hash for a legacy own v3
+passport); a node records a local revocation tombstone only when the
+revocation is signed by a key matching an existing pin, rejects replay of a
+document whose signed `publishedAt` is not later than it with
+`revoked_passport`, and a revoked document from an unknown, unpinned or
+mismatched key (including unsigned v3) returns `revoked_passport` without
+pinning, recording a tombstone or changing peer, follow or share state;
+delisting removes an imported peer locally without forging a revocation
+document while keeping pin history and revocation memory.
+Verification checks structural/signature fields, then revocation, then pin
+state, in both node and browser, and Ed25519 rejects small-order public keys
+and `R` points. Typed errors: `invalid_passport`, `tampered_content`,
+`unknown_issuer` (409), `revoked_passport` (410). No schema, archive format,
+egress host, runtime dependency or service-worker cache change (`src/sw.js`
+stays `aerion-shell-v29`). Known limits: key pinning is trust-on-first-use
+with explicit confirmation and no revocation-distribution or timestamp/expiry
+checking; a rotated key must be re-confirmed on each peer; v3 documents remain
+unsigned; no browser test clicks the new rotate or delist buttons (rotation and
+delist are covered by `server/test_circle.py`, and `scripts/circle-smoke.mjs`
+covers v4 import with the pin-confirmation dialog); the browser smoke test's
+smooth-scroll assertion is timing-sensitive on this machine.
+
+Measured on `1ba12c0`: `npm test` 608/608 pass (19.017 s), `npm run
+test:service` 584 tests OK (138.043 s; includes 4 Ed25519 tests and 35 Circle
+tests), `npm run build` 90 files, `npm run schema:check` schema v8, `npm run
+secrets:check` 1,721 tracked files clean, `npm run test:circle` PASS,
+`git diff --check` clean. The RFC 8032 vectors and Python/WebCrypto cross-check
+run inside `node --test test/passport-v4.test.mjs` (4 tests) and `python3 -m
+unittest discover -s server -p 'test_ed25519.py'` (4 tests). Earlier on code
+head `a86fafd` (before the server-side security-fix delta): `npm run
+test:workspace` PASS, `npm run
+test:browser` PASS on the fifth attempt (the four earlier attempts hit the
+known timing-sensitive smooth-scroll assertion at `scripts/smoke.mjs:386` with
+609, 607, 621 and 619 !== 600; the test was not modified), `npm run test:a11y`
+PASS (288 audits: 14 pages × 5 viewports × 2 themes in the journal edition, the
+two edition pages in 3 editions, every Hangar room at every viewport in the
+journal edition and at 390 and 1440 in the other two; token contrast, keyboard
+focus and reflow), `npm run test:visual` PASS (288 page snapshots on Chromium
+145.0.7632.6, 160 tokens × 2 themes; self-test PASS).
+
+Session-bound shared attachment save (#189 `feat/189-shared-session-bound-attachment-save`): hosted upload routes (`GET /api/uploads`, `GET /api/uploads/<id>`, `GET /api/uploads/<id>/content`, `POST /api/uploads`, `POST /api/uploads/<id>/delete`) validate an optional `X-Aerion-Workspace` + `X-Aerion-Session` pair before reading, writing or deleting bytes; a stale or partial pair returns `409 session_binding_changed`, callers without the pair keep working, and `/api/session` advertises `uploadMaxBytes`. `src/attachment-save.mjs` exports the lazy `saveLegAttachment` entry, now used by the classic attach flow, which checks that the leg exists and the caller may write, enforces the schema and advertised upload bounds, hashes bytes, keeps hosted content on the node and device content in IndexedDB, preserves the committed revision and audit path, and reconciles or retains blobs on ambiguous failures. A `409 session_binding_changed` response is a definite client refusal: `AuthRequiredError` and `WorkspaceSuspendedError` now carry the HTTP `status`, so `saveLegAttachment` reports `upload_rejected` (no retained fresh blob, no recovery flag) instead of `upload_uncertain`; `test/attachment-save.test.mjs` and `test/workspace-api-binding.test.mjs` pin that mapping. The service worker shell cache moved from `aerion-shell-v29` to `aerion-shell-v30` so the new lazy module is precached. Measured on merge commit `4c31850` (merge of `origin/main` `1f312a4`, #136 A1; this paragraph adds docs only): `node --test test/attachment-save.test.mjs test/workspace-api-binding.test.mjs` 15/15 pass; `npm test` 627/627 pass (19.285 s); `npm run test:service` 587 tests OK (158.876 s); `npm run build` 92 files; `npm run test:pwa` PASS (first attempt failed at `scripts/pwa-smoke.mjs:30` while a concurrent verification run held port 4321; clean rerun on `PWA_PORT=4322`); `npm run test:tenancy` PASS (first attempt hit a concurrent run claiming the fixed ports 4196/4197; clean rerun; claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps); `git diff --check` clean. The merge with `origin/main` conflicted only in `docs/VERIFY.md`; both the #189 and #136 entries were kept. Earlier on code head `fe2d000` (before merging main): `npm run test:workspace` PASS; `npm run test:browser` PASS on the third attempt after two failures at `scripts/smoke.mjs:386` (`607 !== 600`, the known timing-sensitive scroll assertion on unchanged scroll code); `npm run test:a11y` PASS (288 audits: 14 pages × 5 viewports × 2 themes in the journal edition, the two edition pages in 3 editions, every Hangar room at every viewport in the journal edition and at 390 and 1440 in the other two; token contrast, keyboard focus and reflow). Real-browser captures were re-taken on the merged build (`4c31850`) against a `server/service.py --tenancy` node with the owner re-enter session, on `classic.html` (zh-CN only), at 390/768/1024/1440 widths, stored under `.tmp/attach-189/` and never committed (`zh-normal-<width>.png`, `zh-error-<width>.png`, `zh-offline-stale-<width>.png`). Observed via browser DOM/layout readback (image pixel inspection was unavailable on this model): normal shows one image and one PDF, both `data-state=ready`, with `下载图片`, `下载 PDF`, `删除` and status `附件已上传到工作区。`; error rejects a `.txt` with `附件添加失败：只支持图片和 PDF 附件`; offline-stale shows the banner `离线 · 正在显示只读缓存；恢复连接后可继续编辑。` with `重新载入` and an attach attempt reports `离线只读：重新连接后即可添加附件。`. At all four widths the attachment section is 298/480/614/644 px wide (left 46/46/148/156), the attach button is visible without overflow, both attachments remain ready, the status line is visible and neither the document nor the attachment section scrolls horizontally; zero page errors. No schema, egress, dependency or storage-policy change. Known limits and UI waiver: the classic interface has only zh-CN copy (`APP_LOCALE = 'zh-CN'`; all classic HTML is `lang="zh-CN"`), and the Next interface has an en/zh selector but no attachment UI, so an English capture has no attachment surface to show; the attachment save path has no loading indicator (status is set only after completion and the button/label is unchanged), so no loading capture exists, and the empty state (`尚无附件。`) is unchanged from the pre-existing UI. Wiring a Next attachment UI remains out of scope for this issue.
+
+## Verification: Atelier entry routes and auth return (#136 A1)
+
+Atelier entry routes (slice A1 under #136): shared, bookmarked, reloaded and
+history-navigated fragments resolve to the owning entry. The five route names
+only Atelier owns (`#/today`, `#/flights`, `#/capture`, `#/favorites`,
+`#/sync`) and the two home aliases stay in Atelier; classic fragments, unknown
+fragments and account callbacks still land on classic. `#/verify` reaches the
+classic verification workbench through an explicit bridge from Atelier and
+directly from root. An `auth_required` response redirects to the classic
+account gate carrying only a validated `returnHash`, and the gate returns to
+the requested Atelier fragment after claim, invitation, owner re-entry or
+GitHub sign-in. For hosted GitHub sign-in the gate stores the validated
+same-document fragment in tab-scoped `sessionStorage` when the sign-in link is
+clicked; on the node's `/?github=signed_in` or `/?github=created` callback
+Atelier consumes and clears that value before routing. Unsafe or foreign
+values are ignored and storage failure falls back to the Atelier home; the
+server GitHub routes keep their fixed `/?github=<status>` redirect and accept
+no return parameter. `test/atelier-entry.test.mjs` covers entry decisions,
+Atelier route resolution, redirect construction, rejection of unsafe return
+values and storage remember/consume/clear/rejection; `scripts/next-smoke.mjs`
+covers direct loads from root and `/next.html`, a shared URL with reload,
+back/forward history, the `#/verify` bridge, the `auth_required` handoff from
+both entries and the GitHub callback return leg with the OAuth start hop
+stubbed to redirect to `/?github=signed_in`.
+
+Measured on `34cc9f6`: `npm test` 612/612 pass (19.655 s), `npm run
+test:service` 584 tests OK (242.928 s), `npm run build` 91 files,
+`node scripts/next-smoke.mjs` PASS (including the GitHub callback return to
+`#/flights` with storage cleared), `npm run schema:check` schema v8, `npm run
+secrets:check` 1,722 tracked files clean, `git diff --check` clean. Limits:
+the browser smoke stubs the provider hop at `/api/auth/github/start`; a full
+hosted GitHub OAuth round-trip is not exercised end to end. Classic pages
+remain the destination for the retained capabilities listed in the
+`docs/DEPLOY.md` route parity ledger.
+
+## Verification: embeddable public passport page (2026-12-19)
+
+Issue #176 adds `src/passport.html`, `src/passport.mjs`, `src/passport.css` and
+the pure `src/passport-view.mjs` model. The page reads `/passport.json` from its
+own origin (forwarding a `?workspace=<id>` query when present), verifies an
+`aerion-passport-v4` document with `verifyPassport` from
+`src/passport-crypto.mjs` (WebCrypto Ed25519), and renders only allow-listed
+public fields: handle, display name, initials avatar, monthly aggregates, public
+snapshot aggregates/coverage/collections, publish time and the issuer key block.
+Extra fields on the document are never read; a snapshot with an unexpected field
+is refused. Typed states are `valid`, `unsigned` (v3 content-consistency hash
+only, labelled unsigned with no issuer block), `unknown_issuer` (key id and
+fingerprint shown, no profile content until explicit confirmation), `revoked_passport`,
+`tampered_content`, `invalid_passport`, `unpublished` and `error`; only `valid`
+and `unsigned` render profile content. Confirming an issuer fingerprint stores it
+per passport id in `localStorage` `aerion.passport.pins.v1`; pins are never
+written automatically, and a rotated or new key needs one explicit confirmation.
+The static document carries Open Graph/embed metadata (`og:type=profile`,
+`og:title`, `og:description`, `og:image` = local `brand/icon-512.png`,
+`twitter:card`, description); after verification the page updates title,
+description, `og:url` and `og:image` to the public profile. Assets are listed in
+`notPrecached` in `scripts/build.mjs` alongside `widget.html`; the service-worker
+shell cache stays `aerion-shell-v30` (no shell change, no cache bump) and the
+existing 200.0 KB first-visit budget is unchanged (`scripts/perf.mjs`). No schema,
+sharing allow-list, egress host or runtime npm dependency changed. Tests:
+`test/passport-embed.test.mjs` pins fixture verification, typed state mapping,
+allow-list/pin helpers and static metadata; `scripts/smoke.mjs` covers
+unknown-issuer withholding, explicit confirmation, private-field non-leak,
+tampered, revoked, unsigned v3, unpublished and error states plus Open Graph
+metadata; `scripts/circle-smoke.mjs` exercises the same page against a real node
+(publish → confirm → valid, then revoke → revoked state); `scripts/a11y.mjs` and
+`scripts/visual.mjs` include `passport.html` through `scripts/design-matrix.mjs`
+using committed test fixtures (RFC 8032 test key only, no real key material).
+
+Measured on merged head `4b8c49d` (code `851b21c`, main `0a894cb` merged): focused `node --test test/passport-embed.test.mjs
+test/a11y-contract.test.mjs test/consistency-hash-wording.test.mjs` 14/14 pass;
+`npm test` 639/639 pass (19.542 s); `npm run test:service` 587 tests OK
+(161.180 s); `npm run build` 96 files; `npm run test:browser` PASS on the first
+attempt on the merged head including the new embed assertions (on pre-merge
+`927a29a` it passed on the fourth attempt after three known smooth-scroll
+assertion hits at `scripts/smoke.mjs:442`, `607 !== 600` / `621 !== 600`,
+unchanged product code); `npm run test:a11y` PASS
+(298 audits: 15 pages × 5 viewports × 2 themes in the journal edition, the two
+edition pages in three editions, every Hangar room); `npm run test:visual` PASS
+(298 page snapshots on Chromium 145.0.7632.6, 160 tokens × 2 themes, self-test
+PASS; baseline added 3,620 lines and removed 0); `npm run test:perf` PASS with
+first-visit bundle 98.3 KB gzip under the 200.0 KB budget (37 files, 310.8 KB
+raw; on-demand 65 files 257.0 KB gzip including `passport.mjs` 3.2 KB,
+`passport-view.mjs` 1.8 KB, `passport.html` 1.3 KB and `passport.css` 0.8 KB);
+`npm run test:circle` PASS (including the real-node embed checks);
+`npm run test:workspace` PASS; `npm run schema:check` schema v8;
+`npm run secrets:check` 1,739 tracked files clean; `git diff --check` clean.
+Real-browser captures on 2026-12-19 under `.tmp/passport-176/` (not committed; captured on `927a29a` before merging main `0a894cb`, page assets unchanged by the merge):
+32 zh-CN screenshots (`zh-{unpublished,unknown-issuer,normal,loading,offline-error,
+tampered,unsigned-v3,revoked}-{390,768,1024,1440}.png`) and
+`observations.json`. Normal, unknown-issuer, confirmation, revoked and
+unpublished states came from real `server/service.py` nodes; tampered and
+unsigned v3 states from the real static server serving real fixture files;
+loading and offline/error from browser network conditions. Readback at every
+width: no horizontal overflow in any state; normal state renders 5 metrics and
+the issuer block with the profile visible; unknown-issuer, tampered, revoked,
+unpublished, loading and error withhold profile content; zero page errors.
+Keyboard walk: the skip link receives a 3 px focus ring, the confirmation
+button receives a 3 px focus ring, and Enter confirms the key and moves the page
+to `valid`. Limits: the page is zh-CN only like `widget.html`; English copy and
+English captures are not implemented and an English capture waiver is requested
+from the maintainer. The page is non-precached and network-only by design (a
+withdrawn document must stop being served), so there is no offline-stale state;
+a failed fetch shows the `error` state with a retry button. Open Graph metadata
+is generic before JavaScript runs and updated client-side after verification;
+crawlers that do not execute JavaScript see the generic card. The captures were
+read back as DOM/layout measurements, not reviewed as pixels.
+## Verification: route parity ledger v2 and completeness gate (#136 A2)
+
+The route parity ledger behind Atelier is now a checked-in JSON source of
+truth (`schema/parity-ledger.json`, version 2) with one row per classic
+capability: 45 capabilities across all 14 classic pages, 35 retained gaps
+owned by #136, and 35 classic exits mapped to pages. The hand-written
+`docs/DEPLOY.md` table is generated from the ledger between
+`parity-ledger:start`/`parity-ledger:end` markers (`npm run parity:build`),
+and `npm run parity:check` (also a CI step after `schema:check`) fails on a
+missing classic page, duplicate id, unknown Atelier destination, unowned
+retained gap, a classic exit without a ledger row or without a retained-gap
+row, an unregistered dynamic exit, or drift between the ledger and the
+DEPLOY table. `test/parity-ledger.test.mjs` covers the checked-in ledger,
+the negative cases and source scanning of the Atelier entry, lounge and
+static shell.
+
+Measured on `d8620a5`: `npm test` 616/616 pass (19.4 s), `npm run
+test:service` 584 tests OK (169.3 s), `npm run build` 91 files, `npm run
+schema:check` schema v8, `npm run secrets:check` 1,726 tracked files clean
+(main had 1,722; this slice adds four files), `npm run parity:check` 45
+capabilities on 14 classic pages, 35 retained
+gaps, 35 classic exits mapped, `git diff --check` clean. Limits: the gate
+scans the static classic exits in `src/next/main.mjs`, `src/next/lounge.mjs`
+and `src/next.html`; a URL assembled elsewhere at runtime is not discovered
+until registered. No `src/next/` or style files changed in this slice, so
+browser smoke, a11y, visual and perf suites were not rerun.
+
+## Verification: Atelier route matrix, keyboard access and baseline gates (#196 slice)
+
+This slice covers the test and gate work permitted for #196 while its six
+prerequisite features (#185, #188, #190, #193, #194, #195) stay `blocked`:
+expanded route coverage in `scripts/next-smoke.mjs`, the built-root and real
+tenancy session boundaries, keyboard-access fixes, and Atelier coverage inside
+the existing accessibility and visual gates. It does not implement or unblock a
+prerequisite feature; the prerequisite paths remain follow-ups on #196.
+
+- `scripts/design-matrix.mjs` now owns the ten Atelier routes, their ready
+  selectors, four viewports, the dark theme and both languages, and a shared
+  `useAtelier()` setup. `scripts/a11y.mjs` runs an isolated local node
+  (`scripts/atelier-node.mjs`) and audits those ten routes at 390/768/1024/1440
+  in zh and en with token contrast, painted Atelier text contrast, keyboard
+  focus and reflow. `scripts/visual.mjs` snapshots the same routes and
+  viewports/locales into the existing baseline (288 → 368 pages: +80 Atelier
+  entries, no classic page changed or removed) after normalizing port-bearing
+  absolute URLs to relative `./` values.
+- Keyboard fixes in Atelier: `src/next.html` adds the skip link to `#main-content`
+  and the main landmark, `src/next/shell.css` reveals the skip link on focus,
+  `src/next/lounge.mjs` promotes the welcome heading to `h2` so every route has
+  one `h1`, and `src/next/lounge.css` raises the composer input focus ring to
+  2px. `test/a11y-contract.test.mjs` and `test/design-system.test.mjs` require
+  the Atelier matrix, baseline keys, contrast check and skip link.
+- `scripts/next-smoke.mjs` covers direct load and reload of all ten Atelier
+  fragments, back/forward across them, aliases, unknown-fragment not-found with
+  a link back to overview, classic fallback for root classic-owned fragments,
+  the classic `/classic.html` ownership boundary, root built-home rendering,
+  picker cancellation preserving the fragment, zh/en titles at four widths, and
+  an isolated `--tenancy` node reaching the classic account gate with the
+  Atelier fragment preserved. The existing GitHub callback return leg is
+  unchanged.
+
+Measured on `986cb81` (the final code commit only adds the painted text-contrast
+check to `scripts/a11y.mjs`, updates the smoke expected titles, and extends its
+contract test): `npm test` 632/632 pass (18.9 s), `npm run test:service` 587
+tests OK (158.934 s), `npm run build` 92 files, `npm run schema:check` schema
+v8, `npm run secrets:check` 1,730 tracked files clean, `git diff --check`
+clean, `node scripts/next-smoke.mjs` PASS (including `PASS: 10 Atelier routes
+in zh and en at 390/768/1024/1440`, the real tenancy session boundary and the
+GitHub callback return), `npm run test:a11y` PASS (368 audits; 10 Atelier routes
+× 4 viewports × 1 theme × 2 locales; token contrast, Atelier text contrast,
+keyboard focus and reflow), `npm run test:visual` PASS (368 page snapshots on
+Chromium 145.0.7632.6, 160 tokens × 2 themes; self-test PASS), `npm run
+test:perf` PASS (first visit 37 files 310.0 KB raw → 98.2 KB gzip; on demand 60
+files 855.6 KB raw → 245.9 KB gzip; everything 344.1 KB gzip), `npm run
+test:workspace` PASS (all journey summary), and `npm run test:browser` PASS on
+rerun after one hit of the known `scripts/smoke.mjs:386` smooth-scroll timing
+assertion (actual 619, expected 600); the assertion was not changed and the
+rerun passed in full.
+
+Gate integration: CI already executes `npm run test:a11y`, `npm run
+test:visual`, `npm run test:browser` and `node scripts/next-smoke.mjs` in
+`.github/workflows/ci.yml`; no new CI step is needed because the existing gates
+now include Atelier through the shared matrix, and the checked-in baseline plus
+contract tests fail if Atelier coverage or a snapshot disappears.
+
+Limits: the six prerequisite feature paths remain unimplemented and `#196`
+stays `blocked`; they are registered as follow-ups on the issue. Atelier
+baseline snapshots use the dark theme and day scene (scene changes and the day
+theme are exercised by `next-smoke`, not by a separate baseline). The painted
+text-contrast check measures visible text over solid backgrounds and skips
+gradient/image backgrounds and SVG; the hosted GitHub OAuth round-trip is still
+stubbed at the provider hop as before. `scripts/smoke.mjs:386`'s smooth-scroll
+flake is tracked separately and not weakened here. `.tmp/196-shots/` holds ten
+local screenshots (zh/en at 390/768/1024/1440 plus skip-link focus and classic
+fallback) as analysis evidence, not committed.
+
+## Verification: Atelier baseline portability and main merge (#196 F1)
+
+CI `verification` on `7b4735a` failed `npm run test:visual` with 40 changed
+snapshots. Every difference was the new Atelier `.identity` margin
+(`margin-top: auto` resolving to the remaining flex space in pixels), which
+shifted by 1–2px with the runner's font metrics. `scripts/visual.mjs` now
+records `.identity`'s declared margin as `auto 0px 0px` instead of the
+layout-dependent resolved value, and the 80 Atelier baseline entries were
+normalized to that value; `test/design-system.test.mjs` requires the
+normalized value for every Atelier baseline key and `test/a11y-contract.test.mjs`
+requires the normalization in the gate. The branch was updated with a normal
+merge of `origin/main` (`a5de5d8`, #232) at `9c7e5a4`; the two gate-script
+conflicts (`scripts/a11y.mjs`, `scripts/visual.mjs`) kept both sides: the
+Atelier matrix/node plus the passport embed additions (`pagePath`,
+`PIN_STORAGE_KEY`, passport selectors and fixture).
+
+Measured on merged head `9c7e5a4`: `npm test` 640/640 pass (19.8 s), `npm run
+test:service` 587 tests OK (164.921 s), `npm run build` 96 files, `npm run
+schema:check` schema v8, `npm run parity:check` 45 capabilities on 14 classic
+pages, 35 retained gaps, 35 classic exits mapped, `npm run secrets:check`
+1,740 tracked files clean, `git diff --check` clean, `node
+scripts/next-smoke.mjs` PASS (including the ten Atelier routes at four widths,
+the real tenancy boundary and the GitHub callback return), `npm run test:a11y`
+PASS (378 audits: 15 pages × 5 viewports × 2 themes in the journal edition,
+the edition pages, Hangar rooms, and 10 Atelier routes × 4 viewports × 1 theme
+× 2 locales with token contrast, Atelier painted text contrast, keyboard focus
+and reflow), `npm run test:visual` PASS (378 page snapshots on Chromium
+145.0.7632.6, 160 tokens × 2 themes; self-test PASS; the baseline adds 80
+Atelier keys on top of main's 298 classic/passport keys (288 classic and 10
+passport), with the `.identity` margin normalized), `npm run test:perf` PASS
+(first visit 37 files 311.3 KB raw → 98.5 KB gzip; on demand 65 files 885.8 KB
+raw → 257.1 KB gzip; everything
+355.6 KB gzip), and `npm run test:workspace` PASS (all journey summary).
+
+CI on `9c7e5a4`: both `verification` runs (pull_request run `50530026804`, push
+run `50530020388`) completed `SUCCESS`, including `npm run test:visual` and
+`npm run test:browser`. Locally `npm run test:browser` first hit port 4197
+occupied by another concurrent gate run, then hit the known smooth-scroll
+timing assertion (now `scripts/smoke.mjs:442`, same assertion moved by main;
+actual 607 and 603, expected 600) twice, and the next run passed in full. The
+assertion was not changed; the flake is tracked separately. Limits remain as
+recorded in the previous section, and the six prerequisite feature paths stay
+`blocked` and registered on #196.
+
+## Verification: next-flight, apron and camera sync (2026-12-19)
+
+Issue #192 adds the pure selector `src/next/next-flight.mjs` and feeds one
+selected leg to the boarding card, `planFor` and the globe camera. Cancelled
+legs and confirmed passenger experiences are excluded. A leg with a stated
+date, `departureTime` and valid IANA `departureZone` is compared by its
+resolved local departure instant using `Intl.DateTimeFormat` parts in that
+zone; a date without a time, a time without a zone, an invalid zone or a local
+time in a DST spring-forward gap keeps the previous day-only eligibility
+(today or later on the device's local day). Missing times stay unknown and are
+never inferred from arrival times. A DST fall-back overlap is deterministic and
+uses the earlier occurrence; this policy choice is flagged in the pull request
+for maintainer confirmation. Ordering is deterministic: resolved instants compare
+by instant, unresolved candidates keep date then clock order, and an
+incomparable pair compares the stated local date then clock before preserving
+archive order for ties. The result carries `leg`, `id`, `precision`, `reason`
+and `nextReevaluation`.
+
+`focusForSelection` in `src/next/earth.mjs` resolves the camera from the same
+selection. If the selected scheduled leg has no airport coordinates, the
+camera does not substitute another upcoming leg; the documented most recent
+confirmed arrival fallback remains separate and is labelled
+`data-focus-source="last-confirmed"`. With no next flight the apron is empty,
+no paint is fetched, and the camera publishes no `next-flight` focus. A
+missing apron asset keeps the card visible and explains the absence
+(`仅日期` precision labels are shown on the card for day-only selection).
+
+The overview reevaluates on the selected departure boundary or local date
+rollover, on returning to a visible tab and on archive state refresh. Each
+timer delay is capped at `2^31-1` ms by `timerDelayFor`; the callback evaluates
+at the real wall clock and reschedules until the boundary, so a leg more than
+about 24.85 days away is not dropped by timer overflow or early firing and a
+wall-clock rollback cannot advance the selection. The
+single timer is cleared on route change, locale change and `pagehide`; stale
+apron requests are aborted; only a changed selection or changed rendered facts
+writes the card, apron or camera. The research question, input focus, globe
+interaction and locale survive an in-place update, and no archive state is
+written. Tests: `test/next-flight.test.mjs` covers two same-day timed legs,
+cross-zone instant ordering, midnight rollover, missing time/zone, DST fall-back
+ambiguity, spring-forward gap, cancelled, confirmed, empty, incomparable order,
+rendered facts and camera fallback evidence; `test/i18n.test.mjs` records the
+explicit `en-US` numeric parts formatter in the pure module;
+`scripts/next-smoke.mjs` extends the disposable-node scheduled-form journey
+with deterministic 2030 legs and runs injected-clock journeys in
+`Asia/Shanghai` (zh-CN) and `America/Los_Angeles` (en-US): the card advances
+after the earlier instant, a hidden-tab resume past the boundary while typing
+preserves the question and focus, updates the apron and camera, and sends no
+`POST /api/state`; local date rollover empties the apron; date-only data shows
+the precision label in both locales; a missing aircraft profile keeps the card
+visible; loading and error states are exercised for both locales.
+
+Measured on head `37b7ba9` (code and tests; the following docs commit adds only
+this record): focused `node --test test/next-flight.test.mjs
+test/i18n.test.mjs test/atelier-locale.test.mjs test/next-controller.test.mjs
+test/atelier-airframe.test.mjs` 36/36 pass; `npm test` 649/649 pass (21.864 s);
+`npm run test:service` 587 tests OK (165.239 s); `npm run build` 97 files;
+`node scripts/next-smoke.mjs` PASS including the extended #192 journey;
+`npm run test:workspace` PASS; `npm run test:browser` PASS on the second
+attempt (first attempt hit the known timing-sensitive smooth-scroll assertion
+at `scripts/smoke.mjs:442`, `607 !== 600`, unrelated to this change and also
+seen before #176 merged); `npm run test:a11y` PASS (298 audits: 15 pages × 5
+viewports × 2 themes, two edition pages in 3 editions, every Hangar room);
+`npm run test:visual` PASS (298 page snapshots on Chromium 145.0.7632.6, 160
+tokens × 2 themes, self-test PASS); `npm run test:perf` PASS with first-visit
+bundle 101.8 KB gzip under the 200.0 KB budget (38 files, 322.1 KB raw;
+on-demand 65 files 885.7 KB raw → 257.0 KB gzip; the new pure module is in the
+Atelier first visit); `npm run schema:check` schema v8; `npm run secrets:check`
+1,741 tracked files clean; `git diff --check` clean. Real-browser captures
+under `.tmp/next-flight-192/` (not committed; 40 PNGs plus
+`observations.json`): zh-CN and en-US at 390/768/1024/1440 for normal,
+date-only, empty, loading and error states, and zh-CN missing-asset; every
+state and width had no horizontal overflow and zero page errors. Readback is
+DOM/layout observation, not pixel-by-pixel visual review. Limits: the DST
+fall-back occurrence choice is a policy ambiguity flagged in the pull request; confirmed
+route arcs are built when the overview mounts, so an in-place archive refresh
+updates selection, card, apron and camera focus but route arcs refresh on the
+next render; offline-stale is not applicable because Atelier keeps no private
+offline archive copy and its `next/` assets are network-only; only Chromium was
+measured.
+
+Follow-up F1 fix measured on head `38d6fe1` (timer delay capped and callback
+rechecks the real wall clock): `test/next-flight.test.mjs` adds a
+long-horizon date-only/timed case checking boundaries above `2^31-1` ms and
+the capped delay; `scripts/next-smoke.mjs` adds a long-horizon browser journey
+against the disposable node: a 42-day date-only leg and a 30.5-day timed leg
+each keep the card, apron and camera focus after 150 ms, every requested
+`setTimeout` delay is <= `2147483647` ms and includes the cap. Focused
+`node --test test/next-flight.test.mjs` 11/11 pass; `npm test` 650/650 pass
+(20.161 s); `npm run test:service` 587 tests OK (162.942 s); `npm run build`
+97 files; `node scripts/next-smoke.mjs` PASS (including both long-horizon
+legs); `npm run test:workspace` PASS; `npm run test:a11y` PASS 298 audits;
+`npm run test:visual` PASS 298 snapshots, self-test PASS; `npm run test:perf`
+PASS first visit 38 files 322.4 KB raw -> 101.9 KB gzip under the 200.0 KB
+budget; `npm run test:locale` PASS; `npm run parity:check`,
+`schema:check`, `secrets:check` and `git diff --check` PASS. `npm run
+test:browser` passed on the fourth attempt: earlier attempts hit the known
+smooth-scroll timing assertion at `scripts/smoke.mjs:442` (`603 !== 600`,
+`621 !== 600`) and one `EADDRINUSE` on port 4197 from another concurrent run;
+none touches this change. Screenshots were not recaptured for the F1 fix.
+
+CI follow-up after merging #196 (`4f226e1`): the combined `next-smoke.mjs`
+journeys exceeded the product's 240 requests / 60 s API limiter on the shared
+disposable node (`429 Too many requests` while waiting for `.lounge`). Only the
+test infrastructure changed: `scripts/next-smoke.mjs` now starts a separate
+disposable node with `startAtelierNode()` for the #192 clock journeys and their
+timed-leg seed, leaving main-node API requests in a measured 60 s window at
+159 (limit 240). Three consecutive local `node scripts/next-smoke.mjs` runs
+passed with exit 0, including both #192 journeys. The product rate limiter and
+`scripts/smoke.mjs` were not changed.
+
+
+## Verification: home research composer consolidation (2026-12-19)
+
+Issue #184 removes the duplicate connected-home `.ask` bar and its dedicated
+grid track at every `lounge.css` breakpoint, including short screens, and
+keeps one labelled `<form class="composer">` beneath the collections with one
+research input (`maxlength=160`, localized accessible label), one submit
+button and two `type=button` attachment controls. The inert microphone button
+is gone; the localized shortcut hint lives in the composer on desktop and the
+static archive link stays under local tools. Cmd/Ctrl+K is bound once per page
+Scope and ignores composition, repeated keys, modifier conflicts, open
+dialogs/popovers and unrelated editable elements; it focuses and scrolls the
+field into view. The submit handler is shared by Enter, native form submission
+and the send button, blocks whitespace navigation and IME composition, keeps
+the draft through render/language changes and keeps the explicit research
+handoff with zero research creation POSTs before confirmation. Read-only
+members see a localized explanation and cannot submit. `test/atelier-composer.test.mjs`
+covers the shortcut predicate and the removed Ask/composer contracts;
+`scripts/next-smoke.mjs` adds `homeComposerJourney` (form structure, geometry
+at 390/768/1024/1440 and 1366x768, blank/IME/shortcut guards, language switch
+and exact draft handoff, button submit, three home/Atlas round trips and one
+focus call) and a real tenancy viewer journey; `scripts/smoke.mjs` static
+journey checks the home has no Ask bar and the local workspace link works.
+
+Measured on final code head `2fe3ab8`: `npm test` 653/653 pass; `npm run
+test:a11y` PASS 378 audits; `npm run test:visual` PASS 378 snapshots plus
+self-test PASS after removing the stale `.ask` selector, adding `.composer
+kbd` and `.composer button[type=submit]`, and regenerating the baseline.
+Measured on code head `6c69ddb` (identical product code; `2fe3ab8` changes
+only visual selectors/baseline, the static smoke assertion and docs):
+focused `node --test test/atelier-composer.test.mjs
+test/atelier-locale.test.mjs test/i18n.test.mjs test/next-flight.test.mjs`
+24/24 pass; `npm run test:service` 587 tests OK (139.245 s); `npm run
+build` 97 files; `node scripts/next-smoke.mjs` PASS including `PASS home
+composer` and `PASS: real tenancy viewer sees the read-only explanation...`;
+`npm run test:browser` PASS on the final `scripts/smoke.mjs` (after
+correcting the new static assertion to check the home before navigating);
+`npm run test:workspace` PASS; `npm run test:perf` PASS first visit 38
+files 323.9 KB raw -> 102.5 KB gzip, on demand 65 files 885.8 KB -> 257.1
+KB gzip; `npm run test:locale` PASS; parity/schema/secrets/diff checks
+PASS. Real-browser captures live in `.tmp/composer-184/` (not committed; 34
+PNGs plus `observations.json`): zh and en at 390/768/1024/1440 for empty,
+normal, loading and error states, plus keyboard focus at 1440; every
+capture had no horizontal overflow and no page error. Offline-stale is not
+applicable: Atelier keeps no private offline archive copy and its `next/`
+assets are network-only; loading/error are the connect panel states. Limits:
+only Chromium was measured.
+## Verification: route ownership and action-ledger ratchet (#200, 2026-12-19)
+
+The Atelier entry now owns every route and classic-world alias it already
+serves from the built root, including `#/ledger`, `#/add`, `#/atlas` and
+`#/settings`; classic-only pages, account and join returns, unknown and
+malformed fragments keep the temporary classic fallback. `parseAtelierRoute`,
+`serializeAtelierRoute` and `parseEntryContext` are pure, decode once, reject
+encoded separators, dot segments, malformed percent escapes and unknown detail
+kinds, and preserve add intent, detail kind/id, join and OAuth return
+contexts. Shared segment and join-token validation lives in the cached
+`src/shell/worlds.mjs` so the classic account gate keeps booting offline
+without loading network-only `/next/` modules.
+
+The checked-in action ledger is `schema/action-ledger.json` (JSON, version 1)
+with separate `shipped` and `planned` arrays keyed by stable capability id.
+Every row records kind, source symbol, mode, permission, destination,
+maturity, owner issue, regression id and retirement condition; it covers
+pages, actions, forms, commands, rooms, shortcuts and account actions. Every
+remaining classic exit is declared in `src/next/classic-exits.mjs`, and
+`npm run action-ledger:check` validates the ledger, registry and source scan,
+failing on an unregistered raw or bare classic URL, an unregistered builder
+call, an unused exception or a missing ledger row. Negative tests live in
+`test/atelier-routes.test.mjs`. `docs/PRODUCT.md` records the user-visible
+routing behaviour; `docs/DEPLOY.md` records the operator contract separately.
+
+Measured on code head `f42961d` (this record adds docs only): focused
+`node --test test/atelier-routes.test.mjs test/atelier-entry.test.mjs
+test/parity-ledger.test.mjs test/docs.test.mjs` 20/20 pass (1.34 s);
+`npm test` 659/659 pass (17.129 s); `npm run test:service` 587 tests OK
+(127.005 s); `npm run build` 98 files; `node scripts/next-smoke.mjs` PASS
+(including every route and alias from the root, `#/detail/aircraft/B789`
+reload and Back/Forward, malformed hashes without off-origin redirect and the
+classic fallback, with no classic document request on supported links);
+`npm run test:workspace` PASS; `npm run test:pwa` PASS on `PWA_PORT=4370`
+(the default port 4321 was held by another concurrent process), covering the
+worker shell cache, offline read-only classic mirror, refusal to cache API or
+operator console; `npm run action-ledger:check` 14 shipped, 151 planned
+capabilities (17 page, 3 action, 15 account, 90 command, 26 form, 7 room, 7
+shortcut), 21 ROUTES destinations, 20 classic exits registered;
+`npm run parity:check` 45 capabilities on 14 classic pages, 35 retained gaps,
+39 classic exits mapped; `npm run schema:check` schema v8; `npm run
+secrets:check` 1,747 tracked files clean; `git diff --check` clean.
+`npm run test:browser` passed after retries: earlier runs hit the known
+smooth-scroll timing assertion at `scripts/smoke.mjs:442`, one port-4197
+collision with another concurrent run and one entity-suggestion timeout; the
+scroll assertion and entity suggestion code were not changed by this issue.
+Limits: `#/journey` and `#/overview` keep the existing strip-to-home choice
+instead of staying in the fragment; Atelier's `/next/` assets stay
+network-only, so the offline mirror is the classic fallback and Atelier
+offline-stale is not applicable; the routing change alters link targets and
+bridges without changing visual layout, so no new screenshots were captured
+and the browser smoke covers zh-CN at the existing widths; only Chromium was
+measured.
+
+CI verification on `dc01d74` hit the product's 240 requests / 60 s API limiter
+while the new saved-leg reload journey shared the main smoke node: 429 on
+`/api/next/session-check` and `/api/session`, followed by a 10 s timeout
+waiting for the apron canvas. `scripts/next-smoke.mjs` now runs the #200
+route-ownership journey and the saved scheduled-leg reload plus globe-guidance
+journeys on their own disposable nodes via `startAtelierNode()`; the product
+limiter, assertions and journey steps are unchanged. `node
+scripts/next-smoke.mjs` passed three consecutive times with zero 429 responses
+and zero timeouts; an instrumented run counted 157 API requests on the
+route-ownership node, 65 on the capture journey phase, and 31 on the saved-leg
+node, so no node reaches the 240-request ceiling even if its requests fall in
+one 60 s window.
+
+`#/settings` now belongs to Atelier, so `scripts/sync-smoke.mjs` reaches the
+classic sync panel through the registered classic exit
+`/classic.html#/settings` instead of the root fragment; the gate's assertions
+are unchanged and `SYNC_PORT_A=4762 SYNC_PORT_B=4763 SYNC_PORT_C=4764 npm run
+test:sync` passes. The sync panel is reachable from the new frontend: Atelier
+Settings keeps a visible **账户及同步** link through the registered
+`settings.account` exit and Atelier Sync keeps **管理同步包、冲突与设备令牌**
+through `settings.device-tokens`; both exits are registered in
+`src/next/classic-exits.mjs` and `schema/action-ledger.json`, the parity
+ledger keeps `settings.sync` mapped to `#/sync` with the retained settings
+rows (#136), and `test/atelier-routes.test.mjs` guards the visible entries and
+the sync-smoke target.
+
+Archive posture, write boundary and recovery (#204 `feat/204-archive-recovery`): one side-effect-free resolver (`src/archive-mode.mjs`) decides the archive mode from health, prior server flag, session status, connectivity, mirror availability, storage failure and previous-copy availability, and exposes independent capabilities for edits, research, attachments and sync. One write boundary (`src/archive-write.mjs`) wraps the existing `StateStore` and `ServerStore`, keeping validation, `navigator.locks`, revision checks, prior backup, session binding, audit and multi-tab conflicts, and checking tenant binding before and after async results. Fresh static hosts stay editable in the browser archive (including offline); a single-user node mirrors read-only and is marked stale; a prior workspace or unknown node flag never authorizes the writable browser archive, and a shared workspace is never mirrored. A 401/403/5xx, malformed health response, revoked/suspended session, or damaged browser archive never falls back to blank data. Atelier now mounts an archive recovery panel with a safe retry, protected download of the damaged original and previous-copy restore with confirmation (the damaged original is preserved in `aerion.v1.recovery-original` before replacement); the classic boot uses the same resolver and boundary, gates attachments by capability and hides the sync panel when sync is not allowed. The service worker cache moved to `aerion-shell-v32` and precaches the Atelier HTML/CSS/modules/scenes so an offline reload reaches the same recovery and read-only mirror modes; it still never caches API responses, private uploads, published profiles/passports, the operator console, workspace archives or tokens. This supersedes the earlier #136 note that Atelier's `/next/` assets stay network-only and offline-stale is not applicable: offline navigation now serves the cached Atelier shell first and falls back to the classic shell only when Atelier is unavailable. No schema change, new storage key holding private content, new runtime dependency, paid API or egress host was added; background sync and queued offline writes remain out of scope and reconnect never replays an offline change.
+
+Measured on code head `723b3ac` after `npm run build` (100 files): `node --test test/atelier-storage.test.mjs` 10/10 pass; `npm test` 672/672 pass (17.361 s); `npm run test:service` 587 tests OK (134.785 s); `node scripts/next-smoke.mjs` PASS; `PWA_PORT=4331 node scripts/pwa-smoke.mjs` PASS (manifest/icons, v32 classic+Atelier shell cache, offline read-only mirror marked stale with no capture form, static offline edits persisting across reload, corrupt-original export without replacing the damaged bytes, previous-copy restore with confirmation, workspace-offline recovery with no mirror, admin/API/private responses uncached, reconnect without replay); `node scripts/tenancy-smoke.mjs` PASS (workspace-offline Atelier recovery with no classic document request and no mirror, revoked viewer session landing on the gate with no archive, admin suspend/resume and `workspace_suspended` re-entry refusal); `npm run test:workspace` PASS; `npm run test:browser` PASS on attempt 2 (attempt 1 hit the known smooth-scroll timing assertion at `scripts/smoke.mjs:451`, 619 !== 600; assertion unchanged); `npm run test:a11y` PASS 378 audits (including 10 Atelier routes × 4 viewports × 2 locales); `npm run test:visual` PASS 378 page snapshots + self-test; `npm run test:perf` PASS (first visit 41 files, 355.2 KB raw → 110.8 KB gzip under the 200.0 KB budget; on demand 65 files, 889.9 KB raw → 258.2 KB gzip); `npm run test:locale` PASS; `SYNC_PORT_A=4762 SYNC_PORT_B=4763 SYNC_PORT_C=4764 npm run test:sync` PASS; `npm run action-ledger:check` 14 shipped, 151 planned, 21 ROUTES, 20 classic exits; `npm run parity:check` 45 capabilities, 35 retained gaps, 36 classic exits; `npm run schema:check` and `npm run secrets:check` PASS; `git diff --check` clean. Real-browser Atelier UI matrix in `.tmp/recovery-204/` (not committed): 48 screenshots, zh-CN and en-US × 390/768/1024/1440 × empty, normal, loading, corrupt-recovery, node-error and offline-stale states; observations show 0 page errors, 0 horizontal overflow at all widths, 0 unexpected classic document requests, keyboard Tab/Enter download and restore with the damaged original preserved, Back and reload restoring the route and data, and the classic recovery stays separate. Limits: Chromium only; the classic interface remains zh-CN only; the static offline archive is the existing browser archive; a shared workspace has no offline archive; queued offline writes and background sync are not implemented; the operator-console check covers the existing admin routes only.
+
+## Verification: scroll-safe Atelier globe (#193)
+
+On 2026-12-20, branch `feat/193-globe-scroll-safe` from main `0c1204e` (code
+heads `56cae95` for the shell-cache/pointer fixes and `f50597b` for the
+touch-swipe baseline settle below; this record adds docs only). `mountGlobe`
+now owns one active pointer through a pure gesture state machine: mouse and pen drag rotate
+immediately; touch waits for a 10 px horizontal threshold and then rotates
+longitude only, so taps and vertical swipes never move the camera. A repeated
+`pointerdown` with the active pointer id (for example a right button pressed
+mid-drag) is ignored without swallowing that pointer's `pointerup`. Touch keeps
+`pan-y pinch-zoom` and no global scroll lock; a single vertical swipe from the
+globe reaches the collections. Zoom remains clamped through `moveCamera` at
+0.7–1.6. Wheel zooms only while the canvas is focused without Ctrl/Meta;
+unfocused wheel and Ctrl/Meta+wheel stay with the browser. Keyboard Home,
+arrows, `+`/`-` and Tab exit remain available, and reduced motion keeps
+working. All listeners are registered through `Scope`; pointer cancel, lost
+pointer capture, canvas/window blur, hidden tab and route change cancel an
+active drag. At most one animation frame is pending and dispose cancels it.
+The no-selection initial-focus path now resolves `journeyCamera` directly
+instead of double-wrapping it, so Atlas also focuses the selected airport.
+The touch tip now explains horizontal drag and `+ / -` zoom in both locales.
+Because four precached Atelier shell files changed (`next/globe.mjs`,
+`next/lounge.css`, `next/lounge.mjs`, `next/messages.mjs`), the service-worker
+shell cache moved from `aerion-shell-v32` to `aerion-shell-v33`.
+
+The touch journey now waits for the saved-leg apron, fonts, images and the
+entrance animation to finish, holds each synthetic swipe at its end point so
+no inertial scroll animation starts, asserts the page is at scrollY 0 and
+stable over four frames before the horizontal swipe, and reads scrollY after
+the globe draw frame.
+
+Measured on code head `56cae95` after `npm run build` (100 files):
+`node --test test/globe-gesture.test.mjs test/next-controller.test.mjs
+test/next-flight.test.mjs test/atelier-locale.test.mjs
+test/hosted-ops.test.mjs` 42/42 pass;
+`npm test` 678/678 pass (20.112 s); `npm run test:service` Ran 587 tests in
+132.701 s — OK (earlier head `be3bcf5`; code path unchanged since);
+`npm run test:browser` PASS; `npm run test:workspace` PASS;
+`node scripts/next-smoke.mjs` PASS including the new real Chromium
+CDP-touch journeys on the saved-leg node:
+`PASS globe scroll-safe desktop: wheel, keyboard, zoom clamp, lifecycle, rAF
+dispose, remount listeners and selection`,
+`PASS globe scroll-safe touch: scroll, rotate, tap, two pointers/cancel,
+rotation, Atlas and pinch`, and `PASS globe scroll-safe English touch tip`.
+That journey checks `scrollY`, dataset longitude, zoom boundaries 0.7/1.6,
+non-prevented Ctrl/Meta+wheel, keyboard Tab exit, pointer capture loss,
+canvas/window blur, hidden tab, route navigation during a pending frame in
+both directions (home and Atlas), remount selection and listener counts,
+390×844 ↔ 844×390 rotation and real pinch zoom (`visualViewport.scale`);
+`A11Y_PORT=4299 npm run test:a11y` PASS 378 audits (including 10 Atelier
+routes × 4 viewports × 1 theme × 2 locales); `VISUAL_PORT=4300 npm run
+test:visual` PASS 378 page snapshots on Chromium 145.0.7632.6 and 160 tokens ×
+2 themes, self-test PASS (token mutation fails, text edit does not);
+`PWA_PORT=4391 npm run test:pwa` PASS (manifest/icons, v33 classic and Atelier
+shell cache, offline read-only mirror marked stale, static offline edits,
+corrupt-original recovery, workspace-node requirement without a mirror,
+API/private/admin pages uncached, reconnect without replay);
+`npm run action-ledger:check` 14 shipped, 151 planned, 21 ROUTES, 20 classic
+exits; `npm run parity:check` 45 capabilities, 35 retained gaps, 36 classic
+exits; `git diff --check` clean. On final code head `f50597b` (smoke script and docs
+only after `56cae95`) `node scripts/next-smoke.mjs` PASS again with 17 PASS
+lines including the three new journeys. Real-browser captures in `.tmp/193/` (not
+committed): 13 screenshots covering home normal zh-CN and en-US at
+390/768/1024/1440, Atlas at 390 and 1440 in both locales, and the zh-CN
+390 px touch-scroll state; observations show 0 page errors, 0 horizontal
+overflow, `data-focus=PVG` with zoom `1` on home and Atlas, and the touch
+scroll measured `scrollY=531` with `.museum` top `637.75`. Existing smoke
+journeys cover zh/en × 390/768/1024/1440 and normal/loading/empty/error
+states; `test:pwa` covers offline-stale; `test:a11y` and `test:visual` cover
+Atelier routes across locales and viewports. Limits: Chromium only; physical
+Safari/WebKit and physical touch devices were not verified; screen-reader
+behaviour was not tested; pinch zoom was verified with Chromium touch
+emulation, not a physical device; no exclusive-touch toggle was added because
+default `pan-y pinch-zoom` with the horizontal threshold keeps page scrolling
+and browser pinch zoom available. No schema, runtime dependency, paid API,
+telemetry or egress host changed.
+
+## Verification: actionable next-flight card and details (#195)
+
+On 2026-12-20, branch `feat/195-next-flight-card` from main `0299d44`
+(code head `ec3677f`; this record and the intentional visual baseline update
+follow as docs/fixture-only commits). `src/next/next-flight.mjs` now exposes a
+pure `nextFlightCard(selection)` formatter that keeps departure/arrival clocks
+as stated local readings, prints a `(+N)` arrival rollover only from two stated
+dates, shows the operating carrier only when it differs from the marketing
+carrier, and leaves missing or invalid fields unknown or omitted. The home
+board card has separate empty and scheduled layouts: with no leg it offers only
+**Record or import** and **Explore** with an empty apron; with a leg it shows
+the saved itinerary and **View details**, **Add trip** and **Explore**. The new
+native details dialog resolves the leg by stable id again, shows scheduled
+status, clocks, cabin, planned type, operating carrier, side-view provenance
+(factory profile, operator colour study with the fleet/paint notice, or missing
+art), the recorded source (only `http(s)` references become external links)
+and a link to the existing full ledger editor. The private flight id never
+appears in the URL. Closing restores focus; a live selection or record change
+closes the dialog safely and reports it in the status region; an unchanged
+id re-renders the dialog from the latest record. The card no longer repeats the
+terminal photograph, its grid row grows with the card, and long text wraps so
+the last action stays reachable on low heights. Three precached Atelier shell
+files changed (`next/lounge.css`, `next/lounge.mjs`, `next/messages.mjs`), so
+the service-worker shell cache moved from `aerion-shell-v33` to
+`aerion-shell-v34` before the merge below; after merging main `752b351`
+(which had moved to `aerion-shell-v35`) the merged shell moves to
+`aerion-shell-v36`, and `test/hosted-ops.test.mjs` asserts the new version.
+No schema, runtime dependency, paid API, telemetry, egress host or archive
+mutation was added; no check-in or seat action is shown because no trusted
+capability exists.
+
+The real scheduled-ledger smoke flow adds three legs through the classic ledger
+form (two same-route `PVG → HKG` legs with distinct ids and an unknown-equipment
+date-only leg), then verifies rollover/zone/codeshare rendering, operator
+colour study versus factory-profile provenance, source and full-editor links,
+focus restoration with Escape and the Close button, a live change from the first
+same-route leg to the second while details are open (safe close plus status
+notice and no stale details), the date-only unknown-equipment state, both
+languages, empty-state actions, absence of check-in/seat controls, no
+third-party requests, no horizontal overflow at 390/768/1024/1440 and last
+action reachability plus no section overlap at 1366×600.
+
+Measured after `npm run build` (100 files): focused `node --test
+test/next-flight.test.mjs test/atelier-locale.test.mjs
+test/hosted-ops.test.mjs test/next-controller.test.mjs` 38/38 pass;
+`npm test` 680/680 pass (19.152 s); `npm run test:service` Ran 587 tests in
+144.649 s — OK; `npm run test:browser` PASS; `npm run test:workspace` PASS;
+`node scripts/next-smoke.mjs` PASS including `PASS: next-flight details,
+provenance, focus, live selection and bilingual card`; `PWA_PORT=4391 npm run
+test:pwa` PASS with shell cache v34; `A11Y_PORT=4299 npm run test:a11y` PASS 378
+audits; `VISUAL_PORT=4300 npm run test:visual` PASS 378 page snapshots on
+Chromium 145.0.7632.6 plus self-test after an intentional baseline update for
+8 `.panorama minHeight` entries (`0px`/`auto` → `468px`) from making the
+Atelier grid row flexible; `npm run test:perf` PASS (first visit 41 files,
+370.6 KB raw → 114.9 KB gzip under the 200.0 KB budget; on demand 65 files,
+889.9 KB raw → 258.2 KB gzip); `npm run test:locale` PASS; `SYNC_PORT_A=4762
+SYNC_PORT_B=4763 SYNC_PORT_C=4764 npm run test:sync` PASS;
+`npm run action-ledger:check` 14 shipped, 151 planned capabilities, 21 ROUTES
+destinations, 20 classic exits registered; `npm run parity:check` 45
+capabilities, 35 retained gaps, 37 classic exits mapped; `npm run schema:check`
+generated files match schema v8; `npm run secrets:check` 1752 tracked files with
+no credential patterns; `git diff --check` clean. Real-browser captures in
+`.tmp/next-flight-195/` (not committed): 16 screenshots covering zh-CN and
+en-US × 390/768/1024/1440 × empty and scheduled states, with 0 page errors,
+0 third-party requests, no horizontal overflow and fitting card text; the
+existing #192 smoke captures cover loading, error, missing-asset and date-only
+states, and `test:pwa` covers offline-stale. Limits: Chromium only; physical
+touch devices and screen readers were not verified; external evidence links
+were only verified for safe href construction, not by opening a live external
+URL; no vendor integration, ticket purchase, itinerary mutation, guessed livery
+or automatic dispatch was added.
+
+
+### Merge verification after external #239/#240/#241
+
+Commit `ad7f9aa` merged `origin/main` `752b351` (base `b730b2e`, Atelier
+stage/inspector/passport) into `feat/195-next-flight-card` without rewriting
+history. Only `src/sw.js` and `test/hosted-ops.test.mjs` conflicted; both were
+resolved to `aerion-shell-v36` (main had `v35`; the branch needed v34, and the
+merged shell carries both sets of shell changes). All other files merged
+cleanly, and the combined tree keeps both the external Atelier routes,
+exhibit sheet, passport, globe and design-matrix changes and #195's card,
+details dialog, provenance and scheduled-ledger smoke journey. Fresh
+verification on `ad7f9aa` after `npm run build` (102 files): focused
+`node --test test/next-flight.test.mjs test/atelier-locale.test.mjs
+test/hosted-ops.test.mjs test/next-controller.test.mjs
+test/atelier-exhibit.test.mjs test/atelier-routes.test.mjs` 49/49 pass;
+`npm test` 682/682 pass (16.294 s); `node scripts/next-smoke.mjs` PASS with 20
+PASS lines including the external passport/exhibit/globe journeys and
+`PASS: next-flight details, provenance, focus, live selection and bilingual
+card`; `PWA_PORT=4391 npm run test:pwa` PASS with shell cache v36;
+`A11Y_PORT=4299 npm run test:a11y` PASS 378 audits; `VISUAL_PORT=4300 npm run
+test:visual` PASS 378 snapshots on Chromium 145.0.7632.6 plus self-test with
+the merged baseline; `npm run test:perf` PASS (first visit 41 files, 375.6 KB
+raw → 116.4 KB gzip under the 200.0 KB budget; on demand 67 files, 898.8 KB
+raw → 262.2 KB gzip); `npm run test:locale` PASS; `SYNC_PORT_A=4762
+SYNC_PORT_B=4763 SYNC_PORT_C=4764 npm run test:sync` PASS;
+`npm run action-ledger:check` 14 shipped, 151 planned capabilities, 21 ROUTES
+destinations, 20 classic exits registered; `npm run parity:check` 45
+capabilities, 34 retained gaps, 37 classic exits mapped; `npm run schema:check`
+generated files match schema v8; `npm run secrets:check` 1755 tracked files with
+no credential patterns; `git diff --check` clean. `npm run test:browser` passed
+on attempt 3 after the known smooth-scroll timing assertion at
+`scripts/smoke.mjs:451` (`607 !== 600`; assertion unchanged),
+`npm run test:workspace` PASS and `npm run test:service` Ran 587 tests in
+141.257 s — OK. The branch's 16 `.tmp/next-flight-195/`
+screenshots remain valid for the #195 card and details; no new baseline update
+was needed for the merge.
+
+## Verification: private home selection pickers (#186)
+
+On 2026-12-20, branch `feat/186-selection-pickers` from main
+`1e56e0864ad4e93d856fb24f84a691e8c14cb04f` (code head `b214476`, docs-only
+commit follows). `src/next/selection.mjs` owns one ephemeral home-composer
+selection with a generation counter and private in-memory state: validation
+runs before replacement against the boarding-pass 8 MiB image scan limit, the
+existing `src/artefacts.mjs` PDF type and `SCHEMA_BYTE_BOUND` limit, and a
+bounded 20,000-character UTF-8 text read; PNG/JPEG/WebP/PDF signatures, MIME
+and extension agreement, empty/NUL/binary/non-UTF-8 input and forged or
+oversized files are rejected without discarding the prior selection. The home
+composer in `src/next/lounge.mjs` has two native `type=button` pickers whose
+trusted click handlers call `input.click()` synchronously on real hidden
+single-file inputs (no `capture`, no `multiple`; `accept` is a hint), a
+separate paste link to Capture, an escaped/truncated chip with local image,
+bounded text preview or `PDF (not parsed)` label, remove control, localized
+feedback, and disabled submit while unconsumed evidence exists. `src/next/main.mjs`
+disposes the selection on leaving home, pagehide, session invalidation/sign-out
+and workspace session changes; locale rerenders on home keep the question,
+selection and preview URL; object URLs are revoked on replace, remove and
+dispose. `src/sw.js` bumps the shell cache to `aerion-shell-v37` and precaches
+`next/selection.mjs`, synced with `test/hosted-ops.test.mjs`.
+
+Measured locally on this machine:
+
+- Focused: `node --test test/atelier-selection.test.mjs
+  test/atelier-composer.test.mjs test/atelier-locale.test.mjs
+  test/hosted-ops.test.mjs` 22/22 pass.
+- `npm test` 690/690 pass (17.473 s).
+- `npm run test:service` Ran 587 tests in 140.210 s — OK.
+- `npm run build` 102 files shipped without comments.
+- `node scripts/next-smoke.mjs` PASS, exit 0, 21 PASS lines including
+  `PASS selection pickers: filechooser/cancel/replace/same-file/remove,
+  keyboard+touch, invalid safe feedback, PDF unparsed,
+  locale/leave-home/pagehide/sign-out cleanup, zero writes`; the journey uses
+  `Promise.all([waitForEvent('filechooser'), click])` for trusted click,
+  keyboard and touch picks, real temporary PNG/JPEG/WebP/TXT/PDF fixtures,
+  cancel/replace/same-file/remove, forged MIME/empty/oversize/hostile filename
+  preservation, 390/768/1024/1440 widths, zh/en switches, leaving home,
+  pagehide, sign-out and a disabled read-only viewer that starts no
+  filechooser, with zero write requests and zero third-party requests.
+- `npm run test:browser` PASS on attempt 3 after the known smooth-scroll timing
+  assertion `607 !== 600` at `scripts/smoke.mjs:451` (assertion unchanged):
+  `PASS: empty start, CRUD, persistence, discovery, missions, public export,
+  widget, mobile layout, first run, zero page errors.`
+- `npm run test:workspace` PASS (onboarding, catalogue detail, queued research,
+  report, candidate selection, evidence persistence, coverage matrix, BTS
+  observations, scheduled runtime history and pause, authentication, sync
+  panel collections/export, mobile).
+- `PWA_PORT=4391 npm run test:pwa` PASS (manifest, icons, classic and Atelier
+  shell cache with `aerion-shell-v37`, offline read-only mirror, static offline
+  edits, corrupt-original recovery, workspace-node requirement without a mirror,
+  API/private pages not cached, reconnect without replay).
+- `A11Y_PORT=4299 npm run test:a11y` PASS 378 audits (including 10 Atelier
+  routes × 4 viewports × 1 theme × 2 locales, keyboard focus and reflow).
+- `VISUAL_PORT=4300 npm run test:visual` PASS 378 page snapshots on Chromium
+  145.0.7632.6 and 160 tokens × 2 themes, self-test PASS; no baseline update
+  was needed.
+- `npm run test:perf` PASS (first visit 44 files, 414.1 KB raw → 127.5 KB gzip
+  under the 200.0 KB budget; on demand 65 files, 882.7 KB raw → 257.3 KB gzip).
+- `npm run test:locale` PASS; `SYNC_PORT_A=4762 SYNC_PORT_B=4763
+  SYNC_PORT_C=4764 npm run test:sync` PASS;
+  `npm run tokens:check` matches 3.0.0; `npm run action-ledger:check` 14
+  shipped, 151 planned capabilities, 21 ROUTES destinations, 20 classic exits;
+  `npm run parity:check` 45 capabilities, 34 retained gaps, 37 classic exits;
+  `npm run schema:check` generated files match schema v8; `npm run
+  secrets:check` 1757 tracked files with no credential patterns;
+  `git diff --check` clean.
+
+Real-browser captures in `.tmp/186-captures/` (not committed): 48 screenshots
+covering zh-CN and en-US × 390/768/1024/1440 × empty, selected image, selected
+UTF-8 text, selected PDF, validation loading and localized invalid-file error
+states with zero page errors, no horizontal overflow, fitting chip and 44 px
+remove targets; the loading capture slowed `Blob.prototype.arrayBuffer` by
+700 ms in the capture page only to observe the existing checking feedback.
+Existing smoke journeys cover loading/empty/error states and `test:pwa` covers
+offline-stale; `test:a11y`/`test:visual` cover Atelier routes across locales and
+viewports. Limits: Chromium only; physical touch devices and screen readers
+were not verified; the OS file dialog itself was not visually inspected
+(Playwright filechooser events and real fixture files were used); no backend
+upload, OCR/ASR, PDF parsing, persistence or new runtime dependency was added.
+
+## Verification: compact mobile composer dock (#185, 2026-12-20)
+
+Baseline on `main` at `1e56e0864ad4e93d856fb24f84a691e8c14cb04f`
+(Chromium, zh-CN, fresh empty archive) before the branch:
+
+| Viewport | Composer box | Notable content | Document height | Horizontal overflow |
+|---|---|---|---|---|
+| 390×844 | top 1333, height 105, bottom 1438 | input top 1344, attachment top 1382 | 1486 | false |
+| 390×900 | top 1362 | input top 1373, attachment top 1411 | 1515 | false |
+| 768×900 | top 1055 | input top 1073, attachment top 1069, full width 547 at x 208 | 1143 | false |
+| 768×1024 | top 1113 | | | |
+| 320×640 | top 1295 | | | false |
+| 844×390 | top 963 | | | |
+
+Note: the old issue baseline on `5fd3d46` reported composer top 1350 at
+390×900 and 1063 at 768×900; it was not reused. The numbers above were
+re-measured on `1e56e086`, and the after numbers were re-measured on the
+branch merged with current `main` `59f100064be5681099919a7d3acfc9766b62f64d`
+(including #186 selection pickers/chips, head `5676a4a6`):
+
+| Viewport | Dock (`.copilot`) | Form / input / actions | Reserve | Document height | Horizontal overflow |
+|---|---|---|---|---|---|
+| 390×844 | x 14, y 778, w 362, h 66, bottom 844 | form x 27 y 789 w 336 h 44; input x 131 y 789 w 180 h 44; attachment x 27 44×44; send x 319 44×44 | lounge padding-bottom 82px (16 + 66) | 1330 | false |
+| 390×900 | x 14, y 834, w 362, h 66, bottom 900 | form y 845 h 44; input x 131 y 845 w 180 h 44 | | 1355 | false |
+| 768×900 | x 208, y 834, w 547, h 66, bottom 900 | form x 221 y 845 w 521 h 44; input x 325 y 845 w 365 h 44; send x 698 y 845 44×44 | | 1048 | false |
+| 768×1024 | x 208, y 958, w 547, h 66, bottom 1024 | input x 325 y 969 w 365 h 44 | | 1098 | false |
+| 320×640 | x 14, y 574, w 292, h 66, bottom 640 | input x 131 y 585 w 110 h 44 | | 1295 | false |
+| 844×390 | x 210, y 324, w 619, h 66, bottom 390 | input x 327 y 335 w 437 h 44 | | 962 | false |
+
+Combined #186 chip + #185 dock at 390×844 with the seeded selection:
+dock x 14 y 605 w 362 h 239 bottom 844; chip x 27 y 668 w 336 h 70;
+remove control 58×44; `--dock-height` 239px; lounge padding-bottom 255px;
+document height 1503; no horizontal overflow. At 768×900 the selection chip,
+44px remove target and dock reserve are asserted inside the
+`next-smoke` dock journey. Focus expansion at 390×844 without a selection
+gives dock height 143px in zh-CN (141px with the Paste link hidden in the
+collapsed state), the input moves to a full-width row (w 336), and the same
+form, input and `activeElement` identity are kept with caret `[2,4]`
+preserved. Mocked `visualViewport.height = 500` produced
+`--dock-keyboard: 344px` and dock bottom 500; restoring removed the property.
+
+Commands and measured results:
+
+- `npm test` PASS, 692/692 tests (23.536 s).
+- `npm run test:service` PASS, 587 tests in 180.732 s.
+- `npm run build` PASS, 102 files shipped without comments.
+- `node scripts/next-smoke.mjs` PASS, exit 0, including:
+  `PASS home dock: one form, 390/768 first paint, collapsed one-row, focus expand without reparenting, rotate/keyboard mock/blur reopen caret, 320 no overflow, scroll above dock, globe touch, modal suspend, selection chip combined 390/768, route cleanup, tablet Ctrl/Cmd+K`.
+  The existing #184 assertions in `scripts/next-smoke.mjs:133-332` and the
+  globe margin/scroll journeys were not modified or weakened.
+- `npm run test:browser` PASS on attempt 2 (`PASS: empty start, CRUD,
+  persistence, discovery, missions, public export, widget, mobile layout,
+  first run, zero page errors.`). Attempt 1 hit the known smooth-scroll timing
+  assertion `619 !== 600` at `scripts/smoke.mjs:451` while `test:sync` ran
+  concurrently; the rerun alone passed and the assertion was unchanged.
+- `npm run test:workspace` PASS.
+- `PWA_PORT=4394 npm run test:pwa` PASS (manifest, icons, classic and Atelier
+  shell cache with `aerion-shell-v38`, offline read-only mirror, static offline
+  edits, corrupt-original recovery, workspace-node requirement, no API/private
+  cache). `src/sw.js` was bumped `aerion-shell-v37` → `aerion-shell-v38` and
+  `test/hosted-ops.test.mjs:260` and `docs/PRODUCT.md` were synced.
+- `A11Y_PORT=4299 npm run test:a11y` PASS, 378 audits (15 pages × 5 viewports
+  × 2 themes, edition pages, Hangar rooms, 10 Atelier routes × 4 viewports,
+  keyboard focus and reflow).
+- `VISUAL_PORT=4301 npm run test:visual -- --update` wrote 378 snapshots and
+  passed the self-test on Chromium 145.0.7632.6. The baseline diff is
+  108 insertions / 108 deletions in `test/fixtures/design/visual-baseline.json`,
+  solely the compact home composer layout (fixed dock, collapsed row, computed
+  styles); no assertion or threshold was relaxed or deleted. The updated
+  baseline is committed because the page layout intentionally changed.
+- `npm run test:perf` PASS: first visit 44 files, 419.1 KB raw → 128.7 KB gzip
+  under the 200.0 KB budget; FCP 220 ms / 1500; atlas build 385 ms / 1500;
+  camera 0.01 ms; DOM 263 / 1500; heap 42.6 MB / 150; workbench DOM 698;
+  on demand 65 files 882.7 KB raw → 257.3 KB gzip; everything 386.0 KB gzip.
+  No regression in the measured built assets or mount cost.
+- `npm run test:locale` PASS (zh-CN/Asia/Shanghai and
+  de-DE/America/Los_Angeles, 9,877 checks).
+- `SYNC_PORT_A=4402 SYNC_PORT_B=4403 SYNC_PORT_C=4404 npm run test:sync` PASS.
+- `npm run schema:check` generated files match schema v8;
+  `npm run secrets:check` 1757 tracked files, no credential patterns;
+  `git diff --check` clean.
+
+Implementation notes verified by source/CSS contracts and the browser journey:
+one `form.composer` stays mounted across 390/768/1024 widths, locale switches
+and route exits; on compact home the enclosing `.copilot` is fixed and the
+form stays static in its flow, while above 940px the composer remains in flow
+and untouched. Focus expansion changes styles and `data-expanded` only — it
+does not reparent, clone or rebuild the form/input, and only input focus
+expands (button focus keeps the current state so pointer clicks complete).
+`ResizeObserver` observes only the mounted dock and disconnects on scope
+close/route exit; `--dock-height`, `--dock-keyboard` and listeners are
+removed on exit. The dock is hidden/non-interactive behind an open modal
+dialog, preserves the globe centre hit area and `touch-action`, leaves
+scrollable gutters, keeps 44 CSS px controls, and has no launch auto-focus.
+Local and read-only composer semantics in `src/next/lounge.mjs:542-549` and
+`:587-592` are unchanged.
+
+Limits: all measurements and journeys ran in Chromium (Playwright); real iOS
+Safari and Android Chrome software keyboards, native viewport resizing and
+physical rotation were not verified on devices. The keyboard adjustment was
+exercised with a mocked `visualViewport.height`; the native search-input
+cancel control and the OS file chooser were not visually inspected (Playwright
+filechooser events were used). No new runtime dependency, paid API or telemetry
+was added.
+
+### Follow-up fix and re-verification (head `031a9c5f`, 2026-12-20)
+
+Review found that on compact home the expanded dock collapsed on the
+`focusout` that precedes a Paste click, tap or Tab/Enter, hiding the link
+before activation. The fix keeps the dock expanded while focus or pointer
+interaction remains within the dock (`.copilot`): `focusout` ignores focus
+moves whose `relatedTarget` is still inside the dock, and pointer activation
+is held until the click default action completes. The selection chip remove
+control now also remains usable while the dock is expanded, and the chip stays
+inside the dock bounds.
+
+`scripts/next-smoke.mjs` (`homeDockJourney`) now asserts mouse click, touch
+tap and keyboard Tab/Enter on Paste all reach `#/capture` from the expanded
+compact dock at 390×844 and 768×900, and that removing the selection chip while
+expanded works; existing #184, globe, selection and #195 assertions are
+unchanged.
+
+Re-run on head `031a9c5f918d4aebbfe2093ec594d297ff8162a9`:
+
+- `node --test test/atelier-composer.test.mjs` PASS 5/5.
+- `npm test` PASS 692/692 (19.534 s).
+- `npm run test:service` PASS 587 tests in 142.764 s.
+- `npm run build` PASS 102 files shipped without comments.
+- `node scripts/next-smoke.mjs` PASS exit 0 including
+  `PASS home dock: one form, 390/768 first paint, collapsed one-row, focus expand without reparenting, rotate/keyboard mock/blur reopen caret, 320 no overflow, scroll above dock, globe touch, modal suspend, selection chip combined 390/768 + expanded removal, mouse/touch/keyboard Paste reaches #/capture at 390/768, route cleanup, tablet Ctrl/Cmd+K`.
+- `npm run test:workspace` PASS; `PWA_PORT=4394 npm run test:pwa` PASS
+  (`aerion-shell-v38`); `A11Y_PORT=4299 npm run test:a11y` PASS 378 audits;
+  `VISUAL_PORT=4301 npm run test:visual` PASS 378 snapshots and self-test
+  without a baseline update (the earlier 108/108-line dock layout update still
+  applies); `npm run test:locale` PASS;
+  `SYNC_PORT_A=4402 SYNC_PORT_B=4403 SYNC_PORT_C=4404 npm run test:sync` PASS.
+- `npm run test:perf` PASS: first visit 44 files, 420.0 KB raw → 128.9 KB gzip
+  under 200.0 KB budget; FCP 184 ms / 1500; atlas build 306 ms / 1500; camera
+  0.00 ms; DOM 263 / 1500; JS heap 40.1 MB / 150; workbench DOM 698; on demand
+  65 files 882.7 KB raw → 257.3 KB gzip; everything 386.2 KB gzip.
+- `npm run schema:check` PASS, `npm run secrets:check` PASS (1757 tracked
+  files), `git diff --check` clean.
+- `npm run test:browser` did not pass on this head: five attempts hit the
+  known smooth-scroll timing assertion at `scripts/smoke.mjs:451`
+  (`590 !== 600`, `607 !== 600`, `619 !== 600`). The same assertion failed
+  identically (`607 !== 600`) on a built clean worktree of `main` `59f1000`,
+  outside this branch, and the assertion was not modified; the previous head
+  `8d20252` passed this gate on attempt 2. This is recorded as a pre-existing
+  timing flake in `scripts/smoke.mjs:451`, not a regression of the dock.
+
+### Inline research plan review (#191)
+
+Code head `22cbbd21a92e9d14c924c584d7508a0d70d696ca` on
+`feat/191-plan-review` (based on `fba2a64997f61de587f60e700e3a1a82c39f9129`,
+SW `aerion-shell-v39`), 2026-12-20, Node 22.22.1, Python 3.14, Chromium
+145.0.7632.6. The visual baseline and docs updates are in this PR's follow-up
+commit.
+
+Home submit now opens the shared inline plan editor on home with the submitted
+text intact and no hash change; opening or cancelling review creates no job and
+cancelling returns focus to the composer. Explore keeps its editor, deep links
+and job/timeline/evidence panel. Preview alone calls `research.preview`, edits
+clear stale results, unresolved entities disable confirmation, validation keeps
+the 160-character title, up to five known origins, 100–20000 km and a
+missing-origin prompt, and human-readable fields/source/constraints/unresolved/
+unknowns are primary while escaped structured details stay in a closed
+disclosure. Confirm alone calls `submit()`, consumes the draft before the POST,
+guards session and operation epochs, and double Enter/clicks create one job. An
+uncertain submission keeps the editable brief, points to the real job list and
+never replays the POST; cancel/retry remain the only actions. Changing language
+keeps the brief; a revoked session clears it.
+
+Two root-cause fixes were made while re-running the gates: Explore's shared
+review now selects a newly created job and refreshes the job/timeline panel
+(previously the timeline events were never fetched, causing the smoke timeout),
+and stale home-route assertions in `scripts/next-smoke.mjs` were updated for
+the no-navigation route decision while retaining separate Explore coverage and
+the #186/#185 assertions. Validation of missing origin, unresolved drafts,
+edits, repeated confirmation, uncertain POST and session reset is covered by
+`test/atelier-research-plan.test.mjs` and `test/next-controller.test.mjs`.
+
+Measured results:
+
+- Focused (`node --test test/atelier-research-plan.test.mjs
+  test/next-controller.test.mjs test/atelier-locale.test.mjs
+  test/hosted-ops.test.mjs test/icons.test.mjs`): PASS 38/38.
+- `npm test`: PASS 700/700 (19.269 s).
+- `npm run test:service`: PASS 587 tests (144.933 s).
+- `npm run build`: PASS, 103 files shipped without comments.
+- `node scripts/next-smoke.mjs`: PASS exit 0, including homepage inline
+  review preview/confirm/cancel, double Enter single job, real job/event ids
+  before/after, Explore timeline/evidence and `PASS: real node
+  capture/proposal/approval/reload, 10 routes × 4 widths`.
+- `npm run test:workspace`: PASS.
+- `PWA_PORT=4394 npm run test:pwa`: PASS (shell `aerion-shell-v39`,
+  `research-plan.mjs` precached).
+- `A11Y_PORT=4299 npm run test:a11y`: PASS 378 audits across journal, Hangar
+  and 10 Atelier routes × 4 viewports × 2 locales.
+- `VISUAL_PORT=4301 npm run test:visual`: the first run reported 8 intentional
+  Explore input style changes in the new plan fields; the baseline was
+  re-recorded on purpose with `node scripts/visual.mjs --update --self-test`,
+  and the rerun passed 378 snapshots + self-test (Chromium 145.0.7632.6).
+- `npm run test:perf`: PASS — first visit 45 files, 447.0 KB raw → 136.5 KB
+  gzip (budget 200.0 KB); FCP 188 ms; atlas build 334 ms; camera 0.00 ms;
+  DOM 263; JS heap 40.1 MB; workbench DOM 698; on-demand 65 files 882.7 KB raw
+  → 257.3 KB gzip.
+- `SYNC_PORT_A=4402 SYNC_PORT_B=4403 SYNC_PORT_C=4404 npm run test:sync`: PASS.
+- `npm run test:locale`: PASS.
+- `npm run schema:check`: PASS (schema v8). `npm run secrets:check`: PASS
+  (1757 tracked files, no credential patterns). `git diff --check`: clean.
+- `npm run test:browser`: did not pass on this head. Two attempts hit the
+  known pre-existing timing assertion at `scripts/smoke.mjs:451`
+  (`619 !== 600` and `607 !== 600`), reproducible on clean main; the assertion
+  was not modified.
+
+Real-browser captures (not committed): 32 files under `.tmp/` —
+`191-home-{zh,en}-{390,768,1024,1440}-{normal,error,preview}.png` and
+`191-explore-{zh,en}-{390,768,1024,1440}-preview.png` from the isolated real
+node, covering both locales at all four widths.
+
+Limits: browser journeys and captures ran in Chromium (Playwright) only; real
+iOS Safari, Android Chrome and physical devices were not verified. No new
+runtime dependency, paid API, telemetry, egress, server API/schema or action
+was added; #209/#210 remain out of scope.
+
+### Explore claim inspector and fact-state views (#209)
+
+Code head `6c45e8c6c0845de2cf3ffdba9993cdd14a1c5e4c` on
+`feat/209-explore-inspector` (based on main
+`f85274ec7806a7fbe518c06e516640cb4fce664b`, SW `aerion-shell-v40`),
+2026-12-20, Node 22.22.1, Python 3.14, Chromium 145.0.7632.6. This paragraph
+is a docs-only follow-up commit.
+
+Explore facts now open a local claim inspector without a page reload. It shows
+the supporting span and quoted text, source identity and dataset version,
+observation time, valid period, conflict group and confidence when present,
+and keeps observed, scheduled, announced, inferred, historical and unknown
+claims distinct. "Source verified" wording requires a `source_verified` verdict,
+verified status and complete evidence (dataset id, version and content hash for
+open datasets; URL and retrieval time for user-supplied data). Empty reports,
+stale claims and conflicting claim groups have independent views. Safe
+diagnostics stay behind a closed disclosure, list whitelisted fields only and
+never render private payloads. Opening an inspector writes candidate, fact and
+brief state to history; Back closes it, restores the candidate and query, and
+returns focus to the same fact control; reload restores the inspector and
+brief. The research-plan raw JSON view remains a closed disclosure from #191
+and was not reopened as primary UI (R2 narrowed to confirmation). The slow old
+response guard for a newly selected job now has an explicit browser regression
+test. No server, schema, design, data, runtime dependency, paid API, telemetry
+or egress change was made.
+
+Measured results:
+
+- Focused (`node --test test/agent-result.test.mjs
+  test/atelier-decisions.test.mjs test/atelier-claim-inspector.test.mjs
+  test/hosted-ops.test.mjs`): PASS 27/27.
+- `npm test`: PASS 708/708 (16.168 s).
+- `npm run test:service`: PASS 587 tests (124.576 s).
+- `npm run build`: PASS, 103 files shipped without comments.
+- `node scripts/next-smoke.mjs`: PASS exit 0, including `PASS: claim
+  inspector, Back focus/query and empty/stale/conflict views` (with keyboard
+  Enter/Tab/Enter path and candidate/fact history state), `PASS: slow old
+  response never overwrites a newly selected job`, and the unchanged
+  #186/#185/#191 assertions and 10 routes × 4 widths coverage.
+- `npm run test:workspace`: PASS (onboarding, catalogue detail, queued
+  research, report, candidate selection, evidence persistence, coverage
+  matrix, BTS observations, scheduled runtime history and pause,
+  authentication, sync panel collections/export, mobile).
+- `PWA_PORT=4394 npm run test:pwa`: PASS (shell `aerion-shell-v40` and the
+  offline read-only mirror/static offline/recovery checks).
+- `A11Y_PORT=4299 npm run test:a11y`: PASS 378 audits (15 pages × 5 viewports ×
+  2 themes in the journal edition, the two edition pages in 3 editions, every
+  Hangar room at every viewport in the journal edition and at 390 and 1440 in
+  the other two; 10 Atelier routes × 4 viewports × 1 theme × 2 locales).
+- `VISUAL_PORT=4301 npm run test:visual`: PASS 378 snapshots + self-test
+  (Chromium 145.0.7632.6), baseline unchanged.
+- `npm run test:perf`: PASS — first visit 45 files, 453.2 KB raw → 138.0 KB
+  gzip (budget 200.0 KB), FCP 136 ms, atlas build 238 ms, camera 0.00 ms, DOM
+  263, JS heap 42.6 MB, workbench DOM 698; on demand 65 files, 899.1 KB raw →
+  261.2 KB gzip; everything 399.2 KB gzip.
+- `SYNC_PORT_A=4402 SYNC_PORT_B=4403 SYNC_PORT_C=4404 npm run test:sync`: PASS.
+- `npm run test:locale`: PASS. `npm run schema:check`: PASS (schema v8).
+  `npm run secrets:check`: PASS (1762 tracked files, no credential patterns).
+  `npm run agent:eval:check`: PASS, no failures. `npm run
+  aviation:eval:check`: PASS. `git diff --check`: clean.
+- `npm run test:browser`: did not pass on this head. Two attempts hit the
+  known pre-existing timing assertion at `scripts/smoke.mjs:451` (`607 !==
+  600` and `619 !== 600`), matching the documented main flake on unchanged
+  scroll code; the assertion was not modified.
+
+Real-browser captures (not committed): 56 screenshots under
+`.tmp/209-evidence/` plus 113 observations in `.tmp/209-evidence.json` from an
+isolated real node, covering zh/en × 390/768/1024/1440 for normal evidence,
+inspector, loading, error (simulated node 500), empty, stale/conflict and
+offline-stale (service-worker cached shell with the read-only mirror banner).
+Every state had no horizontal overflow and zero page errors; console errors
+from the intentional 500 and offline disconnection were filtered. In every
+width and locale, keyboard Enter/Tab/Enter opened and closed the inspector with
+focus returned, Back restored focus and the query, and reload restored the
+inspector history state and brief.
+
+Limits: browser journeys and captures ran in Chromium (Playwright) only; real
+iOS Safari, Android Chrome and physical devices were not verified. Empty,
+stale and conflict browser states used fixture reports injected through the
+real job route, while deterministic contract and node tests cover the same
+rules. In offline-stale the cached Atelier shell and read-only mirror banner
+appear, but the research API is unavailable, so Explore shows the node error
+message instead of fresh jobs. External #147/#149 work and #191's closed
+plan-JSON disclosure were not touched.
+
+## Verification: Atelier detail identifiers, references and native reports (#201 residual)
+
+Code head `5b9480ece67bc11ebd80c89fc8994b0ba53ab2f9` on
+`feat/201-detail-residuals` (based on main
+`dbda08bea3e6f40c0269e934127c7d206ae9fcd2`, SW `aerion-shell-v41`),
+2026-12-20, Node 22.22.1, Python 3.14, Chromium 145.0.7632.6. This paragraph
+is a docs-only follow-up commit.
+
+The native detail sheet now renders entity identifiers (Q id, designator or
+candidate designators with the shared/unverified reason, makers, aliases,
+IATA/ICAO, countries, dissolved date, catalogue/BTS/reporting codes and
+airport coordinates), references (library source URL, licence, retrieval date
+and rule, Wikidata link, registry cutoff and sources, observation evidence,
+OurAirports/BTS notes and artwork credit or missing-art reason) and native
+reports built from `src/domain/report.mjs` (problem type, note, live preview,
+copy, GitHub prefill link, and an operator submit button only for a workspace
+session whose node reports an operator via the existing `reports` node API).
+The classic detail route stays reachable only through the clearly labelled
+"Advanced report (Classic)" bridge. `detail.identifiers` and
+`detail.references` moved to `atelier: ["hangar"]` and are no longer retained
+gaps; `detail.reports` moved to `atelier: ["hangar"]` with retained reason
+"Advanced report classic bridge" and owner `#136`, so the ledger is 45 rows /
+32 retained gaps / 37 exits. No server, schema, design, data, runtime
+dependency, paid API, telemetry or egress change was made.
+
+Measured results:
+
+- Focused `node --test test/atelier-exhibit.test.mjs`: PASS 4/4.
+- `npm test`: PASS 710/710 (17.148 s).
+- `npm run test:service`: PASS 587 tests (128.874 s).
+- `npm run build`: PASS, 103 files shipped without comments.
+- `npm run parity:check`: PASS, 45 capabilities on 14 classic pages, 32
+  retained gaps, 37 classic exits mapped.
+- `node scripts/next-smoke.mjs`: PASS exit 0, including `PASS: detail sheet
+  identifiers, references, native reports, Q-id entities, widths, colour study
+  separation, delayed A→B and missing/unavailable fallbacks` (seeded node,
+  Q-id aircraft/airline and shared/ambiguous code cases, Q-id airport
+  fallback, PVG, missing art A343, unavailable A359 intelligence, colour study
+  separation and unchanged counts, 390/768/1024/1440 sheet bounds, English
+  labels, delayed intelligence and library A→B races with no classic document
+  requests), plus unchanged #186/#185/#191/#209 assertions and 10 routes × 4
+  widths.
+- `npm run test:workspace`: PASS.
+- `PWA_PORT=4394 npm run test:pwa`: PASS (shell `aerion-shell-v41` and the
+  offline read-only mirror/static offline/recovery checks).
+- `A11Y_PORT=4299 npm run test:a11y`: PASS 378 audits.
+- `VISUAL_PORT=4301 npm run test:visual`: PASS 378 snapshots + self-test
+  (Chromium 145.0.7632.6), baseline unchanged.
+- `npm run test:perf`: PASS — first visit 45 files, 454.1 KB raw → 138.2 KB
+  gzip (budget 200.0 KB), FCP 132 ms, atlas build 230 ms, camera 0.00 ms, DOM
+  263, JS heap 42.6 MB, workbench DOM 698; on demand 65 files, 913.3 KB raw →
+  266.0 KB gzip; everything 404.2 KB gzip.
+- `SYNC_PORT_A=4402 SYNC_PORT_B=4403 SYNC_PORT_C=4404 npm run test:sync`: PASS.
+- `npm run test:admin`: PASS, including the new Atelier workspace-operator
+  report submission (`POST /api/reports` 201, receipt status, and admin queue
+  readback of the stored report words) alongside the classic report check.
+- `npm run test:browser`: PASS (`PASS: empty start, CRUD, persistence,
+  discovery, missions, public export, widget, mobile layout, first run, zero
+  page errors.`); the known pre-existing `scripts/smoke.mjs:451` timing flake
+  did not reproduce on this head.
+- `npm run test:locale`: PASS. `npm run schema:check`: PASS (schema v8).
+  `npm run secrets:check`: PASS (1762 tracked files, no credential patterns).
+  `npm run agent:eval:check`: PASS, no failures. `npm run
+  aviation:eval:check`: PASS. `git diff --check`: clean.
+
+CI follow-up: the three route-mocked detail contexts in `scripts/next-smoke.mjs`
+(delayed-intelligence A→B race, delayed-library A→B race, and the unavailable
+A359 intelligence fallback) now create their browser context with
+`serviceWorkers: 'block'`, and each delayed-request `seen` wait rejects with an
+explicit error after 15 s instead of waiting forever. With the service worker
+active and claiming early, `page.route` does not see requests issued by the
+worker, so the bare `await seen` could hang CI indefinitely; blocking the
+service worker in these route-mocked contexts keeps the same A→B and fallback
+assertions deterministic without changing any product code or assertion.
+Verified with `CI=true node scripts/next-smoke.mjs`: PASS exit 0 twice on
+2026-12-20, including the unchanged
+`PASS: detail sheet identifiers, references, native reports, Q-id entities,
+widths, colour study separation, delayed A→B and missing/unavailable fallbacks`
+line and the 10 routes × 4 widths journey.
+
+Limits: airports are addressed by OurAirports IATA code; the shipped data has
+no airport Q-id index (classic also does not resolve airport Q-ids), so an
+airport Q-id route renders the requested id with "name unavailable" and the
+identifier/reference/report structure instead of guessing an airport. The
+report preview/copy text remains Chinese in the English UI, matching the
+existing classic report builder. Browser journeys ran in Chromium (Playwright)
+only; real iOS Safari, Android Chrome and physical devices were not verified.
+
+Control-database leak check (2026-12-21). `server/test_reports.py` searched the
+control database's own bytes for every private value, and a three-byte value
+turns up there by chance. Measured on this suite: an index entry
+(`invites_workspace`) whose workspace id ended in "12" and whose next column was
+a timestamp float — whose first byte is 0x41 — read "12A" together, while no row
+of any control table held a seat; that failed
+`test_a_stored_report_holds_no_flight_field_no_identifier_and_no_session_token`
+once in the suite run of 2026-12-18, once in 300 runs and once in 98 runs of
+the test alone. The check now reads every value of every control table back
+(`control_values` in `server/test_github_routes.py`) and searches the stored
+text for every private value, keeps the two member addresses to the identity
+layer's own columns (`members.email`, `invites.email`, `identities.login`), and
+searches the file's bytes only for the values of six bytes or more.
+`LeakCheckTests` proves both directions: the same id and timestamp still put
+"12A" in the file's bytes and are not a leak, and a text value that holds "12A"
+is reported with its table, column and rowid. Gates on `07cfe3b` with this
+change: `npm run test:service` 590 tests OK, `npm test` 710/710, `npm run
+secrets:check` 1,762 tracked files with no credential patterns, and 200 runs of
+the test with no failure. Limits: a short value that a deleted row left in a
+page's free space is no longer found by the byte search — the values read back
+from the tables are what the gate asserts now; the check runs against a
+loopback node, not the deployed host.
+
+## Verification: native annual review (#216 Scope 3)
+
+Code head `4d2bffebf2b54251de2cef22d37e8fd1129a3ca0` on `feat/216-annual`
+(normal merge of main `9cb7438b330669ef2c54f28ebbf095a8bfe50fc0`; this
+paragraph is a docs-only verification follow-up commit), 2026-12-21, Node
+22.22.1, Python 3.14, Chromium 145.0.7632.6. Scope 2 (#250, signed-v4
+passport management) merged first; the merge kept all Scope 2 and #203
+changes and assertions alongside Scope 3, resolved the five conflicts
+semantically, regenerated `docs/DEPLOY.md` with `npm run parity:build`, and
+bumped the service-worker version to `aerion-shell-v43` with the pins in
+`test/hosted-ops.test.mjs` and `test/atelier-passport.test.mjs` synced.
+
+Atelier now serves `#/annual` natively. `src/next/annual.mjs` is imported on
+route entry only and statically imports `src/annual.mjs` and
+`src/share-card.mjs`, so a cold unrelated visit fetches none of them and the
+first-visit JS graph does not grow. The page renders year selection, an empty
+year, confirmed-only metrics, firsts, the 12-month distribution, top
+airports/operators/aircraft, notes, the sharing preview and SVG/PNG downloads
+in zh/en. Airport codes are off by default and hidden in the preview, SVG and
+PNG unless the visitor checks "Include airport codes"; per-leg dates, flight
+numbers, seats, registrations and private notes never appear in those outputs,
+and exports write no archive or cloud state. Empty years disable both exports
+and never fill the card from planned or unconfirmed records. The route
+retires the `page.annual` classic exit, moves `page.annual` to the shipped
+action-ledger section, and marks `annual.story`/`annual.exports` as
+`atelier: ["annual"]` with no retained gap. For #135 the module exports the
+pure `annualYears`, `annualStory` and `annualCardSvg` seams plus
+`mountAnnual`; no film UI, placeholder, promise or runtime dependency ships.
+
+The first CI run of the annual journey hit a timing race in
+`scripts/next-smoke.mjs` (pre-merge line 3865; after merging main the annual
+journey sits around line 4366): the outer `.annual-review` container exists
+before the lazy `import('./annual.mjs')` resolves and `mountAnnual` renders
+its controls, so the module-request assertions could run before the module was
+requested. The fix waits for the `#annual-year` control rendered by
+`mountAnnual` (`.annual-review #annual-year`) before asserting that
+`/next/annual.mjs`, `/annual.mjs` and `/share-card.mjs` were requested; no
+assertion was weakened or removed.
+
+Measured results on `4d2bffeb`:
+
+- Focused `node --test test/atelier-annual.test.mjs
+  test/atelier-entry.test.mjs test/atelier-passport.test.mjs
+  test/hosted-ops.test.mjs`: PASS 26/26.
+- `npm test`: PASS 735/735 (18.10 s).
+- `npm run test:service`: PASS 590 tests in 137.108 s, OK.
+- `npm run build`: PASS, 106 files shipped without comments.
+- `npm run parity:check`: PASS, 45 capabilities on 14 classic pages, 30
+  retained gaps, 35 classic exits mapped.
+- `npm run action-ledger:check`: PASS, 17 shipped, 150 planned capabilities
+  (17 page, 3 action, 17 account, 90 command, 26 form, 7 room, 7 shortcut),
+  21 ROUTES destinations, 19 classic exits registered.
+- `npm run schema:check`: PASS schema v8. `npm run secrets:check`: PASS 1768
+  tracked files, no credential patterns.
+- `CI=true node scripts/next-smoke.mjs`: PASS exit 0, 31 PASS lines,
+  including the native annual journey (lazy module loading, empty year,
+  firsts, months, redacted preview, SVG/PNG downloads, keyboard airport-code
+  opt-in, 390/768/1024/1440, English, Back/reload, zero classic documents and
+  zero archive writes) and the Scope 2 passport journeys.
+- `PWA_PORT=4671 npm run test:pwa`: PASS (shell `aerion-shell-v43`, classic
+  and Atelier shell cache, offline read-only mirror, static offline edits and
+  recovery, no private API/console caching).
+- `A11Y_PORT=4674 npm run test:a11y`: PASS 378 audits (15 pages × 5 viewports
+  × 2 themes in the journal edition, edition pages, every Hangar room, 10
+  Atelier routes × 4 viewports × 2 locales; token/text contrast, keyboard
+  focus and reflow).
+- `VISUAL_PORT=4672 npm run test:visual`: PASS 378 page snapshots on Chromium
+  145.0.7632.6, 160 tokens × 2 themes, self-test PASS (token mutation fails,
+  text edit does not); no baseline changed.
+- `npm run test:workspace`: PASS.
+- `PERF_PORT=4673 npm run test:perf`: PASS — first visit 45 files, 470.5 KB
+  raw → 141.8 KB gzip (budget 200.0 KB), on demand 68 files, 973.5 KB raw →
+  284.2 KB gzip, everything 426.0 KB gzip, workbench DOM 698 / budget 1500.
+  `next/annual.mjs` (4.4 KB gzip), `annual.mjs` (2.0 KB) and
+  `share-card.mjs` (3.2 KB) remain on-demand only.
+- `npm run test:browser` was not rerun locally for this merge head. CI on
+  `4d2bffeb` hit the known pre-existing timing flake at `scripts/smoke.mjs:451`
+  (`604 !== 600`); no assertion or threshold was changed for it.
+- `git diff --check`: clean.
+
+Limits: browser evidence is Chromium (Playwright) only; real iOS Safari,
+Android Chrome and physical devices were not verified. #135 receives only the
+documented pure extension seams and route mount — no film UI, placeholder,
+promise or new dependency ships. Airport codes remain hidden unless the
+visitor explicitly checks the opt-in; downloads and previews never include
+per-leg dates, flight numbers, seats, registrations or private notes. Scope 2
+signed-v4 passport management is merged from main and its assertions remain
+intact. This docs-only follow-up changes no code; rollback of the Scope 3
+change remains a normal revert.
+
+## Verification: Atelier account gate (#203 slice 1)
+
+Code head `d7b5bb838e56a574f3c485225f0f88fb0de10bdc` on
+`feat/203-atelier-account-gate` (rebased onto main `2e98b40`), 2026-12-21,
+Node 22.23.2, Python 3.9.13, Chromium 145.0.7632.6 (Playwright 1.58.2).
+
+What changed: when the node answers `auth_required` or `workspace_suspended`
+while the Atelier shell starts, `src/next/main.mjs` no longer leaves for the
+classic gate. It drops whatever private state reached memory and mounts a lazy
+`src/next/account-gate.mjs` in the same document. The classic gate stays the
+fallback when that module cannot load, so the registered `account.auth-gate`
+exit is still a real path.
+
+Measured on that head:
+
+- `npm test` PASS 721/721 (9.6 s).
+- `npm run test:service` PASS 590 tests in 82.8 s.
+- `npm run build` PASS 104 files shipped without comments.
+- `npm run test:a11y` PASS 378 audits.
+- `npm run test:perf` PASS: first visit 45 files, 458.7 KB raw → 140.7 KB gzip
+  under the 200.0 KB budget; on demand 66 files, 930.7 KB raw → 273.7 KB gzip;
+  everything 414.4 KB gzip; FCP 40 ms; atlas build 76 ms; DOM 263; JS heap
+  54.2 MB; workbench DOM 698. The gate module and its stylesheet are loaded on
+  demand, so the first-visit file count is unchanged.
+- `npm run test:browser` PASS; `node scripts/next-smoke.mjs` PASS (26 PASS
+  lines), including `PASS: auth_required is gated inside Atelier, and falls
+  back to the classic gate when the gate module cannot load`, `PASS: a real
+  tenancy session boundary is gated inside Atelier with the requested fragment
+  preserved` and `PASS: a GitHub sign-in started from the Atelier gate restores
+  and clears the validated fragment`.
+- `npm run test:locale` PASS; `npm run test:workspace` PASS;
+  `npm run test:tenancy` PASS (claim, roles, invite and session revocation,
+  owner re-entry, hosted claim with a bootstrap token, and the same gate served
+  inside the Atelier document: in place at `/` and `/next.html`, no
+  `/classic.html` document request, every capability false, no horizontal
+  overflow at 390/768/1024/1440, the English catalogue, a revoked viewer
+  session gated in place, and a claim on a third unclaimed node whose wrong
+  proof is refused and dropped); `npm run test:admin` PASS (including the
+  suspended gate inside the Atelier document); `npm run test:sync`,
+  `test:circle`, `test:billing`, `test:pwa` PASS.
+- `npm run action-ledger:check` PASS: 15 shipped, 151 planned capabilities
+  (17 page, 3 action, 16 account, 90 command, 26 form, 7 room, 7 shortcut),
+  21 ROUTES destinations, 20 classic exits registered.
+- `npm run parity:check` PASS: 45 capabilities on 14 classic pages, 32 retained
+  gaps, 37 classic exits mapped.
+- `npm run secrets:check` PASS (1764 tracked files); `npm audit --omit=dev`
+  found 0 vulnerabilities; every other `ci.yml` check (`schema`, `taxonomy`,
+  `data`, `observations`, `entities`, `registry`, `tokens`, `brand`, `bench`,
+  the four eval checks, `test:bench`, `drill:restore` and the three hosted
+  self-tests) exited 0.
+- `npm run test:visual` FAIL on this head: 8 changed, all
+  `atelier:capture@<width>/dark/<lang>/input: undefined -> {…}`. This is the
+  open issue #243, not this branch. Control measured the same day: the same
+  gate on a clean worktree of main `2e98b40` (built from that commit, same
+  pinned Chromium, `VISUAL_PORT=4205`) fails with the same 8 differences and
+  the same computed styles. This macOS Chromium exposes `BarcodeDetector`, so
+  Capture renders the boarding-pass file input that the committed baseline
+  lacks. No gate input was removed and no baseline was rewritten; the
+  `verification` check of PR #249 was green on this same main commit, so the
+  gate passes on the CI runner.
+
+Limits: OAuth callbacks and join returns still land on the classic shell
+(slice 2 of #203). The GitHub hop is stubbed in every smoke, so no real
+provider round-trip ran here; the suspended gate is exercised with a stubbed
+403 answer because a single-process node revokes the workspace's sessions in
+the same transaction and answers 401 first. The gate was measured in Chromium
+at 390/768/1024/1440 only; real iOS Safari and Android Chrome were not
+verified.
+
+## Verification: join links and OAuth callbacks inside Atelier (#203 slice 2)
+
+Code head `0c80f47` on `feat/203-atelier-return` (rebased onto main `260b4d7`,
+the merge of PR #251), 2026-12-21, Node 22.23.2, Python 3.9.13, Chromium
+145.0.7632.6 (Playwright 1.58.2). This paragraph is a docs-only follow-up
+commit.
+
+What changed: an invitation link (`#/join/<token>`) and a callback the node
+sends back to the root (`?github_error=<code>`, `?github=linked`) are answered
+in the Atelier document. `entryTarget` keeps them in Atelier when the route is
+one Atelier owns, or at `/next.html`; a callback on a route classic owns still
+travels to classic with its query. `start()` consumes the query once with
+`replaceState`, mounts the gate for an invitation before it requests any
+archive, passes the callback sentence to every account gate, and says it once
+on the shell's status line when a session opens. The gate names the node's own
+callback codes and gives a code it does not know a neutral sentence; a callback
+sentence counts as a failure but quotes no request id, because the page never
+saw the request that failed. The invitation token is read into the form and
+removed from the address bar, and is never remembered for a GitHub return. A
+sign-in reloads the shell, which re-bootstraps and re-validates the session
+binding before anything is shown, and no pending mutation is replayed. The
+ledger drops the shipped `account.join-return` row and adds
+`account.atelier-join` and `account.atelier-callback`.
+
+The browser gates ran on the tree before the rebase; its code is identical to
+the rebased head (`git diff` between the two reports only this file), and
+`npm test`, the contract checks and the build were re-run on the rebased head.
+
+Measured results:
+
+- Focused `node --test test/atelier-entry.test.mjs test/atelier-routes.test.mjs
+  test/account-gate.test.mjs`: PASS 27/27.
+- `npm test`: PASS 724/724 (9.53 s).
+- `npm run test:service`: PASS 590 tests (85.008 s).
+- `npm run build`: PASS, 104 files shipped without comments.
+- `npm run schema:check`: PASS (schema v8). `npm run parity:check`: PASS, 45
+  capabilities on 14 classic pages, 32 retained gaps, 37 classic exits mapped.
+  `npm run action-ledger:check`: PASS, 16 shipped, 151 planned capabilities,
+  21 ROUTES destinations, 20 classic exits registered.
+- `npm run secrets:check`: PASS, 1764 tracked files, no credential patterns.
+- `npm run test:a11y`: PASS 378 audits.
+- `npm run test:perf`: PASS — first visit 45 files, 460.9 KB raw → 141.3 KB
+  gzip (budget 200.0 KB), FCP 52 ms, atlas build 60 ms, DOM 263, JS heap
+  42.6 MB, workbench DOM 698; on demand 66 files, 931.9 KB raw → 274.1 KB
+  gzip; everything 415.4 KB gzip.
+- `npm run test:browser`: PASS (`PASS: empty start, CRUD, persistence,
+  discovery, missions, public export, widget, mobile layout, first run, zero
+  page errors.`).
+- `node scripts/next-smoke.mjs`: PASS exit 0, including `PASS: an invitation
+  link and a callback the node sent back are answered inside Atelier`: the
+  join from `/` and from `/next.html` with the token in the form and gone from
+  the address bar and no classic document requested; the fallback to the
+  classic gate with the token intact when the gate module cannot load; the
+  callback sentence in zh and en, said once and gone after a reload; the linked
+  sentence on the shell's status line.
+- `npm run test:tenancy`: PASS — the invitation is accepted in the Atelier
+  document, the member lands read-only on the Atelier home with a viewer's
+  capabilities, and the classic shell shows the same session.
+- `npm run test:admin`: PASS — a suspended callback at the root is answered in
+  Atelier with the request id, a denied callback without one, and the classic
+  gate still answers the same callback.
+- `npm run test:locale`, `npm run test:workspace`, `npm run test:sync`, `npm
+  run test:circle`, `npm run test:billing`, `npm run test:pwa`: PASS.
+- Data and release checks (`taxonomy:check`, `data:check`,
+  `observations:verify`, `observations:check`, `entities:verify`,
+  `entities:check`, `registry:check`, `tokens:check`, `brand:check`,
+  `bench:check`, `agent:eval:check`, `aviation:eval:check`, `plan:eval:check`,
+  `verify:eval:check`, `test:bench`, `drill:restore`,
+  `deploy/hosted/backup.sh --self-test`, `scheduled-backup.sh --self-test`,
+  `hosted-check.sh --self-test`): PASS. `npm audit --omit=dev`: found 0
+  vulnerabilities.
+- `npm run test:visual`: FAIL, 8 changed, every one
+  `atelier:capture@<width>/dark/<lang>/input: undefined -> {…}`. This is the
+  known host difference of issue #243, not a change of this branch: a control
+  run on a clean built worktree of main `2e98b40` with the same pinned Chromium
+  fails with the same 8 keys and the same computed styles
+  (`.tmp/visual-control-main-2e98b40.log`). No baseline was rewritten and no
+  gate input was removed; the `verification` check was green on the same
+  commit in CI.
+
+First run of the browser gates: `node scripts/next-smoke.mjs` and `npm run
+test:tenancy` both failed on the same thing. The gate said it had read the
+invitation token, but the token was not in the form's field, because slice 1
+never wrote it there (the classic gate does). The gate now writes the token
+into the field once, the unit test asserts that the view carries it, and both
+smokes pass on a re-run together with `npm run test:admin`.
+
+Limits:
+
+- A join link offers the invitation only, as the classic gate does: no GitHub
+  button, no claim form and no owner re-entry.
+- A callback on a route classic owns still travels to classic, and a join link
+  whose gate module cannot load falls back to the classic gate with the token
+  in the classic address bar, as it always was there. Both are registered
+  fallbacks.
+- The join and callback journeys ran at the default 1280×720 viewport in
+  Chromium; the gate's own 390/768/1024/1440 layouts were measured in slice 1.
+  Real iOS Safari and Android Chrome were not verified.
+- Live OAuth against a real GitHub app was not run on this machine; the
+  callback was exercised through the node's own redirect with a stubbed
+  session answer, on a loopback node and not on the deployed host.
+- Owner re-entry with workspace selection was measured in slice 1 and is not
+  re-measured here.
+
+## Verification: native signed-v4 Circle passport management (#216 Scope 2)
+
+Code head `6528ac8b9ea051333ddb76c9bd96b48f887743c3` on
+`feat/216-passport-publish-signed-v4`, merged with main
+`e5785a8cb352ace653e378c794e1597c1bd4625a` (after `260b4d7`; merge commit
+`3c5c16070c0ae07e96bd2658f4895c7bd94fae18`), 2026-12-21, Node 22.22.1,
+Python 3.14.4, Chromium 145.0.7632.6. This paragraph is a docs-only follow-up
+commit. SW stays `aerion-shell-v42` with `'./next/circle-passport.mjs'`,
+`'./passport-crypto.mjs'` and `'./passport-view.mjs'` in the shell and the
+`hosted-ops` pin updated.
+
+`#/passport` now has a native signed-v4 Circle passport panel
+(`src/next/circle-passport.mjs`) on the existing `/api/circle/status`,
+`/api/circle/passport`, `/api/circle/passport/publish` and
+`/api/circle/passport/revoke` endpoints. Publish and re-publish require an
+inline accessible confirmation listing the real public allow-list fields
+(handle, display name, avatar tone, monthly flight counts and estimated km,
+totals, coverage and aircraft/operator code lists), the exclusion of individual
+dates, seats, registrations and notes, and the device-local Ed25519 key-loss
+statement (ADR-0032 §3 lines 51–58, §5 lines 77–83). Revoke keeps the classic
+meaning plus the D1 accurate qualification that previously shared files are
+rejected only after the other party has seen the revocation, that follows stop
+working and that this node's `/passport.json` and embed page show the
+revocation immediately (ADR-0032 §6 lines 84–99). Legacy v3 documents are
+labelled unsigned with their content-consistency hash and re-publish upgrade
+wording (ADR-0032 §8 lines 109–117). Local verification is read-only, never
+pins, uses the typed `passport-view.mjs` states and shows the full issuer
+fingerprint; without WebCrypto Ed25519, server-signed publish/revoke remain
+available while verification is shown as unavailable with no verified badge.
+State (unpublished, signed v4, legacy v3, revoked, stale) comes from node GET
+responses after reload.
+
+Identity and handle setup stays classic-only with a read-only notice and a
+clearly labelled "(Classic)" link to `page.circle` (D2). Legacy v3 public
+profile management (`/api/profile/*`) stays classic-only with a clearly
+labelled "(Classic)" bridge to `profile.publication` (D3); the parity ledger
+keeps `profile.publication` and `profile.revocation` as retained gaps owned by
+`#136`, with `retainedReason` updated to name legacy v3 classic-only plus
+signed-v4 native on `#/passport`; counts stay 45 capabilities / 32 retained
+gaps / 37 classic exits. No native rotate or peer pin-import UI is added (D4),
+no `/api/circle/passports/*` or `/api/profile/*` calls are made from Atelier,
+and no server, session-check contract, schema, runtime dependency, paid API,
+telemetry or egress host changed. Viewer/read-only members can preview,
+download and verify but cannot publish or revoke (the server still answers 403).
+Failures keep the prior node state, announce the message in a `role="status"`
+live region and offer Retry. Security review fixes are included: the
+unsupported-node local preview opens its `summary` before downloading, and only
+`auth_required`/`workspace_suspended`/`session_binding_changed` (and normalized
+401/403) follow the auth path while `409 unknown_issuer` stays a retryable
+error with Retry.
+
+Measured results:
+
+- Focused `node --test test/atelier-passport.test.mjs`: PASS 8/8.
+- `npm test`: PASS 732/732 (17.861 s).
+- `npm run test:service`: PASS 590 tests in 146.979 s, OK (on the merged tree;
+  `e5785a8` contains no `server/` changes).
+- `npm run build`: PASS, 105 files shipped without comments.
+- `npm run parity:build`: regenerated `docs/DEPLOY.md` (4-line ledger update);
+  `npm run parity:check`: PASS, 45 capabilities on 14 classic pages, 32
+  retained gaps, 37 classic exits mapped.
+- `npm run action-ledger:check`: PASS, 16 shipped, 151 planned capabilities
+  (17 page, 3 action, 17 account, 90 command, 26 form, 7 room, 7 shortcut),
+  21 ROUTES destinations, 20 classic exits registered.
+- `CI=true node scripts/next-smoke.mjs`: PASS exit 0, 30 PASS lines. New:
+  `PASS atelier passport: lazy route, publish confirmation/one POST, privacy,
+  download parity, verify, reload, revoke §6, failure retry, revoked embed,
+  re-publish`; `PASS atelier passport: en-US publish/revoke copy, states and
+  zero classic document requests`; `PASS atelier passport: unsupported node
+  fallback, zero signed POSTs and working local preview/download`; `PASS
+  atelier passport: viewer read-only notice, disabled writes, verification and
+  server 403`. The journey covers both zh-CN and en-US, cold-route lazy
+  loading, Escape/Cancel with no POST, exactly one publish POST, `/passport.json`
+  allow-listed fields only with the scheduled leg and private airports, seat,
+  registration, note and flight number excluded, download parity with
+  `/api/circle/passport`, valid verification and full fingerprint, reload,
+  D1 revoke confirmation and ADR §6 citation, simulated `409 unknown_issuer`
+  retaining the published state with Retry succeeding, revoked `/passport.json`
+  and `/passport.html` embed, re-publish with simulated 503 and Retry plus a
+  later `publishedAt`, four-width 390/768/1024/1440 fit, zero `/api/profile`
+  requests, zero classic document loads and a real tenancy viewer with server
+  403. The existing Scope 1 `PASS passport: lazy route, keyboard, public file
+  parity and scheduled leg privacy in two languages` and all earlier journeys
+  (including 10 routes × 4 widths) still pass.
+- `PWA_PORT=4588 npm run test:pwa`: PASS (shell `aerion-shell-v42`, offline
+  read-only mirror/static offline/recovery, private uploads and published
+  documents not cached). The default 4394/4395 pair collided with another
+  process on the shared host (claim 409), so the documented alternate port was
+  used with no assertion change.
+- `VISUAL_PORT=4311 npm run test:visual`: PASS 378 page snapshots + self-test
+  on Chromium 145.0.7632.6 (160 tokens × 2 themes), baseline unchanged.
+- `A11Y_PORT=4599 npm run test:a11y`: PASS 378 audits (15 pages × 5 viewports
+  × 2 themes, edition pages, every Hangar room, 10 Atelier routes × 4 viewports
+  × 2 locales; token/text contrast, keyboard focus and reflow).
+- `npm run schema:check`: PASS (schema v8). `npm run secrets:check`: PASS
+  (1766 tracked files, no credential patterns). `git diff --check`: clean.
+
+Limits: all browser evidence ran in Chromium 145.0.7632.6 (Playwright) only;
+real iOS Safari, Android Chrome and physical devices were not verified.
+Client verification requires WebCrypto Ed25519; browsers without it keep
+server-signed publish/revoke but show verification unavailable and no verified
+badge. Unsupported old-node (404 status probe), `409 unknown_issuer` revoke and
+503 publish paths are simulated with Playwright route interception; no old-node
+binary fixture exists. Native rotate and peer pin-import UI are intentionally
+out of scope (D4); pinning, rotation and revocation remain covered by the
+existing server/widget paths and tests. Legacy v3 public profile management
+stays classic-only (D3). `npm run test:browser` was not rerun for this slice;
+the known pre-existing timing flake at `scripts/smoke.mjs:451` remains
+documented from earlier verifications and its assertion was not modified. No
+archive/schema migration is involved, so rollback is a normal revert and the
+published passport remains on the node in its existing signed-v4 format.
+
+## Verification: 25 MB product attachment cap (#116, 2026-12-21)
+
+Code head `da42b71` on `feat/116-attachment-cap`, 2026-12-21, Node 22.23.2,
+Python 3.9.13, Chromium 145.0.7632.6 (Playwright 1.58.2). This paragraph is a
+docs-only follow-up commit. The code was first measured on main `2e98b40` (the
+merge of PR #249), then rebased onto main `260b4d7` (the merge of PR #251),
+`e5785a8` (the merge of PR #254) and `9cb7438` (the merge of PR #250); every
+gate below was re-run on the rebased tree. The files #251, #254 or #250 touch
+that this change also touches are `docs/VERIFY.md` and `docs/DEPLOY.md`; every
+verification record is kept and the generated deployment table is checked
+again by `npm run parity:check`.
+
+The Owner decision recorded on issue #116 (comment of 2026-12-19 06:35:37Z,
+"per-file attachment size limit = 25 MB, enforced before hashing/storing and
+stated in UI/docs; schema ceiling remains 100,000,000 bytes") is now the code.
+A new attachment is bounded by 25,000,000 bytes, decimal like the schema
+ceiling: the save service refuses a larger file before it is read, and measures
+a file whose reported size lied after the read and refuses it before it is
+hashed or stored; the node refuses a larger upload with `413 too_large` and
+writes no record, file or prefix; `/api/session` advertises the cap as
+`uploadMaxBytes`; the attach button states it. The schema bound stays the
+ceiling for a record, so an attachment saved before the decision is still
+listed, read and downloaded. A hosted zip restore that holds a file above the
+cap is refused before anything is uploaded; a device restore is unchanged. The
+hosted nginx example passes a file at the cap (`client_max_body_size 26m`).
+
+Measured results (the run on the rebased tree):
+
+- Focused `node --test test/artefacts.test.mjs test/attachment-save.test.mjs
+  test/hosted-deploy.test.mjs`: PASS 31/31.
+- `python3 -m unittest test_uploads` from `server/`: PASS 10 tests (1.901 s).
+- `npm test`: PASS 737/737 (9.034 s). An earlier run of this branch, on main
+  `2e98b40`, failed 1 of 715 on `test/hosted-deploy.test.mjs`, which still
+  asserted the example's old `client_max_body_size 8m;`; the assertion was
+  corrected to `26m` and the suite re-run on the committed tree.
+- `npm run test:service`: PASS 592 tests (81.668 s).
+- `npm run build`: PASS, 105 files shipped without comments.
+- `npm run schema:check`: PASS (schema v8). `npm run parity:check`: PASS, 45
+  capabilities on 14 classic pages, 32 retained gaps, 37 classic exits mapped.
+  `npm run action-ledger:check`: PASS, 16 shipped, 151 planned capabilities,
+  21 ROUTES destinations, 20 classic exits registered.
+- `npm run secrets:check`: PASS, 1766 tracked files, no credential patterns.
+- `npm run test:a11y`: PASS 378 audits.
+- `npm run test:perf`: PASS — first visit 45 files, 465.9 KB raw → 142.2 KB
+  gzip (budget 200.0 KB), FCP 40 ms, atlas build 81 ms, camera 0.00 ms, DOM
+  263, JS heap 54.2 MB, workbench DOM 698; on demand 67 files, 960.1 KB raw →
+  282.4 KB gzip; everything 424.6 KB gzip.
+- `npm run test:browser`: PASS (`PASS: empty start, CRUD, persistence,
+  discovery, missions, public export, widget, mobile layout, first run, zero
+  page errors.`), including the cap sentence on the attach button and a file
+  of 25,000,001 bytes that leaves the attachment list and the archive
+  untouched.
+- `node scripts/next-smoke.mjs`: PASS exit 0 (108 s).
+- `npm run test:locale`, `npm run test:workspace`, `npm run test:tenancy`,
+  `npm run test:admin`, `npm run test:sync`, `npm run test:circle`, `npm run
+  test:billing`, `npm run test:pwa`: PASS.
+- Data and release checks (`taxonomy:check`, `data:check`,
+  `observations:verify`, `observations:check`, `entities:verify`,
+  `entities:check`, `registry:check`, `tokens:check`, `brand:check`,
+  `bench:check`, `agent:eval:check`, `aviation:eval:check`, `plan:eval:check`,
+  `verify:eval:check`, `test:bench`, `drill:restore`,
+  `deploy/hosted/backup.sh --self-test`, `scheduled-backup.sh --self-test`,
+  `hosted-check.sh --self-test`): PASS. `npm audit --omit=dev`: found 0
+  vulnerabilities.
+- `npm run test:visual`: FAIL, 8 changed, every one
+  `atelier:capture@<width>/dark/<lang>/input: undefined -> {…}`. This is the
+  known host difference of issue #243, not a change of this branch: a control
+  run on a clean built worktree of main `9cb7438` (this branch's base) with the
+  same pinned Chromium fails with the same 8 keys and byte-identical lines
+  (`.tmp/visual-control-main-9cb7438.log`); an earlier control on main
+  `2e98b40` failed the same way (`.tmp/visual-control-main-2e98b40.log`). No
+  baseline was rewritten and no gate input was removed; the `verification`
+  check is green on this branch in CI.
+
+Limits and open decisions:
+
+- The proxy's own `client_max_body_size` is an operator setting: a proxy
+  configured below the cap refuses a larger upload before the node sees it,
+  and no deployed proxy was measured.
+- A hosted zip restore that holds a file above the cap is refused as a whole.
+  Whether a hosted node should keep a restore-only path for a pre-decision
+  attachment above 25 MB is an open decision for the Owner.
+- `PDF_MAX_BYTES` in `src/next/selection.mjs` (the selection PDF import) is
+  unchanged: a different feature with its own bound.
+- Hosted attachment retention, and whether files whose leg was deleted may be
+  pruned, are still open.
+- The gates ran against a loopback node, not the deployed host, and the
+  browser checks ran in Chromium only. Python here is 3.9.13; CI uses 3.11.
+
+## Verification: native account and workspace administration in Atelier (#214 slice 1, 2026-12-21)
+
+Code head `e5871d3` on `feat/214-atelier-settings` (rebased onto main
+`9cb7438`), 2026-12-21, Node 22.23.2, Python 3.9.13, Chromium 145.0.7632.6
+(Playwright 1.58.2).
+
+What changed: a workspace session in the Atelier shell answers `#/settings`
+itself, loaded on demand from `src/next/settings.mjs` with its own stylesheet
+(`src/next/settings.css`, neither of them in the service-worker precache, like
+the account gate). It shows the account line and the session controls (rotate,
+leave, log out), the workspace switcher, the member roster with role change,
+ownership transfer and removal, the invitation form whose token is shown once,
+the active sessions with per-device revoke, and the recent identity events in
+the product's words. It speaks to the same node routes as the classic panel,
+with the same confirmation sentences, and the node authorizes every request: a
+control the node would refuse is hidden only because the roster it just read
+says so. Requests go out without the shell's session binding, so a role
+refusal stays a refusal instead of turning into a sign-in gate; a rotate, a
+switch, a leave or a logout reloads the shell, because the shell's binding
+names a session that no longer exists. The surface states whether it is
+loading, ready or failed (`data-state`, `aria-busy`, a status line), queues its
+refreshes instead of dropping one, and hands focus back after an in-place
+repaint. An invitation token is shown once in the page, never reaches browser
+storage or the address bar, and leaves the page when the invitation is revoked.
+The groups that are still classic keep their registered exits, and a single-user
+or static shell shows the classic links only, exactly as before.
+
+The ledgers record what shipped: the `settings.account` parity row and eleven
+action rows with owner `#214`; `settings.identity` and
+`settings.workspace-lifecycle` are retained with the same owner, and
+`docs/DEPLOY.md` is regenerated from the parity ledger.
+
+Measured results:
+
+- `npm run build`: 107 files shipped without comments.
+- `npm test`: 738 / 738 pass (9.304 s).
+- `node --test test/atelier-settings.test.mjs test/atelier-locale.test.mjs test/atelier-routes.test.mjs test/parity-ledger.test.mjs`: 22 / 22 pass.
+- `npm run test:service`: 590 tests OK (82.483 s).
+- `npm run schema:check`: PASS (schema v8). `npm run parity:check`: 47 capabilities on 14 classic pages, 33 retained gaps, 37 classic exits mapped. `npm run action-ledger:check`: 27 shipped, 140 planned capabilities (17 page, 3 action, 17 account, 26 form, 90 command, 7 room, 7 shortcut), 21 ROUTES destinations, 20 classic exits registered.
+- `npm run secrets:check`: 1769 tracked files, no credential patterns.
+- `npm run test:tenancy`: PASS — claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, the same gate served inside the Atelier document, and native Settings with invitations, role change, session revocation, refusal, rotation, workspace switch and logout.
+- `npm run test:a11y`: PASS (378 audits: 15 pages × 5 viewports × 2 themes in the journal edition, the two edition pages in 3 editions, every Hangar room at every viewport in the journal edition and at 390 and 1440 in the other two; 10 Atelier routes × 4 viewports × 1 theme × 2 locales; token contrast, Atelier text contrast, keyboard focus and reflow).
+- `PERF_PORT=4208 npm run test:perf`: PASS — first visit 45 files, 470.7 KB raw → 143.7 KB gzip (budget 200.0 KB), FCP 52 ms, atlas build 63 ms, camera step 0.00 ms, DOM 263, JS heap 42.6 MB, workbench DOM 698 / 1500; on demand 69 files, 981.3 KB raw → 288.8 KB gzip (`next/settings.mjs` 5.9 KB among them); everything 432.5 KB gzip.
+- `npm run test:browser`: PASS on the second run of the same tree (32 s). The first run failed at `scripts/smoke.mjs:451` (`605 !== 600`), the scroll-position assertion that the record of #216 on main already names a known pre-existing timing flake; this slice changes no module the classic document loads, and the assertion was not modified.
+- `node scripts/next-smoke.mjs`: PASS (109 s).
+- `npm run test:locale`, `npm run test:workspace`, `npm run test:admin`, `npm run test:sync`, `npm run test:circle`, `npm run test:billing`, `npm run test:pwa`: PASS.
+- `VISUAL_PORT=4206 npm run test:visual`: FAIL, 8 changed, every one `atelier:capture@<width>/dark/<lang>/input: undefined -> {…}`. This is the known host difference of issue #243, not a change of this branch: a control run on a clean built worktree of main `9cb7438` with the same pinned Chromium fails with the same 8 keys and byte-identical lines (`.tmp/visual-control-main-9cb7438.log`). No baseline was rewritten and no gate input was removed.
+- `npm audit --omit=dev`: 0 vulnerabilities.
+
+Known limits: workspace create, import and export-then-delete, GitHub identity
+linking, sync packages, conflicts, device tokens and backups stay on the
+classic page behind the registered exit, and the searchable settings index and
+the lower-left identity entry are not built yet (#214 slices 2 and 3). The
+native surface is exercised by its own journey in `scripts/tenancy-smoke.mjs`,
+which runs on a node of its own so that it neither depends on what the earlier
+journeys left behind nor spends the first node's 240 requests per minute guard;
+the a11y and visual gates run in single-user mode and never see it, so its
+captions, header scopes, focusable scroll regions, field labels, status live
+region and its fit at 390, 768, 1024 and 1440 px are asserted in the journey
+rather than by those gates. No product policy was decided: every rule on the
+page is the node's.
+
+### Re-verification after merging main (head `3e1bb62`, 2026-12-21)
+
+Code head `3e1bb62` on `feat/214-atelier-settings` (tree `4b232b5`), 2026-12-21,
+same toolchain as above: Node 22.23.2, Python 3.9.13, Chromium 145.0.7632.6,
+Playwright 1.58.2.
+
+What changed since `e5871d3`: `origin/main` (`dfbff6c`, which carries the #252
+and #253 merges) was merged into the branch as `6561562`, and the shell cache
+generation moved from `aerion-shell-v43` to `aerion-shell-v44` in `3e1bb62`,
+because this slice changes `src/next/main.mjs`, which the service worker
+precaches. No other file of the slice changed. The measurements above stand for
+`e5871d3`; this section is the measurement of the tree proposed for merge, and
+the whole gate set was run again on it (logs in `.tmp/gates-slice1-final/`).
+
+Measured results:
+
+- `npm run build`: 108 files shipped without comments.
+- `npm test`: 746 / 746 pass (9.078 s).
+- `node --test test/atelier-settings.test.mjs test/atelier-locale.test.mjs test/atelier-routes.test.mjs test/parity-ledger.test.mjs`: 22 / 22 pass (0.230 s).
+- `npm run test:service`: 592 tests OK (80.872 s).
+- `npm run schema:check`: PASS (schema v8). `npm run parity:check`: 47 capabilities on 14 classic pages, 31 retained gaps, 35 classic exits mapped. `npm run action-ledger:check`: 28 shipped, 139 planned capabilities (17 page, 3 action, 17 account, 26 form, 90 command, 7 room, 7 shortcut), 21 ROUTES destinations, 19 classic exits registered.
+- `npm run taxonomy:check`, `data:check`, `observations:verify`, `observations:check`, `entities:verify`, `entities:check`, `registry:check`, `tokens:check`, `brand:check`, `bench:check`, `agent:eval:check`, `aviation:eval:check`, `plan:eval:check`, `verify:eval:check`, `test:bench`: PASS.
+- `npm run secrets:check`: 1771 tracked files, no credential patterns.
+- `npm run drill:restore`, `sh deploy/hosted/backup.sh --self-test`, `sh deploy/hosted/scheduled-backup.sh --self-test`, `sh deploy/hosted/hosted-check.sh --self-test`: PASS.
+- `npm run test:tenancy`: PASS (8 s), the same journeys as above.
+- `npm run test:a11y`: PASS (378 audits, 177 s).
+- `npm run test:browser`: PASS on the first run (33 s).
+- `node scripts/next-smoke.mjs`: PASS (114 s).
+- `npm run test:locale`, `test:workspace` (26 s), `test:admin`, `test:sync`, `test:circle`, `test:billing`, `test:pwa`: PASS.
+- `PERF_PORT=4214 npm run test:perf`: PASS — first visit 45 files, 476.2 KB raw → 144.7 KB gzip (budget 200.0 KB), FCP 52 ms, atlas build 74 ms, camera step 0.00 ms, DOM 263, JS heap 42.6 MB, workbench DOM 698 / 1500; on demand 70 files, 996.1 KB raw → 293.4 KB gzip; everything 438.1 KB gzip.
+- `VISUAL_PORT=4216 npm run test:visual`: FAIL, 8 changed, the same eight `atelier:capture@<width>/dark/<lang>/input: undefined -> {…}` keys as above. The eight lines are byte-identical to the clean-main control of `9cb7438` (`.tmp/visual-control-rerun-main-9cb7438.log` in the `main-control` worktree) and to the slice 2 run. No baseline was rewritten and no gate input was removed.
+- `npm audit --omit=dev`: 0 vulnerabilities.
+
+The counts that differ from the record above moved because main moved, not
+because this slice changed: tests 738 → 746, service tests 590 → 592, tracked
+files 1769 → 1771, parity retained gaps 33 → 31 and classic exits 37 → 35, the
+action ledger from 27 shipped / 140 planned with 20 classic exits to 28 shipped
+/ 139 planned with 19, and the first-visit bundle from 143.7 to 144.7 KB gzip.
+Which module accounts for that 1.0 KB was not measured; the budget is 200.0 KB
+and was not raised.
+
+Known limits: unchanged from the record above.
+
+## Verification: the v1.2.0 release (2026-12-21)
+
+Release branch `release/v1.2.0` from `main` (`d92d69a`, the merge of PR #255),
+plus the release changes: version bump to `1.2.0` in `package.json`,
+`package-lock.json`, the Dockerfile label, both compose files and the CI
+restore steps; ADR-0033 recording the maintainer's decision to release
+officially now instead of iterating betas; the `v1.2.0` changelog entry (the
+Atelier shell, the hosted node, the verification stack, attachments, memory,
+schema v3 → v8, and the known limitations including the still-open #4
+admission items); both READMEs rewritten around the measured product state
+(two interfaces, 9,054 airports, 110,494 observed route-months with
+1,790,657 performed departures, 136 airline / 47 aircraft registry entities,
+34/27/16 taxonomy, 605 art assets, 144.7 KB gzip first visit against the
+200 KB budget, `aerion-shell-v44`); the roadmap release table; the v8 row in
+`docs/MIGRATIONS.md`; the v1.2.0 release report; and every current document's
+status line naming `v1.2.0`.
+
+Measured results (logs in `.tmp/gates-release/`, run on the release working
+tree `ea62ea2` at `release/v1.2.0` from `d92d69a`; everything changed after
+the run is documentation only):
+
+- Every static gate exit 0: `schema:check` (schema v8), `parity:check`,
+  `action-ledger:check`, `taxonomy:check`, `data:check`,
+  `observations:verify`/`check`, `entities:verify`/`check`, `registry:check`,
+  `tokens:check`, `brand:check`, `secrets:check`, `bench:check`,
+  `agent:eval:check`, `aviation:eval:check`, `plan:eval:check`,
+  `verify:eval:check`, `test:bench`.
+- `npm run test:service`: 592 tests OK (82 s).
+- `drill:restore`, the three hosted self-tests (`backup.sh`, 
+  `scheduled-backup.sh`, `hosted-check.sh`): PASS.
+- `npm run build`: exit 0 (3 s).
+- `npm run test:tenancy`: PASS (10 s). `npm run test:a11y`: PASS, 378 audits
+  (184 s). `node scripts/next-smoke.mjs`: PASS (111 s).
+  `npm run test:locale` (3 s), `test:workspace` (25 s), `test:admin` (6 s),
+  `test:sync` (3 s), `test:circle` (3 s), `test:billing` (4 s),
+  `test:pwa` (11 s), `test:browser` (34 s, PASS on the first run,
+  the scroll flake did not recur).
+- `PERF_PORT=4215 npm run test:perf`: PASS — first visit 45 files,
+  476.2 KB raw → 144.7 KB gzip (budget 200.0 KB), FCP 52 ms, atlas build
+  (5k) 73 ms, 263 DOM nodes, 42.6 MB heap; on demand 70 files, 996.1 KB raw
+  → 293.4 KB gzip; everything 438.1 KB gzip.
+- `npm audit --omit=dev`: 0 vulnerabilities.
+- `npm test` failed in the chain run with two documentation tests —
+  `README.md`/`README.zh.md` no longer carried the content-consistency-hash
+  label after the rewrite, and `docs/VERIFY.md` still named `v1.1.0-beta.1`
+  in its status line. Both were fixed on the release branch (the READMEs now
+  state the v3 content-consistency-hash label, and the status line names
+  `v1.2.0`), and `node --test` re-run on the fixed tree passes
+  746 / 746 (10.3 s).
+- `VISUAL_PORT=4217 npm run test:visual`: exit 1 with exactly the eight
+  known `atelier:capture@<width>/dark/<lang>/input` keys of issue #243
+  (390/768/1024/1440 × zh/en, native `BarcodeDetector` visibility on this
+  macOS host); CI runs the gate on Linux where the baseline matches. No
+  baseline was rewritten. The `test:browser` scroll-position assertion
+  (604/605 vs 600) is the known intermittent timing flake documented in the
+  #216 record; it did not occur in this run.
+
+Known limits: the release report's §5 list is the record for this release —
+the #4 two-reviewer admission items remain open and are not claimed passed;
+the real GitHub sign-in has not been exercised end to end against GitHub from
+this repository; the maintainer's live node still runs an older build (shell
+v41) pending redeployment; Atelier keeps full leg editing, attachments
+management, imports, sync packages and identity linking behind the registered
+classic exits; there is no offline write queue or background sync; the
+container image is built and exercised in CI but not published to a public
+registry.
+
+### Home text review on the v1.2.0 base (#187)
+
+An isolated node and Chromium ran the Home and Capture journey. Pasted
+and selected UTF-8 text gave matching fields. The redacted source panel
+contained the departure code. The server state was identical before and
+after preview. Explicit save produced one change set with zero flights.
+An independent approval committed one flight, still unconfirmed, and a
+reload read it back. Controller tests rejected superseded parses and stale
+review handles at the same archive epoch.
+
+Local results were 747 passing tests with npm test and 592 with
+npm run test:service. npm run build, npm run test:workspace,
+npm run test:browser, npm run test:pwa and node scripts/next-smoke.mjs
+passed. Captures at widths 390, 768, 1024 and 1440 stayed local.
+No physical device or hosted deployment was tested for this change.
+
+### Provider spend quota and report review fixes (#81, 2026-12-23)
+
+Fixed the Security FAIL on PR #263: the node-wide monthly quota now carries a
+deleted workspace's usage rows into a `provider_spend_ledger` table in the
+control database inside the deletion transaction (owner and operator delete),
+active missing/unreadable workspace stores fail closed in the gate instead of
+being skipped, and the operator report marks missing/corrupt/unreadable sources
+as `readStatus: unknown` with `readErrors` and null spend rather than zero.
+Regression tests cover owner delete-and-recreate, operator delete, a missing
+active workspace store, an unreadable node store, and corrupt/missing report
+sources.
+
+The Dev Lead review of the same PR also required the workflow adapter to keep
+task identity across runs and to preserve `#71`/`#75` budget semantics on
+pre-egress billing refusal: `BudgetedRegistry.call` now forwards `run_id` to the
+registry, and `PRE_EGRESS_REFUSALS` includes the five billing refusal codes
+(`provider_spend_unconfigured`, `provider_spend_invalid_config`,
+`provider_price_unknown`, `provider_quota_exhausted`,
+`provider_spend_unavailable`) so a pre-egress refusal refunds the kernel budget.
+`server/test_workflow.py` adds `ProviderSpendWorkflowTests` for both cases.
+
+Measured on the fix working tree at `feat/81-provider-spend-quota`:
+
+- `python3 -m unittest discover -s server -p 'test_provider_spend.py'` — Ran
+  25 tests, OK (2.500 s).
+- `python3 -m unittest discover -s server -p 'test_billing.py'` — Ran 23
+  tests, OK (2.473 s).
+- `python3 -m unittest discover -s server -p 'test_aviation_tools.py'` — Ran
+  57 tests, OK (0.166 s).
+- `python3 -m unittest discover -s server -p 'test_metrics.py'` — Ran 17
+  tests, OK (0.021 s).
+- `python3 -m unittest discover -s server -p 'test_tenancy.py'` — Ran 55
+  tests, OK (7.886 s).
+- `python3 -m unittest discover -s server -p 'test_workflow.py'` — Ran 13
+  tests, OK (7.666 s).
+- `npm test` — 748 / 748 pass (17.798 s); `deploy/hosted/aerion.env.example`
+  documents `AERION_PROVIDER_SPEND_QUOTA` and `AERION_PROVIDER_PRICES_FILE`
+  empty.
+- `npm run test:service` — Ran 619 tests, OK (136.978 s).
+- `npm run build` — Static build complete: dist/ (111 files).
+- `BILLING_PORT=4723 npm run test:billing` — PASS billing: cloud plan, quota,
+  provider refusal, unpriced invoice, reconciliation, key rotation, browser
+  readout.
+- `npm run test:tenancy` — PASS tenancy: claim, HttpOnly cookie, workspace
+  isolation, roles, invite and session revocation, ownership transfer, audit,
+  export-on-delete, owner re-entry, loopback-only gate, cross-site refusal,
+  GitHub start redirect and state gate, hosted claim with a bootstrap token,
+  open sign-up gate and workspace caps, the same gate served inside the Atelier
+  document, and native Settings with invitations, role change, session
+  revocation, refusal, rotation, workspace switch and logout.
+
+Known limits: the ledger carry-over happens at owner/operator deletion; any
+workspace database removed outside those paths after this change is an
+external filesystem event, for which the gate now fails closed (missing active
+store) instead of silently treating spend as zero. The gate lock remains
+process-local; a multi-process deployment would need a shared lock/atomic
+ledger. No hosted deployment or real provider was exercised.
+
+## Verification: acceptance metrics (#137, 2026-12-25)
+
+Seven acceptance metrics with a typed `measured` / `unmeasured` / `unknown`
+status, the local creation and restore stamps an honest onboarding count
+needs, an operator-only report route and command, and a written performance
+report contract. Head measured: `c6f8bab` on `feat/137-acceptance-metrics`
+(code final; the commit that adds this section changes documents only).
+Commands ran in a clean worktree of that head on this machine; nothing from
+`.tmp/` or `.aerion/` is tracked.
+
+Gates, each with what it measured:
+
+| Command | Result |
+|---|---|
+| `npm test` | 756 tests, 756 pass, 0 fail |
+| `npm run test:service` | 667 tests OK (125 s) |
+| `npm run build` | exit 0 |
+| `npm run test:browser` | PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix |
+| `npm run test:bench` | 60 tests OK |
+| `npm run verify:eval:check` | exit 0; conflicts reported 60/60; suggestions naming the preferred source 40/40 (lower bound 0.93665) |
+| `npm run test:perf` (default, no arguments) | exit 0; 7 of 7 budgets ok; no mobile profile collected |
+| `npm run test:perf -- --mobile --out .aerion/metrics/perf-report.json` | exit 0; report `aerion-perf-report-v1` written |
+| `python3 server/test_net_guard.py` | 19 tests OK |
+| `git diff --check origin/main...HEAD` | clean |
+| `git log origin/main..HEAD --format='%an <%ae>'` | one author: `HugoXK <87640074+HugoXK@users.noreply.github.com>` |
+| `git ls-files` for `.tmp/`, `.aerion/`, `*.log`, `metrics/*report*.json` | none tracked |
+| `git diff --stat origin/main...HEAD -- schema/` | empty: `schema/archive.json` unchanged |
+
+`python3 server/test_acceptance_metrics.py` ran 29 tests OK,
+`server/test_workspace_meta.py` 10 and `server/test_acceptance_report.py` 9
+(the last two inside the service suite).
+
+Verification report (`python3 bench/verify_eval.py --out
+.aerion/metrics/verify-report.json`): fixture `bench/verify-cases.json`,
+format `aerion-verify-cases-v1`, SHA-256
+`ea4311e8a05ee047c730a50faac2e56741e6abe10e03f9dd709d16c81b08b26d`,
+2,768,367 bytes, 1,665 cases. Accepted verification answers named the truth
+690 of 690 times (coverage 1.0); the one-sided 95% Wilson lower bound is
+0.99609. The documented known limit stays: 20 cases where a sibling of the
+traveller's airline is listed.
+
+Performance on the final head. Desktop, default run: first-visit bundle
+160,558 bytes gzip (raw 524,532 bytes, 49 files; budget 204,800 bytes), first
+contentful paint 132 ms, atlas build of 5,000 legs 232 ms. Mobile, the
+`--mobile` run: Chromium 390x800, 4x CPU, Slow 4G (1.6 Mbps down, 750 kbps
+up, 150 ms RTT), 5 cold starts in a fresh context each. First contentful
+paint per run 940, 960, 944, 940, 948 ms, nearest-rank p75 948 ms; atlas
+build per run 962.4, 992.5, 1035.4, 887.7, 988.5 ms, p75 992.5 ms. There is
+no mobile target (`target: null`); these numbers are the first baseline.
+The default run collected no mobile profile, and its report file did not
+change.
+
+The acceptance report on this checkout
+(`python3 server/acceptance_report.py --db .aerion/workspace.db`, no
+workspace database present): verification precision measured 690 of 690;
+first visit measured 160,558 bytes with the mobile p75 948 ms; the rest
+carried a reason and a null value, never a zero:
+
+- onboarding activation: a workspace database could not be read. On a node
+  with databases, an archive without a creation stamp reports "archive
+  creation time not recorded"; one with a restore stamp reports "archive
+  restored from a backup, so it is not counted as created empty"; a node
+  whose archives made no attempt in a closed window reports "no new empty
+  archive made a save or import attempt inside a closed 24-hour window".
+- manual corrections: no field change has been applied or rejected yet.
+- offer revalidation: no offer provider is configured, so no revalidation
+  outcome is recorded (#77 shipped provider-neutral plumbing only).
+- notification precision: the node records no notification delivery or
+  feedback (#78 is open).
+- external provider cost: a provider ledger could not be read. With no
+  terminal task that has a recorded call it is `unmeasured` with "no
+  terminal workflow task with a recorded provider call".
+- Without the two report files in `<db directory>/metrics/`, verification
+  precision and first visit are `unmeasured`, and the reason names the
+  command that writes the report. Without a `--mobile` run the mobile
+  profile is `unmeasured` with "the mobile profile was not collected".
+- Hosted sign-up is `unmeasured` until #106; browser-only static mode has no
+  node and reports `unmeasured`.
+
+Proposed defaults on #137, pending the Owner's sign-off: the leg rule and
+its breakdown for metric 1 (confirmed or evidenced experience, or flown and
+not disputed; flown legs with an unconfirmed or missing experience counted
+apart); the `restoredAt` marker written on every successful restore, with
+metric 1 `unmeasured` for such an archive; metric 6 read from the #263
+provider ledger over all time, per terminal `workflow_tasks` row, carried
+rows outside the per-task figure, refused calls with an unknown cost status
+left `unknown`, and no workspace id in the output.
+
+A `ResourceWarning` ("unclosed resource") appears in the service suite. Its
+source is a test fixture response, an `HTTPError 404` raised for the "no
+answer" case, which the fixture does not close. It is recorded here and no
+assertion was changed or masked.
+
+Known limits: no hosted deployment, real provider or tenancy node with live
+data was exercised; the hosted paths are covered by loopback tests with a
+fake GitHub. The local activation value is a local sample and is not the
+sign-up rate behind the 40% target of `ROADMAP` section 4. The mobile
+numbers are one baseline from one machine. A route whose report cannot be
+built answers 5xx; a specific code was not chosen. An archive created before
+this change has no creation stamp and stays `unmeasured`; there is no
+backfill.
+
+### Review fixes re-measured on head `e779bc2` (2026-12-25)
+
+Security's review of PR #265 on head `eb50be6` found two defects in the
+acceptance report. On a tenancy node every workspace database was read with
+no known workspace id, so an active workspace's provider rows were booked as
+carried from a deleted workspace and left out of the node value. The operator
+request was also logged as answered before its report was built. Commit
+`e779bc2` passes the node's active workspace ids on every path, keeps a
+carried row when the control database holds no row of its own, and logs the
+request only after the report exists. Three tests were added to
+`server/test_acceptance_report.py`, which now has 12. The gates below ran on
+`e779bc2` in a clean worktree; the commit that adds this section changes
+documents only. The table above stays as measured on `c6f8bab`.
+
+| Command | Result on `e779bc2` |
+|---|---|
+| `npm test` | 756 tests, 756 pass, 0 fail |
+| `npm run test:service` | 670 tests OK (134 s); 3 more than on `c6f8bab` |
+| `npm run build` | exit 0 |
+| `npm run test:browser` | PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix |
+| `npm run test:bench` | 60 tests OK |
+| `npm run verify:eval:check` | exit 0; conflicts reported 60/60; suggestions naming the preferred source 40/40 (lower bound 0.93665); identity precision bound 0.99609 |
+| `npm run test:perf` (default, no arguments) | exit 0; 7 of 7 budgets ok; no mobile profile collected |
+| `npm run test:perf -- --mobile --out .aerion/metrics/perf-report.json` | exit 0; report `aerion-perf-report-v1` written, naming commit `e779bc284f4f415ba5b74915933aee259caf0d8e` |
+| `python3 server/test_net_guard.py` | 19 tests OK |
+| `node --test test/docs.test.mjs test/hosted-deploy.test.mjs test/hosted-ops.test.mjs test/dockerfile.test.mjs` | 23 tests, 23 pass, 0 fail |
+| `git diff --check origin/main...HEAD` | clean |
+| `git log origin/main..HEAD --format='%an <%ae>'` | one author: `HugoXK <87640074+HugoXK@users.noreply.github.com>` |
+| `git ls-files` for `.tmp/`, `.aerion/`, `*.log`, `metrics/*report*.json` | none tracked |
+| `git diff --stat origin/main...HEAD -- schema/` | empty: `schema/archive.json` unchanged |
+
+Performance on `e779bc2`, same machine and settings as above. Desktop,
+default run: first-visit bundle 160,558 bytes gzip (unchanged), first
+contentful paint 136 ms, atlas build of 5,000 legs 221 ms. Mobile, the
+`--mobile` run: first contentful paint per run 964, 964, 956, 944, 956 ms,
+nearest-rank p75 964 ms; atlas build per run 968.6, 890.3, 963.7, 959.7,
+884.9 ms, p75 963.7 ms. The timings differ from the ones above (132 ms,
+232 ms, 948 ms, 992.5 ms) by run-to-run variation; `e779bc2` changes no file
+of the web bundle, and the bundle size is the same.
+
+The acceptance report on this checkout
+(`python3 server/acceptance_report.py --db .aerion/workspace.db`, no
+workspace database present) reports the same reasons as above: verification
+precision measured 690 of 690, first visit measured 160,558 bytes with the
+mobile p75 964 ms, and every other metric `unmeasured` or `unknown` with a
+null value.
+
+### Review fixes re-measured on head `ead541f` (2026-12-25)
+
+The Lead's review of the fix on `e779bc2` found one more defect of the same
+class. A tenancy node whose control database could not be read was treated as
+one that lists no workspace, so every provider row booked for an active
+workspace was counted as carried from a deleted workspace. Commit `ead541f`
+separates "could not be read" (not a database, an error on reading, no
+`workspaces` table) from "read, and it lists nothing". When the node has a
+control database whose records cannot be read, no row is booked as deleted:
+the rows are counted under `callsWithUnknownWorkspaceState` and the node
+figure is `unknown` with the reason "the node's active workspace set could
+not be read". A node with no control database keeps its own rows; a row
+booked there for another workspace, which nothing on that node can call
+active or deleted, is counted under the same bucket and gives the node figure
+the same reason. Five tests were added to `server/test_acceptance_report.py`,
+which now has 17. The gates below ran on `ead541f` in a clean worktree; the
+commit that adds this section changes documents only. The sections above stay
+as measured on `c6f8bab` and `e779bc2`.
+
+| Command | Result on `ead541f` |
+|---|---|
+| `npm test` | 756 tests, 756 pass, 0 fail |
+| `npm run test:service` | 675 tests OK (153 s); 5 more than on `e779bc2` |
+| `npm run build` | exit 0 |
+| `npm run test:browser` | PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors. This is the second run: the first stopped before any check with `listen EADDRINUSE: address already in use 127.0.0.1:4197`, the fixed port of `scripts/smoke.mjs`, which another process on this machine held at that time; no process held the port a minute later and the same checkout then passed |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix |
+| `npm run test:bench` | 60 tests OK |
+| `npm run verify:eval:check` | exit 0; conflicts reported 60/60; suggestions naming the preferred source 40/40 (lower bound 0.93665); identity precision bound 0.99609 |
+| `npm run test:perf` (default, no arguments) | exit 0; 7 of 7 budgets ok; no mobile profile collected |
+| `npm run test:perf -- --mobile --out .aerion/metrics/perf-report.json` | exit 0; report `aerion-perf-report-v1` written, naming commit `ead541fb56039131c537e63b737c555170c3924e` |
+| `python3 server/test_net_guard.py` | 19 tests OK |
+| `python3 bench/verify_eval.py --out .aerion/metrics/verify-report.json` | exit 0; fixture SHA-256 `ea4311e8a05ee047c730a50faac2e56741e6abe10e03f9dd709d16c81b08b26d`, 2,768,367 bytes, 1,665 cases (1,645 shipped, 20 known-limit) |
+| `node --test test/docs.test.mjs test/hosted-deploy.test.mjs test/hosted-ops.test.mjs test/dockerfile.test.mjs` | 23 tests, 23 pass, 0 fail |
+| `git diff --check origin/main...HEAD` | clean |
+| `git log origin/main..HEAD --format='%an <%ae>'` | one author: `HugoXK <87640074+HugoXK@users.noreply.github.com>` |
+| `git ls-files` for `.tmp/`, `.aerion/`, `*.log`, `metrics/*report*.json` | none tracked |
+| `git diff --stat origin/main...HEAD -- schema/` | empty: `schema/archive.json` unchanged |
+
+Performance on `ead541f`, same machine and settings as above. Desktop,
+default run: first-visit bundle 160,558 bytes gzip (unchanged), first
+contentful paint 128 ms, atlas build of 5,000 legs 223 ms. Mobile, the
+`--mobile` run: first contentful paint per run 956, 976, 980, 988, 952 ms,
+nearest-rank p75 980 ms; atlas build per run 1000.5, 888.8, 944.7, 925.9,
+902.8 ms, p75 944.7 ms. The timings differ from the ones on `e779bc2` (136 ms,
+221 ms, 964 ms, 963.7 ms) by run-to-run variation; `ead541f` changes no file
+of the web bundle, and the bundle size is the same.
+
+The acceptance report on this checkout
+(`python3 server/acceptance_report.py --db .aerion/workspace.db`, no
+readable workspace database present) reports the same reasons as on
+`e779bc2`: verification precision measured 690 of 690, first visit measured
+160,558 bytes with the mobile p75 980 ms, and every other metric `unmeasured`
+or `unknown` with a null value.
+
+## Verification: boarding-pass scan in place (#188, 2026-12-28)
+
+Base `115fd70dca464fcee3b0bed8de657323dd0e0350`; head before the fixes below
+`aeb132e43128d19dbe99b8f3db2c2130568677ad`; fix commits
+`035f4b207885459a7488c5ff13f0f139d0f7f96a` (scroll) and `e290dfc` +
+`6f512ffa216474c1894e6264cbee7a6c6125715c` (preview URL, in two steps)
+(PR #287).
+
+### Selection-picker scroll regression, found by interleaved contrast
+
+The existing selection-picker journey asserts `selection keeps URL, history,
+draft and scroll` — `assert.deepEqual(afterState, beforeState)` at
+`scripts/next-smoke.mjs:3539` on both sides. After an image is chosen there,
+the head moved the window (`scrollY` 0 -> 439); the base did not.
+
+- Cause: the composer's image pick now opens the home itinerary disclosure
+  (`src/next/lounge.mjs` `scanImage` dispatch -> `src/next/main.mjs` ->
+  `src/next/capture-preview.mjs` `open()` -> `expand()` -> `restore()`), and
+  the restored textarea focus scrolled it into view.
+- Fix: that path opens the disclosure quietly — `expand(focus, { quiet })`
+  skips the focus restore, focus stays with the composer — while every
+  existing open path keeps its behavior.
+
+### Second red point, one run later on the same head
+
+With the disclosure quiet, the same journey's next assertion failed: one
+image pick created two object URLs (`assert.equal(afterSelect.created.length,
+clickMark.beforeSpy.created.length + 1)`, actual 2 vs expected 1). The
+selection's own URL for the composer chip is the first; the scan surface
+created a second for the same File.
+
+- Fix (commits `e290dfc` and `6f512ff` together): the scan surface borrows
+  the URL the host's selection already holds (`borrowPreviewUrl`) and never
+  revokes one it does not own; a pick on the home page creates exactly one
+  URL and replacement revokes it once, through the selection. Where no URL
+  can be borrowed — the Capture page has no selection — the surface creates
+  exactly one URL of its own for its local preview and revokes it on image
+  replacement, removal and dispose.
+
+Interleaved contrast, one run per checkout with a fresh build, stopped early
+by ruling after four runs:
+
+| run | window (UTC) | rc | load1 | PASS lines | red point |
+| --- | --- | --- | --- | --- | --- |
+| base 1 | 00:37:13 -> 00:41:42 | 0 | 1.31 | 32 | none |
+| head 1 | 00:42:22 -> 00:45:56 | 1 | 1.20 | 23 | `:3539`, `scrollY` 439 vs 0 |
+| base 2 | 00:46:37 -> 00:51:07 | 0 | 1.64 | 32 | none |
+| head 2 | 00:51:48 -> 00:55:24 | 1 | 1.62 | 23 | `:3539`, `scrollY` 439 vs 0 |
+
+Fact, recorded without cause or classification: on the same `aeb132e`, the
+red point moved between runs — the two single runs before the contrast
+(00:12:15 -> 00:13:21 and 00:13:35 -> 00:14:42, both rc 1) failed at the
+globe pixel assertion below, while both contrast failures failed at `:3539`.
+
+### Globe pixel assertion, record without a new contrast
+
+`assert.ok(before === (await pixels()))` — head
+`scripts/next-smoke.mjs:5509/:5515/:5521`, base `:5384/:5390/:5396`. No
+contrast was run for it in this change. The evidence on record:
+
+- 2026-12-27, PR #280: an interleaved contrast on main `77d73ff3` failed this
+  assertion in 2 of 5 base runs (`:5395` on that checkout); the section is
+  unchanged since.
+- Neither `aeb132e` nor the fix commits changes that section.
+- In this round's contrast, base `115fd70` passed it in 2 of 2 runs.
+- On `aeb132e`, the two single runs named above failed at `:5521`
+  (actual false / expected true).
+- The final head's run of this gate is recorded in the PR #287 body.
+
+### Zero page-error gate
+
+Reaching `assert.deepEqual(errors, [])` — head
+`scripts/next-smoke.mjs:6287`, base `:6150` — proves the two new journeys of
+this change both ran: they are invoked before that gate.
+
+## Quick entry and Web Share Target (#110)
+
+Run the share-target unit tests and the browser and PWA gates. Compare
+a classic quick entry against the same full form, then try a duplicate
+and a dirty form. In an installed app the Record shortcut should open
+the native flight editor. Share text while offline with a cached static
+shell. Confirm it opens in Capture without a write or classic redirect.
+Verify a reader cannot import it and no shared content enters a cache.
+Offline replay for server-backed archives remains out of scope.

@@ -4,9 +4,13 @@ import unittest
 from pathlib import Path
 
 from agent_result import AGENT_RESULT_VERSION, AgentResultError, build_agent_result, validate_agent_result
+from mission import AVAILABILITY_LEVELS, EXPLORATION_ONLY_LEVEL
 
 ROOT = Path(__file__).resolve().parents[1]
 GOLDEN = json.loads((ROOT / "test/fixtures/agent-result/golden.json").read_text())
+# The response the route evidence evaluation (bench/route_evidence_eval.py) freezes; the
+# Atelier tests in test/atelier-decisions.test.mjs read the same file.
+ROUTE_EVIDENCE = json.loads((ROOT / "test/fixtures/agent-result/route-evidence.json").read_text())
 
 
 class AgentResultContractTests(unittest.TestCase):
@@ -14,6 +18,61 @@ class AgentResultContractTests(unittest.TestCase):
         self.assertEqual(GOLDEN["schemaVersion"], AGENT_RESULT_VERSION)
         result = copy.deepcopy(GOLDEN)
         self.assertIs(validate_agent_result(result), result)
+
+    def test_availability_is_optional_and_strictly_checked(self):
+        # A v1 document without the field still validates; with it, the field is checked.
+        result = copy.deepcopy(GOLDEN)
+        candidate = result["candidates"][0]
+        self.assertNotIn("availability", candidate)
+        candidate["availability"] = {"version": 1, "level": "historical_observation",
+                                     "evidence": "observed_in_window", "explorationOnly": False,
+                                     "reasons": [], "currentService": "unknown"}
+        self.assertIs(validate_agent_result(result), result)
+        # Present but not an object is malformed; another version is not understood and is skipped.
+        for malformed in ("none", 7, []):
+            candidate["availability"] = malformed
+            with self.assertRaises(AgentResultError) as caught:
+                validate_agent_result(result)
+            self.assertTrue(any(".availability must be an object" in error for error in caught.exception.errors))
+        candidate["availability"] = {"version": 2, "level": "nonsense"}
+        self.assertIs(validate_agent_result(result), result)
+        candidate["availability"] = {"version": 1, "level": "historical_observation",
+                                     "evidence": "observed_in_window", "explorationOnly": False,
+                                     "reasons": [], "currentService": "unknown"}
+        for change, fragment in ((dict(level="direct_flight"), ".level"),
+                                 (dict(evidence="guess"), ".evidence"),
+                                 (dict(explorationOnly=True), ".explorationOnly"),
+                                 (dict(currentService="scheduled"), ".currentService"),
+                                 (dict(reasons="none"), ".reasons")):
+            with self.subTest(str(change)):
+                broken = copy.deepcopy(result)
+                broken["candidates"][0]["availability"].update(change)
+                with self.assertRaises(AgentResultError) as caught:
+                    validate_agent_result(broken)
+                self.assertTrue(any(fragment in error for error in caught.exception.errors),
+                                (change, caught.exception.errors))
+
+    def test_the_shared_route_evidence_response_groups_candidates_by_level(self):
+        result = copy.deepcopy(ROUTE_EVIDENCE)
+        self.assertIs(validate_agent_result(result), result)
+        levels = [candidate["availability"]["level"] for candidate in result["candidates"]]
+        order = [AVAILABILITY_LEVELS.index(level) for level in levels]
+        self.assertEqual(order, sorted(order))
+        # Every geographic suggestion is exploration only and claims no current service.
+        for candidate in result["candidates"]:
+            availability = candidate["availability"]
+            self.assertEqual(availability["explorationOnly"], availability["level"] == EXPLORATION_ONLY_LEVEL)
+            if availability["level"] == EXPLORATION_ONLY_LEVEL:
+                self.assertEqual(availability["currentService"], "unknown")
+        # PVG / SHA is in the response and is not described as a direct flight.
+        # (One pair can appear in more than one case, so every match is checked.)
+        for origin, destination in (("PVG", "SHA"), ("SHA", "PVG")):
+            pairs = [item for item in result["candidates"] if (item["origin"], item["code"]) == (origin, destination)]
+            self.assertTrue(pairs)
+            self.assertIn("not_covered", [item["availability"]["evidence"] for item in pairs])
+            for candidate in pairs:
+                self.assertTrue(candidate["availability"]["explorationOnly"])
+                self.assertEqual(candidate["availability"]["service"], "unknown")
 
     def test_deleting_steps_does_not_affect_the_contract(self):
         result = copy.deepcopy(GOLDEN)

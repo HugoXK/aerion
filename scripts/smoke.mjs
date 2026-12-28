@@ -4,9 +4,13 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {readFile,mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createHash} from 'node:crypto';
+import {readZip} from '../src/zip.mjs';
+import {PRODUCT_BYTE_CAP} from '../src/artefacts.mjs';
 const {chromium}=await import(process.env.PLAYWRIGHT_MODULE||'playwright');
 const server=spawn(process.execPath,['scripts/serve.mjs'],{env:{...process.env,PORT:'4197'},stdio:'inherit'});
-const url='http://127.0.0.1:4197/';
+const root='http://127.0.0.1:4197/';
+const url=root+'classic.html';
 let browser,temp;
 try{
  for(let i=0;i<30;i++){try{if((await fetch(url)).ok)break}catch{}await delay(100)}
@@ -68,6 +72,28 @@ try{
  await page.goto(url+'#/ledger');await mounted('ledger');
  assert.match(await page.locator('#ledger-summary').innerText(),/共 4 段记录 · 已飞 4 · 已飞估算 [\d,]+ km/);assert.equal(await page.locator('.journey-year').count(),2);assert.match(await page.locator('.journey-year-title').first().innerText(),/2025/);assert.match(await page.locator('#pagination').innerText(),/第 1–4 条，共 4 条/);const firstJourney=page.locator('.journey-record').first();await firstJourney.locator('details summary').click();assert.match(await firstJourney.innerText(),/航班/);assert.match(await firstJourney.innerText(),/来源/);assert.match(await firstJourney.innerText(),/时刻\s*08:30 → 11:05 \(\+1\)/,'a leg that states a clock shows it, with the day gap from the two dates');assert.match(await firstJourney.innerText(),/时区\s*出发 Asia\/Singapore · 到达 Asia\/Tokyo/,'a zone is shown only because the leg states it');const plainJourney=page.locator('.journey-record').nth(1);await plainJourney.locator('details summary').click();assert.equal(await plainJourney.locator('dt').filter({hasText:'时刻'}).count(),0,'a leg without a clock renders exactly as before');assert.equal(await plainJourney.locator('dt').filter({hasText:'时区'}).count(),0);if(process.env.PREVIEW)await page.screenshot({path:process.env.PREVIEW,fullPage:true});
  await page.goto(url+'#/profile');await mounted('profile');assert.equal(await page.locator('main [data-page]').getAttribute('data-page'),'profile');assert.equal(await page.locator('#profile').isDisabled(),false,'the profile export is available with a real archive');await page.goto(url+'#/ledger');await page.waitForSelector('#flights .record');
+ const lounge=await context.newPage();
+ await lounge.goto(root);
+ const archiveQuestion=lounge.locator('.lounge form.composer input[type=search]');
+ await archiveQuestion.waitFor();
+ assert.equal(await lounge.locator('.ask').count(),0,'static home has no duplicate Ask bar');
+ assert.equal(await lounge.locator('.copilot a[href*="classic.html"]').count(),0);
+ await archiveQuestion.fill('flight stats');
+ await archiveQuestion.press('Enter');
+ await lounge.locator('.archive-log').getByText(/确认乘坐 4 段|4 confirmed flights/).waitFor();
+ await lounge.locator('#nav a[href="#/flights"]').click();
+ await lounge.locator('#view .row').first().waitFor();
+ assert.equal(await lounge.locator('#view .row').count(),seed.length,'Atelier reads the existing browser archive');
+ await lounge.reload();
+ await lounge.locator('#view .row').first().waitFor();
+ await lounge.close();
+ const workspaceLink=await context.newPage();
+ await workspaceLink.goto(root);
+ await workspaceLink.locator('#nav a[href="#/settings"]').click();
+ await workspaceLink.locator('#view a[href="#/sync"]').click();
+ await workspaceLink.waitForURL(u=>u.pathname!=='/classic.html'&&u.hash==='#/sync');
+ await workspaceLink.getByRole('button',{name:/备份 JSON|Back up JSON/}).waitFor();
+ await workspaceLink.close();
  await page.goto(url+'#/annual');await page.waitForSelector('#annual-metrics .metric');assert.equal(await page.locator('#annual-metrics .metric').count(),6);assert.match(await page.locator('#annual-status').innerText(),/2025 年 · 3 段已飞/);assert.match(await page.locator('#annual-firsts').innerText(),/\+3 座机场/);assert.match(await page.locator('#annual-months').getAttribute('aria-label'),/3月 1 段/);assert.equal(await fetched('annual.mjs'),true,'opening the annual page fetches the review');assert.equal(await fetched('share-card.mjs'),true,'opening the annual page fetches the card');const annualDownload=page.waitForEvent('download');await page.click('#annual-download-svg');assert.equal((await annualDownload).suggestedFilename(),'aerion-annual-2025.svg');assert.match(await page.locator('#status').innerText(),/年度卡 SVG 已生成/);
  await page.goto(url+'#/ledger');await page.waitForSelector('#flights .record');const shareDownload=page.waitForEvent('download');await page.locator('.journey-record').first().getByRole('button',{name:'分享卡'}).click();assert.match((await shareDownload).suggestedFilename(),/^aerion-[A-Z]{3}-[A-Z]{3}\.png$/);assert.match(await page.locator('#status').innerText(),/不含完整日期、注册号、座位或备注/);
  // The view preference survives reloads without touching the ledger.
@@ -124,11 +150,78 @@ try{
  await page.goto(url+'#/collections');await page.locator('[data-room="collections"]').click();await page.locator('#collection-summary').getByText(/数据截止/).waitFor();const summary=await page.locator('#collection-summary').innerText();assert.match(summary,/机型 1 \/ \d+/);assert.match(summary,/数据截止 \d{4}-\d{2}-\d{2}/);await page.locator('[data-room="aircraft-hall"]').click();assert.match(await page.locator('#aircraft').innerText(),/不计入完成度/);
  await page.goto(url);await page.locator('#rarity-note').getByText(/少于阈值/).waitFor();assert.match(await page.locator('#passport-version').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
  await page.goto(url+'#/research');const ex=page.locator('#explore-form');await ex.locator('[name=anchor]').fill('PVG');await ex.getByRole('button').click();await page.waitForSelector('#gap-list article');await page.locator('#gap-list article button').first().click();await page.waitForSelector('.mission');assert.equal(await page.locator('.mission').count(),1);const evidence=page.locator('.mission').first().locator('details').nth(1);await evidence.locator('summary').click();await evidence.locator('[name=claim]').fill('Research source');await evidence.locator('[name=url]').fill('https://example.org/public');await evidence.getByRole('button',{name:'追加证据'}).click();await page.waitForFunction(()=>document.querySelector('.mission')?.textContent.includes('研究证据 (1)'));assert.match(await page.locator('.mission').first().innerText(),/研究证据 \(1\)/);
+const gp=page.locator('#goal-planner');await gp.waitFor();
+ assert.match(await gp.innerText(),/未配置报价提供方时不显示任何报价/);
+ await page.locator('#goal-planner-form [name=origin]').fill('CLT');
+ await page.locator('#goal-planner-form [name=destination]').fill('LHR');
+ await page.locator('#goal-planner-form [name=dateFrom]').fill('2026-09-01');
+ await page.locator('#goal-planner-form [name=dateTo]').fill('2026-09-30');
+ await page.locator('#goal-planner-form [name=maxConnections]').selectOption('0');
+ await page.locator('#goal-planner-form').getByRole('button',{name:'规划候选'}).click();
+ await page.waitForFunction(()=>document.querySelector('#goal-planner-status')?.textContent.includes('未连接节点'));
+ assert.equal(await page.locator('#goal-planner-results .plan-price').count(),0,'static mode shows no offer price');
+ assert.equal(await page.locator('#goal-planner-offers').innerText(),'报价：未配置');
  const mf=page.locator('#mission-form');await mf.locator('[name=title]').fill('Collect two airports');await mf.locator('[name=target]').fill('2');await mf.getByRole('button',{name:'创建任务'}).click();await page.waitForFunction(()=>document.querySelectorAll('.mission').length===2);assert.match(await page.locator('.mission').last().innerText(),/已达成/);
  await page.goto(url+'#/profile');const pending=page.waitForEvent('download');await page.click('#profile');const dl=await pending;assert.equal(dl.suggestedFilename(),'profile.json');const profile=join(temp,'profile.json');await dl.saveAs(profile);const exported=await readFile(profile,'utf8');assert.ok(!exported.includes('PRIVATE-TEST')&&!exported.includes('Z9Q')&&!exported.includes('PVG'));const snapshot=JSON.parse(exported);assert.equal(snapshot.snapshotVersion,3);assert.equal(snapshot.aggregates.flights,1);assert.equal(snapshot.coverage.airlines.seen,1);assert.ok(snapshot.coverage.aircraft.total>=snapshot.coverage.aircraft.seen);assert.equal(snapshot.revokedAt,null);assert.equal(snapshot.signature.length,64);assert.ok((await page.locator('#profile-preview').innerText()).includes('1 次')||(await page.locator('#profile-preview').innerText()).includes('飞行'));
- const widget=await page.context().newPage();await widget.route('**/profile.json',route=>route.fulfill({contentType:'application/json',body:exported}));await widget.goto(url+'widget.html');await widget.getByText('签名校验通过 · 公开聚合统计').waitFor();assert.equal(await widget.locator('.metric').count(),5);assert.equal(await widget.locator('.coverage-row').count(),2);assert.match(await widget.locator('#notes').innerText(),/不含日期/);assert.match(await widget.locator('#footer').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
+ const widget=await page.context().newPage();await widget.route('**/profile.json',route=>route.fulfill({contentType:'application/json',body:exported}));await widget.goto(root+'widget.html');await widget.getByText('内容一致性哈希校验通过 · 公开聚合统计').waitFor();assert.equal(await widget.locator('.metric').count(),5);assert.equal(await widget.locator('.coverage-row').count(),2);assert.match(await widget.locator('#notes').innerText(),/不含日期/);assert.match(await widget.locator('#footer').innerText(),/数据截止 \d{4}-\d{2}-\d{2}/);
  const revokeWait=page.waitForEvent('download');await page.click('#revoke-profile');const revokedDownload=await revokeWait;const revokedPath=join(temp,'revoked.json');await revokedDownload.saveAs(revokedPath);const revoked=await readFile(revokedPath,'utf8');assert.ok(JSON.parse(revoked).revokedAt);assert.notEqual(JSON.parse(revoked).signature,snapshot.signature);
- const widgetRevoked=await page.context().newPage();await widgetRevoked.route('**/profile.json',route=>route.fulfill({contentType:'application/json',body:revoked}));await widgetRevoked.goto(url+'widget.html');await widgetRevoked.getByText(/撤销/).waitFor();assert.equal(await widgetRevoked.locator('#message').getAttribute('data-error'),'revoked_snapshot');await widgetRevoked.close();
+ const widgetRevoked=await page.context().newPage();await widgetRevoked.route('**/profile.json',route=>route.fulfill({contentType:'application/json',body:revoked}));await widgetRevoked.goto(root+'widget.html');await widgetRevoked.getByText(/撤销/).waitFor();assert.equal(await widgetRevoked.locator('#message').getAttribute('data-error'),'revoked_snapshot');await widgetRevoked.close();
+ // Embeddable public passport (#176): allow-listed fields only, typed verification states, no private leak.
+ const pv4=JSON.parse(await readFile('test/fixtures/passport/embed-v4.json','utf8'));
+ const pRevoked=JSON.parse(await readFile('test/fixtures/passport/embed-v4-revoked.json','utf8'));
+ const pV3=JSON.parse(await readFile('test/fixtures/passport/embed-v3.json','utf8'));
+ const passportPage=async(body,status=200)=>{const pg=await page.context().newPage();pg.on('pageerror',e=>errors.push(e.message));await pg.route(/\/passport\.json(\?.*)?$/,route=>route.fulfill({status,contentType:'application/json',body:JSON.stringify(body)}));await pg.goto(root+'passport.html');return pg};
+ const leak={...pv4.passport,email:'PRIVATE-EMAIL-176',note:'PRIVATE-NOTE-176',seat:'12A-PRIVATE',registration:'B-PRIVATE',internal:{secret:'PRIVATE-NESTED-176'}};
+ const pp=await passportPage(leak);
+ await pp.locator('#passport-main[data-state=unknown_issuer]').waitFor();
+ assert.equal(await pp.locator('#passport-body').isVisible(),false,'an unpinned issuer shows no profile content');
+ assert.match(await pp.locator('#passport-verification').innerText(),/尚未确认的发行者密钥/);
+ assert.ok((await pp.content()).includes(pv4.pins[pv4.passport.passportId][0]),'the key fingerprint is shown for explicit confirmation');
+ await pp.getByRole('button',{name:'确认并记住此密钥'}).click();
+ await pp.locator('#passport-main[data-state=valid]').waitFor();
+ assert.equal(await pp.locator('#passport-body').isVisible(),true);
+ assert.equal(await pp.locator('.metric').count(),5);
+ assert.equal(await pp.locator('.passport-month').count(),2);
+ assert.equal(await pp.locator('#passport-title').innerText(),'云端旅人 Cloud Lark');
+ assert.equal(await pp.locator('#passport-handle').innerText(),'@skylark');
+ assert.match(await pp.locator('#passport-body').innerText(),/2025-03/);
+ assert.match(await pp.locator('#passport-body').innerText(),/Ed25519/);
+ const validHtml=await pp.content();
+ for(const secret of ['PRIVATE-EMAIL-176','PRIVATE-NOTE-176','12A-PRIVATE','B-PRIVATE','PRIVATE-NESTED-176']) assert.ok(!validHtml.includes(secret),`private field leaked into the embed page: ${secret}`);
+ assert.equal(await pp.locator('meta[property="og:type"]').getAttribute('content'),'profile');
+ assert.match(await pp.locator('meta[property="og:title"]').getAttribute('content'),/云端旅人 Cloud Lark/);
+ assert.match(await pp.locator('meta[property="og:description"]').getAttribute('content'),/公开航空护照/);
+ assert.match(await pp.locator('meta[name="description"]').getAttribute('content'),/公开航空护照/);
+ assert.match(await pp.title(),/云端旅人 Cloud Lark/);
+ assert.ok((await pp.evaluate(()=>localStorage.getItem('aerion.passport.pins.v1')||'')).includes(pv4.pins[pv4.passport.passportId][0]),'explicit confirmation stores the pin locally');
+ await pp.close();
+ const tp=await passportPage({...pv4.passport,displayName:'Tampered Person'});
+ await tp.locator('#passport-main[data-state=tampered_content]').waitFor();
+ assert.equal(await tp.locator('#passport-body').isVisible(),false,'tampered content is never rendered');
+ assert.ok(!(await tp.content()).includes('Tampered Person'));
+ await tp.close();
+ const rp=await passportPage(pRevoked.passport);
+ await rp.locator('#passport-main[data-state=revoked_passport]').waitFor();
+ assert.equal(await rp.locator('#passport-body').isVisible(),false,'a revoked passport is never rendered');
+ assert.match(await rp.locator('#passport-status').innerText(),/撤销/);
+ await rp.close();
+ const up=await passportPage(pV3.passport);
+ await up.locator('#passport-main[data-state=unsigned]').waitFor();
+ assert.equal(await up.locator('#passport-body').isVisible(),true);
+ assert.match(await up.locator('#passport-verification').innerText(),/未签名 v3/);
+ assert.match(await up.locator('#passport-verification').innerText(),/内容一致性哈希/);
+ assert.equal(await up.locator('.metric').count(),5);
+ assert.equal(await up.locator('#passport-issuer-section').isVisible(),false,'an unsigned v3 passport shows no issuer block');
+ await up.close();
+ const np=await passportPage({error:'Passport has not been published'},404);
+ await np.locator('#passport-main[data-state=unpublished]').waitFor();
+ assert.equal(await np.locator('#passport-body').isVisible(),false);
+ await np.close();
+ const ep=await passportPage({error:'unavailable'},500);
+ await ep.locator('#passport-main[data-state=error]').waitFor();
+ assert.equal(await ep.locator('#passport-body').isVisible(),false);
+ assert.equal(await ep.getByRole('button',{name:'重新载入'}).isVisible(),true);
+ await ep.close();
  await page.goto(url+'#/ledger');const backupWait=page.waitForEvent('download');await page.click('#backup');const backup=await backupWait;const privatePath=join(temp,'aerion.private.json');await backup.saveAs(privatePath);
  const importCsv={name:'import.csv',mimeType:'text/csv',buffer:Buffer.from('Day,Departure,Arrival,AirlineCode,FlightNo,Equipment\n2025-01-05,PVG,HKG,CX,A359,CX1')};
  await page.locator('#import').setInputFiles(importCsv);await page.locator('#import-summary').getByText(/共 1 行/).waitFor();await page.locator('#import-panel details').evaluate(el=>el.open=true);
@@ -276,6 +369,30 @@ try{
  await page.waitForFunction(()=>window.aerionState().changeSets.filter(set=>String(set.source?.ref||'').startsWith('verification:')).length===3);
  const wbRejected=await page.evaluate(()=>{const state=window.aerionState();const set=state.changeSets.filter(row=>String(row.source?.ref||'').startsWith('verification:')).at(-1);return {status:set.status,operator:state.flights.find(f=>f.date==='2025-06-01').operatingCarrier,evidence:set.items[0].evidenceIds,base:set.items[0].base,audit:state.audit.map(entry=>entry.kind)}});
  assert.equal(wbRejected.status,'rejected');assert.equal(wbRejected.operator,'MU','a rejected decision writes no leg');assert.ok(wbRejected.audit.includes('change.reject'));assert.ok(wbRejected.evidence.includes('art_wb_3'));assert.equal(wbRejected.base,3);
+ // Personal memory: source and updated time are stored, edits and local export stay on the device, deletion leaves no entry, and 390px does not overflow.
+ await page.setViewportSize({width:390,height:844});
+ await page.goto(url+'#/settings');await page.locator('#memory-panel').waitFor();
+ assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'memory panel fits a 390px viewport');
+ await page.selectOption('#memory-kind','home_airport');await page.fill('#memory-value','PVG');await page.fill('#memory-number','30');await page.click('#memory-submit');
+ await page.waitForFunction(()=>window.aerionState().memory?.length===1);
+ const mem1=await page.evaluate(()=>window.aerionState().memory[0]);
+ assert.equal(mem1.kind,'home_airport');assert.equal(mem1.value,'PVG');assert.equal(mem1.number,30);assert.equal(mem1.scope,'permanent');assert.equal(mem1.source.kind,'user');assert.equal(mem1.source.ref,'settings');assert.ok(mem1.updatedAt);
+ const memText1=await page.locator('#memory-list').innerText();assert.match(memText1,/常用出发机场 · PVG/);assert.match(memText1,/来源 用户（settings）/);assert.match(memText1,/更新于/);assert.match(await page.locator('#memory-status').innerText(),/记忆已保存/);
+ await page.locator('#memory-list li').first().getByRole('button',{name:'编辑'}).click();await page.fill('#memory-value','MEMORY-SECRET-76');await page.click('#memory-submit');
+ await page.waitForFunction(()=>window.aerionState().memory?.[0]?.value==='MEMORY-SECRET-76');
+ const mem2=await page.evaluate(()=>window.aerionState().memory[0]);assert.equal(mem2.number,30);assert.equal(mem2.source.ref,'settings:edit');assert.ok(mem2.updatedAt);assert.match(await page.locator('#memory-list').innerText(),/常用出发机场 · MEMORY-SECRET-76/);
+ const memoryDownload=page.waitForEvent('download');await page.click('#memory-export');const memoryExport=await memoryDownload;const exportPath=join(temp,'memory-export.json');await memoryExport.saveAs(exportPath);
+ const exportedMemory=JSON.parse(await readFile(exportPath,'utf8'));assert.equal(exportedMemory.format,'aerion-memory-v1');assert.equal(exportedMemory.items.length,1);assert.equal(exportedMemory.items[0].value,'MEMORY-SECRET-76');assert.equal(exportedMemory.items[0].source.ref,'settings:edit');assert.equal(exportedMemory.items[0].updatedAt,mem2.updatedAt);
+ await page.reload();await page.locator('#memory-panel').waitFor();
+ const memReload=await page.evaluate(()=>window.aerionState().memory?.[0]);assert.equal(memReload.value,'MEMORY-SECRET-76');assert.match(await page.locator('#memory-list').innerText(),/常用出发机场 · MEMORY-SECRET-76/);
+ page.once('dialog',dialog=>dialog.accept());await page.locator('#memory-list li').first().getByRole('button',{name:'删除'}).click();
+ await page.waitForFunction(()=>window.aerionState().memory?.length===0);assert.match(await page.locator('#memory-list').innerText(),/尚未保存任何个人记忆/);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('aerion.v1.previous')?.includes('MEMORY-SECRET-76')),false,'deleted memory is not retained in localStorage previous backup');
+ await page.selectOption('#memory-kind','research_history');await page.fill('#memory-value','ANA award research');await page.check('#memory-adopted');await page.click('#memory-submit');
+ await page.waitForFunction(()=>window.aerionState().memory?.length===1);assert.equal(await page.evaluate(()=>window.aerionState().memory[0].adopted),true);
+ page.once('dialog',dialog=>dialog.accept());await page.click('#memory-clear');await page.waitForFunction(()=>window.aerionState().memory?.length===0);
+ assert.equal(await page.evaluate(()=>localStorage.getItem('aerion.v1.previous')?.includes('ANA award research')),false,'cleared memory is not retained in localStorage previous backup');
+ await page.setViewportSize({width:1440,height:1000});
  // Two independent tabs race to save the same snapshot; exactly one succeeds.
  const peer=await context.newPage();await peer.goto(url);
  const prepare=async p=>p.evaluate(async()=>{
@@ -336,7 +453,19 @@ try{
  const motionForm=motion.locator('#explore-form');await motionForm.locator('[name=anchor]').fill('PVG');await motionForm.getByRole('button').click();await motion.waitForSelector('#gap-list article');
  const motionMounted=name=>motion.waitForFunction(n=>{const sections=[...document.querySelectorAll('main [data-page]')];return sections.length===1&&sections[0].dataset.page.split(' ').includes(n)},name);
  const motionTop=()=>motion.evaluate(()=>window.scrollY);
- await motion.evaluate(()=>window.scrollTo({top:600,behavior:'instant'}));assert.equal(await motionTop(),600);
+ // The search can start a smooth jump. Wait for that jump and layout to settle
+ // before establishing the baseline for the settled-position case.
+ await motion.evaluate(async()=>{
+   await document.fonts.ready;
+   let last=window.scrollY,stable=0;
+   for(let frames=0;stable<4&&frames<180;frames++){
+     await new Promise(resolve=>requestAnimationFrame(resolve));
+     stable=window.scrollY===last?stable+1:0;
+     last=window.scrollY;
+   }
+   window.scrollTo({top:600,behavior:'instant'});
+ });
+ assert.equal(await motionTop(),600);
  await motion.evaluate(()=>{location.hash='#/ledger'});await motionMounted('ledger');
  assert.equal(await motionTop(),0,'a route change from a settled position starts at the top at once');
  // While a smooth jump is still in flight the same must hold; one frame later is when a running animation would otherwise add its last step to the new position.
@@ -400,6 +529,141 @@ try{
  assert.equal(await dismiss.locator('#first-run').isVisible(),false,'a dismissal survives a reload');
  assert.ok(await dismiss.evaluate(()=>JSON.parse(localStorage.getItem('aerion.v1')).settings.firstRunDismissedAt),'the dismissal is stored in the archive');
  await dismissContext.close();
+ // Private artefacts: metadata only in the archive, bytes device-local in
+ // IndexedDB, verified on read, exported with files as a zip and restored on a
+ // fresh profile. The attach UI exposes image and PDF only.
+ const artefactContext=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});await calmScroll(artefactContext);
+ const artefactPage=await artefactContext.newPage();artefactPage.on('pageerror',e=>errors.push(e.message));
+ await artefactPage.goto(url);await artefactPage.locator('#first-run').waitFor();
+ await artefactPage.locator('.first-run-card .button[data-door=add]').click();
+ await artefactPage.waitForFunction(()=>document.activeElement?.name==='date');
+ const artefactForm=artefactPage.locator('#flight-form');
+ for(const [k,v] of Object.entries({date:'2026-03-01',from:'PVG',to:'SZX',airline:'MU',aircraft:'A320',number:'MU0001'}))await artefactForm.locator('[name='+k+']').fill(v);
+ await artefactForm.getByRole('button',{name:'保存飞行'}).click();
+ await artefactPage.locator('#flights .record').first().waitFor();
+ await artefactPage.goto(url+'#/ledger');await artefactPage.locator('#flights .record').first().waitFor();
+ const artefactRecord=artefactPage.locator('#flights .record').first();await artefactRecord.locator('details summary').click();
+ const attachmentInput=artefactRecord.locator('.attach-input');
+ assert.equal(await attachmentInput.getAttribute('accept'),'image/jpeg,image/png,image/webp,image/gif,application/pdf','the attach UI exposes image and PDF only');
+ assert.match(await artefactRecord.locator('.attach-button').innerText(),/单个不超过 25 MB/,'the attach UI states the product cap');
+ const pngBytes=await readFile('brand/icon-192.png');
+ const pdfBytes=Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n');
+ const archiveBefore=await artefactPage.evaluate(()=>localStorage.getItem('aerion.v1')||'');
+ await attachmentInput.setInputFiles({name:'boarding.png',mimeType:'image/png',buffer:pngBytes});
+ await artefactRecord.locator('.attachment[data-state=ready]').waitFor({state:'attached'});
+ if(!(await artefactRecord.locator('details').evaluate(d=>d.open)))await artefactRecord.locator('details summary').click();
+ await artefactRecord.locator('.attachment[data-state=ready] img.attachment-thumb').waitFor();
+ const imageId=await artefactRecord.locator('.attachment').first().getAttribute('data-artifact-id');
+ assert.match(imageId,/^art_[a-f0-9]{32}$/);
+ assert.equal(await artefactRecord.locator('.attachment[data-state=ready] img.attachment-thumb').evaluate(img=>img.complete&&img.naturalWidth>0?true:new Promise(resolve=>{img.onload=()=>resolve(img.naturalWidth>0);img.onerror=()=>resolve(false)})),true,'the verified image paints a thumbnail');
+ const archiveAfter=await artefactPage.evaluate(()=>localStorage.getItem('aerion.v1')||'');
+ assert.ok(archiveAfter.length-archiveBefore.length<2000,'the archive grows by metadata only, not by the image bytes');
+ assert.equal(archiveAfter.includes(pngBytes.toString('base64').slice(0,40)),false,'image bytes never enter the archive JSON');
+ // A valid PNG download is verified against the metadata hash before download.
+ const pngDownloadWait=artefactPage.waitForEvent('download');await artefactRecord.getByRole('button',{name:'下载图片'}).click();
+ const pngDownload=await pngDownloadWait;assert.equal(pngDownload.suggestedFilename(),imageId+'.png');const pngPath=join(temp,imageId+'.png');await pngDownload.saveAs(pngPath);
+ const pngHash=createHash('sha256').update(await readFile(pngPath)).digest('hex');
+ assert.equal(await artefactPage.evaluate(id=>window.aerionState().artifacts.find(a=>a.id===id)?.contentSha256,imageId),pngHash);
+ // A PDF attaches beside the image and offers a download, not a thumbnail.
+ await attachmentInput.setInputFiles({name:'receipt.pdf',mimeType:'application/pdf',buffer:pdfBytes});
+ await artefactPage.locator('.attachment-list .attachment').nth(1).waitFor({state:'attached'});
+ if(!(await artefactRecord.locator('details').evaluate(d=>d.open)))await artefactRecord.locator('details summary').click();
+ await artefactPage.locator('.attachment-list .attachment').nth(1).waitFor();
+ assert.equal(await artefactPage.locator('.attachment-list .attachment').count(),2);
+ const pdfId=await artefactPage.locator('.attachment').nth(1).getAttribute('data-artifact-id');
+ assert.equal(await artefactPage.locator('.attachment').nth(1).getByRole('button',{name:'下载 PDF'}).count(),1);
+ const pdfDownloadWait=artefactPage.waitForEvent('download');await artefactPage.locator('.attachment').nth(1).getByRole('button',{name:'下载 PDF'}).click();
+ const pdfDownload=await pdfDownloadWait;assert.equal(pdfDownload.suggestedFilename(),pdfId+'.pdf');const pdfPath=join(temp,pdfId+'.pdf');await pdfDownload.saveAs(pdfPath);
+ assert.equal(createHash('sha256').update(await readFile(pdfPath)).digest('hex'),await artefactPage.evaluate(id=>window.aerionState().artifacts.find(a=>a.id===id)?.contentSha256,pdfId));
+ // Other schema kinds stay out of the attach UI.
+ await attachmentInput.setInputFiles({name:'notes.txt',mimeType:'text/plain',buffer:Buffer.from('not an attachment')});
+ await artefactPage.locator('#status').getByText(/只支持图片和 PDF 附件/).waitFor();
+ assert.equal(await artefactPage.locator('.attachment-list .attachment').count(),2);
+ // The product cap (issue #116): a larger file is refused before it is read,
+ // so nothing is stored and the archive is untouched.
+ const archiveBeforeCap=await artefactPage.evaluate(()=>localStorage.getItem('aerion.v1')||'');
+ await attachmentInput.setInputFiles({name:'huge.png',mimeType:'image/png',buffer:Buffer.alloc(PRODUCT_BYTE_CAP+1)});
+ await artefactPage.locator('#status').getByText(/附件超过单个文件 25 MB 的上限/).waitFor();
+ assert.equal(await artefactPage.locator('.attachment-list .attachment').count(),2);
+ assert.equal(await artefactPage.evaluate(()=>localStorage.getItem('aerion.v1')||''),archiveBeforeCap,'a refused file leaves the archive untouched');
+ // Export with files: metadata JSON plus files and a manifest mapping id -> file name -> sha256.
+ const zipWait=artefactPage.waitForEvent('download');await artefactPage.click('#backup-files');const zipDownload=await zipWait;
+ assert.equal(zipDownload.suggestedFilename(),'aerion.private.with-files.zip');const zipPath=join(temp,'aerion.private.with-files.zip');await zipDownload.saveAs(zipPath);
+ const zipBuffer=await readFile(zipPath);const zipEntries=new Map(readZip(zipBuffer).map(entry=>[entry.name,entry.data]));
+ const zipManifest=JSON.parse(new TextDecoder().decode(zipEntries.get('manifest.json')));
+ const zipArchive=JSON.parse(new TextDecoder().decode(zipEntries.get('archive.json')));
+ assert.equal(zipManifest.kind,'aerion-artefacts');
+ assert.equal(zipManifest.files[imageId].fileName,'artefacts/'+imageId+'.png');
+ assert.equal(zipManifest.files[imageId].sha256,pngHash);
+ assert.equal(zipManifest.files[pdfId].sha256,createHash('sha256').update(pdfBytes).digest('hex'));
+ assert.equal(zipArchive.artifacts.length,2,'the archive in the zip holds metadata only');
+ assert.equal(JSON.stringify(zipArchive).includes(pngBytes.toString('base64').slice(0,40)),false);
+ // Missing and corrupted blobs show 文件缺失 with the metadata hash, never an empty image.
+ const pngHashInState=await artefactPage.evaluate(id=>window.aerionState().artifacts.find(a=>a.id===id)?.contentSha256,imageId);
+ await artefactPage.evaluate(async id=>{
+  await new Promise((resolve,reject)=>{const request=indexedDB.open('aerion-artefacts-v1',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const tx=db.transaction('blobs','readwrite');tx.objectStore('blobs').delete(id);tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>reject(tx.error)}});
+ },imageId);
+ await artefactPage.reload();await artefactPage.locator('#flights .record').first().waitFor();
+ const reloadedRecord=artefactPage.locator('#flights .record').first();await reloadedRecord.locator('details summary').click();
+ const missingImage=reloadedRecord.locator('.attachment[data-artifact-id='+imageId+']');
+ await missingImage.locator('.attachment-missing').waitFor();
+ assert.match(await missingImage.innerText(),/文件缺失/);assert.ok((await missingImage.innerText()).includes(pngHashInState),'the missing state names the metadata hash');
+ assert.equal(await missingImage.locator('img').count(),0,'a missing blob is never an empty image');
+ await artefactPage.evaluate(async id=>{
+  await new Promise((resolve,reject)=>{const request=indexedDB.open('aerion-artefacts-v1',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const tx=db.transaction('blobs','readwrite');const store=tx.objectStore('blobs');const get=store.get(id);get.onsuccess=()=>{store.put({...get.result,bytes:new Uint8Array([1,2,3])})};tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>reject(tx.error)}});
+ },pdfId);
+ await artefactPage.reload();await artefactPage.locator('#flights .record').first().waitFor();
+ const corruptRecord=artefactPage.locator('#flights .record').first();await corruptRecord.locator('details summary').click();
+ const corruptPdf=corruptRecord.locator('.attachment[data-artifact-id='+pdfId+']');
+ await corruptPdf.locator('.attachment-missing').waitFor();
+ assert.match(await corruptPdf.innerText(),/文件缺失/);
+ // Deleting removes bytes and metadata together and records the audit entry.
+ await artefactPage.evaluate(async id=>{
+  await new Promise((resolve,reject)=>{const request=indexedDB.open('aerion-artefacts-v1',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const tx=db.transaction('blobs','readwrite');const store=tx.objectStore('blobs');store.put({id,contentType:'image/png',bytes:new Uint8Array([9,9,9])});tx.oncomplete=()=>{db.close();resolve()};tx.onerror=()=>reject(tx.error)}});
+ },imageId);
+ await artefactPage.reload();await artefactPage.locator('#flights .record').first().waitFor();
+ const deleteRecord=artefactPage.locator('#flights .record').first();await deleteRecord.locator('details summary').click();
+ const toDelete=deleteRecord.locator('.attachment[data-artifact-id='+imageId+']');await toDelete.waitFor();
+ artefactPage.once('dialog',d=>d.accept());await toDelete.getByRole('button',{name:'删除'}).click();
+ await deleteRecord.locator('.attachment[data-artifact-id='+imageId+']').waitFor({state:'detached'});
+ const afterDelete=await artefactPage.evaluate(async id=>{
+  const state=window.aerionState();const hasMetadata=state.artifacts.some(a=>a.id===id);
+  const hasAudit=state.audit.some(entry=>entry.kind==='artifact.delete'&&entry.ref===id);
+  const hasBlob=await new Promise((resolve,reject)=>{const request=indexedDB.open('aerion-artefacts-v1',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const get=db.transaction('blobs','readonly').objectStore('blobs').get(id);get.onsuccess=()=>{db.close();resolve(Boolean(get.result))};get.onerror=()=>reject(get.error)}});
+  return {hasMetadata,hasAudit,hasBlob};
+ },imageId);
+ assert.deepEqual(afterDelete,{hasMetadata:false,hasAudit:true,hasBlob:false});
+ // Importing the zip on a fresh profile restores both metadata and verified files.
+ const restoreContext=await browser.newContext({viewport:{width:1440,height:1000},acceptDownloads:true});await calmScroll(restoreContext);
+ const restorePage=await restoreContext.newPage();restorePage.on('pageerror',e=>errors.push(e.message));
+ await restorePage.goto(url);await restorePage.locator('#first-run').waitFor();
+ restorePage.once('dialog',d=>d.accept());
+ const restoreChooser=restorePage.waitForEvent('filechooser');
+ await restorePage.locator('.first-run-card .button[data-door=import]').click();
+ await (await restoreChooser).setFiles({name:'aerion.private.with-files.zip',mimeType:'application/zip',buffer:zipBuffer});
+ await restorePage.locator('#status').getByText(/备份与附件已恢复/).waitFor();
+ await restorePage.goto(url+'#/ledger');await restorePage.locator('#flights .record').first().waitFor();
+ const restoredRecord=restorePage.locator('#flights .record').first();await restoredRecord.locator('details summary').click();
+ await restoredRecord.locator('.attachment[data-state=ready]').first().waitFor();
+ assert.equal(await restoredRecord.locator('.attachment-list .attachment').count(),2);
+ const restoredHashes=await restorePage.evaluate(async()=>{
+  const state=window.aerionState();const hashes={};
+  for(const artifact of state.artifacts){
+   const record=await new Promise((resolve,reject)=>{const request=indexedDB.open('aerion-artefacts-v1',1);request.onerror=()=>reject(request.error);request.onsuccess=()=>{const db=request.result;const get=db.transaction('blobs','readonly').objectStore('blobs').get(artifact.id);get.onsuccess=()=>{db.close();resolve(get.result)};get.onerror=()=>reject(get.error)}});
+   hashes[artifact.id]={stored:record?Array.from(record.bytes):null,expected:artifact.contentSha256};
+  }
+  return hashes;
+ });
+ assert.ok(restoredHashes[imageId].stored&&restoredHashes[pdfId].stored,'the files are restored on the fresh profile');
+ const restoredImageHash=createHash('sha256').update(Buffer.from(restoredHashes[imageId].stored)).digest('hex');
+ const restoredPdfHash=createHash('sha256').update(Buffer.from(restoredHashes[pdfId].stored)).digest('hex');
+ assert.equal(restoredImageHash,pngHash);assert.equal(restoredPdfHash,createHash('sha256').update(pdfBytes).digest('hex'));
+ await restoredRecord.locator('.attachment[data-artifact-id='+imageId+'] img.attachment-thumb').waitFor();
+ assert.equal(await restoredRecord.locator('.attachment[data-artifact-id='+imageId+'] img.attachment-thumb').evaluate(img=>img.complete&&img.naturalWidth>0?true:new Promise(resolve=>{img.onload=()=>resolve(img.naturalWidth>0);img.onerror=()=>resolve(false)})),true,'the restored image paints a thumbnail');
+ assert.equal(restoredHashes[imageId].expected,pngHash);assert.equal(restoredHashes[pdfId].expected,createHash('sha256').update(pdfBytes).digest('hex'));
+ await restoreContext.close();
+ await artefactContext.close();
+ {
  // Quick entry: the record button opens a sheet that fills the full form's own fields and hands the save to it, so the record it writes is the record the full form writes.
  const quickContext=await browser.newContext({viewport:{width:375,height:800}});await calmScroll(quickContext);const quick=await quickContext.newPage();quick.on('pageerror',e=>errors.push(e.message));
  await quick.goto(url);await quick.locator('#metrics .metric').first().waitFor();
@@ -468,5 +732,7 @@ try{
  await sheet.getByRole('button',{name:'取消'}).click();
  assert.equal(await quick.evaluate(()=>window.aerionState().flights.length),1);
  await quickContext.close();
- console.log('PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, quick entry, zero page errors.');
+ assert.deepEqual(errors, []);
+ }
+ console.log('PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors.');
 }finally{await browser?.close();server.kill();if(temp)await rm(temp,{recursive:true,force:true})}

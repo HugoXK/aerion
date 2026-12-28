@@ -12,6 +12,7 @@ import time
 ALLOWED = frozenset({
     "event", "status", "stage", "route", "method", "code", "durationMs", "requestId",
     "schema", "migrations", "port", "host", "version",
+    "operator", "failedAttempts", "threshold", "source",
 })
 MAX_VALUE = 80
 

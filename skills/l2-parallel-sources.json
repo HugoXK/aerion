@@ -1,0 +1,159 @@
+{
+  "id": "l2-parallel-sources",
+  "name": "Parallel sources for codeshare or duplicate numbers",
+  "level": "L2",
+  "description": "A codeshare or duplicate flight number fans out to parallel sources and requires at least two independent sources.",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "flightNumber": {
+        "type": "string"
+      },
+      "date": {
+        "type": "string"
+      },
+      "image": {
+        "type": "string"
+      },
+      "category": {
+        "type": "string",
+        "enum": [
+          "aircraft",
+          "airline",
+          "airport",
+          "route",
+          "fleet"
+        ]
+      },
+      "origins": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "destination": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "maxKm": {
+        "type": "integer"
+      },
+      "targetVariant": {
+        "type": "string"
+      },
+      "targetAirline": {
+        "type": "string"
+      },
+      "cabin": {
+        "type": "string"
+      },
+      "target": {
+        "type": "integer"
+      },
+      "text": {
+        "type": "string"
+      },
+      "unknowns": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "confidence": {
+        "type": "number"
+      },
+      "codeshare": {
+        "type": "boolean"
+      },
+      "duplicateFlightNumbers": {
+        "type": "boolean"
+      },
+      "memoryAgeYears": {
+        "type": "number"
+      },
+      "fuzzy": {
+        "type": "boolean"
+      }
+    },
+    "required": []
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "level": {
+        "type": "string",
+        "enum": [
+          "L0",
+          "L1",
+          "L2",
+          "L3",
+          "L4"
+        ]
+      },
+      "conclusion": {
+        "type": "string",
+        "enum": [
+          "observed",
+          "scheduled",
+          "announced",
+          "inferred",
+          "unknown",
+          "conflict"
+        ]
+      },
+      "evidence": {
+        "type": "array",
+        "items": {
+          "type": "object"
+        }
+      },
+      "unknowns": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "requiresApproval": {
+        "type": "boolean"
+      }
+    },
+    "required": [
+      "level",
+      "conclusion",
+      "evidence",
+      "unknowns"
+    ]
+  },
+  "allowedTools": [
+    "search_flight_candidates",
+    "get_flight_occurrence",
+    "resolve_codeshare",
+    "get_actual_aircraft",
+    "route.observed"
+  ],
+  "coverageConstraints": {
+    "requireEvidence": true,
+    "missingValue": "unknown",
+    "minSources": 2,
+    "resolveCodeshare": true
+  },
+  "budget": {
+    "source": "config",
+    "key": "levelBudgets.L2",
+    "unset": "refuse"
+  },
+  "errorPolicy": {
+    "onToolError": "abstain",
+    "onInvalidOutput": "unknown",
+    "maxRetries": 0
+  },
+  "eval": {
+    "suite": "bench/route-cases.json",
+    "cases": [
+      "RT-06",
+      "RT-07"
+    ]
+  }
+}

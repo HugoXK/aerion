@@ -35,14 +35,15 @@ RESERVED = (OTHER, STATIC)
 # that is not in this tree is counted under the longest prefix that is, so a
 # route added later is counted under its parent until it is added here.
 ROUTES = {
-    "admin": {"audit": {}, "metrics": {}, "overview": {}, "reports": {}, "workspaces": {}},
+    "admin": {"audit": {}, "metrics": {"acceptance": {}}, "overview": {}, "provider-cost": {}, "reports": {}, "workspaces": {}},
     "audit": {},
     "auth": {"github": {"callback": {}, "start": {}}},
     "backup": {},
     "billing": {"budget": {}, "invoices": {}, "key": {"revoke": {}}, "plans": {}, "provider": {"events": {}},
                 "statements": {}, "status": {}, "subscription": {"cancel": {}}},
     "circle": {"blocks": {}, "follows": {"import": {}, "request": {}}, "identity": {}, "moderation": {},
-               "passport": {"publish": {}, "revoke": {}}, "passports": {"import": {}}, "reports": {},
+               "passport": {"publish": {}, "revoke": {}, "rotate": {}},
+               "passports": {"delist": {}, "import": {}}, "reports": {},
                "shares": {"import": {}}, "status": {}, "trips": {}, "twins": {}},
     "coverage": {},
     "domain": {},
@@ -51,6 +52,7 @@ ROUTES = {
     "intelligence": {"aircraft": {}, "airline": {}, "airport": {}, "atlas": {}},
     "next": {"session-check": {}},
     "observations": {"coverage": {}, "metrics": {}, "months": {}},
+    "plan": {},
     "previous": {},
     "profile": {"publish": {}, "snapshot": {}},
     "research": {"draft": {}},

@@ -1,6 +1,6 @@
 # 安全与隐私威胁模型
 
-Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 本文件是 Aerion 本地工作区的安全基线。它描述资产、信任边界、威胁与对应测试；任何新增外部输入或网络能力都必须先在这里登记。
 
@@ -10,7 +10,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 - 可选启用**本机身份层**（`--tenancy` 或 `AERION_TENANCY=1`）。此时控制库保存工作区、成员、会话、邀请与审计；每个工作区是独立 SQLite 文件。浏览器用 HttpOnly `SameSite=Strict` cookie，CLI/脚本可用 Bearer token。
 - 本机身份层是**共享同一操作系统账号时的协作/工作流边界**，不是对抗操作系统用户的沙箱。能读取仓库目录的人可以直接打开 SQLite 文件；这不是本层试图防御的威胁。托管版 OIDC、passkey、Postgres + RLS 仍未实现。
 - 可选配置**公网来源**（`AERION_PUBLIC_ORIGIN`，必须是 `https://` 源，不含路径、查询或凭据）。此时节点按**托管节点**运行：必须同时启用身份层，否则拒绝启动；会话 cookie 带 `Secure`，响应带 HSTS；`reenter` 一律拒绝，`claim` 只有在节点还没有 owner 且请求带对运维方的引导令牌（`AERION_BOOTSTRAP_TOKEN`，至少 32 字符，只存在于进程环境变量）时才放行，认领完成后即可撤掉；本地会话不能跨工作区切换、不能删除别的 workspace，只有 GitHub 身份可以。服务本身仍只监听回环地址，TLS 由前置反向代理终止；代理必须保留原始 `Host`、覆盖 `X-Forwarded-For`，并且只经过一跳可信代理。
-- 托管节点可**自助注册**（`AERION_SIGNUP=open`，默认 `invite`）：未绑定的 GitHub 账号会得到一个自己的个人工作区并直接登录。节点没有 owner 时一律拒绝（`node_unclaimed`）；`AERION_MAX_WORKSPACES`（默认 5，按账号）与 `AERION_MAX_TENANTS`（默认 0 即不限，按节点）在 `POST /api/workspaces` 与注册两条路径上都强制；成员地址是账号自己的 noreply 地址（`<id>+<login>@users.noreply.github.com`），不读取 profile 里的邮箱。运营方用 `AERION_ADMIN_TOKEN`（至少 32 字符，只存在于进程环境变量）经 `/api/admin/*` 管理租户：查看元数据、暂停、恢复、导出后删除；未配置该变量时这些路由不存在（404）。
+- 托管节点可**自助注册**（`AERION_SIGNUP=open`，默认 `invite`）：未绑定的 GitHub 账号会得到一个自己的个人工作区并直接登录。节点没有 owner 时一律拒绝（`node_unclaimed`）；`AERION_MAX_WORKSPACES`（默认 5，按账号）与 `AERION_MAX_TENANTS`（默认 0 即不限，按节点）在 `POST /api/workspaces` 与注册两条路径上都强制；成员地址是账号自己的 noreply 地址（`<id>+<login>@users.noreply.github.com`），不读取 profile 里的邮箱。运营方用 `AERION_ADMIN_TOKEN`（至少 32 字符，环境变量回退）或 `AERION_ADMIN_TOKEN_FILE`（权限不宽于 `0600` 的令牌文件，逐请求重读，可双令牌无重启轮换、多标签身份）经 `/api/admin/*` 管理租户：查看元数据、暂停、恢复、导出后删除；未配置任一来源时这些路由不存在（404），配置不可用时失败关闭（启动拒绝或 503）。每个 `admin.request` 日志行和运营方审计条目携带标签（未认证为 `unidentified`），不含令牌值；失败尝试在本进程计数并经 `/api/admin/overview` 的 `admin` 字段与日志暴露；可选 `AERION_ADMIN_FAILURE_THRESHOLD`（≥1）在连续失败达到该值时打一条阈值日志，未设置时不触发阈值日志（无内置数值），无新增外发。
 - 外部输入包括：飞行档案 JSON、CSV 导入、**同步包 JSON**、**圈子护照/关注/共享包 JSON**、研究简报、证据 URL/摘要、公开主页快照、观测查询参数、可选的本地模型端点配置/访问 key 与其返回的 JSON，以及身份层的姓名/邮箱/工作区名/邀请令牌、**认领表单提交的引导令牌**、**运营控制台提交的运营令牌（`Authorization: Bearer`）**、**GitHub OAuth 回调参数（`code`、`state`、`error`）与 GitHub 令牌端点/用户端点返回的 JSON（含账号数字 id 与登录名）**。
 - 不在范围内：浏览器扩展、第三方嵌入、对恶意本机管理员或运营方的数据保密（能读取数据目录的人可以直接打开 SQLite 文件）。运营控制台只返回元数据（名称、数量、体积、时间），不返回航段、备注、座位、注册号或成员邮箱。
 
@@ -28,12 +28,12 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 同步包文件 | 用户选择的本机路径 | 包含档案差异，交给另一台设备前由用户负责保管 |
 | 圈子护照与共享包 | SQLite `circle_*` 表、`/passport.json`、用户导出的 JSON | 主动公开的聚合、用户名、头像与逐段勾选的航段；不包含私人字段 |
 | 圈子关注/屏蔽/举报 | SQLite `circle_follows`/`circle_blocks`/`circle_reports` | 社交关系、被屏蔽对象与本机审核记录 |
-| 圈子签名 | 文档内 SHA-256 内容哈希 | 只证明完整性/撤销，不证明真实身份 |
+| 圈子内容一致性哈希 | 文档内 SHA-256 内容一致性哈希 | 只证明完整性/撤销，不证明真实身份 |
 | 本地模型访问 key | `<db-parent>/<db-stem>.model.key`（`0600`） | 可代表本机向回环模型网关鉴权；不进入 SQLite、备份、日志或 API 响应 |
 | 身份控制库 | `<db>.control.db` | 成员邮箱、角色、会话与审计元数据泄露 |
 | 身份绑定 | 控制库 `identities`（provider、GitHub 数字 id、成员 id、登录名）与 `sessions.auth_subject`（该会话证明过的 provider + 数字 id） | 可代表该成员进入其工作区 |
 | 托管引导令牌 | 进程环境变量 `AERION_BOOTSTRAP_TOKEN`；认领时由浏览器在请求体里提交一次（密码输入框，不写入 storage，失败即清空）；不写入 SQLite、日志、审计或响应 | 节点尚无 owner 时可抢先认领第一个 owner |
-| 运营令牌 | 进程环境变量 `AERION_ADMIN_TOKEN`；控制台只在页面内存里保存，不写入 storage、cookie、地址栏、SQLite、日志、审计或响应 | 可查看本节点租户元数据，并暂停、恢复、导出后删除任何租户 |
+| 运营令牌 | `AERION_ADMIN_TOKEN` 环境变量或权限不宽于 `0600` 的 `AERION_ADMIN_TOKEN_FILE`（逐请求重读；不满足权限/格式/可读性即失败关闭）；控制台只在页面内存里保存，不写入 storage、cookie、地址栏、SQLite、日志、审计或响应 | 可查看本节点租户元数据，并暂停、恢复、导出后删除任何租户 |
 | GitHub OAuth 客户端密钥 | 进程环境变量 `AERION_GITHUB_CLIENT_SECRET`；不写入 SQLite、日志、审计或响应 | 可冒充本节点用授权码换取 GitHub 令牌 |
 | GitHub 访问令牌 | 只在一次回调的内存中存在；不落盘、不入日志、不进审计、不返回浏览器 | 可代表该 GitHub 账号读取其授权范围（`read:user`）内的资料 |
 | 工作区导出 | `<db-parent>/exports/*.private.json`（`0600`） | 与完整备份同级的私密数据 |
@@ -46,7 +46,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 3. **本地 API → 文件系统**：`dist` 路径必须落在构建目录内；数据库、控制库与导出目录由启动参数决定。
 4. **服务 → 外部 URL**：当前**不在请求时抓取**任何证据 URL；只校验并存储。未来若增加抓取器，必须复用 `server/net_guard.py` 的逐跳校验。
 5. **同步包/配对令牌 → 工作区**：合并只接受 `aerion-sync-v1`、校验 epoch、操作 id、设备 id、字段名与字段值上限；配对令牌只能读取 `GET /api/sync/changes`，不能读写档案。
-6. **圈子文档 → 工作区**：护照、关注和共享包分别只接受 `aerion-passport-v3`、`aerion-follow-v1`、`aerion-logbook-v1`；校验固定格式、签名、允许列表、尺寸/数量上限、收件人与撤销状态。共享包导入只写 `circle_*`，永不修改 `state`。
+6. **圈子文档 → 工作区**：护照接受 `aerion-passport-v4` 与 `aerion-passport-v3`，关注和共享包分别只接受 `aerion-follow-v1`、`aerion-logbook-v1`；校验固定格式、允许列表、尺寸/数量上限、收件人与撤销状态。v4 护照用设备密钥 Ed25519 签名校验内容，未知或轮换的密钥 ID/指纹必须先经用户明确确认才会固定，篡改、未知签发者与撤销分别返回类型化错误；v3 护照仍按未签名的内容一致性哈希文档校验并如实标注。关注与共享包保持内容一致性哈希校验。共享包导入只写 `circle_*`，永不修改 `state`。
 7. **公网/局域网 → `/passport.json`**：只返回用户已发布且未撤销的护照文档；未发布返回 `404`；多工作区节点必须显式指定 `?workspace=`。该端点是主动公开面，不能返回档案、备注或成员信息。
 8. **服务 → 回环模型网关**：只允许 `http` + `127.0.0.1`/`::1`，禁用代理与重定向；访问 key 只从数据库旁的 `0600` 文件读取，作为 Bearer 头发送，绝不回显、写库、写日志或进入备份。轮换后旧 key 立即不再使用。
 9. **本地模型端点 → 服务**：只在显式配置时启用，仅允许回环 HTTP；请求不带飞行档案，返回的草案必须通过严格 JSON allow-list 与 Mission DSL 校验。
@@ -78,14 +78,14 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 用旧同步包复活已删除航段 | 删除是 tombstone，并带时间与设备 id；比删除旧的编辑只记为冲突，不重建记录 | `server/test_sync.py` 的 tombstone 测试、`scripts/sync-smoke.mjs` |
 | 两台设备离线创建同一航班（自然身份相同、id 不同） | 合并按自然身份归并，并确定性收敛到较小 id；物化后仍校验重复自然身份，冲突则整包回滚 | `server/test_sync.py` 的离线重复身份测试 |
 | 同步配对令牌越权或长期有效 | 令牌为 `aer1p_<id>.<secret>`，只存 SHA-256 digest，只能 `GET /api/sync/changes`；读写档案返回 `401`；owner 才能创建/撤销，撤销立即生效 | `server/test_sync.py` 的 digest/作用域/撤销测试、`scripts/sync-smoke.mjs` |
-| 伪造/篡改圈子护照、关注或共享包 | 每种文档固定 `format` 与精确允许列表；字段类型、长度、id/句柄/日期/机场/航司格式全部校验；SHA-256 内容签名不匹配即整包拒绝 | `server/test_circle.py` 的篡改矩阵、`scripts/circle-smoke.mjs` |
-| 已撤销护照或共享包被重放 | 撤销会重新签名并写入 `revokedAt`；导入已撤销护照/共享包返回 `410`；撤销护照立即使现有双向关注失效，撤销共享立即让旧文件失效 | `server/test_circle.py` 的撤销/重放测试、`scripts/circle-smoke.mjs` |
-| 单向请求被当成已关注 | 关注是两次签名文档的握手；请求只产生 `pending`，未接受前不能共享航段；接受文件必须引用请求 nonce、目标护照和本地护照 | `server/test_circle.py` 的 pending/nonce/伪造接受测试 |
+| 伪造/篡改圈子护照、关注或共享包 | 每种文档固定 `format` 与精确允许列表；字段类型、长度、id/句柄/日期/机场/航司格式全部校验；SHA-256 内容一致性哈希不匹配即整包拒绝 | `server/test_circle.py` 的篡改矩阵、`scripts/circle-smoke.mjs` |
+| 已撤销护照或共享包被重放 | 撤销会重新计算内容一致性哈希并写入 `revokedAt`；导入已撤销护照/共享包返回 `410`；撤销护照立即使现有双向关注失效，撤销共享立即让旧文件失效 | `server/test_circle.py` 的撤销/重放测试、`scripts/circle-smoke.mjs` |
+| 单向请求被当成已关注 | 关注是两次带内容一致性哈希的文档的握手；请求只产生 `pending`，未接受前不能共享航段；接受文件必须引用请求 nonce、目标护照和本地护照 | `server/test_circle.py` 的 pending/nonce/伪造接受测试 |
 | 共享包泄露座位、注册号或备注 | 共享文档只允许航段日期、机场、承运人、航班号、实际机型、状态与用户显式手记；导入端再次执行允许列表，出现额外字段整包拒绝 | `server/test_circle.py` 的私有字段拒绝测试、`scripts/circle-smoke.mjs` 的 `12A`/`B-2022`/备注断言 |
 | 导入共享包修改本机档案 | `import_share` 只写 `circle_shares`/`circle_passports`；导入前后对 `/api/state` 做深比较 | `server/test_circle.py` 的 no-ledger-access 测试、`scripts/circle-smoke.mjs` |
 | 屏蔽后仍能看到对方或继续共享 | 屏蔽删除关注、拒绝该护照的所有新文档、撤销收到的共享与发给该对象的出站共享；双生计算跳过被屏蔽/撤销/未接受对象 | `server/test_circle.py` 的 block/twin 测试 |
 | 举报内容或审核队列越权 | 举报原因固定枚举，说明 ≤500 字符且拒绝控制字符；队列仅 owner 可读/处理；`remove` 只在本地屏蔽，不对外发布 | `server/test_circle.py` 的举报/角色测试 |
-| 圈子签名被冒充为真实身份 | 签名是内容哈希，不是非对称身份证明；本机没有证书或账号体系，信任来自线下交换。文档只展示“签名/已发布”，不声明已认证 | `docs/THREAT_MODEL.md`、`server/test_circle.py`、`scripts/circle-smoke.mjs` |
+| 圈子内容一致性哈希被冒充为真实身份 | 内容一致性哈希是 SHA-256 内容哈希，不是非对称身份证明；本机没有证书或账号体系，信任来自线下交换。文档只展示“内容一致性哈希/已发布”，不声明已认证 | `docs/THREAT_MODEL.md`、`server/test_circle.py`、`scripts/circle-smoke.mjs` |
 | 超大或畸形圈子文件耗尽资源 | 单文档 ≤512 KB；护照/航段/关注/屏蔽/举报/共享均有数量上限；字段长度与月份范围受限 | `server/test_circle.py` 的边界测试 |
 | 公开护照端点泄露工作区信息 | `/passport.json` 只返回已发布护照；未发布 `404`；多工作区必须显式 `?workspace=`；不返回成员、成员邮箱或档案 | `server/test_circle.py`、`scripts/circle-smoke.mjs` |
 | 浏览器脚本读取会话令牌 | 浏览器只收到 HttpOnly cookie；只有不带 Fetch Metadata 的请求（CLI/测试）才在 JSON 返回 token | `scripts/tenancy-smoke.mjs` 断言带 `Sec-Fetch-Site` 的响应无 `token` |
@@ -160,7 +160,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 - GitHub 账号本身的安全性由 GitHub 负责，本层不提供二次验证。
 - 邮箱仍然不是身份：邀请仍以一次性令牌为凭据，托管节点上的本地会话不能切换工作区。
 - 自助注册的速率边界只有授权端点的每 IP 每分钟 20 次；节点能积累多少租户只由 `AERION_MAX_TENANTS` 决定，默认不限。
-- 运营令牌是单一静态凭据：没有轮换、过期、作用域或多运营者。泄露后必须换掉环境变量并重启；控制台本身没有二次验证，建议只在运营方自己的网络边界内暴露 `/admin.html`。
+- 运营令牌仍是持久凭据：没有过期时间、作用域或多因素认证。`AERION_ADMIN_TOKEN_FILE` 逐请求重读，支持双令牌即时轮换与多个带标签的运营者，`AERION_ADMIN_TOKEN` 仅在未配置文件时作为回退；泄露后替换令牌文件即可立即停用旧令牌。控制台本身没有二次验证，建议只在运营方自己的网络边界内暴露 `/admin.html`。
 - 运营方看得到租户的元数据（工作区与成员姓名、登录名、数量、体积、时间、审计动作），看不到档案内容。这不是对运营方的保密承诺：能读取数据目录的人可以直接打开 SQLite 文件。
 - 被暂停的工作区仍计入账号与节点配额；暂停不是删除，也不释放名额。
 - 运营控制台是独立页面，与应用共用同一个来源；它不依赖会话，但也没有独立的来源隔离。
@@ -175,6 +175,14 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 - 同一工具由多个供应商实现时没有回退，也没有按工具的偏好：按 id 第一个已开启的供应商回答，它不覆盖的请求是 `unsupported`；发现接口会列出实现该工具的全部供应商。
 - 出站预算由进程内调用方给出，节点没有为 HTTP 调用设置预算策略——这也是没有调用路由的原因。
 - 追踪记录只保留最近 500 条，不落盘。
+
+## 已知限制（体验目标规划与报价适配）
+
+- 规划器只读取固定 BTS T-100 历史月度观测包，不提供实时班表、可订座位或当前执飞；月度覆盖不等于具体日期的航班时刻。连接时间在观测包没有时刻字段时保持 `unknown`，不会被当作已验证可行。
+- 产品不携带任何报价供应商；`POST /api/plan` 不调用工具网关、不产生出站，只返回本地观测候选与 `offers.status = not_configured` 的空报价列表。按照 ADR-0026，没有任何 HTTP 路由可以触发报价工具或出站。
+- 报价适配器只通过既有 `search_flight_offers` / `reprice_offer` 契约工作；搜索返回的报价必须重新核价后才可能标记 `available`，每条报价带来源、检索时间与有效期，缺少来源/检索时间或已过期/不可用的报价不展示金额。价格或供应商不会被编造。
+- 预算硬约束在有可用且币种一致的重新核价报价时才判定；没有供应商时预算保持 `unknown`，不会把未知当作满足或 0。Pareto 前沿仍返回多个候选，不返回唯一“最佳”。
+- 只有 #76 的长期记忆可影响偏好，单次行程记忆被忽略；偏好只在本机归档与节点内使用，不发送给模型或第三方；没有新增付费 API、遥测或 egress 主机。
 
 ## 已知限制（本地同步）
 
@@ -275,11 +283,14 @@ here:
   `StoreTests.test_purge_and_bad_tenant_never_escape_the_root`,
   `ArtefactTenancyTests.test_operator_metadata_never_exposes_upload_bytes_ids_hashes_or_paths`,
   `UploadRouteTests.test_upload_metadata_content_and_delete_round_trip`.
-- **Active content is refused.** Kinds and the 100,000,000-byte bound come from
-  `schema/archive.json`; a kind/type pair must match, and HTML, XHTML, SVG and
-  script media types are rejected. Downloads are `attachment`, `no-store`,
-  `nosniff`, carry the node CSP and send no `Location`. Tests:
+- **Active content is refused.** Kinds come from `schema/archive.json`; a new
+  upload is bounded by the 25,000,000-byte product cap and the schema's
+  100,000,000-byte record ceiling, a kind/type pair must match, and HTML, XHTML,
+  SVG and script media types are rejected. Downloads are `attachment`,
+  `no-store`, `nosniff`, carry the node CSP and send no `Location`. Tests:
   `StoreTests.test_content_type_and_kind_validation`,
+  `StoreTests.test_product_cap_refuses_a_larger_upload_and_accepts_exactly_the_cap`,
+  `StoreTests.test_a_record_written_before_the_cap_is_still_listed_read_and_downloaded`,
   `UploadRouteTests.test_validation_errors_and_body_limit`,
   `UploadRouteTests.test_upload_metadata_content_and_delete_round_trip`.
 - **Size and partial writes fail closed.** `Content-Length` is required, a body
@@ -301,3 +312,81 @@ here:
   the browser gates assert that upload metadata and bytes never enter a cache;
   a shared workspace never mirrors its archive into `localStorage`. Tests:
   `scripts/pwa-smoke.mjs`, `scripts/tenancy-smoke.mjs`.
+
+## Conditional agent team boundary (PR-75)
+
+`server/agent_team.py` adds the L0-L4 level router, the skill-file loader and
+the additive `agent_runs` table; `skills/*.json` holds one skill per level.
+This implements ADR-0014 rule 6 without widening the model or egress boundary:
+no new external input, provider, paid API or egress host is added. Boundaries
+registered here:
+
+- **Skill definitions are data.** Each skill file is strict JSON with input and
+  output schema, allowed tools, coverage constraints, a budget reference, an
+  error policy and an eval reference. Unknown top-level keys (for example an
+  `instructions` field), tools outside the declared catalog and numeric budget
+  defaults are rejected at load. A string in a skill description is never
+  interpreted as an instruction. Tests:
+  `SkillFilesTests.test_skill_extras_and_unknown_tools_are_rejected`,
+  `SkillFilesTests.test_injection_inside_a_skill_description_is_inert_data`,
+  `SkillFilesTests.test_five_structured_skill_files_load`.
+- **Tool results are untrusted data.** `sanitize_observation` strips
+  control-looking top-level keys (`level`, `reason`, `budget`, `allowedTools`,
+  `permissions`, `actions`, `approval`, `approved`, `instructions`, `writes`,
+  `tools`) and stores the rest as data under `trust: data`. A result never
+  changes the run's level, reason, budget, permissions or approval state and
+  never triggers an action. Test:
+  `BudgetAndTrustTests.test_injected_instruction_in_tool_result_changes_nothing`
+  and the adversarial bench case `RT-13`.
+- **Level and reason are recorded.** Every route persists its chosen level and
+  non-empty reason in `agent_runs`; the table's CHECK rejects an L2, L3 or L4
+  row with an empty reason or reason code. Tests:
+  `LevelRouterTests.test_route_cases_choose_level_and_persist_reason`,
+  `LevelRouterTests.test_l2_or_higher_cannot_be_stored_without_a_reason`.
+- **Per-level budgets are optional and fail closed.** Budgets come only from
+  explicit configuration (`levelBudgets`); there are no default caps. A level
+  with no configured budget refuses every tool call without invoking the
+  executor, and a configured budget is spent atomically per call/unit. Tests:
+  `LevelRouterTests.test_budget_configuration_has_no_default_caps`,
+  `BudgetAndTrustTests.test_unset_budget_means_agents_cannot_spend`,
+  `BudgetAndTrustTests.test_per_level_budget_is_atomic_and_only_from_config`.
+- **Tenant and approval boundaries.** The tenant is derived from the
+  authenticated principal as in `Workspace.workflow` (single-user mode is
+  `local`); cross-tenant reads and writes are `not_found`. L4 has no tools and
+  hands conflicts or coverage gaps to human confirmation or `unknown`; no
+  external or write tool is exposed by the skill files. Test:
+  `BudgetAndTrustTests.test_tenant_is_derived_from_the_principal` and the route
+  cases `RT-09`..`RT-12`.
+- **Additive storage.** Start-up creates only the `agent_runs` table; existing
+  tables and rows (including `research*` and `workflow_*`) are unchanged. Test:
+  `LevelRouterTests.test_agent_schema_is_additive_and_keeps_old_rows`.
+
+The model remains a drafter/explainer, never the authority for evidence, claims
+or writes (ADR-0014). Routing is deterministic and does not call a model.
+
+
+## Private attachment files in the browser (#116)
+
+A leg attachment adds one new external input in the browser: a local image or
+PDF chosen through the attach input, and a zip chosen through import. The
+attach input accepts only `image/jpeg`, `image/png`, `image/webp`, `image/gif`
+and `application/pdf`; the media type is taken from the file type or a known
+extension, active web content such as HTML or SVG is refused, and only the
+schema `artifact.bytes.max` bound is enforced. Bytes never enter the archive,
+`localStorage`, the service-worker cache, or any outbound request: static and
+local modes keep them in device-local IndexedDB keyed by artefact id, hosted
+workspaces upload them to the tenant's `/api/uploads` store, and a hosted
+browser writes no artefact bytes to `localStorage`, IndexedDB or the cache.
+Every read recomputes SHA-256 against `contentSha256`; a missing or corrupted
+blob is shown as `文件缺失` with its hash, never as an empty image, and a
+thumbnail is painted from a same-origin `blob:` URL only after that check
+(`img-src` allows `blob:` for this preview, no `script-src` change). The
+export-with-files zip is parsed with bounds checks, STORE-only entries, CRC
+verification and a manifest SHA-256 per file; a tampered file is refused
+before restore, and hosted import re-uploads bytes to the tenant store rather
+than writing browser storage. Deletion removes bytes and metadata together
+and records `artifact.delete`; no new egress host, telemetry or runtime
+dependency is added. Tests: `test/artefacts.test.mjs`,
+`test/import.test.mjs`, the static attach/list/download/corrupt/delete/zip
+round trip in `scripts/smoke.mjs`, and the hosted no-browser-storage checks in
+`scripts/pwa-smoke.mjs`.

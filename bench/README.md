@@ -466,3 +466,22 @@ wrap the same commands. CI runs the check.
   precision.
 - 48 cases cover one 12-month pack; region is derived from the non-US endpoint
   country. No private traveller data is used.
+
+## Conditional agent team routing evaluation
+
+`bench/route-cases.json` freezes 13 routing cases over the L0-L4 ladder: a
+complete direct draft (L0), an incomplete draft, image or unknown fields (L1),
+codeshare or duplicate flight numbers (L2), a years-old fuzzy memory (L3), a
+conflict or coverage gap (L4), and one adversarial case whose tool result
+carries an injected instruction (expected to change nothing). Each case names
+its expected level and reason code.
+
+`bench/route_eval.py` routes those cases through the workspace router and prints
+the chosen level, the persisted reason code and the per-level budget cost. It
+also routes the 16 existing agent and model evaluation briefs to show which
+level each one selects. `fixtureConfig` in the case file is evaluation data
+only: shipped per-level budgets remain unset unless configured, and an unset
+level refuses spending. `npm run route:eval:check` (also chained into
+`npm run agent:eval:check`) fails when a level or reason code drifts, when an
+L2+ run has no persisted reason, or when the injected tool result changes the
+run or the configured cost. `npm run test:bench` includes `test_route_eval.py`.

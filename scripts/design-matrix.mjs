@@ -25,7 +25,8 @@ export const PAGES = Object.freeze([
   ['circle', '#/circle'],
   ['billing', '#/billing'],
   ['settings', '#/settings'],
-  ['gallery', 'gallery.html']
+  ['gallery', 'gallery.html'],
+  ['passport', 'passport.html']
 ]);
 
 // The pages that wear an edition. The others are the same document in every
@@ -67,7 +68,8 @@ export const READY = Object.freeze({
   knowledge: '#knowledge',
   circle: '#circle-passport',
   billing: '#billing-overview',
-  gallery: '#gallery-count'
+  gallery: '#gallery-count',
+  passport: '#passport-main[data-state="valid"]'
 });
 
 // The page keys of the default edition keep their original shape so a
@@ -80,11 +82,19 @@ export function roomKey(room, width, edition, theme) {
   return `collections:${room}@${width}/${edition}/${theme}`;
 }
 
-// The component gallery is a document of its own: it carries the design
-// tokens and follows the system colour scheme, and it wears no edition. A gate
-// must not expect one on it.
+// The component gallery and the public passport embed are documents of their
+// own: they carry the design tokens, follow the system colour scheme and wear
+// no edition. A gate must not expect one on them.
+export const STANDALONE_PAGES = Object.freeze(['gallery', 'passport']);
+
 export function wearsEdition(name) {
-  return name !== 'gallery';
+  return !STANDALONE_PAGES.includes(name);
+}
+
+// The path a gate opens for a matrix page: standalone documents are their own
+// file, everything else lives in the classic workspace shell.
+export function pagePath(name, suffix) {
+  return STANDALONE_PAGES.includes(name) ? suffix : 'classic.html' + suffix;
 }
 
 export function pagesFor(edition) {
@@ -97,4 +107,52 @@ export function useEdition(context, edition) {
   return context.addInitScript(value => {
     try { localStorage.setItem('aerion.edition', value); } catch { /* storage refused: the gates then fail their edition assertion instead of auditing the wrong edition */ }
   }, edition);
+}
+
+// Atelier is the second built entry. It has its own routes, a fixed dark
+// theme and scene preferences, so its matrix is separate from the classic
+// edition/room matrix while both gates still read it from this one file.
+export const ATELIER_PAGES = Object.freeze([
+  ['today', '#/today'],
+  ['flights', '#/flights'],
+  ['atlas', '#/atlas'],
+  ['hangar', '#/hangar'],
+  ['capture', '#/capture'],
+  ['explore', '#/explore'],
+  ['passport', '#/passport'],
+  ['favorites', '#/favorites'],
+  ['sync', '#/sync'],
+  ['settings', '#/settings']
+]);
+
+export const ATELIER_READY = Object.freeze({
+  today: '.lounge',
+  flights: '#view input[type=search]',
+  atlas: '#view canvas',
+  hangar: '#view select',
+  capture: '#view textarea',
+  explore: '#view input',
+  passport: '#view .passport-preview summary',
+  favorites: '#view .panel',
+  sync: '#view .panel',
+  settings: '#view .panel'
+});
+
+export const ATELIER_VIEWPORTS = Object.freeze([390, 768, 1024, 1440]);
+export const ATELIER_THEMES = Object.freeze(['dark']);
+export const ATELIER_LOCALES = Object.freeze(['zh', 'en']);
+
+export function atelierKey(name, width, theme, locale) {
+  return `atelier:${name}@${width}/${theme}/${locale}`;
+}
+
+// Set the language and scene before the first script runs so the gates audit
+// the same Atelier surface at any time of day instead of racing the clock.
+export function useAtelier(context, locale, scene = 'day') {
+  return context.addInitScript(({ locale, scene }) => {
+    try {
+      localStorage.setItem('aerion.language', locale);
+      localStorage.setItem('aerion.scene', scene);
+    } catch { /* storage refused: the gates then fail their lang/scene assertions instead of auditing defaults */ }
+  }, { locale, scene });
 }

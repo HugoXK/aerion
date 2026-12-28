@@ -211,8 +211,8 @@ instruction is that the 40 items must not be implemented unordered.
 | #73 | `feat/platform-uploads` | AER-027 | 2 | Planned |
 | #74 | `feat/capture-channels` | AER-009, AER-012, AER-013 | 1–2 | Wallet and calendar planned; voice and mailbox blocked |
 | #75 | `feat/agent-team` | AER-024 | 2–3 | Planned |
-| #76 | `feat/memory` | AER-028, AER-029, AER-030 | 3 | Planned |
-| #77 | `feat/discover` | AER-031, AER-032, AER-033, AER-034 | 3 | Planned; real offers blocked on a provider |
+| #76 | `feat/memory` | AER-028, AER-029, AER-030 | 3 | In review in #154 |
+| #77 | `feat/discover` | AER-031, AER-032, AER-033, AER-034 | 3 | In review in #159; local planner and offer gateway shipped without a provider (real offers blocked on a provider) |
 | #78 | `feat/sentinel` | AER-035, AER-036, AER-037 | 4 | Planned |
 | #79 | `feat/passport-signature` | AER-038 | 5 | Planned |
 | #80 | `feat/community-compare` | AER-039 | 5 | Planned |
@@ -223,7 +223,7 @@ instruction is that the 40 items must not be implemented unordered.
 
 | Row | What happens |
 | --- | --- |
-| PR-59 `feat/logbook` | Its timeline, trip and quick-entry scope is still wanted, but a form is not how a hundred flights are entered: quick entry is superseded by the capture pipeline (#65) and the row is re-planned after it. The quick sheet and the share target of #110 shipped in #152 as a second door to the same form and a hand-off into the paste channel ([ADR-0032](../adr/0032-quick-entry-and-share-target.md)); the offline queue the issue also asks for is still the maintainer's decision, and the rest of the row is unchanged |
+| PR-59 `feat/logbook` | Its timeline, trip and quick-entry scope is still wanted, but a form is not how a hundred flights are entered: quick entry is superseded by the capture pipeline (#65) and the row is re-planned after it |
 | PR-60 `feat/passport` | Largely absorbed: milestones and the annual story stay, the Circle stays as it is, and the signature work is #79 |
 | PR-61 `feat/utility-release` | Unchanged |
 | PR-62 `feat/hangar-compare` | Still blocked: it needs a licensed dimension source with provenance |
@@ -301,15 +301,7 @@ adds 1,775 B and the entry graph measures 50 files and 202,186 gzip bytes, so
 the same graph — 50 files and 203,082 gzip bytes — so 1,718 bytes of headroom
 remain.
 The node report queue (#115, 2026-12-18) adds 733 B to the same graph — 50
-files and 203,815 gzip bytes on its own base. Between that base and the tree it
-merged into the entry graph grew by a further 870 B (the verification workbench
-and the workflow runtime landed in between), so the merged graph measured 50
-files and 204,685 gzip bytes and 115 bytes of headroom remained.
-The public snapshot builder and its schema are loaded on demand (2026-12-18):
-`profile.mjs` and `profile-schema.mjs` leave the entry graph, which measures 48
-files and 200,530 gzip bytes, so 4,270 bytes of headroom remain.
-The quick sheet and the share target (#110, 2026-12-18) add 273 B to that
-graph — 48 files and 200,803 gzip bytes — so 3,997 bytes of headroom remain.
+files and 203,815 gzip bytes — so 985 bytes of headroom remain.
 
 The visual baseline (`test/fixtures/design/visual-baseline.json`) is updated only
 after the before/after screenshots have been reviewed; refreshing it is not a

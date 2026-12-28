@@ -1,6 +1,6 @@
 # Aerion brand system
 
-Status: current for `v1.1.0-beta.1`; the brand system version is 2.0.0. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`; the brand system version is 2.0.0. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 Version 2.0.0. The machine-readable sources are `design/tokens.json` (the nine
 named brand colours, type and space), `design/wordmark.json` (outlined
@@ -193,9 +193,9 @@ aviation terms used correctly (机场、航司、机型、航班、观测).
 | **Aerion** | The platform and the personal archive | Shipped (local) |
 | **Aerion Local** | The open-source, single-user node | Shipped |
 | **Aerion Cloud** | The hosted multi-tenant service | Planned |
-| **Aerion Passport** | The signed public profile | Shipped (local publish) |
+| **Aerion Passport** | The public profile with a content-consistency hash | Shipped (local publish) |
 | **Aerion Atlas** | The map and observed-network overlay | Shipped |
-| **Aerion Circle** | The local social layer: passports, follows, shared logbooks, trip reports | Shipped (signed JSON files) |
+| **Aerion Circle** | The local social layer: passports, follows, shared logbooks, trip reports | Shipped (content-consistency-hash JSON files) |
 | **Field Notes** | Editorial stories about routes, airports and aircraft | Planned |
 
 Rules: product names are two words at most, “Aerion” first, and never a new
@@ -210,7 +210,7 @@ logo. Sub-brands inherit this document's colour, type and voice.
   top-left, the line “A logbook with a horizon.” in the interface sans, and one
   hairline rule. No screenshot, no stock photo.
 - **Passport.** A white card on the Sky field: name, handle, year, three aggregate
-  numbers and the signature footer. Months, not dates. No route list.
+  numbers and the content-consistency hash footer. Months, not dates. No route list.
 - **Share card.** A single flight or a year: route arc, aircraft, month, and the
   source line. The same card works as an image export.
 - **Email.** Sky background, logo at 96 px, one action, no tracking pixel.

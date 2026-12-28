@@ -1,6 +1,6 @@
 # Data policy
 
-Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 | Dataset | Source | Status |
 |---|---|---|
@@ -37,6 +37,12 @@ BTS aircraft type codes are not ICAO designators. `data/crosswalk/bts-aircraft-t
 
 The official BTS lookups for aircraft types, aircraft configuration and service class are pinned under `data/observations/lookup/` with their own index. `npm run observations:verify` checks the manifest, index, every part hash, row shape, counts, geography, derived distance, lookup descriptions and crosswalk decisions. `npm run observations:check` additionally checks the crosswalk against the current taxonomy. `npm run observations:report` prints per-month observations, carriers, routes, mapping coverage, departures, seats, passengers and fetch times.
 
+## Experience-goal planner and offers
+
+`server/goal_planner.py` reads only the pinned BTS T-100 observation pack (`data/observations/bts-t100-intl/`) for route-graph search: scheduled passenger rows are combined into itineraries up to the goal's connection limit, one observed month per itinerary, with each segment carrying its month, carrier, observed aircraft type, departures and seats. The observation pack is historical monthly evidence, not a live schedule; a date window only selects overlapping observed months, and a goal outside the pack returns no candidates rather than a guess. The planner applies hard constraints first (date coverage, avoided or non-preferred carriers, connection limit, budget, connection time) and returns `needs_verification` whenever a hard constraint cannot be decided from stored evidence. Because the pack has no clock times, connection time stays `unknown`; because no offer provider is configured, price and budget stay `unknown`. It returns the Pareto front (price, connections, observed departures, new-carrier preference) and a weighted ordering inside the front instead of one "best" itinerary. `#76` permanent memory supplies home airport, cabin, budget/currency, holiday window, connection time, carrier preference and trade-off weights; trip-scoped memory is ignored.
+
+`server/offer_gateway.py` is the provider-neutral offer adapter over the existing `search_flight_offers` and `reprice_offer` contracts in `server/aviation_tools.py`; the product registers no provider. A search result is never shown as available: every quote is re-priced before display and carries `source`, `retrievedAt`, `expiresAt`/`validUntil` and availability; an expired or unavailable quote is not available, a missing provenance is refused, and a price change is returned as a new quote. The node exposes `POST /api/plan` for the local-data-only planner; per [ADR-0026](adr/0026-aviation-tool-gateway.md) no HTTP route invokes offer tools or can cause egress, so without a configured provider the route returns `offers.status = not_configured`, an empty offer list and local observation candidates only. The fixture provider used to test the adapter exists only in tests and the planner evaluation; no live schedules, prices, paid API or egress host were added.
+
 ## Entity registry packs
 
 `data/registry/{aircraft,airlines,index}.json` are generated packs that extend the curated taxonomy with what the pinned BTS window proves, so a traveller who flew a type or carrier outside the curated core can collect it without the product asserting coverage nobody verified. The rule set is recorded in [ADR-0007](adr/0007-evidence-bounded-registry.md); `src/domain/registry.mjs` is the runtime contract.
@@ -56,3 +62,66 @@ A carrier that operated inside the window and then ceased operating under its ow
 `data/library/query/*.rq` contains the exact SPARQL text and `npm run library:fetch` is the only network command; its output is committed under `data/library/raw/` with a `.meta.json` sidecar per result that binds the endpoint, the query hash, the fetch time, the row count and the result hash. The scope is the whole subclass tree of "airliner" with a label, and every airline with an IATA designator and a label. `npm run library:build` writes the pack and `data/sources/library.json`; `npm run library:verify` recomputes the query, cache and pack hashes; `npm run library:check` fails when the committed pack differs from a rebuild; `npm run library:report` prints the counts and the known gaps. The pack is data only: it is not copied into `dist/`, and no surface reads it yet.
 
 The extract retrieved 2026-12-15 lists 985 aircraft types and 2,569 airlines, and leaves out 831 types (557 military, 85 freighter, 61 not built, 57 classes of airliner, 50 private, 21 special-purpose) and 212 airlines (195 cargo, 9 helicopter, 8 private) with a kind, a signal and a reason each; 5 airlines are out of scope for want of a valid IATA designator. The mirror publishes no dump date, so the pack's date is the retrieval day and nothing claims a newer one.
+
+## Personal aviation memory
+
+Personal aviation memory is traveller-owned data. It lives in the archive's
+`memory` collection (schema v8) and therefore in the node's SQLite archive
+storage only: there is no archive full-text index, graph database, embedding
+service or model call, and no memory item is sent off the node by default (the
+airport search uses a separate static `data/search-index.json`, not an archive
+index). Every item records `kind`, `value`, `source` and `updatedAt`; the
+fifteen kinds cover home airports, positioning range,
+cabin/seat/alliance/carrier preferences, experienced and wished types and
+cabins, budget, holidays, connection time, trade-offs and past research
+(including whether its result was adopted). Each item is editable, exportable
+as `aerion-memory-v1` and deletable; deletion removes it from the archive, node
+snapshots (`GET /api/previous`) and the browser's `.previous` backup retain no
+memory or entity facts, and no residual copy is kept apart from explicit
+backups or exports the traveller makes or requests. Items are `permanent` by
+default; an item imported with `scope: trip` is excluded from preferences, and
+the API refuses a one-off trip request (`oneOff: true`) so a single trip never
+becomes a permanent preference.
+
+## Time-versioned entity facts
+
+Entity facts are dated claims, not timeless attributes. A fact has an entity
+(`airline`, `aircraft`, `airport`, `route` or `milestone`), a `field`, a
+`value`, `validFrom`, an optional `validTo` and a `source`; `validTo` before
+`validFrom` is rejected. Resolution at a date picks the latest `validFrom`
+inside the window and returns `unknown` when no fact covers it, so a 2015 leg
+resolves against the facts valid in 2015 and today's value never explains an
+old flight.
+
+Curated facts are pinned in `data/curation/temporal.json`
+(`aerion-temporal-facts-v1`, version `2026.12.18`) with an HTTP(S) source and
+basis per fact; `src/temporal-data.mjs` is the generated runtime mirror checked
+by the test suite. The first facts record Asiana Airlines' cessation of
+operating under its own name and its alliance exit, both valid from 2026-12-17.
+Archive-specific `entityFacts` (schema v8) are added on top; an archive fact
+wins a same-day tie on the same `validFrom` (curated facts come first, archive
+facts after them). Facts are evidence only and do not change
+collection denominators or the confirmed-experience rule. New collections over
+these facts (maker, family, sub-type, individual aircraft, livery, alliance,
+cabin product, airport experience, special route, milestone) record their
+sample source and sample floor; rarity is reported as `not_assessed` when the
+sample is below the floor or no dated fact resolves, and no share or rare label
+is fabricated.
+
+
+## Private artefact attachments
+
+Private attachments reuse the existing `artifact` schema record and add no
+collection, kind or field. The archive stores metadata only; the existing
+`origin` field binds an attachment to its leg and media type as
+`leg:<flightId>|<media-type>`. Image and PDF are the only kinds the attach UI
+exposes; the product size limit remains a pending Owner decision and only the
+schema `artifact.bytes.max` bound is enforced. In static and local modes the
+bytes live in device-local IndexedDB keyed by artefact id and are verified
+against `contentSha256` on every read; in a hosted workspace they live in the
+tenant upload store and are never written to browser storage. The audit kinds
+`artifact.add` and `artifact.delete` are additive enum values: an older build
+ignores them on load, and no migration is needed for existing archives. The
+export-with-files zip carries `manifest.json` (artefact id → file name →
+sha256), `archive.json` (metadata only) and `artefacts/<id>.<ext>`; import
+verifies hashes before restoring metadata and files.

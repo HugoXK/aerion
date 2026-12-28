@@ -272,7 +272,7 @@ class DimensionTests(unittest.TestCase):
         conflicted = [assertion for assertion in report["assertions"] if assertion["verdict"] == "conflicted"]
         self.assertEqual([assertion["field"] for assertion in conflicted], ["operating_carrier"])
 
-    def test_two_sources_that_disagree_leave_the_dimension_unknown(self):
+    def test_two_sources_that_disagree_suggest_the_answer_with_a_basis(self):
         registry = build(ScriptedProvider(), opener=Opener(answers(resolve_codeshare={
             "operatingCarrier": "MU", "basis": "the marketing carrier's own listing"})))
         report = run(registry)
@@ -281,10 +281,49 @@ class DimensionTests(unittest.TestCase):
         self.assertIsNone(row["value"])
         conflict = next(item for item in report["conflicts"] if item["field"] == "operatingCarrier")
         self.assertEqual(conflict["kind"], "source_vs_source")
-        self.assertIsNone(conflict["proposed"])
+        self.assertEqual(conflict["proposed"]["to"], "MU")
+        self.assertIn("states a basis", conflict["proposed"]["reason"])
+        self.assertIn("states a basis", conflict["reason"])
         self.assertEqual({source["value"] for source in conflict["sources"]}, {"CA", "MU"})
+        stated = {source["tool"]: source["basisStated"] for source in conflict["sources"]}
+        self.assertEqual(stated, {"get_flight_occurrence": False, "resolve_codeshare": True})
+        self.assertNotIn("operatingCarrier", [item["field"] for item in report["proposals"]])
         self.assertEqual([assertion for assertion in report["assertions"] if assertion["verdict"] == "conflicted"], [])
         self.assertIsNone(report["codeshare"])
+        self.assertTrue(verification.validate_report(report))
+
+    def test_two_sources_without_a_stated_basis_propose_no_ranking(self):
+        registry = build(ScriptedProvider(), opener=Opener(answers(resolve_codeshare={
+            "operatingCarrier": "MU", "basis": ""})))
+        report = run(registry)
+        conflict = next(item for item in report["conflicts"] if item["field"] == "operatingCarrier")
+        self.assertEqual(conflict["kind"], "source_vs_source")
+        self.assertIsNone(conflict["proposed"])
+        self.assertIn("neither answer states a basis", conflict["reason"])
+        self.assertIn("neither answer states a basis", report["dimensions"]["operating_carrier"]["basis"])
+        self.assertTrue(all(source["basisStated"] is False for source in conflict["sources"]))
+        self.assertTrue(verification.validate_report(report))
+
+    def test_two_sources_that_both_state_a_basis_propose_no_ranking(self):
+        groups = [[{"value": "CA", "basisStated": True}], [{"value": "MU", "basisStated": True}]]
+        preferred, why = verification.rank_source_groups(groups)
+        self.assertIsNone(preferred)
+        self.assertIn("both answers state a basis", why)
+
+    def test_a_registration_conflict_prefers_the_source_that_states_a_basis(self):
+        registry = build(ScriptedProvider(), opener=Opener(answers(get_actual_aircraft={
+            "aircraftType": "B789", "registration": "B-9999", "basis": "observed at the gate"})))
+        report = run(registry)
+        conflict = next(item for item in report["conflicts"] if item["field"] == "registration")
+        self.assertEqual(conflict["kind"], "source_vs_source")
+        self.assertEqual(conflict["proposed"]["to"], "B-9999")
+        stated = {source["tool"]: source["basisStated"] for source in conflict["sources"]}
+        self.assertEqual(stated, {"get_actual_aircraft": True, "get_aircraft_registration": False})
+        row = report["dimensions"]["registration"]
+        self.assertEqual(row["state"], verification.CONFLICT)
+        self.assertIsNone(row["value"])
+        self.assertNotIn("registration", [item["field"] for item in report["proposals"]])
+        self.assertTrue(verification.validate_report(report))
 
     def test_a_cancelled_flight_did_not_operate(self):
         registry = build(ScriptedProvider(), opener=Opener(answers(get_flight_occurrence={
@@ -614,6 +653,47 @@ class ContractTests(unittest.TestCase):
         report["changeSet"]["items"][0]["changes"].append({"field": "experience", "to": "evidenced"})
         with self.assertRaises(verification.VerificationError):
             verification.validate_report(report)
+
+    def test_a_source_suggestion_naming_the_non_preferred_source_is_refused(self):
+        registry = build(ScriptedProvider(), opener=Opener(answers(resolve_codeshare={
+            "operatingCarrier": "MU", "basis": "the marketing carrier's own listing"})))
+        report = run(registry)
+        conflict = next(item for item in report["conflicts"] if item["kind"] == "source_vs_source")
+        conflict["proposed"]["to"] = "CA"
+        with self.assertRaises(verification.VerificationError) as caught:
+            verification.validate_report(report)
+        self.assertEqual(caught.exception.code, "report_invalid")
+
+    def test_a_source_suggestion_without_a_stated_basis_is_refused(self):
+        registry = build(ScriptedProvider(), opener=Opener(answers(resolve_codeshare={
+            "operatingCarrier": "MU", "basis": "the marketing carrier's own listing"})))
+        report = run(registry)
+        conflict = next(item for item in report["conflicts"] if item["kind"] == "source_vs_source")
+        for source in conflict["sources"]:
+            source["basisStated"] = False
+        with self.assertRaises(verification.VerificationError) as caught:
+            verification.validate_report(report)
+        self.assertEqual(caught.exception.code, "report_invalid")
+
+    def test_a_source_conflict_missing_the_required_suggestion_is_refused(self):
+        registry = build(ScriptedProvider(), opener=Opener(answers(resolve_codeshare={
+            "operatingCarrier": "MU", "basis": "the marketing carrier's own listing"})))
+        report = run(registry)
+        conflict = next(item for item in report["conflicts"] if item["kind"] == "source_vs_source")
+        conflict["proposed"] = None
+        with self.assertRaises(verification.VerificationError) as caught:
+            verification.validate_report(report)
+        self.assertEqual(caught.exception.code, "report_invalid")
+
+    def test_an_identity_conflict_cannot_propose_a_resolution(self):
+        registry = build(ScriptedProvider(), opener=Opener(answers(get_flight_occurrence={
+            "occurrence": dict(OCCURRENCE, destination="LAX")})))
+        report = run(registry)
+        conflict = next(item for item in report["conflicts"] if item["kind"] == "identity")
+        conflict["proposed"] = {"to": "LAX", "reason": "not allowed"}
+        with self.assertRaises(verification.VerificationError) as caught:
+            verification.validate_report(report)
+        self.assertEqual(caught.exception.code, "report_invalid")
 
     def test_an_unknown_dimension_carrying_a_value_is_refused(self):
         report = copy.deepcopy(self.report)

@@ -1,6 +1,5 @@
 import {api,currentSession,leaveWorkspace,logout,rotateSession,serviceInfo,switchWorkspace} from './workspace-api.mjs';
 import {icon} from './icons.mjs';
-import {AgentResultError, validateAgentResult} from './agent-result.mjs';
 import {collection} from './discovery.mjs';
 import {collection as collect,lifecycleSentence} from './domain/collection.mjs';
 import {activeAircraftRegistry,activeAirlineRegistry,airportRegistry} from './domain/registry.mjs';
@@ -9,7 +8,6 @@ import {datasetCopy} from './domain/copy.mjs';
 import {libraryAddresses, libraryEntity, libraryLabel, libraryState, loadLibrary} from './domain/library.mjs';
 import {airlineExperience,experienceFor,experienceIndex,isLit,shownState} from './domain/experience.mjs';
 import {versionLabel} from './domain/freshness.mjs';
-import {reportBlock} from './report.mjs';
 import {STATE_LABELS,airlineDimension,airportStates,exhibitPlate,mountHangar,renderHangar,resolveEntity,restoreRegistrySource} from './hangar.mjs';
 import {experiencedCarrier,isConfirmed,matchesEntity,experiencedEntity,equipmentChanged} from './core.mjs';
 import {APP_LOCALE,formatClock,formatDateTime,formatNumber,formatPercent} from './i18n.mjs';
@@ -86,14 +84,14 @@ function route(){
   $('page-title').textContent=labels[page];document.title=labels[page]+' · Aerion';
   if(page==='detail')detail(kind,code);
   if(page==='overview')overview();
-  if(page==='research'){lastJob='';loadResearch();renderWishlist();applyPendingGoal()}
+  if(page==='research'){lastJob='';loadResearch();renderWishlist();applyPendingGoal();loadGoalPlanner()}
   if(page==='coverage')loadCoverage();
   if(page==='profile')preview();
   if(page==='annual')window.aerionRenderAnnual?.();
   if(page==='collections')renderHangar();
   if(page==='circle')loadCirclePanel();
   if(page==='billing')loadBillingPanel();
-  if(page==='settings'){loadWorkspacePanel();loadSyncPanel()}
+  if(page==='settings'){loadMemoryPanel();loadWorkspacePanel();loadSyncPanel()}
   if(page==='verify')loadVerify().then(mod=>mod.mountVerify()).catch(error=>notice('无法加载核验工作台：'+error.message));
   if(page==='ledger' && ['#/add','#add'].includes(location.hash))focusFlightForm();
   else atOnce(()=>window.scrollTo({top:0,left:0,behavior:'instant'}));
@@ -888,7 +886,7 @@ async function detail(kind,code){
  if(!history.length)root.append(node('p','尚无相关飞行记录。将它纳入下一次探索。'));
  // The way to say that this entry is stale or wrong, with the cutoff of the
  // data the traveller was looking at. Nothing is uploaded from the page.
- root.append(reportBlock({kind,code:entity.code,name:entity.name,asOf:cutoff,tier:ledgerOnly?'仅见于档案':library?'素材目录':entity.registry?.complete?'证据包':'精选核心'}));
+ {const {reportBlock}=await import('./report.mjs');root.append(reportBlock({kind,code:entity.code,name:entity.name,asOf:cutoff,tier:ledgerOnly?'仅见于档案':library?'素材目录':entity.registry?.complete?'证据包':'精选核心'}))}
  if(library){
   // A library entry has no observation to load, and saying so is the point:
   // the mark is an identity, never evidence of current service.
@@ -947,7 +945,7 @@ async function libraryDetail(kind,row){
   if(epoch!==detailEpoch)return;
   if(twin)root.append(link('按代码查看 '+code,'#/detail/'+kind+'/'+encodeURIComponent(code),'arrow-right'));
  }
- root.append(reportBlock({kind,code:row.id,name:label,asOf:lib.retrievedAt,tier:'客运库'}));
+ {const {reportBlock}=await import('./report.mjs');root.append(reportBlock({kind,code:row.id,name:label,asOf:lib.retrievedAt,tier:'客运库'}))}
 }
 const statusNames={queued:'排队中',running:'研究中',ready:'待你审核',selected:'已选候选',reviewed:'已复盘',failed:'执行失败',cancelled:'已取消',no_covered_path:'无覆盖路径',budget_exhausted:'预算耗尽'};
 const runStatusNames={running:'运行中',ready:'已完成',failed:'失败',retry_wait:'等待重试',discarded:'已丢弃',cancelled:'已取消',budget_exhausted:'预算耗尽',no_covered_path:'无覆盖路径'};
@@ -1117,6 +1115,8 @@ function renderBrief(agent,panel){
  panel.append(node('h4','数据覆盖'),node('p',(agent.executionStatus.coverage||[]).map(c=>capabilityLabels[c]||c).join('、')||'无','muted'));
 }
 function statusBadge(status,labels){return node('span',labels[status]||status,'status check-'+status)}
+// Route evidence level of a candidate's availability assessment (issue #229).
+const ROUTE_LEVELS={published_schedule:'已发布班表，在有效期内',historical_observation:'历史观测到该航线',unknown_or_conflicting:'服务情况不明或相互冲突',geographic_candidate:'仅探索 · 没有航线证据，不能当作直飞'};
 function evidenceBadge(badge){const value=badge?.status||'not_covered';return node('span',badge?.label||'未覆盖','status evidence-'+value)}
 function claimValue(value){return typeof value==='object'&&value!==null?JSON.stringify(value):String(value??'—')}
 function renderAgentResult(job,agent){
@@ -1156,6 +1156,7 @@ function renderAgentResult(job,agent){
  for(const candidate of agent.candidates){
   const tr=node('tr'),airport=node('td');airport.append(link(candidate.code+' · '+candidate.name,'#/detail/airport/'+candidate.code),node('small',candidate.reason));
   const evidence=node('td');evidence.append(evidenceBadge(candidate.evidenceBadge));
+  const level=candidate.availability?.version===1?(Object.hasOwn(ROUTE_LEVELS,candidate.availability.level)?ROUTE_LEVELS[candidate.availability.level]:undefined):undefined;if(level)evidence.append(node('small',level,candidate.availability.explorationOnly?'muted':undefined));
   if(candidate.observed){evidence.append(node('small',(candidate.observed.targetSegments?'目标匹配 '+candidate.observed.targetSegments+' 段':'观测 '+candidate.observed.segments+' 段')+(candidate.observed.months?.length?' · '+candidate.observed.months.join('、'):'')))}
   else evidence.append(node('small','没有已存观测','muted'));
   const evidenceLinks=node('div',undefined,'claim-links');
@@ -1214,6 +1215,9 @@ function renderAgentResult(job,agent){
  }
  select('candidates');
 }
+function agentErrorPanel(error,root){
+ const panel=node('div',undefined,'agent-error');panel.setAttribute('role','alert');panel.append(node('h3','结果契约校验失败'),node('p','这次运行的结果不符合 AgentResult v1，已整体拒绝渲染，避免展示半截错误信息。','muted'));const list=node('ul');(error.errors||[error.message]).slice(0,12).forEach(message=>list.append(node('li',message)));panel.append(list);root.append(panel);
+}
 function renderJob(job){
  const stamp=job.id+job.updated;if(stamp===lastJob)return;lastJob=stamp;
  const root=$('research-detail');root.replaceChildren();root.hidden=false;
@@ -1236,8 +1240,10 @@ function renderJob(job){
  if(job.result){
  const agent=job.result.agentResult;
  if(agent){
-  try{renderAgentResult(job,validateAgentResult(agent))}
-  catch(error){const panel=node('div',undefined,'agent-error');panel.setAttribute('role','alert');panel.append(node('h3','结果契约校验失败'),node('p','这次运行的结果不符合 AgentResult v1，已整体拒绝渲染，避免展示半截错误信息。','muted'));const list=node('ul');(error.errors||[error.message]).slice(0,12).forEach(message=>list.append(node('li',message)));panel.append(list);root.append(panel);if(!(error instanceof AgentResultError))throw error}
+  import('./agent-result.mjs').then(({AgentResultError,validateAgentResult})=>{
+   try{renderAgentResult(job,validateAgentResult(agent))}
+   catch(error){agentErrorPanel(error,root);if(!(error instanceof AgentResultError))console.error(error)}
+  }).catch(error=>agentErrorPanel(error,root));
  } else {
  if(job.result.plan){
   const plan=job.result.plan;
@@ -1309,7 +1315,7 @@ async function preview(){
  box.append(metrics);
  for(const collection of view.collections){const cards=node('div',undefined,'cards');for(const row of collection.rows)cards.append(node('div',row.code+' · '+row.count,'collection'));if(!collection.rows.length)cards.append(node('p','尚无记录','muted'));box.append(node('p',collection.label,'eyebrow'),cards)}
  box.append(node('p',versionLabel(dto.taxonomyVersion)+' · '+view.footer,'muted'));
- if(window.aerionService){try{const published=await api('profile');$('publish-state').textContent=published.published?('公开档案：'+(published.revokedAt?'已撤销 · '+published.revokedAt:'生效中')+' · 更新于 '+published.updatedAt+' · 签名 '+String(published.signature||'').slice(0,12)+'…'):'尚未发布公开档案。'}catch{$('publish-state').textContent=''}}
+ if(window.aerionService){try{const published=await api('profile');$('publish-state').textContent=published.published?('公开档案：'+(published.revokedAt?'已撤销 · '+published.revokedAt:'生效中')+' · 更新于 '+published.updatedAt+' · 内容一致性哈希 '+String(published.signature||'').slice(0,12)+'…'):'尚未发布公开档案。'}catch{$('publish-state').textContent=''}}
  else $('publish-state').textContent='暂时无法在线发布，仍可导出档案。';
 }
 const draftReasons={disabled:'未配置本地模型',config:'端点必须是 loopback HTTP',timeout:'请求超时',unreachable:'本地端点不可达',http:'本地端点返回错误',redirect:'拒绝重定向',too_large:'响应超出预算',invalid_response:'响应不是合法 JSON',invalid_draft:'草案未通过校验',unresolved_entity:'草案包含未知实体'};
@@ -1493,6 +1499,9 @@ function paintWorkspaceAudit(events,names){
  box.append(list);
 }
 
+let memoryPanelModule=null;
+const loadMemoryPanel=async()=>{try{memoryPanelModule||=await import('./memory-panel.mjs');memoryPanelModule.mountMemoryPanel()}catch(error){notice('无法加载个人记忆：'+error.message)}};
+let goalPlannerModule;const loadGoalPlanner=async()=>{try{goalPlannerModule||=await import('./goal-planner.mjs');goalPlannerModule.mountGoalPlanner()}catch(error){notice('无法加载目标规划：'+error.message)}};
 async function loadWorkspacePanel(){
  const panel=$('workspace-panel');if(!panel)return;
  const session=window.aerionSession;
@@ -1591,7 +1600,8 @@ function wireWorkspacePanel(){
  };
 }
 
-const syncFieldLabels={status:'状态',date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'市场承运人',operatingCarrier:'实际承运人',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',registration:'注册号',seat:'座位',note:'备注',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期',departureZone:'出发时区',arrivalZone:'到达时区',source:'来源','__record__':'整条记录'};
+const syncFieldLabels={status:'状态',date:'日期',from:'出发机场',to:'到达机场',marketingCarrier:'市场承运人',operatingCarrier:'实际承运人',flightNumber:'航班号',aircraftPlanned:'计划机型',aircraftActual:'实际机型',cabin:'舱位',registration:'注册号',seat:'座位',note:'备注',departureTime:'出发时间',arrivalTime:'到达时间',arrivalDate:'到达日期',departureZone:'出发时区',arrivalZone:'到达时区',source:'来源','__record__':'整条记录','__reference__':'未解析引用','__base__':'提案基线'};
+const syncCollectionLabels={drafts:'草稿',assertions:'断言',artifacts:'证据',changeSets:'提案'};
 const syncValue=value=>value===null||value===undefined?'未设置':typeof value==='string'?value:JSON.stringify(value);
 function paintSyncConflicts(conflicts){
  const box=$('sync-conflicts');if(!box)return;
@@ -1602,14 +1612,15 @@ function paintSyncConflicts(conflicts){
  for(const conflict of conflicts){
   const item=node('li');
   const editable=window.aerionRole!=='viewer';
-  const label=syncFieldLabels[conflict.field]||conflict.field;
+  const label=(conflict.collection&&conflict.collection!=='flights'?(syncCollectionLabels[conflict.collection]||conflict.collection)+' · ':'')+(syncFieldLabels[conflict.field]||conflict.field);
   item.append(node('time',formatDateTime(new Date(conflict.at))));
   const detail=node('div');
   detail.append(node('strong',label+' · '+(conflict.winner==='remote'?'采用对方值':'保留此设备的值')));
   detail.append(node('div','此设备 '+syncValue(conflict.local),'muted sync-value'));
   detail.append(node('div','对方 '+syncValue(conflict.remote),'muted sync-value'));
   item.append(detail);
-  if(!conflict.resolved&&conflict.field!=='__record__'&&editable){
+  const restorable=conflict.restorable===undefined?conflict.field!=='__record__':conflict.restorable;
+  if(!conflict.resolved&&restorable&&editable){
    const actions=node('div',undefined,'sync-actions');
    actions.append(button('保留当前值',async()=>{
     await api('sync/conflicts/'+conflict.id,{action:'keep'});
@@ -1653,15 +1664,17 @@ function paintSyncPeers(peers){
 }
 async function loadSyncPanel(){
  const panel=$('sync-panel');if(!panel)return;
- if(!window.aerionService){panel.hidden=true;return}
+ if(!window.aerionService||(window.aerionCapabilities&&window.aerionCapabilities.sync!==true)){panel.hidden=true;return}
  panel.hidden=false;
  const editable=window.aerionRole!=='viewer';
  $('sync-peer').hidden=!editable;
  try{
   const status=await api('sync/status');
+  const collections=status.collections||{};
+  const count=value=>value===undefined?'—':value;
   $('sync-badge').textContent=status.flights+' 条记录 · '+status.ops+' 次变更';
   $('sync-badge').title='设备 '+status.deviceId;
-  $('sync-summary').textContent='设备 '+status.deviceId.slice(0,16)+' · 工作区版本 '+status.epoch.slice(0,13)+' · 游标 '+status.cursor+' · '+(status.peers.filter(peer=>!peer.revoked).length)+' 个可用的只读令牌';
+  $('sync-summary').textContent='设备 '+status.deviceId.slice(0,16)+' · 工作区版本 '+status.epoch.slice(0,13)+' · 游标 '+status.cursor+' · 草稿 '+count(collections.drafts)+' · 断言 '+count(collections.assertions)+' · 证据 '+count(collections.artifacts)+' · 提案 '+count(collections.changeSets)+' · '+(status.peers.filter(peer=>!peer.revoked).length)+' 个可用的只读令牌';
   paintSyncConflicts(status.conflicts);
   paintSyncPeers(status.peers);
  }catch(error){notice('同步状态读取失败：'+error.message)}
@@ -1759,9 +1772,14 @@ function paintCirclePassports(status,editable){
     if(!confirm('屏蔽 '+peer.handle+'？关注关系会被删除，已导入的共享航段会失效。'))return;
     await api('circle/blocks',{peerId:peer.passportId});notice('已屏蔽 '+peer.handle);await loadCirclePanel();
    }));
+   action.push(button('移出本机',async()=>{
+    if(!confirm('将 '+peer.handle+' 的护照从本机移出？不会伪造撤销；关注关系会被删除，已导入的共享航段会失效。'))return;
+    await api('circle/passports/delist',{peerId:peer.passportId});notice('已移出 '+peer.handle);await loadCirclePanel();
+   }));
   }
   const msg=peer.blocked?'已屏蔽':peer.follow.out==='pending'?'请求待确认':peer.follow.out==='accepted'?'已互相关注':peer.follow.in==='accepted'?'对方已关注你':peer.revokedAt?'护照已撤销':'';
-  box.append(circlePerson(peer.avatar,peer.displayName||peer.handle,peer.handle+' · '+msg,action,peer.blocked?'blocked':peer.revokedAt?'revoked':''));
+  const trust=peer.signed?'Ed25519 已签名':'未签名（v3 内容一致性哈希）';
+  box.append(circlePerson(peer.avatar,peer.displayName||peer.handle,peer.handle+' · '+trust+' · '+msg,action,peer.blocked?'blocked':peer.revokedAt?'revoked':''));
  }
 }
 function paintCircleFollows(status,editable){
@@ -1927,9 +1945,15 @@ async function loadCirclePanel(){
   if(form&&document.activeElement!==form.elements.displayName)form.elements.displayName.value=identity.displayName||'';
   if(form)form.elements.avatarTone.value=identity.avatar?.tone||'signal';
   $('circle-passport-badge').textContent=identity.revokedAt?'已撤销':identity.published?'已发布':'未发布';
+  const key=identity.key||identity.issuer||{};
   $('circle-passport-status').textContent=identity.published
-   ?'用户名 '+identity.handle+' · 护照 '+identity.passportId.slice(0,13)+'… · 签名 '+String(identity.signature||'').slice(0,12)+'… · '+(identity.revokedAt?'已于 '+formatDateTime(new Date(identity.revokedAt))+' 撤销':'生效中')
-   :'发布后可下载并分享你的护照。';
+   ?'用户名 '+identity.handle+' · 护照 '+identity.passportId.slice(0,13)+'… · '+
+    (identity.signed
+     ?'Ed25519 签名 · 密钥 '+String(key.keyId||'').replace(/^pk_/,'').slice(0,10)+'… · 指纹 '+String(key.fingerprint||'').slice(0,12)+'… · '
+     :'内容一致性哈希 '+String(identity.signature||'').slice(0,12)+'… · 未签名（v3 内容一致性哈希） · ')+
+    (identity.revokedAt?'已于 '+formatDateTime(new Date(identity.revokedAt))+' 撤销':'生效中')
+   :'发布后会用本机 Ed25519 密钥签名，可下载并分享你的护照。';
+  if(identity.published&&!identity.signed)$('circle-passport-status').textContent+=' · 重新发布可升级为已签名护照';
   if(identity.published&&identity.handle&&identity.handle!==identity.displayName)$('circle-passport-status').textContent+=' · 显示名 '+identity.displayName;
   if(status.monthsStale)$('circle-passport-status').textContent+=' · 有新的已飞航段，重新发布可更新月度聚合';
   paintCircleMonths(identity);
@@ -1958,7 +1982,7 @@ function wireCirclePanel(){
    const {buildSnapshot}=await import('./profile.mjs');
    const snapshot=buildSnapshot(state().flights,window.aerionAirports);
    const result=await api('circle/passport/publish',{snapshot});
-   notice('护照已发布；签名 '+result.passport.signature.slice(0,12)+'…，/passport.json 已更新。');
+   notice('护照已发布；Ed25519 签名 '+result.passport.signature.slice(0,12)+'…，/passport.json 已更新。');
    await loadCirclePanel();
   }catch(error){notice('发布失败：'+error.message)}
  };
@@ -1971,15 +1995,37 @@ function wireCirclePanel(){
   try{await api('circle/passport/revoke',{});notice('护照已撤销；重新发布可生成新的有效护照。');await loadCirclePanel()}
   catch(error){notice('撤销失败：'+error.message)}
  };
+ $('circle-rotate').onclick=async()=>{
+  if(!confirm('更换护照签名密钥并重新签名？新密钥会有新的密钥 ID 和指纹；对方导入新护照时需要重新确认，旧密钥不会自动轮换或恢复。'))return;
+  try{await api('circle/passport/rotate',{});notice('护照密钥已更换并重新签名；请重新导出护照，对方需确认新密钥指纹。');await loadCirclePanel()}
+  catch(error){notice('更换密钥失败：'+error.message)}
+ };
  $('circle-import').onchange=async event=>{
   const file=event.target.files[0];event.target.value='';
   if(!file)return;
   if(file.size>512*1024){notice('圈子文件超过 512 KB');return}
   try{
    const document=JSON.parse(await file.text());
-   if(document.format==='aerion-passport-v3'){
+   if(document.format==='aerion-passport-v4'){
+    const {verifyPassportSignature}=await import('./passport-crypto.mjs');
+    if(!(await verifyPassportSignature(document))){notice('导入失败：护照签名校验未通过，内容可能被修改。');return}
+    const importV4=async confirmPin=>{
+     try{return await api('circle/passports/import',{document,confirmPin})}
+     catch(error){
+      if(error.code==='unknown_issuer'&&!confirmPin){
+       const d=error.details||{};
+       const label=d.rotation?'更换':'固定';
+       if(confirm('确认'+label+'此护照的签名密钥？\n密钥 ID：'+(d.keyId||'')+'\n指纹：'+(d.fingerprint||'')+'\n确认后本机会固定该密钥；以后更换密钥会再次询问。'))return importV4(true);
+       notice('已取消导入：未固定新的护照密钥。');return null;
+      }
+      throw error;
+     }
+    };
+    const result=await importV4(false);
+    if(result)notice('已导入护照 '+result.passport.handle+'（Ed25519 已签名）；现在可以发送关注请求。');
+   }else if(document.format==='aerion-passport-v3'){
     const result=await api('circle/passports/import',{document});
-    notice('已导入护照 '+result.passport.handle+'；现在可以发送关注请求。');
+    notice('已导入护照 '+result.passport.handle+'（未签名 v3 内容一致性哈希）；现在可以发送关注请求。');
    }else if(document.format==='aerion-follow-v1'){
     const result=await api('circle/follows/import',{document});
     notice(result.kind==='request'?(result.state==='accepted'?'关注请求已在此前接受。':'已收到 '+result.peer.handle+' 的关注请求；请在下方接受并下载接受文件。'):'已导入 '+result.peer.handle+' 的接受文件，双向关注完成。');

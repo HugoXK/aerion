@@ -105,6 +105,29 @@ async function nextFlightLongHorizonJourney(browser, url) {
   assert.ok(delays.length > 0);
   assert.ok(delays.every((d) => d <= 2147483647), 'all delays capped: ' + delays.join(','));
   assert.ok(delays.includes(2147483647), '42-day boundary uses the capped delay: ' + delays.join(','));
+  // The same scheduled leg is searchable in the archive but cannot count as flown.
+  await page.goto(url + '/#/flights');
+  const archiveSearch = page.locator('#view input[type="search"]');
+  await archiveSearch.fill('pvg-hkg');
+  const archiveSummary = page.locator('#view [role="status"]').filter({ hasText: 'PVG → HKG' });
+  // This node also contains the earlier clock journey's timedLegs.
+  const archiveRows = page.locator('#view .row');
+  assert.match(await archiveSummary.innerText(), /已确认乘坐 0 \/ 3/);
+  assert.equal(await archiveRows.count(), 3);
+  for (const [number, planned] of [['MU5201', 'B789'], ['MU5103', 'B789'], ['MU5100', 'B77W']]) {
+    const row = await archiveRows.filter({ hasText: number }).innerText();
+    assert.ok(row.includes('计划机型 ' + planned));
+    assert.ok(row.includes('实际机型未知'));
+  }
+  await page.getByRole('button', { name: '查看反向航线' }).click();
+  assert.equal(await archiveSearch.inputValue(), 'HKG → PVG');
+  assert.match(await page.locator('#view [role="status"]').filter({ hasText: 'HKG → PVG' }).innerText(), /已确认乘坐 0 \/ 1/);
+  assert.match(await archiveRows.innerText(), /MU5102/);
+  await archiveSearch.fill('PVG-LAX');
+  assert.equal(await archiveRows.count(), 0);
+  assert.match(await page.locator('#view').innerText(), /档案中没有此方向的记录/);
+  await archiveSearch.fill('CX5202');
+  assert.match(await page.locator('#view .row').innerText(), /HKG → PEK/);
   await day.context.close();
   // 2030-07-16 00:05 +08:00: the date-only leg expired at local midnight;
   // the 2030-08-15 12:00 timed leg is 30.5 days away.

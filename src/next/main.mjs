@@ -10,6 +10,7 @@ import { readServerFlag, writeServerFlag, readMirror, writeMirror, registerServi
 import { resolveArchiveMode } from '../archive-mode.mjs';
 import { ArchiveWriteBoundary } from '../archive-write.mjs';
 import { StateStore } from '../storage.mjs';
+import { searchArchive, equipmentChanged } from '../domain/semantics.mjs';
 import { blank, restore, isConfirmed, arc } from '../core.mjs';
 import { FILE_LIMITS } from '../capture-file.mjs';
 import { collection } from '../domain/collection.mjs';
@@ -341,6 +342,7 @@ function invalidate(message) {
   selectedJob = '';
   clearCaptureDraft();
   flightQuery = '';
+  flightPage = 0;
   hangarQuery = '';
   archive?.invalidate();
   $('identity').textContent = t('未连接');
@@ -366,6 +368,7 @@ function forgetPrivateState() {
   selectedJob = '';
   clearCaptureDraft();
   flightQuery = '';
+  flightPage = 0;
   hangarQuery = '';
   archive?.invalidate();
   setCapabilities(NO_CAPABILITIES);
@@ -583,22 +586,65 @@ function flights(s) {
   input.value = flightQuery;
   input.setAttribute('aria-label', t('搜索飞行档案'));
   const list = el('div');
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const hint = el('p', say('按方向搜索，如 PVG → ICN 或 PVG-ICN。', 'Search a direction, e.g. PVG → ICN or PVG-ICN.'), 'muted');
+  hint.id = 'archive-search-hint';
+  input.setAttribute('aria-describedby', hint.id);
+  const summary = el('div');
+  summary.setAttribute('role', 'status');
+  const reverse = button(say('查看反向航线', 'Reverse route'), () => {
+    const { from, to } = direction;
+    input.value = to + ' → ' + from;
+    flightPage = 0;
+    update();
+    input.focus();
+  });
+  let direction;
+  function showRoute(route, count) {
+    direction = route;
+    reverse.hidden = !route;
+    summary.replaceChildren();
+    if (!route) return;
+    const { from, to, confirmed, operators, types, changes, unknownOperator, unknownType } = route;
+    summary.append(el('h3', from + ' → ' + to));
+    if (!count) {
+      summary.append(el('p', say('档案中没有此方向的记录。', 'No entries in your archive for this direction.')));
+      return;
+    }
+    summary.append(el('p', say('已确认乘坐 ', 'Confirmed journeys · ') + confirmed + ' / ' + count));
+    if (!confirmed) return;
+    const codes = (items, missing) => {
+      const known = items.length ? items.join(' · ') : '';
+      const unknown = missing ? say('未知 ', 'Unknown on ') + missing + say(' 段', ' legs') : '';
+      return [known, unknown].filter(Boolean).join(' / ');
+    };
+    summary.append(
+      el('p', say('实际承运 · ', 'Operators · ') + codes(operators, unknownOperator)),
+      el('p', say('实际机型 · ', 'Flown aircraft · ') + codes(types, unknownType)),
+    );
+    if (changes) summary.append(el('p', say('已记录机型变更 · ', 'Recorded aircraft changes · ') + changes));
+  }
+  function routeRow(f) {
+    const row = flightRow(f);
+    const details = [];
+    if (f.operatingCarrier) details.push(say('承运 ', 'Operated by ') + f.operatingCarrier);
+    if (f.marketingCarrier && f.marketingCarrier !== f.operatingCarrier)
+      details.push(say('销售 ', 'Marketed by ') + f.marketingCarrier);
+    if (f.aircraftPlanned) details.push(say('计划机型 ', 'Planned ') + f.aircraftPlanned);
+    if (isConfirmed(f) && equipmentChanged(f)) details.push(say('实际改为 ', 'Changed to ') + f.aircraftActual);
+    if (details.length) row.firstElementChild.append(el('small', details.join(' · ')));
+    if (!isConfirmed(f) && f.experience === 'disputed') row.lastElementChild.textContent = say('有争议', 'Disputed');
+    else if (!isConfirmed(f) && f.status === 'cancelled') row.lastElementChild.textContent = say('已取消', 'Cancelled');
+    return row;
+  }
   const update = () => {
     flightQuery = input.value;
-    const q = flightQuery.toUpperCase();
-    const rows = s.flights
-      .filter((f) =>
-        [f.from, f.to, f.date, f.flightNumber, f.aircraftActual, f.operatingCarrier].some((x) =>
-          String(x || '')
-            .toUpperCase()
-            .includes(q),
-        ),
-      )
-      .sort((a, b) => b.date.localeCompare(a.date));
+    const { rows, route } = searchArchive(s.flights, flightQuery);
+    showRoute(route, rows.length);
     const page = Math.min(flightPage, Math.max(0, Math.ceil(rows.length / 30) - 1));
     flightPage = page;
     list.replaceChildren(
-      ...rows.slice(page * 30, (page + 1) * 30).map(flightRow),
+      ...rows.slice(page * 30, (page + 1) * 30).map(route ? routeRow : flightRow),
       el(
         'p',
         locale === 'en'
@@ -641,7 +687,7 @@ function flights(s) {
         link(t('录入'), '#/capture'),
         link(t('完整编辑、导入与备份'), classicExitHref('ledger.editing')),
       ),
-      list,
+      hint, summary, reverse, list,
     ),
   );
 }

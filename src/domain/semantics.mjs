@@ -82,3 +82,34 @@ export function experiencedEntity(flight, kind, code) {
 }
 
 export const EVIDENCE_SEMANTICS = Object.freeze(['observed', 'scheduled', 'announced', 'inferred', 'unknown']);
+
+// Only an explicit airport pair changes the meaning of ordinary archive search.
+export function searchArchive(flights, query) {
+  const text = query.trim().toUpperCase();
+  const pair = /^([A-Z]{3})\s*(?:->|→|[-–—])\s*([A-Z]{3})$/.exec(text);
+  const rows = flights.filter(f => pair
+    ? f.from === pair[1] && f.to === pair[2]
+    : !text || [f.from, f.to, f.date, f.flightNumber, f.aircraftActual, f.operatingCarrier, f.marketingCarrier]
+      .some(value => String(value || '').toUpperCase().includes(text)))
+    .sort((a, b) => b.date.localeCompare(a.date));
+  if (!pair) return { rows, route: null };
+
+  // Compute over the whole direction before pagination. A ticket alone does
+  // not identify the operator. Keep missing values separate from known codes.
+  const operators = new Set(), types = new Set();
+  let confirmed = 0, unknownOperator = 0, unknownType = 0, changes = 0;
+  for (const leg of rows) {
+    if (!isConfirmed(leg)) continue;
+    confirmed++;
+    if (leg.operatingCarrier) operators.add(leg.operatingCarrier);
+    else unknownOperator++;
+    const actual = experiencedAircraft(leg);
+    if (actual) types.add(actual);
+    else unknownType++;
+    if (equipmentChanged(leg)) changes++;
+  }
+  return { rows, route: {
+    from: pair[1], to: pair[2], confirmed, changes, unknownOperator, unknownType,
+    operators: [...operators].sort(), types: [...types].sort(),
+  } };
+}

@@ -9,6 +9,77 @@ const wait = () => {
   const promise = new Promise((r) => (resolve = r));
   return { promise, resolve };
 };
+async function flightArchive() {
+  const { createDomain } = await import('../src/next/production-domain.mjs');
+  const { blank } = await import('../src/core.mjs');
+  const airports = new Map([['PVG', ['PVG']], ['HKG', ['HKG']]]);
+  let saved = blank();
+  const archive = new ArchiveController({
+    domain: createDomain(airports, {}), canWrite: () => true,
+    repository: { load: async () => structuredClone(saved), saveLocked: async next => (saved = structuredClone(next)) },
+  });
+  await archive.load();
+  return archive;
+}
+
+const planned = {
+  from: 'pvg', to: 'hkg', date: '2025-01-01', departureTime: '23:55', departureZone: 'Asia/Shanghai',
+  arrivalDate: '2025-01-02', arrivalTime: '02:25', arrivalZone: 'Asia/Hong_Kong',
+  flightNumber: 'CX123', marketingCarrier: 'CX', operatingCarrier: 'CX', status: 'scheduled',
+  cabin: 'J', aircraftPlanned: 'A359', seat: '2A', registration: 'TEST', note: 'private',
+};
+
+test('native flight lifecycle preserves overnight details and only unlocks actual travel', async () => {
+  const { isConfirmed } = await import('../src/core.mjs');
+  const c = await flightArchive();
+  const { leg } = await c.changeFlight({ action: 'create', fields: { ...planned, experience: 'evidenced' } }, c.epoch);
+  assert.equal(isConfirmed(leg), false);
+  assert.equal(leg.from, 'PVG');
+  const command = { action: 'edit', id: leg.id, revision: leg.revision };
+  const before = c.epoch;
+  await c.changeFlight({ ...command, fields: { seat: '2A' } }, before);
+  assert.equal(c.epoch, before);
+  await c.changeFlight({ ...command, fields: { status: 'flown', aircraftActual: 'B789' } }, before);
+  await c.load();
+  const [actual] = c.state.flights;
+  assert.equal(actual.id, leg.id);
+  assert.equal(actual.revision, leg.revision + 1);
+  assert.equal(isConfirmed(actual), true);
+  for (const key of ['arrivalDate', 'arrivalTime', 'departureTime', 'arrivalZone', 'departureZone', 'seat',
+    'registration', 'cabin', 'marketingCarrier', 'operatingCarrier', 'aircraftPlanned', 'note'])
+    assert.equal(actual[key], planned[key]);
+  assert.equal(actual.aircraftActual, 'B789');
+  assert.equal(c.state.flights.length, 1);
+  await assert.rejects(c.changeFlight({ ...command, action: 'delete' }, c.epoch), /stale_flight/);
+  await c.changeFlight({ action: 'delete', id: actual.id, revision: actual.revision }, c.epoch);
+  assert.equal(c.state.flights.length, 0);
+  assert.deepEqual(c.state.audit.map(row => row.kind), ['ledger.add', 'ledger.update', 'ledger.delete']);
+});
+
+test('native flight edits reject duplicates, stale forms, invalid fields and attachment loss', async () => {
+  const c = await flightArchive();
+  const start = c.epoch;
+  const add = fields => c.changeFlight({ action: 'create', fields }, c.epoch);
+  const { leg } = await add(planned);
+  await assert.rejects(add(planned), /duplicate_flight/);
+  await assert.rejects(add({ ...planned, to: 'PVG' }), /differ/);
+  await assert.rejects(add({ ...planned, arrivalDate: '2024-12-31' }), /before/);
+  const cmd = { action: 'edit', id: leg.id, revision: leg.revision, fields: { seat: '4B' } };
+  await assert.rejects(c.changeFlight(cmd, start), /changed/);
+  const { leg: other } = await add({ ...planned, flightNumber: 'CX124' });
+  await assert.rejects(c.changeFlight({ ...cmd, fields: { flightNumber: other.flightNumber } }, c.epoch), /duplicate/);
+  const bound = { ...c.state, artifacts: [{ origin: 'leg:' + leg.id + '|image/png' }] };
+  assert.throws(() => c.domain.changeFlight(bound, { ...cmd, action: 'delete' }), /attached_flight/);
+  const evidence = { ...leg, experience: 'disputed', occurrence: 'operated' };
+  const result = c.domain.changeFlight({ ...c.state, flights: [evidence, other] }, cmd);
+  assert.equal(result.leg.experience, 'disputed');
+  assert.equal(result.leg.occurrence, 'operated');
+  assert.equal(result.state.flights[1], other);
+  assert.equal(c.state.flights[0].seat, '2A');
+  c.canWrite = () => false;
+  await assert.rejects(c.changeFlight(cmd, c.epoch), /Read-only/);
+});
+
 function fixture() {
   let state = { flights: [], changeSets: [] },
     writes = 0,

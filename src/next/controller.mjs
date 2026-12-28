@@ -127,6 +127,15 @@ export class ArchiveController {
     if (!preview || preview !== reviewed || preview.epoch !== expectedEpoch) throw new Error('Preview expired.');
     return this.#mutate(expectedEpoch, (state) => this.domain.file(state, preview.plan));
   }
+  async changeFlight(command, expectedEpoch) {
+    this.#assertWrite();
+    if (this.#preview) throw new Error('Finish the current itinerary review first.');
+    if (expectedEpoch !== this.#epoch) throw new Error('Archive changed; review again.');
+    // Validate before the busy render so field errors leave the editor intact.
+    const result = this.domain.changeFlight(this.#state, command);
+    if (result.state === this.#state) return result;
+    return this.#mutate(expectedEpoch, () => result);
+  }
   async decide(id, action, expectedEpoch) {
     if (!['approve', 'reject', 'rebase'].includes(action)) throw new Error('Unsupported decision.');
     return this.#mutate(expectedEpoch, (state) => this.domain.decide(state, id, action));

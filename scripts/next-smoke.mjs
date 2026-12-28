@@ -44,6 +44,66 @@ const timedLegs = [
 // F1 regression for #192: legs more than 2^31-1 ms (~24.85 days) ahead must
 // keep the card, apron and camera focus, with every requested timer delay
 // capped so neither Chromium nor Node fires the boundary timer immediately.
+async function nativeLedgerJourney(browser, url) {
+  const context = await browser.newContext({
+    locale: 'en-US', serviceWorkers: 'block', viewport: { width: 390, height: 844 },
+  });
+  try {
+    const page = await context.newPage();
+    await page.route('**/healthz', route => route.fulfill({ status: 404, body: '' }));
+    const documents = [];
+    page.on('request', request => {
+      if (request.resourceType() === 'document') documents.push(new URL(request.url()).pathname);
+    });
+    await page.goto(url + '/next.html#/flights');
+    const dialog = page.locator('dialog.leg-editor');
+    const field = name => dialog.locator('[name="' + name + '"]');
+    const save = dialog.getByRole('button', { name: 'Save flight' });
+    const row = page.locator('#view .row').filter({ hasText: 'CX123' });
+    const edit = row.getByRole('button', { name: 'Edit' });
+    await page.getByRole('button', { name: 'Add flight' }).click();
+    for (const [name, value] of Object.entries({
+      date: '2025-01-01', from: 'PVG', to: 'HKG', flightNumber: 'CX123', aircraftPlanned: 'A359',
+      departureTime: '23:55', departureZone: 'Asia/Shanghai', arrivalDate: '2025-01-02',
+      arrivalTime: '02:25', arrivalZone: 'Asia/Hong_Kong', seat: '2A',
+    })) await field(name).fill(value);
+    await dialog.locator('[name=from][role=combobox]').waitFor();
+    await field('from').fill('Pudong');
+    await dialog.locator('[role=option][data-code=PVG]').click();
+    assert.equal(await field('from').inputValue(), 'PVG');
+    await field('aircraftPlanned').fill('A359');
+    await field('aircraftPlanned').press('ArrowDown');
+    await field('aircraftPlanned').press('Enter');
+    assert.equal(await field('aircraftPlanned').inputValue(), 'A359');
+    assert.equal(await field('aircraftActual').inputValue(), '');
+    await field('status').selectOption('scheduled');
+    assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    await save.click();
+    await edit.waitFor();
+    await page.reload();
+    await edit.click();
+    assert.equal(await field('arrivalDate').inputValue(), '2025-01-02');
+    assert.equal(await field('arrivalZone').inputValue(), 'Asia/Hong_Kong');
+    await field('aircraftActual').fill('B789');
+    await field('status').selectOption('flown');
+    page.once('dialog', d => d.accept());
+    await save.click();
+    await row.getByText(/B789/).first().waitFor();
+    await edit.click();
+    assert.equal(await field('seat').inputValue(), '2A');
+    assert.equal(await field('aircraftPlanned').inputValue(), 'A359');
+    page.once('dialog', d => d.accept());
+    await dialog.getByRole('button', { name: 'Delete flight' }).click();
+    await row.waitFor({ state: 'detached' });
+    await page.reload();
+    await page.getByRole('button', { name: 'Add flight' }).waitFor();
+    assert.equal(await row.count(), 0);
+    assert.ok(documents.every(path => path === '/next.html'), documents.join(', '));
+  } finally {
+    await context.close();
+  }
+}
+
 async function nextFlightLongHorizonJourney(browser, url) {
   const errors = [];
   const ledger = await browser.newPage({ locale: 'zh-CN' });
@@ -6149,6 +6209,7 @@ try {
     }
     await seed.close();
     await nextFlightSyncJourney(browser, nextNode.url);
+    await nativeLedgerJourney(browser, nextNode.url);
     await staticHistoryJourney(browser, nextNode.url);
     await nextFlightLongHorizonJourney(browser, nextNode.url);
     await homeComposerJourney(browser, nextNode.url);

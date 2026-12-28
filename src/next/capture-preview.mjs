@@ -535,11 +535,13 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
       }
     }
   }
-  function expand(focus) {
+  function expand(focus, options = null) {
     draft.open = true;
     draft.focus = focus;
     sync();
-    restore();
+    // A quiet expand opens the disclosure without moving focus: a surface the
+    // host opened on its own file selection must not move the page.
+    if (!options?.quiet) restore();
   }
   // Collapsing keeps the text; only Cancel discards it.
   function collapse() {
@@ -550,9 +552,9 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   }
   // The composer's Paste control opens the disclosure on the text and hands
   // itself over as the place focus returns to.
-  function open(opener = null) {
+  function open(opener = null, options = null) {
     returnFocus = opener;
-    expand('input');
+    expand('input', options);
   }
   // Cancel is the traveller's own discard: the text goes, focus comes back.
   function cancelDraft() {

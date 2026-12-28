@@ -568,9 +568,12 @@ function today(s) {
     reviewText,
     // A boarding-pass image chosen in the composer: the disclosure opens on
     // the scan surface, which takes the File from the host's own picker. The
-    // composer chip stays visible while the detection runs.
+    // composer chip stays visible while the detection runs, and the page does
+    // not move: focus stays with the composer, as the composer's own focus
+    // calls already promise, and the scan surface reports through its live
+    // region.
     scanImage: (file, opener) => {
-      homeReview?.open(opener);
+      homeReview?.open(opener, { quiet: true });
       homeScan?.handleFile(file);
     },
     itinerary: homeItinerary()?.element,

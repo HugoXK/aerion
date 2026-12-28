@@ -14,7 +14,6 @@ import { ArchiveWriteBoundary } from '../archive-write.mjs';
 import { StateStore } from '../storage.mjs';
 import { searchArchive, equipmentChanged } from '../domain/semantics.mjs';
 import { blank, restore, isConfirmed, arc, toCSV } from '../core.mjs';
-import { FILE_LIMITS } from '../capture-file.mjs';
 import { collection } from '../domain/collection.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, loadRegistries } from '../domain/registry.mjs';
 import { catalogueAirlines, catalogueState, loadCatalogue } from '../domain/catalogue.mjs';
@@ -1718,14 +1717,19 @@ function capture(s) {
     // The size ceiling is checked before the file is read into memory: an
     // oversized upload is refused without an arrayBuffer() call, so a huge
     // file never occupies the page's heap.
-    if (file.size > FILE_LIMITS.bytes) {
-      status(t('文件超过 5 MB 上限，未读取文件。'));
-      return;
-    }
+    const owner = archive;
+    const live = () => owner === archive && captureDraft === draft && fileInput.isConnected && writable();
     fileInput.disabled = true;
     status(t('正在读取文件…'));
     try {
+      const { FILE_LIMITS } = await import('../capture-file.mjs');
+      if (!live()) return;
+      if (file.size > FILE_LIMITS.bytes) {
+        status(t('文件超过 5 MB 上限，未读取文件。'));
+        return;
+      }
       const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!live()) return;
       await archive.parse({ captureFile: { name: file.name, bytes } }, () => captureDraft === draft);
       if (captureDraft !== draft) return;
       review.show(archive.preview);

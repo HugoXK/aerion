@@ -106,12 +106,12 @@ export function manageFiles({ archive, leg, view, say, el, append, button, statu
   const input = el('input');
   input.type = 'file';
   input.accept = 'image/jpeg,image/png,image/gif,image/webp,application/pdf';
-  dialog.append(append(el('label', say('选择文件', 'Choose a file'), input),
+  dialog.append(append(el('label', say('选择文件', 'Choose a file')), input),
     action(say('添加附件', 'Add file'), async () => {
       if (!input.files.length) { message.textContent = say('请先选择文件。', 'Select a file first.'); return; }
       await archive.attachLocal(leg.id, input.files[0], epoch);
       status(say('附件已保存到本机。', 'File saved on this device.'));
-    })));
+    }));
   for (const a of artifactsForLeg(archive.state, leg.id)) {
     const label = legBinding(a).contentType + ' · ' + a.bytes + ' B · ' + a.receivedAt;
     dialog.append(append(el('div', undefined, 'action-row'), el('p', label),

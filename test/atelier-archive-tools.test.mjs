@@ -234,3 +234,18 @@ test('hosted modes cannot access device files and oversize input is never read',
     assert.equal(blobs.size, 0);
   }
 });
+
+test('the Files dialog actually mounts the file input in its label', async () => {
+  const { manageFiles } = await import('../src/next/device-files.mjs');
+  function el(tag, text, cls) {
+    if (cls !== undefined) assert.equal(typeof cls, 'string');
+    return { tag, children: [], append(...items) { this.children.push(...items); }, setAttribute() {}, showModal() {} };
+  }
+  const view = el('div');
+  manageFiles({ archive: { state: original() }, leg: original().flights[0], view, say: (_, en) => en, el,
+    append: (parent, ...items) => { parent.append(...items); return parent; }, button: () => el('button') });
+  const label = view.children[0].children.find(n => n.tag === 'label');
+  assert.equal(label.children[0].tag, 'input');
+  assert.equal(label.children[0].type, 'file');
+  assert.match(label.children[0].accept, /application\/pdf/);
+});

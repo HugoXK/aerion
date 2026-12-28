@@ -238,6 +238,7 @@ let scope = new Scope(),
   session,
   research,
   researchPlan,
+  airportNames,
   airports,
   world,
   selectedJob = '',
@@ -886,7 +887,11 @@ function flightEditor(leg = null) {
     }
   };
   window.addEventListener('beforeunload', preventLoss);
-  const release = () => window.removeEventListener('beforeunload', preventLoss);
+  let disposeSearch;
+  const release = () => {
+    window.removeEventListener('beforeunload', preventLoss);
+    disposeSearch?.();
+  };
   const signal = pageScope.signal;
   signal.addEventListener('abort', release, { once: true });
   dialog.onclose = () => {
@@ -934,6 +939,15 @@ function flightEditor(leg = null) {
   dialog.append(title, form);
   view.append(dialog);
   dialog.showModal();
+  if (editable) {
+    import('./editor-search.mjs').then(({ connectSearch }) => {
+      if (signal.aborted || !dialog.open || !dialog.isConnected) return;
+      disposeSearch = connectSearch({ controls, airports, airportNames, loadRegistries, say });
+    }).catch(() => {
+      if (!signal.aborted && dialog.open)
+        problem.textContent = say('搜索暂不可用，请直接填写代码。', 'Search unavailable. Enter codes directly.');
+    });
+  }
 }
 
 function flights(s) {
@@ -2717,6 +2731,7 @@ async function start() {
       fetchJSON('data/search-index.json').catch(() => ({})),
     ]);
     if (!session || scope.signal.aborted) throw Error('Session changed during startup.');
+    airportNames = index.airports || [];
     airports = new Map(rows.map((x) => [x[0], x]));
     world = w;
     const validate = (s) => restore(s, airports);

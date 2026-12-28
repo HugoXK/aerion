@@ -948,4 +948,25 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 }
 .leg-editor :is(input, select, label, textarea) { min-width: 0; width: 100%; box-sizing: border-box; }
 .leg-editor :is(input, select, button) { min-height: 44px; font-size: 16px; }
-.leg-editor .action-row { position: sticky; bottom: 0; background: var(--panel); padding-block: 8px; }
+.leg-editor .entity-combobox { display: block; min-width: 0; }
+.leg-editor .entity-suggestions {
+  max-height: min(26dvh, 220px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: var(--sky);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.leg-editor .entity-option {
+  display: grid;
+  grid-template-columns: 4em minmax(0, 1fr);
+  align-items: center;
+  padding: 8px;
+  min-height: 44px;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+.leg-editor .entity-option.is-active { background: var(--line); }
+.leg-editor .entity-option-code { color: var(--accent); font-weight: 700; }
+.leg-editor .entity-option-meta { display: block; color: var(--muted); font-size: .85em; }
+.leg-editor form > .action-row { position: sticky; bottom: 0; background: var(--panel); padding-block: 8px; }

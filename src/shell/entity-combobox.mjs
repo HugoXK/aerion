@@ -347,9 +347,15 @@ export function attachEntityCombobox(input, options = {}) {
       else close();
     }
   });
-  document.addEventListener('pointerdown', event => {
+  const outside = event => {
     if (open && !wrapper.contains(event.target)) close();
-  });
+  };
+  document.addEventListener('pointerdown', outside);
+  const dispose = () => {
+    clearTimeout(blurTimer);
+    document.removeEventListener('pointerdown', outside);
+    close();
+  };
 
   return {
     input,
@@ -357,6 +363,7 @@ export function attachEntityCombobox(input, options = {}) {
     refresh() {
       if (open) render();
     },
+    dispose,
     open: show,
     close,
   };

@@ -24,7 +24,7 @@ import { mountRouteHistory, staticHistoryRequest } from './route-history.mjs';
 import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
-import { upcomingDepartures, scheduleMinutes, nextFlightCard, selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
+import { collectionPreview, upcomingDepartures, scheduleMinutes, nextFlightCard, selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
 import { createSelection } from './selection.mjs';
 import {
   resolveAtelierRoute,
@@ -579,7 +579,106 @@ function today(s) {
     },
   };
 }
-// Read-only, page-scoped board. Keep the archive and its search independent.
+// A private what-if comparison. These choices never enter the flight ledger.
+function compareBookings(state) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const root = el('details', undefined, 'panel booking-compare');
+  root.append(el('summary', say('选航班 · 对比收藏机会', 'Compare flights for your collection')));
+  const form = el('form');
+  form.autocomplete = 'off';
+  const grid = el('div', undefined, 'booking-options');
+  const results = el('div', undefined, 'booking-options');
+  const message = el('p', '', 'muted');
+  message.setAttribute('role', 'status');
+  const fields = [];
+  const hint = el('p', say('按订票页填写实际承运航司和计划机型。只对比本机档案，不查余票，不保存。',
+    'Use the operator and planned type from the booking page. Local comparison only. No availability check or save.'), 'muted');
+  const title = i => say('方案 ', 'Option ') + (i ? 'B' : 'A');
+  for (let i = 0; i < 2; i++) {
+    const group = el('fieldset');
+    group.append(el('legend', title(i)));
+    const pair = {};
+    for (const [key, label] of [['operatingCarrier', say('承运航司', 'Operating airline')],
+      ['aircraftPlanned', say('计划机型', 'Planned aircraft')]]) {
+      const select = el('select');
+      select.name = key + i;
+      select.append(new Option(say('尚未确定', 'Unknown'), ''));
+      group.append(append(el('label', label), select));
+      pair[key] = select;
+    }
+    grid.append(group);
+    fields.push(pair);
+  }
+  function populate() {
+    const airlines = activeAirlineRegistry().entities;
+    const types = activeAircraftRegistry().entities;
+    for (const pair of fields) {
+      for (const [key, entries] of [['operatingCarrier', airlines], ['aircraftPlanned', types]]) {
+        const select = pair[key];
+        const previous = select.value;
+        select.length = 1;
+        for (const row of entries.filter(x => x.included !== false).sort((a, b) => a.code.localeCompare(b.code)))
+          select.append(new Option(row.code + ' · ' + row.name, row.code));
+        select.value = previous;
+      }
+    }
+  }
+  const clear = () => { message.textContent = ''; results.replaceChildren(); };
+  root.addEventListener('toggle', () => {
+    if (!root.open || form.parentNode) return;
+    root.append(form);
+    populate();
+    loadRegistries().then(() => {
+      if (root.isConnected) populate();
+    });
+  });
+  form.oninput = clear;
+  form.onreset = clear;
+  const submit = el('button', say('对比', 'Compare'), 'primary');
+  submit.type = 'submit';
+  const reset = el('button', say('清空', 'Clear'));
+  reset.type = 'reset';
+  form.append(hint, grid, append(el('div', undefined, 'action-row'), submit, reset), message, results);
+  form.onsubmit = event => {
+    event.preventDefault();
+    clear();
+    const options = fields.map(pair => ({
+      status: 'scheduled', operatingCarrier: pair.operatingCarrier.value, aircraftPlanned: pair.aircraftPlanned.value,
+    }));
+    if (options.some(x => !x.operatingCarrier && !x.aircraftPlanned)) {
+      message.textContent = say('请为每个方案至少选择一项。', 'Choose at least one field per option.');
+      return;
+    }
+    const reports = options.map(option => collectionPreview(option, state));
+    const names = [say('航司', 'Airline'), say('机型', 'Aircraft'), say('组合', 'Pairing')];
+    for (const [i, report] of reports.entries()) {
+      const card = el('section', undefined, 'booking-result');
+      card.append(el('h3', title(i)));
+      if (report.wishes.length) card.append(el('p', say('命中心愿 · ', 'Wish match · ') +
+        report.wishes.map(w => w.code).join(' · '), 'booking-match'));
+      for (const [index, fact] of report.facts.entries()) {
+        const text = {
+          repeat: say('已乘坐 ' + fact.count + ' 次', 'Confirmed trips · ' + fact.count),
+          possible: say('有望首次记录', 'Potential first'),
+          missing: say('待核对', 'Check booking'),
+          incomplete: say(fact.gaps + ' 段信息不全', 'Incomplete records · ' + fact.gaps),
+          empty: say('暂无已确认行程', 'No confirmed history'),
+        }[fact.state];
+        card.append(append(el('div', undefined, 'booking-stat'),
+          el('span', names[index] + (fact.code ? ' · ' + fact.code : '')), el('strong', text)));
+      }
+      results.append(card);
+    }
+    const [a, b] = reports.map(report => report.wishes);
+    const only = (left, right) => left.filter(w => !right.some(x => x.kind === w.kind && x.code === w.code));
+    const differences = [only(a, b), only(b, a)].map((rows, i) => rows.length
+      ? title(i) + say(' 独有心愿 · ', ' uniquely matches · ') + rows.map(x => x.code).join(' · ') : '').filter(Boolean);
+    message.textContent = differences.join(' / ') || say('两项方案命中的心愿相同。', 'Both options match the same wishes.');
+    if (!a.length && !b.length) message.textContent = say('两个方案均未命中已保存的心愿。', 'Neither option matches a saved wish.');
+  };
+  return root;
+}
+
 function departureBoard(flights, search) {
   const say = (zh, en) => locale === 'en' ? en : zh;
   const root = el('section', undefined, 'departure-board');
@@ -2212,7 +2311,7 @@ function render() {
         }
         if (!s.wishes.length) wishes.append(el('p', t('还没有收藏的心愿。')));
         wishes.append(link(t('管理心愿'), classicExitHref('collections.wishes')));
-        view.append(wishes);
+        view.append(wishes, compareBookings(s));
         break;
       }
       case 'sync': {

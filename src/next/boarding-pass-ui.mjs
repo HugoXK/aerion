@@ -67,7 +67,10 @@ export function mountBoardingScan({
   // removed, the page changed or the visit ended.
   let generation = 0;
   let held = null; // the File the host handed in
-  let previewUrl = ''; // borrowed from the host, never created here
+  // The preview URL is either borrowed from the host's selection — which
+  // owns its lifetime — or created here and tracked in ownedPreviewUrl.
+  let previewUrl = '';
+  let ownedPreviewUrl = '';
   let supported = null; // null until probed; [] means capability missing
   let probing = false;
   let scanning = false; // scan() in flight; a replace or remove may abort it
@@ -80,9 +83,26 @@ export function mountBoardingScan({
 
   const stale = (gen) => gen !== generation || Boolean(signal?.aborted) || !isCurrent();
 
+  function createPreviewUrl(file) {
+    try {
+      ownedPreviewUrl = URL.createObjectURL(file);
+    } catch {
+      // Without an object URL the scan still runs; only the preview is gone.
+      ownedPreviewUrl = '';
+    }
+    return ownedPreviewUrl;
+  }
+
   function disposePreview() {
-    // The URL is borrowed from the host's selection, which owns its
-    // lifetime; dropping the reference here must not revoke it.
+    // A borrowed URL belongs to the host's selection: dropping the reference
+    // must not revoke it. A URL this surface created is revoked here, and
+    // only here, exactly once.
+    if (ownedPreviewUrl) {
+      try {
+        URL.revokeObjectURL(ownedPreviewUrl);
+      } catch {}
+      ownedPreviewUrl = '';
+    }
     previewUrl = '';
   }
 
@@ -165,11 +185,13 @@ export function mountBoardingScan({
     }
     generation++;
     const gen = generation;
-    // The host already holds an object URL for this file when its composer
-    // made the selection; borrow it instead of creating a second one. The
-    // owner revokes it on replacement or removal, and this surface only
-    // drops the reference, never revoking what it does not own.
-    previewUrl = borrowedPreviewUrl;
+    // The host may already hold an object URL for this file when its composer
+    // made the selection: borrow it and create none. When it does not — the
+    // Capture page has no selection — this surface creates and owns exactly
+    // one URL itself, revoked on the next image, on removal and on dispose.
+    disposePreview();
+    const borrowedPreviewUrl = borrowPreviewUrl();
+    previewUrl = borrowedPreviewUrl || createPreviewUrl(file);
     pass = null;
     yearInputs = [];
     error = '';

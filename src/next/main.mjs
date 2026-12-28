@@ -1132,8 +1132,9 @@ function capture(s) {
     archive,
     signal: pageScope.signal,
     writable,
-    // Capture's page has no selection: no URL exists to borrow, and this
-    // surface's preview shows only while the detection runs.
+    // Capture's page has no selection, so no URL exists to borrow: the scan
+    // surface creates and owns its own local preview URL while the image is
+    // in play, and revokes it on replace, removal and dispose.
     borrowPreviewUrl: () => '',
     isCurrent: () => captureDraft === draft,
     // A replaced image withdraws only the candidates this surface produced:
@@ -1154,7 +1155,8 @@ function capture(s) {
     },
   });
   // A re-render replaces the surface: the previous one's in-flight scan
-  // drops its result.
+  // drops its result, and its own preview URL, if it created one, is
+  // revoked in dispose; a borrowed one is left with its owner.
   captureScan?.dispose();
   captureScan = passScan;
   const scanPanel = panel(t('登机牌条码'), passScan.element);

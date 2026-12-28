@@ -588,8 +588,9 @@ function today(s) {
     question,
     onQuestion: (value) => (question = value),
     plan: researchPlan,
-    canWrite: canResearch(),
+    canWrite: session.mode === 'static' ? writable() : canResearch(),
     local: session.mode === 'static',
+    filterFlights(value) { flightQuery = value; },
     openResearch(text) {
       researchPlan.beginHomeReview(text);
     },

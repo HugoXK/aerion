@@ -340,14 +340,14 @@
     {
       "id": "legacy.journey",
       "kind": "action",
-      "sourceSymbol": "src/next/lounge.mjs#local-tools",
+      "sourceSymbol": "src/next/lounge.mjs#archiveReply",
       "mode": "atelier",
       "permission": "read",
-      "destination": "#/flights",
+      "destination": "#/today",
       "maturity": "shipped",
       "owner": "#294",
       "regressionId": "atelier-routes:actions",
-      "retirement": "Keep while this native flights action is available."
+      "retirement": "Keep while the native home archive assistant is available."
     },
     {
       "id": "collections.wishes",

@@ -6330,12 +6330,21 @@ async function staticHistoryJourney(browser, url) {
       if (request.resourceType() === 'document') documents.push(new URL(request.url()).pathname);
     });
     await page.goto(url + '/next.html#/today');
-    await page.locator('.local-tools').waitFor();
-    assert.deepEqual(await page.locator('.local-tools a').evaluateAll(links =>
-      links.map(a => a.getAttribute('href'))), ['#/flights', '#/capture', '#/settings']);
+    const field = page.locator('form.composer input[type=search]');
+    await field.fill('PVG-HKG');
+    await field.press('Enter');
+    const log = page.locator('.archive-log');
+    await log.getByText(/PVG-HKG.*0 confirmed flights/).waitFor();
+    await field.fill('Return?');
+    await field.press('Enter');
+    await log.getByText(/HKG-PVG.*0 confirmed flights/).waitFor();
+    assert.equal(await page.locator('.copilot a[href*="classic.html"]').count(), 0);
+    await page.getByRole('button', { name: 'Clear chat' }).click();
+    assert.equal(await log.locator('.archive-turn').count(), 0);
+    await field.focus();
     await page.locator('.itinerary-toggle').click();
     await page.locator('.itinerary-text').waitFor();
-    await page.locator('.local-tools a[href="#/settings"]').click();
+    await page.locator('#nav a[href="#/settings"]').click();
     await page.locator('#view a[href="#/favorites"]').click();
     const wishes = page.locator('.wish-form');
     await wishes.locator('select').selectOption('airport');

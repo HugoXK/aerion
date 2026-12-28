@@ -2,7 +2,7 @@ import { openDictation } from './dictation.mjs';
 import { t, locale } from './messages.mjs';
 import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
-import { nextFlightCard, nextFlightFacts } from './next-flight.mjs';
+import { collectionPreview, nextFlightCard, nextFlightFacts } from './next-flight.mjs';
 import { formatSelectionSize } from './selection.mjs';
 import { mountPlanReview } from './research-plan.mjs';
 import { icon } from '../icons.mjs';
@@ -406,6 +406,52 @@ export function lounge({
     }
     if (changed) notify?.(t('该航班已变更或移除，详情已关闭。'));
   };
+  const personalBrief = (leg) => {
+    const preview = collectionPreview(leg, liveState);
+    if (!preview) return null;
+    const say = (zh, en) => locale === 'en' ? en : zh;
+    const box = el('section', undefined, 'collection-brief');
+    const { facts, latest, routeCount, wishes, confirmed } = preview;
+    const title = facts[2].state === 'possible' && facts[0].count && facts[1].count
+      ? say('熟悉的航司和机型，有望首次搭配', 'A possible first pairing')
+      : say('这趟飞行与我的收藏', 'This flight in my collection');
+    box.append(el('h3', title));
+    if (wishes.length) {
+      const names = { airline: say('航司', 'Airline'), aircraft: say('机型', 'Aircraft'),
+        airport: say('目的机场', 'Destination'), cabin: say('舱位', 'Cabin') };
+      box.append(el('p', say('心愿匹配 · ', 'Wish match · ') +
+        wishes.map(w => names[w.kind] + ' ' + w.code).join(' · '), 'brief-wishes'));
+    }
+    const names = { operator: say('承运航司', 'Operator'), aircraft: say('计划机型', 'Planned type'),
+      pair: say('航司与机型组合', 'Pairing') };
+    for (const fact of facts) {
+      if (fact.kind === 'pair' && fact.state === 'missing') continue;
+      const label = names[fact.kind] + (fact.code ? ' · ' + fact.code : '');
+      const values = {
+        empty: say('待体验', 'Planned'),
+        missing: say('待核对', 'Check booking'),
+        possible: say('有望首次记录', 'Potential first'),
+        repeat: say('已乘坐 ' + fact.count + ' 次', 'Confirmed trips · ' + fact.count),
+        incomplete: say(fact.gaps + ' 段信息不全', 'Missing facts on ' + fact.gaps + ' leg(s)'),
+      };
+      const line = block('brief-fact', el('span', label), el('strong', values[fact.state]));
+      line.dataset.state = fact.state;
+      box.append(line);
+    }
+    if (latest) {
+      const route = leg.from + ' → ' + leg.to;
+      box.append(el('p', route + say(' 已飞 ' + routeCount + ' 次。最近一次 ', ' · ' + routeCount + ' confirmed. Latest ') +
+        [latest.date, latest.operator, latest.aircraft].filter(Boolean).join(' · ')));
+    }
+    if (!confirmed) {
+      box.append(el('p', say('暂无已确认的乘坐记录。飞行后核对承运航司和实际机型，开始你的收藏。',
+        'No confirmed history yet. After flying, check the operator and aircraft to start your collection.'), 'brief-note'));
+      return box;
+    }
+    box.append(el('p', say('对照已确认乘坐的 ' + confirmed + ' 段记录。飞行后核对承运航司和实际机型，计划不会点亮收藏。',
+      'Compared with ' + confirmed + ' confirmed legs. Check the operator and aircraft after flying. Plans do not unlock items.'), 'brief-note'));
+    return box;
+  };
   const renderDetails = () => {
     if (!details) return;
     const leg = (liveState?.flights || []).find((row) => row.id === details.id);
@@ -463,7 +509,8 @@ export function lounge({
     }
     const actions = el('div', undefined, 'action-row flight-details-actions');
     actions.append(link(t('打开完整编辑器'), classicExitHref('ledger.editing')));
-    details.body.replaceChildren(list, actions);
+    const brief = personalBrief(leg);
+    details.body.replaceChildren(...(brief ? [brief, list, actions] : [list, actions]));
   };
   const openDetails = (id, opener) => {
     if (!id) return;

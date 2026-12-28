@@ -313,3 +313,46 @@ export const MAX_TIMER_DELAY = 2147483647;
 export function timerDelayFor(boundary, now) {
   return Math.min(MAX_TIMER_DELAY, Math.max(0, boundary - now));
 }
+
+// A booking can match a wish but it cannot grant an experience. Only a
+// stated operator and flown equipment provide evidence for a past pairing.
+export function collectionPreview(leg, { flights = [], wishes = [] } = {}) {
+  if (!leg || leg.status !== 'scheduled' || isConfirmed(leg) || leg.experience === 'disputed') return null;
+  const operator = leg.operatingCarrier || '';
+  const aircraft = leg.aircraftPlanned || '';
+  const rows = [
+    ['airline', operator], ['aircraft', aircraft], ['airport', leg.to], ['cabin', leg.cabin],
+  ].filter(([, code]) => code).map(([kind, code]) => ({
+    kind, code, wished: wishes.some(w => w.kind === kind && w.code === code),
+  }));
+  const facts = ['operator', 'aircraft', 'pair'].map(kind => ({ kind, count: 0, gaps: 0 }));
+  let confirmed = 0, routeCount = 0, latest = null;
+  for (const past of flights) {
+    if (past === leg || (leg.id && past.id === leg.id) || !isConfirmed(past)) continue;
+    confirmed++;
+    const op = past.operatingCarrier, type = past.aircraftActual;
+    if (!op) facts[0].gaps++;
+    else if (op === operator) facts[0].count++;
+    if (!type) facts[1].gaps++;
+    else if (type === aircraft) facts[1].count++;
+    // A known mismatch already rules out this combination.
+    if ((!op || op === operator) && (!type || type === aircraft)) {
+      if (op && type) facts[2].count++;
+      else facts[2].gaps++;
+    }
+    if (past.from === leg.from && past.to === leg.to) {
+      routeCount++;
+      if (!latest || past.date > latest.date)
+        latest = { date: past.date, operator: op || null, aircraft: type || null };
+    }
+  }
+  const targets = [operator, aircraft, operator && aircraft ? operator + ' / ' + aircraft : ''];
+  return {
+    confirmed, routeCount, latest,
+    wishes: rows.filter(row => row.wished).map(({ kind, code }) => ({ kind, code })),
+    facts: facts.map(({ kind, count, gaps }, i) => ({
+      kind, code: targets[i], count, gaps,
+      state: !targets[i] ? 'missing' : count ? 'repeat' : !confirmed ? 'empty' : gaps ? 'incomplete' : 'possible',
+    })),
+  };
+}

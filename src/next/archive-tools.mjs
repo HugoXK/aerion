@@ -66,7 +66,15 @@ export function materialize(state, review, canRestore) {
   return result;
 }
 
-export function openArchiveTools({ archive, airports, local, locale, view, el, append, button, downloadText, status }) {
+export function previousCopy(store) {
+  if (!store) fail('local');
+  const raw = store.storage.getItem(store.key + '.previous');
+  if (store.storage.getItem(store.key) !== store.snapshot) fail('stale');
+  if (raw === null) fail('empty');
+  return raw;
+}
+
+export function openArchiveTools({ archive, airports, local, previousStore, locale, view, el, append, button, downloadText, status }) {
   const say = (zh, en) => locale === 'en' ? en : zh;
   const state = archive.state, epoch = archive.epoch;
   const dialog = el('dialog', undefined, 'leg-editor archive-tools');
@@ -82,6 +90,8 @@ export function openArchiveTools({ archive, airports, local, locale, view, el, a
   let generation = 0;
   const current = n => dialog.open && dialog.isConnected && generation === n && archive.epoch === epoch && !archive.preview;
   const errors = {
+    empty: say('还没有上一版备份。', 'No previous backup yet.'),
+    stale: say('另一页面已修改档案，请刷新。', 'The archive changed in another tab. Reload first.'),
     size: say('文件为空或超过 5 MB。', 'Empty file or over 5 MB.'),
     shape: say('请检查表头、列数和记录数。', 'Check headers, columns and row count.'),
     capacity: say('导入后超出档案容量。', 'Import exceeds archive capacity.'),
@@ -210,6 +220,25 @@ export function openArchiveTools({ archive, airports, local, locale, view, el, a
     'CSV creates proposals only. Preview and cancel leave the archive untouched.')),
     append(el('label', local ? 'CSV / JSON · 5 MB' : 'CSV · 5 MB'), input),
     append(el('label', say('CSV 编码', 'CSV encoding')), encoding),
+    ...(local && previousStore ? [append(el('details'),
+      el('summary', say('上一次保存前的副本', 'Previous browser backup')),
+      el('p', say('自动副本不含个人记忆、实体事实和附件文件。恢复会替换当前档案，请先下载当前备份。',
+        'Automatic copies omit personal memory, entity facts and attachment files. Download the current archive before replacing it.')),
+      button(say('下载上一版', 'Download previous backup'), () => {
+        if (!current(generation) || !archive.canRestore()) return;
+        try { downloadText('aerion-previous.private.json', previousCopy(previousStore)); }
+        catch (error) { report(error); }
+      }),
+      button(say('预览上一版', 'Preview previous backup'), () => {
+        if (!current(generation) || !archive.canRestore()) return;
+        const n = ++generation;
+        input.value = '';
+        encoding.disabled = false;
+        mapping.replaceChildren();
+        result.replaceChildren();
+        try { showBackup(new TextEncoder().encode(previousCopy(previousStore)), n); }
+        catch (error) { report(error); }
+      }))] : []),
     mapping, notice, result, button(say('关闭', 'Close'), () => dialog.close()));
   view.append(dialog);
   dialog.showModal();

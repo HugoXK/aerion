@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { blank, flight, restore } from '../src/core.mjs';
 import { StateStore } from '../src/storage.mjs';
 import { ArchiveWriteBoundary } from '../src/archive-write.mjs';
-import { openTable, reviewBackup } from '../src/next/archive-tools.mjs';
+import { openTable, reviewBackup, previousCopy } from '../src/next/archive-tools.mjs';
 import { ArchiveController } from '../src/next/controller.mjs';
 import { createDomain } from '../src/next/production-domain.mjs';
 
@@ -124,4 +124,19 @@ test('a later CSV row enriches a new leg across duplicate filing, reload and app
   assert.equal(decision.outcome, 'applied');
   assert.equal(archive.state.flights.length, 1);
   assert.equal(archive.state.flights[0].seat, '2A');
+});
+
+test('previous browser copy is scoped, compared and restored only after explicit commit', async () => {
+  const { archive, records, store } = await fixture(original());
+  assert.throws(() => previousCopy(store), { code: 'empty' });
+  assert.throws(() => previousCopy(null), { code: 'local' });
+  await archive.commitFile(reviewBackup(archive.state, airports, bytes(JSON.stringify(blank()))), archive.epoch);
+  const report = reviewBackup(archive.state, airports, bytes(previousCopy(store)));
+  assert.deepEqual(report.flights, [0, 1]);
+  assert.equal(archive.state.flights.length, 0);
+  await archive.commitFile(report, archive.epoch);
+  assert.equal(archive.state.flights.length, 1);
+  assert.equal(JSON.parse(previousCopy(store)).flights.length, 0);
+  records.set('archive', JSON.stringify(blank()));
+  assert.throws(() => previousCopy(store), { code: 'stale' });
 });

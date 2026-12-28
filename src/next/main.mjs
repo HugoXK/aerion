@@ -944,7 +944,8 @@ function importAction() {
     const signal = pageScope.signal, owner = archive;
     const { openArchiveTools } = await import('./archive-tools.mjs');
     if (!signal.aborted && owner === archive && writable() && !archive.preview)
-      openArchiveTools({ archive, airports, local, locale, view, el, append, button, downloadText, status });
+      openArchiveTools({ archive, airports, local, locale, view, el, append, button, downloadText, status,
+        previousStore: local && archive.canRestore() ? staticStore : null });
   });
 }
 

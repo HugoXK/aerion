@@ -150,7 +150,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
-  await page.goto(base + '/#/billing');
+  await page.goto(base + '/classic.html#/billing');
   await page.locator('#billing-badge').getByText('云端 · Free').waitFor();
   await page.locator('#billing-status').getByText(/Free/).waitFor();
   await page.locator('#billing-status').getByText(/暂不收费/).waitFor();

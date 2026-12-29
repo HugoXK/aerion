@@ -1026,22 +1026,11 @@ try {
     /^当前工作区 主档案 · 所有者 · owner@example\.com · 会话到期 /);
   assert.equal(await settingsPage.locator('#atelier-settings-note').innerText(),
     '轮换会立即撤销旧令牌；退出登录或退出工作区会立即结束当前会话。');
-  // Native account controls are primary. Classic links require an explicit
-  // disclosure and must not navigate the traveller out of the current tab.
-  const advancedTools = settingsPage.locator('details.panel').filter({ hasText: '旧版高级工具' });
-  const advancedToggle = advancedTools.locator('summary');
-  await advancedToggle.waitFor();
-  assert.equal(await advancedTools.evaluate(node => node.open), false);
-  await advancedToggle.click();
-  for (const [name, route] of [['账户及同步', 'settings'], ['账单及预算', 'billing']]) {
-    const entry = advancedTools.getByRole('link', { name, exact: true });
-    await entry.waitFor({ state: 'visible' });
-    assert.equal(await entry.evaluate(a => a.href), new URL('/classic.html#/' + route, settingsPage.url()).href);
-    assert.equal(await entry.getAttribute('target'), '_blank');
-    assert.equal(await entry.getAttribute('rel'), 'noopener noreferrer');
-  }
-  await advancedToggle.click();
-  assert.equal(await advancedTools.evaluate(node => node.open), false);
+  assert.equal(await settingsPage.locator('a[href*="classic.html"]').count(), 0);
+  const usage = settingsPage.getByText('订阅与用量', { exact: true });
+  await usage.click();
+  await settingsPage.getByText(/^研究任务 · /).waitFor();
+  await usage.click();
   assert.equal(new URL(settingsPage.url()).hash, '#/settings');
   assert.equal(await settingsPage.locator('#atelier-settings-workspaces .badge').innerText(), '主档案 · 当前');
   assert.equal(await settingsPage.locator('#atelier-settings-workspaces button').innerText(), '切换到 切换目标');

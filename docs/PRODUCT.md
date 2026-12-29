@@ -584,7 +584,9 @@ descriptions of the read-only tools it may choose from. It never receives the
 flight ledger, and nothing is sent to another machine. The model can only
 propose read-only steps, each tool at most once; an unknown tool, a write tool
 or a malformed answer is refused and recorded, and the worker stays
-deterministic. To turn the model off for the agent, unset
+deterministic. The proposal is kept in the history and is not carried out: the
+agent runs the same tools in the same order as without a model (proposed
+default, pending Owner sign-off). To turn the model off for the agent, unset
 `AERION_AGENT_ADAPTER` or set it to any other value; drafting and flight
 recognition keep using the same local model.
 
@@ -599,7 +601,8 @@ The node keeps a history of the agent's allow-list decisions, tool calls,
 approvals, failure reasons and the model's answers. The history belongs to the
 workspace, holds no flight ledger rows, stays on the node where it was
 recorded, and is kept until the owner deletes it. This release has no screen
-for the history.
+or command for the history: the owner can read and delete it only through the
+node's storage (`server/agent_history.py`), one run at a time or all of it.
 
 ### Comparing research candidates in Atelier
 

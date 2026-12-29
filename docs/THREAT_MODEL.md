@@ -326,9 +326,11 @@ and no runtime dependency is added. Boundaries registered here:
   research request and the names and descriptions of the read-only tools. The
   adapter receives a JSON object, accepts only known, read-only, distinct
   tools, at most 12 steps by default, and returns the list of steps. It has no
-  tool access and never receives the captured ledger. Any other output is
-  refused with its code, and the raw output is kept, bounded, for the event
-  history. Tests:
+  tool access and never receives the captured ledger. The proposal is written
+  to the event history and is not carried out: with a model and without one the
+  worker runs the same tools in the same order (proposed default, pending
+  Owner sign-off). Any other output is refused with its code, and the raw
+  output is kept, bounded, for the event history. Tests:
   `InferenceAdapterPlanTests.test_a_call_sends_only_the_brief_and_the_read_only_tool_names`,
   `InferenceAdapterPlanTests.test_every_plan_is_checked_against_the_catalog`.
 - **Loopback only, and off unless asked for.** The adapter is in use only when
@@ -367,7 +369,10 @@ and no runtime dependency is added. Boundaries registered here:
   own keys, so a `ledger` or `request` key is dropped before the row is
   written; text, lists, nesting and the total payload are bounded, and a
   payload that stays too large is refused. No route exports, syncs or
-  publishes the history, and rows are kept until the owner deletes them.
+  publishes the history, and rows are kept until the owner deletes them. No
+  route, command or screen reads or deletes it either: today the owner reaches
+  the history only through `AgentHistory` (`events`, `delete`, `delete_all`)
+  on the node database, and `events` needs the run id.
   Tests:
   `AgentHistoryTests.test_keys_outside_the_event_kind_are_dropped_before_writing`,
   `AgentHistoryTests.test_a_payload_that_stays_too_large_is_refused_not_stored_whole`,

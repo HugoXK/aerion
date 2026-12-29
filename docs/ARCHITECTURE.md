@@ -152,12 +152,18 @@ the database, its `-wal` and `-shm` files.
 The research worker is deterministic. An optional inference adapter
 (`server/inference_adapter.py`) lets a model on the user's own machine propose
 an ordered list of read-only tools; the proposal is checked against the tool
-allow-list and nothing runs inside the adapter. The worker keeps the same
-`ToolRegistry` (`server/research_runtime.py`): every call is checked against
+allow-list and nothing runs inside the adapter. The proposal is recorded in the
+event history and is not carried out: the worker runs the same tools in the
+same order as without a model (proposed default, pending Owner sign-off). The
+worker keeps the same `ToolRegistry` (`server/research_runtime.py`): every call
+is checked against
 the allow-list and reported, and a write or external tool runs only through a
 single-use approval record (`server/agent_policy.py`). Allow-list decisions,
 tool calls, approvals, failure reasons and the bounded model output are stored
-in the owner-only event history (`server/agent_history.py`).
+in the owner-only event history (`server/agent_history.py`). No route, command
+or screen reads or deletes the history: today the owner reaches it only through
+the `AgentHistory` class (`events`, `delete`, `delete_all`) on the node
+database.
 
 Configuration contract (proposed default, pending Owner sign-off):
 

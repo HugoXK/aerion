@@ -59,6 +59,45 @@ jobs:
       - name: Historical archive and cross-version regression tests in an isolated copy
         run: sh scripts/test-compat.sh a11y visual perf browser next locale workspace tenancy admin sync circle billing pwa
       - run: npm audit --omit=dev
+  browser:
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --ignore-scripts
+      - run: npm run build
+      - run: npx playwright install --with-deps ${{ matrix.engine }}
+      # The browser matrix (#161): every engine runs the atelier browser
+      # journeys, the keyboard-only release journey and the route-focused
+      # a11y audit. Each script launches through scripts/browser-engine.mjs,
+      # which reads AERION_ENGINE. The gates removed from CI by the
+      # atelier-only release (#314) are not brought back; the verification
+      # job keeps the atelier-only smoke and the compat script with its own
+      # chromium install.
+      - run: node scripts/atelier-only-smoke.mjs
+        env:
+          AERION_ENGINE: ${{ matrix.engine }}
+      - run: node scripts/capture-smoke.mjs
+        env:
+          AERION_ENGINE: ${{ matrix.engine }}
+      - run: node scripts/route-planner-smoke.mjs
+        env:
+          AERION_ENGINE: ${{ matrix.engine }}
+      - run: node scripts/memory-smoke.mjs
+        env:
+          AERION_ENGINE: ${{ matrix.engine }}
+      - run: node scripts/keyboard-journey.mjs
+        env:
+          AERION_ENGINE: ${{ matrix.engine }}
+      - run: node scripts/a11y.mjs --routes today,flights,atlas,hangar,capture,explore,passport,favorites,sync,settings
+        env:
+          AERION_ENGINE: ${{ matrix.engine }}
   container:
     runs-on: ubuntu-24.04
     steps:

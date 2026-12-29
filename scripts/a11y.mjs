@@ -11,12 +11,13 @@ const passportFixture = JSON.parse(await readFile('test/fixtures/passport/embed-
 const PORT = process.env.A11Y_PORT || '4199';
 
 // The gate runs in two modes (#161):
-// - self-hosted (default): it starts its own static server for the journal
-//   surface and an isolated atelier node, and audits the full matrix;
-// - --base-url URL --routes a,b,c: it audits the given hash routes of an
-//   already-running Atelier node, the way the merged atelier-only CI gate
-//   calls its smoke scripts. Only the Atelier surface is audited in that
-//   mode, one page per route, zh locale, dark theme.
+// - full (default): it starts its own static server for the gallery and
+//   passport pages and an isolated atelier node, and audits the full matrix;
+// - --routes a,b,c [--base-url URL]: it audits the given Atelier hash routes.
+//   With --base-url the routes are audited on an already-running node; the
+//   CI browser matrix uses that form. Without --base-url the gate starts its
+//   own isolated atelier node for the same routes. Both route forms audit
+//   the Atelier surface only, one page per route, zh locale, dark theme.
 const arguments_ = process.argv.slice(2);
 const baseUrl = arguments_.includes('--base-url')
   ? arguments_[arguments_.indexOf('--base-url') + 1]
@@ -24,11 +25,11 @@ const baseUrl = arguments_.includes('--base-url')
 const routes = arguments_.includes('--routes')
   ? arguments_[arguments_.indexOf('--routes') + 1]?.split(',').map(part => part.trim()).filter(Boolean) ?? []
   : null;
-if ((baseUrl && !routes?.length) || (!baseUrl && routes)) {
-  console.error('a11y: --base-url and --routes must be used together');
+if (baseUrl && !routes?.length) {
+  console.error('a11y: --base-url requires --routes (the routes to audit on that node)');
   process.exit(1);
 }
-const url = baseUrl || `http://127.0.0.1:${PORT}/`;
+const url = `http://127.0.0.1:${PORT}/`;
 
 // The exception list is loaded once and consulted for every violation; every
 // row that matched is remembered so stale rows fail the run.
@@ -85,7 +86,7 @@ function ratio(a, b) {
 }
 
 const violations = [];
-const exceptionScope = baseUrl ? 'atelier' : 'journal';
+const exceptionScope = routes ? "atelier" : "static";
 function fail(scope, message) {
   // A documented exception suppresses a violation; the row that matched is
   // remembered so the end-of-run stale check can fail on unused rows.
@@ -324,7 +325,7 @@ async function audit(page, scope, width, expectedLang = 'zh-CN', textContrast = 
   }
 }
 
-const server = baseUrl ? null : spawn(process.execPath, ['scripts/serve.mjs'], {
+const server = routes ? null : spawn(process.execPath, ["scripts/serve.mjs"], {
   env: { ...process.env, PORT },
   stdio: 'ignore'
 });
@@ -376,7 +377,7 @@ async function runEngine(engineName) {
   try {
     engineBrowser = await launchEngine(engineName, { headless: true });
     if (!engineBrowser) return false;
-    if (baseUrl) {
+    if (routes) {
       // Route mode: audit the given hash routes of an already-running
       // Atelier node, the way the merged atelier-only CI gate calls its
       // smoke scripts.
@@ -387,7 +388,7 @@ async function runEngine(engineName) {
         const context = await engineBrowser.newContext({ viewport: { width: 1024, height: 900 } });
         const page = await context.newPage();
         await useAtelier(context, 'zh');
-        await page.goto(baseUrl + '/next.html' + hash, { waitUntil: 'load' });
+        await page.goto((baseUrl || atelier.url) + "/next.html" + hash, { waitUntil: "load" });
         await page.waitForFunction(() => document.querySelector('#view')?.getAttribute('aria-busy') === 'false');
         await page.locator(ATELIER_READY[name]).first().waitFor({ state: 'visible' });
         const state = await page.evaluate(() => ({ route: document.body.dataset.route, lang: document.documentElement.lang }));
@@ -462,13 +463,15 @@ async function runEngine(engineName) {
 }
 
 try {
-  if (!baseUrl) {
+  if (!routes) {
     for (let i = 0; i < 40; i++) {
       try { if ((await fetch(url)).ok) break; } catch {}
       await delay(100);
     }
-    atelier = await startAtelierNode();
   }
+  // The route mode without --base-url and the full mode both start their own
+  // isolated atelier node; only --base-url audits an already-running one.
+  if (!baseUrl) atelier = await startAtelierNode();
   const ran = [];
   const skipped = [];
   for (const engineName of requestedEngines()) {
@@ -501,6 +504,6 @@ if (violations.length) {
   if (violations.length > 80) console.error(`  … ${violations.length - 80} more`);
   process.exit(1);
 }
-console.log(`a11y: PASS (${audits} audits: ${baseUrl
-  ? `route mode (${routes.join(', ')}) on ${'requestedEngines'.length ? '' : ''}the given Atelier routes`
+console.log(`a11y: PASS (${audits} audits: ${routes
+  ? `route mode (${routes.join(', ')}) on ${baseUrl || 'an isolated atelier node'}`
   : `${staticPages.length} static pages × ${THEMES.length} themes; ${ATELIER_PAGES.length} Atelier routes × ${ATELIER_VIEWPORTS.length} viewports × ${ATELIER_THEMES.length} theme × ${ATELIER_LOCALES.length} locales; token contrast, Atelier text contrast, keyboard focus, reflow, aria snapshot and reduced motion`}${skipNote})`);

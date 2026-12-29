@@ -38,6 +38,10 @@ from readiness import Readiness
 from github_auth import (CALLBACK_PATH as GITHUB_CALLBACK, CODE as GITHUB_CODE, START_PATH as GITHUB_START,
                          STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError)
 from local_model import LocalModel, LocalModelError
+from agent_history import AgentHistory
+from agent_policy import ApprovalPolicy, registry_resolver
+from inference_adapter import AdapterError, InferenceAdapter
+from research_runtime import TOOL_SPECS
 from capture_model import extract as extract_capture
 from mission import (
     MissionError,
@@ -1993,9 +1997,13 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
 
 class Workspace:
     def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None, *,
-                 first_creation=False):
+                 first_creation=False, tenant=LOCAL_TENANT):
         self.path = str(path)
         self.cloud = bool(cloud)
+        # Tenant label of the agent event history: ``local`` on a personal node, the
+        # workspace id under tenancy. The adapter stays off until the node start sets one.
+        self.tenant = str(tenant or LOCAL_TENANT)
+        self.agent_adapter = InferenceAdapter(LocalModel())
         if self.path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -2036,6 +2044,7 @@ class Workspace:
         self._ensure_research_schema()
         ensure_workflow_schema(self.db)
         ensure_agent_schema(self.db)
+        AgentHistory(self.db, self.lock).ensure_schema()
         try:
             if migrate:
                 self.migrate()
@@ -3082,6 +3091,8 @@ class Workspace:
                                run_id, stamp)
 
         registry = None
+        history = AgentHistory(self.db, self.lock, self.tenant, clock=now)
+        self._propose_with_model(history, run_id, row["title"])
         try:
             req = json.loads(row["request"])
             mission = self._mission_for(row["title"], req)
@@ -3092,7 +3103,10 @@ class Workspace:
                 payload = {key: record.get(key) for key in
                            ("tool", "kind", "ok", "durationMs", "outcome", "reused", "error") if key in record}
                 self._append_event(row["id"], "tool", payload, run_id)
-            registry = ToolRegistry(mission, deadline, approvals=approvals, clock=clock, on_call=record_tool)
+                history.record(run_id, "tool.call", record)
+            registry = ToolRegistry(mission, deadline, approvals=approvals, clock=clock, on_call=record_tool,
+                                    on_decision=lambda decision: history.record(run_id, "allowlist.decision", decision),
+                                    approval_resolver=registry_resolver(ApprovalPolicy(history), run_id))
             resume = checkpoint or {}
             resume_stage = resume.get("stage")
             has_context = resume_stage in ("candidates", "evidence")
@@ -3367,23 +3381,63 @@ class Workspace:
         except ToolBudgetExhausted as error:
             self._finish_run(row["id"], run_id, fence, "budget_exhausted", error=str(error),
                              failure_kind="tool_budget", now_epoch=epoch)
+            self._record(history, run_id, "failure", {"code": "tool_budget_exhausted", "message": str(error),
+                                                      "stage": "tools", "retryable": False})
             with self.lock:
                 self.db.execute("UPDATE research_runs SET tool_calls=? WHERE id=?",
                                 (registry.executed if registry else 0, run_id))
         except (ApprovalRequired, ToolNotAllowed) as error:
             self._finish_run(row["id"], run_id, fence, "failed", error=error.code,
                              failure_kind="approval", now_epoch=epoch)
+            self._record(history, run_id, "failure", {"code": error.code, "message": str(error), "stage": "tools",
+                                                      "retryable": False, "tool": error.details.get("tool")})
         except ResearchTimeout as error:
             self._retry_or_fail(row["id"], run_id, fence, str(error), "timeout", True, epoch)
+            self._record(history, run_id, "failure", {"code": "timeout", "message": str(error), "stage": "tools",
+                                                      "retryable": True})
             with self.lock:
                 self.db.execute("UPDATE research_runs SET tool_calls=? WHERE id=?",
                                 (registry.executed if registry else 0, run_id))
         except MissionError as error:
             self._finish_run(row["id"], run_id, fence, "failed", error=error.code,
                              failure_kind="mission", now_epoch=epoch)
+            self._record(history, run_id, "failure", {"code": error.code, "message": str(error), "stage": "mission",
+                                                      "retryable": False})
         except Exception as error:  # pragma: no cover - defensive
             self._retry_or_fail(row["id"], run_id, fence, type(error).__name__, "internal", True, epoch)
+            self._record(history, run_id, "failure", {"code": type(error).__name__, "message": str(error),
+                                                      "stage": "run", "retryable": True})
         return True
+
+    def _propose_with_model(self, history, run_id, title):
+        """Ask the local model for a plan and record it; the run never depends on the answer.
+
+        The model only proposes read-only steps. The deterministic worker runs the same
+        tools whatever the answer is, and a failed call is recorded and ignored.
+        """
+        adapter = getattr(self, "agent_adapter", None)
+        if adapter is None or adapter.reason is not None:
+            return None
+        base = {"model": None, "endpoint": None, "durationMs": None}
+        try:
+            proposal = adapter.propose(title, TOOL_SPECS)
+        except AdapterError as error:
+            self._record(history, run_id, "model.output",
+                         dict(base, output=error.output, ok=False, reason=error.code))
+            return None
+        self._record(history, run_id, "model.output", dict(
+            base, model=proposal["model"], endpoint=proposal["endpoint"], output=proposal["output"],
+            ok=True, reason=None, durationMs=proposal["durationMs"], steps=proposal["steps"],
+            briefChars=proposal["briefChars"], toolCount=proposal["toolCount"]))
+        return proposal
+
+    @staticmethod
+    def _record(history, run_id, kind, payload):
+        """Write a diagnostic event; a history problem must not mask the run's own outcome."""
+        try:
+            return history.record(run_id, kind, payload)
+        except Exception:  # pragma: no cover - defensive
+            return None
 
     def _mission_for(self, title, request):
         mission=request.get("mission")
@@ -3647,6 +3701,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud,artefacts_dir=artefacts_dir,
                         first_creation=first_creation)
     local_model=LocalModel.from_env()
+    # The agent uses the same local model only when AERION_AGENT_ADAPTER=1.
+    workspace.agent_adapter=InferenceAdapter.from_env(model=local_model)
     token=secrets.token_urlsafe(32)
     limiter=RateLimiter()
     auth_limiter=RateLimiter(limit=20,window=60.0)
@@ -3677,7 +3733,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             database_path.with_name(database_path.name+".control.db"),
             workspace_dir=database_path.parent/"workspaces",
             exports_dir=database_path.parent/"exports",
-            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir),
+            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir,
+                                            tenant=registry.workspace_id_for_path(path) or LOCAL_TENANT),
             hosted=hosted,
             signup=signup_mode,
             max_workspaces=max_workspaces,

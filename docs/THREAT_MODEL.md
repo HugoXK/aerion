@@ -332,7 +332,9 @@ and no runtime dependency is added. Boundaries registered here:
   Owner sign-off). Any other output is refused with its code, and the raw
   output is kept, bounded, for the event history. Tests:
   `InferenceAdapterPlanTests.test_a_call_sends_only_the_brief_and_the_read_only_tool_names`,
-  `InferenceAdapterPlanTests.test_every_plan_is_checked_against_the_catalog`.
+  `InferenceAdapterPlanTests.test_every_plan_is_checked_against_the_catalog`,
+  `AgentWiringTests.test_an_enabled_adapter_records_its_proposal_and_changes_nothing_else`,
+  `AgentWiringTests.test_a_failing_model_call_is_recorded_and_the_run_still_finishes`.
 - **Loopback only, and off unless asked for.** The adapter is in use only when
   `AERION_AGENT_ADAPTER` is exactly `1`; it then uses the endpoint
   `LocalModel.from_env()` reads, which accepts loopback hosts only, and a
@@ -340,7 +342,8 @@ and no runtime dependency is added. Boundaries registered here:
   Owner sign-off). Tests:
   `InferenceAdapterEnvTests.test_a_non_loopback_host_never_receives_a_request`,
   `InferenceAdapterEnvTests.test_the_switch_accepts_only_1`,
-  `InferenceAdapterEnvTests.test_nothing_configured_keeps_the_adapter_off`.
+  `InferenceAdapterEnvTests.test_nothing_configured_keeps_the_adapter_off`,
+  `AgentWiringTests.test_no_adapter_configured_keeps_the_worker_deterministic`.
 - **Every tool call is checked and recorded.** `ToolRegistry` reports one
   allow-list decision per call before anything runs: an unknown tool as
   `not_in_allowlist`, a read tool as `read_tool`. The decision and the call
@@ -348,7 +351,8 @@ and no runtime dependency is added. Boundaries registered here:
   Tests:
   `RegistryDecisionTests.test_every_call_is_checked_against_the_allow_list_and_reported`,
   `RegistryDecisionTests.test_an_unknown_tool_is_refused_before_it_runs`,
-  `RegistryDecisionTests.test_the_history_receives_decisions_and_calls_in_order`.
+  `RegistryDecisionTests.test_the_history_receives_decisions_and_calls_in_order`,
+  `AgentWiringTests.test_every_tool_call_is_preceded_by_an_allow_list_decision`.
 - **A write or external action fails closed.** A non-read tool runs only
   through an approval record that a human decided, that is bound to the
   SHA-256 hash of the exact tool and inputs, and that has not been used. No
@@ -379,7 +383,10 @@ and no runtime dependency is added. Boundaries registered here:
   `AgentHistoryTests.test_events_are_tenant_scoped_and_paged`,
   `AgentHistoryTests.test_history_is_kept_until_the_owner_deletes_it`,
   `AgentHistoryTests.test_history_survives_a_restart`,
-  `AgentHistoryTests.test_schema_is_additive_and_repeatable`.
+  `AgentHistoryTests.test_schema_is_additive_and_repeatable`,
+  `AgentWiringTests.test_a_new_database_gets_the_agent_tables`,
+  `AgentWiringTests.test_a_failed_attempt_records_its_reason`,
+  `AgentWiringTests.test_history_rows_carry_the_workspace_tenant`.
 
 ## Conditional agent team boundary (PR-75)
 

@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v60';
+const VERSION = 'aerion-shell-v61';
 
 const SHELL = [
   './',
@@ -55,8 +55,6 @@ const SHELL = [
   './taxonomy-data.mjs',
   './workspace-api.mjs',
   './zip.mjs',
-  './goal-planner.mjs',
-  './memory-panel.mjs',
   './domain/memory.mjs',
   './domain/dimensions.mjs',
   './domain/temporal.mjs',
@@ -72,6 +70,7 @@ const SHELL = [
   './lifecycle-data.mjs',
   './next/account-gate.mjs',
   './next/gate.css',
+  './next/workspace-tools.mjs',
   './next/settings.mjs',
   './next/settings.css',
   './next/passport.mjs',
@@ -184,7 +183,7 @@ self.addEventListener('fetch', event => {
         if (response.ok) await put(request, response);
         return response;
       } catch {
-        if (request.mode === 'navigate' && ['/', '/index.html', '/next.html'].includes(url.pathname)) {
+        if (request.mode === 'navigate' && (url.pathname === '/classic.html' || ['/', '/index.html', '/next.html'].includes(url.pathname))) {
           const shellEntry = url.pathname === '/next.html' ? './next.html' : './index.html';
           const nextShell = (await caches.match(shellEntry)) || (await caches.match('./index.html'));
           if (nextShell) return nextShell;

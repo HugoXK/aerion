@@ -305,7 +305,13 @@ test('Atelier has no legacy exit, including offline recovery', async () => {
   for (const module of ['capture-file', 'lifecycle-data', 'next/account-gate', 'next/settings'])
     assert.ok(sources['src/sw.js'].includes("'./" + module + ".mjs'"), module);
   for (const [path, source] of Object.entries(sources)) {
-    if (path.startsWith('src/next') || path === 'src/sw.js')
+    if (path === 'src/sw.js') {
+      // Only an incoming navigation comparison may name the retired page.
+      const incoming = "url.pathname === '/classic.html'";
+      assert.ok(source.includes(incoming));
+      assert.doesNotMatch(source.replace(incoming, ''), /classic\.html|classicExitHref\(/, path);
+    }
+    if (path.startsWith('src/next'))
       assert.doesNotMatch(source, /classic\.html|classicExitHref\(/, path);
   }
 });

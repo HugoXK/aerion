@@ -66,15 +66,15 @@ try {
 
   // 1b. Scoped price-string check: only the billing page and the billing
   // directory code are scanned, so the legitimate goal budget-currency field
-  // in src/index.html (name="currency", placeholder="CNY") is not matched.
-  const classic = await readFile(join(root, 'src/index.html'), 'utf8');
+  // in test/fixtures/retired/workspace.html.txt (name="currency", placeholder="CNY") is not matched.
+  const classic = await readFile(join(root, 'test/fixtures/retired/workspace.html.txt'), 'utf8');
   const billingStart = classic.indexOf('<section class="page billing-page" id="billing"');
   const billingEnd = classic.indexOf('<section class="page settings-page"', billingStart);
   assert.ok(billingStart > 0 && billingEnd > billingStart, 'the classic billing page exists');
   const billingPage = classic.slice(billingStart, billingEnd);
   assert.ok(!billingPage.includes('name="currency"'), 'goal budget currency stays outside the billing page');
   assert.ok(/<input name="currency"[^>]*placeholder="CNY"/.test(classic),
-    'the legitimate goal budget-currency field remains in src/index.html');
+    'the legitimate goal budget-currency field remains in test/fixtures/retired/workspace.html.txt');
   const workspace = await readFile(join(root, 'src/workspace.mjs'), 'utf8');
   const billingCodeStart = workspace.indexOf('const billingPrice=');
   const billingCodeEnd = workspace.indexOf("window.addEventListener('aerion-change'", billingCodeStart);

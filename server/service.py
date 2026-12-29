@@ -4758,6 +4758,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if self.command!="GET":raise DomainError("Not found",404)
             file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
             if path=="/":file=ROOT/"dist/index.html"
+            if path=="/classic.html" and not file.exists():
+                return self.redirect("/")
             if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
             mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".webmanifest":"application/manifest+json; charset=utf-8",".md":"text/markdown; charset=utf-8",".svg":"image/svg+xml",".webp":"image/webp",".png":"image/png"}
             self.send(200,file.read_bytes(),mime.get(file.suffix,"application/octet-stream"))

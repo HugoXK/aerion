@@ -14,7 +14,7 @@
       "classicPage": "overview",
       "capability": "First-run cards",
       "atelier": [],
-      "retainedReason": "Classic keeps first-run cards",
+      "retainedReason": "first-run cards",
       "owner": "#136"
     },
     {
@@ -22,7 +22,7 @@
       "classicPage": "overview",
       "capability": "Edition controls",
       "atelier": [],
-      "retainedReason": "Classic keeps edition controls",
+      "retainedReason": "edition controls",
       "owner": "#136"
     },
     {
@@ -38,7 +38,7 @@
       "classicPage": "atlas",
       "capability": "Map filters",
       "atelier": ["atlas"],
-      "retainedReason": "Classic keeps additional map filters",
+      "retainedReason": "additional map filters",
       "owner": "#136"
     },
     {
@@ -46,7 +46,7 @@
       "classicPage": "atlas",
       "capability": "Observation layers",
       "atelier": [],
-      "retainedReason": "Classic keeps observation layers",
+      "retainedReason": "observation layers",
       "owner": "#136"
     },
     {
@@ -70,7 +70,7 @@
       "classicPage": "ledger",
       "capability": "Flight editing and attachments",
       "atelier": [],
-      "retainedReason": "Classic keeps editing and attachments",
+      "retainedReason": "editing and attachments",
       "owner": "#136"
     },
     {
@@ -78,7 +78,7 @@
       "classicPage": "ledger",
       "capability": "Import and backup",
       "atelier": ["settings", "sync"],
-      "retainedReason": "Classic keeps bulk import and attachment backups",
+      "retainedReason": "bulk import and attachment backups",
       "owner": "#136"
     },
     {
@@ -86,7 +86,7 @@
       "classicPage": "ledger",
       "capability": "Recovery",
       "atelier": [],
-      "retainedReason": "Classic keeps recovery",
+      "retainedReason": "recovery",
       "owner": "#136"
     },
     {
@@ -94,7 +94,7 @@
       "classicPage": "ledger",
       "capability": "Full approval",
       "atelier": [],
-      "retainedReason": "Classic keeps full approval",
+      "retainedReason": "full approval",
       "owner": "#136"
     },
     {
@@ -134,7 +134,7 @@
       "classicPage": "collections",
       "capability": "Full catalogue and sources",
       "atelier": [],
-      "retainedReason": "Classic keeps the full catalogue and sources",
+      "retainedReason": "the full catalogue and sources",
       "owner": "#136"
     },
     {
@@ -190,7 +190,7 @@
       "classicPage": "research",
       "capability": "Memory",
       "atelier": [],
-      "retainedReason": "Classic keeps memory",
+      "retainedReason": "memory",
       "owner": "#136"
     },
     {
@@ -198,7 +198,7 @@
       "classicPage": "research",
       "capability": "Mission tools",
       "atelier": [],
-      "retainedReason": "Classic keeps mission tools",
+      "retainedReason": "mission tools",
       "owner": "#136"
     },
     {
@@ -214,7 +214,7 @@
       "classicPage": "profile",
       "capability": "Passport publication",
       "atelier": [],
-      "retainedReason": "Legacy v3 public profile publication stays classic-only; signed-v4 passport publish is native on #/passport",
+      "retainedReason": "Legacy v3 public profile publication unavailable, signed-v4 passport publish is native on #/passport",
       "owner": "#136"
     },
     {
@@ -230,7 +230,7 @@
       "classicPage": "profile",
       "capability": "Passport revocation",
       "atelier": [],
-      "retainedReason": "Legacy v3 public profile revocation stays classic-only; signed-v4 passport revoke is native on #/passport",
+      "retainedReason": "Legacy v3 public profile revocation unavailable, signed-v4 passport revoke is native on #/passport",
       "owner": "#136"
     },
     {
@@ -254,56 +254,56 @@
       "classicPage": "circle",
       "capability": "Membership controls",
       "atelier": ["passport"],
-      "retainedReason": "Membership beyond handle editing",
-      "owner": "#136"
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "circle.sharing",
       "classicPage": "circle",
       "capability": "Sharing controls",
-      "atelier": [],
-      "retainedReason": "Sharing controls",
-      "owner": "#136"
+      "atelier": ["passport"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "coverage.datasets",
       "classicPage": "coverage",
       "capability": "Dataset coverage",
       "atelier": ["settings"],
-      "retainedReason": "Detailed dataset provenance",
-      "owner": "#136"
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "coverage.observations",
       "classicPage": "coverage",
       "capability": "Observation reports",
-      "atelier": [],
-      "retainedReason": "Observation reports",
+      "atelier": ["settings", "explore"],
+      "retainedReason": "Detailed temporal and crosswalk reports",
       "owner": "#136"
     },
     {
       "id": "knowledge.library",
       "classicPage": "knowledge",
       "capability": "Reference library",
-      "atelier": [],
-      "retainedReason": "Reference library",
-      "owner": "#136"
+      "atelier": ["settings"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "knowledge.inspection",
       "classicPage": "knowledge",
       "capability": "Reference inspection",
-      "atelier": [],
-      "retainedReason": "Reference inspection",
-      "owner": "#136"
+      "atelier": ["settings"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "billing.usage",
       "classicPage": "billing",
       "capability": "Usage management",
       "atelier": ["settings"],
-      "retainedReason": "Usage statements",
-      "owner": "#136"
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "billing.quota",
@@ -341,33 +341,33 @@
       "id": "settings.identity",
       "classicPage": "settings",
       "capability": "GitHub identity linking",
-      "atelier": [],
-      "retainedReason": "Classic keeps GitHub linking",
-      "owner": "#214"
+      "atelier": ["settings"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "settings.workspace-lifecycle",
       "classicPage": "settings",
       "capability": "Workspace create, import and export-then-delete",
-      "atelier": [],
-      "retainedReason": "Classic keeps workspace create, import and delete",
-      "owner": "#214"
+      "atelier": ["settings"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "settings.conflicts",
       "classicPage": "settings",
       "capability": "Sync conflicts",
-      "atelier": [],
-      "retainedReason": "Classic keeps conflicts",
-      "owner": "#136"
+      "atelier": ["sync"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "settings.device-tokens",
       "classicPage": "settings",
       "capability": "Device tokens",
-      "atelier": [],
-      "retainedReason": "Classic keeps device tokens",
-      "owner": "#136"
+      "atelier": ["sync"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "settings.backups",

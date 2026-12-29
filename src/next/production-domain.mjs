@@ -2,7 +2,6 @@ import { findWish } from '../domain/wishes.mjs';
 import * as core from '../core.mjs';
 import * as ingest from '../ingest.mjs';
 import * as changes from '../changes.mjs';
-import { parseCaptureFile } from '../capture-file.mjs';
 import { artifactsForLeg } from '../artefacts.mjs';
 import { auditChanges } from '../domain/archive-audit.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, lifecycleFacts } from '../domain/registry.mjs';
@@ -41,7 +40,8 @@ export function createDomain(airports, index) {
         // A calendar or wallet file: parsed on the device, no account, the
         // same pipeline as pasted text after the parse.
         if (text && typeof text === 'object' && text.captureFile) {
-          return parseCaptureFile(text.captureFile.name, text.captureFile.bytes, parseOptions());
+          return import('../capture-file.mjs').then(({ parseCaptureFile }) =>
+            parseCaptureFile(text.captureFile.name, text.captureFile.bytes, parseOptions()));
         }
         return text.pass.parse(text.years, airports);
       }

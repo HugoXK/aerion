@@ -217,10 +217,14 @@ Vanity metrics (page views, follower counts, time in feed) are not targets.
 The three quality targets are measured by the node itself, and none of them has
 been measured in production yet. `GET /api/admin/metrics` (operator token)
 reports p95 latency — as the upper bound of a latency bucket — and the 5xx rate
-since the process started, and `deploy/hosted/hosted-check.sh` verifies the
+since the process started; `GET /api/admin/metrics/history?window=<seconds>`
+answers the same two numbers over a window the operator names, from a bounded
+history the node keeps beside its database, and says whether that window met
+the targets ([SLO.md](SLO.md)). `deploy/hosted/hosted-check.sh` verifies the
 newest backup archive on a timer, which is what "restore success" can mean
-before a restore is needed. No hosted node has run long enough to report a
-number, so they are still targets ([ADR-0028](adr/0028-hosted-operations.md)).
+before a restore is needed; the history does not judge it. No hosted node has
+run long enough to report a number, so they are still targets
+([ADR-0028](adr/0028-hosted-operations.md)).
 
 The seven acceptance metrics the node can compute are defined in
 [METRICS.md](METRICS.md). They are local and aggregate and are reported to the

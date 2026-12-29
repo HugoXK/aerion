@@ -2,6 +2,7 @@
 
 Status: accepted
 Date: 2026-12-18
+Amended: 2026-12-29 (#145 an edit to a proposal for a new leg is checked in the queue, Known limits)
 
 ## Context
 
@@ -150,10 +151,12 @@ fields merge field by field like any other, and the conflict list labels them.
   zones, and no duration is computed anywhere.
 - The paste channel proposes no zone, and a time written before the date on a
   line is read in the order it was written, with a warning.
-- An edit to a clock value in a proposal for a leg that does not exist yet is
-  kept as typed and refused at approval (`conflicted`), which is how every
-  field behaves today; an edit to an existing leg is validated while the
-  traveller is looking at it.
+- An edit to a value in a proposal for a leg that does not exist yet is checked
+  in the queue against the same rules the approval applies, and is refused there
+  with its field and its reason (#145, 2026-12-29). An error the item already
+  carries — a required field the traveller is not editing, or a value the
+  proposal itself states badly — is not the traveller's and is still reported at
+  approval.
 - The clock is shown in the ledger details and the form; the workspace shell's
   journal row and the share card do not show it.
 

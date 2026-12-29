@@ -274,6 +274,24 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertEqual(plan["goal"]["dateFrom"], "2026-09-01")
         self.assertGreater(len(plan["preferencesApplied"]), 0)
 
+    def test_only_effective_memory_is_reported(self):
+        memory = [
+            {"id": "old", "kind": "home_airport", "value": "FLL"},
+            {"id": "current", "kind": "home_airport", "value": "CLT"},
+            {"id": "carriers", "kind": "carrier_preference", "value": "AA UA"},
+        ]
+        query = dict(GOAL, discovery=True, avoidCarriers=["AA"])
+        self.assertEqual(plan_goal(query, memory=memory)["preferencesApplied"], [
+            {"memoryId": "carriers", "kind": "carrier_preference", "fields": {"preferredCarriers": ["UA"]}}
+        ])
+        self.assertEqual(plan_goal(dict(query, useMemory=False), memory=memory)["preferencesApplied"], [])
+        with self.assertRaises(PlanError):
+            plan_goal(dict(query, useMemory="false"), memory=memory)
+        del query["origin"]
+        self.assertEqual(plan_goal(query, memory=memory)["preferencesApplied"][0]["memoryId"], "current")
+        with self.assertRaises(PlanError):
+            plan_goal(dict(query, useMemory=False), memory=memory)
+
     def test_pareto_front_returns_multiple_and_excludes_dominated(self):
         def candidate(identifier, amount, connections, observed, new):
             return {"id": identifier, "connections": connections, "observedDepartures": observed,

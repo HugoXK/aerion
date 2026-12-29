@@ -2499,6 +2499,13 @@ function workspaceControls(kind, title, open) {
   const load = async () => {
     body.textContent = say('正在加载…', 'Loading…');
     try {
+      if (kind === 'memory') {
+        const { mountMemory } = await import('./memory.mjs');
+        if (!root.isConnected || request !== nodeRequest) return;
+        body.replaceChildren();
+        return mountMemory(body, { archive, say, status, download: downloadText, shared: session.mode === 'workspace',
+          edit: writable() && !archive.preview && session.role !== 'viewer' });
+      }
       const { mountTools } = await import('./workspace-tools.mjs');
       if (!root.isConnected || request !== nodeRequest) return;
       body.replaceChildren();
@@ -2859,6 +2866,7 @@ function render() {
             say('登录方式与工作区管理', 'Sign-in and workspace management'), false));
         }
         if (session.mode === 'mirror') break;
+        view.append(workspaceControls('memory', say('出行偏好', 'Travel preferences'), false));
         if (session.mode !== 'static') view.append(workspaceInsights(say));
         const guide = panel(t('知识库'));
         const query = el('input');

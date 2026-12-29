@@ -2,6 +2,18 @@
   "version": 1,
   "shipped": [
     {
+      "id": "form.memory",
+      "kind": "form",
+      "sourceSymbol": "src/next/main.mjs#mountMemory",
+      "mode": "atelier",
+      "permission": "write",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#315",
+      "regressionId": "atelier-routes:forms",
+      "retirement": "Keep while Settings supports saved preferences."
+    },
+    {
       "id": "form.goal-planner-form",
       "kind": "form",
       "sourceSymbol": "src/next/main.mjs#mountRoutePlanner",
@@ -931,18 +943,6 @@
       "id": "form.review",
       "kind": "form",
       "sourceSymbol": "src/workspace.mjs#保存复盘",
-      "mode": "pending",
-      "permission": "write",
-      "destination": "unavailable",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:forms",
-      "retirement": "Replace with a tested native action before marking shipped."
-    },
-    {
-      "id": "form.memory",
-      "kind": "form",
-      "sourceSymbol": "src/memory-panel.mjs#memory-form",
       "mode": "pending",
       "permission": "write",
       "destination": "unavailable",

@@ -2488,13 +2488,58 @@ function workspaceInsights(say) {
     detail.open = location.hash === '#/' + name;
     root.append(detail);
   }
-  add('billing', say('订阅与用量', 'Plan and usage'), 'billing/status', ({ subscription, usage }) => {
-    const rows = [el('p', [subscription.name, usage.month].filter(Boolean).join(' · '))];
-    for (const [label, value] of [[say('研究任务', 'Research tasks'), usage.researchBriefs],
-      [say('研究草稿', 'Research drafts'), usage.modelDrafts], [say('剩余任务额度', 'Remaining tasks'), usage.remaining]]) {
-      if (Number.isSafeInteger(value)) rows.push(el('p', label + ' · ' + number(value)));
+  add('billing', say('订阅与用量', 'Plan and usage'), 'billing/status', ({ deployment, subscription, usage }) => {
+    const summary = el('div');
+    const render = current => {
+      summary.replaceChildren(el('p', [subscription.name, current.month].filter(Boolean).join(' · ')));
+      for (const [label, value] of [[say('研究任务', 'Research tasks'), current.researchBriefs],
+        [say('研究草稿', 'Research drafts'), current.modelDrafts],
+        [say('套餐月额度', 'Monthly plan limit'), current.planLimit],
+        [say('自设月上限', 'Custom monthly limit'), current.budget],
+        [say('剩余任务额度', 'Remaining tasks'), current.remaining]]) {
+        if (Number.isSafeInteger(value)) summary.append(el('p', label + ' · ' + number(value)));
+      }
+    };
+    render(usage);
+    if (deployment !== 'cloud' || !writable() ||
+        (session.mode !== 'local-single-user' && session.role !== 'owner')) return [summary];
+    const form = el('form', undefined, 'passport-identity');
+    const input = el('input');
+    Object.assign(input, { type: 'number', min: '0', max: '10000', step: '1', required: true,
+      name: 'researchBriefsPerMonth', value: usage.budget ?? '' });
+    const label = append(el('label', say('每月新增研究任务上限', 'Monthly limit for new research tasks')), input);
+    const note = el('p');
+    note.setAttribute('role', 'status');
+    const save = el('button', say('保存上限', 'Save limit'), 'primary');
+    save.type = 'submit';
+    const clear = button(say('取消自设上限', 'Remove custom limit'), () => update(null));
+    clear.hidden = usage.budget == null;
+    const request = nodeRequest;
+    async function update(value) {
+      if (input.disabled || !form.isConnected || request !== nodeRequest || !writable()) return;
+      input.disabled = save.disabled = clear.disabled = true;
+      note.textContent = say('正在保存…', 'Saving…');
+      try {
+        const current = await request('billing/budget', { researchBriefsPerMonth: value });
+        if (!form.isConnected || request !== nodeRequest) return;
+        render(current);
+        input.value = current.budget ?? '';
+        clear.hidden = current.budget == null;
+        note.textContent = current.budget == null ? say('已恢复套餐额度。', 'Plan limit restored.')
+          : say('已保存上限。', 'Limit saved.');
+      } catch {
+        note.textContent = say('未能确认更改，请刷新核对后重试。', 'Could not confirm the change. Reload to check before retrying.');
+      } finally {
+        input.disabled = save.disabled = clear.disabled = false;
+      }
     }
-    return rows;
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (input.checkValidity()) update(input.valueAsNumber);
+    };
+    return [summary, el('p', say('设为 0 可暂停新增任务。自设上限不能提高套餐额度。',
+      'Set 0 to pause new tasks. A custom limit cannot increase your plan allowance.')),
+      append(form, label, save, clear), note];
   });
   add('coverage', t('数据覆盖'), 'coverage', ({ regions }) => {
     const assets = { entities: say('航空图鉴', 'Catalogue'), observed: say('历史航线', 'Past routes'),

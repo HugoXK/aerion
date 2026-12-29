@@ -2,6 +2,18 @@
   "version": 1,
   "shipped": [
     {
+      "id": "form.billing-budget-form",
+      "kind": "form",
+      "sourceSymbol": "src/next/main.mjs#workspaceInsights",
+      "mode": "atelier",
+      "permission": "write",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#136",
+      "regressionId": "atelier-routes:forms",
+      "retirement": "Keep while cloud owners can manage the monthly research limit."
+    },
+    {
       "id": "page.today",
       "kind": "page",
       "sourceSymbol": "src/shell/worlds.mjs#journey",
@@ -746,18 +758,6 @@
       "owner": "#136",
       "regressionId": "atelier-routes:forms",
       "retirement": "Remove when the classic circle-report-form form passes its Atelier replacement."
-    },
-    {
-      "id": "form.billing-budget-form",
-      "kind": "form",
-      "sourceSymbol": "src/index.html#id=\"billing-budget-form\"",
-      "mode": "classic-fallback",
-      "permission": "write",
-      "destination": "./classic.html#/billing",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:forms",
-      "retirement": "Remove when the classic billing-budget-form form passes its Atelier replacement."
     },
     {
       "id": "form.billing-statement-form",

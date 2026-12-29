@@ -309,9 +309,9 @@
       "id": "billing.quota",
       "classicPage": "billing",
       "capability": "Quota management",
-      "atelier": [],
-      "retainedReason": "Quota management",
-      "owner": "#136"
+      "atelier": ["settings"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "settings.sync",

@@ -146,7 +146,7 @@ try {
   await mkdir(join(root, '.tmp/billing'), {recursive: true});
   browser = await chromium.launch({headless: true,
     ...(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {})});
-  const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
+  const page = await browser.newPage({locale: 'zh-CN', viewport: {width: 1440, height: 1000}});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
@@ -190,6 +190,26 @@ try {
   await page.screenshot({path: join(root, '.tmp/billing/panel-390.png'), fullPage: true});
   await page.emulateMedia({colorScheme: 'dark'});
   await page.screenshot({path: join(root, '.tmp/billing/panel-390-dark.png'), fullPage: true});
+  assert.deepEqual(errors, []);
+
+  // Native controls round-trip a zero limit and restore the plan allowance.
+  await page.goto(base + '/#/billing');
+  const limit = page.getByLabel('每月新增研究任务上限');
+  await limit.fill('10001');
+  assert.equal(await limit.evaluate(input => input.checkValidity()), false);
+  await limit.fill('0');
+  await page.getByRole('button', { name: '保存上限', exact: true }).click();
+  await page.getByText('已保存上限。').waitFor();
+  assert.equal((await call('/api/billing/budget', {token})).data.budget, 0);
+  await page.reload();
+  await page.getByText('自设月上限 · 0').waitFor();
+  assert.equal(await limit.inputValue(), '0');
+  await page.getByRole('button', { name: '取消自设上限' }).click();
+  await page.getByText('已恢复套餐额度。').waitFor();
+  const restored = (await call('/api/billing/budget', {token})).data;
+  assert.equal(restored.budget, null);
+  assert.equal(restored.limit, restored.planLimit);
+  assert.ok(['/', '/next.html'].includes(new URL(page.url()).pathname));
   assert.deepEqual(errors, []);
 
   // 7. Revocation is available and the invoice remains in the tenant ledger.

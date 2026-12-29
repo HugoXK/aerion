@@ -1,3 +1,4 @@
+import { formatDateTime } from '../i18n.mjs';
 import { MEMORY_KINDS, listMemory, exportMemory } from '../domain/memory.mjs';
 
 const names = {
@@ -109,7 +110,7 @@ export function mountMemory(root, { archive, edit, say, download, status, shared
       row.append(node('h3', labels.get(item.kind)), node('p', item.value),
         node('small', [trip ? say('单次', 'This trip') : say('长期', 'Permanent'),
           sources[item.source?.kind], item.source?.ref, item.number == null ? '' : String(item.number),
-          item.adopted ? say('已采纳', 'Adopted') : '', new Date(item.updatedAt).toLocaleString()].filter(Boolean).join(' · ')));
+          item.adopted ? say('已采纳', 'Adopted') : '', formatDateTime(item.updatedAt, say('zh', 'en'))].filter(Boolean).join(' · ')));
       if (edit && !trip) row.append(button(say('编辑偏好', 'Edit preference'), () => start(item)));
       if (edit) row.append(button(say('删除偏好', 'Delete preference'), () => {
         if (confirm(say('删除这项偏好？', 'Delete this preference?'))) change('remove', { id: item.id });

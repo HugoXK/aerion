@@ -181,9 +181,9 @@
       "id": "research.planner",
       "classicPage": "research",
       "capability": "Planner",
-      "atelier": [],
-      "retainedReason": "Classic keeps the planner",
-      "owner": "#136"
+      "atelier": ["explore"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "research.memory",

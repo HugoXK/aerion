@@ -22,6 +22,7 @@ import { assetFor, assetManifestState } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
+import { mountRoutePlanner } from './route-planner.mjs';
 import { mountRouteHistory, staticHistoryRequest } from './route-history.mjs';
 import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
@@ -2247,6 +2248,22 @@ function explore() {
     ),
   );
   if (can && typeof nodeRequest === 'function') {
+    const owner = archive, epoch = owner.epoch;
+    const discovery = mountRoutePlanner({
+      request: nodeRequest, airports, airportNames, locale, canResearch,
+      hasWish: code => !!findWish(owner.state.wishes, 'airport', code),
+      saveWish: owner.preview ? null : async (code, note) => {
+        if (owner !== archive || !canResearch() || owner.preview || owner.epoch !== epoch) return;
+        try {
+          await owner.addWish({ kind: 'airport', code, note }, epoch);
+          if (owner === archive && getRoute().name === 'explore') location.hash = '/favorites';
+        } catch {
+          if (owner === archive) status(say('未能收藏，请刷新后重试。', 'Could not save. Refresh and try again.'), true);
+        }
+      },
+    });
+    view.append(discovery.root);
+    pageScope.add(discovery.dispose);
     const comparison = mountRouteHistory({ request: nodeRequest, airports, locale, canResearch });
     view.append(comparison.root);
     pageScope.add(comparison.dispose);

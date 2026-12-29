@@ -19,6 +19,7 @@ Inputs:
            expiresAt, available). Candidates only receive a price from an offer
            whose `available` is True and whose expiry is after `now`.
 """
+import csv
 import datetime as dt
 import functools
 import hashlib
@@ -43,7 +44,7 @@ DEFAULT_WEIGHTS = {"price": 0.4, "connections": 0.2, "observations": 0.2, "newCa
 ALLOWED_GOAL_KEYS = frozenset({
     "origin", "destination", "dateFrom", "dateTo", "budget", "currency",
     "maxConnections", "minConnectionMinutes", "cabin", "preferredCarriers",
-    "avoidCarriers", "flownCarriers", "newCarrier", "weights", "limit",
+    "avoidCarriers", "flownCarriers", "newCarrier", "weights", "limit", "discovery",
 })
 CABINS = ("F", "J", "W", "Y")
 # Bound the search work of one planner call. A legitimate 0- or 1-connection
@@ -348,6 +349,9 @@ def normalize_goal(goal, memory=None, flown_carriers=None):
             raise PlanError("invalid_goal", "weights accepts only price, connections, observations and newCarrier")
         for key, value in raw_weights.items():
             weights[key] = _as_number(value, "weights.%s" % key, 0.0, 1.0)
+    discovery = goal.get("discovery", False)
+    if not isinstance(discovery, bool):
+        raise PlanError("invalid_goal", "discovery must be a boolean")
     new_carrier = merged.get("newCarrier", False)
     if not isinstance(new_carrier, bool):
         raise PlanError("invalid_goal", "newCarrier must be a boolean")
@@ -358,7 +362,7 @@ def normalize_goal(goal, memory=None, flown_carriers=None):
         "maxConnections": max_connections, "minConnectionMinutes": min_connection,
         "cabin": cabin, "preferredCarriers": preferred, "avoidCarriers": avoid,
         "flownCarriers": flown, "newCarrier": new_carrier, "weights": weights,
-        "limit": limit, "preferencesApplied": applied,
+        "limit": limit, "preferencesApplied": applied, "discovery": discovery,
     }
 
 
@@ -509,6 +513,56 @@ def _verdict(checks):
     return "eligible", ["all hard constraints are satisfied"]
 
 
+def _discover_paths(goal, pack, months, limit):
+    """Rank performed routes before truncation. Never pair different months."""
+    # Retain a single real equipment row per carrier and direction. Other
+    # aircraft variants must not crowd distinct routes out of the shortlist.
+    from collections import defaultdict
+    from heapq import nsmallest
+
+    allowed = set(months)
+    avoid = set(goal["avoidCarriers"])
+    flown = set(goal["flownCarriers"])
+    preferred = set(goal["preferredCarriers"])
+    by_hub = defaultdict(dict)
+    for origin, rows in pack["adjacency"].items():
+        for row in rows:
+            if (row["month"] not in allowed or row["carrier"] in avoid
+                    or row["departuresPerformed"] <= 0):
+                continue
+            group = by_hub[origin, row["month"]]
+            key = row["destination"], row["carrier"]
+            if key not in group or row["departuresPerformed"] > group[key]["departuresPerformed"]:
+                group[key] = row
+
+    def paths():
+        work = 0
+        origin, end = goal["origin"], goal["destination"]
+        for month in months:
+            for first in by_hub[origin, month].values():
+                hub = first["destination"]
+                if (not end or hub == end) and (not goal["newCarrier"] or first["carrier"] not in flown):
+                    yield [first]
+                if not goal["maxConnections"] or hub == end:
+                    continue
+                for second in by_hub[hub, month].values():
+                    work += 1
+                    if work > MAX_SEARCH_EXPANSIONS:
+                        raise PlanError("search_limit", "narrow the goal")
+                    if second["destination"] == origin or (end and second["destination"] != end):
+                        continue
+                    if goal["newCarrier"] and first["carrier"] in flown and second["carrier"] in flown:
+                        continue
+                    yield [first, second]
+
+    def rank(path):
+        return (len(path), not any(row["carrier"] in preferred for row in path),
+                -min(row["departuresPerformed"] for row in path),
+                tuple(row["evidenceRef"] for row in path))
+
+    return nsmallest(limit, paths(), key=rank)
+
+
 def _search_paths(goal, pack, months, limit):
     adjacency = pack["adjacency"]
     month_set = set(months)
@@ -580,6 +634,16 @@ def _search_paths(goal, pack, months, limit):
     return candidates[:limit]
 
 
+@functools.lru_cache(maxsize=1)
+def _equipment_labels():
+    # Preserve grouped types as published instead of guessing a single variant.
+    try:
+        with (ROOT / "data/observations/lookup/aircraft-types.csv").open(encoding="utf-8-sig", newline="") as handle:
+            return {row["Code"]: row["Description"] for row in csv.DictReader(handle)}
+    except (OSError, KeyError, ValueError, csv.Error):
+        return {}
+
+
 def _candidate_base(path, pack, goal):
     segments = []
     for segment in path:
@@ -592,6 +656,10 @@ def _candidate_base(path, pack, goal):
             "seats": segment["seats"], "passengers": segment["passengers"],
             "distanceMiles": segment["distanceMiles"], "evidenceRef": segment["evidenceRef"],
         })
+    if goal["discovery"]:
+        for segment in segments:
+            code = segment["aircraftType"] or ""
+            segment["equipmentLabel"] = _equipment_labels().get(code) if code.isdigit() else code
     carriers = sorted({segment["carrier"] for segment in segments})
     months = sorted({segment["month"] for segment in segments})
     types = sorted({segment["aircraftType"] for segment in segments if segment["aircraftType"]})
@@ -813,14 +881,15 @@ def plan_goal(goal, *, memory=None, flown_carriers=None, offers=None, pack_dir=N
                                              {"dateFrom": normalized["dateFrom"], "dateTo": normalized["dateTo"]})]
         result["notes"].append("no candidate can be produced from the local data for this date window")
         return result
-    if normalized["destination"] is not None:
+    if normalized["destination"] is not None and not normalized["discovery"]:
         observed = set()
         for month in months:
             observed |= pack["destinationsByMonth"].get(month, set())
         if normalized["destination"] not in observed:
             raise PlanError("invalid_goal",
                             "destination is not present in the observation graph for the requested months")
-    paths = _search_paths(normalized, pack, months, normalized["limit"])
+    search = _discover_paths if normalized["discovery"] else _search_paths
+    paths = search(normalized, pack, months, normalized["limit"])
     raw_candidates = []
     for path in paths:
         base = _candidate_base(path, pack, normalized)

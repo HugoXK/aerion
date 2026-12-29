@@ -57,6 +57,7 @@ jobs:
       - run: npm run test:perf
       - run: npm run test:browser
       - run: node scripts/capture-smoke.mjs
+      - run: node scripts/route-planner-smoke.mjs
       - run: node scripts/next-smoke.mjs
       - run: npm run test:locale
       - run: npm run test:workspace

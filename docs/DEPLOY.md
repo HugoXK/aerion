@@ -1160,7 +1160,7 @@ static shell, and fails when this table drifts from the JSON. Run
 | detail.references | detail | Entity references | `#/hangar` | none |
 | detail.reports | detail | Entity reports | `#/hangar` | Advanced reports (#136) |
 | research.explore | research | Explore research workspace | `#/explore` | none |
-| research.planner | research | Planner | classic only | Classic keeps the planner (#136) |
+| research.planner | research | Planner | `#/explore` | none |
 | research.memory | research | Memory | classic only | Classic keeps memory (#136) |
 | research.missions | research | Mission tools | classic only | Classic keeps mission tools (#136) |
 | profile.passport | profile | Passport | `#/passport` | none |

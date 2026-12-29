@@ -2,6 +2,30 @@
   "version": 1,
   "shipped": [
     {
+      "id": "form.goal-planner-form",
+      "kind": "form",
+      "sourceSymbol": "src/next/main.mjs#mountRoutePlanner",
+      "mode": "atelier",
+      "permission": "write",
+      "destination": "#/explore",
+      "maturity": "shipped",
+      "owner": "#136",
+      "regressionId": "atelier-routes:forms",
+      "retirement": "Keep while the Explore planner is available."
+    },
+    {
+      "id": "research.planner",
+      "kind": "command",
+      "sourceSymbol": "src/next/main.mjs#mountRoutePlanner",
+      "mode": "atelier",
+      "permission": "write",
+      "destination": "#/explore",
+      "maturity": "shipped",
+      "owner": "#136",
+      "regressionId": "atelier-routes:actions",
+      "retirement": "Keep while the Explore planner is available."
+    },
+    {
       "id": "form.billing-budget-form",
       "kind": "form",
       "sourceSymbol": "src/next/main.mjs#workspaceInsights",
@@ -556,18 +580,6 @@
       "retirement": "Track remaining functionality in the native hangar view."
     },
     {
-      "id": "research.planner",
-      "kind": "command",
-      "sourceSymbol": "src/index.html#id=\"research-form\"",
-      "mode": "classic-fallback",
-      "permission": "write",
-      "destination": "./classic.html#/research",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when research planning passes its Atelier replacement."
-    },
-    {
       "id": "atlas.filters",
       "kind": "command",
       "sourceSymbol": "src/next/main.mjs#atlasPanel",
@@ -674,18 +686,6 @@
       "owner": "#136",
       "regressionId": "atelier-routes:forms",
       "retirement": "Remove when the classic research-form form passes its Atelier replacement."
-    },
-    {
-      "id": "form.goal-planner-form",
-      "kind": "form",
-      "sourceSymbol": "src/index.html#id=\"goal-planner-form\"",
-      "mode": "classic-fallback",
-      "permission": "write",
-      "destination": "./classic.html#/research",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:forms",
-      "retirement": "Remove when the classic goal-planner-form form passes its Atelier replacement."
     },
     {
       "id": "form.explore-form",

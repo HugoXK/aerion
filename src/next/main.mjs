@@ -22,6 +22,7 @@ import { assetFor, assetManifestState } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
+import { mountRoutePlanner } from './route-planner.mjs';
 import { mountRouteHistory, staticHistoryRequest } from './route-history.mjs';
 import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
@@ -2170,6 +2171,7 @@ async function renderResearchRuntime(job, { can, onRefresh = null } = {}) {
   return root;
 }
 function explore() {
+  const say = (zh, en) => locale === 'en' ? en : zh;
   const can = canResearch();
   const planHost = el('div', undefined, 'plan-host');
   const jobs = panel(t('研究任务及执行事件'));
@@ -2247,6 +2249,22 @@ function explore() {
     ),
   );
   if (can && typeof nodeRequest === 'function') {
+    const owner = archive, epoch = owner.epoch;
+    const discovery = mountRoutePlanner({
+      request: nodeRequest, airports, airportNames, locale, canResearch,
+      hasWish: code => !!findWish(owner.state.wishes, 'airport', code),
+      saveWish: owner.preview ? null : async (code, note) => {
+        if (owner !== archive || !canResearch() || owner.preview || owner.epoch !== epoch) return;
+        try {
+          await owner.addWish({ kind: 'airport', code, note }, epoch);
+          if (owner === archive && getRoute().name === 'explore') location.hash = '/favorites';
+        } catch {
+          if (owner === archive) status(say('未能收藏，请刷新后重试。', 'Could not save. Refresh and try again.'), true);
+        }
+      },
+    });
+    view.append(discovery.root);
+    pageScope.add(discovery.dispose);
     const comparison = mountRouteHistory({ request: nodeRequest, airports, locale, canResearch });
     view.append(comparison.root);
     pageScope.add(comparison.dispose);
@@ -2445,7 +2463,9 @@ function archiveTools(state) {
   ].join(' · ');
   const root = panel(local ? t('浏览器档案') : t('工作区与设置'), el('p', summary),
     append(el('div', undefined, 'action-row'), link(t('飞行档案'), '#/flights'),
-      link(t('收藏夹'), '#/favorites'), link(t('航空护照'), '#/passport')));
+      link(t('收藏夹'), '#/favorites'),
+      ...(!local && session.mode !== 'mirror' ? [link(say('航空圈子', 'Travel circle'), '#/circle')] : []),
+      ...(session.mode !== 'mirror' ? [link(t('知识库'), '#/knowledge')] : []), link(t('航空护照'), '#/passport')));
   if (session.mode === 'mirror') return root;
   if (getRoute().name !== 'sync') root.append(link(t('同步与设备'), '#/sync'));
   if (writable()) root.append(append(el('p'), link(t('录入与复核'), '#/capture')));
@@ -2470,6 +2490,37 @@ function archiveTools(state) {
 
 // Settings fetches account information only on demand. A response from an
 // earlier session cannot populate a newly mounted panel.
+function workspaceControls(kind, title, open) {
+  const root = el('details', undefined, 'panel workspace-controls');
+  const body = el('div');
+  root.append(el('summary', title), body);
+  const request = nodeRequest;
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const load = async () => {
+    body.textContent = say('正在加载…', 'Loading…');
+    try {
+      if (kind === 'memory') {
+        const { mountMemory } = await import('./memory.mjs');
+        if (!root.isConnected || request !== nodeRequest) return;
+        body.replaceChildren();
+        return mountMemory(body, { archive, say, status, download: downloadText, shared: session.mode === 'workspace',
+          edit: writable() && !archive.preview && session.role !== 'viewer' });
+      }
+      const { mountTools } = await import('./workspace-tools.mjs');
+      if (!root.isConnected || request !== nodeRequest) return;
+      body.replaceChildren();
+      const edit = writable() && !archive.preview && session.role !== 'viewer';
+      mountTools(body, { kind, request, say, edit, download: downloadText, flights: archive.state.flights,
+        owner: edit && (session.mode === 'local-single-user' || session.role === 'owner') });
+    } catch {
+      body.replaceChildren(button(say('重新加载', 'Retry'), load));
+    }
+  };
+  root.ontoggle = () => { if (root.open && !body.childNodes.length) load(); };
+  root.open = open;
+  return root;
+}
+
 function workspaceInsights(say) {
   const root = panel(say('工作区信息', 'Workspace information'));
   function add(name, title, path, paint) {
@@ -2488,18 +2539,64 @@ function workspaceInsights(say) {
     detail.open = location.hash === '#/' + name;
     root.append(detail);
   }
-  add('billing', say('订阅与用量', 'Plan and usage'), 'billing/status', ({ subscription, usage }) => {
-    const rows = [el('p', [subscription.name, usage.month].filter(Boolean).join(' · '))];
-    for (const [label, value] of [[say('研究任务', 'Research tasks'), usage.researchBriefs],
-      [say('研究草稿', 'Research drafts'), usage.modelDrafts], [say('剩余任务额度', 'Remaining tasks'), usage.remaining]]) {
-      if (Number.isSafeInteger(value)) rows.push(el('p', label + ' · ' + number(value)));
+  add('billing', say('订阅与用量', 'Plan and usage'), 'billing/status', ({ deployment, subscription, usage }) => {
+    const summary = el('div');
+    const render = current => {
+      summary.replaceChildren(el('p', [subscription.name, current.month].filter(Boolean).join(' · ')));
+      for (const [label, value] of [[say('研究任务', 'Research tasks'), current.researchBriefs],
+        [say('研究草稿', 'Research drafts'), current.modelDrafts],
+        [say('套餐月额度', 'Monthly plan limit'), current.planLimit],
+        [say('自设月上限', 'Custom monthly limit'), current.budget],
+        [say('剩余任务额度', 'Remaining tasks'), current.remaining]]) {
+        if (Number.isSafeInteger(value)) summary.append(el('p', label + ' · ' + number(value)));
+      }
+    };
+    render(usage);
+    if (deployment !== 'cloud' || !writable() ||
+        (session.mode !== 'local-single-user' && session.role !== 'owner')) return [summary];
+    const form = el('form', undefined, 'passport-identity');
+    const input = el('input');
+    Object.assign(input, { type: 'number', min: '0', max: '10000', step: '1', required: true,
+      name: 'researchBriefsPerMonth', value: usage.budget ?? '' });
+    const label = append(el('label', say('每月新增研究任务上限', 'Monthly limit for new research tasks')), input);
+    const note = el('p');
+    note.setAttribute('role', 'status');
+    const save = el('button', say('保存上限', 'Save limit'), 'primary');
+    save.type = 'submit';
+    const clear = button(say('取消自设上限', 'Remove custom limit'), () => update(null));
+    clear.hidden = usage.budget == null;
+    const request = nodeRequest;
+    async function update(value) {
+      if (input.disabled || !form.isConnected || request !== nodeRequest || !writable()) return;
+      input.disabled = save.disabled = clear.disabled = true;
+      note.textContent = say('正在保存…', 'Saving…');
+      try {
+        const current = await request('billing/budget', { researchBriefsPerMonth: value });
+        if (!form.isConnected || request !== nodeRequest) return;
+        render(current);
+        input.value = current.budget ?? '';
+        clear.hidden = current.budget == null;
+        note.textContent = current.budget == null ? say('已恢复套餐额度。', 'Plan limit restored.')
+          : say('已保存上限。', 'Limit saved.');
+      } catch {
+        note.textContent = say('未能确认更改，请刷新核对后重试。', 'Could not confirm the change. Reload to check before retrying.');
+      } finally {
+        input.disabled = save.disabled = clear.disabled = false;
+      }
     }
-    return rows;
+    form.onsubmit = event => {
+      event.preventDefault();
+      if (input.checkValidity()) update(input.valueAsNumber);
+    };
+    return [summary, el('p', say('设为 0 可暂停新增任务。自设上限不能提高套餐额度。',
+      'Set 0 to pause new tasks. A custom limit cannot increase your plan allowance.')),
+      append(form, label, save, clear), note];
   });
-  add('coverage', t('数据覆盖'), 'coverage', ({ regions }) => {
+  root.append(workspaceControls('billing', say('用量账单与模型密钥', 'Statements and model key'), location.hash === '#/billing'));
+  add('coverage', t('数据覆盖'), 'coverage', ({ regions, datasets }) => {
     const assets = { entities: say('航空图鉴', 'Catalogue'), observed: say('历史航线', 'Past routes'),
       scheduled: say('班期', 'Schedules'), price: say('票价', 'Fares') };
-    return regions.map(({ region, cells }) => {
+    const areas = regions.map(({ region, cells }) => {
       const label = region === 'global' ? say('全球', 'Global') : region === 'United States' ? say('美国', 'United States') : region;
       const rows = Object.entries(assets).map(([key, title]) => {
         const status = cells[key]?.status;
@@ -2509,7 +2606,17 @@ function workspaceInsights(say) {
       });
       return append(el('section'), el('h3', label), append(el('ul'), ...rows));
     });
+    const sources = append(el('details'), el('summary', say('数据来源与更新时间', 'Sources and updates')));
+    for (const data of datasets || []) {
+      const item = el('section');
+      item.append(el('h3', data.attribution || data.id), el('p', [data.updatedAt?.slice(0, 10), data.licence, data.version]
+        .filter(value => typeof value === 'string').join(' · ')));
+      if (/^https:\/\//.test(data.sourceUrl)) item.append(link(say('查看来源', 'View source'), data.sourceUrl));
+      sources.append(item);
+    }
+    return [...areas, sources, link(say('查询历史航线', 'Explore past routes'), '#/explore')];
   });
+  root.append(workspaceControls('observations', say('历史航班月报', 'Monthly flight reports'), false));
   return root;
 }
 
@@ -2694,6 +2801,7 @@ function render() {
         if (session.mode !== 'static') {
           view.append(append(el('section', undefined, 'panel'), el('h2', say('签名公开护照', 'Signed public passport')), signedHost));
           loadSigned();
+          if (request) view.append(workspaceControls('circle', say('航空圈子', 'Travel circle'), location.hash === '#/circle'));
         }
         break;
       }
@@ -2725,6 +2833,11 @@ function render() {
         const summary = el('p', t('正在读取同步状态…'));
         const sync = panel(t('设备同步'), summary);
         view.append(sync);
+        if (session.mode === 'mirror' || !nodeRequest) {
+          summary.textContent = t('暂时无法读取同步状态，请检查连接。');
+          break;
+        }
+        view.append(workspaceControls('sync', locale === 'en' ? 'Devices and conflicts' : '设备与冲突处理', false));
         nodeRequest('sync/status')
           .then((data) => {
             if (!sync.isConnected) return;
@@ -2735,7 +2848,7 @@ function render() {
               t(' 次变更 · ') +
               data.conflicts.length +
               t(' 项冲突');
-            sync.append(el('p', t('设备 ') + data.deviceId.slice(0, 16) + t(' · 游标 ') + data.cursor));
+
           })
           .catch(() => {
             summary.textContent = t('暂时无法读取同步状态，请检查连接。');
@@ -2747,20 +2860,46 @@ function render() {
         const say = (zh, en) => locale === 'en' ? en : zh;
         const host = session.mode === 'workspace' ? el('div', undefined, 'settings-host') : null;
         view.append(archiveTools(s));
-        if (host) view.append(host);
+        if (host) {
+          view.append(host);
+          if (session.role === 'owner' || session.github?.configured) view.append(workspaceControls('account',
+            say('登录方式与工作区管理', 'Sign-in and workspace management'), false));
+        }
         if (session.mode === 'mirror') break;
+        view.append(workspaceControls('memory', say('出行偏好', 'Travel preferences'), false));
         if (session.mode !== 'static') view.append(workspaceInsights(say));
         const guide = panel(t('知识库'));
-        for (const [title, text] of [
+        const query = el('input');
+        query.type = 'search';
+        query.placeholder = say('搜索航空知识', 'Search aviation notes');
+        query.setAttribute('aria-label', query.placeholder);
+        const empty = el('p', say('没有匹配内容。', 'No matches.'));
+        empty.hidden = true;
+        query.oninput = () => {
+          const term = query.value.trim().toLowerCase();
+          const notes = [...guide.querySelectorAll('details')];
+          for (const note of notes) {
+            note.hidden = !note.textContent.toLowerCase().includes(term);
+            note.open = !!term && !note.hidden;
+          }
+          empty.hidden = notes.some(note => !note.hidden);
+        };
+        guide.append(query, empty);
+        for (const [title, text, source, url] of [
+          [say('机型与系列', 'Aircraft variants'), say('同属波音 787 系列的 787-8 和 787-9 是不同型号。请按实际乘坐的型号记录。', 'The 787-8 and 787-9 are distinct variants. Record the one you flew.'), 'Boeing', 'https://www.boeing.com/commercial'],
+          [say('航班信息来源', 'Flight sources'), say('出行前请向实际承运航司和机场核对班次，出行后可用登机牌和行程单核对记录。', 'Check with the operator and airport before flying. Use your boarding pass and itinerary to review past flights.')],
+          [say('机场数据', 'Airport data'), say('开放机场目录用于查询和回顾，不能用于飞行导航。', 'The public airport directory is for reference. Never use it for navigation.'), 'OurAirports', 'https://ourairports.com/data/'],
+          [say('航班身份', 'Flight identity'), say('航班号标识销售航班，实际承运航司负责执飞，注册号标识一架具体飞机。', 'The flight number identifies the marketed service, the operator flies it and the registration identifies the individual aircraft.'), 'ICAO', 'https://www.icao.int/'],
           [say('机场代码', 'Airport codes'), say('航段使用三字 IATA 机场代码，四字 ICAO 代码用于航空运行。',
-            'Use three-letter IATA airport codes for flights. Four-letter ICAO codes are used in operations.')],
+            'Use three-letter IATA airport codes for flights. Four-letter ICAO codes are used in operations.'), 'IATA', 'https://www.iata.org/en/publications/directories/code-search/'],
           [say('航班与机型', 'Flight and aircraft'), say('航班号可能来自销售航司。请分开记录实际承运航司和实际机型，计划机型不会点亮收藏。',
             'The flight number may belong to a marketing carrier. Record the operator and actual aircraft separately. Planned types do not unlock a collection.')],
           [t('航空地图'), say('地图连接的是两座机场之间的大圆航线，不代表实际飞行轨迹。',
-            'Map arcs show great-circle routes between airports, not recorded flight tracks.')],
-        ]) guide.append(append(el('details'), el('summary', title), el('p', text)));
+            'Map arcs show great-circle routes between airports, not recorded flight tracks.'), 'FAA', 'https://www.faa.gov/air_traffic'],
+        ]) guide.append(append(el('details'), el('summary', title), el('p', text), ...(source ? [link(source, url)] : [])));
         guide.append(link(t('航空图鉴'), '#/hangar'));
         view.append(guide);
+        if (location.hash === '#/knowledge') query.focus();
         if (host) {
           import('./settings.mjs')
             .then(({ mountSettings }) => mountSettings(host, { session, reload: () => location.reload() }))

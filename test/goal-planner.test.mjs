@@ -28,12 +28,10 @@ test('planner summary reports no provider and multiple Pareto items', () => {
   assert.match(summary.frontLine, /不返回唯一/);
 });
 
-test('the planner panel is static markup, lazily imported and precached for offline', async () => {
-  const html = await readFile('src/index.html', 'utf8');
-  assert.match(html, /id="goal-planner-form"/);
-  assert.match(html, /id="goal-planner-offers"/);
-  const workspace = await readFile('src/workspace.mjs', 'utf8');
-  assert.match(workspace, /import\('\.\/goal-planner\.mjs'\)/);
+test('the offline shell keeps the native planner and excludes retired panels', async () => {
+  const main = await readFile('src/next/main.mjs', 'utf8');
+  assert.match(main, /mountRoutePlanner/);
   const sw = await readFile('src/sw.js', 'utf8');
-  assert.match(sw, /'\.\/goal-planner\.mjs'/);
+  assert.match(sw, /next\/route-planner\.mjs/);
+  assert.doesNotMatch(sw, /goal-planner\.mjs|memory-panel\.mjs/);
 });

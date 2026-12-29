@@ -740,7 +740,7 @@ curl -H "Authorization: Bearer $AERION_ADMIN_TOKEN" \
 
 Device sync is built into the workspace service and works in both the default single-user mode and the opt-in identity mode. Nothing is uploaded.
 
-1. On device A open the classic settings workspace at `/classic.html#/settings` (from Atelier, follow **Account and sync** in Settings or **Manage bundles, conflicts and device tokens** in Sync) and choose **导出同步包**. The file is `aerion-sync-v1` JSON containing the operations after cursor 0.
+1. On device A open `/#/sync` and choose **导出同步包**. For more than 1,000 operations, export each additional part and import the files in order.
 2. Copy it to device B by any means you already trust, then choose **导入同步包** in the same panel. B merges, materialises only the touched flights and lists any field conflicts with both values.
 3. Keep the newer value or restore the losing one. Restoring is a normal local edit, so the next export carries it back to A.
 4. Optionally create a read-only pairing token (`aer1p_…`) on the serving device and read `GET /api/sync/changes?since=<cursor>` over loopback from the other device. The token cannot write; revoke it in the same panel.
@@ -970,7 +970,7 @@ aggregate: the report names no workspace, traveller, run or task.
   into `<db directory>/metrics/`. They are local runtime artifacts and are
   never committed.
 
-The classic `#/billing` UI is unchanged and shows no provider cost; provider
+The billing summary is unchanged and shows no provider cost; provider
 cost never enters any `/api/billing/*` response.
 
 ### Installable shell and offline reading
@@ -1092,35 +1092,18 @@ Export private JSON, store locally with restricted permissions, run `npm run mis
 
 ## Atelier entry and rollback
 
-A fresh build serves Atelier at `/` and `/index.html`. The classic source
-template is still `src/index.html`. Publish the complete **dist/** directory,
-including `classic.html`, `next.html` and `next/`. A checkout alone does not
-replace a running image. Keep the existing data volume, environment and
-Compose project. Back up the database before upgrading the node.
-
-- For the hosted stack run `docker compose -f deploy/hosted/docker-compose.yml up -d --build`.
-- For the local stack run `docker compose up -d --build`.
-- For static hosting run `npm run build` and replace the deployed bundle.
-  Atelier reads the browser archive. Editing stays in the local workspace.
-- For a hosted release run `npm run build` from the deployed revision and
-  `npm run check:go-live -- https://YOUR-ORIGIN --atelier`. A mismatch in
-  the home, classic fallback, essential Atelier modules or worker fails this
-  check. Use the exact build before any CDN rewriting. A healthy classic node
-  also passes the connectivity probe. Verify sign-in, refresh and a saved
-  bookmark in a browser. Purge stale HTML at the proxy if necessary.
-
-To restore the previous home without changing data, rebuild with
-`AERION_ENTRY=classic npm run build` or use
-`docker compose -f deploy/hosted/docker-compose.yml build --build-arg AERION_ENTRY=classic aerion`
-and then `docker compose -f deploy/hosted/docker-compose.yml up -d --no-build`.
-Both named entries remain available. The switch only changes the frontend.
+Publish a clean **dist/** directory. Atelier serves every workspace at
+`/`, `/index.html` and `/next.html`. The build ignores `AERION_ENTRY`.
+Replace the previous directory or image and purge stale CDN files, including
+`classic.html`. Configure static hosts to redirect that path to `/` without
+overriding the browser fragment. The bundled servers already do this.
+Roll back by redeploying a previous known-good image and its matching assets.
 
 ### Route parity ledger
 
 Atelier handles shared fragments, invitation links, sign-in returns and
 unknown paths in its own document. The offline worker never switches to the
 classic document. A failed account gate offers a reload on the original URL.
-The separate legacy build remains available for explicit operator rollback.
 
 Existing bookmarks use the closest native view. Verification opens Capture,
 Circle opens Passport, and billing, coverage and knowledge open Settings.
@@ -1129,7 +1112,7 @@ navigation while the capability ledger tracks remaining feature gaps.
 
 The checked-in source of truth is [`schema/parity-ledger.json`](../schema/parity-ledger.json).
 Each row is a capability with a stable id, its classic page, its Atelier
-destination(s) and any gap still retained on classic with an owner issue.
+destination(s) and any gap in native support with an owner issue.
 `npm run parity:check` validates the ledger against the classic page registry,
 the Atelier route registry and every classic exit in the Atelier entry and
 static shell, and fails when this table drifts from the JSON. Run
@@ -1139,51 +1122,51 @@ static shell, and fails when this table drifts from the JSON. Run
 | Id | Classic page | Capability | Atelier destination | Retained gap and owner |
 | --- | --- | --- | --- | --- |
 | overview.home | overview | Overview home | `#/today` | none |
-| overview.first-run | overview | First-run cards | classic only | Classic keeps first-run cards (#136) |
-| overview.editions | overview | Edition controls | classic only | Classic keeps edition controls (#136) |
+| overview.first-run | overview | First-run cards | pending migration | first-run cards (#136) |
+| overview.editions | overview | Edition controls | pending migration | edition controls (#136) |
 | atlas.map | atlas | Atlas map | `#/atlas` | none |
-| atlas.filters | atlas | Map filters | `#/atlas` | Classic keeps additional map filters (#136) |
-| atlas.observation-layers | atlas | Observation layers | classic only | Classic keeps observation layers (#136) |
+| atlas.filters | atlas | Map filters | `#/atlas` | additional map filters (#136) |
+| atlas.observation-layers | atlas | Observation layers | pending migration | observation layers (#136) |
 | ledger.flights | ledger | Flight ledger | `#/flights` | none |
 | ledger.capture | ledger | Capture and review | `#/capture` | none |
-| ledger.editing | ledger | Flight editing and attachments | classic only | Classic keeps editing and attachments (#136) |
-| ledger.import | ledger | Import and backup | `#/settings`, `#/sync` | Classic keeps bulk import and attachment backups (#136) |
-| ledger.recovery | ledger | Recovery | classic only | Classic keeps recovery (#136) |
-| ledger.approval | ledger | Full approval | classic only | Classic keeps full approval (#136) |
-| verify.reports | verify | Verification reports | classic only | Verification reports (#136) |
-| verify.conflicts | verify | Source conflicts | classic only | Source conflicts (#136) |
+| ledger.editing | ledger | Flight editing and attachments | pending migration | editing and attachments (#136) |
+| ledger.import | ledger | Import and backup | `#/settings`, `#/sync` | bulk import and attachment backups (#136) |
+| ledger.recovery | ledger | Recovery | pending migration | recovery (#136) |
+| ledger.approval | ledger | Full approval | pending migration | full approval (#136) |
+| verify.reports | verify | Verification reports | pending migration | Verification reports (#136) |
+| verify.conflicts | verify | Source conflicts | pending migration | Source conflicts (#136) |
 | collections.hangar | collections | Hangar collections | `#/hangar` | none |
 | collections.favorites | collections | Favorites | `#/favorites` | none |
-| collections.catalogue | collections | Full catalogue and sources | classic only | Classic keeps the full catalogue and sources (#136) |
+| collections.catalogue | collections | Full catalogue and sources | pending migration | the full catalogue and sources (#136) |
 | collections.wishes | collections | Wish editing | `#/favorites` | none |
 | detail.identifiers | detail | Entity identifiers | `#/hangar` | none |
 | detail.references | detail | Entity references | `#/hangar` | none |
 | detail.reports | detail | Entity reports | `#/hangar` | Advanced reports (#136) |
 | research.explore | research | Explore research workspace | `#/explore` | none |
-| research.planner | research | Planner | classic only | Classic keeps the planner (#136) |
-| research.memory | research | Memory | classic only | Classic keeps memory (#136) |
-| research.missions | research | Mission tools | classic only | Classic keeps mission tools (#136) |
+| research.planner | research | Planner | `#/explore` | none |
+| research.memory | research | Memory | `#/settings`, `#/explore` | none |
+| research.missions | research | Mission tools | pending migration | mission tools (#136) |
 | profile.passport | profile | Passport | `#/passport` | none |
-| profile.publication | profile | Passport publication | classic only | Legacy v3 public profile publication stays classic-only; signed-v4 passport publish is native on #/passport (#136) |
+| profile.publication | profile | Passport publication | pending migration | Legacy v3 public profile publication unavailable, signed-v4 passport publish is native on #/passport (#136) |
 | profile.preview | profile | Passport preview | `#/passport` | none |
-| profile.revocation | profile | Passport revocation | classic only | Legacy v3 public profile revocation stays classic-only; signed-v4 passport revoke is native on #/passport (#136) |
+| profile.revocation | profile | Passport revocation | pending migration | Legacy v3 public profile revocation unavailable, signed-v4 passport revoke is native on #/passport (#136) |
 | annual.story | annual | Annual story | `#/annual` | none |
 | annual.exports | annual | Annual exports | `#/annual` | none |
-| circle.membership | circle | Membership controls | `#/passport` | Membership beyond handle editing (#136) |
-| circle.sharing | circle | Sharing controls | classic only | Sharing controls (#136) |
-| coverage.datasets | coverage | Dataset coverage | `#/settings` | Detailed dataset provenance (#136) |
-| coverage.observations | coverage | Observation reports | classic only | Observation reports (#136) |
-| knowledge.library | knowledge | Reference library | classic only | Reference library (#136) |
-| knowledge.inspection | knowledge | Reference inspection | classic only | Reference inspection (#136) |
-| billing.usage | billing | Usage management | `#/settings` | Usage statements (#136) |
-| billing.quota | billing | Quota management | classic only | Quota management (#136) |
+| circle.membership | circle | Membership controls | `#/passport` | none |
+| circle.sharing | circle | Sharing controls | `#/passport` | none |
+| coverage.datasets | coverage | Dataset coverage | `#/settings` | none |
+| coverage.observations | coverage | Observation reports | `#/settings`, `#/explore` | Detailed temporal and crosswalk reports (#136) |
+| knowledge.library | knowledge | Reference library | `#/settings` | none |
+| knowledge.inspection | knowledge | Reference inspection | `#/settings` | none |
+| billing.usage | billing | Usage management | `#/settings` | none |
+| billing.quota | billing | Quota management | `#/settings` | none |
 | settings.sync | settings | Device sync | `#/sync` | none |
 | settings.settings | settings | Settings home | `#/settings` | none |
 | settings.account | settings | Account controls | `#/settings` | none |
-| settings.identity | settings | GitHub identity linking | classic only | Classic keeps GitHub linking (#214) |
-| settings.workspace-lifecycle | settings | Workspace create, import and export-then-delete | classic only | Classic keeps workspace create, import and delete (#214) |
-| settings.conflicts | settings | Sync conflicts | classic only | Classic keeps conflicts (#136) |
-| settings.device-tokens | settings | Device tokens | classic only | Classic keeps device tokens (#136) |
+| settings.identity | settings | GitHub identity linking | `#/settings` | none |
+| settings.workspace-lifecycle | settings | Workspace create, import and export-then-delete | `#/settings` | none |
+| settings.conflicts | settings | Sync conflicts | `#/sync` | none |
+| settings.device-tokens | settings | Device tokens | `#/sync` | none |
 | settings.backups | settings | Backups | `#/settings`, `#/sync` | Workspace restore and attachment backups (#136) |
 <!-- parity-ledger:end -->
 

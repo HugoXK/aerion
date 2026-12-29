@@ -2798,15 +2798,18 @@ class Workspace:
         interval=int(schedule["intervalSeconds"]) if enabled else None
         epoch=time.time() if now_epoch is None else float(now_epoch)
         rid=str(uuid.uuid4())
-        with self.lock:
+        # A worker must never claim a job before its first timeline event.
+        # This connection uses autocommit, so begin the transaction explicitly.
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
             self.billing.assert_brief_allowed()
             self.db.execute("INSERT INTO research(id,title,status,request,created,updated,"
                             "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
                             "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
                             (rid,title,json.dumps(request),now(),now(),interval,1 if enabled else 0,
                              epoch if enabled else epoch,max_attempts))
-        self._append_event(rid,"research.enqueued",
-                           {"trigger":"schedule" if enabled else "manual","intervalSeconds":interval})
+            self._append_event(rid,"research.enqueued",
+                               {"trigger":"schedule" if enabled else "manual","intervalSeconds":interval})
         return self.get(rid)
     def get(self,rid,history=True):
         with self.lock:

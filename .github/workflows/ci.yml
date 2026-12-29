@@ -55,6 +55,7 @@ jobs:
       - run: node scripts/atelier-only-smoke.mjs
       - run: node scripts/capture-smoke.mjs
       - run: node scripts/route-planner-smoke.mjs
+      - run: node scripts/memory-smoke.mjs
       - name: Historical archive and cross-version regression tests in an isolated copy
         run: sh scripts/test-compat.sh a11y visual perf browser next locale workspace tenancy admin sync circle billing pwa
       - run: npm audit --omit=dev

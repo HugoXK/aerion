@@ -189,9 +189,9 @@
       "id": "research.memory",
       "classicPage": "research",
       "capability": "Memory",
-      "atelier": [],
-      "retainedReason": "memory",
-      "owner": "#136"
+      "atelier": ["settings", "explore"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "research.missions",

@@ -44,7 +44,7 @@ DEFAULT_WEIGHTS = {"price": 0.4, "connections": 0.2, "observations": 0.2, "newCa
 ALLOWED_GOAL_KEYS = frozenset({
     "origin", "destination", "dateFrom", "dateTo", "budget", "currency",
     "maxConnections", "minConnectionMinutes", "cabin", "preferredCarriers",
-    "avoidCarriers", "flownCarriers", "newCarrier", "weights", "limit", "discovery",
+    "avoidCarriers", "flownCarriers", "newCarrier", "weights", "limit", "discovery", "useMemory",
 })
 CABINS = ("F", "J", "W", "Y")
 # Bound the search work of one planner call. A legitimate 0- or 1-connection
@@ -293,7 +293,10 @@ def normalize_goal(goal, memory=None, flown_carriers=None):
     unknown = sorted(set(goal) - ALLOWED_GOAL_KEYS)
     if unknown:
         raise PlanError("invalid_goal", "the goal carries fields outside the contract: %s" % ", ".join(unknown))
-    memory_values, applied = preferences_from_memory(memory)
+    use_memory = goal.get("useMemory", True)
+    if not isinstance(use_memory, bool):
+        raise PlanError("invalid_goal", "useMemory must be a boolean")
+    memory_values, applied = preferences_from_memory(memory if use_memory else [])
     merged = dict(memory_values)
     merged.update({key: value for key, value in goal.items() if value is not None})
     origin = merged.get("origin")
@@ -340,6 +343,8 @@ def normalize_goal(goal, memory=None, flown_carriers=None):
     for code in _code_list(flown_carriers, "flownCarriers", CARRIER) if flown_carriers else []:
         if code not in flown:
             flown.append(code)
+    if goal.get("preferredCarriers") is None:
+        preferred = [code for code in preferred if code not in avoid]
     if any(code in avoid for code in preferred):
         raise PlanError("invalid_goal", "a carrier cannot be both preferred and avoided")
     weights = dict(DEFAULT_WEIGHTS)
@@ -355,6 +360,25 @@ def normalize_goal(goal, memory=None, flown_carriers=None):
     new_carrier = merged.get("newCarrier", False)
     if not isinstance(new_carrier, bool):
         raise PlanError("invalid_goal", "newCarrier must be a boolean")
+    # Explicit choices win. For scalar defaults the last saved value wins,
+    # while carrier lists contribute distinct, non-excluded codes.
+    used, claimed = [], set()
+    for entry in reversed(applied):
+        fields = {}
+        for key, value in entry["fields"].items():
+            if goal.get(key) is not None:
+                continue
+            if key == "preferredCarriers":
+                codes = [code for code in dict.fromkeys(value) if code in preferred and code not in claimed]
+                if codes:
+                    fields[key] = codes
+                    claimed.update(codes)
+            elif key not in claimed:
+                fields[key] = value
+                claimed.add(key)
+        if fields:
+            used.append({**entry, "fields": fields})
+    applied = list(reversed(used))
     limit = _as_int(merged.get("limit", 40), "limit", 1, 200)
     return {
         "origin": origin, "destination": destination, "dateFrom": date_from, "dateTo": date_to,

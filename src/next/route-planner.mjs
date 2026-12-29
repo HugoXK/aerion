@@ -1,4 +1,4 @@
-import { airportAliasMap, airportSuggestionRows } from '../domain/suggestions.mjs';
+
 
 export function mountRoutePlanner({ request, airports, airportNames, locale, canResearch, hasWish, saveWish }) {
   const say = (zh, en) => locale === 'en' ? en : zh;
@@ -37,13 +37,23 @@ export function mountRoutePlanner({ request, airports, airportNames, locale, can
     return input;
   }
   const origin = field('origin', say('出发机场', 'Origin airport'));
-  origin.required = true;
+  const useMemory = node('input');
+  useMemory.type = 'checkbox';
+  useMemory.checked = true;
+  useMemory.name = 'useMemory';
+  const preference = node('label');
+  preference.append(useMemory, say(' 使用已保存的出行偏好', ' Use saved travel preferences'));
+  origin.placeholder = say('可留空使用常用机场', 'Leave blank for home airport');
   const destination = field('destination', say('目的机场（可选）', 'Destination airport (optional)'));
   destination.placeholder = say('不限目的地', 'Anywhere');
   let index;
   const widgets = [];
   async function attachSearch() {
-    const search = await import('../shell/entity-combobox.mjs').catch(() => null);
+    const [search, suggestions] = await Promise.all([
+      import('../shell/entity-combobox.mjs'), import('../domain/suggestions.mjs'),
+    ]).catch(() => []);
+    if (!suggestions) return;
+    const { airportSuggestionRows, airportAliasMap } = suggestions;
     if (disposed || !search || widgets.length) return;
     for (const input of [origin, destination]) {
       const widget = search.attachEntityCombobox(input, {
@@ -72,7 +82,7 @@ export function mountRoutePlanner({ request, airports, airportNames, locale, can
     reset();
     origin.focus();
   }));
-  form.append(check, actions, feedback, compare, results);
+  form.append(check, preference, actions, feedback, compare, results);
   let disposed = false, loading = false, generation = 0;
   function reset() {
     generation++;
@@ -162,7 +172,16 @@ export function mountRoutePlanner({ request, airports, airportNames, locale, can
     }
     feedback.textContent = goal.dateFrom.slice(0, 7) + ' · ' + say('显示 ' + choices.length + ' 条路线，直飞优先',
       'Showing ' + choices.length + ' routes, nonstop first');
-    if (plan.preferencesApplied?.length) feedback.append(node('small', say(' · 已参考工作区偏好', ' · Workspace preferences applied')));
+    const labels = { origin: say('出发机场', 'Origin'), cabin: say('舱位', 'Cabin'),
+      budget: say('预算', 'Budget'), currency: say('币种', 'Currency'),
+      preferredCarriers: say('偏好航司', 'Preferred airlines'), minConnectionMinutes: say('中转分钟数', 'Transfer minutes'),
+      weights: say('排序偏好', 'Priorities') };
+    for (const pref of plan.preferencesApplied || []) {
+      for (const [key, value] of Object.entries(pref.fields)) {
+        if (labels[key]) feedback.append(node('p', say('已参考', 'Applied') + ' · ' + labels[key] +
+          (key === 'weights' ? '' : ' · ' + String(value))));
+      }
+    }
     for (const row of choices) results.append(card(row, false));
   }
   form.onsubmit = async event => {
@@ -172,7 +191,7 @@ export function mountRoutePlanner({ request, airports, airportNames, locale, can
     const version = generation;
     const current = () => !disposed && version === generation && canResearch();
     const from = origin.value.trim().toUpperCase(), to = destination.value.trim().toUpperCase();
-    if (!airports.has(from) || (to && (!airports.has(to) || from === to))) {
+    if ((!from && !useMemory.checked) || (from && !airports.has(from)) || (to && (!airports.has(to) || from === to))) {
       feedback.textContent = say('请选择有效且不同的机场。', 'Choose valid, distinct airports.');
       return;
     }
@@ -185,6 +204,8 @@ export function mountRoutePlanner({ request, airports, airportNames, locale, can
     const goal = { discovery: true, origin: from, dateFrom: month.value + '-01',
       dateTo: new Date(Date.UTC(year, number, 0)).toISOString().slice(0, 10),
       maxConnections: Number(stops.value), newCarrier: fresh.checked, limit: 24 };
+    goal.useMemory = useMemory.checked;
+    if (!from) delete goal.origin;
     if (to) goal.destination = to;
     if (excluded.length) goal.avoidCarriers = excluded;
     submit.disabled = true;
@@ -193,13 +214,13 @@ export function mountRoutePlanner({ request, airports, airportNames, locale, can
       const plan = await request('plan', { goal });
       if (!current()) return;
       if (plan.format !== 'aerion-goal-plan-v1' || plan.pack.semantics !== 'observed' ||
-          plan.goal.origin !== from || plan.goal.dateFrom !== goal.dateFrom ||
+          (from && plan.goal.origin !== from) || plan.goal.dateFrom !== goal.dateFrom ||
           (to && plan.goal.destination !== to)) throw Error('Unexpected plan');
       display(plan, goal);
     } catch {
       if (current()) {
         results.replaceChildren();
-        feedback.textContent = say('暂时无法规划，请核对筛选条件后重试。', 'Could not plan. Check filters and try again.');
+        feedback.textContent = !from ? say('请填写出发机场后重试。', 'Enter an origin airport and try again.') : say('暂时无法规划，请核对筛选条件后重试。', 'Could not plan. Check filters and try again.');
       }
     } finally { if (current()) submit.disabled = false; }
   };

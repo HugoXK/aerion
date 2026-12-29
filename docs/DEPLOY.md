@@ -1144,7 +1144,7 @@ static shell, and fails when this table drifts from the JSON. Run
 | detail.reports | detail | Entity reports | `#/hangar` | Advanced reports (#136) |
 | research.explore | research | Explore research workspace | `#/explore` | none |
 | research.planner | research | Planner | `#/explore` | none |
-| research.memory | research | Memory | pending migration | memory (#136) |
+| research.memory | research | Memory | `#/settings`, `#/explore` | none |
 | research.missions | research | Mission tools | pending migration | mission tools (#136) |
 | profile.passport | profile | Passport | `#/passport` | none |
 | profile.publication | profile | Passport publication | pending migration | Legacy v3 public profile publication unavailable, signed-v4 passport publish is native on #/passport (#136) |

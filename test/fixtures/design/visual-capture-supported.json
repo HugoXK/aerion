@@ -1,0 +1,53 @@
+{
+  "version": 1,
+  "browser": "145.0.7632.6",
+  "recordedOn": "2026-12-29",
+  "device": "macOS 15.7.3, Playwright 1.58.2 headless Chromium",
+  "capability": [
+    "pdf417",
+    "aztec",
+    "qr_code",
+    "data_matrix"
+  ],
+  "widths": [
+    390,
+    768,
+    1024,
+    1440
+  ],
+  "locales": [
+    "en",
+    "zh"
+  ],
+  "note": "Computed styles of the boarding-pass image input on the capture route, measured on a device that reads barcodes. Compared only on such a device; the recorded visual baseline never learns this entry. Recorded by measurement, not by --update.",
+  "input": {
+    "color": "rgb(233, 240, 243)",
+    "backgroundColor": "rgb(16, 36, 54)",
+    "backgroundImage": "none",
+    "borderColor": "rgb(48, 74, 96)",
+    "borderStyle": "solid",
+    "borderWidth": "1px",
+    "borderRadius": "7px",
+    "fontFamily": "system-ui, -apple-system, \"PingFang SC\", \"Microsoft YaHei\", sans-serif",
+    "fontSize": "16px",
+    "fontWeight": "400",
+    "lineHeight": "normal",
+    "letterSpacing": "normal",
+    "padding": "9px 12px",
+    "margin": "0px",
+    "gap": "normal",
+    "boxShadow": "none",
+    "outlineColor": "rgb(233, 240, 243)",
+    "outlineStyle": "none",
+    "outlineWidth": "none",
+    "textDecorationLine": "none",
+    "fill": "rgb(0, 0, 0)",
+    "stroke": "none",
+    "strokeDasharray": "none",
+    "strokeWidth": "1px",
+    "opacity": "1",
+    "display": "inline-block",
+    "minHeight": "0px",
+    "justifyContent": "normal"
+  }
+}

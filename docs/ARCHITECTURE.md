@@ -160,10 +160,10 @@ is checked against
 the allow-list and reported, and a write or external tool runs only through a
 single-use approval record (`server/agent_policy.py`). Allow-list decisions,
 tool calls, approvals, failure reasons and the bounded model output are stored
-in the owner-only event history (`server/agent_history.py`). No route, command
-or screen reads or deletes the history: today the owner reaches it only through
-the `AgentHistory` class (`events`, `delete`, `delete_all`) on the node
-database.
+in the owner-only event history (`server/agent_history.py`). Rows carry the
+tenant of the workspace: its id on a hosted node, `local` on a personal node.
+The owner deletes the history through `POST /api/agent/history/delete`, all of
+it or one run at a time. Nothing reads it over HTTP yet.
 
 Configuration contract (proposed default, pending Owner sign-off):
 

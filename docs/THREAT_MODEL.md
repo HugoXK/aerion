@@ -373,11 +373,10 @@ and no runtime dependency is added. Boundaries registered here:
   own keys, so a `ledger` or `request` key is dropped before the row is
   written; text, lists, nesting and the total payload are bounded, and a
   payload that stays too large is refused. No route exports, syncs or
-  publishes the history, and rows are kept until the owner deletes them. No
-  route, command or screen reads or deletes it either: today the owner reaches
-  the history only through `AgentHistory` (`events`, `delete`, `delete_all`)
-  on the node database, and `events` needs the run id.
-  Tests:
+  publishes the history, and rows are kept until the owner deletes them. Every
+  read and delete is filtered by the tenant: the id of the workspace on a
+  hosted node, also for the workspace a node is adopted as at start-up, and
+  `local` on a personal node. Tests:
   `AgentHistoryTests.test_keys_outside_the_event_kind_are_dropped_before_writing`,
   `AgentHistoryTests.test_a_payload_that_stays_too_large_is_refused_not_stored_whole`,
   `AgentHistoryTests.test_events_are_tenant_scoped_and_paged`,
@@ -386,7 +385,26 @@ and no runtime dependency is added. Boundaries registered here:
   `AgentHistoryTests.test_schema_is_additive_and_repeatable`,
   `AgentWiringTests.test_a_new_database_gets_the_agent_tables`,
   `AgentWiringTests.test_a_failed_attempt_records_its_reason`,
-  `AgentWiringTests.test_history_rows_carry_the_workspace_tenant`.
+  `AgentWiringTests.test_history_rows_carry_the_workspace_tenant`,
+  `HistoryDeletionTenancyTests.test_the_owner_deletes_the_history_of_the_workspace`.
+- **Deleting the history is the owner's decision.** `POST /api/agent/history/delete`
+  removes every event and approval record of the caller's workspace, or of one
+  run when the body names `runId`. On a personal node the call needs the
+  session token that every `/api/` call needs. On a hosted node the route
+  requires the owner role through the existing `require_role`: a viewer or an
+  editor receives 403 and nothing is removed. Because the store is filtered by
+  the tenant, the call reaches the rows of the caller's workspace only. Each
+  deletion writes one row to `audit` (`agent.history.deleted` or
+  `agent.history.run.deleted`), since the history that would hold the record is
+  what gets deleted. Nothing reads the history over HTTP. Tests:
+  `HistoryDeletionLocalTests.test_the_owner_deletes_the_whole_history`,
+  `HistoryDeletionLocalTests.test_one_run_can_be_deleted_on_its_own`,
+  `HistoryDeletionLocalTests.test_a_bad_run_id_changes_nothing`,
+  `HistoryDeletionLocalTests.test_a_post_without_the_session_token_is_refused`,
+  `HistoryDeletionLocalTests.test_a_get_does_not_reach_the_route`,
+  `HistoryDeletionTenancyTests.test_a_viewer_cannot_delete_the_history`,
+  `HistoryDeletionTenancyTests.test_an_editor_cannot_delete_the_history_either`,
+  `HistoryDeletionTenancyTests.test_without_a_session_the_route_refuses`.
 
 ## Conditional agent team boundary (PR-75)
 

@@ -2002,7 +2002,9 @@ class Workspace:
         self.cloud = bool(cloud)
         # Tenant label of the agent event history: ``local`` on a personal node, the
         # workspace id under tenancy. The adapter stays off until the node start sets one.
-        self.tenant = str(tenant or LOCAL_TENANT)
+        # A hosted workspace is opened before its row is registered, so a callable
+        # label is read the first time it is needed rather than at start-up.
+        self._tenant = tenant if callable(tenant) else str(tenant or LOCAL_TENANT)
         self.agent_adapter = InferenceAdapter(LocalModel())
         if self.path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
@@ -3409,6 +3411,38 @@ class Workspace:
                                                       "stage": "run", "retryable": True})
         return True
 
+    @property
+    def tenant(self):
+        """The tenant label of this workspace's agent history."""
+        if callable(self._tenant):
+            self._tenant = str(self._tenant() or LOCAL_TENANT)
+        return self._tenant
+
+    def adopt_tenant(self, tenant):
+        """Give this workspace the tenant label of the workspace it was adopted as.
+
+        A hosted node builds its own instance before the registry exists and
+        adopts it as the first workspace afterwards; the label follows the
+        adoption, not the start-up.
+        """
+        self._tenant = str(tenant or LOCAL_TENANT)
+
+    def delete_agent_history(self, run_id=None):
+        """Delete this workspace's agent event history, or one run's part of it.
+
+        The route lets only the owner ask for this. Each deletion writes an
+        audit row: the history that would hold the record is what gets deleted.
+        """
+        history = AgentHistory(self.db, self.lock, self.tenant)
+        if run_id is None:
+            removed, event, scope = history.delete_all(), "agent.history.deleted", "all"
+        else:
+            if not isinstance(run_id, str) or not run_id.strip():
+                raise DomainError("runId must be a non-empty string", 400)
+            removed, event, scope = history.delete(run_id), "agent.history.run.deleted", "run"
+        with self.lock:
+            self.db.execute("INSERT INTO audit(event,created) VALUES(?,?)", (event, now()))
+        return dict(removed, scope=scope, runId=run_id)
     def _propose_with_model(self, history, run_id, title):
         """Ask the local model for a plan and record it; the run never depends on the answer.
 
@@ -3734,7 +3768,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             workspace_dir=database_path.parent/"workspaces",
             exports_dir=database_path.parent/"exports",
             factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir,
-                                            tenant=registry.workspace_id_for_path(path) or LOCAL_TENANT),
+                                            tenant=lambda: registry.workspace_id_for_path(path) or LOCAL_TENANT),
             hosted=hosted,
             signup=signup_mode,
             max_workspaces=max_workspaces,
@@ -3742,6 +3776,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         )
         adopted=registry.adopt(database,"私人航空档案")
         registry.attach(adopted["id"],workspace)
+        workspace.adopt_tenant(adopted["id"])
         # The queue exists only where an operator can read it: without the
         # operator's token nothing could ever answer a report.
         reports=ReportStore(registry.db,registry.lock) if admin_auth.enabled else None
@@ -4635,6 +4670,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if path=="/api/billing/subscription/cancel" and self.command=="POST":
                     if registry is not None:require_role(principal,"owner")
                     return self.send(200,active.billing_cancel_subscription())
+                if path=="/api/agent/history/delete" and self.command=="POST":
+                    # The event history is the owner's to remove: a session with a lesser role keeps it.
+                    if registry is not None:require_role(principal,"owner")
+                    return self.send(200,active.delete_agent_history(body.get("runId")))
                 if path=="/api/billing/provider/events" and self.command=="POST":
                     raise BillingError("No payment provider is connected",409,
                                        "payment_provider_unavailable")

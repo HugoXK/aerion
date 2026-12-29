@@ -5,16 +5,18 @@
 | Release | `v1.2.0` |
 | Type | Official release (the first non-beta), local-first with an operator-runnable hosted mode |
 | Date | 2026-12-21 |
+| Published | 2026-12-29 — the tag and the GitHub release were created eight days after the merge |
 | Branch | `release/v1.2.0` |
-| Tag | `v1.2.0`, created on the merge commit of the release pull request |
+| Tag | `v1.2.0`, annotated, on merge commit `c8cba2d` of the release pull request |
 | Previous release | `v1.1.0-beta.1` (2026-12-12), superseded — never promoted to `v1.1.0` |
 | Release notes | [`CHANGELOG.md`](../../CHANGELOG.md) |
 | Decision | [ADR-0033](../adr/0033-official-release-v1-2-0.md) — the maintainer decided on 2026-12-21 to release officially now instead of iterating betas |
 
-The evidence below was produced on the release branch with the working tree the
-tag points at; every command is reproducible from a checkout. The release pull
-request merges only when CI is green on its head; its checks run on
-Ubuntu 24.04 with Node 22 and Python 3.11.
+The evidence below was produced on the release branch. The tagged tree differs
+from it by #256, #257 and #258 (see §2), so the interface budgets were
+measured again on the tag; every command is reproducible from a checkout. The
+release pull request merged only when CI was green on its head; its checks
+run on Ubuntu 24.04 with Node 22 and Python 3.11.
 
 ## 1. What this release is
 
@@ -50,7 +52,14 @@ forward.
 | Local identity | Shipped behind `--tenancy` | Workspaces, roles, invites, audit, export-then-delete; not authentication |
 | Cloud accounting | Shipped | Quotas, unpriced invoices, reconciliation; no payment processor |
 | Hosted node | Shipped, not operated by the project | GitHub OAuth (two-host egress allow-list), tenants, operator console, launch kit |
-| Offline shell | Shipped | Cached interface v44; read-only single-user mirror; no offline write queue |
+| Offline shell | Shipped | Cached interface v47; read-only single-user mirror; no offline write queue |
+
+Three pull requests merged into `main` after the release branch was cut and
+before the release merge, so `v1.2.0` contains them although this table was
+written before them: #256 (Atelier scenes recover missing backdrops), #257
+(local-only voice input and transcript review in Home and Capture) and #258
+(microphone clips recorded, reviewed and downloaded). They moved the interface
+cache to `aerion-shell-v47` and the first visit from 144.7 to 149.8 KB gzip.
 
 ## 3. Verification evidence
 
@@ -87,7 +96,9 @@ The 12-month pack totals 110,494 rows, 1,790,657 performed departures,
 310,710,231 seats, 252,742,896 passengers, 95,883 mapped equipment rows
 (86.8%). These are historical report values, not current schedules.
 
-### Interface budgets (measured on the release branch, `.tmp/gates-release/test-perf.log`)
+### Interface budgets
+
+Measured on the release branch (`.tmp/gates-release/test-perf.log`):
 
 - First visit: 45 files, 476.2 KB raw → 144.7 KB gzip against the 200 KB
   budget; FCP 52 ms; 263 DOM nodes; 42.6 MB heap.
@@ -95,6 +106,15 @@ The 12-month pack totals 110,494 rows, 1,790,657 performed departures,
   charged); everything 438.1 KB gzip.
 - Service worker cache: `aerion-shell-v44`; the previous cache is deleted on
   activate; `/api/*` and operator pages are never cached.
+
+Measured again on the tagged tree `c8cba2d` (`.tmp/tagcheck/test-perf.log`,
+2026-12-29) — the numbers `v1.2.0` ships:
+
+- First visit: 47 files, 489.7 KB raw → 149.8 KB gzip against the 200 KB
+  budget; FCP 120 ms; atlas build (5k) 80 ms; 263 DOM nodes; 42.6 MB heap.
+- On-demand modules: 70 files, 996.1 KB raw → 293.4 KB gzip; everything
+  443.3 KB gzip.
+- Service worker cache: `aerion-shell-v47`.
 
 ### Archive migration
 

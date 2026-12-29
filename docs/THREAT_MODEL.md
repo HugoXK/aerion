@@ -390,3 +390,31 @@ dependency is added. Tests: `test/artefacts.test.mjs`,
 `test/import.test.mjs`, the static attach/list/download/corrupt/delete/zip
 round trip in `scripts/smoke.mjs`, and the hosted no-browser-storage checks in
 `scripts/pwa-smoke.mjs`.
+
+## Bounded request-metric history (#310)
+
+The node mirrors its own request counters into `metrics-history.jsonl` beside
+the database, so an operator can ask about a window after a restart. The file
+is the node's own arithmetic and nothing else: a request count, five status
+classes, seventeen latency buckets, a total and a maximum, for the API group and
+for the whole node, under one stamp — the moment the interval was harvested. No
+route label, no workspace id, no member id, no path and no stamp of any request
+is written to the file or returned by `GET /api/admin/metrics/history`, so the
+history cannot become a record of who used the node or of what they sent.
+
+The file is created `0600`, complete before it has its final name, and is
+rewritten from the ring on every interval, so it never exceeds the configured
+count or byte cap. A line that is not exactly that shape, or whose classes and
+buckets do not add up to its count, is skipped when the file is read. A file
+that cannot be read or written leaves the ring in memory and is reported as
+`persisted: false` with a reason code — never a path — and the node keeps
+serving. The route is operator-only: it exists only when an operator token
+source is configured, a session or a cookie is refused with 401
+`admin_unauthorized`, a cross-site request with 403, and one client address is
+limited to 60 requests per minute. The verdict is `met`, `unmet` or `unknown`
+and never turns an unmeasured window into a number.
+
+No new egress host, telemetry destination or runtime dependency is added: the
+history stays on the node and is read by the operator or by a directory backup.
+Tests: `server/test_metrics.py`, `server/test_metrics_history.py` and the two
+operator-route tests in `server/test_admin_routes.py`.

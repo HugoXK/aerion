@@ -33,6 +33,7 @@ import provider_spend
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
 from metrics import Metrics, route_label
+from metrics_history import MetricsHistory, parse_window
 from readiness import Readiness
 from github_auth import (CALLBACK_PATH as GITHUB_CALLBACK, CODE as GITHUB_CODE, START_PATH as GITHUB_START,
                          STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError)
@@ -3630,6 +3631,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     backup_dir=os.environ.get("AERION_BACKUP_DIR","").strip() or str(Path(database).parent/"backup")
     artefacts_dir=(os.environ.get("AERION_ARTEFACT_DIR","").strip() or
                    (None if database==":memory:" else str(Path(database).parent/"artefacts")))
+    # What the node counted, kept as a bounded ring beside the database so a
+    # window can be judged after a restart. Read before the database is
+    # opened: a value the node cannot use is a refusal, not a half-configured
+    # node. Nothing here is a traveller's data and nothing leaves this node.
+    history=MetricsHistory.from_env(database)
     readiness=Readiness()
     # A local database that does not exist yet is a new empty archive, and
     # this is the only place its creation time is recorded.  A hosted node
@@ -4095,6 +4101,21 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/api/admin/metrics" and self.command=="GET":
                 request_log("ok",operator=operator,route="metrics")
                 return self.send(200,self.metrics_payload())
+            if path=="/api/admin/metrics/history" and self.command=="GET":
+                # One window of what this node counted, and the verdict on the
+                # two targets it can measure. Operator-only and aggregate-only:
+                # counts, classes and buckets, never a route label, an id or a
+                # path. The answer names the span it covers, so a window the
+                # ring cannot reach back over is reported as incomplete rather
+                # than answered as if it were whole.
+                seconds,problem=parse_window(query.get("window",[""])[0],history.interval)
+                if problem is not None:
+                    raise DomainError(problem,400)
+                report=history.report(history.default_window() if seconds is None else seconds)
+                # Logged only once the report exists, so a window the node
+                # refuses is never recorded as an answered request.
+                request_log("ok",operator=operator,route="history")
+                return self.send(200,report)
             if path=="/api/admin/provider-cost" and self.command=="GET":
                 # Operator-only provider spend readout (#81). It never enters
                 # any /api/billing/* response or a workspace session.
@@ -4795,6 +4816,23 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     if on_listening is not None:
         on_listening(server)
     threads=[]
+    def harvest_loop():
+        # One interval at a time into the bounded ring. A failure here is a log
+        # line and nothing else: the node keeps serving and the live counters
+        # keep counting. The last interval is flushed on the way out, so a
+        # graceful stop loses nothing that was already answered.
+        while not stop.wait(history.interval):
+            try:
+                history.append(metrics.harvest())
+            except Exception:
+                log("metrics.history",status="failed")
+        try:
+            history.append(metrics.harvest())
+        except Exception:
+            log("metrics.history",status="failed")
+    harvester=threading.Thread(target=harvest_loop,daemon=True)
+    threads.append(harvester)
+    harvester.start()
     def boot():
         try:
             workspace.migrate()

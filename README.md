@@ -79,7 +79,7 @@ aircraft. When the evidence is missing, Aerion says **unknown**.
 | **Circle** | Passport v4, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Local JSON files; no DMs, no ledger access, no leaderboard |
 | **Billing** | Cloud tenant subscription, plan quotas, usage readout, monthly unpriced invoices with reconciliation, loopback model key | Provider-neutral; no payment processor, price or currency yet; self-hosted nodes are not cloud tenants |
 | **Access review** | Owner/editor/viewer roles, one-time invites, pending-invite revocation, active-session review and revocation, explicit ownership transfer, bounded audit | Local workflow boundary for one machine; no password, OIDC or hosted identity |
-| **App shell** | Installable PWA, cached interface (v44), offline read-only archive for a single-user node, first visit 144.7 KB gzip against a 200 KB budget | No offline write queue or background sync; a shared workspace is never mirrored into the browser |
+| **App shell** | Installable PWA, cached interface (v47), offline read-only archive for a single-user node, first visit 149.8 KB gzip against a 200 KB budget | No offline write queue or background sync; a shared workspace is never mirrored into the browser |
 
 The loop is deliberately closed: a post-flight review is refused until a real
 ledger flight involving the selected airport exists.

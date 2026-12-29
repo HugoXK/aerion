@@ -128,7 +128,14 @@ async function journey(server, engineName, browser, locale) {
     // becomes ready. This is the server-side wait, not a keyboard step.
     const decision = page.locator('.decision[data-state="ready"]');
     await decision.waitFor({ timeout: 60000 });
-    const jobs = await (await fetch(server.url + '/api/research')).json();
+    // The gate's own API recheck authenticates the way the browser does:
+    // GET /api/session hands out the process bearer token, and every /api/*
+    // route in local single-user mode requires it. The token stays inside
+    // this process; it is never printed, logged or asserted on.
+    const { token } = await (await fetch(server.url + '/api/session')).json();
+    const jobs = await (await fetch(server.url + '/api/research', {
+      headers: { Authorization: `Bearer ${token}` },
+    })).json();
     assert.ok(jobs.length >= 1, `${label}: the research job was created`);
 
     // Stage "select": the candidate cards. Tab into the decision, open the

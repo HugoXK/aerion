@@ -296,6 +296,7 @@ export function lounge({
   selection,
   selectionOwner,
   reviewText,
+  canRecognize = false,
   itinerary,
   state,
   globe,
@@ -823,6 +824,8 @@ export function lounge({
       'application/pdf': 'PDF',
     })[record?.type] || t('文件');
   const selectionNote = (record) => {
+    if (canRecognize && record.kind !== 'text')
+      return say('选择智能填表后，工作区模型将读取此文件。', 'Choose Autofill flights to send this file to the workspace model.');
     const base =
       record?.kind === 'image'
         ? t('图片仅在本机预览，不会上传、解析或附加到研究。')
@@ -873,6 +876,12 @@ export function lounge({
       feedback.dataset.error = 'false';
       if (target.isConnected) target.focus({ preventScroll: true });
     };
+    if (canWrite && canRecognize && record.kind !== 'text') {
+      const fill = el('button', say('智能填表', 'Autofill flights'), 'review-file');
+      fill.type = 'button';
+      fill.onclick = () => reviewText(record, fill);
+      meta.append(fill);
+    }
     if (canWrite && record.kind === 'text' && !record.truncated) {
       const review = el('button', locale === 'en' ? 'Review itinerary' : '复核行程', 'review-file');
       review.type = 'button';

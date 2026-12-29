@@ -19,10 +19,12 @@ async function freePort() {
   return port;
 }
 
-export async function startAtelierNode() {
+export async function startAtelierNode({ modelPort, renderPdf = false } = {}) {
   const port = await freePort();
   const temp = await mkdtemp(join(tmpdir(), 'aerion-atelier-gate-'));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('AERION_')));
+  if (renderPdf) env.AERION_CAPTURE_PDF_RENDER = '1';
+  if (modelPort) env.AERION_LOCAL_MODEL_URL = 'http://127.0.0.1:' + modelPort + '/v1';
   const child = spawn(
     'python3',
     ['server/service.py', '--port', String(port), '--db', join(temp, 'workspace.db')],

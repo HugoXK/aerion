@@ -20,3 +20,5 @@ scripts/*.py
 !scripts/restore_drill.py
 deploy/hosted/aerion.env
 backups
+
+**/*.gguf

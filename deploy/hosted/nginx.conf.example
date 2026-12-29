@@ -64,6 +64,12 @@ server {
         location /api/ {
             proxy_no_cache 1;
             proxy_cache_bypass 1;
+
+            location = /api/capture/extract {
+                # Stream private files and allow for PDF rendering before inference.
+                proxy_request_buffering off;
+                proxy_read_timeout 150s;
+            }
         }
     }
 }

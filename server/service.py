@@ -38,6 +38,7 @@ from readiness import Readiness
 from github_auth import (CALLBACK_PATH as GITHUB_CALLBACK, CODE as GITHUB_CODE, START_PATH as GITHUB_START,
                          STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError)
 from local_model import LocalModel, LocalModelError
+from capture_model import extract as extract_capture
 from mission import (
     MissionError,
     adaptive_evidence_windows,
@@ -2797,15 +2798,18 @@ class Workspace:
         interval=int(schedule["intervalSeconds"]) if enabled else None
         epoch=time.time() if now_epoch is None else float(now_epoch)
         rid=str(uuid.uuid4())
-        with self.lock:
+        # A worker must never claim a job before its first timeline event.
+        # This connection uses autocommit, so begin the transaction explicitly.
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
             self.billing.assert_brief_allowed()
             self.db.execute("INSERT INTO research(id,title,status,request,created,updated,"
                             "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
                             "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
                             (rid,title,json.dumps(request),now(),now(),interval,1 if enabled else 0,
                              epoch if enabled else epoch,max_attempts))
-        self._append_event(rid,"research.enqueued",
-                           {"trigger":"schedule" if enabled else "manual","intervalSeconds":interval})
+            self._append_event(rid,"research.enqueued",
+                               {"trigger":"schedule" if enabled else "manual","intervalSeconds":interval})
         return self.get(rid)
     def get(self,rid,history=True):
         with self.lock:
@@ -4710,6 +4714,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         month=pick("month"), as_of=pick("as_of")))
                 if path=="/api/research":
                     return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
+                if path=="/api/capture/extract" and self.command=="POST":
+                    try:
+                        return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,
+                                                             key=active.billing.model_key()))
+                    except LocalModelError as error:
+                        return self.send(400 if error.code in ("invalid_document","pdf_pages","pdf_failed") else 503,
+                                         {"error":"Recognition unavailable","code":error.code})
                 if path=="/api/research/draft":
                     if self.command!="POST":raise DomainError("Not found",404)
                     return self.send(200,active.draft(body,local_model))

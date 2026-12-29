@@ -1671,13 +1671,15 @@ body[data-scene='night']:after {
 .brief-fact[data-state='repeat'] strong { color: #a0ecd8; }
 .collection-brief .brief-note { color: #bdcfde; font-size: 12px; }
 
-.passport-identity {
+.flight-autofill, .flight-suggestions, .passport-identity {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   margin-block: 12px;
 }
-.passport-identity input { max-width: 100%; min-width: 0; }
+.flight-autofill p, .flight-suggestions { flex-basis: 100%; margin: 0; }
+.flight-autofill input, .passport-identity input { max-width: 100%; min-width: 0; }
+.flight-suggestions:empty { display: none; }
 .passport-identity { align-items: end; }
 .passport-identity label { display: grid; gap: 6px; }

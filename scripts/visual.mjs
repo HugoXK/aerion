@@ -13,6 +13,11 @@ const BASELINE = 'test/fixtures/design/visual-baseline.json';
 // compared with this reviewed fixture on a device that reads barcodes and must
 // be absent on one that does not. The recorded baseline never learns about it.
 const CAPTURE_FIXTURE = 'test/fixtures/design/visual-capture-supported.json';
+// A host that reads barcodes cannot show what a device that reads none shows, so
+// the gate can remove the capability before the page loads and measure that path
+// for real. It is opt-in and never the default: a run without the flag measures
+// the device it is on.
+const NO_BARCODE = process.argv.includes('--no-barcode');
 const PORT = process.env.VISUAL_PORT || '4200';
 const url = `http://127.0.0.1:${PORT}/`;
 const SELECTORS = [
@@ -298,6 +303,9 @@ try {
   // Capability-scoped measurements are kept out of `actual`, so `--update` can
   // never write them into the recorded baseline.
   const capability = {};
+  if (NO_BARCODE) {
+    console.log('visual: BarcodeDetector is removed before the page loads, so this run measures the path of a device that reads no barcode.');
+  }
 
   // The tokens of both themes, read from the default edition.
   for (const theme of THEMES) {
@@ -353,6 +361,13 @@ try {
         reducedMotion: 'reduce',
       });
       await useAtelier(context, locale);
+      if (NO_BARCODE) {
+        await context.addInitScript(() => {
+          try {
+            Object.defineProperty(globalThis, 'BarcodeDetector', { value: undefined, configurable: true, writable: true });
+          } catch { /* a build that cannot be redefined keeps its own capability, and the gate then measures it */ }
+        });
+      }
       const page = await context.newPage();
       for (const theme of ATELIER_THEMES) {
         await page.emulateMedia({ colorScheme: theme });
@@ -397,7 +412,7 @@ try {
     // What this device shows on the capture route, printed for a human to
     // review before a fixture is written. It writes no file: the supported
     // fixture is recorded on a device that reads barcodes and reviewed by hand.
-    console.log(JSON.stringify({ browser: actual.browser, capability }, null, 2));
+    console.log(JSON.stringify({ browser: actual.browser, simulatedNoBarcode: NO_BARCODE, capability }, null, 2));
   } else if (process.argv.includes('--update')) {
     await mkdir(dirname(BASELINE), { recursive: true });
     await writeFile(BASELINE, JSON.stringify(actual, null, 2) + '\n');
@@ -461,7 +476,7 @@ try {
       if (differences.length > 60) console.error(`  … ${differences.length - 60} more`);
       process.exit(1);
     }
-    console.log(`visual: PASS (${Object.keys(actual.pages).length} page snapshots on Chromium ${actual.browser}, ${TOKEN_NAMES.length} tokens × ${THEMES.length} themes)`);
+    console.log(`visual: PASS (${Object.keys(actual.pages).length} page snapshots on Chromium ${actual.browser}, ${TOKEN_NAMES.length} tokens × ${THEMES.length} themes${NO_BARCODE ? ', device capability simulated: no barcode' : ''})`);
   }
 
   if (process.argv.includes('--self-test')) {

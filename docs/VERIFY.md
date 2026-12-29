@@ -2979,3 +2979,41 @@ shares between worktrees has no root entry in `node_modules/playwright` (no
 `package.json`, no `index.js`). After `npm ci --ignore-scripts` in the
 checkout, Playwright 1.58.2 resolved and Chromium 145.0.7632.6 launched. No
 repository file was changed to make a gate pass.
+
+## Verification: the native ledger journey's dialogs and diagnosis (#305, 2026-12-29)
+
+`scripts/next-smoke.mjs` no longer registers a one-shot dialog handler before a
+click that opens a confirmation. The native ledger journey records every
+dialog, page error and console error; each site that expects a confirmation
+states which one it expects and answers it from the handler, because a dialog
+that opens during a click blocks that click until it is answered; and a save
+the product refuses now fails with the recorded dialogs, the stored leg, the row
+text, the matches for the aircraft, the editor's own problem text, the status
+line and a screenshot instead of a bare 30 s locator timeout. No assertion was
+relaxed.
+
+Measured on macOS 15.7.3 with Node 22.23.2, Python 3.9.13 and Chromium
+145.0.7632.6 (Playwright 1.58.2), on `fix/smoke-ledger-journey` at `c3d3b53`
+on top of `1eeda34`:
+
+- `npm test`: 890 / 890 pass (14 s). `npm run test:service`: 708 tests, OK
+  (92.8 s). `npm run build`: exit 0, `dist/` 116 files. `npm run test:browser`:
+  PASS (36 s). `npm run test:workspace`: PASS (27 s).
+  `node scripts/next-smoke.mjs`: PASS (157 s), 33 `PASS` lines.
+- The journey alone — extracted from `origin/main` and from this branch, each
+  run against a fresh node — passes 20 / 20 on both, 4–6 s a run. The timeout of
+  #305 did not reproduce on this host in either variant, so this measures the
+  harness, not the flake.
+- With one injected fault (the traveller declines the "did you travel on this
+  flight?" confirmation, so nothing is written) `origin/main` fails as
+  `locator.waitFor: Timeout 30000ms exceeded` on the row locator with no product
+  words, and this branch fails with `the row never showed the saved aircraft`,
+  the recorded confirmation, the stored leg still `scheduled` with
+  `experience: unconfirmed`, the row text `Actual type unknown`, no `B789`
+  match, the editor still open and a screenshot path. The two console errors in
+  that diagnosis are the journey's own `/healthz` stub (404), not a product
+  defect.
+
+Not run: `npm run test:visual` (the eight known #243 capture keys fail on this
+host and no baseline may be rewritten). The change touches no CSS, no markup and
+no baseline.

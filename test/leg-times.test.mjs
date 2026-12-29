@@ -187,17 +187,15 @@ test('a proposal can carry a clock field, and an unknown field is still refused'
   assert.throws(() => editChange(filed.state, filed.changeSet.id, 0, 'duration', '2:30', { airports, now: NOW }), error => error.code === 'invalid_field');
   assert.throws(() => editChange(filed.state, filed.changeSet.id, 0, 'departureTime', '24:00', { airports, now: NOW }), error => error.details.reason === 'time');
   assert.throws(() => editChange(filed.state, filed.changeSet.id, 0, 'departureZone', 'UTC+8', { airports, now: NOW }), error => error.details.reason === 'zone');
-  // A leg the proposal would create: the queue keeps what was typed and the
-  // approval is the gate. This is how every field behaves today, so a clock
-  // value that cannot be written is refused there rather than at the edit.
+  // A leg the proposal would create: the queue checks the value against the
+  // same rules the approval applies, so a clock value that cannot be written is
+  // refused while the traveller is looking at it (#145).
   const fresh = fileIngest(blank(), plan(blank(), parsed), { now: NOW });
   const typed = editChange(fresh.state, fresh.changeSet.id, 0, 'departureTime', '9:05', { airports, now: NOW });
-  assert.equal(typed.state.changeSets[0].items[0].changes.find(row => row.field === 'departureTime').to, '9:05');
+  assert.equal(typed.state.changeSets[0].items[0].changes.find(row => row.field === 'departureTime').to, '09:05');
   const applied = approveAndCommit(typed.state, fresh.changeSet.id, { airports, now: NOW });
   assert.equal(applied.outcome, 'applied');
   assert.equal(applied.state.flights[0].departureTime, '09:05');
-  const bad = editChange(fresh.state, fresh.changeSet.id, 0, 'departureTime', '24:00', { airports, now: NOW });
-  const refused = approveAndCommit(bad.state, fresh.changeSet.id, { airports, now: NOW });
-  assert.equal(refused.outcome, 'conflicted');
-  assert.equal(refused.state.flights.length, 0, 'a clock value that cannot be written writes nothing');
+  assert.throws(() => editChange(fresh.state, fresh.changeSet.id, 0, 'departureTime', '24:00', { airports, now: NOW }), error => error.details.reason === 'time');
+  assert.throws(() => editChange(fresh.state, fresh.changeSet.id, 0, 'departureZone', 'UTC+8', { airports, now: NOW }), error => error.details.reason === 'zone');
 });

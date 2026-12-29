@@ -461,7 +461,6 @@ export const english = {
   夜航: 'Night',
   重新载入: 'Reload',
   账户: 'Account',
-  更多工作区功能: 'More workspace tools',
   主导航: 'Navigation',
   当前页面: 'Current view',
   '从这里，飞向世界。': 'The world, through flight.',
@@ -625,7 +624,6 @@ export const english = {
   '邀请令牌已复制': 'Invitation token copied.',
   '浏览器不允许复制，请手动复制令牌。': 'The browser refused to copy. Copy the token by hand.',
   '已为 {email} 生成邀请。': 'Created an invitation for {email}.',
-  '以下功能仍在正式版中提供。': 'These features are still served by the classic edition.',
 };
 const key = 'aerion.language';
 export function resolveLocale(choice, language) {

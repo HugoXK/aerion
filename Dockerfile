@@ -22,7 +22,6 @@ COPY data/library/passenger-library.json ./data/library/
 FROM node:22.13.1-bookworm-slim AS web
 WORKDIR /build
 COPY --from=web_inputs /build/ ./
-ARG AERION_ENTRY=atelier
 RUN node scripts/build.mjs
 
 FROM python:3.12.8-slim-bookworm AS runtime

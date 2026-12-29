@@ -93,6 +93,9 @@ the database, its `-wal` and `-shm` files.
 | `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |
 | `src/offline.mjs`, `src/sw.js`, `src/manifest.webmanifest` | Installable shell, versioned asset cache, server-only API policy, single-user read-only mirror, workspace flag without secrets |
 | `server/local_model.py` | Optional loopback OpenAI-compatible Mission DSL drafting; disabled by default |
+| `server/inference_adapter.py` | Optional loopback inference adapter: the local model that `server/local_model.py` configures may propose an ordered list of read-only tools; the proposal is checked against the tool allow-list and nothing runs inside the adapter; in use only when `AERION_AGENT_ADAPTER=1` (proposed default, pending Owner sign-off) |
+| `server/agent_policy.py` | Single-use approval records bound to the content hash of the exact proposal and inputs; a missing, undecided, refused, changed or used record fails closed and the refusal is written to the event history |
+| `server/agent_history.py` | Owner-only, tenant-scoped agent event history in two additive tables: allow-list decisions, tool calls, approvals, failure reasons and bounded model outputs; no ledger rows, no export, kept until the owner deletes it |
 | `scripts/` | Build, local server, data update, token/brand generation, asset-pack generation, source-date table generation, a11y/visual/perf/browser gates |
 | `data/` | Versioned open data and provenance manifests |
 | `data/curation/`, `data/registry/` | Curated facts, names, pointers and merges; the generated evidence-bounded entity packs and their pinned index ([ADR-0007](adr/0007-evidence-bounded-registry.md)) |
@@ -143,6 +146,42 @@ the database, its `-wal` and `-shm` files.
   or matches an email. An identity session switches only to workspaces bound to
   the same account, and the binding is deleted when the member is removed or
   leaves and when the workspace is deleted or discarded.
+
+### Agent inference boundary
+
+The research worker is deterministic. An optional inference adapter
+(`server/inference_adapter.py`) lets a model on the user's own machine propose
+an ordered list of read-only tools; the proposal is checked against the tool
+allow-list and nothing runs inside the adapter. The proposal is recorded in the
+event history and is not carried out: the worker runs the same tools in the
+same order as without a model (proposed default, pending Owner sign-off). The
+worker keeps the same `ToolRegistry` (`server/research_runtime.py`): every call
+is checked against
+the allow-list and reported, and a write or external tool runs only through a
+single-use approval record (`server/agent_policy.py`). Allow-list decisions,
+tool calls, approvals, failure reasons and the bounded model output are stored
+in the owner-only event history (`server/agent_history.py`). Rows carry the
+tenant of the workspace: its id on a hosted node, `local` on a personal node.
+The owner deletes the history through `POST /api/agent/history/delete`, all of
+it or one run at a time. The deletion and its `audit` row are one transaction,
+and on a hosted node the registry's audit log records the owner who asked.
+Nothing reads it over HTTP yet.
+
+Configuration contract (proposed default, pending Owner sign-off):
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `AERION_LOCAL_MODEL_URL` | Loopback OpenAI-compatible endpoint, shared with the capture model | Unset: no model, so no adapter |
+| `AERION_LOCAL_MODEL_NAME` | Model id sent in the request | `local-model` |
+| `AERION_LOCAL_MODEL_TIMEOUT` | Request timeout in seconds, at most 10 | `5` |
+| `AERION_AGENT_ADAPTER` | Set to `1` to let the agent use the model | Unset: the agent stays deterministic |
+
+To disable the adapter, unset `AERION_AGENT_ADAPTER` or set it to any other
+value; the capture model keeps working. A host that is not loopback is refused
+before any request is made. The adapter adds no egress host (ADR-0015) and no
+runtime dependency. One call sends the text of the research request and the
+names and descriptions of the read-only tools; no ledger row and nothing else
+leaves the node.
 
 ## 2. Target topology
 

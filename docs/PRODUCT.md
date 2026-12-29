@@ -572,6 +572,41 @@ before any retry; only cancel and retry actions exist. A language change keeps
 the brief and a revoked session or sign-out clears it. Explore deep links and
 its job, timeline, evidence and comparison coverage remain intact.
 
+### The agent's model boundary
+
+The research worker is deterministic: it produces its report from stored rows
+and calls no model unless the user sets one up. A user who runs an
+OpenAI-compatible model on their own machine may let the agent use it by
+setting the model's loopback address for the node and setting
+`AERION_AGENT_ADAPTER` to `1` (proposed default, pending Owner sign-off). The
+model then receives only the text of the research request and the names and
+descriptions of the read-only tools it may choose from. It never receives the
+flight ledger, and nothing is sent to another machine. The model can only
+propose read-only steps, each tool at most once; an unknown tool, a write tool
+or a malformed answer is refused and recorded, and the worker stays
+deterministic. The proposal is kept in the history and is not carried out: the
+agent runs the same tools in the same order as without a model (proposed
+default, pending Owner sign-off). To turn the model off for the agent, unset
+`AERION_AGENT_ADAPTER` or set it to any other value; drafting and flight
+recognition keep using the same local model.
+
+An action that writes, reaches another system, or changes scope, spend or
+publication needs an explicit approval each time. An approval covers exactly
+the content that was approved: once it is used, or once the proposal or its
+inputs change, it no longer applies and the action is refused until it is
+approved again. A missing or refused approval never runs the action. This
+release gives the agent only read-only tools, so it asks for no approval yet.
+
+The node keeps a history of the agent's allow-list decisions, tool calls,
+approvals, failure reasons and the model's answers. The history belongs to the
+workspace, holds no flight ledger rows, stays on the node where it was
+recorded, and is kept until the owner deletes it. The owner can delete it
+through the node's API (`POST /api/agent/history/delete`, all of it or one run
+at a time); on a hosted workspace only the owner may. A deletion and its audit
+record are written together, so the history is never removed without one; on a
+hosted workspace the workspace's audit log also names the owner who asked. This
+release has no screen for the history and no way to read it back.
+
 ### Comparing research candidates in Atelier
 
 Explore compares two candidate airports against the same research brief.

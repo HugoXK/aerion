@@ -66,6 +66,25 @@ def deletions(path):
         db.close()
 
 
+def refuse_audit(path, refuse, only=None):
+    """Make the audit table of one database refuse inserts, or accept them again.
+
+    A trigger on the node's own database is the fault: the connection the node
+    serves with is the one that fails, and nothing in the node is replaced.
+    ``only`` limits the refusal to rows that meet a condition on ``NEW``.
+    """
+    db = connect(path)
+    try:
+        if refuse:
+            db.execute("CREATE TRIGGER IF NOT EXISTS refuse_audit BEFORE INSERT ON audit%s "
+                       "BEGIN SELECT RAISE(ABORT,'audit is unavailable'); END"
+                       % ("" if only is None else " WHEN " + only))
+        else:
+            db.execute("DROP TRIGGER IF EXISTS refuse_audit")
+    finally:
+        db.close()
+
+
 class HistoryDeletionLocalTests(unittest.TestCase):
     """A personal node: one user, whose session asks for the deletion."""
 
@@ -125,6 +144,21 @@ class HistoryDeletionLocalTests(unittest.TestCase):
         self.assertEqual(self.node.call("GET", ROUTE, token=self.token).status, 404)
         self.assertEqual(remaining(self.path), {"events": 3, "approvals": 1})
 
+    def test_an_audit_row_that_cannot_be_written_undoes_the_deletion(self):
+        seed(self.path, "local", "run-1")
+        refuse_audit(self.path, True)
+        self.addCleanup(refuse_audit, self.path, False)
+        response = self.node.call("POST", ROUTE, body={"runId": "run-1"}, token=self.token)
+        self.assertEqual(response.status, 500, response.raw[:200])
+        self.assertEqual(remaining(self.path), {"events": 3, "approvals": 1})
+        self.assertEqual(deletions(self.path), [])
+        # The audit table was the only thing in the way: the same request then goes through.
+        refuse_audit(self.path, False)
+        response = self.node.call("POST", ROUTE, body={"runId": "run-1"}, token=self.token)
+        self.assertEqual(response.status, 200, response.raw[:200])
+        self.assertEqual(remaining(self.path), {"events": 0, "approvals": 0})
+        self.assertEqual(deletions(self.path), ["agent.history.run.deleted"])
+
 
 class HistoryDeletionTenancyTests(unittest.TestCase):
     """A hosted-shaped node: sessions, roles, one workspace of the owner's own."""
@@ -135,6 +169,7 @@ class HistoryDeletionTenancyTests(unittest.TestCase):
                                  body={"name": "Hugo", "email": "owner@example.com", "workspaceName": "主档案"})
         self.assertEqual(claimed.status, 200, claimed.raw[:200])
         self.owner = claimed.json()["token"]
+        self.owner_member = claimed.json()["member"]["id"]
         self.workspace = claimed.json()["workspace"]["id"]
         # The first workspace of a node is stored in the node's own database file.
         self.path = Path(self.node.dir) / "workspace.db"
@@ -177,6 +212,54 @@ class HistoryDeletionTenancyTests(unittest.TestCase):
         seed(self.path, self.workspace, "run-1")
         self.assertEqual(self.node.call("POST", ROUTE).status, 401)
         self.assertEqual(remaining(self.path), {"events": 3, "approvals": 1})
+
+    def operational_deletions(self):
+        """The deletions the workspace's own audit log names, oldest first."""
+        events = self.node.call("GET", "/api/audit", token=self.owner).json()["events"]
+        return [row for row in events if row["action"].startswith("agent.history.")]
+
+    def test_the_deletion_is_recorded_against_the_owner_who_asked(self):
+        seed(self.path, self.workspace, "run-1")
+        seed(self.path, self.workspace, "run-2")
+        for body, action, scope, removed, run_id in (
+                ({"runId": "run-1"}, "agent.history.run.deleted", "run",
+                 {"events": 3, "approvals": 1}, "run-1"),
+                ({}, "agent.history.deleted", "all", {"events": 3, "approvals": 1}, None)):
+            with self.subTest(action=action):
+                response = self.node.call("POST", ROUTE, body=body, token=self.owner)
+                self.assertEqual(response.status, 200, response.raw[:200])
+                recorded = [row for row in self.operational_deletions() if row["action"] == action]
+                self.assertEqual(len(recorded), 1)
+                self.assertEqual(recorded[0]["memberId"], self.owner_member)
+                self.assertEqual(recorded[0]["detail"], dict(removed, scope=scope, runId=run_id))
+        self.assertEqual(remaining(self.path, self.workspace), {"events": 0, "approvals": 0})
+
+    def test_an_audit_row_that_cannot_be_written_undoes_the_deletion(self):
+        seed(self.path, self.workspace, "run-1")
+        refuse_audit(self.path, True)
+        self.addCleanup(refuse_audit, self.path, False)
+        response = self.node.call("POST", ROUTE, body={"runId": "run-1"}, token=self.owner)
+        self.assertEqual(response.status, 500, response.raw[:200])
+        self.assertEqual(remaining(self.path, self.workspace), {"events": 3, "approvals": 1})
+        self.assertEqual(deletions(self.path), [])
+        self.assertEqual(self.operational_deletions(), [])
+        refuse_audit(self.path, False)
+        response = self.node.call("POST", ROUTE, body={"runId": "run-1"}, token=self.owner)
+        self.assertEqual(response.status, 200, response.raw[:200])
+        self.assertEqual(remaining(self.path, self.workspace), {"events": 0, "approvals": 0})
+        self.assertEqual(len(self.operational_deletions()), 1)
+
+    def test_a_record_that_cannot_name_the_owner_leaves_the_deletion_audited_in_the_workspace(self):
+        # The record against the owner is written after the deletion, into the registry's database.
+        seed(self.path, self.workspace, "run-1")
+        control = Path(self.node.dir) / "workspace.db.control.db"
+        refuse_audit(control, True, only="NEW.action LIKE 'agent.history.%'")
+        self.addCleanup(refuse_audit, control, False)
+        response = self.node.call("POST", ROUTE, body={"runId": "run-1"}, token=self.owner)
+        self.assertEqual(response.status, 500, response.raw[:200])
+        self.assertEqual(remaining(self.path, self.workspace), {"events": 0, "approvals": 0})
+        self.assertEqual(deletions(self.path), ["agent.history.run.deleted"])
+        self.assertEqual(self.operational_deletions(), [])
 
 
 if __name__ == "__main__":

@@ -61,6 +61,11 @@ def _text(value, limit=MAX_TEXT):
     return "".join(ch if ch >= " " else " " for ch in text)[:limit]
 
 
+def run_key(run_id):
+    """The bounded form a run id is stored and matched under."""
+    return _text(run_id, 80)
+
+
 def _bound(value, depth=0, text_limit=MAX_TEXT, max_items=MAX_ITEMS):
     """Reduce any value to bounded JSON: finite numbers, short text, short lists."""
     if value is None or isinstance(value, (bool, int)):
@@ -147,7 +152,7 @@ class AgentHistory:
     def record_locked(self, run_id, kind, payload):
         """Write one event while the caller already holds the lock (and maybe a transaction)."""
         body = sanitize(kind, payload)
-        run_id = _text(run_id, 80)
+        run_id = run_key(run_id)
         stamp = self.clock()
         cursor = self.db.execute(
             "INSERT INTO agent_events(tenant,run_id,kind,payload,created) VALUES(?,?,?,?,?)",
@@ -163,7 +168,7 @@ class AgentHistory:
             cursor = self.db.execute(
                 "SELECT id,run_id,kind,payload,created FROM agent_events "
                 "WHERE tenant=? AND run_id=? ORDER BY id LIMIT ? OFFSET ?",
-                (self.tenant, _text(run_id, 80), limit, offset))
+                (self.tenant, run_key(run_id), limit, offset))
             rows = _rows(cursor)
         for row in rows:
             row["runId"] = row.pop("run_id")
@@ -173,22 +178,30 @@ class AgentHistory:
     def count(self, run_id):
         with self.lock:
             row = self.db.execute("SELECT COUNT(*) AS n FROM agent_events WHERE tenant=? AND run_id=?",
-                                  (self.tenant, _text(run_id, 80))).fetchone()
+                                  (self.tenant, run_key(run_id))).fetchone()
         return int(row[0])
 
     def delete(self, run_id):
         """Delete one run's events and approval records; return the rows removed."""
-        run_id = _text(run_id, 80)
         with self.lock:
-            events = self.db.execute("DELETE FROM agent_events WHERE tenant=? AND run_id=?",
-                                     (self.tenant, run_id)).rowcount
-            approvals = self.db.execute("DELETE FROM agent_approvals WHERE tenant=? AND run_id=?",
-                                        (self.tenant, run_id)).rowcount
+            return self.delete_locked(run_id)
+
+    def delete_locked(self, run_id):
+        """Delete one run's rows while the caller holds the lock; the caller commits."""
+        run_id = run_key(run_id)
+        events = self.db.execute("DELETE FROM agent_events WHERE tenant=? AND run_id=?",
+                                 (self.tenant, run_id)).rowcount
+        approvals = self.db.execute("DELETE FROM agent_approvals WHERE tenant=? AND run_id=?",
+                                    (self.tenant, run_id)).rowcount
         return {"events": max(0, events), "approvals": max(0, approvals)}
 
     def delete_all(self):
         """Delete every event and approval record of this tenant (owner action)."""
         with self.lock:
-            events = self.db.execute("DELETE FROM agent_events WHERE tenant=?", (self.tenant,)).rowcount
-            approvals = self.db.execute("DELETE FROM agent_approvals WHERE tenant=?", (self.tenant,)).rowcount
+            return self.delete_all_locked()
+
+    def delete_all_locked(self):
+        """Delete this tenant's rows while the caller holds the lock; the caller commits."""
+        events = self.db.execute("DELETE FROM agent_events WHERE tenant=?", (self.tenant,)).rowcount
+        approvals = self.db.execute("DELETE FROM agent_approvals WHERE tenant=?", (self.tenant,)).rowcount
         return {"events": max(0, events), "approvals": max(0, approvals)}

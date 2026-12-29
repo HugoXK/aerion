@@ -4,6 +4,7 @@ Author: HugoXK. Python standard library only.
 """
 import json
 import socket
+import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
@@ -154,6 +155,74 @@ class AgentWiringTests(unittest.TestCase):
         self.assertTrue(self.events(job, tenant="workspace-9"))
         self.assertEqual(self.events(job, tenant="local"), [])
         self.assertEqual(AgentHistory(self.ws.db, self.ws.lock, "local").events(job["runs"][0]["id"]), [])
+
+
+class AgentHistoryDeletionTests(unittest.TestCase):
+    """Deleting the history and auditing the deletion are one transaction."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.ws = Workspace(str(Path(self.temp.name) / "workspace.db"))
+        self.addCleanup(self.ws.close)
+        self.history = AgentHistory(self.ws.db, self.ws.lock, self.ws.tenant)
+        self.history.ensure_schema()
+        self.history.record("run-1", "tool.call", {"tool": "fixture"})
+
+    def audit_rows(self):
+        return [row[0] for row in self.ws.db.execute(
+            "SELECT event FROM audit WHERE event LIKE 'agent.history.%' ORDER BY id")]
+
+    def refuse_audit(self):
+        self.ws.db.execute("CREATE TRIGGER refuse_audit BEFORE INSERT ON audit "
+                           "BEGIN SELECT RAISE(ABORT,'audit is unavailable'); END")
+
+    def test_an_audit_row_that_cannot_be_written_undoes_the_deletion(self):
+        self.refuse_audit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.ws.delete_agent_history("run-1")
+        self.assertFalse(self.ws.db.in_transaction)
+        self.assertEqual(self.history.count("run-1"), 1)
+        self.assertEqual(self.audit_rows(), [])
+
+    def test_the_note_is_written_once_the_deletion_has_committed(self):
+        notes = []
+        self.ws.delete_agent_history("run-1", note=lambda event, detail: notes.append(
+            dict(detail, event=event, committed=not self.ws.db.in_transaction)))
+        self.assertEqual(notes, [{"events": 1, "approvals": 0, "scope": "run", "runId": "run-1",
+                                  "event": "agent.history.run.deleted", "committed": True}])
+
+    def test_the_note_carries_the_run_id_as_it_was_stored(self):
+        run_id = "r" * 200
+        self.history.record(run_id, "tool.call", {"tool": "fixture"})
+        notes = []
+        view = self.ws.delete_agent_history(run_id, note=lambda event, detail: notes.append(detail))
+        self.assertEqual(notes, [{"events": 1, "approvals": 0, "scope": "run", "runId": "r" * 80}])
+        self.assertEqual(view["runId"], run_id)
+
+    def test_the_deletion_joins_a_transaction_the_caller_has_open(self):
+        self.ws.db.execute("BEGIN IMMEDIATE")
+        self.ws.delete_agent_history("run-1")
+        # The caller's transaction is still open: nothing is kept until it commits.
+        self.assertTrue(self.ws.db.in_transaction)
+        self.ws.db.execute("ROLLBACK")
+        self.assertEqual(self.history.count("run-1"), 1)
+        self.assertEqual(self.audit_rows(), [])
+        self.ws.db.execute("BEGIN IMMEDIATE")
+        self.ws.delete_agent_history()
+        self.ws.db.execute("COMMIT")
+        self.assertEqual(self.history.count("run-1"), 0)
+        self.assertEqual(self.audit_rows(), ["agent.history.deleted"])
+
+    def test_a_refused_audit_row_inside_a_callers_transaction_is_left_to_the_caller(self):
+        self.ws.db.execute("BEGIN IMMEDIATE")
+        self.refuse_audit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.ws.delete_agent_history("run-1")
+        self.assertTrue(self.ws.db.in_transaction)
+        self.ws.db.execute("ROLLBACK")
+        self.assertEqual(self.history.count("run-1"), 1)
+        self.assertEqual(self.audit_rows(), [])
 
 
 if __name__ == "__main__":

@@ -602,8 +602,10 @@ approvals, failure reasons and the model's answers. The history belongs to the
 workspace, holds no flight ledger rows, stays on the node where it was
 recorded, and is kept until the owner deletes it. The owner can delete it
 through the node's API (`POST /api/agent/history/delete`, all of it or one run
-at a time); on a hosted workspace only the owner may. This release has no
-screen for the history and no way to read it back.
+at a time); on a hosted workspace only the owner may. A deletion and its audit
+record are written together, so the history is never removed without one; on a
+hosted workspace the workspace's audit log also names the owner who asked. This
+release has no screen for the history and no way to read it back.
 
 ### Comparing research candidates in Atelier
 

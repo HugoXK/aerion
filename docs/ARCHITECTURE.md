@@ -163,7 +163,9 @@ tool calls, approvals, failure reasons and the bounded model output are stored
 in the owner-only event history (`server/agent_history.py`). Rows carry the
 tenant of the workspace: its id on a hosted node, `local` on a personal node.
 The owner deletes the history through `POST /api/agent/history/delete`, all of
-it or one run at a time. Nothing reads it over HTTP yet.
+it or one run at a time. The deletion and its `audit` row are one transaction,
+and on a hosted node the registry's audit log records the owner who asked.
+Nothing reads it over HTTP yet.
 
 Configuration contract (proposed default, pending Owner sign-off):
 

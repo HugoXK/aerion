@@ -393,18 +393,25 @@ and no runtime dependency is added. Boundaries registered here:
   session token that every `/api/` call needs. On a hosted node the route
   requires the owner role through the existing `require_role`: a viewer or an
   editor receives 403 and nothing is removed. Because the store is filtered by
-  the tenant, the call reaches the rows of the caller's workspace only. Each
-  deletion writes one row to `audit` (`agent.history.deleted` or
-  `agent.history.run.deleted`), since the history that would hold the record is
-  what gets deleted. Nothing reads the history over HTTP. Tests:
+  the tenant, the call reaches the rows of the caller's workspace only. The
+  deletion and the `audit` row that records it (`agent.history.deleted` or
+  `agent.history.run.deleted`) are one transaction: when the row cannot be
+  written the deletion is undone, so the history is never removed without its
+  record. On a hosted node the registry's audit log also records the deletion
+  against the owner who asked, with the scope and the rows removed. Nothing
+  reads the history over HTTP. Tests:
   `HistoryDeletionLocalTests.test_the_owner_deletes_the_whole_history`,
   `HistoryDeletionLocalTests.test_one_run_can_be_deleted_on_its_own`,
   `HistoryDeletionLocalTests.test_a_bad_run_id_changes_nothing`,
   `HistoryDeletionLocalTests.test_a_post_without_the_session_token_is_refused`,
   `HistoryDeletionLocalTests.test_a_get_does_not_reach_the_route`,
+  `HistoryDeletionLocalTests.test_an_audit_row_that_cannot_be_written_undoes_the_deletion`,
   `HistoryDeletionTenancyTests.test_a_viewer_cannot_delete_the_history`,
   `HistoryDeletionTenancyTests.test_an_editor_cannot_delete_the_history_either`,
-  `HistoryDeletionTenancyTests.test_without_a_session_the_route_refuses`.
+  `HistoryDeletionTenancyTests.test_without_a_session_the_route_refuses`,
+  `HistoryDeletionTenancyTests.test_the_deletion_is_recorded_against_the_owner_who_asked`,
+  `HistoryDeletionTenancyTests.test_an_audit_row_that_cannot_be_written_undoes_the_deletion`,
+  `AgentHistoryDeletionTests` in `server/test_agent_wiring.py`.
 
 ## Conditional agent team boundary (PR-75)
 

@@ -38,7 +38,7 @@ from readiness import Readiness
 from github_auth import (CALLBACK_PATH as GITHUB_CALLBACK, CODE as GITHUB_CODE, START_PATH as GITHUB_START,
                          STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError)
 from local_model import LocalModel, LocalModelError
-from agent_history import AgentHistory
+from agent_history import AgentHistory, run_key
 from agent_policy import ApprovalPolicy, registry_resolver
 from inference_adapter import AdapterError, InferenceAdapter
 from research_runtime import TOOL_SPECS
@@ -3427,21 +3427,37 @@ class Workspace:
         """
         self._tenant = str(tenant or LOCAL_TENANT)
 
-    def delete_agent_history(self, run_id=None):
+    def delete_agent_history(self, run_id=None, note=None):
         """Delete this workspace's agent event history, or one run's part of it.
 
-        The route lets only the owner ask for this. Each deletion writes an
-        audit row: the history that would hold the record is what gets deleted.
+        The route lets only the owner ask for this. The deletion and the audit
+        row that records it are one transaction: the history that would hold the
+        record is what gets deleted, so a row that cannot be written undoes the
+        deletion. ``note``, when the route passes one, is called with the event
+        and what it removed once the writes have succeeded; a transaction this
+        method opened has been committed by then.
         """
         history = AgentHistory(self.db, self.lock, self.tenant)
-        if run_id is None:
-            removed, event, scope = history.delete_all(), "agent.history.deleted", "all"
-        else:
-            if not isinstance(run_id, str) or not run_id.strip():
-                raise DomainError("runId must be a non-empty string", 400)
-            removed, event, scope = history.delete(run_id), "agent.history.run.deleted", "run"
+        if run_id is not None and (not isinstance(run_id, str) or not run_id.strip()):
+            raise DomainError("runId must be a non-empty string", 400)
+        event, scope = (("agent.history.deleted", "all") if run_id is None
+                        else ("agent.history.run.deleted", "run"))
         with self.lock:
-            self.db.execute("INSERT INTO audit(event,created) VALUES(?,?)", (event, now()))
+            # A transaction the caller has open is joined; otherwise the two writes are one unit.
+            own = not self.db.in_transaction
+            if own:
+                self.db.execute("BEGIN IMMEDIATE")
+            try:
+                removed = history.delete_all_locked() if run_id is None else history.delete_locked(run_id)
+                self.db.execute("INSERT INTO audit(event,created) VALUES(?,?)", (event, now()))
+                if own:
+                    self.db.execute("COMMIT")
+            except Exception:
+                if own:
+                    self.db.execute("ROLLBACK")
+                raise
+        if note is not None:
+            note(event, dict(removed, scope=scope, runId=None if run_id is None else run_key(run_id)))
         return dict(removed, scope=scope, runId=run_id)
     def _propose_with_model(self, history, run_id, title):
         """Ask the local model for a plan and record it; the run never depends on the answer.
@@ -4673,7 +4689,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if path=="/api/agent/history/delete" and self.command=="POST":
                     # The event history is the owner's to remove: a session with a lesser role keeps it.
                     if registry is not None:require_role(principal,"owner")
-                    return self.send(200,active.delete_agent_history(body.get("runId")))
+                    # A hosted node also records who asked, in the registry's own audit log.
+                    note=(None if registry is None else lambda event,detail:
+                          registry.note(principal["workspace"]["id"],principal["member"]["id"],event,detail))
+                    return self.send(200,active.delete_agent_history(body.get("runId"),note=note))
                 if path=="/api/billing/provider/events" and self.command=="POST":
                     raise BillingError("No payment provider is connected",409,
                                        "payment_provider_unavailable")

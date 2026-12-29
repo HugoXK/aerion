@@ -1,7 +1,7 @@
 // Real workspace and browser, deterministic loopback substitute for the model.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { chromium } from 'playwright';
+import { launchEngine, requestedEngines } from './browser-engine.mjs';
 import { startAtelierNode } from './atelier-node.mjs';
 
 const requests = [];
@@ -17,7 +17,8 @@ await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
 let node, browser;
 try {
   node = await startAtelierNode({ modelPort: model.address().port });
-  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  browser = await launchEngine(requestedEngines()[0]);
+  if (!browser) { console.log('SKIP: engine not installed'); process.exit(0); }
   const page = await browser.newPage({ locale: 'zh-CN', serviceWorkers: 'block' });
   page.setDefaultTimeout(10000);
   const errors = [];

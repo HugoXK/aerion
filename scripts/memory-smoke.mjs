@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { launchEngine, requestedEngines } from './browser-engine.mjs';
 import { startAtelierNode } from './atelier-node.mjs';
 
 const server = await startAtelierNode();
 let browser;
 try {
-  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  browser = await launchEngine(requestedEngines()[0]);
+  if (!browser) { console.log('SKIP: engine not installed'); process.exit(0); }
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(12000);
   const errors = [];

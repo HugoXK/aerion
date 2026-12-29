@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { launchEngine, requestedEngines } from './browser-engine.mjs';
 import { startAtelierNode } from './atelier-node.mjs';
 import { sealSnapshot } from '../src/profile-schema.mjs';
 
@@ -21,7 +21,8 @@ try {
     assert.ok(result.ok, path + ' ' + result.status);
     return result.json();
   };
-  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  browser = await launchEngine(requestedEngines()[0]);
+  if (!browser) { console.log('SKIP: engine not installed'); process.exit(0); }
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(10000);
   const errors = [];
@@ -114,7 +115,8 @@ try {
 const tenant = await startAtelierNode({ tenancy: true });
 let client;
 try {
-  client = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  client = await launchEngine(requestedEngines()[0]);
+  if (!client) { console.log('SKIP: engine not installed'); process.exit(0); }
   const page = await client.newPage({ locale: 'zh-CN' });
   page.setDefaultTimeout(12000);
   page.on('dialog', dialog => dialog.accept());

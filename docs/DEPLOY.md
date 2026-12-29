@@ -1176,7 +1176,7 @@ static shell, and fails when this table drifts from the JSON. Run
 | knowledge.library | knowledge | Reference library | classic only | Reference library (#136) |
 | knowledge.inspection | knowledge | Reference inspection | classic only | Reference inspection (#136) |
 | billing.usage | billing | Usage management | `#/settings` | Usage statements (#136) |
-| billing.quota | billing | Quota management | classic only | Quota management (#136) |
+| billing.quota | billing | Quota management | `#/settings` | none |
 | settings.sync | settings | Device sync | `#/sync` | none |
 | settings.settings | settings | Settings home | `#/settings` | none |
 | settings.account | settings | Account controls | `#/settings` | none |

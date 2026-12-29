@@ -29,7 +29,7 @@ test('the checked-in parity ledger covers every classic page, destination and cl
   }
   const collected = collectClassicExits(sources);
   assert.deepEqual(collected.errors, []);
-  assert.ok(summary.exits > 0, 'the gate discovered classic exits in Atelier');
+  assert.equal(summary.exits, 0);
   assert.deepEqual(validateClassicExits(collected.exits, ledger), []);
 });
 
@@ -80,8 +80,8 @@ test('source scanning finds new classic exits and rejects an unregistered dynami
     'src/next/lounge.mjs': "classicExitHref('collections.catalogue');",
     'src/next.html': '<a href="./classic.html#/journey">x</a><a href="./classic.html">x</a>',
   });
-  assert.deepEqual(exits.errors, []);
-  assert.deepEqual(exits.exits.map((exit) => exit.page), ['ledger', 'detail', 'collections', 'overview', 'overview']);
+  assert.match(exits.errors.join(' '), /unregistered classic exit/);
+  assert.deepEqual(exits.exits.map((exit) => exit.page), ['overview', 'overview']);
 
   const unknown = collectClassicExits({
     'src/next/main.mjs': 'classicExitHref(route.other);',

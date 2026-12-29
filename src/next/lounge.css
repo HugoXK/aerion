@@ -1670,3 +1670,14 @@ body[data-scene='night']:after {
 .brief-fact[data-state='possible'] strong { color: #ffda98; }
 .brief-fact[data-state='repeat'] strong { color: #a0ecd8; }
 .collection-brief .brief-note { color: #bdcfde; font-size: 12px; }
+
+.passport-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-block: 12px;
+}
+.passport-identity input { max-width: 100%; min-width: 0; }
+.passport-identity { align-items: end; }
+.passport-identity label { display: grid; gap: 6px; }

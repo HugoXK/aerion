@@ -166,7 +166,7 @@
       "classicPage": "detail",
       "capability": "Entity reports",
       "atelier": ["hangar"],
-      "retainedReason": "Advanced report classic bridge",
+      "retainedReason": "Advanced reports",
       "owner": "#136"
     },
     {
@@ -253,8 +253,8 @@
       "id": "circle.membership",
       "classicPage": "circle",
       "capability": "Membership controls",
-      "atelier": [],
-      "retainedReason": "Membership controls",
+      "atelier": ["passport"],
+      "retainedReason": "Membership beyond handle editing",
       "owner": "#136"
     },
     {
@@ -269,8 +269,8 @@
       "id": "coverage.datasets",
       "classicPage": "coverage",
       "capability": "Dataset coverage",
-      "atelier": [],
-      "retainedReason": "Dataset coverage",
+      "atelier": ["settings"],
+      "retainedReason": "Detailed dataset provenance",
       "owner": "#136"
     },
     {
@@ -301,8 +301,8 @@
       "id": "billing.usage",
       "classicPage": "billing",
       "capability": "Usage management",
-      "atelier": [],
-      "retainedReason": "Usage management",
+      "atelier": ["settings"],
+      "retainedReason": "Usage statements",
       "owner": "#136"
     },
     {
@@ -373,8 +373,8 @@
       "id": "settings.backups",
       "classicPage": "settings",
       "capability": "Backups",
-      "atelier": [],
-      "retainedReason": "Classic keeps backups",
+      "atelier": ["settings", "sync"],
+      "retainedReason": "Workspace restore and attachment backups",
       "owner": "#136"
     }
   ]

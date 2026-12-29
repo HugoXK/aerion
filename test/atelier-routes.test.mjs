@@ -1,12 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
 import { ROUTES } from '../src/shell/worlds.mjs';
 import {
   ATELIER_ALIASES,
   ATELIER_OLD_ROUTES,
   ATELIER_ROUTE_NAMES,
-  atelierAuthRedirect,
+
   entryTarget,
   joinTokenFromHash,
   parseAtelierRoute,
@@ -24,7 +23,6 @@ import {
   validateActionLedger,
   validateReferencedActions,
 } from '../scripts/action-ledger-lib.mjs';
-import { classicDetailHref, classicExitHref, classicOldHref } from '../src/next/classic-exits.mjs';
 
 const REGRESSION_IDS = [
   'atelier-routes:routes',
@@ -63,7 +61,7 @@ test('the checked-in action ledger covers every classic page, form, command, roo
   }
   assert.equal(summary.pages, 14);
   assert.equal(summary.routes, Object.keys(ROUTES).length);
-  assert.ok(summary.exits > 0);
+  assert.equal(summary.exits, 0);
   for (const id of REPOSITORY_IDS) assert.ok(resolveAction(ledger, id), `${id} resolves to one ledger entry`);
   for (const section of ['shipped', 'planned']) {
     for (const row of ledger[section]) {
@@ -91,10 +89,10 @@ test('every ROUTES destination and named action resolves to one ledger entry', a
     assert.equal(resolveAction(ledger, row.id), row, `${row.id} resolves uniquely`);
   }
   assert.ok(resolved.has('page.today'));
-  assert.ok(resolved.has('page.verify'));
-  assert.ok(resolved.has('page.detail'));
+  assert.ok(resolved.has('page.capture'));
+  assert.ok(resolved.has('page.hangar'));
   assert.ok(resolved.has('action.add'));
-  assert.ok(registry['page.verify']);
+  assert.deepEqual(registry, {});
   assert.deepEqual(analyzeActionLedger({ ledger, registry, sources }).errors, []);
 });
 
@@ -154,11 +152,7 @@ test('the route parser normalizes worlds aliases, preserves add intent and valid
   const encoded = parseAtelierRoute('#/detail/airline/%E4%B8%AD%E5%9B%BD');
   assert.deepEqual(encoded.detail, { kind: 'airline', id: '中国' });
   assert.equal(serializeAtelierRoute(encoded), '#/detail/airline/%E4%B8%AD%E5%9B%BD');
-  for (const name of ATELIER_OLD_ROUTES) {
-    const route = parseAtelierRoute('#/' + name);
-    assert.equal(route.context, 'legacy', name);
-    if (name !== 'detail') assert.equal(serializeAtelierRoute(route), '#/' + name);
-  }
+  assert.equal(ATELIER_OLD_ROUTES.size, 0);
 });
 
 test('malformed hashes and encoded separators cannot redirect to another path or host', () => {
@@ -174,7 +168,7 @@ test('malformed hashes and encoded separators cannot redirect to another path or
     assert.equal(route.context, 'malformed', hash);
     assert.equal(route.name, 'not-found', hash);
     assert.equal(serializeAtelierRoute(route), '', hash);
-    assert.equal(entryTarget({ hash }).mode, 'classic', hash);
+    assert.equal(entryTarget({ hash }).mode, 'atelier', hash);
   }
   const unsafeReturns = [
     '#/bad%2Fhash', '#/bad%2fhash', '#/bad%5Cname', '#/bad%5cname',
@@ -183,7 +177,7 @@ test('malformed hashes and encoded separators cannot redirect to another path or
   ];
   for (const hash of unsafeReturns) {
     assert.equal(safeReturnHash(hash), '', hash);
-    assert.match(atelierAuthRedirect(hash), /^\.\/classic\.html\?return=atelier$/, hash);
+
   }
   assert.equal(parseAtelierRoute('#/unknown').context, 'unknown');
   assert.equal(joinTokenFromHash('#/join/a%62c'), 'abc');
@@ -193,11 +187,7 @@ test('malformed hashes and encoded separators cannot redirect to another path or
   for (const safe of ['#/ledger', '#/add', '#/detail/aircraft/B789', '#/detail/airline/%E4%B8%AD%E5%9B%BD']) {
     assert.equal(safeReturnHash(safe), safe);
   }
-  for (const bad of ['../x', '%ZZ', '%2F', '..']) {
-    assert.throws(() => classicDetailHref('aircraft', bad), /classic detail id/, bad);
-  }
-  assert.throws(() => classicOldHref('detail/aircraft/..'), /classic detail id/);
-  assert.throws(() => classicOldHref('detail/aircraft/%2F'), /Encoded separator/);
+
 });
 
 test('return contexts distinguish OAuth callbacks from page and action navigation', () => {
@@ -235,7 +225,7 @@ test('the classic-exit ratchet forbids a new classic URL or an unregistered buil
   );
   const withSw = {
     ...sources,
-    'src/sw.js': sources['src/sw.js'].replace("'./classic.html',", "'./classic.html',\n  './classic.html#/billing',"),
+    'src/sw.js': sources['src/sw.js'].replace("'./index.html',", "'./index.html',\n  './classic.html#/billing',"),
   };
   assert.match(
     collectClassicExitReferences({ sources: withSw, registry }).errors.join('\n'),
@@ -309,30 +299,13 @@ test('a new classic form, room or button fails the ledger gate', async () => {
   assert.match(errors, /classic room "new-room" has no action-ledger entry/);
 });
 
-test('Atelier Settings and Sync keep a visible registered entry to the classic sync panel', async () => {
-  const { ledger, sources } = await loadRepositoryActionLedger();
-  // Root #/settings now belongs to Atelier; the classic sync panel stays at
-  // the registered classic settings exit.
-  assert.equal(entryTarget({ hash: '#/settings' }).mode, 'atelier');
-  assert.equal(classicExitHref('settings.account'), './classic.html#/settings');
-  assert.equal(classicExitHref('settings.device-tokens'), './classic.html#/settings');
-  assert.ok(sources['src/index.html'].includes('id="sync-panel"'));
-  // Atelier Settings and Sync expose visible links through those exits, so a
-  // user in the new frontend can still reach the classic sync panel.
-  for (const id of ['settings.account', 'settings.device-tokens']) {
-    assert.ok(resolveAction(ledger, id), `${id} is registered in the action ledger`);
-    assert.ok(
-      sources['src/next/main.mjs'].includes(`classicExitHref('${id}')`),
-      `${id} is used as a visible Atelier entry`,
-    );
+test('Atelier has no legacy exit, including offline recovery', async () => {
+  const { sources } = await loadRepositoryActionLedger();
+  assert.doesNotMatch(sources['src/sw.js'], /'\.\/(app|workspace|session-gate)\.mjs'/);
+  for (const module of ['capture-file', 'lifecycle-data', 'next/account-gate', 'next/settings'])
+    assert.ok(sources['src/sw.js'].includes("'./" + module + ".mjs'"), module);
+  for (const [path, source] of Object.entries(sources)) {
+    if (path.startsWith('src/next') || path === 'src/sw.js')
+      assert.doesNotMatch(source, /classic\.html|classicExitHref\(/, path);
   }
-  assert.ok(sources['src/next/main.mjs'].includes("t('账户及同步')"));
-  assert.ok(sources['src/next/main.mjs'].includes("t('管理同步包、冲突与设备令牌')"));
-  assert.ok(resolveAction(ledger, 'page.settings'));
-  assert.ok(resolveAction(ledger, 'page.sync'));
-  // The sync smoke drives the classic sync panel through that classic exit,
-  // not the root fragment that Atelier now owns.
-  const syncSmoke = await readFile(new URL('../scripts/sync-smoke.mjs', import.meta.url), 'utf8');
-  assert.ok(syncSmoke.includes("baseA + '/classic.html#/settings'"));
-  assert.ok(!syncSmoke.includes("baseA + '/#/settings'"));
 });

@@ -1,6 +1,5 @@
 import { openDictation } from './dictation.mjs';
 import { t, locale } from './messages.mjs';
-import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
 import { isConfirmed, searchArchive } from '../domain/semantics.mjs';
 import { selectNextFlight, collectionPreview, nextFlightCard, nextFlightFacts } from './next-flight.mjs';
@@ -302,7 +301,6 @@ export function lounge({
   globe,
   el,
   link,
-  advancedLink = link,
   append,
   scope,
   question,
@@ -564,7 +562,7 @@ export function lounge({
       add(...detailRow(t('附件证据'), attachments.length + ' · ' + t('在完整编辑器中查看')));
     }
     const actions = el('div', undefined, 'action-row flight-details-actions');
-    actions.append(advancedLink(t('打开完整编辑器'), classicExitHref('ledger.editing')));
+    actions.append(link(t('飞行档案'), '#/flights'));
     const brief = personalBrief(leg);
     details.body.replaceChildren(...(brief ? [brief, list, actions] : [list, actions]));
   };
@@ -822,7 +820,7 @@ export function lounge({
       'image/jpeg': t('JPEG 图片'),
       'image/webp': t('WebP 图片'),
       'text/plain': t('UTF-8 文本'),
-      'application/pdf': t('PDF（未解析）'),
+      'application/pdf': 'PDF',
     })[record?.type] || t('文件');
   const selectionNote = (record) => {
     const base =

@@ -12,7 +12,7 @@ import {
   entryTarget,
   parseAtelierRoute,
 } from '../src/next/entry-routes.mjs';
-import { CLASSIC_EXITS, classicExitHref } from '../src/next/classic-exits.mjs';
+import { CLASSIC_EXITS } from '../src/next/classic-exits.mjs';
 
 const airports = new Map(
   JSON.parse(readFileSync('data/airports.json', 'utf8')).map((row) => [row[0], row]),
@@ -38,7 +38,7 @@ test('#/annual is a native Atelier page with no remaining classic exit', () => {
   });
   assert.deepEqual(entryTarget({ hash: '#/annual', search: '' }).mode, 'atelier');
   assert.equal(Object.hasOwn(CLASSIC_EXITS, 'page.annual'), false);
-  assert.throws(() => classicExitHref('page.annual'), /Unregistered classic exit/);
+
 });
 
 test('annual year list, totals and empty year reuse the shared annual review', () => {

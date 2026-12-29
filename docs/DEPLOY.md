@@ -991,7 +991,63 @@ export AERION_LOCAL_MODEL_TIMEOUT=5
 npm run workspace
 ```
 
-The URL must use `http` and loopback (`127.0.0.1` or `::1`); `localhost` is rewritten to `127.0.0.1`. Credentials, queries, fragments, redirects, arbitrary paths and non-loopback hosts are refused. `GET /api/session` reports whether the adapter is enabled, and the draft control stays hidden when it is not. Only fields the user typed are sent; the ledger, profile, flight numbers, dates, registrations and row notes are never part of the request. The model response must match a strict JSON schema and still pass `compile_mission`; any error falls back to the deterministic compiler with a typed reason. The repository bundles no weights and downloads no runtime. If the service runs in the container, the model must be reachable on the container's loopback; publishing a host endpoint is not supported by the default Compose file.
+The URL must use `http` and loopback (`127.0.0.1` or `::1`); `localhost` is rewritten to `127.0.0.1`. Credentials, queries, fragments, redirects, arbitrary paths and non-loopback hosts are refused. `GET /api/session` reports whether the adapter is enabled, and the draft control stays hidden when it is not. For mission drafting, only fields the user typed are sent; the ledger, profile, flight numbers, dates, registrations and row notes are never part of the request. The model response must match a strict JSON schema and still pass `compile_mission`; any error falls back to the deterministic compiler with a typed reason. The repository bundles no weights and downloads no runtime. If the service runs in the container, the model must be reachable on the container's loopback; publishing a host endpoint is not supported by the default Compose file.
+
+### Flight recognition
+
+The same loopback endpoint powers **Autofill flights** on Home and Capture.
+Choose a locally hosted vision-language model that understands Chat Completions
+image inputs and supports structured JSON via `response_format.json_schema`.
+For PDF input, either use a model server that accepts inline file messages
+or enable local rendering as described below. Configure the model to run entirely on the
+node, with remote forwarding and prompt logging disabled. The browser never
+receives the model key. A static build alone has no inference service.
+
+Users explicitly submit redacted text or a selected original file to the
+workspace. Files can contain passenger data. The authenticated endpoint
+`POST /api/capture/extract` accepts up to 20,000 characters or a 3 MiB
+JPEG, PNG, WebP or PDF. Recognition has two concurrent slots. Socket timeouts
+are 60 seconds for text and 120 seconds for images or PDFs. The server returns up to 16 proposed legs without saving the
+input or changing the archive. The editor requires review and a separate
+save for each leg. Verify the deployment with a consented sample of each
+supported format. The automated browser gate uses a loopback test double
+and checks transport, editing and persistence, without measuring accuracy.
+
+#### Local vision setup
+
+One tested combination is llama.cpp b13791 with Qwen3-VL-2B-Instruct
+(Q4_K_M and its Q8_0 vision projector). Obtain and verify compatible files
+separately. Run the model as an unprivileged service on the same node.
+
+```sh
+llama-server -m /models/model.gguf --mmproj /models/mmproj.gguf -a qwen \
+  --host 127.0.0.1 --port 18505 -c 8192 -np 1 --no-webui
+```
+
+In the workspace shell on Linux, install Poppler and util-linux for
+`/usr/bin/pdftoppm` and `/usr/bin/prlimit`, then run
+
+```sh
+export AERION_LOCAL_MODEL_URL=http://127.0.0.1:18505/v1
+export AERION_LOCAL_MODEL_NAME=qwen
+export AERION_CAPTURE_PDF_RENDER=1
+npm run build && npm run workspace
+```
+
+Rendering converts up to three pages to JPEG in a private temporary
+directory and removes it after reading. Split longer documents before
+uploading. Use a memory-backed temporary directory for sensitive files.
+Allow at least 150 seconds for upstream responses at the reverse proxy.
+
+For Docker, set `AERION_LLAMA_IMAGE` to a trusted, digest-pinned
+llama.cpp server image and `AERION_MODEL_DIR` to an absolute directory
+containing only `model.gguf` and `mmproj.gguf`, readable by UID 10001.
+The optional overlay enables rendering, mounts the files read-only and
+shares the application's loopback interface without publishing a model port.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.vision.yml up -d --build
+```
 
 ## Long-lived mission worker
 Export private JSON, store locally with restricted permissions, run `npm run mission -- /absolute/path/to/state.private.json`. Writes via restricted temporary file + rename with an exclusive lock. For a persistent process run `npm run mission -- /absolute/path/to/state.private.json --interval 3600` (seconds 60–86400; Ctrl-C to stop). After a crash a stale .lock file must be inspected and removed only when the original process is confirmed absent. A local scheduler can also invoke the one-shot command; set working directory to repository root. Import the resulting file into Aerion after backing up existing state. No continuous service or scheduler is installed by default, and browser and CLI do not automatically synchronize.

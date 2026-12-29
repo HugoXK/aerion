@@ -13,6 +13,7 @@ import { ArchiveWriteBoundary } from '../archive-write.mjs';
 import { StateStore } from '../storage.mjs';
 import { searchArchive, equipmentChanged } from '../domain/semantics.mjs';
 import { blank, restore, isConfirmed, arc, toCSV } from '../core.mjs';
+import { redactText } from '../ingest.mjs';
 import { FILE_LIMITS } from '../capture-file.mjs';
 import { collection } from '../domain/collection.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, loadRegistries } from '../domain/registry.mjs';
@@ -311,6 +312,9 @@ function selectionForHome() {
   if (selectionOwner && selectionSessionKey !== key) disposeSelection();
   if (!selectionOwner) {
     selectionOwner = createSelection();
+    selectionOwner.subscribe(() => {
+      if (homeDraft?.record || homeDraft?.fileSource) homeReview?.release();
+    });
     selectionSessionKey = key;
   }
   return selectionOwner;
@@ -524,7 +528,15 @@ function today(s) {
   function reviewText(record = null, opener = null) {
     if (!writable() || !homeReview) return;
     const owner = selectionForHome();
-    if (record && (owner.current !== record || record.kind !== 'text' || record.truncated)) return;
+    if (record && (owner.current !== record || record.truncated)) return;
+    if (record && record.kind !== 'text') {
+      const file = owner.fileFor(record);
+      if (file && recognitionTools()) {
+        homeReview.open(opener);
+        homeReview.review.recognize(file, record);
+      }
+      return;
+    }
     if (record) homeReview.load(record, opener);
     else homeReview.open(opener);
   }
@@ -538,6 +550,7 @@ function today(s) {
     homeDraft ??= createDraft(owner);
     const draft = homeDraft;
     homeReview = mountItinerary({
+      recognition: recognitionTools(),
       archive, draft, owner, writable,
       isCurrent: () => homeDraft === draft && !owner.disposed &&
         (!draft.record || (draft.record === owner.current && draft.generation === owner.generation)),
@@ -556,6 +569,7 @@ function today(s) {
     state: currentState,
     selection,
     selectionOwner: selectionForHome(),
+    canRecognize: !!recognitionTools(),
     reviewText,
     itinerary: homeItinerary()?.element,
     globe: (state) => {
@@ -836,7 +850,16 @@ function departureBoard(flights, search) {
 }
 // The dialog belongs to this render. No private fields or record IDs go in
 // the URL, browser history, or a second draft store.
-function flightEditor(leg = null) {
+function recognitionTools() {
+  if (!session?.localModel?.enabled || !writable() || !nodeRequest) return null;
+  return {
+    request: nodeRequest,
+    redact: text => redactText(text).text,
+    open: (fields, saved) => flightEditor(null, fields, saved),
+  };
+}
+
+function flightEditor(leg = null, suggestion = null, saved = null) {
   const say = (zh, en) => locale === 'en' ? en : zh;
   const epoch = archive.epoch;
   const editable = writable() && !archive.preview;
@@ -862,7 +885,7 @@ function flightEditor(leg = null) {
     control.name = name;
     control.disabled = !editable;
     control.required = ['date', 'from', 'to', 'status'].includes(name);
-    control.value = leg?.[name] || (name === 'status' ? 'scheduled' : '');
+    control.value = leg?.[name] || suggestion?.[name] || (name === 'status' ? (suggestion ? 'unknown' : 'scheduled') : '');
     if (name.endsWith('Zone')) control.placeholder = 'Asia/Shanghai';
     if (name === 'note') control.maxLength = 500;
     controls.set(name, control);
@@ -876,7 +899,7 @@ function flightEditor(leg = null) {
     ['cancelled', say('已取消', 'Cancelled')], ['diverted', say('备降', 'Diverted')],
     ['unknown', say('待确认', 'Unknown')],
   ]);
-  let explicit = !!leg;
+  let explicit = !!leg || !!suggestion;
   state.onchange = () => { explicit = true; };
   date.onchange = () => {
     if (!explicit) state.value = date.value && date.value <= localDayOf() ? 'flown' : 'scheduled';
@@ -936,6 +959,7 @@ function flightEditor(leg = null) {
         !confirm(say('确认本人乘坐了这个航段？', 'Confirm you travelled on this flight?'))) return;
     try {
       await archive.changeFlight({ action, id: leg?.id, revision: leg?.revision, fields }, epoch);
+      saved?.();
       if (dialog.isConnected) dialog.close();
       status(action === 'delete' ? say('航段已删除。', 'Flight deleted.') : say('航段已保存。', 'Flight saved.'));
     } catch (error) {
@@ -1582,6 +1606,7 @@ function capture(s) {
   const fromBarcode = () => draft.preview?.parsed?.format === 'barcode';
   const strings = previewStrings();
   const review = mountReview({
+    recognition: recognitionTools(),
     archive, draft, writable,
     isCurrent: () => captureDraft === draft,
     strings: { ...strings, checkSource: strings.checkSourceCapture },

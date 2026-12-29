@@ -52,7 +52,7 @@ try {
   await cards.first().waitFor();
   const airport = (await cards.first().locator('h3').innerText()).split(' → ').at(-1);
   await cards.first().getByText('收藏目的机场').click();
-  await page.waitForURL('**/#/favorites');
+  await page.waitForURL(url => url.hash === '#/favorites' && !url.pathname.endsWith('classic.html'));
   await page.reload();
   await page.getByText('机场 · ' + airport, { exact: true }).waitFor();
   assert.deepEqual(errors, []);

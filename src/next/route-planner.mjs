@@ -1,4 +1,3 @@
-import { attachEntityCombobox, createSuggestionIndex } from '../shell/entity-combobox.mjs';
 import { airportAliasMap, airportSuggestionRows } from '../domain/suggestions.mjs';
 
 export function mountRoutePlanner({ request, airports, airportNames, locale, canResearch, hasWish, saveWish }) {
@@ -42,10 +41,19 @@ export function mountRoutePlanner({ request, airports, airportNames, locale, can
   const destination = field('destination', say('目的机场（可选）', 'Destination airport (optional)'));
   destination.placeholder = say('不限目的地', 'Anywhere');
   let index;
-  const widgets = [origin, destination].map(input => attachEntityCombobox(input, {
-    getIndex: () => index ??= createSuggestionIndex(airportSuggestionRows(airports, airportAliasMap(airportNames))),
-    limit: 8, label: say('匹配机场', 'Matching airports'),
-  }));
+  const widgets = [];
+  async function attachSearch() {
+    const search = await import('../shell/entity-combobox.mjs').catch(() => null);
+    if (disposed || !search || widgets.length) return;
+    for (const input of [origin, destination]) {
+      const widget = search.attachEntityCombobox(input, {
+        getIndex: () => index ??= search.createSuggestionIndex(airportSuggestionRows(airports, airportAliasMap(airportNames))),
+        limit: 8, label: say('匹配机场', 'Matching airports'),
+      });
+      widgets.push(widget);
+      if (document.activeElement === input) widget.open();
+    }
+  }
   const month = field('month', say('参考月份', 'Reference month'), 'select');
   month.required = true;
   const stops = field('maxConnections', say('中转次数', 'Connections'), 'select');
@@ -89,7 +97,7 @@ export function mountRoutePlanner({ request, airports, airportNames, locale, can
       if (!disposed) feedback.replaceChildren(button(say('月份加载失败，重试', 'Retry loading months'), loadMonths));
     } finally { loading = false; }
   }
-  root.ontoggle = () => { if (root.open) loadMonths(); };
+  root.ontoggle = () => { if (root.open) { attachSearch(); loadMonths(); } };
 
   function display(plan, goal) {
     const choices = plan.candidates.filter(row => row.verdict !== 'ineligible');

@@ -2171,6 +2171,7 @@ async function renderResearchRuntime(job, { can, onRefresh = null } = {}) {
   return root;
 }
 function explore() {
+  const say = (zh, en) => locale === 'en' ? en : zh;
   const can = canResearch();
   const planHost = el('div', undefined, 'plan-host');
   const jobs = panel(t('研究任务及执行事件'));

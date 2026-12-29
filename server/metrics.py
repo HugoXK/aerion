@@ -6,13 +6,18 @@ name or any other string a caller made up ends the label instead of entering
 it; a status class is one of 2xx/3xx/4xx/5xx, and a duration lands in one of
 seventeen fixed buckets. The table of labels therefore cannot grow past the
 routes the node has, however many requests it serves and however long it runs,
-and it is lost when the process stops: the node keeps no history and writes no
-metric file.
+and the counters of a running process are lost when it stops. `metrics_history`
+keeps what this module counted, one harvested interval at a time, in a ring
+that is bounded on disk; nothing here writes a file.
 
 A percentile is the upper bound of the bucket that contains it, so it is never
 smaller than the true value; the last bucket is open, and its upper bound is
 the largest duration observed. A node that has answered nothing reports no
 rate and no percentile rather than a zero.
+
+`record` adds to the counters since the process started and to the interval
+since the last harvest, so a harvest takes the interval and resets it without
+touching what `snapshot` answers.
 
 Python standard library only.
 """
@@ -35,7 +40,8 @@ RESERVED = (OTHER, STATIC)
 # that is not in this tree is counted under the longest prefix that is, so a
 # route added later is counted under its parent until it is added here.
 ROUTES = {
-    "admin": {"audit": {}, "metrics": {"acceptance": {}}, "overview": {}, "provider-cost": {}, "reports": {}, "workspaces": {}},
+    "admin": {"audit": {}, "metrics": {"acceptance": {}, "history": {}}, "overview": {}, "provider-cost": {},
+              "reports": {}, "workspaces": {}},
     "audit": {},
     "auth": {"github": {"callback": {}, "start": {}}},
     "backup": {},
@@ -115,6 +121,37 @@ def status_class(status):
     return "%dxx" % (code // 100) if 100 <= code <= 599 else "other"
 
 
+def _count(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def valid_group(group):
+    """Whether a stored group is one this module could have produced.
+
+    The check is arithmetic as well as structural: the status classes and the
+    latency buckets must both add up to the request count, so a line that was
+    truncated or edited is refused instead of entering a window as a smaller
+    number than the node measured.
+    """
+    if not isinstance(group, dict) or sorted(group) != ["buckets", "classes", "maxMs", "requests", "totalMs"]:
+        return False
+    if not _count(group["requests"]):
+        return False
+    classes = group["classes"]
+    if not isinstance(classes, dict) or sorted(classes) != sorted(CLASSES):
+        return False
+    if not all(_count(value) for value in classes.values()):
+        return False
+    buckets = group["buckets"]
+    if not isinstance(buckets, list) or len(buckets) != len(BUCKET_MS) + 1 or not all(_count(v) for v in buckets):
+        return False
+    for name in ("totalMs", "maxMs"):
+        value = group[name]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or value < 0:
+            return False
+    return sum(classes.values()) == group["requests"] and sum(buckets) == group["requests"]
+
+
 class _Route:
     __slots__ = ("requests", "classes", "total_ms", "max_ms", "buckets")
 
@@ -168,6 +205,27 @@ class _Route:
             "meanMs": round(self.total_ms / self.requests, 1) if self.requests else None,
         }
 
+    def interval(self):
+        """The group as plain data for the history file: counts, never a label."""
+        return {
+            "requests": self.requests,
+            "classes": dict(self.classes),
+            "totalMs": round(self.total_ms, 3),
+            "maxMs": round(self.max_ms, 3),
+            "buckets": list(self.buckets),
+        }
+
+    @classmethod
+    def from_interval(cls, group):
+        """A group read back from the history file; `valid_group` has checked it."""
+        route = cls()
+        route.requests = group["requests"]
+        route.classes = dict(group["classes"])
+        route.total_ms = float(group["totalMs"])
+        route.max_ms = float(group["maxMs"])
+        route.buckets = list(group["buckets"])
+        return route
+
 
 def _group(rows):
     """Several route rows as one: the same fields, the same bucket arithmetic."""
@@ -177,8 +235,26 @@ def _group(rows):
     return merged
 
 
+def merge_intervals(groups):
+    """Several stored groups as one, with this module's bucket arithmetic."""
+    merged = _Route()
+    for group in groups:
+        merged.merge(_Route.from_interval(group))
+    return merged
+
+
+def summarize(route):
+    """One merged group as the operator's fields: no route name, and a rate
+    only when it has a denominator."""
+    row = route.row(None)
+    row.pop("route")
+    row["errorRate"] = round(row["errors"] / row["requests"], 5) if row["requests"] else None
+    return row
+
+
 class Metrics:
-    """Counters since the process started. Thread-safe; a fixed set of labels."""
+    """Counters since the process started, and the interval since the last
+    harvest. Thread-safe; a fixed set of labels."""
 
     def __init__(self, clock=time.monotonic):
         self._clock = clock
@@ -186,6 +262,10 @@ class Metrics:
         self._lock = threading.Lock()
         self._routes = {}
         self._overflow = 0
+        # The interval is aggregate-only: two groups, no label table, so what
+        # is harvested is bounded whatever the node served.
+        self._interval_api = _Route()
+        self._interval_total = _Route()
 
     def record(self, label, status, duration_ms):
         """One answered request. A label this module cannot produce is `other`."""
@@ -204,6 +284,22 @@ class Metrics:
             if route is None:
                 route = self._routes[label] = _Route()
             route.add(klass, duration)
+            self._interval_total.add(klass, duration)
+            if label.startswith("/api"):
+                self._interval_api.add(klass, duration)
+
+    def pending(self):
+        """The interval since the last harvest, read without resetting it."""
+        with self._lock:
+            return {"api": self._interval_api.interval(), "total": self._interval_total.interval()}
+
+    def harvest(self):
+        """The interval since the last harvest, and a reset. Nothing is lost:
+        one request is in exactly one of the two intervals."""
+        with self._lock:
+            api, self._interval_api = self._interval_api, _Route()
+            total, self._interval_total = self._interval_total, _Route()
+        return {"api": api.interval(), "total": total.interval()}
 
     def snapshot(self):
         """Everything the operator route answers, and nothing else."""
@@ -215,20 +311,14 @@ class Metrics:
         api = _group([row for label, row in routes.items() if label.startswith("/api")])
         static = _group([row for label, row in routes.items() if label == STATIC])
 
-        def summary(route):
-            row = route.row(None)
-            row.pop("route")
-            row["errorRate"] = round(row["errors"] / row["requests"], 5) if row["requests"] else None
-            return row
-
         rows = [route.row(label) for label, route in routes.items()]
         rows.sort(key=lambda row: (-row["requests"], row["route"]))
         return {
             "uptimeSeconds": round(uptime, 3),
             "bucketsMs": list(BUCKET_MS),
-            "requests": summary(everything),
-            "api": summary(api),
-            "static": summary(static),
+            "requests": summarize(everything),
+            "api": summarize(api),
+            "static": summarize(static),
             "routes": rows,
             "labels": len(routes),
             "overflow": overflow,

@@ -2935,3 +2935,47 @@ readable workspace database present) reports the same reasons as on
 `e779bc2`: verification precision measured 690 of 690, first visit measured
 160,558 bytes with the mobile p75 980 ms, and every other metric `unmeasured`
 or `unknown` with a null value.
+
+## Verification: the v1.2.0 tag and release (2026-12-29)
+
+`v1.2.0` was merged on 2026-12-21 (#259, merge commit `c8cba2d`) and tagged
+and published as a GitHub release (not a prerelease) on 2026-12-29. The
+record written on the release branch names `aerion-shell-v44` and a 144.7 KB
+gzip first visit; the tagged tree also contains #256, #257 and #258, which
+moved the interface cache to `aerion-shell-v47` and the first visit to
+149.8 KB gzip over 47 files. The release notes state the difference, and the
+record on `main` is corrected. `main` has moved the interface cache on since
+the tag (the tree at `d3f53aa` ships `aerion-shell-v56`); the README rows, the
+changelog entry and this record state the generation `v1.2.0` ships, and a
+release pull request restates them.
+
+Re-measured on a detached checkout of `c8cba2d` (macOS 15.7.3, Node 22.23.2,
+Python 3.9.13, Chromium 145.0.7632.6, Playwright 1.58.2; logs in
+`.tmp/tagcheck/`):
+
+- `npm test`: 746 / 746 pass (10.3 s).
+- `npm run test:service`: 592 tests, OK (81.5 s).
+- `npm run schema:check`: schema v8. `npm run parity:check`: 47 capabilities
+  on 14 classic pages, 31 retained gaps, 35 classic exits mapped.
+  `npm run action-ledger:check`: 28 shipped, 139 planned.
+- `npm run build`: exit 0.
+- `PERF_PORT=4201 npm run test:perf`: PASS — first visit 47 files, 489.7 KB
+  raw → 149.8 KB gzip (budget 200.0 KB), FCP 120 ms, atlas build (5k) 80 ms,
+  camera step 0.00 ms, 263 DOM nodes, 42.6 MB heap, workbench DOM 698; on
+  demand 70 files, 996.1 KB raw → 293.4 KB gzip; everything 443.3 KB gzip.
+- `A11Y_PORT=4199 npm run test:a11y`: PASS, 378 audits (185 s).
+- `node scripts/next-smoke.mjs`: PASS (125 s), 32 `PASS` lines, including
+  "real node capture/proposal/approval/reload, 10 routes × 4 widths".
+- `npm audit --omit=dev`: found 0 vulnerabilities.
+
+Not re-run on this host for the tag: `test:visual` (the eight known #243
+`atelier:capture@<width>/dark/<lang>/input` keys fail on macOS, and no
+baseline may be rewritten), `test:browser`, the remaining service gates and
+the container job. CI ran all of them green on the merge commit.
+
+The first attempt at the three browser gates failed before running, with
+`ERR_MODULE_NOT_FOUND` for `playwright`: the dependency tree this session
+shares between worktrees has no root entry in `node_modules/playwright` (no
+`package.json`, no `index.js`). After `npm ci --ignore-scripts` in the
+checkout, Playwright 1.58.2 resolved and Chromium 145.0.7632.6 launched. No
+repository file was changed to make a gate pass.

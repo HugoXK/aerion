@@ -3017,3 +3017,70 @@ on top of `1eeda34`:
 Not run: `npm run test:visual` (the eight known #243 capture keys fail on this
 host and no baseline may be rewritten). The change touches no CSS, no markup and
 no baseline.
+
+## Verification: bounded request-metric history and the SLO window (#310, 2026-12-29)
+
+`server/metrics.py` harvested nothing before this change, so `GET
+/api/admin/metrics` could only answer "since the process started". The node now
+harvests an additive interval into a ring bounded by a count and a byte cap,
+mirrored `0600` beside the database, and `GET
+/api/admin/metrics/history?window=<seconds>` (operator token) answers a window
+with the span it covers and a verdict on the two targets the node can measure.
+Measured on macOS 15.7.3 with Node 22.23.2, Python 3.9.13 and Chromium
+145.0.7632.6 (Playwright 1.58.2), on `feat/observability-slo` on top of
+`origin/main` (`e4dbc30`); the commit that adds this section changes documents
+only.
+
+| Command | Result |
+|---|---|
+| `npm test` | 890 tests, 890 pass, 0 fail (11 s) |
+| `npm run test:service` | 750 tests OK (98.4 s) |
+| `npm run build` | exit 0, `dist/` 116 files |
+| `npm run test:browser` | PASS (36 s): empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, BTS observations, scheduled runtime history and pause, authentication, sync panel collections/export, mobile |
+| `npm run test:admin` | PASS: token-only routes, memory-only token, metadata only, suspend and resume, export-before-delete, audit, health panel, support links, phone layout, no-console node, non-node origin, suspended gate, server-error line, report queue read on demand, a traveller report with a receipt |
+| `python3 -m unittest test_metrics test_admin_routes` in `server/` | 45 tests OK, against 34 on `origin/main` |
+| `python3 -m unittest test_metrics_history` in `server/` | 31 tests OK (new module) |
+
+What the new tests measure, against the acceptance criteria of #310:
+
+- **Across a restart** a request answered before it is in the window after it:
+  7 requests, p95 bucket 50 ms.
+- **The bounds hold on every append**: 20 appends into a ring of 5 leave 5
+  lines and 15 dropped; 220 appends into a ring capped at the 64 KiB floor
+  never take the file above that cap.
+- **A line that is not the node's own arithmetic is skipped** — not JSON, a
+  missing group, another format version, a stamp in the future, a stray label,
+  or classes and buckets that do not add up to the count — and is counted in
+  `history.skipped`.
+- **An unwritable path degrades to memory** and reports `persisted: false` with
+  a reason code, never a path; the node keeps answering.
+- **The verdict**: `met` only with p95 ≤ 300 ms and a 5xx rate < 1% over at
+  least the minimum sample (1,000 of 1,000 met; 10 errors in 1,000 unmet, with
+  the measured 0.02 and the denominator 1,000; both targets failing names
+  both); `unknown` with `insufficient_samples` at 99 of 100.
+- **Refusals**: a window below the interval, a negative window, a fraction and
+  anything that is not a number are 400, not an approximation, and the refused
+  requests leave the owner's session usable.
+- **Nothing but arithmetic**: a file and a report written after recording
+  `/api/state`, `PRIVATE_MARKER`, two workspace paths, `static` and an operator
+  path contain none of those strings.
+- **End to end**: on a node with a one-second interval, an answered request
+  reaches the file (mode `0600`, keys `api`, `t`, `total`, `v`) and a window,
+  and the verdict follows the measurement it reports.
+
+The ring at its documented defaults, measured on this host:
+
+| Fact | Value |
+|---|---|
+| Retention | 2,016 intervals × 300 s = 604,800 s (7 days) |
+| A full ring | 683,424 bytes (667.4 KiB) of the 2,097,152-byte cap; one line 338 bytes |
+| One append into a full ring | median 0.91 ms, worst 2.03 ms — it rewrites the whole file |
+| One report over a full ring | 18.8 ms for 2,016 intervals and 241,920 requests |
+
+Not run: `npm run test:visual` (the change touches no CSS, no markup and no
+baseline), the container job (no Docker daemon on this host) and anything on a
+hosted node (not reachable from here). No production number exists yet, so the
+targets in `docs/PRODUCT.md` §8 are still targets; `AERION_SLO_MIN_SAMPLES`
+defaults to 100 as a provisional value the maintainer has not decided, and
+`deploy/hosted/hosted-check.sh` is unchanged.

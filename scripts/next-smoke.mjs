@@ -97,6 +97,82 @@ async function nativeLedgerJourney(browser, url) {
   });
   try {
     const page = await context.newPage();
+    // #305: a one-shot dialog handler registered before a click can be spent by
+    // a dialog the journey did not expect, and a save the product refused used
+    // to surface as a 30 s locator timeout on the row with none of the
+    // product's own words in the log. Every dialog, page error and console
+    // error is recorded here for the diagnosis below; a site that expects a
+    // dialog states which one it expects, and an unexpected dialog is
+    // dismissed — which is what Playwright does with no handler at all.
+    const dialogs = [];
+    const waiting = [];
+    const errors = [];
+    page.on('dialog', d => {
+      dialogs.push({ type: d.type(), message: d.message() });
+      const next = waiting.shift();
+      const answer = next ? next(d) : d.dismiss();
+      // A dialog that is answered while the context closes must not become an
+      // unhandled rejection that ends the whole suite.
+      answer.catch(error => errors.push('dialog: ' + error.message));
+    });
+    page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+    // A dialog that opens during a click blocks that click until it is
+    // answered, so the handler answers it and the promise only reports what was
+    // answered. Resolving the promise first and answering afterwards deadlocks
+    // the click, and the journey then fails as a 30 s click timeout.
+    const confirmThen = async (what, action) => {
+      const asked = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(
+          'no dialog within 10000 ms for ' + what + '; seen: ' + JSON.stringify(dialogs))), 10000);
+        waiting.push(async d => {
+          clearTimeout(timer);
+          const seen = { type: d.type(), message: d.message() };
+          if (seen.type !== 'confirm') {
+            await d.dismiss();
+            reject(new Error(what + ' expected a confirmation, got ' + seen.type + ': ' + seen.message));
+            return;
+          }
+          await d.accept();
+          resolve(seen);
+        });
+      });
+      // A click that throws first must not leave this rejection unhandled.
+      asked.catch(() => {});
+      await action();
+      return asked;
+    };
+    const diagnose = async (what, error) => {
+      const stored = await page.evaluate(() => {
+        const raw = localStorage.getItem('aerion.v1');
+        if (!raw) return null;
+        const state = JSON.parse(raw);
+        const leg = (state.flights || []).find(f => f.flightNumber === 'CX123');
+        return leg
+          ? { aircraftActual: leg.aircraftActual, aircraftPlanned: leg.aircraftPlanned, status: leg.status,
+            experience: leg.experience, revision: leg.revision }
+          : { flights: (state.flights || []).length };
+      }).catch(() => null);
+      const matches = await row.getByText(/B789/).evaluateAll(els => els.map(el => ({
+        tag: el.tagName, className: el.className, visible: el.getClientRects().length > 0,
+      }))).catch(() => null);
+      const shot = '.tmp/next-smoke-ledger-' + Date.now() + '.png';
+      await mkdir('.tmp', { recursive: true }).catch(() => {});
+      await page.screenshot({ path: shot }).catch(() => {});
+      return [
+        what + ': ' + error.message,
+        'dialogs: ' + JSON.stringify(dialogs),
+        'errors: ' + JSON.stringify(errors),
+        'stored leg: ' + JSON.stringify(stored),
+        'rows matching CX123: ' + (await row.count()),
+        'row text: ' + JSON.stringify(await row.first().innerText().catch(() => null)),
+        'B789 matches: ' + JSON.stringify(matches),
+        'editor open: ' + (await dialog.count()),
+        'editor problem: ' + JSON.stringify(await dialog.locator('[role=alert]').innerText().catch(() => null)),
+        'status line: ' + JSON.stringify(await page.locator('#status').innerText().catch(() => null)),
+        'screenshot: ' + shot,
+      ].join('\n');
+    };
     await page.route('**/healthz', route => route.fulfill({ status: 404, body: '' }));
     const documents = [];
     page.on('request', request => {
@@ -133,9 +209,18 @@ async function nativeLedgerJourney(browser, url) {
     assert.equal(await field('arrivalZone').inputValue(), 'Asia/Hong_Kong');
     await field('aircraftActual').fill('B789');
     await field('status').selectOption('flown');
-    page.once('dialog', d => d.accept());
-    await save.click();
-    await row.getByText(/B789/).first().waitFor();
+    // The status changes from scheduled to flown, so the editor asks the
+    // traveller to confirm the flight before it writes.
+    await confirmThen('a leg that becomes flown', () => save.click());
+    // A save the product refuses keeps the editor open and states why, so the
+    // row would never show the aircraft. Both waits fail here, with the
+    // product's own words, instead of as a bare locator timeout.
+    try {
+      await dialog.waitFor({ state: 'detached', timeout: 10000 });
+      await row.getByText(/B789/).filter({ visible: true }).first().waitFor({ timeout: 30000 });
+    } catch (error) {
+      throw new Error(await diagnose('the row never showed the saved aircraft', error));
+    }
     const files = row.getByRole('button', { name: 'Files', exact: true });
     const payload = Buffer.from('%PDF-1.4\n%%EOF');
     await files.click();
@@ -152,20 +237,20 @@ async function nativeLedgerJourney(browser, url) {
     await dialog.locator('input[type=file]').setInputFiles({ name: 'archive.zip', mimeType: 'application/zip', buffer: zip });
     await dialog.getByText('Verified files 1').waitFor();
     const oldId = await page.evaluate(() => JSON.parse(localStorage.getItem('aerion.v1')).artifacts[0].id);
-    page.once('dialog', d => d.accept());
-    await dialog.getByRole('button', { name: 'Replace browser archive' }).click();
+    await confirmThen('replacing the browser archive', () =>
+      dialog.getByRole('button', { name: 'Replace browser archive' }).click());
     await page.waitForFunction(id => JSON.parse(localStorage.getItem('aerion.v1')).artifacts[0].id !== id, oldId);
     await page.reload();
     await files.click();
     assert.deepEqual(await download('Download'), payload);
-    page.once('dialog', d => d.accept());
-    await dialog.getByRole('button', { name: 'Remove' }).click();
+    await confirmThen('removing a file from the device', () =>
+      dialog.getByRole('button', { name: 'Remove' }).click());
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('aerion.v1')).artifacts.length === 0);
     await edit.click();
     assert.equal(await field('seat').inputValue(), '2A');
     assert.equal(await field('aircraftPlanned').inputValue(), 'A359');
-    page.once('dialog', d => d.accept());
-    await dialog.getByRole('button', { name: 'Delete flight' }).click();
+    await confirmThen('deleting a flight', () =>
+      dialog.getByRole('button', { name: 'Delete flight' }).click());
     await row.waitFor({ state: 'detached' });
     await page.reload();
     await page.getByRole('button', { name: 'Add flight' }).waitFor();

@@ -698,6 +698,44 @@ OAuth App is registered — so treat the first live sign-in as the verification
 step. `docs/THREAT_MODEL.md` lists the assets, the two egress endpoints and the
 limits; [ADR-0012](adr/0012-github-identity.md) records the decision.
 
+#### Request metric history and the SLO window
+
+The node harvests its own request counters into a bounded history beside the
+database, so an operator can ask about a window instead of about "since the last
+restart". `GET /api/admin/metrics/history?window=<seconds>` (operator token)
+answers the merged window, the span it covers and a verdict on the two quality
+targets the node can measure; [`SLO.md`](SLO.md) states the rules.
+
+```sh
+curl -H "Authorization: Bearer $AERION_ADMIN_TOKEN" \
+  "$AERION_ORIGIN/api/admin/metrics/history?window=86400"
+```
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AERION_METRICS_INTERVAL` | `300` | seconds between harvests; a window below it is refused |
+| `AERION_METRICS_HISTORY_INTERVALS` | `2016` | most intervals kept (seven days at five minutes) |
+| `AERION_METRICS_HISTORY_BYTES` | `2097152` | most bytes kept; never below 65536 |
+| `AERION_SLO_MIN_SAMPLES` | `100` | fewest API requests a window may hold and still be judged |
+| `AERION_METRICS_HISTORY_FILE` | `<data dir>/metrics-history.jsonl` | where the ring is mirrored |
+| `AERION_METRICS_HISTORY` | on | `off` keeps the ring in memory only |
+
+- A value that is not a whole number, or is below its floor, **refuses to
+  start** — before the database is opened, so a refused node never touches the
+  archive.
+- The file is written `0600`, complete before it has its final name, and is
+  rewritten from the ring on every interval, so it never exceeds the configured
+  count or byte cap. The cost is one rewrite of at most the byte cap per
+  interval; a busy node should raise the interval or lower the count.
+- The file holds the node's own arithmetic only — counts, status classes,
+  latency buckets and one stamp per interval. No route label, no workspace id,
+  no member id, no path and no request stamp.
+- A file that cannot be read or written leaves the ring in memory and is
+  reported as `persisted: false` with a reason code, never a path; the node
+  keeps serving.
+- A directory backup contains the file, so the history survives a restore.
+  Nothing in it is a traveller's data, and nothing is sent anywhere.
+
 ### Device sync (local bundles)
 
 Device sync is built into the workspace service and works in both the default single-user mode and the opt-in identity mode. Nothing is uploaded.

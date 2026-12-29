@@ -201,5 +201,122 @@ class MetricsTests(unittest.TestCase):
         self.assertEqual(snapshot["bucketsMs"], list(metrics.BUCKET_MS))
 
 
+class IntervalTests(unittest.TestCase):
+    """The interval a harvest takes: additive, aggregate-only, and separate
+    from the counters since the process started."""
+
+    def setUp(self):
+        self.metrics = metrics.Metrics()
+
+    def test_a_harvest_takes_the_interval_and_resets_it(self):
+        for _ in range(3):
+            self.metrics.record("/api/state", 200, 12.0)
+        first = self.metrics.harvest()
+        self.assertEqual(first["api"]["requests"], 3)
+        self.assertEqual(first["total"]["requests"], 3)
+        self.metrics.record("/api/state", 500, 30.0)
+        second = self.metrics.harvest()
+        self.assertEqual(second["api"]["requests"], 1)
+        self.assertEqual(second["api"]["classes"]["5xx"], 1)
+        # What the operator route answers is since the process started, and a
+        # harvest does not touch it.
+        self.assertEqual(self.metrics.snapshot()["requests"]["requests"], 4)
+        self.assertEqual(self.metrics.snapshot()["api"]["errors"], 1)
+
+    def test_the_interval_separates_the_api_group_from_the_whole_node(self):
+        self.metrics.record("/api/state", 200, 1.0)
+        self.metrics.record("static", 200, 1.0)
+        self.metrics.record("/readyz", 200, 1.0)
+        interval = self.metrics.harvest()
+        self.assertEqual(interval["api"]["requests"], 1)
+        self.assertEqual(interval["total"]["requests"], 3)
+        self.assertEqual(sorted(interval), ["api", "total"])
+
+    def test_pending_reads_the_interval_without_taking_it(self):
+        self.metrics.record("/api/state", 200, 1.0)
+        self.assertEqual(self.metrics.pending()["api"]["requests"], 1)
+        self.assertEqual(self.metrics.pending()["api"]["requests"], 1)
+        self.assertEqual(self.metrics.harvest()["api"]["requests"], 1)
+        self.assertEqual(self.metrics.pending()["api"]["requests"], 0)
+
+    def test_an_interval_carries_no_label_and_no_caller_supplied_string(self):
+        for label in ("PRIVATE_MARKER", "/api/" + "x" * 200, None, 7, "/api/nowhere"):
+            self.metrics.record(label, 200, 1.0)
+        self.metrics.record("/api/state", 200, 1.0)
+        interval = self.metrics.harvest()
+        self.assertNotIn("PRIVATE_MARKER", repr(interval))
+        self.assertEqual(interval["total"]["requests"], 6)
+        self.assertEqual(interval["api"]["requests"], 1)
+
+    def test_an_interval_is_plain_data_the_history_can_validate(self):
+        self.metrics.record("/api/state", 200, 12.0)
+        interval = self.metrics.harvest()
+        for name in ("api", "total"):
+            self.assertEqual(sorted(interval[name]), ["buckets", "classes", "maxMs", "requests", "totalMs"])
+            self.assertTrue(metrics.valid_group(interval[name]))
+
+    def test_valid_group_refuses_anything_this_module_could_not_produce(self):
+        base = {"requests": 2, "classes": {"2xx": 1, "3xx": 0, "4xx": 1, "5xx": 0, "other": 0},
+                "totalMs": 3.0, "maxMs": 2.0, "buckets": [2] + [0] * len(metrics.BUCKET_MS)}
+        self.assertTrue(metrics.valid_group(base))
+        for broken in (
+            dict(base, requests=3),                                  # the classes do not add up
+            dict(base, buckets=[1] + [0] * len(metrics.BUCKET_MS)),  # the buckets do not add up
+            dict(base, buckets=[2]),                                 # not this module's bucket count
+            dict(base, classes={"2xx": 2}),                          # not this module's classes
+            dict(base, requests=True),                               # a boolean is not a count
+            dict(base, totalMs=-1.0),
+            dict(base, totalMs="3.0"),
+            dict(base, maxMs=float("nan")),
+            dict(base, maxMs=float("inf")),
+            dict(base, route="/api/state"),                          # a label never belongs in a group
+            "not a group",
+            None,
+        ):
+            self.assertFalse(metrics.valid_group(broken), broken)
+
+    def test_merge_intervals_uses_this_module_s_bucket_arithmetic(self):
+        for _ in range(90):
+            self.metrics.record("/api/state", 200, 40.0)     # the 50 ms bucket
+        first = self.metrics.harvest()
+        for _ in range(10):
+            self.metrics.record("/api/state", 200, 220.0)    # the 250 ms bucket
+        second = self.metrics.harvest()
+        merged = metrics.summarize(metrics.merge_intervals([first["api"], second["api"]]))
+        self.assertEqual(sorted(merged), ["byStatusClass", "errorRate", "errors", "maxMs", "meanMs",
+                                          "p50Ms", "p95Ms", "requests"])
+        self.assertEqual(merged["requests"], 100)
+        self.assertEqual(merged["p50Ms"], 50)
+        self.assertEqual(merged["p95Ms"], 250)
+        self.assertEqual(merged["maxMs"], 220.0)
+        self.assertEqual(merged["meanMs"], 58.0)
+        self.assertEqual(merged["errorRate"], 0.0)
+
+    def test_concurrent_recording_and_harvesting_lose_nothing(self):
+        stop = threading.Event()
+        taken = []
+
+        def harvest():
+            while not stop.is_set():
+                taken.append(self.metrics.harvest()["total"]["requests"])
+
+        def work():
+            for _ in range(500):
+                self.metrics.record("/api/state", 200, 3.0)
+
+        harvester = threading.Thread(target=harvest)
+        harvester.start()
+        threads = [threading.Thread(target=work) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        stop.set()
+        harvester.join()
+        taken.append(self.metrics.harvest()["total"]["requests"])
+        self.assertEqual(sum(taken), 4000)
+        self.assertEqual(self.metrics.snapshot()["requests"]["requests"], 4000)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -41,6 +41,13 @@ data and contract checks, the build, accessibility, visual, performance, the
 browser journey and the hosted smokes. The full list and the last recorded
 result are in [`docs/VERIFY.md`](docs/VERIFY.md).
 
+## Releases
+
+A version is cut by a release pull request and published by pushing an
+annotated `v*` tag on its merge commit: the release workflow verifies the
+tagged commit and publishes the GitHub release from the changelog section. The
+steps and the checks are in [`docs/RELEASING.md`](docs/RELEASING.md).
+
 ## Commits and pull requests
 
 - Author every commit as `HugoXK <87640074+HugoXK@users.noreply.github.com>`.

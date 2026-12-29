@@ -67,6 +67,7 @@ const SHELL = [
   './next/shell.css',
   './next/lounge.css',
   './next/main.mjs',
+  './capture-limits.mjs',
   './capture-file.mjs',
   './lifecycle-data.mjs',
   './next/account-gate.mjs',

@@ -14,7 +14,7 @@ import { StateStore } from '../storage.mjs';
 import { searchArchive, equipmentChanged } from '../domain/semantics.mjs';
 import { blank, restore, isConfirmed, arc, toCSV } from '../core.mjs';
 import { redactText } from '../ingest.mjs';
-import { FILE_LIMITS } from '../capture-file.mjs';
+import { FILE_LIMITS } from '../capture-limits.mjs';
 import { collection } from '../domain/collection.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, loadRegistries } from '../domain/registry.mjs';
 import { catalogueAirlines, catalogueState, loadCatalogue } from '../domain/catalogue.mjs';

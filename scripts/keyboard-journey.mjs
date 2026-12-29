@@ -114,6 +114,16 @@ async function journey(server, engineName, browser, locale) {
     await tabTo(page, confirm, `${label} confirm`);
     await page.keyboard.press('Enter');
 
+    // Confirm hands the job to the service and closes the sheet; the home
+    // then shows the job card. The decision itself only renders on the
+    // explore timeline, so the journey follows the card's timeline link
+    // with the keyboard — Tab to the link, Enter opens #/explore — before
+    // the server-side wait. Still no pointer anywhere.
+    const timelineLink = page.locator('.plan-success a.plan-timeline-link');
+    await timelineLink.waitFor();
+    await tabTo(page, timelineLink, `${label} plan timeline link`);
+    await page.keyboard.press('Enter');
+
     // The job runs against the deterministic offline service; the decision
     // becomes ready. This is the server-side wait, not a keyboard step.
     const decision = page.locator('.decision[data-state="ready"]');
@@ -185,15 +195,21 @@ try {
   }
   if (!passes.length) {
     console.error(`keyboard-journey: FAIL (no engine ran: ${[...skips].join(', ') || 'launch failed'})`);
-    process.exit(1);
+    process.exitCode = 1;
   }
-  const summary = `keyboard-journey: PASS (${passes.length} runs: ${passes.join(', ')}; ${skips.length} skipped: ${skips.join(', ') || 'none'})`;
-  console.log(summary);
+  // Only a path that actually passed prints PASS; a failure path must not
+  // leave a PASS line on stdout.
+  if (passes.length) {
+    const summary = `keyboard-journey: PASS (${passes.length} runs: ${passes.join(', ')}; ${skips.length} skipped: ${skips.join(', ') || 'none'})`;
+    console.log(summary);
+  }
 } catch (error) {
   failures.push(String(error && error.message || error));
   console.error('keyboard-journey: FAIL');
   for (const failure of failures) console.error(`  - ${failure}`);
-  process.exit(1);
+  // exitCode, not process.exit: a hard exit skips the finally below and
+  // leaks the atelier node child process.
+  process.exitCode = 1;
 } finally {
   await node?.close();
 }

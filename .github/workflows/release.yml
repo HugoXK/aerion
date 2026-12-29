@@ -1,0 +1,52 @@
+name: Aerion release
+# A release is published by pushing a v* tag on a commit that is on main; an
+# annotated tag is the convention, because it records who tagged and when. The
+# tag is the decision: this workflow re-runs the whole gate chain on the tagged
+# commit, checks the release record and publishes the GitHub release from the
+# changelog section. It never tags, never bumps a version, never edits an
+# existing release and never publishes a package or an image.
+on:
+  push:
+    tags:
+      - 'v*'
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+  publish:
+    needs: verify
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Fetch the default branch and the tags
+        run: git fetch --tags origin +refs/heads/main:refs/remotes/origin/main
+      - name: Check the release record
+        run: node scripts/release.mjs check --tag "${GITHUB_REF_NAME}" --base origin/main --require-tag
+      - name: Extract the release notes
+        run: node scripts/release.mjs notes --tag "${GITHUB_REF_NAME}" > "${RUNNER_TEMP}/release-notes.md"
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "${GITHUB_REF_NAME}" > /dev/null 2>&1; then
+            echo "release ${GITHUB_REF_NAME} already exists; nothing to publish"
+            exit 0
+          fi
+          args=(--verify-tag --title "Aerion ${GITHUB_REF_NAME}" --notes-file "${RUNNER_TEMP}/release-notes.md")
+          case "${GITHUB_REF_NAME}" in
+            *-*) args+=(--prerelease) ;;
+            *) args+=(--latest) ;;
+          esac
+          gh release create "${GITHUB_REF_NAME}" "${args[@]}"

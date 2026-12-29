@@ -1,7 +1,16 @@
 name: Aerion CI
 on:
   push:
+    # A v* tag is verified by the release workflow, which calls this workflow;
+    # running both would verify the same commit twice. `branches` has to stay
+    # next to `tags-ignore`: a push filter that defines only a tag filter does
+    # not run on branch pushes at all.
+    branches:
+      - '**'
+    tags-ignore:
+      - 'v*'
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:

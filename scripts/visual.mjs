@@ -324,6 +324,8 @@ try {
           await page.goto(atelier.url + '/next.html' + hash, { waitUntil: 'load' });
           await page.waitForFunction(() => document.querySelector('#view')?.getAttribute('aria-busy') === 'false');
           await page.locator(ATELIER_READY[name]).first().waitFor({ state: 'visible' });
+          // The signed identity is loaded after the static passport preview.
+          if (name === 'passport') await page.locator('.passport-identity input').waitFor();
           const state = await page.evaluate(() => ({
             route: document.body.dataset.route,
             lang: document.documentElement.lang,

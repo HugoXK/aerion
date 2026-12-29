@@ -30,17 +30,9 @@ import { createSelection } from './selection.mjs';
 import {
   resolveAtelierRoute,
   entryTarget,
-  atelierAuthRedirect,
   githubSignInReturn,
-  joinTokenFromHash,
   takeAtelierReturn,
 } from './entry-routes.mjs';
-import {
-  classicDetailHref,
-  classicExitHref,
-  classicFallbackHref,
-  classicOldHref,
-} from './classic-exits.mjs';
 const $ = (id) => document.getElementById(id),
   view = $('view');
 const el = (tag, text, cls) => {
@@ -216,7 +208,7 @@ function showMirrorBanner() {
   banner.hidden = false;
 }
 const number = (v) => (Number.isFinite(v) ? new Intl.NumberFormat(locale).format(v) : t('未知'));
-const circleClassicHref = classicExitHref('page.circle');
+
 const routes = () => [
   ['today', t('总览'), 'Today'],
   ['flights', t('飞行档案'), 'Flights'],
@@ -352,13 +344,7 @@ function invalidate(message) {
   status(message, true);
   render();
 }
-// The node answered that no session opens this archive, or that the operator
-// suspended the workspace. Serve the account gate in this document instead of
-// navigating to the classic shell: whatever private state reached memory is
-// dropped first, then the gate is mounted on demand. The classic gate stays
-// the fallback when the module cannot be loaded, so the registered exit is
-// still a real path. A sign-in reloads the shell, which re-bootstraps and
-// re-validates the session binding before it restores the destination.
+// Drop private state before mounting the account gate.
 let accountGateOpen = false;
 function forgetPrivateState() {
   stripExploreInspectorState();
@@ -388,13 +374,7 @@ async function requireAccount(error, { joinToken, note = '' } = {}) {
     await mountAccountGate({ error, joinToken, note });
   } catch {
     accountGateOpen = false;
-    // An invitation link falls back to the classic gate with its token intact;
-    // every other route falls back through the registered account exit.
-    location.replace(
-      joinToken || joinTokenFromHash(location.hash)
-        ? classicFallbackHref('', location.hash)
-        : atelierAuthRedirect(location.hash),
-    );
+    view.replaceChildren(panel(t('请重新认证'), button(t('重试连接'), () => location.reload())));
   }
 }
 const fetchJSON = async (url) => {
@@ -402,13 +382,6 @@ const fetchJSON = async (url) => {
   if (!response.ok) throw Error(t('无法读取 ') + url);
   return response.json();
 };
-function advancedLink(label, href) {
-  const entry = link(label + (locale === 'en' ? ' (Classic, new tab)' : '（旧版，新标签页）'), href);
-  entry.target = '_blank';
-  entry.rel = 'noopener noreferrer';
-  return entry;
-}
-
 // Keep long controls out of the reading flow. Mount once on first use so
 // collapsing and reopening preserves the filter selection or unsaved note.
 function toolDisclosure(name, label, content) {
@@ -453,9 +426,7 @@ function atlasPanel(state) {
   }));
   draw();
   return panel(t('航空地图'),
-    toolDisclosure('atlas-options', say('按年份或机场筛选', 'Filter by year or airport'), filters), summary, host,
-    append(el('details'), el('summary', say('更多图层', 'More layers')),
-      advancedLink(t('完整航图、筛选及观测网络'), classicExitHref('atlas.filters'))));
+    toolDisclosure('atlas-options', say('按年份或机场筛选', 'Filter by year or airport'), filters), summary, host);
 }
 
 function globe(state, selection, scope = pageScope) {
@@ -586,7 +557,6 @@ function today(s) {
     selection,
     selectionOwner: selectionForHome(),
     reviewText,
-    advancedLink,
     itinerary: homeItinerary()?.element,
     globe: (state) => {
       const box = globe(state, selection);
@@ -1145,7 +1115,6 @@ function flights(s) {
         input,
         link(t('录入'), '#/capture'),
         ...(session.mode === 'static' ? [link(locale === 'en' ? 'Back up' : '备份', '#/sync')] : []),
-        advancedLink(t('完整编辑、导入与备份'), classicExitHref('ledger.editing')),
       ),
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
       hint, summary, reverse, list,
@@ -1226,7 +1195,7 @@ async function inspect(detail) {
     await showExhibit({ detail, body, active, say, el, append, button, link, locale, flightRow,
       flights: archive.state.flights, airports, request: session && !archiveResolution?.stale ? nodeRequest : null,
       submitReport: canReport ? (parts) => nodeRequest('reports', parts) : null,
-      advanced: classicDetailHref(detail.kind, detail.id) });
+    });
   } catch {
     if (active()) body.replaceChildren(el('p', say('图鉴暂不可用', 'Catalogue unavailable')),
       button(say('重试', 'Retry'), () => inspect(detail)));
@@ -1524,8 +1493,6 @@ function hangar(s) {
         filter,
         gallery,
         wallButton,
-        append(el('details'), el('summary', say('更多目录', 'More catalogues')),
-          advancedLink(say('扩展资料库', 'Extended library'), classicExitHref('collections.catalogue'))),
       ),
       root,
     ),
@@ -1677,13 +1644,12 @@ function capture(s) {
   const actions = append(
     el('div', undefined, 'action-row'),
     voice,
-    advancedLink(t('CSV / JSON 导入及手工编辑'), classicExitHref('ledger.import')),
   );
   const capturePanel = panel(
     t('航空记忆录入'),
     ...(can && !archive.preview ? [importAction()] : []),
     ...(can && !archive.preview ? [button(locale === 'en' ? 'Add flight' : '添加航班', () => flightEditor())] : []),
-    el('p', t('粘贴行程后请核对脱敏结果。登机牌支持本机条码识别，暂不读取图片文字或 PDF。'), 'muted'),
+    el('p', locale === 'en' ? 'Paste an itinerary or scan a boarding pass barcode.' : '粘贴行程文字，或扫描登机牌条码。', 'muted'),
     input,
     actions,
     fileInput,
@@ -1807,7 +1773,6 @@ function capture(s) {
       );
     actions.append(
       button(t('拒绝提案'), () => archive.decide(set.id, 'reject', epoch), { disabled: !can }),
-      advancedLink(t('完整审批'), classicExitHref('ledger.approval')),
     );
     block.append(actions);
     queue.append(block);
@@ -2252,7 +2217,7 @@ function explore() {
   view.append(
     panel(
       'Aerion Research',
-      el('p', t('使用正式研究运行时与已有观测数据；不是实时航空报价，也不会虚构外部供应商结果。'), 'muted'),
+      el('p', t('根据历史航线记录查找候选行程，票价以购票时为准。'), 'muted'),
       planHost,
     ),
   );
@@ -2459,16 +2424,67 @@ function archiveTools(state) {
   if (session.mode === 'mirror') return root;
   if (getRoute().name !== 'sync') root.append(link(t('同步与设备'), '#/sync'));
   if (writable()) root.append(append(el('p'), link(t('录入与复核'), '#/capture')));
-  if (!local) return root;
-  root.append(el('p', say('记录仅保存在当前浏览器，不会自动同步到其他设备。清除网站数据前请先备份。',
-    'Records stay in this browser. There is no automatic device sync. Back up before clearing site data.')),
-    el('h3', say('导出私人档案', 'Export private archive')),
-    el('p', say('JSON 包含备注和档案记录，不含附件原件。CSV 仅含航段。请妥善保管下载文件。',
-      'JSON includes notes and records, excluding attachment files. CSV contains flights only. Keep both files private.'), 'muted'),
+  if (local) root.append(el('p', say('记录仅保存在当前浏览器，不会自动同步到其他设备。清除网站数据前请先备份。',
+    'Records stay in this browser. There is no automatic device sync. Back up before clearing site data.')));
+  const backup = async () => {
+    const data = local ? state : await nodeRequest('backup');
+    if (!root.isConnected) return;
+    downloadText(local ? 'aerion.private.json' : 'aerion-workspace.private.json', JSON.stringify(data, null, 2));
+  };
+  root.append(el('h3', say('导出私人档案', 'Export private archive')),
+    el('p', local ? say('JSON 包含备注和档案记录，不含附件原件。CSV 仅含航段。请妥善保管下载文件。',
+      'JSON includes notes and records, excluding attachment files. CSV contains flights only. Keep both files private.')
+      : say('工作区备份包含私人档案和研究记录，不含附件原件。CSV 仅含航段。请妥善保管下载文件。',
+        'Workspace backups include private records and research, excluding attachment files. CSV contains flights only. Keep both files private.'), 'muted'),
     append(el('div', undefined, 'action-row'),
-      button(say('备份 JSON', 'Back up JSON'), () => downloadText('aerion.private.json', JSON.stringify(state, null, 2))),
+      button(say('备份 JSON', 'Back up JSON'), backup),
       button(say('导出航段 CSV', 'Export flights CSV'), () =>
         downloadText('aerion-flights.csv', toCSV(state.flights), 'text/csv;charset=utf-8'), { disabled: !state.flights.length })));
+  return root;
+}
+
+// Settings fetches account information only on demand. A response from an
+// earlier session cannot populate a newly mounted panel.
+function workspaceInsights(say) {
+  const root = panel(say('工作区信息', 'Workspace information'));
+  function add(name, title, path, paint) {
+    const body = el('div');
+    const detail = append(el('details'), el('summary', title), body);
+    const load = async () => {
+      body.replaceChildren(el('p', say('正在加载…', 'Loading…')));
+      try {
+        const result = await nodeRequest(path);
+        if (root.isConnected) body.replaceChildren(...paint(result));
+      } catch {
+        if (root.isConnected) body.replaceChildren(button(say('加载失败，重试', 'Could not load. Retry'), load));
+      }
+    };
+    detail.ontoggle = () => { if (detail.open && !body.childNodes.length) load(); };
+    detail.open = location.hash === '#/' + name;
+    root.append(detail);
+  }
+  add('billing', say('订阅与用量', 'Plan and usage'), 'billing/status', ({ subscription, usage }) => {
+    const rows = [el('p', [subscription.name, usage.month].filter(Boolean).join(' · '))];
+    for (const [label, value] of [[say('研究任务', 'Research tasks'), usage.researchBriefs],
+      [say('研究草稿', 'Research drafts'), usage.modelDrafts], [say('剩余任务额度', 'Remaining tasks'), usage.remaining]]) {
+      if (Number.isSafeInteger(value)) rows.push(el('p', label + ' · ' + number(value)));
+    }
+    return rows;
+  });
+  add('coverage', t('数据覆盖'), 'coverage', ({ regions }) => {
+    const assets = { entities: say('航空图鉴', 'Catalogue'), observed: say('历史航线', 'Past routes'),
+      scheduled: say('班期', 'Schedules'), price: say('票价', 'Fares') };
+    return regions.map(({ region, cells }) => {
+      const label = region === 'global' ? say('全球', 'Global') : region === 'United States' ? say('美国', 'United States') : region;
+      const rows = Object.entries(assets).map(([key, title]) => {
+        const status = cells[key]?.status;
+        const value = status === 'covered' ? say('有数据', 'Available')
+          : status === 'not_covered' ? say('未覆盖', 'Unavailable') : say('待核实', 'Unknown');
+        return el('li', title + ' · ' + value);
+      });
+      return append(el('section'), el('h3', label), append(el('ul'), ...rows));
+    });
+  });
   return root;
 }
 
@@ -2574,18 +2590,8 @@ function render() {
       $('archive-banner').hidden = true;
       delete document.documentElement.dataset.stale;
     }
-    if (route.old) {
-      view.append(panel(t('此功能保留正式版入口'), link(t('打开 ') + route.old, classicOldHref(route.old))));
-      return;
-    }
     if (!archive?.state) {
-      view.append(
-        panel(
-          t('连接正式航空档案'),
-          el('p', t('没有已连接的档案。不会加载示例航班或缓存其他工作区。'), 'muted'),
-          link(t('打开正式账户入口'), classicExitHref('settings.account')),
-        ),
-      );
+      view.append(panel(t('正在连接…')));
       return;
     }
     if (archiveResolution?.mode === 'mirror' && ['capture', 'explore', 'sync'].includes(route.name)) {
@@ -2645,20 +2651,18 @@ function render() {
         const canEdit = writable() && session?.role !== 'viewer' && session?.mode !== 'mirror' && !archiveResolution?.stale;
         const request = session && session.mode !== 'mirror' && !archiveResolution?.stale && typeof nodeRequest === 'function'
           ? nodeRequest : null;
-        const identityHref = circleClassicHref;
-        const legacyHref = classicExitHref('profile.publication');
         const loadSigned = () => import('./circle-passport.mjs')
           .then(({ circlePassport }) => {
             if (signedHost.isConnected) return circlePassport(signedHost,
               { el, append, say, link, request, role: session?.role || '', canEdit,
                 flights: s.flights, airports, ensureRegistries: loadRegistries, download: downloadText,
-                classicIdentityHref: identityHref, classicLegacyHref: legacyHref });
+              });
           })
           .catch(() => {
             if (signedHost.isConnected) signedHost.append(el('p', say('签名护照管理暂不可用。', 'Signed passport management unavailable.')),
               button(say('重试', 'Retry'), loadSigned));
           });
-        view.append(panel(t('个人航空护照'), body, el('p', t('公开内容必须通过正式隐私预览。')),
+        view.append(panel(t('个人航空护照'), body, el('p', t('发布前请核对公开内容。')),
           append(el('div', undefined, 'action-row'),
             link(t('年度回顾'), '#/annual'))));
         load();
@@ -2694,7 +2698,7 @@ function render() {
           break;
         }
         const summary = el('p', t('正在读取同步状态…'));
-        const sync = panel(t('设备同步'), summary, advancedLink(t('管理同步包、冲突与设备令牌'), classicExitHref('settings.device-tokens')));
+        const sync = panel(t('设备同步'), summary);
         view.append(sync);
         nodeRequest('sync/status')
           .then((data) => {
@@ -2715,25 +2719,12 @@ function render() {
       }
       case 'settings': {
         if (writable() && !archive.preview) view.append(importAction());
-        const settingHrefs = {
-          settings: classicExitHref('settings.account'),
-          billing: classicExitHref('page.billing'),
-          coverage: classicExitHref('page.coverage'),
-          knowledge: classicExitHref('page.knowledge'),
-          circle: circleClassicHref,
-        };
-        const settingLabels = {
-          settings: t('账户及同步'),
-          billing: t('账单及预算'),
-          coverage: t('数据覆盖'),
-          knowledge: t('知识库'),
-          circle: t('航空圈子'),
-        };
         const say = (zh, en) => locale === 'en' ? en : zh;
         const host = session.mode === 'workspace' ? el('div', undefined, 'settings-host') : null;
         view.append(archiveTools(s));
         if (host) view.append(host);
         if (session.mode === 'mirror') break;
+        if (session.mode !== 'static') view.append(workspaceInsights(say));
         const guide = panel(t('知识库'));
         for (const [title, text] of [
           [say('机场代码', 'Airport codes'), say('航段使用三字 IATA 机场代码，四字 ICAO 代码用于航空运行。',
@@ -2745,17 +2736,6 @@ function render() {
         ]) guide.append(append(el('details'), el('summary', title), el('p', text)));
         guide.append(link(t('航空图鉴'), '#/hangar'));
         view.append(guide);
-        const advanced = append(el('details', undefined, 'panel'),
-          el('summary', say('旧版高级工具（在新标签页打开）', 'Advanced Classic tools (open in a new tab)')));
-        const groups = session.mode === 'static' ? ['coverage', 'knowledge'] :
-          ['settings', 'billing', 'coverage', 'knowledge', 'circle'];
-        for (const key of groups) {
-          const entry = link(settingLabels[key], settingHrefs[key]);
-          entry.target = '_blank';
-          entry.rel = 'noopener noreferrer';
-          advanced.append(append(el('p'), entry));
-        }
-        view.append(advanced);
         if (host) {
           import('./settings.mjs')
             .then(({ mountSettings }) => mountSettings(host, { session, reload: () => location.reload() }))
@@ -2793,7 +2773,7 @@ function connectedStatus() {
     status(t('离线只读 · 显示缓存档案；恢复连接后重新载入。'));
     return;
   }
-  status(session?.mode === 'static' ? t('在此浏览器中查看档案') : t('已连接正式档案。'));
+  status(session?.mode === 'static' ? t('在此浏览器中查看档案') : t('档案已连接。'));
 }
 function applyResolution(resolution) {
   archiveResolution = resolution;
@@ -2818,16 +2798,9 @@ function showRecovery(resolution, boundary = null) {
   mountRecovery(resolution, { boundary });
 }
 async function start() {
-  // Every Atelier route and alias it already serves stays in Atelier, with the
-  // account returns it answers itself; classic-only pages and unknown or
-  // malformed fragments keep the registered classic fallback.
   const atNext = location.pathname.endsWith('/next.html');
   const target = entryTarget({ hash: location.hash, search: location.search, atNext });
   const callback = new URLSearchParams(location.search);
-  if (target.mode === 'classic') {
-    location.replace(classicFallbackHref(location.search, location.hash));
-    return;
-  }
   if (!atNext && githubSignInReturn(location.search)) {
     let returnTarget = '';
     try { returnTarget = takeAtelierReturn(sessionStorage); } catch {}
@@ -2863,7 +2836,7 @@ async function start() {
     return;
   }
   try {
-    status(t('连接正式节点…'));
+    status(t('正在连接…'));
     const serverFlag = readServerFlag();
     let mirror = null;
     try {
@@ -3099,7 +3072,7 @@ function translateShell() {
   $('identity').textContent = session
     ? session.member?.name || session.workspace?.name || t('本机飞行档案')
     : t('未连接');
-  $('role').textContent = session ? session.role || t('本机用户') : t('正式工作区');
+  $('role').textContent = session ? session.role || t('本机用户') : t('工作区');
 }
 const refreshPreferences = preferences(scope);
 let clock = () => {};

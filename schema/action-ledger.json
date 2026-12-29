@@ -160,7 +160,7 @@
     {
       "id": "account.github-return",
       "kind": "account",
-      "sourceSymbol": "src/shell/worlds.mjs#githubSignInReturn",
+      "sourceSymbol": "src/shell/return-links.mjs#githubSignInReturn",
       "mode": "return",
       "permission": "none",
       "destination": "./next.html#/<returnHash>",
@@ -172,14 +172,14 @@
     {
       "id": "account.auth-gate",
       "kind": "account",
-      "sourceSymbol": "src/next/entry-routes.mjs#atelierAuthRedirect",
-      "mode": "return",
+      "sourceSymbol": "src/next/main.mjs#requireAccount",
+      "mode": "atelier",
       "permission": "none",
-      "destination": "./classic.html?return=atelier&returnHash=<hash>",
+      "destination": "#/today",
       "maturity": "shipped",
       "owner": "#200",
       "regressionId": "atelier-routes:account",
-      "retirement": "Remove with the classic account gate: the Atelier gate falls back to this exit only when its own module cannot load."
+      "retirement": "Keep this native destination while the capability is supported."
     },
     {
       "id": "account.atelier-gate",
@@ -402,158 +402,146 @@
     {
       "id": "page.verify",
       "kind": "page",
-      "sourceSymbol": "src/shell/worlds.mjs#verify",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#resolveAtelierRoute",
+      "mode": "atelier",
       "permission": "read",
-      "destination": "./classic.html#/verify",
+      "destination": "#/capture",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:actions",
-      "retirement": "Remove when the classic verify page passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native capture view."
     },
     {
       "id": "page.detail",
       "kind": "page",
-      "sourceSymbol": "src/shell/worlds.mjs#detail",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#resolveAtelierRoute",
+      "mode": "atelier",
       "permission": "read",
-      "destination": "./classic.html#/detail/<kind>/<id>",
+      "destination": "#/hangar",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:actions",
-      "retirement": "Remove when the classic detail page passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native hangar view."
     },
     {
       "id": "page.circle",
       "kind": "page",
-      "sourceSymbol": "src/shell/worlds.mjs#circle",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#resolveAtelierRoute",
+      "mode": "atelier",
       "permission": "read",
-      "destination": "./classic.html#/circle",
+      "destination": "#/passport",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:actions",
-      "retirement": "Remove when the classic circle page passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native passport view."
     },
     {
       "id": "page.coverage",
       "kind": "page",
-      "sourceSymbol": "src/shell/worlds.mjs#coverage",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#resolveAtelierRoute",
+      "mode": "atelier",
       "permission": "read",
-      "destination": "./classic.html#/coverage",
+      "destination": "#/settings",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:actions",
-      "retirement": "Remove when the classic coverage page passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native settings view."
     },
     {
       "id": "page.knowledge",
       "kind": "page",
-      "sourceSymbol": "src/shell/worlds.mjs#knowledge",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#resolveAtelierRoute",
+      "mode": "atelier",
       "permission": "read",
-      "destination": "./classic.html#/knowledge",
+      "destination": "#/settings",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:actions",
-      "retirement": "Remove when the classic knowledge page passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native settings view."
     },
     {
       "id": "page.billing",
       "kind": "page",
-      "sourceSymbol": "src/shell/worlds.mjs#billing",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#resolveAtelierRoute",
+      "mode": "atelier",
       "permission": "read",
-      "destination": "./classic.html#/billing",
+      "destination": "#/settings",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:actions",
-      "retirement": "Remove when the classic billing page passes its Atelier replacement."
-    },
-    {
-      "id": "entry.classic-fallback",
-      "kind": "action",
-      "sourceSymbol": "src/next/classic-exits.mjs#entry.classic-fallback",
-      "mode": "classic-fallback",
-      "permission": "none",
-      "destination": "./classic.html",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when the classic fallback build and service-worker shell recovery are retired."
+      "retirement": "Track remaining functionality in the native settings view."
     },
     {
       "id": "settings.account",
       "kind": "command",
-      "sourceSymbol": "src/next/classic-exits.mjs#settings.account",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#mountSettings",
+      "mode": "atelier",
       "permission": "owner",
-      "destination": "./classic.html#/settings",
+      "destination": "#/settings",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when the remaining classic settings groups (sync packages and conflicts, device tokens, backups, GitHub linking, workspace create, import and export-then-delete) pass their Atelier replacement."
+      "retirement": "Track remaining functionality in the native settings view."
     },
     {
       "id": "settings.device-tokens",
       "kind": "command",
-      "sourceSymbol": "src/next/classic-exits.mjs#settings.device-tokens",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#sync/status",
+      "mode": "atelier",
       "permission": "owner",
-      "destination": "./classic.html#/settings",
+      "destination": "#/sync",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when sync packages, conflicts and device tokens passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native sync view."
     },
     {
       "id": "ledger.editing",
       "kind": "command",
-      "sourceSymbol": "src/next/classic-exits.mjs#ledger.editing",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#flightEditor",
+      "mode": "atelier",
       "permission": "write",
-      "destination": "./classic.html#/ledger",
+      "destination": "#/flights",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when flight editing and attachments passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native flights view."
     },
     {
       "id": "ledger.import",
       "kind": "command",
-      "sourceSymbol": "src/next/classic-exits.mjs#ledger.import",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#importAction",
+      "mode": "atelier",
       "permission": "write",
-      "destination": "./classic.html#/ledger",
+      "destination": "#/capture",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when import, backup and manual editing passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native capture view."
     },
     {
       "id": "ledger.approval",
       "kind": "command",
-      "sourceSymbol": "src/next/classic-exits.mjs#ledger.approval",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#archive.decide",
+      "mode": "atelier",
       "permission": "write",
-      "destination": "./classic.html#/ledger",
+      "destination": "#/capture",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when full change-set approval passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native capture view."
     },
     {
       "id": "collections.catalogue",
       "kind": "command",
-      "sourceSymbol": "src/next/classic-exits.mjs#collections.catalogue",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#hangar",
+      "mode": "atelier",
       "permission": "read",
-      "destination": "./classic.html#/collections",
+      "destination": "#/hangar",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when the full catalogue and asset provenance passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native hangar view."
     },
     {
       "id": "research.planner",
@@ -570,26 +558,26 @@
     {
       "id": "atlas.filters",
       "kind": "command",
-      "sourceSymbol": "src/next/classic-exits.mjs#atlas.filters",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#atlasPanel",
+      "mode": "atelier",
       "permission": "read",
-      "destination": "./classic.html#/atlas",
+      "destination": "#/atlas",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when map filters and observation layers passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native atlas view."
     },
     {
       "id": "profile.publication",
       "kind": "command",
-      "sourceSymbol": "src/next/classic-exits.mjs#profile.publication",
-      "mode": "classic-fallback",
+      "sourceSymbol": "src/next/main.mjs#circlePassport",
+      "mode": "atelier",
       "permission": "owner",
-      "destination": "./classic.html#/profile",
+      "destination": "#/passport",
       "maturity": "planned",
       "owner": "#136",
       "regressionId": "atelier-routes:exits",
-      "retirement": "Remove when public profile publication and revocation passes its Atelier replacement."
+      "retirement": "Track remaining functionality in the native passport view."
     },
     {
       "id": "form.claim-form",

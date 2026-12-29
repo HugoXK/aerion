@@ -9,95 +9,75 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v56';
+const VERSION = 'aerion-shell-v57';
 
 const SHELL = [
   './',
   './index.html',
-  './classic.html',
-  './style.css',
-  './editions.css',
-  './chart-preview.svg',
-  './journal-preview.svg',
-  './museum-preview.svg',
-  './theme-boot.js',
-  './tokens.css',
-  './app.mjs',
   './archive-mode.mjs',
   './archive-write.mjs',
   './agent-result.mjs',
   './artefacts.mjs',
   './attachment-save.mjs',
   './annual.mjs',
-  './atlas.mjs',
   './changes.mjs',
   './core.mjs',
-  './discovery.mjs',
   './domain/assets.mjs',
   './domain/archive-audit.mjs',
   './domain/catalogue.mjs',
   './domain/collection.mjs',
   './domain/copy.mjs',
-  './domain/dimensions.mjs',
-  './domain/experience.mjs',
   './domain/freshness.mjs',
   './domain/geo.mjs',
   './domain/library.mjs',
-  './domain/memory.mjs',
-  './domain/temporal.mjs',
   './domain/registry.mjs',
   './domain/report.mjs',
   './domain/semantics.mjs',
   './domain/suggestions.mjs',
   './domain/wishes.mjs',
-  './explore.mjs',
-  './first-run.mjs',
   './freshness-data.mjs',
-  './hangar.mjs',
   './i18n.mjs',
   './import.mjs',
   './ingest.mjs',
-  './mission.mjs',
-  './motion.mjs',
   './offline.mjs',
   './profile.mjs',
   './profile-schema.mjs',
   './passport-crypto.mjs',
   './passport-view.mjs',
-  './report.mjs',
   './schema.mjs',
   './schema-data.mjs',
-  './session-gate.mjs',
   './share-card.mjs',
-  './shell/command-palette.mjs',
-  './shell/dom.mjs',
   './shell/entity-combobox.mjs',
-  './shell/nav.mjs',
-  './shell/worlds.mjs',
+  './shell/return-links.mjs',
   './storage.mjs',
   './support.mjs',
   './taxonomy.mjs',
   './taxonomy-data.mjs',
-  './temporal-data.mjs',
-  './theme.mjs',
-  './verification-workbench.mjs',
-  './verify.mjs',
   './workspace-api.mjs',
-  './workspace.mjs',
   './zip.mjs',
-  './memory-panel.mjs',
   './goal-planner.mjs',
+  './memory-panel.mjs',
+  './domain/memory.mjs',
+  './domain/dimensions.mjs',
+  './domain/temporal.mjs',
+  './temporal-data.mjs',
+  './discovery.mjs',
   './icons.mjs',
   './next.html',
   './next/shell.css',
   './next/lounge.css',
   './next/main.mjs',
+  './capture-file.mjs',
+  './lifecycle-data.mjs',
+  './next/account-gate.mjs',
+  './next/gate.css',
+  './next/settings.mjs',
+  './next/settings.css',
   './next/passport.mjs',
   './next/circle-passport.mjs',
   './next/airframe.mjs',
   './next/annual.mjs',
   './next/boarding-pass.mjs',
-  './next/classic-exits.mjs',
   './next/capture-preview.mjs',
   './next/controller.mjs',
   './next/editor-search.mjs',
@@ -202,20 +182,13 @@ self.addEventListener('fetch', event => {
         if (response.ok) await put(request, response);
         return response;
       } catch {
-        // Atelier is the default entry and owns the archive recovery modes, so
-        // a cached Atelier shell is served before falling back to the classic
-        // workspace (a classic-entry build, or an older cache without Atelier).
         if (request.mode === 'navigate' && ['/', '/index.html', '/next.html'].includes(url.pathname)) {
           const shellEntry = url.pathname === '/next.html' ? './next.html' : './index.html';
           const nextShell = (await caches.match(shellEntry)) || (await caches.match('./index.html'));
           if (nextShell) return nextShell;
-          const archive = await caches.match('./classic.html');
-          if (archive) return archive;
         }
         const cached = await caches.match(request);
         if (cached) return cached;
-        const shell = await caches.match('./classic.html');
-        if (shell) return shell;
         return new Response('Aerion 离线且没有可用缓存。请恢复连接后重新载入。', {
           status: 503,
           headers: {'Content-Type': 'text/plain; charset=utf-8'},

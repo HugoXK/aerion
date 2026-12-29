@@ -12,7 +12,7 @@
 // stays the fallback when this module cannot be loaded.
 
 import { accept, claim, reenter } from '../workspace-api.mjs';
-import { ATELIER_RETURN_KEY, joinTokenFromHash, safeReturnHash } from '../shell/worlds.mjs';
+import { ATELIER_RETURN_KEY, joinTokenFromHash, safeReturnHash } from '../shell/return-links.mjs';
 import { t } from './messages.mjs';
 
 const STYLE_ID = 'atelier-gate-style';

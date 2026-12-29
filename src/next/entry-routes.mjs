@@ -1,13 +1,11 @@
 import {
-  ROUTES as CLASSIC_ROUTES,
   safeReturnHash,
   rememberAtelierReturn,
   takeAtelierReturn,
   githubSignInReturn,
   decodeRouteSegment,
   joinTokenFromHash,
-} from '../shell/worlds.mjs';
-import { classicGateHref } from './classic-exits.mjs';
+} from '../shell/return-links.mjs';
 
 export { safeReturnHash, rememberAtelierReturn, takeAtelierReturn, githubSignInReturn, joinTokenFromHash };
 
@@ -25,41 +23,21 @@ const ATELIER_PAGE_NAMES = Object.freeze([
   'settings',
 ]);
 export const ATELIER_ROUTE_NAMES = new Set(ATELIER_PAGE_NAMES);
-export const ATELIER_OLD_ROUTES = new Set([
-  'circle',
-  'coverage',
-  'knowledge',
-  'billing',
-  'detail',
-  'verify',
-]);
+export const ATELIER_OLD_ROUTES = new Set();
 
-// Classic page ownership, not an independent alias table: every classic page
-// that Atelier already serves maps to its Atelier route. `add` is an intent
-// action rather than the classic ledger page, so it maps to Capture.
-const CLASSIC_PAGE_TO_ATELIER = Object.freeze({
-  overview: 'today',
-  atlas: 'atlas',
-  ledger: 'flights',
-  collections: 'hangar',
-  research: 'explore',
-  profile: 'passport',
-  settings: 'settings',
+// Public bookmarks map directly to native views. No runtime dependency on
+// another frontend's route registry.
+export const ATELIER_ALIASES = Object.freeze({
+  journey: 'today', overview: 'today', atlas: 'atlas',
+  logbook: 'flights', ledger: 'flights', add: 'capture', verify: 'capture',
+  hangar: 'hangar', collections: 'hangar', detail: 'hangar',
+  explore: 'explore', research: 'explore', missions: 'explore',
+  passport: 'passport', profile: 'passport', circle: 'passport',
+  coverage: 'settings', knowledge: 'settings', billing: 'settings', settings: 'settings',
 });
-const aliases = {};
-for (const [alias, classicPage] of Object.entries(CLASSIC_ROUTES)) {
-  if (Object.hasOwn(CLASSIC_PAGE_TO_ATELIER, classicPage)) aliases[alias] = CLASSIC_PAGE_TO_ATELIER[classicPage];
-}
-aliases.add = 'capture';
-export const ATELIER_ALIASES = Object.freeze(aliases);
-
 export const ATELIER_HOME_HASHES = new Set(['#/journey', '#/overview']);
-const CLASSIC_ROUTE_NAMES = new Set([...Object.keys(CLASSIC_ROUTES), 'join']);
-// Route names only Atelier owns. A shared root fragment for one of these used
-// to be sent to the classic fallback, where it was an unknown route and
-// silently landed on the classic overview.
 export const ATELIER_ONLY_ROUTES = new Set(
-  [...ATELIER_ROUTE_NAMES].filter((name) => !CLASSIC_ROUTE_NAMES.has(name)),
+  [...ATELIER_ROUTE_NAMES].filter(name => !Object.hasOwn(ATELIER_ALIASES, name) && name !== 'annual'),
 );
 
 const DETAIL_KINDS = new Set(['aircraft', 'airline', 'airport']);
@@ -83,7 +61,7 @@ function splitHash(hash) {
 }
 
 // Pure parser. `context` distinguishes page navigation, a named intent action,
-// an account return context, a classic legacy route, and a rejected path.
+// an account return context and a rejected path.
 // Segments are decoded exactly once; encoded separators, malformed percent
 // escapes, dot segments and hostile detail kinds are rejected safely.
 export function parseAtelierRoute(hash = '') {
@@ -99,7 +77,7 @@ export function parseAtelierRoute(hash = '') {
     return Object.freeze({ context: 'return', kind: 'join', action: 'join', name: 'join', token: rest[0], alias: 'join' });
   }
   if (first === 'detail') {
-    if (rest.length === 0) return Object.freeze({ context: 'legacy', kind: 'old', name: 'old', old: 'detail' });
+    if (!rest.length) return Object.freeze({ context: 'page', page: 'hangar', name: 'hangar', alias: 'detail' });
     if (rest.length !== 2) return Object.freeze({ context: 'malformed', name: 'not-found', page: 'not-found' });
     const [kind, id] = rest;
     if (!DETAIL_KINDS.has(kind) || !id) return Object.freeze({ context: 'malformed', name: 'not-found', page: 'not-found' });
@@ -110,10 +88,6 @@ export function parseAtelierRoute(hash = '') {
       page: 'hangar',
       detail: Object.freeze({ kind, id }),
     });
-  }
-  if (ATELIER_OLD_ROUTES.has(first)) {
-    if (rest.length) return Object.freeze({ context: 'malformed', name: 'not-found', page: 'not-found' });
-    return Object.freeze({ context: 'legacy', kind: 'old', name: 'old', old: first });
   }
   if (Object.hasOwn(ATELIER_ALIASES, first)) {
     if (rest.length) return Object.freeze({ context: 'malformed', name: 'not-found', page: 'not-found' });
@@ -138,9 +112,6 @@ export function serializeAtelierRoute(route) {
     return '#/join' + (value.token ? '/' + encodeURIComponent(value.token) : '');
   }
   if (value.detail) return '#/detail/' + value.detail.kind + '/' + encodeURIComponent(value.detail.id);
-  if (value.context === 'legacy') {
-    return value.old ? '#/' + value.old : '';
-  }
   if (value.context === 'action') return '#/' + (value.alias || value.action || 'add');
   if (value.context === 'page') return '#/' + (value.alias || value.page || 'today');
   return '';
@@ -173,7 +144,6 @@ export function hashName(hash) {
 export function resolveAtelierRoute(hash) {
   const route = parseAtelierRoute(hash);
   if (route.detail) return { name: route.name, detail: route.detail };
-  if (route.context === 'legacy') return { old: route.old };
   if (route.context === 'page') return { name: route.name };
   if (route.context === 'action') return { name: route.name, action: route.action };
   return { name: 'not-found' };
@@ -192,11 +162,7 @@ export function githubCallback(search = '') {
   return Object.freeze({ error, github });
 }
 
-// Decide which entry owns a fresh load. Atelier owns every route it already
-// serves from the root, including classic aliases such as #/ledger and #/add,
-// and the account returns it answers itself: an invitation link and a callback
-// the node sent back. Classic keeps only the registered fallback context:
-// classic-only pages, and unknown or malformed fragments.
+// All root fragments stay in this document, including malformed links.
 export function entryTarget({ hash = '', search = '', atNext = false } = {}) {
   const params = new URLSearchParams(search);
   const callback = githubCallback(search);
@@ -208,13 +174,5 @@ export function entryTarget({ hash = '', search = '', atNext = false } = {}) {
     return { mode: 'atelier', stripGithub: params.has('github'), stripHome: home, callback };
   }
   if (join) return { mode: 'atelier', stripGithub: false, stripHome: false, callback, join };
-  if (route.context === 'legacy') return { mode: 'classic', reason: 'classic-route' };
-  if (route.context === 'malformed') return { mode: 'classic', reason: 'malformed-route' };
-  return { mode: 'classic', reason: 'unknown-route' };
-}
-
-// The classic account gate returns to Atelier after sign-in. Carry only a
-// validated fragment so a reload or shared link lands on the route it named.
-export function atelierAuthRedirect(hash = '') {
-  return classicGateHref(safeReturnHash(hash));
+  return { mode: 'atelier', stripGithub: params.has('github'), stripHome: false, callback };
 }

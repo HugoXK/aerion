@@ -1023,20 +1023,15 @@ Both named entries remain available. The switch only changes the frontend.
 
 ### Route parity ledger
 
-Every Atelier route and classic-world alias that Atelier already serves,
-including root fragments such as `#/ledger`, `#/add`, `#/atlas` and
-`#/settings`, enters Atelier directly and keeps the shared fragment. The two
-home aliases and the bare root keep the existing strip-to-home behaviour.
-Classic-only pages, account and invitation returns, and unknown or malformed
-fragments keep the classic fallback. Atelier Settings reaches the classic sync
-panel through the registered `settings.account` exit and Atelier Sync through
-`settings.device-tokens`, so the retained sync panel is never a dead end.
-`#/verify` and `#/detail/<kind>/<id>`
-reach the classic workbench or entity detail through the registered legacy
-bridge, preserving the detail kind and exact entity id, and the classic
-account gate returns to the requested Atelier fragment after sign-in. The
-classic brand link returns to Atelier. Shared data stays on the node. Offline
-navigation uses the existing workspace recovery rules.
+Atelier handles shared fragments, invitation links, sign-in returns and
+unknown paths in its own document. The offline worker never switches to the
+classic document. A failed account gate offers a reload on the original URL.
+The separate legacy build remains available for explicit operator rollback.
+
+Existing bookmarks use the closest native view. Verification opens Capture,
+Circle opens Passport, and billing, coverage and knowledge open Settings.
+Entity links preserve the kind and exact identifier. These aliases preserve
+navigation while the capability ledger tracks remaining feature gaps.
 
 The checked-in source of truth is [`schema/parity-ledger.json`](../schema/parity-ledger.json).
 Each row is a capability with a stable id, its classic page, its Atelier
@@ -1069,7 +1064,7 @@ static shell, and fails when this table drifts from the JSON. Run
 | collections.wishes | collections | Wish editing | `#/favorites` | none |
 | detail.identifiers | detail | Entity identifiers | `#/hangar` | none |
 | detail.references | detail | Entity references | `#/hangar` | none |
-| detail.reports | detail | Entity reports | `#/hangar` | Advanced report classic bridge (#136) |
+| detail.reports | detail | Entity reports | `#/hangar` | Advanced reports (#136) |
 | research.explore | research | Explore research workspace | `#/explore` | none |
 | research.planner | research | Planner | classic only | Classic keeps the planner (#136) |
 | research.memory | research | Memory | classic only | Classic keeps memory (#136) |
@@ -1080,13 +1075,13 @@ static shell, and fails when this table drifts from the JSON. Run
 | profile.revocation | profile | Passport revocation | classic only | Legacy v3 public profile revocation stays classic-only; signed-v4 passport revoke is native on #/passport (#136) |
 | annual.story | annual | Annual story | `#/annual` | none |
 | annual.exports | annual | Annual exports | `#/annual` | none |
-| circle.membership | circle | Membership controls | classic only | Membership controls (#136) |
+| circle.membership | circle | Membership controls | `#/passport` | Membership beyond handle editing (#136) |
 | circle.sharing | circle | Sharing controls | classic only | Sharing controls (#136) |
-| coverage.datasets | coverage | Dataset coverage | classic only | Dataset coverage (#136) |
+| coverage.datasets | coverage | Dataset coverage | `#/settings` | Detailed dataset provenance (#136) |
 | coverage.observations | coverage | Observation reports | classic only | Observation reports (#136) |
 | knowledge.library | knowledge | Reference library | classic only | Reference library (#136) |
 | knowledge.inspection | knowledge | Reference inspection | classic only | Reference inspection (#136) |
-| billing.usage | billing | Usage management | classic only | Usage management (#136) |
+| billing.usage | billing | Usage management | `#/settings` | Usage statements (#136) |
 | billing.quota | billing | Quota management | classic only | Quota management (#136) |
 | settings.sync | settings | Device sync | `#/sync` | none |
 | settings.settings | settings | Settings home | `#/settings` | none |
@@ -1095,7 +1090,7 @@ static shell, and fails when this table drifts from the JSON. Run
 | settings.workspace-lifecycle | settings | Workspace create, import and export-then-delete | classic only | Classic keeps workspace create, import and delete (#214) |
 | settings.conflicts | settings | Sync conflicts | classic only | Classic keeps conflicts (#136) |
 | settings.device-tokens | settings | Device tokens | classic only | Classic keeps device tokens (#136) |
-| settings.backups | settings | Backups | classic only | Classic keeps backups (#136) |
+| settings.backups | settings | Backups | `#/settings`, `#/sync` | Workspace restore and attachment backups (#136) |
 <!-- parity-ledger:end -->
 
 Invitation fragments, OAuth errors and identity linking stay with the account
@@ -1109,11 +1104,9 @@ The checked-in source of truth for action ownership is
 keyed by a stable capability id and records its kind, source symbol, mode,
 required permission, destination, maturity, owner issue, regression id and
 retirement condition; shipped capabilities are tracked separately from planned
-ones still served by the classic fallback. Every remaining classic exit is
-declared in `src/next/classic-exits.mjs` with its capability id, target and
-retirement condition. No other source file may contain a raw `classic.html`
-reference, a redirect to an unregistered classic exit or a dynamic exit
-builder call.
+ones. The exception registry in `src/next/classic-exits.mjs` is empty.
+The application must not import a legacy navigation builder or redirect to
+the classic document.
 
 `npm run action-ledger:check` validates the ledger, the exit registry and the
 source scan, and the same negative tests run under `npm test`. A new classic

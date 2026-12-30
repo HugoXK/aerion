@@ -1777,9 +1777,17 @@ function capture(s) {
     el('div', undefined, 'action-row'),
     voice,
   );
+  const batch = button(locale === 'en' ? 'Import itineraries' : '批量导入行程', async () => {
+    const signal = pageScope.signal;
+    const { openInbox } = await import('./travel-inbox.mjs');
+    if (!signal.aborted && writable()) openInbox({
+      archive, airports, request: nodeRequest, model: !!recognitionTools(), signal, status,
+      say: (zh, en) => locale === 'en' ? en : zh, initial: input.value,
+    });
+  });
   const capturePanel = panel(
     t('航空记忆录入'),
-    ...(can && !archive.preview ? [importAction()] : []),
+    ...(can && !archive.preview ? [importAction(), batch] : []),
     ...(can && !archive.preview ? [button(locale === 'en' ? 'Add flight' : '添加航班', () => flightEditor())] : []),
     el('p', locale === 'en' ? 'Paste an itinerary or scan a boarding pass barcode.' : '粘贴行程文字，或扫描登机牌条码。', 'muted'),
     input,

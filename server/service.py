@@ -43,6 +43,7 @@ from agent_policy import ApprovalPolicy, registry_resolver
 from inference_adapter import AdapterError, InferenceAdapter
 from research_runtime import TOOL_SPECS
 from capture_model import extract as extract_capture
+from itinerary_mail import preview as ticket_text
 from mission import (
     MissionError,
     adaptive_evidence_windows,
@@ -4970,6 +4971,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         month=pick("month"), as_of=pick("as_of")))
                 if path=="/api/research":
                     return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
+                if path=="/api/capture/preview" and self.command=="POST":
+                    try:
+                        return self.send(200, ticket_text(body))
+                    except (ValueError, LookupError, TypeError, RecursionError, AssertionError):
+                        return self.send(400, {"error":"Unreadable document","code":"invalid_document"})
                 if path=="/api/capture/extract" and self.command=="POST":
                     try:
                         return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,review=True,

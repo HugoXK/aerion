@@ -146,6 +146,10 @@ export class ArchiveController {
     if (!preview || preview !== reviewed || preview.epoch !== expectedEpoch) throw new Error('Preview expired.');
     return this.#mutate(expectedEpoch, (state) => this.domain.file(state, preview.plan));
   }
+  async saveTickets(rows, expectedEpoch) {
+    if (this.#preview) throw Error('Finish itinerary review first.');
+    return this.#mutate(expectedEpoch, state => this.domain.saveTickets(state, rows));
+  }
   async changeFlight(command, expectedEpoch) {
     this.#assertWrite();
     if (this.#preview) throw new Error('Finish the current itinerary review first.');

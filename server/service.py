@@ -4778,7 +4778,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 # An export that names a companion is restored with it or not at all: without its
                 # bytes the archive would name attachments the workspace does not have.
                 if "artefacts" not in body:
-                    raise ArtefactError("This export carries attachments, so it can currently be restored only through the API, together with its companion package: send that package to POST /api/import/artefacts and pass the token it returns as \"artefacts\" with the import. The server refused this import and nothing was changed.",400,"artefacts_required")
+                    raise ArtefactError("This export carries attachments, so it can currently be restored only through the API, together with its companion package: send that package to POST /api/import/artefacts and pass the token it returns as the \"import\" member of the \"artefacts\" object with the import. The server refused this import and nothing was changed.",400,"artefacts_required")
                 package=self.claimed_package(principal,body)
                 try:
                     return self.import_workspace(principal,body,package)

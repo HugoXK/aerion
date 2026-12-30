@@ -435,7 +435,7 @@ class ArtefactStore:
             if record.get("contentSha256") not in (None, "", row["sha256"]) or not _measures(path, row):
                 # On disk but not provably the recorded bytes: left out and counted once,
                 # so the deletion can say how many were dropped with the workspace.
-                # # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
+                # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
                 failed += 1
                 continue
             carried.append((row, path, record))

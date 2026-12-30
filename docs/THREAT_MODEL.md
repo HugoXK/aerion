@@ -397,9 +397,14 @@ and no runtime dependency is added. Boundaries registered here:
   deletion and the `audit` row that records it (`agent.history.deleted` or
   `agent.history.run.deleted`) are one transaction: when the row cannot be
   written the deletion is undone, so the history is never removed without its
-  record. On a hosted node the registry's audit log also records the deletion
-  against the owner who asked, with the scope and the rows removed. Nothing
-  reads the history over HTTP. Tests:
+  record. That `audit` row holds the event and the time only; it does not name
+  who asked. On a hosted node the registry's audit log also records the
+  deletion against the owner who asked, with the scope and the rows removed.
+  The registry's database is not the workspace database, so that record is
+  written after the deletion and the workspace's `audit` row have committed,
+  not in their transaction: when it cannot be written the route answers 500,
+  the deletion stays in effect and the workspace keeps its `audit` row without
+  a record of the owner. Nothing reads the history over HTTP. Tests:
   `HistoryDeletionLocalTests.test_the_owner_deletes_the_whole_history`,
   `HistoryDeletionLocalTests.test_one_run_can_be_deleted_on_its_own`,
   `HistoryDeletionLocalTests.test_a_bad_run_id_changes_nothing`,
@@ -411,7 +416,10 @@ and no runtime dependency is added. Boundaries registered here:
   `HistoryDeletionTenancyTests.test_without_a_session_the_route_refuses`,
   `HistoryDeletionTenancyTests.test_the_deletion_is_recorded_against_the_owner_who_asked`,
   `HistoryDeletionTenancyTests.test_an_audit_row_that_cannot_be_written_undoes_the_deletion`,
-  `AgentHistoryDeletionTests` in `server/test_agent_wiring.py`.
+  `HistoryDeletionTenancyTests.test_a_record_that_cannot_name_the_owner_leaves_the_deletion_audited_in_the_workspace`
+  in `server/test_agent_history_routes.py`, and `AgentHistoryDeletionTests` in
+  `server/test_agent_wiring.py`, in particular
+  `AgentHistoryDeletionTests.test_the_note_is_written_once_the_deletion_has_committed`.
 
 ## Conditional agent team boundary (PR-75)
 

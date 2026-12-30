@@ -344,6 +344,7 @@ test('auth_required leaves no stale boot status, even before the gate module ans
   const pending = harness.requireAccount(AUTH_REQUIRED);
 
   assertNoConnectingSentence(harness.doc);
+  assert.equal(harness.doc.getElementById('view').hidden, true, 'the shell is not shown while the gate is asked for');
   assert.equal(asked, 0, 'the sentence is gone before the module is even asked for');
   assert.equal(harness.doc.getElementById('atelier-account-gate'), null);
   await drain();
@@ -375,6 +376,7 @@ test('the suspended path and the invitation path leave no stale boot status', as
     assert.equal(harness.state().bootSettled, true, label);
     assert.equal(mounted.length, 1, label);
     assert.equal(harness.doc.getElementById('atelier-account-gate').hidden, false, label);
+    assert.equal(harness.doc.getElementById('view').hidden, true, label);
   }
 });
 
@@ -385,6 +387,7 @@ test('a gate module that cannot load still answers with a retry and no connectin
   assert.equal(harness.state().accountGateOpen, false);
   assert.equal(harness.state().bootSettled, true);
   const view = harness.doc.getElementById('view');
+  assert.equal(view.hidden, false, 'the fallback panel is shown, so the shell is shown again');
   assert.equal(view.children.length, 1);
   const retry = view.queryAll('button').find((node) => node.textContent === '重试连接');
   assert.ok(retry, 'the fallback panel offers a retry');

@@ -473,9 +473,12 @@ export async function mountAccountGate({
   const section = buildGate();
   document.body.append(section);
   document.documentElement.dataset.atelierAuth = 'required';
-  // Reveal first, style second. The gate is the answer to the visitor, so it is
-  // on screen before its stylesheet is even requested; the stylesheet follows
-  // and is never awaited before `section.hidden` is cleared.
+  // Requested before the reveal and never awaited before it. The gate is the
+  // answer to the visitor, so it is on screen before its stylesheet has
+  // answered, and a slow or missing stylesheet can never leave the visitor
+  // looking at an empty shell behind a hidden gate. Asking first keeps the
+  // unstyled moment as short as the network allows.
+  const styled = loadStyle();
   section.hidden = false;
   wire(section, view, error, reload);
   section.querySelector('#atelier-gate-title')?.focus();
@@ -489,6 +492,6 @@ export async function mountAccountGate({
   // Requested once, and still bounded by its own fallback: a caller that awaits
   // this mount gets a gate whose stylesheet has answered, without the reveal
   // ever having waited for it.
-  await loadStyle();
+  await styled;
   return section;
 }

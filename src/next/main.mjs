@@ -438,6 +438,10 @@ async function requireAccount(error, { joinToken, note = '' } = {}) {
   // Cleared before the gate module is even asked for, so a stalled import can
   // never leave the connecting sentence on screen.
   clearBootStatus();
+  // The shell stops being shown the moment the node says a sign-in is needed.
+  // `next/gate.css` hides it as well, but that file is still on its way, and
+  // the visitor must not see the shell the node has just refused to fill.
+  view.hidden = true;
   try {
     const { mountAccountGate } = await import('./account-gate.mjs');
     // With no token in the call the gate reads one from the address bar, as it
@@ -446,6 +450,9 @@ async function requireAccount(error, { joinToken, note = '' } = {}) {
     endBoot();
   } catch {
     accountGateOpen = false;
+    // No gate answered, so the fallback panel is the answer and the shell shows
+    // it: the view was hidden for a gate that never came.
+    view.hidden = false;
     view.replaceChildren(panel(t('请重新认证'), button(t('重试连接'), () => location.reload())));
     endBoot();
   }

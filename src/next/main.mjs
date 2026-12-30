@@ -1891,7 +1891,8 @@ function capture(s) {
       const { mountVerification } = await import('./verification.mjs');
       if (!details.isConnected || visit !== verification || archive.busy) return;
       body.replaceChildren();
-      mountVerification(body, { archive, say, status, visit, edit: can && !archive.preview });
+      mountVerification(body, { archive, say, status, visit, edit: can && !archive.preview,
+        request: can && session.mode !== 'static' ? nodeRequest : null, flightEditor, downloadText });
     } catch {
       body.replaceChildren(button(say('重新读取', 'Retry'), load));
     }

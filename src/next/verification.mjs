@@ -1,3 +1,4 @@
+import { mountDatedReview } from './dated-review.mjs';
 import { buildWorkbench, validateReport, attachReport, PAGE_SIZE, EXPERIENCE_LABELS } from '../verification-workbench.mjs';
 
 import { flightKey, LIMITS } from '../schema.mjs';
@@ -70,7 +71,7 @@ export function compatible(items) {
 }
 
 // Files stay in this Capture visit. Only explicit decisions attach evidence.
-export function mountVerification(host, { archive, edit, say, status, visit }) {
+export function mountVerification(host, { archive, edit, say, status, visit, request, flightEditor, downloadText }) {
   const state = archive.state, epoch = archive.epoch;
   const active = () => visit.active && host.isConnected && archive.epoch === epoch && !archive.busy;
   const labels = {
@@ -90,6 +91,9 @@ export function mountVerification(host, { archive, edit, say, status, visit }) {
     node.onclick = run;
     return node;
   }
+  if (edit && flightEditor && state.flights.length) mountDatedReview(host, {
+    archive, state, epoch, active, request, say, status, button, el, flightEditor, downloadText,
+  });
   const info = el('p');
   info.setAttribute('role', 'status');
   const file = el('input');

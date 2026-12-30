@@ -67,3 +67,30 @@ class FlightFactsTests(unittest.TestCase):
             facts.lookup(dict(QUERY,date='2025-02-29'),AIRPORTS)
         with patch.dict(os.environ,AERION_FLIGHT_INDEX=''):
             self.assertEqual(facts.lookup(QUERY,AIRPORTS)['status'],'unavailable')
+
+    def test_archive_review_is_paged_snapshot_bound_and_read_only(self):
+        leg = {**QUERY, 'from':'PVG', 'to':'HKG', 'revision':2, 'aircraftActual':'A359'}
+        records = [dict(leg, id=str(i)) for i in range(250)] + [{'id':'last','revision':1}]
+        snapshot = {'revision':7, 'state':{'flights':records}}
+        first = facts.review_page(snapshot, {}, AIRPORTS)
+        self.assertEqual(len(first['reports']),250)
+        self.assertEqual(first['reports'][0]['conflicts'], ['aircraftActual'])
+        self.assertEqual(first['reports'][0]['source'], 'Operator')
+        self.assertEqual(records[0]['aircraftActual'],'A359')
+        query = dict(offset=first['next'],revision=7,index=first['index'])
+        last = facts.review_page(snapshot,query,AIRPORTS)
+        self.assertIsNone(last['next'])
+        self.assertEqual(last['reports'][0]['outcome'],'incomplete')
+        for key in ('revision','index'):
+            self.assertEqual(facts.review_page(snapshot,dict(query,**{key:0}),AIRPORTS)['status'],'stale')
+        for bad in ({'offset':True},{'offset':-1},{'flights':[]},{'offset':1000}):
+            with self.assertRaises(ValueError):
+                facts.review_page(snapshot,bad,AIRPORTS)
+
+    def test_review_route_refuses_client_supplied_legs(self):
+        node = Node(self)
+        path = '/api/flights/review'
+        self.assertEqual(node.call('POST',path,{}).status,401)
+        token = node.local_token()
+        self.assertEqual(node.call('POST',path,{'flights':[]},token).status,400)
+        self.assertEqual(node.call('POST',path,{},token).json()['reports'],[])

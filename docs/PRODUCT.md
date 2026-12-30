@@ -894,3 +894,23 @@ single-user mode the file stays in this browser, even when metadata lives
 on a local node. Open **Flights → Files** to download a verified copy.
 Cancelling keeps the selection on Today. Leaving Today clears it. If a save
 cannot be confirmed, reload and check the selected flight before retrying.
+
+## Check an archive against dated records
+
+In **Flights → Check flights**, select **Check entire archive**. This reads
+the saved workspace in pages of 250 flights. Changes to the workspace or
+reference snapshot invalidate a scan. The traveller can stop between pages.
+Without a dated index the check still highlights possible duplicate numbers,
+future journeys marked flown, reversed times and overlapping journeys. Only
+unambiguous clocks with a dated arrival and time zones are used for overlaps.
+
+Review differences first. The editor shows the dated source and lets the
+traveller correct one value at a time. For matching routes, select up to 250
+non-conflicting records to fill missing scheduled times, equipment and
+registration together. No status or passenger claim changes. A conflicting
+record or a local anomaly is excluded from that batch.
+
+The private checklist is JSON. It includes dates, routes, flight numbers,
+field names and source labels, so share it only with an intended recipient.
+It omits seat, tail number, notes, archive identifiers and proposed values.
+It is an unsigned checklist and cannot serve as a boarding certificate.

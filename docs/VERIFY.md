@@ -3153,3 +3153,177 @@ https://github.com/HugoXK/aerion/pull/355#issuecomment-8205258218).
 # The list is empty by measurement: the 10-route audit above passes with
 # no exception needed on 2026-12-30.
 ```
+
+## Verification: boarding-pass scan in place (#188, 2026-12-28)
+
+Base `115fd70dca464fcee3b0bed8de657323dd0e0350`; head before the fixes below
+`aeb132e43128d19dbe99b8f3db2c2130568677ad`; fix commits
+`035f4b207885459a7488c5ff13f0f139d0f7f96a` (scroll) and `e290dfc` +
+`6f512ffa216474c1894e6264cbee7a6c6125715c` (preview URL, in two steps)
+(PR #287).
+
+### Selection-picker scroll regression, found by interleaved contrast
+
+The existing selection-picker journey asserts `selection keeps URL, history,
+draft and scroll` — `assert.deepEqual(afterState, beforeState)` at
+`scripts/next-smoke.mjs:3539` on both sides. After an image is chosen there,
+the head moved the window (`scrollY` 0 -> 439); the base did not.
+
+- Cause: the composer's image pick now opens the home itinerary disclosure
+  (`src/next/lounge.mjs` `scanImage` dispatch -> `src/next/main.mjs` ->
+  `src/next/capture-preview.mjs` `open()` -> `expand()` -> `restore()`), and
+  the restored textarea focus scrolled it into view.
+- Fix: that path opens the disclosure quietly — `expand(focus, { quiet })`
+  skips the focus restore, focus stays with the composer — while every
+  existing open path keeps its behavior.
+
+### Second red point, one run later on the same head
+
+With the disclosure quiet, the same journey's next assertion failed: one
+image pick created two object URLs (`assert.equal(afterSelect.created.length,
+clickMark.beforeSpy.created.length + 1)`, actual 2 vs expected 1). The
+selection's own URL for the composer chip is the first; the scan surface
+created a second for the same File.
+
+- Fix (commits `e290dfc` and `6f512ff` together): the scan surface borrows
+  the URL the host's selection already holds (`borrowPreviewUrl`) and never
+  revokes one it does not own; a pick on the home page creates exactly one
+  URL and replacement revokes it once, through the selection. Where no URL
+  can be borrowed — the Capture page has no selection — the surface creates
+  exactly one URL of its own for its local preview and revokes it on image
+  replacement, removal and dispose.
+
+Interleaved contrast, one run per checkout with a fresh build, stopped early
+by ruling after four runs:
+
+| run | window (UTC) | rc | load1 | PASS lines | red point |
+| --- | --- | --- | --- | --- | --- |
+| base 1 | 00:37:13 -> 00:41:42 | 0 | 1.31 | 32 | none |
+| head 1 | 00:42:22 -> 00:45:56 | 1 | 1.20 | 23 | `:3539`, `scrollY` 439 vs 0 |
+| base 2 | 00:46:37 -> 00:51:07 | 0 | 1.64 | 32 | none |
+| head 2 | 00:51:48 -> 00:55:24 | 1 | 1.62 | 23 | `:3539`, `scrollY` 439 vs 0 |
+
+Fact, recorded without cause or classification: on the same `aeb132e`, the
+red point moved between runs — the two single runs before the contrast
+(00:12:15 -> 00:13:21 and 00:13:35 -> 00:14:42, both rc 1) failed at the
+globe pixel assertion below, while both contrast failures failed at `:3539`.
+
+### Globe pixel assertion, record without a new contrast
+
+`assert.ok(before === (await pixels()))` — head
+`scripts/next-smoke.mjs:5509/:5515/:5521`, base `:5384/:5390/:5396`. No
+contrast was run for it in this change. The evidence on record:
+
+- 2026-12-27, PR #280: an interleaved contrast on main `77d73ff3` failed this
+  assertion in 2 of 5 base runs (`:5395` on that checkout); the section is
+  unchanged since.
+- Neither `aeb132e` nor the fix commits changes that section.
+- In this round's contrast, base `115fd70` passed it in 2 of 2 runs.
+- On `aeb132e`, the two single runs named above failed at `:5521`
+  (actual false / expected true).
+- The final head's run of this gate is recorded in the PR #287 body.
+
+### Zero page-error gate
+
+Reaching `assert.deepEqual(errors, [])` — head
+`scripts/next-smoke.mjs:6287`, base `:6150` — proves the two new journeys of
+this change both ran: they are invoked before that gate.
+
+## Quick entry and Web Share Target (#110)
+
+Run the share-target unit tests and the PWA gate. In an installed app the Record shortcut should open
+the native flight editor. Share text while offline with a cached static
+shell. Confirm it opens in Capture without a write or classic redirect.
+Verify a reader cannot import it and no shared content enters a cache.
+Offline replay for server-backed archives remains out of scope.
+
+## Verification: the audit trail's actor, target, outcome and request id (#371, 2026-12-30)
+
+Before this change the workspace audit table was `audit(id, event, created)` and
+the control database's `audit(id, workspace_id, member_id, action, detail,
+created)`: neither named an actor, a target, an outcome or a request; an attempt
+that did not happen left no row; nothing deleted or exported a row; and the share
+paths wrote none. Both tables now carry the same additive columns behind one
+vocabulary (`server/audit.py`), a refusal or a failure is recorded after the
+transaction it failed in rolled back, `GET /api/audit` pages with a cursor,
+`GET /api/audit/export` answers one bounded attachment, and retention defaults to
+deleting nothing. Measured on macOS 15.7.3 with Node 22.23.2, Python 3.9.13 and
+Chromium 145.0.7632.6 (Playwright 1.58.2), on `feat/audit-trail` on top of
+`origin/main` (`cb6be5c`); no file under `src/`, `scripts/` or `test/` changed.
+
+| Command | Result |
+|---|---|
+| `npm test` | 905 tests, 905 pass, 0 fail (11.1 s) |
+| `npm run test:service` | 870 tests OK (123.4 s) |
+| `npm run build` | exit 0, `dist/` 98 files |
+| `npm run schema:check` | `generated files match schema v8` |
+| `npm run parity:check` | 47 capabilities on 14 classic pages, 17 retained gaps, 0 classic exits mapped |
+| `npm run secrets:check` | 1846 tracked files, no credential patterns |
+| `npm run drill:restore` | `ok: true`, mode `0600`, one recovery file |
+| `npm audit --omit=dev` | 0 vulnerabilities |
+| `python3 -m unittest test_audit` in `server/` | 38 tests OK (4.2 s); the module is new |
+| `npm run test:browser` | PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, BTS observations, scheduled runtime history and pause, authentication, sync panel collections/export, mobile |
+| `npm run test:tenancy` | PASS: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, native Settings |
+| `npm run test:admin` | PASS: token-only routes, memory-only token, metadata only, suspend and resume, export-before-delete, audit, health panel, support links, phone layout, no-console node, non-node origin, suspended gate, server-error line, report queue read on demand, a traveller report with a receipt |
+
+How the four browser gates were run: on this base `npm run test:browser` and
+`npm run test:workspace` open `/classic.html`, which the build no longer emits, so
+they need the isolated copy `scripts/test-compat.sh` makes. That script cannot run
+on this host: `cp -rn src/. dist/` (line 10) exits 1 under `set -eu`, because BSD
+`cp` returns 1 when `-n` makes it skip a file that already exists (measured in a
+temporary directory: `cp -n` exit 1, `cp -R` exit 0; `sh -x
+scripts/test-compat.sh browser` stops at that line and writes nothing else). The
+same steps were therefore run by hand — `tar` the tree into a temporary
+directory, `cp -R src/. dist/`, `cp
+test/fixtures/retired/workspace.html.txt dist/classic.html` — and all four suites
+passed there. The Linux behaviour of `cp -n` was not measured on this host. Both
+facts are recorded on issue #356; this change does not touch the harness.
+
+What the new tests measure, against the acceptance criteria of #371:
+
+- **The vocabulary** (6 tests): an actor and a target come from a closed
+  vocabulary; a value shaped like a token (`aer1…`, `bootstrap-…`) is refused
+  whole and never truncated; a `detail` is allow-listed, scalar and bounded; an
+  outcome names the error's code and never its message; the request context
+  names one actor and is cleared; one thread's context never reaches another.
+- **Retention** (5): the default policy deletes nothing; a prune keeps the newest
+  rows and reports what it deleted; an age bound deletes what is older than it;
+  only the audit table is pruned; the environment refuses a value it cannot use.
+- **The control database** (9): a row names its actor, target, outcome and
+  request; a row the node cannot attribute names nobody; an old control database
+  gains the columns and keeps its rows; a refused operator action is recorded and
+  names no workspace the node cannot serve; a refused deletion writes no export
+  and names the workspace it refused; a page walks back with a cursor and refuses
+  what is not a whole number; the export is bounded and says when it is not
+  whole; a refusal cannot grow the table without bound; retention keeps the
+  newest rows.
+- **A workspace** (6): an old workspace database gains the columns and keeps its
+  rows; a save that was refused is recorded after the rollback; a row never
+  carries a token, a note or a leg; a refusal cannot grow the table without
+  bound; a prune keeps the newest rows and records what is still kept; the default
+  policy writes no retention stamp.
+- **The acceptance guards** (3): metric 1 reads what happened and not what was
+  refused; a database without the outcome column still reads; a pruned window
+  answers `unknown` and never `not_activated`.
+- **A real node on loopback** (7): a row names the request and the member who
+  acted; the page walks back to the first row and refuses a bad limit or cursor;
+  the export answers the same rows and says when it is not whole; a refused role
+  is recorded and an unauthenticated caller writes nothing; a refused operator
+  action is recorded without inventing a workspace; the history-deletion row
+  names the actor, the target and the request; a refused history deletion is
+  recorded and leaves no history row.
+- **The share paths** (2): a share is recorded when it is created, imported and
+  revoked — the row names the id the node itself issued, a replay is recorded as
+  the action it was, and no row carries a flight, a note or a share document; a
+  share the node refused is recorded as `denied` with the error's code, names
+  only what was attempted, and leaves the ledger and the share list untouched.
+
+Not run: the container job (no Docker daemon on this host), `npm run test:visual`,
+`npm run test:a11y` and `npm run test:perf` (this change touches no CSS, no
+markup and no baseline, so the first-visit bundle was not re-measured), and
+anything on a hosted node (not reachable from here). CI runs the whole list on
+`ubuntu-24.04` with Python 3.11; this host has Python 3.9.13, and the new module
+uses no syntax newer than that. `AERION_AUDIT_MAX_ROWS` and
+`AERION_AUDIT_MAX_AGE_DAYS` default to `0`, which deletes nothing, and an export
+carries ids only: both are maintainer decisions this change does not take.

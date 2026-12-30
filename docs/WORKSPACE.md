@@ -630,3 +630,19 @@ Both local browser smoke journeys pass. Remote CI for the latest commit must be 
 
 ## Release status
 `v1.2.0` ships the surfaces described in this document. Live schedules, fares and current operated aircraft, model-generated evidence or narrative, full official aircraft/airline registries, hosted authentication (OIDC, passkeys, Postgres + RLS) and production deployment remain open; local multi-workspace identity is opt-in and deliberately not a substitute. The tagged release, its evidence and every known limitation are recorded in [`plan/release-report.md`](plan/release-report.md).
+
+### Research confirmation recovery
+
+A client may supply a fresh canonical lowercase UUIDv4 as `submissionId` in
+`POST /api/research`. The accepted job uses that ID in the authenticated
+workspace. Repeating the same normalized plan and attempt limit returns its
+current state, even after restart or quota exhaustion. A different plan with
+the same ID fails with 409. The initial ledger snapshot and generated mission
+ID are preserved. No key means a new job per request, as before.
+
+The guarantee lasts while that job exists in the workspace database. Backup
+restore or deletion can remove it. The identifier is not an access token.
+Atelier uses a fresh key per explicit confirmation when randomUUID is available.
+After an ambiguous response it checks the job once by ID with the same session
+binding, without another POST. A failed read leaves the outcome unknown. A new
+review and confirmation is a new intent. The browser keeps no recovery queue.

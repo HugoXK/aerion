@@ -84,6 +84,7 @@ the database, its `-wal` and `-shm` files.
 | `src/freshness-data.mjs`, `src/report.mjs` | The generated table of source dates, and the in-app report of stale or wrong data that the page never uploads ([ADR-0011](adr/0011-data-cutoff-and-reports.md)) |
 | `server/service.py` | SQLite workspace, revision CAS, job transitions, leases, fencing, checkpoints, snapshots, backup/restore, coverage and entity APIs, request-scoped session and role enforcement |
 | `server/tenancy.py` | Control database, opaque session and invite tokens (SHA-256 digest at rest), role matrix, member and workspace lifecycle, invite/session revocation, ownership transfer, identity bindings, hosted-node rules, bounded audit, export-then-delete |
+| `server/audit.py` | The audit vocabulary both audit tables share: actor, target and outcome words, the id and `detail` cleaners, the per-request context, the retention policy and its prune ([#371](https://github.com/HugoXK/aerion/issues/371)) |
 | `server/github_auth.py` | GitHub OAuth client: authorize URL, single-use state bound to a browser nonce cookie, PKCE S256, two-host egress allow-list, public-origin validation; the access token lives for one callback ([ADR-0012](adr/0012-github-identity.md)) |
 | `server/workflow_runtime.py` | Tenant-scoped durable workflow kernel: runs, tasks, fence-checked mutations, leases, checkpoints, approvals, atomic per-task/traveller budget, events, replay and trace |
 | `server/verification_workflow.py` | Verification adapter: bounded fan-out, budget-gated tool registry proxy, pause for traveller approval, idempotent change-set commit ([ADR-0004](adr/0004-durable-mission-runtime.md)) |
@@ -397,7 +398,12 @@ document is a JSON file sealed with a content-consistency hash that the user mov
 - Report queue with a published content policy and a transparency report.
 - Per-tenant envelope encryption; deletion destroys the DEK and hard-deletes
   rows within 30 days. Backups expire on the same schedule.
-- Audit events for publish, revoke, share, role change and deletion.
+- Audit events for publish, revoke, share, role change and deletion, each naming
+  an actor, a target, an outcome and the request it belonged to. The node
+  already records them that way in the control database and in every workspace,
+  and records an attempt that did not happen
+  ([#371](https://github.com/HugoXK/aerion/issues/371)); the retention period
+  and whether an export carries actor names are still decisions to take.
 - Observability: structured logs without payloads, traces on API and workers,
   SLOs for availability and p95 latency.
 

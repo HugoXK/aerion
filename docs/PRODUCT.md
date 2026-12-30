@@ -167,6 +167,20 @@ is merged and not deployed. The cloud changes the deployment, not the domain:
 - **Access is reviewable.** An owner can revoke a pending invite, inspect active
   sessions and revoke one without rotating everyone, or transfer ownership
   explicitly; each action is written to the bounded audit trail.
+- **The audit trail names who did what.** Every row of the control database and
+  of a workspace names an actor, a target, an outcome (`ok`, `denied`, `failed`)
+  and the request it belonged to, each from a closed vocabulary; a row written
+  before those columns existed reads as unknown, never as `ok`. An attempt that
+  did not happen — a role refusal, a refused operator action, a save that lost
+  its revision check — is recorded after the transaction it failed in rolled
+  back, and a row that cannot be written never replaces the error the caller
+  receives. A viewer reads one page at a time (`GET /api/audit`) or exports the
+  same rows as one bounded attachment that says when it is not whole
+  (`GET /api/audit/export`); the operator reads metadata across tenants. No row
+  carries a leg, a note, a seat, a registration, a member address or a token,
+  and nothing leaves the node. Retention is a maintainer decision: until it is
+  taken the node deletes nothing
+  ([#371](https://github.com/HugoXK/aerion/issues/371)).
 - **The local node stays.** It is the offline edge, the export path and the
   open-source guarantee. It syncs an append-only operation log to the cloud;
   conflicts resolve per field with an audit trail, never by silently dropping a
@@ -425,6 +439,17 @@ compartment and sequence where present. The compartment is not converted
 to a flown cabin. Only the selected fields and supplied years enter the
 proposal. No photo, raw barcode, name or record locator is uploaded.
 Use pasted text or the ledger form when detection is unavailable.
+
+The same scan surface runs from home: choosing a boarding-pass image in
+the composer opens the itinerary disclosure on the scan, keeps the image
+chip visible while the detection runs, and holds the year confirmation,
+review, proposal and approval in that disclosure. Removing the image from
+the surface clears the chip. The Capture file input is the single picker
+on that page and hands a boarding-pass image to the same surface next to
+the calendar and pass files, with the image size and media rule of the
+scanner (8 MB, PNG/JPEG/WebP) in place of the 5 MB file rule. A device
+without the detector keeps the image useful on both surfaces: a local
+preview with retry, removal and manual entry, and nothing is sent.
 
 ### Flight Lounge
 
@@ -830,3 +855,12 @@ with the same text and preview. Nothing is written to storage or history,
 and nothing is handed over by a click with a modifier key, by a draft that
 is saved or being saved, by a blocked disclosure, or by an automatic
 navigation. The Capture panel itself offers only the Open approvals link.
+
+### Checking a boarding pass
+
+Capture reads PNG, JPEG and WebP boarding pass barcodes on device, up to
+8 MiB. The browser must support the barcode format. When recognition is
+unavailable, enter the itinerary manually. Each leg shows its route and
+flight number. Enter the departure year printed on the ticket and check
+the resulting date, especially for December connections and leap years.
+Two different passes require cropping. A scan never proves travel.

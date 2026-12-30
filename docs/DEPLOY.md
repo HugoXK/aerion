@@ -992,51 +992,6 @@ revocable document.
   `/passport.json` must never be served from a cache or a shared proxy: a
   revoked or suspended document must stop being served.
 
-### Cloud billing and model key
-
-Billing is tenant-scoped accounting for a cloud deployment. There is no payment
-processor, checkout, price, currency or automatic collection yet; the provider
-adapter is an interface only. A self-hosted node is not a cloud tenant.
-
-1. Start the hosted shape with `--cloud` for one workspace or `--tenancy` for a
-   multi-workspace node. Neither flag uses the self-hosted plan.
-2. Open `#/billing` to read the tenant plan, period, seats, research quota and
-   the month's research-brief and model-draft usage.
-3. A Free tenant gets 10 new research briefs per month. An owner may add a
-   tighter self-cap (`0–10000`); leave it empty or choose **关闭自限** to fall
-   back to the plan allowance. The lower limit is enforced before insertion.
-4. Paid plans are listed but cannot be activated: `POST
-   /api/billing/subscription` returns `409 payment_provider_unavailable` while
-   no adapter is configured. Switching back to Free is a local downgrade.
-5. Choose a month and **签发账单** to write one immutable
-   `aerion-invoice-v1` document. **下载** exports the JSON; **对账** re-checks
-   the content hash, plan snapshot, line quantities and totals. The invoice is
-   explicitly unpriced (`charge: none`, `amountMinor: null`,
-   `collection: not_collected`).
-6. If the loopback model gateway requires a Bearer key, enter it under
-   **模型 key** and save. The key is written to `<db-stem>.model.key` beside the
-   workspace database with mode `0600`.
-
-Operational notes:
-
-- `<db-stem>.model.key` is outside SQLite and outside `GET /api/backup`. A
-  directory backup should include it only if you intend the restored node to
-  keep using the same gateway credential; otherwise restore the node without it
-  and rotate.
-- The key is returned only as a `sha256:` fingerprint. Rotation atomically
-  replaces the file; revocation deletes it, and deleting a workspace removes its
-  key file with its database. A gateway `401`/`403` falls back to the
-  deterministic compiler, so research still works.
-- Invoices contain the plan snapshot, usage and a content hash, never flights,
-  notes or the key. The current month is `open`; an earlier month is `closed`.
-  Reconciliation reports later usage on an open invoice without rewriting it.
-- `AERION_CLOUD=0` disables cloud quotas on a tenancy node for local testing.
-  `AERION_CLOUD=1` enables them on a single-user node. The default is cloud when
-  tenancy is enabled, otherwise self-hosted.
-- The provider adapter is deliberately disconnected. Wiring Stripe, Paddle or an
-  internal billing service must add checkout, webhook verification, tax and
-  collection before any paid plan is offered; none of that is claimed here.
-
 ### Sentinel watches and self-hosted Web Push
 
 Sentinel watches are stored per workspace and run from the node scheduler
@@ -1089,6 +1044,51 @@ provider. Existing workspaces upgrade additively; no archive rows are rewritten.
   `aircraft_type` de-duplication key is `[watch, kind, target]`, so a target
   notifies once for the lifetime of the watch and filter edits do not reset
   it.
+
+### Cloud billing and model key
+
+Billing is tenant-scoped accounting for a cloud deployment. There is no payment
+processor, checkout, price, currency or automatic collection yet; the provider
+adapter is an interface only. A self-hosted node is not a cloud tenant.
+
+1. Start the hosted shape with `--cloud` for one workspace or `--tenancy` for a
+   multi-workspace node. Neither flag uses the self-hosted plan.
+2. Open `#/billing` to read the tenant plan, period, seats, research quota and
+   the month's research-brief and model-draft usage.
+3. A Free tenant gets 10 new research briefs per month. An owner may add a
+   tighter self-cap (`0–10000`); leave it empty or choose **关闭自限** to fall
+   back to the plan allowance. The lower limit is enforced before insertion.
+4. Paid plans are listed but cannot be activated: `POST
+   /api/billing/subscription` returns `409 payment_provider_unavailable` while
+   no adapter is configured. Switching back to Free is a local downgrade.
+5. Choose a month and **签发账单** to write one immutable
+   `aerion-invoice-v1` document. **下载** exports the JSON; **对账** re-checks
+   the content hash, plan snapshot, line quantities and totals. The invoice is
+   explicitly unpriced (`charge: none`, `amountMinor: null`,
+   `collection: not_collected`).
+6. If the loopback model gateway requires a Bearer key, enter it under
+   **模型 key** and save. The key is written to `<db-stem>.model.key` beside the
+   workspace database with mode `0600`.
+
+Operational notes:
+
+- `<db-stem>.model.key` is outside SQLite and outside `GET /api/backup`. A
+  directory backup should include it only if you intend the restored node to
+  keep using the same gateway credential; otherwise restore the node without it
+  and rotate.
+- The key is returned only as a `sha256:` fingerprint. Rotation atomically
+  replaces the file; revocation deletes it, and deleting a workspace removes its
+  key file with its database. A gateway `401`/`403` falls back to the
+  deterministic compiler, so research still works.
+- Invoices contain the plan snapshot, usage and a content hash, never flights,
+  notes or the key. The current month is `open`; an earlier month is `closed`.
+  Reconciliation reports later usage on an open invoice without rewriting it.
+- `AERION_CLOUD=0` disables cloud quotas on a tenancy node for local testing.
+  `AERION_CLOUD=1` enables them on a single-user node. The default is cloud when
+  tenancy is enabled, otherwise self-hosted.
+- The provider adapter is deliberately disconnected. Wiring Stripe, Paddle or an
+  internal billing service must add checkout, webhook verification, tax and
+  collection before any paid plan is offered; none of that is claimed here.
 
 ### Provider spend metering and quota
 

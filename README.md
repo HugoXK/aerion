@@ -24,9 +24,9 @@
 ---
 
 > **Status.** `v1.2.0` is the current release and the first official
-> (non-beta) one ([ADR-0033](docs/adr/0033-official-release-v1-2-0.md)). Two
-> interfaces ship: the native **Atelier** shell served at `/` and the classic
-> document at `classic.html`, both bound to one archive (schema v8). The
+> (non-beta) one ([ADR-0033](docs/adr/0033-official-release-v1-2-0.md)).
+> The native **Atelier** shell at `/` is the sole workspace interface.
+> It uses the existing archive (schema v8). The
 > journal, atlas, catalogue, verification workbench, coverage console, signed
 > passport v4, local identity/workspaces (invite and session revocation,
 > ownership transfer), file-based device sync, the local Circle, cloud
@@ -67,7 +67,7 @@ aircraft. When the evidence is missing, Aerion says **unknown**.
 
 | Surface | What it does | Boundary |
 | --- | --- | --- |
-| **Atelier** | Native shell at `/`: flight lounge, next-flight card, globe, composer, explore inspector, capture, annual review, passport and account settings | Leg editing, attachments and imports stay behind registered classic exits; the ledgers record which |
+| **Atelier** | Native shell at `/`: flight lounge, next-flight card, globe, composer, explore inspector, capture, annual review, passport and account settings | See the parity ledger for outstanding features. |
 | **Journal** | Validated CRUD, status semantics, leg times as written, year-grouped journey, search, CSV import/export, JSON backup, image/PDF attachments (25 MB cap) | No automatic booking import |
 | **Atlas** | Great-circle routes, personal layers, filters, annual metrics, observed-network overlay | Not an actual flown track or navigation data |
 | **Catalogue** | 34 variants (30 included), 27 airlines (26 included), 16 families with four states, gaps and exclusions; 136 airline and 47 aircraft registry entities | Curated taxonomy, not a global registry |
@@ -79,7 +79,7 @@ aircraft. When the evidence is missing, Aerion says **unknown**.
 | **Circle** | Passport v4, two-sided follows, per-leg shared logbooks, trip reports, flight twins, blocks and moderation queue | Local JSON files; no DMs, no ledger access, no leaderboard |
 | **Billing** | Cloud tenant subscription, plan quotas, usage readout, monthly unpriced invoices with reconciliation, loopback model key | Provider-neutral; no payment processor, price or currency yet; self-hosted nodes are not cloud tenants |
 | **Access review** | Owner/editor/viewer roles, one-time invites, pending-invite revocation, active-session review and revocation, explicit ownership transfer, bounded audit | Local workflow boundary for one machine; no password, OIDC or hosted identity |
-| **App shell** | Installable PWA, cached interface (v44), offline read-only archive for a single-user node, first visit 144.7 KB gzip against a 200 KB budget | No offline write queue or background sync; a shared workspace is never mirrored into the browser |
+| **App shell** | Installable PWA, cached interface (v47), offline read-only archive for a single-user node, first visit 149.8 KB gzip against a 200 KB budget | No offline write queue or background sync; a shared workspace is never mirrored into the browser |
 
 The loop is deliberately closed: a post-flight review is refused until a real
 ledger flight involving the selected airport exists.
@@ -115,8 +115,8 @@ npm run build
 npm run workspace
 ```
 
-Open **http://127.0.0.1:4174** — the Atelier shell. The classic document stays
-at `classic.html`. The service binds to loopback and keeps the workspace in
+Open **http://127.0.0.1:4174** to use Atelier.
+The service binds to loopback and keeps the workspace in
 `.aerion/workspace.db`.
 
 To share one machine between several people, start with identity enabled:
@@ -143,7 +143,7 @@ separate stores; move an older browser archive with an explicit JSON import.
 ## Architecture
 
 ```text
-Browser (Atelier + classic) ── same-origin JSON ──► Python service ──► SQLite
+Browser (Atelier) ── same-origin JSON ──► Python service ──► SQLite
     │                                                ├─ ledger + revisions
     ├─ atlas / collection                            ├─ research runs + evidence
     ├─ forms / import / attachments                  └─ snapshots + audit + memory
@@ -223,19 +223,11 @@ npm test                  # domain, storage, worker, design contracts
 npm run test:service      # SQLite, runtime, backup, restore, identity, Circle, billing
 npm run drill:restore
 npm run build
-npm run test:a11y         # classic + Atelier pages × viewports × themes × locales
-npm run test:visual       # page snapshots + mutation self-test
-npm run test:perf         # bundle, DOM and first-paint budgets
-npm run test:browser      # CRUD, persistence, discovery, mobile
-node scripts/next-smoke.mjs   # Atelier journeys on a real node
-npm run test:locale       # locale and formatting gates
-npm run test:workspace    # runtime, evidence, coverage, auth, mobile
-npm run test:tenancy      # claim, roles, revocation, isolation, export-then-delete
-npm run test:admin        # operator console routes and audit
-npm run test:sync         # two-device bundles, conflicts, pairing token
-npm run test:circle       # passports, follows, shares, twins, moderation
-npm run test:billing      # cloud plan, quota, invoices, key rotation
-npm run test:pwa          # manifest, service worker, offline read-only shell
+node scripts/atelier-only-smoke.mjs
+node scripts/capture-smoke.mjs
+node scripts/route-planner-smoke.mjs
+# Run cross-version tests in a disposable copy of the build.
+sh scripts/test-compat.sh a11y visual perf browser next locale workspace tenancy admin sync circle billing pwa
 npm audit --omit=dev
 ```
 
@@ -271,7 +263,7 @@ Details, gates and kill criteria: [`docs/ROADMAP.md`](docs/ROADMAP.md).
 
 | Path | Role |
 | --- | --- |
-| `src/` | Atelier and classic pages, interaction, domain rules, public widget |
+| `src/` | Atelier pages, interaction, domain rules, public widget |
 | `server/` | Local SQLite service, research runtime, optional local model |
 | `data/` | Versioned open data and provenance manifests |
 | `assets/` | Generated entity art pack: airline marks, aircraft profiles, provenance manifest and checksums |

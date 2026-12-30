@@ -22,6 +22,19 @@ class WorkspaceTests(unittest.TestCase):
         self.temp.cleanup()
     def create(self):
         return self.ws.enqueue({"title":"Explore new airports","origins":["PVG"],"maxKm":2000,"notes":"Window seat preferred"})
+    def test_enqueue_requires_initial_event_before_job_is_visible(self):
+        self.ws.db.execute("""CREATE TEMP TRIGGER interrupt_enqueue
+            BEFORE INSERT ON research_events WHEN NEW.kind='research.enqueued'
+            BEGIN SELECT RAISE(ABORT, 'event unavailable'); END""")
+        with self.assertRaisesRegex(sqlite3.IntegrityError, "event unavailable"):
+            self.create()
+        self.assertEqual(self.ws.list_research(), [])
+        self.assertFalse(self.ws.db.in_transaction)
+        self.ws.db.execute("DROP TRIGGER interrupt_enqueue")
+        job = self.create()
+        self.assertEqual([(event["seq"], event["kind"]) for event in self.ws._events(job["id"])],
+                         [(1, "research.enqueued")])
+
     def test_persistence_and_conflict(self):
         self.ws.save(EMPTY,0)
         with self.assertRaises(DomainError) as error:self.ws.save(EMPTY,0)

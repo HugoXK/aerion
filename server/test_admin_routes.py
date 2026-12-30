@@ -12,6 +12,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -22,6 +23,7 @@ from test_github_routes import BOOTSTRAP, CODE, PUBLIC_HOST, Flow, Node
 ADMIN = "admin-" + "0123456789abcdef" * 2
 UNKNOWN = "ws_" + "0" * 32
 READ_ROUTES = ("/api/admin/overview", "/api/admin/workspaces", "/api/admin/audit",
+               "/api/admin/metrics", "/api/admin/metrics/history",
                "/api/admin/workspaces/" + UNKNOWN)
 WRITE_ROUTES = ("/api/admin/workspaces/%s/suspend", "/api/admin/workspaces/%s/resume",
                 "/api/admin/workspaces/%s/delete")
@@ -203,6 +205,59 @@ class AdminRouteTests(Flow, unittest.TestCase):
                 self.assertNotIn(secret, blob)
             self.assertNotIn("flights", blob)
             self.assertNotIn("note", blob)
+
+    def test_the_metrics_window_is_operator_only_and_names_the_span_it_covers(self):
+        owner, workspace_id = self.owner()
+        self.seed(owner)
+        path = "/api/admin/metrics/history"
+        anonymous = self.request("GET", path)
+        self.assertEqual(anonymous.status, 401)
+        self.assertEqual(anonymous.json()["code"], "admin_unauthorized")
+        self.assertEqual(self.request("GET", path, token=owner).status, 401)
+        self.assertEqual(self.request("GET", path, headers={"Cookie": "aerion_session=" + owner}).status, 401)
+
+        window = self.admin("GET", path)
+        self.assertEqual(window.status, 200)
+        self.assertEqual(window.header("cache-control"), "no-store")
+        body = window.json()
+        self.assertEqual(sorted(body), ["api", "generatedAt", "history", "targets", "total", "verdict", "window"])
+        # This node has not harvested yet: an empty window says so instead of
+        # answering a rate or a percentile nobody measured.
+        self.assertEqual(body["window"]["intervals"], 0)
+        self.assertIsNone(body["window"]["from"])
+        self.assertIsNone(body["window"]["to"])
+        self.assertIsNone(body["window"]["staleSeconds"])
+        self.assertEqual(body["window"]["coveredSeconds"], 0.0)
+        self.assertEqual(body["window"]["complete"], False)
+        self.assertEqual(body["api"]["requests"], 0)
+        self.assertIsNone(body["api"]["errorRate"])
+        self.assertIsNone(body["api"]["p95Ms"])
+        self.assertEqual(body["verdict"]["state"], "unknown")
+        self.assertEqual(body["verdict"]["reason"], "no_requests")
+        self.assertEqual(body["verdict"]["denominator"], 0)
+        self.assertEqual(body["targets"], {"p95Ms": 300, "errorRate": 0.01, "minSamples": 100})
+        self.assertEqual(body["history"]["persisted"], True)
+        self.assertIsNone(body["history"]["reason"])
+        self.assertEqual(body["history"]["intervalSeconds"], 300.0)
+        # The answer is metadata: no flight, no note, no address, no path and
+        # no token, and the file's own name is not in it either.
+        blob = json.dumps(body, ensure_ascii=False)
+        for secret in (MARKER, "console-flight", "MU1", "B789", "PVG", "owner@example.com", str(self.node.dir),
+                       "metrics-history", ADMIN):
+            self.assertNotIn(secret, blob)
+
+        # A window this node cannot answer is refused, not approximated: a
+        # window below the interval it harvests, and anything that is not a
+        # whole number of seconds.
+        for raw in ("many", "1.5", "0", "1", "-60"):
+            refused = self.admin("GET", path + "?window=" + raw)
+            self.assertEqual(refused.status, 400, raw)
+        self.assertEqual(self.admin("GET", path + "?window=3600").status, 200)
+        self.assertEqual(self.admin("GET", path + "?window=300").status, 200)
+        logged = [record for record in self.node.records if record["event"] == "admin.request"]
+        self.assertIn("history", [record["route"] for record in logged])
+        self.assertEqual(self.request("GET", "/api/state", token=owner).status, 200,
+                         "none of the refusals touched the owner's session")
 
     def test_suspension_stops_every_path_and_resume_restores_it(self):
         owner, workspace_id = self.owner()
@@ -653,6 +708,62 @@ class TokenFileTests(unittest.TestCase):
                     with self.assertRaises(SystemExit, msg=environment):
                         serve(database, 1, tenancy=True)
                 self.assertFalse(os.path.exists(database), "a refused start must not touch the database")
+
+
+class MetricsHistoryTests(Flow, unittest.TestCase):
+    """A request the node answered reaches the history file and a window."""
+
+    hosted = False
+    environment = {"AERION_ADMIN_TOKEN": ADMIN, "AERION_METRICS_INTERVAL": "1",
+                   "AERION_SLO_MIN_SAMPLES": "1"}
+
+    def window(self, seconds=3600):
+        response = self.request("GET", "/api/admin/metrics/history?window=%d" % seconds, token=ADMIN)
+        self.assertEqual(response.status, 200, response.raw)
+        return response.json()
+
+    def test_an_answered_request_is_in_a_window_after_the_next_harvest(self):
+        deadline = time.monotonic() + 30
+        report = self.window()
+        while time.monotonic() < deadline and not (report["window"]["intervals"] and report["api"]["requests"]):
+            time.sleep(0.2)
+            report = self.window()
+        self.assertGreaterEqual(report["window"]["intervals"], 1)
+        self.assertGreaterEqual(report["api"]["requests"], 1)
+        self.assertIsNotNone(report["window"]["from"])
+        self.assertIsNotNone(report["window"]["to"])
+        self.assertEqual(report["window"]["resolutionSeconds"], 1.0)
+        self.assertGreaterEqual(report["window"]["coveredSeconds"], 1.0)
+        self.assertEqual(report["history"]["persisted"], True)
+        self.assertEqual(report["targets"]["minSamples"], 1)
+        # The verdict follows the measurement it reports and names the
+        # denominator it was measured over.
+        self.assertIn(report["verdict"]["state"], ("met", "unmet"))
+        self.assertEqual(report["verdict"]["denominator"], report["api"]["requests"])
+        if report["api"]["p95Ms"] <= 300 and report["api"]["errorRate"] < 0.01:
+            self.assertEqual(report["verdict"]["state"], "met")
+            self.assertEqual(report["verdict"]["failed"], [])
+        else:
+            self.assertEqual(report["verdict"]["state"], "unmet")
+            self.assertGreater(len(report["verdict"]["failed"]), 0)
+        # The interval is on disk, in the node's own arithmetic, and private.
+        path = self.node.dir / "metrics-history.jsonl"
+        self.assertTrue(path.is_file())
+        lines = path.read_text(encoding="utf-8").splitlines()
+        self.assertGreaterEqual(len(lines), 1)
+        stored = json.loads(lines[-1])
+        self.assertEqual(sorted(stored), ["api", "t", "total", "v"])
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600")
+
+    def test_a_refused_history_configuration_does_not_touch_the_database(self):
+        for name, value in (("AERION_METRICS_INTERVAL", "0"), ("AERION_METRICS_HISTORY_BYTES", "1024"),
+                            ("AERION_SLO_MIN_SAMPLES", "0")):
+            with tempfile.TemporaryDirectory() as temp:
+                database = os.path.join(temp, "workspace.db")
+                with mock.patch.dict(os.environ, {name: value}):
+                    with self.assertRaises(SystemExit, msg=name):
+                        serve(database, 1, tenancy=True)
+                self.assertFalse(os.path.exists(database), name)
 
 
 if __name__ == "__main__":

@@ -24,8 +24,8 @@
 ---
 
 > **当前状态。** 当前发布为 `v1.2.0`，是第一个正式（非 beta）版本
-> （[ADR-0033](docs/adr/0033-official-release-v1-2-0.md)）。产品包含两套界面：
-> 根路径 `/` 的原生 **Atelier** 壳与 `classic.html` 的经典文档，绑定同一份
+> （[ADR-0033](docs/adr/0033-official-release-v1-2-0.md)）。
+> 根路径 `/` 的原生 **Atelier** 是唯一的工作区入口，沿用现有
 > 档案（schema v8）。飞行档案、航空地图、图鉴、核验工作台、数据覆盖台、
 > Ed25519 签名护照 v4、本机身份/多工作区（邀请与吊销、所有权转移）、
 > 基于文件的设备同步、本机圈子、云端订阅记账、航段附件、个人记忆、
@@ -60,7 +60,7 @@
 
 | 界面 | 作用 | 边界 |
 | --- | --- | --- |
-| **Atelier** | 根路径的原生壳：飞行客厅、下一班卡片、地球仪、录入器、探索检查器、年度回顾、护照与账户设置 | 航段编辑、附件与导入仍在注册的经典出口之后；台账逐项记录 |
+| **Atelier** | 根路径的原生壳：飞行客厅、下一班卡片、地球仪、录入器、探索检查器、年度回顾、护照与账户设置 | 未迁移的功能详见能力台账。 |
 | **飞行档案** | 校验后的增删改查、状态语义、如所记录的时刻、按年份分组的旅程、搜索、CSV 导入导出、JSON 备份、图片/PDF 附件（25 MB 上限） | 不自动导入订单 |
 | **航空地图** | 大圆航线、个人图层、筛选、年度指标、历史观测网络叠加 | 不是实际航迹或导航数据 |
 | **航空图鉴** | 34 个机型（30 个收录）、27 家航司（26 家收录）、16 个家族，四种状态、缺口与排除；实体注册表 136 家航司、47 种机型 | 策展数据集，不是全球注册表 |
@@ -72,7 +72,7 @@
 | **圈子** | 护照 v4、双向关注、逐段共享日志、旅行手记、同航班的人、屏蔽与审核队列 | 本机 JSON 文件；无私信、无档案访问、无排行榜 |
 | **订阅记账** | 云租户订阅、套餐配额、用量读数、按月无价发票与对账、回环模型密钥 | 供应商中立；暂无支付处理、价格与币种；自建节点不是云租户 |
 | **权限复核** | 所有者/编辑/只读角色、一次性邀请、邀请吊销、活动会话复核与吊销、显式所有权转移、有界审计 | 一台机器的本机工作流边界；无密码、OIDC 或托管身份 |
-| **应用壳** | 可安装 PWA、缓存界面（v44）、单用户节点的离线只读档案；首访 144.7 KB gzip，预算 200 KB | 无离线写队列与后台同步；共享工作区永不镜像进浏览器 |
+| **应用壳** | 可安装 PWA、缓存界面（v47）、单用户节点的离线只读档案；首访 149.8 KB gzip，预算 200 KB | 无离线写队列与后台同步；共享工作区永不镜像进浏览器 |
 
 完整的循环是封闭的：只有当档案里存在一条涉及所选机场的真实航班时，
 才能写下复盘。
@@ -108,7 +108,7 @@ npm run build
 npm run workspace
 ```
 
-打开 **http://127.0.0.1:4174** —— Atelier 壳；经典文档仍在 `classic.html`。
+打开 **http://127.0.0.1:4174** 进入 Atelier。
 服务只绑定回环地址，工作区保存在 `.aerion/workspace.db`。
 
 若要在同一台机器上供多人使用，可启用本机身份层：
@@ -133,7 +133,7 @@ npm start          # http://127.0.0.1:4173
 ## 架构
 
 ```text
-浏览器（Atelier + 经典） ── 同源 JSON ──► Python 服务 ──► SQLite
+浏览器（Atelier） ── 同源 JSON ──► Python 服务 ──► SQLite
     │                                       ├─ 飞行档案 + 修订
     ├─ 地图 / 图鉴                          ├─ 研究运行 + 证据
     ├─ 表单 / 导入 / 附件                    └─ 快照 + 审计 + 记忆
@@ -201,19 +201,11 @@ npm test                  # 领域、存储、运行时与设计契约
 npm run test:service      # SQLite、研究运行时、备份、恢复、身份层与圈子
 npm run drill:restore
 npm run build
-npm run test:a11y         # 经典 + Atelier 页面 × 视口 × 主题 × 语言
-npm run test:visual       # 页面快照 + 变更自检
-npm run test:perf         # 包体、DOM 与首屏预算
-npm run test:browser      # 增删改查、持久化、探索、移动端
-node scripts/next-smoke.mjs   # 真实节点上的 Atelier 旅程
-npm run test:locale       # 语言与格式门禁
-npm run test:workspace    # 运行时、证据、覆盖、认证、移动端
-npm run test:tenancy      # 领取、角色、吊销、隔离、先导出再删除
-npm run test:admin        # 运营控制台路由与审计
-npm run test:sync         # 两台设备的同步包、冲突与配对令牌
-npm run test:circle       # 护照、关注、共享、同航班的人与审核
-npm run test:billing      # 云套餐、配额、发票、密钥轮换
-npm run test:pwa          # 清单、Service Worker、离线只读壳
+node scripts/atelier-only-smoke.mjs
+node scripts/capture-smoke.mjs
+node scripts/route-planner-smoke.mjs
+# 在临时目录中运行跨版本兼容测试，生产构建只包含新版工作区。
+sh scripts/test-compat.sh a11y visual perf browser next locale workspace tenancy admin sync circle billing pwa
 npm audit --omit=dev
 ```
 
@@ -246,7 +238,7 @@ Aerion 默认是**单用户本机服务**，不要把这种模式的 API 暴露�
 
 | 路径 | 作用 |
 | --- | --- |
-| `src/` | Atelier 与经典页面、交互、领域规则、公开组件 |
+| `src/` | Atelier 页面、交互、领域规则、公开组件 |
 | `server/` | 本机 SQLite 服务、研究运行时、可选本地模型 |
 | `data/` | 版本化的开源数据与来源清单 |
 | `assets/` | 生成的实体素材包：航司标志、机型侧视图、来源清单与校验和 |

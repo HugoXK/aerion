@@ -276,6 +276,94 @@ test('an invalid value is refused while the traveller is looking at it', () => {
   assert.throws(() => editChange(queued, queued.changeSets[0].id, 0, 'revision', '2', { airports }), error => error.code === 'invalid_field');
 });
 
+test('an edit to a proposal for a leg that does not exist yet is checked in the queue', () => {
+  const filed = proposeChangeSet(archive([]), {
+    author: 'import',
+    source: { kind: 'import', ref: 'new.csv' },
+    idempotencyKey: 'j'.repeat(64),
+    items: [{
+      row: 1,
+      changes: [
+        { field: 'date', to: '2025-03-03' },
+        { field: 'from', to: 'PVG' },
+        { field: 'to', to: 'HKG' },
+        { field: 'flightNumber', to: 'CX1' },
+      ],
+    }],
+    createdAt: NOW,
+    updatedAt: NOW,
+  }, { now: NOW });
+  const queued = normalizeArchive(filed.state, airports);
+  const id = queued.changeSets[0].id;
+  assert.equal(queued.changeSets[0].items[0].legId, undefined, 'the item proposes a leg that does not exist yet');
+
+  // Every value the approval would refuse is refused here, with its reason.
+  const refused = [
+    ['departureTime', '24:00', 'time'],
+    ['arrivalTime', '08:30:00', 'time'],
+    ['departureZone', 'UTC+8', 'zone'],
+    ['date', '2025-02-30', 'date'],
+    ['arrivalDate', '2025-03-02', 'before_departure'],
+    ['from', 'ZZZ', 'airport'],
+    ['to', 'PVG', 'same_airport'],
+    ['from', 'HKG', 'same_airport'],
+    ['cabin', 'X', 'enum'],
+    ['flightNumber', 'CX-1', 'code'],
+  ];
+  for (const [field, value, reason] of refused) {
+    assert.throws(
+      () => editChange(queued, id, 0, field, value, { airports, now: '2026-01-02T00:00:00.000Z' }),
+      error => error instanceof SchemaError && error.code === 'invalid_field' && error.details.reason === reason,
+      `${field} ${JSON.stringify(value)} must be refused with reason ${reason}`,
+    );
+  }
+  // A refusal stores nothing: the item still says what it proposed.
+  assert.deepEqual(queued.changeSets[0].items[0].changes.map(change => change.field), ['date', 'from', 'to', 'flightNumber']);
+  assert.equal(queued.changeSets[0].items[0].changes.some(change => change.edited), false);
+
+  // A valid value applies, and the queue holds exactly what the approval writes.
+  const edited = editChange(queued, id, 0, 'departureTime', '9:05', { airports, now: '2026-01-02T00:00:00.000Z' });
+  assert.equal(edited.outcome, 'edited');
+  const next = normalizeArchive(edited.state, airports);
+  const change = next.changeSets[0].items[0].changes.find(row => row.field === 'departureTime');
+  assert.deepEqual([change.to, change.edited], ['09:05', true]);
+  const applied = approveAndCommit(next, id, { airports, now: '2026-01-03T00:00:00.000Z' });
+  assert.equal(applied.outcome, 'applied');
+  const written = normalizeArchive(applied.state, airports);
+  assert.equal(written.flights.length, 1);
+  assert.deepEqual(
+    [written.flights[0].departureTime, written.flights[0].from, written.flights[0].to, written.flights[0].source.kind],
+    ['09:05', 'PVG', 'HKG', 'user'],
+    'the traveller edit is written as a manual record',
+  );
+});
+
+test('an error the item already carries is not the traveller\'s, and an incomplete new leg still takes the edit', () => {
+  const filed = proposeChangeSet(archive([]), {
+    author: 'agent',
+    idempotencyKey: 'k'.repeat(64),
+    items: [{ changes: [{ field: 'flightNumber', to: 'CX1' }, { field: 'departureTime', to: '24:00' }] }],
+    createdAt: NOW,
+    updatedAt: NOW,
+  }, { now: NOW });
+  const queued = normalizeArchive(filed.state, airports);
+  const id = queued.changeSets[0].id;
+  // The leg has no date and no endpoints, and the item proposes a clock the
+  // schema refuses. None of that is the traveller's edit, so the edit is kept.
+  const edited = editChange(queued, id, 0, 'seat', '14C', { airports, now: '2026-01-02T00:00:00.000Z' });
+  assert.equal(edited.outcome, 'edited');
+  const next = normalizeArchive(edited.state, airports);
+  assert.equal(next.changeSets[0].items[0].changes.find(row => row.field === 'seat').to, '14C');
+  // Editing the field that is already wrong is refused: the approval would
+  // refuse it, and the queue must not show the value as accepted.
+  assert.throws(() => editChange(next, id, 0, 'departureTime', '25:00', { airports }), error => error.details.reason === 'time');
+  // The approval still reports what the item cannot write, and writes nothing.
+  const refused = approveAndCommit(next, id, { airports, now: '2026-01-03T00:00:00.000Z' });
+  assert.equal(refused.outcome, 'conflicted');
+  assert.equal(refused.state.flights.length, 0);
+  assert.equal(refused.state.changeSets[0].conflicts[0].reason, 'invalid');
+});
+
 test('a proposal that cites no known evidence is refused by the archive', () => {
   const state = archive([flown()]);
   assert.throws(

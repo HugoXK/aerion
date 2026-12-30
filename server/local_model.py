@@ -1,12 +1,13 @@
-"""Loopback-only Mission DSL drafting through an OpenAI-compatible endpoint.
+"""Loopback-only Mission DSL drafting and flight recognition through an OpenAI-compatible endpoint.
 
 Author: HugoXK. Python standard library only.
 
-The adapter is a *compiler assist*, not an agent. It turns the user's free text
+The mission compiler assist turns the user's free text
 into a Mission DSL draft that the deterministic validator must accept. It never
 receives the captured ledger, never returns evidence, and has no tool access.
 Every failure falls back to the deterministic compiler, so the product still
-works with no model configured.
+works with no model configured. Flight recognition uses the same transport
+for explicitly submitted text and files. See capture_model for validation.
 """
 import json
 import os
@@ -239,17 +240,19 @@ class LocalModel:
             "reason": self.config_error,
         }
 
-    def _request(self, brief, key=None):
+    def complete(self, prompt, content, budget, key=None, timeout=None, schema=None):
         payload = {
             "model": self.model_name,
             "messages": [
-                {"role": "system", "content": SYSTEM_PROMPT},
-                {"role": "user", "content": brief_fields(brief)},
+                {"role": "system", "content": prompt},
+                {"role": "user", "content": content},
             ],
             "temperature": 0,
-            "max_tokens": 400,
+            "max_tokens": budget,
             "stream": False,
         }
+        if schema:
+            payload["response_format"] = {"type": "json_schema", "json_schema": schema}
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         headers = {"Content-Type": "application/json", "Accept": "application/json"}
         if key:
@@ -257,7 +260,7 @@ class LocalModel:
         request = urllib.request.Request(
             self.endpoint, data=body, method="POST", headers=headers)
         try:
-            with self.opener.open(request, timeout=self.timeout) as response:
+            with self.opener.open(request, timeout=timeout or self.timeout) as response:
                 if response.status != 200:
                     raise LocalModelError("http", "The local model returned HTTP %s" % response.status)
                 content_type = response.headers.get("Content-Type", "")
@@ -280,6 +283,8 @@ class LocalModel:
             if isinstance(reason, (socket.timeout, TimeoutError)):
                 raise LocalModelError("timeout", "The local model timed out", retryable=True)
             raise LocalModelError("unreachable", "The local model is unreachable")
+        except (http.client.HTTPException, OSError):
+            raise LocalModelError("unreachable", "The model response was interrupted")
         if len(data) > self.max_response_bytes:
             raise LocalModelError("too_large", "The local model response exceeds the byte budget")
         try:
@@ -303,13 +308,13 @@ class LocalModel:
                 raise LocalModelError("invalid_response", "The model content is not valid JSON")
         else:
             raise LocalModelError("invalid_response", "The model content is not JSON")
-        return normalize_draft(draft)
+        return draft
 
     def draft(self, brief, key=None):
         if not self.enabled:
             raise LocalModelError("disabled",
                                   self.config_error or "No local model endpoint is configured")
-        draft = self._request(brief, key=key)
+        draft = normalize_draft(self.complete(SYSTEM_PROMPT, brief_fields(brief), 400, key=key))
         return {"fields": draft,
                 "unknowns": draft.get("unknowns", []),
                 "model": self.model_name,

@@ -384,16 +384,36 @@ export function editChange(state, id, itemIndex, field, value, options = {}) {
   // The value is checked against the field's own rule before it is stored, so
   // a typo is refused while the traveller is looking at it.
   let canonical = typed;
-  try {
-    const shape = leg
-      ? { ...leg, [field]: typed || undefined }
-      : { ...Object.fromEntries(item.changes.map(change => [change.field, change.to])), [field]: typed || undefined };
-    const checked = normalizeFlight(shape, options.airports, { generateId: false, deriveFacts: false });
+  if (leg) {
+    const checked = normalizeFlight({ ...leg, [field]: typed || undefined }, options.airports, { generateId: false, deriveFacts: false });
     canonical = text(checked[field]);
-  } catch (error) {
+  } else {
     // A new leg may still be missing a required field the traveller is not
-    // editing; only an error about the edited field is the traveller's.
-    if (leg || String(error.details?.path || '') === field) throw error;
+    // editing, so the record as a whole cannot be required to normalise. It is
+    // checked twice instead: once as the item proposes it, once with the typed
+    // value. An error the item already carries is not the traveller's; an error
+    // this edit adds, or one about the edited field itself, is refused here
+    // with its reason — never silently at the approval, where it would lose
+    // the whole proposal after the queue had shown the value as accepted.
+    const proposed = Object.fromEntries(item.changes.map(change => [change.field, change.to]));
+    const probe = { generateId: false, deriveFacts: false };
+    const before = [];
+    normalizeFlight({ ...proposed }, options.airports, { ...probe, errors: before });
+    const after = [];
+    const checked = normalizeFlight({ ...proposed, [field]: typed || undefined }, options.airports, { ...probe, errors: after });
+    const same = (left, right) =>
+      left.code === right.code && left.details?.path === right.details?.path && left.details?.reason === right.details?.reason;
+    const refusal =
+      // The edited field's own rule.
+      after.find(error => String(error.details?.path || '') === field) ||
+      // A rule that spans fields, which this edit is what breaks.
+      after.find(error => !before.some(seen => same(seen, error))) ||
+      // An error that names no field cannot be shown to belong to a field the
+      // traveller is not editing, so it is never tolerated: the value would be
+      // stored without having been checked at all.
+      after.find(error => !error.details?.path);
+    if (refusal) throw refusal;
+    canonical = text(checked[field]);
   }
   const changes = item.changes.map(change => (change.field === field ? { ...change, to: canonical, edited: true } : change));
   if (!changes.some(change => change.field === field)) {

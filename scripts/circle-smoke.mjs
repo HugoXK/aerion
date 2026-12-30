@@ -114,7 +114,7 @@ try {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
-  await page.goto(baseA + '/#/circle');
+  await page.goto(baseA + '/classic.html#/circle');
   await page.locator('#circle-passport-badge').getByText('已发布').waitFor();
   await page.locator('#circle-months').getByText(/2025-03/).waitFor();
   await page.setInputFiles('#circle-import', {name: 'passport-southstar.json',

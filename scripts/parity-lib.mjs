@@ -59,7 +59,9 @@ export function collectClassicExits(sources, registry = CLASSIC_EXITS) {
 
   for (const [file, raw] of Object.entries(sources || {})) {
     if (file === 'src/next/classic-exits.mjs') continue;
-    const source = String(raw || '');
+    // The offline worker accepts incoming bookmarks. Outbound links are still forbidden.
+    const rawSource = String(raw || '');
+    const source = file === 'src/sw.js' ? rawSource.replace("url.pathname === '/classic.html'", 'false') : rawSource;
     for (const target of rawClassicTargets(source)) {
       add(`${file} classic.html reference`, target);
     }
@@ -194,7 +196,7 @@ export function renderLedgerTable(ledger) {
   for (const row of ledger.rows) {
     const destinations = row.atelier.length
       ? row.atelier.map((name) => '`#/' + name + '`').join(', ')
-      : 'classic only';
+      : 'pending migration';
     const gap = row.retainedReason ? `${row.retainedReason} (${row.owner})` : 'none';
     lines.push(`| ${escapeCell(row.id)} | ${escapeCell(row.classicPage)} | ${escapeCell(row.capability)} | ${escapeCell(destinations)} | ${escapeCell(gap)} |`);
   }

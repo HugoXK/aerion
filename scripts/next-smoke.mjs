@@ -97,6 +97,82 @@ async function nativeLedgerJourney(browser, url) {
   });
   try {
     const page = await context.newPage();
+    // #305: a one-shot dialog handler registered before a click can be spent by
+    // a dialog the journey did not expect, and a save the product refused used
+    // to surface as a 30 s locator timeout on the row with none of the
+    // product's own words in the log. Every dialog, page error and console
+    // error is recorded here for the diagnosis below; a site that expects a
+    // dialog states which one it expects, and an unexpected dialog is
+    // dismissed — which is what Playwright does with no handler at all.
+    const dialogs = [];
+    const waiting = [];
+    const errors = [];
+    page.on('dialog', d => {
+      dialogs.push({ type: d.type(), message: d.message() });
+      const next = waiting.shift();
+      const answer = next ? next(d) : d.dismiss();
+      // A dialog that is answered while the context closes must not become an
+      // unhandled rejection that ends the whole suite.
+      answer.catch(error => errors.push('dialog: ' + error.message));
+    });
+    page.on('pageerror', e => errors.push('pageerror: ' + e.message));
+    page.on('console', m => { if (m.type() === 'error') errors.push('console: ' + m.text()); });
+    // A dialog that opens during a click blocks that click until it is
+    // answered, so the handler answers it and the promise only reports what was
+    // answered. Resolving the promise first and answering afterwards deadlocks
+    // the click, and the journey then fails as a 30 s click timeout.
+    const confirmThen = async (what, action) => {
+      const asked = new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error(
+          'no dialog within 10000 ms for ' + what + '; seen: ' + JSON.stringify(dialogs))), 10000);
+        waiting.push(async d => {
+          clearTimeout(timer);
+          const seen = { type: d.type(), message: d.message() };
+          if (seen.type !== 'confirm') {
+            await d.dismiss();
+            reject(new Error(what + ' expected a confirmation, got ' + seen.type + ': ' + seen.message));
+            return;
+          }
+          await d.accept();
+          resolve(seen);
+        });
+      });
+      // A click that throws first must not leave this rejection unhandled.
+      asked.catch(() => {});
+      await action();
+      return asked;
+    };
+    const diagnose = async (what, error) => {
+      const stored = await page.evaluate(() => {
+        const raw = localStorage.getItem('aerion.v1');
+        if (!raw) return null;
+        const state = JSON.parse(raw);
+        const leg = (state.flights || []).find(f => f.flightNumber === 'CX123');
+        return leg
+          ? { aircraftActual: leg.aircraftActual, aircraftPlanned: leg.aircraftPlanned, status: leg.status,
+            experience: leg.experience, revision: leg.revision }
+          : { flights: (state.flights || []).length };
+      }).catch(() => null);
+      const matches = await row.getByText(/B789/).evaluateAll(els => els.map(el => ({
+        tag: el.tagName, className: el.className, visible: el.getClientRects().length > 0,
+      }))).catch(() => null);
+      const shot = '.tmp/next-smoke-ledger-' + Date.now() + '.png';
+      await mkdir('.tmp', { recursive: true }).catch(() => {});
+      await page.screenshot({ path: shot }).catch(() => {});
+      return [
+        what + ': ' + error.message,
+        'dialogs: ' + JSON.stringify(dialogs),
+        'errors: ' + JSON.stringify(errors),
+        'stored leg: ' + JSON.stringify(stored),
+        'rows matching CX123: ' + (await row.count()),
+        'row text: ' + JSON.stringify(await row.first().innerText().catch(() => null)),
+        'B789 matches: ' + JSON.stringify(matches),
+        'editor open: ' + (await dialog.count()),
+        'editor problem: ' + JSON.stringify(await dialog.locator('[role=alert]').innerText().catch(() => null)),
+        'status line: ' + JSON.stringify(await page.locator('#status').innerText().catch(() => null)),
+        'screenshot: ' + shot,
+      ].join('\n');
+    };
     await page.route('**/healthz', route => route.fulfill({ status: 404, body: '' }));
     const documents = [];
     page.on('request', request => {
@@ -133,9 +209,18 @@ async function nativeLedgerJourney(browser, url) {
     assert.equal(await field('arrivalZone').inputValue(), 'Asia/Hong_Kong');
     await field('aircraftActual').fill('B789');
     await field('status').selectOption('flown');
-    page.once('dialog', d => d.accept());
-    await save.click();
-    await row.getByText(/B789/).first().waitFor();
+    // The status changes from scheduled to flown, so the editor asks the
+    // traveller to confirm the flight before it writes.
+    await confirmThen('a leg that becomes flown', () => save.click());
+    // A save the product refuses keeps the editor open and states why, so the
+    // row would never show the aircraft. Both waits fail here, with the
+    // product's own words, instead of as a bare locator timeout.
+    try {
+      await dialog.waitFor({ state: 'detached', timeout: 10000 });
+      await row.getByText(/B789/).filter({ visible: true }).first().waitFor({ timeout: 30000 });
+    } catch (error) {
+      throw new Error(await diagnose('the row never showed the saved aircraft', error));
+    }
     const files = row.getByRole('button', { name: 'Files', exact: true });
     const payload = Buffer.from('%PDF-1.4\n%%EOF');
     await files.click();
@@ -152,20 +237,20 @@ async function nativeLedgerJourney(browser, url) {
     await dialog.locator('input[type=file]').setInputFiles({ name: 'archive.zip', mimeType: 'application/zip', buffer: zip });
     await dialog.getByText('Verified files 1').waitFor();
     const oldId = await page.evaluate(() => JSON.parse(localStorage.getItem('aerion.v1')).artifacts[0].id);
-    page.once('dialog', d => d.accept());
-    await dialog.getByRole('button', { name: 'Replace browser archive' }).click();
+    await confirmThen('replacing the browser archive', () =>
+      dialog.getByRole('button', { name: 'Replace browser archive' }).click());
     await page.waitForFunction(id => JSON.parse(localStorage.getItem('aerion.v1')).artifacts[0].id !== id, oldId);
     await page.reload();
     await files.click();
     assert.deepEqual(await download('Download'), payload);
-    page.once('dialog', d => d.accept());
-    await dialog.getByRole('button', { name: 'Remove' }).click();
+    await confirmThen('removing a file from the device', () =>
+      dialog.getByRole('button', { name: 'Remove' }).click());
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('aerion.v1')).artifacts.length === 0);
     await edit.click();
     assert.equal(await field('seat').inputValue(), '2A');
     assert.equal(await field('aircraftPlanned').inputValue(), 'A359');
-    page.once('dialog', d => d.accept());
-    await dialog.getByRole('button', { name: 'Delete flight' }).click();
+    await confirmThen('deleting a flight', () =>
+      dialog.getByRole('button', { name: 'Delete flight' }).click());
     await row.waitFor({ state: 'detached' });
     await page.reload();
     await page.getByRole('button', { name: 'Add flight' }).waitFor();
@@ -1997,7 +2082,7 @@ async function nextFlightSyncJourney(browser, url) {
     const navigation = loadingPage.goto(url + '/');
     await loadingPage
       .locator('#view')
-      .filter({ hasText: locale === 'zh-CN' ? '连接正式航空档案' : 'Connect to your archive' })
+      .filter({ hasText: locale === 'zh-CN' ? '正在连接…' : 'Connecting…' })
       .waitFor();
     assert.equal(await loadingPage.locator('.boarding').count(), 0);
     if (locale === 'en-US')
@@ -2222,12 +2307,12 @@ async function nextFlightDetailsJourney(browser, url) {
     '航司配色示意',
     '不代表机队或实际执飞涂装',
     '手动录入',
-    '打开完整编辑器',
+    '飞行档案',
   ])
     assert.ok(detailA.includes(part), `details should include ${part}: ${detailA}`);
   assert.match(
-    await dialog.getByRole('link', { name: /打开完整编辑器.*旧版/ }).getAttribute('href'),
-    /classic\.html#\/ledger$/,
+    await dialog.getByRole('link', { name: /飞行档案/ }).getAttribute('href'),
+    /#\/flights$/,
   );
   for (const id of ids) assert.equal(page.url().includes(id), false, 'no flight id in the URL');
   await page.keyboard.press('Escape');
@@ -2381,7 +2466,7 @@ async function nextFlightDetailsJourney(browser, url) {
     'Does not establish fleet membership or the actual paint scheme',
     'Source',
     'Manual entry',
-    'Open full editor',
+    'Flights',
   ])
     assert.ok(enDetail.includes(part), `English details should include ${part}: ${enDetail}`);
   assert.doesNotMatch(enDetail, /[一-龥]/);
@@ -2519,14 +2604,12 @@ async function atelierPassportJourney(browser, url) {
     assert.equal(await page.locator('.passport-verify').isDisabled(), true);
     assert.equal(await page.locator('.passport-revoke').isDisabled(), true);
     assert.equal(await page.locator('.passport-verify-result').getAttribute('data-verification-state'), 'unpublished');
-    assert.equal(await page.locator('.passport-identity-notice a').getAttribute('href'), './classic.html#/circle');
-    assert.match(await page.locator('.passport-identity-notice a').innerText(), /\(Classic\)/);
-    assert.equal(await page.locator('.passport-legacy-bridge a').getAttribute('href'), './classic.html#/profile');
-    assert.match(await page.locator('.passport-legacy-bridge a').innerText(), /\(Classic\)/);
+    assert.equal(await page.locator('.passport-identity input').count(), 1);
+    assert.equal(await page.locator('a[href*="classic.html"]').count(), 0);
     assert.match(await page.locator('.passport-preview').evaluate((el) => el.textContent), /内容一致性哈希（不验证身份）/);
 
     // Explicit publish confirmation: public fields, exclusions, key loss,
-    // ADR citation, Escape cancel and button cancel with no POST.
+    // Escape cancel and button cancel with no POST.
     await page.locator('.passport-publish').click();
     const confirm = page.locator('.passport-confirm[data-kind="publish"]');
     await confirm.waitFor();
@@ -2538,8 +2621,6 @@ async function atelierPassportJourney(browser, url) {
     }
     assert.match(await confirm.locator('.passport-key-loss').innerText(), /Ed25519/);
     assert.match(await confirm.locator('.passport-key-loss').innerText(), /无法恢复/);
-    assert.match(await confirm.locator('.passport-cite').innerText(), /§3（第 51–58 行）/);
-    assert.match(await confirm.locator('.passport-cite').innerText(), /§5（第 77–83 行）/);
     assert.equal(await confirm.locator('.passport-confirm-title').evaluate((el) => el === document.activeElement), true);
     for (const width of [390, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 900 });
@@ -2640,7 +2721,6 @@ async function atelierPassportJourney(browser, url) {
     assert.match(revokeCopy, /只有在对方看到撤销后才会被拒绝/);
     assert.match(revokeCopy, /关注关系会失效/);
     assert.match(revokeCopy, /本节点的 \/passport\.json 和嵌入页会立即显示已撤销/);
-    assert.match(await revokeConfirm.locator('.passport-cite').innerText(), /§6（第 84–99 行）/);
     await revokeConfirm.locator('.passport-cancel').click();
     await revokeConfirm.waitFor({ state: 'detached' });
     assert.equal(passportWrites('revoke').length, 0, 'revoke Cancel sends no POST');
@@ -2753,8 +2833,6 @@ async function atelierPassportJourney(browser, url) {
     assert.equal(await enPage.locator('.passport-verify-label').innerText(), 'Public passport verified');
     assert.doesNotMatch(await enPage.locator('.passport-signed').innerText(), /[一-龥]/, 'English signed panel has no Chinese copy');
     assert.doesNotMatch(await enPage.locator('.passport-verify-result').innerText(), /[一-龥]/, 'English verification has no Chinese copy');
-    assert.match(await enPage.locator('.passport-identity-notice a').innerText(), /\(Classic\)/);
-    assert.match(await enPage.locator('.passport-legacy-bridge a').innerText(), /\(Classic\)/);
 
     await enPage.locator('.passport-publish').click();
     const enConfirm = enPage.locator('.passport-confirm[data-kind="publish"]');
@@ -2766,7 +2844,6 @@ async function atelierPassportJourney(browser, url) {
     }
     assert.match(await enConfirm.locator('.passport-key-loss').innerText(), /lost key cannot be recovered/);
     assert.match(await enConfirm.innerText(), /Individual dates, seats, registrations and notes are not included/);
-    assert.match(await enConfirm.locator('.passport-cite').innerText(), /Per ADR-0032 §3 \(lines 51–58\), §5 \(lines 77–83\)/);
     const enPublishPosts = enRequests.filter((r) => r.method === 'POST' && r.path === '/api/circle/passport/publish').length;
     await enConfirm.locator('.passport-cancel').click();
     await enConfirm.waitFor({ state: 'detached' });
@@ -2779,7 +2856,6 @@ async function atelierPassportJourney(browser, url) {
     assert.match(enRevokeCopy, /Previously shared files are only rejected after the other party has seen the revocation/);
     assert.match(enRevokeCopy, /follow relationships stop working/);
     assert.match(enRevokeCopy, /This node's \/passport\.json and embed page show the revocation immediately/);
-    assert.match(await enRevoke.locator('.passport-cite').innerText(), /Per ADR-0032 §6 \(lines 84–99\)/);
     const enRevokePosts = enRequests.filter((r) => r.method === 'POST' && r.path === '/api/circle/passport/revoke').length;
     await enRevoke.locator('.passport-cancel').click();
     await enRevoke.waitFor({ state: 'detached' });
@@ -2822,9 +2898,8 @@ async function atelierPassportJourney(browser, url) {
     await unavailable.waitFor();
     assert.equal(await unavailable.getAttribute('data-reason'), 'unsupported-node');
     const unavailableText = await unavailable.innerText();
-    assert.match(unavailableText, /当前节点不支持签名护照接口/);
-    assert.match(unavailableText, /不会伪造签名/);
-    assert.match(unavailableText, /不会回退到未签名发布/);
+    assert.match(unavailableText, /暂不支持发布签名护照/);
+    assert.match(unavailableText, /预览和下载/);
     assert.equal(await unsupported.locator('.passport-publish, .passport-revoke, .passport-verify, .passport-confirm').count(), 0);
     assert.equal(unsupportedRequests.filter((r) => r.method === 'POST' && r.path.startsWith('/api/circle/passport')).length, 0);
     assert.equal(unsupportedRequests.filter((r) => r.path.startsWith('/api/profile')).length, 0);
@@ -2978,7 +3053,7 @@ async function routeOwnershipJourney(browser, url) {
     assert.equal(new URL(rootResponse.url()).pathname, '/');
     await page.locator('.lounge').waitFor();
     assert.equal(await page.title(), 'Aerion · Atelier');
-    await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+    await page.locator('#status').filter({ hasText: '档案已连接。' }).waitFor();
     assert.equal(await page.locator('.ask').count(), 0, 'no duplicate Ask bar');
     assert.equal(await page.locator('form.composer').count(), 1);
     // Shared, bookmarked and history-navigated Atelier routes and aliases enter
@@ -3089,30 +3164,17 @@ async function routeOwnershipJourney(browser, url) {
     await detailSheet.waitFor();
     assert.equal(new URL(page.url()).hash, '#/detail/aircraft/B789');
     assert.deepEqual(classicDocuments, [], 'history navigation across supported routes must not request classic.html');
-    // #/verify is a safe bridge to the classic workbench from Atelier, and the
-    // root fragment resolves to the classic page instead of a not-found page.
-    await page.goto(url + '/next.html#/verify');
-    const bridge = page.locator('#view a[href="./classic.html#/verify"]');
-    await bridge.waitFor();
-    assert.match(await page.locator('#view').innerText(), /此功能保留正式版入口/);
-    assert.doesNotMatch(await page.locator('#view').innerText(), /未找到页面/);
-    await bridge.click();
-    await page.locator('#verify').waitFor();
-    await page.locator('#verify-summary').waitFor();
-    await page.goto(url + '/#/verify');
-    await page.locator('#verify').waitFor();
-    await page.locator('#verify-summary').waitFor();
-    // Classic-only pages, unknown and malformed root fragments keep the
-    // registered classic fallback; malformed fragments never redirect externally.
-    await page.goto(url + '/#/not-a-route');
-    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
-    await page.locator('#metrics .metric').first().waitFor();
-    await page.goto(url + '/#/bad%2Fhash');
-    await page.waitForFunction(() => location.pathname.endsWith('/classic.html'));
-    assert.equal(new URL(page.url()).origin, new URL(url).origin);
-    assert.equal(new URL(page.url()).pathname, '/classic.html');
-    assert.equal(new URL(page.url()).hash, '#/bad%2Fhash');
-    await page.locator('#main-content').waitFor();
+    for (const path of ['/next.html#/verify', '/#/verify']) {
+      await page.goto(url + path);
+      await page.locator('.capture-review-panel').waitFor();
+      assert.equal(await page.locator('a[href*="classic.html"]').count(), 0);
+    }
+    for (const hash of ['#/not-a-route', '#/bad%2Fhash']) {
+      await page.goto(url + '/' + hash);
+      await page.getByText('未找到页面').waitFor();
+      assert.equal(new URL(page.url()).origin, new URL(url).origin);
+    }
+    assert.deepEqual(classicDocuments, []);
     await page.goto(url + '/next.html#/bad%2Fhash');
     await page.getByText('未找到页面').waitFor();
     assert.equal(new URL(page.url()).origin, new URL(url).origin);
@@ -3147,7 +3209,7 @@ async function routeOwnershipJourney(browser, url) {
   } finally {
     await page.close();
   }
-  console.log('PASS: route ownership, aliases, detail history and classic fallbacks');
+  console.log('PASS: route ownership, aliases, detail history and native recovery');
   return errors;
 }
 
@@ -3256,10 +3318,10 @@ async function exhibitDetailJourney(browser, url) {
     await openDetail(page, 'aircraft', 'Q92162002', '空中客车A350-900');
     await waitStatus(page, /\S/);
     let text = await sheetText(page);
-    for (const needle of ['标识', 'Q-id', 'Q92162002', '型号代码', 'A359', '制造商', 'Airbus SAS', '别名', '参考', '来源', '许可', 'CC0-1.0', '检索于', '2026-12-15', '规则', '2026.12.15', 'Wikidata', '历史观测来源', 'BTS T-100', '报告', '高级报告（经典版）']) {
+    for (const needle of ['标识', 'Q-id', 'Q92162002', '型号代码', 'A359', '制造商', 'Airbus SAS', '别名', '参考', '来源', '许可', 'CC0-1.0', '检索于', '2026-12-15', '规则', '2026.12.15', 'Wikidata', '历史观测来源', 'BTS T-100', '报告']) {
       assert.ok(text.includes(needle), 'Q-id aircraft detail includes ' + needle);
     }
-    assert.match(await page.locator(sheet + ' .sheet-body > p[aria-live="polite"]').innerText(), /历史观测行数 \d+/);
+    assert.match(await page.locator(sheet + ' .sheet-body > p[aria-live="polite"]').innerText(), /历史航线 · /);
     assert.equal(await page.locator(sheet + ' figure img').count(), 1, 'art-ready Q-id aircraft keeps its figure');
     const libraryLink = page.locator(sheet + ' a[href="https://wikidata.demo.openlinksw.com/sparql"]');
     assert.equal(await libraryLink.count(), 1, 'library source URL is a link');
@@ -3310,9 +3372,9 @@ async function exhibitDetailJourney(browser, url) {
       assert.ok(text.includes(needle), 'missing-art detail keeps ' + needle);
     }
     assert.equal(await page.locator(sheet + ' figure').count(), 0, 'missing artwork leaves no figure');
-    assert.match(await page.locator(sheet + ' .sheet-body > p[aria-live="polite"]').innerText(), /历史观测行数 \d+/);
+    assert.match(await page.locator(sheet + ' .sheet-body > p[aria-live="polite"]').innerText(), /历史航线 · /);
 
-    // Native reports: preview, copy, GitHub prefill, classic bridge and the
+    // Native reports: preview, copy, GitHub prefill, no legacy bridge and the
     // local-single-user boundary (no operator submit button).
     await openDetail(page, 'aircraft', 'B789', '787-9');
     await waitStatus(page, /\S/);
@@ -3349,9 +3411,7 @@ async function exhibitDetailJourney(browser, url) {
     const copied = await page.evaluate(() => navigator.clipboard.readText());
     assert.ok(copied.includes('这个机型的最大座位数应为 300'), 'copy carries the typed note');
     assert.ok(copied.includes('不包含任何飞行记录'));
-    const bridge = reports.locator('.sheet-classic-bridge a');
-    assert.equal(await bridge.innerText(), '高级报告（经典版）');
-    assert.equal(await bridge.getAttribute('href'), './classic.html#/detail/aircraft/B789');
+    assert.equal(await reports.locator('a[href*="classic.html"]').count(), 0);
     assert.equal(await reports.getByRole('button', { name: '提交给节点运营方' }).count(), 0, 'local-single-user offers no operator submit');
     assert.ok((await reports.innerText()).includes('应用不会自动上传任何内容'));
 
@@ -3399,13 +3459,13 @@ async function exhibitDetailJourney(browser, url) {
   try {
     const english = track(await englishContext.newPage(), 'en');
     await openDetail(english, 'aircraft', 'Q92162002', 'Airbus A350-900');
-    await waitStatus(english, /Historical observations|No matching historical observations/);
+    await waitStatus(english, /Past routes|No past routes/);
     const text = await sheetText(english);
-    for (const needle of ['Identifiers', 'Q-id', 'Q92162002', 'Designator', 'A359', 'References', 'Source', 'Licence', 'CC0-1.0', 'Retrieved', '2026-12-15', 'Rule', '2026.12.15', 'Wikidata', 'Asset credit', 'Reports', 'Found stale or wrong data?', 'Advanced report (Classic)']) {
+    for (const needle of ['Identifiers', 'Q-id', 'Q92162002', 'Designator', 'A359', 'References', 'Source', 'Licence', 'CC0-1.0', 'Retrieved', '2026-12-15', 'Rule', '2026.12.15', 'Wikidata', 'Asset credit', 'Reports', 'Found stale or wrong data?']) {
       assert.ok(text.includes(needle), 'English detail includes ' + needle);
     }
     assert.equal(await english.locator(sheet + ' button').filter({ hasText: 'Submit to the node operator' }).count(), 0);
-    assert.match(await english.locator(sheet + ' .sheet-body > p[aria-live="polite"]').innerText(), /Historical observations \d+/);
+    assert.match(await english.locator(sheet + ' .sheet-body > p[aria-live="polite"]').innerText(), /Past routes · /);
   } finally {
     await englishContext.close();
   }
@@ -3503,9 +3563,9 @@ async function exhibitDetailJourney(browser, url) {
       }),
     );
     await openDetail(unavailable, 'aircraft', 'A359', 'A350-900');
-    await waitStatus(unavailable, '历史观测暂不可用。');
+    await unavailable.locator(sheet + ' .sheet-body > p[aria-live="polite"][hidden]').waitFor({ state: 'attached' });
     const text = await sheetText(unavailable);
-    for (const needle of ['标识', 'A359', '参考', '报告', '高级报告（经典版）']) {
+    for (const needle of ['标识', 'A359', '参考', '报告']) {
       assert.ok(text.includes(needle), 'unavailable-intelligence detail keeps ' + needle);
     }
     assert.equal(await unavailable.locator(sheet + ' figure').count(), 1);
@@ -3922,7 +3982,7 @@ async function selectionPickerJourney(browser, url) {
     // PDF selection is local only and never shown as parsed.
     await pick(documentButton(), pdfPath, 'click');
     assert.equal(await chipName(), 'ticket.pdf');
-    assert.equal(await chipDetail(), 'PDF (not parsed) · 64 B');
+    assert.equal(await chipDetail(), 'PDF · 64 B');
     assert.match(await page.locator('.composer-chip-note').innerText(), /PDF stays local/);
     assert.equal(await page.locator('.composer-preview, .composer-text-preview').count(), 0);
     assert.equal(await page.locator('.composer-chip').evaluate((node) => node.innerText.includes('parsed:') || node.innerText.includes('fields')), false);
@@ -5029,7 +5089,7 @@ async function homeScanJourney(browser, url) {
   try {
     await page.goto(url + '/');
     await page.locator('.lounge').waitFor();
-    await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+    await page.locator('#status').filter({ hasText: '档案已连接。' }).waitFor();
     const supported = await page.evaluate(async () => (await import('./next/boarding-pass.mjs')).formats());
     if (!supported.includes('pdf417')) {
       console.log('SKIP native PDF417 decoding. Exercise review and SQLite approval with a detector fixture.');
@@ -5046,7 +5106,7 @@ async function homeScanJourney(browser, url) {
       });
       await page.reload();
       await page.locator('.lounge').waitFor();
-      await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+      await page.locator('#status').filter({ hasText: '档案已连接。' }).waitFor();
     }
     const session = await (await fetch(url + '/api/session')).json();
     const auth = { Authorization: 'Bearer ' + session.token };
@@ -5108,7 +5168,7 @@ async function unsupportedScanJourney(browser, url) {
   try {
     await page.goto(url + '/');
     await page.locator('.lounge').waitFor();
-    await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+    await page.locator('#status').filter({ hasText: '档案已连接。' }).waitFor();
     const hash = new URL(page.url()).hash;
     // Home: the chip and the scan surface keep the image useful.
     await page.locator('.composer-inputs input[type=file]').first().setInputFiles('test/fixtures/capture/bcbp.png');
@@ -5193,7 +5253,7 @@ try {
   // Return to the Atelier home for the capture journey below.
   await page.goto(url + '/');
   await page.locator('.lounge').waitFor();
-  await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+  await page.locator('#status').filter({ hasText: '档案已连接。' }).waitFor();
   const session = await (await fetch(url + '/api/session')).json();
   const auth = { Authorization: 'Bearer ' + session.token };
   const read = async () => (await fetch(url + '/api/state', { headers: auth })).json();
@@ -5235,7 +5295,7 @@ try {
   assert.ok(committed.revision > proposed.revision);
   assert.notEqual(committed.state.flights[0].experience, 'confirmed_by_traveller');
   await page.reload();
-  await page.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+  await page.locator('#status').filter({ hasText: '档案已连接。' }).waitFor();
   await page.getByRole('link', { name: '飞行档案', exact: true }).click();
   await page.getByText('PVG → HKG', { exact: true }).waitFor();
   await page.locator('#nav a[href="#/explore"]').click();
@@ -6104,8 +6164,7 @@ try {
     assert.equal(await gate.locator('#view').isVisible(), false);
     await gate.close();
   }
-  // When the gate module cannot be loaded, the registered classic exit is still
-  // the fallback, and it carries only the validated fragment.
+  // Failed gate imports keep the original location for retry.
   for (const [start, returnHash] of [
     [url + '/next.html#/flights', '#/flights'],
     [url + '/#/capture', '#/capture'],
@@ -6114,14 +6173,12 @@ try {
     await fallback.route('**/api/session', authRequired);
     await fallback.route('**/next/account-gate.mjs', (route) => route.abort());
     await fallback.goto(start);
-    await fallback.getByRole('heading', { name: '打开飞行档案' }).waitFor();
-    const landed = new URL(fallback.url());
-    assert.equal(landed.pathname, '/classic.html');
-    assert.equal(landed.searchParams.get('return'), 'atelier');
-    assert.equal(landed.searchParams.get('returnHash'), returnHash);
+    await fallback.getByRole('button', { name: '重试连接' }).first().waitFor();
+    assert.equal(new URL(fallback.url()).pathname, new URL(start).pathname);
+    assert.equal(new URL(fallback.url()).hash, returnHash);
     await fallback.close();
   }
-  console.log('PASS: auth_required is gated inside Atelier, and falls back to the classic gate when the gate module cannot load');
+  console.log('PASS: auth_required is gated inside Atelier, and offers retry when the gate module cannot load');
   // An invitation link opens the gate in the Atelier document: the token is in
   // the form, it is gone from the address bar, and the classic document is
   // never requested.
@@ -6144,18 +6201,12 @@ try {
     assert.deepEqual(joinClassic, []);
     await join.close();
   }
-  // When the gate module cannot be loaded, the link falls back to the classic
-  // gate with its token intact, and the token is never carried as a return
-  // fragment that a GitHub sign-in could remember.
   const joinFallback = await browser.newPage({ locale: 'zh-CN', serviceWorkers: 'block' });
   await joinFallback.route('**/next/account-gate.mjs', (route) => route.abort());
   await joinFallback.goto(url + '/#/join/invite-token');
-  await joinFallback.getByRole('heading', { name: '打开飞行档案' }).waitFor();
-  const joinLanded = new URL(joinFallback.url());
-  assert.equal(joinLanded.pathname, '/classic.html');
-  assert.equal(joinLanded.hash, '#/join/invite-token');
-  assert.equal(joinLanded.search, '');
-  assert.equal(await joinFallback.locator('#accept-form [name=token]').inputValue(), 'invite-token');
+  await joinFallback.getByRole('button', { name: '重试连接' }).first().waitFor();
+  assert.equal(new URL(joinFallback.url()).pathname, '/');
+  assert.equal(new URL(joinFallback.url()).hash, '#/join/invite-token');
   await joinFallback.close();
   // A callback the node sent back is consumed in the Atelier document: the
   // query leaves the address bar, the sentence is said once in the browser's
@@ -6185,7 +6236,7 @@ try {
   assert.equal(new URL(linked.url()).search, '');
   await linked.reload();
   await linked.locator('.lounge').waitFor();
-  await linked.locator('#status').filter({ hasText: '已连接正式档案。' }).waitFor();
+  await linked.locator('#status').filter({ hasText: '档案已连接。' }).waitFor();
   await linked.close();
   console.log('PASS: an invitation link and a callback the node sent back are answered inside Atelier');
   // Real session boundary: a fresh tenancy node with no signed-in session

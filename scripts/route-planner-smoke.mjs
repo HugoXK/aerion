@@ -1,0 +1,63 @@
+import assert from 'node:assert/strict';
+import { chromium } from 'playwright';
+import { startAtelierNode } from './atelier-node.mjs';
+
+const server = await startAtelierNode();
+let browser;
+try {
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } });
+  page.setDefaultTimeout(14000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', req => {
+    if (req.url().includes('classic.html')) errors.push(req.url());
+  });
+  await page.goto(server.url + '/#/explore');
+  const panel = page.locator('.route-discovery');
+  await panel.locator('summary').click();
+  await panel.locator('[name=month]').selectOption('2026-09');
+  const from = panel.locator('[name=origin]');
+  const to = panel.locator('[name=destination]');
+  const search = panel.locator('button[type=submit]');
+  const cards = panel.locator('form > .route-options .route-choice');
+  await from.fill('CLT');
+  await to.fill('LHR');
+  await search.click();
+  await cards.first().getByRole('heading', { name: 'CLT → LHR' }).waitFor();
+  await panel.locator('[name=avoid]').fill(await cards.first().locator('a').first().innerText());
+  assert.equal(await cards.count(), 0);
+  await panel.locator('[name=avoid]').fill('');
+  await from.fill('FLL');
+  await to.fill('JFK');
+  await panel.locator('[name=maxConnections]').selectOption('1');
+  await panel.locator('[name=newCarrier]').check();
+  await search.click();
+  await cards.nth(1).waitFor();
+  assert.equal(await cards.first().locator('a').count(), 2);
+  for (let i = 0; i < 2; i++) await cards.nth(i).locator('button[aria-pressed]').click();
+  const compared = panel.locator('section .route-choice');
+  assert.equal(await compared.count(), 2);
+  await compared.first().locator('button').click();
+  assert.equal(await compared.count(), 1);
+  assert.ok(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await panel.getByText('交换机场').click();
+  assert.equal(await from.inputValue(), 'JFK');
+  assert.equal(await compared.count(), 0);
+  await to.fill('JFK');
+  await search.click();
+  await panel.getByText('请选择有效且不同的机场。').waitFor();
+  await to.fill('');
+  await search.click();
+  await cards.first().waitFor();
+  const airport = (await cards.first().locator('h3').innerText()).split(' → ').at(-1);
+  await cards.first().getByText('收藏目的机场').click();
+  await page.waitForURL(url => url.hash === '#/favorites' && !url.pathname.endsWith('classic.html'));
+  await page.reload();
+  await page.getByText('机场 · ' + airport, { exact: true }).waitFor();
+  assert.deepEqual(errors, []);
+  console.log('PASS planner: nonstop, transfers, compare, reset, validation, open destination at 390px');
+} finally {
+  await browser?.close();
+  await server.close();
+}

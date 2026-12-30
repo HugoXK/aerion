@@ -208,7 +208,8 @@ class LevelRouterTests(unittest.TestCase):
         try:
             tables = {row[0] for row in reopened.db.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'agent_%'")}
-            self.assertEqual(tables, {"agent_runs"})
+            # agent_events and agent_approvals hold the agent history (#165).
+            self.assertEqual(tables, {"agent_runs", "agent_events", "agent_approvals"})
             event = reopened.db.execute("SELECT event FROM audit WHERE event='old-event'").fetchone()
             self.assertEqual(event["event"], "old-event")
             team = reopened.agent_team(config=FIXTURE_CONFIG)

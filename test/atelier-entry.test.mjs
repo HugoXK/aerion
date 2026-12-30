@@ -11,12 +11,12 @@ import {
 import {
   ATELIER_OLD_ROUTES,
   ATELIER_ONLY_ROUTES,
-  atelierAuthRedirect,
+
   entryTarget,
   githubCallback,
   resolveAtelierRoute,
 } from '../src/next/entry-routes.mjs';
-test('supported root fragments stay in Atelier while classic-only and unknown fragments keep the classic fallback', () => {
+test('supported root fragments stay in Atelier while unknown fragments stay in Atelier', () => {
   assert.deepEqual(
     [...ATELIER_ONLY_ROUTES].sort(),
     ['capture', 'favorites', 'flights', 'sync', 'today'],
@@ -35,16 +35,14 @@ test('supported root fragments stay in Atelier while classic-only and unknown fr
     '#/coverage', '#/knowledge', '#/billing',
     '#/unknown', '#/bad%2Fhash',
   ]) {
-    assert.equal(entryTarget({ hash }).mode, 'classic', `${hash} keeps the classic fallback`);
+    assert.equal(entryTarget({ hash }).mode, 'atelier', `${hash} stays in Atelier`);
   }
-  // An invitation link is an account return Atelier answers itself; a malformed
-  // one keeps the registered classic fallback.
   const join = entryTarget({ hash: '#/join/token' });
   assert.equal(join.mode, 'atelier');
   assert.equal(join.join, 'token');
   for (const hash of ['#/join/', '#/join/a/b', '#/join/bad%2Ftoken', '#/join/%ZZ']) {
     const target = entryTarget({ hash });
-    assert.equal(target.mode, 'classic', `${hash} keeps the classic fallback`);
+    assert.equal(target.mode, 'atelier', `${hash} stays in Atelier`);
     assert.equal(target.join, undefined, hash);
   }
   for (const hash of ['', '#', '#/', '#/journey', '#/overview']) {
@@ -61,10 +59,8 @@ test('supported root fragments stay in Atelier while classic-only and unknown fr
   assert.deepEqual(entryTarget({ search: '?github_error=denied' }).callback, { error: 'denied', github: '' });
   assert.deepEqual(entryTarget({ hash: '#/flights', search: '?github_error=state' }).callback, { error: 'state', github: '' });
   assert.deepEqual(entryTarget({ hash: '#/join/token', search: '?github_error=denied' }).callback, { error: 'denied', github: '' });
-  // On a route classic owns, the callback keeps the registered classic
-  // fallback, and the query travels with it.
-  assert.equal(entryTarget({ hash: '#/verify', search: '?github=linked' }).mode, 'classic');
-  assert.equal(entryTarget({ hash: '#/not-a-route', search: '?github_error=denied' }).mode, 'classic');
+  assert.equal(entryTarget({ hash: '#/verify', search: '?github=linked' }).mode, 'atelier');
+  assert.equal(entryTarget({ hash: '#/not-a-route', search: '?github_error=denied' }).mode, 'atelier');
   // A sign-in that succeeded, and a value the node never sends, are not
   // callback contexts.
   for (const search of ['', '?github=signed_in', '?github=created', '?github=state', '?github=']) {
@@ -90,8 +86,8 @@ test('Atelier routes and legacy bridges resolve without a not-found page', () =>
   assert.deepEqual(resolveAtelierRoute('#/ledger'), { name: 'flights' });
   assert.deepEqual(resolveAtelierRoute('#/add'), { name: 'capture', action: 'add' });
   assert.deepEqual(resolveAtelierRoute(''), { name: 'today' });
-  assert.deepEqual(resolveAtelierRoute('#/verify'), { old: 'verify' });
-  assert.ok(ATELIER_OLD_ROUTES.has('verify'));
+  assert.deepEqual(resolveAtelierRoute('#/verify'), { name: 'capture' });
+  assert.equal(ATELIER_OLD_ROUTES.size, 0);
   assert.equal(ATELIER_OLD_ROUTES.has('annual'), false, 'annual is a native Atelier route');
   assert.equal(entryTarget({ hash: '#/detail/aircraft/B789' }).mode, 'atelier');
   assert.deepEqual(resolveAtelierRoute('#/detail/aircraft/B789'), {
@@ -101,11 +97,8 @@ test('Atelier routes and legacy bridges resolve without a not-found page', () =>
   assert.deepEqual(resolveAtelierRoute('#/not-a-route'), { name: 'not-found' });
 });
 
-test('auth_required redirects to the classic gate and returns to the requested Atelier fragment', () => {
-  assert.equal(atelierAuthRedirect('#/flights'), './classic.html?return=atelier&returnHash=%23%2Fflights');
-  assert.equal(atelierAuthRedirect('#/verify'), './classic.html?return=atelier&returnHash=%23%2Fverify');
-  assert.equal(atelierAuthRedirect(''), './classic.html?return=atelier');
-  assert.equal(atelierAuthRedirect('#/bad hash'), './classic.html?return=atelier');
+test('only safe Atelier return targets are accepted', () => {
+
   assert.equal(safeReturnHash('#/flights'), '#/flights');
   assert.equal(safeReturnHash('javascript:alert(1)'), '');
   assert.equal(atelierReturnTarget('?return=atelier&returnHash=%23%2Fflights'), './next.html#/flights');

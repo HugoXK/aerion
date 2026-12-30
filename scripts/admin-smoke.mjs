@@ -23,6 +23,14 @@ const env = {
   AERION_GITHUB_CLIENT_SECRET: '',
   AERION_PUBLIC_ORIGIN: '',
   AERION_BOOTSTRAP_TOKEN: '',
+  // The console's own smoke is not an operator: it loads every section, pages
+  // the audit list and restarts the node in the middle, and #383 counts the
+  // budget in the control database, so the window no longer starts again at
+  // the restart. Measured in CI before this line existed: 68 operator requests
+  // and the 60/60 default tripped. This node is given a budget that measures
+  // the console; the default is unchanged and is measured by
+  // server/test_rate_limits.py and server/test_hosted_ops.py.
+  AERION_RATE_LIMIT_IP_OPERATOR: '600/60',
 };
 let server = spawn('python3', ['server/service.py', '--port', String(PORT), '--tenancy', '--db', join(temp, 'workspace.db')], {
   stdio: 'inherit',
@@ -319,8 +327,8 @@ try {
   await page.locator('#admin-connect-panel').waitFor();
   assert.equal(await page.locator('#admin-overview').isVisible(), false, 'a reload asks for the token again');
 
-  // --- the node restarts: the queue is durable, and the limiter's window is
-  //     in memory, so the console's own request budget starts again ----------
+  // --- the node restarts: the queue is durable, and so is the limiter's
+  //     window, which #383 counts in the control database -------------------
   server.kill();
   await once(server, 'exit');
   server = spawn('python3', ['server/service.py', '--port', String(PORT), '--tenancy', '--db', join(temp, 'workspace.db')], {

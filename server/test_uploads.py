@@ -20,6 +20,7 @@ from unittest import mock
 
 import json
 import struct
+import warnings
 import zipfile
 from artefacts import ARTIFACT, ArtefactError, ArtefactStore, KINDS, MAX_BYTES, PRODUCT_MAX_BYTES
 from artefacts import DOCUMENT_MAX_BYTES, read_package
@@ -416,8 +417,12 @@ class PackageReaderTests(unittest.TestCase):
 
     def test_duplicate_entries_and_oversized_documents_are_refused(self):
         self.write()
-        with zipfile.ZipFile(self.path, "a") as package:
-            package.writestr("manifest.json", json.dumps(self.manifest))
+        # The writer only ever names manifest.json once; a second entry is built here on purpose.
+        # Appending it makes zipfile report the repeated name, which is the condition under test.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(self.path, "a") as package:
+                package.writestr("manifest.json", json.dumps(self.manifest))
         self.assertIn("Duplicate", self.refused())
         with zipfile.ZipFile(self.path, "w") as package:
             package.writestr("archive.json", "[" + "," * DOCUMENT_MAX_BYTES + "]")

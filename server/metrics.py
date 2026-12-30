@@ -57,6 +57,7 @@ ROUTES = {
     "domain": {},
     "entities": {},
     "identity": {},
+    "import": {"artefacts": {}},
     "intelligence": {"aircraft": {}, "airline": {}, "airport": {}, "atlas": {}},
     "next": {"session-check": {}},
     "observations": {"coverage": {}, "metrics": {}, "months": {}},

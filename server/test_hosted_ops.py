@@ -139,7 +139,10 @@ class MetricsRouteTests(OperatorNode):
         self.assertGreater(body["storage"]["workspaceBytes"], 0)
         self.assertEqual(body["storage"]["totalBytes"],
                          body["storage"]["controlBytes"] + body["storage"]["workspaceBytes"])
-        self.assertEqual(body["storage"]["totalBytes"], overview["bytes"])
+        # Every operator request is recorded, so the control database holds one
+        # audit row more by the time the overview is answered: the overview
+        # counts the same two roles and can only be the larger of the two.
+        self.assertGreaterEqual(overview["bytes"], body["storage"]["totalBytes"])
         self.assertGreaterEqual(body["uptimeSeconds"], 0)
         # A percentage names its denominator: a node that answered nothing has none.
         self.assertIsInstance(body["requests"]["requests"], int)

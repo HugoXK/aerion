@@ -427,8 +427,41 @@ outside `/data` is not covered by the directory backup or the restore drill.
   `/api/` answer.
 - The backup script includes `/data/artefacts` because it is inside `/data`; a
   restore brings the bytes and the `uploads` metadata back. Deleting a workspace
-  purges that tenant's prefix. The JSON workspace export and `GET /api/backup`
-  contain the archive and research, not artefact files.
+  purges that tenant's prefix. `GET /api/backup` contains the archive and
+  research, not artefact files.
+- **The export taken before a deletion carries the attachment bytes.** The
+  owner and operator deletion routes first write the JSON workspace export
+  (`workspace-<id>-<stamp>.private.json`, `0600`). When the archive still names
+  an attachment the node holds, they write a companion package beside it
+  (`workspace-<id>-<stamp>.artefacts.zip`, `0600`): the browser export package,
+  with `manifest.json` (a SHA-256 per file), `archive.json` (equal to the JSON
+  export's `state`) and the files under `artefacts/`. The JSON export then has
+  an `artefacts` key naming the package, its exact size and the hash of its
+  manifest. A workspace with nothing to carry writes no package and no
+  `artefacts` key.
+- Both deletion responses state what the export left out. `exportedUploads` is
+  the number carried. `unexportedOrphanUploads` counts uploads stored for the
+  workspace that the archive no longer names; they are not exported and are
+  removed with the workspace. `unexportedIntegrityFailedUploads` counts named
+  uploads whose bytes on disk do not hash to the row or to the record: they are
+  not exported, the deletion is not refused, and the bytes are removed with the
+  workspace. An attachment whose bytes are missing from disk is left out and
+  counted nowhere. `exportedUploads` and `unexportedIntegrityFailedUploads` are
+  a proposed default, pending Owner sign-off (issue #336).
+- **Restoring an export with its attachments is by API only.** Stream the
+  package to `POST /api/import/artefacts?bytes=<size>&manifestSha256=<hash>`
+  from an owner session. The body may be chunked. The only limit is the free
+  space of the staging and the artefact volume; a package they cannot hold is
+  refused with 507. The answer's `import` token belongs to that session, works
+  once and is cleared when the node restarts; staged packages wait in
+  `artefact-staging/` beside the artefacts directory. Then call
+  `POST /api/workspaces/import` with `artefacts.import` set to the token beside
+  `archive`. A restored attachment keeps its id and gets workspace retention,
+  whatever retention it had before. An export whose `artefacts` key names a
+  package is refused without it (400 `artefacts_required`); an export without
+  the key restores as before. A reverse proxy's `client_max_body_size` has to
+  allow the package's size, or the restore of a large export is refused before
+  the node sees it.
 - `/api/admin/*` stays metadata only and exposes no upload id, hash, byte or
   storage path.
 

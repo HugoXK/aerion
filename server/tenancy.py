@@ -55,6 +55,40 @@ SUBJECT = re.compile(r"^[0-9]{1,20}$")
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
 
 
+class Exported:
+    """What an export hands back: the file it wrote and the uploads it left out.
+
+    ``unexported_orphan_uploads`` is the number of uploads stored for the
+    workspace that the archive no longer names. The export did not carry them
+    and they are removed with the workspace, so the deletion response states
+    how many there were instead of dropping them silently (signed off by Chief
+    acting for Owner, 2026-12-30). ``exported_uploads`` is the number the export
+    carries. ``unexported_integrity_failed_uploads`` is the number of named
+    uploads whose bytes on disk did not hash to what the row or the record
+    says; they too are left out and removed with the workspace (# proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)).
+    An export that returns a bare path keeps the response as it was: such an
+    export accounts for no uploads.
+    """
+
+    __slots__ = ("path", "unexported_orphan_uploads", "exported_uploads",
+                 "unexported_integrity_failed_uploads")
+
+    def __init__(self, path, unexported_orphan_uploads, exported_uploads=0,
+                 unexported_integrity_failed_uploads=0):
+        self.path = str(path)
+        self.unexported_orphan_uploads = unexported_orphan_uploads
+        self.exported_uploads = exported_uploads
+        self.unexported_integrity_failed_uploads = unexported_integrity_failed_uploads
+
+
+def _exported(outcome):
+    """Split what an export returned into its path and the uploads it left out."""
+    if isinstance(outcome, Exported):
+        return (outcome.path, outcome.unexported_orphan_uploads, outcome.exported_uploads,
+                outcome.unexported_integrity_failed_uploads)
+    return outcome, None, None, None
+
+
 class TenancyError(Exception):
     def __init__(self, message, status=400, details=None):
         super().__init__(message)
@@ -1372,7 +1406,7 @@ class Registry:
         """Export, then delete one workspace. Never removes the last workspace."""
         with self.lock, self._tx():
             self._owner_deletion_checks(actor, workspace_id, confirm)
-        path = export(workspace_id)
+        path, orphans, exported, failed = _exported(export(workspace_id))
         with self.lock, self._tx():
             try:
                 actor_member, workspace = self._owner_deletion_checks(actor, workspace_id, confirm)
@@ -1403,7 +1437,14 @@ class Registry:
                 pass
         if cleanup is not None:
             cleanup(workspace["path"])
-        return {"deleted": workspace_id, "export": str(path)}
+        result = {"deleted": workspace_id, "export": str(path)}
+        if orphans is not None:
+            # signed off by Chief acting for Owner, 2026-12-30
+            result["unexportedOrphanUploads"] = orphans
+            # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
+            result["exportedUploads"] = exported
+            result["unexportedIntegrityFailedUploads"] = failed
+        return result
 
     # ---------------------------------------------------------------- operator
     # The operator of a node manages tenants with an admin token, never with a
@@ -1586,7 +1627,7 @@ class Registry:
         # The export is written before anything is marked: a failed export
         # leaves the workspace exactly as it was.
         try:
-            path = export(workspace_id)
+            path, orphans, exported, failed = _exported(export(workspace_id))
         except Exception as error:
             self._operator_outcome(workspace_id, "workspace.delete", operator, error)
             raise
@@ -1634,7 +1675,14 @@ class Registry:
                 pass
         if cleanup is not None:
             cleanup(workspace["path"])
-        return {"deleted": workspace_id, "export": str(path)}
+        result = {"deleted": workspace_id, "export": str(path)}
+        if orphans is not None:
+            # signed off by Chief acting for Owner, 2026-12-30
+            result["unexportedOrphanUploads"] = orphans
+            # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
+            result["exportedUploads"] = exported
+            result["unexportedIntegrityFailedUploads"] = failed
+        return result
 
     def record_operator_action(self, action, detail=None, operator=None):
         """An operator's own action that belongs to no tenant.

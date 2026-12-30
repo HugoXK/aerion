@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { launchEngine, requestedEngines } from './browser-engine.mjs';
+import { startAtelierNode } from './atelier-node.mjs';
+
+const dir = await mkdtemp(join(tmpdir(), 'aerion-dated-'));
+let server, browser;
+try {
+  const supplied = process.argv[2];
+  const flightIndex = supplied || join(dir, 'daily.db');
+  if (!supplied) {
+    const csv = join(dir, 'flights.csv');
+    await writeFile(csv, 'date,flightNumber,from,to,operation,departureTime,arrivalTime,registration,aircraftPlanned,aircraftActual\n' +
+      '2025-05-01,AA1,JFK,LAX,operated,07:00,10:20,N117AN,A321,A21N\n');
+    execFileSync('python3', ['server/flight_facts.py', flightIndex, csv, '--source', 'Operator']);
+  }
+  server = await startAtelierNode({ flightIndex });
+  browser = await launchEngine(requestedEngines()[0]);
+  const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN', serviceWorkers: 'block' });
+  page.setDefaultTimeout(12000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  await page.goto(server.url + '/#/flights');
+  await page.getByRole('button', { name: '添加航班', exact: true }).first().click();
+  const dialog = page.locator('dialog.leg-editor');
+  const field = key => dialog.locator('[name=' + key + ']');
+  await field('date').fill('2025-05-01');
+  await field('flightNumber').fill('AA1');
+  await dialog.getByText(/已补齐空白项/).waitFor();
+  for (const [key, value] of Object.entries({ from: 'JFK', to: 'LAX', registration: 'N117AN',
+    departureTime: '07:00', arrivalTime: '10:20', status: 'unknown',
+    aircraftPlanned: supplied ? '' : 'A321', aircraftActual: supplied ? '' : 'A21N' })) {
+    assert.equal(await field(key).inputValue(), value, key);
+  }
+  assert.ok(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  await field('seat').fill('4C');
+  await field('flightNumber').fill('AA');
+  assert.equal(await field('to').inputValue(), '');
+  assert.equal(await field('seat').inputValue(), '4C');
+  await field('flightNumber').fill('AA1');
+  await dialog.getByText(/已补齐空白项/).waitFor();
+  await field('registration').fill('N99999');
+  await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.reload();
+  await page.getByRole('button', { name: '编辑', exact: true }).first().click();
+  await dialog.getByText(/已保存的字段有冲突.*注册号/).waitFor();
+  assert.equal(await field('registration').inputValue(), 'N99999');
+  assert.equal(await field('status').inputValue(), 'unknown');
+  page.once('dialog', prompt => prompt.accept());
+  await dialog.getByRole('button', { name: /采用 注册号/ }).click();
+  assert.equal(await field('registration').inputValue(), 'N117AN');
+  await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.getByRole('button', { name: '编辑', exact: true }).first().click();
+  await dialog.getByText(/已保存的航线与当日记录一致/).waitFor();
+  assert.equal(await field('status').inputValue(), 'unknown');
+  assert.deepEqual(errors, []);
+  console.log('PASS dated lookup, blank-only fill, identity change, traveller intent, saved conflict review');
+} finally {
+  await browser?.close();
+  await server?.close();
+  await rm(dir, { recursive: true, force: true });
+}

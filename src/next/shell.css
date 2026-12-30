@@ -1051,3 +1051,6 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 }
 .travel-inbox fieldset > div:empty { display: none; }
 .travel-inbox select { width: 100%; min-width: 0; }
+
+.dated-flight { grid-column: 1 / -1; padding: .7rem; border-left: 2px solid var(--gold); overflow-wrap: anywhere; }
+.dated-flight p { margin: .2rem 0; font-size: .9rem; }

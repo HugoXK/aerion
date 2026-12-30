@@ -21,6 +21,7 @@ import {
   assertProductCap,
   deleteDeviceBlob,
   kindFor,
+  legBinding,
   makeHostedMetadata,
   makeLocalMetadata,
   mediaTypeFor,
@@ -288,6 +289,11 @@ export async function saveLegAttachment(options = {}) {
   }
   const bytes = buffer.length;
   const sha256 = sha256Hex(buffer);
+  if (options.current && !options.current())
+    throw new AttachmentSaveError('The selection expired.', { code: 'expired' });
+  if (options.preventDuplicate && artifacts(state).some(a =>
+    legBinding(a)?.legId === legId && a.contentSha256 === sha256))
+    throw new AttachmentSaveError('Already attached to this flight.', { code: 'attachment_exists' });
   const timestamp = typeof now === 'function' ? now() : now;
   const existingIds = new Set(artifacts(state).map((item) => item?.id).filter(Boolean));
 

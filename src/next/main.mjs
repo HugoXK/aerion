@@ -645,6 +645,16 @@ function today(s) {
     selectionOwner: selectionForHome(),
     canRecognize: !!recognitionTools(),
     reviewText,
+    attachFile: capabilities.attachments && archive.canManageFiles() && (async (record, trigger, feedback, fallback) => {
+      const owner = selectionOwner, signal = pageScope.signal, key = currentSessionKey(), controller = archive;
+      const active = () => !signal.aborted && owner?.current === record && controller === archive &&
+        capabilities.attachments && key === currentSessionKey();
+      const { chooseFlight } = await import('./flight-files.mjs');
+      if (!active()) return;
+      if (!writable() || archive.preview) throw Error('Busy');
+      chooseFlight({ archive, owner, record, trigger, feedback, fallback, view, signal, active, session,
+        say: (zh, en) => locale === 'en' ? en : zh, el, button, status });
+    }),
     // A boarding-pass image chosen in the composer: the disclosure opens on
     // the scan surface, which takes the File from the host's own picker and
     // borrows the object URL the composer's selection already holds, so a

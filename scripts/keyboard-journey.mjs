@@ -63,6 +63,19 @@ async function tabTo(page, locator, label, limit = 40) {
   assert.fail(`${label}: ${limit} Tab stops did not reach the target`);
 }
 
+// Shift+Tab until a locator is focused, asserting a ring at every stop —
+// the real reverse walk a keyboard user takes when the target sits earlier
+// in the tab order than the current focus (the compare section is appended
+// before the candidate cards, so from an open candidate the keyboard path
+// to it runs backwards).
+async function tabBackTo(page, locator, label, limit = 40) {
+  for (let i = 0; i < limit; i++) {
+    if (await locator.evaluate(node => node === document.activeElement)) return i + 1;
+    await focusAndPress(page, 'Shift+Tab', `${label} stop ${i + 1}`);
+  }
+  assert.fail(`${label}: ${limit} Shift+Tab stops did not reach the target`);
+}
+
 async function journey(server, engineName, browser, locale) {
   const label = nameFromScope({ engine: engineName, locale });
   const context = await browser.newContext({
@@ -146,11 +159,13 @@ async function journey(server, engineName, browser, locale) {
     await first.locator('.decision-fact').first().waitFor();
     assert.ok(await first.evaluate(el => el.open && el.contains(document.activeElement)), `${label}: Enter opened the candidate and focus moved inside`);
 
-    // Stage "review": the comparison table and its gate. Tab to the compare
-    // toggle, Enter, and the table must answer.
+    // Stage "review": the comparison table and its gate. The compare section
+    // sits earlier in the tab order than the candidate cards, so the
+    // keyboard path from the open candidate runs backwards: Shift+Tab to
+    // the compare toggle, Enter, and the table must answer.
     const compare = decision.locator('.decision-compare');
     const compareButton = compare.getByRole('button').first();
-    await tabTo(page, compareButton, `${label} compare toggle`);
+    await tabBackTo(page, compareButton, `${label} compare toggle`);
     await page.keyboard.press('Enter');
     await compare.locator('tbody tr').first().waitFor();
     assert.equal(await compareButton.getAttribute('aria-pressed'), 'true', `${label}: the compare toggle is pressed`);

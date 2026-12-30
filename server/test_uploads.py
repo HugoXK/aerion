@@ -425,6 +425,44 @@ class PackageReaderTests(unittest.TestCase):
         self.assertIn("oversized", self.refused())
 
 
+    def test_a_package_the_browser_writes_is_read_and_its_damaged_bytes_are_refused(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        root = Path(__file__).resolve().parent.parent
+        payload = b"browser-written attachment bytes " * 40
+        ident = "art_" + "b2" * 16
+        script = ("import { buildExportZip } from %s;\n"
+                  "import { writeFileSync } from 'node:fs';\n"
+                  "const payload = new TextEncoder().encode(%s);\n"
+                  "const state = { artifacts: [{ id: %s, kind: 'pdf' }], drafts: [] };\n"
+                  "const zip = buildExportZip({ state, files: new Map([[%s, { bytes: payload }]]),"
+                  " now: '2026-12-30T05:00:00.000Z' });\n"
+                  "writeFileSync(process.argv[1], zip);\n") % (
+            json.dumps((root / "src" / "artefacts.mjs").as_uri()), json.dumps(payload.decode()),
+            json.dumps(ident), json.dumps(ident))
+        built = subprocess.run([node, "--input-type=module", "-e", script, str(self.path)], cwd=str(root),
+                               capture_output=True, text=True)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        manifest, archive, files = read_package(self.path)
+        self.assertEqual((manifest["kind"], manifest["version"], manifest["exportedAt"], archive),
+                         ("aerion-artefacts", 1, "2026-12-30T05:00:00.000Z",
+                          {"artifacts": [{"id": ident, "kind": "pdf"}], "drafts": []}))
+        self.assertEqual(files, {ident: {"fileName": "artefacts/%s.pdf" % ident,
+                                         "sha256": hashlib.sha256(payload).hexdigest(),
+                                         "kind": "pdf", "contentType": "application/octet-stream",
+                                         "bytes": len(payload)}})
+        # One flipped byte inside the stored member is refused by the server reader as well.
+        data = bytearray(self.path.read_bytes())
+        start = data.find(payload[:16])
+        self.assertGreater(start, 0)
+        data[start + 9] ^= 0x5A
+        self.path.write_bytes(data)
+        self.refused()
+
+
 class UploadRouteTests(unittest.TestCase):
 
     def test_a_record_written_before_the_cap_is_still_listed_read_and_downloaded(self):

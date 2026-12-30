@@ -48,7 +48,7 @@ test('a missing classic page, duplicate id, unknown destination or unowned gap f
   assert.match(validateLedger(unknownDestination).join('\n'), /unknown Atelier destination "nowhere"/);
 
   const unowned = structuredClone(ledger);
-  unowned.rows.find((row) => row.id === 'verify.reports').owner = '';
+  Object.assign(unowned.rows[0], { retainedReason: 'Missing test capability', owner: '' });
   assert.match(validateLedger(unowned).join('\n'), /retained gap needs an owner issue/);
 
   const empty = structuredClone(ledger);

@@ -72,6 +72,8 @@ from workflow_runtime import (
     principal_tenant,
 )
 from agent_team import AgentTeam, ensure_schema as ensure_agent_schema
+from sentinel import (SentinelError, SentinelService, ensure_schema as ensure_sentinel_schema,
+                      validate_vapid_subject)
 from reports import ReportError, ReportStore, parts as report_parts, report_session_key
 from research_runtime import (
     ApprovalRequired,
@@ -1997,7 +1999,7 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
 
 class Workspace:
     def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None, *,
-                 first_creation=False, tenant=LOCAL_TENANT):
+                 first_creation=False, tenant=LOCAL_TENANT, tools=None):
         self.path = str(path)
         self.cloud = bool(cloud)
         # Tenant label of the agent event history: ``local`` on a personal node, the
@@ -2006,6 +2008,7 @@ class Workspace:
         # label is read the first time it is needed rather than at start-up.
         self._tenant = tenant if callable(tenant) else str(tenant or LOCAL_TENANT)
         self.agent_adapter = InferenceAdapter(LocalModel())
+        self.tools = tools
         if self.path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -2046,6 +2049,10 @@ class Workspace:
         self._ensure_research_schema()
         ensure_workflow_schema(self.db)
         ensure_agent_schema(self.db)
+        ensure_sentinel_schema(self.db)
+        self.sentinel = SentinelService(
+            self.db, lock=self.lock, observation_provider=self._sentinel_evidence,
+            registry_provider=lambda: self.tools, log=emit)
         AgentHistory(self.db, self.lock).ensure_schema()
         try:
             if migrate:
@@ -2795,7 +2802,7 @@ class Workspace:
         base = self._brief(body)
         title = base["title"]
         request={"origins":base["origins"],"maxKm":base["maxKm"],
-                 "notes":base["notes"],"ledger":self.state()["state"]["flights"],
+                 "notes":base["notes"],
                  "targets":{"variant":base["variant"],"airline":base["airline"],"cabin":base["cabin"]},
                  "mission":base["mission"]}
         try:
@@ -2808,19 +2815,46 @@ class Workspace:
         enabled=bool(schedule.get("enabled"))
         interval=int(schedule["intervalSeconds"]) if enabled else None
         epoch=time.time() if now_epoch is None else float(now_epoch)
-        rid=str(uuid.uuid4())
+        # An optional client confirmation UUID doubles as the existing job
+        # identifier. It expires with the job, never bypasses workspace auth,
+        # and needs neither a second store nor a copy of the private brief.
+        rid = body["submissionId"] if "submissionId" in body else str(uuid.uuid4())
+        try:
+            parsed = uuid.UUID(rid) if isinstance(rid, str) else None
+        except ValueError:
+            parsed = None
+        if not parsed or parsed.version != 4 or str(parsed) != rid:
+            raise DomainError("submissionId must be a canonical UUIDv4", 400)
         # A worker must never claim a job before its first timeline event.
         # This connection uses autocommit, so begin the transaction explicitly.
         with self.lock, self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            self.billing.assert_brief_allowed()
-            self.db.execute("INSERT INTO research(id,title,status,request,created,updated,"
-                            "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
-                            "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
-                            (rid,title,json.dumps(request),now(),now(),interval,1 if enabled else 0,
-                             epoch if enabled else epoch,max_attempts))
-            self._append_event(rid,"research.enqueued",
-                               {"trigger":"schedule" if enabled else "manual","intervalSeconds":interval})
+            prior = self.db.execute(
+                "SELECT title,request,max_attempts FROM research WHERE id=?", (rid,)
+            ).fetchone()
+            if prior is not None:
+                stored = json.loads(prior["request"])
+                stored.pop("ledger", None)
+                # Compilation assigns a new mission UUID on every call.
+                # Keep the original snapshot and compare all caller inputs.
+                stored.get("mission", {}).pop("missionId", None)
+                request["mission"].pop("missionId", None)
+                if (prior["title"] != title or prior["max_attempts"] != max_attempts
+                        or stored != request):
+                    raise DomainError("Confirmation already used for a different brief", 409)
+            else:
+                self.billing.assert_brief_allowed()
+                request["ledger"] = self.state()["state"]["flights"]
+                stamp = now()
+                self.db.execute(
+                    "INSERT INTO research(id,title,status,request,created,updated,"
+                    "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
+                    "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
+                    (rid, title, json.dumps(request), stamp, stamp, interval, int(enabled),
+                     epoch, max_attempts))
+                self._append_event(rid, "research.enqueued",
+                                   {"trigger": "schedule" if enabled else "manual",
+                                    "intervalSeconds": interval}, at=stamp)
         return self.get(rid)
     def get(self,rid,history=True):
         with self.lock:
@@ -3035,8 +3069,48 @@ class Workspace:
                     self._append_event(rid,"schedule.disabled",{})
             else: raise DomainError("Unknown research action")
         return self.get(rid)
+    def _sentinel_evidence(self, watch_id, watch_type, filter_body):
+        """One month of the pinned observation pack for a sentinel watch."""
+        if not observations_available():
+            return {"available": False, "reason": "observation pack is not built"}
+        index = _observation_index()
+        months = [entry["month"] for entry in index.get("months", [])]
+        month = filter_body.get("month") or (months[-1] if months else None)
+        entry = next((item for item in index.get("months", []) if item["month"] == month), None)
+        if entry is None:
+            return {"available": False, "reason": "observation month %s is not in the pack" % month}
+        part = _observation_part(entry, index.get("columns") or [])
+        single = filter_body.get("airport")
+        rows = []
+        for raw in part.get("rows") or []:
+            carrier, origin, destination = raw[0], raw[1], raw[3]
+            type_code = raw[5]
+            variant_id = raw[13] if len(raw) > 13 else None
+            if single:
+                if single not in (origin, destination):
+                    continue
+            else:
+                if filter_body.get("origin") and origin != filter_body["origin"]:
+                    continue
+                if filter_body.get("destination") and destination != filter_body["destination"]:
+                    continue
+            rows.append({"carrier": carrier, "origin": origin, "destination": destination,
+                         "typeCode": type_code, "variantId": variant_id or None})
+        rows.sort(key=lambda item: (item["carrier"], item["origin"], item["destination"],
+                                    item["typeCode"] or "", item["variantId"] or ""))
+        manifest = _observation_manifest()
+        return {"available": True, "month": month, "rows": rows,
+                "dataset": {"id": index.get("datasetId"), "version": index.get("version"),
+                            "semantics": index.get("semantics"), "month": month,
+                            "source": index.get("source"), "contentSha256": manifest.get("contentSha256"),
+                            "monthSha256": entry.get("sha256")}}
     def tick(self, now_epoch=None, clock=time.monotonic):
         epoch = time.time() if now_epoch is None else float(now_epoch)
+        sentinel_ran = False
+        try:
+            sentinel_ran = self.sentinel.tick(now=epoch)
+        except Exception:
+            emit("worker.error", code="sentinel_tick_failed")
         stamp = now()
         with self.lock:
             # Recover runs whose process died before writing a result. The old
@@ -3056,7 +3130,7 @@ class Workspace:
                 "AND next_run_at IS NOT NULL AND next_run_at<=?) "
                 "ORDER BY COALESCE(next_run_at,0),created LIMIT 1", (epoch, epoch)).fetchone()
             if row is None:
-                return False
+                return sentinel_ran
             previous_status = row["status"]
             fence = int(row["fence"] or 0) + 1
             run_id = str(uuid.uuid4())
@@ -3735,6 +3809,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     # the node cannot use is a refusal and not a half-configured node.
     support_url=_operator_link("AERION_SUPPORT_URL")
     status_url=_operator_link("AERION_STATUS_URL")
+    try:
+        validate_vapid_subject(os.environ.get("AERION_VAPID_SUBJECT",""))
+    except SentinelError as error:
+        raise SystemExit(str(error))
     backup_dir=os.environ.get("AERION_BACKUP_DIR","").strip() or str(Path(database).parent/"backup")
     artefacts_dir=(os.environ.get("AERION_ARTEFACT_DIR","").strip() or
                    (None if database==":memory:" else str(Path(database).parent/"artefacts")))
@@ -3768,6 +3846,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     # The aviation tool registry ships no provider: every tool answers
     # not_configured until an adapter is registered and a traveller enables it.
     tools=tools if tools is not None else AviationToolRegistry()
+    workspace.tools=tools
     trusted_hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     trusted_hosts.update(allowed_hosts or ())
     origins={"http://127.0.0.1:"+str(port),"http://localhost:"+str(port)}
@@ -3783,7 +3862,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             database_path.with_name(database_path.name+".control.db"),
             workspace_dir=database_path.parent/"workspaces",
             exports_dir=database_path.parent/"exports",
-            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir,
+            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir,tools=tools,
                                             tenant=lambda: registry.workspace_id_for_path(path) or LOCAL_TENANT),
             hosted=hosted,
             signup=signup_mode,
@@ -4487,6 +4566,57 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             receipt=reports.add(values)
             log("report.received",status="ok",requestId=self.request_id)
             return self.send(201,{"report":receipt})
+        def sentinel_route(self, path, query, body, active, scope):
+            svc = active.sentinel
+            parts = [part for part in path.strip("/").split("/") if part]
+            if len(parts) < 3 or parts[:2] != ["api", "sentinel"]:
+                raise DomainError("Not found", 404)
+            if parts[2] == "settings":
+                if self.command == "GET":
+                    return self.send(200, svc.settings())
+                if len(parts) != 3:
+                    raise DomainError("Not found", 404)
+                return self.send(200, svc.update_settings(body))
+            if parts[2] == "watches":
+                if len(parts) == 3:
+                    if self.command == "GET":
+                        return self.send(200, {"watches": svc.list_watches()})
+                    return self.send(201, svc.create_watch(body, scope=scope))
+                watch_id = unquote(parts[3])
+                if len(parts) == 4:
+                    if self.command != "GET":
+                        raise DomainError("Not found", 404)
+                    return self.send(200, svc.get_watch(watch_id, include_history=True))
+                if len(parts) == 5 and self.command == "POST":
+                    if parts[4] == "update":
+                        return self.send(200, svc.update_watch(watch_id, body))
+                    if parts[4] == "delete":
+                        return self.send(200, svc.delete_watch(watch_id))
+                    if parts[4] == "run":
+                        return self.send(200, svc.run_watch(watch_id))
+                raise DomainError("Not found", 404)
+            if parts[2] == "notifications":
+                if len(parts) != 3 or self.command != "GET":
+                    raise DomainError("Not found", 404)
+                pick = lambda name, default="": query.get(name, [default])[0]
+                return self.send(200, {"notifications": svc.list_notifications(
+                    state=pick("state") or None, watch_id=pick("watch") or None,
+                    limit=pick("limit") or 100)})
+            if parts[2] == "push":
+                if len(parts) == 4 and parts[3] == "key":
+                    if self.command != "GET":
+                        raise DomainError("Not found", 404)
+                    return self.send(200, svc.vapid_key())
+                if len(parts) == 4 and parts[3] == "subscriptions":
+                    if self.command == "GET":
+                        return self.send(200, {"subscriptions": svc.list_subscriptions()})
+                    return self.send(201, svc.register_subscription(
+                        body, user_agent=self.headers.get("User-Agent", "")))
+                if (len(parts) == 6 and parts[3] == "subscriptions" and parts[5] == "delete"
+                        and self.command == "POST"):
+                    return self.send(200, svc.remove_subscription(unquote(parts[4])))
+                raise DomainError("Not found", 404)
+            raise DomainError("Not found", 404)
         def route(self):
             if self.headers.get("Host") not in trusted_hosts:
                 raise DomainError("Invalid host",403)
@@ -4571,6 +4701,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     if registry is not None:
                         registry.note(scope[0],scope[1],action,dict(record,provider=provider))
                     return self.send(200,dict(record,provider=provider))
+                if path=="/api/sentinel" or path.startswith("/api/sentinel/"):
+                    if registry is not None: require_role(principal,"owner")
+                    scope=("local","local") if registry is None else (principal["workspace"]["id"],principal["member"]["id"])
+                    return self.sentinel_route(path,query,body,active,scope)
                 if path=="/api/sync/status" and self.command=="GET":
                     return self.send(200,active.sync_status())
                 if path=="/api/sync/changes" and self.command=="GET":
@@ -4838,7 +4972,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
                 if path=="/api/capture/extract" and self.command=="POST":
                     try:
-                        return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,
+                        return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,review=True,
                                                              key=active.billing.model_key()))
                     except LocalModelError as error:
                         return self.send(400 if error.code in ("invalid_document","pdf_pages","pdf_failed") else 503,
@@ -4904,6 +5038,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             except DomainError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})
+            except SentinelError as e:
+                log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
+                self.send(e.status,{"error":str(e),"code":e.code})
             except SyncError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})

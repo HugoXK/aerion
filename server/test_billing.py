@@ -152,6 +152,17 @@ class BillingUsageTests(unittest.TestCase):
         self.assertEqual(error.exception.code, "plan_quota_exhausted")
         self.assertEqual(self.ws.billing.usage()["remaining"], 0)
 
+    def test_replaying_the_last_allowed_confirmation_costs_no_second_brief(self):
+        import uuid
+        self.ws.billing.set_budget(1)
+        brief = {"title": "First", "origins": ["PVG"], "submissionId": str(uuid.uuid4())}
+        first = self.ws.enqueue(brief)
+        self.assertEqual(self.ws.enqueue(brief), first)
+        self.assertEqual(self.ws.billing.usage()["researchBriefs"], 1)
+        with self.assertRaises(BillingError):
+            self.ws.enqueue({**brief, "submissionId": str(uuid.uuid4())})
+        self.assertFalse(self.ws.db.in_transaction)
+
     def test_owner_budget_can_be_narrower_than_the_plan_quota(self):
         self.ws.billing.set_budget(2)
         self.ws.enqueue({"title": "First", "origins": ["PVG"], "maxKm": 2000})

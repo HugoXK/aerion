@@ -23,7 +23,6 @@ import { assetFor, assetManifestState } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
-import { mountRoutePlanner } from './route-planner.mjs';
 import { mountRouteHistory, staticHistoryRequest } from './route-history.mjs';
 import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
@@ -1242,6 +1241,7 @@ function flights(s) {
         el('div', undefined, 'action-row'),
         input,
         link(t('录入'), '#/capture'),
+        link(say('核验航段', 'Check flights'), '#/verify'),
         ...(session.mode === 'static' ? [link(locale === 'en' ? 'Back up' : '备份', '#/sync')] : []),
       ),
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
@@ -1632,6 +1632,7 @@ function hangar(s) {
     });
   }
 }
+let verification;
 function capture(s) {
   const epoch = archive.epoch,
     can = writable(),
@@ -1807,6 +1808,32 @@ function capture(s) {
   capturePanel.append(extras, review.element);
   sync();
   view.append(scanPanel, capturePanel);
+  const visit = verification ??= { archive, active: true, page: 0, reports: [], kind: '', open: location.hash === '#/verify' };
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const details = el('details', undefined, 'panel workspace-controls flight-review');
+  const body = el('div');
+  details.append(el('summary', say('航段核验与来源冲突', 'Flight checks and source conflicts')), body);
+  const load = async () => {
+    body.textContent = say('正在读取…', 'Loading…');
+    try {
+      const { mountVerification } = await import('./verification.mjs');
+      if (!details.isConnected || visit !== verification || archive.busy) return;
+      body.replaceChildren();
+      mountVerification(body, { archive, say, status, visit, edit: can && !archive.preview });
+    } catch {
+      body.replaceChildren(button(say('重新读取', 'Retry'), load));
+    }
+  };
+  details.ontoggle = () => {
+    if (!details.isConnected) return;
+    visit.open = details.open;
+    if (visit.open && !body.childNodes.length) load();
+  };
+  if (location.hash === '#/verify') {
+    visit.open = true;
+    view.prepend(details);
+  } else view.append(details);
+  details.open = visit.open;
   const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status)).reverse();
   const queue = panel(t('待处理变更'));
   const drafts = new Map(s.drafts.map((d) => [d.id, d]));
@@ -1924,30 +1951,13 @@ function capture(s) {
   showPage();
   if (!sets.length) queue.append(el('p', t('没有待审批提案。'), 'empty'));
   view.append(append(el('div', undefined, 'section'), queue));
-  const facts = panel(
-    t('字段级证据'),
-    el(
-      'p',
-      locale === 'en'
-        ? `Archive: ${(s.assertions || []).length} assertions and ${(s.artifacts || []).length} artifacts.`
-        : `档案含 ${(s.assertions || []).length} 条断言和 ${(s.artifacts || []).length} 个证据记录。`,
-      'muted',
-    ),
-  );
-  for (const x of (s.assertions || []).slice(-20).reverse())
-    facts.append(
-      append(
-        el('div', undefined, 'row'),
-        append(
-          el('div'),
-          el('strong', x.field + ' · ' + x.verdict),
-          el('small', x.value),
-          el('small', x.source?.ref || t('来源未记录')),
-        ),
-        el('small', x.retrievedAt || ''),
-      ),
-    );
-  view.append(append(el('div', undefined, 'section'), facts));
+  if (s.assertions?.length) {
+    const facts = panel(say('已保存的核验来源', 'Saved verification sources'));
+    view.append(facts);
+    import('./verification.mjs').then(({ showSources }) => {
+      if (facts.isConnected) showSources(facts, s, say);
+    }).catch(() => { facts.hidden = true; });
+  }
 }
 // The review form posts the server's existing review action (selected →
 // reviewed). It prefills the saved review, enforces the server's 1–2000
@@ -2357,21 +2367,28 @@ function explore() {
   );
   if (can && typeof nodeRequest === 'function') {
     const owner = archive, epoch = owner.epoch;
-    const discovery = mountRoutePlanner({
-      request: nodeRequest, airports, airportNames, locale, canResearch,
-      hasWish: code => !!findWish(owner.state.wishes, 'airport', code),
-      saveWish: owner.preview ? null : async (code, note) => {
-        if (owner !== archive || !canResearch() || owner.preview || owner.epoch !== epoch) return;
-        try {
-          await owner.addWish({ kind: 'airport', code, note }, epoch);
-          if (owner === archive && getRoute().name === 'explore') location.hash = '/favorites';
-        } catch {
-          if (owner === archive) status(say('未能收藏，请刷新后重试。', 'Could not save. Refresh and try again.'), true);
-        }
-      },
+    const slot = el('div'), visit = pageScope;
+    view.append(slot);
+    import('./route-planner.mjs').then(({ mountRoutePlanner }) => {
+      if (visit.signal.aborted || !slot.isConnected || archive !== owner) return;
+      const discovery = mountRoutePlanner({
+        request: nodeRequest, airports, airportNames, locale, canResearch,
+        hasWish: code => !!findWish(owner.state.wishes, 'airport', code),
+        saveWish: owner.preview ? null : async (code, note) => {
+          if (owner !== archive || !canResearch() || owner.preview || owner.epoch !== epoch) return;
+          try {
+            await owner.addWish({ kind: 'airport', code, note }, epoch);
+            if (owner === archive && getRoute().name === 'explore') location.hash = '/favorites';
+          } catch {
+            if (owner === archive) status(say('未能收藏，请刷新后重试。', 'Could not save. Refresh and try again.'), true);
+          }
+        },
+      });
+      slot.replaceWith(discovery.root);
+      visit.add(discovery.dispose);
+    }).catch(() => {
+      if (!visit.signal.aborted) slot.textContent = say('请刷新以加载航线规划。', 'Reload to load the route planner.');
     });
-    view.append(discovery.root);
-    pageScope.add(discovery.dispose);
     const comparison = mountRouteHistory({ request: nodeRequest, airports, locale, canResearch });
     view.append(comparison.root);
     pageScope.add(comparison.dispose);
@@ -2820,6 +2837,10 @@ function render() {
     todayLive = null;
     nav();
     const route = getRoute();
+    if (verification && (route.name !== 'capture' || verification.archive !== archive || !archive?.state)) {
+      verification.active = false;
+      verification = null;
+    }
     if (route.name !== 'today' && researchPlan?.reviewOpen) researchPlan.reviewOpen = false;
     if (route.name !== 'today' || !archive?.state) disposeSelection();
     const stale = archiveResolution?.stale === true;
@@ -2981,6 +3002,13 @@ function render() {
         if (session.mode === 'mirror') break;
         view.append(workspaceControls('memory', say('出行偏好', 'Travel preferences'), false));
         if (session.mode !== 'static') view.append(workspaceInsights(say));
+        if (nodeRequest && writable() && (session.mode === 'local-single-user' || session.role === 'owner')) {
+          const alerts = panel(say('关注与推送', 'Watches and alerts'));
+          view.append(alerts);
+          import('../sentinel-panel.mjs').then(({ mountWatches }) => {
+            if (alerts.isConnected) mountWatches(alerts, nodeRequest, airports, say);
+          }).catch(() => alerts.append(el('p', say('无法加载关注，请刷新重试。', 'Reload to retry loading watches.'))));
+        }
         const guide = panel(t('知识库'));
         const query = el('input');
         query.type = 'search';
@@ -3075,6 +3103,12 @@ function showRecovery(resolution, boundary = null) {
   mountRecovery(resolution, { boundary });
 }
 async function start() {
+  // Consume once, before authentication. Never carry a share across sign-in.
+  const sharing = location.pathname === '/share';
+  const incoming = $('incoming-share');
+  const sharedText = sharing ? incoming?.value : '';
+  incoming?.remove();
+  if (sharing) history.replaceState(null, '', '/next.html#/capture');
   const atNext = location.pathname.endsWith('/next.html');
   const target = entryTarget({ hash: location.hash, search: location.search, atNext });
   const callback = new URLSearchParams(location.search);
@@ -3255,6 +3289,14 @@ async function start() {
     translateShell();
     try {
       await archive.load();
+      if (getRoute().action === 'add' && writable() && !archive.preview) flightEditor(null, { status: 'unknown' });
+      if (sharing && getRoute().name === 'capture') {
+        if (writable() && sharedText && !captureText && !archive.preview) {
+          captureText = sharedText;
+          render();
+          note = locale === 'en' ? 'Shared text received. Review before saving.' : '已接收分享文字，请先复核，尚未写入档案。';
+        } else note = locale === 'en' ? 'Share not imported. Check access and paste again.' : '未导入分享，请检查权限并重新粘贴。';
+      }
     } catch (e) {
       if (resolution.mode === 'static') {
         let hasPrevious = false;

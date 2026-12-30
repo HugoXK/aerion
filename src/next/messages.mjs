@@ -297,6 +297,8 @@ export const english = {
     'Connection interrupted. The result is unknown; check the job list before retrying. Writes are never retried automatically.',
   '上一次运行在完成前中断，租约已过期。可直接重试。':
     'The previous run was interrupted before finishing and its lease expired. You can retry now.',
+  '本月研究预算已用尽，未创建新任务。': 'Monthly research budget reached. No new job was created.',
+  '本月研究任务额度已用尽，未创建新任务。': 'Monthly research quota reached. No new job was created.',
   '研究预算已用尽。重试前请先核对预算。': 'The research budget is exhausted. Check the budget before retrying.',
   '在现有数据覆盖范围内没有可行路径。请调整研究条件后重试。':
     'No covered path within the current data coverage. Adjust the constraints and retry.',

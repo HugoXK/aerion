@@ -164,6 +164,36 @@ class TenancyTests(unittest.TestCase):
         actions = [row["action"] for row in self.registry.audit(self.workspace["id"])]
         self.assertIn("session.revoked", actions)
 
+    def test_concurrent_reads_never_see_in_flight_state(self):
+        # The registry shares one sqlite connection across request threads.
+        # Route-facing reads (authenticate, describe, members, identities_of)
+        # must hold the registry lock: an unlocked statement interleaves with a
+        # locked write on that connection and misses rows that exist, which
+        # the browser intermittently saw as 401/404/500 on /api/*.
+        import threading
+        failures = []
+        stop = threading.Event()
+
+        def hammer():
+            while not stop.is_set():
+                try:
+                    self.registry.authenticate(self.owner["token"])
+                    self.registry.describe(self.workspace["id"])
+                    self.registry.members(self.workspace["id"])
+                    self.registry.identities_of(self.owner["member"]["id"])
+                except Exception as error:  # noqa: BLE001 - recorded, then asserted
+                    failures.append(error)
+                    stop.set()
+
+        workers = [threading.Thread(target=hammer) for _ in range(4)]
+        for worker in workers:
+            worker.start()
+        stop.wait(2.0)
+        stop.set()
+        for worker in workers:
+            worker.join(timeout=2)
+        self.assertEqual(failures, [])
+
     def test_ownership_transfer_is_atomic_and_steps_the_actor_down(self):
         viewer = self.registry.accept(self.invite("viewer@example.com", "viewer")["token"])
         with self.assertRaises(TenancyError) as denied:

@@ -388,16 +388,24 @@ class Registry:
                             actor=("operator", operator) if operator else None,
                             target=("workspace", workspace_id))
 
+    # The registry shares one sqlite connection across request threads, so a
+    # statement that runs without the lock can interleave with a locked write
+    # on that connection and read an in-flight state. These two lookups are
+    # the base of every route-facing read (describe, workspace_path,
+    # _principal, and the locked flows), so they take the reentrant lock
+    # themselves; callers already holding it re-enter harmlessly.
     def _workspace(self, workspace_id):
-        row = self.db.execute("SELECT * FROM workspaces WHERE id=? AND deleted_at IS NULL",
-                              (workspace_id,)).fetchone()
+        with self.lock:
+            row = self.db.execute("SELECT * FROM workspaces WHERE id=? AND deleted_at IS NULL",
+                                  (workspace_id,)).fetchone()
         if row is None:
             raise TenancyError("Workspace not found", 404)
         return dict(row)
 
     def _member(self, workspace_id, member_id):
-        row = self.db.execute("SELECT * FROM members WHERE id=? AND workspace_id=? AND status='active'",
-                              (member_id, workspace_id)).fetchone()
+        with self.lock:
+            row = self.db.execute("SELECT * FROM members WHERE id=? AND workspace_id=? AND status='active'",
+                                  (member_id, workspace_id)).fetchone()
         if row is None:
             raise TenancyError("Member not found", 404)
         return dict(row)
@@ -976,8 +984,9 @@ class Registry:
         return {"unlinked": provider}
 
     def identities_of(self, member_id):
-        rows = self.db.execute("SELECT provider,subject,login,created,last_used FROM identities "
-                               "WHERE member_id=? ORDER BY created,id", (member_id,)).fetchall()
+        with self.lock:
+            rows = self.db.execute("SELECT provider,subject,login,created,last_used FROM identities "
+                                   "WHERE member_id=? ORDER BY created,id", (member_id,)).fetchall()
         return [{"provider": row["provider"], "subject": row["subject"], "login": row["login"],
                  "created": row["created"], "lastUsed": row["last_used"]} for row in rows]
 
@@ -1107,15 +1116,20 @@ class Registry:
 
     # ---------------------------------------------------------------- members
     def members(self, workspace_id):
-        rows = self.db.execute("SELECT id,email,name,role,status,created,last_seen FROM members "
-                               "WHERE workspace_id=? ORDER BY created,id", (workspace_id,)).fetchall()
+        # Reads take the registry lock too: the registry shares one sqlite
+        # connection across request threads, and an unlocked statement can
+        # interleave with a locked write on that same connection.
+        with self.lock:
+            rows = self.db.execute("SELECT id,email,name,role,status,created,last_seen FROM members "
+                                   "WHERE workspace_id=? ORDER BY created,id", (workspace_id,)).fetchall()
         return [dict(row) for row in rows]
 
     def pending_invites(self, workspace_id):
-        rows = self.db.execute("SELECT id,email,name,role,created,expires FROM invites "
-                               "WHERE workspace_id=? AND used IS NULL AND revoked IS NULL AND expires>? "
-                               "ORDER BY created,id",
-                               (workspace_id, self._now())).fetchall()
+        with self.lock:
+            rows = self.db.execute("SELECT id,email,name,role,created,expires FROM invites "
+                                   "WHERE workspace_id=? AND used IS NULL AND revoked IS NULL AND expires>? "
+                                   "ORDER BY created,id",
+                                   (workspace_id, self._now())).fetchall()
         return [{"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"],
                  "created": row["created"], "expiresAt": _iso(row["expires"])} for row in rows]
 

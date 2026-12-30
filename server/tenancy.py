@@ -475,9 +475,13 @@ class Registry:
         profile and passport, and pairing-token resolution — so a suspended
         workspace stops being served without a single deletion.
         """
-        rows = self.db.execute("SELECT id,name,kind,path,created FROM workspaces "
-                               "WHERE deleted_at IS NULL AND suspended_at IS NULL "
-                               "ORDER BY created,id").fetchall()
+        # Reads take the registry lock too: the registry shares one sqlite
+        # connection across request threads, and an unlocked statement can
+        # interleave with a locked write on that same connection.
+        with self.lock:
+            rows = self.db.execute("SELECT id,name,kind,path,created FROM workspaces "
+                                   "WHERE deleted_at IS NULL AND suspended_at IS NULL "
+                                   "ORDER BY created,id").fetchall()
         return [dict(row) for row in rows]
 
     @staticmethod

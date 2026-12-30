@@ -1,6 +1,8 @@
 import json
 import sqlite3
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -15,6 +17,40 @@ class FakeWorkspace:
 
     def close(self):
         self.closed = True
+
+
+class WaitReportingLock:
+    """Stands in for the registry lock and sets ``waiting`` when a thread that
+    does not hold the lock asks for it, which is the moment it blocks."""
+
+    def __init__(self, lock, waiting):
+        self.lock = lock
+        self.waiting = waiting
+        self.owner = None
+        self.depth = 0
+
+    def acquire(self, blocking=True, timeout=-1):
+        thread = threading.current_thread()
+        if self.owner is not None and thread is not self.owner:
+            self.waiting.set()
+        taken = self.lock.acquire(blocking, timeout)
+        if taken:
+            self.owner = thread
+            self.depth += 1
+        return taken
+
+    def release(self):
+        self.lock.release()
+        self.depth -= 1
+        if self.depth == 0:
+            self.owner = None
+
+    def __enter__(self):
+        self.acquire()
+        return self
+
+    def __exit__(self, *_):
+        self.release()
 
 
 class TenancyTests(unittest.TestCase):
@@ -192,6 +228,82 @@ class TenancyTests(unittest.TestCase):
         stop.set()
         for worker in workers:
             worker.join(timeout=2)
+        self.assertEqual(failures, [])
+
+    def test_live_workspaces_and_pending_invites_wait_for_a_locked_writer(self):
+        # live_workspaces feeds the serving paths (profile, passport, pairing
+        # resolution, the background worker) and pending_invites the settings
+        # view. Both run on the one sqlite connection the registry shares with
+        # request threads, so each holds the registry lock while its statement
+        # runs: an unlocked statement interleaves with a write that another
+        # thread has begun on that connection and reads in-flight state.
+        #
+        # One read per round and a fixed number of rounds. The writer thread
+        # holds the lock with a write transaction open until the read has
+        # either waited for the lock or come back, then rolls the transaction
+        # back, so the committed state is the same in every round. A read that
+        # came back while the transaction was open read in-flight state, and
+        # the round fails on its value. No timeout decides the outcome; the
+        # waits only bound a hung thread.
+        registry = self.registry
+        workspace_id = self.workspace["id"]
+        invite_id = self.invite()["id"]
+        rounds = 25
+        asked = threading.Event()     # the main thread asks for the next write
+        opened = threading.Event()    # the write transaction is open
+        closed = threading.Event()    # the transaction is rolled back and the lock is free
+        waiting = threading.Event()   # the read of the round waited for the registry lock
+        returned = threading.Event()  # the read of the round came back
+        failures = []
+
+        def write_in_flight():
+            try:
+                for _ in range(rounds * 2):
+                    asked.wait()
+                    asked.clear()
+                    with registry.lock:
+                        registry.db.execute("BEGIN IMMEDIATE")
+                        try:
+                            registry.db.execute("UPDATE workspaces SET suspended_at=? WHERE id=?",
+                                                (self.clock[0], workspace_id))
+                            registry.db.execute("UPDATE invites SET revoked=? WHERE id=?",
+                                                (self.clock[0], invite_id))
+                            opened.set()
+                            while not (waiting.is_set() or returned.is_set()):
+                                time.sleep(0)
+                        finally:
+                            registry.db.execute("ROLLBACK")
+                    closed.set()
+            except Exception as error:  # noqa: BLE001 - asserted on the main thread
+                failures.append(error)
+
+        reads = (("live_workspaces", lambda: [row["id"] for row in registry.live_workspaces()],
+                  [workspace_id]),
+                 ("pending_invites", lambda: [row["id"] for row in registry.pending_invites(workspace_id)],
+                  [invite_id]))
+        registry.lock = WaitReportingLock(registry.lock, waiting)
+        writer = threading.Thread(target=write_in_flight, daemon=True)
+        writer.start()
+        try:
+            for _ in range(rounds):
+                for name, read, committed in reads:
+                    for event in (opened, closed, waiting, returned):
+                        event.clear()
+                    asked.set()
+                    if not opened.wait(10):
+                        self.fail("the writer thread opened no transaction: %r" % failures)
+                    try:
+                        value = read()
+                    finally:
+                        returned.set()
+                    if not closed.wait(10):
+                        self.fail("the writer thread did not roll back: %r" % failures)
+                    if value != committed:
+                        failures.append("%s read %r while a write was in flight; the committed state is %r"
+                                        % (name, value, committed))
+        finally:
+            writer.join(timeout=10)
+            registry.lock = registry.lock.lock
         self.assertEqual(failures, [])
 
     def test_ownership_transfer_is_atomic_and_steps_the_actor_down(self):

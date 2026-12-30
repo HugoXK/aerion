@@ -406,19 +406,21 @@ class ArtefactStore:
     def exportable(self, tenant, records):
         """The attachments an export carries, and the uploads it leaves out.
 
-        Returns ``(carried, orphans)``: ``carried`` is a ``(row, path, record)``
-        triple for each attachment, and ``orphans`` counts the live uploads the
-        archive no longer names. An attachment is carried only when the archive
-        still names it (``records`` maps the ids in ``state.artifacts`` to those
-        records), its row is live and the bytes on disk measure and hash to what
-        the row says. Anything else is left out: the package never carries bytes
-        under a hash that was not measured, and the browser parser refuses a
-        whole package whose file hash differs from the record's
-        ``contentSha256``, so such a file is left out as well.
+        Returns ``(carried, orphans, failed)``: ``carried`` is a ``(row, path,
+        record)`` triple for each attachment, ``orphans`` counts the live
+        uploads the archive no longer names, and ``failed`` counts the named
+        uploads whose bytes are on disk but do not hash to what the row or the
+        record says. An attachment is carried only when the archive still names
+        it (``records`` maps the ids in ``state.artifacts`` to those records),
+        its row is live and the bytes on disk measure and hash to what the row
+        says. The package never carries bytes under a hash that was not
+        measured. A named upload whose bytes are missing from disk is left out
+        and counted nowhere: there is nothing to carry and nothing to vouch for.
         """
         validate_tenant(tenant)
         carried = []
         orphans = 0
+        failed = 0
         for row in self.retained(tenant):
             record = records.get(row["id"])
             if not isinstance(record, dict):
@@ -430,11 +432,14 @@ class ArtefactStore:
             name = export_name(row)
             if not on_disk or not EXPORT_NAME.match(name):
                 continue
-            if record.get("contentSha256") not in (None, "", row["sha256"]):
+            if record.get("contentSha256") not in (None, "", row["sha256"]) or not _measures(path, row):
+                # On disk but not provably the recorded bytes: left out and counted once,
+                # so the deletion can say how many were dropped with the workspace.
+                # # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
+                failed += 1
                 continue
-            if _measures(path, row):
-                carried.append((row, path, record))
-        return carried, orphans
+            carried.append((row, path, record))
+        return carried, orphans, failed
 
 
 def _measures(path, row):

@@ -1409,6 +1409,60 @@ class ArtefactTenancyTests(unittest.TestCase):
         after = len(self.raw_call(self.node, "GET", "/api/session", token=self.token_a).json()["workspaces"])
         self.assertEqual(after, before, "a refused import creates no workspace")
 
+    def tamper(self, token, payload):
+        """Upload, let the archive name it, then replace the bytes on disk."""
+        uploaded = self.raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace", body=payload,
+                                 headers={"Content-Type": "text/plain"}, token=token)
+        view = uploaded.json()["artifact"]
+        current = self.raw_call(self.node, "GET", "/api/state", token=token).json()
+        current["state"]["artifacts"] = current["state"]["artifacts"] + [view]
+        self.assertEqual(self.json_call("/api/state", current, token).status, 200)
+        (self.node.dir / "artefacts" / self.ws_a / view["id"]).write_bytes(b"not the recorded bytes")
+        return view["id"]
+
+    def test_an_upload_whose_bytes_fail_their_hash_is_left_out_counted_and_removed(self):
+        self.tamper(self.token_a, b"RECORDED-BYTES-" * 100)
+        exports = self.node.dir / "exports"
+        deleted = self.json_call("/api/workspaces/%s/delete" % self.ws_a, {"confirm": "Alpha"}, self.token_b)
+        self.assertEqual(deleted.status, 200, deleted.raw[:200])
+        self.assertEqual(tuple(deleted.json()[key] for key in
+                               ("exportedUploads", "unexportedOrphanUploads", "unexportedIntegrityFailedUploads")),
+                         (0, 0, 1))
+        self.assertEqual([path.name for path in exports.iterdir()], [deleted.json()["export"]],
+                         "nothing was carried, so no package is written")
+        self.assertNotIn("artefacts", json.loads((exports / deleted.json()["export"]).read_text(encoding="utf-8")),
+                         "the JSON export names no package")
+        self.assertFalse((self.node.dir / "artefacts" / self.ws_a).exists(), "the bytes go with the workspace")
+
+    def test_an_operator_deletion_counts_the_uploads_that_failed_their_hash(self):
+        uploaded = self.raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace", body=b"RECORDED",
+                                 headers={"Content-Type": "text/plain"}, token=self.token_b)
+        view = uploaded.json()["artifact"]
+        current = self.raw_call(self.node, "GET", "/api/state", token=self.token_b).json()
+        current["state"]["artifacts"] = [view]
+        self.assertEqual(self.json_call("/api/state", current, self.token_b).status, 200)
+        self.upload(token=self.token_b, marker=b"HEALTHY-BUT-NEVER-NAMED")
+        (self.node.dir / "artefacts" / self.ws_b / view["id"]).write_bytes(b"replaced")
+        deleted = self.json_call("/api/admin/workspaces/%s/delete" % self.ws_b, {"confirm": "Beta"}, self.ADMIN)
+        self.assertEqual(deleted.status, 200, deleted.raw[:200])
+        self.assertEqual(tuple(deleted.json()[key] for key in
+                               ("exportedUploads", "unexportedOrphanUploads", "unexportedIntegrityFailedUploads")),
+                         (0, 1, 1))
+
+    def test_a_workspace_without_attachments_exports_no_package_and_restores_as_before(self):
+        exports = self.node.dir / "exports"
+        deleted = self.json_call("/api/admin/workspaces/%s/delete" % self.ws_b, {"confirm": "Beta"}, self.ADMIN)
+        self.assertEqual(deleted.status, 200, deleted.raw[:200])
+        self.assertEqual(tuple(deleted.json()[key] for key in
+                               ("exportedUploads", "unexportedOrphanUploads", "unexportedIntegrityFailedUploads")),
+                         (0, 0, 0))
+        self.assertEqual([path.name for path in exports.iterdir()], [deleted.json()["export"]])
+        archive = json.loads((exports / deleted.json()["export"]).read_text(encoding="utf-8"))
+        self.assertNotIn("artefacts", archive, "an export with nothing to carry names no package")
+        restored = self.json_call("/api/workspaces/import", {"name": "Beta again", "archive": archive}, self.token_a)
+        self.assertEqual(restored.status, 200, restored.raw[:200])
+        self.assertEqual(restored.json()["imported"], True)
+
     def test_every_upload_route_refuses_another_workspace(self):
         ident = self.upload()
         self.assertTrue((self.node.dir / "artefacts" / self.ws_a / ident).is_file())

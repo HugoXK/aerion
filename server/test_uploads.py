@@ -276,8 +276,14 @@ class StoreTests(unittest.TestCase):
                                               "contentSha256": "0" * 64}
         # Named and intact: carried. Named but missing, tampered, or recorded with another
         # hash: left out. Never named by the archive: not an export's business.
-        carried, orphans = self.store.exportable(LOCAL, records)
+        # An upload that misses both hashes at once still counts once.
+        both = self.create(data=b"both-wrong")["artifact"]
+        (self.root / LOCAL / both["id"]).write_bytes(b"tampered as well")
+        records[both["id"]] = {"id": both["id"], "kind": "text", "contentSha256": "0" * 64}
+        carried, orphans, failed = self.store.exportable(LOCAL, records)
         self.assertEqual(orphans, 1, "the upload the archive never named is counted, not carried")
+        self.assertEqual(failed, 3, "tampered, recorded with another hash and both at once; "
+                                    "the upload missing from disk is not counted")
         self.assertEqual([row["id"] for row, _path, _record in carried], [kept["id"]])
         manifest = export_manifest(carried, "2026-12-30T04:00:00.000Z")
         self.assertEqual(manifest, {

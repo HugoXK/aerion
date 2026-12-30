@@ -3978,7 +3978,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         # workspace with nothing retained gets no package and no `artefacts` key.
         records={record.get("id"):record for record in archive["state"].get("artifacts",[])
                  if isinstance(record,dict)}
-        carried,orphans=instance.artefacts.exportable(workspace_id,records)
+        carried,orphans,failed=instance.artefacts.exportable(workspace_id,records)
         if carried:
             manifest=export_manifest(carried,now.isoformat(timespec="milliseconds").replace("+00:00","Z"))
             package,size,digest=write_export_package(registry.exports_dir,stem+".artefacts.zip",
@@ -3986,7 +3986,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             archive["artefacts"]={"file":package.name,"bytes":size,"manifestSha256":digest}
         target=write_export(registry.exports_dir,stem+".private.json",archive)
         log("workspace.exported",status="ok")
-        return Exported(target,orphans)
+        return Exported(target,orphans,len(carried),failed)
     def cleanup_workspace(path):
         key=Path(path).with_name(Path(path).stem+".model.key")
         try:key.unlink()
@@ -4624,7 +4624,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         deleted=registry.admin_delete(ident,body.get("confirm"),export_workspace,cleanup_workspace,operator=operator)
                         # The operator learns the export's name, never a server path.
                         result={"deleted":deleted["deleted"],"export":Path(deleted["export"]).name,
-                               "unexportedOrphanUploads":deleted["unexportedOrphanUploads"]}
+                               "unexportedOrphanUploads":deleted["unexportedOrphanUploads"],
+                               "exportedUploads":deleted["exportedUploads"],
+                               "unexportedIntegrityFailedUploads":deleted["unexportedIntegrityFailedUploads"]}
                     request_log(parts[4],operator=operator,route="workspaces")
                     return self.send(200,result)
             raise DomainError("Not found",404)
@@ -4781,7 +4783,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     body=self.read_body()
                     result=registry.delete_workspace(principal,ident,body.get("confirm"),export_workspace,cleanup_workspace)
                     return self.send(200,{"deleted":ident,"export":Path(result["export"]).name,
-                                      "unexportedOrphanUploads":result["unexportedOrphanUploads"]})
+                                      "unexportedOrphanUploads":result["unexportedOrphanUploads"],
+                                      "exportedUploads":result["exportedUploads"],
+                                      "unexportedIntegrityFailedUploads":result["unexportedIntegrityFailedUploads"]})
                 if not same:raise DomainError("Switch to that workspace first",403)
                 self.require(principal,"viewer")
                 if len(parts)==4 and parts[3]=="members" and self.command=="GET":

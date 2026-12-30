@@ -328,8 +328,11 @@ and no runtime dependency is added. Boundaries registered here:
   tools, at most 12 steps by default, and returns the list of steps. It has no
   tool access and never receives the captured ledger. The proposal is written
   to the event history and is not carried out: with a model and without one the
-  worker runs the same tools in the same order (proposed default, pending
-  Owner sign-off). Any other output is refused with its code, and the raw
+  worker runs the same tools in the same order (default signed off by Chief
+  acting for Owner, 2026-12-30:
+  [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+  [appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+  [decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). Any other output is refused with its code, and the raw
   output is kept, bounded, for the event history. Tests:
   `InferenceAdapterPlanTests.test_a_call_sends_only_the_brief_and_the_read_only_tool_names`,
   `InferenceAdapterPlanTests.test_every_plan_is_checked_against_the_catalog`,
@@ -338,8 +341,11 @@ and no runtime dependency is added. Boundaries registered here:
 - **Loopback only, and off unless asked for.** The adapter is in use only when
   `AERION_AGENT_ADAPTER` is exactly `1`; it then uses the endpoint
   `LocalModel.from_env()` reads, which accepts loopback hosts only, and a
-  remote host is refused before any request is made (proposed default, pending
-  Owner sign-off). Tests:
+  remote host is refused before any request is made (default signed off by
+  Chief acting for Owner, 2026-12-30:
+  [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+  [appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+  [decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). Tests:
   `InferenceAdapterEnvTests.test_a_non_loopback_host_never_receives_a_request`,
   `InferenceAdapterEnvTests.test_the_switch_accepts_only_1`,
   `InferenceAdapterEnvTests.test_nothing_configured_keeps_the_adapter_off`,

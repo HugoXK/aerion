@@ -1,4 +1,5 @@
-import { t, locale } from './messages.mjs';
+import { t } from './messages.mjs';
+import { imageAccepted } from './selection.mjs';
 import { sha256Hex } from '../profile-schema.mjs';
 
 // IATA BCBP Implementation Guide v7, mandatory fields only. Never retain
@@ -44,12 +45,16 @@ export function readLegs(raw) {
 export function parsePass(raw, years, airports) {
   return fromLegs(readLegs(raw), years, airports);
 }
+export function departureDate(day, year) {
+  if (!/^(19|20)\d{2}$/.test(year)) throw Error(t('请按票面逐段填写四位出发年份。'));
+  const date = new Date(Date.UTC(+year, 0, +day)).toISOString().slice(0, 10);
+  if (!date.startsWith(String(year))) throw Error(t('该年份没有第 366 天，请核对年份。'));
+  return date;
+}
+
 function fromLegs(legs, years, airports) {
   const segments = legs.map((leg, i) => {
-    const year = years[i];
-    if (!/^(19|20)\d{2}$/.test(year)) throw Error(t('请按票面逐段填写四位出发年份。'));
-    const date = new Date(Date.UTC(+year, 0, +leg.day)).toISOString().slice(0, 10);
-    if (!date.startsWith(String(year))) throw Error(t('该年份没有第 366 天，请核对年份。'));
+    const date = departureDate(leg.day, years?.[i]);
     const { from, to, carrier, number, seat, sequence, compartment } = leg;
     if (!airports.has(from) || !airports.has(to) || from === to)
       throw Error(t('机场代码无法确认，请手动核对。'));
@@ -130,17 +135,31 @@ export async function formats() {
 }
 
 export async function scan(file, supported) {
-  if (!file || !['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 8 * 1024 * 1024)
-    throw Error(t('请选择 8 MB 以内的 PNG、JPEG 或 WebP。'));
-  const image = await createImageBitmap(file);
+  if (!imageAccepted(file)) throw Error(t('请选择 8 MB 以内的 PNG、JPEG 或 WebP。'));
+  let image, codes;
   try {
-    if (image.width * image.height > 16000000) throw Error(t('图片过大，请裁剪到条码区域。'));
-    const codes = await new BarcodeDetector({ formats: supported }).detect(image);
-    if (codes.length !== 1) throw Error(t('请裁剪至一个清晰的登机牌条码，或手动录入。'));
-    const raw = codes[0].rawValue;
-    const legs = readLegs(raw);
-    return { count: legs.length, parse: (years, airports) => fromLegs(legs, years, airports) };
+    image = await createImageBitmap(file);
+    if (image.width * image.height <= 16000000)
+      codes = await new BarcodeDetector({ formats: supported }).detect(image);
+  } catch {
+    // Browser and detector exceptions may contain details from the source.
+    throw Error(t('识别失败，请裁剪图片或手动录入。'));
   } finally {
-    image.close();
+    image?.close();
   }
+  if (!codes) throw Error(t('图片过大，请裁剪到条码区域。'));
+  // A pass may be shown beside an unrelated QR link. Never choose between
+  // two different passes, even if they describe the same flight.
+  const candidates = new Set(codes.map(code => code.rawValue).filter(raw =>
+    typeof raw === 'string' && /^M[1-4]/.test(raw)));
+  if (candidates.size !== 1) throw Error(t('请裁剪至一个清晰的登机牌条码，或手动录入。'));
+  return scanResult(readLegs(candidates.values().next().value));
+}
+
+function scanResult(legs) {
+  return {
+    count: legs.length,
+    routes: legs.map(({ from, to, carrier, number, day }) => ({ from, to, carrier, number, day })),
+    parse: (years, airports) => fromLegs(legs, years, airports),
+  };
 }

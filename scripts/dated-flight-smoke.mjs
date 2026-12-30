@@ -21,14 +21,29 @@ try {
   }
   server = await startAtelierNode({ flightIndex });
   browser = await launchEngine(requestedEngines()[0]);
+  assert.ok(browser, "Install the requested Playwright engine before running this gate");
   const page = await browser.newPage({ viewport: { width: 390, height: 844 }, locale: 'zh-CN', serviceWorkers: 'block' });
   page.setDefaultTimeout(12000);
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
+  let resumeSearch;
+  const gate = new Promise(resolve => { resumeSearch = resolve; });
+  await page.route('**/editor-search.mjs*', async route => {
+    await gate;
+    await route.continue();
+  }, { times: 1 });
   await page.goto(server.url + '/#/flights');
   await page.getByRole('button', { name: '添加航班', exact: true }).first().click();
   const dialog = page.locator('dialog.leg-editor');
   const field = key => dialog.locator('[name=' + key + ']');
+  // Simulate typing while the lazy suggestion module is still in flight.
+  await field('from').focus();
+  await page.keyboard.type('JF');
+  resumeSearch();
+  await dialog.locator('[name=from][role=combobox]').waitFor();
+  await page.keyboard.type('K');
+  assert.equal(await field('from').inputValue(), 'JFK');
+  await field('from').fill('');
   await field('date').fill('2025-05-01');
   await field('flightNumber').fill('AA1');
   await dialog.getByText(/已补齐空白项/).waitFor();

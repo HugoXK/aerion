@@ -1037,7 +1037,10 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
     if (name.endsWith('Zone')) control.placeholder = 'Asia/Shanghai';
     if (name === 'note') control.maxLength = 500;
     controls.set(name, control);
-    parent.append(append(el('label', say(zh, en)), control));
+    // Mount suggestion hosts before focus. Moving a focused input when
+    // the lazy search module resolves can interrupt typing.
+    const search = editable && ['from', 'to', 'marketingCarrier', 'operatingCarrier', 'aircraftPlanned', 'aircraftActual'].includes(name);
+    parent.append(append(el('label', say(zh, en)), search ? append(el('span', undefined, 'entity-combobox'), control) : control));
     return control;
   };
   const route = group('航段', 'Journey');

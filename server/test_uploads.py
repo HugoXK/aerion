@@ -18,7 +18,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import json
+import struct
+import zipfile
 from artefacts import ARTIFACT, ArtefactError, ArtefactStore, KINDS, MAX_BYTES, PRODUCT_MAX_BYTES
+from artefacts import DOCUMENT_MAX_BYTES, read_package
 from schema_data import SCHEMA
 from test_github_routes import Node, Response
 
@@ -310,6 +314,110 @@ class StoreTests(unittest.TestCase):
             out.write(bytes([original[0] ^ 0xFF]))
         with self.assertRaises(ArtefactError):
             check_package(target, manifest, state, carried)
+
+
+class PackageReaderTests(unittest.TestCase):
+    """The server reads a package by the browser's rules (``parseEntries``)."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "package.zip"
+        self.payload = b"attachment-bytes-" * 500
+        self.digest = hashlib.sha256(self.payload).hexdigest()
+        self.state = {"artifacts": [{"id": "art_a", "kind": "pdf", "contentSha256": self.digest}],
+                      "drafts": []}
+        self.entry = {"fileName": "artefacts/art_a.pdf", "sha256": self.digest, "kind": "pdf",
+                      "contentType": "application/octet-stream"}
+        self.manifest = {"kind": "aerion-artefacts", "version": 1, "exportedAt": "2026-12-30T05:00:00.000Z",
+                         "archive": "archive.json", "files": {"art_a": self.entry}}
+
+    def write(self, manifest=None, state=None, members=None, compression=zipfile.ZIP_STORED):
+        with zipfile.ZipFile(self.path, "w", compression) as package:
+            package.writestr("manifest.json", json.dumps(self.manifest if manifest is None else manifest))
+            package.writestr("archive.json", json.dumps(self.state if state is None else state))
+            for name, data in [("artefacts/art_a.pdf", self.payload)] if members is None else members:
+                package.writestr(name, data)
+
+    def refused(self):
+        with self.assertRaises(ArtefactError) as refused:
+            read_package(self.path)
+        self.assertEqual((refused.exception.status, refused.exception.code),
+                         (400, "artefact_export_corrupt"))
+        return str(refused.exception)
+
+    def test_a_sound_package_is_read_with_its_manifest_archive_and_file_sizes(self):
+        self.write()
+        manifest, archive, files = read_package(self.path)
+        self.assertEqual((manifest, archive), (self.manifest, self.state))
+        self.assertEqual(files, {"art_a": dict(self.entry, bytes=len(self.payload))})
+        # The browser reader accepts a deflated member as well as a stored one.
+        self.write(compression=zipfile.ZIP_DEFLATED)
+        self.assertEqual(read_package(self.path)[2]["art_a"]["bytes"], len(self.payload))
+        # A manifest may name a subset of the archive; the archive may hold more records.
+        self.write(state={"artifacts": self.state["artifacts"] + [{"id": "art_b", "kind": "text"}]},
+                   manifest=dict(self.manifest, files={}))
+        self.assertEqual(read_package(self.path)[2], {})
+
+    def test_damaged_bytes_wrong_hashes_and_missing_members_are_refused(self):
+        # One flipped byte inside the stored member.
+        self.write()
+        with zipfile.ZipFile(self.path) as package:
+            header = package.getinfo("artefacts/art_a.pdf").header_offset
+        with open(self.path, "rb") as source:
+            source.seek(header + 26)
+            name_length, extra_length = struct.unpack("<HH", source.read(4))
+            start = header + 30 + name_length + extra_length
+        with open(self.path, "r+b") as out:
+            out.seek(start + 7)
+            original = out.read(1)
+            out.seek(start + 7)
+            out.write(bytes([original[0] ^ 0x5A]))
+        self.refused()
+        # Other bytes altogether, in a member whose CRC matches them.
+        self.write(members=[("artefacts/art_a.pdf", b"other bytes entirely")])
+        self.assertIn("does not hash", self.refused())
+        # The member the manifest names is missing.
+        self.write(members=[])
+        self.assertIn("missing", self.refused())
+        # The manifest hash disagrees with the member.
+        self.write(manifest=dict(self.manifest, files={
+            "art_a": dict(self.entry, sha256=hashlib.sha256(b"other").hexdigest())}))
+        self.assertIn("does not hash", self.refused())
+
+    def test_a_package_outside_the_browser_format_is_refused(self):
+        self.write(manifest=dict(self.manifest, files={"art_missing": self.entry}))
+        self.assertIn("does not have", self.refused())
+        self.write(manifest=dict(self.manifest, kind="something-else"))
+        self.assertIn("Not a supported", self.refused())
+        self.write(manifest=dict(self.manifest, version=2))
+        self.assertIn("Not a supported", self.refused())
+        self.write(manifest=dict(self.manifest, files={"art_a": dict(self.entry, fileName="../art_a.pdf")}))
+        self.assertIn("Invalid file name", self.refused())
+        self.write(manifest=dict(self.manifest, files={"art_a": dict(self.entry, sha256="zz")}))
+        self.assertIn("Invalid hash", self.refused())
+        self.write(manifest=dict(self.manifest, files=[]))
+        self.assertIn("no files", self.refused())
+        # A record whose contentSha256 is not the member's hash.
+        self.write(state={"artifacts": [{"id": "art_a", "kind": "pdf", "contentSha256": "0" * 64}]})
+        self.assertIn("differs from the archive record", self.refused())
+        # A truncated file and a file that is not a package at all.
+        self.write()
+        with open(self.path, "r+b") as out:
+            out.truncate(40)
+        self.assertIn("Not a readable ZIP", self.refused())
+        self.path.write_bytes(b"not a zip")
+        self.assertIn("Not a readable ZIP", self.refused())
+
+    def test_duplicate_entries_and_oversized_documents_are_refused(self):
+        self.write()
+        with zipfile.ZipFile(self.path, "a") as package:
+            package.writestr("manifest.json", json.dumps(self.manifest))
+        self.assertIn("Duplicate", self.refused())
+        with zipfile.ZipFile(self.path, "w") as package:
+            package.writestr("archive.json", "[" + "," * DOCUMENT_MAX_BYTES + "]")
+            package.writestr("manifest.json", json.dumps(self.manifest))
+        self.assertIn("oversized", self.refused())
 
 
 class UploadRouteTests(unittest.TestCase):

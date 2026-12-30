@@ -542,3 +542,94 @@ def check_package(path, manifest, state, carried):
             return hashlib.sha256(package.read("manifest.json")).hexdigest()
     except zipfile.BadZipFile:
         raise unreadable
+
+
+# The two JSON members of a package are read as documents. An archive larger
+# than this could never be restored: the JSON import route that carries the same
+# export beside the package already refuses a body above it.
+DOCUMENT_MAX_BYTES = 5 * 1024 * 1024
+
+
+def _member_sha256(package, info):
+    digest = hashlib.sha256()
+    with package.open(info) as member:
+        while True:
+            chunk = member.read(1 << 20)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def read_package(path):
+    """Read one export package by the rules of the browser's ``parseEntries``.
+
+    Returns ``(manifest, archive, files)``. ``files`` maps each attachment id to
+    its manifest entry with the size of its member. Every rule the browser
+    applies is applied here and nothing else is accepted: one entry per name, a
+    manifest and an archive of a supported kind and version, a manifest that
+    names only records the archive has, and a member that hashes to its manifest
+    entry and to the record's ``contentSha256``. A member is hashed from the
+    file in chunks and never held in memory. Anything else raises
+    ``ArtefactError`` 400 ``artefact_export_corrupt``.
+    """
+    def corrupt(message):
+        return ArtefactError(message, 400, "artefact_export_corrupt")
+
+    try:
+        with zipfile.ZipFile(path) as package:
+            infos = package.infolist()
+            names = [info.filename for info in infos]
+            if len(set(names)) != len(names):
+                raise corrupt("Duplicate ZIP entry")
+            for info in infos:
+                if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    raise corrupt("Unsupported ZIP compression: " + info.filename)
+            entries = {info.filename: info for info in infos}
+            documents = []
+            for name in ("manifest.json", "archive.json"):
+                info = entries.get(name)
+                if info is None or info.file_size > DOCUMENT_MAX_BYTES:
+                    raise corrupt("Missing or oversized " + name)
+                try:
+                    documents.append(json.loads(package.read(info).decode("utf-8")))
+                except (UnicodeDecodeError, ValueError):
+                    raise corrupt(name + " is not valid JSON")
+            manifest, archive = documents
+            if not isinstance(manifest, dict) or manifest.get("kind") != EXPORT_KIND \
+                    or manifest.get("version") != EXPORT_VERSION:
+                raise corrupt("Not a supported Aerion artefact export package")
+            if not isinstance(archive, dict) or not isinstance(archive.get("artifacts", []), list):
+                raise corrupt("The package archive has no artifact list")
+            records = {}
+            for record in archive.get("artifacts", []):
+                if isinstance(record, dict) and record.get("id") is not None:
+                    records[record["id"]] = record
+            declared = manifest.get("files")
+            if not isinstance(declared, dict):
+                raise corrupt("The manifest has no files")
+            files = {}
+            for ident, entry in declared.items():
+                record = records.get(ident)
+                if record is None:
+                    raise corrupt("The manifest names a record the archive does not have: " + str(ident))
+                if not isinstance(entry, dict):
+                    raise corrupt("Invalid manifest entry: " + str(ident))
+                name = entry.get("fileName")
+                if not isinstance(name, str) or not EXPORT_NAME.match(name):
+                    raise corrupt("Invalid file name in the manifest")
+                digest = entry.get("sha256")
+                if not isinstance(digest, str) or not SHA256.match(digest):
+                    raise corrupt("Invalid hash in the manifest: " + str(ident))
+                info = entries.get(name)
+                if info is None:
+                    raise corrupt("Attachment file missing from the package: " + name)
+                if _member_sha256(package, info) != digest:
+                    raise corrupt("Attachment file does not hash to its manifest entry: " + name)
+                if record.get("contentSha256") and record["contentSha256"] != digest:
+                    raise corrupt("Attachment hash differs from the archive record: " + str(ident))
+                files[ident] = {"fileName": name, "sha256": digest, "bytes": info.file_size,
+                                "kind": entry.get("kind"), "contentType": entry.get("contentType")}
+            return manifest, archive, files
+    except (zipfile.BadZipFile, EOFError) as error:
+        raise corrupt("Not a readable ZIP package") from error

@@ -232,9 +232,10 @@ export async function hostedArtefactContent(id, { binding = null } = {}) {
   };
 }
 
-export async function deleteHostedArtefact(id, { binding = null } = {}) {
+export async function deleteHostedArtefact(id, { binding = null, requireUnlinked = false } = {}) {
   const response = await artefactRequest('uploads/' + encodeURIComponent(id) + '/delete',
-    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}', binding });
+    { method: 'POST', headers: { 'Content-Type': 'application/json',
+      ...(requireUnlinked ? { 'X-Aerion-Require-Unlinked': '1' } : {}) }, body: '{}', binding });
   return response.json();
 }
 

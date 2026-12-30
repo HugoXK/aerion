@@ -121,6 +121,7 @@ const SHELL = [
   './next/art/airport.webp',
   './next/art/cabin.webp',
   './data/airports.json',
+  './data/airports.retired.json',
   './data/airports.metadata.json',
   './data/catalogue/airlines.json',
   './data/world.json',

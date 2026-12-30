@@ -3257,6 +3257,7 @@ async function start() {
       fetchJSON('data/airports.json', startup.signal),
       fetchJSON('data/world.json', optional.signal).catch(() => null),
       fetchJSON('data/search-index.json', optional.signal).catch(() => ({})),
+      fetchJSON('data/airports.retired.json', startup.signal).catch(() => []),
     ]).catch(error => ({ error }));
     const health = await healthRequest;
     // A cancelled health probe cannot establish a writable static archive.
@@ -3329,10 +3330,14 @@ async function start() {
     status(locale === 'en' ? 'Loading airports and routes…' : '正在加载机场和航线…');
     const data = await references;
     if (data.error || startup.signal.aborted) return showRecovery(ERROR_RESOLUTION);
-    const [rows, w, index] = data;
+    const [rows, w, index, retired] = data;
     if (!session || scope.signal.aborted) throw Error('Session changed during startup.');
     airportNames = index.airports || [];
     airports = new Map(rows.map((x) => [x[0], x]));
+    for (const item of retired) {
+      const row = item.row || item;
+      if (!airports.has(row[0])) airports.set(row[0], row);
+    }
     world = w;
     const validate = (s) => restore(s, airports);
     let store, boundary;

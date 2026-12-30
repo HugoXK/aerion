@@ -178,7 +178,8 @@ def lookup(body, airports, connection=None):
                               (date, code, date, code)).fetchall()
         else:
             rows = cx.execute('SELECT DISTINCT * FROM facts WHERE date=? AND flightNumber=? LIMIT 17', (date, code)).fetchall()
-    if len(rows) > 16:
+    # Never turn one unsupported segment into a unique but wrong match.
+    if len(rows) > 16 or any(row[2] not in airports or row[3] not in airports for row in rows):
         return {'status': 'ambiguous', 'matches': []}
     matches = [{k: v for k, v in zip(FIELDS, row) if v} for row in rows
                if row[2] in airports and row[3] in airports]

@@ -195,7 +195,22 @@ is merged and not deployed. The cloud changes the deployment, not the domain:
   deletes it: the decision is taken twice, the export is written without
   overwriting anything, every session of the workspace is revoked, its
   identities are unbound, the workspace file and its model key are removed and
-  the control database keeps a tombstone with the export path. There is no
+  the control database keeps a tombstone with the export path. The export
+  written before the deletion carries the attachments the archive still names:
+  beside the JSON export the node writes a companion package with a SHA-256
+  manifest for every file, and the deletion response states how many
+  attachments it carried and how many it left out. Uploads the archive no
+  longer names are not exported and are counted in the response. An attachment
+  whose bytes on disk no longer match their recorded hash is not exported
+  either: the deletion is not refused, the bytes are removed with the
+  workspace, and the response counts it in `unexportedIntegrityFailedUploads`.
+  Leaving those bytes out and counting them is a proposed default, pending Owner sign-off (issue #336).
+  An export is restored with its attachments through the API. The browser
+  import does not send the companion package: an export that names
+  attachments is refused there with the typed error `artefacts_required` and
+  a readable explanation, and nothing is changed. Until the import carries
+  the package, such an export can be restored only through the API; that
+  message is a proposed default, pending Owner sign-off (issue #336). There is no
   per-workspace encryption in this release, and a backup that already holds the
   workspace keeps it until the operator prunes it. Per-tenant envelope
   encryption is planned; see the target topology in

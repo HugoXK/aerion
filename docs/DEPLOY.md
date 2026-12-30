@@ -426,8 +426,41 @@ outside `/data` is not covered by the directory backup or the restore drill.
   `/api/` answer.
 - The backup script includes `/data/artefacts` because it is inside `/data`; a
   restore brings the bytes and the `uploads` metadata back. Deleting a workspace
-  purges that tenant's prefix. The JSON workspace export and `GET /api/backup`
-  contain the archive and research, not artefact files.
+  purges that tenant's prefix. `GET /api/backup` contains the archive and
+  research, not artefact files.
+- **The export taken before a deletion carries the attachment bytes.** The
+  owner and operator deletion routes first write the JSON workspace export
+  (`workspace-<id>-<stamp>.private.json`, `0600`). When the archive still names
+  an attachment the node holds, they write a companion package beside it
+  (`workspace-<id>-<stamp>.artefacts.zip`, `0600`): the browser export package,
+  with `manifest.json` (a SHA-256 per file), `archive.json` (equal to the JSON
+  export's `state`) and the files under `artefacts/`. The JSON export then has
+  an `artefacts` key naming the package, its exact size and the hash of its
+  manifest. A workspace with nothing to carry writes no package and no
+  `artefacts` key.
+- Both deletion responses state what the export left out. `exportedUploads` is
+  the number carried. `unexportedOrphanUploads` counts uploads stored for the
+  workspace that the archive no longer names; they are not exported and are
+  removed with the workspace. `unexportedIntegrityFailedUploads` counts named
+  uploads whose bytes on disk do not hash to the row or to the record: they are
+  not exported, the deletion is not refused, and the bytes are removed with the
+  workspace. An attachment whose bytes are missing from disk is left out and
+  counted nowhere. `exportedUploads` and `unexportedIntegrityFailedUploads` are
+  a proposed default, pending Owner sign-off (issue #336).
+- **Restoring an export with its attachments is by API only.** Stream the
+  package to `POST /api/import/artefacts?bytes=<size>&manifestSha256=<hash>`
+  from an owner session. The body may be chunked. The only limit is the free
+  space of the staging and the artefact volume; a package they cannot hold is
+  refused with 507. The answer's `import` token belongs to that session, works
+  once and is cleared when the node restarts; staged packages wait in
+  `artefact-staging/` beside the artefacts directory. Then call
+  `POST /api/workspaces/import` with `artefacts.import` set to the token beside
+  `archive`. A restored attachment keeps its id and gets workspace retention,
+  whatever retention it had before. An export whose `artefacts` key names a
+  package is refused without it (400 `artefacts_required`); an export without
+  the key restores as before. A reverse proxy's `client_max_body_size` has to
+  allow the package's size, or the restore of a large export is refused before
+  the node sees it.
 - `/api/admin/*` stays metadata only and exposes no upload id, hash, byte or
   storage path.
 
@@ -621,7 +654,9 @@ mode-checked `0600` token file, the rotation path) enables the operator's own
 routes. Without either those routes do not exist and answer `404`; with the
 identity layer off, setting either refuses to start. When the file variable is
 set, the file is the only token source; `AERION_ADMIN_TOKEN` is the fallback
-when no file is configured.
+when no file is configured. What the node keeps about a credential is a digest
+and never the secret; "Operator credentials" below describes the record, the
+scope set, the expiry and the lockout.
 
 ```sh
 export AERION_ADMIN_TOKEN="$(openssl rand -hex 32)"   # env fallback
@@ -637,7 +672,8 @@ python3 server/service.py --tenancy
   rejected). It is read on every admin request, so changing it needs no
   restart and never drops tenant sessions.
 - Format: one token per non-empty, non-`#` line. A line is
-  `<label>:<token>` or a bare `<token>` (label `operator`). Labels match
+  `<label>:<token>` or a bare `<token>` (label `operator`), optionally followed
+  by one field, `scopes=<scope>[,<scope>…]`. Labels match
   `[A-Za-z0-9._-]{1,32}`, are unique and may not be `unidentified`; tokens are
   at least 32 characters, contain no whitespace and are unique. Several lines
   give several tokens with distinct labels in the audit trail and logs.
@@ -645,7 +681,8 @@ python3 server/service.py --tenancy
   mode `0600`, list both the old and the new token (for example `alpha:…` and
   `beta:…`), then rename it over the live path. Both tokens work during the
   changeover; remove the retired line the same way and the retiring token is
-  rejected on the next request.
+  rejected on the next request, and it stays rejected: a revocation is not
+  something to undo, so adding the same secret again does not bring it back.
   ```sh
   umask 077
   printf 'alpha:%s\nbeta:%s\n' "$OLD" "$NEW" > /run/aerion/admin.tokens.new
@@ -655,11 +692,14 @@ python3 server/service.py --tenancy
   `0600` or malformed file refuses to start. If a configured file becomes
   invalid during rotation, admin routes answer `503` with code
   `admin_unavailable` and log `admin.request status=config_invalid` instead of
-  serving or falling back to the environment token.
+  serving or falling back to the environment token. An unknown field, a
+  repeated `scopes=` field or an unknown scope name is a malformed file.
 - The routes take the token as `Authorization: Bearer <token>` and nothing
-  else: the comparison is constant-time, a member session or cookie is refused
-  with 401 `admin_unauthorized`, a cross-site request with 403, and one client
-  address is limited to 60 requests per minute (429).
+  else: the offered secret is hashed and the comparison is constant-time over
+  digests, a member session or cookie is refused with 401
+  `admin_unauthorized`, a cross-site request with 403, and one client address
+  is limited to 60 requests per minute (429). The other refusals — expired,
+  revoked, out of scope and locked out — are listed below.
 - Every `admin.request` log line carries `operator` set to the matched label,
   or `unidentified` when the request did not authenticate. Operator audit
   entries (`workspace.suspended`, `workspace.resumed`, `workspace.deleted`,
@@ -672,9 +712,10 @@ python3 server/service.py --tenancy
   log event is emitted for that run; there is no built-in threshold, so an
   unset variable only disables that log event. The counter lives on
   `/api/admin/overview` under `admin` (`source`, `failedAttempts`,
-  `consecutiveFailures`, `threshold`, `thresholdReached`) and is shown in
-  `/admin.html`. The 60-requests-per-minute per-address rate limit still
-  applies; no lockout beyond it and no egress are added.
+  `consecutiveFailures`, `threshold`, `thresholdReached`, `lockoutSeconds`,
+  `lockedSeconds`) and is shown in `/admin.html`. The 60-requests-per-minute
+  per-address rate limit still applies; with `AERION_ADMIN_LOCKOUT_SECONDS`
+  unset no lockout and no egress are added.
 - Open `/admin.html`. It is a standalone page: the app does not link to it and
   the service worker never caches it. The token stays in the page's memory —
   not in storage, a cookie or the address bar — the input is cleared on every
@@ -706,6 +747,79 @@ The real GitHub path has not been run against GitHub from this repository — no
 OAuth App is registered — so treat the first live sign-in as the verification
 step. `docs/THREAT_MODEL.md` lists the assets, the two egress endpoints and the
 limits; [ADR-0012](adr/0012-github-identity.md) records the decision.
+
+#### Operator credentials: digest, scopes, expiry and lockout
+
+What the node keeps about a credential is a SHA-256 digest of the secret, its
+label and the moments of its life. The secret itself is never written: the
+offered `Authorization: Bearer` value is hashed before it is compared, and the
+comparison is constant-time over digests. The control database gains one
+additive table, `operator_credentials` (`digest`, `label`, `source`, `created`,
+`expires`, `expired_at`, `revoked`, `revoked_reason`); no archive version
+changes, nothing is rewritten and an older build ignores the table. See
+[`MIGRATIONS.md`](MIGRATIONS.md).
+
+**Scope set.** A token-file line may carry one field after the token,
+`scopes=<scope>[,<scope>…]`. A line without it — and `AERION_ADMIN_TOKEN`,
+which has no field — holds every scope, which is what a node did before scopes
+existed. A path the node does not serve needs no scope: it answers `404`
+whatever the credential holds, so a limited credential learns nothing of it. An
+unknown scope, an unknown field or a repeated `scopes=` fails closed.
+
+| Scope | Routes it opens |
+| --- | --- |
+| `overview` | `GET /api/admin/overview` |
+| `metrics` | `GET /api/admin/metrics`, `GET /api/admin/metrics/history`, `GET /api/admin/metrics/acceptance`, `GET /api/admin/provider-cost` |
+| `workspaces.read` | `GET /api/admin/workspaces`, `GET /api/admin/workspaces/<id>` |
+| `workspaces.write` | `POST /api/admin/workspaces/<id>/suspend`, `POST /api/admin/workspaces/<id>/resume`, `POST /api/admin/workspaces/<id>/delete` |
+| `audit` | `GET /api/admin/audit` |
+| `reports.read` | `GET /api/admin/reports`, `GET /api/admin/reports/<id>` |
+| `reports.write` | `POST /api/admin/reports/<id>/resolve` |
+
+- **Refusals.** An unknown secret is `401 admin_unauthorized`, and it is the
+  only one of these that counts a failed attempt. A secret the record no longer
+  honours is `401 admin_expired` or `401 admin_revoked`; a credential outside
+  its scope set is `403 admin_forbidden`; a console that is locked out is `429
+  admin_locked_out` with a `Retry-After` header.
+- **What the console page shows.** The page is unchanged, so it keeps its own
+  wording: an expired or revoked credential reads as an invalid token and the
+  page forgets it, a lockout reads as too many requests, and an out-of-scope
+  credential reads as the cross-site refusal, because the page maps `403` to
+  that message. Teaching the page the new codes is a follow-up.
+- **Expiry.** `AERION_ADMIN_CREDENTIAL_TTL_DAYS` (a whole number >= 1) fixes a
+  deadline when the node first records a credential; empty means a credential
+  never expires, which is what a node did before. The deadline is not extended
+  by a restart or by touching the file: rotating to a new secret is the way
+  forward.
+- **Revocation is permanent.** Removing a line revokes its secret for good, so
+  adding the same secret again answers `401 admin_revoked` instead of bringing
+  it back. A rotation — the same label with a new secret — records the new
+  credential and revokes the old one with reason `rotated`.
+- **When the record is written.** The record follows the source as the node
+  reads it: once at start-up and then on every operator request. A credential
+  that expired while nobody asked is recorded as expired on the next request,
+  so `expires` is the deadline and `expired_at` is the moment the node noticed.
+- **Lockout.** `AERION_ADMIN_LOCKOUT_SECONDS` (a whole number >= 1) closes the
+  console for that many seconds when a consecutive run of failures reaches
+  `AERION_ADMIN_FAILURE_THRESHOLD`; empty means the threshold only emits its
+  log event, which is what a node did before. The lockout is node-wide and in
+  memory: while it lasts every operator request is refused before anything is
+  authenticated and no failure is counted, so the caller it locks out cannot
+  extend it. It ends when the cooldown elapses or the process restarts.
+- **The record.** Creation, rotation, revocation and expiry each write one
+  audit row — `operator.credential.created`, `.rotated`, `.revoked`,
+  `.expired` — with the node as actor (`system`) and the label as target
+  (`key`). Every operator request writes exactly one row naming the credential
+  as actor: an action writes its own row, and every path that wrote none — a
+  read, a refused credential, a path the node does not serve — writes
+  `admin.request` before the answer leaves. A row for a request the node could
+  not authenticate names no actor, because the node does not know which
+  credential was offered; a request refused before the operator's routes (a bad
+  `Host`, the node-wide rate limit, a node that is not ready) writes no row.
+- **Growth.** One row per operator request means the control database grows by
+  one audit row per request, so two size snapshots taken at different moments
+  differ. The audit retention variables (`AERION_AUDIT_MAX_ROWS`,
+  `AERION_AUDIT_MAX_AGE_DAYS`) still default to `0`, which deletes nothing.
 
 #### Request metric history and the SLO window
 

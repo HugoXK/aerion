@@ -69,6 +69,8 @@ export function mountTools(root, { kind, request, owner, edit, say, download, fl
     file.type = 'file';
     file.accept = 'application/json,.json';
     file.setAttribute('aria-label', say('选择备份', 'Choose backup'));
+    // proposed default, pending Owner sign-off: an export that names attachments is restored only with
+    // its companion package, which this import does not send (POST /api/import/artefacts carries it).
     const create = async importing => {
       const title = name.value.trim();
       if (!title) return say('请填写新工作区名称。', 'Enter a workspace name.');
@@ -79,7 +81,13 @@ export function mountTools(root, { kind, request, owner, edit, say, download, fl
         payload.archive = JSON.parse(await source.text());
         if (!root.isConnected) return;
       }
-      await request(importing ? 'workspaces/import' : 'workspaces', payload);
+      try {
+        await request(importing ? 'workspaces/import' : 'workspaces', payload);
+      } catch (error) {
+        // The node's refusal is a known outcome, so it is not reported as an unconfirmed one.
+        if (!importing || error.code !== 'artefacts_required') throw error;
+        return say('该导出带附件，目前只能通过 API 恢复。', 'This export carries attachments. It can currently be restored only through the API.');
+      }
       if (root.isConnected) location.reload();
     };
     row(say('新建工作区', 'New workspace'), name,

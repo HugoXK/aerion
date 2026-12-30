@@ -1016,3 +1016,9 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 .pass-scan-years input { min-width: 0; min-height: 44px; font-size: 16px; }
 .pass-scan-years input[aria-invalid=true] { outline: 2px solid var(--accent); }
 .pass-scan [hidden] { display: none; }
+
+.flight-review { overflow-wrap: anywhere; }
+.flight-review > summary { font-weight: 650; }
+.flight-review article h3 { margin-block: 4px 8px; }
+.flight-review :is(input[type=search],input[type=file],select) { width: 100%; }
+.flight-review article > p { margin-block: 6px; }

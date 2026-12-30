@@ -2795,7 +2795,7 @@ class Workspace:
         base = self._brief(body)
         title = base["title"]
         request={"origins":base["origins"],"maxKm":base["maxKm"],
-                 "notes":base["notes"],"ledger":self.state()["state"]["flights"],
+                 "notes":base["notes"],
                  "targets":{"variant":base["variant"],"airline":base["airline"],"cabin":base["cabin"]},
                  "mission":base["mission"]}
         try:
@@ -2808,19 +2808,46 @@ class Workspace:
         enabled=bool(schedule.get("enabled"))
         interval=int(schedule["intervalSeconds"]) if enabled else None
         epoch=time.time() if now_epoch is None else float(now_epoch)
-        rid=str(uuid.uuid4())
+        # An optional client confirmation UUID doubles as the existing job
+        # identifier. It expires with the job, never bypasses workspace auth,
+        # and needs neither a second store nor a copy of the private brief.
+        rid = body["submissionId"] if "submissionId" in body else str(uuid.uuid4())
+        try:
+            parsed = uuid.UUID(rid) if isinstance(rid, str) else None
+        except ValueError:
+            parsed = None
+        if not parsed or parsed.version != 4 or str(parsed) != rid:
+            raise DomainError("submissionId must be a canonical UUIDv4", 400)
         # A worker must never claim a job before its first timeline event.
         # This connection uses autocommit, so begin the transaction explicitly.
         with self.lock, self.db:
             self.db.execute("BEGIN IMMEDIATE")
-            self.billing.assert_brief_allowed()
-            self.db.execute("INSERT INTO research(id,title,status,request,created,updated,"
-                            "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
-                            "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
-                            (rid,title,json.dumps(request),now(),now(),interval,1 if enabled else 0,
-                             epoch if enabled else epoch,max_attempts))
-            self._append_event(rid,"research.enqueued",
-                               {"trigger":"schedule" if enabled else "manual","intervalSeconds":interval})
+            prior = self.db.execute(
+                "SELECT title,request,max_attempts FROM research WHERE id=?", (rid,)
+            ).fetchone()
+            if prior is not None:
+                stored = json.loads(prior["request"])
+                stored.pop("ledger", None)
+                # Compilation assigns a new mission UUID on every call.
+                # Keep the original snapshot and compare all caller inputs.
+                stored.get("mission", {}).pop("missionId", None)
+                request["mission"].pop("missionId", None)
+                if (prior["title"] != title or prior["max_attempts"] != max_attempts
+                        or stored != request):
+                    raise DomainError("Confirmation already used for a different brief", 409)
+            else:
+                self.billing.assert_brief_allowed()
+                request["ledger"] = self.state()["state"]["flights"]
+                stamp = now()
+                self.db.execute(
+                    "INSERT INTO research(id,title,status,request,created,updated,"
+                    "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
+                    "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
+                    (rid, title, json.dumps(request), stamp, stamp, interval, int(enabled),
+                     epoch, max_attempts))
+                self._append_event(rid, "research.enqueued",
+                                   {"trigger": "schedule" if enabled else "manual",
+                                    "intervalSeconds": interval}, at=stamp)
         return self.get(rid)
     def get(self,rid,history=True):
         with self.lock:
@@ -4041,7 +4068,14 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if len(parts)==4 and parts[3]=="delete":
                 if self.headers.get("Origin") not in [None,*origins]:raise DomainError("Invalid origin",403)
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
-                view=store.delete(tenant,parts[2])
+                # A concurrent revision can relink a file between metadata
+                # removal and cleanup. Serialize this check with archive saves.
+                with active.lock:
+                    if self.headers.get("X-Aerion-Require-Unlinked") == "1" and any(
+                        item.get("id") == parts[2] for item in active.state()["state"].get("artifacts", [])
+                    ):
+                        raise ArtefactError("Attachment is still linked",409,"attachment_linked")
+                    view=store.delete(tenant,parts[2])
                 if view is None:raise DomainError("Not found",404)
                 if registry is not None:
                     registry.note(tenant,principal["member"]["id"],"artefact.deleted",

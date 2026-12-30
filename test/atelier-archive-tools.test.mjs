@@ -159,7 +159,7 @@ test('flight attachment → private ZIP → reviewed restore → reload → down
   const { archive } = await fixture(original());
   const blobs = deviceFor(archive);
   const leg = archive.state.flights[0].id;
-  const a = await archive.attachLocal(leg, pdf, archive.epoch);
+  const a = await archive.attachFile(leg, pdf, archive.epoch);
   const pack = await exportDevice(archive.state, id => blobs.get(id));
   assert.equal(pack.count, 1);
   const review = await reviewZip(archive.state, airports, pack.bytes);
@@ -172,9 +172,9 @@ test('flight attachment → private ZIP → reviewed restore → reload → down
   assert.notEqual(restored.id, a.id);
   assert.deepEqual(blobs.get(restored.id), blobs.get(a.id));
   assert.equal((await exportDevice(archive.state, id => blobs.get(id))).count, 1);
-  await assert.rejects(archive.detachLocal('other', restored.id, archive.epoch));
+  await assert.rejects(archive.detachFile('other', restored.id, archive.epoch));
   assert.equal(blobs.size, 2);
-  await archive.detachLocal(leg, restored.id, archive.epoch);
+  await archive.detachFile(leg, restored.id, archive.epoch);
   assert.equal(archive.state.artifacts.length, 0);
   assert.deepEqual([...blobs.keys()], [a.id]);
   assert.equal(archive.state.audit.at(-1).kind, 'artifact.delete');
@@ -183,7 +183,7 @@ test('flight attachment → private ZIP → reviewed restore → reload → down
 test('unavailable bytes are disclosed and cannot bind to an unrelated local file', async () => {
   const { archive } = await fixture(original());
   const blobs = deviceFor(archive);
-  const a = await archive.attachLocal(archive.state.flights[0].id, pdf, archive.epoch);
+  const a = await archive.attachFile(archive.state.flights[0].id, pdf, archive.epoch);
   blobs.get(a.id).bytes[0] ^= 1;
   const pack = await exportDevice(archive.state, id => blobs.get(id));
   assert.deepEqual(pack.missing, [a.id]);
@@ -201,7 +201,7 @@ test('unavailable bytes are disclosed and cannot bind to an unrelated local file
 test('save failure rolls back only new IDs, preserves the primary archive and original bytes', async () => {
   const { archive, records, store } = await fixture(original());
   const blobs = deviceFor(archive);
-  const a = await archive.attachLocal(archive.state.flights[0].id, pdf, archive.epoch);
+  const a = await archive.attachFile(archive.state.flights[0].id, pdf, archive.epoch);
   const snapshot = records.get('archive');
   const pack = await exportDevice(archive.state, id => blobs.get(id));
   const review = await reviewZip(archive.state, airports, pack.bytes);
@@ -230,7 +230,7 @@ test('hosted modes cannot access device files and oversize input is never read',
     const blobs = deviceFor(archive);
     const leg = archive.state.flights[0].id;
     const file = local ? { type: pdf.type, size: 25000001, arrayBuffer: () => assert.fail() } : pdf;
-    await assert.rejects(archive.attachLocal(leg, file, archive.epoch));
+    await assert.rejects(archive.attachFile(leg, file, archive.epoch));
     assert.equal(blobs.size, 0);
   }
 });
@@ -248,4 +248,38 @@ test('the Files dialog actually mounts the file input in its label', async () =>
   assert.equal(label.children[0].tag, 'input');
   assert.equal(label.children[0].type, 'file');
   assert.match(label.children[0].accept, /application\/pdf/);
+});
+
+test('workspace attachment access requires a writable bound role and a current epoch', async () => {
+  const { archive } = await fixture(original(), false);
+  const leg = archive.state.flights[0].id;
+  const binding = { workspace: 'workspace', session: 'session' };
+  const blobs = deviceFor(archive);
+  for (const config of [{ role: 'viewer', binding }, { role: 'owner' }, { role: 'local', binding }]) {
+    archive.repository.files = config;
+    assert.equal(archive.canManageFiles(), false);
+    await assert.rejects(archive.attachFile(leg, pdf, archive.epoch));
+  }
+  for (const role of ['owner', 'editor']) {
+    archive.repository.files = { role, binding, uploadBound: 1 };
+    assert.equal(archive.canManageFiles(), true);
+    await assert.rejects(archive.attachFile(leg, pdf, archive.epoch - 1));
+    await assert.rejects(archive.attachFile(leg, pdf, archive.epoch), { code: 'too_large' });
+  }
+  assert.equal(blobs.size, 0);
+  assert.equal(archive.state.artifacts.length, 0);
+});
+
+test('a single-user node can save device files without enabling replacement of its archive', async () => {
+  const { archive } = await fixture(original(), false);
+  archive.repository.files = { role: 'local', binding: null };
+  const blobs = deviceFor(archive);
+  const leg = archive.state.flights[0].id;
+  const added = await archive.attachFile(leg, pdf, archive.epoch);
+  assert.ok(blobs.has(added.id));
+  assert.equal(archive.canRestore(), false);
+  await assert.rejects(archive.detachFile(leg, added.id, archive.epoch - 1));
+  assert.ok(blobs.has(added.id));
+  await archive.detachFile(leg, added.id, archive.epoch);
+  assert.equal(blobs.size, 0);
 });

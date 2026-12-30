@@ -72,6 +72,8 @@ const SHELL = [
   './next/gate.css',
   './next/workspace-tools.mjs',
   './next/memory.mjs',
+  './next/verification.mjs',
+  './verification-workbench.mjs',
   './next/settings.mjs',
   './next/settings.css',
   './next/passport.mjs',

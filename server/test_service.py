@@ -1,4 +1,6 @@
+import concurrent.futures
 import datetime
+import uuid
 import json
 import sqlite3
 import tempfile
@@ -41,6 +43,51 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(error.exception.status,409)
         self.ws.close();self.ws=Workspace(self.path)
         self.assertEqual(self.ws.state()["revision"],1)
+    def test_confirmation_survives_parallel_writers_restart_and_worker(self):
+        rid = str(uuid.uuid4())
+        brief = {"title": "Route review", "origins": ["PVG"], "submissionId": rid}
+        other = Workspace(self.path)
+        try:
+            with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+                jobs = list(pool.map(lambda ws: ws.enqueue(brief), (self.ws, other)))
+            self.assertEqual([job["id"] for job in jobs], [rid, rid])
+            self.assertEqual(len(self.ws.list_research()), 1)
+            self.assertEqual(len(self.ws.events(rid)), 1)
+        finally:
+            other.close()
+        self.ws.tick()
+        original = self.ws.get(rid)
+        self.ws.close()
+        self.ws = Workspace(self.path)
+        self.assertEqual(self.ws.enqueue(brief), original)
+        self.assertNotIn("ledger", original["request"])
+        for change in ({"title": "Other"}, {"maxAttempts": 1}, {"destination": "HKG"},
+                       {"targetVariant": "A359"}, {"notes": "Changed"}):
+            with self.assertRaises(DomainError) as conflict:
+                self.ws.enqueue({**brief, **change})
+            self.assertEqual(conflict.exception.status, 409)
+        self.assertEqual(self.ws.get(rid), original)
+        with tempfile.TemporaryDirectory() as directory:
+            separate = Workspace(Path(directory) / "other.db")
+            try:
+                self.assertEqual(separate.enqueue({**brief, "title": "Other"})["status"], "queued")
+            finally:
+                separate.close()
+
+    def test_confirmation_rejects_malformed_ids_and_rolls_back_missing_event(self):
+        brief = {"title": "Route review", "origins": ["PVG"]}
+        for bad in ("", None, 1, {}, "a/b", str(uuid.uuid1())):
+            with self.assertRaises(DomainError) as error:
+                self.ws.enqueue({**brief, "submissionId": bad})
+            self.assertEqual(error.exception.status, 400)
+        self.ws.db.execute("CREATE TEMP TRIGGER fail_event BEFORE INSERT ON research_events "
+                           "BEGIN SELECT RAISE(ABORT, 'event unavailable'); END")
+        with self.assertRaises(sqlite3.IntegrityError):
+            self.ws.enqueue(brief)
+        self.assertEqual(self.ws.list_research(), [])
+        self.ws.db.execute("DROP TRIGGER fail_event")
+        self.assertNotEqual(self.ws.enqueue(brief)["id"], self.ws.enqueue(brief)["id"])
+
     def test_research_report_preserves_unknowns(self):
         job=self.create();self.assertEqual(job["status"],"queued")
         self.ws.tick();job=self.ws.get(job["id"])

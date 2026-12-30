@@ -5304,8 +5304,27 @@ try {
   await page.getByRole('button', { name: '生成计划草稿' }).click();
   await page.locator('.plan-review-step').waitFor();
   assert.equal(await page.locator('.plan-confirm').isDisabled(), false);
+  // Forward the actual confirmation to the isolated node and drop only its
+  // acknowledgement. Recovery must read the same job, never resubmit it.
+  let confirmationId;
+  let confirmations = 0;
+  const interruptReceipt = async (route) => {
+    if (route.request().method() !== 'POST') return route.continue();
+    confirmations++;
+    confirmationId = route.request().postDataJSON().submissionId;
+    const receipt = await route.fetch({ maxRetries: 0 });
+    assert.equal(receipt.status(), 200);
+    assert.equal((await receipt.json()).id, confirmationId);
+    await route.abort('connectionreset');
+  };
+  await page.route('**/api/research', interruptReceipt);
+  const reconciled = page.waitForResponse(response => confirmationId &&
+    response.url().endsWith('/api/research/' + confirmationId) && response.request().method() === 'GET');
   await page.getByRole('button', { name: '确认提交研究任务' }).click();
   await page.locator('.event-kind').first().waitFor();
+  assert.equal((await reconciled).status(), 200);
+  await page.unroute('**/api/research', interruptReceipt);
+  assert.equal(confirmations, 1);
   const jobs = await (await fetch(url + '/api/research', { headers: auth })).json();
   assert.equal(jobs.length, 1);
   const timeline = await (

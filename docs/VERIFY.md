@@ -3260,3 +3260,59 @@ anything on a hosted node (not reachable from here). CI runs the whole list on
 uses no syntax newer than that. `AERION_AUDIT_MAX_ROWS` and
 `AERION_AUDIT_MAX_AGE_DAYS` default to `0`, which deletes nothing, and an export
 carries ids only: both are maintainer decisions this change does not take.
+
+## Verification: operator credentials at rest, scoped, expiring and recorded (#381, 2026-12-30)
+
+What changed and what was measured on `feat/operator-credentials` on top of
+`e17c954`, on macOS with Node 22.23.2 and Python 3.9.13. CI runs Python 3.11;
+the new module uses no syntax newer than 3.9.
+
+| Check | Result |
+| --- | --- |
+| `python3 -m unittest test_operator_credentials test_admin_routes test_reports test_audit test_metrics test_hosted_ops` in `server/` | 140 tests OK (40.2 s) |
+| `npm run test:service` | 903 tests OK (125.3 s) |
+| `npm test` | 912 tests, 912 pass, 0 fail (11.4 s) |
+| `npm run schema:check` | `schema:check: generated files match schema v8` |
+| `npm run build` | not run: no file under `src/` or `scripts/` changed |
+
+The new tests are `server/test_operator_credentials.py` (20 tests: the record,
+the scope vocabulary, the route-to-scope table, the token-file grammar and the
+lockout counter) and `CredentialTests` in `server/test_admin_routes.py` (9
+tests against a real node on loopback). Against the acceptance criteria of
+#381:
+
+- **At rest.** The node writes a SHA-256 digest, a label and the moments of the
+  credential's life; every value of every control table, every byte of every
+  file the node wrote, every log line and the answer it returned were read back
+  and hold no secret. A plaintext token file and `AERION_ADMIN_TOKEN` still
+  bootstrap a working credential on a node that never wrote a record about it.
+- **The four refusals.** Unknown is `401 admin_unauthorized`, expired is `401
+  admin_expired`, revoked is `401 admin_revoked`, out of scope is `403
+  admin_forbidden`. Each writes one audit row; the last three name the
+  credential as actor and the first names nobody.
+- **Rotation.** The overlap keeps both secrets working and the retired one
+  stops on the next request; a rotation in place records the new secret and
+  revokes the old one with reason `rotated`.
+- **Lockout.** A run that reaches the threshold closes the console with `429
+  admin_locked_out` and `Retry-After`, refuses the right credential too, counts
+  no failure while it lasts and recovers when the cooldown elapses. With the
+  variable unset the threshold only counts, as it did before.
+- **One row per request.** Seven operator requests — two reads, an unserved
+  path, an unknown credential, an out-of-scope credential, a scoped read and a
+  refused suspension — wrote exactly one audit row each.
+- **The record.** Creation, revocation, rotation and expiry each write one row,
+  once; a revoked secret stays revoked when its line comes back; an expiry is
+  fixed at creation and recorded once; every route the node serves has a scope
+  the node names, and a route it does not serve has none.
+
+Two existing assertions changed because the node now records operator reads:
+`server/test_reports.py` selects the two triage rows from a larger answer, and
+`server/test_hosted_ops.py` compares the overview's byte count with
+`assertGreaterEqual` instead of equality, because the control database holds one
+audit row more by the time the overview is answered.
+
+Not run: every browser gate (this change touches no page, no stylesheet and no
+bundle), `npm run drill:restore` and the container job (no Docker daemon on this
+host), and anything on a hosted node (not reachable from here). The digest is
+SHA-256 without a salt or a work factor: that is a limit of this change, not a
+measurement.

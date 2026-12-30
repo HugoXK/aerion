@@ -3084,3 +3084,94 @@ hosted node (not reachable from here). No production number exists yet, so the
 targets in `docs/PRODUCT.md` §8 are still targets; `AERION_SLO_MIN_SAMPLES`
 defaults to 100 as a provisional value the maintainer has not decided, and
 `deploy/hosted/hosted-check.sh` is unchanged.
+
+## Verification: the audit trail's actor, target, outcome and request id (#371, 2026-12-30)
+
+Before this change the workspace audit table was `audit(id, event, created)` and
+the control database's `audit(id, workspace_id, member_id, action, detail,
+created)`: neither named an actor, a target, an outcome or a request; an attempt
+that did not happen left no row; nothing deleted or exported a row; and the share
+paths wrote none. Both tables now carry the same additive columns behind one
+vocabulary (`server/audit.py`), a refusal or a failure is recorded after the
+transaction it failed in rolled back, `GET /api/audit` pages with a cursor,
+`GET /api/audit/export` answers one bounded attachment, and retention defaults to
+deleting nothing. Measured on macOS 15.7.3 with Node 22.23.2, Python 3.9.13 and
+Chromium 145.0.7632.6 (Playwright 1.58.2), on `feat/audit-trail` on top of
+`origin/main` (`cb6be5c`); no file under `src/`, `scripts/` or `test/` changed.
+
+| Command | Result |
+|---|---|
+| `npm test` | 905 tests, 905 pass, 0 fail (11.1 s) |
+| `npm run test:service` | 870 tests OK (123.4 s) |
+| `npm run build` | exit 0, `dist/` 98 files |
+| `npm run schema:check` | `generated files match schema v8` |
+| `npm run parity:check` | 47 capabilities on 14 classic pages, 17 retained gaps, 0 classic exits mapped |
+| `npm run secrets:check` | 1846 tracked files, no credential patterns |
+| `npm run drill:restore` | `ok: true`, mode `0600`, one recovery file |
+| `npm audit --omit=dev` | 0 vulnerabilities |
+| `python3 -m unittest test_audit` in `server/` | 38 tests OK (4.2 s); the module is new |
+| `npm run test:browser` | PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, BTS observations, scheduled runtime history and pause, authentication, sync panel collections/export, mobile |
+| `npm run test:tenancy` | PASS: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, native Settings |
+| `npm run test:admin` | PASS: token-only routes, memory-only token, metadata only, suspend and resume, export-before-delete, audit, health panel, support links, phone layout, no-console node, non-node origin, suspended gate, server-error line, report queue read on demand, a traveller report with a receipt |
+
+How the four browser gates were run: on this base `npm run test:browser` and
+`npm run test:workspace` open `/classic.html`, which the build no longer emits, so
+they need the isolated copy `scripts/test-compat.sh` makes. That script cannot run
+on this host: `cp -rn src/. dist/` (line 10) exits 1 under `set -eu`, because BSD
+`cp` returns 1 when `-n` makes it skip a file that already exists (measured in a
+temporary directory: `cp -n` exit 1, `cp -R` exit 0; `sh -x
+scripts/test-compat.sh browser` stops at that line and writes nothing else). The
+same steps were therefore run by hand — `tar` the tree into a temporary
+directory, `cp -R src/. dist/`, `cp
+test/fixtures/retired/workspace.html.txt dist/classic.html` — and all four suites
+passed there. The Linux behaviour of `cp -n` was not measured on this host. Both
+facts are recorded on issue #356; this change does not touch the harness.
+
+What the new tests measure, against the acceptance criteria of #371:
+
+- **The vocabulary** (6 tests): an actor and a target come from a closed
+  vocabulary; a value shaped like a token (`aer1…`, `bootstrap-…`) is refused
+  whole and never truncated; a `detail` is allow-listed, scalar and bounded; an
+  outcome names the error's code and never its message; the request context
+  names one actor and is cleared; one thread's context never reaches another.
+- **Retention** (5): the default policy deletes nothing; a prune keeps the newest
+  rows and reports what it deleted; an age bound deletes what is older than it;
+  only the audit table is pruned; the environment refuses a value it cannot use.
+- **The control database** (9): a row names its actor, target, outcome and
+  request; a row the node cannot attribute names nobody; an old control database
+  gains the columns and keeps its rows; a refused operator action is recorded and
+  names no workspace the node cannot serve; a refused deletion writes no export
+  and names the workspace it refused; a page walks back with a cursor and refuses
+  what is not a whole number; the export is bounded and says when it is not
+  whole; a refusal cannot grow the table without bound; retention keeps the
+  newest rows.
+- **A workspace** (6): an old workspace database gains the columns and keeps its
+  rows; a save that was refused is recorded after the rollback; a row never
+  carries a token, a note or a leg; a refusal cannot grow the table without
+  bound; a prune keeps the newest rows and records what is still kept; the default
+  policy writes no retention stamp.
+- **The acceptance guards** (3): metric 1 reads what happened and not what was
+  refused; a database without the outcome column still reads; a pruned window
+  answers `unknown` and never `not_activated`.
+- **A real node on loopback** (7): a row names the request and the member who
+  acted; the page walks back to the first row and refuses a bad limit or cursor;
+  the export answers the same rows and says when it is not whole; a refused role
+  is recorded and an unauthenticated caller writes nothing; a refused operator
+  action is recorded without inventing a workspace; the history-deletion row
+  names the actor, the target and the request; a refused history deletion is
+  recorded and leaves no history row.
+- **The share paths** (2): a share is recorded when it is created, imported and
+  revoked — the row names the id the node itself issued, a replay is recorded as
+  the action it was, and no row carries a flight, a note or a share document; a
+  share the node refused is recorded as `denied` with the error's code, names
+  only what was attempted, and leaves the ledger and the share list untouched.
+
+Not run: the container job (no Docker daemon on this host), `npm run test:visual`,
+`npm run test:a11y` and `npm run test:perf` (this change touches no CSS, no
+markup and no baseline, so the first-visit bundle was not re-measured), and
+anything on a hosted node (not reachable from here). CI runs the whole list on
+`ubuntu-24.04` with Python 3.11; this host has Python 3.9.13, and the new module
+uses no syntax newer than that. `AERION_AUDIT_MAX_ROWS` and
+`AERION_AUDIT_MAX_AGE_DAYS` default to `0`, which deletes nothing, and an export
+carries ids only: both are maintainer decisions this change does not take.

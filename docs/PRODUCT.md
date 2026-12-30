@@ -167,6 +167,20 @@ is merged and not deployed. The cloud changes the deployment, not the domain:
 - **Access is reviewable.** An owner can revoke a pending invite, inspect active
   sessions and revoke one without rotating everyone, or transfer ownership
   explicitly; each action is written to the bounded audit trail.
+- **The audit trail names who did what.** Every row of the control database and
+  of a workspace names an actor, a target, an outcome (`ok`, `denied`, `failed`)
+  and the request it belonged to, each from a closed vocabulary; a row written
+  before those columns existed reads as unknown, never as `ok`. An attempt that
+  did not happen — a role refusal, a refused operator action, a save that lost
+  its revision check — is recorded after the transaction it failed in rolled
+  back, and a row that cannot be written never replaces the error the caller
+  receives. A viewer reads one page at a time (`GET /api/audit`) or exports the
+  same rows as one bounded attachment that says when it is not whole
+  (`GET /api/audit/export`); the operator reads metadata across tenants. No row
+  carries a leg, a note, a seat, a registration, a member address or a token,
+  and nothing leaves the node. Retention is a maintainer decision: until it is
+  taken the node deletes nothing
+  ([#371](https://github.com/HugoXK/aerion/issues/371)).
 - **The local node stays.** It is the offline edge, the export path and the
   open-source guarantee. It syncs an append-only operation log to the cloud;
   conflicts resolve per field with an audit trail, never by silently dropping a

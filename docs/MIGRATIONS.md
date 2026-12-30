@@ -124,6 +124,36 @@ pre-restore recovery file. The container job in CI runs the same drill inside
 the published image.
 
 
+## Audit columns (additive, no archive version)
+
+The audit trail of [#371](https://github.com/HugoXK/aerion/issues/371) changes
+two SQLite tables and no archive version. The JSON archive, the CSV contract,
+the export and sync are untouched, so `schema/archive.json`,
+`src/schema-data.mjs`, `server/schema_data.py` and `migrations/manifest.json`
+are unchanged and `npm run schema:check` still passes.
+
+| Table | What this change adds |
+|---|---|
+| control database `audit` (`server/tenancy.py`) | `actor_kind`, `actor_id`, `target_kind`, `target_id`, `outcome`, `request_id` |
+| workspace `audit` (`server/service.py`) | `actor_kind`, `actor_id`, `target_kind`, `target_id`, `outcome`, `request_id`, `detail TEXT NOT NULL DEFAULT '{}'` |
+| workspace `workspace_meta` | one key, `auditOldestRetained`, written only by a prune that deleted rows |
+
+- The columns are added at start-up with `ALTER TABLE … ADD COLUMN`, guarded by
+  `PRAGMA table_info`, so the step is idempotent and runs the same way on an
+  old database and on a new one. Nothing is rewritten and no row is dropped: a
+  row written before the columns existed carries `NULL`, which a reader shows
+  as unknown — never as `ok`.
+- The step is not part of the versioned migration chain: it does not touch
+  `schema_version`, writes no pre-migration copy, and does nothing at all on a
+  database that already has the columns.
+- An older build keeps working on a newer database. Its
+  `INSERT INTO audit(event,created)` statements name their columns, so the new
+  columns take their defaults; downgrading loses no row and only means the rows
+  an older build writes carry no outcome.
+- `workspace_meta` stays local bookkeeping: it is never part of the state body,
+  the export, the backup state or sync. The table is now created before the
+  first audit row, so a prune that runs early can record what it kept.
+
 ## Changing the contract
 
 1. Edit `schema/archive.json`.

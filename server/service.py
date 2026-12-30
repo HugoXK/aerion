@@ -4865,7 +4865,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
                 if path=="/api/capture/extract" and self.command=="POST":
                     try:
-                        return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,
+                        return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,review=True,
                                                              key=active.billing.model_key()))
                     except LocalModelError as error:
                         return self.send(400 if error.code in ("invalid_document","pdf_pages","pdf_failed") else 503,

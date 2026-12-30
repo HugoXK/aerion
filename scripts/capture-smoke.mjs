@@ -10,6 +10,10 @@ const model = createServer(async (request, response) => {
   for await (const chunk of request) body += chunk;
   requests.push(JSON.parse(body).messages[1].content);
   const legs = [{ from: 'PVG', to: 'HKG', flightNumber: 'CX367', date: '2025-05-01', status: 'flown' }];
+  if (typeof requests.at(-1) === 'string') {
+    legs[0].seat = '22A';
+    legs.push({ flightNumber: 'invalid' });
+  }
   response.setHeader('Content-Type', 'application/json');
   response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ legs }) } }] }));
 });
@@ -28,12 +32,15 @@ try {
   await page.goto(node.url + '/#/capture');
   const fill = page.getByRole('button', { name: '智能填表', exact: true });
   const review = page.getByRole('button', { name: /核对并填写.*CX367/ });
-  await page.locator('#view textarea').first().fill('2025-05-01 PVG HKG CX367');
+  await page.locator('#view textarea').first().fill('2025-05-01 PVG HKG CX367\nMU5101 PVG PEK 22A');
   await fill.click();
+  await page.getByText(/无法核实，已留空.*座位/).waitFor();
+  await page.getByText(/部分航段无法核实/).waitFor();
   await review.click();
   const dialog = page.locator('dialog.leg-editor');
   assert.equal(await dialog.locator('[name=status]').inputValue(), 'unknown');
   assert.equal(await dialog.locator('[name=from]').inputValue(), 'PVG');
+  assert.equal(await dialog.locator('[name=seat]').inputValue(), '');
   await dialog.locator('[name=seat]').fill('14C');
   await dialog.locator('[type=submit]').click();
   await dialog.waitFor({ state: 'detached' });

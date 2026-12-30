@@ -1,6 +1,8 @@
 """Ephemeral extraction only. Neither passenger identity nor status is an output field."""
 import base64
 import datetime
+from functools import lru_cache
+import json
 import os
 from pathlib import Path
 import re
@@ -114,42 +116,107 @@ def date_supported(value, source):
     return any(re.search(r"(?<!\d)" + pattern + r"(?!\d)", source) for pattern in patterns)
 
 
-def ground_text(leg, source, multiple):
-    # Scope adjacent values to a flight line when tickets are listed one per line.
+# Find boundaries in the source independently of how many rows the model returned.
+FLIGHT = re.compile(r"(?<![A-Z0-9])(?:[A-Z]{2,3}|[0-9][A-Z]|[A-Z][0-9])[ \t-]*(?!\d{4}[-./年])\d{1,4}(?![A-Z0-9:])")
+ROUTE = re.compile(r"(?<![A-Z])([A-Z]{3})\s*(?:→|->|至|到|\bTO\b)\s*([A-Z]{3})(?![A-Z])")
+
+
+@lru_cache(maxsize=1)
+def airport_names():
+    owners = {}
+    path = Path(__file__).resolve().parents[1] / "data/entities/airports.json"
+    if not path.is_file():
+        return {}
+    for entry in json.loads(path.read_text(encoding="utf8"))["entities"]:
+        for aliases in entry["aliases"].values():
+            for alias in aliases:
+                name = unicodedata.normalize("NFKC", alias).upper()
+                if name.endswith(("机场", "機場", " AIRPORT")) and len(name) >= 4:
+                    owners.setdefault(name, set()).add(entry["iata"])
+    names = {}
+    for name, codes in owners.items():
+        if len(codes) == 1:
+            names.setdefault(next(iter(codes)), []).append(name)
+    return names
+
+
+def flight_blocks(source):
+    blocks = []
+    for line in re.split(r"[;\n\r]+", source):
+        if not line.strip():
+            continue
+        numbers = [re.sub(r"[ \t-]", "", m.group()) for m in FLIGHT.finditer(line)]
+        if numbers or not blocks:
+            blocks.append((numbers, [line]))
+        else:
+            blocks[-1][1].append(line)
+    # A date heading above a single itinerary belongs to its only flight.
+    if len(blocks) == 2 and not blocks[0][0] and not ROUTE.search("\n".join(blocks[0][1])):
+        return [(blocks[1][0], source)]
+    return [(numbers, "\n".join(lines)) for numbers, lines in blocks]
+
+
+def ground_text(leg, blocks):
     number = leg.get("flightNumber")
-    if number:
-        match = identifier(number)
-        lines = [line for line in re.split(r"[;；\r\n]+", source) if match.search(line)]
-        if not lines:
-            del leg["flightNumber"]
-        elif multiple and len(lines) == 1:
-            source = lines[0]
-    routes = re.findall(r"(?<![A-Z])([A-Z]{3})\s*(?:→|->|至|到|\bTO\b)\s*([A-Z]{3})(?![A-Z])", source)
-    if len(routes) > 1:
-        # Several flights share a line. A matching route is useful, but
-        # ancillary fields cannot safely be assigned to one of the flights.
+    matches = [(numbers, text) for numbers, text in blocks if number in numbers]
+    if len(matches) > 1 and "date" in leg:
+        matches = [(numbers, text) for numbers, text in matches if date_supported(leg["date"], text)]
+    if not matches and len(blocks) == 1:
+        matches = blocks
+    if len(matches) != 1:
+        # An unresolved repeat can support the identifier alone.
+        leg.clear()
+        if number and any(number in numbers for numbers, _ in blocks):
+            leg["flightNumber"] = number
+        return
+    numbers, source = matches[0]
+    if number and number not in numbers:
+        leg.clear()
+        return
+    routes = ROUTE.findall(source)
+    if len(routes) > 1 or len(numbers) > 1:
         if (leg.get("from"), leg.get("to")) not in routes:
             leg.pop("from", None)
             leg.pop("to", None)
         for field in ("date", "seat", "departureTime", "arrivalTime"):
             leg.pop(field, None)
         return
-    if routes and (not multiple or len(source.splitlines()) == 1):
-        for field, value in zip(("from", "to"), routes[0]):
-            if field in leg and leg[field] != value:
-                del leg[field]
-    if "seat" in leg and not identifier(leg["seat"]).search(source):
-        del leg["seat"]
+    positions = {}
+    for index, field in enumerate(("from", "to")):
+        code = leg.get(field)
+        if not code:
+            continue
+        match = re.search(rf"(?<![A-Z0-9]){code}(?![A-Z0-9])", source)
+        pos = match.start() if match else min(
+            (source.index(name) for name in airport_names().get(code, ()) if name in source), default=-1)
+        if pos < 0 or (routes and routes[0][index] != code):
+            del leg[field]
+        else:
+            positions[field] = pos
+    if not routes and len(positions) == 2 and positions["from"] > positions["to"]:
+        del leg["from"], leg["to"]
+    if "seat" in leg:
+        seats = identifier(leg["seat"]).finditer(source)
+        if not any(not re.search(r"(?:登机口|登機口|\bGATE)[\s:]*$", source[:m.start()]) for m in seats):
+            del leg["seat"]
     if "date" in leg and not date_supported(leg["date"], source):
         del leg["date"]
-    for field in ("departureTime", "arrivalTime"):
-        if field in leg:
-            hour, minute = leg[field].split(":")
-            if not re.search(rf"(?<![0-9])0?{int(hour)}:{minute}(?![0-9])", source):
-                del leg[field]
+    clocks = re.findall(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?!\d)", source)
+    times = [f"{int(hour):02d}:{minute}" for hour, minute in clocks]
+    if leg.get("departureTime") == leg.get("arrivalTime") and len(times) < 2:
+        leg.pop("departureTime", None)
+        leg.pop("arrivalTime", None)
+    for index, field in enumerate(("departureTime", "arrivalTime")):
+        if field not in leg:
+            continue
+        opposite = r"到达|抵达|\bARR(?:IVAL)?" if not index else r"起飞|出发|\bDEP(?:ARTURE)?"
+        hour, minute = leg[field].split(":")
+        if (leg[field] not in times or (len(times) == 2 and times[index] != leg[field])
+                or re.search(rf"(?:{opposite})[\s:]*0?{int(hour)}:{minute}(?!\d)", source)):
+            del leg[field]
 
 
-def extract(model, body, *, airports=None, key=None):
+def extract(model, body, *, airports=None, key=None, review=False):
     if not model.enabled or not _slots.acquire(blocking=False):
         raise LocalModelError("unavailable", "Recognition unavailable")
     try:
@@ -166,44 +233,49 @@ def extract(model, body, *, airports=None, key=None):
         raise invalid
     # Reject invented identifiers in text, including substrings of other numbers.
     source = unicodedata.normalize("NFKC", content).upper() if isinstance(content, str) else None
-    legs = []
+    blocks = flight_blocks(source) if source is not None else None
+    legs, withheld = [], []
+    skipped = 0
     for row in rows:
-        if not isinstance(row, dict):
-            raise invalid
         leg = {}
+        if not isinstance(row, dict):
+            skipped += 1
+            continue
         for field, pattern in FIELDS.items():
             value = row.get(field)
-            if value in (None, ""):
-                continue
             if not isinstance(value, str):
-                raise invalid
-            value = value.strip().upper()
+                continue
+            value = unicodedata.normalize("NFKC", value).strip().upper()
             if field == "flightNumber":
-                value = value.replace(" ", "")
+                value = re.sub(r"[ \t-]", "", value)
             if not re.fullmatch(pattern, value):
-                if field in ("seat", "departureTime", "arrivalTime"):
+                continue
+            if field == "date":
+                try:
+                    datetime.date.fromisoformat(value)
+                except ValueError:
                     continue
-                raise invalid
             leg[field] = value
-        if "date" in leg:
-            try:
-                datetime.date.fromisoformat(leg["date"])
-            except ValueError:
-                raise invalid
         if airports is not None:
             for field in ("from", "to"):
                 if field in leg and leg[field] not in airports:
                     del leg[field]
         if source is not None:
-            ground_text(leg, source, len(rows) > 1)
+            ground_text(leg, blocks)
         elif leg.get("departureTime") == leg.get("arrivalTime"):
             # Repeated identical defaults are unsafe to fill from visual input.
             leg.pop("departureTime", None)
             leg.pop("arrivalTime", None)
-        if not ("flightNumber" in leg or "from" in leg or "to" in leg):
-            raise invalid
-        if "from" in leg and leg["from"] == leg.get("to"):
-            raise invalid
+        if (not any(key in leg for key in ("flightNumber", "from", "to"))
+                or ("from" in leg and leg["from"] == leg.get("to"))):
+            skipped += 1
+            continue
         if leg not in legs:
             legs.append(leg)
-    return {"legs": legs}
+            withheld.append([field for field in FIELDS if row.get(field) and field not in leg])
+    if rows and not legs:
+        raise invalid
+    response = {"legs": legs}
+    if review and (skipped or any(withheld)):
+        response.update(review=withheld, skipped=skipped)
+    return response

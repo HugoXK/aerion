@@ -74,3 +74,27 @@ test('ambiguous network failure invalidates the visit and never retries', async 
   assert.equal(attempts, 1);
   assert.equal(archive.state, null);
 });
+
+test('each conflicting value requires a fresh decision for the exact saved revision', () => {
+  const existing = flight({ ...outbound, status: 'flown', departureTime: '08:10', seat: '14C' }, airports);
+  const state = { ...blank(), flights: [existing] };
+  const change = row({ ...outbound, departureTime: '09:10', seat: '12A', arrivalTime: '13:40' });
+  const [plan] = inspect([change], state.flights, airports);
+  assert.deepEqual(plan.conflicts, ['departureTime', 'seat']);
+  change.review = { pair: plan.pair, choices: { departureTime: 'replace' } };
+  assert.throws(() => applyBatch(state, [change], airports));
+  change.review.choices.seat = 'keep';
+  const result = applyBatch(state, [change], airports);
+  assert.equal(result.updated, 1);
+  const [saved] = result.state.flights;
+  assert.equal(saved.id, existing.id);
+  assert.equal(saved.seat, '14C');
+  assert.equal(saved.departureTime, '09:10');
+  assert.equal(saved.arrivalTime, '13:40');
+  assert.equal(saved.experience, existing.experience);
+  assert.equal(existing.departureTime, '08:10');
+  assert.throws(() => applyBatch(blank(), [change], airports));
+  assert.throws(() => applyBatch({ ...state, flights: [{ ...existing, revision: existing.revision + 1 }] }, [change], airports));
+  change.values.seat = '28C';
+  assert.throws(() => applyBatch(state, [change], airports));
+});

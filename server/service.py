@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import datetime as dt
+import gzip
 import hashlib
 import ipaddress
 import json
@@ -3856,6 +3857,22 @@ def _backup_state(directory):
     return state
 
 
+def accepts_gzip(values):
+    """Only compress for explicit support, respecting a gzip veto over *."""
+    wildcard = False
+    for item in ",".join(values or ()).lower().split(","):
+        coding, *params = (part.strip() for part in item.split(";"))
+        if coding not in ("gzip", "*"):
+            continue
+        enabled = not params or (len(params) == 1 and
+            re.fullmatch(r"q=(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)", params[0]) is not None
+            and float(params[0][2:]) > 0)
+        if coding == "gzip":
+            return enabled
+        wildcard = enabled
+    return wildcard
+
+
 def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False,github=None,on_listening=None,tools=None):
     refuse_incomplete_restore(database)
     log=log or emit
@@ -5143,9 +5160,19 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             # An HTML document is sent as the node has always sent it: the
             # default `no-store` of every other answer, and no validator.
             if content_type.startswith("text/html"):return self.send(200,payload,content_type)
+            # Only public, immutable-for-this-response shell bytes. Never
+            # compress cookies, session-dependent JSON, HTML or private files.
+            variants={}
+            if 1024 <= len(payload) <= 2*1024*1024 and file.suffix in (".js",".mjs",".css",".json",".svg"):
+                variants["Vary"]="Accept-Encoding"
+                if accepts_gzip(self.headers.get_all("Accept-Encoding")):
+                    encoded=gzip.compress(payload,compresslevel=4,mtime=0)
+                    if len(encoded)<len(payload):
+                        payload=encoded
+                        variants["Content-Encoding"]="gzip"
             digest=hashlib.sha256(payload).hexdigest()
             modified=dt.datetime.fromtimestamp(int(file.stat().st_mtime),dt.timezone.utc)
-            headers={"Cache-Control":"public, max-age=600, must-revalidate",
+            headers={**variants,"Cache-Control":"public, max-age=600, must-revalidate",
                      "ETag":'"%s"' % digest,"Last-Modified":format_datetime(modified,usegmt=True)}
             if self.is_current(digest,modified):return self.send_not_modified(headers)
             return self.send(200,payload,content_type,headers)

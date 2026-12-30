@@ -73,6 +73,35 @@ class StaticCacheTests(unittest.TestCase):
         self.node = Node(self, tenancy=False)
         self.token = self.node.call("GET", "/api/session").json()["token"]
 
+    def test_gzip_representation_has_its_own_validator_and_head_length(self):
+        import gzip
+        payload = b"export const rows = [" + b"123," * 2000 + b"];"
+        (self.root / "dist" / "large.mjs").write_bytes(payload)
+        def get(accept, method="GET", **extra):
+            return self.node.call(method, "/large.mjs", headers={"Accept-Encoding": accept, **extra})
+        plain = get("identity")
+        self.assertEqual(plain.header("Vary"), "Accept-Encoding")
+        for accept in ("br", "gzip;q=0, *;q=1", "gzip;q=bogus", "gzip;q=0.000"):
+            self.assertEqual(get(accept).raw, payload)
+        encoded = get("br, GZip;q=0.7")
+        self.assertEqual(encoded.header("Content-Encoding"), "gzip")
+        self.assertEqual(gzip.decompress(encoded.raw), payload)
+        self.assertLess(len(encoded.raw), len(payload))
+        tag = encoded.header("ETag")
+        self.assertNotEqual(tag, plain.header("ETag"))
+        head = get("gzip", "HEAD")
+        self.assertEqual(head.header("ETag"), tag)
+        self.assertEqual(int(head.header("Content-Length")), len(encoded.raw))
+        self.assertEqual(head.raw, b"")
+        cached = get("gzip", **{"If-None-Match": tag})
+        self.assertEqual(cached.status, 304)
+        self.assertEqual(cached.header("Vary"), "Accept-Encoding")
+        self.assertEqual(get("identity", **{"If-None-Match": tag}).raw, payload)
+        for path in ("/", "/api/session", "/healthz"):
+            response = self.node.call("GET", path, headers={"Accept-Encoding": "gzip"})
+            self.assertIsNone(response.header("Content-Encoding"))
+            self.assertEqual(response.header("Cache-Control"), "no-store")
+
     def test_a_sub_resource_carries_both_validators_and_a_reusable_policy(self):
         for name in SHELL:
             if name.endswith(".html"):

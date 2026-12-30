@@ -246,6 +246,25 @@ async function nativeLedgerJourney(browser, url) {
     await confirmThen('removing a file from the device', () =>
       dialog.getByRole('button', { name: 'Remove' }).click());
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('aerion.v1')).artifacts.length === 0);
+    await page.goto(url + '/next.html#/today');
+    await page.locator('.composer input[type=search]').fill('PVG HKG');
+    await page.locator('input[type=file][accept*="application/pdf"]').first().setInputFiles({
+      name: 'ticket.pdf', mimeType: 'application/pdf', buffer: payload,
+    });
+    await page.getByRole('button', { name: 'Attach to flight', exact: true }).click();
+    await dialog.locator('input[type=search]').fill('cx123 2025-01-01');
+    const pick = dialog.locator('select');
+    assert.equal(await pick.inputValue(), '');
+    await pick.selectOption({ index: 1 });
+    await dialog.getByRole('button', { name: 'Save attachment' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.composer input[type=search]').inputValue(), 'PVG HKG');
+    await page.goto(url + '/next.html#/flights');
+    await page.reload();
+    await row.getByRole('button', { name: 'Files (1)', exact: true }).click();
+    assert.deepEqual(await download('Download'), payload);
+    await confirmThen('removing the linked file', () => dialog.getByRole('button', { name: 'Remove' }).click());
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('aerion.v1')).artifacts.length === 0);
     await edit.click();
     assert.equal(await field('seat').inputValue(), '2A');
     assert.equal(await field('aircraftPlanned').inputValue(), 'A359');
@@ -3988,6 +4007,24 @@ async function selectionPickerJourney(browser, url) {
     assert.equal(await page.locator('.composer-chip').evaluate((node) => node.innerText.includes('parsed:') || node.innerText.includes('fields')), false);
     assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), true);
     assertNoWrites({ requests: requestMark }, 'PDF selection');
+    const attachAction = page.getByRole('button', { name: 'Attach to flight', exact: true });
+    const beforeChooser = page.url(), beforeQuestion = await search.inputValue();
+    await attachAction.press('Enter');
+    const chooser = page.locator('dialog.flight-files');
+    await chooser.waitFor();
+    assert.match(await chooser.innerText(), /No itinerary extracted/);
+    assert.equal(await chooser.locator('iframe,object,embed').count(), 0);
+    if (await chooser.locator('select').count()) {
+      assert.equal(await chooser.locator('select').inputValue(), '');
+      assert.ok(await chooser.getByRole('button', { name: 'Save attachment' }).isDisabled());
+    } else assert.equal(await chooser.locator('a').getAttribute('href'), '#/capture');
+    await page.keyboard.press('Escape');
+    await chooser.waitFor({ state: 'detached' });
+    assert.ok(await attachAction.evaluate(node => node === document.activeElement));
+    assert.equal(page.url(), beforeChooser);
+    assert.equal(await search.inputValue(), beforeQuestion);
+    assert.equal(await chipName(), 'ticket.pdf');
+    assertNoWrites({ requests: requestMark }, 'PDF chooser cancelled');
 
     // Selection, removal, and responsive layout at the issue widths.
     for (const width of [390, 768, 1024, 1440]) {

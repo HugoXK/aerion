@@ -250,6 +250,49 @@ test('the Files dialog actually mounts the file input in its label', async () =>
   assert.match(label.children[0].accept, /application\/pdf/);
 });
 
+test('explicit search, stable flight id, digest after reload and duplicate prevention', async () => {
+  const { flightOptions } = await import('../src/next/flight-files.mjs');
+  const { artifactsForLeg, verifyBlob } = await import('../src/artefacts.mjs');
+  const state = original();
+  const second = flight({ date: '2025-01-02', from: 'PVG', to: 'HKG', flightNumber: 'CX123',
+    operatingCarrier: 'CX', status: 'scheduled' }, airports);
+  state.flights.push(second);
+  const { archive } = await fixture(state);
+  const blobs = deviceFor(archive);
+  const rows = flightOptions(archive.state.flights, 'cx123 pvg 2025-01-02');
+  assert.deepEqual(rows.map(r => r.id), [second.id]);
+  const copy = { ...second, id: 'another' };
+  const labels = flightOptions([second, copy], 'hkg').map(r => r.label);
+  assert.notEqual(labels[0], labels[1]);
+  const save = () => archive.attachFile(second.id, pdf, archive.epoch, () => true);
+  await save();
+  await archive.load();
+  assert.equal(artifactsForLeg(archive.state, state.flights[0].id).length, 0);
+  const attached = artifactsForLeg(archive.state, second.id);
+  assert.equal(attached.length, 1);
+  assert.equal(verifyBlob(attached[0], blobs.get(attached[0].id).bytes).status, 'ok');
+  await assert.rejects(save(), { code: 'attachment_exists' });
+  assert.equal(blobs.size, 1);
+});
+
+test('removed leg, lost access during read and quota failures leave metadata untouched', async () => {
+  const { archive } = await fixture(original());
+  const blobs = deviceFor(archive);
+  const id = archive.state.flights[0].id;
+  const save = (leg, file) => archive.attachFile(leg, file, archive.epoch, () => true);
+  await assert.rejects(save('absent', pdf), { code: 'leg_missing' });
+  await assert.rejects(save(id, { type: pdf.type, size: pdf.size, async arrayBuffer() {
+    archive.canWrite = () => false;
+    return pdf.arrayBuffer();
+  } }), { code: 'expired' });
+  archive.canWrite = () => true;
+  assert.equal(blobs.size, 0);
+  archive.repository.device.insert = async () => { throw Error('quota'); };
+  await assert.rejects(save(id, pdf), { code: 'device_store_failed' });
+  assert.equal(archive.state.artifacts.length, 0);
+  assert.equal(archive.busy, false);
+});
+
 test('workspace attachment access requires a writable bound role and a current epoch', async () => {
   const { archive } = await fixture(original(), false);
   const leg = archive.state.flights[0].id;

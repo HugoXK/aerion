@@ -645,6 +645,16 @@ function today(s) {
     selectionOwner: selectionForHome(),
     canRecognize: !!recognitionTools(),
     reviewText,
+    attachFile: capabilities.attachments && archive.canManageFiles() && (async (record, trigger, feedback, fallback) => {
+      const owner = selectionOwner, signal = pageScope.signal, key = currentSessionKey(), controller = archive;
+      const active = () => !signal.aborted && owner?.current === record && controller === archive &&
+        capabilities.attachments && key === currentSessionKey();
+      const { chooseFlight } = await import('./flight-files.mjs');
+      if (!active()) return;
+      if (!writable() || archive.preview) throw Error('Busy');
+      chooseFlight({ archive, owner, record, trigger, feedback, fallback, view, signal, active, session,
+        say: (zh, en) => locale === 'en' ? en : zh, el, button, status });
+    }),
     // A boarding-pass image chosen in the composer: the disclosure opens on
     // the scan surface, which takes the File from the host's own picker and
     // borrows the object URL the composer's selection already holds, so a
@@ -2992,6 +3002,13 @@ function render() {
         if (session.mode === 'mirror') break;
         view.append(workspaceControls('memory', say('出行偏好', 'Travel preferences'), false));
         if (session.mode !== 'static') view.append(workspaceInsights(say));
+        if (nodeRequest && writable() && (session.mode === 'local-single-user' || session.role === 'owner')) {
+          const alerts = panel(say('关注与推送', 'Watches and alerts'));
+          view.append(alerts);
+          import('../sentinel-panel.mjs').then(({ mountWatches }) => {
+            if (alerts.isConnected) mountWatches(alerts, nodeRequest, airports, say);
+          }).catch(() => alerts.append(el('p', say('无法加载关注，请刷新重试。', 'Reload to retry loading watches.'))));
+        }
         const guide = panel(t('知识库'));
         const query = el('input');
         query.type = 'search';

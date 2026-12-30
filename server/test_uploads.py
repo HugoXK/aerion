@@ -18,7 +18,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import json
+import struct
+import warnings
+import zipfile
 from artefacts import ARTIFACT, ArtefactError, ArtefactStore, KINDS, MAX_BYTES, PRODUCT_MAX_BYTES
+from artefacts import DOCUMENT_MAX_BYTES, read_package
 from schema_data import SCHEMA
 from test_github_routes import Node, Response
 
@@ -149,6 +154,321 @@ class StoreTests(unittest.TestCase):
                                    retention="workspace")
         self.assertEqual(at_cap["artifact"]["bytes"], PRODUCT_MAX_BYTES)
         self.assertEqual(at_cap["artifact"]["contentSha256"], hashlib.sha256(payload).hexdigest())
+
+    def import_file(self, path, **overrides):
+        """Import one file under a fixed id, with the same defaults as `create`."""
+        ident = "art_" + "c" * 32
+        fields = dict(kind="text", content_type="text/plain", source=path, length=len(self.PAYLOAD),
+                      sha256=hashlib.sha256(self.PAYLOAD).hexdigest(), retention="workspace",
+                      created=1_000.0)
+        fields.update(overrides)
+        return self.store.import_file(LOCAL, ident, **fields), ident
+
+    PAYLOAD = b"restored-artefact-bytes"
+
+    def test_import_file_stores_bytes_under_the_original_id_and_enforces_every_upload_bound(self):
+        source = self.temp.name
+        with tempfile.NamedTemporaryFile(dir=source, delete=False) as handle:
+            handle.write(self.PAYLOAD)
+            path = Path(handle.name)
+        self.addCleanup(path.unlink)
+        view, ident = self.import_file(path)
+        self.assertEqual(view["artifact"]["id"], ident, "the archive record names this id")
+        self.assertEqual(view["artifact"]["bytes"], len(self.PAYLOAD))
+        self.assertEqual(view["artifact"]["contentSha256"], hashlib.sha256(self.PAYLOAD).hexdigest())
+        self.assertEqual(view["artifact"]["retention"], "workspace")
+        self.assertIsNone(view["expiresAt"])
+        self.assertEqual(Path(self.store.content(LOCAL, ident)[0]).read_bytes(), self.PAYLOAD)
+        self.assertEqual(self.store.get(LOCAL, ident), view)
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600", "the staged source keeps its mode")
+        # The same id twice: the stored file is never replaced.
+        with self.assertRaises(ArtefactError) as twice:
+            self.import_file(path)
+        self.assertEqual((twice.exception.status, twice.exception.code), (409, "already_exists"))
+        self.assertEqual(Path(self.store.content(LOCAL, ident)[0]).read_bytes(), self.PAYLOAD)
+
+        refused = [
+            (dict(length=MAX_BYTES + 1), 413, "too_large"),
+            (dict(length=MAX_BYTES), 413, "too_large"),
+            (dict(length=len(self.PAYLOAD) + 1), 400, "incomplete_upload"),
+            (dict(sha256="0" * 64), 400, "digest_mismatch"),
+            (dict(sha256="not-a-digest"), 400, "invalid_digest"),
+            (dict(kind="link"), 400, "kind_not_uploadable"),
+            (dict(content_type="text/html"), 400, "content_type_not_allowed"),
+            (dict(content_type="application/pdf"), 400, "content_type_mismatch"),
+            (dict(retention="device"), 400, "device_retention_is_local"),
+            (dict(created=-1), 400, "invalid_created"),
+        ]
+        other = "art_" + "d" * 32
+        for overrides, status, code in refused:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ArtefactError) as refused_error:
+                    fields = dict(kind="text", content_type="text/plain", source=path,
+                                  length=len(self.PAYLOAD), sha256=hashlib.sha256(self.PAYLOAD).hexdigest(),
+                                  retention="workspace", created=1_000.0)
+                    fields.update(overrides)
+                    self.store.import_file(LOCAL, other, **fields)
+                self.assertEqual((refused_error.exception.status, refused_error.exception.code), (status, code))
+        self.assertIsNone(self.store.get(LOCAL, other), "a refused import writes no row")
+        self.assertEqual(sorted(item.name for item in (self.root / LOCAL).iterdir()), [ident],
+                         "a refused import leaves no file behind")
+        for bad_id in ("../" + other, "art_short", other.upper(), "", None, 7):
+            with self.assertRaises(ArtefactError) as invalid:
+                self.store.import_file(LOCAL, bad_id, kind="text", content_type="text/plain", source=path,
+                                       length=len(self.PAYLOAD), sha256=hashlib.sha256(self.PAYLOAD).hexdigest(),
+                                       retention="workspace", created=1_000.0)
+            self.assertEqual((invalid.exception.status, invalid.exception.code), (400, "invalid_id"))
+        with self.assertRaises(ArtefactError) as bad_tenant:
+            self.store.import_file("../" + LOCAL, other, kind="text", content_type="text/plain", source=path,
+                                   length=len(self.PAYLOAD), sha256=hashlib.sha256(self.PAYLOAD).hexdigest(),
+                                   retention="workspace", created=1_000.0)
+        self.assertEqual(bad_tenant.exception.code, "not_found")
+
+    def test_import_file_promotes_a_session_upload_to_workspace_retention(self):
+        """A restore keeps a session upload without keeping its expiry (#336, signed off
+        by Chief acting for Owner, 2026-12-30)."""
+        source = self.temp.name
+        with tempfile.NamedTemporaryFile(dir=source, delete=False) as handle:
+            handle.write(self.PAYLOAD)
+            path = Path(handle.name)
+        self.addCleanup(path.unlink)
+        view, ident = self.import_file(path, retention="session", session_expires=500.0)
+        self.assertEqual(view["artifact"]["retention"], "session")
+        self.assertEqual(view["expiresAt"], "1970-01-01T00:08:20+00:00")
+        self.assertIsNone(self.store.get(LOCAL, ident), "an expired session upload is dropped on read")
+
+    def test_retained_reports_rows_and_their_files_without_dropping_a_missing_file(self):
+        source = self.temp.name
+        with tempfile.NamedTemporaryFile(dir=source, delete=False) as handle:
+            handle.write(self.PAYLOAD)
+            path = Path(handle.name)
+        self.addCleanup(path.unlink)
+        view, ident = self.import_file(path)
+        rows = self.store.retained(LOCAL)
+        self.assertEqual([row["id"] for row in rows], [ident])
+        path, present = self.store.stored(rows[0])
+        self.assertEqual(path, self.root / LOCAL / ident)
+        self.assertTrue(present)
+        Path(path).unlink()
+        rows = self.store.retained(LOCAL)
+        self.assertEqual([row["id"] for row in rows], [ident], "a missing file does not remove the row")
+        path, present = self.store.stored(rows[0])
+        self.assertFalse(present, "the row is reported, and the caller decides what a missing file means")
+        # The lookup that serves a download is the one that drops such a row.
+        self.assertIsNone(self.store.content(LOCAL, ident))
+        self.assertEqual(self.store.retained(LOCAL), [])
+
+    def test_an_export_carries_only_what_the_archive_names_and_the_disk_proves(self):
+        import json
+        import struct
+        import zipfile
+        from artefacts import check_package, export_manifest, export_name, write_package
+        payload = b"attachment-bytes-" * 1000
+        kept = self.create(data=payload, kind="pdf", content_type="application/pdf")["artifact"]
+        kept_sha256 = hashlib.sha256(payload).hexdigest()
+        missing = self.create(data=b"gone")["artifact"]
+        tampered = self.create(data=b"recorded")["artifact"]
+        (self.root / LOCAL / missing["id"]).unlink()
+        (self.root / LOCAL / tampered["id"]).write_bytes(b"other bytes entirely")
+        never_named = self.create(data=b"never-named")["artifact"]
+        recorded_other_hash = self.create(data=b"recorded-hash")["artifact"]
+        records = {item["id"]: {"id": item["id"], "kind": "pdf"} for item in (kept, missing, tampered)}
+        records[recorded_other_hash["id"]] = {"id": recorded_other_hash["id"], "kind": "text",
+                                              "contentSha256": "0" * 64}
+        # Named and intact: carried. Named but missing, tampered, or recorded with another
+        # hash: left out. Never named by the archive: not an export's business.
+        # An upload that misses both hashes at once still counts once.
+        both = self.create(data=b"both-wrong")["artifact"]
+        (self.root / LOCAL / both["id"]).write_bytes(b"tampered as well")
+        records[both["id"]] = {"id": both["id"], "kind": "text", "contentSha256": "0" * 64}
+        carried, orphans, failed = self.store.exportable(LOCAL, records)
+        self.assertEqual(orphans, 1, "the upload the archive never named is counted, not carried")
+        self.assertEqual(failed, 3, "tampered, recorded with another hash and both at once; "
+                                    "the upload missing from disk is not counted")
+        self.assertEqual([row["id"] for row, _path, _record in carried], [kept["id"]])
+        manifest = export_manifest(carried, "2026-12-30T04:00:00.000Z")
+        self.assertEqual(manifest, {
+            "kind": "aerion-artefacts", "version": 1, "exportedAt": "2026-12-30T04:00:00.000Z",
+            "archive": "archive.json",
+            "files": {kept["id"]: {"fileName": "artefacts/" + kept["id"] + ".pdf",
+                                   "sha256": kept_sha256, "kind": "pdf",
+                                   "contentType": "application/pdf"}}})
+        # The entry name carries the extension of the content type the node stored.
+        self.assertEqual(export_name({"id": "art_bound", "content_type": "image/png"}), "artefacts/art_bound.png")
+        self.assertEqual(export_name({"id": "art_plain", "content_type": "text/plain"}), "artefacts/art_plain.bin")
+        state = {"artifacts": [{"id": kept["id"], "kind": "pdf"}], "drafts": []}
+        target = Path(self.temp.name) / "package.zip"
+        with open(target, "wb") as out:
+            write_package(out, manifest, state, carried)
+        with zipfile.ZipFile(target) as package:
+            self.assertEqual([info.compress_type for info in package.infolist()],
+                             [zipfile.ZIP_STORED] * 3, "entries are stored, as the browser writes them")
+            self.assertEqual(json.loads(package.read("archive.json")), state)
+            self.assertEqual(package.read("artefacts/" + kept["id"] + ".pdf"), payload)
+            header = package.getinfo("artefacts/" + kept["id"] + ".pdf").header_offset
+        with open(target, "rb") as source:
+            source.seek(header + 26)
+            name_length, extra_length = struct.unpack("<HH", source.read(4))
+            data_start = header + 30 + name_length + extra_length
+        self.assertEqual(check_package(target, manifest, state, carried), hashlib.sha256(
+            json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")).hexdigest())
+        # One flipped byte inside a stored entry is caught by the read-back.
+        with open(target, "r+b") as out:
+            out.seek(data_start + 5)
+            original = out.read(1)
+            out.seek(data_start + 5)
+            out.write(bytes([original[0] ^ 0xFF]))
+        with self.assertRaises(ArtefactError):
+            check_package(target, manifest, state, carried)
+
+
+class PackageReaderTests(unittest.TestCase):
+    """The server reads a package by the browser's rules (``parseEntries``)."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.path = Path(self.temp.name) / "package.zip"
+        self.payload = b"attachment-bytes-" * 500
+        self.digest = hashlib.sha256(self.payload).hexdigest()
+        self.state = {"artifacts": [{"id": "art_a", "kind": "pdf", "contentSha256": self.digest}],
+                      "drafts": []}
+        self.entry = {"fileName": "artefacts/art_a.pdf", "sha256": self.digest, "kind": "pdf",
+                      "contentType": "application/octet-stream"}
+        self.manifest = {"kind": "aerion-artefacts", "version": 1, "exportedAt": "2026-12-30T05:00:00.000Z",
+                         "archive": "archive.json", "files": {"art_a": self.entry}}
+
+    def write(self, manifest=None, state=None, members=None, compression=zipfile.ZIP_STORED):
+        with zipfile.ZipFile(self.path, "w", compression) as package:
+            package.writestr("manifest.json", json.dumps(self.manifest if manifest is None else manifest))
+            package.writestr("archive.json", json.dumps(self.state if state is None else state))
+            for name, data in [("artefacts/art_a.pdf", self.payload)] if members is None else members:
+                package.writestr(name, data)
+
+    def refused(self):
+        with self.assertRaises(ArtefactError) as refused:
+            read_package(self.path)
+        self.assertEqual((refused.exception.status, refused.exception.code),
+                         (400, "artefact_export_corrupt"))
+        return str(refused.exception)
+
+    def test_a_sound_package_is_read_with_its_manifest_archive_and_file_sizes(self):
+        self.write()
+        manifest, archive, files = read_package(self.path)
+        self.assertEqual((manifest, archive), (self.manifest, self.state))
+        self.assertEqual(files, {"art_a": dict(self.entry, bytes=len(self.payload))})
+        # The browser reader accepts a deflated member as well as a stored one.
+        self.write(compression=zipfile.ZIP_DEFLATED)
+        self.assertEqual(read_package(self.path)[2]["art_a"]["bytes"], len(self.payload))
+        # A manifest may name a subset of the archive; the archive may hold more records.
+        self.write(state={"artifacts": self.state["artifacts"] + [{"id": "art_b", "kind": "text"}]},
+                   manifest=dict(self.manifest, files={}))
+        self.assertEqual(read_package(self.path)[2], {})
+
+    def test_damaged_bytes_wrong_hashes_and_missing_members_are_refused(self):
+        # One flipped byte inside the stored member.
+        self.write()
+        with zipfile.ZipFile(self.path) as package:
+            header = package.getinfo("artefacts/art_a.pdf").header_offset
+        with open(self.path, "rb") as source:
+            source.seek(header + 26)
+            name_length, extra_length = struct.unpack("<HH", source.read(4))
+            start = header + 30 + name_length + extra_length
+        with open(self.path, "r+b") as out:
+            out.seek(start + 7)
+            original = out.read(1)
+            out.seek(start + 7)
+            out.write(bytes([original[0] ^ 0x5A]))
+        self.refused()
+        # Other bytes altogether, in a member whose CRC matches them.
+        self.write(members=[("artefacts/art_a.pdf", b"other bytes entirely")])
+        self.assertIn("does not hash", self.refused())
+        # The member the manifest names is missing.
+        self.write(members=[])
+        self.assertIn("missing", self.refused())
+        # The manifest hash disagrees with the member.
+        self.write(manifest=dict(self.manifest, files={
+            "art_a": dict(self.entry, sha256=hashlib.sha256(b"other").hexdigest())}))
+        self.assertIn("does not hash", self.refused())
+
+    def test_a_package_outside_the_browser_format_is_refused(self):
+        self.write(manifest=dict(self.manifest, files={"art_missing": self.entry}))
+        self.assertIn("does not have", self.refused())
+        self.write(manifest=dict(self.manifest, kind="something-else"))
+        self.assertIn("Not a supported", self.refused())
+        self.write(manifest=dict(self.manifest, version=2))
+        self.assertIn("Not a supported", self.refused())
+        self.write(manifest=dict(self.manifest, files={"art_a": dict(self.entry, fileName="../art_a.pdf")}))
+        self.assertIn("Invalid file name", self.refused())
+        self.write(manifest=dict(self.manifest, files={"art_a": dict(self.entry, sha256="zz")}))
+        self.assertIn("Invalid hash", self.refused())
+        self.write(manifest=dict(self.manifest, files=[]))
+        self.assertIn("no files", self.refused())
+        # A record whose contentSha256 is not the member's hash.
+        self.write(state={"artifacts": [{"id": "art_a", "kind": "pdf", "contentSha256": "0" * 64}]})
+        self.assertIn("differs from the archive record", self.refused())
+        # A truncated file and a file that is not a package at all.
+        self.write()
+        with open(self.path, "r+b") as out:
+            out.truncate(40)
+        self.assertIn("Not a readable ZIP", self.refused())
+        self.path.write_bytes(b"not a zip")
+        self.assertIn("Not a readable ZIP", self.refused())
+
+    def test_duplicate_entries_and_oversized_documents_are_refused(self):
+        self.write()
+        # The writer only ever names manifest.json once; a second entry is built here on purpose.
+        # Appending it makes zipfile report the repeated name, which is the condition under test.
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", UserWarning)
+            with zipfile.ZipFile(self.path, "a") as package:
+                package.writestr("manifest.json", json.dumps(self.manifest))
+        self.assertIn("Duplicate", self.refused())
+        with zipfile.ZipFile(self.path, "w") as package:
+            package.writestr("archive.json", "[" + "," * DOCUMENT_MAX_BYTES + "]")
+            package.writestr("manifest.json", json.dumps(self.manifest))
+        self.assertIn("oversized", self.refused())
+
+
+    def test_a_package_the_browser_writes_is_read_and_its_damaged_bytes_are_refused(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        root = Path(__file__).resolve().parent.parent
+        payload = b"browser-written attachment bytes " * 40
+        ident = "art_" + "b2" * 16
+        script = ("import { buildExportZip } from %s;\n"
+                  "import { writeFileSync } from 'node:fs';\n"
+                  "const payload = new TextEncoder().encode(%s);\n"
+                  "const state = { artifacts: [{ id: %s, kind: 'pdf' }], drafts: [] };\n"
+                  "const zip = buildExportZip({ state, files: new Map([[%s, { bytes: payload }]]),"
+                  " now: '2026-12-30T05:00:00.000Z' });\n"
+                  "writeFileSync(process.argv[1], zip);\n") % (
+            json.dumps((root / "src" / "artefacts.mjs").as_uri()), json.dumps(payload.decode()),
+            json.dumps(ident), json.dumps(ident))
+        built = subprocess.run([node, "--input-type=module", "-e", script, str(self.path)], cwd=str(root),
+                               capture_output=True, text=True)
+        self.assertEqual(built.returncode, 0, built.stderr)
+        manifest, archive, files = read_package(self.path)
+        self.assertEqual((manifest["kind"], manifest["version"], manifest["exportedAt"], archive),
+                         ("aerion-artefacts", 1, "2026-12-30T05:00:00.000Z",
+                          {"artifacts": [{"id": ident, "kind": "pdf"}], "drafts": []}))
+        self.assertEqual(files, {ident: {"fileName": "artefacts/%s.pdf" % ident,
+                                         "sha256": hashlib.sha256(payload).hexdigest(),
+                                         "kind": "pdf", "contentType": "application/octet-stream",
+                                         "bytes": len(payload)}})
+        # One flipped byte inside the stored member is refused by the server reader as well.
+        data = bytearray(self.path.read_bytes())
+        start = data.find(payload[:16])
+        self.assertGreater(start, 0)
+        data[start + 9] ^= 0x5A
+        self.path.write_bytes(data)
+        self.refused()
+
+
+class UploadRouteTests(unittest.TestCase):
 
     def test_a_record_written_before_the_cap_is_still_listed_read_and_downloaded(self):
         # The window before the cap: the store accepted up to the schema bound.

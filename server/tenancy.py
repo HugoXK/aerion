@@ -34,6 +34,9 @@ import time
 import uuid
 from pathlib import Path
 
+import audit as audit_policy
+from oplog import emit
+
 ROLES = ("owner", "editor", "viewer")
 RANK = {"viewer": 1, "editor": 2, "owner": 3}
 SESSION_TTL = 7 * 24 * 60 * 60
@@ -50,6 +53,40 @@ PROVIDERS = ("github",)
 NOREPLY_DOMAIN = {"github": "users.noreply.github.com"}
 SUBJECT = re.compile(r"^[0-9]{1,20}$")
 LOGIN = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$")
+
+
+class Exported:
+    """What an export hands back: the file it wrote and the uploads it left out.
+
+    ``unexported_orphan_uploads`` is the number of uploads stored for the
+    workspace that the archive no longer names. The export did not carry them
+    and they are removed with the workspace, so the deletion response states
+    how many there were instead of dropping them silently (signed off by Chief
+    acting for Owner, 2026-12-30). ``exported_uploads`` is the number the export
+    carries. ``unexported_integrity_failed_uploads`` is the number of named
+    uploads whose bytes on disk did not hash to what the row or the record
+    says; they too are left out and removed with the workspace (# proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)).
+    An export that returns a bare path keeps the response as it was: such an
+    export accounts for no uploads.
+    """
+
+    __slots__ = ("path", "unexported_orphan_uploads", "exported_uploads",
+                 "unexported_integrity_failed_uploads")
+
+    def __init__(self, path, unexported_orphan_uploads, exported_uploads=0,
+                 unexported_integrity_failed_uploads=0):
+        self.path = str(path)
+        self.unexported_orphan_uploads = unexported_orphan_uploads
+        self.exported_uploads = exported_uploads
+        self.unexported_integrity_failed_uploads = unexported_integrity_failed_uploads
+
+
+def _exported(outcome):
+    """Split what an export returned into its path and the uploads it left out."""
+    if isinstance(outcome, Exported):
+        return (outcome.path, outcome.unexported_orphan_uploads, outcome.exported_uploads,
+                outcome.unexported_integrity_failed_uploads)
+    return outcome, None, None, None
 
 
 class TenancyError(Exception):
@@ -167,11 +204,16 @@ class Registry:
     """Control database plus a lazily opened workspace database per id."""
 
     def __init__(self, control_path, workspace_dir=None, exports_dir=None,
-                 factory=None, clock=None, hosted=False, signup="invite", max_workspaces=5, max_tenants=0):
+                 factory=None, clock=None, hosted=False, signup="invite", max_workspaces=5, max_tenants=0,
+                 policy=None):
         self.control_path = str(control_path)
         self.clock = clock or time.time
         self.factory = factory
         self.hosted = bool(hosted)
+        # What an audit row may carry, and how long a row may stay: the node's
+        # own policy, or the one the environment asks for.
+        self.audit_policy = policy or audit_policy.from_env()
+        self._audit_writes = 0
         # Sign-up is a deliberate switch: a node that never opened itself must
         # keep refusing accounts it was not told about.
         self.signup_mode = "open" if str(signup).strip().lower() == "open" else "invite"
@@ -216,7 +258,9 @@ class Registry:
         CREATE INDEX IF NOT EXISTS invites_workspace ON invites(workspace_id,expires);
         CREATE TABLE IF NOT EXISTS audit(
           id INTEGER PRIMARY KEY AUTOINCREMENT, workspace_id TEXT, member_id TEXT,
-          action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', created TEXT NOT NULL);
+          action TEXT NOT NULL, detail TEXT NOT NULL DEFAULT '{}', created TEXT NOT NULL,
+          actor_kind TEXT, actor_id TEXT, target_kind TEXT, target_id TEXT,
+          outcome TEXT, request_id TEXT);
         CREATE INDEX IF NOT EXISTS audit_workspace ON audit(workspace_id,id);
         CREATE TABLE IF NOT EXISTS identities(
           id TEXT PRIMARY KEY, provider TEXT NOT NULL, subject TEXT NOT NULL,
@@ -258,6 +302,14 @@ class Registry:
             self.db.execute("ALTER TABLE workspaces ADD COLUMN suspended_at TEXT")
         if "suspended_reason" not in columns:
             self.db.execute("ALTER TABLE workspaces ADD COLUMN suspended_reason TEXT")
+        # Additive migration: an audit row names who acted, what was acted on,
+        # how it ended and which request it belonged to. Older control
+        # databases predate every one of these columns; a row written before
+        # them carries no outcome, which a reader shows as unknown.
+        columns = {row["name"] for row in self.db.execute("PRAGMA table_info(audit)")}
+        for name in ("actor_kind", "actor_id", "target_kind", "target_id", "outcome", "request_id"):
+            if name not in columns:
+                self.db.execute("ALTER TABLE audit ADD COLUMN %s TEXT" % name)
         try:
             Path(self.control_path).chmod(0o600)
         except OSError:
@@ -274,10 +326,101 @@ class Registry:
     def _row(row):
         return dict(row) if row is not None else None
 
-    def _audit(self, workspace_id, member_id, action, detail=None):
-        self.db.execute("INSERT INTO audit(workspace_id,member_id,action,detail,created) VALUES(?,?,?,?,?)",
-                        (workspace_id, member_id, action,
-                         json.dumps(detail or {}, ensure_ascii=False, sort_keys=True), _stamp(self._now())))
+    def _audit(self, workspace_id, member_id, action, detail=None, *, actor=None, target=None,
+               outcome="ok", request_id=None):
+        """One row in the control database's audit table, inside the caller's transaction.
+
+        The detail is the caller's own small object of identifiers and is stored
+        as it always was. The additive columns are cleaned by `audit.columns`;
+        an actor that is not given is the member the row already names, and a
+        request id that is not given is the one of the request being served.
+        """
+        if actor is None and member_id:
+            actor = ("member", member_id)
+        fields = audit_policy.columns(actor=actor, target=target, outcome=outcome, request_id=request_id)
+        self.db.execute(
+            "INSERT INTO audit(workspace_id,member_id,action,detail,created,actor_kind,actor_id,"
+            "target_kind,target_id,outcome,request_id) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+            (workspace_id, member_id, action,
+             json.dumps(detail or {}, ensure_ascii=False, sort_keys=True), _stamp(self._now()),
+             fields["actor_kind"], fields["actor_id"], fields["target_kind"], fields["target_id"],
+             fields["outcome"], fields["request_id"]))
+        self._after_audit(workspace_id, fields["outcome"])
+
+    def _after_audit(self, workspace_id, outcome):
+        """Bound what a refused caller and a long-lived node can leave behind."""
+        if outcome in ("denied", "failed"):
+            self._cap_refusals(workspace_id)
+        self._audit_writes += 1
+        if self._audit_writes % audit_policy.PRUNE_EVERY == 0:
+            self.audit_policy.prune(self.db)
+
+    def _cap_refusals(self, workspace_id):
+        """Keep the newest refusals of one scope; a refusal cannot grow the table."""
+        if workspace_id is None:
+            total = self.db.execute("SELECT COUNT(*) FROM audit WHERE outcome IN ('denied','failed') "
+                                    "AND workspace_id IS NULL").fetchone()[0]
+            scope, params = "workspace_id IS NULL", ()
+        else:
+            total = self.db.execute("SELECT COUNT(*) FROM audit WHERE outcome IN ('denied','failed') "
+                                    "AND workspace_id=?", (workspace_id,)).fetchone()[0]
+            scope, params = "workspace_id=?", (workspace_id,)
+        excess = total - audit_policy.MAX_DENIED_ROWS
+        if excess > 0:
+            self.db.execute(
+                "DELETE FROM audit WHERE id IN (SELECT id FROM audit WHERE outcome IN ('denied','failed') "
+                "AND %s ORDER BY id LIMIT ?)" % scope, params + (excess,))
+
+    def record_outcome(self, workspace_id, member_id, action, outcome, detail=None, *, actor=None,
+                       target=None):
+        """Write one row that is not an `ok` row, in a transaction of its own.
+
+        The refused transaction has already rolled back when this runs, so the
+        row survives it. A row that cannot be written never replaces the
+        refusal the caller is about to receive.
+        """
+        try:
+            with self.lock, self._tx():
+                self._audit(workspace_id, member_id, action, detail, actor=actor, target=target,
+                            outcome=outcome)
+        except sqlite3.Error as error:
+            emit("audit.write_failed", code=type(error).__name__)
+
+    def record_denial(self, workspace_id, member_id, action, detail=None, *, actor=None, target=None):
+        """One row for an action the node refused."""
+        self.record_outcome(workspace_id, member_id, action, "denied", detail, actor=actor, target=target)
+
+    def record_failure(self, workspace_id, member_id, action, detail=None, *, actor=None, target=None):
+        """One row for an action that was attempted and did not complete."""
+        self.record_outcome(workspace_id, member_id, action, "failed", detail, actor=actor, target=target)
+
+    def _operator_outcome(self, workspace_id, attempt, operator, error, detail=None):
+        """One row for an operator action that did not happen.
+
+        The row is named for the attempt and for how it ended —
+        ``workspace.suspend.refused`` or ``workspace.delete.failed`` — so a
+        reader never mistakes it for the action that happened. The workspace
+        column names a workspace only when the node's own lookup finds one it
+        serves, which is the same lookup that answered the caller: an id the
+        node does not know, or one it has deleted, stays out of that column so
+        a caller-supplied string cannot become a workspace. What was attempted
+        is still named by the row's target.
+        """
+        outcome, code = audit_policy.outcome_for(error)
+        body = dict(detail or {})
+        if code:
+            body["code"] = code
+        if operator:
+            body["operator"] = operator
+        with self.lock:
+            known = bool(workspace_id) and self.db.execute(
+                "SELECT 1 FROM workspaces WHERE id=? AND deleted_at IS NULL",
+                (workspace_id,)).fetchone() is not None
+        self.record_outcome(workspace_id if known else None, None,
+                            "%s.%s" % (attempt, "refused" if outcome == "denied" else "failed"),
+                            outcome, body,
+                            actor=("operator", operator) if operator else None,
+                            target=("workspace", workspace_id))
 
     def _workspace(self, workspace_id):
         row = self.db.execute("SELECT * FROM workspaces WHERE id=? AND deleted_at IS NULL",
@@ -528,7 +671,11 @@ class Registry:
                        "memberId": row["member_id"], "created": row["created"],
                        "expiresAt": _iso(row["expires"]), "auth": row["auth"],
                        "identityId": row["identity_id"], "authSubject": row["auth_subject"]}
-        return self._principal(session, token)
+        # The request that holds this session is the actor of every row it writes
+        # from here on, in this thread and until the request ends.
+        principal = self._principal(session, token)
+        audit_policy.set_actor("member", row["member_id"])
+        return principal
 
     def rotate(self, token):
         principal = self.authenticate(token)
@@ -1259,7 +1406,7 @@ class Registry:
         """Export, then delete one workspace. Never removes the last workspace."""
         with self.lock, self._tx():
             self._owner_deletion_checks(actor, workspace_id, confirm)
-        path = export(workspace_id)
+        path, orphans, exported, failed = _exported(export(workspace_id))
         with self.lock, self._tx():
             try:
                 actor_member, workspace = self._owner_deletion_checks(actor, workspace_id, confirm)
@@ -1290,7 +1437,14 @@ class Registry:
                 pass
         if cleanup is not None:
             cleanup(workspace["path"])
-        return {"deleted": workspace_id, "export": str(path)}
+        result = {"deleted": workspace_id, "export": str(path)}
+        if orphans is not None:
+            # signed off by Chief acting for Owner, 2026-12-30
+            result["unexportedOrphanUploads"] = orphans
+            # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
+            result["exportedUploads"] = exported
+            result["unexportedIntegrityFailedUploads"] = failed
+        return result
 
     # ---------------------------------------------------------------- operator
     # The operator of a node manages tenants with an admin token, never with a
@@ -1410,77 +1564,108 @@ class Registry:
 
     def suspend(self, workspace_id, reason=None, operator=None):
         """Stop serving one workspace. Every session ends; nothing is deleted."""
-        reason = clean_text(reason, "Reason", 200, required=False)
-        with self.lock, self._tx():
-            workspace = self._workspace(workspace_id)
-            if workspace["suspended_at"]:
-                return {"workspace": self._admin_summary(workspace), "changed": False, "revokedSessions": 0}
-            stamp = _stamp(self._now())
-            revoked = int(self.db.execute(
-                "SELECT COUNT(*) FROM sessions WHERE workspace_id=? AND revoked IS NULL",
-                (workspace_id,)).fetchone()[0])
-            self.db.execute("UPDATE workspaces SET suspended_at=?,suspended_reason=? WHERE id=?",
-                            (stamp, reason, workspace_id))
-            self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
-                            (stamp, workspace_id))
-            detail = {"reason": reason} if reason else {}
-            if operator:
-                detail["operator"] = operator
-            self._audit(workspace_id, None, "workspace.suspended", detail)
-            summary = self._admin_summary(self._workspace(workspace_id))
+        actor = ("operator", operator) if operator else None
+        try:
+            reason = clean_text(reason, "Reason", 200, required=False)
+            with self.lock, self._tx():
+                workspace = self._workspace(workspace_id)
+                if workspace["suspended_at"]:
+                    return {"workspace": self._admin_summary(workspace), "changed": False, "revokedSessions": 0}
+                stamp = _stamp(self._now())
+                revoked = int(self.db.execute(
+                    "SELECT COUNT(*) FROM sessions WHERE workspace_id=? AND revoked IS NULL",
+                    (workspace_id,)).fetchone()[0])
+                self.db.execute("UPDATE workspaces SET suspended_at=?,suspended_reason=? WHERE id=?",
+                                (stamp, reason, workspace_id))
+                self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
+                                (stamp, workspace_id))
+                detail = {"reason": reason} if reason else {}
+                if operator:
+                    detail["operator"] = operator
+                self._audit(workspace_id, None, "workspace.suspended", detail, actor=actor,
+                            target=("workspace", workspace_id))
+                summary = self._admin_summary(self._workspace(workspace_id))
+        except TenancyError as error:
+            # A refused suspension is an operator action that did not happen: it
+            # is recorded after the transaction rolled back, so the row survives.
+            self._operator_outcome(workspace_id, "workspace.suspend", operator, error)
+            raise
         return {"workspace": summary, "changed": True, "revokedSessions": revoked}
 
     def resume(self, workspace_id, operator=None):
         """Lift a suspension. The sessions it ended stay ended: members sign in again."""
-        with self.lock, self._tx():
-            workspace = self._workspace(workspace_id)
-            if not workspace["suspended_at"]:
-                return {"workspace": self._admin_summary(workspace), "changed": False}
-            self.db.execute("UPDATE workspaces SET suspended_at=NULL,suspended_reason=NULL WHERE id=?",
-                            (workspace_id,))
-            self._audit(workspace_id, None, "workspace.resumed", {"operator": operator} if operator else {})
-            summary = self._admin_summary(self._workspace(workspace_id))
+        actor = ("operator", operator) if operator else None
+        try:
+            with self.lock, self._tx():
+                workspace = self._workspace(workspace_id)
+                if not workspace["suspended_at"]:
+                    return {"workspace": self._admin_summary(workspace), "changed": False}
+                self.db.execute("UPDATE workspaces SET suspended_at=NULL,suspended_reason=NULL WHERE id=?",
+                                (workspace_id,))
+                self._audit(workspace_id, None, "workspace.resumed", {"operator": operator} if operator else {},
+                            actor=actor, target=("workspace", workspace_id))
+                summary = self._admin_summary(self._workspace(workspace_id))
+        except TenancyError as error:
+            self._operator_outcome(workspace_id, "workspace.resume", operator, error)
+            raise
         return {"workspace": summary, "changed": True}
 
     def admin_delete(self, workspace_id, confirm, export, cleanup=None, operator=None):
         """Operator deletion: write the export, then remove the database. Never the last workspace."""
-        with self.lock:
-            workspace = self._workspace(workspace_id)
-            if confirm != workspace["name"]:
-                raise TenancyError("Type the workspace name exactly to confirm deletion", 400,
-                                   {"code": "confirm_mismatch"})
-            if self._active_workspace_count() <= 1:
-                raise TenancyError("The last workspace cannot be deleted", 409, {"code": "last_workspace"})
-        # The export is written before anything is marked: a failed export
-        # leaves the workspace exactly as it was.
-        path = export(workspace_id)
-        with self.lock, self._tx():
-            # The export ran without the lock, so what the first check
-            # established is read again before anything is marked: the workspace
-            # is still there under the name that was typed, and it is still not
-            # the last one.
-            try:
+        actor = ("operator", operator) if operator else None
+        try:
+            with self.lock:
                 workspace = self._workspace(workspace_id)
                 if confirm != workspace["name"]:
                     raise TenancyError("Type the workspace name exactly to confirm deletion", 400,
                                        {"code": "confirm_mismatch"})
                 if self._active_workspace_count() <= 1:
                     raise TenancyError("The last workspace cannot be deleted", 409, {"code": "last_workspace"})
-            except TenancyError as error:
-                error.details = {**error.details, "export": Path(path).name}
-                raise
-            epoch = _stamp(self._now())
-            self._carry_provider_usage(workspace, workspace_id)
-            self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
-                            (epoch, workspace_id))
-            self._drop_identities(workspace_id, None, "workspace.deleted")
-            self.db.execute("UPDATE workspaces SET deleted_at=?,deleted_reason='operator_request',export_path=?,"
-                            "suspended_at=NULL,suspended_reason=NULL WHERE id=?",
-                            (epoch, str(path), workspace_id))
-            detail = {"export": Path(path).name, "via": "operator"}
-            if operator:
-                detail["operator"] = operator
-            self._audit(workspace_id, None, "workspace.deleted", detail)
+        except TenancyError as error:
+            self._operator_outcome(workspace_id, "workspace.delete", operator, error)
+            raise
+        # The export is written before anything is marked: a failed export
+        # leaves the workspace exactly as it was.
+        try:
+            path, orphans, exported, failed = _exported(export(workspace_id))
+        except Exception as error:
+            self._operator_outcome(workspace_id, "workspace.delete", operator, error)
+            raise
+        try:
+            with self.lock, self._tx():
+                # The export ran without the lock, so what the first check
+                # established is read again before anything is marked: the workspace
+                # is still there under the name that was typed, and it is still not
+                # the last one.
+                try:
+                    workspace = self._workspace(workspace_id)
+                    if confirm != workspace["name"]:
+                        raise TenancyError("Type the workspace name exactly to confirm deletion", 400,
+                                           {"code": "confirm_mismatch"})
+                    if self._active_workspace_count() <= 1:
+                        raise TenancyError("The last workspace cannot be deleted", 409, {"code": "last_workspace"})
+                except TenancyError as error:
+                    error.details = {**error.details, "export": Path(path).name}
+                    raise
+                epoch = _stamp(self._now())
+                self._carry_provider_usage(workspace, workspace_id)
+                self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
+                                (epoch, workspace_id))
+                self._drop_identities(workspace_id, None, "workspace.deleted")
+                self.db.execute("UPDATE workspaces SET deleted_at=?,deleted_reason='operator_request',export_path=?,"
+                                "suspended_at=NULL,suspended_reason=NULL WHERE id=?",
+                                (epoch, str(path), workspace_id))
+                detail = {"export": Path(path).name, "via": "operator"}
+                if operator:
+                    detail["operator"] = operator
+                self._audit(workspace_id, None, "workspace.deleted", detail, actor=actor,
+                            target=("workspace", workspace_id))
+        except Exception as error:
+            # The second check, or the marking itself, stopped the deletion: the
+            # row says so and names the export that was already written.
+            self._operator_outcome(workspace_id, "workspace.delete", operator, error,
+                                   detail={"export": Path(path).name})
+            raise
         self.close(workspace_id)
         for suffix in ("", "-wal", "-shm"):
             target = Path(workspace["path"] + suffix)
@@ -1490,7 +1675,14 @@ class Registry:
                 pass
         if cleanup is not None:
             cleanup(workspace["path"])
-        return {"deleted": workspace_id, "export": str(path)}
+        result = {"deleted": workspace_id, "export": str(path)}
+        if orphans is not None:
+            # signed off by Chief acting for Owner, 2026-12-30
+            result["unexportedOrphanUploads"] = orphans
+            # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
+            result["exportedUploads"] = exported
+            result["unexportedIntegrityFailedUploads"] = failed
+        return result
 
     def record_operator_action(self, action, detail=None, operator=None):
         """An operator's own action that belongs to no tenant.
@@ -1505,7 +1697,20 @@ class Registry:
         elif operator:
             detail = {"operator": operator}
         with self.lock:
-            self._audit(None, None, action, detail)
+            self._audit(None, None, action, detail, actor=("operator", operator) if operator else None)
+
+    @staticmethod
+    def _audit_event(row, admin=False):
+        """One audit row as a route answers it; a row without an outcome says so with ``None``."""
+        detail = json.loads(row["detail"])
+        event = {"id": row["id"], "at": row["created"], "action": row["action"],
+                 "memberId": row["member_id"], "actorKind": row["actor_kind"], "actorId": row["actor_id"],
+                 "targetKind": row["target_kind"], "targetId": row["target_id"],
+                 "outcome": row["outcome"], "requestId": row["request_id"], "detail": detail}
+        if admin:
+            event["workspaceId"] = row["workspace_id"]
+            event["operator"] = detail.get("operator") if isinstance(detail, dict) else None
+        return event
 
     def admin_audit(self, limit=100, workspace_id=None):
         """Audit events across tenants, newest first. Bounded, and never a token."""
@@ -1520,25 +1725,67 @@ class Registry:
                                        (workspace_id, limit)).fetchall()
             else:
                 rows = self.db.execute("SELECT * FROM audit ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
-        events = []
-        for row in rows:
-            detail = json.loads(row["detail"])
-            events.append({"at": row["created"], "action": row["action"], "workspaceId": row["workspace_id"],
-                           "memberId": row["member_id"], "detail": detail,
-                           "operator": detail.get("operator") if isinstance(detail, dict) else None})
-        return events
+        return [self._audit_event(row, admin=True) for row in rows]
 
     # ------------------------------------------------------------ audit + open
-    def audit(self, workspace_id, limit=100):
-        rows = self.db.execute("SELECT * FROM audit WHERE workspace_id=? ORDER BY id DESC LIMIT ?",
-                               (workspace_id, max(1, min(200, int(limit))))).fetchall()
-        return [{"at": row["created"], "action": row["action"], "memberId": row["member_id"],
-                 "detail": json.loads(row["detail"])} for row in rows]
+    @staticmethod
+    def _whole(value, name):
+        try:
+            return int(value)
+        except (TypeError, ValueError):
+            raise TenancyError("%s must be a whole number" % name)
 
-    def note(self, workspace_id, member_id, action, detail=None):
+    def _audit_rows(self, workspace_id, limit, before=None):
+        sql = "SELECT * FROM audit WHERE workspace_id=?"
+        params = [workspace_id]
+        if before is not None:
+            sql += " AND id<?"
+            params.append(before)
+        sql += " ORDER BY id DESC LIMIT ?"
+        params.append(limit)
+        return self.db.execute(sql, params).fetchall()
+
+    def audit_page(self, workspace_id, limit=100, before=None):
+        """One bounded page of one workspace's audit events, newest first.
+
+        ``before`` is the id of the oldest row of the page before this one, so a
+        caller walks back from the newest row. ``nextBefore`` is the id to pass
+        as ``before`` for the page before this one, and is ``None`` at the end
+        of the table. A limit or a cursor that is not a whole number is refused
+        with a 400 rather than silently read as zero. The read holds the
+        registry lock, as the operator's own read does.
+        """
+        limit = max(1, min(200, self._whole(limit, "limit")))
+        if before is not None:
+            before = self._whole(before, "before")
+            if before < 1:
+                raise TenancyError("before must be a whole number of at least 1")
+        with self.lock:
+            rows = self._audit_rows(workspace_id, limit + 1, before)
+        events = [self._audit_event(row) for row in rows[:limit]]
+        return {"events": events,
+                "nextBefore": events[-1]["id"] if len(rows) > limit and events else None}
+
+    def audit(self, workspace_id, limit=100, before=None):
+        """Audit events of one workspace, newest first: the events of one page."""
+        return self.audit_page(workspace_id, limit, before)["events"]
+
+    def audit_export(self, workspace_id, limit=audit_policy.EXPORT_MAX_ROWS):
+        """Every audit row of one workspace, newest first, up to the export bound.
+
+        Returns ``(events, truncated)``: ``truncated`` says the table holds more
+        rows than the bound answered with, so an export never looks whole when
+        it is not.
+        """
+        limit = max(1, min(audit_policy.EXPORT_MAX_ROWS, self._whole(limit, "limit")))
+        with self.lock:
+            rows = self._audit_rows(workspace_id, limit + 1)
+        return [self._audit_event(row) for row in rows[:limit]], len(rows) > limit
+
+    def note(self, workspace_id, member_id, action, detail=None, *, actor=None, target=None, outcome="ok"):
         """Record one identity-adjacent event without exposing it to queries."""
         with self.lock:
-            self._audit(workspace_id, member_id, action, detail)
+            self._audit(workspace_id, member_id, action, detail, actor=actor, target=target, outcome=outcome)
 
     def open(self, workspace_id):
         """Return the (migrated) Workspace instance for one id."""

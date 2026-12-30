@@ -168,6 +168,20 @@ is merged and not deployed. The cloud changes the deployment, not the domain:
 - **Access is reviewable.** An owner can revoke a pending invite, inspect active
   sessions and revoke one without rotating everyone, or transfer ownership
   explicitly; each action is written to the bounded audit trail.
+- **The audit trail names who did what.** Every row of the control database and
+  of a workspace names an actor, a target, an outcome (`ok`, `denied`, `failed`)
+  and the request it belonged to, each from a closed vocabulary; a row written
+  before those columns existed reads as unknown, never as `ok`. An attempt that
+  did not happen — a role refusal, a refused operator action, a save that lost
+  its revision check — is recorded after the transaction it failed in rolled
+  back, and a row that cannot be written never replaces the error the caller
+  receives. A viewer reads one page at a time (`GET /api/audit`) or exports the
+  same rows as one bounded attachment that says when it is not whole
+  (`GET /api/audit/export`); the operator reads metadata across tenants. No row
+  carries a leg, a note, a seat, a registration, a member address or a token,
+  and nothing leaves the node. Retention is a maintainer decision: until it is
+  taken the node deletes nothing
+  ([#371](https://github.com/HugoXK/aerion/issues/371)).
 - **The local node stays.** It is the offline edge, the export path and the
   open-source guarantee. It syncs an append-only operation log to the cloud;
   conflicts resolve per field with an audit trail, never by silently dropping a
@@ -182,7 +196,22 @@ is merged and not deployed. The cloud changes the deployment, not the domain:
   deletes it: the decision is taken twice, the export is written without
   overwriting anything, every session of the workspace is revoked, its
   identities are unbound, the workspace file and its model key are removed and
-  the control database keeps a tombstone with the export path. There is no
+  the control database keeps a tombstone with the export path. The export
+  written before the deletion carries the attachments the archive still names:
+  beside the JSON export the node writes a companion package with a SHA-256
+  manifest for every file, and the deletion response states how many
+  attachments it carried and how many it left out. Uploads the archive no
+  longer names are not exported and are counted in the response. An attachment
+  whose bytes on disk no longer match their recorded hash is not exported
+  either: the deletion is not refused, the bytes are removed with the
+  workspace, and the response counts it in `unexportedIntegrityFailedUploads`.
+  Leaving those bytes out and counting them is a proposed default, pending Owner sign-off (issue #336).
+  An export is restored with its attachments through the API. The browser
+  import does not send the companion package: an export that names
+  attachments is refused there with the typed error `artefacts_required` and
+  a readable explanation, and nothing is changed. Until the import carries
+  the package, such an export can be restored only through the API; that
+  message is a proposed default, pending Owner sign-off (issue #336). There is no
   per-workspace encryption in this release, and a backup that already holds the
   workspace keeps it until the operator prunes it. Per-tenant envelope
   encryption is planned; see the target topology in

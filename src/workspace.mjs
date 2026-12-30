@@ -1584,6 +1584,9 @@ function wireWorkspacePanel(){
   workspaceImportFile=event.target.files[0]||null;
   if(workspaceImportFile)$('workspace-invite-result').textContent='已选择 '+workspaceImportFile.name+'，填写工作区名称后导入。';
  };
+ // proposed default, pending Owner sign-off: an export that names attachments is restored only with its
+ // companion package, which this import does not send (POST /api/import/artefacts carries it).
+ const exportWithAttachments='导入失败：该导出带附件，目前只能通过 API 恢复。';
  $('workspace-import').onsubmit=async event=>{
   event.preventDefault();
   if(!workspaceImportFile){notice('请先选择一份完整工作区备份');return}
@@ -1596,7 +1599,7 @@ function wireWorkspacePanel(){
    const data=await api('workspaces/import',{name,archive});
    await switchWorkspace(data.workspace.id);
    location.reload();
-  }catch(error){notice('导入失败：'+error.message)}
+  }catch(error){notice(error.code==='artefacts_required'?exportWithAttachments:'导入失败：'+error.message)}
   finally{submit.disabled=false}
  };
 }

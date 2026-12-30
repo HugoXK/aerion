@@ -61,6 +61,23 @@ def workspaces(control):
         return None
 
 
+def _happened(connection, tables):
+    """The audit rows metric 1 counts: what happened, and what predates the column.
+
+    A row whose outcome is ``denied`` or ``failed`` records an attempt that did
+    not happen, so it is neither a save nor a merge. A database written before
+    the outcome column existed carries no outcome at all, and every row of it
+    counts as it did before.
+    """
+    if "audit" not in tables:
+        return []
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(audit)")}
+    if "outcome" in columns:
+        return connection.execute(
+            "SELECT event,created FROM audit WHERE outcome IS NULL OR outcome='ok' ORDER BY id").fetchall()
+    return connection.execute("SELECT event,created FROM audit ORDER BY id").fetchall()
+
+
 def read_archive(path, created=None):
     """One workspace database as the archive facts metric 1 reads, or ``None``.
 
@@ -79,9 +96,11 @@ def read_archive(path, created=None):
         row = connection.execute("SELECT revision,body FROM state").fetchone()
         snapshots = connection.execute("SELECT id,body,created FROM snapshots ORDER BY id").fetchall() \
             if "snapshots" in tables else []
-        audit = connection.execute("SELECT event,created FROM audit ORDER BY id").fetchall() \
-            if "audit" in tables else []
+        audit = _happened(connection, tables)
         return {"created_at": meta.get("createdAt") or created, "restored_at": meta.get("restoredAt"),
+                # What a retention prune still keeps, so a metric that reads
+                # audit rows can tell a window it can see from one it cannot.
+                "audit_oldest_retained": meta.get("auditOldestRetained"),
                 "audit": [{"event": item["event"], "created": item["created"]} for item in audit],
                 "state": {"revision": row["revision"], "state": json.loads(row["body"])},
                 "snapshots": [{"id": item["id"], "created": item["created"], "body": json.loads(item["body"])}

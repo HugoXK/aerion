@@ -3170,3 +3170,225 @@ the native flight editor. Share text while offline with a cached static
 shell. Confirm it opens in Capture without a write or classic redirect.
 Verify a reader cannot import it and no shared content enters a cache.
 Offline replay for server-backed archives remains out of scope.
+
+## Verification: the audit trail's actor, target, outcome and request id (#371, 2026-12-30)
+
+Before this change the workspace audit table was `audit(id, event, created)` and
+the control database's `audit(id, workspace_id, member_id, action, detail,
+created)`: neither named an actor, a target, an outcome or a request; an attempt
+that did not happen left no row; nothing deleted or exported a row; and the share
+paths wrote none. Both tables now carry the same additive columns behind one
+vocabulary (`server/audit.py`), a refusal or a failure is recorded after the
+transaction it failed in rolled back, `GET /api/audit` pages with a cursor,
+`GET /api/audit/export` answers one bounded attachment, and retention defaults to
+deleting nothing. Measured on macOS 15.7.3 with Node 22.23.2, Python 3.9.13 and
+Chromium 145.0.7632.6 (Playwright 1.58.2), on `feat/audit-trail` on top of
+`origin/main` (`cb6be5c`); no file under `src/`, `scripts/` or `test/` changed.
+
+| Command | Result |
+|---|---|
+| `npm test` | 905 tests, 905 pass, 0 fail (11.1 s) |
+| `npm run test:service` | 870 tests OK (123.4 s) |
+| `npm run build` | exit 0, `dist/` 98 files |
+| `npm run schema:check` | `generated files match schema v8` |
+| `npm run parity:check` | 47 capabilities on 14 classic pages, 17 retained gaps, 0 classic exits mapped |
+| `npm run secrets:check` | 1846 tracked files, no credential patterns |
+| `npm run drill:restore` | `ok: true`, mode `0600`, one recovery file |
+| `npm audit --omit=dev` | 0 vulnerabilities |
+| `python3 -m unittest test_audit` in `server/` | 38 tests OK (4.2 s); the module is new |
+| `npm run test:browser` | PASS: empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, BTS observations, scheduled runtime history and pause, authentication, sync panel collections/export, mobile |
+| `npm run test:tenancy` | PASS: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, native Settings |
+| `npm run test:admin` | PASS: token-only routes, memory-only token, metadata only, suspend and resume, export-before-delete, audit, health panel, support links, phone layout, no-console node, non-node origin, suspended gate, server-error line, report queue read on demand, a traveller report with a receipt |
+
+How the four browser gates were run: on this base `npm run test:browser` and
+`npm run test:workspace` open `/classic.html`, which the build no longer emits, so
+they need the isolated copy `scripts/test-compat.sh` makes. That script cannot run
+on this host: `cp -rn src/. dist/` (line 10) exits 1 under `set -eu`, because BSD
+`cp` returns 1 when `-n` makes it skip a file that already exists (measured in a
+temporary directory: `cp -n` exit 1, `cp -R` exit 0; `sh -x
+scripts/test-compat.sh browser` stops at that line and writes nothing else). The
+same steps were therefore run by hand — `tar` the tree into a temporary
+directory, `cp -R src/. dist/`, `cp
+test/fixtures/retired/workspace.html.txt dist/classic.html` — and all four suites
+passed there. The Linux behaviour of `cp -n` was not measured on this host. Both
+facts are recorded on issue #356; this change does not touch the harness.
+
+What the new tests measure, against the acceptance criteria of #371:
+
+- **The vocabulary** (6 tests): an actor and a target come from a closed
+  vocabulary; a value shaped like a token (`aer1…`, `bootstrap-…`) is refused
+  whole and never truncated; a `detail` is allow-listed, scalar and bounded; an
+  outcome names the error's code and never its message; the request context
+  names one actor and is cleared; one thread's context never reaches another.
+- **Retention** (5): the default policy deletes nothing; a prune keeps the newest
+  rows and reports what it deleted; an age bound deletes what is older than it;
+  only the audit table is pruned; the environment refuses a value it cannot use.
+- **The control database** (9): a row names its actor, target, outcome and
+  request; a row the node cannot attribute names nobody; an old control database
+  gains the columns and keeps its rows; a refused operator action is recorded and
+  names no workspace the node cannot serve; a refused deletion writes no export
+  and names the workspace it refused; a page walks back with a cursor and refuses
+  what is not a whole number; the export is bounded and says when it is not
+  whole; a refusal cannot grow the table without bound; retention keeps the
+  newest rows.
+- **A workspace** (6): an old workspace database gains the columns and keeps its
+  rows; a save that was refused is recorded after the rollback; a row never
+  carries a token, a note or a leg; a refusal cannot grow the table without
+  bound; a prune keeps the newest rows and records what is still kept; the default
+  policy writes no retention stamp.
+- **The acceptance guards** (3): metric 1 reads what happened and not what was
+  refused; a database without the outcome column still reads; a pruned window
+  answers `unknown` and never `not_activated`.
+- **A real node on loopback** (7): a row names the request and the member who
+  acted; the page walks back to the first row and refuses a bad limit or cursor;
+  the export answers the same rows and says when it is not whole; a refused role
+  is recorded and an unauthenticated caller writes nothing; a refused operator
+  action is recorded without inventing a workspace; the history-deletion row
+  names the actor, the target and the request; a refused history deletion is
+  recorded and leaves no history row.
+- **The share paths** (2): a share is recorded when it is created, imported and
+  revoked — the row names the id the node itself issued, a replay is recorded as
+  the action it was, and no row carries a flight, a note or a share document; a
+  share the node refused is recorded as `denied` with the error's code, names
+  only what was attempted, and leaves the ledger and the share list untouched.
+
+Not run: the container job (no Docker daemon on this host), `npm run test:visual`,
+`npm run test:a11y` and `npm run test:perf` (this change touches no CSS, no
+markup and no baseline, so the first-visit bundle was not re-measured), and
+anything on a hosted node (not reachable from here). CI runs the whole list on
+`ubuntu-24.04` with Python 3.11; this host has Python 3.9.13, and the new module
+uses no syntax newer than that. `AERION_AUDIT_MAX_ROWS` and
+`AERION_AUDIT_MAX_AGE_DAYS` default to `0`, which deletes nothing, and an export
+carries ids only: both are maintainer decisions this change does not take.
+
+## Verification: the pending sign-in state in the control database (#380, 2026-12-30)
+
+Before this change the pending OAuth state of the GitHub flow lived in process
+memory (`server/github_auth.py`), so a node had to be one process and a restart
+stranded every sign-in in flight, and one nonce cookie with a fixed name meant
+that only the last tab of a browser could finish. The state now lives in one new
+additive table of the control database (`server/oauth_state.py`), the nonce
+cookie is named for a digest of its state, and `server/github_auth.py` keeps its
+in-memory store for a node without a control database. Measured on macOS 15.7.3
+with Node 22.23.2 and Python 3.9.13, on `feat/durable-oauth-state` on top of
+`origin/main` (`e17c954`); no file under `src/` changed.
+
+| Command | Result |
+|---|---|
+| `python3 -m unittest test_github_auth test_github_routes test_oauth_state` in `server/` | 65 tests OK (15.2 s) |
+| `python3 -m unittest test_oauth_state` in `server/` | 16 tests OK (0.1 s); the module is new |
+| `npm run test:service` | 893 tests OK (127.6 s) |
+| `npm test` | 912 tests, 912 pass, 0 fail (14.3 s) |
+| `npm run build` | exit 0, `dist/` 100 files |
+| `npm run schema:check` | `generated files match schema v8` |
+| `node --check scripts/tenancy-smoke.mjs` | exit 0 — the file parses; the gate itself was not run |
+
+The nonce cookie name is computed in two languages, so the two were compared:
+Node (`createHash('sha256')`) and Python
+(`github_auth.nonce_cookie_name`) both answer
+`aerion_oauth_e4714a4a05e9efb275171aeb4ebadd11` for one sample state.
+
+What the new tests measure, against the acceptance criteria of #380:
+
+- **Single use** (5): a state is consumed exactly once; another browser's nonce
+  is refused and destroys the state; the record carries the flow's fields and
+  no nonce; an unknown, empty, non-string or forged state leaves the real one
+  pending; a discarded state is gone.
+- **Processes** (3, plus 2 route tests): a second connection to the same
+  database — its own page cache and locks, which is what a second process looks
+  like to SQLite — consumes what the first issued; a state still completes after
+  the issuing connection is closed and a new one is opened; two connections
+  racing for one state cannot both win it; and through the routes, a node that
+  was stopped and a node that runs at the same time both finish a sign-in the
+  other started, while a replay is refused.
+- **Expiry** (3): a state inside its TTL completes and one past it is refused
+  and deleted; three expired rows are deleted by a sweep and the next issue
+  stores one row; a row carries its own deadline, so a process with a ten times
+  longer TTL still refuses what the issuing process said had expired.
+- **Bounds** (3): a client holds at most `owner_capacity` states and a third
+  attempt raises `too_many_pending` (429) without storing a row; at the
+  node-wide cap the oldest state loses its place; a refused attempt does not
+  undo the sweep that ran before it — the expired row went and the refusal
+  stored nothing.
+- **What is stored** (2): the database bytes hold neither the state, the nonce
+  nor the cookie name, and hold the SHA-256 digests of the first two and the
+  verifier in the clear; an old control database gains exactly one table, keeps
+  its audit rows and gains no audit row for a pending sign-in.
+- **Two tabs** (1): two starts from one browser keep two nonce cookies under two
+  names, both callbacks succeed, and a third attempt cannot finish with another
+  tab's nonce.
+- **What did not change** (existing tests, unchanged, passing): the per-IP limit
+  of 20 requests a minute and the `too_many_pending` answer
+  (`HostedFlowTests.test_the_limits_count_the_forwarded_client`), and the
+  invariant that neither the state, the nonce nor a token reaches the browser,
+  the log or the control database
+  (`HostedSignUpTests.test_nothing_secret_reaches_the_browser_the_log_or_the_database`).
+
+Not run: every browser gate. `npm run test:tenancy` asserts the nonce cookie and
+its file was updated for the new name, so that gate is unverified here and only
+its syntax was checked; `npm run test:browser`, `test:workspace`, `test:admin`,
+`test:pwa`, `test:a11y`, `test:visual`, `test:perf`, `test:sync`, `test:circle`,
+`test:billing`, `test:locale` and the other `scripts/*-smoke.mjs` gates were not
+run. The container job (no Docker daemon on this host) and anything on a hosted
+node were not run either. CI runs the whole list on `ubuntu-24.04` with Python
+3.11; this host has Python 3.9.13, and the new module uses no syntax newer than
+that. `origin/main` has moved on since this branch was cut: it was `a9e3caa` when
+this section was written and `89c515a` when the work finished. The branch was not
+rebased and nothing here was measured against those commits.
+
+## Verification: operator credentials at rest, scoped, expiring and recorded (#381, 2026-12-30)
+
+What changed and what was measured on `feat/operator-credentials` on top of
+`e17c954`, on macOS with Node 22.23.2 and Python 3.9.13. CI runs Python 3.11;
+the new module uses no syntax newer than 3.9.
+
+| Check | Result |
+| --- | --- |
+| `python3 -m unittest test_operator_credentials test_admin_routes test_reports test_audit test_metrics test_hosted_ops` in `server/` | 140 tests OK (40.2 s) |
+| `npm run test:service` | 903 tests OK (125.3 s) |
+| `npm test` | 912 tests, 912 pass, 0 fail (11.4 s) |
+| `npm run schema:check` | `schema:check: generated files match schema v8` |
+| `npm run build` | not run: no file under `src/` or `scripts/` changed |
+
+The new tests are `server/test_operator_credentials.py` (20 tests: the record,
+the scope vocabulary, the route-to-scope table, the token-file grammar and the
+lockout counter) and `CredentialTests` in `server/test_admin_routes.py` (9
+tests against a real node on loopback). Against the acceptance criteria of
+#381:
+
+- **At rest.** The node writes a SHA-256 digest, a label and the moments of the
+  credential's life; every value of every control table, every byte of every
+  file the node wrote, every log line and the answer it returned were read back
+  and hold no secret. A plaintext token file and `AERION_ADMIN_TOKEN` still
+  bootstrap a working credential on a node that never wrote a record about it.
+- **The four refusals.** Unknown is `401 admin_unauthorized`, expired is `401
+  admin_expired`, revoked is `401 admin_revoked`, out of scope is `403
+  admin_forbidden`. Each writes one audit row; the last three name the
+  credential as actor and the first names nobody.
+- **Rotation.** The overlap keeps both secrets working and the retired one
+  stops on the next request; a rotation in place records the new secret and
+  revokes the old one with reason `rotated`.
+- **Lockout.** A run that reaches the threshold closes the console with `429
+  admin_locked_out` and `Retry-After`, refuses the right credential too, counts
+  no failure while it lasts and recovers when the cooldown elapses. With the
+  variable unset the threshold only counts, as it did before.
+- **One row per request.** Seven operator requests — two reads, an unserved
+  path, an unknown credential, an out-of-scope credential, a scoped read and a
+  refused suspension — wrote exactly one audit row each.
+- **The record.** Creation, revocation, rotation and expiry each write one row,
+  once; a revoked secret stays revoked when its line comes back; an expiry is
+  fixed at creation and recorded once; every route the node serves has a scope
+  the node names, and a route it does not serve has none.
+
+Two existing assertions changed because the node now records operator reads:
+`server/test_reports.py` selects the two triage rows from a larger answer, and
+`server/test_hosted_ops.py` compares the overview's byte count with
+`assertGreaterEqual` instead of equality, because the control database holds one
+audit row more by the time the overview is answered.
+
+Not run: every browser gate (this change touches no page, no stylesheet and no
+bundle), `npm run drill:restore` and the container job (no Docker daemon on this
+host), and anything on a hosted node (not reachable from here). The digest is
+SHA-256 without a salt or a work factor: that is a limit of this change, not a
+measurement.

@@ -256,7 +256,14 @@ self.addEventListener('fetch', event => {
       if (response.ok) put(request, response);
       return response;
     }).catch(() => cached);
-    return cached || network;
+    const resolved = await (cached || network);
+    // Offline and uncached must still resolve to a Response: WebKit turns an
+    // undefined respondWith value into page errors instead of a network error.
+    // The code branch above answers the same state with a 503, so data does too.
+    return resolved || new Response('Aerion 离线且没有可用缓存。请恢复连接后重新载入。', {
+      status: 503,
+      headers: {'Content-Type': 'text/plain; charset=utf-8'},
+    });
   })());
 });
 

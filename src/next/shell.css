@@ -186,6 +186,15 @@ select {
   padding: 9px 12px;
   max-width: 100%;
 }
+/* WebKit paints a <select> as a native menulist and ignores the padding,
+   min-height and border-radius above: a 16px select renders 23px tall
+   (measured on WebKit 26.0, #161), under the 24px target size the a11y gate
+   enforces. An explicit height gives every engine the 40px this padding
+   already produces on chromium and firefox. WebKit also ignores a min-height
+   floor, so the 44px floors further down apply on the other engines only. */
+select {
+  height: 40px;
+}
 button {
   cursor: pointer;
 }

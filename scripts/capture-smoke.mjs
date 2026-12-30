@@ -39,6 +39,12 @@ try {
   await dialog.locator('[type=submit]').click();
   await dialog.waitFor({ state: 'detached' });
   await page.goto(node.url + '/#/flights');
+  // The reload below has to wait for the boot to finish. A navigation that
+  // aborts an in-flight fetch is a page error on WebKit ("Fetch API cannot
+  // load ... due to access control checks", measured on WebKit 26.0, #161),
+  // and this gate asserts that no page error happened. Nothing is relaxed
+  // here: the reload and every assertion after it are unchanged.
+  await page.waitForLoadState('networkidle');
   await page.reload();
   await page.getByText(/CX367/).first().waitFor();
   await page.goto(node.url + '/#/today');

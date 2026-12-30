@@ -3090,10 +3090,33 @@ defaults to 100 as a provisional value the maintainer has not decided, and
 
 ## Verification: browser CI matrix and keyboard-only accessibility gate (#161)
 
-Measured 2026-12-30 on `feat/161-browser-ci-a11y-gate` at merge `5eb178a`
-for the browser gates. Chromium only on this host; firefox and
-webkit are not installed here, run in the CI matrix, and their evidence is
-CI's, not this host's. A missing engine is a skip, never a pass.
+Measured 2026-12-30 on `feat/161-browser-ci-a11y-gate` merged into
+`origin/main` `89c515a` (merge commit `bc47a01`). Chromium and WebKit ran on
+this host (Playwright 1.58.2, WebKit 26.0 build 2248); firefox is not
+installed here, so its evidence is CI's, not this host's. A missing engine is
+a skip, never a pass.
+
+What the red matrix jobs were, and what fixed them:
+
+- `browser (webkit)` failed twice at `scripts/atelier-only-smoke.mjs:128`
+  (`assert.deepEqual(errors, [])`) with the page errors `Returned response is
+  null.` and `/127.0.0.1:<port>/data/search-index.json.`. The cause is in the
+  product: the data branch of `src/sw.js` answered `respondWith` with
+  `cached || network`, which is not a Response when a data request is neither
+  cached nor answerable, and WebKit raises that as a page error where
+  chromium and firefox report a network error. `origin/main` already carries
+  the fix (#382, `3bfc080`, merged as `ec91fed`, pinned by
+  `test/sw-offline-data-response.test.mjs`), so this branch takes it from the
+  merge and changes nothing in `src/sw.js`.
+- `browser (chromium)` failed once at `scripts/atelier-only-smoke.mjs:156`
+  (`locator.waitFor: Timeout 12000ms exceeded` while waiting for
+  `#atelier-settings-workspaces` to show `临时工作区` after the create step);
+  an earlier firefox run failed in the same workspace step family
+  (`getByText(/恢复的工作区/)`), and one run on this host failed at the restore
+  wait (`scripts/atelier-only-smoke.mjs:149`). Not reproduced here: ten
+  consecutive runs of the create step on chromium took 317–989 ms and all
+  passed. The reason is Unknown, the merge does not touch that step, and no
+  timeout was raised to hide it.
 
 - `AERION_ENGINE=chromium node scripts/keyboard-journey.mjs` — rc=0,
   `PASS (2 runs: chromium:zh, chromium:en; 0 skipped: none)`. A keyboard-only
@@ -3121,7 +3144,7 @@ CI's, not this host's. A missing engine is a skip, never a pass.
   restore into a new workspace). Honesty note: one earlier run on the
   pre-merge head `3aade97` failed at the restore wait (12 s timeout,
   `scripts/atelier-only-smoke.mjs:149`, `.tmp/g3-atelier-only.log` — not
-  committed); the reason is Unknown. The ten commits the merge brought in
+  committed); the reason is Unknown. The commits the merge brought in
   touch none of that step, so the merge is not claimed as the fix, and no
   port/listener snapshot was taken before the failing run;
   `scripts/atelier-node.mjs` picks a free port per node (`freePort()`), so
@@ -3139,11 +3162,67 @@ CI's, not this host's. A missing engine is a skip, never a pass.
   `process.exitCode` so the node child is closed, and a full run leaves no
   orphan `aerion-atelier-gate-*` process.
 
-Not verified on this host: firefox and webkit (not installed; CI matrix
-only), and real-device baselines on the newest iOS Safari / Android Chrome
-(no such device here; the baseline scope is signed off by Chief acting for
-Owner, 2026-12-30:
+WebKit, the same six steps — they had never run on WebKit in CI, because the
+job stopped at its first step:
+
+- `AERION_ENGINE=webkit node scripts/atelier-only-smoke.mjs`,
+  `capture-smoke.mjs`, `route-planner-smoke.mjs` and `memory-smoke.mjs` —
+  rc=0 each, the same PASS lines as chromium.
+- `AERION_ENGINE=webkit node scripts/a11y.mjs --routes …` — rc=0 after the
+  select fix below; before it the run failed with
+  `route:hangar: target-size: <select> is 111×23`.
+- `AERION_ENGINE=webkit node scripts/keyboard-journey.mjs` — rc=1 on this
+  host: `webkit:zh draft plan stop 3: focus is on the document body after a
+  keyboard step`. Measured cause, and not a product defect: on this host's
+  WebKit a plain Tab reaches text fields, `summary` and elements with an
+  explicit `tabindex="0"`, and skips a plain `<button>` and `<a href>`;
+  Option+Tab reaches them, and chromium reaches them with plain Tab. The gate
+  walks with plain Tab only, so the journey's first button (生成计划草稿) is
+  out of reach on macOS WebKit with the platform's default keyboard
+  navigation. Nothing was changed to make this pass: whether the gate should
+  use the platform's full-keyboard-access modifier on WebKit, or the product
+  should force these controls into the plain-Tab order, is a maintainer
+  decision.
+
+Two fixes this merge adds, measured on WebKit and neutral on chromium:
+
+- `scripts/capture-smoke.mjs` and `scripts/memory-smoke.mjs` wait for
+  `networkidle` before their `page.reload()`. A navigation that aborts an
+  in-flight boot fetch is a page error on WebKit (`Fetch API cannot load
+  …/api/session due to access control checks.`, raised 20–30 ms after the
+  reload), and both gates assert zero page errors. Before the wait, 2 of 3
+  runs of each gate failed on WebKit; after it, 6 of 6 runs of each passed on
+  WebKit and chromium is unchanged. No assertion was relaxed.
+- `src/next/shell.css` gives `select` an explicit `height: 40px`. WebKit
+  paints a native menulist at its theme metrics and ignores the author
+  padding, `min-height` and `border-radius`, so the hangar's 收藏维度 select
+  rendered 23px tall and failed the gate's 24×24 target size: measured
+  111×23 → 111×40 on WebKit, and chromium stays at 126×40. A `min-height`
+  floor cannot fix this (WebKit ignores it on the native control too), so the
+  44px `min-height` floors elsewhere in the shell do not apply on WebKit.
+
+Not verified on this host: firefox (not installed); `keyboard-journey` on
+WebKit (fails for the platform reason above); `npm run test:visual` (times
+out waiting for `#metrics .metric` on the retired `classic.html`, identically
+on `origin/main`); `npm run test:admin` (flaky here: 2 of 3 runs failed on
+this branch and 1 of 3 on `origin/main`, with the same empty support-line
+assertion); and real-device baselines on the newest iOS Safari / Android
+Chrome (no such device here; the baseline scope is signed off by Chief acting
+for Owner, 2026-12-30:
 https://github.com/HugoXK/aerion/pull/355#issuecomment-8205258218).
+
+Measured on chromium in an isolated copy with `cp -n`'s no-clobber semantics
+(`rsync --ignore-existing src/ dist/`) and the retired `classic.html` in
+place, the way `scripts/test-compat.sh` runs them: `npm test` 935 pass / 0
+fail; `test:a11y` PASS (84 audits: 2 static pages × 2 themes; 10 Atelier
+routes × 4 viewports × 1 theme × 2 locales); `test:perf` PASS with a
+first-visit bundle of 201,599 bytes gzip against the 204,800-byte budget
+(`origin/main` measures 201,595 bytes on this host); `test:browser`,
+`node scripts/next-smoke.mjs`, `test:locale`, `test:workspace`,
+`test:tenancy`, `test:sync`, `test:circle`, `test:billing` and `test:pwa` all
+rc=0. `npm run test:perf` outside that copy times out on
+`#verify-summary[data-ready=true]`, because the build ships no
+`dist/classic.html`.
 
 ```a11y-exceptions
 # The documented accessibility exception list (#161). Format:

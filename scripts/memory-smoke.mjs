@@ -15,6 +15,12 @@ try {
   page.on('dialog', dialog => dialog.accept());
   const open = async () => {
     await page.goto(server.url + '/#/settings');
+    // The reload below has to wait for the boot to finish. A navigation that
+    // aborts an in-flight fetch is a page error on WebKit ("Fetch API cannot
+    // load ... due to access control checks", measured on WebKit 26.0, #161),
+    // and this gate asserts that no page error happened. Nothing is relaxed
+    // here: the reload and every assertion after it are unchanged.
+    await page.waitForLoadState('networkidle');
     await page.reload();
     await page.getByText('出行偏好', { exact: true }).click();
     await page.getByLabel('偏好内容').waitFor();

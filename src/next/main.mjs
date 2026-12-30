@@ -3016,11 +3016,21 @@ function render() {
         view.append(workspaceControls('memory', say('出行偏好', 'Travel preferences'), false));
         if (session.mode !== 'static') view.append(workspaceInsights(say));
         if (nodeRequest && writable() && (session.mode === 'local-single-user' || session.role === 'owner')) {
-          const alerts = panel(say('关注与推送', 'Watches and alerts'));
+          const alerts = el('details', undefined, 'panel workspace-controls');
+          const request = nodeRequest;
+          alerts.append(el('summary', say('关注与推送', 'Watches and alerts')));
           view.append(alerts);
-          import('../sentinel-panel.mjs').then(({ mountWatches }) => {
-            if (alerts.isConnected) mountWatches(alerts, nodeRequest, airports, say);
-          }).catch(() => alerts.append(el('p', say('无法加载关注，请刷新重试。', 'Reload to retry loading watches.'))));
+          // Opening settings must not fetch a workspace's private alert history.
+          alerts.ontoggle = async () => {
+            if (!alerts.open) return;
+            alerts.ontoggle = null;
+            try {
+              const { mountWatches } = await import('../sentinel-panel.mjs');
+              if (alerts.isConnected && request === nodeRequest) mountWatches(alerts, request, airports, say);
+            } catch {
+              alerts.append(el('p', say('无法加载关注，请刷新重试。', 'Reload to retry loading watches.')));
+            }
+          };
         }
         const guide = panel(t('知识库'));
         const query = el('input');

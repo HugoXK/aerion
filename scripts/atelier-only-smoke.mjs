@@ -144,6 +144,13 @@ try {
   page.setDefaultTimeout(12000);
   page.on('dialog', dialog => dialog.accept());
   const base = tenant.url;
+  const issues = [];
+  page.on('response', response => {
+    if (response.status() >= 400) issues.push(response.status() + ' ' + response.request().resourceType());
+    assert.ok(!new URL(response.url()).pathname.startsWith('/api/sentinel/'), 'closed alerts must not load private data');
+  });
+  page.on('pageerror', error => issues.push(error.name));
+
   const response = await page.request.post(base + '/api/session/claim', {
     headers: { Origin: base }, data: { name: 'Hugo', email: 'owner@example.com', workspaceName: '主档案' },
   });
@@ -154,16 +161,24 @@ try {
   const ready = page.locator('#atelier-settings[data-state="ready"]');
   // Let first install finish before workspace writes trigger document reloads.
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const expectReady = async () => {
+    await ready.waitFor().catch(async error => {
+      const state = await page.locator('#atelier-settings').evaluateAll(nodes => nodes[0]?.dataset.state);
+      throw Error('Workspace settings state ' + (state || 'absent') + ', errors ' + JSON.stringify(issues), { cause: error });
+    });
+    await page.waitForLoadState('networkidle');
+  };
   const open = async () => {
-    await ready.waitFor();
-    await page.getByText('登录方式与工作区管理').click();
+    await expectReady();
+    const account = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: '登录方式与工作区管理' }) });
+    if (!await account.evaluate(el => el.open)) await page.getByText('登录方式与工作区管理').click();
     await page.getByPlaceholder('新工作区名称').waitFor();
   };
   const reloadAfter = async label => {
     const loaded = page.waitForEvent('load');
     await page.getByText(label, { exact: true }).click();
     await loaded;
-    await ready.waitFor();
+    await expectReady();
   };
   await open();
   await page.getByPlaceholder('新工作区名称').fill('临时工作区');

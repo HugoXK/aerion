@@ -365,13 +365,18 @@ try {
     if (new URL(request.url()).origin !== base) pushRequests.push(request.url());
   });
   await page.goto(base + '/#/settings');
-  await page.locator('#sentinel-panel').waitFor();
+  const showWatches = async () => {
+    await page.locator('summary').filter({ hasText: '关注与推送' }).click();
+    await page.locator('#sentinel-panel').waitFor();
+  };
+  await showWatches();
   assert.match(await page.locator('#sentinel-panel').innerText(), /关注与推送/);
   const panel = page.locator('#sentinel-panel');
   await panel.getByLabel('机场代码').fill('JFK');
   await panel.getByRole('button', {name:'添加关注'}).click();
   await panel.getByText(/JFK/).waitFor();
   await page.reload();
+  await showWatches();
   await panel.getByText(/JFK/).waitFor();
   await panel.getByRole('button', {name:'暂停', exact:true}).click();
   await panel.getByRole('button', {name:'恢复', exact:true}).click();

@@ -279,7 +279,7 @@ export function withdrawPreview(archive, draft) {
 // A host that passes `blocked` keeps the draft from previewing, saving,
 // resolving a candidate or handing itself over while the host says it is
 // blocked; the rule is read when the panel draws and again when an action runs.
-export function mountReview({ archive, draft, isCurrent, writable, strings = previewStrings(), onUpdate = () => {}, focusables = new Map(), transfer = null, clears = null, blocked = () => false }) {
+export function mountReview({ recognition, archive, draft, isCurrent, writable, strings = previewStrings(), onUpdate = () => {}, focusables = new Map(), transfer = null, clears = null, blocked = () => false }) {
   const live = () => isCurrent();
   const can = () => live() && writable();
   const results = register(focusables, node('div', undefined, 'capture-review-results'), 'results');
@@ -309,6 +309,70 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
   const clear = register(focusables, action(strings.clearAction, () => clearDraft()), 'clear');
   const bar = node('div', undefined, 'action-row');
   const element = node('div', undefined, 'capture-review-panel');
+  const suggestions = node('div', undefined, 'flight-suggestions');
+  suggestions.setAttribute('aria-live', 'polite');
+  const smart = action(say('智能填表', 'Autofill flights'), () => recognize());
+  const upload = node('input');
+  upload.type = 'file';
+  upload.accept = 'image/png,image/jpeg,image/webp,application/pdf';
+  upload.setAttribute('aria-label', say('从图片或 PDF 填表', 'Fill from image or PDF'));
+  upload.onchange = () => {
+    const file = upload.files[0];
+    upload.value = '';
+    if (file) recognize(file);
+  };
+  const tools = node('div', undefined, 'flight-autofill');
+  if (recognition) {
+    smart.className = 'primary';
+    tools.append(node('p', say('文字、图片或 PDF 由工作区模型读取。请核对每个航段后保存。文件上限 3 MB。',
+      'The workspace model reads text, images or PDFs. Review each flight before saving. File limit 3 MB.'), 'muted'),
+      smart, ...(transfer ? [] : [upload]), suggestions);
+    element.append(tools);
+  }
+
+  async function recognize(file, source = null) {
+    if (!can() || blocked() || draft.parsing || draft.saving || archive.preview) return;
+    const version = ++draft.version;
+    draft.legs = null;
+    draft.fileSource = source;
+    const epoch = archive.epoch;
+    const current = () => can() && !blocked() && version === draft.version && epoch === archive.epoch && !archive.preview;
+    draft.parsing = true;
+    draft.error = null;
+    draw();
+    try {
+      if (file && file.size > 3 * 1024 * 1024) {
+        draft.error = say('请选择 3 MB 以内的文件。', 'Choose a file up to 3 MB.');
+        return;
+      }
+      const body = file ? { data: await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = reject;
+        reader.readAsDataURL(file);
+      }) } : { text: recognition.redact(draft.text) };
+      if (!current()) return;
+      const { legs } = await recognition.request('capture/extract', body);
+      if (!current()) return;
+      draft.legs = legs;
+      if (!legs.length) draft.error = say('未找到航段，请核对原文或手动添加。', 'No flights found. Check the source or add manually.');
+    } catch (error) {
+      if (!current()) return;
+      const errors = {
+        pdf_pages: say('请将 PDF 拆分为每份最多 3 页后重试。', 'Split the PDF into files of up to three pages each.'),
+        pdf_failed: say('无法读取 PDF，请上传页面截图。', 'Could not read the PDF. Try a screenshot.'),
+        invalid_document: say('请检查文件格式或粘贴行程文字。', 'Check the file format or paste the itinerary.'),
+        timeout: say('识别超时，请一次只提交一个航段。', 'Recognition timed out. Try one flight at a time.'),
+        unavailable: say('智能识别暂不可用，请稍后重试。', 'Recognition unavailable. Try again later.'),
+      };
+      draft.error = errors[error.code] || say('无法确认航段信息，请核对原文或手动添加。', 'Could not verify flight details. Check the source or add manually.');
+    } finally {
+      draft.parsing = false;
+      draw();
+      if (live()) onUpdate('recognize');
+    }
+  }
+
   bar.append(check, save, clear, approvals);
   if (more) bar.append(more);
   element.append(results, alert, notice, bar);
@@ -333,6 +397,26 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
     approvals.hidden = !draft.saved;
     if (more) more.hidden = draft.saving;
     check.disabled = !active || !draft.text.trim() || draft.parsing || draft.saving;
+    if (recognition) {
+      tools.hidden = check.hidden || !active;
+      smart.disabled = check.disabled;
+      upload.disabled = draft.parsing || draft.saving;
+      suggestions.replaceChildren();
+      if (draft.parsing) suggestions.append(node('p', say('正在识别航段…', 'Reading flights…')));
+      if (!tools.hidden && draft.legs?.length) {
+        for (const leg of draft.legs) {
+          const label = [leg.date, leg.flightNumber, (leg.from || '…') + ' → ' + (leg.to || '…')].filter(Boolean).join(' · ');
+          suggestions.append(action(say('核对并填写 ', 'Review and fill ') + label, () => {
+            if (!can() || blocked() || archive.preview || !draft.legs?.includes(leg)) return;
+            recognition.open(leg, () => {
+              draft.legs = draft.legs?.filter(row => row !== leg);
+              if (live()) { draw(); onUpdate('saved-leg'); }
+            });
+          }));
+        }
+        suggestions.append(action(say('清除识别结果', 'Clear suggestions'), () => { draft.legs = null; draw(); }));
+      }
+    }
     save.disabled = !active || draft.saving;
     clear.disabled = draft.saving;
     if (!live()) {
@@ -371,7 +455,9 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
     // A blocked draft neither takes new text nor withdraws anything: the
     // controller may be holding Capture's own preview.
     if (blocked()) return;
+    draft.legs = null;
     draft.version++;
+    draft.fileSource = null;
     draft.text = String(text ?? '');
     draft.preview = null;
     draft.saved = null;
@@ -414,6 +500,7 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
   // calendar or pass file: the review shows that result and forgets the text
   // that was there before. Nothing is saved.
   function show(previewed) {
+    draft.legs = null;
     draft.version++;
     draft.preview = previewed || null;
     draft.text = '';
@@ -454,7 +541,7 @@ export function mountReview({ archive, draft, isCurrent, writable, strings = pre
   }
 
   draw();
-  return { element, results, notice, alert, check, save, clear, approvals, more, draw, edit, choose, preview, saveDraft, show, focusables };
+  return { element, recognize, results, notice, alert, check, save, clear, approvals, more, draw, edit, choose, preview, saveDraft, show, focusables };
 }
 
 let disclosures = 0;
@@ -462,7 +549,7 @@ let disclosures = 0;
 // The inline disclosure below the home composer. Its state is the host's draft,
 // so a re-render or an interface-language change re-mounts it open, with the
 // same text, and focus returns to the control the traveller last used.
-export function mountItinerary({ archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope = null, transfer = null, isBlocked = null, scan = null }) {
+export function mountItinerary({ recognition, archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope = null, transfer = null, isBlocked = null, scan = null }) {
   // A static or viewer session never sees a writable proposal form.
   if (!writable() || !isCurrent()) return null;
   const focusables = new Map();
@@ -501,7 +588,7 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   input.placeholder = strings.placeholder;
   const source = node('p', undefined, 'muted itinerary-source');
   const hint = node('p', strings.hint, 'muted');
-  const review = mountReview({ archive, draft, isCurrent, writable, strings, onUpdate: restore, focusables, transfer, blocked });
+  const review = mountReview({ recognition, archive, draft, isCurrent, writable, strings, onUpdate: restore, focusables, transfer, blocked });
   const cancel = register(focusables, action(strings.cancel, cancelDraft), 'cancel');
   let returnFocus = null;
   // Focus comes back to the control that opened the disclosure while it is
@@ -567,6 +654,7 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
     // While blocked, the controller may be holding Capture's own preview,
     // which is not this draft's to withdraw.
     if (!blocked() || archive.preview === draft.preview) archive.clearPreview();
+    draft.legs = null;
     draft.version++;
     draft.preview = null;
     review.draw();
@@ -584,6 +672,7 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
     }
     const text = reviewableText(record);
     returnFocus = opener;
+    draft.legs = null;
     draft.version++;
     draft.preview = null;
     draft.saved = null;
@@ -608,6 +697,12 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   // stays as editable text until the session ends.
   function release() {
     draft.record = null;
+    if (draft.fileSource) {
+      draft.version++;
+      draft.fileSource = null;
+      draft.legs = null;
+      review.draw();
+    }
     sync();
   }
 
@@ -630,6 +725,8 @@ export function mountItinerary({ archive, draft, owner, isCurrent, writable, str
   // A host that hands over a scope ends the visit with it, and the raw text
   // leaves memory with the page. A host may instead drop the draft it owns.
   const purge = () => {
+    draft.version++;
+    draft.legs = draft.fileSource = null;
     draft.text = '';
     draft.record = null;
     draft.preview = null;

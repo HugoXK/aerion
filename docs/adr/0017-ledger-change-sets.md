@@ -59,6 +59,12 @@ traveller decides, and the commit writes.
   edited in the queue (`edited: true`) carries the traveller's own authority: it
   is written as a manual edit would write it, and the leg is marked
   `source.kind: 'user'` so later imports cannot overwrite it.
+- **An edit is checked before it is stored.** `editChange` normalises the typed
+  value against the flight contract, so a value the approval would refuse is
+  refused in the queue with its field and its reason. An item that proposes a new
+  leg is still an incomplete record, so only an error the edit adds — or one
+  about the edited field — is the traveller's; an error the item already carries
+  is reported at approval, as before (#145, 2026-12-29).
 - **A set is one transaction.** The commit is a compare-and-swap on the
   `revision` of every leg the set names. One conflicting item writes nothing,
   and the set records what stopped it (`stale_revision`, `leg_missing`,

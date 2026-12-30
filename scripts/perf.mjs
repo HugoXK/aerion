@@ -164,7 +164,7 @@ try {
   // each group, so the whole archive never becomes DOM nodes at once.
   const fixture = JSON.parse(await readFile('test/fixtures/verification-workbench/legs-500.json', 'utf8'));
   await page.evaluate(archive => localStorage.setItem('aerion.v1', JSON.stringify(archive)), fixture);
-  await page.goto(url + '#/verify', { waitUntil: 'load' });
+  await page.goto(url + 'classic.html#/verify', { waitUntil: 'load' });
   await page.reload();
   await page.locator('#verify-summary[data-ready=true]').waitFor();
   const workbench = await page.evaluate(() => ({

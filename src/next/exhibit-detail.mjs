@@ -296,11 +296,6 @@ function mountReport(ctx, { kind, code, name, asOf, tier, submitReport }) {
   );
   refresh();
   section.append(details);
-  if (ctx.advanced) {
-    const classic = link(say('高级报告（经典版）', 'Advanced report (Classic)'), ctx.advanced);
-    const bridge = append(el('p', undefined, 'sheet-classic-bridge'), classic);
-    section.append(bridge);
-  }
   body.append(section);
 }
 
@@ -310,7 +305,7 @@ function reportInput(kind, code, name, reason, note, asOf, tier) {
 
 export async function showExhibit(ctx) {
   const { detail: { kind, id }, body, active, say, el, append, button, link, locale, flightRow,
-    flights, airports, request, advanced, submitReport } = ctx;
+    flights, airports, request, submitReport } = ctx;
   const byId = kind !== 'airport' && /^Q[0-9]+$/.test(id);
   await Promise.allSettled([loadRegistries(), ensureAssets(), byId && loadLibrary()]);
   if (!active()) return;
@@ -367,9 +362,6 @@ export async function showExhibit(ctx) {
       body.append(list, more);
     }
   }
-  const observation = el('p', undefined, 'muted');
-  observation.setAttribute('aria-live', 'polite');
-  body.append(observation);
   const cutoff = registry?.freshness?.date || '';
   const tier = entity ? say('客运库', 'Passenger library')
     : kind === 'airport' ? say('机场目录', 'Airport directory')
@@ -379,15 +371,19 @@ export async function showExhibit(ctx) {
   renderEntries(body, say('参考', 'References'), references, { el, append, link });
   mountReport(ctx, { kind, code, name, asOf, tier, submitReport });
   if (!request || !code || !/^[A-Z0-9]{2,5}$/.test(code) || (!type && !carrier && !airport)) return;
+  const historyNote = el('p', undefined, 'muted');
+  historyNote.setAttribute('aria-live', 'polite');
+  body.append(historyNote);
   try {
     const data = await request('intelligence/' + kind + '?code=' + encodeURIComponent(code));
     if (!active()) return;
-    const count = data.summary?.observations;
-    if (data.month && Number.isSafeInteger(count) && count > 0) {
-      observation.textContent = data.month + ' · ' + say('历史观测行数 ', 'Historical observations ') +
-        count.toLocaleString(locale) + say('（非实时班表）', ' (not a live schedule)');
-    } else observation.textContent = say('暂无匹配的历史观测。', 'No matching historical observations.');
+    const routes = data.routes?.rows?.filter(row => row.departuresPerformed > 0 && row.label)
+      .slice(0, 3).map(row => row.label);
+    historyNote.textContent = routes?.length && data.month
+      ? say('历史航线 · ', 'Past routes · ') + data.month + ' · ' + routes.join(' / ')
+      : say('暂无航线记录。', 'No past routes available.');
   } catch {
-    if (active()) observation.textContent = say('历史观测暂不可用。', 'Historical observations unavailable.');
+    if (active()) historyNote.hidden = true;
   }
+
 }

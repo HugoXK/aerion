@@ -42,6 +42,9 @@ class PlannerRouteTests(unittest.TestCase):
         self.assertFalse(flags["UA"])
         self.assertTrue(flags["MU"])
         self.assertTrue(flags["DL"])
+        discovered = novelty(dict(goal, discovery=True))
+        self.assertNotIn("UA", discovered)
+        self.assertTrue(discovered["DL"])
         inferred = dict(goal)
         del inferred["origin"]
         self.assertEqual(novelty(inferred), flags)

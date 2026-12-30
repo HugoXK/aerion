@@ -1,6 +1,6 @@
 // Native Atelier management for signed-v4 Circle passports (#216 Scope 2).
 //
-// Only the existing node endpoints are used: circle/status, circle/passport,
+// The node provides circle/status, circle/identity, circle/passport,
 // circle/passport/publish and circle/passport/revoke. Verification is local
 // and read-only (passport-crypto + passport-view) and never writes a pin.
 import { buildSnapshot } from '../profile.mjs';
@@ -33,10 +33,7 @@ export const REVOKE_COPY = Object.freeze({
   zh: '撤销护照？已分享的旧文件只有在对方看到撤销后才会被拒绝；关注关系会失效。本节点的 /passport.json 和嵌入页会立即显示已撤销。',
   en: "Revoke passport? Previously shared files are only rejected after the other party has seen the revocation; follow relationships stop working. This node's /passport.json and embed page show the revocation immediately.",
 });
-export const ADR_CITATIONS = Object.freeze({
-  publish: Object.freeze({ zh: '依据 ADR-0032 §3（第 51–58 行）、§5（第 77–83 行）', en: 'Per ADR-0032 §3 (lines 51–58), §5 (lines 77–83)' }),
-  revoke: Object.freeze({ zh: '依据 ADR-0032 §6（第 84–99 行）', en: 'Per ADR-0032 §6 (lines 84–99)' }),
-});
+
 
 const EN_VERIFY_LABELS = Object.freeze({
   valid: 'Public passport verified',
@@ -241,12 +238,12 @@ export async function circlePassport(root, ctx) {
       box.dataset.state = 'unavailable';
       box.dataset.reason = state.unavailable;
       box.append(el('p', state.unavailable === 'no-node'
-        ? say('未连接正式节点（离线或静态模式），签名护照的发布、核验和撤销不可用。本地预览和下载仍可使用。',
-          'Not connected to a hosted node (offline or static mode); signed passport publishing, verification and revocation are unavailable. Local preview and download remain available.')
+        ? say('未连接工作区，签名护照的发布、核验和撤销不可用。本地预览和下载仍可使用。',
+          'Connect to your workspace to publish, verify or revoke a passport. You can still preview and download locally.')
         : state.unavailable === 'readonly'
           ? readOnlyCopy()
-          : say('当前节点不支持签名护照接口；不会伪造签名，也不会回退到未签名发布。本地预览和下载仍可使用。',
-            'This node does not support the signed passport endpoints. No signature is fabricated and no unsigned publish fallback is used. Local preview and download remain available.'), 'muted'));
+          : say('此工作区暂不支持发布签名护照。你仍可在本机预览和下载。',
+            'Signed publishing is unavailable in this workspace. You can still preview and download locally.'), 'muted'));
       if (state.error) nodes.push(errorBox());
       nodes.push(box);
     } else if (state.loading && !state.status) {
@@ -274,8 +271,8 @@ export async function circlePassport(root, ctx) {
           head.append(el('small', say('指纹 ', 'Fingerprint ') + String(key.fingerprint || '').slice(0, 12) + '…'));
         } else {
           head.append(el('small', say('未签名 v3 · 内容一致性哈希 ', 'Unsigned v3 · content-consistency hash ') + String(identity.signature || '').slice(0, 12) + '…'));
-          head.append(el('p', say('旧版 v3 文档仅由内容一致性哈希校验，不验证身份；重新发布可升级为已签名 v4（ADR-0032 §8，第 109–117 行）。',
-            'Legacy v3 documents use only a content-consistency hash and do not verify identity; re-publish to upgrade to signed v4 (ADR-0032 §8, lines 109–117).'), 'muted passport-legacy-note'));
+          head.append(el('p', say('此护照尚未签名，重新发布后即可验证身份。',
+            'Publish again to sign this passport for identity verification.'), 'muted passport-legacy-note'));
         }
       }
       if (derived.stale) head.append(el('p', say('有新的已飞航段，重新发布可更新月度聚合。', 'New flown legs exist; re-publish to update the monthly totals.'), 'muted passport-stale-note'));
@@ -285,21 +282,35 @@ export async function circlePassport(root, ctx) {
       }
       section.append(head);
 
-      // D2: identity/handle is managed only in classic, never inline here.
-      const identityNote = el('div', undefined, 'passport-identity-notice');
-      identityNote.append(
-        el('span', derived.identityMissing
-          ? say('身份与用户名只读：请在经典界面管理用户名和身份。', 'Identity and handle are read-only here: manage them in the classic interface.')
-          : say('身份与用户名由经典界面管理（只读提示）。', 'Identity and handle are managed in the classic interface (read-only note).')),
-        ctx.link(say('管理身份与用户名 (Classic)', 'Manage identity and handle (Classic)'), ctx.classicIdentityHref),
-      );
-      section.append(identityNote);
-      const legacyNote = el('div', undefined, 'passport-legacy-bridge');
-      legacyNote.append(
-        el('span', say('旧版 v3 公开档案仍由经典界面管理。', 'Legacy v3 public profile management stays in the classic interface.')),
-        ctx.link(say('管理旧版 v3 公开档案 (Classic)', 'Manage legacy v3 public profile (Classic)'), ctx.classicLegacyHref),
-      );
-      section.append(legacyNote);
+      if (!derived.readOnly && !state.confirmation) {
+        const form = el('form', undefined, 'passport-identity');
+        const handle = el('input');
+        handle.value = identity.handle || '';
+        handle.required = true;
+        handle.maxLength = 24;
+        handle.pattern = '[a-zA-Z][a-zA-Z0-9_\\-]{2,23}';
+        const label = el('label', say('用户名（3–24 位，以字母开头）', 'Handle (3–24 characters, starting with a letter)'));
+        label.append(handle);
+        const save = el('button', say('保存用户名', 'Save handle'));
+        save.type = 'submit';
+        save.disabled = state.busy;
+        form.append(label, save);
+        form.onsubmit = async event => {
+          event.preventDefault();
+          if (state.busy || state.derived?.readOnly || state.confirmation) return;
+          state.busy = true;
+          save.disabled = true;
+          try {
+            await request('circle/identity', { handle: handle.value.trim(),
+              displayName: identity.displayName || handle.value.trim(), avatarTone: identity.avatar.tone });
+            state.busy = false;
+            await load();
+          } catch (error) {
+            handleActionError('identity', error);
+          }
+        };
+        section.append(form);
+      }
 
       const actions = el('div', undefined, 'action-row passport-actions');
       const publishDisabled = !derived.canPublish || state.busy;
@@ -424,12 +435,10 @@ export async function circlePassport(root, ctx) {
       for (const item of publicFieldList(say)) list.append(el('li', item));
       box.append(copy, list,
         el('p', say(PUBLISH_EXCLUSION.zh, PUBLISH_EXCLUSION.en)),
-        el('p', say(PUBLISH_KEY_LOSS.zh, PUBLISH_KEY_LOSS.en), 'passport-key-loss'),
-        el('small', say(ADR_CITATIONS.publish.zh, ADR_CITATIONS.publish.en), 'passport-cite'));
+        el('p', say(PUBLISH_KEY_LOSS.zh, PUBLISH_KEY_LOSS.en), 'passport-key-loss'));
     } else {
       box.append(
-        el('p', say(REVOKE_COPY.zh, REVOKE_COPY.en), 'passport-revoke-copy'),
-        el('small', say(ADR_CITATIONS.revoke.zh, ADR_CITATIONS.revoke.en), 'passport-cite'));
+        el('p', say(REVOKE_COPY.zh, REVOKE_COPY.en), 'passport-revoke-copy'));
     }
     const actions = el('div', undefined, 'action-row passport-confirm-actions');
     const confirm = el('button', kind === 'publish' ? say('发布护照', 'Publish passport') : say('撤销护照', 'Revoke passport'), 'passport-confirm-action primary');

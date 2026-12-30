@@ -1,6 +1,5 @@
 import { openDictation } from './dictation.mjs';
 import { t, locale } from './messages.mjs';
-import { classicExitHref } from './classic-exits.mjs';
 import { flightLabel, park, planFor } from './airframe.mjs';
 import { isConfirmed, searchArchive } from '../domain/semantics.mjs';
 import { selectNextFlight, collectionPreview, nextFlightCard, nextFlightFacts } from './next-flight.mjs';
@@ -298,13 +297,13 @@ export function lounge({
   selectionOwner,
   reviewText,
   attachFile,
+  canRecognize = false,
   scanImage,
   itinerary,
   state,
   globe,
   el,
   link,
-  advancedLink = link,
   append,
   scope,
   question,
@@ -566,7 +565,7 @@ export function lounge({
       add(...detailRow(t('附件证据'), attachments.length + ' · ' + t('在完整编辑器中查看')));
     }
     const actions = el('div', undefined, 'action-row flight-details-actions');
-    actions.append(advancedLink(t('打开完整编辑器'), classicExitHref('ledger.editing')));
+    actions.append(link(t('飞行档案'), '#/flights'));
     const brief = personalBrief(leg);
     details.body.replaceChildren(...(brief ? [brief, list, actions] : [list, actions]));
   };
@@ -824,9 +823,11 @@ export function lounge({
       'image/jpeg': t('JPEG 图片'),
       'image/webp': t('WebP 图片'),
       'text/plain': t('UTF-8 文本'),
-      'application/pdf': t('PDF（未解析）'),
+      'application/pdf': 'PDF',
     })[record?.type] || t('文件');
   const selectionNote = (record) => {
+    if (canRecognize && record.kind !== 'text')
+      return say('选择智能填表后，工作区模型将读取此文件。', 'Choose Autofill flights to send this file to the workspace model.');
     const base =
       record?.kind === 'image'
         ? say('在本机识别登机牌条码。关联航班将保存完整原图。', 'The boarding-pass barcode is read locally. Attaching saves the full image. ')
@@ -878,7 +879,7 @@ export function lounge({
       if (target.isConnected) target.focus({ preventScroll: true });
     };
     if (canWrite && attachFile && ['image', 'pdf'].includes(record.kind)) {
-      const attach = el('button', say('关联到航班', 'Attach to flight'), 'review-file');
+      const attach = el('button', say('关联到航班', 'Attach to flight'), 'attach-file');
       attach.type = 'button';
       attach.onclick = async () => {
         if (attach.ariaBusy === 'true') return;
@@ -890,6 +891,12 @@ export function lounge({
         } finally { attach.ariaBusy = 'false'; }
       };
       meta.append(attach);
+    }
+    if (canWrite && canRecognize && record.kind !== 'text') {
+      const fill = el('button', say('智能填表', 'Autofill flights'), 'review-file');
+      fill.type = 'button';
+      fill.onclick = () => reviewText(record, fill);
+      meta.append(fill);
     }
     if (canWrite && record.kind === 'text' && !record.truncated) {
       const review = el('button', locale === 'en' ? 'Review itinerary' : '复核行程', 'review-file');

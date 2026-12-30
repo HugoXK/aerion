@@ -1,0 +1,46 @@
+# Optional overlay for docker-compose.yml. The model files are operator supplied.
+services:
+  aerion:
+    image: aerion:1.2.0-vision
+    build:
+      args:
+        AERION_PDF_TOOLS: "1"
+    environment:
+      AERION_LOCAL_MODEL_URL: http://127.0.0.1:8081/v1
+      AERION_LOCAL_MODEL_NAME: aerion-vision
+      AERION_CAPTURE_PDF_RENDER: "1"
+  vision:
+    image: ${AERION_LLAMA_IMAGE:?Set AERION_LLAMA_IMAGE to a trusted llama.cpp server image}
+    network_mode: service:aerion
+    restart: unless-stopped
+    read_only: true
+    user: "10001:10001"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    volumes:
+      - type: bind
+        source: ${AERION_MODEL_DIR:?Set AERION_MODEL_DIR to a directory containing model.gguf and mmproj.gguf}
+        target: /models
+        read_only: true
+        bind:
+          create_host_path: false
+    command:
+      - --model
+      - /models/model.gguf
+      - --mmproj
+      - /models/mmproj.gguf
+      - --alias
+      - aerion-vision
+      - --host
+      - 127.0.0.1
+      - --port
+      - "8081"
+      - --ctx-size
+      - "8192"
+      - --parallel
+      - "1"
+      - --image-max-tokens
+      - "512"
+      - --no-webui

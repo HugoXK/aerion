@@ -12,7 +12,6 @@ import {
   passportPayload,
 } from '../src/passport-crypto.mjs';
 import {
-  ADR_CITATIONS,
   PUBLISH_EXCLUSION,
   PUBLISH_KEY_LOSS,
   REVOKE_COPY,
@@ -293,13 +292,6 @@ test('confirmation copy lists real public fields, exclusions, key loss and ADR l
   assert.match(REVOKE_COPY.en, /follow relationships stop working/);
   assert.match(REVOKE_COPY.en, /\/passport\.json and embed page show the revocation immediately/);
 
-  assert.match(ADR_CITATIONS.publish.zh, /§3（第 51–58 行）/);
-  assert.match(ADR_CITATIONS.publish.zh, /§5（第 77–83 行）/);
-  assert.match(ADR_CITATIONS.publish.en, /§3 \(lines 51–58\)/);
-  assert.match(ADR_CITATIONS.publish.en, /§5 \(lines 77–83\)/);
-  assert.match(ADR_CITATIONS.revoke.zh, /§6（第 84–99 行）/);
-  assert.match(ADR_CITATIONS.revoke.en, /§6 \(lines 84–99\)/);
-
   const adr = (await readFile(new URL('../docs/adr/0032-signed-passport-v4.md', import.meta.url), 'utf8')).split('\n');
   assert.ok(adr[50].startsWith('3. **Device-local key'), 'ADR line 51');
   assert.ok(adr[76].startsWith('5. **Traveller-initiated rotation'), 'ADR line 77');
@@ -307,51 +299,45 @@ test('confirmation copy lists real public fields, exclusions, key loss and ADR l
   assert.ok(adr[108].startsWith('8. **v3 compatibility'), 'ADR line 109');
 
   const source = await readFile(new URL('../src/next/circle-passport.mjs', import.meta.url), 'utf8');
-  assert.match(source, /ADR-0032 §8，第 109–117 行/);
-  assert.match(source, /ADR-0032 §8, lines 109–117/);
+  assert.doesNotMatch(source, /passport-cite|ADR-0032/);
 });
 
-test('Atelier passport module only calls the four existing signed-v4 endpoints and never pins or edits identity', async () => {
+test('Atelier passport module uses the existing identity and passport endpoints without pinning', async () => {
   const source = await readFile(new URL('../src/next/circle-passport.mjs', import.meta.url), 'utf8');
   const imports = [...source.matchAll(/from\s+['"]([^'"]+)['"]/g)].map(match => match[1]).sort();
   assert.deepEqual(imports, ['../passport-crypto.mjs', '../passport-view.mjs', '../profile.mjs']);
   assert.deepEqual(
     [...new Set([...source.matchAll(/request\('([^']+)'/g)].map(match => match[1]))].sort(),
-    ['circle/passport', 'circle/passport/publish', 'circle/passport/revoke', 'circle/status'],
+    ['circle/identity', 'circle/passport', 'circle/passport/publish', 'circle/passport/revoke', 'circle/status'],
   );
   for (const forbidden of [
     '/api/profile', 'profile/publish', 'profile/revoke', 'profile/snapshot',
     'circle/passport/rotate', 'circle/passports', 'localStorage', 'sessionStorage',
     'indexedDB', 'window.confirm', 'withPin', 'PIN_STORAGE_KEY', 'fetch(',
-    "el('input'", "el('textarea'", "el('select'",
+    "el('textarea'", "el('select'",
   ]) {
     assert.equal(source.includes(forbidden), false, forbidden);
   }
   assert.doesNotMatch(source, /import\s+[^;]*workspace\.mjs/);
   assert.doesNotMatch(source, /import\s+[^;]*app\.mjs/);
-  assert.match(source, /管理身份与用户名 \(Classic\)/);
-  assert.match(source, /Manage identity and handle \(Classic\)/);
-  assert.match(source, /管理旧版 v3 公开档案 \(Classic\)/);
-  assert.match(source, /Manage legacy v3 public profile \(Classic\)/);
+  assert.match(source, /passport-identity/);
+  assert.doesNotMatch(source, /\(Classic\)/);
   assert.equal(downloadFilename({ handle: 'northwind' }), 'aerion-passport-northwind.json');
   assert.equal(downloadFilename({ handle: '../坏 handle' }), 'aerion-passport-handle.json');
   assert.equal(downloadFilename({}), 'aerion-passport-aerion.json');
 });
 
-test('Atelier passport route loads the signed module lazily, keeps Classic bridges and precaches the passport module', async () => {
+test('Atelier passport route loads the signed module lazily, stays in Atelier and precaches the passport module', async () => {
   const main = await readFile(new URL('../src/next/main.mjs', import.meta.url), 'utf8');
   assert.ok(!/^import\s+[^;]*circle-passport/m.test(main), 'no eager top-level import');
   assert.match(main, /import\('\.\/circle-passport\.mjs'\)/);
-  assert.match(main, /classicExitHref\('profile\.publication'\)/);
-  assert.match(main, /classicExitHref\('page\.circle'\)/);
-  assert.match(main, /classicIdentityHref/);
-  assert.match(main, /classicLegacyHref/);
+  assert.doesNotMatch(main, /classicExitHref|classicIdentityHref|classicLegacyHref/);
   assert.match(main, /ensureRegistries: loadRegistries/);
   assert.match(main, /link\(t\('年度回顾'\), '#\/annual'\)\)/);
   assert.ok(!main.includes("classicExitHref('page.annual')"), 'Scope 3 retired the annual classic exit');
 
   const sw = await readFile(new URL('../src/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /const VERSION = 'aerion-shell-v59'/);
+  assert.match(sw, /const VERSION = 'aerion-shell-v69'/);
   assert.ok(sw.includes("'./next/circle-passport.mjs'"));
   assert.ok(sw.includes("'./passport-crypto.mjs'"));
   assert.ok(sw.includes("'./passport-view.mjs'"));

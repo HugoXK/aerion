@@ -26,6 +26,16 @@ export function createDomain(airports, index) {
     ceased: lifecycleFacts(),
   });
   return {
+    async changeMemory(state, action, { id, item }) {
+      const memory = await import('../domain/memory.mjs');
+      switch (action) {
+        case 'add': return { state: memory.addMemory(state, item) };
+        case 'edit': return { state: memory.updateMemory(state, id, item) };
+        case 'remove': return { state: memory.removeMemory(state, id) };
+        case 'clear': return { state: memory.clearMemory(state) };
+        default: throw Error('Unsupported memory operation');
+      }
+    },
     addWish(state, { kind, code, note }) {
       const item = core.wish({ kind, code: code.trim().toUpperCase(), note: note?.trim() || undefined });
       if (findWish(state.wishes, item.kind, item.code)) return { state, duplicate: true };

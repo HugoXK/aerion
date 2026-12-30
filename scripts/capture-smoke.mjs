@@ -1,0 +1,81 @@
+// Real workspace and browser, deterministic loopback substitute for the model.
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { chromium } from 'playwright';
+import { startAtelierNode } from './atelier-node.mjs';
+
+const requests = [];
+const model = createServer(async (request, response) => {
+  let body = '';
+  for await (const chunk of request) body += chunk;
+  requests.push(JSON.parse(body).messages[1].content);
+  const legs = [{ from: 'PVG', to: 'HKG', flightNumber: 'CX367', date: '2025-05-01', status: 'flown' }];
+  response.setHeader('Content-Type', 'application/json');
+  response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ legs }) } }] }));
+});
+await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
+let node, browser;
+try {
+  node = await startAtelierNode({ modelPort: model.address().port });
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  const page = await browser.newPage({ locale: 'zh-CN', serviceWorkers: 'block' });
+  page.setDefaultTimeout(10000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  page.on('request', request => {
+    if (request.url().includes('classic.html')) errors.push(request.url());
+  });
+  await page.goto(node.url + '/#/capture');
+  const fill = page.getByRole('button', { name: '智能填表', exact: true });
+  const review = page.getByRole('button', { name: /核对并填写.*CX367/ });
+  await page.locator('#view textarea').first().fill('2025-05-01 PVG HKG CX367');
+  await fill.click();
+  await review.click();
+  const dialog = page.locator('dialog.leg-editor');
+  assert.equal(await dialog.locator('[name=status]').inputValue(), 'unknown');
+  assert.equal(await dialog.locator('[name=from]').inputValue(), 'PVG');
+  await dialog.locator('[name=seat]').fill('14C');
+  await dialog.locator('[type=submit]').click();
+  await dialog.waitFor({ state: 'detached' });
+  await page.goto(node.url + '/#/flights');
+  await page.reload();
+  await page.getByText(/CX367/).first().waitFor();
+  await page.goto(node.url + '/#/today');
+  const image = page.locator('input[accept="image/png,image/jpeg,image/webp"]').first();
+  await image.setInputFiles({ name: 'ticket.png', mimeType: 'image/png', buffer: await page.screenshot() });
+  await page.locator('.composer-chip .review-file').click();
+  await review.waitFor();
+  assert.equal(requests[1][0].type, 'image_url');
+  await page.getByLabel('移除所选证据').click();
+  await review.waitFor({ state: 'hidden' });
+  await page.goto(node.url + '/#/verify');
+  await page.getByLabel('从图片或 PDF 填表').setInputFiles({
+    name: 'ticket.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4'),
+  });
+  await review.waitFor();
+  assert.equal(requests[2][0].type, 'file');
+  await page.goto(node.url + '/#/circle');
+  await page.locator('.passport-identity input').fill('northwind');
+  await page.getByRole('button', { name: '保存用户名' }).click();
+  await page.getByText('用户名 northwind', { exact: true }).waitFor();
+  await page.goto(node.url + '/#/billing');
+  await page.getByText(/研究任务 · /).waitFor();
+  await page.goto(node.url + '/#/coverage');
+  await page.getByText(/历史航线 · /).first().waitFor();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: '备份 JSON' }).click();
+  const backup = await pending;
+  assert.equal(backup.suggestedFilename(), 'aerion-workspace.private.json');
+  const { readFile } = await import('node:fs/promises');
+  const data = JSON.parse(await readFile(await backup.path(), 'utf8'));
+  assert.equal(data.state.flights[0].seat, '14C');
+  assert.equal(data.state.flights[0].status, 'unknown');
+  await page.goto(node.url + '/#/bad%2Fhash');
+  await page.getByText('未找到页面').waitFor();
+  assert.deepEqual(errors, []);
+  console.log('PASS text to editable saved flight, image, PDF, removal, handle, native routes');
+} finally {
+  await browser?.close();
+  await node?.close();
+  model.close();
+}

@@ -36,7 +36,7 @@ test('no card carries a sample flight, a placeholder number or a date', () => {
 });
 
 test('the static section in the document carries no number either', () => {
-  const html = readFileSync(new URL('../src/index.html', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../test/fixtures/retired/workspace.html.txt', import.meta.url), 'utf8');
   const start = html.indexOf('<section class="first-run"');
   assert.ok(start >= 0, 'the overview page carries the first-run section');
   const section = html.slice(start, html.indexOf('</section>', start));

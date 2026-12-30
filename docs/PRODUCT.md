@@ -217,10 +217,14 @@ Vanity metrics (page views, follower counts, time in feed) are not targets.
 The three quality targets are measured by the node itself, and none of them has
 been measured in production yet. `GET /api/admin/metrics` (operator token)
 reports p95 latency — as the upper bound of a latency bucket — and the 5xx rate
-since the process started, and `deploy/hosted/hosted-check.sh` verifies the
+since the process started; `GET /api/admin/metrics/history?window=<seconds>`
+answers the same two numbers over a window the operator names, from a bounded
+history the node keeps beside its database, and says whether that window met
+the targets ([SLO.md](SLO.md)). `deploy/hosted/hosted-check.sh` verifies the
 newest backup archive on a timer, which is what "restore success" can mean
-before a restore is needed. No hosted node has run long enough to report a
-number, so they are still targets ([ADR-0028](adr/0028-hosted-operations.md)).
+before a restore is needed; the history does not judge it. No hosted node has
+run long enough to report a number, so they are still targets
+([ADR-0028](adr/0028-hosted-operations.md)).
 
 The seven acceptance metrics the node can compute are defined in
 [METRICS.md](METRICS.md). They are local and aggregate and are reported to the
@@ -578,6 +582,49 @@ editable brief is preserved and the user is directed to the real job list
 before any retry; only cancel and retry actions exist. A language change keeps
 the brief and a revoked session or sign-out clears it. Explore deep links and
 its job, timeline, evidence and comparison coverage remain intact.
+
+### The agent's model boundary
+
+The research worker is deterministic: it produces its report from stored rows
+and calls no model unless the user sets one up. A user who runs an
+OpenAI-compatible model on their own machine may let the agent use it by
+setting the model's loopback address for the node and setting
+`AERION_AGENT_ADAPTER` to `1` (default signed off by Chief acting for Owner,
+2026-12-30: [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+[appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+[decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). The
+model then receives only the text of the research request and the names and
+descriptions of the read-only tools it may choose from. It never receives the
+flight ledger, and nothing is sent to another machine. The model can only
+propose read-only steps, each tool at most once; an unknown tool, a write tool
+or a malformed answer is refused and recorded, and the worker stays
+deterministic. The proposal is kept in the history and is not carried out: the
+agent runs the same tools in the same order as without a model (default
+signed off by Chief acting for Owner, 2026-12-30:
+[record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+[appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+[decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). To turn the model off for the agent, unset
+`AERION_AGENT_ADAPTER` or set it to any other value; drafting and flight
+recognition keep using the same local model.
+
+An action that writes, reaches another system, or changes scope, spend or
+publication needs an explicit approval each time. An approval covers exactly
+the content that was approved: once it is used, or once the proposal or its
+inputs change, it no longer applies and the action is refused until it is
+approved again. A missing or refused approval never runs the action. This
+release gives the agent only read-only tools, so it asks for no approval yet.
+
+The node keeps a history of the agent's allow-list decisions, tool calls,
+approvals, failure reasons and the model's answers. The history belongs to the
+workspace, holds no flight ledger rows, stays on the node where it was
+recorded, and is kept until the owner deletes it. The owner can delete it
+through the node's API (`POST /api/agent/history/delete`, all of it or one run
+at a time); on a hosted workspace only the owner may. A deletion and its audit
+record are written together, so the history is never removed without one. The
+workspace's own record does not name who asked; on a hosted workspace the
+hosted node's registry audit log also records the deletion against the owner
+who asked. This release has no screen for the history and no way to read it
+back.
 
 ### Comparing research candidates in Atelier
 

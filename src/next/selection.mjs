@@ -1,8 +1,8 @@
 // One private, ephemeral home-composer selection.
 //
-// The owner validates a single File before replacing the current selection and
-// keeps the original only in this closure until removal or disposal. Display
-// records never expose the File. Only explicit confirmation may persist it.
+// The owner holds one validated file for explicit recognition. Only the
+// metadata and preview are exposed to renderers. Clear and dispose release
+// the file and revoke the object URL. Selection itself never sends data.
 
 import { SCHEMA_BYTE_BOUND, validateAttachment } from '../artefacts.mjs';
 
@@ -224,7 +224,8 @@ export function createSelection({
   createObjectUrl = (file) => URL.createObjectURL(file),
   revokeObjectUrl = (url) => URL.revokeObjectURL(url),
 } = {}) {
-  let current = null, source = null;
+  let current = null;
+  let selectedFile = null;
   let generation = 0;
   let disposed = false;
   const listeners = new Set();
@@ -266,7 +267,7 @@ export function createSelection({
           return null;
         }
         const previous = current;
-        source = file;
+        selectedFile = file;
         current = {
           kind: 'image',
           type: actual,
@@ -293,7 +294,7 @@ export function createSelection({
           if (!pdfSignature(bytes)) fail('mismatch');
           if (token !== currentToken()) return null;
           const previous = current;
-          source = file;
+          selectedFile = file;
           current = {
             kind: 'pdf',
             type: 'application/pdf',
@@ -310,7 +311,7 @@ export function createSelection({
         const textResult = await readText(file, token, currentToken);
         if (!textResult || token !== currentToken()) return null;
         const previous = current;
-        source = null;
+        selectedFile = null;
         current = {
           kind: 'text',
           type: 'text/plain',
@@ -341,7 +342,9 @@ export function createSelection({
     get generation() {
       return generation;
     },
-    fileFor(record) { return !disposed && record === current ? source : null; },
+    fileFor(record) {
+      return !disposed && current === record ? selectedFile : null;
+    },
     get current() {
       return current;
     },
@@ -360,7 +363,7 @@ export function createSelection({
       if (disposed) return null;
       generation += 1;
       const previous = current;
-      current = source = null;
+      current = selectedFile = null;
       revoke(previous?.previewUrl);
       emit();
       return null;
@@ -370,7 +373,7 @@ export function createSelection({
       disposed = true;
       generation += 1;
       const previous = current;
-      current = source = null;
+      current = selectedFile = null;
       revoke(previous?.previewUrl);
       listeners.clear();
     },

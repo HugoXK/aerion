@@ -1242,6 +1242,11 @@ function flights(s) {
         input,
         link(t('录入'), '#/capture'),
         link(say('核验航段', 'Check flights'), '#/verify'),
+        button(say('导出航班日历', 'Export flight calendar'), async () => {
+          const signal = pageScope.signal;
+          const { openCalendar } = await import('./flight-calendar.mjs');
+          if (!signal.aborted) openCalendar({ flights: searchArchive(s.flights, input.value).rows, say, downloadText, signal });
+        }),
         ...(session.mode === 'static' ? [link(locale === 'en' ? 'Back up' : '备份', '#/sync')] : []),
       ),
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),

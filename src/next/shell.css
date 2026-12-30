@@ -1030,3 +1030,6 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 .travel-inbox img { max-width: 100%; max-height: 45dvh; display: block; object-fit: contain; }
 .travel-inbox input[type=checkbox] { width: 1.2rem; min-height: 1.2rem; vertical-align: middle; margin-right: .5rem; }
 .travel-inbox form > .action-row { flex-wrap: wrap; }
+
+.flight-calendar label { display: block; margin-block: .75rem; overflow-wrap: anywhere; }
+.flight-calendar input[type=checkbox] { width: 1.2rem; min-height: 1.2rem; vertical-align: middle; margin-right: .6rem; }

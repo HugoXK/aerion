@@ -1441,7 +1441,7 @@ class Registry:
         if orphans is not None:
             # signed off by Chief acting for Owner, 2026-12-30
             result["unexportedOrphanUploads"] = orphans
-            # # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
+            # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
             result["exportedUploads"] = exported
             result["unexportedIntegrityFailedUploads"] = failed
         return result
@@ -1679,7 +1679,7 @@ class Registry:
         if orphans is not None:
             # signed off by Chief acting for Owner, 2026-12-30
             result["unexportedOrphanUploads"] = orphans
-            # # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
+            # proposed default, pending Owner sign-off (HugoXK/aerion#336, issuecomment-8210537058)
             result["exportedUploads"] = exported
             result["unexportedIntegrityFailedUploads"] = failed
         return result

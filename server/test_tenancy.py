@@ -1330,6 +1330,38 @@ class ArtefactTenancyTests(unittest.TestCase):
         self.assertEqual(anonymous.status, 401)
         self.assertEqual(list(self.staging().iterdir()), [])
 
+    def test_only_post_stages_a_companion_package(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        path = "/api/import/artefacts?bytes=%d&manifestSha256=%s" % (len(data), digest)
+        # A GET is a read the node serves, so it reaches the route; it must not
+        # stage what it carries. The other methods never reach the route.
+        got = self.raw_call(self.node, "GET", path, body=data, headers={"Content-Type": "application/zip"},
+                            token=self.token_a)
+        self.assertEqual((got.status, got.json()), (405, {"error": "Method not allowed"}), got.raw[:200])
+        self.assertEqual(got.header("Allow"), "POST")
+        self.assertEqual(list(self.staging().iterdir()), [], "a refused method stages nothing")
+        for method in ("PUT", "DELETE"):
+            refused = self.raw_call(self.node, method, path, token=self.token_a)
+            self.assertEqual(refused.status, 405, method)
+        self.assertEqual(list(self.staging().iterdir()), [])
+        # The method the route is documented with still stages the package.
+        staged = self.staged(data, len(data), digest, headers={"Content-Type": "application/zip"})
+        self.assertEqual((staged.status, len(list(self.staging().iterdir()))), (200, 1))
+
+    def test_an_archive_that_is_not_an_object_is_refused_as_an_invalid_archive(self):
+        # A number, a boolean or a list is no export. The import is refused as it
+        # was before attachments existed, whether or not a package is offered:
+        # not with a server error, and not as an export that needs a package.
+        count = lambda: len(self.raw_call(self.node, "GET", "/api/session", token=self.token_a).json()["workspaces"])
+        before = count()
+        for archive in (5, True, ["artefacts"]):
+            for offered in ({}, {"artefacts": {"import": "anything"}}):
+                refused = self.json_call("/api/workspaces/import", dict({"name": "No", "archive": archive}, **offered),
+                                         self.token_a)
+                self.assertEqual((refused.status, refused.json()), (400, {"error": "Invalid workspace archive"}),
+                                 (archive, offered, refused.raw[:200]))
+        self.assertEqual(count(), before, "a refused import leaves no workspace behind")
+
     def json_call(self, path, body, token):
         return self.raw_call(self.node, "POST", path, body=json.dumps(body).encode(),
                              headers={"Content-Type": "application/json"}, token=token)

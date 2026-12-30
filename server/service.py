@@ -4345,6 +4345,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if not binding_matches(self.headers,principal):
                 return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
             if path=="/api/import/artefacts":
+                # Only POST stages a package, as docs/DEPLOY.md section 14
+                # documents the route. Another method that reaches it is refused
+                # before anything is read or written, with the node's answer for a
+                # method it does not serve. The body it may carry is not read, so
+                # this connection cannot serve another request.
+                if self.command!="POST":
+                    log("request.error", status=405, method=self.command, route=self.label, requestId=self.request_id)
+                    self.close_connection=True
+                    return self.send(405,{"error":"Method not allowed"},headers={"Allow":"POST"})
                 return self.stage_package(principal,query)
             tenant=LOCAL_TENANT if registry is None else principal["workspace"]["id"]
             store=active.artefacts
@@ -4875,7 +4884,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 principal=registry.authenticate(self.session_token())
                 self.require(principal,"owner")
                 body=self.read_body()
-                if "artefacts" not in (body.get("archive") or {}):
+                archive=body.get("archive")
+                # An export is an object. Anything else is refused as the invalid
+                # archive it is, on the path that asks for no companion package.
+                if not isinstance(archive,dict):
+                    return self.import_workspace(principal,body,None)
+                if "artefacts" not in archive:
                     if "artefacts" in body:
                         raise ArtefactError("This export has no companion package",400,"invalid_import")
                     return self.import_workspace(principal,body,None)

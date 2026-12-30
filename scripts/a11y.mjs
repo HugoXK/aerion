@@ -370,18 +370,7 @@ async function reducedMotionPass(page, scope) {
   });
   if (motion.scroll !== 'auto') fail(scope, `reduced-motion: scroll-behavior is ${motion.scroll}, expected auto`);
   if (motion.animation !== 'none') fail(scope, `reduced-motion: animation-name is ${motion.animation}, expected none`);
-  // transition-duration may be a comma-separated list. The shipped stylesheet
-  // (src/style.css:3687-3693) reduces motion with `transition-duration: 1ms
-  // !important`, an intentional instant-completion pattern, so 0.001s is as
-  // motionless as none. Every value in the list must parse as seconds or
-  // milliseconds and be at most 0.001s; anything unparseable or longer still
-  // fails with the measured value.
-  const instant = motion.transition.split(',').every(part => {
-    const match = part.trim().match(/^(\d+(?:\.\d+)?)(ms|s)$/);
-    if (!match) return false;
-    return Number(match[1]) <= (match[2] === 's' ? 0.001 : 1);
-  });
-  if (motion.transition !== 'none' && !instant) fail(scope, `reduced-motion: transition-duration is ${motion.transition}, expected none`);
+  if (motion.transition !== '0s' && motion.transition !== 'none') fail(scope, `reduced-motion: transition-duration is ${motion.transition}, expected none`);
 }
 
 async function runEngine(engineName) {

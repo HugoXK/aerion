@@ -73,9 +73,9 @@ const status = (s, error = false) => {
   $('status').textContent = s;
   $('status').dataset.error = String(error);
 };
-async function probeHealth() {
+async function probeHealth(signal) {
   try {
-    const response = await fetch('/healthz', { cache: 'no-store' });
+    const response = await fetch('/healthz', { cache: 'no-store', signal });
     const json = (response.headers.get('content-type') || '').includes('application/json');
     let data = null,
       malformed = false;
@@ -407,8 +407,8 @@ async function requireAccount(error, { joinToken, note = '' } = {}) {
     view.replaceChildren(panel(t('请重新认证'), button(t('重试连接'), () => location.reload())));
   }
 }
-const fetchJSON = async (url) => {
-  const response = await fetch(url, { credentials: 'same-origin' });
+const fetchJSON = async (url, signal) => {
+  const response = await fetch(url, { credentials: 'same-origin', signal });
   if (!response.ok) throw Error(t('无法读取 ') + url);
   return response.json();
 };
@@ -3169,6 +3169,15 @@ async function start() {
     await requireAccount(null, { joinToken: target.join, note });
     return;
   }
+  const startup = new AbortController();
+  const optional = new AbortController();
+  const stop = () => { startup.abort(); optional.abort(); };
+  const deadline = setTimeout(stop, 30000);
+  const optionalDeadline = setTimeout(() => optional.abort(), 8000);
+  const cancel = button(locale === 'en' ? 'Stop waiting' : '停止等待', stop);
+  const slow = setTimeout(() => {
+    if (!accountGateOpen && !recoveryVisible && !archive?.state) $('status').after(cancel);
+  }, 5000);
   try {
     status(t('正在连接…'));
     const serverFlag = readServerFlag();
@@ -3179,20 +3188,22 @@ async function start() {
     } catch {}
     // Overlap public reference data with connection setup. Do not open
     // a private archive until session and workspace binding checks succeed.
-    const healthRequest = probeHealth();
+    const healthRequest = probeHealth(startup.signal);
     const references = Promise.all([
-      fetchJSON('data/airports.json'),
-      fetchJSON('data/world.json').catch(() => null),
-      fetchJSON('data/search-index.json').catch(() => ({})),
+      fetchJSON('data/airports.json', startup.signal),
+      fetchJSON('data/world.json', optional.signal).catch(() => null),
+      fetchJSON('data/search-index.json', optional.signal).catch(() => ({})),
     ]).catch(error => ({ error }));
     const health = await healthRequest;
+    // A cancelled health probe cannot establish a writable static archive.
+    if (startup.signal.aborted) return showRecovery(ERROR_RESOLUTION);
     const online = navigator.onLine !== false;
     let resolution = resolveArchiveMode({ health, serverFlag, online, mirror });
     let binding = null;
     const bound = (path, body) => api(path, body, { binding });
     if (resolution.mode === 'connecting') {
       try {
-        session = await bootstrap();
+        session = await bootstrap(startup.signal);
       } catch (e) {
         if (['auth_required', 'workspace_suspended'].includes(e.code)) {
           await requireAccount(e, { note });
@@ -3218,7 +3229,7 @@ async function start() {
       writeServerFlag(session);
       nodeRequest = bound;
       try {
-        const check = await bound('next/session-check');
+        const check = await api('next/session-check', undefined, { binding, signal: startup.signal });
         if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
       } catch (e) {
         if (['auth_required', 'workspace_suspended'].includes(e.code)) {
@@ -3253,7 +3264,7 @@ async function start() {
     applyResolution(resolution);
     status(locale === 'en' ? 'Loading airports and routes…' : '正在加载机场和航线…');
     const data = await references;
-    if (data.error) throw data.error;
+    if (data.error || startup.signal.aborted) return showRecovery(ERROR_RESOLUTION);
     const [rows, w, index] = data;
     if (!session || scope.signal.aborted) throw Error('Session changed during startup.');
     airportNames = index.airports || [];
@@ -3279,7 +3290,7 @@ async function start() {
       };
       boundary = new ArchiveWriteBoundary({ store, capabilities: resolution.capabilities });
     } else {
-      store = new ServerStore(validate, { binding });
+      store = new ServerStore(validate, { binding, initialSignal: startup.signal });
       boundary = new ArchiveWriteBoundary({
         store,
         capabilities: resolution.capabilities,
@@ -3363,6 +3374,12 @@ async function start() {
       return;
     }
     invalidate(e.message);
+  } finally {
+    clearTimeout(slow);
+    clearTimeout(deadline);
+    clearTimeout(optionalDeadline);
+    cancel.remove();
+    stop();
   }
 }
 scope.listen(window, 'hashchange', () => {

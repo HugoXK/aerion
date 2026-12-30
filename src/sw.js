@@ -9,7 +9,7 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v65';
+const VERSION = 'aerion-shell-v67';
 
 const SHELL = [
   './',
@@ -81,6 +81,7 @@ const SHELL = [
   './next/airframe.mjs',
   './next/annual.mjs',
   './next/boarding-pass.mjs',
+  './next/boarding-pass-ui.mjs',
   './next/capture-preview.mjs',
   './next/controller.mjs',
   './next/editor-search.mjs',
@@ -108,6 +109,10 @@ const SHELL = [
   './next/night.webp',
   './next/lounge.webp',
   './next/earth.webp',
+  './next/art/airline.webp',
+  './next/art/aircraft.webp',
+  './next/art/airport.webp',
+  './next/art/cabin.webp',
   './data/airports.json',
   './data/airports.metadata.json',
   './data/catalogue/airlines.json',
@@ -172,11 +177,49 @@ async function put(request, response) {
   await cache.put(request, response.clone());
 }
 
+// A Web Share Target hands this app the words another app shared. The POST is
+// answered here, on the device: the words never reach the node, the answer is
+// `no-store`, and nothing is written to a cache. The shell comes from the
+// network when there is one and from the shell cache when there is not, as
+// every other document does.
+const SHARE_LIMIT = 20000;
+const escaped = value => String(value).replace(/[&<>]/g, character => ({'&': '&amp;', '<': '&lt;', '>': '&gt;'})[character]);
+const sharedWords = form => Array.from(['title', 'text', 'url']
+  .map(name => String(form.get(name) || '').trim()).filter(Boolean).join('\n')).slice(0, SHARE_LIMIT).join('');
+const PASTE_BOX = /(<textarea id="incoming-share"[^>]*>)/;
+
+async function shareResponse(request) {
+  let words = '';
+  try { words = sharedWords(await request.formData()); } catch { words = ''; }
+  let shell;
+  try { shell = await fetch('./next.html', {cache: 'no-store'}); } catch { shell = null; }
+  if (!shell || !shell.ok) shell = await caches.match('./next.html');
+  if (!shell?.ok) return new Response('Aerion 离线且没有可用缓存。请恢复连接后重新载入。', {
+    status: 503,
+    headers: {'Content-Type': 'text/plain; charset=utf-8'},
+  });
+  const html = await shell.text();
+  const headers = {'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store'};
+  const policy = shell.headers.get('Content-Security-Policy');
+  if (policy) headers['Content-Security-Policy'] = policy;
+  // Without a word, or without the paste box in the shell, the page is told so
+  // rather than losing the words quietly. A function replacement keeps a `$` in
+  // the words a dollar sign.
+  const document = !words ? html
+    : PASTE_BOX.test(html) ? html.replace(PASTE_BOX, match => match + escaped(words))
+      : html.replace(/<html\b/, match => match + ' data-share="lost"');
+  return new Response(document, {status: 200, headers});
+}
+
 self.addEventListener('fetch', event => {
   const request = event.request;
-  if (request.method !== 'GET') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
+  if (request.method === 'POST' && url.pathname === '/share') {
+    event.respondWith(shareResponse(request));
+    return;
+  }
+  if (request.method !== 'GET') return;
   if (NETWORK_ONLY(url.pathname) || NEVER_CACHED(url.pathname)) return;
 
   if (request.mode === 'navigate' || CODE(url.pathname)) {

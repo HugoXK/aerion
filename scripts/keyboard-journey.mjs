@@ -4,7 +4,9 @@
 // "brief" is the plan review sheet, "select" is the decision option cards,
 // "review" is the comparison table and its review gate. Every step of the
 // way runs on the keyboard alone, and every focus stop must paint a visible
-// focus ring. The mapping is proposed default, pending Owner sign-off.
+// focus ring. The mapping is signed off by Chief acting for Owner,
+// 2026-12-30:
+// https://github.com/HugoXK/aerion/pull/355#issuecomment-8205258218
 // The journey also asserts reduced-motion behaviour: with
 // prefers-reduced-motion: reduce the shell rules force instant scrolling
 // (scroll-behavior: auto !important) and disable animation/transition, and

@@ -3104,7 +3104,8 @@ CI's, not this host's. A missing engine is a skip, never a pass.
   order than the candidate cards (`src/next/decisions.mjs`, `renderComparison`
   before the card loop), so from an open candidate the walk to it is
   Shift+Tab; every stop asserts the visible focus ring. The journey mapping
-  is a proposed default, pending Owner sign-off.
+  is signed off by Chief acting for Owner, 2026-12-30
+  (https://github.com/HugoXK/aerion/pull/355#issuecomment-8205258218).
 - `AERION_ENGINE=chromium node scripts/a11y.mjs --routes today,flights,atlas,hangar,capture,explore,passport,favorites,sync,settings`
   — rc=0, `PASS (10 audits: route mode (…) on an isolated atelier node)`.
   The audit is parameterized by base URL and route list; exceptions live in
@@ -3137,7 +3138,9 @@ CI's, not this host's. A missing engine is a skip, never a pass.
 
 Not verified on this host: firefox and webkit (not installed; CI matrix
 only), and real-device baselines on the newest iOS Safari / Android Chrome
-(no such device here; proposed default, pending Owner sign-off).
+(no such device here; the baseline scope is signed off by Chief acting for
+Owner, 2026-12-30:
+https://github.com/HugoXK/aerion/pull/355#issuecomment-8205258218).
 
 ```a11y-exceptions
 # The documented accessibility exception list (#161). Format:

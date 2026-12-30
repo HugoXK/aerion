@@ -670,8 +670,10 @@ timeline where the decision renders. The comparison section sits earlier
 in the tab order than the candidate cards, so from an open candidate the
 keyboard path to it runs backwards with Shift+Tab; both directions keep
 the visible focus ring asserted at every stop. This mapping of the
-release journey onto the Atelier surfaces is a proposed default, pending
-Owner sign-off. The gate runs as `node scripts/keyboard-journey.mjs`
+release journey onto the Atelier surfaces is signed off by Chief acting
+for Owner, 2026-12-30
+(https://github.com/HugoXK/aerion/pull/355#issuecomment-8205258218). The
+gate runs as `node scripts/keyboard-journey.mjs`
 with `AERION_ENGINE` selecting the browser engine, alongside the
 parameterized route audit `node scripts/a11y.mjs --routes …` and the
 Atelier smoke gates, on every engine of the browser CI matrix

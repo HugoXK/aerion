@@ -352,9 +352,11 @@ export function mountReview({ recognition, archive, draft, isCurrent, writable, 
         reader.readAsDataURL(file);
       }) } : { text: recognition.redact(draft.text) };
       if (!current()) return;
-      const { legs } = await recognition.request('capture/extract', body);
+      const { legs, review, skipped } = await recognition.request('capture/extract', body);
       if (!current()) return;
       draft.legs = legs;
+      draft.omitted = new WeakMap(legs.map((leg, index) => [leg, review?.[index]]));
+      draft.skipped = skipped;
       if (!legs.length) draft.error = say('未找到航段，请核对原文或手动添加。', 'No flights found. Check the source or add manually.');
     } catch (error) {
       if (!current()) return;
@@ -404,6 +406,8 @@ export function mountReview({ recognition, archive, draft, isCurrent, writable, 
       suggestions.replaceChildren();
       if (draft.parsing) suggestions.append(node('p', say('正在识别航段…', 'Reading flights…')));
       if (!tools.hidden && draft.legs?.length) {
+        if (draft.skipped) suggestions.append(node('p', say(
+          '部分航段无法核实，请对照原文补录。', 'Some flights could not be verified. Check the source for missing flights.')));
         for (const leg of draft.legs) {
           const label = [leg.date, leg.flightNumber, (leg.from || '…') + ' → ' + (leg.to || '…')].filter(Boolean).join(' · ');
           suggestions.append(action(say('核对并填写 ', 'Review and fill ') + label, () => {
@@ -413,6 +417,16 @@ export function mountReview({ recognition, archive, draft, isCurrent, writable, 
               if (live()) { draw(); onUpdate('saved-leg'); }
             });
           }));
+          const omitted = draft.omitted?.get(leg);
+          if (omitted?.length) {
+            const fields = {
+              flightNumber: say('航班号', 'flight number'), date: say('日期', 'date'),
+              from: say('出发机场', 'origin'), to: say('到达机场', 'destination'), seat: say('座位', 'seat'),
+              departureTime: say('起飞时间', 'departure time'), arrivalTime: say('到达时间', 'arrival time'),
+            };
+            suggestions.append(node('p', say('无法核实，已留空 · ', 'Unverified and left blank · ')
+              + omitted.map(key => fields[key]).join(say('、', ', '))));
+          }
         }
         suggestions.append(action(say('清除识别结果', 'Clear suggestions'), () => { draft.legs = null; draw(); }));
       }

@@ -1,5 +1,6 @@
 import {chromium} from 'playwright';
 import {spawn} from 'node:child_process';
+import {createHash} from 'node:crypto';
 import {request as httpRequest} from 'node:http';
 import {mkdtemp,readdir,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -9,6 +10,11 @@ import {setTimeout as delay} from 'node:timers/promises';
 
 const base = 'http://127.0.0.1:4197';
 const ADMIN_TOKEN = 'tenancy-admin-' + '0123456789abcdef'.repeat(2);
+// The name of the nonce cookie that belongs to one pending sign-in: the node
+// names it for a digest of the state, so two tabs of one browser each keep
+// their own nonce (server/github_auth.py, nonce_cookie_name).
+const nonceCookieName = (state) =>
+  'aerion_oauth_' + createHash('sha256').update(String(state)).digest('hex').slice(0, 32);
 const temp = await mkdtemp(join(tmpdir(), 'aerion-tenancy-'));
 // The GitHub client is configured with placeholder values, so the start
 // redirect and the state gate are exercised without any network egress.
@@ -806,16 +812,23 @@ try {
   assert.equal(authorize.searchParams.get('scope'), 'read:user');
   assert.equal(authorize.searchParams.get('code_challenge_method'), 'S256');
   assert.equal(authorize.searchParams.get('code_challenge').length, 43);
-  const oauthCookie = response.headers.get('set-cookie');
-  assert.match(oauthCookie, /^aerion_oauth=[^;]+; Path=\/api\/auth\/github; HttpOnly; SameSite=Lax; Max-Age=600$/);
-  let nonce = oauthCookie.split(';')[0].split('=')[1];
   const state = authorize.searchParams.get('state');
+  const oauthCookie = response.headers.get('set-cookie');
+  assert.equal(oauthCookie.split(';')[0].split('=')[0], nonceCookieName(state),
+    'the nonce cookie is named for a digest of the state it belongs to');
+  assert.match(oauthCookie, /^aerion_oauth_[0-9a-f]{32}=[^;]+; Path=\/api\/auth\/github; HttpOnly; SameSite=Lax; Max-Age=600$/);
+  let nonce = oauthCookie.split(';')[0].split('=')[1];
   assert.equal(new URLSearchParams(authorize.search).has('client_secret'), false);
 
   // The callback needs the browser's nonce cookie and the state it was issued
-  // for; a rejected attempt is destroyed and never reaches GitHub.
+  // for; a rejected attempt is destroyed and never reaches GitHub. The browser
+  // holds one nonce cookie per state, and sends the one of this callback.
   const callback = (query, cookie) => fetch(base + '/api/auth/github/callback?' + query, {
-    headers: cookie === null ? {} : {Cookie: 'aerion_oauth=' + (cookie || nonce)}, redirect: 'manual'});
+    headers: cookie === null ? {} : {
+      Cookie: nonceCookieName(new URLSearchParams(query).get('state') || '') + '=' + (cookie || nonce),
+    },
+    redirect: 'manual',
+  });
   response = await callback('code=abcdef0123456789abcd&state=' + state, null);
   assert.equal(response.headers.get('location'), '/?github_error=state', 'no cookie, no session');
   response = await start('link');

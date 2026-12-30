@@ -24,8 +24,10 @@ from email.utils import format_datetime, parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 import audit as audit_policy
+import oauth_state
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from admin_auth import AdminAuth, AdminAuthError, UNIDENTIFIED
+from operator_credentials import CredentialStore, scope_for
 from agent_result import AgentResultError, build_agent_result
 from artefacts import ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, purge_tenant
 from aviation_tools import AviationToolRegistry, ToolError
@@ -38,7 +40,8 @@ from metrics import Metrics, route_label
 from metrics_history import MetricsHistory, parse_window
 from readiness import Readiness
 from github_auth import (CALLBACK_PATH as GITHUB_CALLBACK, CODE as GITHUB_CODE, START_PATH as GITHUB_START,
-                         STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError)
+                         STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError,
+                         nonce_cookie_name as GITHUB_NONCE_COOKIE)
 from local_model import LocalModel, LocalModelError
 from agent_history import AgentHistory, run_key
 from agent_policy import ApprovalPolicy, registry_resolver
@@ -3908,9 +3911,23 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         adopted=registry.adopt(database,"私人航空档案")
         registry.attach(adopted["id"],workspace)
         workspace.adopt_tenant(adopted["id"])
+        # The pending sign-in state lives in the control database, so a second
+        # process that opens the same database and a process that starts after a
+        # restart can complete a sign-in this one started.
+        github.use_state_store(oauth_state.DurableStateStore(registry.db,registry.lock))
         # The queue exists only where an operator can read it: without the
         # operator's token nothing could ever answer a report.
         reports=ReportStore(registry.db,registry.lock) if admin_auth.enabled else None
+        if admin_auth.enabled:
+            # The operator's credentials are recorded in the control database:
+            # a digest, a label and the moments of the credential's life. The
+            # secret itself is never written anywhere. A record the node writes
+            # about a credential is the node's own bookkeeping, so it names the
+            # node as the actor and the credential's label as the target.
+            admin_auth.bind(CredentialStore(
+                registry.db,registry.lock,ttl_days=admin_auth.credential_ttl_days,
+                record=lambda action,detail,label: registry.record_outcome(
+                    None,None,action,"ok",detail,actor=("system",None),target=("key",label))))
     if hasattr(tools,"set_spend_gate"):
         # #81: node-level operator configuration (environment/file), checked
         # before any provider egress. The quota is node-wide across every
@@ -3965,6 +3982,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         label="other"
         settled=False
         head_only=False
+        # The one audit row an operator request owes, set by admin_route and
+        # written by send before the answer leaves; every other route has none.
+        admin_record=None
         def log_message(self,fmt,*args): pass
         def begin(self):
             # One id per request, made here and never taken from the caller, so
@@ -4057,6 +4077,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         def send(self,status,data,content_type="application/json",headers=None):
             if self.request_id is None:self.begin()
             payload=json.dumps(data,ensure_ascii=False).encode() if content_type=="application/json" and not isinstance(data,bytes) else data
+            # An operator request's own audit row is written before the answer
+            # leaves, so a reader never holds an answer whose record is not
+            # there yet. One request writes one row: the hook is taken here.
+            record,self.admin_record=self.admin_record,None
+            if record is not None:record(status)
             self._write_headers(status,content_type,len(payload),headers)
             # The headers of a HEAD are the headers of the GET; the body is not
             # sent, and only a document-root answer ever sets head_only.
@@ -4092,8 +4117,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             return self.client_address[0]
         def cookie(self,value,max_age):
             return "aerion_session=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s" % (value,max_age,"; Secure" if hosted else "")
-        def oauth_cookie(self,value,max_age):
-            return "aerion_oauth=%s; Path=/api/auth/github; HttpOnly; SameSite=Lax; Max-Age=%d%s" % (value,max_age,"; Secure" if hosted else "")
+        def oauth_cookie(self,name,value,max_age):
+            return "%s=%s; Path=/api/auth/github; HttpOnly; SameSite=Lax; Max-Age=%d%s" % (name,value,max_age,"; Secure" if hosted else "")
         def cookie_value(self,name):
             for part in self.headers.get("Cookie","").split(";"):
                 key,_,value=part.strip().partition("=")
@@ -4239,8 +4264,14 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         def github_route(self,path,query):
             """The two browser navigations of the GitHub flow. Always a redirect."""
             if self.command!="GET":raise DomainError("Not found",404)
-            def back(code):
-                return self.redirect("/?github_error="+code,headers={"Set-Cookie":self.oauth_cookie("",0)})
+            def back(code,state=None):
+                # The nonce cookie is named for the state it belongs to, so a
+                # refusal clears the one this attempt used and leaves the nonce
+                # of another tab alone. The name is a digest of the state and a
+                # state that is not one this node issues names no cookie at all.
+                name=GITHUB_NONCE_COOKIE(state) if state and GITHUB_STATE.match(state) else None
+                return self.redirect("/?github_error="+code,
+                                     headers={"Set-Cookie":self.oauth_cookie(name,"",0)} if name else None)
             if not auth_limiter.allow(self.client_ip()):
                 log("auth.github",route=path,status="rate_limited")
                 return back("rate_limited")
@@ -4258,26 +4289,27 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 except GitHubError as error:return back("rate_limited" if error.code=="too_many_pending" else "failed")
                 log("auth.github",route=path,status="started")
                 return self.redirect(github.authorize_url(state,record["challenge"]),
-                                     headers={"Set-Cookie":self.oauth_cookie(record["nonce"],int(GITHUB_STATE_TTL))})
+                                     headers={"Set-Cookie":self.oauth_cookie(GITHUB_NONCE_COOKIE(state),record["nonce"],
+                                                                            int(GITHUB_STATE_TTL))})
             if path==GITHUB_CALLBACK:
                 state=query.get("state",[""])[0]
                 code=query.get("code",[""])[0]
                 if query.get("error"):
                     github.states.discard(state)
                     log("auth.github",route=path,status="denied")
-                    return back("denied")
-                if not GITHUB_STATE.match(state) or not GITHUB_CODE.match(code):return back("invalid_request")
-                record=github.states.consume(state,self.cookie_value("aerion_oauth"))
+                    return back("denied",state)
+                if not GITHUB_STATE.match(state) or not GITHUB_CODE.match(code):return back("invalid_request",state)
+                record=github.states.consume(state,self.cookie_value(GITHUB_NONCE_COOKIE(state)))
                 if record is None:
                     log("auth.github",route=path,status="state_rejected")
-                    return back("state")
+                    return back("state",state)
                 token=None
                 try:
                     token=github.exchange(code,record["verifier"])
                     profile=github.profile(token)
                 except GitHubError as error:
                     log("auth.github",route=path,status=error.code)
-                    return back(error.code if error.code in GITHUB_ERRORS else "failed")
+                    return back(error.code if error.code in GITHUB_ERRORS else "failed",state)
                 finally:
                     # The access token lives for one callback and is dropped here.
                     token=None
@@ -4298,10 +4330,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 except TenancyError as error:
                     reason=error.details.get("code","failed")
                     log("auth.github",route=path,status=reason)
-                    return back(reason if reason in GITHUB_ERRORS else "failed")
+                    return back(reason if reason in GITHUB_ERRORS else "failed",state)
                 log("auth.github",route=path,status=status)
                 return self.redirect("/?github="+status,
-                                     headers={"Set-Cookie":[self.oauth_cookie("",0),self.cookie(principal["token"],SESSION_TTL)]})
+                                     headers={"Set-Cookie":[self.oauth_cookie(GITHUB_NONCE_COOKIE(state),"",0),
+                                                            self.cookie(principal["token"],SESSION_TTL)]})
             raise DomainError("Not found",404)
         def metrics_payload(self):
             """Counts, buckets and node facts: metadata only, never a ledger value."""
@@ -4317,6 +4350,50 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             payload["storage"]=registry.admin_storage()
             payload["backup"]=_backup_state(backup_dir)
             return payload
+        def admin_row(self,label):
+            """The one audit row this operator request owes, as a callable.
+
+            ``send`` calls it with the status it is about to write, and a
+            request that failed calls it with the error it caught; either way
+            the row is written before the answer leaves. Nothing in it is a
+            string a caller sent: the route is the node's own label, the method
+            is one of the two the node serves and the code is one of its own.
+            A request that already wrote a row of its own — an action, or a
+            refusal the registry recorded — owes nothing more.
+            """
+            def record(status=None,error=None):
+                if registry is None:return
+                actor=audit_policy.current()["actor"]
+                if error is not None:
+                    outcome,code=audit_policy.outcome_for(error)
+                elif status is None:
+                    outcome,code="failed",self.admin_code
+                else:
+                    outcome="ok" if status<400 else ("denied" if status<500 else "failed")
+                    code=self.admin_code
+                detail={"route":label,"method":self.command if self.command in ("GET","POST") else "other"}
+                if status is not None:detail["status"]=status
+                if code:detail["code"]=code
+                if actor and actor[0]=="operator":detail["operator"]=actor[1]
+                if self.admin_recorded():return
+                registry.record_outcome(None,None,"admin.request",outcome,detail,actor=actor,
+                                        target=("admin",label))
+            return record
+        def admin_recorded(self):
+            """Whether this request already wrote a row that names its operator.
+
+            An action and a refusal the registry recorded carry this request's
+            id and the operator as actor, so the row this request owes is
+            already in the trail and nothing more is written.
+            """
+            with registry.lock:
+                return registry.db.execute(
+                    "SELECT 1 FROM audit WHERE request_id=? AND actor_kind='operator' LIMIT 1",
+                    (self.request_id,)).fetchone() is not None
+        def admin_refusal(self,status,code,error,headers=None):
+            """Answer one refusal, and keep its code for the row the request owes."""
+            self.admin_code=code
+            return self.send(status,{"error":error,"code":code},headers=headers)
         def admin_route(self,path,query):
             """The operator's routes: metadata about tenants, never tenant data.
 
@@ -4325,10 +4402,32 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             tokens are compared in constant time and never written anywhere.
             Every request log line carries the authenticated operator label, or
             ``unidentified`` when the request did not authenticate.
+
+            Every request also owes the audit trail exactly one row naming the
+            credential as actor: an action writes its own row (a suspension, a
+            triage, a refusal the registry recorded), and every path that wrote
+            nothing — a read, a refused credential, a path the node does not
+            serve — writes ``admin.request`` here, before the answer leaves.
             """
             parts=[part for part in path.strip("/").split("/") if part]
             # The log gets a fixed vocabulary, never a caller-supplied string.
             label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit","metrics","reports","provider-cost") else "other"
+            self.admin_code=None
+            self.admin_record=self.admin_row(label)
+            error=None
+            try:
+                return self.admin_dispatch(path,query,parts,label)
+            except Exception as raised:
+                error=raised
+                raise
+            finally:
+                # A request that answered wrote its row in send; one that
+                # raised writes it here, still before the refusal is sent.
+                pending,self.admin_record=self.admin_record,None
+                if pending is not None:
+                    pending(getattr(error,"status",None),error)
+        def admin_dispatch(self,path,query,parts,label):
+            """Serve one operator route. The wrapper records what the request owes."""
             def request_log(status,operator=UNIDENTIFIED,route=label,**fields):
                 log("admin.request",route=route,method=self.command,status=status,operator=operator,
                     requestId=self.request_id,**fields)
@@ -4338,26 +4437,45 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if not admin_limiter.allow(self.client_ip()):
                 request_log("rate_limited")
                 raise DomainError("Too many requests",429)
+            locked=admin_auth.locked_for()
+            if locked:
+                # A run of failures reached the threshold the operator set, so
+                # the console is closed for the cooldown: nothing is
+                # authenticated and no failure is counted while it lasts.
+                request_log("locked_out")
+                return self.admin_refusal(429,"admin_locked_out","Too many requests",
+                                          {"Retry-After":str(locked)})
             header=self.headers.get("Authorization","")
             offered=header[7:].encode("utf-8") if header.startswith("Bearer ") else b""
             try:
-                operator=admin_auth.authenticate(offered)
+                credential=admin_auth.authenticate(offered)
             except AdminAuthError:
                 # Fail closed: a token file that became unreadable or looser
                 # stops serving instead of falling back to anything else.
                 request_log("config_invalid")
-                return self.send(503,{"error":"Admin authentication unavailable","code":"admin_unavailable"})
-            if operator is None:
+                return self.admin_refusal(503,"admin_unavailable","Admin authentication unavailable")
+            if credential is None:
                 request_log("unauthorized")
                 fired,run=admin_auth.record_failure()
                 if fired:
                     log("admin.failure.threshold",route=label,method=self.command,status="threshold",
                         operator=UNIDENTIFIED,failedAttempts=run,threshold=admin_auth.failure_threshold,
                         requestId=self.request_id)
-                return self.send(401,{"error":"Unauthorized","code":"admin_unauthorized"})
-            # From here the authenticated operator's label is the actor of
-            # every audit row this request writes.
+                return self.admin_refusal(401,"admin_unauthorized","Unauthorized")
+            operator=credential.label
+            # From here the credential's label is the actor of every audit row
+            # this request writes, including the row that refuses it.
             audit_policy.set_actor("operator",operator)
+            if credential.state!="ok":
+                # The secret is the right one and the node refuses it anyway:
+                # the record says this credential is no longer honoured.
+                request_log(credential.state,operator=operator)
+                return self.admin_refusal(401,"admin_%s"%credential.state,"Unauthorized")
+            scope=scope_for(path,self.command)
+            if not credential.allows(scope):
+                # The credential is real and this route is not one of its own.
+                request_log("forbidden",operator=operator)
+                return self.admin_refusal(403,"admin_forbidden","Forbidden")
             if path=="/api/admin/overview" and self.command=="GET":
                 request_log("ok",operator=operator,route="overview")
                 overview=registry.admin_overview()
@@ -5069,7 +5187,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
                 if path=="/api/capture/extract" and self.command=="POST":
                     try:
-                        return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,
+                        return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,review=True,
                                                              key=active.billing.model_key()))
                     except LocalModelError as error:
                         return self.send(400 if error.code in ("invalid_document","pdf_pages","pdf_failed") else 503,

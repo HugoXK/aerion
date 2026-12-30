@@ -154,6 +154,80 @@ are unchanged and `npm run schema:check` still passes.
   the export, the backup state or sync. The table is now created before the
   first audit row, so a prune that runs early can record what it kept.
 
+## The `oauth_states` table (additive, no archive version)
+
+The pending sign-in state of [#380](https://github.com/HugoXK/aerion/issues/380)
+adds one table to the control database and no archive version. The JSON archive,
+the CSV contract, the export and sync are untouched, so `schema/archive.json`,
+`src/schema-data.mjs`, `server/schema_data.py` and `migrations/manifest.json`
+are unchanged and `npm run schema:check` still passes.
+
+| Table | What this change adds |
+|---|---|
+| control database `oauth_states` (`server/oauth_state.py`) | the whole table, and the indexes `oauth_states_expiry` and `oauth_states_owner` |
+
+```sql
+CREATE TABLE IF NOT EXISTS oauth_states(
+  state_hash TEXT PRIMARY KEY, owner TEXT, nonce_hash TEXT NOT NULL,
+  verifier TEXT NOT NULL, issued REAL NOT NULL, expires REAL NOT NULL,
+  fields TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS oauth_states_expiry ON oauth_states(expires);
+CREATE INDEX IF NOT EXISTS oauth_states_owner ON oauth_states(owner);
+```
+
+- The table is created when a node with a control database builds its state
+  store, with `CREATE TABLE IF NOT EXISTS`, so the step is idempotent and runs
+  the same way on an old database and on a new one. It is not part of the
+  versioned migration chain: it does not touch `schema_version`, writes no
+  pre-migration copy and copies no file.
+- No row is rewritten and no existing table changes. An older build never reads
+  the table, so a node that runs the older code on a database that has it keeps
+  serving and loses no row; its own pending state simply stays in memory, as it
+  was.
+- A row lives until it is consumed or swept: `consume` deletes the row it read,
+  and `issue` deletes every row whose `expires` has passed. At most `capacity`
+  (256) rows exist at a time, because the cap is counted in the same write
+  transaction as the insert. A node that issues nothing keeps at most the cap in
+  expired rows until its next issue.
+- `state_hash` and `nonce_hash` are SHA-256 digests: the state and the nonce
+  are never stored as they are. `verifier` is the PKCE verifier of the pending
+  exchange, in the clear, because the code exchange needs it. No access token,
+  client secret, authorization code or traveller data is written, and a pending
+  sign-in writes no audit row.
+
+## Operator credential record (additive, no archive version)
+
+The operator credential record of
+[#381](https://github.com/HugoXK/aerion/issues/381) adds one table to the
+control database and no archive version. The JSON archive, the CSV contract,
+the export, sync and every workspace database are untouched, so
+`schema/archive.json`, `src/schema-data.mjs`, `server/schema_data.py` and
+`migrations/manifest.json` are unchanged and `npm run schema:check` still
+passes.
+
+| Table | What this change adds |
+|---|---|
+| control database `operator_credentials` (`server/operator_credentials.py`) | `digest TEXT PRIMARY KEY`, `label`, `source`, `created`, `expires`, `expired_at`, `revoked`, `revoked_reason`, and the index `operator_credentials_label` on `label` |
+
+- The table is created at start-up with `CREATE TABLE IF NOT EXISTS` when the
+  operator console is enabled, so the step is idempotent and runs the same way
+  on an old control database and on a new one. No existing table is read or
+  rewritten and no row is dropped.
+- The step is not part of the versioned migration chain: it does not touch
+  `schema_version`, writes no pre-migration copy, and does nothing at all on a
+  database that already has the table.
+- An older build keeps working on a newer database. It never reads the table,
+  so a downgrade loses no row and only means the older build records nothing
+  about its credentials.
+- What the table holds is the SHA-256 digest of a credential, its label and the
+  moments of its life — never the secret. It is local bookkeeping: it is never
+  part of the state body, the export, the backup state or sync, and it travels
+  with the control database the backup archive already holds.
+- A row is written when the node first reads a credential from its source
+  (`file` or `env`) and updated when that source stops holding it (`revoked`)
+  or when its deadline has passed (`expired`). Nothing is written when nothing
+  changed.
+
 ## Changing the contract
 
 1. Edit `schema/archive.json`.

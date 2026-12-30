@@ -42,6 +42,7 @@ RESERVED = (OTHER, STATIC)
 ROUTES = {
     "admin": {"audit": {}, "metrics": {"acceptance": {}, "history": {}}, "overview": {}, "provider-cost": {},
               "reports": {}, "workspaces": {}},
+    "agent": {"history": {"delete": {}}},
     "audit": {},
     "auth": {"github": {"callback": {}, "start": {}}},
     "backup": {},

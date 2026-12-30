@@ -26,6 +26,25 @@ export function createDomain(airports, index) {
     ceased: lifecycleFacts(),
   });
   return {
+    async verify(state, action, items, value) {
+      const workbench = await import('../verification-workbench.mjs');
+      if (!items.length || items.some(item => !state.flights.some(leg =>
+        leg.id === item.legId && (leg.revision || 1) === item.base))) throw Error('Stale review');
+      if (items.some(item => item.field === 'experience') && (action === 'edit' || action.startsWith('bulk')))
+        throw Error('Passenger confirmation must be individual.');
+      if (action.startsWith('bulk')) {
+        const { compatible } = await import('./verification.mjs');
+        if (!compatible(items)) throw Error('Incompatible evidence');
+      } else if (items.length !== 1) throw Error('Expected one decision');
+      switch (action) {
+        case 'accept': return workbench.acceptItem(state, items[0], opts);
+        case 'edit': return workbench.editItem(state, items[0], value, opts);
+        case 'reject': return workbench.rejectItem(state, items[0], opts);
+        case 'bulkAccept': return workbench.bulkAccept(state, items, opts);
+        case 'bulkReject': return workbench.bulkReject(state, items, opts);
+        default: throw Error('Unsupported review action');
+      }
+    },
     async changeMemory(state, action, { id, item }) {
       const memory = await import('../domain/memory.mjs');
       switch (action) {

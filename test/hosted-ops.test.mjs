@@ -257,7 +257,7 @@ test('the support line is loaded on demand, precached, and quotes only a request
   assert.ok(sources.filter(source => source.includes("import('./support.mjs')")).length >= 2);
   // It is in the shell, so the line still renders when the page is read offline.
   assert.ok(worker.includes("'./support.mjs',"));
-  assert.ok(worker.includes("const VERSION = 'aerion-shell-v63';"));
+  assert.ok(worker.includes("const VERSION = 'aerion-shell-v64';"));
   assert.ok(worker.includes("'./next/editor-search.mjs',"));
   assert.ok(worker.includes("'./next/archive-tools.mjs',"));
   assert.ok(worker.includes("'./next/device-files.mjs',"));

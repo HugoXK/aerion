@@ -125,6 +125,10 @@ export class ArchiveController {
       this.#emit();
     }
   }
+  async verify(action, items, value, epoch) {
+    if (this.#preview) throw new Error('Finish itinerary review first.');
+    return this.#mutate(epoch, state => this.domain.verify(state, action, items, value));
+  }
   async changeMemory(action, input, expectedEpoch) {
     if (this.#preview) throw new Error('Finish the current itinerary review first.');
     return this.#mutate(expectedEpoch, state => this.domain.changeMemory(state, action, input));

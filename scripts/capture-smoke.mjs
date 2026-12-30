@@ -126,6 +126,24 @@ try {
   await inbox.getByRole('button', { name: /保存所选航段/ }).click();
   await inbox.waitFor({ state: 'detached' });
   await page.getByText(/已新增 1 段/).first().waitFor();
+  await page.getByRole('button', { name: '批量导入行程' }).click();
+  await inbox.getByRole('button', { name: '粘贴文字' }).click();
+  await inbox.getByRole('button', { name: '手动补一段' }).last().click();
+  for (const [key, value] of Object.entries({
+    date: '2025-05-02', flightNumber: 'CX368', from: 'HKG', to: 'PVG', seat: '14A',
+  })) await inbox.locator('[name=' + key + ']').fill(value);
+  const compare = inbox.locator('select');
+  await compare.waitFor();
+  assert.ok(await choices.first().isDisabled());
+  await compare.selectOption('replace');
+  await inbox.locator('[name=seat]').fill('15A');
+  assert.equal(await compare.inputValue(), '');
+  await compare.selectOption('replace');
+  await choices.first().check();
+  page.once('dialog', d => d.accept());
+  await inbox.getByRole('button', { name: /保存所选航段/ }).click();
+  await inbox.waitFor({ state: 'detached' });
+  await page.getByText(/已新增 0 段，更新 1 段/).first().waitFor();
   await page.goto(node.url + '/#/flights');
   await page.waitForLoadState("networkidle");
   await page.reload();
@@ -143,7 +161,7 @@ try {
   const ics = await readFile(await download.path(), 'utf8');
   assert.match(ics, /CX368/);
   assert.match(ics, /DTSTART;VALUE=DATE:20250502/);
-  assert.doesNotMatch(ics, /CX367|VALARM|12A/);
+  assert.doesNotMatch(ics, /CX367|VALARM|12A|15A/);
   await page.goto(node.url + '/#/bad%2Fhash');
   await page.getByText('未找到页面').waitFor();
   assert.deepEqual(errors, []);

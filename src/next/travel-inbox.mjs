@@ -56,6 +56,7 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
     invalid: say('请核对日期、时间和填写格式。', 'Check dates, times and field formats.'),
     duplicate: say('档案中已有此航段。', 'Already in the archive.'),
     ambiguous: say('同日同航线记录无法区分，请在航班列表核对。', 'Ambiguous match. Check Flights first.'),
+    stale: say('记录有变化，请重新核对。', 'The record changed. Review again.'),
     repeated: say('与本批已选航段重复。', 'Already selected in this batch.'),
   };
   function update() {
@@ -64,9 +65,26 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
     let invalid = false, count = 0;
     all.forEach((row, i) => {
       const plan = decisions[i];
+      if (row.pair !== plan.pair) {
+        row.pair = plan.pair;
+        row.compare.replaceChildren();
+        if (plan.pair) {
+          row.review = { pair: plan.pair, choices: {} };
+          for (const key of plan.conflicts) {
+            const field = make('label', label[key]);
+            const select = make('select');
+            select.append(new Option(say('请选择', 'Choose a value'), ''),
+              new Option(say('保留档案 · ', 'Keep saved · ') + plan.old[key], 'keep'),
+              new Option(say('采用票据 · ', 'Use ticket · ') + row.values[key], 'replace'));
+            select.onchange = () => { row.review.choices[key] = select.value; update(); };
+            field.append(select);
+            row.compare.append(field);
+          }
+        } else row.review = undefined;
+      }
       row.note.textContent = plan.kind === 'conflict'
-        ? say('与档案冲突，原值为 ', 'Conflicting archive values · ') +
-          plan.conflicts.map(key => label[key] + ' ' + plan.old[key]).join(' · ')
+        ? say('票据与档案不一致，请逐项选择。', 'Choose a value for each difference.')
+        : plan.kind === 'revise' ? say('将更新 · ', 'Update · ') + plan.keys.map(k => label[k]).join(' · ')
         : plan.kind === 'enrich' ? say('仅补充空白字段 · ', 'Only fill missing fields · ') +
           plan.keys.map(key => label[key]).join(' · ') : hint[plan.kind];
       row.box.disabled = !row.checked && !plan.leg;
@@ -92,7 +110,7 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
     choose.append(box, say('选入档案', 'Include in archive'));
     legend.append(choose);
     block.append(legend);
-    const row = { values: { ...values }, checked: false, box, note };
+    const row = { values: { ...values }, checked: false, box, note, compare: make('div') };
     entry.rows.push(row);
     box.onchange = () => { row.checked = box.checked; update(); };
     for (const key of fields) {
@@ -101,14 +119,14 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
       input.name = key;
       input.value = values[key] || '';
       input.autocomplete = 'off';
-      input.oninput = () => { row.values[key] = input.value; update(); };
+      input.oninput = () => { row.values[key] = input.value; row.review = row.pair = undefined; row.compare.replaceChildren(); update(); };
       wrap.append(input);
       block.append(wrap);
     }
     if (omitted.length) block.append(make('small', say('识别时未核实 · ', 'Unverified at extraction · ') +
       omitted.map(k => label[k]).join(' · ')));
     note.setAttribute('aria-live', 'polite');
-    block.append(note);
+    block.append(note, row.compare);
     entry.section.append(block);
     update();
   }
@@ -250,13 +268,16 @@ export function openInbox({ archive, airports, request, model, signal, say, stat
   form.onsubmit = async event => {
     event.preventDefault();
     if (!live() || running || saving || save.disabled) return;
-    const selected = rows().filter(row => row.checked).map(row => ({ checked: true, values: { ...row.values } }));
+    const selected = rows().filter(row => row.checked).map(row => ({
+      checked: true, values: { ...row.values },
+      review: row.review && { pair: row.review.pair, choices: { ...row.review.choices } },
+    }));
     if (!confirm(say('保存所选航段并清除本批其余内容？', 'Save selected flights and discard the rest of this batch?'))) return;
     saving = true;
     save.disabled = true;
     try {
       const result = await archive.saveTickets(selected, epoch);
-      status(say('已新增 ' + result.created + ' 段，补充 ' + result.updated + ' 段。',
+      status(say('已新增 ' + result.created + ' 段，更新 ' + result.updated + ' 段。',
         'Added ' + result.created + ' flights, updated ' + result.updated + '.'));
     } catch {
       status(say('无法确认保存结果，请刷新档案核对后再试。', 'Save unconfirmed. Reload and check before retrying.'), true);

@@ -16,7 +16,7 @@ export function inspect(rows, existing, airports) {
     byRoute.get(id).push(leg);
   }
   const selected = new Map();
-  return rows.map(({ values, checked }) => {
+  return rows.map(({ values, checked, review }) => {
     const input = { status: 'unknown' };
     for (const name of fields) {
       const value = values[name];
@@ -41,13 +41,25 @@ export function inspect(rows, existing, airports) {
     if (matches.length) {
       const old = matches[0];
       const conflicts = extras.filter(k => old[k] && leg[k] && old[k] !== leg[k]);
-      if (conflicts.length) return { kind: 'conflict', conflicts, old };
-      const keys = extras.filter(k => !old[k] && leg[k]);
-      if (!keys.length) return { kind: 'duplicate' };
+      // A choice applies only to the exact pair shown, never to a later edit,
+      // another booking, or a newer revision of the same flight.
+      const context = conflicts.length ? {
+        old, conflicts, pair: JSON.stringify([old.id, old.revision, fields.map(k => [old[k], leg[k]])]),
+      } : {};
+      if (review && (!context.pair || review.pair !== context.pair)) return { kind: 'stale' };
+      if (conflicts.some(k => !['keep', 'replace'].includes(review?.choices?.[k])))
+        return { ...context, kind: 'conflict' };
+      const replacements = conflicts.filter(k => review.choices[k] === 'replace');
+      const keys = extras.filter(k => !old[k] && leg[k]).concat(replacements);
+      if (!keys.length) return { ...context, kind: 'duplicate' };
       const patch = Object.fromEntries(keys.map(k => [k, leg[k]]));
       try {
-        decision = { kind: 'enrich', keys, leg: applyUserEdit(old, { ...old, ...patch }, airports) };
-      } catch { return { kind: 'invalid' }; }
+        const edited = applyUserEdit(old, { ...old, ...patch }, airports);
+        if (keys.some(k => edited[k] !== patch[k])) return { ...context, kind: 'invalid' };
+        decision = { ...context, kind: replacements.length ? 'revise' : 'enrich', keys, replacements, leg: edited };
+      } catch { return { ...context, kind: 'invalid' }; }
+    } else if (review) {
+      return { kind: 'stale' };
     }
     if (checked) selected.set(key, [...batch, leg]);
     return decision;
@@ -58,7 +70,7 @@ export function applyBatch(state, rows, airports) {
   if (!Array.isArray(rows) || !rows.length || rows.length > 128) fail('invalid_batch');
   const plans = inspect(rows, state.flights, airports).filter((_, i) => rows[i].checked === true);
   if (!plans.length || plans.some(plan => !plan.leg)) fail('review_required');
-  const updates = new Map(plans.filter(p => p.kind === 'enrich').map(p => [p.leg.id, p.leg]));
+  const updates = new Map(plans.filter(p => p.kind === 'enrich' || p.kind === 'revise').map(p => [p.leg.id, p.leg]));
   const created = plans.filter(p => p.kind === 'create').map(p => p.leg);
   const flights = state.flights.map(leg => updates.get(leg.id) || leg).concat(created);
   return { state: { ...state, flights }, created: created.length, updated: updates.size };

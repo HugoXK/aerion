@@ -102,8 +102,25 @@ try {
     assert.equal((await api('circle/status')).passports.length, 0);
   } finally { await peer.close(); }
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-  await page.context().setOffline(true);
+  // Stop the atelier node instead of emulating an offline context. The
+  // service worker's network-first fetch then fails for real (the node's
+  // responses are Cache-Control: no-store, so nothing short-circuits to the
+  // HTTP cache) and falls back to the cached shell in src/sw.js, which is the
+  // same product code path as a true outage. Killing the node also tears down
+  // every keep-alive socket with the process, and startAtelierNode's close()
+  // stays idempotent for the finally below. Playwright's setOffline(true)
+  // combined with a document navigation makes WebKit fail with an internal
+  // error; a stopped server exercises the same fallback without that defect.
+  const offlineDocuments = [];
+  page.on('response', response => {
+    if (response.request().isNavigationRequest() && new URL(response.request().url()).pathname === '/classic.html') {
+      offlineDocuments.push(response);
+    }
+  });
+  await server.close();
   await page.goto(server.url + '/classic.html#/ledger');
+  assert.equal(offlineDocuments.length, 1, 'the offline classic bookmark navigation produced one document response');
+  assert.equal(offlineDocuments[0].fromServiceWorker(), true, 'the offline shell must be answered by the service worker');
   await page.locator('#archive-banner:not([hidden])').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.archiveMode), 'mirror');
   assert.equal(await page.evaluate(() => window.aerionCapabilities.edits), false);

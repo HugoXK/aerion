@@ -125,6 +125,10 @@ export class ArchiveController {
       this.#emit();
     }
   }
+  async verify(action, items, value, epoch) {
+    if (this.#preview) throw new Error('Finish itinerary review first.');
+    return this.#mutate(epoch, state => this.domain.verify(state, action, items, value));
+  }
   async changeMemory(action, input, expectedEpoch) {
     if (this.#preview) throw new Error('Finish the current itinerary review first.');
     return this.#mutate(expectedEpoch, state => this.domain.changeMemory(state, action, input));
@@ -151,20 +155,26 @@ export class ArchiveController {
     if (result.state === this.#state) return result;
     return this.#mutate(expectedEpoch, () => result);
   }
-  async attachLocal(legId, file, epoch) {
+  canManageFiles() {
+    const f = this.repository.files;
+    return this.canWrite() && (this.canRestore() || !!f && (f.binding
+      ? ['owner', 'editor'].includes(f.role) : f.role === 'local'));
+  }
+  async attachFile(legId, file, epoch) {
     const { saveLegAttachment } = await import('../attachment-save.mjs');
     const { insertDeviceBlob } = await import('../artefacts.mjs');
     this.#assertWrite();
-    if (!file?.size || this.#preview || epoch !== this.#epoch || !this.canRestore())
-      throw new Error('Select a nonempty file in the current local archive.');
+    if (!file?.size || this.#preview || epoch !== this.#epoch || !this.canManageFiles())
+      throw new Error('Select a nonempty file in the current archive.');
+    const { binding, role = 'local', uploadBound } = this.repository.files || {};
     const state = this.#state;
-    const current = () => this.canRestore() && this.canWrite() && epoch === this.#epoch;
+    const current = () => this.canManageFiles() && epoch === this.#epoch;
     this.#busy = true;
     this.#emit();
     let attempted = false;
     try {
       const result = await saveLegAttachment({
-        state, legId, file, role: 'local', mode: 'device',
+        state, legId, file, role, binding, mode: binding ? 'hosted' : 'device', uploadBound: binding ? uploadBound : undefined,
         device: { put: this.repository.device?.insert || insertDeviceBlob, remove: this.repository.device?.remove },
         repository: {
           load: () => this.repository.load(),
@@ -175,7 +185,7 @@ export class ArchiveController {
           },
         },
       });
-      if (!current()) throw new Error('Reload the local archive.');
+      if (!current()) throw new Error('Reload the archive.');
       this.#state = result.state;
       this.#epoch++;
       return result.metadata;
@@ -188,13 +198,19 @@ export class ArchiveController {
       this.#emit();
     }
   }
-  async detachLocal(legId, id, epoch) {
+  async detachFile(legId, id, epoch) {
     const { artifactsForLeg, withoutAttachment, deleteDeviceBlob } = await import('../artefacts.mjs');
-    if (!this.canRestore() || this.#preview || !artifactsForLeg(this.#state, legId).some(a => a.id === id))
+    if (!this.canManageFiles() || this.#preview || !artifactsForLeg(this.#state, legId).some(a => a.id === id))
       throw new Error('Attachment unavailable.');
     await this.#mutate(epoch, state => ({ state: withoutAttachment(state, id) }));
     // A validation error (e.g. evidence still in use) must leave the bytes intact.
-    await (this.repository.device?.remove || deleteDeviceBlob)(id);
+    const binding = this.repository.files?.binding;
+    if (!binding) return (this.repository.device?.remove || deleteDeviceBlob)(id);
+    const { deleteHostedArtefact } = await import('../workspace-api.mjs');
+    try { await deleteHostedArtefact(id, { binding, requireUnlinked: true }); }
+    catch (error) {
+      if (error.status !== 404) throw Object.assign(new Error('File cleanup unconfirmed'), { code: 'cleanup' });
+    }
   }
   async commitFile(review, expectedEpoch) {
     const { materialize } = await import('./archive-tools.mjs');

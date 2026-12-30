@@ -177,7 +177,7 @@ function suggestionsFor(report, field) {
   const found = [];
   const proposal = (report.proposals || []).find(item => item?.field === field && item?.writable && present(item?.to));
   if (proposal) found.push({ value: String(proposal.to), source: 'proposal', basis: proposal.reason || '' });
-  const dimension = field === 'aircraftActual' ? 'actual_type' : field === 'operatingCarrier' ? 'operating_carrier' : null;
+  const dimension = field === 'aircraftActual' ? 'actual_type' : field === 'operatingCarrier' ? 'operating_carrier' : field === 'registration' ? 'registration' : null;
   const row = dimension ? report.dimensions?.[dimension] : null;
   if (!found.length && row?.state === 'verified' && present(row.value)) {
     found.push({ value: String(row.value), source: 'dimension', basis: row.basis || '' });
@@ -348,6 +348,23 @@ export function buildWorkbench(state, reports = [], options = {}) {
       }));
     }
 
+    // The native report reader also reviews registration evidence. Do not
+    // create an extra task for every flight whose registration is unknown.
+    const registration = options.registration && legReports.find(report =>
+      report.proposals?.some(p => p.field === 'registration') ||
+      report.conflicts?.some(c => c.field === 'registration') ||
+      ['verified', 'conflict'].includes(report.dimensions?.registration?.state));
+    if (registration) {
+      const suggestion = suggestionsFor(registration, 'registration')[0] || null;
+      const conflict = registration.conflicts?.find(c => c.field === 'registration');
+      if (conflict || suggestion?.value !== leg.registration) items.push(makeItem({
+        kind: 'registration', leg, report: registration, field: 'registration',
+        current: leg.registration || '', suggestion, artifacts,
+        evidenceIds: evidenceIdsOf(registration, 'registration', 'registration'),
+        reason: conflict?.reason, basis: registration.dimensions?.registration?.basis
+      }));
+    }
+
     // Unconfirmed experience: only the traveller can confirm they were on the
     // leg. The engine never proposes status, occurrence or experience.
     const experience = leg.experience || 'unconfirmed';
@@ -373,7 +390,8 @@ export function buildWorkbench(state, reports = [], options = {}) {
     if (!legIds.has(id)) errors.push({ subject: id, message: '核验报告对应的航段不在当前档案里。' });
   }
 
-  const groups = KINDS.map(kind => {
+  const kinds = options.registration ? [...KINDS, { id: 'registration', field: 'registration', label: '注册号' }] : KINDS;
+  const groups = kinds.map(kind => {
     const groupItems = items.filter(item => item.kind === kind.id);
     const bulkKind = bulkKindFor(groupItems);
     return {

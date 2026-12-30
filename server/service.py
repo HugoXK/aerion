@@ -4068,7 +4068,14 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if len(parts)==4 and parts[3]=="delete":
                 if self.headers.get("Origin") not in [None,*origins]:raise DomainError("Invalid origin",403)
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
-                view=store.delete(tenant,parts[2])
+                # A concurrent revision can relink a file between metadata
+                # removal and cleanup. Serialize this check with archive saves.
+                with active.lock:
+                    if self.headers.get("X-Aerion-Require-Unlinked") == "1" and any(
+                        item.get("id") == parts[2] for item in active.state()["state"].get("artifacts", [])
+                    ):
+                        raise ArtefactError("Attachment is still linked",409,"attachment_linked")
+                    view=store.delete(tenant,parts[2])
                 if view is None:raise DomainError("Not found",404)
                 if registry is not None:
                     registry.note(tenant,principal["member"]["id"],"artefact.deleted",

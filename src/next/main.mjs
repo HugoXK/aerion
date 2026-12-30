@@ -1,3 +1,4 @@
+import { legBinding } from '../artefacts.mjs';
 import { createDraft, homeBlocked, mountItinerary, mountReview, previewStrings, withdrawPreview } from './capture-preview.mjs';
 import { openDictation } from './dictation.mjs';
 import { t, locale, selectLanguage, preference } from './messages.mjs';
@@ -1018,6 +1019,11 @@ function importAction() {
 }
 
 function flights(s) {
+  const fileCounts = new Map();
+  for (const item of s.artifacts || []) {
+    const id = legBinding(item)?.legId;
+    if (id) fileCounts.set(id, (fileCounts.get(id) || 0) + 1);
+  }
   const input = el('input');
   input.type = 'search';
   input.placeholder = t('航班号、机场、日期、机型');
@@ -1088,9 +1094,11 @@ function flights(s) {
         const row = route || f.status === 'cancelled' || f.experience === 'disputed' ? routeRow(f) : flightRow(f);
         const open = button(writable() && !archive.preview ? say('编辑', 'Edit') : say('详情', 'Details'), () => flightEditor(f));
         row.append(open);
-        if (writable() && !archive.preview && archive.canRestore() && capabilities.attachments) {
+        if (writable() && !archive.preview && archive.canManageFiles()) {
           row.classList.add('with-files');
-          row.append(button(say('附件', 'Files'), async () => {
+          const count = fileCounts.get(f.id);
+          const label = say('附件', 'Files') + (count ? ' (' + count + ')' : '');
+          row.append(button(label, async () => {
             const owner = archive, signal = pageScope.signal;
             const { manageFiles } = await import('./device-files.mjs');
             if (!signal.aborted && archive === owner && owner.state === s && writable() && !owner.preview)
@@ -1139,6 +1147,7 @@ function flights(s) {
         el('div', undefined, 'action-row'),
         input,
         link(t('录入'), '#/capture'),
+        link(say('核验航段', 'Check flights'), '#/verify'),
         ...(session.mode === 'static' ? [link(locale === 'en' ? 'Back up' : '备份', '#/sync')] : []),
       ),
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
@@ -1590,6 +1599,7 @@ function boardingPass(can, signal) {
     .catch(manual);
   return box;
 }
+let verification;
 function capture(s) {
   const epoch = archive.epoch,
     can = writable(),
@@ -1700,6 +1710,32 @@ function capture(s) {
   sync();
   if (!draft.preview) view.append(boardingPass(can, pageScope.signal));
   view.append(capturePanel);
+  const visit = verification ??= { archive, active: true, page: 0, reports: [], kind: '', open: location.hash === '#/verify' };
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const details = el('details', undefined, 'panel workspace-controls flight-review');
+  const body = el('div');
+  details.append(el('summary', say('航段核验与来源冲突', 'Flight checks and source conflicts')), body);
+  const load = async () => {
+    body.textContent = say('正在读取…', 'Loading…');
+    try {
+      const { mountVerification } = await import('./verification.mjs');
+      if (!details.isConnected || visit !== verification || archive.busy) return;
+      body.replaceChildren();
+      mountVerification(body, { archive, say, status, visit, edit: can && !archive.preview });
+    } catch {
+      body.replaceChildren(button(say('重新读取', 'Retry'), load));
+    }
+  };
+  details.ontoggle = () => {
+    if (!details.isConnected) return;
+    visit.open = details.open;
+    if (visit.open && !body.childNodes.length) load();
+  };
+  if (location.hash === '#/verify') {
+    visit.open = true;
+    view.prepend(details);
+  } else view.append(details);
+  details.open = visit.open;
   const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status)).reverse();
   const queue = panel(t('待处理变更'));
   const drafts = new Map(s.drafts.map((d) => [d.id, d]));
@@ -1817,30 +1853,13 @@ function capture(s) {
   showPage();
   if (!sets.length) queue.append(el('p', t('没有待审批提案。'), 'empty'));
   view.append(append(el('div', undefined, 'section'), queue));
-  const facts = panel(
-    t('字段级证据'),
-    el(
-      'p',
-      locale === 'en'
-        ? `Archive: ${(s.assertions || []).length} assertions and ${(s.artifacts || []).length} artifacts.`
-        : `档案含 ${(s.assertions || []).length} 条断言和 ${(s.artifacts || []).length} 个证据记录。`,
-      'muted',
-    ),
-  );
-  for (const x of (s.assertions || []).slice(-20).reverse())
-    facts.append(
-      append(
-        el('div', undefined, 'row'),
-        append(
-          el('div'),
-          el('strong', x.field + ' · ' + x.verdict),
-          el('small', x.value),
-          el('small', x.source?.ref || t('来源未记录')),
-        ),
-        el('small', x.retrievedAt || ''),
-      ),
-    );
-  view.append(append(el('div', undefined, 'section'), facts));
+  if (s.assertions?.length) {
+    const facts = panel(say('已保存的核验来源', 'Saved verification sources'));
+    view.append(facts);
+    import('./verification.mjs').then(({ showSources }) => {
+      if (facts.isConnected) showSources(facts, s, say);
+    }).catch(() => { facts.hidden = true; });
+  }
 }
 // The review form posts the server's existing review action (selected →
 // reviewed). It prefills the saved review, enforces the server's 1–2000
@@ -2476,6 +2495,12 @@ function archiveTools(state) {
     if (!root.isConnected) return;
     downloadText(local ? 'aerion.private.json' : 'aerion-workspace.private.json', JSON.stringify(data, null, 2));
   };
+  if (!local && archive.canManageFiles() && state.artifacts.some(a => a.origin?.startsWith('leg:'))) {
+    root.append(button(say('导出私人档案及附件 ZIP', 'Export private archive and files ZIP'), async () => {
+      const { exportFiles } = await import('./device-files.mjs');
+      if (root.isConnected) await exportFiles(archive, root, say, status);
+    }));
+  }
   root.append(el('h3', say('导出私人档案', 'Export private archive')),
     el('p', local ? say('JSON 包含备注和档案记录，不含附件原件。CSV 仅含航段。请妥善保管下载文件。',
       'JSON includes notes and records, excluding attachment files. CSV contains flights only. Keep both files private.')
@@ -2707,6 +2732,10 @@ function render() {
     todayLive = null;
     nav();
     const route = getRoute();
+    if (verification && (route.name !== 'capture' || verification.archive !== archive || !archive?.state)) {
+      verification.active = false;
+      verification = null;
+    }
     if (route.name !== 'today' && researchPlan?.reviewOpen) researchPlan.reviewOpen = false;
     if (route.name !== 'today' || !archive?.state) disposeSelection();
     const stale = archiveResolution?.stale === true;
@@ -3117,6 +3146,10 @@ async function start() {
     };
     archive = new ArchiveController({
       repository: {
+        files: capabilities.attachments && session.mode !== 'static' ? {
+          binding, role: session.mode === 'local-single-user' ? 'local' : session.role,
+          uploadBound: session.uploadMaxBytes,
+        } : null,
         device: resolution.mode === 'static' ? {
           referenced(ids) {
             const raw = store.storage.getItem(store.key);

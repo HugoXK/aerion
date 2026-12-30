@@ -59,12 +59,11 @@ server {
         proxy_read_timeout 120s;
 
         # Every `/api/` answer carries `Cache-Control: no-store` and no
-        # validator. The shell's static files carry `Last-Modified`, an `ETag`
-        # and a `Cache-Control` a browser may reuse: `public, max-age=600,
-        # must-revalidate` for a sub-resource, `no-cache` for an HTML document.
-        # These two directives make sure that adding a `proxy_cache` zone later
-        # does not make nginx store an API response, a session or an operator
-        # answer.
+        # validator, and so does every HTML document the node serves. The
+        # shell's sub-resources carry `Last-Modified`, an `ETag` and
+        # `Cache-Control: public, max-age=600, must-revalidate`. These two
+        # directives make sure that adding a `proxy_cache` zone later does not
+        # make nginx store an API response, a session or an operator answer.
         location /api/ {
             proxy_no_cache 1;
             proxy_cache_bypass 1;
@@ -83,8 +82,8 @@ server {
         # cache needs, so a rule that stores the shell's sub-resources and
         # revalidates them answers a repeat visit with a 304 instead of a
         # download. Two limits hold whatever is chosen: an HTML document is
-        # `no-cache` and must be revalidated on every visit, and no `/api/`
-        # answer may ever be stored. A Cloudflare cache rule is configured at
-        # the edge, not in this file.
+        # `no-store` and must never be stored, and no `/api/` answer may ever
+        # be stored. A Cloudflare cache rule is configured at the edge, not in
+        # this file.
     }
 }

@@ -4682,15 +4682,18 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if offered_at.tzinfo is None:offered_at=offered_at.replace(tzinfo=dt.timezone.utc)
             return modified<=offered_at
         def document_root(self,path):
-            """One file of the built shell, with the validators that make it revalidatable.
+            """One file of the built shell; a sub-resource is revalidatable.
 
             `dist/` is what a deploy ships: no session, cookie or workspace can
-            change a byte in it, so an answer from here is public. A sub-resource
-            may be reused for ten minutes and is then revalidated; an HTML
-            document is revalidated every time, so a deploy can never leave a
-            browser holding a shell that points at modules that are gone. The
-            tag is a digest of the bytes, so a file that changed always has a
-            tag that changed, whatever its size and timestamp say.
+            change a byte in it, so a sub-resource may be reused for ten minutes
+            and is then revalidated. The tag is a digest of the bytes, so a file
+            that changed always has a tag that changed, whatever its size and
+            timestamp say.
+
+            An HTML document is answered exactly as it has always been: no
+            validator, `no-store`, never a 304. That policy is a gate —
+            `npm run check:go-live` requires the entry document to answer
+            `no-store` — and it is not this method's to change.
             """
             file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
             if path=="/":file=ROOT/"dist/index.html"
@@ -4699,12 +4702,16 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
             mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".webmanifest":"application/manifest+json; charset=utf-8",".md":"text/markdown; charset=utf-8",".svg":"image/svg+xml",".webp":"image/webp",".png":"image/png"}
             payload=file.read_bytes()
+            content_type=mime.get(file.suffix,"application/octet-stream")
+            # An HTML document is sent as the node has always sent it: the
+            # default `no-store` of every other answer, and no validator.
+            if content_type.startswith("text/html"):return self.send(200,payload,content_type)
             digest=hashlib.sha256(payload).hexdigest()
             modified=dt.datetime.fromtimestamp(int(file.stat().st_mtime),dt.timezone.utc)
-            headers={"Cache-Control":"no-cache" if file.suffix==".html" else "public, max-age=600, must-revalidate",
+            headers={"Cache-Control":"public, max-age=600, must-revalidate",
                      "ETag":'"%s"' % digest,"Last-Modified":format_datetime(modified,usegmt=True)}
             if self.is_current(digest,modified):return self.send_not_modified(headers)
-            return self.send(200,payload,mime.get(file.suffix,"application/octet-stream"),headers)
+            return self.send(200,payload,content_type,headers)
         def route(self):
             if self.headers.get("Host") not in trusted_hosts:
                 raise DomainError("Invalid host",403)

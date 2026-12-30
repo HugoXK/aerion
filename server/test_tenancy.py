@@ -1189,6 +1189,64 @@ class ArtefactTenancyTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         return response.json()["artifact"]["id"]
 
+    def test_the_export_taken_before_deletion_carries_the_attachments_the_archive_names(self):
+        import hashlib
+        import json
+        import stat
+        import zipfile
+        payload = b"TENANT-A-PRIVATE-MARKER-" * 2000
+        uploaded = self.raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace", body=payload,
+                                 headers={"Content-Type": "text/plain"}, token=self.token_a)
+        self.assertEqual(uploaded.status, 200)
+        ident = uploaded.json()["artifact"]["id"]
+        self.upload(marker=b"NEVER-NAMED-BY-THE-ARCHIVE")
+        current = self.raw_call(self.node, "GET", "/api/state", token=self.token_a).json()
+        # The archive names the upload with the record the upload route handed back.
+        current["state"]["artifacts"] = [uploaded.json()["artifact"]]
+        saved = self.raw_call(self.node, "POST", "/api/state", body=json.dumps(current).encode(),
+                              headers={"Content-Type": "application/json"}, token=self.token_a)
+        self.assertEqual(saved.status, 200)
+        # The owner deletes Alpha from the other workspace, as the route requires.
+        deleted = self.raw_call(self.node, "POST", "/api/workspaces/%s/delete" % self.ws_a,
+                                body=json.dumps({"confirm": "Alpha"}).encode(),
+                                headers={"Content-Type": "application/json"}, token=self.token_b)
+        self.assertEqual(deleted.status, 200)
+        self.assertEqual(deleted.json()["unexportedOrphanUploads"], 1)
+        exports = self.node.dir / "exports"
+        name = deleted.json()["export"]
+        archive = json.loads((exports / name).read_text(encoding="utf-8"))
+        package_name = name.replace(".private.json", ".artefacts.zip")
+        package = exports / package_name
+        self.assertEqual(stat.S_IMODE(package.stat().st_mode), 0o600)
+        with zipfile.ZipFile(package) as export:
+            manifest = json.loads(export.read("manifest.json"))
+            digest = hashlib.sha256(export.read("manifest.json")).hexdigest()
+            self.assertEqual(json.loads(export.read("archive.json")), archive["state"])
+            self.assertEqual(export.read("artefacts/%s.jpg" % ident), payload)
+        self.assertEqual(archive["artefacts"], {"file": package_name, "bytes": package.stat().st_size,
+                                                "manifestSha256": digest})
+        self.assertEqual(manifest["kind"], "aerion-artefacts")
+        self.assertEqual(manifest["files"], {ident: {"fileName": "artefacts/%s.jpg" % ident,
+                                                    "sha256": hashlib.sha256(payload).hexdigest(),
+                                                    "kind": "text",
+                                                    "contentType": "application/octet-stream"}})
+        self.assertNotIn(b"NEVER-NAMED", package.read_bytes(), "an upload the archive never names is not exported")
+        self.assertFalse((self.node.dir / "artefacts" / self.ws_a).exists())
+
+    def test_an_operator_deletion_states_the_uploads_it_did_not_export(self):
+        import json
+        self.upload(token=self.token_b, marker=b"BETA-NEVER-NAMED")
+        deleted = self.raw_call(self.node, "POST", "/api/admin/workspaces/%s/delete" % self.ws_b,
+                                body=json.dumps({"confirm": "Beta"}).encode(),
+                                headers={"Content-Type": "application/json"}, token=self.ADMIN)
+        self.assertEqual(deleted.status, 200)
+        self.assertEqual(deleted.json()["unexportedOrphanUploads"], 1)
+        exports = self.node.dir / "exports"
+        self.assertEqual([path.name for path in exports.iterdir()], [deleted.json()["export"]],
+                         "nothing was carried, so no package is written")
+        archive = json.loads((exports / deleted.json()["export"]).read_text(encoding="utf-8"))
+        self.assertNotIn("artefacts", archive)
+
     def test_every_upload_route_refuses_another_workspace(self):
         ident = self.upload()
         self.assertTrue((self.node.dir / "artefacts" / self.ws_a / ident).is_file())

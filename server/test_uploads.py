@@ -272,7 +272,8 @@ class StoreTests(unittest.TestCase):
                                               "contentSha256": "0" * 64}
         # Named and intact: carried. Named but missing, tampered, or recorded with another
         # hash: left out. Never named by the archive: not an export's business.
-        carried = self.store.exportable(LOCAL, records)
+        carried, orphans = self.store.exportable(LOCAL, records)
+        self.assertEqual(orphans, 1, "the upload the archive never named is counted, not carried")
         self.assertEqual([row["id"] for row, _path, _record in carried], [kept["id"]])
         manifest = export_manifest(carried, "2026-12-30T04:00:00.000Z")
         self.assertEqual(manifest, {

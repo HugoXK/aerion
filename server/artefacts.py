@@ -402,21 +402,27 @@ class ArtefactStore:
         purge_tenant(self.root, tenant)
 
     def exportable(self, tenant, records):
-        """The attachments an export carries, as ``(row, path, record)`` triples.
+        """The attachments an export carries, and the uploads it leaves out.
 
-        An attachment is carried only when the archive still names it
-        (``records`` maps the ids in ``state.artifacts`` to those records), its
-        row is live and the bytes on disk measure and hash to what the row says.
-        Anything else is left out: the package never carries bytes under a hash
-        that was not measured, and the browser parser refuses a whole package
-        whose file hash differs from the record's ``contentSha256``, so such a
-        file is left out as well.
+        Returns ``(carried, orphans)``: ``carried`` is a ``(row, path, record)``
+        triple for each attachment, and ``orphans`` counts the live uploads the
+        archive no longer names. An attachment is carried only when the archive
+        still names it (``records`` maps the ids in ``state.artifacts`` to those
+        records), its row is live and the bytes on disk measure and hash to what
+        the row says. Anything else is left out: the package never carries bytes
+        under a hash that was not measured, and the browser parser refuses a
+        whole package whose file hash differs from the record's
+        ``contentSha256``, so such a file is left out as well.
         """
         validate_tenant(tenant)
         carried = []
+        orphans = 0
         for row in self.retained(tenant):
             record = records.get(row["id"])
             if not isinstance(record, dict):
+                # Not exported and removed with the workspace: counted, so the
+                # deletion can state how many were dropped instead of staying silent.
+                orphans += 1
                 continue
             path, on_disk = self.stored(row)
             name = export_name(record)
@@ -426,7 +432,7 @@ class ArtefactStore:
                 continue
             if _measures(path, row):
                 carried.append((row, path, record))
-        return carried
+        return carried, orphans
 
 
 def _measures(path, row):

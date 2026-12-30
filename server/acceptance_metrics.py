@@ -30,6 +30,9 @@ DISPUTED_EXPERIENCE = "disputed"
 CONFIRMED_EXPERIENCES = ("confirmed_by_traveller", "evidenced")
 COUNTED_LEG_CLASSES = ("experience", "flown")
 CREATION_NOT_RECORDED = "archive creation time not recorded"
+# Retention deletes rows and never rewrites them: when the rows that would
+# decide an archive are gone, the archive is unmeasurable and says so.
+AUDIT_PRUNED = "audit rows from the activation window are no longer retained"
 RESTORED_ARCHIVE = ("archive restored from a backup, so it is not counted "
                      "as created empty")
 # Every write that replaces the state body stores the body it replaced as a
@@ -188,10 +191,11 @@ def activation_outcome(archive, now):
     ``archive`` holds ``created_at`` (the creation stamp, or None), ``restored_at``
     (the time of the last successful restore, or None), ``audit``
     (its audit rows, each with ``event`` and ``created``), ``state`` (its
-    current state body) and ``snapshots`` (its retained snapshots, each with
-    ``id``, ``created`` and ``body``).  The answer is ``("excluded", None)``,
-    ``("activated", None)``, ``("not_activated", None)`` or
-    ``("unknown", reason)``.
+    current state body), ``snapshots`` (its retained snapshots, each with
+    ``id``, ``created`` and ``body``) and ``audit_oldest_retained`` (the stamp
+    of the oldest audit row a retention prune kept, or None when nothing was
+    pruned).  The answer is ``("excluded", None)``, ``("activated", None)``,
+    ``("not_activated", None)`` or ``("unknown", reason)``.
     """
     if archive.get("restored_at"):
         return "unknown", RESTORED_ARCHIVE
@@ -201,6 +205,13 @@ def activation_outcome(archive, now):
     end = created + ACTIVATION_WINDOW
     if end > now:
         return "excluded", None
+    # A prune keeps the newest rows, so rows from the start of the window are
+    # gone exactly when the oldest retained row is newer than the creation
+    # stamp.  Counting what is left would turn an unmeasurable archive into a
+    # decision, so the archive answers unknown instead.
+    oldest = moment(archive.get("audit_oldest_retained"))
+    if oldest is not None and oldest > created:
+        return "unknown", AUDIT_PRUNED
     if not any(created <= stamp < end for stamp in _stamps(archive, ("state.saved",))):
         return "excluded", None
     body = _state_at_window_end(archive, end)

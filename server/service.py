@@ -22,6 +22,7 @@ except ImportError:  # pragma: no cover - Windows
     fcntl = None
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
+import audit as audit_policy
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from admin_auth import AdminAuth, AdminAuthError, UNIDENTIFIED
 from agent_result import AgentResultError, build_agent_result
@@ -1997,7 +1998,7 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
 
 class Workspace:
     def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None, *,
-                 first_creation=False, tenant=LOCAL_TENANT):
+                 first_creation=False, tenant=LOCAL_TENANT, policy=None):
         self.path = str(path)
         self.cloud = bool(cloud)
         # Tenant label of the agent event history: ``local`` on a personal node, the
@@ -2011,6 +2012,9 @@ class Workspace:
         self.lock = threading.RLock()
         self.readiness = readiness
         self.migrations_applied = 0
+        # What an audit row of this workspace may carry, and how long it may stay.
+        self.audit_policy = policy or audit_policy.from_env()
+        self._audit_writes = 0
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -2019,7 +2023,9 @@ class Workspace:
         CREATE TABLE IF NOT EXISTS schema_version(version INTEGER PRIMARY KEY);
         CREATE TABLE IF NOT EXISTS state(id INTEGER PRIMARY KEY CHECK(id=1),revision INTEGER NOT NULL,body TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS snapshots(id INTEGER PRIMARY KEY,body TEXT NOT NULL,created TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,event TEXT NOT NULL,created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY,event TEXT NOT NULL,created TEXT NOT NULL,
+          actor_kind TEXT, actor_id TEXT, target_kind TEXT, target_id TEXT,
+          outcome TEXT, request_id TEXT, detail TEXT NOT NULL DEFAULT '{}');
         CREATE TABLE IF NOT EXISTS research(id TEXT PRIMARY KEY,title TEXT NOT NULL,status TEXT NOT NULL,
           request TEXT NOT NULL,result TEXT,created TEXT NOT NULL,updated TEXT NOT NULL,
           attempts INTEGER NOT NULL DEFAULT 0,error TEXT,lease REAL,selected TEXT,
@@ -2043,6 +2049,14 @@ class Workspace:
         CREATE INDEX IF NOT EXISTS research_approvals_research ON research_approvals(research_id,created);
         CREATE TABLE IF NOT EXISTS profile(id INTEGER PRIMARY KEY CHECK(id=1),body TEXT NOT NULL,created TEXT NOT NULL,updated TEXT NOT NULL);
         """)
+        # Local bookkeeping that is never part of the archive: when a new
+        # empty local archive was created, when it was last restored from a
+        # backup, and what an audit prune still keeps.  The table is additive
+        # and stays out of the state body, the export, the backup archive and
+        # sync.  It exists before the first audit row is written, so a prune
+        # that runs early can record what it kept.
+        self.db.execute("CREATE TABLE IF NOT EXISTS workspace_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+        self._ensure_audit_schema()
         self._ensure_research_schema()
         ensure_workflow_schema(self.db)
         ensure_agent_schema(self.db)
@@ -2054,12 +2068,8 @@ class Workspace:
             self.db.close()
             raise
         self.db.execute("INSERT OR IGNORE INTO state VALUES(1,0,?)",(json.dumps(EMPTY),))
-        # Local bookkeeping that is never part of the archive: when a new
-        # empty local archive was created, and when it was last restored from
-        # a backup.  The table is additive and stays out of the state body,
-        # the export, the backup archive and sync.  Only the node start says
-        # ``first_creation``, and only for a database file that did not exist.
-        self.db.execute("CREATE TABLE IF NOT EXISTS workspace_meta(key TEXT PRIMARY KEY,value TEXT NOT NULL)")
+        # Only the node start says ``first_creation``, and only for a database
+        # file that did not exist.
         if first_creation and self.path != ":memory:":
             self.db.execute("INSERT OR IGNORE INTO workspace_meta(key,value) VALUES('createdAt',?)",(now(),))
         self.sync=SyncStore(self.db)
@@ -2104,6 +2114,79 @@ class Workspace:
             for name, ddl in self.RESEARCH_COLUMNS:
                 if name not in present:
                     self.db.execute("ALTER TABLE research ADD COLUMN %s %s" % (name, ddl))
+    # ------------------------------------------------------------------ audit
+    def _ensure_audit_schema(self):
+        """Add the audit columns to a database written by an older build.
+
+        The columns are additive and idempotent, and nothing is rewritten: a row
+        written before them carries no outcome, which a reader shows as unknown.
+        """
+        with self.lock:
+            present = {row["name"] for row in self.db.execute("PRAGMA table_info(audit)")}
+            for name, ddl in (("actor_kind", "TEXT"), ("actor_id", "TEXT"), ("target_kind", "TEXT"),
+                              ("target_id", "TEXT"), ("outcome", "TEXT"), ("request_id", "TEXT"),
+                              ("detail", "TEXT NOT NULL DEFAULT '{}'")):
+                if name not in present:
+                    self.db.execute("ALTER TABLE audit ADD COLUMN %s %s" % (name, ddl))
+    def audit(self, event, *, actor=None, target=None, outcome="ok", detail=None, stamp=None):
+        """One row in this workspace's own audit table, inside the caller's transaction.
+
+        The row names who acted, what was acted on, how it ended and the request
+        it belonged to. The detail is allow-listed and scalar-only, so a row can
+        never become a copy of a leg, a note or a token.
+        """
+        fields = audit_policy.columns(actor=actor, target=target, outcome=outcome)
+        self.db.execute(
+            "INSERT INTO audit(event,created,actor_kind,actor_id,target_kind,target_id,outcome,request_id,detail)"
+            " VALUES(?,?,?,?,?,?,?,?,?)",
+            (event, stamp or now(), fields["actor_kind"], fields["actor_id"], fields["target_kind"],
+             fields["target_id"], fields["outcome"], fields["request_id"],
+             audit_policy.detail_json(detail)))
+        self._after_audit(fields["outcome"])
+    def _after_audit(self, outcome):
+        """Bound what a refused caller and a long-lived workspace can leave behind."""
+        if outcome in ("denied", "failed"):
+            excess = self.db.execute("SELECT COUNT(*) FROM audit WHERE outcome IN ('denied','failed')"
+                                     ).fetchone()[0] - audit_policy.MAX_DENIED_ROWS
+            if excess > 0:
+                self.db.execute(
+                    "DELETE FROM audit WHERE id IN (SELECT id FROM audit WHERE outcome IN ('denied','failed')"
+                    " ORDER BY id LIMIT ?)", (excess,))
+        self._audit_writes += 1
+        if self._audit_writes % audit_policy.PRUNE_EVERY == 0:
+            self.prune_audit()
+    def prune_audit(self):
+        """Apply the retention policy; when rows went, record what is still kept."""
+        deleted = self.audit_policy.prune(self.db)
+        if deleted:
+            oldest = self.db.execute("SELECT MIN(created) FROM audit").fetchone()[0]
+            self.db.execute("INSERT INTO workspace_meta(key,value) VALUES('auditOldestRetained',?) "
+                            "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (oldest or now(),))
+        return deleted
+    def _rollback(self):
+        """Undo the open transaction; the error that stopped it stays the one reported."""
+        try:
+            if self.db.in_transaction:
+                self.db.execute("ROLLBACK")
+        except sqlite3.Error as failure:
+            emit("workspace.rollback_failed", code=type(failure).__name__)
+    def _audit_failure(self, event, error, *, target=None, detail=None):
+        """A row for an attempt that did not happen; a lost row never replaces the error."""
+        outcome, code = audit_policy.outcome_for(error)
+        try:
+            self.audit(event, target=target, outcome=outcome, detail=dict(detail or {}, code=code))
+        except Exception as failure:
+            emit("audit.write_failed", code=type(failure).__name__)
+    @contextlib.contextmanager
+    def _auditing(self, event, *, target=None, detail=None):
+        """An ok row when the block completes; a denied or failed row when it raises."""
+        try:
+            yield
+        except Exception as error:
+            self._audit_failure(event, error, target=target, detail=detail)
+            raise
+        else:
+            self.audit(event, target=target, detail=detail)
     def _schema_version(self):
         row = self.db.execute("SELECT MAX(version) FROM schema_version").fetchone()
         return row[0] or 0
@@ -2176,7 +2259,7 @@ class Workspace:
                         try:
                             self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(migrated),))
                             self._set_schema_version(SCHEMA_VERSION)
-                            self.db.execute("INSERT INTO audit(event,created) VALUES('schema.migrated',?)",(now(),))
+                            self.audit("schema.migrated",actor=("system",None),target=("schema",None))
                             self.db.execute("COMMIT")
                         except Exception:
                             self.db.execute("ROLLBACK")
@@ -2231,7 +2314,14 @@ class Workspace:
             cleaned["entityFacts"] = []
             self.db.execute("UPDATE snapshots SET body=? WHERE id=?",(json.dumps(cleaned),row["id"]))
     def save(self, state, revision):
-        state = validate_state(state)
+        # Validation runs without the lock, so the row that says the save did
+        # not happen takes it for itself.
+        try:
+            state = validate_state(state)
+        except Exception as error:
+            with self.lock:
+                self._audit_failure("state.saved",error,target=("state",None))
+            raise
         with self.lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
@@ -2241,10 +2331,11 @@ class Workspace:
                 self._remember_snapshot(old["body"])
                 self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(json.dumps(state),))
                 self.sync.record(json.loads(old["body"]),state)
-                self.db.execute("INSERT INTO audit(event,created) VALUES('state.saved',?)",(now(),))
+                self.audit("state.saved",target=("state",None))
                 self.db.execute("COMMIT")
-            except Exception:
-                self.db.execute("ROLLBACK")
+            except Exception as error:
+                self._rollback()
+                self._audit_failure("state.saved",error,target=("state",None))
                 raise
         return self.state()
     def sync_status(self):
@@ -2271,12 +2362,15 @@ class Workspace:
                         if body!=old["body"]:
                             self._remember_snapshot(old["body"])
                             self.db.execute("UPDATE state SET revision=revision+1,body=? WHERE id=1",(body,))
-                            self.db.execute("INSERT INTO audit(event,created) VALUES('sync.merged',?)",(now(),))
+                            self.audit("sync.merged",target=("sync",None),
+                                       detail={"applied":stats["applied"],"skipped":stats["skipped"],
+                                               "conflicts":stats["conflicts"]})
                             state_changed=True
                             revision=self.db.execute("SELECT revision FROM state WHERE id=1").fetchone()[0]
                 self.db.execute("COMMIT")
-            except Exception:
-                self.db.execute("ROLLBACK")
+            except Exception as error:
+                self._rollback()
+                self._audit_failure("sync.merged",error,target=("sync",None))
                 raise
         return {"applied":stats["applied"],"skipped":stats["skipped"],
                 "conflicts":stats["conflicts"],"stateChanged":state_changed,
@@ -2326,34 +2420,24 @@ class Workspace:
             return self.circle.set_identity(body.get("handle"),body.get("displayName"),
                                             body.get("avatarTone"))
     def circle_publish(self,snapshot):
-        with self.lock:
+        with self.lock, self._auditing("circle.passport.published",target=("passport",None)):
             months=flight_months(self.state()["state"])
-            result=self.circle.publish(snapshot,months)
-            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.published',?)",(now(),))
-            return result
+            return self.circle.publish(snapshot,months)
     def circle_revoke_passport(self):
-        with self.lock:
-            result=self.circle.revoke_passport()
-            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.revoked',?)",(now(),))
-            return result
+        with self.lock, self._auditing("circle.passport.revoked",target=("passport",None)):
+            return self.circle.revoke_passport()
     def circle_rotate_key(self):
-        with self.lock:
-            result=self.circle.rotate_key()
-            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.rotated',?)",(now(),))
-            return result
+        with self.lock, self._auditing("circle.passport.rotated",target=("passport",None)):
+            return self.circle.rotate_key()
     def circle_passport(self):
         with self.lock:
             return self.circle.passport_document()
     def circle_import_passport(self,document,confirm_pin=False):
-        with self.lock:
-            result=self.circle.import_passport(document,confirm_pin=bool(confirm_pin))
-            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.imported',?)",(now(),))
-            return result
+        with self.lock, self._auditing("circle.passport.imported",target=("passport",None)):
+            return self.circle.import_passport(document,confirm_pin=bool(confirm_pin))
     def circle_delist_passport(self,peer_id):
-        with self.lock:
-            result=self.circle.delist_passport(peer_id)
-            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.passport.delisted',?)",(now(),))
-            return result
+        with self.lock, self._auditing("circle.passport.delisted",target=("passport",peer_id)):
+            return self.circle.delist_passport(peer_id)
     def circle_passports(self):
         with self.lock:
             return {"passports":self.circle.passports()}
@@ -2367,10 +2451,8 @@ class Workspace:
         with self.lock:
             return self.circle.accept_follow(peer)
     def circle_follow_import(self,document):
-        with self.lock:
-            result=self.circle.import_follow(document)
-            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.follow.imported',?)",(now(),))
-            return result
+        with self.lock, self._auditing("circle.follow.imported",target=("follow",None)):
+            return self.circle.import_follow(document)
     def circle_follow_revoke(self,peer,direction=None):
         with self.lock:
             return self.circle.revoke_follow(peer,direction)
@@ -2378,10 +2460,8 @@ class Workspace:
         with self.lock:
             return {"blocks":self.circle.blocks()}
     def circle_block(self,body):
-        with self.lock:
-            result=self.circle.block(body.get("peerId"),body.get("reason") or "")
-            self.db.execute("INSERT INTO audit(event,created) VALUES('circle.block',?)",(now(),))
-            return result
+        with self.lock, self._auditing("circle.block",target=("block",body.get("peerId"))):
+            return self.circle.block(body.get("peerId"),body.get("reason") or "")
     def circle_unblock(self,peer):
         with self.lock:
             return self.circle.unblock(peer)
@@ -2410,12 +2490,26 @@ class Workspace:
             return {"shares":self.circle.shares()}
     def circle_share(self,flight_ids):
         with self.lock:
-            return self.circle.share(flight_ids,self.state()["state"])
+            try:
+                document=self.circle.share(flight_ids,self.state()["state"])
+            except Exception as error:
+                self._audit_failure("circle.share.created",error,target=("share",None))
+                raise
+            # The row names the share the node itself issued, never one a caller sent.
+            self.audit("circle.share.created",target=("share",document.get("shareId")))
+            return document
     def circle_import_share(self,document):
         with self.lock:
-            return self.circle.import_share(document)
+            try:
+                result=self.circle.import_share(document)
+            except Exception as error:
+                self._audit_failure("circle.share.imported",error,target=("share",None))
+                raise
+            # The id is the one the node validated and stored, not the one that was sent.
+            self.audit("circle.share.imported",target=("share",result.get("shareId")))
+            return result
     def circle_revoke_share(self,ident):
-        with self.lock:
+        with self.lock, self._auditing("circle.share.revoked",target=("share",ident)):
             return self.circle.revoke_share(ident)
     def circle_twins(self):
         with self.lock:
@@ -2428,28 +2522,20 @@ class Workspace:
         with self.lock:
             return self.billing.subscription()
     def billing_set_plan(self,plan):
-        with self.lock:
-            result=self.billing.change_plan(plan)
-            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.plan.changed',?)",(now(),))
-            return result
+        with self.lock, self._auditing("billing.plan.changed",target=("plan",None),detail={"plan":plan}):
+            return self.billing.change_plan(plan)
     def billing_cancel_subscription(self):
-        with self.lock:
-            result=self.billing.cancel()
-            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.plan.cancelled',?)",(now(),))
-            return result
+        with self.lock, self._auditing("billing.plan.cancelled",target=("plan",None)):
+            return self.billing.cancel()
     def billing_budget(self):
         with self.lock:
             return self.billing.budget_state()
     def billing_set_budget(self,value):
-        with self.lock:
-            result=self.billing.set_budget(value)
-            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.budget.updated',?)",(now(),))
-            return result
+        with self.lock, self._auditing("billing.budget.updated",target=("budget",None)):
+            return self.billing.set_budget(value)
     def billing_issue_statement(self,month=None):
-        with self.lock:
-            result=self.billing.issue(month)
-            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.invoice.issued',?)",(now(),))
-            return result
+        with self.lock, self._auditing("billing.invoice.issued",target=("invoice",month)):
+            return self.billing.issue(month)
     billing_issue_invoice=billing_issue_statement
     def billing_statements(self):
         with self.lock:
@@ -2466,15 +2552,12 @@ class Workspace:
         with self.lock:
             return self.billing.key_status()
     def billing_set_key(self,value):
-        with self.lock:
-            result=self.billing.set_model_key(value)
-            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.key.set',?)",(now(),))
-            return result
+        # The row says that a key was set, never what the key is.
+        with self.lock, self._auditing("billing.key.set",target=("key",None)):
+            return self.billing.set_model_key(value)
     def billing_revoke_key(self):
-        with self.lock:
-            result=self.billing.revoke_model_key()
-            self.db.execute("INSERT INTO audit(event,created) VALUES('billing.key.revoked',?)",(now(),))
-            return result
+        with self.lock, self._auditing("billing.key.revoked",target=("key",None)):
+            return self.billing.revoke_model_key()
     def backup(self):
         with self.lock:
             research=self.list_research()
@@ -2539,10 +2622,11 @@ class Workspace:
                 # A restore keeps the creation time and marks the restore.
                 self.db.execute("INSERT INTO workspace_meta(key,value) VALUES('restoredAt',?) "
                                 "ON CONFLICT(key) DO UPDATE SET value=excluded.value",(now(),))
-                self.db.execute("INSERT INTO audit(event,created) VALUES('workspace.restored',?)",(now(),))
+                self.audit("workspace.restored",target=("state",None))
                 self.db.execute("COMMIT")
-            except Exception:
-                self.db.execute("ROLLBACK")
+            except Exception as error:
+                self._rollback()
+                self._audit_failure("workspace.restored",error,target=("state",None))
                 raise
         return self.state()
 
@@ -2928,13 +3012,12 @@ class Workspace:
         payload = json.dumps(canonical, ensure_ascii=False, separators=(",", ":"))
         return hashlib.sha256(payload.encode()).hexdigest()
     def publish_profile(self, snapshot):
-        body = self._public_snapshot_body(snapshot)
-        stamp = now()
-        with self.lock:
+        with self.lock, self._auditing("profile.published",target=("profile",None)):
+            body = self._public_snapshot_body(snapshot)
+            stamp = now()
             self.db.execute("INSERT INTO profile(id,body,created,updated) VALUES(1,?,?,?) "
                             "ON CONFLICT(id) DO UPDATE SET body=excluded.body,updated=excluded.updated",
                             (body, stamp, stamp))
-            self.db.execute("INSERT INTO audit(event,created) VALUES('profile.published',?)", (stamp,))
         return {"publishedAt": stamp, "signature": snapshot["signature"], "revokedAt": snapshot.get("revokedAt")}
     def profile_snapshot(self):
         with self.lock:
@@ -3449,7 +3532,11 @@ class Workspace:
                 self.db.execute("BEGIN IMMEDIATE")
             try:
                 removed = history.delete_all_locked() if run_id is None else history.delete_locked(run_id)
-                self.db.execute("INSERT INTO audit(event,created) VALUES(?,?)", (event, now()))
+                # One row through the workspace's own audit writer, so the row names
+                # who asked, what was acted on, how it ended and the request it
+                # belonged to. It stays inside this transaction: a row that cannot
+                # be written still undoes the deletion.
+                self.audit(event, target=("history", None))
                 if own:
                     self.db.execute("COMMIT")
             except Exception:
@@ -3856,6 +3943,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             # label is derived from the path alone, so a request that never
             # reaches a route is still counted under a fixed name.
             self.request_id=secrets.token_hex(8)
+            # The audit context of this request starts with the id and no
+            # actor: a row written before anything authenticates names nobody.
+            audit_policy.begin_request(self.request_id)
             self.started=time.monotonic()
             self.settled=False
             self.label=route_label(urlparse(getattr(self,"path","") or "").path)
@@ -3865,6 +3955,22 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 # The node answers HTTP/1.0, so every response — including a
                 # refusal of a line it could not parse — can carry the id.
                 self.request_version="HTTP/1.0"
+        def require(self,principal,minimum):
+            """Enforce the role matrix, and record a refusal the node decided.
+
+            A 403 for a principal the node authenticated is an action that did
+            not happen, so it is recorded; an unauthenticated caller writes
+            nothing, because the node does not know who it is. The route is the
+            node's own label, never a path a caller sent.
+            """
+            try:
+                return require_role(principal,minimum)
+            except TenancyError as error:
+                if error.status==403 and principal and registry is not None:
+                    member=(principal.get("member") or {}).get("id")
+                    registry.record_denial(principal["workspace"]["id"],member,"role.denied",
+                                           {"route":self.label,"required":minimum,"role":principal.get("role")})
+                raise
         def settle(self,status=None):
             """Record the one response of this request: one metric, one log line.
 
@@ -4197,6 +4303,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         operator=UNIDENTIFIED,failedAttempts=run,threshold=admin_auth.failure_threshold,
                         requestId=self.request_id)
                 return self.send(401,{"error":"Unauthorized","code":"admin_unauthorized"})
+            # From here the authenticated operator's label is the actor of
+            # every audit row this request writes.
+            audit_policy.set_actor("operator",operator)
             if path=="/api/admin/overview" and self.command=="GET":
                 request_log("ok",operator=operator,route="overview")
                 overview=registry.admin_overview()
@@ -4379,15 +4488,32 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                  headers={"Set-Cookie":self.cookie("",0)})
             if path=="/api/audit" and self.command=="GET":
                 principal=registry.authenticate(self.session_token())
-                require_role(principal,"viewer")
-                limit=query.get("limit",["50"])[0]
-                return self.send(200,{"events":registry.audit(principal["workspace"]["id"],limit)})
+                self.require(principal,"viewer")
+                # One bounded page, newest first. `nextBefore` is the id to pass
+                # as `before` for the page before this one, and is null at the
+                # end of the table.
+                return self.send(200,registry.audit_page(principal["workspace"]["id"],
+                                                        query.get("limit",["50"])[0],
+                                                        query.get("before",[""])[0] or None))
+            if path=="/api/audit/export" and self.command=="GET":
+                principal=registry.authenticate(self.session_token())
+                self.require(principal,"viewer")
+                # The same rows `/api/audit` answers, up to the export bound,
+                # as one attachment. `truncated` says the table holds more.
+                events,truncated=registry.audit_export(principal["workspace"]["id"])
+                body=json.dumps({"format":"aerion-audit-export-v1",
+                                 "workspaceId":principal["workspace"]["id"],
+                                 "exportedAt":now(),"truncated":truncated,"events":events},
+                                ensure_ascii=False).encode()
+                return self.send(200,body,content_type="application/json; charset=utf-8",
+                                 headers={"Content-Disposition":'attachment; filename="aerion-audit-%s.json"'
+                                          % principal["workspace"]["id"]})
             if path=="/api/workspaces":
                 principal=registry.authenticate(self.session_token())
                 if self.command=="GET":
                     return self.send(200,{"current":principal["workspace"],
                                           "workspaces":registry.workspaces_for(principal)})
-                require_role(principal,"owner")
+                self.require(principal,"owner")
                 body=self.read_body()
                 created=registry.create_workspace(principal,body.get("name"))
                 return self.send(200,{"workspace":created["workspace"],
@@ -4395,7 +4521,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/api/workspaces/import":
                 if self.command!="POST":raise DomainError("Not found",404)
                 principal=registry.authenticate(self.session_token())
-                require_role(principal,"owner")
+                self.require(principal,"owner")
                 body=self.read_body()
                 created=registry.create_workspace(principal,body.get("name"))
                 ident=created["workspace"]["id"]
@@ -4426,7 +4552,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     result=registry.delete_workspace(principal,ident,body.get("confirm"),export_workspace,cleanup_workspace)
                     return self.send(200,{"deleted":ident,"export":Path(result["export"]).name})
                 if not same:raise DomainError("Switch to that workspace first",403)
-                require_role(principal,"viewer")
+                self.require(principal,"viewer")
                 if len(parts)==4 and parts[3]=="members" and self.command=="GET":
                     body={"workspace":principal["workspace"],"members":registry.members(ident)}
                     if principal["role"]=="owner":body["invites"]=registry.pending_invites(ident)
@@ -4468,7 +4594,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if self.command!="POST" or reports is None:raise DomainError("Not found",404)
             from next_session import binding_matches
             principal=registry.authenticate(self.session_token())
-            require_role(principal,"viewer")
+            self.require(principal,"viewer")
             if not binding_matches(self.headers,principal):
                 return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
             body=self.read_body()
@@ -4485,6 +4611,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 raise DomainError("Invalid host",403)
             path=urlparse(self.path).path
             query=parse_qs(urlparse(self.path).query, keep_blank_values=True)
+            # A node without the identity layer has one user: every audit row
+            # this request writes names that user, never a member the node
+            # never made.
+            if registry is None:
+                audit_policy.set_actor("local")
             if path=="/healthz":
                 # The two links the operator published, so a client that has no
                 # session yet can still show them when a request fails.
@@ -4531,7 +4662,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     principal=None
                 else:
                     principal=registry.authenticate(self.session_token())
-                    require_role(principal,"viewer" if self.command=="GET" else "editor")
+                    self.require(principal,"viewer" if self.command=="GET" else "editor")
                     if not binding_matches(self.headers,principal):
                         return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
                     active=registry.open(principal["workspace"]["id"])
@@ -4545,7 +4676,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     return self.send(200,tools.describe(*scope))
                 if path in ("/api/tools/enable","/api/tools/revoke") and self.command=="POST":
                     # Consent is the owner's decision: it decides what may leave.
-                    if registry is not None:require_role(principal,"owner")
+                    if registry is not None:self.require(principal,"owner")
                     provider=body.get("provider")
                     if not isinstance(provider,str) or not provider.strip():
                         raise DomainError("A provider id is required")
@@ -4573,12 +4704,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if path=="/api/sync/peers":
                     if self.command=="GET":
                         return self.send(200,{"peers":active.sync_peers()})
-                    if registry is not None:require_role(principal,"owner")
+                    if registry is not None:self.require(principal,"owner")
                     return self.send(200,active.sync_create_peer(body.get("label")))
                 if path.startswith("/api/sync/peers/"):
                     parts=[part for part in path.strip("/").split("/") if part]
                     if len(parts)==5 and parts[3] and parts[4]=="revoke" and self.command=="POST":
-                        if registry is not None:require_role(principal,"owner")
+                        if registry is not None:self.require(principal,"owner")
                         return self.send(200,active.sync_revoke_peer(parts[3]))
                     raise DomainError("Not found",404)
                 if path.startswith("/api/sync/conflicts/"):
@@ -4632,17 +4763,17 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     raise DomainError("Not found",404)
                 if path=="/api/circle/reports":
                     if self.command=="GET":
-                        if registry is not None:require_role(principal,"owner")
+                        if registry is not None:self.require(principal,"owner")
                         return self.send(200,active.circle_moderation())
                     return self.send(200,active.circle_report(body))
                 if path=="/api/circle/moderation":
                     if self.command!="GET":raise DomainError("Not found",404)
-                    if registry is not None:require_role(principal,"owner")
+                    if registry is not None:self.require(principal,"owner")
                     return self.send(200,active.circle_moderation())
                 if path.startswith("/api/circle/moderation/"):
                     parts=[part for part in path.strip("/").split("/") if part]
                     if len(parts)==4 and self.command=="POST":
-                        if registry is not None:require_role(principal,"owner")
+                        if registry is not None:self.require(principal,"owner")
                         return self.send(200,active.circle_resolve_report(parts[3],body.get("action")))
                     raise DomainError("Not found",404)
                 if path=="/api/circle/trips":
@@ -4681,31 +4812,32 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if path=="/api/billing/subscription":
                     if self.command=="GET":
                         return self.send(200,active.billing_subscription())
-                    if registry is not None:require_role(principal,"owner")
+                    if registry is not None:self.require(principal,"owner")
                     return self.send(200,active.billing_set_plan(body.get("plan")))
                 if path=="/api/billing/subscription/cancel" and self.command=="POST":
-                    if registry is not None:require_role(principal,"owner")
+                    if registry is not None:self.require(principal,"owner")
                     return self.send(200,active.billing_cancel_subscription())
                 if path=="/api/agent/history/delete" and self.command=="POST":
                     # The event history is the owner's to remove: a session with a lesser role keeps it.
-                    if registry is not None:require_role(principal,"owner")
+                    if registry is not None:self.require(principal,"owner")
                     # A hosted node also records who asked, in the registry's own audit log.
                     note=(None if registry is None else lambda event,detail:
-                          registry.note(principal["workspace"]["id"],principal["member"]["id"],event,detail))
+                          registry.note(principal["workspace"]["id"],principal["member"]["id"],event,detail,
+                                        target=("history",None)))
                     return self.send(200,active.delete_agent_history(body.get("runId"),note=note))
                 if path=="/api/billing/provider/events" and self.command=="POST":
                     raise BillingError("No payment provider is connected",409,
                                        "payment_provider_unavailable")
                 if path=="/api/billing/budget":
                     if registry is not None and self.command=="POST":
-                        require_role(principal,"owner")
+                        self.require(principal,"owner")
                     if self.command=="GET":
                         return self.send(200,active.billing_budget())
                     return self.send(200,active.billing_set_budget(body.get("researchBriefsPerMonth")))
                 if path in ("/api/billing/invoices","/api/billing/statements"):
                     if self.command=="GET":
                         return self.send(200,active.billing_statements())
-                    if registry is not None:require_role(principal,"editor")
+                    if registry is not None:self.require(principal,"editor")
                     return self.send(200,active.billing_issue_statement(body.get("month")))
                 if path.startswith("/api/billing/invoices/") or path.startswith("/api/billing/statements/"):
                     parts=[part for part in path.strip("/").split("/") if part]
@@ -4715,12 +4847,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         return self.send(200,active.billing_reconcile(parts[3]))
                     raise DomainError("Not found",404)
                 if path=="/api/billing/key":
-                    if registry is not None:require_role(principal,"owner")
+                    if registry is not None:self.require(principal,"owner")
                     if self.command=="GET":
                         return self.send(200,active.billing_key_status())
                     return self.send(200,active.billing_set_key(body.get("key")))
                 if path=="/api/billing/key/revoke" and self.command=="POST":
-                    if registry is not None:require_role(principal,"owner")
+                    if registry is not None:self.require(principal,"owner")
                     return self.send(200,active.billing_revoke_key())
                 if path=="/api/next/session-check" and self.command=="GET":return self.send(200,{"bindingVersion":1})
                 if path=="/api/state":
@@ -4887,6 +5019,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 self.dispatch()
             finally:
                 self.settle()
+                # This thread may serve another request next: the actor of this
+                # request never leaks into it.
+                audit_policy.clear()
         def dispatch(self):
             try:self.route()
             except TenancyError as e:

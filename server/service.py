@@ -4,6 +4,7 @@ import contextlib
 import datetime as dt
 import gzip
 import hashlib
+import flight_facts
 import ipaddress
 import json
 import math
@@ -5535,6 +5536,18 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         month=pick("month"), as_of=pick("as_of")))
                 if path=="/api/research":
                     return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
+                if path=="/api/flights/lookup" and self.command=="POST":
+                    try:
+                        if isinstance(body,dict) and set(body)=={"id"} and isinstance(body["id"],str):
+                            saved=next((leg for leg in active.state()["state"]["flights"]
+                                        if leg["id"]==body["id"]),None)
+                            if not saved:return self.send(404,{"error":"Flight not found"})
+                            return self.send(200,flight_facts.review(saved,AIRPORTS))
+                        return self.send(200,flight_facts.lookup(body,AIRPORTS))
+                    except (KeyError,TypeError,ValueError):
+                        return self.send(400,{"error":"Invalid flight lookup"})
+                    except (sqlite3.Error,OSError):
+                        return self.send(503,{"error":"Flight reference data unavailable"})
                 if path=="/api/capture/preview" and self.command=="POST":
                     try:
                         return self.send(200, ticket_text(body))

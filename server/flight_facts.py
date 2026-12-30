@@ -1,0 +1,163 @@
+"""Build a read-only dated flight index from BTS reporting or licensed CSV files."""
+import argparse
+import contextlib
+import csv
+import datetime as dt
+import io
+import os
+from pathlib import Path
+import re
+import sqlite3
+import tempfile
+import zipfile
+
+FIELDS = ('date', 'flightNumber', 'from', 'to', 'departureTime', 'arrivalTime', 'arrivalDate',
+          'operatingCarrier', 'aircraftPlanned', 'aircraftActual', 'registration', 'operation',
+          'actualDeparture', 'actualArrival', 'source')
+BTS = 'BTS · Reporting Carrier On-Time Performance'
+
+
+def number(value):
+    if not isinstance(value, str) or len(value) > 16:
+        raise ValueError('flight number')
+    match = re.fullmatch(r'([A-Z][A-Z0-9]|[0-9][A-Z]|[A-Z]{3}) *([0-9]{1,4})', value.strip().upper())
+    if not match or not int(match[2]):
+        raise ValueError('flight number')
+    return match[1] + str(int(match[2]))
+
+
+def day(value):
+    if not isinstance(value, str) or not re.fullmatch('[0-9]{4}-[0-9]{2}-[0-9]{2}', value):
+        raise ValueError('date')
+    return dt.date.fromisoformat(value)
+
+
+def clock(raw):
+    if not raw:
+        return ''
+    if not re.fullmatch(r'(?:[01][0-9]|2[0-3]):?[0-5][0-9]', raw):
+        raise ValueError('clock')
+    return raw[:2] + ':' + raw[-2:]
+
+
+def normalize(row, source):
+    departure = day(row['date'])
+    if row.get('arrivalDate') and abs((day(row['arrivalDate']) - departure).days) > 2:
+        raise ValueError('arrival date')
+    result = dict(date=row['date'], flightNumber=number(row['flightNumber']), source=source,
+                  arrivalDate=row.get('arrivalDate', ''), operation=row.get('operation') or 'unknown')
+    for key, pattern in [('from', '[A-Z]{3}'), ('to', '[A-Z]{3}'), ('operatingCarrier', '[A-Z0-9]{2,3}'),
+                         ('aircraftPlanned', '[A-Z0-9]{2,4}'), ('aircraftActual', '[A-Z0-9]{2,4}'),
+                         ('registration', '[A-Z0-9-]{2,20}')]:
+        value = row.get(key, '')
+        if (value or key in ('from', 'to')) and not re.fullmatch(pattern, value):
+            raise ValueError(key)
+        result[key] = value
+    if result['from'] == result['to'] or result['operation'] not in ('unknown','scheduled','operated','cancelled','diverted'):
+        raise ValueError('route or operation')
+    for key in ('departureTime', 'arrivalTime', 'actualDeparture', 'actualArrival'):
+        result[key] = clock(row.get(key))
+    if result['operation'] not in ('operated', 'diverted'):
+        for k in ('aircraftActual','registration','actualDeparture','actualArrival'):
+            result[k] = ''
+    elif departure > dt.datetime.now(dt.timezone(dt.timedelta(hours=14))).date():
+        raise ValueError('future operation')
+    return tuple(result.get(k, '') for k in FIELDS)
+
+
+def bts_rows(path):
+    with zipfile.ZipFile(path) as archive:
+        files = [f for f in archive.infolist() if f.filename.lower().endswith('.csv')]
+        if len(files) != 1 or files[0].file_size > 1_500_000_000:
+            raise ValueError('expected one monthly BTS file')
+        with archive.open(files[0]) as stream, io.TextIOWrapper(stream, encoding='utf-8-sig', newline='') as text:
+            for row in csv.DictReader(text):
+                carrier = row['IATA_CODE_Reporting_Airline']
+                status = ('cancelled' if float(row['Cancelled']) else 'diverted' if float(row['Diverted'])
+                          else 'operated' if row['WheelsOff'] else 'unknown')
+                # BTS local clocks do not encode the arrival date. Do not infer rollover.
+                def local(key):
+                    return '' if row[key] == '2400' else row[key]
+                tail = row['Tail_Number'].strip().upper()
+                yield {'date': row['FlightDate'], 'flightNumber': carrier + row['Flight_Number_Reporting_Airline'],
+                       'from': row['Origin'], 'to': row['Dest'], 'operatingCarrier': carrier,
+                       'departureTime': local('CRSDepTime'), 'arrivalTime': local('CRSArrTime'),
+                       'operation': status, 'registration': tail if re.fullmatch('N[A-Z0-9]{1,5}', tail) else '',
+                       'actualDeparture': local('DepTime'), 'actualArrival': local('ArrTime')}
+
+
+def build(output, paths, source=None):
+    target = Path(output).resolve()
+    if target.exists():
+        raise FileExistsError('Choose a new index path')
+    with tempfile.TemporaryDirectory(dir=target.parent) as work:
+        db = Path(work) / 'index.sqlite'
+        with contextlib.closing(sqlite3.connect(db)) as cx:
+            cx.execute('CREATE TABLE facts (' + ','.join('"' + k + '" TEXT NOT NULL' for k in FIELDS) + ')')
+            for path in paths:
+                with contextlib.ExitStack() as stack:
+                    if path.suffix.lower() == '.zip':
+                        rows, label = bts_rows(path), BTS
+                    else:
+                        if not source or len(source) > 90 or not source.isprintable():
+                            raise ValueError('supply --source for licensed CSV')
+                        rows = csv.DictReader(stack.enter_context(path.open(encoding='utf-8-sig', newline='')))
+                        label = source
+                    cx.executemany('INSERT INTO facts VALUES (' + ','.join('?' for _ in FIELDS) + ')',
+                                   (normalize(row, label) for row in rows))
+            cx.execute('CREATE INDEX occurrence ON facts(date,flightNumber)')
+            count = cx.execute('SELECT count(*) FROM facts').fetchone()[0]
+            if not count:
+                raise ValueError('empty index')
+            cx.commit()
+        os.link(db, target)
+    return count
+
+
+def lookup(body, airports):
+    if not isinstance(body, dict) or set(body) != {'date', 'flightNumber'}:
+        raise ValueError('expected only date and flight number')
+    date = day(body['date']).isoformat()
+    code = number(body['flightNumber'])
+    path = os.getenv('AERION_FLIGHT_INDEX')
+    if not path:
+        return {'status': 'unavailable', 'matches': []}
+    with contextlib.closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=1)) as cx:
+        rows = cx.execute('SELECT DISTINCT * FROM facts WHERE date=? AND flightNumber=? LIMIT 17', (date, code)).fetchall()
+    if len(rows) > 16:
+        return {'status': 'ambiguous', 'matches': []}
+    matches = [{k: v for k, v in zip(FIELDS, row) if v} for row in rows
+               if row[2] in airports and row[3] in airports]
+    return {'status': 'found' if matches else 'missing', 'matches': matches}
+
+
+def review(record, airports):
+    """Compare a persisted leg, never traveller-supplied verification flags."""
+    result = lookup({'date': record['date'], 'flightNumber': record['flightNumber']}, airports)
+    same = [m for m in result['matches'] if all(m[k] == record[k] for k in ('from','to'))]
+    report = {'id': record['id'], 'revision': record.get('revision'), 'travel': 'self_reported',
+              'outcome': 'unverified', 'matched': [], 'conflicts': [], 'unsupported': []}
+    if len(same) == 1:
+        fact = same[0]
+        report['matched'] = ['date', 'flightNumber', 'from', 'to']
+        for key in ('operatingCarrier', 'aircraftPlanned', 'aircraftActual', 'registration',
+                    'departureTime', 'arrivalTime', 'arrivalDate'):
+            if record.get(key):
+                group = ('unsupported' if not fact.get(key) else 'matched'
+                         if record[key] == fact[key] else 'conflicts')
+                report[group].append(key)
+        if fact['operation'] == 'cancelled' and record.get('status') in ('flown', 'diverted'):
+            report['conflicts'].append('status')
+        report['outcome'] = 'conflict' if report['conflicts'] else 'route_matched'
+    elif result['matches']:
+        report['outcome'] = 'ambiguous' if same else 'route_mismatch'
+    return {**result, 'review': report}
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('inputs', type=Path, nargs='+')
+    parser.add_argument('--source')
+    args = parser.parse_args()
+    print(build(args.output, args.inputs, args.source), 'dated flights indexed')

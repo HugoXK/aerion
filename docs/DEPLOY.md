@@ -1414,3 +1414,41 @@ reference or an unused registry exception fails the check, so a feature pull
 request that replaces an exception removes it from both the registry and the
 ledger instead of leaving it behind. The parity table above remains the
 page-level summary of classic capabilities and retained gaps.
+
+## Dated flight lookup
+
+The authenticated editor can query a private, operator-installed SQLite index.
+No provider key, model, or outbound request is involved. With no index the
+traveller can still enter fields or reuse a route from their own records.
+Use only files licensed for the deployment and for display to all its users.
+Never load passenger manifests or booking details.
+
+Download a **Reporting Carrier On-Time Performance** monthly ZIP from
+[US DOT BTS](https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ).
+For example, the [May 2025 archive](https://transtats.bts.gov/PREZIP/On_Time_Reporting_Carrier_On_Time_Performance_1987_present_2025_5.zip)
+contains US reporting carrier records. Leave the ZIP intact.
+
+```sh
+python3 server/flight_facts.py /data/flights-new.db /imports/*.zip
+```
+
+Pass all months to keep. The builder checks every row and publishes to a new
+path only after a successful build. Set AERION_FLIGHT_INDEX to that path on
+the node and restart it. Keep the index outside dist and mount it read-only
+for the service user. Retain the previous index for rollback. Unset the
+variable to turn the lookup off. This snapshot does not refresh itself.
+
+For licensed schedules, supply UTF-8 CSV files instead of or alongside ZIPs
+and add `--source "Operator name"`. Required columns are `date` (YYYY-MM-DD),
+`flightNumber`, `from`, `to` (IATA). Optional columns are `departureTime`,
+`arrivalTime` (scheduled local HH:MM), `arrivalDate`, `operatingCarrier`,
+`aircraftPlanned`, `aircraftActual`, `registration`, `actualDeparture`,
+`actualArrival` and `operation` (unknown, scheduled, operated, cancelled or
+diverted). Actual equipment and clocks require operated or diverted evidence.
+A BTS record supplies a tail number when available. It does not supply a
+planned or actual aircraft type, or a local arrival date. Operating data
+cannot validate the identity of a passenger.
+
+Run `node scripts/dated-flight-smoke.mjs` after building the web app to
+exercise a temporary CSV. Supply the path to the May 2025 BTS index as the
+first argument to exercise a real AA1 occurrence on an isolated local node.

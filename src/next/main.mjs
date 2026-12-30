@@ -1041,6 +1041,7 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
     return control;
   };
   const route = group('航段', 'Journey');
+  field(route, 'flightNumber', '航班号', 'Flight number');
   const date = field(route, 'date', '出发日期', 'Departure date', 'date');
   const state = field(route, 'status', '状态', 'Status', 'select', [
     ['scheduled', say('计划', 'Scheduled')], ['flown', say('已乘坐', 'Flown')],
@@ -1050,11 +1051,10 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
   let explicit = !!leg || !!suggestion;
   state.onchange = () => { explicit = true; };
   date.onchange = () => {
-    if (!explicit) state.value = date.value && date.value <= localDayOf() ? 'flown' : 'scheduled';
+    if (!explicit) state.value = date.value && date.value <= localDayOf() ? 'unknown' : 'scheduled';
   };
   field(route, 'from', '出发机场 IATA', 'From (IATA)');
   field(route, 'to', '到达机场 IATA', 'To (IATA)');
-  field(route, 'flightNumber', '航班号', 'Flight number');
   field(route, 'marketingCarrier', '销售航司代码', 'Marketing carrier code');
   field(route, 'operatingCarrier', '实际承运航司代码', 'Operator code');
   const time = group('当地时间', 'Local times');
@@ -1087,10 +1087,11 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
     }
   };
   window.addEventListener('beforeunload', preventLoss);
-  let disposeSearch;
+  let disposeSearch, disposeLookup;
   const release = () => {
     window.removeEventListener('beforeunload', preventLoss);
     disposeSearch?.();
+    disposeLookup?.();
   };
   const signal = pageScope.signal;
   signal.addEventListener('abort', release, { once: true });
@@ -1102,6 +1103,7 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
   const actions = append(el('div', undefined, 'action-row'), button(t('关闭'), cancel));
   const commit = async action => {
     const fields = values();
+    if (fields.flightNumber) fields.flightNumber = fields.flightNumber.trim().replace(/ +/g, '').toUpperCase();
     if (action === 'delete' && !confirm(say('删除此航段？', 'Delete this flight? ') + title.textContent + ' · ' + leg.date)) return;
     if (action !== 'delete' && ['flown', 'diverted'].includes(fields.status) && fields.status !== leg?.status &&
         !confirm(say('确认本人乘坐了这个航段？', 'Confirm you travelled on this flight?'))) return;
@@ -1140,6 +1142,11 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
   dialog.append(title, form);
   view.append(dialog);
   dialog.showModal();
+  import('./flight-lookup.mjs').then(({ connectLookup }) => {
+    if (!signal.aborted && dialog.open && dialog.isConnected)
+      disposeLookup = connectLookup({ controls, leg, request: editable ? nodeRequest : null,
+        flights: archive.state.flights, say, dialog, editable });
+  }).catch(() => {});
   if (editable) {
     import('./editor-search.mjs').then(({ connectSearch }) => {
       if (signal.aborted || !dialog.open || !dialog.isConnected) return;

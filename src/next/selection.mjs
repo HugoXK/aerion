@@ -134,6 +134,21 @@ function imageTypeFromSignature(bytes) {
   return '';
 }
 
+export function imageAccepted(file) {
+  return !!file && IMAGE_TYPES.includes(normalType(file.type)) && Number.isSafeInteger(file.size) &&
+    file.size > 0 && file.size <= IMAGE_MAX_BYTES;
+}
+
+// Validate the header before allocating a preview or asking the browser to decode.
+export async function checkedImageType(file) {
+  if (!file || !Number.isSafeInteger(file.size) || file.size <= 0) fail('empty');
+  if (file.size > IMAGE_MAX_BYTES) fail('image-size');
+  const expected = expectedTypes('image', file);
+  const actual = imageTypeFromSignature(await firstBytes(file, 16));
+  if (!actual || actual !== expected) fail('mismatch');
+  return actual;
+}
+
 function pdfSignature(bytes) {
   return (
     bytes.length >= 5 &&
@@ -239,13 +254,7 @@ export function createSelection({
       if (file.size === 0) fail('empty');
       const kind = options.kind || inferKind(file);
       if (kind === 'image') {
-        if (file.size > IMAGE_MAX_BYTES) fail('image-size');
-        const expected = expectedTypes('image', file);
-        const bytes = await firstBytes(file, 16);
-        if (token !== currentToken()) return null;
-        const actual = imageTypeFromSignature(bytes);
-        if (!actual) fail('mismatch');
-        if (actual !== expected) fail('mismatch');
+        const actual = await checkedImageType(file);
         if (token !== currentToken()) return null;
         let previewUrl = '';
         try {

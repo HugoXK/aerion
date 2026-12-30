@@ -3094,7 +3094,9 @@ Measured 2026-12-30 on `feat/161-browser-ci-a11y-gate` merged into
 `origin/main` `89c515a` (merge commit `bc47a01`). Chromium and WebKit ran on
 this host (Playwright 1.58.2, WebKit 26.0 build 2248); firefox is not
 installed here, so its evidence is CI's, not this host's. A missing engine is
-a skip, never a pass.
+a skip, never a pass. `origin/main` has since moved on to `eaac8d4` (operator
+credentials, OAuth state); this branch does not take it, and `git merge-tree`
+shows that merge is conflict-free.
 
 What the red matrix jobs were, and what fixed them:
 
@@ -3108,15 +3110,25 @@ What the red matrix jobs were, and what fixed them:
   the fix (#382, `3bfc080`, merged as `ec91fed`, pinned by
   `test/sw-offline-data-response.test.mjs`), so this branch takes it from the
   merge and changes nothing in `src/sw.js`.
-- `browser (chromium)` failed once at `scripts/atelier-only-smoke.mjs:156`
-  (`locator.waitFor: Timeout 12000ms exceeded` while waiting for
-  `#atelier-settings-workspaces` to show `临时工作区` after the create step);
-  an earlier firefox run failed in the same workspace step family
-  (`getByText(/恢复的工作区/)`), and one run on this host failed at the restore
-  wait (`scripts/atelier-only-smoke.mjs:149`). Not reproduced here: ten
-  consecutive runs of the create step on chromium took 317–989 ms and all
-  passed. The reason is Unknown, the merge does not touch that step, and no
-  timeout was raised to hide it.
+- `browser (chromium)` failed at `scripts/atelier-only-smoke.mjs` in the
+  workspace-settings waits, on CI only. Run `52663840283` (head `188a9e0`):
+  `locator.waitFor: Timeout 12000ms exceeded` waiting for
+  `locator('#atelier-settings-workspaces').getByText(/临时工作区/)` to be
+  visible at `scripts/atelier-only-smoke.mjs:156:73`. Run `52681134669` (this
+  head, `push` event): the same timeout one step later, waiting for
+  `getByText(/恢复的工作区/)` at `scripts/atelier-only-smoke.mjs:172:74`, while
+  the `pull_request` run `52681141697` on the same SHA passed every step.
+  Firefox failed once in the same step (`getByText(/恢复的工作区/)`,
+  `scripts/atelier-only-smoke.mjs:149:74`, run `52650905678`, head `3a5badf`),
+  and one run on this host failed at the restore wait (pre-merge head
+  `3aade97`). Not reproduced here: ten consecutive runs of the create step on
+  chromium took 198–222 ms and all passed. The reason is Unknown; what the
+  wait covers is visible in the source — `src/next/workspace-tools.mjs`
+  answers a create or an import by reloading the page (`location.reload()`),
+  so the wait spans that reload, the boot behind it, the dynamic
+  `import('./settings.mjs')` and the panel's four requests (`workspaces`,
+  `members`, `sessions`, `audit`), and the gate prints no page state when it
+  times out. No timeout was raised and no step was changed.
 
 - `AERION_ENGINE=chromium node scripts/keyboard-journey.mjs` — rc=0,
   `PASS (2 runs: chromium:zh, chromium:en; 0 skipped: none)`. A keyboard-only
@@ -3162,8 +3174,8 @@ What the red matrix jobs were, and what fixed them:
   `process.exitCode` so the node child is closed, and a full run leaves no
   orphan `aerion-atelier-gate-*` process.
 
-WebKit, the same six steps — they had never run on WebKit in CI, because the
-job stopped at its first step:
+WebKit, the same six steps — they had never run on WebKit in CI before this
+head, because the job stopped at its first step:
 
 - `AERION_ENGINE=webkit node scripts/atelier-only-smoke.mjs`,
   `capture-smoke.mjs`, `route-planner-smoke.mjs` and `memory-smoke.mjs` —
@@ -3179,10 +3191,11 @@ job stopped at its first step:
   Option+Tab reaches them, and chromium reaches them with plain Tab. The gate
   walks with plain Tab only, so the journey's first button (生成计划草稿) is
   out of reach on macOS WebKit with the platform's default keyboard
-  navigation. Nothing was changed to make this pass: whether the gate should
-  use the platform's full-keyboard-access modifier on WebKit, or the product
-  should force these controls into the plain-Tab order, is a maintainer
-  decision.
+  navigation, and CI's Linux WebKit passes the same journey (below). Nothing
+  was changed to make this pass: whether the gate should use the platform's
+  full-keyboard-access modifier on WebKit, or the product should force these
+  controls into the plain-Tab order, is a maintainer decision that only
+  concerns macOS WebKit and Safari travellers.
 
 Two fixes this merge adds, measured on WebKit and neutral on chromium:
 
@@ -3190,9 +3203,20 @@ Two fixes this merge adds, measured on WebKit and neutral on chromium:
   `networkidle` before their `page.reload()`. A navigation that aborts an
   in-flight boot fetch is a page error on WebKit (`Fetch API cannot load
   …/api/session due to access control checks.`, raised 20–30 ms after the
-  reload), and both gates assert zero page errors. Before the wait, 2 of 3
-  runs of each gate failed on WebKit; after it, 6 of 6 runs of each passed on
-  WebKit and chromium is unchanged. No assertion was relaxed.
+  reload), and both gates assert zero page errors. Measured on this host's
+  WebKit: with the parent commit's scripts `capture-smoke` passed 1 of 3 runs
+  and `memory-smoke` 0 of 3, every failure being that page error; at this head
+  `memory-smoke` passes 6 of 6 and `capture-smoke` 14 of 16, and chromium
+  passes 3 of 3 runs of each. The two remaining `capture-smoke` failures were
+  not the reload error: the one whose output was kept timed out at the gate's
+  first step — `locator.click: Timeout 10000ms exceeded` waiting for
+  `getByRole('button', { name: '智能填表', exact: true })` to be visible,
+  enabled and stable, `scripts/capture-smoke.mjs:33:14`, which is before the
+  reload — and 20 further runs of exactly those first steps all clicked in
+  847–873 ms, so its cause is Unknown; the other run printed neither an
+  assertion error nor that page error (its output was not kept), so it was a
+  timeout or another thrown error, and its cause is Unknown too.
+  No assertion was relaxed.
 - `src/next/shell.css` gives `select` an explicit `height: 40px`. WebKit
   paints a native menulist at its theme metrics and ignores the author
   padding, `min-height` and `border-radius`, so the hangar's 收藏维度 select
@@ -3201,11 +3225,23 @@ Two fixes this merge adds, measured on WebKit and neutral on chromium:
   floor cannot fix this (WebKit ignores it on the native control too), so the
   44px `min-height` floors elsewhere in the shell do not apply on WebKit.
 
-Not verified on this host: firefox (not installed); `keyboard-journey` on
-WebKit (fails for the platform reason above); `npm run test:visual` (times
-out waiting for `#metrics .metric` on the retired `classic.html`, identically
-on `origin/main`); `npm run test:admin` (flaky here: 2 of 3 runs failed on
-this branch and 1 of 3 on `origin/main`, with the same empty support-line
+What CI measured on this head (`4b54044`), from the two runs the push started:
+
+- `pull_request` run `52681141697` — `container`, `browser (chromium)`,
+  `browser (firefox)`, `browser (webkit)` and `verification` all green. WebKit's
+  six steps pass on CI's `ubuntu-24.04` WebKit, `keyboard-journey` and the
+  10-route `a11y` audit included, so the Tab limitation above is this host's
+  macOS WebKit and not WebKit's.
+- `push` run `52681134669` — `browser (webkit)`, `browser (firefox)`,
+  `container` and `verification` green, `browser (chromium)` red at
+  `atelier-only-smoke` (above). Same SHA, same code, different outcome.
+
+Not verified on this host: firefox (not installed; CI's firefox job passed all
+six steps in both runs on this head); `keyboard-journey` on WebKit (fails here
+for the platform reason above, passes on CI); `npm run test:visual` (times out
+waiting for `#metrics .metric` on the retired `classic.html`, identically on
+`origin/main`); `npm run test:admin` (flaky here: 2 of 3 runs failed on this
+branch and 1 of 3 on `origin/main`, with the same empty support-line
 assertion); and real-device baselines on the newest iOS Safari / Android
 Chrome (no such device here; the baseline scope is signed off by Chief acting
 for Owner, 2026-12-30:

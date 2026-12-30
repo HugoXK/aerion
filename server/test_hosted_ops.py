@@ -139,10 +139,17 @@ class MetricsRouteTests(OperatorNode):
         self.assertGreater(body["storage"]["workspaceBytes"], 0)
         self.assertEqual(body["storage"]["totalBytes"],
                          body["storage"]["controlBytes"] + body["storage"]["workspaceBytes"])
-        # Every operator request is recorded, so the control database holds one
-        # audit row more by the time the overview is answered: the overview
-        # counts the same two roles and can only be the larger of the two.
-        self.assertGreaterEqual(overview["bytes"], body["storage"]["totalBytes"])
+        # #381 records every operator request and #383 spends a rate-limit
+        # budget, so the control database gains rows between these two
+        # answers and the overview can no longer repeat the metrics figure
+        # exactly. What must still hold is that a request writes nothing to a
+        # workspace database, so the whole difference is the control
+        # database's own bookkeeping and stays tiny beside the total. Measured
+        # here: two budgets, two pages and two frame headers each, 16480 bytes.
+        # The sign is not asserted: a checkpoint between the two answers can
+        # also give pages back.
+        growth = abs(overview["bytes"] - body["storage"]["totalBytes"])
+        self.assertLess(growth, 65536, "one request writes a bounded number of control pages")
         self.assertGreaterEqual(body["uptimeSeconds"], 0)
         # A percentage names its denominator: a node that answered nothing has none.
         self.assertIsInstance(body["requests"]["requests"], int)

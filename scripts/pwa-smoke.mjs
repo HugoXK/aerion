@@ -201,11 +201,37 @@ try {
   await staticPage.reload({waitUntil: 'load'});
   await staticPage.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await staticPage.locator('.lounge').waitFor();
+  const shortcut = await staticContext.newPage();
+  await shortcut.goto(staticBase + "/#/add");
+  const editor = shortcut.locator("dialog.leg-editor");
+  await editor.waitFor({timeout: 8000});
+  assert.equal(await editor.locator("[name=status]").inputValue(), "unknown");
+  await shortcut.close();
   await staticContext.setOffline(true);
   await staticPage.reload({waitUntil: 'load'});
   await staticPage.locator('.lounge').waitFor();
   assert.equal(await staticPage.evaluate(() => document.documentElement.dataset.archiveMode), 'static');
   assert.equal(await staticPage.evaluate(() => navigator.onLine), false);
+  // A real offline navigation POST must land in the native review form.
+  const shareMarker = 'PWA_SHARE_110 <script>throw Error(110)</script>';
+  const beforeShare = await staticPage.evaluate(() => localStorage.getItem('aerion.v1'));
+  await Promise.all([staticPage.waitForNavigation({waitUntil:'load'}), staticPage.evaluate(value => {
+    const form = document.createElement('form'), field = document.createElement('input');
+    form.method = 'POST';
+    form.action = '/share';
+    field.name = 'text';
+    field.value = value;
+    form.append(field);
+    document.body.append(form);
+    form.submit();
+  }, shareMarker)]);
+  const sharedBox = staticPage.getByRole('textbox', {name: '待解析行程'});
+  await sharedBox.waitFor();
+  await staticPage.waitForFunction(value => Array.from(document.querySelectorAll('textarea')).some(t => t.value === value), shareMarker);
+  assert.equal(await sharedBox.inputValue(), shareMarker);
+  assert.equal(staticPage.url(), staticBase + '/next.html#/capture');
+  assert.equal(await staticPage.evaluate(() => localStorage.getItem('aerion.v1')), beforeShare);
+  assert.equal(await staticPage.evaluate(async () => Boolean(await caches.match('/share'))), false);
   const addStaticFlight = async (text, expected) => {
     await staticPage.evaluate(() => { location.hash = '#/capture'; });
     const box = staticPage.getByRole('textbox', {name: '待解析行程'});

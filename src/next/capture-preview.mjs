@@ -563,7 +563,7 @@ let disclosures = 0;
 // The inline disclosure below the home composer. Its state is the host's draft,
 // so a re-render or an interface-language change re-mounts it open, with the
 // same text, and focus returns to the control the traveller last used.
-export function mountItinerary({ recognition, archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope = null, transfer = null, isBlocked = null }) {
+export function mountItinerary({ recognition, archive, draft, owner, isCurrent, writable, strings = previewStrings(), scope = null, transfer = null, isBlocked = null, scan = null }) {
   // A static or viewer session never sees a writable proposal form.
   if (!writable() || !isCurrent()) return null;
   const focusables = new Map();
@@ -614,7 +614,11 @@ export function mountItinerary({ recognition, archive, draft, owner, isCurrent, 
     element.setAttribute('data-open', String(draft.open));
     toggle.setAttribute('aria-expanded', String(draft.open));
     input.value = draft.text;
-    input.hidden = blocked() || !!draft.saved;
+    // A blocked import or a saved proposal suppresses the text input and the
+    // host's scan surface together: neither offers work on this draft.
+    const suppressed = blocked() || !!draft.saved;
+    input.hidden = suppressed;
+    if (scan) scan.hidden = suppressed;
     source.hidden = !draft.record;
     source.textContent = draft.record ? strings.sourceNote(draft.record.name || '') : '';
     cancel.textContent = draft.saved ? strings.close : strings.cancel;
@@ -632,11 +636,13 @@ export function mountItinerary({ recognition, archive, draft, owner, isCurrent, 
       }
     }
   }
-  function expand(focus) {
+  function expand(focus, options = null) {
     draft.open = true;
     draft.focus = focus;
     sync();
-    restore();
+    // A quiet expand opens the disclosure without moving focus: a surface the
+    // host opened on its own file selection must not move the page.
+    if (!options?.quiet) restore();
   }
   // Collapsing keeps the text; only Cancel discards it.
   function collapse() {
@@ -647,9 +653,9 @@ export function mountItinerary({ recognition, archive, draft, owner, isCurrent, 
   }
   // The composer's Paste control opens the disclosure on the text and hands
   // itself over as the place focus returns to.
-  function open(opener = null) {
+  function open(opener = null, options = null) {
     returnFocus = opener;
-    expand('input');
+    expand('input', options);
   }
   // Cancel is the traveller's own discard: the text goes, focus comes back.
   function cancelDraft() {
@@ -747,7 +753,11 @@ export function mountItinerary({ recognition, archive, draft, owner, isCurrent, 
   scope?.signal?.addEventListener?.('abort', purge, { once: true });
 
   const element = node('div', undefined, 'itinerary');
-  region.append(source, input, review.element, hint, cancel);
+  region.append(source, input);
+  // The host's boarding-pass scan surface, when it provides one, sits with
+  // the text itinerary it shares the disclosure with.
+  if (scan) region.append(scan);
+  region.append(review.element, hint, cancel);
   element.append(toggle, region);
   // Escape closes the disclosure without discarding, and is consumed here so
   // nothing outside the disclosure reacts to it as well.

@@ -1,3 +1,4 @@
+import { legBinding } from '../artefacts.mjs';
 import { createDraft, homeBlocked, mountItinerary, mountReview, previewStrings, withdrawPreview } from './capture-preview.mjs';
 import { openDictation } from './dictation.mjs';
 import { t, locale, selectLanguage, preference } from './messages.mjs';
@@ -22,13 +23,12 @@ import { assetFor, assetManifestState } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
-import { mountRoutePlanner } from './route-planner.mjs';
 import { mountRouteHistory, staticHistoryRequest } from './route-history.mjs';
 import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
 import { collectionPreview, upcomingDepartures, scheduleMinutes, nextFlightCard, selectNextFlight, localDayOf, timerDelayFor } from './next-flight.mjs';
-import { createSelection } from './selection.mjs';
+import { checkedImageType, createSelection, selectionErrorKey } from './selection.mjs';
 import {
   resolveAtelierRoute,
   entryTarget,
@@ -284,10 +284,33 @@ function currentSessionKey() {
   if (!session) return '';
   return [session.mode || '', session.workspace?.id || '', session.session?.id || ''].join('|');
 }
-let homeDraft, homeReview;
+// Loading a scan surface never delays the initial journal. A newer file,
+// release or navigation supersedes a pending dynamic import.
+function mountBoardingScan(options) {
+  const element = el('div');
+  let scan, disposed = false, generation = 0;
+  const ready = import('./boarding-pass-ui.mjs').then(module => {
+    if (disposed || options.signal.aborted) return;
+    scan = module.mountBoardingScan(options);
+    element.replaceChildren(scan.element);
+  }).catch(() => { element.textContent = t('设备不支持登机牌条码，请粘贴行程或手动录入。'); });
+  return {
+    element,
+    async handleFile(file) {
+      const current = ++generation;
+      await ready;
+      if (current === generation && !disposed) return scan?.handleFile(file);
+    },
+    release() { generation++; scan?.release(); },
+    dispose() { disposed = true; generation++; scan?.dispose(); },
+  };
+}
+let homeDraft, homeScan, homeReview;
 function clearHomeDraft() {
   const draft = homeDraft;
-  homeDraft = homeReview = null;
+  homeScan?.dispose();
+  homeScan = homeReview = null;
+  homeDraft = null;
   // Only the home draft's own preview leaves the controller: a file or
   // barcode preview Capture produced itself stays where it is.
   withdrawPreview(archive, draft);
@@ -297,9 +320,11 @@ function clearHomeDraft() {
 // page drops both through clearCaptureDraft().
 let captureDraft = null;
 let captureSync = null;
+let captureScan = null;
 function clearCaptureDraft() {
   captureText = '';
-  captureDraft = captureSync = null;
+  captureScan?.dispose();
+  captureDraft = captureSync = captureScan = null;
 }
 function disposeSelection() {
   clearHomeDraft();
@@ -550,6 +575,51 @@ function today(s) {
     const owner = selectionForHome();
     homeDraft ??= createDraft(owner);
     const draft = homeDraft;
+    // The shared scan surface lives in the same disclosure as the text
+    // itinerary. The composer's image picker is the only picker; this
+    // surface takes the File the host hands it and keeps the capability
+    // probe, the detection, the year confirmation and the local preview.
+    // A re-render replaces it: its in-flight scan drops its result, and the
+    // URL it borrowed goes back unrevoked to the selection that owns it.
+    homeScan?.dispose();
+    homeScan = mountBoardingScan({
+      archive,
+      signal: pageScope.signal,
+      writable,
+      // The composer's selection owns the preview URL; the scan surface only
+      // borrows the current one, and only for an image that is a selection.
+      borrowPreviewUrl: () => (owner.current?.kind === 'image' ? owner.current?.previewUrl : '') || '',
+      isCurrent: () => homeDraft === draft && !owner.disposed &&
+        (!draft.record || (draft.record === owner.current && draft.generation === owner.generation)),
+      // Replacing the image withdraws only the barcode preview this draft's
+      // own confirmed scan produced; Capture's preview is not ours to touch.
+      onClearCandidates() {
+        if (draft.preview?.parsed?.format === 'barcode') {
+          withdrawPreview(archive, draft);
+          draft.version++;
+          draft.preview = null;
+          homeReview?.review.draw();
+        }
+      },
+      onManual() {
+        // The manual button is already inside the disclosure. Its normal
+        // restore path preserves in-panel focus, but this explicit action
+        // must move the traveller to the editable itinerary.
+        homeReview?.expand('input');
+        if (homeReview && !homeReview.input.hidden) homeReview.input.focus();
+      },
+      onParsed(preview) {
+        homeReview?.review.show(preview);
+      },
+      onRemove() {
+        // The image left the scan surface; the composer chip goes with it.
+        owner.clear();
+      },
+    });
+    // A successful replace emits before the new image is handed to the
+    // scanner. Failed replacements keep the previous selection and scan.
+    const scan = homeScan;
+    pageScope.add(owner.subscribe(() => scan.release()));
     homeReview = mountItinerary({
       recognition: recognitionTools(),
       archive, draft, owner, writable,
@@ -558,8 +628,11 @@ function today(s) {
       // The rule of main's review window, read live: an itinerary still open
       // in Capture takes precedence over a new import.
       isBlocked: () => homeBlocked({ captureText, preview: archive.preview, draftPreview: draft.preview }),
+      scan: homeScan.element,
       transfer(draft) {
         captureText = draft.text;
+        homeScan?.dispose();
+        homeScan = null;
         homeDraft = homeReview = null;
       },
     });
@@ -572,6 +645,18 @@ function today(s) {
     selectionOwner: selectionForHome(),
     canRecognize: !!recognitionTools(),
     reviewText,
+    // A boarding-pass image chosen in the composer: the disclosure opens on
+    // the scan surface, which takes the File from the host's own picker and
+    // borrows the object URL the composer's selection already holds, so a
+    // pick still creates exactly one URL for the page. The composer chip
+    // stays visible while the detection runs, and the page does not move:
+    // focus stays with the composer, as the composer's own focus calls
+    // already promise, and the scan surface reports through its live region.
+    scanImage: (file, opener) => {
+      homeReview?.open(opener, { quiet: true });
+      const type = selectionForHome().current?.type;
+      homeScan?.handleFile(type && type !== file.type ? file.slice(0, file.size, type) : file);
+    },
     itinerary: homeItinerary()?.element,
     globe: (state) => {
       const box = globe(state, selection);
@@ -1018,6 +1103,11 @@ function importAction() {
 }
 
 function flights(s) {
+  const fileCounts = new Map();
+  for (const item of s.artifacts || []) {
+    const id = legBinding(item)?.legId;
+    if (id) fileCounts.set(id, (fileCounts.get(id) || 0) + 1);
+  }
   const input = el('input');
   input.type = 'search';
   input.placeholder = t('航班号、机场、日期、机型');
@@ -1088,9 +1178,11 @@ function flights(s) {
         const row = route || f.status === 'cancelled' || f.experience === 'disputed' ? routeRow(f) : flightRow(f);
         const open = button(writable() && !archive.preview ? say('编辑', 'Edit') : say('详情', 'Details'), () => flightEditor(f));
         row.append(open);
-        if (writable() && !archive.preview && archive.canRestore() && capabilities.attachments) {
+        if (writable() && !archive.preview && archive.canManageFiles()) {
           row.classList.add('with-files');
-          row.append(button(say('附件', 'Files'), async () => {
+          const count = fileCounts.get(f.id);
+          const label = say('附件', 'Files') + (count ? ' (' + count + ')' : '');
+          row.append(button(label, async () => {
             const owner = archive, signal = pageScope.signal;
             const { manageFiles } = await import('./device-files.mjs');
             if (!signal.aborted && archive === owner && owner.state === s && writable() && !owner.preview)
@@ -1139,6 +1231,7 @@ function flights(s) {
         el('div', undefined, 'action-row'),
         input,
         link(t('录入'), '#/capture'),
+        link(say('核验航段', 'Check flights'), '#/verify'),
         ...(session.mode === 'static' ? [link(locale === 'en' ? 'Back up' : '备份', '#/sync')] : []),
       ),
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
@@ -1529,67 +1622,7 @@ function hangar(s) {
     });
   }
 }
-function boardingPass(can, signal) {
-  const box = panel(t('登机牌条码'));
-  const message = el('p', t('正在检查设备支持…'), 'muted');
-  message.setAttribute('role', 'status');
-  box.append(message);
-  if (!can) {
-    message.textContent = t('当前无法编辑档案。');
-    return box;
-  }
-  const manual = () => {
-    message.textContent = t('设备不支持登机牌条码，请粘贴行程或手动录入。');
-  };
-  import('./boarding-pass.mjs')
-    .then(async (mod) => {
-      const supported = await mod.formats();
-      if (signal.aborted) return;
-      if (!supported.length) return manual();
-      message.textContent =
-        t('仅在设备上识别 ') + supported.join('、') + t('。图片、姓名和订座记录编号不会保存。');
-      const file = el('input'),
-        result = el('div');
-      file.type = 'file';
-      file.accept = 'image/png,image/jpeg,image/webp';
-      file.setAttribute('aria-label', t('登机牌图片'));
-      box.append(file, result);
-      file.onchange = async () => {
-        const image = file.files[0];
-        file.value = '';
-        if (!image) return;
-        file.disabled = true;
-        result.replaceChildren(el('p', t('正在读取条码…')));
-        try {
-          const pass = await mod.scan(image, supported);
-          if (signal.aborted) return;
-          result.replaceChildren();
-          const years = Array.from({ length: pass.count }, (_, i) => {
-            const year = el('input');
-            year.inputMode = 'numeric';
-            year.maxLength = 4;
-            result.append(append(el('label', t('第 ') + (i + 1) + t(' 段出发年份')), year));
-            return year;
-          });
-          result.append(
-            button(t('核对登机牌'), async () => {
-              await archive.parse({ pass, years: years.map((y) => y.value) });
-              status(t('请逐段核对年份、航班及座位，尚未写入档案。'));
-            }),
-            button(t('清除图片识别结果'), () => result.replaceChildren()),
-          );
-        } catch (e) {
-          result.replaceChildren(
-            el('p', e.name === 'Error' ? e.message : t('识别失败，请裁剪图片或手动录入。')),
-          );
-        } finally {
-          file.disabled = false;
-        }
-      };
-    })
-    .catch(manual);
-  return box;
-}
+let verification;
 function capture(s) {
   const epoch = archive.epoch,
     can = writable(),
@@ -1630,14 +1663,53 @@ function capture(s) {
     { disabled: !can || fromBarcode() });
   voice.prepend(glyph('microphone'));
   voice.setAttribute('aria-haspopup', 'dialog');
-  // Calendar and Wallet files: parsed on the device into the same preview the
-  // pasted-text path uses. No account, no upload.
+  // The boarding-pass scan surface: the file input below is the only picker
+  // on this page; the capability probe, the detection, the year confirmation
+  // and the local preview all belong to the shared module, which never opens
+  // a picker of its own.
+  const passScan = mountBoardingScan({
+    camera: true,
+    archive,
+    signal: pageScope.signal,
+    writable,
+    // Capture's page has no selection, so no URL exists to borrow: the scan
+    // surface creates and owns its own local preview URL while the image is
+    // in play, and revokes it on replace, removal and dispose.
+    borrowPreviewUrl: () => '',
+    isCurrent: () => captureDraft === draft,
+    // A replaced image withdraws only the candidates this surface produced:
+    // a barcode preview from an earlier confirmed scan, cleared by the same
+    // edit the extras button performs.
+    onClearCandidates() {
+      if (draft.preview?.parsed?.format === 'barcode') review.edit(draft.text);
+    },
+    onManual() {
+      input.focus();
+    },
+    onParsed() {
+      review.show(archive.preview);
+      status(t('请逐段核对年份、航班及座位，尚未写入档案。'));
+    },
+    onRemove() {
+      // Removing resets this surface only: no preview or chip exists here.
+    },
+  });
+  // A re-render replaces the surface: the previous one's in-flight scan
+  // drops its result, and its own preview URL, if it created one, is
+  // revoked in dispose; a borrowed one is left with its owner.
+  captureScan?.dispose();
+  captureScan = passScan;
+  const scanPanel = panel(t('登机牌条码'), passScan.element);
+  // Calendar, Wallet and boarding-pass image files: the calendar and pass
+  // files are parsed on the device into the same preview the pasted-text path
+  // uses; an image goes to the scan surface, whose own 8 MB rule applies
+  // before anything is decoded. No account, no upload.
   const fileInput = el('input');
   fileInput.type = 'file';
-  fileInput.accept = '.ics,.pkpass';
+  fileInput.accept = '.ics,.pkpass,image/png,image/jpeg,image/webp';
   fileInput.className = 'capture-file-input';
-  fileInput.setAttribute('aria-label', t('导入 .ics 日历或 .pkpass 登机牌文件'));
-  const fileNote = el('p', t('支持本机 .ics 日历与 .pkpass 登机牌文件：解析为草稿与证据，无需账号。'), 'muted');
+  fileInput.setAttribute('aria-label', t('导入 .ics 日历、.pkpass 登机牌或登机牌图片'));
+  const fileNote = el('p', t('支持本机 .ics 日历、.pkpass 登机牌文件与 8 MB 以内登机牌图片（本机识别条码）：解析为草稿与证据，无需账号。'), 'muted');
   fileInput.onchange = async () => {
     const file = fileInput.files[0];
     fileInput.value = '';
@@ -1646,17 +1718,41 @@ function capture(s) {
       status(t('当前无法编辑档案。'));
       return;
     }
+    // A boarding-pass image belongs to the scan surface, which applies its
+    // own media and size rule (8 MB) before anything is read.
+    if (file.type.startsWith('image/') || /\.(png|jpe?g|webp)$/i.test(file.name)) {
+      const owner = archive;
+      fileInput.disabled = true;
+      try {
+        const type = await checkedImageType(file);
+        if (owner !== archive || captureScan !== passScan || !fileInput.isConnected || !writable()) return;
+        // Clearing any earlier review can synchronously mount a new scanner.
+        // Give the file to the live instance, never the retired one.
+        if (draft.preview) review.edit(draft.text);
+        if (captureDraft === draft && owner === archive)
+          captureScan?.handleFile(file.type === type ? file : file.slice(0, file.size, type));
+      } catch (error) {
+        if (captureScan === passScan) status(t(selectionErrorKey(error.code)), true);
+      } finally {
+        fileInput.disabled = false;
+      }
+      return;
+    }
     // The size ceiling is checked before the file is read into memory: an
     // oversized upload is refused without an arrayBuffer() call, so a huge
     // file never occupies the page's heap.
-    if (file.size > FILE_LIMITS.bytes) {
-      status(t('文件超过 5 MB 上限，未读取文件。'));
-      return;
-    }
+    const owner = archive;
+    const live = () => owner === archive && captureDraft === draft && fileInput.isConnected && writable();
     fileInput.disabled = true;
     status(t('正在读取文件…'));
     try {
+      if (!live()) return;
+      if (file.size > FILE_LIMITS.bytes) {
+        status(t('文件超过 5 MB 上限，未读取文件。'));
+        return;
+      }
       const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!live()) return;
       await archive.parse({ captureFile: { name: file.name, bytes } }, () => captureDraft === draft);
       if (captureDraft !== draft) return;
       review.show(archive.preview);
@@ -1687,6 +1783,9 @@ function capture(s) {
     if (input.value !== draft.text) input.value = draft.text;
     input.disabled = !can || fromBarcode();
     actions.hidden = fromBarcode();
+    // The scan panel hides behind a preview and returns as soon as the
+    // preview is withdrawn, without waiting for a full re-render.
+    scanPanel.hidden = !!draft.preview;
     extras.replaceChildren();
     const format = draft.preview?.parsed?.format;
     if (format === 'barcode') extras.append(el('p', t('来源 · 登机牌条码（已脱敏）')), button(t('清除条码预览'), () => review.edit(draft.text)));
@@ -1698,8 +1797,33 @@ function capture(s) {
   captureSync = sync;
   capturePanel.append(extras, review.element);
   sync();
-  if (!draft.preview) view.append(boardingPass(can, pageScope.signal));
-  view.append(capturePanel);
+  view.append(scanPanel, capturePanel);
+  const visit = verification ??= { archive, active: true, page: 0, reports: [], kind: '', open: location.hash === '#/verify' };
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const details = el('details', undefined, 'panel workspace-controls flight-review');
+  const body = el('div');
+  details.append(el('summary', say('航段核验与来源冲突', 'Flight checks and source conflicts')), body);
+  const load = async () => {
+    body.textContent = say('正在读取…', 'Loading…');
+    try {
+      const { mountVerification } = await import('./verification.mjs');
+      if (!details.isConnected || visit !== verification || archive.busy) return;
+      body.replaceChildren();
+      mountVerification(body, { archive, say, status, visit, edit: can && !archive.preview });
+    } catch {
+      body.replaceChildren(button(say('重新读取', 'Retry'), load));
+    }
+  };
+  details.ontoggle = () => {
+    if (!details.isConnected) return;
+    visit.open = details.open;
+    if (visit.open && !body.childNodes.length) load();
+  };
+  if (location.hash === '#/verify') {
+    visit.open = true;
+    view.prepend(details);
+  } else view.append(details);
+  details.open = visit.open;
   const sets = (s.changeSets || []).filter((x) => ['proposed', 'approved', 'conflicted'].includes(x.status)).reverse();
   const queue = panel(t('待处理变更'));
   const drafts = new Map(s.drafts.map((d) => [d.id, d]));
@@ -1817,30 +1941,13 @@ function capture(s) {
   showPage();
   if (!sets.length) queue.append(el('p', t('没有待审批提案。'), 'empty'));
   view.append(append(el('div', undefined, 'section'), queue));
-  const facts = panel(
-    t('字段级证据'),
-    el(
-      'p',
-      locale === 'en'
-        ? `Archive: ${(s.assertions || []).length} assertions and ${(s.artifacts || []).length} artifacts.`
-        : `档案含 ${(s.assertions || []).length} 条断言和 ${(s.artifacts || []).length} 个证据记录。`,
-      'muted',
-    ),
-  );
-  for (const x of (s.assertions || []).slice(-20).reverse())
-    facts.append(
-      append(
-        el('div', undefined, 'row'),
-        append(
-          el('div'),
-          el('strong', x.field + ' · ' + x.verdict),
-          el('small', x.value),
-          el('small', x.source?.ref || t('来源未记录')),
-        ),
-        el('small', x.retrievedAt || ''),
-      ),
-    );
-  view.append(append(el('div', undefined, 'section'), facts));
+  if (s.assertions?.length) {
+    const facts = panel(say('已保存的核验来源', 'Saved verification sources'));
+    view.append(facts);
+    import('./verification.mjs').then(({ showSources }) => {
+      if (facts.isConnected) showSources(facts, s, say);
+    }).catch(() => { facts.hidden = true; });
+  }
 }
 // The review form posts the server's existing review action (selected →
 // reviewed). It prefills the saved review, enforces the server's 1–2000
@@ -2250,21 +2357,28 @@ function explore() {
   );
   if (can && typeof nodeRequest === 'function') {
     const owner = archive, epoch = owner.epoch;
-    const discovery = mountRoutePlanner({
-      request: nodeRequest, airports, airportNames, locale, canResearch,
-      hasWish: code => !!findWish(owner.state.wishes, 'airport', code),
-      saveWish: owner.preview ? null : async (code, note) => {
-        if (owner !== archive || !canResearch() || owner.preview || owner.epoch !== epoch) return;
-        try {
-          await owner.addWish({ kind: 'airport', code, note }, epoch);
-          if (owner === archive && getRoute().name === 'explore') location.hash = '/favorites';
-        } catch {
-          if (owner === archive) status(say('未能收藏，请刷新后重试。', 'Could not save. Refresh and try again.'), true);
-        }
-      },
+    const slot = el('div'), visit = pageScope;
+    view.append(slot);
+    import('./route-planner.mjs').then(({ mountRoutePlanner }) => {
+      if (visit.signal.aborted || !slot.isConnected || archive !== owner) return;
+      const discovery = mountRoutePlanner({
+        request: nodeRequest, airports, airportNames, locale, canResearch,
+        hasWish: code => !!findWish(owner.state.wishes, 'airport', code),
+        saveWish: owner.preview ? null : async (code, note) => {
+          if (owner !== archive || !canResearch() || owner.preview || owner.epoch !== epoch) return;
+          try {
+            await owner.addWish({ kind: 'airport', code, note }, epoch);
+            if (owner === archive && getRoute().name === 'explore') location.hash = '/favorites';
+          } catch {
+            if (owner === archive) status(say('未能收藏，请刷新后重试。', 'Could not save. Refresh and try again.'), true);
+          }
+        },
+      });
+      slot.replaceWith(discovery.root);
+      visit.add(discovery.dispose);
+    }).catch(() => {
+      if (!visit.signal.aborted) slot.textContent = say('请刷新以加载航线规划。', 'Reload to load the route planner.');
     });
-    view.append(discovery.root);
-    pageScope.add(discovery.dispose);
     const comparison = mountRouteHistory({ request: nodeRequest, airports, locale, canResearch });
     view.append(comparison.root);
     pageScope.add(comparison.dispose);
@@ -2476,6 +2590,12 @@ function archiveTools(state) {
     if (!root.isConnected) return;
     downloadText(local ? 'aerion.private.json' : 'aerion-workspace.private.json', JSON.stringify(data, null, 2));
   };
+  if (!local && archive.canManageFiles() && state.artifacts.some(a => a.origin?.startsWith('leg:'))) {
+    root.append(button(say('导出私人档案及附件 ZIP', 'Export private archive and files ZIP'), async () => {
+      const { exportFiles } = await import('./device-files.mjs');
+      if (root.isConnected) await exportFiles(archive, root, say, status);
+    }));
+  }
   root.append(el('h3', say('导出私人档案', 'Export private archive')),
     el('p', local ? say('JSON 包含备注和档案记录，不含附件原件。CSV 仅含航段。请妥善保管下载文件。',
       'JSON includes notes and records, excluding attachment files. CSV contains flights only. Keep both files private.')
@@ -2707,6 +2827,10 @@ function render() {
     todayLive = null;
     nav();
     const route = getRoute();
+    if (verification && (route.name !== 'capture' || verification.archive !== archive || !archive?.state)) {
+      verification.active = false;
+      verification = null;
+    }
     if (route.name !== 'today' && researchPlan?.reviewOpen) researchPlan.reviewOpen = false;
     if (route.name !== 'today' || !archive?.state) disposeSelection();
     const stale = archiveResolution?.stale === true;
@@ -2962,6 +3086,12 @@ function showRecovery(resolution, boundary = null) {
   mountRecovery(resolution, { boundary });
 }
 async function start() {
+  // Consume once, before authentication. Never carry a share across sign-in.
+  const sharing = location.pathname === '/share';
+  const incoming = $('incoming-share');
+  const sharedText = sharing ? incoming?.value : '';
+  incoming?.remove();
+  if (sharing) history.replaceState(null, '', '/next.html#/capture');
   const atNext = location.pathname.endsWith('/next.html');
   const target = entryTarget({ hash: location.hash, search: location.search, atNext });
   const callback = new URLSearchParams(location.search);
@@ -3117,6 +3247,10 @@ async function start() {
     };
     archive = new ArchiveController({
       repository: {
+        files: capabilities.attachments && session.mode !== 'static' ? {
+          binding, role: session.mode === 'local-single-user' ? 'local' : session.role,
+          uploadBound: session.uploadMaxBytes,
+        } : null,
         device: resolution.mode === 'static' ? {
           referenced(ids) {
             const raw = store.storage.getItem(store.key);
@@ -3138,6 +3272,14 @@ async function start() {
     translateShell();
     try {
       await archive.load();
+      if (getRoute().action === 'add' && writable() && !archive.preview) flightEditor(null, { status: 'unknown' });
+      if (sharing && getRoute().name === 'capture') {
+        if (writable() && sharedText && !captureText && !archive.preview) {
+          captureText = sharedText;
+          render();
+          note = locale === 'en' ? 'Shared text received. Review before saving.' : '已接收分享文字，请先复核，尚未写入档案。';
+        } else note = locale === 'en' ? 'Share not imported. Check access and paste again.' : '未导入分享，请检查权限并重新粘贴。';
+      }
     } catch (e) {
       if (resolution.mode === 'static') {
         let hasPrevious = false;

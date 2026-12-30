@@ -290,7 +290,8 @@ export class ResearchPlan {
       this.#reviewDraft = null;
       this.reviewGeneration = -1;
       const beforeRequest = ['read-only', 'busy', 'no-draft', 'unresolved'].includes(error?.code);
-      this.uncertain = !beforeRequest;
+      const refused = [400, 401, 403, 409, 422, 429].includes(error?.status);
+      this.uncertain = !beforeRequest && !refused;
       this.error = {
         kind: 'submit',
         code: error?.code || '',
@@ -339,6 +340,8 @@ const CABIN_TEXT = {
   Y: '经济舱',
 };
 const ERROR_TEXT = {
+  research_budget_exhausted: '本月研究预算已用尽，未创建新任务。',
+  plan_quota_exhausted: '本月研究任务额度已用尽，未创建新任务。',
   'read-only': '只读成员无法提交研究问题。',
   busy: '研究操作正在进行，请稍候。',
   session: '会话已失效，请重新载入。',

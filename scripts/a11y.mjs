@@ -2,14 +2,40 @@ import { readFile } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { ATELIER_LOCALES, ATELIER_PAGES, ATELIER_READY, ATELIER_THEMES, ATELIER_VIEWPORTS, EDITIONS, PAGES, READY, ROOMS, ROOM_VIEWPORTS, THEMES, VIEWPORTS, atelierKey, pageKey, pagePath, pagesFor, roomKey, roomViewports, useAtelier, useEdition, wearsEdition } from './design-matrix.mjs';
+import { ATELIER_LOCALES, ATELIER_PAGES, ATELIER_READY, ATELIER_THEMES, ATELIER_VIEWPORTS, READY, THEMES, atelierKey, useAtelier } from './design-matrix.mjs';
 import { startAtelierNode } from './atelier-node.mjs';
+import { launchEngine, requestedEngines } from './browser-engine.mjs';
 import { PIN_STORAGE_KEY } from '../src/passport-view.mjs';
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
+import { loadA11yExceptions, matchException, unusedExceptions, scopeRuleKey } from './a11y-exceptions.mjs';
 const tokens = JSON.parse(await readFile('design/tokens.json', 'utf8'));
 const passportFixture = JSON.parse(await readFile('test/fixtures/passport/embed-v4.json', 'utf8'));
 const PORT = process.env.A11Y_PORT || '4199';
+
+// The gate runs in two modes (#161):
+// - full (default): it starts its own static server for the gallery and
+//   passport pages and an isolated atelier node, and audits the full matrix;
+// - --routes a,b,c [--base-url URL]: it audits the given Atelier hash routes.
+//   With --base-url the routes are audited on an already-running node; the
+//   CI browser matrix uses that form. Without --base-url the gate starts its
+//   own isolated atelier node for the same routes. Both route forms audit
+//   the Atelier surface only, one page per route, zh locale, dark theme.
+const arguments_ = process.argv.slice(2);
+const baseUrl = arguments_.includes('--base-url')
+  ? arguments_[arguments_.indexOf('--base-url') + 1]
+  : null;
+const routes = arguments_.includes('--routes')
+  ? arguments_[arguments_.indexOf('--routes') + 1]?.split(',').map(part => part.trim()).filter(Boolean) ?? []
+  : null;
+if (baseUrl && !routes?.length) {
+  console.error('a11y: --base-url requires --routes (the routes to audit on that node)');
+  process.exit(1);
+}
 const url = `http://127.0.0.1:${PORT}/`;
+
+// The exception list is loaded once and consulted for every violation; every
+// row that matched is remembered so stale rows fail the run.
+const a11yExceptions = await loadA11yExceptions();
+const matchedExceptions = new Set();
 
 function flatten(paths, source) {
   const out = {};
@@ -61,7 +87,18 @@ function ratio(a, b) {
 }
 
 const violations = [];
+const exceptionScope = routes ? "atelier" : "static";
 function fail(scope, message) {
+  // A documented exception suppresses a violation; the row that matched is
+  // remembered so the end-of-run stale check can fail on unused rows.
+  const separator = message.indexOf(': ');
+  const rule = separator === -1 ? message : message.slice(0, separator);
+  const detail = separator === -1 ? '' : message.slice(separator + 2);
+  const match = matchException(a11yExceptions, exceptionScope, rule, detail);
+  if (match) {
+    matchedExceptions.add(scopeRuleKey(match.scope, match.rule, match.selector));
+    return;
+  }
   violations.push(`${scope}: ${message}`);
 }
 
@@ -289,93 +326,184 @@ async function audit(page, scope, width, expectedLang = 'zh-CN', textContrast = 
   }
 }
 
-const server = spawn(process.execPath, ['scripts/serve.mjs'], {
+const server = routes ? null : spawn(process.execPath, ["scripts/serve.mjs"], {
   env: { ...process.env, PORT },
   stdio: 'ignore'
 });
 let browser;
 let atelier;
 let audits = 0;
-try {
-  for (let i = 0; i < 40; i++) {
-    try { if ((await fetch(url)).ok) break; } catch {}
-    await delay(100);
+let skipNote = '';
+const staticPages = Object.freeze([
+  // The journal app was retired with the atelier-only release (#314): the
+  // static server still ships the gallery and passport documents, so those
+  // two are the remaining self-hosted audit surfaces alongside the Atelier.
+  ['gallery', 'gallery.html'],
+  ['passport', 'passport.html'],
+]);
+
+// The screen-reader pass: a page whose accessibility tree cannot be read
+// fails, and one whose snapshot carries no text tells the same story to a
+// screen reader as a blank page.
+async function screenReaderPass(page, scope) {
+  try {
+    const snapshot = await page.locator('main').ariaSnapshot();
+    if (!snapshot || !/\w|\p{Script=Han}/u.test(snapshot)) {
+      fail(scope, 'aria-snapshot: the main landmark has no readable accessibility tree');
+    }
+  } catch (error) {
+    fail(scope, `aria-snapshot: ${String(error && error.message || error).slice(0, 120)}`);
   }
-  atelier = await startAtelierNode();
-  browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
-  for (const width of VIEWPORTS) {
-    for (const edition of EDITIONS) {
-      const context = await browser.newContext({ viewport: { width, height: 900 } });
-      await useEdition(context, edition);
-      await context.addInitScript(({ key, value }) => {
-        try { localStorage.setItem(key, value); } catch {}
-      }, { key: PIN_STORAGE_KEY, value: JSON.stringify(passportFixture.pins) });
-      const page = await context.newPage();
-      await page.route(/\/passport\.json(\?.*)?$/, route => route.fulfill({
-        contentType: 'application/json', body: JSON.stringify(passportFixture.passport),
-      }));
-      for (const theme of THEMES) {
+}
+
+// Reduced-motion pass: the stylesheets answer prefers-reduced-motion by
+// forcing instant scrolling and suppressing animation and transition; a page
+// that answers differently moves for a traveller who asked it not to.
+async function reducedMotionPass(page, scope) {
+  const motion = await page.evaluate(() => {
+    const style = getComputedStyle(document.documentElement);
+    return {
+      scroll: style.scrollBehavior,
+      animation: style.animationName,
+      transition: style.transitionDuration,
+    };
+  });
+  if (motion.scroll !== 'auto') fail(scope, `reduced-motion: scroll-behavior is ${motion.scroll}, expected auto`);
+  if (motion.animation !== 'none') fail(scope, `reduced-motion: animation-name is ${motion.animation}, expected none`);
+  if (motion.transition !== '0s' && motion.transition !== 'none') fail(scope, `reduced-motion: transition-duration is ${motion.transition}, expected none`);
+}
+
+async function runEngine(engineName) {
+  let engineBrowser;
+  try {
+    engineBrowser = await launchEngine(engineName, { headless: true });
+    if (!engineBrowser) return false;
+    if (routes) {
+      // Route mode: audit the given hash routes of an already-running
+      // Atelier node, the way the merged atelier-only CI gate calls its
+      // smoke scripts.
+      for (const [name, hash] of ATELIER_PAGES) {
+        const route = routes.find(candidate => candidate === name || ('#/' + candidate) === hash || candidate === hash);
+        if (!route) continue;
+        const scope = `route:${name}`;
+        const context = await engineBrowser.newContext({ viewport: { width: 1024, height: 900 } });
+        const page = await context.newPage();
+        await useAtelier(context, 'zh');
+        await page.goto((baseUrl || atelier.url) + "/next.html" + hash, { waitUntil: "load" });
+        await page.waitForFunction(() => document.querySelector('#view')?.getAttribute('aria-busy') === 'false');
+        await page.locator(ATELIER_READY[name]).first().waitFor({ state: 'visible' });
+        const state = await page.evaluate(() => ({ route: document.body.dataset.route, lang: document.documentElement.lang }));
+        if (state.route !== name) fail(scope, `route: expected ${name}, rendered ${state.route}`);
+        if (state.lang !== 'zh') fail(scope, `lang: expected zh, rendered ${state.lang}`);
+        await audit(page, scope, 1024, 'zh', true);
+        await screenReaderPass(page, scope);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await reducedMotionPass(page, scope);
+        await context.close();
+      }
+      return true;
+    }
+    // Self-hosted mode: the static pages served from dist/.
+    for (const theme of THEMES) {
+      for (const [name, suffix] of staticPages) {
+        const scope = `static:${name}@${theme}`;
+        const context = await engineBrowser.newContext({ viewport: { width: 1024, height: 900 } });
+        const page = await context.newPage();
+        // Seed the pins before any page script runs, as the design-matrix
+        // harness does for the in-app passport pages: without the stored pins
+        // the passport document stops at unknown_issuer and never reaches
+        // the READY state the audit waits for.
+        await context.addInitScript(({ key, value }) => {
+          try { localStorage.setItem(key, value); } catch {}
+        }, { key: PIN_STORAGE_KEY, value: JSON.stringify(passportFixture.pins) });
+        await page.route(/\/passport\.json(\?.*)?$/, route => route.fulfill({
+          contentType: 'application/json', body: JSON.stringify(passportFixture.passport),
+        }));
         await page.emulateMedia({ colorScheme: theme });
-        for (const [name, suffix] of pagesFor(edition)) {
-          const scope = pageKey(name, width, edition, theme);
-          await page.goto(url + pagePath(name, suffix), { waitUntil: 'load' });
-          // The product opens on the paper theme, so a theme is asked for
-          // explicitly: the audit must inspect both, not whatever the host prefers.
-          await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
-          await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
-          // A gate that audits the wrong edition proves nothing: the page
-          // must report the edition it was asked to wear.
-          const worn = await page.evaluate(() => document.documentElement.dataset.edition);
-          if (wearsEdition(name) && worn !== edition) fail(scope, `edition: expected ${edition}, the page wears ${worn}`);
-          await page.locator(READY[name]).first().waitFor({ state: 'visible' });
-          if (name === 'settings') await page.locator('#memory-panel').waitFor({ state: 'visible' });
-          if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
-          await audit(page, scope, width);
-          if (name !== 'collections' || !roomViewports(edition).includes(width)) continue;
-          for (const room of ROOMS.slice(1)) {
-            await page.locator(`.room-index [data-room="${room}"]`).click();
-            await page.locator('#' + room).waitFor({ state: 'visible' });
-            await audit(page, roomKey(room, width, edition, theme), width);
+        await page.goto(url + suffix, { waitUntil: 'load' });
+        await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
+        await page.locator(READY[name]).first().waitFor({ state: 'visible' });
+        if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
+        await audit(page, scope, 1024);
+        await screenReaderPass(page, scope);
+        await page.emulateMedia({ reducedMotion: 'reduce' });
+        await reducedMotionPass(page, scope);
+        await context.close();
+      }
+    }
+    // Atelier is a separate built entry with its own routes, languages and
+    // scene preference. It runs against an isolated local-single-user node so
+    // every route mounts its real view instead of the browser-archive fallback.
+    for (const locale of ATELIER_LOCALES) {
+      for (const width of ATELIER_VIEWPORTS) {
+        const context = await engineBrowser.newContext({
+          viewport: { width, height: 900 },
+          locale: locale === 'zh' ? 'zh-CN' : 'en-US',
+        });
+        await useAtelier(context, locale);
+        const page = await context.newPage();
+        for (const theme of ATELIER_THEMES) {
+          await page.emulateMedia({ colorScheme: theme });
+          for (const [name, hash] of ATELIER_PAGES) {
+            const scope = atelierKey(name, width, theme, locale);
+            await page.goto(atelier.url + '/next.html' + hash, { waitUntil: 'load' });
+            await page.waitForFunction(() => document.querySelector('#view')?.getAttribute('aria-busy') === 'false');
+            await page.locator(ATELIER_READY[name]).first().waitFor({ state: 'visible' });
+            const state = await page.evaluate(() => ({
+              route: document.body.dataset.route,
+              lang: document.documentElement.lang,
+            }));
+            if (state.route !== name) fail(scope, `route: expected ${name}, rendered ${state.route}`);
+            if (state.lang !== locale) fail(scope, `lang: expected ${locale}, rendered ${state.lang}`);
+            await audit(page, scope, width, locale, true);
+            await screenReaderPass(page, scope);
+            await page.emulateMedia({ reducedMotion: 'reduce' });
+            await reducedMotionPass(page, scope);
           }
         }
+        await context.close();
       }
-      await context.close();
+    }
+    return true;
+  } finally {
+    await engineBrowser?.close();
+  }
+}
+
+try {
+  if (!routes) {
+    for (let i = 0; i < 40; i++) {
+      try { if ((await fetch(url)).ok) break; } catch {}
+      await delay(100);
     }
   }
-  // Atelier is a separate built entry with its own routes, languages and
-  // scene preference. It runs against an isolated local-single-user node so
-  // every route mounts its real view instead of the browser-archive fallback.
-  for (const locale of ATELIER_LOCALES) {
-    for (const width of ATELIER_VIEWPORTS) {
-      const context = await browser.newContext({
-        viewport: { width, height: 900 },
-        locale: locale === 'zh' ? 'zh-CN' : 'en-US',
-      });
-      await useAtelier(context, locale);
-      const page = await context.newPage();
-      for (const theme of ATELIER_THEMES) {
-        await page.emulateMedia({ colorScheme: theme });
-        for (const [name, hash] of ATELIER_PAGES) {
-          const scope = atelierKey(name, width, theme, locale);
-          await page.goto(atelier.url + '/next.html' + hash, { waitUntil: 'load' });
-          await page.waitForFunction(() => document.querySelector('#view')?.getAttribute('aria-busy') === 'false');
-          await page.locator(ATELIER_READY[name]).first().waitFor({ state: 'visible' });
-          const state = await page.evaluate(() => ({
-            route: document.body.dataset.route,
-            lang: document.documentElement.lang,
-          }));
-          if (state.route !== name) fail(scope, `route: expected ${name}, rendered ${state.route}`);
-          if (state.lang !== locale) fail(scope, `lang: expected ${locale}, rendered ${state.lang}`);
-          await audit(page, scope, width, locale, true);
-        }
-      }
-      await context.close();
-    }
+  // The route mode without --base-url and the full mode both start their own
+  // isolated atelier node; only --base-url audits an already-running one.
+  if (!baseUrl) atelier = await startAtelierNode();
+  const ran = [];
+  const skipped = [];
+  for (const engineName of requestedEngines()) {
+    const started = await runEngine(engineName);
+    if (started) ran.push(engineName); else skipped.push(engineName);
   }
+  if (!ran.length) {
+    console.error(`a11y: FAIL (no engine ran: ${skipped.join(', ')})`);
+    process.exit(1);
+  }
+  skipNote = skipped.length ? `; engines skipped (not installed): ${skipped.join(', ')}` : '';
 } finally {
   await browser?.close();
-  server.kill();
+  server?.kill();
   await atelier?.close();
+}
+
+// The stale check: an exception that matched nothing in a complete run is a
+// row whose reason is gone, and it must be removed from the list.
+const stale = unusedExceptions(a11yExceptions, matchedExceptions);
+if (stale.length) {
+  console.error(`a11y: FAIL (${stale.length} stale exceptions)`);
+  for (const entry of stale) console.error(`  - ${entry.scope} | ${entry.rule} | ${entry.selector} | ${entry.reason} | ${entry.owner}`);
+  process.exit(1);
 }
 
 if (violations.length) {
@@ -384,4 +512,6 @@ if (violations.length) {
   if (violations.length > 80) console.error(`  … ${violations.length - 80} more`);
   process.exit(1);
 }
-console.log(`a11y: PASS (${audits} audits: ${PAGES.length} pages × ${VIEWPORTS.length} viewports × ${THEMES.length} themes in the journal edition, the two edition pages in ${EDITIONS.length} editions, every Hangar room at every viewport in the journal edition and at ${ROOM_VIEWPORTS.join(' and ')} in the other two; ${ATELIER_PAGES.length} Atelier routes × ${ATELIER_VIEWPORTS.length} viewports × ${ATELIER_THEMES.length} theme × ${ATELIER_LOCALES.length} locales; token contrast, Atelier text contrast, keyboard focus and reflow)`);
+console.log(`a11y: PASS (${audits} audits: ${routes
+  ? `route mode (${routes.join(', ')}) on ${baseUrl || 'an isolated atelier node'}`
+  : `${staticPages.length} static pages × ${THEMES.length} themes; ${ATELIER_PAGES.length} Atelier routes × ${ATELIER_VIEWPORTS.length} viewports × ${ATELIER_THEMES.length} theme × ${ATELIER_LOCALES.length} locales; token contrast, Atelier text contrast, keyboard focus, reflow, aria snapshot and reduced motion`}${skipNote})`);

@@ -1,7 +1,7 @@
 // Real workspace and browser, deterministic loopback substitute for the model.
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { chromium } from 'playwright';
+import { launchEngine, requestedEngines } from './browser-engine.mjs';
 import { startAtelierNode } from './atelier-node.mjs';
 
 const requests = [];
@@ -20,10 +20,11 @@ const model = createServer(async (request, response) => {
   response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ legs }) } }] }));
 });
 await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
-let node, browser;
+let node, browser, engineMissing = false;
 try {
   node = await startAtelierNode({ modelPort: model.address().port });
-  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  browser = await launchEngine(requestedEngines()[0]);
+  if (!browser) { engineMissing = true; throw new Error('engine not installed'); }
   const page = await browser.newPage({ locale: 'zh-CN', serviceWorkers: 'block' });
   page.setDefaultTimeout(10000);
   const errors = [];
@@ -47,6 +48,12 @@ try {
   await dialog.locator('[type=submit]').click();
   await dialog.waitFor({ state: 'detached' });
   await page.goto(node.url + '/#/flights');
+  // The reload below has to wait for the boot to finish. A navigation that
+  // aborts an in-flight fetch is a page error on WebKit ("Fetch API cannot
+  // load ... due to access control checks", measured on WebKit 26.0, #161),
+  // and this gate asserts that no page error happened. Nothing is relaxed
+  // here: the reload and every assertion after it are unchanged.
+  await page.waitForLoadState('networkidle');
   await page.reload();
   await page.getByText(/CX367/).first().waitFor();
   await page.goto(node.url + '/#/today');
@@ -80,6 +87,7 @@ try {
   assert.equal(data.state.flights[0].seat, '14C');
   assert.equal(data.state.flights[0].status, 'unknown');
   await page.goto(node.url + '/#/capture');
+  await page.waitForLoadState("networkidle");
   await page.reload();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: '批量导入行程' }).click();
@@ -88,7 +96,9 @@ try {
   await inbox.evaluate(root => {
     const clipboardData = new DataTransfer();
     clipboardData.items.add(new File(['invalid text'], 'broken.pdf', { type: 'application/pdf' }));
-    root.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+    const paste = new Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: clipboardData });
+    root.dispatchEvent(paste);
   });
   await inbox.getByText('broken.pdf').waitFor();
   const files = [
@@ -117,6 +127,7 @@ try {
   await inbox.waitFor({ state: 'detached' });
   await page.getByText(/已新增 1 段/).first().waitFor();
   await page.goto(node.url + '/#/flights');
+  await page.waitForLoadState("networkidle");
   await page.reload();
   await page.getByText(/CX368/).first().waitFor();
   await page.getByRole('searchbox', { name: '搜索飞行档案' }).fill('CX368');
@@ -137,6 +148,12 @@ try {
   await page.getByText('未找到页面').waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS editable flight, image, PDF, clipboard retry, email and HTML review, deduplication and native routes');
+} catch (error) {
+  // The engine-missing case must fail the gate, not skip it, and must run
+  // this catch so the finally below still tears the node and model down.
+  if (!engineMissing) throw error;
+  console.error('capture-smoke: FAIL (no engine ran: ' + error.message + ')');
+  process.exitCode = 1;
 } finally {
   await browser?.close();
   await node?.close();

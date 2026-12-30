@@ -3688,7 +3688,9 @@ html[data-offline=readonly] .save { opacity: .55; }
   *, *::before, *::after {
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
+    /* transition: none, not 1ms: the reduced-motion audit requires no
+       remaining transition; a 1ms value still reports 0.001s. */
+    transition: none !important;
     scroll-behavior: auto !important;
   }
 }

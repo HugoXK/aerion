@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile, readdir } from 'node:fs/promises';
-import { chromium } from 'playwright';
+import { launchEngine, requestedEngines } from './browser-engine.mjs';
 import { startAtelierNode } from './atelier-node.mjs';
 import { sealSnapshot } from '../src/profile-schema.mjs';
 
@@ -10,7 +10,7 @@ for (const file of ['classic.html', 'app.mjs', 'workspace.mjs', 'session-gate.mj
 }
 assert.equal(await readFile('dist/index.html', 'utf8'), await readFile('dist/next.html', 'utf8'));
 const server = await startAtelierNode();
-let browser;
+let browser, engineMissing = false;
 try {
   const token = (await (await fetch(server.url + '/api/session')).json()).token;
   const api = async (path, body) => {
@@ -21,7 +21,8 @@ try {
     assert.ok(result.ok, path + ' ' + result.status);
     return result.json();
   };
-  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  browser = await launchEngine(requestedEngines()[0]);
+  if (!browser) { engineMissing = true; throw new Error('engine not installed'); }
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(10000);
   const errors = [];
@@ -101,20 +102,44 @@ try {
     assert.equal((await api('circle/status')).passports.length, 0);
   } finally { await peer.close(); }
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-  await page.context().setOffline(true);
+  // Stop the atelier node instead of emulating an offline context. The
+  // service worker's network-first fetch then fails for real (the node's
+  // responses are Cache-Control: no-store, so nothing short-circuits to the
+  // HTTP cache) and falls back to the cached shell in src/sw.js, which is the
+  // same product code path as a true outage. Killing the node also tears down
+  // every keep-alive socket with the process, and startAtelierNode's close()
+  // stays idempotent for the finally below. Playwright's setOffline(true)
+  // combined with a document navigation makes WebKit fail with an internal
+  // error; a stopped server exercises the same fallback without that defect.
+  const offlineDocuments = [];
+  page.on('response', response => {
+    if (response.request().isNavigationRequest() && new URL(response.request().url()).pathname === '/classic.html') {
+      offlineDocuments.push(response);
+    }
+  });
+  await server.close();
   await page.goto(server.url + '/classic.html#/ledger');
+  assert.equal(offlineDocuments.length, 1, 'the offline classic bookmark navigation produced one document response');
+  assert.equal(offlineDocuments[0].fromServiceWorker(), true, 'the offline shell must be answered by the service worker');
   await page.locator('#archive-banner:not([hidden])').waitFor();
   assert.equal(await page.evaluate(() => document.documentElement.dataset.archiveMode), 'mirror');
   assert.equal(await page.evaluate(() => window.aerionCapabilities.edits), false);
   assert.equal(await page.locator('#flight-form').count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS native-only build, old bookmark, device token lifecycle, knowledge, coverage, statements and signed passport exchange');
+} catch (error) {
+  // The engine-missing case must fail the gate, not skip it, and must run
+  // this catch so the finally below still tears the node down.
+  if (!engineMissing) throw error;
+  console.error('atelier-only-smoke: FAIL (no engine ran: ' + error.message + ')');
+  process.exitCode = 1;
 } finally { await browser?.close(); await server.close(); }
 
 const tenant = await startAtelierNode({ tenancy: true });
 let client;
 try {
-  client = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  client = await launchEngine(requestedEngines()[0]);
+  if (!client) { engineMissing = true; throw new Error('engine not installed'); }
   const page = await client.newPage({ locale: 'zh-CN' });
   page.setDefaultTimeout(12000);
   page.on('dialog', dialog => dialog.accept());
@@ -146,4 +171,8 @@ try {
   await page.getByText('从备份创建', { exact: true }).click();
   await page.locator('#atelier-settings-workspaces').getByText(/恢复的工作区/).waitFor();
   console.log('PASS temporary workspace creation, exact-name guard, server backup before deletion and restore into a new workspace');
+} catch (error) {
+  if (!engineMissing) throw error;
+  console.error('atelier-only-smoke: FAIL (no engine ran: ' + error.message + ')');
+  process.exitCode = 1;
 } finally { await client?.close(); await tenant.close(); }

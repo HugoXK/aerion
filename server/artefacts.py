@@ -189,12 +189,16 @@ class ArtefactStore:
     def _expired(self, row):
         return row["expires"] is not None and float(row["expires"]) <= float(self.clock())
 
-    def _drop(self, row):
+    def _drop(self, row, *, explicit=False):
         path = self.root / row["tenant"] / row["id"]
         try:
             path.unlink()
-        except (FileNotFoundError, OSError):
+        except FileNotFoundError:
             pass
+        except OSError as exc:
+            # Keep the locator for a retry when a user-requested deletion fails.
+            if explicit:
+                raise ArtefactError("File deletion failed", 503, "delete_failed") from exc
         self.db.execute("DELETE FROM uploads WHERE id=? AND tenant=?", (row["id"], row["tenant"]))
 
     def _live(self, tenant, ident):
@@ -292,7 +296,7 @@ class ArtefactStore:
         if row is None:
             return None
         with self.lock:
-            self._drop(row)
+            self._drop(row, explicit=True)
         return self._view(row)
 
     def purge(self, tenant):

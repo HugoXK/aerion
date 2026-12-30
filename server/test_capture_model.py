@@ -108,3 +108,43 @@ class CaptureTests(unittest.TestCase):
                 endpoint.server.config["draft"] = {"legs": legs}
                 with self.assertRaises(LocalModelError):
                     extract(LocalModel(endpoint.url), {"text": "PVG"})
+
+    def recognize(self, text, *rows):
+        from unittest.mock import Mock
+        model = Mock(enabled=True)
+        model.complete.return_value = {"legs": list(rows)}
+        return extract(model, {"text": text}, review=True)
+
+    def test_missing_prediction_cannot_lend_fields(self):
+        result = self.recognize("MU5101 PVG PEK\nCX367 PVG HKG 14C 09:00",
+                                dict(flightNumber="MU5101", to="HKG", seat="14C", departureTime="09:00"))
+        self.assertEqual(result["legs"], [{"flightNumber": "MU5101"}])
+        self.assertEqual(set(result["review"][0]), {"seat", "to", "departureTime"})
+
+    def test_chinese_multiline_and_wrong_roles(self):
+        result = self.recognize("ＣＸ－３６７\n上海浦东国际机场 → 香港国际机场\n起飞 08:00 到达 10:30 座位 14C\nMU5101 PVG PEK",
+                                dict(flightNumber="CX367", **{"from": "PVG"}, to="HKG", seat="14C",
+                                     departureTime="10:30", arrivalTime="08:00"))
+        self.assertEqual(result["legs"], [{"flightNumber": "CX367", "from": "PVG", "to": "HKG", "seat": "14C"}])
+
+    def test_repeated_number_needs_unique_day(self):
+        text = "CX367 2026-05-01 12A\nCX367 2026-05-03 14C"
+        result = self.recognize(text, dict(flightNumber="CX367", date="2026-05-01", seat="14C"),
+                                dict(flightNumber="CX367", date="2026-05-03", seat="14C"))
+        self.assertNotIn("seat", result["legs"][0])
+        self.assertEqual(result["legs"][1]["seat"], "14C")
+        self.assertEqual(self.recognize(text, dict(flightNumber="CX367", seat="14C"))["legs"],
+                         [{"flightNumber": "CX367"}])
+
+    def test_bad_rows_and_unprinted_airport_do_not_sink_valid_leg(self):
+        result = self.recognize("CX367 上海 到 香港", None, {"flightNumber": "1234"},
+                                dict(flightNumber="CX367", to="HKG"))
+        self.assertEqual(result, {"legs": [{"flightNumber": "CX367"}], "review": [["to"]], "skipped": 2})
+
+    def test_heading_and_gate_are_not_a_second_flight_or_seat(self):
+        result = self.recognize("2026年5月1日\nCX 367 PVG HKG\n登机口：14C",
+                                dict(flightNumber="CX367", date="2026-05-01", seat="14C"))
+        self.assertEqual(result["legs"], [{"flightNumber": "CX367", "date": "2026-05-01"}])
+        result = self.recognize("CX367 PVG HKG 2026-05-01 08:00", dict(
+            flightNumber="CX367", date="2026-05-01", departureTime="08:00", arrivalTime="08:00"))
+        self.assertEqual(result["legs"], [{"flightNumber": "CX367", "date": "2026-05-01"}])

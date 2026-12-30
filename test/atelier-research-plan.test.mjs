@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   ResearchPlan,
   PLAN_TITLE_MAX,
+  planErrorText,
   draftModel,
   mountPlanReview,
   splitOrigins,
@@ -439,4 +440,35 @@ test('direct history clears old evidence on edit, late response and disposal', a
   await third;
   assert.equal(status.textContent, '');
   assert.equal(results.children.length, 0);
+});
+
+test('an explicit quota refusal neither reconciles nor suggests uncertain delivery', async () => {
+  const calls = [];
+  const controller = new ResearchController(async path => {
+    calls.push(path);
+    if (path === 'research/draft') return previewResponse();
+    throw Object.assign(new Error('quota'), { status: 409, code: 'plan_quota_exhausted' });
+  }, () => true);
+  const plan = new ResearchPlan({controller, airports, canWrite: () => true});
+  plan.beginHomeReview('Goal');
+  plan.setField('origin', 'HGH');
+  await plan.preview();
+  assert.equal(await plan.submit(), null);
+  assert.equal(plan.uncertain, false);
+  assert.match(planErrorText(plan.error), /未创建新任务|No new job/);
+  assert.deepEqual(calls, ['research/draft', 'research']);
+});
+
+test('an unrelated job cannot resolve a lost acknowledgement', async () => {
+  const calls = [];
+  const controller = new ResearchController(async (path, body) => {
+    calls.push([path, body]);
+    if (path === 'research/draft') return previewResponse();
+    if (path === 'research') throw new Error('interrupted');
+    return { id: 'another-job' };
+  }, () => true);
+  await controller.preview({title: 'Goal', origins: ['HGH']});
+  await assert.rejects(controller.submit(), /interrupted/);
+  assert.equal(calls.length, 3);
+  assert.deepEqual(calls[2], ['research/' + calls[1][1].submissionId, undefined]);
 });

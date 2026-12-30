@@ -14,11 +14,11 @@ const model = createServer(async (request, response) => {
   response.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify({ legs }) } }] }));
 });
 await new Promise(resolve => model.listen(0, '127.0.0.1', resolve));
-let node, browser;
+let node, browser, engineMissing = false;
 try {
   node = await startAtelierNode({ modelPort: model.address().port });
   browser = await launchEngine(requestedEngines()[0]);
-  if (!browser) { console.log('SKIP: engine not installed'); process.exit(0); }
+  if (!browser) { engineMissing = true; throw new Error('engine not installed'); }
   const page = await browser.newPage({ locale: 'zh-CN', serviceWorkers: 'block' });
   page.setDefaultTimeout(10000);
   const errors = [];
@@ -75,6 +75,12 @@ try {
   await page.getByText('未找到页面').waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS text to editable saved flight, image, PDF, removal, handle, native routes');
+} catch (error) {
+  // The engine-missing case must fail the gate, not skip it, and must run
+  // this catch so the finally below still tears the node and model down.
+  if (!engineMissing) throw error;
+  console.error('capture-smoke: FAIL (no engine ran: ' + error.message + ')');
+  process.exitCode = 1;
 } finally {
   await browser?.close();
   await node?.close();

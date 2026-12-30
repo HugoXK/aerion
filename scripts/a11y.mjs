@@ -5,6 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { ATELIER_LOCALES, ATELIER_PAGES, ATELIER_READY, ATELIER_THEMES, ATELIER_VIEWPORTS, READY, THEMES, atelierKey, useAtelier } from './design-matrix.mjs';
 import { startAtelierNode } from './atelier-node.mjs';
 import { launchEngine, requestedEngines } from './browser-engine.mjs';
+import { PIN_STORAGE_KEY } from '../src/passport-view.mjs';
 import { loadA11yExceptions, matchException, unusedExceptions, scopeRuleKey } from './a11y-exceptions.mjs';
 const tokens = JSON.parse(await readFile('design/tokens.json', 'utf8'));
 const passportFixture = JSON.parse(await readFile('test/fixtures/passport/embed-v4.json', 'utf8'));
@@ -408,6 +409,13 @@ async function runEngine(engineName) {
         const scope = `static:${name}@${theme}`;
         const context = await engineBrowser.newContext({ viewport: { width: 1024, height: 900 } });
         const page = await context.newPage();
+        // Seed the pins before any page script runs, as the design-matrix
+        // harness does for the in-app passport pages: without the stored pins
+        // the passport document stops at unknown_issuer and never reaches
+        // the READY state the audit waits for.
+        await context.addInitScript(({ key, value }) => {
+          try { localStorage.setItem(key, value); } catch {}
+        }, { key: PIN_STORAGE_KEY, value: JSON.stringify(passportFixture.pins) });
         await page.route(/\/passport\.json(\?.*)?$/, route => route.fulfill({
           contentType: 'application/json', body: JSON.stringify(passportFixture.passport),
         }));

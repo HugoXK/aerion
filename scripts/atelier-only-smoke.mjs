@@ -10,7 +10,7 @@ for (const file of ['classic.html', 'app.mjs', 'workspace.mjs', 'session-gate.mj
 }
 assert.equal(await readFile('dist/index.html', 'utf8'), await readFile('dist/next.html', 'utf8'));
 const server = await startAtelierNode();
-let browser;
+let browser, engineMissing = false;
 try {
   const token = (await (await fetch(server.url + '/api/session')).json()).token;
   const api = async (path, body) => {
@@ -22,7 +22,7 @@ try {
     return result.json();
   };
   browser = await launchEngine(requestedEngines()[0]);
-  if (!browser) { console.log('SKIP: engine not installed'); process.exit(0); }
+  if (!browser) { engineMissing = true; throw new Error('engine not installed'); }
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(10000);
   const errors = [];
@@ -110,13 +110,19 @@ try {
   assert.equal(await page.locator('#flight-form').count(), 0);
   assert.deepEqual(errors, []);
   console.log('PASS native-only build, old bookmark, device token lifecycle, knowledge, coverage, statements and signed passport exchange');
+} catch (error) {
+  // The engine-missing case must fail the gate, not skip it, and must run
+  // this catch so the finally below still tears the node down.
+  if (!engineMissing) throw error;
+  console.error('atelier-only-smoke: FAIL (no engine ran: ' + error.message + ')');
+  process.exitCode = 1;
 } finally { await browser?.close(); await server.close(); }
 
 const tenant = await startAtelierNode({ tenancy: true });
 let client;
 try {
   client = await launchEngine(requestedEngines()[0]);
-  if (!client) { console.log('SKIP: engine not installed'); process.exit(0); }
+  if (!client) { engineMissing = true; throw new Error('engine not installed'); }
   const page = await client.newPage({ locale: 'zh-CN' });
   page.setDefaultTimeout(12000);
   page.on('dialog', dialog => dialog.accept());
@@ -148,4 +154,8 @@ try {
   await page.getByText('从备份创建', { exact: true }).click();
   await page.locator('#atelier-settings-workspaces').getByText(/恢复的工作区/).waitFor();
   console.log('PASS temporary workspace creation, exact-name guard, server backup before deletion and restore into a new workspace');
+} catch (error) {
+  if (!engineMissing) throw error;
+  console.error('atelier-only-smoke: FAIL (no engine ran: ' + error.message + ')');
+  process.exitCode = 1;
 } finally { await client?.close(); await tenant.close(); }

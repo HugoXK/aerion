@@ -2704,7 +2704,8 @@ async function atelierPassportJourney(browser, url) {
     assert.ok(statusText.includes(identityStatus.identity.key.keyId.replace(/^pk_/, '').slice(0, 10)), 'key id prefix shown');
     assert.ok(statusText.includes(fingerprint.slice(0, 12)), 'fingerprint prefix shown');
     await page.locator('.passport-verify-result[data-verification-state="valid"]').waitFor();
-    assert.equal(await page.locator('.passport-verify-label').innerText(), '公开护照已验证');
+    assert.equal(await page.locator('.passport-verify-label').innerText(), '护照签名有效');
+    assert.match(await page.locator('.passport-travel-scope').innerText(), /不能证明持有人身份或本人乘机/);
     const verifyText = await page.locator('.passport-verify-result').innerText();
     assert.ok(verifyText.includes(fingerprint), 'verify row shows the full issuer fingerprint');
     assert.ok(verifyText.includes(identityStatus.identity.key.keyId), 'verify row shows the issuer key id');
@@ -2849,7 +2850,8 @@ async function atelierPassportJourney(browser, url) {
     await enPage.locator('.passport-signed[data-state="published-v4"]').waitFor();
     assert.equal(await enPage.locator('.passport-status strong').innerText(), 'Published · Ed25519 signed');
     await enPage.locator('.passport-verify-result[data-verification-state="valid"]').waitFor();
-    assert.equal(await enPage.locator('.passport-verify-label').innerText(), 'Public passport verified');
+    assert.equal(await enPage.locator('.passport-verify-label').innerText(), 'Passport signature valid');
+    assert.match(await enPage.locator('.passport-travel-scope').innerText(), /cannot establish passenger identity or travel/);
     assert.doesNotMatch(await enPage.locator('.passport-signed').innerText(), /[一-龥]/, 'English signed panel has no Chinese copy');
     assert.doesNotMatch(await enPage.locator('.passport-verify-result').innerText(), /[一-龥]/, 'English verification has no Chinese copy');
 

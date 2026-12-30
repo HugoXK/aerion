@@ -112,7 +112,7 @@ export function annualCard(review, {wordmark, colors, includeAirports = false} =
   ${airportStrip}
   <line x1="72" y1="548" x2="1128" y2="548" stroke="${c.ink}" stroke-width="2"/>
   <text x="72" y="578" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="1.5" fill="${c.muted}">AERION · ${esc(review.year)} · GREAT-CIRCLE ESTIMATES · TAXONOMY ${esc(review.taxonomyVersion)}</text>
-  <text x="1128" y="578" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="1.5" fill="${c.muted}">PERSONAL FLIGHT RECORD</text>
+  <text x="1128" y="578" text-anchor="end" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="1.5" fill="${c.muted}">PERSONAL RECORD · NOT PROOF OF TRAVEL</text>
 </svg>
 `;
 }
@@ -169,7 +169,7 @@ export function flightCard(flight, airports = new Map(), {wordmark, colors, note
   </g></g>
   ${noteText}
   <line x1="72" y1="548" x2="850" y2="548" stroke="${c.ink}" stroke-width="2"/>
-  <text x="72" y="570" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="1.5" fill="${c.muted}">AERION · ${esc(month)} · GREAT-CIRCLE ESTIMATE · NOT A LIVE TRACK</text>
+  <text x="72" y="570" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" letter-spacing="1.5" fill="${c.muted}">AERION · ${esc(month)} · GREAT-CIRCLE ESTIMATE · NOT A LIVE TRACK · NOT PROOF OF TRAVEL</text>
 </svg>
 `;
 }

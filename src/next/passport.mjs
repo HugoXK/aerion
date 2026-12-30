@@ -29,6 +29,7 @@ function preview(dto, { el, append, say, number, button }) {
   }
   box.append(el('small', [dto.kind, 'v' + dto.snapshotVersion, dto.taxonomyVersion, dto.generatedAt].join(' · ')),
     el('p', say('内容一致性哈希（不验证身份）', 'Content consistency hash (no identity verification)')),
+    el('p', say('行程由用户记录，公开快照不能作为乘机证明。', 'This snapshot contains personal records and cannot prove travel.')),
     el('code', dto.signature),
     button(say('下载公开快照', 'Download public snapshot'), () => {
       const a = el('a');

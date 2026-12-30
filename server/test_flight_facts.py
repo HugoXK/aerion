@@ -151,3 +151,15 @@ class FlightFactsTests(unittest.TestCase):
             for extra in [{'to':'JFK'},{'offset':-1},{'offset':True},{'name':'traveller'}]:
                 with self.assertRaises(ValueError):
                     facts.route_search(dict(query,**extra),AIRPORTS)
+
+    def test_missing_airport_cannot_turn_multiple_legs_into_one_match(self):
+        import service
+        self.assertIn('PBI', service.AIRPORTS)
+        source = self.output.parent / 'stops.csv'
+        source.write_text('date,flightNumber,from,to\n2025-05-01,AA1,JFK,LAX\n2025-05-01,AA1,LAX,PBI\n')
+        index = source.with_suffix('.db')
+        facts.build(index,[source],'Airline')
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=str(index)):
+            query = dict(QUERY,flightNumber='AA1')
+            self.assertEqual(facts.lookup(query,AIRPORTS), {'status':'ambiguous','matches':[]})
+            self.assertEqual(len(facts.lookup(query,service.AIRPORTS)['matches']),2)

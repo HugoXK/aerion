@@ -1,0 +1,7 @@
+[
+  {
+    "code": "PBI",
+    "row": ["PBI", "Palm Beach International Airport", 26.683201, -80.095596, "US", "large_airport"],
+    "reason": "BTS reporting carrier records dated May 2025 use PBI. Airport entity Q1432310 connects that historic code and name to the DJT location in the pinned OurAirports snapshot."
+  }
+]

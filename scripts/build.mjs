@@ -44,7 +44,7 @@ await cp('assets', 'dist/assets', {recursive: true});
 // the pinned SPARQL cache and every source manifest as public static assets.
 // The registry packs are fetched on first use and never precached by the
 // service worker, so they ship as plain data files.
-const runtimeData = ['airports.json', 'airports.metadata.json', 'world.json', 'search-index.json', 'registry/aircraft.json', 'registry/airlines.json', 'registry/index.json', 'catalogue/airlines.json', 'library/passenger-library.json'];
+const runtimeData = ['airports.json', 'airports.retired.json', 'airports.metadata.json', 'world.json', 'search-index.json', 'registry/aircraft.json', 'registry/airlines.json', 'registry/index.json', 'catalogue/airlines.json', 'library/passenger-library.json'];
 for (const file of runtimeData) {
   await mkdir(dirname(`dist/data/${file}`), {recursive: true});
   await cp(`data/${file}`, `dist/data/${file}`);

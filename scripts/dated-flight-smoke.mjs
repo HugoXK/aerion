@@ -47,6 +47,7 @@ try {
   await field('registration').fill('N99999');
   await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
+  await page.getByText('航段已保存。', { exact: true }).waitFor();
   await page.reload();
   await page.getByRole('button', { name: '编辑', exact: true }).first().click();
   await dialog.getByText(/已保存的字段有冲突.*注册号/).waitFor();
@@ -57,12 +58,14 @@ try {
   assert.equal(await field('registration').inputValue(), 'N117AN');
   await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
+  await page.getByText('航段已保存。', { exact: true }).waitFor();
   await page.getByRole('button', { name: '编辑', exact: true }).first().click();
   await dialog.getByText(/已保存的航线与当日记录一致/).waitFor();
   assert.equal(await field('status').inputValue(), 'unknown');
   await field('registration').fill('');
   await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
+  await page.getByText('航段已保存。', { exact: true }).waitFor();
   await page.goto(server.url + '/#/verify');
   await page.getByRole('button', { name: '检查整份档案' }).click();
   await page.getByRole('checkbox', { name: /补充.*N117AN/ }).check();
@@ -93,6 +96,7 @@ try {
     page.once('dialog', prompt => prompt.accept());
     await dialog.getByRole('button', { name: '保存多段行程' }).click();
     await dialog.waitFor({ state: 'detached' });
+    await page.getByText('已新增 2 段。', { exact: true }).waitFor();
     await page.reload();
     await page.locator('#view .row').filter({hasText:'AA10'}).nth(1).waitFor();
   }

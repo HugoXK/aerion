@@ -285,11 +285,10 @@ class StoreTests(unittest.TestCase):
             "archive": "archive.json",
             "files": {kept["id"]: {"fileName": "artefacts/" + kept["id"] + ".pdf",
                                    "sha256": kept_sha256, "kind": "pdf",
-                                   "contentType": "application/octet-stream"}}})
-        # The entry name follows the browser rule: the leg binding's type, else the kind.
-        self.assertEqual(export_name({"id": "art_bound", "kind": "image", "origin": "leg:ABC|image/png"}),
-                         "artefacts/art_bound.png")
-        self.assertEqual(export_name({"id": "art_plain", "kind": "text"}), "artefacts/art_plain.jpg")
+                                   "contentType": "application/pdf"}}})
+        # The entry name carries the extension of the content type the node stored.
+        self.assertEqual(export_name({"id": "art_bound", "content_type": "image/png"}), "artefacts/art_bound.png")
+        self.assertEqual(export_name({"id": "art_plain", "content_type": "text/plain"}), "artefacts/art_plain.bin")
         state = {"artifacts": [{"id": kept["id"], "kind": "pdf"}], "drafts": []}
         target = Path(self.temp.name) / "package.zip"
         with open(target, "wb") as out:

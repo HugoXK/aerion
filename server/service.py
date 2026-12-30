@@ -11,10 +11,12 @@ import re
 from collections import OrderedDict
 from pathlib import Path
 import secrets
+import shutil
 import sqlite3
 import threading
 import time
 import uuid
+import zipfile
 
 try:
     import fcntl
@@ -26,8 +28,9 @@ import audit as audit_policy
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from admin_auth import AdminAuth, AdminAuthError, UNIDENTIFIED
 from agent_result import AgentResultError, build_agent_result
-from artefacts import (SHA256, ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, StagedPackages, _chunked,
-                       _exact, check_package, export_manifest, purge_tenant, write_package)
+from artefacts import (ARTEFACT_ID, EXPORT_TYPES, MAX_BYTES, PRODUCT_MAX_BYTES, SHA256, ArtefactError,
+                       ArtefactStore, StagedPackages, _chunked, _exact, _volume_free, check_package, export_manifest,
+                       purge_tenant, validate_content_type, write_package)
 from aviation_tools import AviationToolRegistry, ToolError
 from goal_planner import PlanError, plan_goal
 import acceptance_report
@@ -3855,8 +3858,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                    (None if database==":memory:" else str(Path(database).parent/"artefacts")))
     # A companion package uploaded ahead of a restore waits here, under a name
     # no caller chooses; a start removes what an earlier run left behind.
-    staged_packages=StagedPackages(Path(artefacts_dir or str(Path(database).parent/"artefacts")).with_name("artefact-staging"),
-                                   artefacts_dir or str(Path(database).parent/"artefacts"))
+    artefact_root=artefacts_dir or str(Path(database).parent/"artefacts")
+    staged_packages=StagedPackages(Path(artefact_root).with_name("artefact-staging"), artefact_root)
     staged_packages.reset()
     # What the node counted, kept as a bounded ring beside the database so a
     # window can be judged after a restart. Read before the database is
@@ -4159,6 +4162,104 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         return self.send(200, candidate.sync_bundle(query.get("since", ["0"])[0]))
                     raise DomainError("Sync tokens can only read a changes bundle", 403)
             raise DomainError("Unauthorized",401)
+        def import_workspace(self,principal,body,package):
+            """Create a workspace from an export and, when ``package`` is given, its attachments."""
+            created=registry.create_workspace(principal,body.get("name"))
+            ident=created["workspace"]["id"]
+            try:
+                instance=registry.open(ident)
+                instance.restore_backup(body.get("archive"),0)
+                if package is not None:
+                    try:
+                        self.import_package(instance,package)
+                    except Exception:
+                        # No attachment outlives the workspace that was refused.
+                        purge_tenant(instance.artefacts.root,ident)
+                        raise
+            except DomainError:
+                registry.discard(ident,"import_rejected")
+                raise
+            except (AttributeError,ValueError,TypeError,KeyError):
+                registry.discard(ident,"import_rejected")
+                raise DomainError("Invalid workspace archive")
+            except Exception:
+                registry.discard(ident,"import_failed")
+                raise
+            registry.note(ident,created["memberId"],"workspace.imported",{"name":created["workspace"]["name"]})
+            return self.send(200,{"workspace":registry.describe(ident),"imported":True})
+        def claimed_package(self,principal,body):
+            """Check the companion package an import claims, before anything is created.
+
+            The claim names a package this session staged, and the package must be
+            the one the archive's ``artefacts`` key describes: the same size, the
+            same manifest hash and the same state. Every file must be importable as
+            the record names it, and the artefact volume must have room for all of
+            them. The claim is spent here; the caller removes the package's file.
+            """
+            claim=body.get("artefacts")
+            if not isinstance(claim,dict) or not isinstance(claim.get("import"),str):
+                raise ArtefactError("The import names no staged package",400,"invalid_import")
+            package=staged_packages.take(claim["import"],principal["session"]["id"])
+            try:
+                archive=body.get("archive")
+                declared=(archive or {}).get("artefacts")
+                if not isinstance(declared,dict) or declared.get("bytes")!=package["bytes"] \
+                        or declared.get("manifestSha256")!=package["manifestSha256"] \
+                        or (archive or {}).get("state")!=package["archive"]:
+                    raise ArtefactError("The staged package is not the companion of this export",409,
+                                        "artefact_import_mismatch")
+                named={item.get("id"):item for item in ((archive.get("state") or {}).get("artifacts") or [])
+                       if isinstance(item,dict)}
+                plan=[]
+                for ident,file in package["files"].items():
+                    item=named.get(ident) or {}
+                    kind=item.get("kind") if item.get("kind") is not None else file["kind"]
+                    try:
+                        content_type=validate_content_type(file["contentType"],kind)
+                    except ArtefactError:
+                        # A package the browser wrote names the binding's type, or none; the entry's extension then says.
+                        guessed=EXPORT_TYPES.get(str(file["fileName"]).rsplit(".",1)[-1].lower())
+                        if guessed is None:
+                            raise
+                        content_type=validate_content_type(guessed,kind)
+                    if not ARTEFACT_ID.match(ident):
+                        raise ArtefactError("Invalid upload id",400,"invalid_id")
+                    if file["bytes"]>min(MAX_BYTES,PRODUCT_MAX_BYTES):
+                        raise ArtefactError("Upload exceeds the product attachment cap",413,"too_large")
+                    try:
+                        created=dt.datetime.fromisoformat(str(item.get("receivedAt")).replace("Z","+00:00")).timestamp()
+                    except ValueError:
+                        raise ArtefactError("Invalid upload time",400,"invalid_created")
+                    plan.append({"id":ident,"kind":kind,"contentType":content_type,"bytes":file["bytes"],
+                                 "sha256":file["sha256"],"fileName":file["fileName"],"created":created})
+                if sum(step["bytes"] for step in plan)>_volume_free(artefact_root):
+                    raise ArtefactError("Not enough space to restore the attachments",507,"insufficient_storage")
+                return dict(package,plan=plan)
+            except Exception:
+                StagedPackages.discard(package)
+                raise
+        def import_package(self,instance,package):
+            """Put every file of a checked package back under the id the restored archive names.
+
+            Each file is read out of the package to a private temporary file and
+            stored by ``import_file`` with workspace retention, whatever retention
+            it had before (signed off by Chief acting for Owner, 2026-12-30), so
+            the attachment outlives the session that restored it.
+            """
+            tenant=registry.workspace_id_for_path(instance.path)
+            for step in package["plan"]:
+                temp=staged_packages.directory/(".restore-"+secrets.token_hex(16))
+                try:
+                    with zipfile.ZipFile(package["path"]) as bundle, \
+                            os.fdopen(os.open(str(temp),os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as out:
+                        with bundle.open(step["fileName"]) as member:
+                            shutil.copyfileobj(member,out,1<<20)
+                    instance.artefacts.import_file(tenant,step["id"],kind=step["kind"],
+                                                   content_type=step["contentType"],source=temp,length=step["bytes"],
+                                                   sha256=step["sha256"],retention="workspace",created=step["created"])
+                finally:
+                    try:temp.unlink()
+                    except FileNotFoundError:pass
         def stage_package(self,principal,query):
             """Stage one companion package the client streams for a later restore.
 
@@ -4654,21 +4755,19 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 principal=registry.authenticate(self.session_token())
                 self.require(principal,"owner")
                 body=self.read_body()
-                created=registry.create_workspace(principal,body.get("name"))
-                ident=created["workspace"]["id"]
+                if "artefacts" not in (body.get("archive") or {}):
+                    if "artefacts" in body:
+                        raise ArtefactError("This export has no companion package",400,"invalid_import")
+                    return self.import_workspace(principal,body,None)
+                # An export that names a companion is restored with it or not at all: without its
+                # bytes the archive would name attachments the workspace does not have.
+                if "artefacts" not in body:
+                    raise ArtefactError("This export needs its companion package",400,"artefacts_required")
+                package=self.claimed_package(principal,body)
                 try:
-                    registry.open(ident).restore_backup(body.get("archive"),0)
-                except DomainError:
-                    registry.discard(ident,"import_rejected")
-                    raise
-                except (AttributeError,ValueError,TypeError,KeyError):
-                    registry.discard(ident,"import_rejected")
-                    raise DomainError("Invalid workspace archive")
-                except Exception:
-                    registry.discard(ident,"import_failed")
-                    raise
-                registry.note(ident,created["memberId"],"workspace.imported",{"name":created["workspace"]["name"]})
-                return self.send(200,{"workspace":registry.describe(ident),"imported":True})
+                    return self.import_workspace(principal,body,package)
+                finally:
+                    StagedPackages.discard(package)
             if path.startswith("/api/workspaces/"):
                 parts=[part for part in path.strip("/").split("/") if part]
                 if len(parts)<3:raise DomainError("Not found",404)

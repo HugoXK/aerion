@@ -427,7 +427,7 @@ class ArtefactStore:
                 orphans += 1
                 continue
             path, on_disk = self.stored(row)
-            name = export_name(record)
+            name = export_name(row)
             if not on_disk or not EXPORT_NAME.match(name):
                 continue
             if record.get("contentSha256") not in (None, "", row["sha256"]):
@@ -457,39 +457,33 @@ def _measures(path, row):
 EXPORT_KIND = "aerion-artefacts"
 EXPORT_VERSION = 1
 EXPORT_NAME = re.compile(r"^artefacts/[A-Za-z0-9._-]+$")
-EXPORT_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
-                "image/gif": "gif", "application/pdf": "pdf"}
+EXPORT_EXTENSIONS = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+                     "image/gif": "gif", "application/pdf": "pdf"}
+EXPORT_TYPES = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "webp": "image/webp",
+                "gif": "image/gif", "pdf": "application/pdf"}
 EXPORT_STAMP = (1980, 1, 1, 0, 0, 0)
 
 
-def export_type(record):
-    """The content type a leg binding declares for one attachment, or None.
+def export_name(row):
+    """The entry name of one stored upload: its id, then the extension of its content type.
 
-    The same rule as ``legBinding`` in ``src/artefacts.mjs``.
+    The browser names an entry by the record's leg binding instead; a reader
+    takes the name from the manifest, so either package is read by either side.
     """
-    origin = record.get("origin")
-    if isinstance(origin, str) and origin.startswith("leg:"):
-        separator = origin.rfind("|")
-        if separator >= 0 and origin[4:separator] and origin[separator + 1:] in EXPORT_TYPES:
-            return origin[separator + 1:]
-    return None
-
-
-def export_name(record):
-    """The entry name the browser export gives one attachment (``attachmentFileName``)."""
-    declared = export_type(record)
-    if declared is None:
-        declared = "application/pdf" if record.get("kind") == "pdf" else "image/jpeg"
-    return "artefacts/" + str(record.get("id", "")) + "." + EXPORT_TYPES[declared]
+    base = str(row["content_type"]).split(";", 1)[0].strip().lower()
+    return "artefacts/" + row["id"] + "." + EXPORT_EXTENSIONS.get(base, "bin")
 
 
 def export_manifest(carried, exported_at):
-    """The package manifest, in the one shape the browser writes and reads."""
+    """The package manifest, in the one shape the browser writes and reads.
+
+    The content type is the one the node validated at upload, so a restore puts
+    the same type back under the record the archive names.
+    """
     files = {}
     for row, _path, record in carried:
-        files[row["id"]] = {"fileName": export_name(record), "sha256": row["sha256"],
-                            "kind": record.get("kind"),
-                            "contentType": export_type(record) or "application/octet-stream"}
+        files[row["id"]] = {"fileName": export_name(row), "sha256": row["sha256"],
+                            "kind": record.get("kind"), "contentType": row["content_type"]}
     return {"kind": EXPORT_KIND, "version": EXPORT_VERSION, "exportedAt": exported_at,
             "archive": "archive.json", "files": files}
 
@@ -504,9 +498,9 @@ def write_package(out, manifest, state, carried):
         for name, document in (("manifest.json", manifest), ("archive.json", state)):
             encoded = json.dumps(document, indent=2, ensure_ascii=False).encode("utf-8")
             package.writestr(zipfile.ZipInfo(name, EXPORT_STAMP), encoded)
-        for _row, path, record in carried:
+        for row, path, _record in carried:
             with open(path, "rb") as source:
-                with package.open(zipfile.ZipInfo(export_name(record), EXPORT_STAMP), "w") as entry:
+                with package.open(zipfile.ZipInfo(export_name(row), EXPORT_STAMP), "w") as entry:
                     shutil.copyfileobj(source, entry, 1 << 20)
 
 
@@ -519,7 +513,7 @@ def check_package(path, manifest, state, carried):
     """
     unreadable = ArtefactError("The export package did not read back as it was written", 500,
                                "export_unreadable")
-    names = ["manifest.json", "archive.json"] + [export_name(record) for _row, _path, record in carried]
+    names = ["manifest.json", "archive.json"] + [export_name(row) for row, _path, _record in carried]
     if len(set(names)) != len(names):
         raise unreadable
     try:
@@ -533,7 +527,7 @@ def check_package(path, manifest, state, carried):
                     raise unreadable
             for row, _path, record in carried:
                 digest = hashlib.sha256()
-                with package.open(export_name(record)) as entry:
+                with package.open(export_name(row)) as entry:
                     while True:
                         chunk = entry.read(1 << 20)
                         if not chunk:

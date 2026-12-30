@@ -26,7 +26,8 @@ import audit as audit_policy
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from admin_auth import AdminAuth, AdminAuthError, UNIDENTIFIED
 from agent_result import AgentResultError, build_agent_result
-from artefacts import ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, purge_tenant
+from artefacts import (ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, check_package, export_manifest,
+                       purge_tenant, write_package)
 from aviation_tools import AviationToolRegistry, ToolError
 from goal_planner import PlanError, plan_goal
 import acceptance_report
@@ -3928,12 +3929,54 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 return [workspace.billing]
             return registry.provider_spend_stores()
         tools.set_spend_gate(provider_spend.ProviderSpendGate(provider_billing_store,provider_billing_stores))
+    def write_export_package(directory,name,manifest,state,carried):
+        """Write one companion export package and return its path, size and manifest hash.
+
+        The same discipline as ``write_export``: private from its first byte
+        under a temporary name, fsynced, read back entry by entry, and only then
+        given its final name, so a process killed half way leaves nothing the
+        JSON export could point at.
+        """
+        target=Path(directory)/name
+        scratch=Path(directory)/("."+name+".tmp-"+secrets.token_hex(6))
+        try:
+            with os.fdopen(os.open(str(scratch),os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600),"wb") as out:
+                write_package(out,manifest,state,carried)
+                out.flush()
+                os.fsync(out.fileno())
+            digest=check_package(scratch,manifest,state,carried)
+            size=scratch.stat().st_size
+            try:
+                os.link(str(scratch),str(target))
+            except FileExistsError:
+                raise
+            except OSError:
+                # A filesystem without hard links: rename instead, never over a file that exists.
+                if target.exists():
+                    raise
+                os.rename(str(scratch),str(target))
+        finally:
+            try:scratch.unlink()
+            except FileNotFoundError:pass
+        _fsync_dir(directory)
+        return target,size,digest
     def export_workspace(workspace_id):
         instance=registry.open(workspace_id)
         archive=instance.backup()
-        stamp=dt.datetime.now(dt.timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-        name="workspace-"+workspace_id+"-"+stamp+".private.json"
-        target=write_export(registry.exports_dir,name,archive)
+        now=dt.datetime.now(dt.timezone.utc)
+        stem="workspace-"+workspace_id+"-"+now.strftime("%Y%m%dT%H%M%S%fZ")
+        # The package carries the attachments the archive still names. The JSON export stays
+        # beside it and names the package, its exact size and the hash of its manifest; a
+        # workspace with nothing retained gets no package and no `artefacts` key.
+        records={record.get("id"):record for record in archive["state"].get("artifacts",[])
+                 if isinstance(record,dict)}
+        carried=instance.artefacts.exportable(workspace_id,records)
+        if carried:
+            manifest=export_manifest(carried,now.isoformat(timespec="milliseconds").replace("+00:00","Z"))
+            package,size,digest=write_export_package(registry.exports_dir,stem+".artefacts.zip",
+                                                     manifest,archive["state"],carried)
+            archive["artefacts"]={"file":package.name,"bytes":size,"manifestSha256":digest}
+        target=write_export(registry.exports_dir,stem+".private.json",archive)
         log("workspace.exported",status="ok")
         return target
     def cleanup_workspace(path):

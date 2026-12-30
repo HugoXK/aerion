@@ -253,6 +253,63 @@ class StoreTests(unittest.TestCase):
         self.assertIsNone(self.store.content(LOCAL, ident))
         self.assertEqual(self.store.retained(LOCAL), [])
 
+    def test_an_export_carries_only_what_the_archive_names_and_the_disk_proves(self):
+        import json
+        import struct
+        import zipfile
+        from artefacts import check_package, export_manifest, export_name, write_package
+        payload = b"attachment-bytes-" * 1000
+        kept = self.create(data=payload, kind="pdf", content_type="application/pdf")["artifact"]
+        kept_sha256 = hashlib.sha256(payload).hexdigest()
+        missing = self.create(data=b"gone")["artifact"]
+        tampered = self.create(data=b"recorded")["artifact"]
+        (self.root / LOCAL / missing["id"]).unlink()
+        (self.root / LOCAL / tampered["id"]).write_bytes(b"other bytes entirely")
+        never_named = self.create(data=b"never-named")["artifact"]
+        recorded_other_hash = self.create(data=b"recorded-hash")["artifact"]
+        records = {item["id"]: {"id": item["id"], "kind": "pdf"} for item in (kept, missing, tampered)}
+        records[recorded_other_hash["id"]] = {"id": recorded_other_hash["id"], "kind": "text",
+                                              "contentSha256": "0" * 64}
+        # Named and intact: carried. Named but missing, tampered, or recorded with another
+        # hash: left out. Never named by the archive: not an export's business.
+        carried = self.store.exportable(LOCAL, records)
+        self.assertEqual([row["id"] for row, _path, _record in carried], [kept["id"]])
+        manifest = export_manifest(carried, "2026-12-30T04:00:00.000Z")
+        self.assertEqual(manifest, {
+            "kind": "aerion-artefacts", "version": 1, "exportedAt": "2026-12-30T04:00:00.000Z",
+            "archive": "archive.json",
+            "files": {kept["id"]: {"fileName": "artefacts/" + kept["id"] + ".pdf",
+                                   "sha256": kept_sha256, "kind": "pdf",
+                                   "contentType": "application/octet-stream"}}})
+        # The entry name follows the browser rule: the leg binding's type, else the kind.
+        self.assertEqual(export_name({"id": "art_bound", "kind": "image", "origin": "leg:ABC|image/png"}),
+                         "artefacts/art_bound.png")
+        self.assertEqual(export_name({"id": "art_plain", "kind": "text"}), "artefacts/art_plain.jpg")
+        state = {"artifacts": [{"id": kept["id"], "kind": "pdf"}], "drafts": []}
+        target = Path(self.temp.name) / "package.zip"
+        with open(target, "wb") as out:
+            write_package(out, manifest, state, carried)
+        with zipfile.ZipFile(target) as package:
+            self.assertEqual([info.compress_type for info in package.infolist()],
+                             [zipfile.ZIP_STORED] * 3, "entries are stored, as the browser writes them")
+            self.assertEqual(json.loads(package.read("archive.json")), state)
+            self.assertEqual(package.read("artefacts/" + kept["id"] + ".pdf"), payload)
+            header = package.getinfo("artefacts/" + kept["id"] + ".pdf").header_offset
+        with open(target, "rb") as source:
+            source.seek(header + 26)
+            name_length, extra_length = struct.unpack("<HH", source.read(4))
+            data_start = header + 30 + name_length + extra_length
+        self.assertEqual(check_package(target, manifest, state, carried), hashlib.sha256(
+            json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")).hexdigest())
+        # One flipped byte inside a stored entry is caught by the read-back.
+        with open(target, "r+b") as out:
+            out.seek(data_start + 5)
+            original = out.read(1)
+            out.seek(data_start + 5)
+            out.write(bytes([original[0] ^ 0xFF]))
+        with self.assertRaises(ArtefactError):
+            check_package(target, manifest, state, carried)
+
 
 class UploadRouteTests(unittest.TestCase):
 

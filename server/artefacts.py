@@ -11,6 +11,7 @@ Python standard library only. Author: HugoXK.
 
 import datetime as dt
 import hashlib
+import json
 import os
 import re
 import shutil
@@ -18,6 +19,7 @@ import tempfile
 import threading
 import time
 import uuid
+import zipfile
 from pathlib import Path
 
 from schema_data import SCHEMA
@@ -398,3 +400,139 @@ class ArtefactStore:
         with self.lock:
             self.db.execute("DELETE FROM uploads WHERE tenant=?", (tenant,))
         purge_tenant(self.root, tenant)
+
+    def exportable(self, tenant, records):
+        """The attachments an export carries, as ``(row, path, record)`` triples.
+
+        An attachment is carried only when the archive still names it
+        (``records`` maps the ids in ``state.artifacts`` to those records), its
+        row is live and the bytes on disk measure and hash to what the row says.
+        Anything else is left out: the package never carries bytes under a hash
+        that was not measured, and the browser parser refuses a whole package
+        whose file hash differs from the record's ``contentSha256``, so such a
+        file is left out as well.
+        """
+        validate_tenant(tenant)
+        carried = []
+        for row in self.retained(tenant):
+            record = records.get(row["id"])
+            if not isinstance(record, dict):
+                continue
+            path, on_disk = self.stored(row)
+            name = export_name(record)
+            if not on_disk or not EXPORT_NAME.match(name):
+                continue
+            if record.get("contentSha256") not in (None, "", row["sha256"]):
+                continue
+            if _measures(path, row):
+                carried.append((row, path, record))
+        return carried
+
+
+def _measures(path, row):
+    """Whether the file at ``path`` has exactly the bytes and hash the row records."""
+    digest = hashlib.sha256()
+    total = 0
+    try:
+        with open(path, "rb") as source:
+            while True:
+                chunk = source.read(1 << 20)
+                if not chunk:
+                    break
+                digest.update(chunk)
+                total += len(chunk)
+    except OSError:
+        return False
+    return total == row["bytes"] and digest.hexdigest() == row["sha256"]
+
+
+EXPORT_KIND = "aerion-artefacts"
+EXPORT_VERSION = 1
+EXPORT_NAME = re.compile(r"^artefacts/[A-Za-z0-9._-]+$")
+EXPORT_TYPES = {"image/jpeg": "jpg", "image/png": "png", "image/webp": "webp",
+                "image/gif": "gif", "application/pdf": "pdf"}
+EXPORT_STAMP = (1980, 1, 1, 0, 0, 0)
+
+
+def export_type(record):
+    """The content type a leg binding declares for one attachment, or None.
+
+    The same rule as ``legBinding`` in ``src/artefacts.mjs``.
+    """
+    origin = record.get("origin")
+    if isinstance(origin, str) and origin.startswith("leg:"):
+        separator = origin.rfind("|")
+        if separator >= 0 and origin[4:separator] and origin[separator + 1:] in EXPORT_TYPES:
+            return origin[separator + 1:]
+    return None
+
+
+def export_name(record):
+    """The entry name the browser export gives one attachment (``attachmentFileName``)."""
+    declared = export_type(record)
+    if declared is None:
+        declared = "application/pdf" if record.get("kind") == "pdf" else "image/jpeg"
+    return "artefacts/" + str(record.get("id", "")) + "." + EXPORT_TYPES[declared]
+
+
+def export_manifest(carried, exported_at):
+    """The package manifest, in the one shape the browser writes and reads."""
+    files = {}
+    for row, _path, record in carried:
+        files[row["id"]] = {"fileName": export_name(record), "sha256": row["sha256"],
+                            "kind": record.get("kind"),
+                            "contentType": export_type(record) or "application/octet-stream"}
+    return {"kind": EXPORT_KIND, "version": EXPORT_VERSION, "exportedAt": exported_at,
+            "archive": "archive.json", "files": files}
+
+
+def write_package(out, manifest, state, carried):
+    """Write one browser export package to a seekable binary file object.
+
+    Entries are stored, never deflated, the way the browser writes them, so the
+    browser reader needs no inflate support to read the package back.
+    """
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as package:
+        for name, document in (("manifest.json", manifest), ("archive.json", state)):
+            encoded = json.dumps(document, indent=2, ensure_ascii=False).encode("utf-8")
+            package.writestr(zipfile.ZipInfo(name, EXPORT_STAMP), encoded)
+        for _row, path, record in carried:
+            with open(path, "rb") as source:
+                with package.open(zipfile.ZipInfo(export_name(record), EXPORT_STAMP), "w") as entry:
+                    shutil.copyfileobj(source, entry, 1 << 20)
+
+
+def check_package(path, manifest, state, carried):
+    """Read a written package back and prove it says what it was told to say.
+
+    Returns the SHA-256 of the manifest bytes as written. Raises
+    ``ArtefactError`` when an entry is missing, differs from its document, or
+    fails to hash to its manifest entry.
+    """
+    unreadable = ArtefactError("The export package did not read back as it was written", 500,
+                               "export_unreadable")
+    names = ["manifest.json", "archive.json"] + [export_name(record) for _row, _path, record in carried]
+    if len(set(names)) != len(names):
+        raise unreadable
+    try:
+        with zipfile.ZipFile(path) as package:
+            if sorted(package.namelist()) != sorted(names):
+                raise unreadable
+            for name, document in (("manifest.json", manifest), ("archive.json", state)):
+                written = json.loads(package.read(name).decode("utf-8"))
+                if json.dumps(written, sort_keys=True, ensure_ascii=False) != \
+                        json.dumps(document, sort_keys=True, ensure_ascii=False):
+                    raise unreadable
+            for row, _path, record in carried:
+                digest = hashlib.sha256()
+                with package.open(export_name(record)) as entry:
+                    while True:
+                        chunk = entry.read(1 << 20)
+                        if not chunk:
+                            break
+                        digest.update(chunk)
+                if digest.hexdigest() != row["sha256"]:
+                    raise unreadable
+            return hashlib.sha256(package.read("manifest.json")).hexdigest()
+    except zipfile.BadZipFile:
+        raise unreadable

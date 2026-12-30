@@ -139,9 +139,9 @@ class MetricsRouteTests(OperatorNode):
         self.assertGreater(body["storage"]["workspaceBytes"], 0)
         self.assertEqual(body["storage"]["totalBytes"],
                          body["storage"]["controlBytes"] + body["storage"]["workspaceBytes"])
-        # #383: an API request spends a rate-limit budget, so the control
-        # database gains the pages that write touched between these two
-        # answers, and the overview can no longer repeat the metrics figure
+        # #381 records every operator request and #383 spends a rate-limit
+        # budget, so the control database gains rows between these two
+        # answers and the overview can no longer repeat the metrics figure
         # exactly. What must still hold is that a request writes nothing to a
         # workspace database, so the whole difference is the control
         # database's own bookkeeping and stays tiny beside the total. Measured

@@ -22,6 +22,7 @@ try:
     import fcntl
 except ImportError:  # pragma: no cover - Windows
     fcntl = None
+from email.utils import format_datetime, parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 import audit as audit_policy
@@ -4031,6 +4032,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         started=None
         label="other"
         settled=False
+        head_only=False
         # The one audit row an operator request owes, set by admin_route and
         # written by send before the answer leaves; every other route has none.
         admin_record=None
@@ -4046,6 +4048,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             audit_policy.begin_request(self.request_id)
             self.started=time.monotonic()
             self.settled=False
+            # A HEAD never writes a body; do_HEAD turns this on for the one
+            # kind of answer it gives, and every other request starts at False.
+            self.head_only=False
             self.label=route_label(urlparse(getattr(self,"path","") or "").path)
             if getattr(self,"request_version","HTTP/1.0")=="HTTP/0.9":
                 # A request line the standard library could not read has no
@@ -4100,9 +4105,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             finally:
                 self.settle(code)
         def _extra_headers(self,content_type,length,headers=None):
-            extra={"Content-Type":content_type,"Content-Length":str(length),"Cache-Control":"no-store",
-                   "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
-                   "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
+            # A 304 names no representation: it carries neither a type nor a
+            # length, because a client that saw a length would wait for bytes
+            # that never come. Every other answer names both.
+            extra={}
+            if content_type is not None:extra["Content-Type"]=content_type
+            if length is not None:extra["Content-Length"]=str(length)
+            extra.update({"Cache-Control":"no-store",
+                          "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
+                          "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"})
             if hosted:extra["Strict-Transport-Security"]="max-age=31536000"
             extra.update(headers or {})
             # The id is the node's own, whatever a caller passed in `headers`.
@@ -4123,8 +4134,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             record,self.admin_record=self.admin_record,None
             if record is not None:record(status)
             self._write_headers(status,content_type,len(payload),headers)
-            self.wfile.write(payload)
+            # The headers of a HEAD are the headers of the GET; the body is not
+            # sent, and only a document-root answer ever sets head_only.
+            if not self.head_only:self.wfile.write(payload)
             self.settle(status)
+        def send_not_modified(self,headers):
+            # 304: the validators the caller already holds, and nothing else.
+            if self.request_id is None:self.begin()
+            self._write_headers(304,None,None,headers)
+            self.settle(304)
         def send_file(self,status,path,content_type,headers=None):
             if self.request_id is None:self.begin()
             size=path.stat().st_size
@@ -4973,6 +4991,60 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             receipt=reports.add(values)
             log("report.received",status="ok",requestId=self.request_id)
             return self.send(201,{"report":receipt})
+        def document_root_path(self,path):
+            """Whether a path is answered from `dist/` rather than by a route.
+
+            A HEAD is served for these paths only, so no route — and no write —
+            can ever be reached by a method that carries no body.
+            """
+            return not (path.startswith("/api/") or path in ("/healthz","/readyz","/profile.json","/passport.json"))
+        def is_current(self,digest,modified):
+            """Whether the caller already holds this file (RFC 7232 conditional requests).
+
+            If-None-Match decides when both validators are sent, and its tags are
+            compared weakly, so a `W/` prefix still matches the tag the node sent.
+            A header the node cannot read is not a reason to refuse the file.
+            """
+            offered=self.headers.get("If-None-Match")
+            if offered is not None:
+                return offered.strip()=="*" or digest in re.findall(r'(?:W/)?"([^"]*)"',offered)
+            since=self.headers.get("If-Modified-Since")
+            if since is None:return False
+            try:offered_at=parsedate_to_datetime(since)
+            except (TypeError,ValueError):return False
+            if offered_at.tzinfo is None:offered_at=offered_at.replace(tzinfo=dt.timezone.utc)
+            return modified<=offered_at
+        def document_root(self,path):
+            """One file of the built shell; a sub-resource is revalidatable.
+
+            `dist/` is what a deploy ships: no session, cookie or workspace can
+            change a byte in it, so a sub-resource may be reused for ten minutes
+            and is then revalidated. The tag is a digest of the bytes, so a file
+            that changed always has a tag that changed, whatever its size and
+            timestamp say.
+
+            An HTML document is answered exactly as it has always been: no
+            validator, `no-store`, never a 304. That policy is a gate —
+            `npm run check:go-live` requires the entry document to answer
+            `no-store` — and it is not this method's to change.
+            """
+            file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
+            if path=="/":file=ROOT/"dist/index.html"
+            if path=="/classic.html" and not file.exists():
+                return self.redirect("/")
+            if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
+            mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".webmanifest":"application/manifest+json; charset=utf-8",".md":"text/markdown; charset=utf-8",".svg":"image/svg+xml",".webp":"image/webp",".png":"image/png"}
+            payload=file.read_bytes()
+            content_type=mime.get(file.suffix,"application/octet-stream")
+            # An HTML document is sent as the node has always sent it: the
+            # default `no-store` of every other answer, and no validator.
+            if content_type.startswith("text/html"):return self.send(200,payload,content_type)
+            digest=hashlib.sha256(payload).hexdigest()
+            modified=dt.datetime.fromtimestamp(int(file.stat().st_mtime),dt.timezone.utc)
+            headers={"Cache-Control":"public, max-age=600, must-revalidate",
+                     "ETag":'"%s"' % digest,"Last-Modified":format_datetime(modified,usegmt=True)}
+            if self.is_current(digest,modified):return self.send_not_modified(headers)
+            return self.send(200,payload,content_type,headers)
         def route(self):
             if self.headers.get("Host") not in trusted_hosts:
                 raise DomainError("Invalid host",403)
@@ -5372,14 +5444,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 else:
                     raise DomainError("Specify ?workspace=<id> for this multi-workspace node",404)
                 return self.send(200,registry.open(ident).circle_passport())
-            if self.command!="GET":raise DomainError("Not found",404)
-            file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
-            if path=="/":file=ROOT/"dist/index.html"
-            if path=="/classic.html" and not file.exists():
-                return self.redirect("/")
-            if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
-            mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".webmanifest":"application/manifest+json; charset=utf-8",".md":"text/markdown; charset=utf-8",".svg":"image/svg+xml",".webp":"image/webp",".png":"image/png"}
-            self.send(200,file.read_bytes(),mime.get(file.suffix,"application/octet-stream"))
+            if self.command not in ("GET","HEAD"):raise DomainError("Not found",404)
+            return self.document_root(path)
         def do_GET(self):
             self.begin()
             try:
@@ -5388,6 +5454,20 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 self.settle()
                 # This thread may serve another request next: the actor of this
                 # request never leaks into it.
+                audit_policy.clear()
+        def do_HEAD(self):
+            # The shell's files answer a HEAD exactly as they answer a GET, minus
+            # the body. Every other path keeps the refusal it has always had, so
+            # a HEAD never reaches a route and can never write anything.
+            if self.headers.get("Host") not in trusted_hosts or not self.document_root_path(
+                    urlparse(getattr(self,"path","") or "").path):
+                return self.not_allowed()
+            self.begin()
+            try:
+                self.head_only=True
+                self.dispatch()
+            finally:
+                self.settle()
                 audit_policy.clear()
         def dispatch(self):
             try:self.route()

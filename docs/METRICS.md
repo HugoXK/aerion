@@ -149,10 +149,13 @@ session window.
   snapshot may be shown as a separately labelled hint; it never stands in for
   the creation time, never decides the window and is never the metric value.
   A hosted workspace uses the `created` time of its control-database record.
-- Restore marker (proposed default on #137, pending the Owner's sign-off):
+- Restore marker (implemented; read-only check on 2026-12-30):
   every successful restore into a local archive writes `restoredAt` in
   `workspace_meta`, including a restore of an empty backup, and leaves
-  `createdAt` as it is; a failed restore writes nothing. An archive that has
+  `createdAt` as it is. A failed restore writes no marker and no database
+  row. A restore that fails after its transaction has begun leaves on disk
+  the `before-restore-*.private.json` recovery copy it has already written,
+  with mode 0600; that copy is kept on purpose. An archive that has
   `restoredAt` is `unmeasured`, with the reason "archive restored from a
   backup, so it is not counted as created empty". One with neither row keeps
   the reason above. The acceptance wording excludes only a restored populated

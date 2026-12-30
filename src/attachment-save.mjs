@@ -300,7 +300,7 @@ export async function saveLegAttachment(options = {}) {
   if (mode === 'hosted') {
     const ops = {
       upload: hosted.upload || ((body, opts) => uploadHostedArtefact(body, opts)),
-      remove: hosted.remove || ((id, opts) => deleteHostedArtefact(id, opts)),
+      remove: hosted.remove || ((id, opts) => deleteHostedArtefact(id, { ...opts, requireUnlinked: true })),
     };
     let view;
     try {

@@ -69,16 +69,16 @@
       "id": "ledger.editing",
       "classicPage": "ledger",
       "capability": "Flight editing and attachments",
-      "atelier": [],
-      "retainedReason": "editing and attachments",
-      "owner": "#136"
+      "atelier": ["flights"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "ledger.import",
       "classicPage": "ledger",
       "capability": "Import and backup",
       "atelier": ["settings", "sync"],
-      "retainedReason": "bulk import and attachment backups",
+      "retainedReason": "Restoring attachment ZIPs into a live workspace",
       "owner": "#136"
     },
     {
@@ -374,7 +374,7 @@
       "classicPage": "settings",
       "capability": "Backups",
       "atelier": ["settings", "sync"],
-      "retainedReason": "Workspace restore and attachment backups",
+      "retainedReason": "In-place workspace restore with original files",
       "owner": "#136"
     }
   ]

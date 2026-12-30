@@ -684,6 +684,18 @@
       "owner": "#136",
       "regressionId": "atelier-routes:commands",
       "retirement": "Keep while the native action is supported."
+    },
+    {
+      "id": "command.backup-files",
+      "kind": "command",
+      "sourceSymbol": "src/next/device-files.mjs#exportFiles",
+      "mode": "atelier",
+      "permission": "write",
+      "destination": "#/settings",
+      "maturity": "shipped",
+      "owner": "#136",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Keep while private archive export is supported."
     }
   ],
   "planned": [
@@ -1219,18 +1231,6 @@
       "id": "command.backup",
       "kind": "command",
       "sourceSymbol": "src/index.html#id=\"backup\"",
-      "mode": "pending",
-      "permission": "read",
-      "destination": "unavailable",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:commands",
-      "retirement": "Replace with a tested native action before marking shipped."
-    },
-    {
-      "id": "command.backup-files",
-      "kind": "command",
-      "sourceSymbol": "src/index.html#id=\"backup-files\"",
       "mode": "pending",
       "permission": "read",
       "destination": "unavailable",

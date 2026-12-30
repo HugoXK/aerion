@@ -76,7 +76,7 @@ export function chooseFlight({ archive, owner, record, trigger, feedback, fallba
       saving = save.disabled = cancel.disabled = select.disabled = search.disabled = true;
       message.textContent = say('正在保存附件…', 'Saving attachment…');
       try {
-        await archive.attachSelection(legId, file.slice(0, file.size, record.type), epoch, active);
+        await archive.attachFile(legId, file.slice(0, file.size, record.type), epoch, active);
         if (!active()) return;
         const done = say('附件已保存 · ', 'File saved · ') + selected.textContent;
         owner.clear();

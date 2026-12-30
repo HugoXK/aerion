@@ -241,7 +241,7 @@ async function nativeLedgerJourney(browser, url) {
       dialog.getByRole('button', { name: 'Replace browser archive' }).click());
     await page.waitForFunction(id => JSON.parse(localStorage.getItem('aerion.v1')).artifacts[0].id !== id, oldId);
     await page.reload();
-    await files.click();
+    await row.getByRole('button', { name: 'Files (1)', exact: true }).click();
     assert.deepEqual(await download('Download'), payload);
     await confirmThen('removing a file from the device', () =>
       dialog.getByRole('button', { name: 'Remove' }).click());
@@ -261,10 +261,9 @@ async function nativeLedgerJourney(browser, url) {
     assert.equal(await page.locator('.composer input[type=search]').inputValue(), 'PVG HKG');
     await page.goto(url + '/next.html#/flights');
     await page.reload();
-    await files.click();
+    await row.getByRole('button', { name: 'Files (1)', exact: true }).click();
     assert.deepEqual(await download('Download'), payload);
-    page.once('dialog', d => d.accept());
-    await dialog.getByRole('button', { name: 'Remove' }).click();
+    await confirmThen('removing the linked file', () => dialog.getByRole('button', { name: 'Remove' }).click());
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('aerion.v1')).artifacts.length === 0);
     await edit.click();
     assert.equal(await field('seat').inputValue(), '2A');

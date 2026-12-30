@@ -646,7 +646,7 @@ function today(s) {
     selectionOwner: selectionForHome(),
     canRecognize: !!recognitionTools(),
     reviewText,
-    attachFile: capabilities.attachments && (async (record, trigger, feedback, fallback) => {
+    attachFile: capabilities.attachments && archive.canManageFiles() && (async (record, trigger, feedback, fallback) => {
       const owner = selectionOwner, signal = pageScope.signal, key = currentSessionKey(), controller = archive;
       const active = () => !signal.aborted && owner?.current === record && controller === archive &&
         capabilities.attachments && key === currentSessionKey();
@@ -1114,10 +1114,10 @@ function importAction() {
 }
 
 function flights(s) {
-  const linked = new Map();
-  for (const a of s.artifacts || []) {
-    const id = legBinding(a)?.legId;
-    if (id) linked.set(id, (linked.get(id) || 0) + 1);
+  const fileCounts = new Map();
+  for (const item of s.artifacts || []) {
+    const id = legBinding(item)?.legId;
+    if (id) fileCounts.set(id, (fileCounts.get(id) || 0) + 1);
   }
   const input = el('input');
   input.type = 'search';
@@ -1189,17 +1189,15 @@ function flights(s) {
         const row = route || f.status === 'cancelled' || f.experience === 'disputed' ? routeRow(f) : flightRow(f);
         const open = button(writable() && !archive.preview ? say('编辑', 'Edit') : say('详情', 'Details'), () => flightEditor(f));
         row.append(open);
-        const count = linked.get(f.id);
-        if (count) row.firstElementChild.append(el('small', say('附件 ', 'Files · ') + count));
-        if (writable() && !archive.preview && (archive.canRestore() || count) && capabilities.attachments) {
+        if (writable() && !archive.preview && archive.canManageFiles()) {
           row.classList.add('with-files');
-          row.append(button(say('附件', 'Files'), async () => {
+          const count = fileCounts.get(f.id);
+          const label = say('附件', 'Files') + (count ? ' (' + count + ')' : '');
+          row.append(button(label, async () => {
             const owner = archive, signal = pageScope.signal;
             const { manageFiles } = await import('./device-files.mjs');
             if (!signal.aborted && archive === owner && owner.state === s && writable() && !owner.preview)
-              manageFiles({ archive, leg: f, view, say, el, append, button, status,
-                readOnly: !owner.canRestore(), binding: session.mode === 'workspace'
-                  ? { workspace: session.workspace.id, session: session.session.id } : null });
+              manageFiles({ archive, leg: f, view, say, el, append, button, status });
           }));
         }
         return row;
@@ -2585,6 +2583,12 @@ function archiveTools(state) {
     if (!root.isConnected) return;
     downloadText(local ? 'aerion.private.json' : 'aerion-workspace.private.json', JSON.stringify(data, null, 2));
   };
+  if (!local && archive.canManageFiles() && state.artifacts.some(a => a.origin?.startsWith('leg:'))) {
+    root.append(button(say('导出私人档案及附件 ZIP', 'Export private archive and files ZIP'), async () => {
+      const { exportFiles } = await import('./device-files.mjs');
+      if (root.isConnected) await exportFiles(archive, root, say, status);
+    }));
+  }
   root.append(el('h3', say('导出私人档案', 'Export private archive')),
     el('p', local ? say('JSON 包含备注和档案记录，不含附件原件。CSV 仅含航段。请妥善保管下载文件。',
       'JSON includes notes and records, excluding attachment files. CSV contains flights only. Keep both files private.')
@@ -3226,11 +3230,10 @@ async function start() {
     };
     archive = new ArchiveController({
       repository: {
-        attachmentTarget() {
-          if (!session || !capabilities.attachments || !boundary.bindingCurrent()) return null;
-          if (binding) return { mode: 'hosted', binding, role: session.role, uploadBound: session.uploadMaxBytes };
-          return ['static', 'local-single-user'].includes(session.mode) ? { mode: 'device', role: 'local' } : null;
-        },
+        files: capabilities.attachments && session.mode !== 'static' ? {
+          binding, role: session.mode === 'local-single-user' ? 'local' : session.role,
+          uploadBound: session.uploadMaxBytes,
+        } : null,
         device: resolution.mode === 'static' ? {
           referenced(ids) {
             const raw = store.storage.getItem(store.key);

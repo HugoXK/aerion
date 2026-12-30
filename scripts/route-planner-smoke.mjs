@@ -54,6 +54,10 @@ try {
   const airport = (await cards.first().locator('h3').innerText()).split(' → ').at(-1);
   await cards.first().getByText('收藏目的机场').click();
   await page.waitForURL(url => url.hash === '#/favorites' && !url.pathname.endsWith('classic.html'));
+  // Favorites starts two registry reads after hash navigation. Verify the
+  // first paint and let them settle before exercising a full document reload.
+  await page.getByText('机场 · ' + airport, { exact: true }).waitFor();
+  await page.waitForLoadState('networkidle');
   await page.reload();
   await page.getByText('机场 · ' + airport, { exact: true }).waitFor();
   assert.deepEqual(errors, []);

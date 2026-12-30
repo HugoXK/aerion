@@ -58,7 +58,10 @@ server {
         proxy_send_timeout 120s;
         proxy_read_timeout 120s;
 
-        # Every answer already carries `Cache-Control: no-store`. These two
+        # Every `/api/` answer carries `Cache-Control: no-store` and no
+        # validator, and so does every HTML document the node serves. The
+        # shell's sub-resources carry `Last-Modified`, an `ETag` and
+        # `Cache-Control: public, max-age=600, must-revalidate`. These two
         # directives make sure that adding a `proxy_cache` zone later does not
         # make nginx store an API response, a session or an operator answer.
         location /api/ {
@@ -71,5 +74,16 @@ server {
                 proxy_read_timeout 150s;
             }
         }
+
+        # Optional, and the operator's decision: nothing below is enabled.
+        #
+        # An edge cache in front of the shell is a hosting policy, not a
+        # property of the node. The node now sends the two validators such a
+        # cache needs, so a rule that stores the shell's sub-resources and
+        # revalidates them answers a repeat visit with a 304 instead of a
+        # download. Two limits hold whatever is chosen: an HTML document is
+        # `no-store` and must never be stored, and no `/api/` answer may ever
+        # be stored. A Cloudflare cache rule is configured at the edge, not in
+        # this file.
     }
 }

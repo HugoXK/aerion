@@ -123,6 +123,28 @@ class SchedulerTests(unittest.TestCase):
         kinds = [event["kind"] for event in job["events"]]
         self.assertIn("run.retry", kinds)
 
+    def test_repeated_timeout_exhausts_bounded_retry(self):
+        job = self.create(schedule=None, maxAttempts=2,
+                          researchPolicy={"maxWallSeconds": 1})
+        self.ws.tick(now_epoch=1000, clock=FakeClock())
+        job = self.ws.get(job["id"])
+        self.assertEqual(job["status"], "queued")
+        self.assertEqual(job["failureKind"], "timeout")
+        self.assertEqual(job["attempts"], 1)
+        self.ws.tick(now_epoch=1005, clock=FakeClock())
+        job = self.ws.get(job["id"])
+        self.assertEqual(job["status"], "failed")
+        self.assertEqual(job["failureKind"], "timeout")
+        self.assertEqual(job["attempts"], 2)
+        self.assertEqual(job["maxAttempts"], 2)
+        self.assertIn("Wall-clock budget", job["error"])
+        self.assertEqual(job["runCount"], 2)
+        self.assertIsNone(job["schedule"]["nextRunAt"])
+        kinds = [event["kind"] for event in job["events"]]
+        self.assertIn("run.retry", kinds)
+        self.assertIn("run.failed", kinds)
+        self.assertFalse(self.ws.tick(now_epoch=2000))
+
     def test_expired_lease_requeues_and_does_not_duplicate_a_completed_write(self):
         job = self.create()
         self.ws.db.execute("UPDATE research SET status='running',lease=0,run_id='old-run',fence=4 WHERE id=?",
@@ -207,11 +229,38 @@ class SchedulerTests(unittest.TestCase):
         self.assertNotIn("observation.match", tools)
         self.assertIn("observation.adapt", tools)
 
+    def test_checkpoint_resumes_after_reopening_the_store(self):
+        job = self.create()
+        checkpoint = {
+            "stage": "evidence",
+            "candidates": [{"code": "LHR", "origin": "JFK", "km": 5555}],
+            "adaptive": {"enabled": True, "widened": False, "attempts": [], "stop": "no_target"},
+            "window": 6,
+            "toolCalls": [],
+        }
+        self.ws.db.execute("UPDATE research SET status='running',lease=0,run_id='crashed',fence=1,checkpoint=?,attempts=1 WHERE id=?",
+                           (json.dumps(checkpoint), job["id"]))
+        self.ws.db.execute("INSERT INTO research_runs(id,research_id,fence,trigger,status,started,attempt,checkpoint) "
+                           "VALUES('crashed',?,1,'manual','running','2026-01-01T00:00:00Z',1,?)",
+                           (job["id"], json.dumps(checkpoint)))
+        self.ws.close()
+        self.ws = Workspace(self.path)
+        self.ws.tick(now_epoch=1000)
+        job = self.ws.get(job["id"])
+        self.assertEqual(job["status"], "ready")
+        started = [event for event in job["events"] if event["kind"] == "run.started"]
+        self.assertTrue(any(event["payload"].get("resumed") is True for event in started))
+        tools = [event["payload"].get("tool") for event in job["events"] if event["kind"] == "tool"]
+        self.assertNotIn("airport.filter", tools)
+        self.assertIn("observation.match", tools)
 
+    def test_backup_restore_disables_schedule_after_reopen(self):
         job = self.create(schedule={"intervalSeconds": 3600, "timezone": "UTC", "enabled": True})
         self.ws.tick(now_epoch=1000)
         archive = self.ws.backup()
         current = self.ws.state()
+        self.ws.close()
+        self.ws = Workspace(self.path)
         self.ws.restore_backup(archive, current["revision"])
         restored = self.ws.get(job["id"])
         self.assertFalse(restored["schedule"]["enabled"])

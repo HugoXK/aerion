@@ -93,7 +93,7 @@ the database, its `-wal` and `-shm` files.
 | `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |
 | `src/offline.mjs`, `src/sw.js`, `src/manifest.webmanifest` | Installable shell, versioned asset cache, server-only API policy, single-user read-only mirror, workspace flag without secrets |
 | `server/local_model.py` | Optional loopback OpenAI-compatible Mission DSL drafting; disabled by default |
-| `server/inference_adapter.py` | Optional loopback inference adapter: the local model that `server/local_model.py` configures may propose an ordered list of read-only tools; the proposal is checked against the tool allow-list and nothing runs inside the adapter; in use only when `AERION_AGENT_ADAPTER=1` (proposed default, pending Owner sign-off) |
+| `server/inference_adapter.py` | Optional loopback inference adapter: the local model that `server/local_model.py` configures may propose an ordered list of read-only tools; the proposal is checked against the tool allow-list and nothing runs inside the adapter; in use only when `AERION_AGENT_ADAPTER=1` (default signed off by Chief acting for Owner, 2026-12-30: [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138), [appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180), [decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)) |
 | `server/agent_policy.py` | Single-use approval records bound to the content hash of the exact proposal and inputs; a missing, undecided, refused, changed or used record fails closed and the refusal is written to the event history |
 | `server/agent_history.py` | Owner-only, tenant-scoped agent event history in two additive tables: allow-list decisions, tool calls, approvals, failure reasons and bounded model outputs; no ledger rows, no export, kept until the owner deletes it |
 | `scripts/` | Build, local server, data update, token/brand generation, asset-pack generation, source-date table generation, a11y/visual/perf/browser gates |
@@ -154,7 +154,10 @@ The research worker is deterministic. An optional inference adapter
 an ordered list of read-only tools; the proposal is checked against the tool
 allow-list and nothing runs inside the adapter. The proposal is recorded in the
 event history and is not carried out: the worker runs the same tools in the
-same order as without a model (proposed default, pending Owner sign-off). The
+same order as without a model (default signed off by Chief acting for Owner,
+2026-12-30: [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+[appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+[decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). The
 worker keeps the same `ToolRegistry` (`server/research_runtime.py`): every call
 is checked against
 the allow-list and reported, and a write or external tool runs only through a
@@ -167,7 +170,7 @@ it or one run at a time. The deletion and its `audit` row are one transaction,
 and on a hosted node the registry's audit log records the owner who asked.
 Nothing reads it over HTTP yet.
 
-Configuration contract (proposed default, pending Owner sign-off):
+Configuration contract (default signed off by Chief acting for Owner, 2026-12-30: [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138), [appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180), [decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)):
 
 | Variable | Meaning | Default |
 | --- | --- | --- |

@@ -205,7 +205,12 @@ is merged and not deployed. The cloud changes the deployment, not the domain:
   either: the deletion is not refused, the bytes are removed with the
   workspace, and the response counts it in `unexportedIntegrityFailedUploads`.
   Leaving those bytes out and counting them is a proposed default, pending Owner sign-off (issue #336).
-  An export is restored with its attachments through the API. There is no
+  An export is restored with its attachments through the API. The browser
+  import does not send the companion package: an export that names
+  attachments is refused there with the typed error `artefacts_required` and
+  a readable explanation, and nothing is changed. Until the import carries
+  the package, such an export can be restored only through the API; that
+  message is a proposed default, pending Owner sign-off (issue #336). There is no
   per-workspace encryption in this release, and a backup that already holds the
   workspace keeps it until the operator prunes it. Per-tenant envelope
   encryption is planned; see the target topology in

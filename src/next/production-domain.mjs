@@ -78,6 +78,10 @@ export function createDomain(airports, index) {
     },
     plan: (state, parsed) => ingest.planIngest(state, parsed, opts),
     choose: ingest.chooseCandidate,
+    async saveTickets(state, rows) {
+      const { applyBatch } = await import('./inbox-plan.mjs');
+      return applyBatch(state, rows, airports);
+    },
     changeFlight(state, { action, id, revision, fields = {} }) {
       if (!['create', 'edit', 'delete'].includes(action)) flightError('invalid_command');
       const old = action === 'create' ? null : state.flights.find(row => row.id === id);

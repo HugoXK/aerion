@@ -2,6 +2,7 @@
 import argparse
 import contextlib
 import datetime as dt
+import gzip
 import hashlib
 import ipaddress
 import json
@@ -22,6 +23,7 @@ try:
     import fcntl
 except ImportError:  # pragma: no cover - Windows
     fcntl = None
+from email.utils import format_datetime, parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 import audit as audit_policy
@@ -51,6 +53,7 @@ from agent_policy import ApprovalPolicy, registry_resolver
 from inference_adapter import AdapterError, InferenceAdapter
 from research_runtime import TOOL_SPECS
 from capture_model import extract as extract_capture
+from itinerary_mail import preview as ticket_text
 from mission import (
     MissionError,
     adaptive_evidence_windows,
@@ -80,6 +83,8 @@ from workflow_runtime import (
     principal_tenant,
 )
 from agent_team import AgentTeam, ensure_schema as ensure_agent_schema
+from sentinel import (SentinelError, SentinelService, ensure_schema as ensure_sentinel_schema,
+                      validate_vapid_subject)
 from reports import ReportError, ReportStore, parts as report_parts, report_session_key
 from research_runtime import (
     ApprovalRequired,
@@ -2005,7 +2010,7 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
 
 class Workspace:
     def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None, *,
-                 first_creation=False, tenant=LOCAL_TENANT, policy=None):
+                 first_creation=False, tenant=LOCAL_TENANT, policy=None, tools=None):
         self.path = str(path)
         self.cloud = bool(cloud)
         # Tenant label of the agent event history: ``local`` on a personal node, the
@@ -2014,6 +2019,7 @@ class Workspace:
         # label is read the first time it is needed rather than at start-up.
         self._tenant = tenant if callable(tenant) else str(tenant or LOCAL_TENANT)
         self.agent_adapter = InferenceAdapter(LocalModel())
+        self.tools = tools
         if self.path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -2067,6 +2073,10 @@ class Workspace:
         self._ensure_research_schema()
         ensure_workflow_schema(self.db)
         ensure_agent_schema(self.db)
+        ensure_sentinel_schema(self.db)
+        self.sentinel = SentinelService(
+            self.db, lock=self.lock, observation_provider=self._sentinel_evidence,
+            registry_provider=lambda: self.tools, log=emit)
         AgentHistory(self.db, self.lock).ensure_schema()
         try:
             if migrate:
@@ -3152,8 +3162,48 @@ class Workspace:
                     self._append_event(rid,"schedule.disabled",{})
             else: raise DomainError("Unknown research action")
         return self.get(rid)
+    def _sentinel_evidence(self, watch_id, watch_type, filter_body):
+        """One month of the pinned observation pack for a sentinel watch."""
+        if not observations_available():
+            return {"available": False, "reason": "observation pack is not built"}
+        index = _observation_index()
+        months = [entry["month"] for entry in index.get("months", [])]
+        month = filter_body.get("month") or (months[-1] if months else None)
+        entry = next((item for item in index.get("months", []) if item["month"] == month), None)
+        if entry is None:
+            return {"available": False, "reason": "observation month %s is not in the pack" % month}
+        part = _observation_part(entry, index.get("columns") or [])
+        single = filter_body.get("airport")
+        rows = []
+        for raw in part.get("rows") or []:
+            carrier, origin, destination = raw[0], raw[1], raw[3]
+            type_code = raw[5]
+            variant_id = raw[13] if len(raw) > 13 else None
+            if single:
+                if single not in (origin, destination):
+                    continue
+            else:
+                if filter_body.get("origin") and origin != filter_body["origin"]:
+                    continue
+                if filter_body.get("destination") and destination != filter_body["destination"]:
+                    continue
+            rows.append({"carrier": carrier, "origin": origin, "destination": destination,
+                         "typeCode": type_code, "variantId": variant_id or None})
+        rows.sort(key=lambda item: (item["carrier"], item["origin"], item["destination"],
+                                    item["typeCode"] or "", item["variantId"] or ""))
+        manifest = _observation_manifest()
+        return {"available": True, "month": month, "rows": rows,
+                "dataset": {"id": index.get("datasetId"), "version": index.get("version"),
+                            "semantics": index.get("semantics"), "month": month,
+                            "source": index.get("source"), "contentSha256": manifest.get("contentSha256"),
+                            "monthSha256": entry.get("sha256")}}
     def tick(self, now_epoch=None, clock=time.monotonic):
         epoch = time.time() if now_epoch is None else float(now_epoch)
+        sentinel_ran = False
+        try:
+            sentinel_ran = self.sentinel.tick(now=epoch)
+        except Exception:
+            emit("worker.error", code="sentinel_tick_failed")
         stamp = now()
         with self.lock:
             # Recover runs whose process died before writing a result. The old
@@ -3173,7 +3223,7 @@ class Workspace:
                 "AND next_run_at IS NOT NULL AND next_run_at<=?) "
                 "ORDER BY COALESCE(next_run_at,0),created LIMIT 1", (epoch, epoch)).fetchone()
             if row is None:
-                return False
+                return sentinel_ran
             previous_status = row["status"]
             fence = int(row["fence"] or 0) + 1
             run_id = str(uuid.uuid4())
@@ -3807,6 +3857,22 @@ def _backup_state(directory):
     return state
 
 
+def accepts_gzip(values):
+    """Only compress for explicit support, respecting a gzip veto over *."""
+    wildcard = False
+    for item in ",".join(values or ()).lower().split(","):
+        coding, *params = (part.strip() for part in item.split(";"))
+        if coding not in ("gzip", "*"):
+            continue
+        enabled = not params or (len(params) == 1 and
+            re.fullmatch(r"q=(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)", params[0]) is not None
+            and float(params[0][2:]) > 0)
+        if coding == "gzip":
+            return enabled
+        wildcard = enabled
+    return wildcard
+
+
 def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False,github=None,on_listening=None,tools=None):
     refuse_incomplete_restore(database)
     log=log or emit
@@ -3856,6 +3922,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     # the node cannot use is a refusal and not a half-configured node.
     support_url=_operator_link("AERION_SUPPORT_URL")
     status_url=_operator_link("AERION_STATUS_URL")
+    try:
+        validate_vapid_subject(os.environ.get("AERION_VAPID_SUBJECT",""))
+    except SentinelError as error:
+        raise SystemExit(str(error))
     backup_dir=os.environ.get("AERION_BACKUP_DIR","").strip() or str(Path(database).parent/"backup")
     artefacts_dir=(os.environ.get("AERION_ARTEFACT_DIR","").strip() or
                    (None if database==":memory:" else str(Path(database).parent/"artefacts")))
@@ -3894,6 +3964,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     # The aviation tool registry ships no provider: every tool answers
     # not_configured until an adapter is registered and a traveller enables it.
     tools=tools if tools is not None else AviationToolRegistry()
+    workspace.tools=tools
     trusted_hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     trusted_hosts.update(allowed_hosts or ())
     origins={"http://127.0.0.1:"+str(port),"http://localhost:"+str(port)}
@@ -3909,7 +3980,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             database_path.with_name(database_path.name+".control.db"),
             workspace_dir=database_path.parent/"workspaces",
             exports_dir=database_path.parent/"exports",
-            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir,
+            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir,tools=tools,
                                             tenant=lambda: registry.workspace_id_for_path(path) or LOCAL_TENANT),
             hosted=hosted,
             signup=signup_mode,
@@ -4031,6 +4102,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         started=None
         label="other"
         settled=False
+        head_only=False
         # The one audit row an operator request owes, set by admin_route and
         # written by send before the answer leaves; every other route has none.
         admin_record=None
@@ -4046,6 +4118,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             audit_policy.begin_request(self.request_id)
             self.started=time.monotonic()
             self.settled=False
+            # A HEAD never writes a body; do_HEAD turns this on for the one
+            # kind of answer it gives, and every other request starts at False.
+            self.head_only=False
             self.label=route_label(urlparse(getattr(self,"path","") or "").path)
             if getattr(self,"request_version","HTTP/1.0")=="HTTP/0.9":
                 # A request line the standard library could not read has no
@@ -4100,9 +4175,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             finally:
                 self.settle(code)
         def _extra_headers(self,content_type,length,headers=None):
-            extra={"Content-Type":content_type,"Content-Length":str(length),"Cache-Control":"no-store",
-                   "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
-                   "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
+            # A 304 names no representation: it carries neither a type nor a
+            # length, because a client that saw a length would wait for bytes
+            # that never come. Every other answer names both.
+            extra={}
+            if content_type is not None:extra["Content-Type"]=content_type
+            if length is not None:extra["Content-Length"]=str(length)
+            extra.update({"Cache-Control":"no-store",
+                          "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
+                          "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"})
             if hosted:extra["Strict-Transport-Security"]="max-age=31536000"
             extra.update(headers or {})
             # The id is the node's own, whatever a caller passed in `headers`.
@@ -4123,8 +4204,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             record,self.admin_record=self.admin_record,None
             if record is not None:record(status)
             self._write_headers(status,content_type,len(payload),headers)
-            self.wfile.write(payload)
+            # The headers of a HEAD are the headers of the GET; the body is not
+            # sent, and only a document-root answer ever sets head_only.
+            if not self.head_only:self.wfile.write(payload)
             self.settle(status)
+        def send_not_modified(self,headers):
+            # 304: the validators the caller already holds, and nothing else.
+            if self.request_id is None:self.begin()
+            self._write_headers(304,None,None,headers)
+            self.settle(304)
         def send_file(self,status,path,content_type,headers=None):
             if self.request_id is None:self.begin()
             size=path.stat().st_size
@@ -4973,6 +5061,121 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             receipt=reports.add(values)
             log("report.received",status="ok",requestId=self.request_id)
             return self.send(201,{"report":receipt})
+        def sentinel_route(self, path, query, body, active, scope):
+            svc = active.sentinel
+            parts = [part for part in path.strip("/").split("/") if part]
+            if len(parts) < 3 or parts[:2] != ["api", "sentinel"]:
+                raise DomainError("Not found", 404)
+            if parts[2] == "settings":
+                if self.command == "GET":
+                    return self.send(200, svc.settings())
+                if len(parts) != 3:
+                    raise DomainError("Not found", 404)
+                return self.send(200, svc.update_settings(body))
+            if parts[2] == "watches":
+                if len(parts) == 3:
+                    if self.command == "GET":
+                        return self.send(200, {"watches": svc.list_watches()})
+                    return self.send(201, svc.create_watch(body, scope=scope))
+                watch_id = unquote(parts[3])
+                if len(parts) == 4:
+                    if self.command != "GET":
+                        raise DomainError("Not found", 404)
+                    return self.send(200, svc.get_watch(watch_id, include_history=True))
+                if len(parts) == 5 and self.command == "POST":
+                    if parts[4] == "update":
+                        return self.send(200, svc.update_watch(watch_id, body))
+                    if parts[4] == "delete":
+                        return self.send(200, svc.delete_watch(watch_id))
+                    if parts[4] == "run":
+                        return self.send(200, svc.run_watch(watch_id))
+                raise DomainError("Not found", 404)
+            if parts[2] == "notifications":
+                if len(parts) != 3 or self.command != "GET":
+                    raise DomainError("Not found", 404)
+                pick = lambda name, default="": query.get(name, [default])[0]
+                return self.send(200, {"notifications": svc.list_notifications(
+                    state=pick("state") or None, watch_id=pick("watch") or None,
+                    limit=pick("limit") or 100)})
+            if parts[2] == "push":
+                if len(parts) == 4 and parts[3] == "key":
+                    if self.command != "GET":
+                        raise DomainError("Not found", 404)
+                    return self.send(200, svc.vapid_key())
+                if len(parts) == 4 and parts[3] == "subscriptions":
+                    if self.command == "GET":
+                        return self.send(200, {"subscriptions": svc.list_subscriptions()})
+                    return self.send(201, svc.register_subscription(
+                        body, user_agent=self.headers.get("User-Agent", "")))
+                if (len(parts) == 6 and parts[3] == "subscriptions" and parts[5] == "delete"
+                        and self.command == "POST"):
+                    return self.send(200, svc.remove_subscription(unquote(parts[4])))
+                raise DomainError("Not found", 404)
+            raise DomainError("Not found", 404)
+        def document_root_path(self,path):
+            """Whether a path is answered from `dist/` rather than by a route.
+
+            A HEAD is served for these paths only, so no route — and no write —
+            can ever be reached by a method that carries no body.
+            """
+            return not (path.startswith("/api/") or path in ("/healthz","/readyz","/profile.json","/passport.json"))
+        def is_current(self,digest,modified):
+            """Whether the caller already holds this file (RFC 7232 conditional requests).
+
+            If-None-Match decides when both validators are sent, and its tags are
+            compared weakly, so a `W/` prefix still matches the tag the node sent.
+            A header the node cannot read is not a reason to refuse the file.
+            """
+            offered=self.headers.get("If-None-Match")
+            if offered is not None:
+                return offered.strip()=="*" or digest in re.findall(r'(?:W/)?"([^"]*)"',offered)
+            since=self.headers.get("If-Modified-Since")
+            if since is None:return False
+            try:offered_at=parsedate_to_datetime(since)
+            except (TypeError,ValueError):return False
+            if offered_at.tzinfo is None:offered_at=offered_at.replace(tzinfo=dt.timezone.utc)
+            return modified<=offered_at
+        def document_root(self,path):
+            """One file of the built shell; a sub-resource is revalidatable.
+
+            `dist/` is what a deploy ships: no session, cookie or workspace can
+            change a byte in it, so a sub-resource may be reused for ten minutes
+            and is then revalidated. The tag is a digest of the bytes, so a file
+            that changed always has a tag that changed, whatever its size and
+            timestamp say.
+
+            An HTML document is answered exactly as it has always been: no
+            validator, `no-store`, never a 304. That policy is a gate —
+            `npm run check:go-live` requires the entry document to answer
+            `no-store` — and it is not this method's to change.
+            """
+            file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
+            if path=="/":file=ROOT/"dist/index.html"
+            if path=="/classic.html" and not file.exists():
+                return self.redirect("/")
+            if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
+            mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".webmanifest":"application/manifest+json; charset=utf-8",".md":"text/markdown; charset=utf-8",".svg":"image/svg+xml",".webp":"image/webp",".png":"image/png"}
+            payload=file.read_bytes()
+            content_type=mime.get(file.suffix,"application/octet-stream")
+            # An HTML document is sent as the node has always sent it: the
+            # default `no-store` of every other answer, and no validator.
+            if content_type.startswith("text/html"):return self.send(200,payload,content_type)
+            # Only public, immutable-for-this-response shell bytes. Never
+            # compress cookies, session-dependent JSON, HTML or private files.
+            variants={}
+            if 1024 <= len(payload) <= 2*1024*1024 and file.suffix in (".js",".mjs",".css",".json",".svg"):
+                variants["Vary"]="Accept-Encoding"
+                if accepts_gzip(self.headers.get_all("Accept-Encoding")):
+                    encoded=gzip.compress(payload,compresslevel=4,mtime=0)
+                    if len(encoded)<len(payload):
+                        payload=encoded
+                        variants["Content-Encoding"]="gzip"
+            digest=hashlib.sha256(payload).hexdigest()
+            modified=dt.datetime.fromtimestamp(int(file.stat().st_mtime),dt.timezone.utc)
+            headers={**variants,"Cache-Control":"public, max-age=600, must-revalidate",
+                     "ETag":'"%s"' % digest,"Last-Modified":format_datetime(modified,usegmt=True)}
+            if self.is_current(digest,modified):return self.send_not_modified(headers)
+            return self.send(200,payload,content_type,headers)
         def route(self):
             if self.headers.get("Host") not in trusted_hosts:
                 raise DomainError("Invalid host",403)
@@ -5062,6 +5265,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     if registry is not None:
                         registry.note(scope[0],scope[1],action,dict(record,provider=provider))
                     return self.send(200,dict(record,provider=provider))
+                if path=="/api/sentinel" or path.startswith("/api/sentinel/"):
+                    if registry is not None: require_role(principal,"owner")
+                    scope=("local","local") if registry is None else (principal["workspace"]["id"],principal["member"]["id"])
+                    return self.sentinel_route(path,query,body,active,scope)
                 if path=="/api/sync/status" and self.command=="GET":
                     return self.send(200,active.sync_status())
                 if path=="/api/sync/changes" and self.command=="GET":
@@ -5328,6 +5535,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         month=pick("month"), as_of=pick("as_of")))
                 if path=="/api/research":
                     return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
+                if path=="/api/capture/preview" and self.command=="POST":
+                    try:
+                        return self.send(200, ticket_text(body))
+                    except (ValueError, LookupError, TypeError, RecursionError, AssertionError):
+                        return self.send(400, {"error":"Unreadable document","code":"invalid_document"})
                 if path=="/api/capture/extract" and self.command=="POST":
                     try:
                         return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,review=True,
@@ -5372,14 +5584,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 else:
                     raise DomainError("Specify ?workspace=<id> for this multi-workspace node",404)
                 return self.send(200,registry.open(ident).circle_passport())
-            if self.command!="GET":raise DomainError("Not found",404)
-            file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
-            if path=="/":file=ROOT/"dist/index.html"
-            if path=="/classic.html" and not file.exists():
-                return self.redirect("/")
-            if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
-            mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".webmanifest":"application/manifest+json; charset=utf-8",".md":"text/markdown; charset=utf-8",".svg":"image/svg+xml",".webp":"image/webp",".png":"image/png"}
-            self.send(200,file.read_bytes(),mime.get(file.suffix,"application/octet-stream"))
+            if self.command not in ("GET","HEAD"):raise DomainError("Not found",404)
+            return self.document_root(path)
         def do_GET(self):
             self.begin()
             try:
@@ -5388,6 +5594,20 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 self.settle()
                 # This thread may serve another request next: the actor of this
                 # request never leaks into it.
+                audit_policy.clear()
+        def do_HEAD(self):
+            # The shell's files answer a HEAD exactly as they answer a GET, minus
+            # the body. Every other path keeps the refusal it has always had, so
+            # a HEAD never reaches a route and can never write anything.
+            if self.headers.get("Host") not in trusted_hosts or not self.document_root_path(
+                    urlparse(getattr(self,"path","") or "").path):
+                return self.not_allowed()
+            self.begin()
+            try:
+                self.head_only=True
+                self.dispatch()
+            finally:
+                self.settle()
                 audit_policy.clear()
         def dispatch(self):
             try:self.route()
@@ -5399,6 +5619,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             except DomainError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})
+            except SentinelError as e:
+                log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
+                self.send(e.status,{"error":str(e),"code":e.code})
             except SyncError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})

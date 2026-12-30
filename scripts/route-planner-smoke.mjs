@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { chromium } from 'playwright';
+import { launchEngine, requestedEngines } from './browser-engine.mjs';
 import { startAtelierNode } from './atelier-node.mjs';
 
 const server = await startAtelierNode();
-let browser;
+let browser, engineMissing = false;
 try {
-  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH });
+  browser = await launchEngine(requestedEngines()[0]);
+  if (!browser) { engineMissing = true; throw new Error('engine not installed'); }
   const page = await browser.newPage({ locale: 'zh-CN', viewport: { width: 390, height: 844 } });
   page.setDefaultTimeout(14000);
   const errors = [];
@@ -53,10 +54,20 @@ try {
   const airport = (await cards.first().locator('h3').innerText()).split(' → ').at(-1);
   await cards.first().getByText('收藏目的机场').click();
   await page.waitForURL(url => url.hash === '#/favorites' && !url.pathname.endsWith('classic.html'));
+  // Favorites starts two registry reads after hash navigation. Verify the
+  // first paint and let them settle before exercising a full document reload.
+  await page.getByText('机场 · ' + airport, { exact: true }).waitFor();
+  await page.waitForLoadState('networkidle');
   await page.reload();
   await page.getByText('机场 · ' + airport, { exact: true }).waitFor();
   assert.deepEqual(errors, []);
   console.log('PASS planner: nonstop, transfers, compare, reset, validation, open destination at 390px');
+} catch (error) {
+  // The engine-missing case must fail the gate, not skip it, and must run
+  // this catch so the finally below still tears the node down.
+  if (!engineMissing) throw error;
+  console.error('route-planner-smoke: FAIL (no engine ran: ' + error.message + ')');
+  process.exitCode = 1;
 } finally {
   await browser?.close();
   await server.close();

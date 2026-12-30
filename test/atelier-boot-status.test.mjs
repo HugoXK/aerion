@@ -454,7 +454,7 @@ test('the watchdog never fires when the gate is open, the archive is mounted or 
 
 test('start arms the watchdog before anything can stall, and every gate path reaches requireAccount', () => {
   const start = declaration('start');
-  const armed = start.indexOf('armBootWatchdog();');
+  const armed = start.indexOf('armBootWatchdog(stop);');
   const connecting = start.indexOf("status(t('正在连接…'));");
   assert.ok(armed > 0, 'start arms the watchdog');
   assert.ok(armed < connecting, 'before the first request that could stall');

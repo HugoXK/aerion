@@ -73,9 +73,9 @@ const status = (s, error = false) => {
   $('status').textContent = s;
   $('status').dataset.error = String(error);
 };
-async function probeHealth() {
+async function probeHealth(signal) {
   try {
-    const response = await fetch('/healthz', { cache: 'no-store' });
+    const response = await fetch('/healthz', { cache: 'no-store', signal });
     const json = (response.headers.get('content-type') || '').includes('application/json');
     let data = null,
       malformed = false;
@@ -400,7 +400,7 @@ function forgetPrivateState() {
 // ever. BOOT_WATCHDOG_MS is the one threshold and it is the maintainer's to
 // change: too short and a slow but working origin is replaced by a retry panel,
 // too long and a stalled visitor waits that long for one.
-const BOOT_WATCHDOG_MS = 20000;
+const BOOT_WATCHDOG_MS = 30000;
 let bootSettled = false;
 let bootWatchdog = null;
 // Terminal states only: the gate section is in the document, a recovery panel
@@ -422,13 +422,14 @@ function clearBootStatus() {
   $('status').textContent = '';
   $('view').setAttribute('aria-busy', 'false');
 }
-function armBootWatchdog() {
+function armBootWatchdog(stop) {
   if (bootAnswered()) return;
   bootWatchdog = setTimeout(() => {
     bootWatchdog = null;
     // Re-read the state: the gate or the archive may have answered while the
     // timer was pending, and a recovery panel must never replace either.
     if (bootAnswered()) return;
+    stop?.();
     showRecovery(ERROR_RESOLUTION);
   }, BOOT_WATCHDOG_MS);
 }
@@ -444,6 +445,7 @@ async function requireAccount(error, { joinToken, note = '' } = {}) {
   view.hidden = true;
   try {
     const { mountAccountGate } = await import('./account-gate.mjs');
+    if (recoveryVisible) return;
     // With no token in the call the gate reads one from the address bar, as it
     // always has; the invitation route passes the token it parsed instead.
     await mountAccountGate({ error, joinToken, note });
@@ -457,8 +459,8 @@ async function requireAccount(error, { joinToken, note = '' } = {}) {
     endBoot();
   }
 }
-const fetchJSON = async (url) => {
-  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+const fetchJSON = async (url, signal) => {
+  const response = await fetch(url, { credentials: 'same-origin', signal });
   if (!response.ok) throw Error(t('无法读取 ') + url);
   return response.json();
 };
@@ -695,6 +697,16 @@ function today(s) {
     selectionOwner: selectionForHome(),
     canRecognize: !!recognitionTools(),
     reviewText,
+    attachFile: capabilities.attachments && archive.canManageFiles() && (async (record, trigger, feedback, fallback) => {
+      const owner = selectionOwner, signal = pageScope.signal, key = currentSessionKey(), controller = archive;
+      const active = () => !signal.aborted && owner?.current === record && controller === archive &&
+        capabilities.attachments && key === currentSessionKey();
+      const { chooseFlight } = await import('./flight-files.mjs');
+      if (!active()) return;
+      if (!writable() || archive.preview) throw Error('Busy');
+      chooseFlight({ archive, owner, record, trigger, feedback, fallback, view, signal, active, session,
+        say: (zh, en) => locale === 'en' ? en : zh, el, button, status });
+    }),
     // A boarding-pass image chosen in the composer: the disclosure opens on
     // the scan surface, which takes the File from the host's own picker and
     // borrows the object URL the composer's selection already holds, so a
@@ -1282,6 +1294,11 @@ function flights(s) {
         input,
         link(t('录入'), '#/capture'),
         link(say('核验航段', 'Check flights'), '#/verify'),
+        button(say('导出航班日历', 'Export flight calendar'), async () => {
+          const signal = pageScope.signal;
+          const { openCalendar } = await import('./flight-calendar.mjs');
+          if (!signal.aborted) openCalendar({ flights: searchArchive(s.flights, input.value).rows, say, downloadText, signal });
+        }),
         ...(session.mode === 'static' ? [link(locale === 'en' ? 'Back up' : '备份', '#/sync')] : []),
       ),
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
@@ -1817,9 +1834,17 @@ function capture(s) {
     el('div', undefined, 'action-row'),
     voice,
   );
+  const batch = button(locale === 'en' ? 'Import itineraries' : '批量导入行程', async () => {
+    const signal = pageScope.signal;
+    const { openInbox } = await import('./travel-inbox.mjs');
+    if (!signal.aborted && writable()) openInbox({
+      archive, airports, request: nodeRequest, model: !!recognitionTools(), signal, status,
+      say: (zh, en) => locale === 'en' ? en : zh, initial: input.value,
+    });
+  });
   const capturePanel = panel(
     t('航空记忆录入'),
-    ...(can && !archive.preview ? [importAction()] : []),
+    ...(can && !archive.preview ? [importAction(), batch] : []),
     ...(can && !archive.preview ? [button(locale === 'en' ? 'Add flight' : '添加航班', () => flightEditor())] : []),
     el('p', locale === 'en' ? 'Paste an itinerary or scan a boarding pass barcode.' : '粘贴行程文字，或扫描登机牌条码。', 'muted'),
     input,
@@ -3042,6 +3067,23 @@ function render() {
         if (session.mode === 'mirror') break;
         view.append(workspaceControls('memory', say('出行偏好', 'Travel preferences'), false));
         if (session.mode !== 'static') view.append(workspaceInsights(say));
+        if (nodeRequest && writable() && (session.mode === 'local-single-user' || session.role === 'owner')) {
+          const alerts = el('details', undefined, 'panel workspace-controls');
+          const request = nodeRequest;
+          alerts.append(el('summary', say('关注与推送', 'Watches and alerts')));
+          view.append(alerts);
+          // Opening settings must not fetch a workspace's private alert history.
+          alerts.ontoggle = async () => {
+            if (!alerts.open) return;
+            alerts.ontoggle = null;
+            try {
+              const { mountWatches } = await import('../sentinel-panel.mjs');
+              if (alerts.isConnected && request === nodeRequest) mountWatches(alerts, request, airports, say);
+            } catch {
+              alerts.append(el('p', say('无法加载关注，请刷新重试。', 'Reload to retry loading watches.')));
+            }
+          };
+        }
         const guide = panel(t('知识库'));
         const query = el('input');
         query.type = 'search';
@@ -3138,7 +3180,10 @@ function showRecovery(resolution, boundary = null) {
 }
 async function start() {
   // A boot that never answers must not keep the connecting sentence for ever.
-  armBootWatchdog();
+  const startup = new AbortController();
+  const optional = new AbortController();
+  const stop = () => { startup.abort(); optional.abort(); };
+  armBootWatchdog(stop);
   // Consume once, before authentication. Never carry a share across sign-in.
   const sharing = location.pathname === '/share';
   const incoming = $('incoming-share');
@@ -3178,10 +3223,16 @@ async function start() {
   // the form once and removed from the address bar; no archive is loaded
   // behind it, and a sign-in reloads the shell, which re-bootstraps and
   // re-validates the session binding before it shows anything.
+  if (startup.signal.aborted) return;
   if (target.join) {
     await requireAccount(null, { joinToken: target.join, note });
     return;
   }
+  const optionalDeadline = setTimeout(() => optional.abort(), 8000);
+  const cancel = button(locale === 'en' ? 'Stop waiting' : '停止等待', stop);
+  const slow = setTimeout(() => {
+    if (!accountGateOpen && !recoveryVisible && !archive?.state) $('status').after(cancel);
+  }, 5000);
   try {
     status(t('正在连接…'));
     const serverFlag = readServerFlag();
@@ -3190,14 +3241,24 @@ async function start() {
       const stored = readMirror();
       if (stored?.state && stored.session?.mode === 'local-single-user') mirror = stored;
     } catch {}
-    const health = await probeHealth();
+    // Overlap public reference data with connection setup. Do not open
+    // a private archive until session and workspace binding checks succeed.
+    const healthRequest = probeHealth(startup.signal);
+    const references = Promise.all([
+      fetchJSON('data/airports.json', startup.signal),
+      fetchJSON('data/world.json', optional.signal).catch(() => null),
+      fetchJSON('data/search-index.json', optional.signal).catch(() => ({})),
+    ]).catch(error => ({ error }));
+    const health = await healthRequest;
+    // A cancelled health probe cannot establish a writable static archive.
+    if (startup.signal.aborted) return showRecovery(ERROR_RESOLUTION);
     const online = navigator.onLine !== false;
     let resolution = resolveArchiveMode({ health, serverFlag, online, mirror });
     let binding = null;
     const bound = (path, body) => api(path, body, { binding });
     if (resolution.mode === 'connecting') {
       try {
-        session = await bootstrap();
+        session = await bootstrap(startup.signal);
       } catch (e) {
         if (['auth_required', 'workspace_suspended'].includes(e.code)) {
           await requireAccount(e, { note });
@@ -3223,7 +3284,7 @@ async function start() {
       writeServerFlag(session);
       nodeRequest = bound;
       try {
-        const check = await bound('next/session-check');
+        const check = await api('next/session-check', undefined, { binding, signal: startup.signal });
         if (check.bindingVersion !== 1) throw Error('Node does not support the production integration contract.');
       } catch (e) {
         if (['auth_required', 'workspace_suspended'].includes(e.code)) {
@@ -3256,11 +3317,10 @@ async function start() {
       return;
     }
     applyResolution(resolution);
-    const [rows, w, index] = await Promise.all([
-      fetchJSON('data/airports.json'),
-      fetchJSON('data/world.json').catch(() => null),
-      fetchJSON('data/search-index.json').catch(() => ({})),
-    ]);
+    status(locale === 'en' ? 'Loading airports and routes…' : '正在加载机场和航线…');
+    const data = await references;
+    if (data.error || startup.signal.aborted) return showRecovery(ERROR_RESOLUTION);
+    const [rows, w, index] = data;
     if (!session || scope.signal.aborted) throw Error('Session changed during startup.');
     airportNames = index.airports || [];
     airports = new Map(rows.map((x) => [x[0], x]));
@@ -3285,7 +3345,7 @@ async function start() {
       };
       boundary = new ArchiveWriteBoundary({ store, capabilities: resolution.capabilities });
     } else {
-      store = new ServerStore(validate, { binding });
+      store = new ServerStore(validate, { binding, initialSignal: startup.signal });
       boundary = new ArchiveWriteBoundary({
         store,
         capabilities: resolution.capabilities,
@@ -3324,6 +3384,7 @@ async function start() {
     researchPlan = new ResearchPlan({ controller: research, airports, canWrite: () => canResearch() });
     translateShell();
     try {
+      status(locale === 'en' ? 'Opening your archive…' : '正在打开飞行档案…');
       await archive.load();
       if (getRoute().action === 'add' && writable() && !archive.preview) flightEditor(null, { status: 'unknown' });
       if (sharing && getRoute().name === 'capture') {
@@ -3372,6 +3433,11 @@ async function start() {
     // A boot that threw has answered, with the reason on the status line; the
     // watchdog is for a boot that never answers at all.
     endBoot();
+  } finally {
+    clearTimeout(slow);
+    clearTimeout(optionalDeadline);
+    cancel.remove();
+    stop();
   }
 }
 scope.listen(window, 'hashchange', () => {
@@ -3457,9 +3523,9 @@ scope.listen(window, 'languagechange', () => {
     changeLocale();
   }
 });
-registerServiceWorker();
 translateShell();
 clock = environmentClock(document.body, $('clock'), $('scene'), scope);
 refreshPreferences();
 nav();
-start();
+// Install the full offline shell after the initial view has finished loading.
+start().finally(registerServiceWorker);

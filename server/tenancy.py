@@ -423,15 +423,17 @@ class Registry:
                             target=("workspace", workspace_id))
 
     def _workspace(self, workspace_id):
-        row = self.db.execute("SELECT * FROM workspaces WHERE id=? AND deleted_at IS NULL",
-                              (workspace_id,)).fetchone()
+        with self.lock:
+            row = self.db.execute("SELECT * FROM workspaces WHERE id=? AND deleted_at IS NULL",
+                                  (workspace_id,)).fetchone()
         if row is None:
             raise TenancyError("Workspace not found", 404)
         return dict(row)
 
     def _member(self, workspace_id, member_id):
-        row = self.db.execute("SELECT * FROM members WHERE id=? AND workspace_id=? AND status='active'",
-                              (member_id, workspace_id)).fetchone()
+        with self.lock:
+            row = self.db.execute("SELECT * FROM members WHERE id=? AND workspace_id=? AND status='active'",
+                                  (member_id, workspace_id)).fetchone()
         if row is None:
             raise TenancyError("Member not found", 404)
         return dict(row)
@@ -621,8 +623,10 @@ class Registry:
                        "auth": auth, "identityId": identity_id, "authSubject": auth_subject}
 
     def _principal(self, session, token):
-        workspace = self._workspace(session["workspaceId"])
-        member = self._member(workspace["id"], session["memberId"])
+        # Issuance paths also build principals outside their write transaction.
+        with self.lock:
+            workspace = self._workspace(session["workspaceId"])
+            member = self._member(workspace["id"], session["memberId"])
         return {
             "token": token,
             "session": {"id": session["id"], "created": session["created"],
@@ -671,9 +675,11 @@ class Registry:
                        "memberId": row["member_id"], "created": row["created"],
                        "expiresAt": _iso(row["expires"]), "auth": row["auth"],
                        "identityId": row["identity_id"], "authSubject": row["auth_subject"]}
+            # Keep the shared SQLite connection and role lookup serialized
+            # through the last read of the authenticated session.
+            principal = self._principal(session, token)
         # The request that holds this session is the actor of every row it writes
         # from here on, in this thread and until the request ends.
-        principal = self._principal(session, token)
         audit_policy.set_actor("member", row["member_id"])
         return principal
 

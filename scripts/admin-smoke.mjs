@@ -193,6 +193,7 @@ try {
   // --- the queue of data reports: the overview carries the count, and the
   //     travellers' words are read only when the operator asks for them ------
   await page.locator('#admin-reports').waitFor();
+  await page.locator('#admin-report-hint').filter({ hasText: '有 1 条待处理的报告。' }).waitFor();
   assert.match(await page.locator('#admin-report-hint').innerText(), /有 1 条待处理的报告。/);
   assert.equal(await page.locator('#admin-report-body').isVisible(), false, 'the words are not read until asked for');
   assert.equal(await page.locator('#admin-report-table tbody tr').count(), 0);
@@ -337,6 +338,7 @@ try {
   await page.locator('#admin-overview').waitFor();
   // The report a member of the deleted workspace filed is still here: the
   // queue belongs to the node, and it survived the restart.
+  await page.locator('#admin-report-hint').filter({ hasText: '有 1 条待处理的报告。' }).waitFor();
   assert.match(await page.locator('#admin-report-hint').innerText(), /有 1 条待处理的报告。/);
   assert.equal(await page.locator('#admin-report-body').isVisible(), false);
 
@@ -372,6 +374,7 @@ try {
   await page.locator('#admin-report-form button[type=submit]').click();
   await page.locator('#admin-status').filter({hasText: '已保存处理：已采纳。报告和它的历史都保留着。'}).waitFor();
   assert.match(await page.locator('#admin-report-table tbody').innerText(), /没有待处理的报告。/);
+  await page.locator('#admin-report-hint').filter({ hasText: '没有待处理的报告。' }).waitFor();
   assert.match(await page.locator('#admin-report-hint').innerText(), /没有待处理的报告。/);
   assert.match(await page.locator('#admin-report-summary').innerText(), /状态：已采纳/);
   const history = page.locator('#admin-report-history');

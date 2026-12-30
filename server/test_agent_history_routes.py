@@ -214,7 +214,7 @@ class HistoryDeletionTenancyTests(unittest.TestCase):
         self.assertEqual(remaining(self.path), {"events": 3, "approvals": 1})
 
     def operational_deletions(self):
-        """The deletions the workspace's own audit log names, oldest first."""
+        """The deletions the registry's audit log names, newest first."""
         events = self.node.call("GET", "/api/audit", token=self.owner).json()["events"]
         return [row for row in events if row["action"].startswith("agent.history.")]
 

@@ -8,6 +8,31 @@ const server = await startAtelierNode();
 let browser;
 try {
   browser = await chromium.launch();
+  // A stalled health check must never enable a writable browser archive.
+  // A stalled archive read must never publish a partial or blank archive.
+  for (const path of ['/healthz', '/api/state']) {
+    const page = await browser.newPage({ locale: 'en-US', serviceWorkers: 'block' });
+    const writes = [];
+    page.on('request', request => { if (request.method() === 'POST') writes.push(request.url()); });
+    const pattern = '**' + path;
+    await page.route(pattern, () => {});
+    await page.goto(server.url, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Stop waiting' }).click({ timeout: 12000 });
+    await page.locator('#recovery').waitFor();
+    assert.equal(await page.locator('html').getAttribute('data-archive-mode'), 'error');
+    await page.unroute(pattern);
+    await page.locator('#recovery-actions button').click();
+    await page.locator('body[data-route=today] #view[aria-busy=false]').waitFor();
+    assert.deepEqual(writes, []);
+    await page.close();
+  }
+  const degraded = await browser.newPage({ serviceWorkers: 'block' });
+  await degraded.route('**/data/world.json', () => {});
+  await degraded.route('**/data/search-index.json', () => {});
+  await degraded.goto(server.url, { waitUntil: 'domcontentloaded' });
+  await degraded.locator('body[data-route=today] #view[aria-busy=false]').waitFor({ timeout: 16000 });
+  assert.equal(await degraded.locator('#recovery').isVisible(), false);
+  await degraded.close();
   const samples = [];
   for (let visit = 0; visit < 3; visit++) {
     const context = await browser.newContext({ viewport: { width: 390, height: 844 }, timezoneId: 'UTC' });

@@ -78,6 +78,10 @@ export function createDomain(airports, index) {
     },
     plan: (state, parsed) => ingest.planIngest(state, parsed, opts),
     choose: ingest.chooseCandidate,
+    async fillReviewed(state, items) {
+      const { fillReviewed } = await import('./dated-review.mjs');
+      return fillReviewed(state, items, airports);
+    },
     async saveTickets(state, rows) {
       const { applyBatch } = await import('./inbox-plan.mjs');
       return applyBatch(state, rows, airports);

@@ -114,7 +114,7 @@ def build(output, paths, source=None):
     return count
 
 
-def lookup(body, airports):
+def lookup(body, airports, connection=None):
     if not isinstance(body, dict) or set(body) != {'date', 'flightNumber'}:
         raise ValueError('expected only date and flight number')
     date = day(body['date']).isoformat()
@@ -122,7 +122,7 @@ def lookup(body, airports):
     path = os.getenv('AERION_FLIGHT_INDEX')
     if not path:
         return {'status': 'unavailable', 'matches': []}
-    with contextlib.closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=1)) as cx:
+    with contextlib.nullcontext(connection) if connection is not None else open_index(path) as cx:
         rows = cx.execute('SELECT DISTINCT * FROM facts WHERE date=? AND flightNumber=? LIMIT 17', (date, code)).fetchall()
     if len(rows) > 16:
         return {'status': 'ambiguous', 'matches': []}
@@ -131,9 +131,13 @@ def lookup(body, airports):
     return {'status': 'found' if matches else 'missing', 'matches': matches}
 
 
-def review(record, airports):
+def open_index(path):
+    return contextlib.closing(sqlite3.connect(Path(path).resolve().as_uri() + '?mode=ro', uri=True, timeout=1))
+
+
+def review(record, airports, connection=None):
     """Compare a persisted leg, never traveller-supplied verification flags."""
-    result = lookup({'date': record['date'], 'flightNumber': record['flightNumber']}, airports)
+    result = lookup({'date': record['date'], 'flightNumber': record['flightNumber']}, airports, connection)
     same = [m for m in result['matches'] if all(m[k] == record[k] for k in ('from','to'))]
     report = {'id': record['id'], 'revision': record.get('revision'), 'travel': 'self_reported',
               'outcome': 'unverified', 'matched': [], 'conflicts': [], 'unsupported': []}
@@ -149,9 +153,55 @@ def review(record, airports):
         if fact['operation'] == 'cancelled' and record.get('status') in ('flown', 'diverted'):
             report['conflicts'].append('status')
         report['outcome'] = 'conflict' if report['conflicts'] else 'route_matched'
+        report['source'] = fact['source']
+        if not report['conflicts'] and fact['operation'] != 'cancelled' and record.get('status') != 'cancelled':
+            report['suggestions'] = {key: fact[key] for key in (
+                'aircraftPlanned', 'aircraftActual', 'registration', 'departureTime', 'arrivalTime', 'arrivalDate')
+                if fact.get(key) and not record.get(key)}
+    elif result['status'] == 'ambiguous':
+        report['outcome'] = 'ambiguous'
     elif result['matches']:
         report['outcome'] = 'ambiguous' if same else 'route_mismatch'
     return {**result, 'review': report}
+
+
+PAGE = 250
+
+
+def review_page(snapshot, query, airports):
+    """Review an ordered slice of one workspace. Never trust client flight values."""
+    if not isinstance(query, dict) or not set(query) <= {'offset', 'revision', 'index'}:
+        raise ValueError('invalid review query')
+    offset = query.get('offset', 0)
+    records = snapshot['state']['flights']
+    if type(offset) is not int or offset < 0 or offset > len(records) or offset % PAGE:
+        raise ValueError('offset')
+    path = os.getenv('AERION_FLIGHT_INDEX')
+    if not path:
+        return {'status': 'unavailable'}
+    before = os.stat(path)
+    with open_index(path) as cx:
+        # A snapshot is installed by replacement, never by modifying an open
+        # database. Reject a changed file or workspace between pages.
+        stat = os.stat(path)
+        if not os.path.samestat(before, stat):
+            return {'status': 'stale'}
+        index = '%x-%x-%x' % (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        revision = snapshot['revision']
+        if offset and (query.get('revision') != revision or query.get('index') != index):
+            return {'status': 'stale'}
+        reports = []
+        with cx:
+            cx.execute('BEGIN')
+            for record in records[offset:offset+PAGE]:
+                try:
+                    report = review(record, airports, cx)['review']
+                except (KeyError, ValueError):
+                    report = {'id': record['id'], 'revision': record.get('revision'), 'outcome': 'incomplete'}
+                reports.append(report)
+    end = offset + len(reports)
+    return {'status': 'ok', 'revision': revision, 'index': index, 'total': len(records),
+            'next': end if end < len(records) else None, 'reports': reports}
 
 
 if __name__ == '__main__':

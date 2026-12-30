@@ -1,0 +1,213 @@
+import { applyUserEdit } from '../schema.mjs';
+import { calendarEntry } from './flight-calendar.mjs';
+
+const permitted = ['aircraftPlanned', 'aircraftActual', 'registration', 'departureTime', 'arrivalTime', 'arrivalDate'];
+export function fillReviewed(state, items, airports) {
+  if (!Array.isArray(items) || !items.length || items.length > 250) throw Error('Invalid selection');
+  const pending = new Map(items.map(item => [item.id, item]));
+  if (pending.size !== items.length) throw Error('Duplicate selection');
+  const flights = state.flights.map(leg => {
+    const report = pending.get(leg.id);
+    if (!report) return leg;
+    pending.delete(leg.id);
+    const patch = report.suggestions;
+    if (report.revision !== leg.revision || report.outcome !== 'route_matched' || !report.source ||
+        report.conflicts.length || report.flags.length || leg.status === 'cancelled' || !Object.keys(patch).length ||
+        Object.keys(patch).some(k => !permitted.includes(k) || leg[k] || typeof patch[k] !== 'string' || !patch[k]))
+      throw Error('Review required');
+    const updated = applyUserEdit(leg, { ...leg, ...patch }, airports);
+    if (Object.keys(patch).some(k => updated[k] !== patch[k])) throw Error('Invalid details');
+    return updated;
+  });
+  if (pending.size) throw Error('Unknown leg');
+  return { state: { ...state, flights }, count: items.length };
+}
+
+export function qualityFlags(flights, now = Date.now()) {
+  const issues = new Map(), known = new Map(), times = [];
+  function flag(id, name) {
+    if (!issues.has(id)) issues.set(id, new Set());
+    issues.get(id).add(name);
+  }
+  const latest = new Date(now + 14 * 3600000).toISOString().slice(0, 10);
+  for (const leg of flights) {
+    if (leg.status === 'cancelled') continue;
+    if (leg.flightNumber) {
+      const number = leg.flightNumber.toUpperCase().replace(/ /g, '')
+        .replace(/^([A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])0+(?=[0-9])/, '$1');
+      const key = [leg.date, number, leg.from, leg.to].join('|');
+      if (known.has(key)) {
+        flag(leg.id, 'duplicate');
+        flag(known.get(key), 'duplicate');
+      } else known.set(key, leg.id);
+    }
+    if (!['flown','diverted'].includes(leg.status)) continue;
+    if (leg.date > latest) flag(leg.id, 'future');
+    if (!leg.departureTime || !leg.departureZone) continue;
+    const entry = calendarEntry(leg);
+    if (entry?.backwards) flag(leg.id, 'backwards');
+    if (entry?.end !== undefined) times.push(entry);
+  }
+  let latestEnd;
+  for (const entry of times.sort((a, b) => a.start - b.start)) {
+    if (latestEnd && entry.start < latestEnd.end) {
+      flag(latestEnd.leg.id, 'overlap');
+      flag(entry.leg.id, 'overlap');
+    }
+    if (!latestEnd || entry.end > latestEnd.end) latestEnd = entry;
+  }
+  return issues;
+}
+
+export async function scan(flights, request, active, progress) {
+  const flags = qualityFlags(flights);
+  const reports = [];
+  let query = {};
+  while (request && active()) {
+    const page = await request('flights/review', query);
+    if (!active()) return null;
+    if (page.status === 'unavailable' && !reports.length) break;
+    if (page.status !== 'ok' || page.total !== flights.length || !page.reports.length ||
+        (reports.length && (page.revision !== query.revision || page.index !== query.index))) throw Error('Stale page');
+    for (const row of page.reports) {
+      const saved = flights[reports.length];
+      if (saved?.id !== row.id || saved.revision !== row.revision) throw Error('Stale flight');
+      reports.push(row);
+    }
+    progress(reports.length);
+    if (page.next === null && reports.length === flights.length) break;
+    if (page.next !== reports.length || page.next >= flights.length) throw Error('Invalid cursor');
+    query = { offset: page.next, revision: page.revision, index: page.index };
+  }
+  if (!active()) return null;
+  return flights.map((leg, i) => {
+    const report = reports[i] || { id: leg.id, outcome: 'unavailable' };
+    const row = { ...report, leg, flags: [...(flags.get(leg.id) || [])] };
+    row.issue = row.flags.length > 0 || ['conflict','route_mismatch','ambiguous'].includes(row.outcome);
+    row.fill = !row.issue && !!Object.keys(row.suggestions || {}).length;
+    return row;
+  }).sort((a,b) => Number(b.issue) - Number(a.issue) || Number(b.fill) - Number(a.fill));
+}
+
+// A local checklist, deliberately not importable as proof or a signed report.
+export function checklist(rows) {
+  return JSON.stringify({ kind: 'aerion-review-checklist', provesTravel: false,
+    flights: rows.map(({ leg, outcome, flags, conflicts, unsupported, source }) => ({
+      date: leg.date, flightNumber: leg.flightNumber, from: leg.from, to: leg.to,
+      outcome, flags, conflicts, unsupported, source,
+    })) }, null, 2);
+}
+
+export function mountDatedReview(host, options) {
+  const { archive, state, epoch, active, request, say, status, button, el, flightEditor, downloadText } = options;
+  const section = el('section'), summary = el('p'), content = el('div');
+  summary.setAttribute('role', 'status');
+  const labels = {
+    duplicate: say('疑似重复', 'Possible duplicate'), overlap: say('行程重叠', 'Overlapping flights'),
+    backwards: say('到达未晚于出发', 'Nonpositive duration'), future: say('未来航班标记已乘坐', 'Future flight marked flown'),
+    conflict: say('记录不一致', 'Conflicting values'), route_mismatch: say('航线不同', 'Route mismatch'),
+    ambiguous: say('有多个候选', 'Multiple matches'), incomplete: say('缺少完整航班号或日期', 'Missing number or date'),
+    unavailable: say('仅本地检查', 'Local check only'), unverified: say('没有当天记录', 'No dated record'),
+    route_matched: say('航线一致', 'Route matched'), aircraftPlanned: say('计划机型', 'Planned aircraft'),
+    aircraftActual: say('实际机型', 'Actual aircraft'), registration: say('注册号', 'Registration'),
+    departureTime: say('计划出发', 'Departure'), arrivalTime: say('计划到达', 'Arrival'),
+    arrivalDate: say('到达日期', 'Arrival date'), operatingCarrier: say('承运航司', 'Operator'), status: say('航班状态', 'Status'),
+  };
+  let generation = 0;
+  const run = button(say('检查整份档案', 'Check entire archive'), async () => {
+    if (!active()) return;
+    const id = ++generation;
+    run.disabled = true;
+    const current = () => active() && id === generation;
+    content.replaceChildren(button(say('停止检查', 'Stop checking'), () => {
+      generation++;
+      run.disabled = false;
+      content.replaceChildren();
+      summary.textContent = say('已停止，未修改档案。', 'Stopped. Archive unchanged.');
+    }));
+    const progress = n => { summary.textContent = say('正在核对 ', 'Checking ') + n + ' / ' + state.flights.length; };
+    progress(0);
+    try {
+      const rows = await scan(state.flights, request, current, progress);
+      if (current()) render(rows);
+    } catch {
+      if (!current()) return;
+      content.replaceChildren();
+      summary.textContent = say('无法完成核对，请刷新档案后重试。', 'Refresh the archive and retry the check.');
+    } finally {
+      if (current()) run.disabled = false;
+    }
+  });
+  function render(rows) {
+    const selected = new Set();
+    const list = el('div'), controls = el('div'), filter = el('select');
+    const problems = rows.filter(r => r.issue), fills = rows.filter(r => r.fill);
+    filter.setAttribute('aria-label', say('检查范围', 'Check results'));
+    const groups = [rows, problems, fills, rows.filter(r => r.outcome !== 'route_matched' && !r.issue)];
+    [say('全部', 'All'), say('需检查', 'Needs review'), say('可补充', 'Can fill'), say('缺乏依据', 'No corroboration')]
+      .forEach((name, i) => filter.add(new Option(name + ' (' + groups[i].length + ')', String(i))));
+    summary.textContent = say('已检查 ' + rows.length + ' 段，需检查 ' + problems.length + ' 段。航班数据不能证明乘机。',
+      'Checked ' + rows.length + ' flights. Review ' + problems.length + '. Flight data cannot prove travel.');
+    const save = button('', async () => {
+      if (!active() || !selected.size || !confirm(say('仅填入所选空白项？不会更改乘机状态。',
+        'Fill only selected blanks? Travel status stays unchanged.'))) return;
+      try {
+        const result = await archive.fillReviewed([...selected], epoch);
+        status(say('已补充 ' + result.count + ' 段。', 'Updated ' + result.count + ' flights.'));
+      } catch {
+        status(say('无法确认保存，请重新载入档案核对。', 'Save unconfirmed. Reload and check.'), true);
+      }
+    });
+    const sync = () => {
+      save.disabled = !selected.size;
+      save.textContent = say('保存所选补充', 'Save selected details') + ' (' + selected.size + ')';
+    };
+    let page = 0;
+    function draw() {
+      const group = groups[filter.selectedIndex];
+      list.replaceChildren();
+      const shown = group.slice(page * 20, page * 20 + 20);
+      for (const row of shown) {
+        const { leg } = row;
+        const card = el('article');
+        card.append(el('h4', [leg.date, leg.flightNumber, leg.from, '→', leg.to].filter(Boolean).join(' ')),
+          el('p', [row.outcome, ...row.flags, ...(row.conflicts || [])].map(k => labels[k]).join(' · ')));
+        if (row.source) card.append(el('small', row.source));
+        if (row.unsupported?.length) card.append(el('p', say('缺少依据 · ', 'No evidence · ') +
+          row.unsupported.map(k => labels[k]).join(' · ')));
+        if (row.fill) {
+          const label = el('label'), box = el('input');
+          box.type = 'checkbox';
+          box.checked = selected.has(row);
+          box.onchange = () => {
+            if (box.checked && selected.size >= 250) {
+              box.checked = false;
+              summary.textContent = say('一次最多补充 250 段。', 'Select up to 250 flights.');
+              return;
+            }
+            if (box.checked) selected.add(row); else selected.delete(row);
+            sync();
+          };
+          label.append(box, say('补充 · ', 'Fill · ') + Object.entries(row.suggestions)
+            .map(([k,v]) => labels[k] + ' ' + v).join(' · '));
+          card.append(label);
+        }
+        card.append(button(say('核对并修改', 'Review and edit'), () => { if (active()) flightEditor(leg); }));
+        list.append(card);
+      }
+      if (page) list.append(button(say('上一组', 'Previous group'), () => { page--; draw(); }));
+      if ((page + 1) * 20 < group.length) list.append(button(say('下一组', 'Next group'), () => { page++; draw(); }));
+    }
+    filter.onchange = () => { page = 0; draw(); };
+    controls.className = 'action-row';
+    controls.append(filter, button(say('导出私人检查清单', 'Export private checklist'), () => {
+      if (active()) downloadText('aerion-review.private.json', checklist(rows));
+    }));
+    if (fills.length) controls.append(save);
+    content.replaceChildren(controls, list);
+    sync();
+    draw();
+  }
+  section.append(run, summary, content);
+  host.append(section);
+}

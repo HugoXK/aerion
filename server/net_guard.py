@@ -9,6 +9,7 @@ rejected outright to make rebinding fail closed.
 """
 
 import ipaddress
+import math
 import socket
 import time
 from collections import deque
@@ -142,4 +143,22 @@ class RateLimiter:
             return False
         hits.append(current)
         return True
+
+    def retry_after(self, key):
+        """Whole seconds until the oldest hit of a full window has slid out.
+
+        Zero while the key still has room, so a caller can tell "nothing to
+        wait for" from "wait"; never below one once the window is full. The
+        window is the node's own, so this drops what has expired exactly as
+        `allow` does and reads what is left.
+        """
+        current = self.clock()
+        hits = self._hits.get(key)
+        if not hits:
+            return 0
+        while hits and hits[0] <= current - self.window:
+            hits.popleft()
+        if len(hits) < self.limit:
+            return 0
+        return max(1, int(math.ceil(hits[0] + self.window - current)))
 

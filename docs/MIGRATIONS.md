@@ -154,6 +154,47 @@ are unchanged and `npm run schema:check` still passes.
   the export, the backup state or sync. The table is now created before the
   first audit row, so a prune that runs early can record what it kept.
 
+## The `oauth_states` table (additive, no archive version)
+
+The pending sign-in state of [#380](https://github.com/HugoXK/aerion/issues/380)
+adds one table to the control database and no archive version. The JSON archive,
+the CSV contract, the export and sync are untouched, so `schema/archive.json`,
+`src/schema-data.mjs`, `server/schema_data.py` and `migrations/manifest.json`
+are unchanged and `npm run schema:check` still passes.
+
+| Table | What this change adds |
+|---|---|
+| control database `oauth_states` (`server/oauth_state.py`) | the whole table, and the indexes `oauth_states_expiry` and `oauth_states_owner` |
+
+```sql
+CREATE TABLE IF NOT EXISTS oauth_states(
+  state_hash TEXT PRIMARY KEY, owner TEXT, nonce_hash TEXT NOT NULL,
+  verifier TEXT NOT NULL, issued REAL NOT NULL, expires REAL NOT NULL,
+  fields TEXT NOT NULL DEFAULT '{}');
+CREATE INDEX IF NOT EXISTS oauth_states_expiry ON oauth_states(expires);
+CREATE INDEX IF NOT EXISTS oauth_states_owner ON oauth_states(owner);
+```
+
+- The table is created when a node with a control database builds its state
+  store, with `CREATE TABLE IF NOT EXISTS`, so the step is idempotent and runs
+  the same way on an old database and on a new one. It is not part of the
+  versioned migration chain: it does not touch `schema_version`, writes no
+  pre-migration copy and copies no file.
+- No row is rewritten and no existing table changes. An older build never reads
+  the table, so a node that runs the older code on a database that has it keeps
+  serving and loses no row; its own pending state simply stays in memory, as it
+  was.
+- A row lives until it is consumed or swept: `consume` deletes the row it read,
+  and `issue` deletes every row whose `expires` has passed. At most `capacity`
+  (256) rows exist at a time, because the cap is counted in the same write
+  transaction as the insert. A node that issues nothing keeps at most the cap in
+  expired rows until its next issue.
+- `state_hash` and `nonce_hash` are SHA-256 digests: the state and the nonce
+  are never stored as they are. `verifier` is the PKCE verifier of the pending
+  exchange, in the clear, because the code exchange needs it. No access token,
+  client secret, authorization code or traveller data is written, and a pending
+  sign-in writes no audit row.
+
 ## Operator credential record (additive, no archive version)
 
 The operator credential record of

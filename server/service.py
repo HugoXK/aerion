@@ -23,6 +23,7 @@ except ImportError:  # pragma: no cover - Windows
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 import audit as audit_policy
+import oauth_state
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from admin_auth import AdminAuth, AdminAuthError, UNIDENTIFIED
 from operator_credentials import CredentialStore, scope_for
@@ -38,7 +39,8 @@ from metrics import Metrics, route_label
 from metrics_history import MetricsHistory, parse_window
 from readiness import Readiness
 from github_auth import (CALLBACK_PATH as GITHUB_CALLBACK, CODE as GITHUB_CODE, START_PATH as GITHUB_START,
-                         STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError)
+                         STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError,
+                         nonce_cookie_name as GITHUB_NONCE_COOKIE)
 from local_model import LocalModel, LocalModelError
 from agent_history import AgentHistory, run_key
 from agent_policy import ApprovalPolicy, registry_resolver
@@ -3908,6 +3910,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         adopted=registry.adopt(database,"私人航空档案")
         registry.attach(adopted["id"],workspace)
         workspace.adopt_tenant(adopted["id"])
+        # The pending sign-in state lives in the control database, so a second
+        # process that opens the same database and a process that starts after a
+        # restart can complete a sign-in this one started.
+        github.use_state_store(oauth_state.DurableStateStore(registry.db,registry.lock))
         # The queue exists only where an operator can read it: without the
         # operator's token nothing could ever answer a report.
         reports=ReportStore(registry.db,registry.lock) if admin_auth.enabled else None
@@ -4093,8 +4099,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             return self.client_address[0]
         def cookie(self,value,max_age):
             return "aerion_session=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s" % (value,max_age,"; Secure" if hosted else "")
-        def oauth_cookie(self,value,max_age):
-            return "aerion_oauth=%s; Path=/api/auth/github; HttpOnly; SameSite=Lax; Max-Age=%d%s" % (value,max_age,"; Secure" if hosted else "")
+        def oauth_cookie(self,name,value,max_age):
+            return "%s=%s; Path=/api/auth/github; HttpOnly; SameSite=Lax; Max-Age=%d%s" % (name,value,max_age,"; Secure" if hosted else "")
         def cookie_value(self,name):
             for part in self.headers.get("Cookie","").split(";"):
                 key,_,value=part.strip().partition("=")
@@ -4240,8 +4246,14 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         def github_route(self,path,query):
             """The two browser navigations of the GitHub flow. Always a redirect."""
             if self.command!="GET":raise DomainError("Not found",404)
-            def back(code):
-                return self.redirect("/?github_error="+code,headers={"Set-Cookie":self.oauth_cookie("",0)})
+            def back(code,state=None):
+                # The nonce cookie is named for the state it belongs to, so a
+                # refusal clears the one this attempt used and leaves the nonce
+                # of another tab alone. The name is a digest of the state and a
+                # state that is not one this node issues names no cookie at all.
+                name=GITHUB_NONCE_COOKIE(state) if state and GITHUB_STATE.match(state) else None
+                return self.redirect("/?github_error="+code,
+                                     headers={"Set-Cookie":self.oauth_cookie(name,"",0)} if name else None)
             if not auth_limiter.allow(self.client_ip()):
                 log("auth.github",route=path,status="rate_limited")
                 return back("rate_limited")
@@ -4259,26 +4271,27 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 except GitHubError as error:return back("rate_limited" if error.code=="too_many_pending" else "failed")
                 log("auth.github",route=path,status="started")
                 return self.redirect(github.authorize_url(state,record["challenge"]),
-                                     headers={"Set-Cookie":self.oauth_cookie(record["nonce"],int(GITHUB_STATE_TTL))})
+                                     headers={"Set-Cookie":self.oauth_cookie(GITHUB_NONCE_COOKIE(state),record["nonce"],
+                                                                            int(GITHUB_STATE_TTL))})
             if path==GITHUB_CALLBACK:
                 state=query.get("state",[""])[0]
                 code=query.get("code",[""])[0]
                 if query.get("error"):
                     github.states.discard(state)
                     log("auth.github",route=path,status="denied")
-                    return back("denied")
-                if not GITHUB_STATE.match(state) or not GITHUB_CODE.match(code):return back("invalid_request")
-                record=github.states.consume(state,self.cookie_value("aerion_oauth"))
+                    return back("denied",state)
+                if not GITHUB_STATE.match(state) or not GITHUB_CODE.match(code):return back("invalid_request",state)
+                record=github.states.consume(state,self.cookie_value(GITHUB_NONCE_COOKIE(state)))
                 if record is None:
                     log("auth.github",route=path,status="state_rejected")
-                    return back("state")
+                    return back("state",state)
                 token=None
                 try:
                     token=github.exchange(code,record["verifier"])
                     profile=github.profile(token)
                 except GitHubError as error:
                     log("auth.github",route=path,status=error.code)
-                    return back(error.code if error.code in GITHUB_ERRORS else "failed")
+                    return back(error.code if error.code in GITHUB_ERRORS else "failed",state)
                 finally:
                     # The access token lives for one callback and is dropped here.
                     token=None
@@ -4299,10 +4312,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 except TenancyError as error:
                     reason=error.details.get("code","failed")
                     log("auth.github",route=path,status=reason)
-                    return back(reason if reason in GITHUB_ERRORS else "failed")
+                    return back(reason if reason in GITHUB_ERRORS else "failed",state)
                 log("auth.github",route=path,status=status)
                 return self.redirect("/?github="+status,
-                                     headers={"Set-Cookie":[self.oauth_cookie("",0),self.cookie(principal["token"],SESSION_TTL)]})
+                                     headers={"Set-Cookie":[self.oauth_cookie(GITHUB_NONCE_COOKIE(state),"",0),
+                                                            self.cookie(principal["token"],SESSION_TTL)]})
             raise DomainError("Not found",404)
         def metrics_payload(self):
             """Counts, buckets and node facts: metadata only, never a ledger value."""

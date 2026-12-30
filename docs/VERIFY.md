@@ -3261,6 +3261,81 @@ uses no syntax newer than that. `AERION_AUDIT_MAX_ROWS` and
 `AERION_AUDIT_MAX_AGE_DAYS` default to `0`, which deletes nothing, and an export
 carries ids only: both are maintainer decisions this change does not take.
 
+## Verification: the pending sign-in state in the control database (#380, 2026-12-30)
+
+Before this change the pending OAuth state of the GitHub flow lived in process
+memory (`server/github_auth.py`), so a node had to be one process and a restart
+stranded every sign-in in flight, and one nonce cookie with a fixed name meant
+that only the last tab of a browser could finish. The state now lives in one new
+additive table of the control database (`server/oauth_state.py`), the nonce
+cookie is named for a digest of its state, and `server/github_auth.py` keeps its
+in-memory store for a node without a control database. Measured on macOS 15.7.3
+with Node 22.23.2 and Python 3.9.13, on `feat/durable-oauth-state` on top of
+`origin/main` (`e17c954`); no file under `src/` changed.
+
+| Command | Result |
+|---|---|
+| `python3 -m unittest test_github_auth test_github_routes test_oauth_state` in `server/` | 65 tests OK (15.2 s) |
+| `python3 -m unittest test_oauth_state` in `server/` | 16 tests OK (0.1 s); the module is new |
+| `npm run test:service` | 893 tests OK (127.6 s) |
+| `npm test` | 912 tests, 912 pass, 0 fail (14.3 s) |
+| `npm run build` | exit 0, `dist/` 100 files |
+| `npm run schema:check` | `generated files match schema v8` |
+| `node --check scripts/tenancy-smoke.mjs` | exit 0 — the file parses; the gate itself was not run |
+
+The nonce cookie name is computed in two languages, so the two were compared:
+Node (`createHash('sha256')`) and Python
+(`github_auth.nonce_cookie_name`) both answer
+`aerion_oauth_e4714a4a05e9efb275171aeb4ebadd11` for one sample state.
+
+What the new tests measure, against the acceptance criteria of #380:
+
+- **Single use** (5): a state is consumed exactly once; another browser's nonce
+  is refused and destroys the state; the record carries the flow's fields and
+  no nonce; an unknown, empty, non-string or forged state leaves the real one
+  pending; a discarded state is gone.
+- **Processes** (3, plus 2 route tests): a second connection to the same
+  database — its own page cache and locks, which is what a second process looks
+  like to SQLite — consumes what the first issued; a state still completes after
+  the issuing connection is closed and a new one is opened; two connections
+  racing for one state cannot both win it; and through the routes, a node that
+  was stopped and a node that runs at the same time both finish a sign-in the
+  other started, while a replay is refused.
+- **Expiry** (3): a state inside its TTL completes and one past it is refused
+  and deleted; three expired rows are deleted by a sweep and the next issue
+  stores one row; a row carries its own deadline, so a process with a ten times
+  longer TTL still refuses what the issuing process said had expired.
+- **Bounds** (3): a client holds at most `owner_capacity` states and a third
+  attempt raises `too_many_pending` (429) without storing a row; at the
+  node-wide cap the oldest state loses its place; a refused attempt does not
+  undo the sweep that ran before it — the expired row went and the refusal
+  stored nothing.
+- **What is stored** (2): the database bytes hold neither the state, the nonce
+  nor the cookie name, and hold the SHA-256 digests of the first two and the
+  verifier in the clear; an old control database gains exactly one table, keeps
+  its audit rows and gains no audit row for a pending sign-in.
+- **Two tabs** (1): two starts from one browser keep two nonce cookies under two
+  names, both callbacks succeed, and a third attempt cannot finish with another
+  tab's nonce.
+- **What did not change** (existing tests, unchanged, passing): the per-IP limit
+  of 20 requests a minute and the `too_many_pending` answer
+  (`HostedFlowTests.test_the_limits_count_the_forwarded_client`), and the
+  invariant that neither the state, the nonce nor a token reaches the browser,
+  the log or the control database
+  (`HostedSignUpTests.test_nothing_secret_reaches_the_browser_the_log_or_the_database`).
+
+Not run: every browser gate. `npm run test:tenancy` asserts the nonce cookie and
+its file was updated for the new name, so that gate is unverified here and only
+its syntax was checked; `npm run test:browser`, `test:workspace`, `test:admin`,
+`test:pwa`, `test:a11y`, `test:visual`, `test:perf`, `test:sync`, `test:circle`,
+`test:billing`, `test:locale` and the other `scripts/*-smoke.mjs` gates were not
+run. The container job (no Docker daemon on this host) and anything on a hosted
+node were not run either. CI runs the whole list on `ubuntu-24.04` with Python
+3.11; this host has Python 3.9.13, and the new module uses no syntax newer than
+that. `origin/main` has moved on since this branch was cut: it was `a9e3caa` when
+this section was written and `89c515a` when the work finished. The branch was not
+rebased and nothing here was measured against those commits.
+
 ## Verification: operator credentials at rest, scoped, expiring and recorded (#381, 2026-12-30)
 
 What changed and what was measured on `feat/operator-credentials` on top of

@@ -52,7 +52,7 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 9. **本地模型端点 → 服务**：只在显式配置时启用，仅允许回环 HTTP；请求不带飞行档案，返回的草案必须通过严格 JSON allow-list 与 Mission DSL 校验。
 10. **模型/Agent 输出 → UI**：研究结果只接受 `AgentResult` v1；UI 只用文本节点渲染，不解析 prose。模型只能填充任务草案字段，不能写入证据或叙述。
 11. **服务 → GitHub**：只有两处出站请求——`POST https://github.com/login/oauth/access_token`（用授权码换取访问令牌）与 `GET https://api.github.com/user`（读取账号数字 id 与登录名）。每次请求前用 `net_guard.validate_allowed_url` 校验：HTTPS、默认端口、无凭据、主机在两主机白名单内（先比白名单再解析，白名单外不发起 DNS）、所有解析地址为公网；禁用代理与重定向；5 秒超时，响应上限 64 KB。访问令牌只在这一次回调里存在，用完即弃。
-12. **GitHub → 回调端点**：`GET /api/auth/github/callback` 是跨站顶层导航，`SameSite=Strict` 的会话 cookie 不会被发送，所以回调不依赖会话。它依赖一次性 `state` 与 HttpOnly `SameSite=Lax` 的 `aerion_oauth` cookie（`state.nonce`）：两者必须同时匹配，取出即销毁。
+12. **GitHub → 回调端点**：`GET /api/auth/github/callback` 是跨站顶层导航，`SameSite=Strict` 的会话 cookie 不会被发送，所以回调不依赖会话。它依赖一次性 `state` 与 HttpOnly `SameSite=Lax` 的 nonce cookie（`state.nonce`）：两者必须同时匹配，取出即销毁。cookie 名是 `aerion_oauth_` 加该 `state` 的 SHA-256 前 32 位十六进制，所以同一个浏览器的每个标签页各持有一份 nonce，回调只清除它自己回答的那一份。待定 `state` 存在控制库的 `oauth_states` 表里（`state` 与 nonce 只存 SHA-256 摘要），所以共享同一个控制库的进程都能完成它。
 13. **浏览器 → 身份绑定端点**：`GET /api/session/identity` 只读本人绑定（provider、GitHub 数字 id、登录名、绑定与最近使用时间）与当前会话的认证方式；`POST /api/session/identity/github/unlink` 只解绑本人。两者都要求有效会话、校验 Origin，不接受任何回调参数；托管节点上最后一个 owner 解绑返回 409。
 14. **运营控制台 → `/api/admin/*`**：只接受 `Authorization: Bearer <运营令牌>`，常量时间比较，不接受会话或 cookie；跨站请求 403；每个客户端 IP 每分钟 60 次；响应只含元数据，不含航段、备注、座位、注册号、成员邮箱或令牌。
 15. **服务 → 航空数据供应商**：产品**不携带任何供应商适配器**，所以今天这条边界上没有出站请求，节点的出站主机仍然只有 GitHub 的两个。只有 `server/aviation_tools.py` 里的工具可以发起出站请求，且必须同时满足：工具在十二个工具的契约内；供应商已注册；该旅行者已对该供应商开启（默认关闭，可按工具收窄，可撤销）；请求只含该工具输入契约里的字段，未知字段在出站前被拒绝；主机在该供应商的白名单内（先比白名单再解析，禁用代理与重定向，10 秒超时，响应上限 1 MB）。返回的一切都变成档案里的证据：一条 `artifact`（链接、SHA-256、字节数、留存期）与一条 `evidence`（声明、URL、时间、`pending`、来源）；请求头从不存储，凭据形状的查询参数在写入档案前脱敏。节点只暴露能力发现与开关（`GET /api/tools`、`POST /api/tools/enable|revoke`，后者仅 owner 并写审计），**没有任何调用工具的 HTTP 路由**。
@@ -113,7 +113,7 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 | 重试风暴或无限执行 | 每份简报有 `maxAttempts`（1–5）与工具调用预算；退避固定为 5/20/80/300 秒；超时为类型化失败 | `server/test_scheduler.py` 的超时与有界重试测试 |
 | 周期任务覆盖已复核证据 | 选定候选或保存复盘会自动暂停调度；恢复备份时禁用调度并把 queued/running 导入为 cancelled | `server/test_scheduler.py` 的调度暂停与备份恢复测试 |
 | 路径穿越 | 静态文件解析后必须 `is_relative_to(dist)`；查询参数不拼接路径；工作区路径只来自控制库，不接受客户端路径 | `server/test_service.py`、`server/test_tenancy.py` |
-| 登录 CSRF：攻击者把自己的授权码塞给受害者浏览器，让受害者登录到攻击者账号 | `state` 是一次性随机值并与浏览器绑定：回调必须同时携带 query `state` 与 HttpOnly `SameSite=Lax` 的 `aerion_oauth` cookie（`state.nonce`），常量时间比较，10 分钟过期，取出即销毁 | `server/test_github_routes.py` 的无 cookie、错 state、重放测试 |
+| 登录 CSRF：攻击者把自己的授权码塞给受害者浏览器，让受害者登录到攻击者账号 | `state` 是一次性随机值并与浏览器绑定：回调必须同时携带 query `state` 与 HttpOnly `SameSite=Lax` 的 nonce cookie（cookie 名是 `aerion_oauth_` 加该 `state` 摘要的前 32 位，每个标签页各一份），常量时间比较，10 分钟过期，取出即销毁；读取与删除在控制库的一个写事务里完成，所以两个进程不能同时取走同一个 `state` | `server/test_github_routes.py` 的无 cookie、错 state、重放、双标签页与双进程测试、`server/test_oauth_state.py` |
 | 授权码被截获或重放 | PKCE（S256）：授权请求带 `code_challenge`，换码时带 `code_verifier`；state 单次使用；授权码由 GitHub 单次有效 | `server/test_github_auth.py`、`server/test_github_routes.py` |
 | 未绑定的 GitHub 账号取得别人的会话 | 登录只解析**已存在**的绑定；不按邮箱自动建成员、不自动绑定；未绑定的账号在 `invite` 节点上返回类型化 `identity_unbound` 且不签发会话，在 `open` 节点上只得到它自己新建的工作区 | `server/test_github_routes.py` |
 | 跨租户切换：邮箱相同就被当成同一个人 | GitHub 会话只能切到同一 GitHub 身份已绑定的工作区；托管节点上本地会话不能切换，只列出当前工作区 | `server/test_tenancy.py`、`server/test_github_routes.py` |
@@ -127,7 +127,7 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 | GitHub 端点被替换或重定向到私网（SSRF / DNS rebinding） | `validate_allowed_url` 先比白名单再解析，任一解析地址非公网即拒绝；禁用代理与重定向 | `server/test_net_guard.py`、`server/test_github_auth.py` |
 | 回调参数反射或开放重定向 | 回调只重定向到本机固定路径 `/?github=…` 或 `/?github_error=<固定枚举>`；不回显 `code`、`state`、`error_description` | `server/test_github_routes.py` |
 | 畸形或恶意的 GitHub 响应 | 严格 JSON 结构校验（数字 id、登录名格式、令牌类型），64 KB 上限与 5 秒超时；失败是类型化错误且不签发会话 | `server/test_github_auth.py` |
-| 授权端点被滥用（暴力、状态堆积） | 起止端点每 IP 每分钟 20 次（在 240 次/分钟之上）；每个客户端 IP 最多同时持有 8 个待定 state，超出即拒绝；全局上限 256，到顶时淘汰最早的一条而不是拒绝新的；托管节点用 `X-Forwarded-For` 最右一跳作限流键 | `server/test_github_routes.py`、`server/test_github_auth.py` |
+| 授权端点被滥用（暴力、状态堆积） | 起止端点每 IP 每分钟 20 次（在 240 次/分钟之上，按进程计数）；每个客户端 IP 最多同时持有 8 个待定 state，超出即拒绝；全局上限 256，到顶时淘汰最早的一条而不是拒绝新的；两个上限都在控制库的一个写事务里计数，所以对共享同一个控制库的所有进程成立，过期行在下一次发起时被删除；托管节点用 `X-Forwarded-For` 最右一跳作限流键 | `server/test_github_routes.py`、`server/test_github_auth.py`、`server/test_oauth_state.py` |
 | 成员被移除后旧绑定复活 | 移除成员、退出工作区时删除其身份绑定；删除或丢弃工作区时删除该工作区的绑定 | `server/test_tenancy.py` |
 | 托管节点最后一个 owner 解绑后无人可进 | 托管节点上最后一个 owner 不能解绑（409 `last_owner_identity`） | `server/test_tenancy.py` |
 | 解绑后旧的 GitHub 会话继续有效 | 解绑时撤销该成员由该绑定签发的其他会话，当前会话降级为本地会话；切换后的会话指向所在 workspace 的绑定，所以在一个 workspace 解绑不会撤销另一个 workspace 的会话 | `server/test_tenancy.py` |
@@ -152,8 +152,11 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 
 ## 已知限制（GitHub 登录与托管节点）
 
-- 待定 `state` 存在进程内存里：节点必须是单进程。多进程或多副本部署需要共享的 state 存储，当前没有实现。
-- 同一个浏览器里开多个标签页同时发起登录时，只有最后一个发起的能完成：nonce cookie 只有一份。
+- 待定 `state` 存在控制库的 `oauth_states` 表里：共享同一个控制库的进程（含重启后的新进程）可以完成彼此发起的登录，但各有自己控制库的多副本节点之间仍然不行。
+- 待定 `state` 的 PKCE verifier 以明文存在控制库文件（`0600`）里，存活到该行被取出或被清理为止：过期后一律拒绝，并在下一次发起时被删除（默认 TTL 600 秒）。能读取控制库文件的人可以完成一次尚未过期的换码。`state` 与 nonce 只存 SHA-256 摘要，所以库里没有出现在 URL 或 cookie 里的值。
+- 起止端点的每 IP 每分钟 20 次限流仍在进程内存里：跑 N 个进程的节点对每个客户端放宽到 N × 20 次/分钟。
+- 过期行只在发起新 `state` 时清理：一个不再发起登录的节点最多保留上限条数的过期行，直到下一次发起；`consume` 对过期行一律拒绝。
+- 同一个浏览器里开多个标签页同时发起登录时，每个标签页各有自己的 nonce cookie，都可能完成；浏览器同时持有多少个待定 cookie 取决于它自己的 cookie 上限。
 - 引导令牌只在节点没有 owner 时有用；节点一旦有 owner，它不会带来任何权限，但建议认领后从环境里移除。
 - 访问令牌用完即弃，不刷新。2027-01-05 起新注册的 OAuth App 只签发 8 小时有效的令牌；本产品每次登录都重新走一遍授权流程，所以不受影响，响应里的 `refresh_token` 被忽略且不存储。
 - 绑定的是不可变的 GitHub 数字 id；登录名可以被用户改写，只用于显示。
@@ -614,6 +617,55 @@ dependency is added. Tests: `server/test_audit.py`, the audit assertions in
 `server/test_tenancy.py`, `server/test_admin_routes.py`,
 `server/test_tool_routes.py` and `server/test_reports.py`, and the
 history-deletion tests in `server/test_agent_history_routes.py`.
+
+## Pending sign-in state in the control database (#380)
+
+The pending OAuth state of the GitHub flow moved from process memory into the
+control database, in one new additive table `oauth_states`, so a node may run
+more than one process and a restart no longer strands a sign-in that is in
+flight. `server/oauth_state.py` holds the store; `server/github_auth.py` keeps
+its in-memory `StateStore` for a node with no control database.
+
+- **What a row holds.** The SHA-256 digest of the `state` (the primary key),
+  the SHA-256 digest of the browser nonce, the PKCE verifier, the issuing
+  client, the issue and expiry times, and the flow's own fields as JSON
+  (`intent`, and the workspace, member and session a link was started from).
+  The state and the nonce are never stored as they are: the state travels in a
+  URL and the nonce is a cookie value, so the database holds no value that
+  appears in either. The verifier has to be recoverable — it is what the code
+  exchange needs — so it lives in the row until the row is consumed or swept:
+  refused once the row's own expiry has passed, and deleted by the next
+  `issue`. No access token, client secret, authorization code or traveller data
+  is written, and a pending sign-in writes no audit row.
+- **Single use across processes.** `consume` reads and deletes the row inside
+  one `BEGIN IMMEDIATE` transaction and compares the nonce digest in constant
+  time. A replay, a wrong nonce, an unknown state and an expired row are all
+  refused, and an attempt that named a real state destroys it, exactly as the
+  in-memory store did. Two processes racing for one state cannot both win it.
+- **Bounded.** A client may hold `owner_capacity` (8) pending states and the
+  node `capacity` (256); both are counted inside the same write transaction as
+  the insert, so they hold across every process that shares the database. At
+  the node-wide cap the oldest state loses its place instead of the newest
+  being refused. Expired rows are deleted by the next `issue`; a node that
+  issues nothing keeps at most the cap in expired rows, and `consume` refuses
+  them meanwhile. A row carries its own expiry, so a process configured with a
+  different TTL still honours the deadline the issuing process wrote.
+- **One nonce per tab.** The nonce cookie is named for a digest of its state
+  (`aerion_oauth_` plus the first 32 hex characters of SHA-256), so two tabs of
+  one browser each keep their own nonce and both can finish; a callback clears
+  the cookie of the attempt it answered and leaves another tab's alone. The
+  name is a digest, so a state a caller sent is never echoed into a header.
+- **What did not change.** The per-IP limit of 20 requests a minute on the two
+  endpoints stays in process memory, the GitHub flow itself is unchanged, and
+  no new environment variable, egress host, telemetry destination or runtime
+  dependency is added.
+
+Known limits: processes that do not share one control database still cannot
+complete each other's sign-ins, and the verifier of a pending sign-in is in the
+control database file (mode `0600`) until the row is consumed or swept. Tests:
+`server/test_oauth_state.py`, `DurableStateRouteTests` and
+`LoopbackFlowTests.test_two_tabs_signing_in_at_once_both_complete` in
+`server/test_github_routes.py`.
 
 ## Operator credentials (amendment, #381)
 

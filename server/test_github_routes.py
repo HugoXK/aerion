@@ -21,7 +21,7 @@ from unittest import mock
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from github_auth import (AUTHORIZE_URL, CALLBACK_PATH, START_PATH, TOKEN_URL, USER_URL,
-                         GitHubAuth, GitHubError, challenge_for)
+                         GitHubAuth, GitHubError, challenge_for, nonce_cookie_name)
 from service import serve
 
 CLIENT_ID = "Iv1.0000000000000000"
@@ -127,10 +127,16 @@ def control_values(path):
 class Node:
     """One service process: a temp database, a free port, a fake GitHub."""
 
-    def __init__(self, test, hosted=False, configured=True, tenancy=True, environment=None):
-        self.temp = tempfile.TemporaryDirectory()
-        test.addCleanup(self.temp.cleanup)
-        self.dir = Path(self.temp.name)
+    def __init__(self, test, hosted=False, configured=True, tenancy=True, environment=None, directory=None):
+        if directory is None:
+            self.temp = tempfile.TemporaryDirectory()
+            test.addCleanup(self.temp.cleanup)
+            self.dir = Path(self.temp.name)
+        else:
+            # A second process of the same node: the directory, and with it the
+            # control database, is the one the first process opened.
+            self.temp = None
+            self.dir = Path(directory)
         self.opener = FakeGitHub()
         self.records = []
         self.server = None
@@ -249,13 +255,17 @@ class Flow:
     def pending(self, response):
         """The state and the browser nonce a start response left behind."""
         query = parse_qs(urlsplit(response.header("location")).query)
-        return query["state"][0], response.cookies["aerion_oauth"], query
+        state = query["state"][0]
+        return state, response.cookies[nonce_cookie_name(state)], query
 
     def callback(self, **query):
         nonce = query.pop("nonce", None)
         forwarded = query.pop("forwarded", None)
+        # The browser holds one nonce cookie per state, and sends the one that
+        # belongs to the state of this callback.
+        cookie = "%s=%s" % (nonce_cookie_name(query.get("state", "")), nonce) if nonce else None
         return self.request("GET", CALLBACK_PATH + "?" + urlencode(query), forwarded=forwarded,
-                            cookie="aerion_oauth=" + nonce if nonce else None)
+                            cookie=cookie)
 
 
 class LoopbackFlowTests(Flow, unittest.TestCase):
@@ -284,7 +294,8 @@ class LoopbackFlowTests(Flow, unittest.TestCase):
         self.assertEqual(done.raw, b"")
         cookies = done.all("set-cookie")
         self.assertEqual(len(cookies), 2)
-        self.assertTrue(any(item.startswith("aerion_oauth=;") and "Max-Age=0" in item for item in cookies))
+        self.assertTrue(any(item.startswith(nonce_cookie_name(state) + "=;") and "Max-Age=0" in item
+                            for item in cookies), "the nonce cookie of this state is cleared")
         session_cookie = next(item for item in cookies if item.startswith("aerion_session="))
         self.assertIn("HttpOnly", session_cookie)
         self.assertIn("SameSite=Strict", session_cookie)
@@ -434,6 +445,89 @@ class LoopbackFlowTests(Flow, unittest.TestCase):
     @staticmethod
     def _failed(code):
         return GitHubError(code, "GitHub is not available")
+
+    def test_two_tabs_signing_in_at_once_both_complete(self):
+        token = self.claim().json()["token"]
+        state, nonce, _ = self.pending(self.start("link", token=token))
+        self.assertEqual(self.callback(code=CODE, state=state, nonce=nonce).header("location"), "/?github=linked")
+
+        first, second = self.start("signin"), self.start("signin")
+        first_state, first_nonce, _ = self.pending(first)
+        second_state, second_nonce, _ = self.pending(second)
+        self.assertNotEqual(first_state, second_state)
+        self.assertNotEqual(first_nonce, second_nonce)
+        self.assertEqual(self.node.github.states.pending(), 2, "both attempts are pending at the same time")
+        # One browser holds both cookies: the second tab did not overwrite the first.
+        jar = {}
+        for response in (first, second):
+            for value in response.all("set-cookie"):
+                name, _, item = value.split(";", 1)[0].partition("=")
+                jar[name] = item
+        self.assertEqual(set(jar), {nonce_cookie_name(first_state), nonce_cookie_name(second_state)})
+        self.assertEqual(jar[nonce_cookie_name(first_state)], first_nonce)
+        self.assertEqual(jar[nonce_cookie_name(second_state)], second_nonce)
+
+        done_first = self.callback(code=CODE, state=first_state, nonce=first_nonce)
+        done_second = self.callback(code=CODE, state=second_state, nonce=second_nonce)
+        self.assertEqual(done_first.header("location"), "/?github=signed_in")
+        self.assertEqual(done_second.header("location"), "/?github=signed_in")
+        self.assertEqual(self.node.github.states.pending(), 0)
+
+        # A tab cannot finish with the nonce of another tab.
+        third_state, third_nonce, _ = self.pending(self.start("signin"))
+        self.assertEqual(self.callback(code=CODE, state=third_state, nonce=first_nonce).header("location"),
+                         "/?github_error=state")
+        self.assertEqual(len(self.node.opener.requests), 6, "the two accepted attempts are the only ones that reached GitHub")
+        self.assertNotEqual(third_nonce, first_nonce)
+
+
+class DurableStateRouteTests(unittest.TestCase):
+    """A sign-in in flight is finished by another process of the same node."""
+
+    def claim(self, node):
+        response = node.call("POST", "/api/session/claim",
+                             body=dict(name="Hugo", email="owner@example.com", workspaceName="主档案"))
+        self.assertEqual(response.status, 200)
+        return response.json()["token"]
+
+    def start(self, node, token):
+        started = node.call("GET", START_PATH + "?intent=link", token=token)
+        self.assertEqual(started.status, 302)
+        state = parse_qs(urlsplit(started.header("location")).query)["state"][0]
+        return state, started.cookies[nonce_cookie_name(state)]
+
+    def finish(self, node, state, nonce):
+        return node.call("GET", CALLBACK_PATH + "?" + urlencode({"code": CODE, "state": state}),
+                         cookie="%s=%s" % (nonce_cookie_name(state), nonce))
+
+    def test_a_pending_state_is_completed_after_a_restart(self):
+        first = Node(self)
+        token = self.claim(first)
+        state, nonce = self.start(first, token)
+        self.assertEqual(first.github.states.pending(), 1)
+        first.stop()
+        second = Node(self, directory=first.dir)
+        self.assertEqual(second.github.states.pending(), 1, "the pending state outlived the process")
+        done = self.finish(second, state, nonce)
+        self.assertEqual(done.header("location"), "/?github=linked")
+        session = second.call("GET", "/api/session", token=done.cookies["aerion_session"])
+        self.assertEqual(session.json()["session"]["auth"], "github")
+        self.assertEqual([item.full_url for item in second.opener.requests], [TOKEN_URL, USER_URL],
+                         "the process that consumed the state made the exchange")
+
+    def test_a_second_process_consumes_what_the_first_issued(self):
+        first = Node(self)
+        token = self.claim(first)
+        state, nonce = self.start(first, token)
+        second = Node(self, directory=first.dir)
+        self.assertEqual(second.github.states.pending(), 1, "the second process sees the pending state")
+        done = self.finish(second, state, nonce)
+        self.assertEqual(done.header("location"), "/?github=linked")
+        self.assertEqual(first.github.states.pending(), 0, "the first process sees that it was consumed")
+        replay = self.finish(second, state, nonce)
+        self.assertEqual(replay.header("location"), "/?github_error=state", "a state is consumed exactly once")
+        self.assertEqual(first.opener.requests, [], "the issuing process never called GitHub")
+        self.assertEqual(len(second.opener.requests), 2, "only the accepted attempt reached GitHub")
 
 
 class HostedFlowTests(Flow, unittest.TestCase):

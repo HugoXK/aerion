@@ -37,6 +37,9 @@ from net_guard import is_public_ip, validate_allowed_url
 PROVIDER = "github"
 START_PATH = "/api/auth/github/start"
 CALLBACK_PATH = "/api/auth/github/callback"
+# The browser nonce cookie of a pending sign-in is named for the state it
+# belongs to, so two tabs of one browser each keep their own nonce.
+NONCE_COOKIE = "aerion_oauth_"
 AUTHORIZE_URL = "https://github.com/login/oauth/authorize"
 TOKEN_URL = "https://github.com/login/oauth/access_token"
 USER_URL = "https://api.github.com/user"
@@ -72,6 +75,16 @@ def challenge_for(verifier):
     """The PKCE S256 challenge: base64url(SHA-256(verifier)) without padding."""
     digest = hashlib.sha256(verifier.encode("ascii")).digest()
     return base64.urlsafe_b64encode(digest).rstrip(b"=").decode("ascii")
+
+
+def nonce_cookie_name(state):
+    """The name of the nonce cookie that belongs to one pending state.
+
+    The name is a digest of the state, so a callback can clear the cookie of
+    the attempt it answered without echoing the state a caller sent into a
+    header.
+    """
+    return NONCE_COOKIE + hashlib.sha256(str(state).encode("utf-8")).hexdigest()[:32]
 
 
 def normalize_public_origin(raw):
@@ -118,9 +131,12 @@ def normalize_public_origin(raw):
 class StateStore:
     """Pending authorization requests: single-use, short-lived and bounded.
 
-    The store is in memory, so a node must be one process. The state is not a
-    bearer credential on its own: the caller also has to present the nonce
-    that was set as an HttpOnly cookie in the same browser.
+    The store is in memory, so a node that uses it must be one process; a node
+    with a control database passes ``oauth_state.DurableStateStore`` instead,
+    which keeps the same records there so a second process and a restart can
+    complete what this one issued. The state is not a bearer credential on its
+    own: the caller also has to present the nonce that was set as an HttpOnly
+    cookie in the same browser.
 
     Two bounds keep one client from filling the store: a client may hold only
     ``owner_capacity`` requests at a time, and when the total reaches
@@ -212,6 +228,15 @@ class GitHubAuth:
                    source.get("AERION_GITHUB_CLIENT_SECRET", ""),
                    public_origin=source.get("AERION_PUBLIC_ORIGIN", ""),
                    loopback_origin=loopback_origin, **kwargs)
+
+    def use_state_store(self, store):
+        """Keep the pending sign-in state somewhere other than this process.
+
+        A node with a control database passes ``oauth_state.DurableStateStore``,
+        so a second process and a restart can complete what this one issued.
+        """
+        self.states = store
+        return self
 
     @property
     def redirect_uri(self):

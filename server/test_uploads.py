@@ -56,6 +56,18 @@ class StoreTests(unittest.TestCase):
                                  source=io.BytesIO(data), length=len(data),
                                  retention=retention, **kwargs)
 
+    def test_delete_failure_keeps_file_addressable_for_retry(self):
+        ident = self.create()["artifact"]["id"]
+        with mock.patch.object(Path, "unlink", side_effect=PermissionError("denied")):
+            with self.assertRaises(ArtefactError) as caught:
+                self.store.delete(LOCAL, ident)
+        self.assertEqual(caught.exception.code, "delete_failed")
+        path, _ = self.store.content(LOCAL, ident)
+        self.assertEqual(path.read_bytes(), b"hello")
+        self.store.delete(LOCAL, ident)
+        self.assertFalse(path.exists())
+        self.assertIsNone(self.store.get(LOCAL, ident))
+
     def test_round_trip_metadata_shape_hash_mode_and_tenant_prefix(self):
         view = self.create()
         artifact = view["artifact"]

@@ -93,7 +93,32 @@ export class ResearchController {
     this.#draft = null;
     this.#draftGeneration++;
     this.#operationEpoch++;
-    return this.#run(() => this.api('research', d.body), { draftOperation: true });
+    // A confirmation is scoped to this single reviewed draft, never to its
+    // text. Two intentional confirmations of the same brief remain distinct.
+    const submissionId = globalThis.crypto?.randomUUID?.();
+    const session = this.#sessionEpoch;
+    const operation = this.#operationEpoch;
+    return this.#run(async () => {
+      try {
+        const job = await this.api('research', { ...d.body, submissionId });
+        if (!job?.id) throw failure('invalid-response', 'Missing research job.');
+        return job;
+      } catch (error) {
+        // A lost acknowledgement is ambiguous. Read once using the same
+        // session binding. Never repeat the POST or guess by title or time.
+        if (!submissionId || (error.status >= 400 && error.status < 500) ||
+            session !== this.#sessionEpoch || operation !== this.#operationEpoch || !this.canWrite()) throw error;
+        let saved;
+        try {
+          saved = await this.get(submissionId);
+        } catch (readError) {
+          if ([401, 403].includes(readError.status)) throw readError;
+          throw error;
+        }
+        if (saved?.id !== submissionId) throw error;
+        return saved;
+      }
+    }, { draftOperation: true });
   }
   // Typed payload specs for every server-supported action. The allowlist is
   // derived from server/service.py action(): fields, types, ranges and the

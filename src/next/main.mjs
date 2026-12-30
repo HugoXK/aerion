@@ -1037,7 +1037,10 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
     if (name.endsWith('Zone')) control.placeholder = 'Asia/Shanghai';
     if (name === 'note') control.maxLength = 500;
     controls.set(name, control);
-    parent.append(append(el('label', say(zh, en)), control));
+    // Mount suggestion hosts before focus. Moving a focused input when
+    // the lazy search module resolves can interrupt typing.
+    const search = editable && ['from', 'to', 'marketingCarrier', 'operatingCarrier', 'aircraftPlanned', 'aircraftActual'].includes(name);
+    parent.append(append(el('label', say(zh, en)), search ? append(el('span', undefined, 'entity-combobox'), control) : control));
     return control;
   };
   const route = group('航段', 'Journey');
@@ -1145,7 +1148,8 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
   import('./flight-lookup.mjs').then(({ connectLookup }) => {
     if (!signal.aborted && dialog.open && dialog.isConnected)
       disposeLookup = connectLookup({ controls, leg, request: editable ? nodeRequest : null,
-        flights: archive.state.flights, say, dialog, editable });
+        flights: archive.state.flights, say, dialog, editable,
+        add: !leg && !suggestion ? items => archive.addOccurrences(items, epoch) : null, status });
   }).catch(() => {});
   if (editable) {
     import('./editor-search.mjs').then(({ connectSearch }) => {
@@ -3256,6 +3260,7 @@ async function start() {
       fetchJSON('data/airports.json', startup.signal),
       fetchJSON('data/world.json', optional.signal).catch(() => null),
       fetchJSON('data/search-index.json', optional.signal).catch(() => ({})),
+      fetchJSON('data/airports.retired.json', startup.signal).catch(() => []),
     ]).catch(error => ({ error }));
     const health = await healthRequest;
     // A cancelled health probe cannot establish a writable static archive.
@@ -3328,10 +3333,14 @@ async function start() {
     status(locale === 'en' ? 'Loading airports and routes…' : '正在加载机场和航线…');
     const data = await references;
     if (data.error || startup.signal.aborted) return showRecovery(ERROR_RESOLUTION);
-    const [rows, w, index] = data;
+    const [rows, w, index, retired] = data;
     if (!session || scope.signal.aborted) throw Error('Session changed during startup.');
     airportNames = index.airports || [];
     airports = new Map(rows.map((x) => [x[0], x]));
+    for (const item of retired) {
+      const row = item.row || item;
+      if (!airports.has(row[0])) airports.set(row[0], row);
+    }
     world = w;
     const validate = (s) => restore(s, airports);
     let store, boundary;

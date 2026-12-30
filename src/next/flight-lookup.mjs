@@ -1,5 +1,7 @@
+import { flight } from '../core.mjs';
+
 // Dated operator data can corroborate a flight, never its passengers.
-const fillable = ['from', 'to', 'operatingCarrier', 'departureTime', 'arrivalTime', 'arrivalDate',
+const fillable = ['from', 'to', 'marketingCarrier', 'operatingCarrier', 'departureTime', 'arrivalTime', 'arrivalDate',
   'aircraftPlanned', 'aircraftActual', 'registration'];
 const normalize = value => value.trim().toUpperCase().replace(/ +/g, '');
 const identity = value => normalize(value).replace(/^([A-Z]{2,3}|[0-9][A-Z]|[A-Z][0-9])0+(?=[0-9])/, '$1');
@@ -15,7 +17,24 @@ export function previousRoutes(flights, number) {
   return [...routes.values()].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
 }
 
-export function connectLookup({ controls, leg, request, flights, say, dialog, editable }) {
+export function addOccurrences(state, items, airports) {
+  if (!Array.isArray(items) || items.length < 2 || items.length > 16) throw Error('Select segments');
+  const keys = new Set(state.flights.map(f => [f.date, identity(f.flightNumber || ''), f.from, f.to].join('|')));
+  const legs = items.map(item => {
+    if (item.date !== items[0].date || item.flightNumber !== items[0].flightNumber || !item.flightNumber ||
+        !item.source || item.operation === 'cancelled') throw Error('Different itinerary');
+    const values = { date: item.date, flightNumber: item.flightNumber, status: 'unknown' };
+    for (const key of fillable) if (item[key]) values[key] = item[key];
+    const leg = flight(values, airports);
+    const key = [leg.date, identity(leg.flightNumber), leg.from, leg.to].join('|');
+    if (keys.has(key)) throw Error('Duplicate segment');
+    keys.add(key);
+    return leg;
+  });
+  return { state: { ...state, flights: state.flights.concat(legs) }, count: legs.length };
+}
+
+export function connectLookup({ controls, leg, request, flights, say, dialog, editable, add, status }) {
   const input = key => controls.get(key);
   const date = input('date'), number = input('flightNumber');
   const panel = document.createElement('div');
@@ -37,7 +56,7 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
   const names = {
     from: say('始发', 'Origin'), to: say('目的地', 'Destination'),
     departureTime: say('计划出发', 'Scheduled departure'), arrivalTime: say('计划到达', 'Scheduled arrival'),
-    operatingCarrier: say('承运航司', 'Operator'), arrivalDate: say('到达日期', 'Arrival date'),
+    marketingCarrier: say('销售航司', 'Marketing carrier'), operatingCarrier: say('承运航司', 'Operator'), arrivalDate: say('到达日期', 'Arrival date'),
     aircraftPlanned: say('计划机型', 'Planned aircraft'), aircraftActual: say('实际机型', 'Actual aircraft'),
     registration: say('注册号', 'Registration'), status: say('航班状态', 'Flight status'),
   };
@@ -72,6 +91,30 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
         previous.from + ' → ' + previous.to, () => fill(previous));
     }
   }
+  function searchRoute(offset = 0) {
+    const id = ++generation;
+    const query = { from: normalize(input('from').value), to: normalize(input('to').value), date: date.value, offset };
+    panel.replaceChildren();
+    line(say('正在查找航班…', 'Searching flights…'));
+    request('flights/search', query).then(data => {
+      if (!valid(id)) return;
+      panel.replaceChildren();
+      if (!data.matches.length) line(say('未找到当日航班，可手动填写。', 'No results. Enter a flight manually.'));
+      for (const match of data.matches) {
+        const label = [match.flightNumber, match.departureTime, '→', match.arrivalTime, match.source].join(' · ');
+        if (match.operation === 'cancelled') line(label + say(' · 已取消', ' · Cancelled'));
+        else action(label, () => {
+          number.value = match.flightNumber;
+          schedule();
+          fill(match);
+        });
+      }
+      if (offset) action(say('更早航班', 'Earlier flights'), () => searchRoute(offset - 10));
+      if (data.next != null) action(say('更晚航班', 'Later flights'), () => searchRoute(data.next));
+    }).catch(() => {
+      if (valid(id)) { panel.replaceChildren(); action(say('重试查询', 'Retry search'), () => searchRoute(offset)); }
+    });
+  }
   async function run(id, code, day) {
     const saved = leg && code === normalize(leg.flightNumber || '') && day === leg.date;
     panel.replaceChildren();
@@ -105,7 +148,20 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
       }
       const operations = { cancelled: say('已取消', 'Cancelled'), diverted: say('备降', 'Diverted'),
         operated: say('已执行', 'Operated'), scheduled: say('计划', 'Scheduled'), unknown: say('待核实', 'Unverified') };
+      const multi = add && editable && data.matches.length > 1 &&
+        data.matches.every(m => m.flightNumber === data.matches[0].flightNumber) &&
+        new Set(data.matches.map(m => m.from + m.to)).size === data.matches.length;
+      const selected = new Set();
       for (const m of data.matches) {
+        if (multi && m.operation !== 'cancelled') {
+          const label = document.createElement('label'), choice = document.createElement('input');
+          choice.type = 'checkbox';
+          choice.onchange = () => { if (choice.checked) selected.add(m); else selected.delete(m); };
+          label.append(choice, say('选入行程 ', 'Include ') + m.from + ' → ' + m.to);
+          panel.append(label);
+        }
+        if (m.operatingFlightNumber && m.flightNumber !== m.operatingFlightNumber)
+          line(say('销售航班 ', 'Marketed as ') + m.flightNumber + say(' · 实际承运 ', ' · Operated as ') + m.operatingFlightNumber);
         line([m.from + ' → ' + m.to, operations[m.operation], m.source].join(' · '));
         line(fillable.slice(2).filter(k => m[k]).map(k => names[k] + ' ' + m[k]).join(' · '));
         if (m.actualDeparture || m.actualArrival)
@@ -124,6 +180,19 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
         if (editable && !leg && data.matches.length === 1 && m.operation !== 'cancelled') fill(m);
         else if (editable) action(say('补充空白项', 'Fill blanks') + ' · ' + m.from + ' → ' + m.to, () => fill(m));
       }
+      if (multi) action(say('保存多段行程', 'Save multiple segments'), async () => {
+        if (selected.size < 2) return line(say('请至少勾选两段。', 'Choose at least two segments.'));
+        const items = data.matches.filter(m => selected.has(m));
+        if (!confirm(say('仅按所选航段新建记录，不采用表单内其他修改。乘机状态待确认。', 'Create selected segments only. Other form edits will be discarded. Travel stays unconfirmed.') +
+          '\n' + items.map(m => m.flightNumber + ' ' + m.from + ' → ' + m.to).join('\n'))) return;
+        try {
+          const result = await add(items);
+          dialog.close();
+          status(say('已新增 ' + result.count + ' 段。', 'Added ' + result.count + ' segments.'));
+        } catch {
+          status(say('请检查重复航段，刷新后核对保存结果。', 'Check duplicates and reload to confirm the save.'), true);
+        }
+      });
       line(say('航班记录无法证明本人乘坐。', 'Flight data does not establish passenger travel.'));
     } catch {
       if (!valid(id)) return;
@@ -139,13 +208,18 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
     panel.replaceChildren();
     const code = normalize(number.value), day = date.value;
     if (!day || !/^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])[0-9]{1,4}$/.test(code)) {
+      if (editable && !code && day && request && ['from','to'].every(k => /^[A-Z]{3}$/.test(normalize(input(k).value)))) {
+        action(say('按机场和日期查找航班', 'Find flights by route and date'), () => searchRoute());
+        return;
+      }
       line(say('输入航班号和出发日期，自动查询当天航班。', 'Enter a flight number and departure date to look up the flight.'));
       return;
     }
     timer = setTimeout(() => run(id, code, day), 400);
   }
   function edited(event) {
-    if (event.target === number || event.target === date) schedule();
+    if (event.target === number || event.target === date ||
+        (!number.value && ['from','to'].includes(event.target.name))) schedule();
     else if (applied.has(event.target.name)) {
       applied.delete(event.target.name);
       if (['from','to'].includes(event.target.name)) clearApplied();

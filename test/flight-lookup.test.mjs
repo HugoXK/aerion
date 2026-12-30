@@ -9,3 +9,24 @@ test('personal history suggests a route only and never supplies equipment or pro
     { ...flight, date: '2024-12-25' }, { ...flight, flightNumber: 'CX368', from: 'HKG' }], 'cx367'),
   [{ date: '2025-01-03', from: 'PVG', to: 'HKG' }]);
 });
+
+test('multiple segments need the same flight and cannot certify travel or duplicate an existing leg', async () => {
+  const { addOccurrences } = await import('../src/next/flight-lookup.mjs');
+  const airports = new Map([['JFK',[]],['LAX',[]],['SFO',[]]]);
+  const first = { flightNumber:'AA1', from:'JFK', to:'LAX', date:'2025-05-01', source:'Operator', operation:'operated',
+    aircraftActual:'A321', experience:'confirmed_by_traveller', status:'flown' };
+  const second = { ...first,from:'LAX',to:'SFO' };
+  const initial = {flights:[]};
+  const result = addOccurrences(initial,[first,second],airports);
+  assert.equal(result.state.flights.length,2);
+  assert.equal(initial.flights.length,0);
+  for (const leg of result.state.flights) {
+    assert.equal(leg.experience,'unconfirmed');
+    assert.equal(leg.status,'unknown');
+    assert.equal(leg.aircraftActual,'A321');
+  }
+  assert.throws(()=>addOccurrences(result.state,[first,second],airports));
+  assert.throws(()=>addOccurrences(initial,[first,first],airports));
+  assert.throws(()=>addOccurrences(initial,[first,{...second,operation:'cancelled'}],airports));
+  assert.throws(()=>addOccurrences(initial,[first,{...second,date:'2025-05-02'}],airports));
+});

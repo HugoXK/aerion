@@ -111,7 +111,7 @@ export function mountDatedReview(host, options) {
     route_matched: say('航线一致', 'Route matched'), aircraftPlanned: say('计划机型', 'Planned aircraft'),
     aircraftActual: say('实际机型', 'Actual aircraft'), registration: say('注册号', 'Registration'),
     departureTime: say('计划出发', 'Departure'), arrivalTime: say('计划到达', 'Arrival'),
-    arrivalDate: say('到达日期', 'Arrival date'), operatingCarrier: say('承运航司', 'Operator'), status: say('航班状态', 'Status'),
+    arrivalDate: say('到达日期', 'Arrival date'), marketingCarrier: say('销售航司', 'Marketing carrier'), operatingCarrier: say('承运航司', 'Operator'), status: say('航班状态', 'Status'),
   };
   let generation = 0;
   const run = button(say('检查整份档案', 'Check entire archive'), async () => {

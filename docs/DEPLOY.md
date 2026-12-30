@@ -1527,3 +1527,23 @@ cannot validate the identity of a passenger.
 Run `node scripts/dated-flight-smoke.mjs` after building the web app to
 exercise a temporary CSV. Supply the path to the May 2025 BTS index as the
 first argument to exercise a real AA1 occurrence on an isolated local node.
+
+### Marketing numbers and dated fleet evidence
+
+The same importer accepts the US DOT **Marketing Carrier On-Time Performance**
+ZIP, including the [May 2025 release](https://transtats.bts.gov/PREZIP/On_Time_Marketing_Carrier_On_Time_Performance_Beginning_January_2018_2025_5.zip).
+A new index supports both the marketed and operating flight number. Choose
+one BTS series per month to avoid overlapping evidence from the two tables.
+Licensed flight CSVs can supply `marketingCarrier` and `operatingFlightNumber`
+alongside the marketed `flightNumber` and `operatingCarrier`. A previous
+reporting-only index remains readable. Rebuild it to add operating numbers.
+
+To resolve operating aircraft types from an authorized historical fleet
+register, add `--fleet /imports/fleet.csv --fleet-source "Registry name"`.
+The UTF-8 header is `registration,validFrom,validThrough,aircraftType`.
+Dates are inclusive ISO calendar days in the scheduled departure location.
+Use only intervals that are known to be valid. The builder rejects overlapping
+intervals for the same registration and a type contradicting direct evidence.
+Only operated or diverted records with an observed tail and a matching
+interval can gain an actual aircraft type. No type is derived from today's
+ownership, a scheduled type or an undated registration list.

@@ -10,9 +10,11 @@ Python standard library only. Author: HugoXK.
 """
 
 import datetime as dt
+import errno
 import hashlib
 import json
 import os
+import secrets
 import re
 import shutil
 import tempfile
@@ -633,3 +635,179 @@ def read_package(path):
             return manifest, archive, files
     except (zipfile.BadZipFile, EOFError) as error:
         raise corrupt("Not a readable ZIP package") from error
+
+
+def _exact(source, length):
+    """Yield at most ``length`` bytes from ``source``, in chunks."""
+    remaining = length
+    while remaining:
+        chunk = source.read(min(remaining, 1 << 20))
+        if not chunk:
+            return
+        remaining -= len(chunk)
+        yield chunk
+
+
+def _chunked(source):
+    """Yield the body of a chunked request as its raw bytes, without the framing.
+
+    The framing is read as it arrives and nothing is buffered beyond one chunk.
+    A client that stops early is refused by the length check, not here.
+    """
+    def faulty():
+        return ArtefactError("Invalid chunked request body", 400, "invalid_chunked_encoding")
+
+    while True:
+        line = source.readline(65536)
+        if not line:
+            return
+        try:
+            remaining = int(bytes(line).split(b";", 1)[0].strip() or b"x", 16)
+        except ValueError:
+            raise faulty()
+        if remaining < 0:
+            raise faulty()
+        if remaining == 0:
+            while True:  # the trailers end at an empty line
+                trailer = source.readline(65536)
+                if trailer in (b"", b"\r\n", b"\n"):
+                    break
+            return
+        while remaining:
+            chunk = source.read(min(remaining, 1 << 20))
+            if not chunk:
+                return
+            remaining -= len(chunk)
+            yield chunk
+        if source.read(2) != b"\r\n":
+            raise faulty()
+
+
+def _volume_free(path):
+    """Free space on the volume holding ``path``, which may not exist yet."""
+    probe = Path(path)
+    while not probe.exists() and probe.parent != probe:
+        probe = probe.parent
+    return shutil.disk_usage(probe).free
+
+
+class StagedPackages:
+    """Companion packages uploaded ahead of a restore, each held for one session.
+
+    A package is streamed to a private file under a name no caller chooses,
+    checked whole (its length, then the hash of its manifest, then every rule
+    of the browser format) and only then staged under an unguessable token.
+    The token is bound to the session that uploaded it: another session cannot
+    use it, and it is never a path. A staged file is removed when it is used;
+    ``reset`` removes whatever an earlier run left behind.
+    """
+
+    def __init__(self, directory, artefacts_dir):
+        self.directory = Path(directory)
+        self.artefacts_dir = Path(artefacts_dir)
+        self.lock = threading.Lock()
+        self.staged = {}
+
+    def reset(self):
+        """Remove every staged package, as a start does."""
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        with self.lock:
+            self.staged.clear()
+            for leftover in self.directory.iterdir():
+                try:
+                    leftover.unlink()
+                except OSError:
+                    pass
+
+    def free_bytes(self):
+        """The space a package may take: the least of the staging and the artefact volume."""
+        return min(_volume_free(self.directory), _volume_free(self.artefacts_dir))
+
+    def stage(self, source, length, manifest_sha256, session_id, content_length=None):
+        """Stream one package from ``source`` and stage it for ``session_id``.
+
+        ``source`` yields the body's raw bytes. ``length`` is the size the
+        caller declares and ``manifest_sha256`` the hash of the manifest it
+        declares; ``content_length`` is the size the request announces, when it
+        announces one. The one guard on size is space: a package the volumes
+        cannot hold is refused with 507. What was written is removed for every
+        refusal. Returns ``(token, record)``.
+        """
+        no_space = ArtefactError("Not enough space to stage the package", 507, "insufficient_storage")
+        if content_length is not None and content_length != length:
+            raise ArtefactError("Content-Length does not match the declared size", 400, "length_mismatch")
+        limit = self.free_bytes()
+        if length > limit:
+            raise no_space
+        self.directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        scratch = self.directory / (".staging-" + uuid.uuid4().hex)
+        try:
+            written = 0
+            with os.fdopen(os.open(str(scratch), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as out:
+                for chunk in source:
+                    if not chunk:
+                        continue
+                    written += len(chunk)
+                    if written > length:
+                        raise ArtefactError("The package is larger than its declared size", 400,
+                                            "length_mismatch")
+                    if written > limit:
+                        raise no_space
+                    out.write(chunk)
+                out.flush()
+                os.fsync(out.fileno())
+            if written != length:
+                raise ArtefactError("The package is smaller than its declared size", 400, "length_mismatch")
+            try:
+                with zipfile.ZipFile(scratch) as package:
+                    info = package.getinfo("manifest.json")
+                    if info.file_size > DOCUMENT_MAX_BYTES:
+                        raise KeyError("oversized")
+                    actual = hashlib.sha256(package.read(info)).hexdigest()
+            except (zipfile.BadZipFile, KeyError, EOFError):
+                raise ArtefactError("Not a readable export package", 400, "artefact_export_corrupt")
+            if actual != manifest_sha256:
+                raise ArtefactError("The package manifest does not hash to the declared value", 400,
+                                    "manifest_mismatch")
+            manifest, archive, files = read_package(scratch)
+            token = secrets.token_urlsafe(32)
+            path = self.directory / (uuid.uuid4().hex + ".zip")
+            os.rename(str(scratch), str(path))
+            record = {"path": path, "session": session_id, "bytes": length, "manifestSha256": actual,
+                      "manifest": manifest, "archive": archive, "files": files}
+            with self.lock:
+                self.staged[token] = record
+            return token, record
+        except OSError as error:
+            if error.errno == errno.ENOSPC:
+                raise no_space from error
+            raise
+        finally:
+            try:
+                scratch.unlink()
+            except FileNotFoundError:
+                pass
+
+    def take(self, token, session_id):
+        """Hand out the package staged under ``token`` for ``session_id``, once.
+
+        The record leaves the table here, so a token works once; the caller
+        removes the file. A token that is unknown, or that another session
+        staged, is not found, and its file stays for the session that staged it.
+        """
+        if not isinstance(token, str) or len(token) > 200:
+            raise ArtefactError("No such staged package", 404, "import_not_found")
+        with self.lock:
+            record = self.staged.get(token)
+            if record is None or record["session"] != session_id:
+                raise ArtefactError("No such staged package", 404, "import_not_found")
+            del self.staged[token]
+        return record
+
+    @staticmethod
+    def discard(record):
+        """Remove a staged package's file once it has been used."""
+        try:
+            record["path"].unlink()
+        except OSError:
+            pass

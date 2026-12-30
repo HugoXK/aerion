@@ -1247,6 +1247,89 @@ class ArtefactTenancyTests(unittest.TestCase):
         archive = json.loads((exports / deleted.json()["export"]).read_text(encoding="utf-8"))
         self.assertNotIn("artefacts", archive)
 
+    def companion(self, payload):
+        """A companion package as the node writes it, with the hash of its manifest."""
+        import hashlib
+        import io
+        import json
+        from artefacts import export_manifest, write_package
+        ident = "art_" + "b" * 32
+        source = self.node.dir / "payload.bin"
+        source.write_bytes(payload)
+        carried = [({"id": ident, "sha256": hashlib.sha256(payload).hexdigest()}, source,
+                    {"id": ident, "kind": "text"})]
+        manifest = export_manifest(carried, "2026-12-30T05:00:00.000Z")
+        out = io.BytesIO()
+        write_package(out, manifest, {"artifacts": [{"id": ident, "kind": "text"}]}, carried)
+        return out.getvalue(), hashlib.sha256(
+            json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    def staged(self, body, declared, digest, headers=None, token=None):
+        return self.raw_call(self.node, "POST",
+                             "/api/import/artefacts?bytes=%d&manifestSha256=%s" % (declared, digest),
+                             body=body, headers=headers, token=token or self.token_a)
+
+    def staging(self):
+        return self.node.dir / "artefact-staging"
+
+    def test_an_owner_streams_a_companion_package_and_it_is_staged_for_her_session(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        self.assertEqual(list(self.staging().iterdir()), [], "a start leaves nothing staged")
+        staged = self.staged(data, len(data), digest, headers={"Content-Type": "application/zip"})
+        self.assertEqual(staged.status, 200, staged.raw[:200])
+        body = staged.json()
+        self.assertEqual(sorted(body), ["bytes", "import", "manifestSha256"])
+        self.assertEqual((body["bytes"], body["manifestSha256"]), (len(data), digest))
+        self.assertGreaterEqual(len(body["import"]), 40)
+        files = list(self.staging().iterdir())
+        self.assertEqual(len(files), 1)
+        self.assertNotEqual(files[0].name, body["import"], "the token is never the file's name")
+        self.assertEqual(oct(files[0].stat().st_mode & 0o777), "0o600")
+        self.assertEqual(oct(self.staging().stat().st_mode & 0o777), "0o700")
+        self.assertEqual(files[0].read_bytes(), data)
+        # Chunked framing carries the same kind of package without a Content-Length.
+        other, other_digest = self.companion(b"CHUNKED-COMPANION-" * 200)
+        framed = (b"%x\r\n" % 100 + other[:100] + b"\r\n" + b"%x\r\n" % (len(other) - 100)
+                  + other[100:] + b"\r\n0\r\n\r\n")
+        chunked = self.staged(framed, len(other), other_digest, headers={"Transfer-Encoding": "chunked"})
+        self.assertEqual(chunked.status, 200, chunked.raw[:200])
+        self.assertEqual(chunked.json()["bytes"], len(other))
+        self.assertEqual(len(list(self.staging().iterdir())), 2)
+
+    def test_a_companion_that_fails_its_declaration_is_refused_and_leaves_nothing(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        cases = [("length_mismatch", lambda: self.staged(data, len(data) + 1, digest)),
+                 ("manifest_mismatch", lambda: self.staged(data, len(data), "0" * 64)),
+                 ("artefact_export_corrupt", lambda: self.staged(data[:-40] + bytes(40), len(data), digest)),
+                 ("invalid_digest", lambda: self.staged(data, len(data), "zz")),
+                 ("invalid_length", lambda: self.staged(data, -1, digest))]
+        for code, call in cases:
+            response = call()
+            self.assertEqual((response.status, response.json().get("code")), (400, code), response.raw[:200])
+        self.assertEqual(list(self.staging().iterdir()), [])
+        # A chunked body that goes on past the declared size.
+        framed = b"%x\r\n" % (len(data) + 5) + data + b"12345\r\n0\r\n\r\n"
+        longer = self.staged(framed, len(data), digest, headers={"Transfer-Encoding": "chunked"})
+        self.assertEqual((longer.status, longer.json().get("code")), (400, "length_mismatch"), longer.raw[:200])
+        self.assertEqual(list(self.staging().iterdir()), [])
+
+    def test_a_companion_the_volumes_cannot_hold_is_refused_with_507(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        enormous = 1 << 62
+        refused = self.staged(data, enormous, digest, headers={"Content-Length": str(enormous)})
+        self.assertEqual(refused.status, 507, refused.raw[:200])
+        self.assertEqual(refused.json(), {"error": "Not enough space to stage the package",
+                                          "code": "insufficient_storage"})
+        self.assertEqual(list(self.staging().iterdir()), [])
+
+    def test_the_staging_route_keeps_the_guards_of_the_upload_route(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        cross_site = self.staged(data, len(data), digest, headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(cross_site.status, 403)
+        anonymous = self.staged(data, len(data), digest, token="not-a-session")
+        self.assertEqual(anonymous.status, 401)
+        self.assertEqual(list(self.staging().iterdir()), [])
+
     def test_every_upload_route_refuses_another_workspace(self):
         ident = self.upload()
         self.assertTrue((self.node.dir / "artefacts" / self.ws_a / ident).is_file())

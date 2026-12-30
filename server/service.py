@@ -26,8 +26,8 @@ import audit as audit_policy
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from admin_auth import AdminAuth, AdminAuthError, UNIDENTIFIED
 from agent_result import AgentResultError, build_agent_result
-from artefacts import (ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, check_package, export_manifest,
-                       purge_tenant, write_package)
+from artefacts import (SHA256, ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, StagedPackages, _chunked,
+                       _exact, check_package, export_manifest, purge_tenant, write_package)
 from aviation_tools import AviationToolRegistry, ToolError
 from goal_planner import PlanError, plan_goal
 import acceptance_report
@@ -3853,6 +3853,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     backup_dir=os.environ.get("AERION_BACKUP_DIR","").strip() or str(Path(database).parent/"backup")
     artefacts_dir=(os.environ.get("AERION_ARTEFACT_DIR","").strip() or
                    (None if database==":memory:" else str(Path(database).parent/"artefacts")))
+    # A companion package uploaded ahead of a restore waits here, under a name
+    # no caller chooses; a start removes what an earlier run left behind.
+    staged_packages=StagedPackages(Path(artefacts_dir or str(Path(database).parent/"artefacts")).with_name("artefact-staging"),
+                                   artefacts_dir or str(Path(database).parent/"artefacts"))
+    staged_packages.reset()
     # What the node counted, kept as a bounded ring beside the database so a
     # window can be judged after a restart. Read before the database is
     # opened: a value the node cannot use is a refusal, not a half-configured
@@ -4154,6 +4159,52 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         return self.send(200, candidate.sync_bundle(query.get("since", ["0"])[0]))
                     raise DomainError("Sync tokens can only read a changes bundle", 403)
             raise DomainError("Unauthorized",401)
+        def stage_package(self,principal,query):
+            """Stage one companion package the client streams for a later restore.
+
+            Owner only, as the import route is, behind the origin checks of
+            ``/api/uploads``. The body is streamed to a private file, never held
+            in memory, with or without ``Content-Length``. The client declares
+            the package's exact size and the hash of its manifest: the size is
+            compared first and the hash second. The only guard on size is the
+            space the volumes have; a package they cannot hold is refused with
+            507. What was written is removed for every refusal.
+            """
+            self.require(principal,"owner")
+            if self.headers.get("Origin") not in [None,*origins]:raise DomainError("Invalid origin",403)
+            if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
+            try:length=int(query.get("bytes",[""])[0])
+            except ValueError:raise ArtefactError("Invalid bytes",400,"invalid_length")
+            if length<0:raise ArtefactError("Invalid bytes",400,"invalid_length")
+            digest=query.get("manifestSha256",[""])[0]
+            if not SHA256.match(digest):raise ArtefactError("Invalid manifestSha256",400,"invalid_digest")
+            if "chunked" in self.headers.get("Transfer-Encoding","").lower():
+                source,content_length=_chunked(self.rfile),None
+            else:
+                # Without chunked framing the size is announced, or there is no body to read.
+                if self.headers.get("Content-Length") is None:
+                    raise ArtefactError("Content-Length is required",400,"length_required")
+                try:content_length=int(self.headers["Content-Length"])
+                except ValueError:raise ArtefactError("Invalid Content-Length",400,"invalid_length")
+                source=_exact(self.rfile,length)
+            try:
+                token,record=staged_packages.stage(source,length,digest,principal["session"]["id"],content_length)
+            except ArtefactError as error:
+                if error.code in ("insufficient_storage","length_mismatch"):
+                    # The body may not have been read to its end, so this connection
+                    # cannot serve another request. What the client still sends is
+                    # read and dropped for a moment, so it can read the refusal.
+                    self.close_connection=True
+                    try:
+                        self.connection.settimeout(2)
+                        dropped=0
+                        while dropped<256*1024*1024:
+                            chunk=self.rfile.read(1<<20)
+                            if not chunk:break
+                            dropped+=len(chunk)
+                    except OSError:pass
+                raise
+            return self.send(200,{"import":token,"bytes":record["bytes"],"manifestSha256":record["manifestSha256"]})
         def upload_route(self,path,query,active,principal):
             """Artefact bytes and metadata for the authenticated tenant only.
 
@@ -4167,6 +4218,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             from next_session import binding_matches
             if not binding_matches(self.headers,principal):
                 return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
+            if path=="/api/import/artefacts":
+                return self.stage_package(principal,query)
             tenant=LOCAL_TENANT if registry is None else principal["workspace"]["id"]
             store=active.artefacts
             parts=[part for part in path.strip("/").split("/") if part]
@@ -4745,7 +4798,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     if not binding_matches(self.headers,principal):
                         return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
                     active=registry.open(principal["workspace"]["id"])
-                if path=="/api/uploads" or path.startswith("/api/uploads/"):
+                if path=="/api/uploads" or path.startswith("/api/uploads/") or path=="/api/import/artefacts":
                     return self.upload_route(path,query,active,principal)
                 body=self.read_body()
                 if path=="/api/tools" and self.command=="GET":

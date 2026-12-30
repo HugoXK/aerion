@@ -154,6 +154,32 @@ are unchanged and `npm run schema:check` still passes.
   the export, the backup state or sync. The table is now created before the
   first audit row, so a prune that runs early can record what it kept.
 
+## Rate-limit counters (additive, no archive version)
+
+The rate limits of [#383](https://github.com/HugoXK/aerion/issues/383) add one
+table to the control database and no archive version. `schema/archive.json`,
+`src/schema-data.mjs`, `server/schema_data.py` and `migrations/manifest.json`
+are unchanged, the JSON archive, the CSV contract, the export, the backup state
+and sync are untouched, and `npm run schema:check` still passes.
+
+| Table | What it holds |
+| --- | --- |
+| control database `rate_limit_hits` (`server/rate_limits.py`) | `dimension`, `budget`, `subject`, `at` — one row per request an enforced budget allowed |
+
+- The table is created at start-up with `CREATE TABLE IF NOT EXISTS` plus one
+  index, so the step is idempotent and runs the same way on an old control
+  database and on a new one. It is not part of the versioned migration chain:
+  it does not touch `schema_version` and writes no pre-migration copy.
+- `subject` is a SHA-256 digest of the client address for the `ip` dimension
+  and the workspace id the node made for the `workspace` dimension. No raw
+  address, no token, no flight value and no traveller's data is stored.
+- An older build keeps working on a newer control database: it never reads the
+  table. Downgrading loses nothing but the memory of a spent window.
+- A node without the identity layer has no control database, so it creates no
+  table and counts its budgets in the process; see `docs/DEPLOY.md`.
+- The rows are disposable bookkeeping: a row older than the longest configured
+  window is swept at most once a minute, and a refused request writes nothing.
+
 ## Changing the contract
 
 1. Edit `schema/archive.json`.

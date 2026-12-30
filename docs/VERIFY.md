@@ -3260,3 +3260,107 @@ anything on a hosted node (not reachable from here). CI runs the whole list on
 uses no syntax newer than that. `AERION_AUDIT_MAX_ROWS` and
 `AERION_AUDIT_MAX_AGE_DAYS` default to `0`, which deletes nothing, and an export
 carries ids only: both are maintainer decisions this change does not take.
+
+## Verification: rate limits that survive a restart, count per workspace and say when to retry (#383, 2026-12-30)
+
+Before this change every budget was counted in the memory of the process that
+served the request (`net_guard.RateLimiter`): a restart forgot a window that was
+already spent, two processes that open the same control database each started
+with a full budget, and a refusal answered a bare `429` that said nothing about
+when to try again (`grep -rni "retry.after" server/` matched nothing). The
+budgets are now counted in a new additive table of the control database,
+`rate_limit_hits` (`server/rate_limits.py`), in two dimensions — the client
+address as a SHA-256 digest, and the workspace id the node made — and in seven
+route classes. A refusal answers `429` with `Retry-After` and a body naming the
+dimension and the budget class and nothing else. The three budgets the node
+already had keep their numbers (240 per 60 s node-wide per address, 20 per 60 s
+sign-in, 60 per 60 s operator); every budget this change adds ships at `0`
+requests, which counts nothing and writes nothing, because its number is a
+maintainer decision. Measured on macOS 15.7.3 with Node 22.23.2 and Python
+3.9.13, on `feat/workspace-rate-limits` on top of `e17c954`; `origin/main` has
+since moved to `89c515a` and this branch has not been rebased. No file under
+`src/`, `scripts/` or `test/` changed, so `npm run build` was not run and no
+browser gate was run.
+
+| Command | Result |
+|---|---|
+| `npm test` | 912 tests, 912 pass, 0 fail (10.4 s) |
+| `npm run test:service` | 902 tests OK (116.6 s); 874 before this change |
+| `npm run schema:check` | `generated files match schema v8` |
+| `npm run secrets:check` | 1854 tracked files, no credential patterns found |
+| `node --test test/hosted-deploy.test.mjs` | 6 tests, 6 pass, 0 fail |
+| `python3 -m unittest test_rate_limits` in `server/` | 28 tests OK (2.9 s); the module is new |
+| `python3 -m unittest test_rate_limits test_net_guard test_metrics test_ops test_admin_routes test_github_routes test_reports test_service test_tenancy test_audit test_hosted_ops` in `server/` | 332 tests OK (64.1 s) |
+
+What the new tests measure, against the acceptance criteria of #383:
+
+- **The boundary** (7): exactly at the limit is allowed and one over is refused;
+  the window slides out one hit at a time, including 59.999 s after the oldest
+  hit and at exactly one window; `Retry-After` counts down to the oldest hit
+  (60, 50, 1); a permissive budget writes no row in 2000 spends; two workspaces
+  and two addresses do not share one budget; the expired rows of a key nobody
+  touches again are swept; the table may be created again and every statement
+  in it is `IF NOT EXISTS`.
+- **A restart** (3 in the store, 1 on a real service): a second store on the
+  same control database sees the spent window and the window still ends when it
+  would have ended; two connections cannot both spend one budget; a second
+  process — a real `subprocess` — is allowed exactly the one request the first
+  process had left; and a real service on loopback, stopped and started again on
+  the same database, still answers `429` for the window spent before the
+  restart.
+- **The refusal** (3 in the store, 3 on a real node): the body is
+  `{"error","code","dimension","budget","retryAfter"}` and the header is
+  `Retry-After` for all seven budget classes, and the body names neither the
+  subject it counted nor a path; an address is stored as a 64-character digest
+  and never as itself; a workspace is counted by the id the node made. On a real
+  node the refusal carries `Cache-Control: no-store`, names no path, no token
+  and no workspace, and wrote no row; the workspace dimension refuses with
+  `dimension: workspace`; and the sign-in tier stays a `302` to
+  `/?github_error=rate_limited` and gains `Retry-After`.
+- **The configuration** (4 and 1 start-up refusal): a budget is read from
+  `AERION_RATE_LIMIT_<DIMENSION>_<BUDGET>`; an empty value keeps the default;
+  eight values the node cannot use are refused; a name the node does not have
+  is not read; and a value the node cannot use stops `serve()` before the
+  database is opened, leaving an empty directory behind.
+- **The defaults** (4): the three budgets the node already had keep their
+  numbers; every budget this change adds is `0` requests over 60 s; there is no
+  workspace budget for a route without a workspace; and a node without a
+  control database keeps its counters in the process.
+- **The route classes** (2): each path belongs to exactly one class, and a
+  caller cannot choose a cheaper one — a query string, a `..` segment or an
+  offered pairing token does not move a request into another class.
+
+Measured costs and limits:
+
+- An enforced budget writes one row per allowed request. A burst of 200 allowed
+  spends on one key wrote 1 882 840 bytes into the control database's files
+  (9 414 bytes a spend, write-ahead log frames included) and took 0.146 ms a
+  spend.
+- The table does not grow without bound: 5 000 allowed spends over 1 500 s of an
+  injected clock held 200 rows at the peak and at the end, and the database's
+  files 4 243 080 bytes at the peak and at the end.
+- A spend that cannot take the control database's write lock within that
+  connection's busy timeout raises `sqlite3.OperationalError: database is
+  locked` after 5.43 s, which the node answers as its generic `500`; the same
+  spend succeeded 1.0 ms after the lock was released. The node does not turn a
+  lock it could not take into a refusal, because the budget's state is then
+  unknown.
+- A node without the identity layer has no control database, so its budgets are
+  counted in the process and a restart clears them; every budget is still
+  enforced.
+- An address digest is not a secret: anyone who can read the control database
+  can recover an IPv4 address from it by enumerating the address space.
+
+Not run: `npm run build` (nothing under `src/` or `scripts/` changed), every
+browser gate (`test:browser`, `test:workspace`, `test:tenancy`, `test:admin`,
+`test:pwa`, `test:a11y`, `test:visual`, `test:perf`, `test:sync`, `test:circle`,
+`test:billing`, `test:locale` and the smoke scripts — this change touches no
+page, no stylesheet and no script), `npm run drill:restore`, `npm run
+parity:check`, `npm audit --omit=dev`, the container job (no Docker daemon on
+this host) and anything on a hosted node (not reachable from here). CI runs the
+whole list on `ubuntu-24.04` with Python 3.11; this host has Python 3.9.13 and
+the new module uses no syntax newer than that. One existing assertion changed:
+`server/test_hosted_ops.py` compared the metrics route's storage bytes with the
+overview's to the byte, and a request now writes rate-limit rows between those
+two answers, so it asserts that the difference is bounded by 64 KiB instead of
+being zero; the difference measured 96, 16 480 and 24 720 bytes in three runs.

@@ -35,8 +35,9 @@ The kit is `deploy/hosted/`:
 | `status.html` | a static status page you publish yourself; the node never serves it |
 
 The service is one process: a GitHub sign-in that starts on it must finish on
-it (the flow state is in memory), and the rate limiters are per process. Do not
-put a second replica or a load balancer in front of it.
+it (the flow state is in memory). Do not put a second replica or a load
+balancer in front of it. The rate limits are counted in the control database
+and so are shared by any process that opens it, but the sign-in flow is not.
 
 ### 1. Before the first start
 
@@ -922,6 +923,80 @@ Operational notes:
 - The provider adapter is deliberately disconnected. Wiring Stripe, Paddle or an
   internal billing service must add checkout, webhook verification, tax and
   collection before any paid plan is offered; none of that is claimed here.
+
+### Rate limits
+
+Every `/api/*` request is charged to the node-wide per-address budget before it
+is routed, and to one budget of its own route class as soon as the node knows
+that class. The counters live in the control database's `rate_limit_hits` table,
+so a restart does not forget a window that was already spent and two processes
+that open the same control database cannot both spend one budget. A refusal
+answers `429` with a `Retry-After` header and a body that names the dimension
+and the budget class and nothing else — no path, no token, no secret and no
+client address.
+
+Two dimensions are counted:
+
+- **IP** — the client address the node saw, stored as a SHA-256 digest and never
+  as the address itself. On a hosted node that is the right-most
+  `X-Forwarded-For` hop, which is why the proxy must overwrite that header. The
+  digest is not a secret: anyone who can read the control database can recover
+  an IPv4 address from it by enumerating the address space, so the table is
+  node-internal data like the rest of that database.
+- **WORKSPACE** — the workspace id the node made. It can only be charged once
+  the node knows which workspace the caller is, so it is charged after
+  authentication. The sign-in and operator routes have no workspace, so they
+  have no workspace budget.
+
+| Budget | Charged for | Default |
+| --- | --- | --- |
+| `IP_ALL` | every `/api/*` request | 240 per 60 s |
+| `IP_AUTH` | `/api/auth/github/*` | 20 per 60 s |
+| `IP_OPERATOR` | `/api/admin` and `/api/admin/*` | 60 per 60 s |
+| `IP_READ` / `WORKSPACE_READ` | a `GET` that is none of the above | 0 (not enforced) |
+| `IP_WRITE` / `WORKSPACE_WRITE` | any other method | 0 (not enforced) |
+| `IP_REPORT` / `WORKSPACE_REPORT` | `/api/reports` | 0 (not enforced) |
+| `IP_SYNC_MERGE` / `WORKSPACE_SYNC_MERGE` | `/api/sync/merge` | 0 (not enforced) |
+| `IP_SYNC_PEER` | a request that offers a pairing token, and `/api/sync/peers*` | 0 (not enforced) |
+| `WORKSPACE_SYNC_PEER` | `/api/sync/peers*` with a member session | 0 (not enforced) |
+
+A request that offers a pairing token is charged the address budget only, before
+the node opens a single workspace: which workspace the token names is not known
+until it has been checked against every live one, and a caller with no token at
+all must not be able to make the node open them.
+
+A default of `0` requests means the budget is not enforced: nothing is counted
+and nothing is written. The numbers of the new budgets are a product decision
+that has not been taken; set one only when you mean it.
+
+Configure a budget as `AERION_RATE_LIMIT_<DIMENSION>_<BUDGET>=<requests>/<seconds>`,
+for example `AERION_RATE_LIMIT_WORKSPACE_WRITE=120/60`. A value the node cannot
+use — a missing slash, a negative request count, a window of zero seconds —
+stops the process before the database is opened. A name the node does not have
+is ignored rather than refused, so a typo silently leaves the default in place;
+there is no workspace `ALL`, `AUTH` or `OPERATOR` budget to set.
+
+The per-session report limit (five a minute, keyed on a digest of the session
+id) is separate and stays in the process; its refusal answers `429` with code
+`report_rate_limited` and now carries `Retry-After` too.
+
+**What this costs.** An enforced budget writes one row per allowed request to
+the control database, inside one `BEGIN IMMEDIATE` transaction on the
+connection the registry already uses. A refused request writes nothing, so a
+caller who keeps trying cannot push the window further away. Expired rows of
+keys nobody touches again are swept at most once a minute.
+
+**Known limits.**
+
+- A node without the identity layer (`--tenancy` off) has no control database,
+  so its budgets are counted in the process and a restart clears them. Every
+  budget is still enforced; only the memory of a spent window is lost.
+- A spend waits for the control database's write lock for as long as that
+  connection's busy timeout allows — SQLite's default five seconds, measured
+  here as 5.43 s — and then fails with `database is locked`, which the node
+  answers as its generic `500`. Two processes contending for longer than that
+  is the only way to reach it; the node does not turn a lock it could not take
+  into a refusal, because the budget's state is then unknown.
 
 ### Provider spend metering and quota
 

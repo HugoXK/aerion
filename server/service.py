@@ -74,6 +74,8 @@ from workflow_runtime import (
 )
 from agent_team import AgentTeam, ensure_schema as ensure_agent_schema
 from reports import ReportError, ReportStore, parts as report_parts, report_session_key
+import rate_limits
+from rate_limits import RateLimitError, RateLimits
 from research_runtime import (
     ApprovalRequired,
     Deadline,
@@ -3844,6 +3846,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         raise SystemExit(str(error))
     if admin_auth.enabled and not tenancy:
         raise SystemExit("operator token configuration needs the identity layer: start with --tenancy")
+    # #383: the rate-limit budgets, read before the database is opened so a
+    # value the node cannot use is a refusal and not a half-configured node.
+    try:
+        rate_limits.limits_from_env()
+    except rate_limits.RateLimitConfigError as error:
+        raise SystemExit(str(error))
     # The traveller's support path and the directory the node looks into for the
     # newest backup. Both are read before the database is opened, so a value
     # the node cannot use is a refusal and not a half-configured node.
@@ -3868,11 +3876,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     # The agent uses the same local model only when AERION_AGENT_ADAPTER=1.
     workspace.agent_adapter=InferenceAdapter.from_env(model=local_model)
     token=secrets.token_urlsafe(32)
-    limiter=RateLimiter()
-    auth_limiter=RateLimiter(limit=20,window=60.0)
-    admin_limiter=RateLimiter(limit=60,window=60.0)
     # A report is a deliberate act: five a minute from one session is plenty,
-    # and the key is a digest of the session id, never the id itself.
+    # and the key is a digest of the session id, never the id itself. This one
+    # budget stays in the process; every other budget is counted in the
+    # control database (see `limits` below), so a restart does not forget a
+    # window that was already spent.
     report_limiter=RateLimiter(limit=5,window=60.0)
     # The queue of data reports, opened with the control database below.
     reports=None
@@ -3910,6 +3918,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         # The queue exists only where an operator can read it: without the
         # operator's token nothing could ever answer a report.
         reports=ReportStore(registry.db,registry.lock) if admin_auth.enabled else None
+    # #383: the budgets that outlive the process. They are counted in the
+    # control database when there is one, so a restart does not forget a spent
+    # window and two processes that open this database cannot both spend one
+    # budget. A node without the identity layer has no control database and
+    # keeps its counters in the process, which docs/DEPLOY.md records.
+    limits=RateLimits(registry.db if registry is not None else None,
+                      registry.lock if registry is not None else None)
     if hasattr(tools,"set_spend_gate"):
         # #81: node-level operator configuration (environment/file), checked
         # before any provider egress. The quota is node-wide across every
@@ -4072,6 +4087,23 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 except ValueError:pass
                 else:return candidate
             return self.client_address[0]
+        def budget_class(self):
+            """The one budget class this request is counted against (#383).
+
+            It is read from the path, the method and whether a pairing token
+            was offered, so a caller cannot choose the class it is charged to.
+            """
+            return rate_limits.classify(urlparse(self.path).path,self.command,
+                                        self.headers.get("Authorization",""))
+        def authenticate(self):
+            """The principal of this request, counted against its workspace's budget.
+
+            The workspace dimension can only be spent once the node knows which
+            workspace the caller is, so it is counted here and never before.
+            """
+            principal=registry.authenticate(self.session_token())
+            limits.spend("workspace",self.budget_class(),principal["workspace"]["id"])
+            return principal
         def cookie(self,value,max_age):
             return "aerion_session=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s" % (value,max_age,"; Secure" if hosted else "")
         def oauth_cookie(self,value,max_age):
@@ -4097,6 +4129,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             header=self.headers.get("Authorization","")
             if not header.startswith("Bearer aer1p_"):return False
             token=header[7:]
+            # Charged before a single workspace is opened: a caller with no
+            # token at all must not be able to make the node open every one.
+            limits.spend("ip","sync_peer",self.client_ip())
             if registry is None:
                 candidates=[workspace]
             else:
@@ -4221,17 +4256,25 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         def github_route(self,path,query):
             """The two browser navigations of the GitHub flow. Always a redirect."""
             if self.command!="GET":raise DomainError("Not found",404)
-            def back(code):
-                return self.redirect("/?github_error="+code,headers={"Set-Cookie":self.oauth_cookie("",0)})
-            if not auth_limiter.allow(self.client_ip()):
+            def back(code,retry_after=None):
+                headers={"Set-Cookie":self.oauth_cookie("",0)}
+                if retry_after is not None:headers["Retry-After"]=str(retry_after)
+                return self.redirect("/?github_error="+code,headers=headers)
+            try:
+                limits.spend("ip","auth",self.client_ip())
+            except RateLimitError as error:
+                # The two sign-in navigations are browser navigations: a spent
+                # budget stays a redirect, and says when to try again.
                 log("auth.github",route=path,status="rate_limited")
-                return back("rate_limited")
+                return back("rate_limited",error.retry_after)
             if path==GITHUB_START:
                 if not github.configured:return back("unconfigured")
                 intent=query.get("intent",["signin"])[0]
                 if intent not in ("signin","link"):return back("invalid_request")
                 fields={"intent":intent}
                 if intent=="link":
+                    # The link intent is a browser navigation: it keeps the
+                    # redirect contract and is not charged a workspace budget.
                     try:principal=registry.authenticate(self.session_token())
                     except TenancyError:return back("auth_required")
                     fields.update(workspaceId=principal["workspace"]["id"],memberId=principal["member"]["id"],
@@ -4317,9 +4360,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if self.headers.get("Sec-Fetch-Site")=="cross-site":
                 request_log("cross_site")
                 raise DomainError("Forbidden",403)
-            if not admin_limiter.allow(self.client_ip()):
+            try:
+                limits.spend("ip","operator",self.client_ip())
+            except RateLimitError:
                 request_log("rate_limited")
-                raise DomainError("Too many requests",429)
+                raise
             header=self.headers.get("Authorization","")
             offered=header[7:].encode("utf-8") if header.startswith("Bearer ") else b""
             try:
@@ -4435,7 +4480,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/api/session" and self.command=="GET":
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
                 try:
-                    principal=registry.authenticate(self.session_token())
+                    principal=self.authenticate()
                 except TenancyError as error:
                     if error.details.get("code")=="workspace_suspended":
                         # The session outlived its workspace's suspension (another
@@ -4479,13 +4524,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 payload=dict(self.session_payload(principal),reentered=True)
                 return self.send(200,payload,headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
             if path=="/api/session/identity" and self.command=="GET":
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 return self.send(200,{"identities":registry.identities_of(principal["member"]["id"]),
                                       "auth":principal["auth"],"github":github.status()})
             if path=="/api/session/identity/github/unlink":
                 if self.command!="POST":raise DomainError("Not found",404)
                 self.read_body()
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 result=registry.unlink_identity(principal,"github")
                 return self.send(200,dict(result,auth="local"))
             if path=="/api/session/accept":
@@ -4496,14 +4541,14 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 return self.send(200,payload,headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
             if path=="/api/session/rotate":
                 if self.command!="POST":raise DomainError("Not found",404)
-                registry.authenticate(self.session_token())
+                self.authenticate()
                 principal=registry.rotate(self.session_token())
                 return self.send(200,self.session_payload(principal),
                                  headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
             if path=="/api/session/switch":
                 if self.command!="POST":raise DomainError("Not found",404)
                 body=self.read_body()
-                registry.authenticate(self.session_token())
+                self.authenticate()
                 principal=registry.switch(self.session_token(),body.get("workspaceId"))
                 return self.send(200,self.session_payload(principal),
                                  headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
@@ -4516,12 +4561,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/api/session/leave":
                 if self.command!="POST":raise DomainError("Not found",404)
                 body=self.read_body()
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 registry.leave(principal,principal["workspace"]["id"])
                 return self.send(200,{"left":True},
                                  headers={"Set-Cookie":self.cookie("",0)})
             if path=="/api/audit" and self.command=="GET":
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 self.require(principal,"viewer")
                 # One bounded page, newest first. `nextBefore` is the id to pass
                 # as `before` for the page before this one, and is null at the
@@ -4530,7 +4575,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                                         query.get("limit",["50"])[0],
                                                         query.get("before",[""])[0] or None))
             if path=="/api/audit/export" and self.command=="GET":
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 self.require(principal,"viewer")
                 # The same rows `/api/audit` answers, up to the export bound,
                 # as one attachment. `truncated` says the table holds more.
@@ -4543,7 +4588,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                  headers={"Content-Disposition":'attachment; filename="aerion-audit-%s.json"'
                                           % principal["workspace"]["id"]})
             if path=="/api/workspaces":
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 if self.command=="GET":
                     return self.send(200,{"current":principal["workspace"],
                                           "workspaces":registry.workspaces_for(principal)})
@@ -4554,7 +4599,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                       "role":"owner","created":True})
             if path=="/api/workspaces/import":
                 if self.command!="POST":raise DomainError("Not found",404)
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 self.require(principal,"owner")
                 body=self.read_body()
                 created=registry.create_workspace(principal,body.get("name"))
@@ -4579,7 +4624,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if ident=="import":raise DomainError("Not found",404)
                 try:registry.describe(ident)
                 except TenancyError:raise DomainError("Workspace not found",404)
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 same=principal["workspace"]["id"]==ident
                 if len(parts)==4 and parts[3]=="delete" and self.command=="POST":
                     body=self.read_body()
@@ -4627,7 +4672,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             """
             if self.command!="POST" or reports is None:raise DomainError("Not found",404)
             from next_session import binding_matches
-            principal=registry.authenticate(self.session_token())
+            principal=self.authenticate()
             self.require(principal,"viewer")
             if not binding_matches(self.headers,principal):
                 return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
@@ -4635,8 +4680,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             # The words are checked before the limiter, so a report the node
             # refuses never uses up the session's allowance.
             values=report_parts(body)
-            if not report_limiter.allow(report_session_key(principal)):
-                raise ReportError("Too many reports from this session",429,"report_rate_limited")
+            limits.spend("ip","report",self.client_ip())
+            key=report_session_key(principal)
+            if not report_limiter.allow(key):
+                refusal=ReportError("Too many reports from this session",429,"report_rate_limited")
+                refusal.retry_after=report_limiter.retry_after(key)
+                raise refusal
             receipt=reports.add(values)
             log("report.received",status="ok",requestId=self.request_id)
             return self.send(201,{"report":receipt})
@@ -4662,8 +4711,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 status,body=readiness.probe()
                 body["error"]="workspace is still starting"
                 return self.send(503,body)
-            if path.startswith("/api/") and not limiter.allow(self.client_ip()):
-                raise DomainError("Too many requests",429)
+            if path.startswith("/api/"):
+                # Every API path inherits the node-wide per-address budget, so
+                # a new route cannot arrive without one.
+                limits.spend("ip","all",self.client_ip())
             if path.startswith("/api/auth/github/"):
                 if registry is None:raise DomainError("Not found",404)
                 return self.github_route(path,query)
@@ -4695,11 +4746,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     active=workspace
                     principal=None
                 else:
-                    principal=registry.authenticate(self.session_token())
+                    principal=self.authenticate()
                     self.require(principal,"viewer" if self.command=="GET" else "editor")
                     if not binding_matches(self.headers,principal):
                         return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
                     active=registry.open(principal["workspace"]["id"])
+                # The address dimension of this request's own class. The
+                # workspace dimension was charged by `authenticate`, once the
+                # node knew which workspace the caller is.
+                limits.spend("ip",self.budget_class(),self.client_ip())
                 if path=="/api/uploads" or path.startswith("/api/uploads/"):
                     return self.upload_route(path,query,active,principal)
                 body=self.read_body()
@@ -5080,9 +5135,16 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             except BillingError as e:
                 log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e),"code":e.code})
+            except RateLimitError as e:
+                # #383: a spent budget says what was limited and when to try
+                # again, and nothing else — no path, no token, no address.
+                log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
+                self.send(e.status,e.body(),headers=e.headers())
             except ReportError as e:
                 log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
-                self.send(e.status,{"error":str(e),"code":e.code})
+                retry=getattr(e,"retry_after",None)
+                self.send(e.status,{"error":str(e),"code":e.code},
+                          headers={"Retry-After":str(retry)} if retry else None)
             except Exception:
                 log("request.error", status=500, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(500,{"error":"Workspace operation failed"})

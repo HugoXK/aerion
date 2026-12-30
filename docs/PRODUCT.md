@@ -578,15 +578,21 @@ The research worker is deterministic: it produces its report from stored rows
 and calls no model unless the user sets one up. A user who runs an
 OpenAI-compatible model on their own machine may let the agent use it by
 setting the model's loopback address for the node and setting
-`AERION_AGENT_ADAPTER` to `1` (proposed default, pending Owner sign-off). The
+`AERION_AGENT_ADAPTER` to `1` (default signed off by Chief acting for Owner,
+2026-12-30: [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+[appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+[decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). The
 model then receives only the text of the research request and the names and
 descriptions of the read-only tools it may choose from. It never receives the
 flight ledger, and nothing is sent to another machine. The model can only
 propose read-only steps, each tool at most once; an unknown tool, a write tool
 or a malformed answer is refused and recorded, and the worker stays
 deterministic. The proposal is kept in the history and is not carried out: the
-agent runs the same tools in the same order as without a model (proposed
-default, pending Owner sign-off). To turn the model off for the agent, unset
+agent runs the same tools in the same order as without a model (default
+signed off by Chief acting for Owner, 2026-12-30:
+[record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+[appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+[decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). To turn the model off for the agent, unset
 `AERION_AGENT_ADAPTER` or set it to any other value; drafting and flight
 recognition keep using the same local model.
 

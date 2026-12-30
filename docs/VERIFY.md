@@ -3084,3 +3084,66 @@ hosted node (not reachable from here). No production number exists yet, so the
 targets in `docs/PRODUCT.md` §8 are still targets; `AERION_SLO_MIN_SAMPLES`
 defaults to 100 as a provisional value the maintainer has not decided, and
 `deploy/hosted/hosted-check.sh` is unchanged.
+
+## Verification: browser CI matrix and keyboard-only accessibility gate (#161)
+
+Measured 2026-12-30 on `feat/161-browser-ci-a11y-gate` at merge `5eb178a`
+for the browser gates. Chromium only on this host; firefox and
+webkit are not installed here, run in the CI matrix, and their evidence is
+CI's, not this host's. A missing engine is a skip, never a pass.
+
+- `AERION_ENGINE=chromium node scripts/keyboard-journey.mjs` — rc=0,
+  `PASS (2 runs: chromium:zh, chromium:en; 0 skipped: none)`. A keyboard-only
+  traveller completes flight (home composer) → brief (plan review) → select
+  (decision option cards) → review (comparison table and its gate). Two gate
+  defects were found and fixed inside the gate script: confirming the plan
+  leaves the home view, so the journey now follows the job card's timeline
+  link to `#/explore` before waiting for the decision; and the script's own
+  `/api/research` recheck now takes the session token from `GET /api/session`
+  the way the browser does. The comparison section sits earlier in the tab
+  order than the candidate cards (`src/next/decisions.mjs`, `renderComparison`
+  before the card loop), so from an open candidate the walk to it is
+  Shift+Tab; every stop asserts the visible focus ring. The journey mapping
+  is a proposed default, pending Owner sign-off.
+- `AERION_ENGINE=chromium node scripts/a11y.mjs --routes today,flights,atlas,hangar,capture,explore,passport,favorites,sync,settings`
+  — rc=0, `PASS (10 audits: route mode (…) on an isolated atelier node)`.
+  The audit is parameterized by base URL and route list; exceptions live in
+  the fence below and an exception that never matches is stale and fails the
+  gate.
+- `AERION_ENGINE=chromium node scripts/atelier-only-smoke.mjs` — rc=0, two
+  PASS lines (native-only build, old bookmark, device token lifecycle,
+  knowledge, coverage, statements and signed passport exchange; temporary
+  workspace creation, exact-name guard, server backup before deletion and
+  restore into a new workspace). Honesty note: one earlier run on the
+  pre-merge head `3aade97` failed at the restore wait (12 s timeout,
+  `scripts/atelier-only-smoke.mjs:149`, `.tmp/g3-atelier-only.log` — not
+  committed); the reason is Unknown. The ten commits the merge brought in
+  touch none of that step, so the merge is not claimed as the fix, and no
+  port/listener snapshot was taken before the failing run;
+  `scripts/atelier-node.mjs` picks a free port per node (`freePort()`), so
+  the gate never binds a fixed port.
+- `AERION_ENGINE=chromium node scripts/capture-smoke.mjs` — rc=0,
+  `PASS text to editable saved flight, image, PDF, removal, handle, native routes`.
+- `AERION_ENGINE=chromium node scripts/route-planner-smoke.mjs` — rc=0,
+  `PASS planner: nonstop, transfers, compare, reset, validation, open destination at 390px`.
+- `AERION_ENGINE=chromium node scripts/memory-smoke.mjs` — rc=0,
+  `PASS memory: save, reload, edit, export, applied origin, one-run bypass, delete`.
+- Gate hygiene, measured: the no-engine failure path prints nothing on
+  stdout (`AERION_ENGINE=firefox … > stdout.log 2> stderr.log` → rc=1,
+  stdout 0 lines, stderr 2 lines: the skip line and
+  `keyboard-journey: FAIL (no engine ran: firefox)`); failures exit via
+  `process.exitCode` so the node child is closed, and a full run leaves no
+  orphan `aerion-atelier-gate-*` process.
+
+Not verified on this host: firefox and webkit (not installed; CI matrix
+only), and real-device baselines on the newest iOS Safari / Android Chrome
+(no such device here; proposed default, pending Owner sign-off).
+
+```a11y-exceptions
+# The documented accessibility exception list (#161). Format:
+#   scope | rule | selector | reason | owner
+# scope: all, static (gallery/passport pages) or atelier (next.html app).
+# A row that matches no violation in a full run is stale and fails the gate.
+# The list is empty by measurement: the 10-route audit above passes with
+# no exception needed on 2026-12-30.
+```

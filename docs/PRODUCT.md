@@ -659,6 +659,25 @@ this build does not understand is skipped rather than rejecting the
 report. The ranking rule and the level order are proposed defaults,
 pending Owner sign-off.
 
+### Keyboard-only release journey and accessibility gate (#161)
+
+A traveller who never touches a pointer can complete the whole research
+flow: the home composer question (flight), the plan review sheet (brief),
+the decision option cards (select) and the comparison table with its
+review gate (review). Confirming the plan closes the sheet and shows the
+job card; the card's timeline link is the keyboard path to the Explore
+timeline where the decision renders. The comparison section sits earlier
+in the tab order than the candidate cards, so from an open candidate the
+keyboard path to it runs backwards with Shift+Tab; both directions keep
+the visible focus ring asserted at every stop. This mapping of the
+release journey onto the Atelier surfaces is a proposed default, pending
+Owner sign-off. The gate runs as `node scripts/keyboard-journey.mjs`
+with `AERION_ENGINE` selecting the browser engine, alongside the
+parameterized route audit `node scripts/a11y.mjs --routes …` and the
+Atelier smoke gates, on every engine of the browser CI matrix
+(chromium, firefox, webkit); engines not installed on a host are
+reported as skips, never as passes.
+
 ### Explore claim inspector and fact-state views (#209)
 
 Each fact in an Explore report opens a local inspector without a page reload.

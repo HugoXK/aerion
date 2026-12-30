@@ -412,6 +412,15 @@ outside `/data` is not covered by the directory backup or the restore drill.
   100,000,000 bytes stays the ceiling for a record. The nginx example's
   `client_max_body_size 26m` passes a file at the cap; a proxy configured lower
   refuses a larger upload before the node sees it.
+- In Atelier, use **Files** on a flight. Shared workspaces use session-bound
+  uploads. Single-user nodes and browser archives keep the bytes in the
+  current browser. The file hash is checked before download.
+- After unlinking an attachment, Atelier sends `X-Aerion-Require-Unlinked: 1`
+  on deletion. A concurrent reference returns 409. A storage failure returns
+  503 and preserves the upload record for retry.
+- **Export private archive and files ZIP** in Settings creates a private portable
+  archive with linked files. The browser archive can restore it. The ZIP has
+  a 128 MiB limit. Keep the node directory backup for full disaster recovery.
 - Downloads are `Content-Disposition: attachment`, `Cache-Control: no-store`
   and `X-Content-Type-Options: nosniff`. The service worker never caches an
   `/api/` answer.
@@ -1129,8 +1138,8 @@ static shell, and fails when this table drifts from the JSON. Run
 | atlas.observation-layers | atlas | Observation layers | pending migration | observation layers (#136) |
 | ledger.flights | ledger | Flight ledger | `#/flights` | none |
 | ledger.capture | ledger | Capture and review | `#/capture` | none |
-| ledger.editing | ledger | Flight editing and attachments | pending migration | editing and attachments (#136) |
-| ledger.import | ledger | Import and backup | `#/settings`, `#/sync` | bulk import and attachment backups (#136) |
+| ledger.editing | ledger | Flight editing and attachments | `#/flights` | none |
+| ledger.import | ledger | Import and backup | `#/settings`, `#/sync` | Restoring attachment ZIPs into a live workspace (#136) |
 | ledger.recovery | ledger | Recovery | pending migration | recovery (#136) |
 | ledger.approval | ledger | Full approval | pending migration | full approval (#136) |
 | verify.reports | verify | Verification reports | pending migration | Verification reports (#136) |
@@ -1167,7 +1176,7 @@ static shell, and fails when this table drifts from the JSON. Run
 | settings.workspace-lifecycle | settings | Workspace create, import and export-then-delete | `#/settings` | none |
 | settings.conflicts | settings | Sync conflicts | `#/sync` | none |
 | settings.device-tokens | settings | Device tokens | `#/sync` | none |
-| settings.backups | settings | Backups | `#/settings`, `#/sync` | Workspace restore and attachment backups (#136) |
+| settings.backups | settings | Backups | `#/settings`, `#/sync` | In-place workspace restore with original files (#136) |
 <!-- parity-ledger:end -->
 
 Invitation fragments, OAuth errors and identity linking stay with the account

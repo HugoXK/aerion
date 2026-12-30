@@ -26,6 +26,7 @@ import audit as audit_policy
 import oauth_state
 from schema_runtime import SCHEMA_VERSION, SchemaError, is_confirmed, normalize_archive
 from admin_auth import AdminAuth, AdminAuthError, UNIDENTIFIED
+from operator_credentials import CredentialStore, scope_for
 from agent_result import AgentResultError, build_agent_result
 from artefacts import ArtefactError, ArtefactStore, PRODUCT_MAX_BYTES, purge_tenant
 from aviation_tools import AviationToolRegistry, ToolError
@@ -3916,6 +3917,16 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         # The queue exists only where an operator can read it: without the
         # operator's token nothing could ever answer a report.
         reports=ReportStore(registry.db,registry.lock) if admin_auth.enabled else None
+        if admin_auth.enabled:
+            # The operator's credentials are recorded in the control database:
+            # a digest, a label and the moments of the credential's life. The
+            # secret itself is never written anywhere. A record the node writes
+            # about a credential is the node's own bookkeeping, so it names the
+            # node as the actor and the credential's label as the target.
+            admin_auth.bind(CredentialStore(
+                registry.db,registry.lock,ttl_days=admin_auth.credential_ttl_days,
+                record=lambda action,detail,label: registry.record_outcome(
+                    None,None,action,"ok",detail,actor=("system",None),target=("key",label))))
     if hasattr(tools,"set_spend_gate"):
         # #81: node-level operator configuration (environment/file), checked
         # before any provider egress. The quota is node-wide across every
@@ -3969,6 +3980,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         started=None
         label="other"
         settled=False
+        # The one audit row an operator request owes, set by admin_route and
+        # written by send before the answer leaves; every other route has none.
+        admin_record=None
         def log_message(self,fmt,*args): pass
         def begin(self):
             # One id per request, made here and never taken from the caller, so
@@ -4052,6 +4066,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         def send(self,status,data,content_type="application/json",headers=None):
             if self.request_id is None:self.begin()
             payload=json.dumps(data,ensure_ascii=False).encode() if content_type=="application/json" and not isinstance(data,bytes) else data
+            # An operator request's own audit row is written before the answer
+            # leaves, so a reader never holds an answer whose record is not
+            # there yet. One request writes one row: the hook is taken here.
+            record,self.admin_record=self.admin_record,None
+            if record is not None:record(status)
             self._write_headers(status,content_type,len(payload),headers)
             self.wfile.write(payload)
             self.settle(status)
@@ -4313,6 +4332,50 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             payload["storage"]=registry.admin_storage()
             payload["backup"]=_backup_state(backup_dir)
             return payload
+        def admin_row(self,label):
+            """The one audit row this operator request owes, as a callable.
+
+            ``send`` calls it with the status it is about to write, and a
+            request that failed calls it with the error it caught; either way
+            the row is written before the answer leaves. Nothing in it is a
+            string a caller sent: the route is the node's own label, the method
+            is one of the two the node serves and the code is one of its own.
+            A request that already wrote a row of its own — an action, or a
+            refusal the registry recorded — owes nothing more.
+            """
+            def record(status=None,error=None):
+                if registry is None:return
+                actor=audit_policy.current()["actor"]
+                if error is not None:
+                    outcome,code=audit_policy.outcome_for(error)
+                elif status is None:
+                    outcome,code="failed",self.admin_code
+                else:
+                    outcome="ok" if status<400 else ("denied" if status<500 else "failed")
+                    code=self.admin_code
+                detail={"route":label,"method":self.command if self.command in ("GET","POST") else "other"}
+                if status is not None:detail["status"]=status
+                if code:detail["code"]=code
+                if actor and actor[0]=="operator":detail["operator"]=actor[1]
+                if self.admin_recorded():return
+                registry.record_outcome(None,None,"admin.request",outcome,detail,actor=actor,
+                                        target=("admin",label))
+            return record
+        def admin_recorded(self):
+            """Whether this request already wrote a row that names its operator.
+
+            An action and a refusal the registry recorded carry this request's
+            id and the operator as actor, so the row this request owes is
+            already in the trail and nothing more is written.
+            """
+            with registry.lock:
+                return registry.db.execute(
+                    "SELECT 1 FROM audit WHERE request_id=? AND actor_kind='operator' LIMIT 1",
+                    (self.request_id,)).fetchone() is not None
+        def admin_refusal(self,status,code,error,headers=None):
+            """Answer one refusal, and keep its code for the row the request owes."""
+            self.admin_code=code
+            return self.send(status,{"error":error,"code":code},headers=headers)
         def admin_route(self,path,query):
             """The operator's routes: metadata about tenants, never tenant data.
 
@@ -4321,10 +4384,32 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             tokens are compared in constant time and never written anywhere.
             Every request log line carries the authenticated operator label, or
             ``unidentified`` when the request did not authenticate.
+
+            Every request also owes the audit trail exactly one row naming the
+            credential as actor: an action writes its own row (a suspension, a
+            triage, a refusal the registry recorded), and every path that wrote
+            nothing — a read, a refused credential, a path the node does not
+            serve — writes ``admin.request`` here, before the answer leaves.
             """
             parts=[part for part in path.strip("/").split("/") if part]
             # The log gets a fixed vocabulary, never a caller-supplied string.
             label=parts[2] if len(parts)>2 and parts[2] in ("overview","workspaces","audit","metrics","reports","provider-cost") else "other"
+            self.admin_code=None
+            self.admin_record=self.admin_row(label)
+            error=None
+            try:
+                return self.admin_dispatch(path,query,parts,label)
+            except Exception as raised:
+                error=raised
+                raise
+            finally:
+                # A request that answered wrote its row in send; one that
+                # raised writes it here, still before the refusal is sent.
+                pending,self.admin_record=self.admin_record,None
+                if pending is not None:
+                    pending(getattr(error,"status",None),error)
+        def admin_dispatch(self,path,query,parts,label):
+            """Serve one operator route. The wrapper records what the request owes."""
             def request_log(status,operator=UNIDENTIFIED,route=label,**fields):
                 log("admin.request",route=route,method=self.command,status=status,operator=operator,
                     requestId=self.request_id,**fields)
@@ -4334,26 +4419,45 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if not admin_limiter.allow(self.client_ip()):
                 request_log("rate_limited")
                 raise DomainError("Too many requests",429)
+            locked=admin_auth.locked_for()
+            if locked:
+                # A run of failures reached the threshold the operator set, so
+                # the console is closed for the cooldown: nothing is
+                # authenticated and no failure is counted while it lasts.
+                request_log("locked_out")
+                return self.admin_refusal(429,"admin_locked_out","Too many requests",
+                                          {"Retry-After":str(locked)})
             header=self.headers.get("Authorization","")
             offered=header[7:].encode("utf-8") if header.startswith("Bearer ") else b""
             try:
-                operator=admin_auth.authenticate(offered)
+                credential=admin_auth.authenticate(offered)
             except AdminAuthError:
                 # Fail closed: a token file that became unreadable or looser
                 # stops serving instead of falling back to anything else.
                 request_log("config_invalid")
-                return self.send(503,{"error":"Admin authentication unavailable","code":"admin_unavailable"})
-            if operator is None:
+                return self.admin_refusal(503,"admin_unavailable","Admin authentication unavailable")
+            if credential is None:
                 request_log("unauthorized")
                 fired,run=admin_auth.record_failure()
                 if fired:
                     log("admin.failure.threshold",route=label,method=self.command,status="threshold",
                         operator=UNIDENTIFIED,failedAttempts=run,threshold=admin_auth.failure_threshold,
                         requestId=self.request_id)
-                return self.send(401,{"error":"Unauthorized","code":"admin_unauthorized"})
-            # From here the authenticated operator's label is the actor of
-            # every audit row this request writes.
+                return self.admin_refusal(401,"admin_unauthorized","Unauthorized")
+            operator=credential.label
+            # From here the credential's label is the actor of every audit row
+            # this request writes, including the row that refuses it.
             audit_policy.set_actor("operator",operator)
+            if credential.state!="ok":
+                # The secret is the right one and the node refuses it anyway:
+                # the record says this credential is no longer honoured.
+                request_log(credential.state,operator=operator)
+                return self.admin_refusal(401,"admin_%s"%credential.state,"Unauthorized")
+            scope=scope_for(path,self.command)
+            if not credential.allows(scope):
+                # The credential is real and this route is not one of its own.
+                request_log("forbidden",operator=operator)
+                return self.admin_refusal(403,"admin_forbidden","Forbidden")
             if path=="/api/admin/overview" and self.command=="GET":
                 request_log("ok",operator=operator,route="overview")
                 overview=registry.admin_overview()

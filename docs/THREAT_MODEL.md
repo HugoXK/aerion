@@ -666,3 +666,53 @@ control database file (mode `0600`) until the row is consumed or swept. Tests:
 `server/test_oauth_state.py`, `DurableStateRouteTests` and
 `LoopbackFlowTests.test_two_tabs_signing_in_at_once_both_complete` in
 `server/test_github_routes.py`.
+
+## Operator credentials (amendment, #381)
+
+The hosted-node limit above that says an operator token is a persistent
+credential with no expiry and no scope is amended by
+[#381](https://github.com/HugoXK/aerion/issues/381). The rest of that bullet
+still holds: there is still no second factor, and a leaked credential is still
+replaced by rewriting the token file.
+
+- **At rest.** The node keeps the SHA-256 digest of a credential, its label and
+  the moments of its life, and never the secret: every value of every control
+  table, every byte of every file the node wrote, every log line and the answer
+  it returned were read back and hold none of it. A digest is not a secret, but
+  it is also not a password hash with a work factor: whoever can read the
+  control database can test candidate secrets against it at the speed of
+  SHA-256.
+- **Scope.** A token-file line may limit a credential to a scope set; a line
+  that names none, and `AERION_ADMIN_TOKEN`, hold every scope, which is what a
+  node did before. An out-of-scope request is refused with `403
+  admin_forbidden` and recorded. A path the node does not serve answers `404`
+  whatever the credential holds, so a limited credential learns nothing of it.
+- **Expiry and revocation.** `AERION_ADMIN_CREDENTIAL_TTL_DAYS` fixes a
+  deadline when the node first records a credential. Removing a line revokes
+  its secret for good, so adding the same secret again does not bring it back;
+  a rotation records the new secret and revokes the old one with reason
+  `rotated`. Creation, rotation, revocation and expiry each write one audit row.
+- **Lockout.** `AERION_ADMIN_LOCKOUT_SECONDS` closes the console — node-wide,
+  in memory — when a consecutive run of failures reaches
+  `AERION_ADMIN_FAILURE_THRESHOLD`. It refuses before anything is
+  authenticated, counts no failure, and ends when the cooldown elapses or the
+  process restarts. It is not shared between processes and it does not survive
+  a restart.
+- **Every operator request is recorded.** Exactly one audit row names the
+  credential as actor: an action writes its own row, and every path that wrote
+  none — a read, a refused credential, a path the node does not serve — writes
+  `admin.request` before the answer leaves. A request the node could not
+  authenticate names no actor, because the node does not know which credential
+  was offered; a request refused before the operator's routes (a bad `Host`,
+  the node-wide rate limit, a node that is not ready) writes no row. One row
+  per request grows the control database, and the audit retention variables
+  still default to deleting nothing.
+- **Unchanged.** The operator still sees metadata and never archive content,
+  the routes still fail closed when the credential source is unusable, and
+  nothing new leaves the node: no new egress host, no telemetry, no new runtime
+  dependency.
+
+Tests: `server/test_operator_credentials.py`, the `CredentialTests` cases in
+`server/test_admin_routes.py`, and the operator-route cases in
+`server/test_reports.py`, `server/test_audit.py` and
+`server/test_hosted_ops.py`.

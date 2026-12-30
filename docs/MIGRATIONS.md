@@ -195,6 +195,39 @@ CREATE INDEX IF NOT EXISTS oauth_states_owner ON oauth_states(owner);
   client secret, authorization code or traveller data is written, and a pending
   sign-in writes no audit row.
 
+## Operator credential record (additive, no archive version)
+
+The operator credential record of
+[#381](https://github.com/HugoXK/aerion/issues/381) adds one table to the
+control database and no archive version. The JSON archive, the CSV contract,
+the export, sync and every workspace database are untouched, so
+`schema/archive.json`, `src/schema-data.mjs`, `server/schema_data.py` and
+`migrations/manifest.json` are unchanged and `npm run schema:check` still
+passes.
+
+| Table | What this change adds |
+|---|---|
+| control database `operator_credentials` (`server/operator_credentials.py`) | `digest TEXT PRIMARY KEY`, `label`, `source`, `created`, `expires`, `expired_at`, `revoked`, `revoked_reason`, and the index `operator_credentials_label` on `label` |
+
+- The table is created at start-up with `CREATE TABLE IF NOT EXISTS` when the
+  operator console is enabled, so the step is idempotent and runs the same way
+  on an old control database and on a new one. No existing table is read or
+  rewritten and no row is dropped.
+- The step is not part of the versioned migration chain: it does not touch
+  `schema_version`, writes no pre-migration copy, and does nothing at all on a
+  database that already has the table.
+- An older build keeps working on a newer database. It never reads the table,
+  so a downgrade loses no row and only means the older build records nothing
+  about its credentials.
+- What the table holds is the SHA-256 digest of a credential, its label and the
+  moments of its life — never the secret. It is local bookkeeping: it is never
+  part of the state body, the export, the backup state or sync, and it travels
+  with the control database the backup archive already holds.
+- A row is written when the node first reads a credential from its source
+  (`file` or `env`) and updated when that source stops holding it (`revoked`)
+  or when its deadline has passed (`expired`). Nothing is written when nothing
+  changed.
+
 ## Changing the contract
 
 1. Edit `schema/archive.json`.

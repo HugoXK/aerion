@@ -3086,6 +3086,12 @@ function showRecovery(resolution, boundary = null) {
   mountRecovery(resolution, { boundary });
 }
 async function start() {
+  // Consume once, before authentication. Never carry a share across sign-in.
+  const sharing = location.pathname === '/share';
+  const incoming = $('incoming-share');
+  const sharedText = sharing ? incoming?.value : '';
+  incoming?.remove();
+  if (sharing) history.replaceState(null, '', '/next.html#/capture');
   const atNext = location.pathname.endsWith('/next.html');
   const target = entryTarget({ hash: location.hash, search: location.search, atNext });
   const callback = new URLSearchParams(location.search);
@@ -3266,6 +3272,14 @@ async function start() {
     translateShell();
     try {
       await archive.load();
+      if (getRoute().action === 'add' && writable() && !archive.preview) flightEditor(null, { status: 'unknown' });
+      if (sharing && getRoute().name === 'capture') {
+        if (writable() && sharedText && !captureText && !archive.preview) {
+          captureText = sharedText;
+          render();
+          note = locale === 'en' ? 'Shared text received. Review before saving.' : '已接收分享文字，请先复核，尚未写入档案。';
+        } else note = locale === 'en' ? 'Share not imported. Check access and paste again.' : '未导入分享，请检查权限并重新粘贴。';
+      }
     } catch (e) {
       if (resolution.mode === 'static') {
         let hasPrevious = false;

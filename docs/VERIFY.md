@@ -3161,3 +3161,11 @@ contrast was run for it in this change. The evidence on record:
 Reaching `assert.deepEqual(errors, [])` — head
 `scripts/next-smoke.mjs:6287`, base `:6150` — proves the two new journeys of
 this change both ran: they are invoked before that gate.
+
+## Quick entry and Web Share Target (#110)
+
+Run the share-target unit tests and the PWA gate. In an installed app the Record shortcut should open
+the native flight editor. Share text while offline with a cached static
+shell. Confirm it opens in Capture without a write or classic redirect.
+Verify a reader cannot import it and no shared content enters a cache.
+Offline replay for server-backed archives remains out of scope.

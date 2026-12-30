@@ -18,6 +18,7 @@
 body {
   background: #061321;
   isolation: isolate;
+  --terminal: linear-gradient(#142e4c, #061321);
 }
 body[data-scene='day'] {
   --terminal: url(./day.webp);

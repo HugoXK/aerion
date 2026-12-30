@@ -408,7 +408,7 @@ async function requireAccount(error, { joinToken, note = '' } = {}) {
   }
 }
 const fetchJSON = async (url) => {
-  const response = await fetch(url, { credentials: 'same-origin', cache: 'no-store' });
+  const response = await fetch(url, { credentials: 'same-origin' });
   if (!response.ok) throw Error(t('无法读取 ') + url);
   return response.json();
 };
@@ -3177,7 +3177,15 @@ async function start() {
       const stored = readMirror();
       if (stored?.state && stored.session?.mode === 'local-single-user') mirror = stored;
     } catch {}
-    const health = await probeHealth();
+    // Overlap public reference data with connection setup. Do not open
+    // a private archive until session and workspace binding checks succeed.
+    const healthRequest = probeHealth();
+    const references = Promise.all([
+      fetchJSON('data/airports.json'),
+      fetchJSON('data/world.json').catch(() => null),
+      fetchJSON('data/search-index.json').catch(() => ({})),
+    ]).catch(error => ({ error }));
+    const health = await healthRequest;
     const online = navigator.onLine !== false;
     let resolution = resolveArchiveMode({ health, serverFlag, online, mirror });
     let binding = null;
@@ -3243,11 +3251,10 @@ async function start() {
       return;
     }
     applyResolution(resolution);
-    const [rows, w, index] = await Promise.all([
-      fetchJSON('data/airports.json'),
-      fetchJSON('data/world.json').catch(() => null),
-      fetchJSON('data/search-index.json').catch(() => ({})),
-    ]);
+    status(locale === 'en' ? 'Loading airports and routes…' : '正在加载机场和航线…');
+    const data = await references;
+    if (data.error) throw data.error;
+    const [rows, w, index] = data;
     if (!session || scope.signal.aborted) throw Error('Session changed during startup.');
     airportNames = index.airports || [];
     airports = new Map(rows.map((x) => [x[0], x]));
@@ -3311,6 +3318,7 @@ async function start() {
     researchPlan = new ResearchPlan({ controller: research, airports, canWrite: () => canResearch() });
     translateShell();
     try {
+      status(locale === 'en' ? 'Opening your archive…' : '正在打开飞行档案…');
       await archive.load();
       if (getRoute().action === 'add' && writable() && !archive.preview) flightEditor(null, { status: 'unknown' });
       if (sharing && getRoute().name === 'capture') {
@@ -3440,9 +3448,9 @@ scope.listen(window, 'languagechange', () => {
     changeLocale();
   }
 });
-registerServiceWorker();
 translateShell();
 clock = environmentClock(document.body, $('clock'), $('scene'), scope);
 refreshPreferences();
 nav();
-start();
+// Install the full offline shell after the initial view has finished loading.
+start().finally(registerServiceWorker);

@@ -254,8 +254,8 @@ test('verificationModel reports unavailable verification without WebCrypto and n
   assert.equal(unavailable.model.profile, null);
   assert.match(verificationLabel('unavailable'), /无法校验/);
   assert.match(verificationLabel('unavailable', (zh, en) => en), /^Verification unavailable/);
-  assert.equal(verificationLabel('valid'), '公开护照已验证');
-  assert.equal(verificationLabel('valid', (zh, en) => en), 'Public passport verified');
+  assert.equal(verificationLabel('valid'), '护照签名有效');
+  assert.equal(verificationLabel('valid', (zh, en) => en), 'Passport signature valid');
   assert.equal(verificationLabel('unsigned', (zh, en) => en), 'Unsigned v3 public passport');
   assert.equal(verificationLabel('revoked_passport', (zh, en) => en), 'This passport has been revoked');
   assert.equal(verificationLabel('tampered_content', (zh, en) => en), 'Content does not match its signature; refusing to display');
@@ -337,7 +337,7 @@ test('Atelier passport route loads the signed module lazily, stays in Atelier an
   assert.ok(!main.includes("classicExitHref('page.annual')"), 'Scope 3 retired the annual classic exit');
 
   const sw = await readFile(new URL('../src/sw.js', import.meta.url), 'utf8');
-  assert.match(sw, /const VERSION = 'aerion-shell-v79'/);
+  assert.match(sw, /const VERSION = 'aerion-shell-v80'/);
   assert.ok(sw.includes("'./next/circle-passport.mjs'"));
   assert.ok(sw.includes("'./passport-crypto.mjs'"));
   assert.ok(sw.includes("'./passport-view.mjs'"));

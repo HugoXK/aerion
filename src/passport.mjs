@@ -143,8 +143,8 @@ function renderProfile(model) {
   avatar.dataset.tone = p.avatar.tone;
   verificationNode.textContent =
     model.state === 'unsigned'
-      ? '未签名 v3 文档：仅提供内容一致性哈希，不验证发行者。重新发布可升级为签名 v4。'
-      : 'Ed25519 签名有效，发行者密钥已确认。';
+      ? '未签名 v3 护照仅提供内容一致性哈希，无法核对签发者或证明本人乘机。'
+      : 'Ed25519 签发密钥已确认，文档内容与签名一致。航程来自个人档案，签名不能证明持有人身份或本人乘机。';
   actionNode.replaceChildren();
 
   const summary = $('passport-summary');

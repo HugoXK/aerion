@@ -12,7 +12,7 @@ export const AVATAR_TONES = Object.freeze(['signal', 'ink', 'sky', 'sand', 'jade
 export const RENDERED_STATES = Object.freeze(['valid', 'unsigned']);
 export const STATE_LABELS = Object.freeze({
   loading: '正在读取并校验公开护照…',
-  valid: '公开护照已验证',
+  valid: '护照签名有效',
   unsigned: '未签名 v3 公开护照',
   unknown_issuer: '发行者密钥尚未确认',
   revoked_passport: '该护照已撤销',

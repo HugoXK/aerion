@@ -101,17 +101,17 @@
       "id": "verify.reports",
       "classicPage": "verify",
       "capability": "Verification reports",
-      "atelier": [],
-      "retainedReason": "Verification reports",
-      "owner": "#136"
+      "atelier": ["capture"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "verify.conflicts",
       "classicPage": "verify",
       "capability": "Source conflicts",
-      "atelier": [],
-      "retainedReason": "Source conflicts",
-      "owner": "#136"
+      "atelier": ["capture"],
+      "retainedReason": "",
+      "owner": ""
     },
     {
       "id": "collections.hangar",

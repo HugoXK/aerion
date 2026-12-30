@@ -696,21 +696,33 @@
       "owner": "#136",
       "regressionId": "atelier-routes:commands",
       "retirement": "Keep while private archive export is supported."
-    }
-  ],
-  "planned": [
+    },
     {
       "id": "page.verify",
       "kind": "page",
-      "sourceSymbol": "src/next/main.mjs#resolveAtelierRoute",
+      "sourceSymbol": "src/next/verification.mjs#mountVerification",
       "mode": "atelier",
       "permission": "read",
       "destination": "#/capture",
-      "maturity": "planned",
+      "maturity": "shipped",
       "owner": "#136",
       "regressionId": "atelier-routes:actions",
-      "retirement": "Track remaining functionality in the native capture view."
+      "retirement": "Keep while Capture supports local verification reports."
     },
+    {
+      "id": "command.verify-clear-reports",
+      "kind": "command",
+      "sourceSymbol": "src/next/verification.mjs#mountVerification",
+      "mode": "atelier",
+      "permission": "read",
+      "destination": "#/capture",
+      "maturity": "shipped",
+      "owner": "#136",
+      "regressionId": "atelier-routes:commands",
+      "retirement": "Keep while Capture supports local verification reports."
+    }
+  ],
+  "planned": [
     {
       "id": "page.detail",
       "kind": "page",
@@ -1341,18 +1353,6 @@
       "sourceSymbol": "src/index.html#id=\"cancel-edit\"",
       "mode": "pending",
       "permission": "write",
-      "destination": "unavailable",
-      "maturity": "planned",
-      "owner": "#136",
-      "regressionId": "atelier-routes:commands",
-      "retirement": "Replace with a tested native action before marking shipped."
-    },
-    {
-      "id": "command.verify-clear-reports",
-      "kind": "command",
-      "sourceSymbol": "src/index.html#id=\"verify-clear-reports\"",
-      "mode": "pending",
-      "permission": "read",
       "destination": "unavailable",
       "maturity": "planned",
       "owner": "#136",

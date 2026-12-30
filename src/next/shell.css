@@ -1003,3 +1003,9 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 .workspace-item { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .workspace-item :is(strong, small) { display: block; margin-bottom: 6px; }
 .workspace-item small { color: var(--muted); }
+
+.flight-review { overflow-wrap: anywhere; }
+.flight-review > summary { font-weight: 650; }
+.flight-review article h3 { margin-block: 4px 8px; }
+.flight-review :is(input[type=search],input[type=file],select) { width: 100%; }
+.flight-review article > p { margin-block: 6px; }

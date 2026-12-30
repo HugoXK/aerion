@@ -1114,6 +1114,14 @@ Atelier handles shared fragments, invitation links, sign-in returns and
 unknown paths in its own document. The offline worker never switches to the
 classic document. A failed account gate offers a reload on the original URL.
 
+In Capture, **Flight checks and source conflicts** also opens directly at
+`/#/verify`. Select up to 20 version 1 JSON reports (2 MiB total), one per
+existing flight. File selection stays in the current page. Inspect sources
+before accepting a suggestion. The reader checks the archive identity and
+references but does not authenticate a report's issuer. An explicit decision
+saves related evidence and assertions, including when rejecting a suggestion.
+Only the traveller can confirm passenger experience, one flight at a time.
+
 Existing bookmarks use the closest native view. Verification opens Capture,
 Circle opens Passport, and billing, coverage and knowledge open Settings.
 Entity links preserve the kind and exact identifier. These aliases preserve
@@ -1142,8 +1150,8 @@ static shell, and fails when this table drifts from the JSON. Run
 | ledger.import | ledger | Import and backup | `#/settings`, `#/sync` | Restoring attachment ZIPs into a live workspace (#136) |
 | ledger.recovery | ledger | Recovery | pending migration | recovery (#136) |
 | ledger.approval | ledger | Full approval | pending migration | full approval (#136) |
-| verify.reports | verify | Verification reports | pending migration | Verification reports (#136) |
-| verify.conflicts | verify | Source conflicts | pending migration | Source conflicts (#136) |
+| verify.reports | verify | Verification reports | `#/capture` | none |
+| verify.conflicts | verify | Source conflicts | `#/capture` | none |
 | collections.hangar | collections | Hangar collections | `#/hangar` | none |
 | collections.favorites | collections | Favorites | `#/favorites` | none |
 | collections.catalogue | collections | Full catalogue and sources | pending migration | the full catalogue and sources (#136) |

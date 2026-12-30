@@ -14,7 +14,9 @@ try {
   if (!supplied) {
     const csv = join(dir, 'flights.csv');
     await writeFile(csv, 'date,flightNumber,from,to,operation,departureTime,arrivalTime,registration,aircraftPlanned,aircraftActual\n' +
-      '2025-05-01,AA1,JFK,LAX,operated,07:00,10:20,N117AN,A321,A21N\n');
+      '2025-05-01,AA1,JFK,LAX,operated,07:00,10:20,N117AN,A321,A21N\n' +
+      '2025-05-02,AA10,JFK,LAX,operated,07:00,10:20,N117AN,A321,A21N\n' +
+      '2025-05-02,AA10,LAX,SFO,operated,11:00,12:20,N117AN,A321,A21N\n');
     execFileSync('python3', ['server/flight_facts.py', flightIndex, csv, '--source', 'Operator']);
   }
   server = await startAtelierNode({ flightIndex });
@@ -77,6 +79,23 @@ try {
   assert.equal(await field('registration').inputValue(), 'N117AN');
   assert.equal(await field('seat').inputValue(), '4C');
   assert.equal(await field('status').inputValue(), 'unknown');
+  if (!supplied) {
+    await dialog.getByRole('button', { name: '关闭', exact: true }).click();
+    await page.getByRole('button', { name: '添加航班', exact: true }).first().click();
+    await field('date').fill('2025-05-02');
+    await field('from').fill('JFK');
+    await field('to').fill('LAX');
+    await dialog.getByRole('button', { name: '按机场和日期查找航班' }).click();
+    await dialog.getByRole('button', { name: /AA10.*07:00/ }).click();
+    assert.equal(await field('flightNumber').inputValue(), 'AA10');
+    await dialog.getByRole('checkbox', { name: /选入行程 JFK/ }).check();
+    await dialog.getByRole('checkbox', { name: /选入行程 LAX/ }).check();
+    page.once('dialog', prompt => prompt.accept());
+    await dialog.getByRole('button', { name: '保存多段行程' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.reload();
+    await page.locator('#view .row').filter({hasText:'AA10'}).nth(1).waitFor();
+  }
   assert.deepEqual(errors, []);
   console.log('PASS dated lookup, blank-only fill, identity change, traveller intent, saved conflict review');
 } finally {

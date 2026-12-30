@@ -914,3 +914,17 @@ The private checklist is JSON. It includes dates, routes, flight numbers,
 field names and source labels, so share it only with an intended recipient.
 It omits seat, tail number, notes, archive identifiers and proposed values.
 It is an unsigned checklist and cannot serve as a boarding certificate.
+
+### Find a flight without a number
+
+In Add flight, leave the number empty and enter departure date, origin and
+destination. Search the route to see ten flights at a time in scheduled order.
+Choosing a row fills missing details. A cancelled result remains visible for
+reference. When the data includes a marketing and operating number, either
+number can locate the flight.
+
+When one number on one date has several distinct routes, the empty Add flight
+form offers individual checkboxes. Confirm the exact segments to add together.
+The multi-segment action uses the selected records only, discards other draft
+edits after confirmation, and leaves passenger travel unconfirmed. An existing
+duplicate or a failed validation stops the entire batch.

@@ -1145,7 +1145,8 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
   import('./flight-lookup.mjs').then(({ connectLookup }) => {
     if (!signal.aborted && dialog.open && dialog.isConnected)
       disposeLookup = connectLookup({ controls, leg, request: editable ? nodeRequest : null,
-        flights: archive.state.flights, say, dialog, editable });
+        flights: archive.state.flights, say, dialog, editable,
+        add: !leg && !suggestion ? items => archive.addOccurrences(items, epoch) : null, status });
   }).catch(() => {});
   if (editable) {
     import('./editor-search.mjs').then(({ connectSearch }) => {

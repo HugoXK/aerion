@@ -13,8 +13,9 @@ import zipfile
 
 FIELDS = ('date', 'flightNumber', 'from', 'to', 'departureTime', 'arrivalTime', 'arrivalDate',
           'operatingCarrier', 'aircraftPlanned', 'aircraftActual', 'registration', 'operation',
-          'actualDeparture', 'actualArrival', 'source')
+          'actualDeparture', 'actualArrival', 'source', 'marketingCarrier', 'operatingFlightNumber')
 BTS = 'BTS · Reporting Carrier On-Time Performance'
+MARKETING = 'BTS · Marketing Carrier On-Time Performance'
 
 
 def number(value):
@@ -47,12 +48,16 @@ def normalize(row, source):
     result = dict(date=row['date'], flightNumber=number(row['flightNumber']), source=source,
                   arrivalDate=row.get('arrivalDate', ''), operation=row.get('operation') or 'unknown')
     for key, pattern in [('from', '[A-Z]{3}'), ('to', '[A-Z]{3}'), ('operatingCarrier', '[A-Z0-9]{2,3}'),
-                         ('aircraftPlanned', '[A-Z0-9]{2,4}'), ('aircraftActual', '[A-Z0-9]{2,4}'),
+                         ('marketingCarrier', '[A-Z0-9]{2,3}'), ('aircraftPlanned', '[A-Z0-9]{2,4}'), ('aircraftActual', '[A-Z0-9]{2,4}'),
                          ('registration', '[A-Z0-9-]{2,20}')]:
         value = row.get(key, '')
         if (value or key in ('from', 'to')) and not re.fullmatch(pattern, value):
             raise ValueError(key)
         result[key] = value
+    if row.get('operatingFlightNumber'):
+        result['operatingFlightNumber'] = number(row['operatingFlightNumber'])
+        if not result['operatingCarrier'] or not result['operatingFlightNumber'].startswith(result['operatingCarrier']):
+            raise ValueError('inconsistent operator')
     if result['from'] == result['to'] or result['operation'] not in ('unknown','scheduled','operated','cancelled','diverted'):
         raise ValueError('route or operation')
     for key in ('departureTime', 'arrivalTime', 'actualDeparture', 'actualArrival'):
@@ -72,21 +77,62 @@ def bts_rows(path):
             raise ValueError('expected one monthly BTS file')
         with archive.open(files[0]) as stream, io.TextIOWrapper(stream, encoding='utf-8-sig', newline='') as text:
             for row in csv.DictReader(text):
-                carrier = row['IATA_CODE_Reporting_Airline']
+                marketed = 'IATA_Code_Marketing_Airline' in row
+                carrier = row['IATA_Code_Operating_Airline'] if marketed else row['IATA_CODE_Reporting_Airline']
+                marketing = row['IATA_Code_Marketing_Airline'] if marketed else ''
+                code = (marketing + row['Flight_Number_Marketing_Airline'] if marketed
+                        else carrier + row['Flight_Number_Reporting_Airline'])
+                operating = row.get('Flight_Number_Operating_Airline')
                 status = ('cancelled' if float(row['Cancelled']) else 'diverted' if float(row['Diverted'])
                           else 'operated' if row['WheelsOff'] else 'unknown')
                 # BTS local clocks do not encode the arrival date. Do not infer rollover.
                 def local(key):
                     return '' if row[key] == '2400' else row[key]
                 tail = row['Tail_Number'].strip().upper()
-                yield {'date': row['FlightDate'], 'flightNumber': carrier + row['Flight_Number_Reporting_Airline'],
+                yield {'date': row['FlightDate'], 'flightNumber': code, 'marketingCarrier': marketing,
+                       'operatingFlightNumber': carrier + operating if carrier and operating else '',
                        'from': row['Origin'], 'to': row['Dest'], 'operatingCarrier': carrier,
                        'departureTime': local('CRSDepTime'), 'arrivalTime': local('CRSArrTime'),
                        'operation': status, 'registration': tail if re.fullmatch('N[A-Z0-9]{1,5}', tail) else '',
                        'actualDeparture': local('DepTime'), 'actualArrival': local('ArrTime')}
 
 
-def build(output, paths, source=None):
+def load_fleet(path):
+    periods = {}
+    if path:
+        with path.open(encoding='utf-8-sig', newline='') as file:
+            for row in csv.DictReader(file):
+                tail, equipment = row['registration'], row['aircraftType']
+                start, end = row['validFrom'], row['validThrough']
+                if (not re.fullmatch('[A-Z0-9-]{2,20}', tail) or not re.fullmatch('[A-Z0-9]{2,4}', equipment)
+                        or day(start) > day(end)):
+                    raise ValueError('invalid fleet interval')
+                periods.setdefault(tail, []).append((start, end, equipment))
+        for entries in periods.values():
+            entries.sort()
+            if any(a[1] >= b[0] for a, b in zip(entries, entries[1:])):
+                raise ValueError('ambiguous registration history')
+    return periods
+
+
+def enriched(rows, source, fleet, fleet_source):
+    for row in rows:
+        label = MARKETING if source == BTS and row.get('marketingCarrier') else source
+        if row.get('operation') in ('operated', 'diverted') and row.get('registration'):
+            for start, end, equipment in fleet.get(row['registration'], ()):
+                if start <= row['date'] <= end:
+                    if row.get('aircraftActual') and row['aircraftActual'] != equipment:
+                        raise ValueError('aircraft conflicts with dated fleet record')
+                    row['aircraftActual'] = equipment
+                    label += ' · ' + fleet_source
+                    break
+        yield normalize(row, label)
+
+
+def build(output, paths, source=None, fleet=None, fleet_source=None):
+    if fleet and (not fleet_source or not fleet_source.isprintable() or len(fleet_source) > 90):
+        raise ValueError('supply --fleet-source for a dated fleet file')
+    fleet = load_fleet(fleet)
     target = Path(output).resolve()
     if target.exists():
         raise FileExistsError('Choose a new index path')
@@ -104,8 +150,11 @@ def build(output, paths, source=None):
                         rows = csv.DictReader(stack.enter_context(path.open(encoding='utf-8-sig', newline='')))
                         label = source
                     cx.executemany('INSERT INTO facts VALUES (' + ','.join('?' for _ in FIELDS) + ')',
-                                   (normalize(row, label) for row in rows))
+                                   enriched(rows, label, fleet, fleet_source))
             cx.execute('CREATE INDEX occurrence ON facts(date,flightNumber)')
+            cx.execute('CREATE INDEX operated ON facts(date,operatingFlightNumber)')
+            cx.execute('CREATE INDEX route ON facts(date,"from","to",departureTime)')
+            cx.execute('PRAGMA user_version=2')
             count = cx.execute('SELECT count(*) FROM facts').fetchone()[0]
             if not count:
                 raise ValueError('empty index')
@@ -123,12 +172,38 @@ def lookup(body, airports, connection=None):
     if not path:
         return {'status': 'unavailable', 'matches': []}
     with contextlib.nullcontext(connection) if connection is not None else open_index(path) as cx:
-        rows = cx.execute('SELECT DISTINCT * FROM facts WHERE date=? AND flightNumber=? LIMIT 17', (date, code)).fetchall()
+        if cx.execute('PRAGMA user_version').fetchone()[0] >= 2:
+            rows = cx.execute('SELECT * FROM facts WHERE date=? AND flightNumber=? UNION '
+                              'SELECT * FROM facts WHERE date=? AND operatingFlightNumber=? LIMIT 17',
+                              (date, code, date, code)).fetchall()
+        else:
+            rows = cx.execute('SELECT DISTINCT * FROM facts WHERE date=? AND flightNumber=? LIMIT 17', (date, code)).fetchall()
     if len(rows) > 16:
         return {'status': 'ambiguous', 'matches': []}
     matches = [{k: v for k, v in zip(FIELDS, row) if v} for row in rows
                if row[2] in airports and row[3] in airports]
     return {'status': 'found' if matches else 'missing', 'matches': matches}
+
+
+def route_search(body, airports):
+    if not isinstance(body, dict) or set(body) not in ({'date','from','to'}, {'date','from','to','offset'}):
+        raise ValueError('route')
+    date = day(body['date']).isoformat()
+    start, end = body['from'], body['to']
+    offset = body.get('offset', 0)
+    if (type(offset) is not int or not 0 <= offset <= 1000 or offset % 10 or
+            start not in airports or end not in airports or start == end):
+        raise ValueError('invalid route query')
+    path = os.getenv('AERION_FLIGHT_INDEX')
+    if not path:
+        return {'status':'unavailable','matches':[]}
+    with open_index(path) as cx:
+        rows = cx.execute('SELECT DISTINCT * FROM facts WHERE date=? AND "from"=? AND "to"=? '
+                          'ORDER BY departureTime, flightNumber, source, registration LIMIT 11 OFFSET ?',
+                          (date,start,end,offset)).fetchall()
+    return {'status':'found' if rows else 'missing',
+            'matches':[{k:v for k,v in zip(FIELDS,row) if v} for row in rows[:10]],
+            'next':offset+10 if len(rows)>10 and offset<1000 else None}
 
 
 def open_index(path):
@@ -144,7 +219,7 @@ def review(record, airports, connection=None):
     if len(same) == 1:
         fact = same[0]
         report['matched'] = ['date', 'flightNumber', 'from', 'to']
-        for key in ('operatingCarrier', 'aircraftPlanned', 'aircraftActual', 'registration',
+        for key in ('operatingCarrier', 'marketingCarrier', 'aircraftPlanned', 'aircraftActual', 'registration',
                     'departureTime', 'arrivalTime', 'arrivalDate'):
             if record.get(key):
                 group = ('unsupported' if not fact.get(key) else 'matched'
@@ -209,5 +284,7 @@ if __name__ == '__main__':
     parser.add_argument('output', type=Path)
     parser.add_argument('inputs', type=Path, nargs='+')
     parser.add_argument('--source')
+    parser.add_argument('--fleet', type=Path)
+    parser.add_argument('--fleet-source')
     args = parser.parse_args()
-    print(build(args.output, args.inputs, args.source), 'dated flights indexed')
+    print(build(args.output, args.inputs, args.source, args.fleet, args.fleet_source), 'dated flights indexed')

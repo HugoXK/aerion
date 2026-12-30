@@ -78,6 +78,10 @@ export function createDomain(airports, index) {
     },
     plan: (state, parsed) => ingest.planIngest(state, parsed, opts),
     choose: ingest.chooseCandidate,
+    async addOccurrences(state, items) {
+      const { addOccurrences } = await import('./flight-lookup.mjs');
+      return addOccurrences(state, items, airports);
+    },
     async fillReviewed(state, items) {
       const { fillReviewed } = await import('./dated-review.mjs');
       return fillReviewed(state, items, airports);

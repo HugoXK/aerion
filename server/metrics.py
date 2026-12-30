@@ -48,7 +48,7 @@ ROUTES = {
     "backup": {},
     "billing": {"budget": {}, "invoices": {}, "key": {"revoke": {}}, "plans": {}, "provider": {"events": {}},
                 "statements": {}, "status": {}, "subscription": {"cancel": {}}},
-    "flights": {"lookup": {}, "review": {}},
+    "flights": {"lookup": {}, "review": {}, "search": {}},
     "capture": {"extract": {}, "preview": {}},
     "circle": {"blocks": {}, "follows": {"import": {}, "request": {}}, "identity": {}, "moderation": {},
                "passport": {"publish": {}, "revoke": {}, "rotate": {}},

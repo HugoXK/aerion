@@ -5591,8 +5591,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         month=pick("month"), as_of=pick("as_of")))
                 if path=="/api/research":
                     return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
-                if path in ("/api/flights/lookup","/api/flights/review") and self.command=="POST":
+                if path in ("/api/flights/lookup","/api/flights/review","/api/flights/search") and self.command=="POST":
                     try:
+                        if path=="/api/flights/search":
+                            return self.send(200,flight_facts.route_search(body,AIRPORTS))
                         if path=="/api/flights/review":
                             return self.send(200,flight_facts.review_page(active.state(),body,AIRPORTS))
                         if isinstance(body,dict) and set(body)=={"id"} and isinstance(body["id"],str):

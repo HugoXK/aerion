@@ -745,6 +745,45 @@ curl -H "Authorization: Bearer $AERION_ADMIN_TOKEN" \
 - A directory backup contains the file, so the history survives a restore.
   Nothing in it is a traveller's data, and nothing is sent anywhere.
 
+#### Audit trail retention and export
+
+Every audit row of the control database and of a workspace names an actor, a
+target, an outcome and the request it belonged to; a member reads one page of
+their own workspace and the operator reads metadata across tenants
+([#371](https://github.com/HugoXK/aerion/issues/371)).
+
+```sh
+curl -H "Authorization: Bearer $AERION_SESSION_TOKEN" \
+  "$AERION_ORIGIN/api/audit?limit=50"
+curl -H "Authorization: Bearer $AERION_SESSION_TOKEN" \
+  "$AERION_ORIGIN/api/audit/export" -o aerion-audit.json
+```
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AERION_AUDIT_MAX_ROWS` | `0` | most rows kept per table; `0` deletes nothing |
+| `AERION_AUDIT_MAX_AGE_DAYS` | `0` | most days a row is kept; `0` deletes nothing |
+
+- A value that is not a whole number of at least 0 **refuses to start**, before
+  the database is opened.
+- Both defaults delete nothing: the retention period is a maintainer decision,
+  and until it is taken a node keeps every row.
+- A prune keeps the newest rows and runs every 256 writes. In a workspace, a
+  prune that deleted rows records `auditOldestRetained`, and the activation
+  metric then answers `unknown` for an archive whose window it can no longer
+  see.
+- Rows that record a refusal are capped at 1000 per scope, so a refused caller
+  cannot grow a table; rows that record what happened are never touched by that
+  cap.
+- `GET /api/audit` answers 1..200 rows, newest first, with `nextBefore` as the
+  cursor for the page before it; a limit or a cursor that is not a whole number
+  is refused with 400.
+- `GET /api/audit/export` is viewer-only, answers at most 5000 rows as
+  `aerion-audit-<workspaceId>.json` with `truncated`, and resolves no name for
+  an actor. Whether an export should carry actor names is an open decision.
+- A directory backup contains both audit tables, so the trail survives a
+  restore. Nothing in it is sent anywhere.
+
 ### Device sync (local bundles)
 
 Device sync is built into the workspace service and works in both the default single-user mode and the opt-in identity mode. Nothing is uploaded.

@@ -43,7 +43,7 @@ ROUTES = {
     "admin": {"audit": {}, "metrics": {"acceptance": {}, "history": {}}, "overview": {}, "provider-cost": {},
               "reports": {}, "workspaces": {}},
     "agent": {"history": {"delete": {}}},
-    "audit": {},
+    "audit": {"export": {}},
     "auth": {"github": {"callback": {}, "start": {}}},
     "backup": {},
     "billing": {"budget": {}, "invoices": {}, "key": {"revoke": {}}, "plans": {}, "provider": {"events": {}},

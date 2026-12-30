@@ -91,7 +91,7 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 | 浏览器脚本读取会话令牌 | 浏览器只收到 HttpOnly cookie；只有不带 Fetch Metadata 的请求（CLI/测试）才在 JSON 返回 token | `scripts/tenancy-smoke.mjs` 断言带 `Sec-Fetch-Site` 的响应无 `token` |
 | 首次所有者被远端抢先注册 | `claim` 只允许本机回环且节点无 owner；带 `X-Forwarded-For` 直接拒绝 | `server/test_tenancy.py`、`scripts/tenancy-smoke.mjs` |
 | 删除工作区导致不可恢复的数据丢失 | 删除前强制导出完整备份到 `exports/`（`0600`），要求输入工作区名称确认，不能删除当前或最后一个工作区；导出成功后才撤销会话并删除文件 | `server/test_tenancy.py` 的删除导出与文件清理测试 |
-| 审计日志泄露令牌或私密数据 | 审计只写动作、成员 id 与结构化小字段；不写令牌、邮箱以外的档案内容；查询上限 200 条 | `server/test_tenancy.py` 的“审计不含 token”测试 |
+| 审计日志泄露令牌或私密数据 | 审计只写动作、行为者/目标/结果的固定词表、成员 id、请求 id 与结构化小字段；工作区行的 `detail` 走允许列表（标量、≤80 字符、≤12 键），形状像令牌的值整条丢弃；不写航段、备注、座位、注册号、成员邮箱或令牌；查询上限 200 条、导出上限 5000 条且不解析姓名 | `server/test_tenancy.py` 的“审计不含 token”测试、`server/test_audit.py` |
 | token 出现在日志/轨迹 | 访问日志关闭；token 不写入持久化文件；错误只返回类型化消息 | `scripts/workspace-smoke.mjs`、`scripts/tenancy-smoke.mjs`、代码审查 |
 | 公开快照泄露私密字段 | 快照字段**精确允许列表**；发布前校验；撤销写入 `revokedAt`；不含备注、研究、证据 | `test/public-profile`、`server/test_service.py` |
 | 依赖高危漏洞 | CI 执行 `npm audit --omit=dev` | `.github/workflows/ci.yml` |
@@ -397,20 +397,24 @@ and no runtime dependency is added. Boundaries registered here:
   removes every event and approval record of the caller's workspace, or of one
   run when the body names `runId`. On a personal node the call needs the
   session token that every `/api/` call needs. On a hosted node the route
-  requires the owner role through the existing `require_role`: a viewer or an
-  editor receives 403 and nothing is removed. Because the store is filtered by
-  the tenant, the call reaches the rows of the caller's workspace only. The
-  deletion and the `audit` row that records it (`agent.history.deleted` or
-  `agent.history.run.deleted`) are one transaction: when the row cannot be
-  written the deletion is undone, so the history is never removed without its
-  record. That `audit` row holds the event and the time only; it does not name
-  who asked. On a hosted node the registry's audit log also records the
-  deletion against the owner who asked, with the scope and the rows removed.
-  The registry's database is not the workspace database, so that record is
-  written after the deletion and the workspace's `audit` row have committed,
-  not in their transaction: when it cannot be written the route answers 500,
-  the deletion stays in effect and the workspace keeps its `audit` row without
-  a record of the owner. Nothing reads the history over HTTP. Tests:
+  requires the owner role through the handler's `require` — the same role
+  matrix, which now records the refusal: a viewer or an editor receives 403,
+  nothing is removed and the refusal is written as `role.denied`. Because the
+  store is filtered by the tenant, the call reaches the rows of the caller's
+  workspace only. The deletion and the `audit` row that records it
+  (`agent.history.deleted` or `agent.history.run.deleted`) are one transaction:
+  when the row cannot be written the deletion is undone, so the history is
+  never removed without its record. That `audit` row is written through the
+  workspace's own audit writer, so it names the event, the time, the actor of
+  the request (the member id on a hosted node, `local` on a personal one), the
+  target kind `history`, the outcome and the request id. On a hosted node the
+  registry's audit log also records the deletion against the owner who asked,
+  with the scope, the rows removed and the same target kind. The registry's
+  database is not the workspace database, so that record is written after the
+  deletion and the workspace's `audit` row have committed, not in their
+  transaction: when it cannot be written the route answers 500, the deletion
+  stays in effect and the workspace keeps its `audit` row without a record of
+  the owner. Nothing reads the history over HTTP. Tests:
   `HistoryDeletionLocalTests.test_the_owner_deletes_the_whole_history`,
   `HistoryDeletionLocalTests.test_one_run_can_be_deleted_on_its_own`,
   `HistoryDeletionLocalTests.test_a_bad_run_id_changes_nothing`,
@@ -426,6 +430,10 @@ and no runtime dependency is added. Boundaries registered here:
   in `server/test_agent_history_routes.py`, and `AgentHistoryDeletionTests` in
   `server/test_agent_wiring.py`, in particular
   `AgentHistoryDeletionTests.test_the_note_is_written_once_the_deletion_has_committed`.
+  The columns of the row are asserted by
+  `AuditRouteTests.test_the_history_deletion_row_names_the_actor_the_target_and_the_request`
+  and `AuditRouteTests.test_a_refused_history_deletion_is_recorded_and_leaves_no_history_row`
+  in `server/test_audit.py`.
 
 ## Conditional agent team boundary (PR-75)
 
@@ -532,3 +540,77 @@ No new egress host, telemetry destination or runtime dependency is added: the
 history stays on the node and is read by the operator or by a directory backup.
 Tests: `server/test_metrics.py`, `server/test_metrics_history.py` and the two
 operator-route tests in `server/test_admin_routes.py`.
+
+## Audit trail: what a row may say, how long it stays, who may read it (#371)
+
+Two tables record what happened on a node: the control database's `audit`
+(identity, sessions, invites, operator actions) and each workspace database's
+`audit` (saves, merges, publishes, shares, billing, the agent history). Both
+gain the same additive columns — `actor_kind`, `actor_id`, `target_kind`,
+`target_id`, `outcome`, `request_id`, and `detail` on the workspace table —
+added at start-up behind `PRAGMA table_info`. Nothing is rewritten: a row
+written before them carries no outcome, and a reader shows `NULL` as unknown,
+never as `ok`. No archive version changes, and an older build keeps writing
+rows with the new columns at their defaults.
+
+- **A closed vocabulary.** An actor is `member`, `operator`, `session`,
+  `system` or `local` with an opaque id; a target is one of twenty-four fixed
+  kinds with an opaque id; an outcome is `ok`, `denied` or `failed`. An id must
+  match `^[A-Za-z0-9_.:@+-]{1,80}$` and must not contain `aer1` or
+  `bootstrap-`: a value shaped like one of the node's secrets is refused
+  whole, because a truncated token is still a token. A kind that is not in the
+  vocabulary is not stored, and what cannot be cleaned is stored as `NULL`. A
+  control-database identity row still names its object in the `detail` keys the
+  node already wrote; its target columns stay `NULL` (unknown) except for the
+  operator rows and the notes this change adds.
+- **No ledger content.** The workspace `detail` is allow-listed: twenty-two
+  known keys, scalar values only, 80 characters and 12 keys at most. A key that
+  is not on the list, a value that is not a scalar and a token-shaped value are
+  dropped before the row is written, so a row can never become a copy of a
+  leg, a note, a seat, a registration or a secret. The control database's
+  `detail` keeps the semantics it had: the node's own identifiers and the
+  operator label. No row carries a path; the request id is the node's own
+  sixteen hex characters, the one it also sends as `X-Request-Id`.
+- **Who may read.** `GET /api/audit` is viewer-only and answers one page of
+  the caller's own workspace (1..200 rows, newest first, a `before` cursor and
+  `nextBefore`); `GET /api/audit/export` is viewer-only and answers the same
+  rows as one attachment of at most 5000 rows, with `truncated` saying when
+  the table holds more, and resolves no name for an actor.
+  `/api/admin/audit` stays behind the operator token and answers metadata
+  only. Nothing is cached by the service worker, nothing is mirrored into
+  browser storage, and no row leaves the node.
+- **Attempts that did not happen.** A 403 for a principal the node
+  authenticated writes `role.denied` with the node's own route label, the
+  required role and the caller's role; an unauthenticated caller writes
+  nothing, because the node does not know who it is. A refused or failed
+  operator action writes `workspace.suspend.refused`,
+  `workspace.resume.refused`, `workspace.delete.refused` or the `.failed` form,
+  and its workspace column names a workspace only when the node's own lookup
+  serves one — an id the node does not know, or one it has deleted, stays out
+  of that column, while the attempted id is named by the row's target. A
+  refused workspace write (a save that lost its revision check, a share the
+  node refused) writes the same event with `denied`. Every such row is written
+  after the refused transaction rolled back, never inside it, and a row that
+  cannot be written is logged as `audit.write_failed` and never replaces the
+  error the caller receives.
+- **Bounded by construction.** Rows that record a refusal are capped at 1000
+  per scope (per workspace in the control database, and for the rows that
+  belong to no workspace; table-wide in a workspace database), so a refused
+  caller cannot become the growth of a table. Rows that record what happened
+  are never touched by that cap.
+- **Retention.** `AERION_AUDIT_MAX_ROWS` and `AERION_AUDIT_MAX_AGE_DAYS`
+  default to `0`, which deletes nothing: a retention period is a maintainer
+  decision, and until it is taken a node keeps every row. When a policy is
+  configured, a prune keeps the newest rows and runs every 256 writes; a
+  workspace prune that deleted rows records `auditOldestRetained` in
+  `workspace_meta`, and the activation metric answers `unknown` — never
+  `not_activated` — for an archive whose activation window it can no longer
+  see. A value that is not a whole number of at least 0 refuses to start.
+  Whether an export should carry actor names is the other open decision; today
+  it carries ids only.
+
+No new external input, egress host, telemetry destination or runtime
+dependency is added. Tests: `server/test_audit.py`, the audit assertions in
+`server/test_tenancy.py`, `server/test_admin_routes.py`,
+`server/test_tool_routes.py` and `server/test_reports.py`, and the
+history-deletion tests in `server/test_agent_history_routes.py`.

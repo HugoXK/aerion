@@ -203,9 +203,9 @@ is merged and not deployed. The cloud changes the deployment, not the domain:
   longer names are not exported and are counted in the response. An attachment
   whose bytes on disk no longer match their recorded hash is not exported
   either: the deletion is not refused, the bytes are removed with the
-  workspace, and the response counts it. That last rule is a proposed default,
-  pending Owner sign-off (issue #336). An export is restored with its
-  attachments through the API. There is no
+  workspace, and the response counts it in `unexportedIntegrityFailedUploads`.
+  Leaving those bytes out and counting them is a proposed default, pending Owner sign-off (issue #336).
+  An export is restored with its attachments through the API. There is no
   per-workspace encryption in this release, and a backup that already holds the
   workspace keeps it until the operator prunes it. Per-tenant envelope
   encryption is planned; see the target topology in

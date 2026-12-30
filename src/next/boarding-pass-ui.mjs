@@ -32,6 +32,7 @@ export function mountBoardingScan({
   onManual,
   onParsed,
   onClearCandidates,
+  camera = false,
   borrowPreviewUrl = () => '',
 }) {
   const message = node('p', t('正在检查设备支持…'), 'muted pass-scan-status');
@@ -106,6 +107,19 @@ export function mountBoardingScan({
     try {
       mod ??= await import('./boarding-pass.mjs');
       supported = await mod.formats();
+      if (camera && supported.length && writable() && !disposed) {
+        const picker = node('input');
+        picker.type = 'file';
+        picker.accept = 'image/png,image/jpeg,image/webp';
+        picker.setAttribute('capture', 'environment');
+        picker.setAttribute('aria-label', t('登机牌图片'));
+        picker.onchange = () => {
+          const file = picker.files[0];
+          picker.value = '';
+          if (file && writable()) handleFile(file);
+        };
+        element.append(picker);
+      }
     } catch {
       // No detector or no API at all: the manual path stays open.
       supported = [];

@@ -147,17 +147,14 @@ try {
   const apiOffline = await page.evaluate(() =>
     fetch('/api/state').then(() => 'ok').catch(() => 'blocked'));
   assert.equal(apiOffline, 'blocked', 'live state must not be served from cache');
-  // The lazily loaded memory panel and dimensions chain must still come from the shell cache offline.
+  // The lazily loaded workspace tools and dimensions chain must still come from the shell cache offline.
   const shellModules = await page.evaluate(async () => {
-    const names = ['/memory-panel.mjs', '/domain/memory.mjs', '/domain/dimensions.mjs', '/domain/temporal.mjs', '/temporal-data.mjs'];
+    const names = ['/next/workspace-tools.mjs', '/domain/memory.mjs', '/domain/dimensions.mjs', '/domain/temporal.mjs', '/temporal-data.mjs'];
     const cached = {};
     for (const name of names) cached[name] = Boolean(await caches.match(name));
     return cached;
   });
   assert.deepEqual(Object.values(shellModules), [true, true, true, true, true], JSON.stringify(shellModules));
-  await page.evaluate(() => { location.hash = '#/settings'; });
-  await page.locator('#memory-panel').waitFor();
-  assert.match(await page.locator('#memory-panel').innerText(), /个人航空记忆/);
   const offlineDimensions = await page.evaluate(async () => {
     const mod = await import('/discovery.mjs');
     return (await mod.dimensions([], {})).dimensions.length;
@@ -204,6 +201,12 @@ try {
   await staticPage.reload({waitUntil: 'load'});
   await staticPage.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await staticPage.locator('.lounge').waitFor();
+  const shortcut = await staticContext.newPage();
+  await shortcut.goto(staticBase + "/#/add");
+  const editor = shortcut.locator("dialog.leg-editor");
+  await editor.waitFor({timeout: 8000});
+  assert.equal(await editor.locator("[name=status]").inputValue(), "unknown");
+  await shortcut.close();
   await staticContext.setOffline(true);
   await staticPage.reload({waitUntil: 'load'});
   await staticPage.locator('.lounge').waitFor();

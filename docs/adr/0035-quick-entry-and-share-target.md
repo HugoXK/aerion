@@ -1,17 +1,15 @@
-# ADR-0034 · Quick entry and device share handoff
+# ADR-0035 · Quick entry and device share handoff
 
 Status: Proposed in #152 for #110.
 
 ## Context
 
 The installed app needs a short route to log a flight and a private way
-to accept shared itinerary text. Classic and Atelier mount different forms.
+to accept shared itinerary text.
 
 ## Decision
 
-The installed Record shortcut opens the native editor in Capture. Classic
-retains a lazy four-field sheet that delegates to the existing flight save
-and refuses to overwrite an edit or an unsaved form.
+The installed Record shortcut opens the native editor in Capture.
 
 An active service worker answers the share POST with an uncached copy of
 the native shell. Only the title, text and URL fields enter an escaped

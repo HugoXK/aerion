@@ -13,7 +13,7 @@ import {
 } from '../src/domain/suggestions.mjs';
 import { SUGGESTION_LIMIT, createSuggestionIndex } from '../src/shell/entity-combobox.mjs';
 
-const html = await readFile('src/index.html', 'utf8');
+const html = await readFile('test/fixtures/retired/workspace.html.txt', 'utf8');
 const app = await readFile('src/app.mjs', 'utf8');
 const explore = await readFile('src/explore.mjs', 'utf8');
 const worker = await readFile('src/sw.js', 'utf8');

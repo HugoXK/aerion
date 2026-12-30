@@ -698,11 +698,49 @@ OAuth App is registered — so treat the first live sign-in as the verification
 step. `docs/THREAT_MODEL.md` lists the assets, the two egress endpoints and the
 limits; [ADR-0012](adr/0012-github-identity.md) records the decision.
 
+#### Request metric history and the SLO window
+
+The node harvests its own request counters into a bounded history beside the
+database, so an operator can ask about a window instead of about "since the last
+restart". `GET /api/admin/metrics/history?window=<seconds>` (operator token)
+answers the merged window, the span it covers and a verdict on the two quality
+targets the node can measure; [`SLO.md`](SLO.md) states the rules.
+
+```sh
+curl -H "Authorization: Bearer $AERION_ADMIN_TOKEN" \
+  "$AERION_ORIGIN/api/admin/metrics/history?window=86400"
+```
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AERION_METRICS_INTERVAL` | `300` | seconds between harvests; a window below it is refused |
+| `AERION_METRICS_HISTORY_INTERVALS` | `2016` | most intervals kept (seven days at five minutes) |
+| `AERION_METRICS_HISTORY_BYTES` | `2097152` | most bytes kept; never below 65536 |
+| `AERION_SLO_MIN_SAMPLES` | `100` | fewest API requests a window may hold and still be judged |
+| `AERION_METRICS_HISTORY_FILE` | `<data dir>/metrics-history.jsonl` | where the ring is mirrored |
+| `AERION_METRICS_HISTORY` | on | `off` keeps the ring in memory only |
+
+- A value that is not a whole number, or is below its floor, **refuses to
+  start** — before the database is opened, so a refused node never touches the
+  archive.
+- The file is written `0600`, complete before it has its final name, and is
+  rewritten from the ring on every interval, so it never exceeds the configured
+  count or byte cap. The cost is one rewrite of at most the byte cap per
+  interval; a busy node should raise the interval or lower the count.
+- The file holds the node's own arithmetic only — counts, status classes,
+  latency buckets and one stamp per interval. No route label, no workspace id,
+  no member id, no path and no request stamp.
+- A file that cannot be read or written leaves the ring in memory and is
+  reported as `persisted: false` with a reason code, never a path; the node
+  keeps serving.
+- A directory backup contains the file, so the history survives a restore.
+  Nothing in it is a traveller's data, and nothing is sent anywhere.
+
 ### Device sync (local bundles)
 
 Device sync is built into the workspace service and works in both the default single-user mode and the opt-in identity mode. Nothing is uploaded.
 
-1. On device A open the classic settings workspace at `/classic.html#/settings` (from Atelier, follow **Account and sync** in Settings or **Manage bundles, conflicts and device tokens** in Sync) and choose **导出同步包**. The file is `aerion-sync-v1` JSON containing the operations after cursor 0.
+1. On device A open `/#/sync` and choose **导出同步包**. For more than 1,000 operations, export each additional part and import the files in order.
 2. Copy it to device B by any means you already trust, then choose **导入同步包** in the same panel. B merges, materialises only the touched flights and lists any field conflicts with both values.
 3. Keep the newer value or restore the losing one. Restoring is a normal local edit, so the next export carries it back to A.
 4. Optionally create a read-only pairing token (`aer1p_…`) on the serving device and read `GET /api/sync/changes?since=<cursor>` over loopback from the other device. The token cannot write; revoke it in the same panel.
@@ -932,7 +970,7 @@ aggregate: the report names no workspace, traveller, run or task.
   into `<db directory>/metrics/`. They are local runtime artifacts and are
   never committed.
 
-The classic `#/billing` UI is unchanged and shows no provider cost; provider
+The billing summary is unchanged and shows no provider cost; provider
 cost never enters any `/api/billing/*` response.
 
 ### Installable shell and offline reading
@@ -991,56 +1029,90 @@ export AERION_LOCAL_MODEL_TIMEOUT=5
 npm run workspace
 ```
 
-The URL must use `http` and loopback (`127.0.0.1` or `::1`); `localhost` is rewritten to `127.0.0.1`. Credentials, queries, fragments, redirects, arbitrary paths and non-loopback hosts are refused. `GET /api/session` reports whether the adapter is enabled, and the draft control stays hidden when it is not. Only fields the user typed are sent; the ledger, profile, flight numbers, dates, registrations and row notes are never part of the request. The model response must match a strict JSON schema and still pass `compile_mission`; any error falls back to the deterministic compiler with a typed reason. The repository bundles no weights and downloads no runtime. If the service runs in the container, the model must be reachable on the container's loopback; publishing a host endpoint is not supported by the default Compose file.
+The URL must use `http` and loopback (`127.0.0.1` or `::1`); `localhost` is rewritten to `127.0.0.1`. Credentials, queries, fragments, redirects, arbitrary paths and non-loopback hosts are refused. `GET /api/session` reports whether the adapter is enabled, and the draft control stays hidden when it is not. For mission drafting, only fields the user typed are sent; the ledger, profile, flight numbers, dates, registrations and row notes are never part of the request. The model response must match a strict JSON schema and still pass `compile_mission`; any error falls back to the deterministic compiler with a typed reason. The repository bundles no weights and downloads no runtime. If the service runs in the container, the model must be reachable on the container's loopback; publishing a host endpoint is not supported by the default Compose file.
+
+### Flight recognition
+
+The same loopback endpoint powers **Autofill flights** on Home and Capture.
+Choose a locally hosted vision-language model that understands Chat Completions
+image inputs and supports structured JSON via `response_format.json_schema`.
+For PDF input, either use a model server that accepts inline file messages
+or enable local rendering as described below. Configure the model to run entirely on the
+node, with remote forwarding and prompt logging disabled. The browser never
+receives the model key. A static build alone has no inference service.
+
+Users explicitly submit redacted text or a selected original file to the
+workspace. Files can contain passenger data. The authenticated endpoint
+`POST /api/capture/extract` accepts up to 20,000 characters or a 3 MiB
+JPEG, PNG, WebP or PDF. Recognition has two concurrent slots. Socket timeouts
+are 60 seconds for text and 120 seconds for images or PDFs. The server returns up to 16 proposed legs without saving the
+input or changing the archive. The editor requires review and a separate
+save for each leg. Verify the deployment with a consented sample of each
+supported format. The automated browser gate uses a loopback test double
+and checks transport, editing and persistence, without measuring accuracy.
+
+#### Local vision setup
+
+One tested combination is llama.cpp b13791 with Qwen3-VL-2B-Instruct
+(Q4_K_M and its Q8_0 vision projector). Obtain and verify compatible files
+separately. Run the model as an unprivileged service on the same node.
+
+```sh
+llama-server -m /models/model.gguf --mmproj /models/mmproj.gguf -a qwen \
+  --host 127.0.0.1 --port 18505 -c 8192 -np 1 --no-webui
+```
+
+In the workspace shell on Linux, install Poppler and util-linux for
+`/usr/bin/pdftoppm` and `/usr/bin/prlimit`, then run
+
+```sh
+export AERION_LOCAL_MODEL_URL=http://127.0.0.1:18505/v1
+export AERION_LOCAL_MODEL_NAME=qwen
+export AERION_CAPTURE_PDF_RENDER=1
+npm run build && npm run workspace
+```
+
+Rendering converts up to three pages to JPEG in a private temporary
+directory and removes it after reading. Split longer documents before
+uploading. Use a memory-backed temporary directory for sensitive files.
+Allow at least 150 seconds for upstream responses at the reverse proxy.
+
+For Docker, set `AERION_LLAMA_IMAGE` to a trusted, digest-pinned
+llama.cpp server image and `AERION_MODEL_DIR` to an absolute directory
+containing only `model.gguf` and `mmproj.gguf`, readable by UID 10001.
+The optional overlay enables rendering, mounts the files read-only and
+shares the application's loopback interface without publishing a model port.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.vision.yml up -d --build
+```
 
 ## Long-lived mission worker
 Export private JSON, store locally with restricted permissions, run `npm run mission -- /absolute/path/to/state.private.json`. Writes via restricted temporary file + rename with an exclusive lock. For a persistent process run `npm run mission -- /absolute/path/to/state.private.json --interval 3600` (seconds 60–86400; Ctrl-C to stop). After a crash a stale .lock file must be inspected and removed only when the original process is confirmed absent. A local scheduler can also invoke the one-shot command; set working directory to repository root. Import the resulting file into Aerion after backing up existing state. No continuous service or scheduler is installed by default, and browser and CLI do not automatically synchronize.
 
 ## Atelier entry and rollback
 
-A fresh build serves Atelier at `/` and `/index.html`. The classic source
-template is still `src/index.html`. Publish the complete **dist/** directory,
-including `classic.html`, `next.html` and `next/`. A checkout alone does not
-replace a running image. Keep the existing data volume, environment and
-Compose project. Back up the database before upgrading the node.
-
-- For the hosted stack run `docker compose -f deploy/hosted/docker-compose.yml up -d --build`.
-- For the local stack run `docker compose up -d --build`.
-- For static hosting run `npm run build` and replace the deployed bundle.
-  Atelier reads the browser archive. Editing stays in the local workspace.
-- For a hosted release run `npm run build` from the deployed revision and
-  `npm run check:go-live -- https://YOUR-ORIGIN --atelier`. A mismatch in
-  the home, classic fallback, essential Atelier modules or worker fails this
-  check. Use the exact build before any CDN rewriting. A healthy classic node
-  also passes the connectivity probe. Verify sign-in, refresh and a saved
-  bookmark in a browser. Purge stale HTML at the proxy if necessary.
-
-To restore the previous home without changing data, rebuild with
-`AERION_ENTRY=classic npm run build` or use
-`docker compose -f deploy/hosted/docker-compose.yml build --build-arg AERION_ENTRY=classic aerion`
-and then `docker compose -f deploy/hosted/docker-compose.yml up -d --no-build`.
-Both named entries remain available. The switch only changes the frontend.
+Publish a clean **dist/** directory. Atelier serves every workspace at
+`/`, `/index.html` and `/next.html`. The build ignores `AERION_ENTRY`.
+Replace the previous directory or image and purge stale CDN files, including
+`classic.html`. Configure static hosts to redirect that path to `/` without
+overriding the browser fragment. The bundled servers already do this.
+Roll back by redeploying a previous known-good image and its matching assets.
 
 ### Route parity ledger
 
-Every Atelier route and classic-world alias that Atelier already serves,
-including root fragments such as `#/ledger`, `#/add`, `#/atlas` and
-`#/settings`, enters Atelier directly and keeps the shared fragment. The two
-home aliases and the bare root keep the existing strip-to-home behaviour.
-Classic-only pages, account and invitation returns, and unknown or malformed
-fragments keep the classic fallback. Atelier Settings reaches the classic sync
-panel through the registered `settings.account` exit and Atelier Sync through
-`settings.device-tokens`, so the retained sync panel is never a dead end.
-`#/verify` and `#/detail/<kind>/<id>`
-reach the classic workbench or entity detail through the registered legacy
-bridge, preserving the detail kind and exact entity id, and the classic
-account gate returns to the requested Atelier fragment after sign-in. The
-classic brand link returns to Atelier. Shared data stays on the node. Offline
-navigation uses the existing workspace recovery rules.
+Atelier handles shared fragments, invitation links, sign-in returns and
+unknown paths in its own document. The offline worker never switches to the
+classic document. A failed account gate offers a reload on the original URL.
+
+Existing bookmarks use the closest native view. Verification opens Capture,
+Circle opens Passport, and billing, coverage and knowledge open Settings.
+Entity links preserve the kind and exact identifier. These aliases preserve
+navigation while the capability ledger tracks remaining feature gaps.
 
 The checked-in source of truth is [`schema/parity-ledger.json`](../schema/parity-ledger.json).
 Each row is a capability with a stable id, its classic page, its Atelier
-destination(s) and any gap still retained on classic with an owner issue.
+destination(s) and any gap in native support with an owner issue.
 `npm run parity:check` validates the ledger against the classic page registry,
 the Atelier route registry and every classic exit in the Atelier entry and
 static shell, and fails when this table drifts from the JSON. Run
@@ -1050,52 +1122,52 @@ static shell, and fails when this table drifts from the JSON. Run
 | Id | Classic page | Capability | Atelier destination | Retained gap and owner |
 | --- | --- | --- | --- | --- |
 | overview.home | overview | Overview home | `#/today` | none |
-| overview.first-run | overview | First-run cards | classic only | Classic keeps first-run cards (#136) |
-| overview.editions | overview | Edition controls | classic only | Classic keeps edition controls (#136) |
+| overview.first-run | overview | First-run cards | pending migration | first-run cards (#136) |
+| overview.editions | overview | Edition controls | pending migration | edition controls (#136) |
 | atlas.map | atlas | Atlas map | `#/atlas` | none |
-| atlas.filters | atlas | Map filters | `#/atlas` | Classic keeps additional map filters (#136) |
-| atlas.observation-layers | atlas | Observation layers | classic only | Classic keeps observation layers (#136) |
+| atlas.filters | atlas | Map filters | `#/atlas` | additional map filters (#136) |
+| atlas.observation-layers | atlas | Observation layers | pending migration | observation layers (#136) |
 | ledger.flights | ledger | Flight ledger | `#/flights` | none |
 | ledger.capture | ledger | Capture and review | `#/capture` | none |
-| ledger.editing | ledger | Flight editing and attachments | classic only | Classic keeps editing and attachments (#136) |
-| ledger.import | ledger | Import and backup | `#/settings`, `#/sync` | Classic keeps bulk import and attachment backups (#136) |
-| ledger.recovery | ledger | Recovery | classic only | Classic keeps recovery (#136) |
-| ledger.approval | ledger | Full approval | classic only | Classic keeps full approval (#136) |
-| verify.reports | verify | Verification reports | classic only | Verification reports (#136) |
-| verify.conflicts | verify | Source conflicts | classic only | Source conflicts (#136) |
+| ledger.editing | ledger | Flight editing and attachments | pending migration | editing and attachments (#136) |
+| ledger.import | ledger | Import and backup | `#/settings`, `#/sync` | bulk import and attachment backups (#136) |
+| ledger.recovery | ledger | Recovery | pending migration | recovery (#136) |
+| ledger.approval | ledger | Full approval | pending migration | full approval (#136) |
+| verify.reports | verify | Verification reports | pending migration | Verification reports (#136) |
+| verify.conflicts | verify | Source conflicts | pending migration | Source conflicts (#136) |
 | collections.hangar | collections | Hangar collections | `#/hangar` | none |
 | collections.favorites | collections | Favorites | `#/favorites` | none |
-| collections.catalogue | collections | Full catalogue and sources | classic only | Classic keeps the full catalogue and sources (#136) |
+| collections.catalogue | collections | Full catalogue and sources | pending migration | the full catalogue and sources (#136) |
 | collections.wishes | collections | Wish editing | `#/favorites` | none |
 | detail.identifiers | detail | Entity identifiers | `#/hangar` | none |
 | detail.references | detail | Entity references | `#/hangar` | none |
-| detail.reports | detail | Entity reports | `#/hangar` | Advanced report classic bridge (#136) |
+| detail.reports | detail | Entity reports | `#/hangar` | Advanced reports (#136) |
 | research.explore | research | Explore research workspace | `#/explore` | none |
-| research.planner | research | Planner | classic only | Classic keeps the planner (#136) |
-| research.memory | research | Memory | classic only | Classic keeps memory (#136) |
-| research.missions | research | Mission tools | classic only | Classic keeps mission tools (#136) |
+| research.planner | research | Planner | `#/explore` | none |
+| research.memory | research | Memory | `#/settings`, `#/explore` | none |
+| research.missions | research | Mission tools | pending migration | mission tools (#136) |
 | profile.passport | profile | Passport | `#/passport` | none |
-| profile.publication | profile | Passport publication | classic only | Legacy v3 public profile publication stays classic-only; signed-v4 passport publish is native on #/passport (#136) |
+| profile.publication | profile | Passport publication | pending migration | Legacy v3 public profile publication unavailable, signed-v4 passport publish is native on #/passport (#136) |
 | profile.preview | profile | Passport preview | `#/passport` | none |
-| profile.revocation | profile | Passport revocation | classic only | Legacy v3 public profile revocation stays classic-only; signed-v4 passport revoke is native on #/passport (#136) |
+| profile.revocation | profile | Passport revocation | pending migration | Legacy v3 public profile revocation unavailable, signed-v4 passport revoke is native on #/passport (#136) |
 | annual.story | annual | Annual story | `#/annual` | none |
 | annual.exports | annual | Annual exports | `#/annual` | none |
-| circle.membership | circle | Membership controls | classic only | Membership controls (#136) |
-| circle.sharing | circle | Sharing controls | classic only | Sharing controls (#136) |
-| coverage.datasets | coverage | Dataset coverage | classic only | Dataset coverage (#136) |
-| coverage.observations | coverage | Observation reports | classic only | Observation reports (#136) |
-| knowledge.library | knowledge | Reference library | classic only | Reference library (#136) |
-| knowledge.inspection | knowledge | Reference inspection | classic only | Reference inspection (#136) |
-| billing.usage | billing | Usage management | classic only | Usage management (#136) |
-| billing.quota | billing | Quota management | classic only | Quota management (#136) |
+| circle.membership | circle | Membership controls | `#/passport` | none |
+| circle.sharing | circle | Sharing controls | `#/passport` | none |
+| coverage.datasets | coverage | Dataset coverage | `#/settings` | none |
+| coverage.observations | coverage | Observation reports | `#/settings`, `#/explore` | Detailed temporal and crosswalk reports (#136) |
+| knowledge.library | knowledge | Reference library | `#/settings` | none |
+| knowledge.inspection | knowledge | Reference inspection | `#/settings` | none |
+| billing.usage | billing | Usage management | `#/settings` | none |
+| billing.quota | billing | Quota management | `#/settings` | none |
 | settings.sync | settings | Device sync | `#/sync` | none |
 | settings.settings | settings | Settings home | `#/settings` | none |
 | settings.account | settings | Account controls | `#/settings` | none |
-| settings.identity | settings | GitHub identity linking | classic only | Classic keeps GitHub linking (#214) |
-| settings.workspace-lifecycle | settings | Workspace create, import and export-then-delete | classic only | Classic keeps workspace create, import and delete (#214) |
-| settings.conflicts | settings | Sync conflicts | classic only | Classic keeps conflicts (#136) |
-| settings.device-tokens | settings | Device tokens | classic only | Classic keeps device tokens (#136) |
-| settings.backups | settings | Backups | classic only | Classic keeps backups (#136) |
+| settings.identity | settings | GitHub identity linking | `#/settings` | none |
+| settings.workspace-lifecycle | settings | Workspace create, import and export-then-delete | `#/settings` | none |
+| settings.conflicts | settings | Sync conflicts | `#/sync` | none |
+| settings.device-tokens | settings | Device tokens | `#/sync` | none |
+| settings.backups | settings | Backups | `#/settings`, `#/sync` | Workspace restore and attachment backups (#136) |
 <!-- parity-ledger:end -->
 
 Invitation fragments, OAuth errors and identity linking stay with the account
@@ -1109,11 +1181,9 @@ The checked-in source of truth for action ownership is
 keyed by a stable capability id and records its kind, source symbol, mode,
 required permission, destination, maturity, owner issue, regression id and
 retirement condition; shipped capabilities are tracked separately from planned
-ones still served by the classic fallback. Every remaining classic exit is
-declared in `src/next/classic-exits.mjs` with its capability id, target and
-retirement condition. No other source file may contain a raw `classic.html`
-reference, a redirect to an unregistered classic exit or a dynamic exit
-builder call.
+ones. The exception registry in `src/next/classic-exits.mjs` is empty.
+The application must not import a legacy navigation builder or redirect to
+the classic document.
 
 `npm run action-ledger:check` validates the ledger, the exit registry and the
 source scan, and the same negative tests run under `npm test`. A new classic

@@ -230,32 +230,51 @@ function normalizeRecord(name, input, options = {}) {
   }
   const required = new Set(definition.required);
   const result = {};
+  // A caller that passes an `errors` array wants every error this record
+  // carries instead of the first one, so that a record which is still
+  // incomplete can be checked one field at a time. Without the array nothing
+  // changes: the first error is thrown, exactly as before.
+  const collect = Array.isArray(options.errors) ? options.errors : null;
+  const failed = new Set();
+  const fail = error => {
+    if (!collect) throw error;
+    collect.push(error);
+  };
   for (const [key, rule] of Object.entries(definition.fields)) {
-    const value = normalizeValue(name, key, rule, source[key], { ...options, required: required.has(key) });
-    if (value !== undefined) result[key] = value;
+    try {
+      const value = normalizeValue(name, key, rule, source[key], { ...options, required: required.has(key) });
+      if (value !== undefined) result[key] = value;
+    } catch (error) {
+      failed.add(key);
+      fail(error);
+    }
   }
   if (name === 'flight') {
-    if (result.from === result.to) throw fieldError('to', 'same_airport', 'from and to must differ');
+    // Two endpoints that both failed are two absences, not one airport: a rule
+    // that spans two fields is only asked about fields that normalised.
+    if (!failed.has('from') && !failed.has('to') && result.from === result.to) {
+      fail(fieldError('to', 'same_airport', 'from and to must differ'));
+    }
     // An arrival date is stated only when the leg lands on another day. One
     // that repeats the departure date says nothing a missing field does not,
     // and one before it is a typo rather than a fact to store.
     if (result.arrivalDate && result.date) {
       if (result.arrivalDate < result.date) {
-        throw fieldError('arrivalDate', 'before_departure', 'arrivalDate must not be before date');
+        fail(fieldError('arrivalDate', 'before_departure', 'arrivalDate must not be before date'));
       }
       if (result.arrivalDate === result.date) delete result.arrivalDate;
     }
   }
   if (name === 'mission') {
     if (result.category === 'airport') {
-      if (!result.airport) throw fieldError('airport', 'required', 'airport missions need an airport');
-      if (result.target !== 1) throw fieldError('target', 'airport_target', 'airport missions target exactly one airport');
+      if (!result.airport) fail(fieldError('airport', 'required', 'airport missions need an airport'));
+      if (result.target !== 1) fail(fieldError('target', 'airport_target', 'airport missions target exactly one airport'));
     } else {
       delete result.airport;
     }
   }
   if (name === 'entityFact' && result.validFrom && result.validTo && result.validTo < result.validFrom) {
-    throw fieldError('validTo', 'before_valid_from', 'validTo must not be before validFrom');
+    fail(fieldError('validTo', 'before_valid_from', 'validTo must not be before validFrom'));
   }
   return result;
 }

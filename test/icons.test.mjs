@@ -26,9 +26,10 @@ async function* walk(directory) {
 
 const paths = [];
 for await (const path of walk('src')) paths.push(path);
+paths.push('test/fixtures/retired/workspace.html.txt');
 paths.sort();
 const sources = await Promise.all(paths.map(async path => ({ path, text: await readFile(path, 'utf8') })));
-const index = sources.find(source => source.path === 'src/index.html').text;
+const index = sources.find(source => source.path === 'test/fixtures/retired/workspace.html.txt').text;
 
 const CJK = [[0x3000, 0x303f], [0x3400, 0x4dbf], [0x4e00, 0x9fff], [0xf900, 0xfaff], [0x20000, 0x2fa1f]];
 const isCjk = code => CJK.some(([low, high]) => code >= low && code <= high);

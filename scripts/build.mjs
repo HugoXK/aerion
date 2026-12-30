@@ -16,14 +16,24 @@ async function listFiles(dir, prefix = '') {
 
 await rm('dist', {recursive: true, force: true});
 await mkdir('dist/data', {recursive: true});
-await cp('src', 'dist', {recursive: true});
+// The production workspace has one shell. The retired document is a test
+// fixture outside src and cannot be selected by an environment variable.
+const worker = await readFile('src/sw.js', 'utf8');
+const shellList = worker.match(/const SHELL = \[([\s\S]*?)\];/);
+if (!shellList) throw Error('src/sw.js must declare SHELL');
+const shell = [...shellList[1].matchAll(/'([^']+)'/g)]
+  .map(entry => entry[1].replace(/^\.\//, ''))
+  .filter(Boolean);
+const publicFiles = new Set([...shell, 'sw.js', 'tokens.css', 'style.css', 'noscript.css',
+  'gallery.html', 'gallery.mjs', 'gallery.css', 'admin.html', 'admin.mjs', 'admin.css',
+  'widget.html', 'widget.mjs', 'passport.html', 'passport.mjs', 'passport.css']);
+for (const file of publicFiles) {
+  if (file.startsWith('data/') || file.startsWith('brand/')) continue;
+  await mkdir(dirname('dist/' + file), { recursive: true });
+  await cp('src/' + (file === 'index.html' ? 'next.html' : file), 'dist/' + file);
+}
 await writeFile('dist/direct-history.json', JSON.stringify(await buildDirectHistory()));
-// Keep the complete archive workspace addressable across cutovers.
-const entry = process.env.AERION_ENTRY || 'atelier';
-if (!['classic', 'atelier'].includes(entry)) throw Error('Expected AERION_ENTRY=atelier or classic');
-await cp('src/index.html', 'dist/classic.html');
-if (entry === 'atelier') await cp('src/next.html', 'dist/index.html');
-console.log('Aerion entry:', entry);
+console.log('Aerion entry: atelier');
 await cp('design', 'dist/design', {recursive: true});
 await cp('brand', 'dist/brand', {recursive: true});
 await cp('ATTRIBUTION.md', 'dist/ATTRIBUTION.md');
@@ -66,12 +76,6 @@ for (const file of stripped.filter(name => name.endsWith('.mjs'))) {
 // be added without this check. The second list is what ships but is never
 // precached: the gallery, the operator console, the widget, the design
 // contract and the asset index.
-const worker = await readFile('src/sw.js', 'utf8');
-const shellList = worker.match(/const SHELL = \[([\s\S]*?)\];/);
-if (!shellList) throw new Error('src/sw.js must declare SHELL');
-const shell = [...shellList[1].matchAll(/'([^']+)'/g)]
-  .map(entry => entry[1].replace(/^\.\//, ''))
-  .filter(file => file !== '');
 const notPrecached = ['noscript.css', 'gallery.html', 'gallery.mjs', 'gallery.css', 'admin.html', 'admin.mjs', 'admin.css', 'widget.html', 'widget.mjs', 'passport.html', 'passport.mjs', 'passport.css', 'passport-view.mjs', 'assets/manifest.json', 'assets/manifest.sha256.json', 'design/tokens.json', 'design/components.json', 'design/surfaces.json', 'design/motion.json', 'data/search-index.json', 'data/registry/aircraft.json', 'data/registry/airlines.json', 'data/registry/index.json', 'data/library/passenger-library.json', 'ATTRIBUTION.md'];
 for (const file of new Set([...shell, ...notPrecached])) await readFile(`dist/${file}`);
 const shipped = await listFiles('dist/data');

@@ -75,14 +75,14 @@ try {
 let bundle;
 if (options.atelier) {
   const {readFile} = await import('node:fs/promises');
-  const paths = ['index.html','classic.html','next.html','next/main.mjs','next/lounge.mjs',
+  const paths = ['index.html','next.html','next/main.mjs','next/lounge.mjs',
     'next/airframe.mjs','next/preferences.mjs','next/lounge.css','next/experience.mjs','sw.js'];
   try {
     bundle = Object.fromEntries(await Promise.all(paths.map(async file =>
       [file === 'index.html' ? '/' : '/' + file, await readFile(new URL('../dist/' + file, import.meta.url), 'utf8')])));
     if (bundle['/'] !== bundle['/next.html']) throw Error('The local build selects classic.');
   } catch (error) {
-    console.error(error.message, 'Run npm run build with AERION_ENTRY=atelier before checking the release.');
+    console.error(error.message, 'Run npm run build before checking the release.');
     process.exit(2);
   }
 }

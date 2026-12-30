@@ -112,7 +112,8 @@ class ToolRegistry:
     reuse instead of pretending to run it again.
     """
 
-    def __init__(self, mission, deadline, approvals=(), specs=None, clock=time.monotonic, on_call=None):
+    def __init__(self, mission, deadline, approvals=(), specs=None, clock=time.monotonic, on_call=None,
+                 approval_resolver=None, on_decision=None):
         policy = mission.get("researchPolicy") or {}
         self.max_calls = int(policy.get("maxToolCalls", 24))
         self.mission_id = mission.get("missionId", "")
@@ -124,6 +125,10 @@ class ToolRegistry:
         self.calls = []
         self.completed = {}
         self.on_call = on_call
+        # A non-read tool is authorized by this hook (tool, kind, input payload) -> record, or
+        # it raises. Without a hook the legacy action-name check applies.
+        self.approval_resolver = approval_resolver
+        self.on_decision = on_decision
         self.executed = 0
 
     def seed(self, records):
@@ -145,8 +150,41 @@ class ToolRegistry:
             raise ApprovalRequired(tool, spec.get("kind", "write"))
         return spec
 
+    def _decide(self, tool, spec, allowed, reason):
+        if self.on_decision:
+            self.on_decision({"tool": tool, "kind": spec.get("kind", READ) if spec else None,
+                              "allowed": allowed, "reason": reason})
+
+    def _check(self, tool, input_payload):
+        """Allow-list decision for one call; reported through ``on_decision`` on every path."""
+        try:
+            spec = self._spec(tool)
+        except ToolNotAllowed:
+            self._decide(tool, None, False, "not_in_allowlist")
+            raise
+        kind = spec.get("kind", READ)
+        if kind == READ:
+            self._decide(tool, spec, True, "read_tool")
+            return spec
+        reason = "approved"
+        if self.approval_resolver is not None:
+            try:
+                self.approval_resolver(tool, kind, input_payload or {})
+            except Exception as error:  # any refusal fails closed, whatever raised it
+                reason = str(getattr(error, "code", "") or "approval_refused")
+                self._decide(tool, spec, False, reason)
+                refused = ApprovalRequired(tool, kind)
+                refused.details["reason"] = reason
+                raise refused from error
+        elif tool not in self.approved:
+            reason = "approval_required"
+            self._decide(tool, spec, False, reason)
+            raise ApprovalRequired(tool, kind)
+        self._decide(tool, spec, True, reason)
+        return spec
+
     def invoke(self, tool, fn, input_payload=None, outcome=None):
-        spec = self.authorize(tool)
+        spec = self._check(tool, input_payload)
         step_index = len(self.calls)
         key = idempotency_key(self.mission_id, self.revision, step_index, tool, input_payload or {})
         if key in self.completed:
@@ -164,7 +202,7 @@ class ToolRegistry:
         except Exception as error:
             self.executed += 1
             record = {"tool": tool, "kind": spec.get("kind", READ),
-                      "idempotencyKey": key, "ok": False,
+                      "idempotencyKey": key, "decision": "allowed", "ok": False,
                       "error": type(error).__name__, "durationMs": 0,
                       "outcome": "failed"}
             self.calls.append(record)
@@ -175,7 +213,7 @@ class ToolRegistry:
         self.deadline.check(tool + ".complete")
         self.executed += 1
         record = {"tool": tool, "kind": spec.get("kind", READ),
-                  "idempotencyKey": key, "ok": True, "durationMs": duration,
+                  "idempotencyKey": key, "decision": "allowed", "ok": True, "durationMs": duration,
                   "outcome": str(outcome if outcome is not None else spec.get("label", tool))[:300]}
         self.calls.append(record)
         if self.on_call:

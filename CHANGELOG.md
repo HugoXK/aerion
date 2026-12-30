@@ -20,6 +20,13 @@ removed — older archives migrate forward and the classic interface remains.
 The #4 admission items (two-reviewer evidence admission, production review)
 are open, not claimed passed; see **Known limitations** below.
 
+The tagged tree also contains three pull requests that merged into `main`
+after this entry was written: #256 (Atelier scenes recover missing backdrops),
+#257 (local-only voice input and transcript review in Home and Capture) and
+#258 (microphone clips recorded, reviewed and downloaded). They are in
+`v1.2.0`; the interface cache and first-visit numbers below are the ones
+measured on the tagged tree.
+
 ### Added
 
 - **Signed passport v4.** `aerion-passport-v4` adds a device-local Ed25519
@@ -158,9 +165,11 @@ are open, not claimed passed; see **Known limitations** below.
   ([`docs/MIGRATIONS.md`](docs/MIGRATIONS.md)); an older archive upgrades on
   load, a newer one is refused with `unsupported_future_version`, and the
   SQLite `schema_version` row stays authoritative.
-- The interface cache moved to `aerion-shell-v44`; a first visit charges
-  144.7 KB gzip against the 200 KB budget, and the Atelier modules load on
-  demand (Settings, passport, annual, share cards, attachments, memory).
+- The interface cache moved to `aerion-shell-v47`; a first visit charges
+  149.8 KB gzip over 47 files against the 200 KB budget, and the Atelier
+  modules load on demand (Settings, passport, annual, share cards,
+  attachments, memory). The release branch measured `aerion-shell-v44` and
+  144.7 KB gzip over 45 files before #256, #257 and #258 merged into `main`.
 
 ### Interface
 
@@ -241,7 +250,7 @@ that records which classic capability is still behind the exit.
 - **Gates.** A route matrix (10 routes × 4 widths), an Atelier a11y/visual
   matrix in two locales, an on-demand smoke (`scripts/next-smoke.mjs`) and
   the first-visit budget keep the shell honest; the service worker cache is
-  versioned (v44) and the previous cache is deleted on activate.
+  versioned (v47) and the previous cache is deleted on activate.
 
 ### Local identity and workspaces (PR-44)
 

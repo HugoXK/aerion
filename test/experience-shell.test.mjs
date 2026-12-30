@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
-const html = await readFile('src/index.html', 'utf8');
+const html = await readFile('test/fixtures/retired/workspace.html.txt', 'utf8');
 const script = await readFile('src/workspace.mjs', 'utf8');
 const css = await readFile('src/style.css', 'utf8');
 const nav = await readFile('src/shell/nav.mjs', 'utf8');

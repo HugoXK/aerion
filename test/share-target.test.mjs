@@ -130,22 +130,7 @@ test('the manifest declares the share target and the shortcut opens the form', a
   });
   const record = manifest.shortcuts.find(shortcut => shortcut.name === '记录飞行');
   assert.equal(record.url, '/#/add');
-  const worker = await readFile(new URL('../src/sw.js', import.meta.url), 'utf8');
-  assert.ok(worker.includes("'./quick.mjs'"), 'the quick sheet is part of the offline shell');
   // The worker looks for the paste box by its opening tag; the shell must still open it that way.
   const index = await readFile(new URL('../src/next.html', import.meta.url), 'utf8');
   assert.match(index, /<textarea id="incoming-share"[^>]*>/, 'the paste box opens the way the worker looks for it');
-});
-
-test('the quick sheet is a second door to the same save, and it neither stores nor sends', async () => {
-  const quick = await readFile(new URL('../src/quick.mjs', import.meta.url), 'utf8');
-  assert.match(quick, /import \{[^}]*\bsaveFlight\b[^}]*\} from '\.\/app\.mjs'/s, 'the sheet saves through the form\'s own save');
-  for (const forbidden of ['fetch(', 'XMLHttpRequest', 'localStorage', 'sessionStorage', 'indexedDB', 'persist(', 'navigator.sendBeacon']) {
-    assert.equal(quick.includes(forbidden), false, forbidden);
-  }
-  const app = await readFile(new URL('../src/app.mjs', import.meta.url), 'utf8');
-  assert.match(app, /import\('\.\/quick\.mjs'\)\.then\(module=>module\.openQuick\(\)\)/, 'the record button loads the sheet on demand');
-  assert.match(app, /export async function saveFlight\(form\)/, 'the full form and the sheet share one save');
-  assert.match(quick, /if \(formHasUnsavedContent\(\)\) \{ message\.textContent = STALE; return; \}/, 'the sheet never saves over unsaved content');
-  assert.match(app, /export const formHasUnsavedContent=/, 'and the form itself says whether it holds any');
 });

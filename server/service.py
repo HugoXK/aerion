@@ -33,10 +33,16 @@ import provider_spend
 from net_guard import RateLimiter, UnsafeURLError, validate_https_url
 from oplog import emit
 from metrics import Metrics, route_label
+from metrics_history import MetricsHistory, parse_window
 from readiness import Readiness
 from github_auth import (CALLBACK_PATH as GITHUB_CALLBACK, CODE as GITHUB_CODE, START_PATH as GITHUB_START,
                          STATE as GITHUB_STATE, STATE_TTL as GITHUB_STATE_TTL, GitHubAuth, GitHubError)
 from local_model import LocalModel, LocalModelError
+from agent_history import AgentHistory, run_key
+from agent_policy import ApprovalPolicy, registry_resolver
+from inference_adapter import AdapterError, InferenceAdapter
+from research_runtime import TOOL_SPECS
+from capture_model import extract as extract_capture
 from mission import (
     MissionError,
     adaptive_evidence_windows,
@@ -1991,9 +1997,15 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
 
 class Workspace:
     def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None, *,
-                 first_creation=False):
+                 first_creation=False, tenant=LOCAL_TENANT):
         self.path = str(path)
         self.cloud = bool(cloud)
+        # Tenant label of the agent event history: ``local`` on a personal node, the
+        # workspace id under tenancy. The adapter stays off until the node start sets one.
+        # A hosted workspace is opened before its row is registered, so a callable
+        # label is read the first time it is needed rather than at start-up.
+        self._tenant = tenant if callable(tenant) else str(tenant or LOCAL_TENANT)
+        self.agent_adapter = InferenceAdapter(LocalModel())
         if self.path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -2034,6 +2046,7 @@ class Workspace:
         self._ensure_research_schema()
         ensure_workflow_schema(self.db)
         ensure_agent_schema(self.db)
+        AgentHistory(self.db, self.lock).ensure_schema()
         try:
             if migrate:
                 self.migrate()
@@ -2796,15 +2809,18 @@ class Workspace:
         interval=int(schedule["intervalSeconds"]) if enabled else None
         epoch=time.time() if now_epoch is None else float(now_epoch)
         rid=str(uuid.uuid4())
-        with self.lock:
+        # A worker must never claim a job before its first timeline event.
+        # This connection uses autocommit, so begin the transaction explicitly.
+        with self.lock, self.db:
+            self.db.execute("BEGIN IMMEDIATE")
             self.billing.assert_brief_allowed()
             self.db.execute("INSERT INTO research(id,title,status,request,created,updated,"
                             "schedule_interval,schedule_enabled,next_run_at,max_attempts) "
                             "VALUES(?,?,'queued',?,?,?,?,?,?,?)",
                             (rid,title,json.dumps(request),now(),now(),interval,1 if enabled else 0,
                              epoch if enabled else epoch,max_attempts))
-        self._append_event(rid,"research.enqueued",
-                           {"trigger":"schedule" if enabled else "manual","intervalSeconds":interval})
+            self._append_event(rid,"research.enqueued",
+                               {"trigger":"schedule" if enabled else "manual","intervalSeconds":interval})
         return self.get(rid)
     def get(self,rid,history=True):
         with self.lock:
@@ -3077,6 +3093,8 @@ class Workspace:
                                run_id, stamp)
 
         registry = None
+        history = AgentHistory(self.db, self.lock, self.tenant, clock=now)
+        self._propose_with_model(history, run_id, row["title"])
         try:
             req = json.loads(row["request"])
             mission = self._mission_for(row["title"], req)
@@ -3087,7 +3105,10 @@ class Workspace:
                 payload = {key: record.get(key) for key in
                            ("tool", "kind", "ok", "durationMs", "outcome", "reused", "error") if key in record}
                 self._append_event(row["id"], "tool", payload, run_id)
-            registry = ToolRegistry(mission, deadline, approvals=approvals, clock=clock, on_call=record_tool)
+                history.record(run_id, "tool.call", record)
+            registry = ToolRegistry(mission, deadline, approvals=approvals, clock=clock, on_call=record_tool,
+                                    on_decision=lambda decision: history.record(run_id, "allowlist.decision", decision),
+                                    approval_resolver=registry_resolver(ApprovalPolicy(history), run_id))
             resume = checkpoint or {}
             resume_stage = resume.get("stage")
             has_context = resume_stage in ("candidates", "evidence")
@@ -3362,23 +3383,111 @@ class Workspace:
         except ToolBudgetExhausted as error:
             self._finish_run(row["id"], run_id, fence, "budget_exhausted", error=str(error),
                              failure_kind="tool_budget", now_epoch=epoch)
+            self._record(history, run_id, "failure", {"code": "tool_budget_exhausted", "message": str(error),
+                                                      "stage": "tools", "retryable": False})
             with self.lock:
                 self.db.execute("UPDATE research_runs SET tool_calls=? WHERE id=?",
                                 (registry.executed if registry else 0, run_id))
         except (ApprovalRequired, ToolNotAllowed) as error:
             self._finish_run(row["id"], run_id, fence, "failed", error=error.code,
                              failure_kind="approval", now_epoch=epoch)
+            self._record(history, run_id, "failure", {"code": error.code, "message": str(error), "stage": "tools",
+                                                      "retryable": False, "tool": error.details.get("tool")})
         except ResearchTimeout as error:
             self._retry_or_fail(row["id"], run_id, fence, str(error), "timeout", True, epoch)
+            self._record(history, run_id, "failure", {"code": "timeout", "message": str(error), "stage": "tools",
+                                                      "retryable": True})
             with self.lock:
                 self.db.execute("UPDATE research_runs SET tool_calls=? WHERE id=?",
                                 (registry.executed if registry else 0, run_id))
         except MissionError as error:
             self._finish_run(row["id"], run_id, fence, "failed", error=error.code,
                              failure_kind="mission", now_epoch=epoch)
+            self._record(history, run_id, "failure", {"code": error.code, "message": str(error), "stage": "mission",
+                                                      "retryable": False})
         except Exception as error:  # pragma: no cover - defensive
             self._retry_or_fail(row["id"], run_id, fence, type(error).__name__, "internal", True, epoch)
+            self._record(history, run_id, "failure", {"code": type(error).__name__, "message": str(error),
+                                                      "stage": "run", "retryable": True})
         return True
+
+    @property
+    def tenant(self):
+        """The tenant label of this workspace's agent history."""
+        if callable(self._tenant):
+            self._tenant = str(self._tenant() or LOCAL_TENANT)
+        return self._tenant
+
+    def adopt_tenant(self, tenant):
+        """Give this workspace the tenant label of the workspace it was adopted as.
+
+        A hosted node builds its own instance before the registry exists and
+        adopts it as the first workspace afterwards; the label follows the
+        adoption, not the start-up.
+        """
+        self._tenant = str(tenant or LOCAL_TENANT)
+
+    def delete_agent_history(self, run_id=None, note=None):
+        """Delete this workspace's agent event history, or one run's part of it.
+
+        The route lets only the owner ask for this. The deletion and the audit
+        row that records it are one transaction: the history that would hold the
+        record is what gets deleted, so a row that cannot be written undoes the
+        deletion. ``note``, when the route passes one, is called with the event
+        and what it removed once the writes have succeeded; a transaction this
+        method opened has been committed by then.
+        """
+        history = AgentHistory(self.db, self.lock, self.tenant)
+        if run_id is not None and (not isinstance(run_id, str) or not run_id.strip()):
+            raise DomainError("runId must be a non-empty string", 400)
+        event, scope = (("agent.history.deleted", "all") if run_id is None
+                        else ("agent.history.run.deleted", "run"))
+        with self.lock:
+            # A transaction the caller has open is joined; otherwise the two writes are one unit.
+            own = not self.db.in_transaction
+            if own:
+                self.db.execute("BEGIN IMMEDIATE")
+            try:
+                removed = history.delete_all_locked() if run_id is None else history.delete_locked(run_id)
+                self.db.execute("INSERT INTO audit(event,created) VALUES(?,?)", (event, now()))
+                if own:
+                    self.db.execute("COMMIT")
+            except Exception:
+                if own:
+                    self.db.execute("ROLLBACK")
+                raise
+        if note is not None:
+            note(event, dict(removed, scope=scope, runId=None if run_id is None else run_key(run_id)))
+        return dict(removed, scope=scope, runId=run_id)
+    def _propose_with_model(self, history, run_id, title):
+        """Ask the local model for a plan and record it; the run never depends on the answer.
+
+        The model only proposes read-only steps. The deterministic worker runs the same
+        tools whatever the answer is, and a failed call is recorded and ignored.
+        """
+        adapter = getattr(self, "agent_adapter", None)
+        if adapter is None or adapter.reason is not None:
+            return None
+        base = {"model": None, "endpoint": None, "durationMs": None}
+        try:
+            proposal = adapter.propose(title, TOOL_SPECS)
+        except AdapterError as error:
+            self._record(history, run_id, "model.output",
+                         dict(base, output=error.output, ok=False, reason=error.code))
+            return None
+        self._record(history, run_id, "model.output", dict(
+            base, model=proposal["model"], endpoint=proposal["endpoint"], output=proposal["output"],
+            ok=True, reason=None, durationMs=proposal["durationMs"], steps=proposal["steps"],
+            briefChars=proposal["briefChars"], toolCount=proposal["toolCount"]))
+        return proposal
+
+    @staticmethod
+    def _record(history, run_id, kind, payload):
+        """Write a diagnostic event; a history problem must not mask the run's own outcome."""
+        try:
+            return history.record(run_id, kind, payload)
+        except Exception:  # pragma: no cover - defensive
+            return None
 
     def _mission_for(self, title, request):
         mission=request.get("mission")
@@ -3629,6 +3738,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     backup_dir=os.environ.get("AERION_BACKUP_DIR","").strip() or str(Path(database).parent/"backup")
     artefacts_dir=(os.environ.get("AERION_ARTEFACT_DIR","").strip() or
                    (None if database==":memory:" else str(Path(database).parent/"artefacts")))
+    # What the node counted, kept as a bounded ring beside the database so a
+    # window can be judged after a restart. Read before the database is
+    # opened: a value the node cannot use is a refusal, not a half-configured
+    # node. Nothing here is a traveller's data and nothing leaves this node.
+    history=MetricsHistory.from_env(database)
     readiness=Readiness()
     # A local database that does not exist yet is a new empty archive, and
     # this is the only place its creation time is recorded.  A hosted node
@@ -3637,6 +3751,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     workspace=Workspace(database,readiness=readiness,migrate=False,cloud=cloud,artefacts_dir=artefacts_dir,
                         first_creation=first_creation)
     local_model=LocalModel.from_env()
+    # The agent uses the same local model only when AERION_AGENT_ADAPTER=1.
+    workspace.agent_adapter=InferenceAdapter.from_env(model=local_model)
     token=secrets.token_urlsafe(32)
     limiter=RateLimiter()
     auth_limiter=RateLimiter(limit=20,window=60.0)
@@ -3667,7 +3783,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             database_path.with_name(database_path.name+".control.db"),
             workspace_dir=database_path.parent/"workspaces",
             exports_dir=database_path.parent/"exports",
-            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir),
+            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir,
+                                            tenant=lambda: registry.workspace_id_for_path(path) or LOCAL_TENANT),
             hosted=hosted,
             signup=signup_mode,
             max_workspaces=max_workspaces,
@@ -3675,6 +3792,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         )
         adopted=registry.adopt(database,"私人航空档案")
         registry.attach(adopted["id"],workspace)
+        workspace.adopt_tenant(adopted["id"])
         # The queue exists only where an operator can read it: without the
         # operator's token nothing could ever answer a report.
         reports=ReportStore(registry.db,registry.lock) if admin_auth.enabled else None
@@ -4094,6 +4212,21 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/api/admin/metrics" and self.command=="GET":
                 request_log("ok",operator=operator,route="metrics")
                 return self.send(200,self.metrics_payload())
+            if path=="/api/admin/metrics/history" and self.command=="GET":
+                # One window of what this node counted, and the verdict on the
+                # two targets it can measure. Operator-only and aggregate-only:
+                # counts, classes and buckets, never a route label, an id or a
+                # path. The answer names the span it covers, so a window the
+                # ring cannot reach back over is reported as incomplete rather
+                # than answered as if it were whole.
+                seconds,problem=parse_window(query.get("window",[""])[0],history.interval)
+                if problem is not None:
+                    raise DomainError(problem,400)
+                report=history.report(history.default_window() if seconds is None else seconds)
+                # Logged only once the report exists, so a window the node
+                # refuses is never recorded as an answered request.
+                request_log("ok",operator=operator,route="history")
+                return self.send(200,report)
             if path=="/api/admin/provider-cost" and self.command=="GET":
                 # Operator-only provider spend readout (#81). It never enters
                 # any /api/billing/* response or a workspace session.
@@ -4553,6 +4686,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if path=="/api/billing/subscription/cancel" and self.command=="POST":
                     if registry is not None:require_role(principal,"owner")
                     return self.send(200,active.billing_cancel_subscription())
+                if path=="/api/agent/history/delete" and self.command=="POST":
+                    # The event history is the owner's to remove: a session with a lesser role keeps it.
+                    if registry is not None:require_role(principal,"owner")
+                    # A hosted node also records who asked, in the registry's own audit log.
+                    note=(None if registry is None else lambda event,detail:
+                          registry.note(principal["workspace"]["id"],principal["member"]["id"],event,detail))
+                    return self.send(200,active.delete_agent_history(body.get("runId"),note=note))
                 if path=="/api/billing/provider/events" and self.command=="POST":
                     raise BillingError("No payment provider is connected",409,
                                        "payment_provider_unavailable")
@@ -4689,6 +4829,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         month=pick("month"), as_of=pick("as_of")))
                 if path=="/api/research":
                     return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
+                if path=="/api/capture/extract" and self.command=="POST":
+                    try:
+                        return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,
+                                                             key=active.billing.model_key()))
+                    except LocalModelError as error:
+                        return self.send(400 if error.code in ("invalid_document","pdf_pages","pdf_failed") else 503,
+                                         {"error":"Recognition unavailable","code":error.code})
                 if path=="/api/research/draft":
                     if self.command!="POST":raise DomainError("Not found",404)
                     return self.send(200,active.draft(body,local_model))
@@ -4729,6 +4876,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if self.command!="GET":raise DomainError("Not found",404)
             file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
             if path=="/":file=ROOT/"dist/index.html"
+            if path=="/classic.html" and not file.exists():
+                return self.redirect("/")
             if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
             mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".webmanifest":"application/manifest+json; charset=utf-8",".md":"text/markdown; charset=utf-8",".svg":"image/svg+xml",".webp":"image/webp",".png":"image/png"}
             self.send(200,file.read_bytes(),mime.get(file.suffix,"application/octet-stream"))
@@ -4787,6 +4936,23 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     if on_listening is not None:
         on_listening(server)
     threads=[]
+    def harvest_loop():
+        # One interval at a time into the bounded ring. A failure here is a log
+        # line and nothing else: the node keeps serving and the live counters
+        # keep counting. The last interval is flushed on the way out, so a
+        # graceful stop loses nothing that was already answered.
+        while not stop.wait(history.interval):
+            try:
+                history.append(metrics.harvest())
+            except Exception:
+                log("metrics.history",status="failed")
+        try:
+            history.append(metrics.harvest())
+        except Exception:
+            log("metrics.history",status="failed")
+    harvester=threading.Thread(target=harvest_loop,daemon=True)
+    threads.append(harvester)
+    harvester.start()
     def boot():
         try:
             workspace.migrate()

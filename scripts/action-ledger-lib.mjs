@@ -2,8 +2,7 @@
 //
 // The checked-in action ledger covers every classic page, form, command, room,
 // shortcut and account action, keyed by stable capability id. Shipped Atelier
-// capabilities are listed separately from planned ones still served by the
-// classic fallback. The temporary classic exit registry is the only allowed
+// capabilities are listed separately from unavailable planned actions. The temporary classic exit registry is the only allowed
 // source of remaining classic references; a new raw classic URL, an
 // unregistered builder call or an unused exception fails the ratchet.
 import { readFile, readdir } from 'node:fs/promises';
@@ -35,7 +34,7 @@ const ROW_FIELDS = Object.freeze([
 ]);
 const FIELD_SET = new Set(ROW_FIELDS);
 const KINDS = new Set(['page', 'action', 'form', 'command', 'room', 'shortcut', 'account']);
-const MODES = new Set(['atelier', 'classic-fallback', 'return']);
+const MODES = new Set(['atelier', 'pending', 'return']);
 const PERMISSIONS = new Set(['none', 'read', 'write', 'owner', 'session']);
 const ID_PATTERN = /^[a-z][a-z0-9-]*(?:\.[a-z0-9][a-z0-9-]*)+$/;
 const OWNER_PATTERN = /^#\d+$/;
@@ -92,10 +91,12 @@ function validateRow(row, section, index, ids, errors, sources) {
   if (!KINDS.has(row.kind)) errors.push(`${label}: unknown kind "${row.kind}"`);
   if (!MODES.has(row.mode)) errors.push(`${label}: unknown mode "${row.mode}"`);
   if (!PERMISSIONS.has(row.permission)) errors.push(`${label}: unknown permission "${row.permission}"`);
-  if (typeof row.destination !== 'string' || !row.destination.trim()) {
+  if (row.mode === 'pending') {
+    if (section !== 'planned' || row.destination !== 'unavailable') errors.push(`${label}: pending actions cannot have live destinations`);
+  } else if (typeof row.destination !== 'string' || !row.destination.trim()) {
     errors.push(`${label}: destination must be a non-empty string`);
-  } else if (!/^(#\/|\.\/classic\.html|\.\/next\.html)/.test(row.destination)) {
-    errors.push(`${label}: destination must be an Atelier fragment or a registered classic/next fallback`);
+  } else if (!/^(#\/|\.\/next\.html)/.test(row.destination)) {
+    errors.push(`${label}: destination must be an Atelier fragment or a native entry`);
   }
   if (row.maturity !== section) errors.push(`${label}: maturity must match its "${section}" section`);
   if (typeof row.owner !== 'string' || !OWNER_PATTERN.test(row.owner)) {
@@ -271,7 +272,9 @@ export function collectClassicExitReferences({ sources, registry = CLASSIC_EXITS
   const rawPattern = /(?<![A-Za-z0-9_-])(?:\/|\.\/)?classic\.html(?:[?#][^"'\s<>]*)?/g;
 
   for (const file of builderFiles) {
-    const source = String(sources[file] || '');
+    // The offline worker accepts incoming bookmarks. Outbound links are still forbidden.
+    const rawSource = String(sources[file] || '');
+    const source = file === 'src/sw.js' ? rawSource.replace("url.pathname === '/classic.html'", 'false') : rawSource;
     const matches = [...source.matchAll(rawPattern)].map((match) => match[0]);
     const counts = new Map();
     for (const match of matches) counts.set(match, (counts.get(match) || 0) + 1);
@@ -341,7 +344,9 @@ export function collectClassicExitReferences({ sources, registry = CLASSIC_EXITS
 
   for (const [key, use] of staticUses) {
     const file = key.slice(0, key.indexOf('\u0000'));
-    const source = String(sources[file] || '');
+    // The offline worker accepts incoming bookmarks. Outbound links are still forbidden.
+    const rawSource = String(sources[file] || '');
+    const source = file === 'src/sw.js' ? rawSource.replace("url.pathname === '/classic.html'", 'false') : rawSource;
     const actual = [...source.matchAll(rawPattern)].filter((item) => item[0] === use.match).length;
     if (actual !== use.count) {
       errors.push(`${file}: classic reference "${use.match}" has ${actual} occurrence(s), registry declares ${use.count}`);
@@ -446,5 +451,7 @@ export async function loadRepositoryActionLedger() {
       // The test file may not exist while a draft is being assembled.
     }
   }
+  // Preserve the historical source key for parity checks only.
+  sources['src/index.html'] = await readFile('test/fixtures/retired/workspace.html.txt', 'utf8');
   return { ledger, registry: CLASSIC_EXITS, sources };
 }

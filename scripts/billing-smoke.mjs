@@ -66,15 +66,15 @@ try {
 
   // 1b. Scoped price-string check: only the billing page and the billing
   // directory code are scanned, so the legitimate goal budget-currency field
-  // in src/index.html (name="currency", placeholder="CNY") is not matched.
-  const classic = await readFile(join(root, 'src/index.html'), 'utf8');
+  // in test/fixtures/retired/workspace.html.txt (name="currency", placeholder="CNY") is not matched.
+  const classic = await readFile(join(root, 'test/fixtures/retired/workspace.html.txt'), 'utf8');
   const billingStart = classic.indexOf('<section class="page billing-page" id="billing"');
   const billingEnd = classic.indexOf('<section class="page settings-page"', billingStart);
   assert.ok(billingStart > 0 && billingEnd > billingStart, 'the classic billing page exists');
   const billingPage = classic.slice(billingStart, billingEnd);
   assert.ok(!billingPage.includes('name="currency"'), 'goal budget currency stays outside the billing page');
   assert.ok(/<input name="currency"[^>]*placeholder="CNY"/.test(classic),
-    'the legitimate goal budget-currency field remains in src/index.html');
+    'the legitimate goal budget-currency field remains in test/fixtures/retired/workspace.html.txt');
   const workspace = await readFile(join(root, 'src/workspace.mjs'), 'utf8');
   const billingCodeStart = workspace.indexOf('const billingPrice=');
   const billingCodeEnd = workspace.indexOf("window.addEventListener('aerion-change'", billingCodeStart);
@@ -146,11 +146,11 @@ try {
   await mkdir(join(root, '.tmp/billing'), {recursive: true});
   browser = await chromium.launch({headless: true,
     ...(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {})});
-  const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
+  const page = await browser.newPage({locale: 'zh-CN', viewport: {width: 1440, height: 1000}});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('dialog', dialog => dialog.accept());
-  await page.goto(base + '/#/billing');
+  await page.goto(base + '/classic.html#/billing');
   await page.locator('#billing-badge').getByText('云端 · Free').waitFor();
   await page.locator('#billing-status').getByText(/Free/).waitFor();
   await page.locator('#billing-status').getByText(/暂不收费/).waitFor();
@@ -190,6 +190,26 @@ try {
   await page.screenshot({path: join(root, '.tmp/billing/panel-390.png'), fullPage: true});
   await page.emulateMedia({colorScheme: 'dark'});
   await page.screenshot({path: join(root, '.tmp/billing/panel-390-dark.png'), fullPage: true});
+  assert.deepEqual(errors, []);
+
+  // Native controls round-trip a zero limit and restore the plan allowance.
+  await page.goto(base + '/#/billing');
+  const limit = page.getByLabel('每月新增研究任务上限');
+  await limit.fill('10001');
+  assert.equal(await limit.evaluate(input => input.checkValidity()), false);
+  await limit.fill('0');
+  await page.getByRole('button', { name: '保存上限', exact: true }).click();
+  await page.getByText('已保存上限。').waitFor();
+  assert.equal((await call('/api/billing/budget', {token})).data.budget, 0);
+  await page.reload();
+  await page.getByText('自设月上限 · 0').waitFor();
+  assert.equal(await limit.inputValue(), '0');
+  await page.getByRole('button', { name: '取消自设上限' }).click();
+  await page.getByText('已恢复套餐额度。').waitFor();
+  const restored = (await call('/api/billing/budget', {token})).data;
+  assert.equal(restored.budget, null);
+  assert.equal(restored.limit, restored.planLimit);
+  assert.ok(['/', '/next.html'].includes(new URL(page.url()).pathname));
   assert.deepEqual(errors, []);
 
   // 7. Revocation is available and the invoice remains in the tenant ledger.

@@ -948,8 +948,8 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
 }
 .leg-editor :is(input, select, label, textarea) { min-width: 0; width: 100%; box-sizing: border-box; }
 .leg-editor :is(input, select, button) { min-height: 44px; font-size: 16px; }
-.leg-editor .entity-combobox { display: block; min-width: 0; }
-.leg-editor .entity-suggestions {
+:is(.leg-editor, .route-discovery) .entity-combobox { display: block; min-width: 0; }
+:is(.leg-editor, .route-discovery) .entity-suggestions {
   max-height: min(26dvh, 220px);
   overflow: auto;
   overscroll-behavior: contain;
@@ -957,7 +957,7 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
   border: 1px solid var(--line);
   border-radius: 10px;
 }
-.leg-editor .entity-option {
+:is(.leg-editor, .route-discovery) .entity-option {
   display: grid;
   grid-template-columns: 4em minmax(0, 1fr);
   align-items: center;
@@ -966,9 +966,9 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.leg-editor .entity-option.is-active { background: var(--line); }
-.leg-editor .entity-option-code { color: var(--accent); font-weight: 700; }
-.leg-editor .entity-option-meta { display: block; color: var(--muted); font-size: .85em; }
+:is(.leg-editor, .route-discovery) .entity-option.is-active { background: var(--line); }
+:is(.leg-editor, .route-discovery) .entity-option-code { color: var(--accent); font-weight: 700; }
+:is(.leg-editor, .route-discovery) .entity-option-meta { display: block; color: var(--muted); font-size: .85em; }
 .leg-editor form > .action-row { position: sticky; bottom: 0; background: var(--panel); padding-block: 8px; }
 
 .archive-tools { overflow-wrap: anywhere; }
@@ -982,6 +982,27 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
   .row.with-files button { min-height: 44px; }
   .archive-tools input[type=file] { max-width: 100%; min-width: 0; }
 }
+
+.route-discovery summary { cursor: pointer; padding-block: 8px; }
+.route-discovery select { min-height: 44px; max-width: 100%; color: inherit; background: var(--sky); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.route-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 12px; }
+.route-choice { display: flex; flex-direction: column; align-items: flex-start; padding: 16px; border: 1px solid var(--line); border-radius: 16px; overflow-wrap: anywhere; }
+.route-choice h3 { margin: 0 0 4px; font-size: 1rem; }
+.route-choice small { display: block; color: var(--muted); line-height: 1.5; }
+.route-choice p { margin: 10px 0; }
+.route-choice button { margin-top: auto; min-height: 44px; }
+.route-choice :is(a, button[aria-pressed=true]) { color: var(--accent); }
+.route-discovery section .route-choice { border-color: var(--accent); }
+.route-discovery section:empty { display: none; }
+.route-discovery .entity-combobox { position: relative; }
+.route-discovery .entity-suggestions { position: absolute; z-index: 5; width: 100%; }
+.route-discovery input[type=checkbox] { width: 20px; height: 20px; vertical-align: middle; accent-color: var(--accent); }
+.workspace-controls summary { cursor: pointer; padding-block: 10px; }
+.workspace-controls :is(input, button, select, textarea) { max-width: calc(100% - 8px); min-height: 44px; margin: 4px; }
+.workspace-controls label { display: block; margin-block: 8px; }
+.workspace-item { padding: 12px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.workspace-item :is(strong, small) { display: block; margin-bottom: 6px; }
+.workspace-item small { color: var(--muted); }
 .pass-scan { min-width: 0; overflow-wrap: anywhere; }
 .pass-scan-preview {
   display: block;

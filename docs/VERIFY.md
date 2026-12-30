@@ -397,7 +397,7 @@ Public profile v2 (PR-37 `feat/public-profile-v2`): `ProfileSnapshot` moves to c
 
 Release `v1.1.0-beta.1` (PR-38 `release/v1.1-beta`): the first tagged beta closes the PR-13…PR-37 stack. `package.json` and `package-lock.json` move to `1.1.0-beta.1`, the container image is labelled `org.opencontainers.image.version=1.1.0-beta.1`, and Compose tags it `aerion:1.1.0-beta.1`. `CHANGELOG.md` records the added, changed, fixed, security and known-limitation sections; `docs/plan/release-report.md` records the gate, the exact commands and results, the four AviationBench baselines, the agent-evaluation table, the data inventory and every open item. The README (English and Chinese) now states the beta status, the v1.1 feature table, the `main` quick start and the open stable-release gates. `docs/ROADMAP.md` indexes the release report and the R1 milestone. The deployment guide now lists `i18n.mjs` and `tokens.css` as required widget assets (the previous list omitted both) and states the contract version 3 republish requirement. `docs/WORKSPACE.md` corrects the nine-page a11y matrix and the current 56-snapshot / 328.2 KB / 96.3 KB gzip design evidence, and replaces the old v1.0-readiness note with the tagged-beta status. Local verification on macOS 15.7.3 arm64 with Node 22.23.2 and Python 3.9.13: `npm test` 173/173, `test:service` 118/118, `test:workspace` PASS, `test:browser` PASS, `test:a11y` 9 pages × 4 viewports × 2 themes, `test:visual` 56 snapshots plus mutation self-test, `test:perf` 328.2 KB raw → 96.3 KB gzip, `test:bench` 17/17, `bench:check` 48 gold cases match, `agent:eval:check` contract holds, `drill:restore` ok twice, schema/data/observations/entities/taxonomy/tokens/secrets checks PASS, `npm audit --omit=dev` 0 vulnerabilities, `docker compose config --quiet` OK and `npm run build` PASS. The local Docker daemon was unavailable, so the image build, `/readyz` probe, restore drill and private-log scan are delegated to the CI `container` job. Release admission is still open: human evidence precision and inter-annotator agreement need two independent reviewers, and issue #4 (production review) remains open; neither is represented as passed.
 
-Durable research runtime (PR-39 `feat/durable-runtime`): the research worker now implements the ADR-0004 fencing, checkpoint, idempotency, approval and retry contract instead of a lease-only loop. Each run gets a monotonically increasing fence and a `research_runs` row; result, checkpoint and retry writes require the same fence, `run_id` and `status='running'`, so a cancelled, expired or zombie run is recorded as `discarded` and cannot overwrite the current result. Cancelling or retrying increments the fence immediately. The evidence stage checkpoints `{stage, plan, coverage, candidates, adaptive, windows, windowIndex, evidence, terminal, toolCalls}`; a resumed run uses the stored evidence instead of re-querying the same window and skips the candidate stage. `server/research_runtime.py` allow-lists every tool, records a SHA-256 idempotency key per call, enforces the wall-clock and tool-call budgets, refuses an unregistered tool, and requires an approved `research_approvals` row for a `write` or `external` tool. `timeout`, `internal` and `lease_expired` retry within `maxAttempts` (1–5, default 3) using 5/20/80/300-second backoff; tool-budget exhaustion is terminal `budget_exhausted`, while mission errors and missing approvals are terminal `failed` with a typed `failure_kind`. `mission.schedule` (60–86400 seconds) runs immediately and then sets `next_run_at = now + interval`; selecting a candidate or saving a review pauses the schedule, and backup restore disables it. The dossier adds execution cadence and retry fields, next/last run, pause/resume, run history, a bounded event timeline and approval records; `GET /api/research/:id/events` returns the same event list. Verification: `npm run test:service` 132/132 (14 scheduler/runtime tests: schedule re-run, pause on selection, enable/disable, timeout visibility, bounded retry with backoff, expired-lease recovery without a duplicate write, cancel fencing, checkpoint stage skip, terminal-evidence resume without a repeated match, backup restore, additive old-schema upgrade, unknown tool, approval gate, hard budget/deadline, idempotency keys), `npm test` 173/173, `npm run test:workspace` PASS after driving the cadence form and asserting the runtime timeline and pause state, `test:browser` PASS, `test:a11y` PASS (9 pages × 4 viewports × 2 themes), `test:visual` PASS (56 snapshots plus self-test), `test:perf` PASS (334.6 KB raw → 98.2 KB gzip, 807 DOM nodes), `test:bench` 17/17, `bench:check` 48 cases, `agent:eval:check` holds (determinism 1.000, mission success 1.000), `drill:restore` ok, schema/data/observations/entities/taxonomy/tokens/secrets checks PASS, `npm audit --omit=dev` 0 vulnerabilities, `docker compose config --quiet` OK and `npm run build` PASS. Screenshots: `.tmp/pr-39-runtime.png` (run history and event timeline expanded) and `.tmp/pr-39-paused.png` (schedule paused, re-enable offered) (not committed). Docker image build remains delegated to CI because the local daemon is unavailable.
+Durable research runtime (PR-39 `feat/durable-runtime`): the research worker now implements the ADR-0004 fencing, checkpoint, idempotency, approval and retry contract instead of a lease-only loop. Each run gets a monotonically increasing fence and a `research_runs` row; result, checkpoint and retry writes require the same fence, `run_id` and `status='running'`, so a cancelled, expired or zombie run is recorded as `discarded` and cannot overwrite the current result. Cancelling or retrying increments the fence immediately. The evidence stage checkpoints `{stage, plan, coverage, candidates, adaptive, windows, windowIndex, evidence, terminal, toolCalls}`; a resumed run uses the stored evidence instead of re-querying the same window and skips the candidate stage. `server/research_runtime.py` allow-lists every tool, records a SHA-256 idempotency key per call, enforces the wall-clock and tool-call budgets, refuses an unregistered tool, and requires an approved `research_approvals` row for a `write` or `external` tool. `timeout`, `internal` and `lease_expired` retry within `maxAttempts` (1–5, default 3) using 5/20/80/300-second backoff; tool-budget exhaustion is terminal `budget_exhausted`, while mission errors and missing approvals are terminal `failed` with a typed `failure_kind`. `mission.schedule` (60–86400 seconds) runs immediately and then sets `next_run_at = now + interval`; selecting a candidate or saving a review pauses the schedule, and backup restore disables it. The dossier adds execution cadence and retry fields, next/last run, pause/resume, run history, a bounded event timeline and approval records; `GET /api/research/:id/events` returns the same event list. Verification: `npm run test:service` 132/132 (14 scheduler/runtime tests at PR-39; the #166 test hardening corrected the suite to 17: schedule re-run, pause on selection, enable/disable, timeout visibility, bounded retry with backoff, repeated-timeout exhaustion to terminal `failed` bounded by `maxAttempts`, expired-lease recovery without a duplicate write, cancel fencing, checkpoint stage skip, checkpoint resume after closing and reopening the SQLite store, terminal-evidence resume without a repeated match, standalone backup restore after store reopen, additive old-schema upgrade, unknown tool, approval gate, hard budget/deadline, idempotency keys). Re-measured after #166 on `10dde10`: `npm run test:service` 764/764 and `npm test` 905/905, with `server/test_scheduler.py` at 17 tests, `npm test` 173/173, `npm run test:workspace` PASS after driving the cadence form and asserting the runtime timeline and pause state, `test:browser` PASS, `test:a11y` PASS (9 pages × 4 viewports × 2 themes), `test:visual` PASS (56 snapshots plus self-test), `test:perf` PASS (334.6 KB raw → 98.2 KB gzip, 807 DOM nodes), `test:bench` 17/17, `bench:check` 48 cases, `agent:eval:check` holds (determinism 1.000, mission success 1.000), `drill:restore` ok, schema/data/observations/entities/taxonomy/tokens/secrets checks PASS, `npm audit --omit=dev` 0 vulnerabilities, `docker compose config --quiet` OK and `npm run build` PASS. Screenshots: `.tmp/pr-39-runtime.png` (run history and event timeline expanded) and `.tmp/pr-39-paused.png` (schedule paused, re-enable offered) (not committed). Docker image build remains delegated to CI because the local daemon is unavailable.
 
 Local model drafting (PR-40 `feat/local-model-draft`): `POST /api/research/draft` compiles a brief into Mission DSL fields through an optional loopback OpenAI-compatible endpoint. The adapter is off by default: with no `AERION_LOCAL_MODEL_URL`, `GET /api/session` reports `localModel.enabled=false`, the draft control stays hidden, and the deterministic create/research path is unchanged. When enabled, the URL must be `http` on `127.0.0.1` or `::1` (or `localhost`, rewritten to `127.0.0.1`), end in `/v1` or `/v1/chat/completions`, and carry no credentials, query or fragment; redirects, proxies, non-loopback hosts and arbitrary paths are refused. The request contains only user-authored fields (`title`, `origins`, `destination`, `maxKm`, `targetVariant`, `targetAirline`, `cabin`, `notes`, `category`, `text`); the ledger, profile, flight numbers, dates, registrations and row notes are never serialized. The model response must be a strict JSON object with an allow-listed key set; extra keys, invalid codes, oversized bodies, HTTP errors, timeouts and unknown entities fall back to the deterministic compiler with a typed reason. Explicit origins, distance, target aircraft, airline and cabin always win; model values for those fields are reported as `ignored`. A draft never creates a research row, calls a tool, or returns evidence/claims. UI: `src/index.html` adds a hidden draft control, `src/workspace.mjs` fills only blank fields and states that evidence still comes from the deterministic executor, and `src/workspace-api.mjs` caches the session capability. Verification: `npm run test:service` 141/141 (9 new tests: loopback-only configuration, `localhost` normalization, disabled default, strict draft schema, explicit-scope preservation, private-ledger exclusion, malformed/oversized/redirect/timeout fallback, unresolved entity, and a draft that never writes a research row), `npm run plan:eval:check` 8/8 scripted cases at 1.000 for plan validity, scope preservation, refusal accuracy, unknown preservation, evidence provenance and determinism, `npm test` 173/173, `npm run test:workspace` PASS with a real browser driving a fake loopback endpoint (the draft button fills `B78X` / `BA` / `J`, the note says evidence remains deterministic, and the captured request omits `ledger`/`flights`), `test:browser` PASS, `test:a11y` PASS (9 pages × 4 viewports × 2 themes), `test:visual` PASS (56 snapshots plus self-test), `test:perf` PASS (337.2 KB raw → 99.1 KB gzip, 810 DOM nodes), `test:bench` 17/17, `agent:eval:check` holds, schema/data/observations/entities/taxonomy/tokens/secrets checks PASS, `npm audit --omit=dev` 0 vulnerabilities, `docker compose config --quiet` OK, `drill:restore` ok and `npm run build` PASS. Screenshot: `.tmp/pr-40-draft.png` (not committed). This is a drafting boundary, not a model-backed research agent: the adapter is not evaluated against a live model, and no weights or runtime are bundled.
 
@@ -2936,6 +2936,154 @@ readable workspace database present) reports the same reasons as on
 160,558 bytes with the mobile p75 980 ms, and every other metric `unmeasured`
 or `unknown` with a null value.
 
+## Verification: the v1.2.0 tag and release (2026-12-29)
+
+`v1.2.0` was merged on 2026-12-21 (#259, merge commit `c8cba2d`) and tagged
+and published as a GitHub release (not a prerelease) on 2026-12-29. The
+record written on the release branch names `aerion-shell-v44` and a 144.7 KB
+gzip first visit; the tagged tree also contains #256, #257 and #258, which
+moved the interface cache to `aerion-shell-v47` and the first visit to
+149.8 KB gzip over 47 files. The release notes state the difference, and the
+record on `main` is corrected. `main` has moved the interface cache on since
+the tag (the tree at `d3f53aa` ships `aerion-shell-v56`); the README rows, the
+changelog entry and this record state the generation `v1.2.0` ships, and a
+release pull request restates them.
+
+Re-measured on a detached checkout of `c8cba2d` (macOS 15.7.3, Node 22.23.2,
+Python 3.9.13, Chromium 145.0.7632.6, Playwright 1.58.2; logs in
+`.tmp/tagcheck/`):
+
+- `npm test`: 746 / 746 pass (10.3 s).
+- `npm run test:service`: 592 tests, OK (81.5 s).
+- `npm run schema:check`: schema v8. `npm run parity:check`: 47 capabilities
+  on 14 classic pages, 31 retained gaps, 35 classic exits mapped.
+  `npm run action-ledger:check`: 28 shipped, 139 planned.
+- `npm run build`: exit 0.
+- `PERF_PORT=4201 npm run test:perf`: PASS — first visit 47 files, 489.7 KB
+  raw → 149.8 KB gzip (budget 200.0 KB), FCP 120 ms, atlas build (5k) 80 ms,
+  camera step 0.00 ms, 263 DOM nodes, 42.6 MB heap, workbench DOM 698; on
+  demand 70 files, 996.1 KB raw → 293.4 KB gzip; everything 443.3 KB gzip.
+- `A11Y_PORT=4199 npm run test:a11y`: PASS, 378 audits (185 s).
+- `node scripts/next-smoke.mjs`: PASS (125 s), 32 `PASS` lines, including
+  "real node capture/proposal/approval/reload, 10 routes × 4 widths".
+- `npm audit --omit=dev`: found 0 vulnerabilities.
+
+Not re-run on this host for the tag: `test:visual` (the eight known #243
+`atelier:capture@<width>/dark/<lang>/input` keys fail on macOS, and no
+baseline may be rewritten), `test:browser`, the remaining service gates and
+the container job. CI ran all of them green on the merge commit.
+
+The first attempt at the three browser gates failed before running, with
+`ERR_MODULE_NOT_FOUND` for `playwright`: the dependency tree this session
+shares between worktrees has no root entry in `node_modules/playwright` (no
+`package.json`, no `index.js`). After `npm ci --ignore-scripts` in the
+checkout, Playwright 1.58.2 resolved and Chromium 145.0.7632.6 launched. No
+repository file was changed to make a gate pass.
+
+## Verification: the native ledger journey's dialogs and diagnosis (#305, 2026-12-29)
+
+`scripts/next-smoke.mjs` no longer registers a one-shot dialog handler before a
+click that opens a confirmation. The native ledger journey records every
+dialog, page error and console error; each site that expects a confirmation
+states which one it expects and answers it from the handler, because a dialog
+that opens during a click blocks that click until it is answered; and a save
+the product refuses now fails with the recorded dialogs, the stored leg, the row
+text, the matches for the aircraft, the editor's own problem text, the status
+line and a screenshot instead of a bare 30 s locator timeout. No assertion was
+relaxed.
+
+Measured on macOS 15.7.3 with Node 22.23.2, Python 3.9.13 and Chromium
+145.0.7632.6 (Playwright 1.58.2), on `fix/smoke-ledger-journey` at `c3d3b53`
+on top of `1eeda34`:
+
+- `npm test`: 890 / 890 pass (14 s). `npm run test:service`: 708 tests, OK
+  (92.8 s). `npm run build`: exit 0, `dist/` 116 files. `npm run test:browser`:
+  PASS (36 s). `npm run test:workspace`: PASS (27 s).
+  `node scripts/next-smoke.mjs`: PASS (157 s), 33 `PASS` lines.
+- The journey alone — extracted from `origin/main` and from this branch, each
+  run against a fresh node — passes 20 / 20 on both, 4–6 s a run. The timeout of
+  #305 did not reproduce on this host in either variant, so this measures the
+  harness, not the flake.
+- With one injected fault (the traveller declines the "did you travel on this
+  flight?" confirmation, so nothing is written) `origin/main` fails as
+  `locator.waitFor: Timeout 30000ms exceeded` on the row locator with no product
+  words, and this branch fails with `the row never showed the saved aircraft`,
+  the recorded confirmation, the stored leg still `scheduled` with
+  `experience: unconfirmed`, the row text `Actual type unknown`, no `B789`
+  match, the editor still open and a screenshot path. The two console errors in
+  that diagnosis are the journey's own `/healthz` stub (404), not a product
+  defect.
+
+Not run: `npm run test:visual` (the eight known #243 capture keys fail on this
+host and no baseline may be rewritten). The change touches no CSS, no markup and
+no baseline.
+
+## Verification: bounded request-metric history and the SLO window (#310, 2026-12-29)
+
+`server/metrics.py` harvested nothing before this change, so `GET
+/api/admin/metrics` could only answer "since the process started". The node now
+harvests an additive interval into a ring bounded by a count and a byte cap,
+mirrored `0600` beside the database, and `GET
+/api/admin/metrics/history?window=<seconds>` (operator token) answers a window
+with the span it covers and a verdict on the two targets the node can measure.
+Measured on macOS 15.7.3 with Node 22.23.2, Python 3.9.13 and Chromium
+145.0.7632.6 (Playwright 1.58.2), on `feat/observability-slo` on top of
+`origin/main` (`e4dbc30`); the commit that adds this section changes documents
+only.
+
+| Command | Result |
+|---|---|
+| `npm test` | 890 tests, 890 pass, 0 fail (11 s) |
+| `npm run test:service` | 750 tests OK (98.4 s) |
+| `npm run build` | exit 0, `dist/` 116 files |
+| `npm run test:browser` | PASS (36 s): empty start, CRUD, persistence, discovery, missions, public export, widget, mobile layout, first run, zero page errors |
+| `npm run test:workspace` | PASS: onboarding, catalogue detail, queued research, report, candidate selection, evidence persistence, coverage matrix, BTS observations, scheduled runtime history and pause, authentication, sync panel collections/export, mobile |
+| `npm run test:admin` | PASS: token-only routes, memory-only token, metadata only, suspend and resume, export-before-delete, audit, health panel, support links, phone layout, no-console node, non-node origin, suspended gate, server-error line, report queue read on demand, a traveller report with a receipt |
+| `python3 -m unittest test_metrics test_admin_routes` in `server/` | 45 tests OK, against 34 on `origin/main` |
+| `python3 -m unittest test_metrics_history` in `server/` | 31 tests OK (new module) |
+
+What the new tests measure, against the acceptance criteria of #310:
+
+- **Across a restart** a request answered before it is in the window after it:
+  7 requests, p95 bucket 50 ms.
+- **The bounds hold on every append**: 20 appends into a ring of 5 leave 5
+  lines and 15 dropped; 220 appends into a ring capped at the 64 KiB floor
+  never take the file above that cap.
+- **A line that is not the node's own arithmetic is skipped** — not JSON, a
+  missing group, another format version, a stamp in the future, a stray label,
+  or classes and buckets that do not add up to the count — and is counted in
+  `history.skipped`.
+- **An unwritable path degrades to memory** and reports `persisted: false` with
+  a reason code, never a path; the node keeps answering.
+- **The verdict**: `met` only with p95 ≤ 300 ms and a 5xx rate < 1% over at
+  least the minimum sample (1,000 of 1,000 met; 10 errors in 1,000 unmet, with
+  the measured 0.02 and the denominator 1,000; both targets failing names
+  both); `unknown` with `insufficient_samples` at 99 of 100.
+- **Refusals**: a window below the interval, a negative window, a fraction and
+  anything that is not a number are 400, not an approximation, and the refused
+  requests leave the owner's session usable.
+- **Nothing but arithmetic**: a file and a report written after recording
+  `/api/state`, `PRIVATE_MARKER`, two workspace paths, `static` and an operator
+  path contain none of those strings.
+- **End to end**: on a node with a one-second interval, an answered request
+  reaches the file (mode `0600`, keys `api`, `t`, `total`, `v`) and a window,
+  and the verdict follows the measurement it reports.
+
+The ring at its documented defaults, measured on this host:
+
+| Fact | Value |
+|---|---|
+| Retention | 2,016 intervals × 300 s = 604,800 s (7 days) |
+| A full ring | 683,424 bytes (667.4 KiB) of the 2,097,152-byte cap; one line 338 bytes |
+| One append into a full ring | median 0.91 ms, worst 2.03 ms — it rewrites the whole file |
+| One report over a full ring | 18.8 ms for 2,016 intervals and 241,920 requests |
+
+Not run: `npm run test:visual` (the change touches no CSS, no markup and no
+baseline), the container job (no Docker daemon on this host) and anything on a
+hosted node (not reachable from here). No production number exists yet, so the
+targets in `docs/PRODUCT.md` §8 are still targets; `AERION_SLO_MIN_SAMPLES`
+defaults to 100 as a provisional value the maintainer has not decided, and
+`deploy/hosted/hosted-check.sh` is unchanged.
 ## Verification: boarding-pass scan in place (#188, 2026-12-28)
 
 Base `115fd70dca464fcee3b0bed8de657323dd0e0350`; head before the fixes below
@@ -3013,9 +3161,7 @@ this change both ran: they are invoked before that gate.
 
 ## Quick entry and Web Share Target (#110)
 
-Run the share-target unit tests and the browser and PWA gates. Compare
-a classic quick entry against the same full form, then try a duplicate
-and a dirty form. In an installed app the Record shortcut should open
+Run the share-target unit tests and the PWA gate. In an installed app the Record shortcut should open
 the native flight editor. Share text while offline with a cached static
 shell. Confirm it opens in Capture without a write or classic redirect.
 Verify a reader cannot import it and no shared content enters a cache.

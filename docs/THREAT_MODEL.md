@@ -313,6 +313,120 @@ here:
   a shared workspace never mirrors its archive into `localStorage`. Tests:
   `scripts/pwa-smoke.mjs`, `scripts/tenancy-smoke.mjs`.
 
+## Agent inference boundary (PR-165)
+
+`server/inference_adapter.py`, `server/agent_policy.py` and
+`server/agent_history.py` add an optional loopback model, single-use approvals
+and an owner-only event history to the boundary `server/research_runtime.py`
+enforces. No new external input or egress host is added: the adapter reaches
+only the loopback endpoint `server/local_model.py` already allows (ADR-0015),
+and no runtime dependency is added. Boundaries registered here:
+
+- **The model proposes; it never acts.** One call sends the text of the
+  research request and the names and descriptions of the read-only tools. The
+  adapter receives a JSON object, accepts only known, read-only, distinct
+  tools, at most 12 steps by default, and returns the list of steps. It has no
+  tool access and never receives the captured ledger. The proposal is written
+  to the event history and is not carried out: with a model and without one the
+  worker runs the same tools in the same order (default signed off by Chief
+  acting for Owner, 2026-12-30:
+  [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+  [appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+  [decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). Any other output is refused with its code, and the raw
+  output is kept, bounded, for the event history. Tests:
+  `InferenceAdapterPlanTests.test_a_call_sends_only_the_brief_and_the_read_only_tool_names`,
+  `InferenceAdapterPlanTests.test_every_plan_is_checked_against_the_catalog`,
+  `AgentWiringTests.test_an_enabled_adapter_records_its_proposal_and_changes_nothing_else`,
+  `AgentWiringTests.test_a_failing_model_call_is_recorded_and_the_run_still_finishes`.
+- **Loopback only, and off unless asked for.** The adapter is in use only when
+  `AERION_AGENT_ADAPTER` is exactly `1`; it then uses the endpoint
+  `LocalModel.from_env()` reads, which accepts loopback hosts only, and a
+  remote host is refused before any request is made (default signed off by
+  Chief acting for Owner, 2026-12-30:
+  [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+  [appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+  [decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). Tests:
+  `InferenceAdapterEnvTests.test_a_non_loopback_host_never_receives_a_request`,
+  `InferenceAdapterEnvTests.test_the_switch_accepts_only_1`,
+  `InferenceAdapterEnvTests.test_nothing_configured_keeps_the_adapter_off`,
+  `AgentWiringTests.test_no_adapter_configured_keeps_the_worker_deterministic`.
+- **Every tool call is checked and recorded.** `ToolRegistry` reports one
+  allow-list decision per call before anything runs: an unknown tool as
+  `not_in_allowlist`, a read tool as `read_tool`. The decision and the call
+  record (tool, outcome, duration, error) are written to the event history.
+  Tests:
+  `RegistryDecisionTests.test_every_call_is_checked_against_the_allow_list_and_reported`,
+  `RegistryDecisionTests.test_an_unknown_tool_is_refused_before_it_runs`,
+  `RegistryDecisionTests.test_the_history_receives_decisions_and_calls_in_order`,
+  `AgentWiringTests.test_every_tool_call_is_preceded_by_an_allow_list_decision`.
+- **A write or external action fails closed.** A non-read tool runs only
+  through an approval record that a human decided, that is bound to the
+  SHA-256 hash of the exact tool and inputs, and that has not been used. No
+  record (`approval_required`), an undecided record (`approval_pending`), a
+  refusal (`approval_denied`), a changed proposal or inputs (`approval_stale`)
+  and a second use (`approval_used`) all refuse: the action does not run and
+  the refusal is written to the history. A resolver that fails for any other
+  reason refuses as well. Tests:
+  `RegistryDecisionTests.test_a_write_tool_fails_closed_without_a_hook_or_a_legacy_approval`,
+  `RegistryDecisionTests.test_a_write_runs_once_with_an_approval_bound_to_its_content`,
+  `RegistryDecisionTests.test_changed_inputs_fail_closed`,
+  `RegistryDecisionTests.test_any_hook_failure_fails_closed`,
+  `ApprovalPolicyTests.test_an_approval_is_single_use`,
+  `ApprovalPolicyTests.test_changed_proposal_or_inputs_expire_the_approval`.
+- **The history is owner-only and carries no ledger.** `agent_events` and
+  `agent_approvals` are additive tables. Every read and delete is filtered by
+  the tenant (`local` on a personal node). Each event kind may carry only its
+  own keys, so a `ledger` or `request` key is dropped before the row is
+  written; text, lists, nesting and the total payload are bounded, and a
+  payload that stays too large is refused. No route exports, syncs or
+  publishes the history, and rows are kept until the owner deletes them. Every
+  read and delete is filtered by the tenant: the id of the workspace on a
+  hosted node, also for the workspace a node is adopted as at start-up, and
+  `local` on a personal node. Tests:
+  `AgentHistoryTests.test_keys_outside_the_event_kind_are_dropped_before_writing`,
+  `AgentHistoryTests.test_a_payload_that_stays_too_large_is_refused_not_stored_whole`,
+  `AgentHistoryTests.test_events_are_tenant_scoped_and_paged`,
+  `AgentHistoryTests.test_history_is_kept_until_the_owner_deletes_it`,
+  `AgentHistoryTests.test_history_survives_a_restart`,
+  `AgentHistoryTests.test_schema_is_additive_and_repeatable`,
+  `AgentWiringTests.test_a_new_database_gets_the_agent_tables`,
+  `AgentWiringTests.test_a_failed_attempt_records_its_reason`,
+  `AgentWiringTests.test_history_rows_carry_the_workspace_tenant`,
+  `HistoryDeletionTenancyTests.test_the_owner_deletes_the_history_of_the_workspace`.
+- **Deleting the history is the owner's decision.** `POST /api/agent/history/delete`
+  removes every event and approval record of the caller's workspace, or of one
+  run when the body names `runId`. On a personal node the call needs the
+  session token that every `/api/` call needs. On a hosted node the route
+  requires the owner role through the existing `require_role`: a viewer or an
+  editor receives 403 and nothing is removed. Because the store is filtered by
+  the tenant, the call reaches the rows of the caller's workspace only. The
+  deletion and the `audit` row that records it (`agent.history.deleted` or
+  `agent.history.run.deleted`) are one transaction: when the row cannot be
+  written the deletion is undone, so the history is never removed without its
+  record. That `audit` row holds the event and the time only; it does not name
+  who asked. On a hosted node the registry's audit log also records the
+  deletion against the owner who asked, with the scope and the rows removed.
+  The registry's database is not the workspace database, so that record is
+  written after the deletion and the workspace's `audit` row have committed,
+  not in their transaction: when it cannot be written the route answers 500,
+  the deletion stays in effect and the workspace keeps its `audit` row without
+  a record of the owner. Nothing reads the history over HTTP. Tests:
+  `HistoryDeletionLocalTests.test_the_owner_deletes_the_whole_history`,
+  `HistoryDeletionLocalTests.test_one_run_can_be_deleted_on_its_own`,
+  `HistoryDeletionLocalTests.test_a_bad_run_id_changes_nothing`,
+  `HistoryDeletionLocalTests.test_a_post_without_the_session_token_is_refused`,
+  `HistoryDeletionLocalTests.test_a_get_does_not_reach_the_route`,
+  `HistoryDeletionLocalTests.test_an_audit_row_that_cannot_be_written_undoes_the_deletion`,
+  `HistoryDeletionTenancyTests.test_a_viewer_cannot_delete_the_history`,
+  `HistoryDeletionTenancyTests.test_an_editor_cannot_delete_the_history_either`,
+  `HistoryDeletionTenancyTests.test_without_a_session_the_route_refuses`,
+  `HistoryDeletionTenancyTests.test_the_deletion_is_recorded_against_the_owner_who_asked`,
+  `HistoryDeletionTenancyTests.test_an_audit_row_that_cannot_be_written_undoes_the_deletion`,
+  `HistoryDeletionTenancyTests.test_a_record_that_cannot_name_the_owner_leaves_the_deletion_audited_in_the_workspace`
+  in `server/test_agent_history_routes.py`, and `AgentHistoryDeletionTests` in
+  `server/test_agent_wiring.py`, in particular
+  `AgentHistoryDeletionTests.test_the_note_is_written_once_the_deletion_has_committed`.
+
 ## Conditional agent team boundary (PR-75)
 
 `server/agent_team.py` adds the L0-L4 level router, the skill-file loader and
@@ -390,3 +504,31 @@ dependency is added. Tests: `test/artefacts.test.mjs`,
 `test/import.test.mjs`, the static attach/list/download/corrupt/delete/zip
 round trip in `scripts/smoke.mjs`, and the hosted no-browser-storage checks in
 `scripts/pwa-smoke.mjs`.
+
+## Bounded request-metric history (#310)
+
+The node mirrors its own request counters into `metrics-history.jsonl` beside
+the database, so an operator can ask about a window after a restart. The file
+is the node's own arithmetic and nothing else: a request count, five status
+classes, seventeen latency buckets, a total and a maximum, for the API group and
+for the whole node, under one stamp — the moment the interval was harvested. No
+route label, no workspace id, no member id, no path and no stamp of any request
+is written to the file or returned by `GET /api/admin/metrics/history`, so the
+history cannot become a record of who used the node or of what they sent.
+
+The file is created `0600`, complete before it has its final name, and is
+rewritten from the ring on every interval, so it never exceeds the configured
+count or byte cap. A line that is not exactly that shape, or whose classes and
+buckets do not add up to its count, is skipped when the file is read. A file
+that cannot be read or written leaves the ring in memory and is reported as
+`persisted: false` with a reason code — never a path — and the node keeps
+serving. The route is operator-only: it exists only when an operator token
+source is configured, a session or a cookie is refused with 401
+`admin_unauthorized`, a cross-site request with 403, and one client address is
+limited to 60 requests per minute. The verdict is `met`, `unmet` or `unknown`
+and never turns an unmeasured window into a number.
+
+No new egress host, telemetry destination or runtime dependency is added: the
+history stays on the node and is read by the operator or by a directory backup.
+Tests: `server/test_metrics.py`, `server/test_metrics_history.py` and the two
+operator-route tests in `server/test_admin_routes.py`.

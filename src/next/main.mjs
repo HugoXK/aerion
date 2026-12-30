@@ -394,17 +394,60 @@ function forgetPrivateState() {
   $('identity').textContent = t('未连接');
   $('role').textContent = t('请重新认证');
 }
+// The boot sentence is true only while the shell is still connecting. Once the
+// gate, a recovery panel or the archive has answered, nothing on screen may
+// still say so; and a boot that never answers must not keep the sentence for
+// ever. BOOT_WATCHDOG_MS is the one threshold and it is the maintainer's to
+// change: too short and a slow but working origin is replaced by a retry panel,
+// too long and a stalled visitor waits that long for one.
+const BOOT_WATCHDOG_MS = 20000;
+let bootSettled = false;
+let bootWatchdog = null;
+// Terminal states only: the gate section is in the document, a recovery panel
+// is showing, or the archive has state. A gate module that has been asked for
+// but has not mounted yet is not one of them, so a stalled import is caught.
+function bootAnswered() {
+  return bootSettled || recoveryVisible || Boolean(archive?.state) || Boolean($('atelier-account-gate'));
+}
+function endBoot() {
+  bootSettled = true;
+  if (bootWatchdog !== null) {
+    clearTimeout(bootWatchdog);
+    bootWatchdog = null;
+  }
+}
+// Drop the connecting sentence and the busy view: whatever answers next owns
+// the document, and the shell must not still claim it is connecting.
+function clearBootStatus() {
+  $('status').textContent = '';
+  $('view').setAttribute('aria-busy', 'false');
+}
+function armBootWatchdog() {
+  if (bootAnswered()) return;
+  bootWatchdog = setTimeout(() => {
+    bootWatchdog = null;
+    // Re-read the state: the gate or the archive may have answered while the
+    // timer was pending, and a recovery panel must never replace either.
+    if (bootAnswered()) return;
+    showRecovery(ERROR_RESOLUTION);
+  }, BOOT_WATCHDOG_MS);
+}
 async function requireAccount(error, { joinToken, note = '' } = {}) {
   forgetPrivateState();
   accountGateOpen = true;
+  // Cleared before the gate module is even asked for, so a stalled import can
+  // never leave the connecting sentence on screen.
+  clearBootStatus();
   try {
     const { mountAccountGate } = await import('./account-gate.mjs');
     // With no token in the call the gate reads one from the address bar, as it
     // always has; the invitation route passes the token it parsed instead.
     await mountAccountGate({ error, joinToken, note });
+    endBoot();
   } catch {
     accountGateOpen = false;
     view.replaceChildren(panel(t('请重新认证'), button(t('重试连接'), () => location.reload())));
+    endBoot();
   }
 }
 const fetchJSON = async (url) => {
@@ -3081,11 +3124,14 @@ const ERROR_RESOLUTION = Object.freeze({
   recovery: null,
 });
 function showRecovery(resolution, boundary = null) {
+  endBoot();
   applyResolution(resolution);
   translateShell();
   mountRecovery(resolution, { boundary });
 }
 async function start() {
+  // A boot that never answers must not keep the connecting sentence for ever.
+  armBootWatchdog();
   // Consume once, before authentication. Never carry a share across sign-in.
   const sharing = location.pathname === '/share';
   const incoming = $('incoming-share');
@@ -3306,6 +3352,7 @@ async function start() {
     // Give subsequent hash navigation an unambiguous, reloadable URL.
     if (!atNext) history.replaceState(history.state ?? null, '', './next.html' + location.search + location.hash);
     connectedStatus();
+    endBoot();
     // A callback that came back with a session open, such as a linked account
     // or a cancelled link, is said once on the shell's own status line.
     if (note) status(note);
@@ -3315,6 +3362,9 @@ async function start() {
       return;
     }
     invalidate(e.message);
+    // A boot that threw has answered, with the reason on the status line; the
+    // watchdog is for a boot that never answers at all.
+    endBoot();
   }
 }
 scope.listen(window, 'hashchange', () => {

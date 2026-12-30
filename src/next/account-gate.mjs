@@ -440,10 +440,14 @@ function wire(section, view, error, onAuthenticated) {
 }
 
 /**
- * Mount the gate and take over the document. The returned promise settles once
- * the gate is on screen; it never resolves on a sign-in, because a sign-in
- * reloads the shell, which re-bootstraps and re-validates the session binding
- * before it restores the destination. No pending mutation is replayed.
+ * Mount the gate and take over the document. The gate is revealed as soon as it
+ * is appended, and the returned promise settles once it is on screen and its
+ * stylesheet has answered — loaded, failed, or the fallback elapsed. Nothing
+ * waits for that stylesheet before the gate is shown: a slow or missing one
+ * must never leave the visitor looking at an empty shell behind a hidden gate.
+ * The promise never resolves on a sign-in, because a sign-in reloads the shell,
+ * which re-bootstraps and re-validates the session binding before it restores
+ * the destination. No pending mutation is replayed.
  */
 export async function mountAccountGate({
   error = null,
@@ -469,7 +473,9 @@ export async function mountAccountGate({
   const section = buildGate();
   document.body.append(section);
   document.documentElement.dataset.atelierAuth = 'required';
-  await loadStyle();
+  // Reveal first, style second. The gate is the answer to the visitor, so it is
+  // on screen before its stylesheet is even requested; the stylesheet follows
+  // and is never awaited before `section.hidden` is cleared.
   section.hidden = false;
   wire(section, view, error, reload);
   section.querySelector('#atelier-gate-title')?.focus();
@@ -480,5 +486,9 @@ export async function mountAccountGate({
   if (joinTokenFromHash(location.hash)) {
     try { history.replaceState(history.state ?? null, '', location.pathname + location.search); } catch {}
   }
+  // Requested once, and still bounded by its own fallback: a caller that awaits
+  // this mount gets a gate whose stylesheet has answered, without the reveal
+  // ever having waited for it.
+  await loadStyle();
   return section;
 }

@@ -192,7 +192,10 @@ class ReportQueueTests(Flow, unittest.TestCase):
         self.assertEqual(self.admin("GET", "/api/admin/reports?status=duplicate").json()["counts"],
                          {"open": 0, "accepted": 0, "rejected": 0, "duplicate": 1})
         # The operator's own action is in the node's audit, without any text.
-        events = self.admin("GET", "/api/admin/audit?limit=2").json()["events"]
+        # The operator's reads of the console are recorded there too, so the
+        # triage rows are read from the answer and not from its first places.
+        events = [event for event in self.admin("GET", "/api/admin/audit?limit=20").json()["events"]
+                  if event["action"] == "report.triaged"]
         self.assertEqual([event["action"] for event in events], ["report.triaged", "report.triaged"])
         self.assertEqual(events[0]["detail"], {"report": receipt["id"], "status": "duplicate", "operator": "operator"})
         self.assertEqual(events[0]["operator"], "operator")

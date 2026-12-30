@@ -23,6 +23,7 @@ from pathlib import Path
 from schema_data import SCHEMA
 
 ARTEFACT_ID = re.compile(r"^art_[a-f0-9]{32}$")
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
 TENANT = re.compile(r"^(?:ws_[a-f0-9]{32}|local)$")
 ARTIFACT = SCHEMA["artifact"]
 MAX_BYTES = int(ARTIFACT["fields"]["bytes"]["max"])
@@ -255,6 +256,99 @@ class ArtefactStore:
                     "VALUES(?,?,?,?,?,?,?,?,?)",
                     (ident, tenant, kind, content_type, length, digest.hexdigest(), retention, now, expires))
                 row = self.db.execute("SELECT * FROM uploads WHERE id=? AND tenant=?", (ident, tenant)).fetchone()
+        except Exception:
+            try:
+                target.unlink()
+            except OSError:
+                pass
+            raise
+        return self._view(row)
+
+    def retained(self, tenant):
+        """Every live upload row with its id, as the export sees it.
+
+        The same rule as ``list`` drops expired rows first, so an export never
+        carries a record the workspace no longer retains. Unlike ``content``, a
+        file that is missing on disk is not dropped here: the caller decides
+        what a missing file means and must not have that decision made for it
+        by a lookup that mutates the table.
+        """
+        validate_tenant(tenant)
+        with self.lock:
+            expired = self.db.execute(
+                "SELECT * FROM uploads WHERE tenant=? AND expires IS NOT NULL AND expires<=?",
+                (tenant, float(self.clock()))).fetchall()
+            for row in expired:
+                self._drop(row)
+            return self.db.execute(
+                "SELECT * FROM uploads WHERE tenant=? ORDER BY created,id", (tenant,)).fetchall()
+
+    def stored(self, row):
+        """The path of one stored file, and whether its bytes are on disk."""
+        path = self.root / row["tenant"] / row["id"]
+        return path, path.is_file()
+
+    def import_file(self, tenant, ident, *, kind, content_type, source, length, sha256, retention,
+                    created, session_expires=None):
+        """Store one file under the id the archive already names.
+
+        A restore puts an exported workspace back with the records it had, so
+        the id cannot be a new one. Every bound of a new upload still applies:
+        the schema ceiling, the product cap, the kind and type pair, and the
+        retention rules. The bytes are hashed while they stream; they do not
+        hash to ``sha256`` when the last byte lands, the file is removed and no
+        row is written.
+        """
+        validate_tenant(tenant)
+        if not isinstance(ident, str) or not ARTEFACT_ID.match(ident):
+            raise ArtefactError("Invalid upload id", 400, "invalid_id")
+        if isinstance(length, bool) or not isinstance(length, int) or length < 0:
+            raise ArtefactError("Invalid upload length", 400, "invalid_length")
+        if length > min(MAX_BYTES, PRODUCT_MAX_BYTES):
+            raise ArtefactError("Upload exceeds the product attachment cap", 413, "too_large")
+        content_type = validate_content_type(content_type, kind)
+        validate_retention(retention, session_expires)
+        if not isinstance(sha256, str) or not SHA256.match(sha256):
+            raise ArtefactError("Invalid digest", 400, "invalid_digest")
+        if isinstance(created, bool) or not isinstance(created, (int, float)) or created < 0:
+            raise ArtefactError("Invalid upload time", 400, "invalid_created")
+        now = float(self.clock())
+        expires = float(session_expires) if retention == "session" else None
+        prefix = self._prefix(tenant, create=True)
+        temp = prefix / (".tmp-" + ident)
+        target = prefix / ident
+        if target.exists():
+            raise ArtefactError("An upload with this id already exists", 409, "already_exists")
+        digest = hashlib.sha256()
+        total = 0
+        try:
+            fd = os.open(str(temp), os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as out:
+                with open(source, "rb") as stream:
+                    for chunk in iter(lambda: stream.read(65536), b""):
+                        out.write(chunk)
+                        digest.update(chunk)
+                        total += len(chunk)
+            if total != length:
+                raise ArtefactError("File is shorter than the manifest says", 400, "incomplete_upload")
+            if digest.hexdigest() != sha256:
+                raise ArtefactError("File does not hash to the manifest digest", 400, "digest_mismatch")
+            os.chmod(str(temp), 0o600)
+            os.replace(str(temp), str(target))
+        except Exception:
+            try:
+                temp.unlink()
+            except OSError:
+                pass
+            raise
+        try:
+            with self.lock:
+                self.db.execute(
+                    "INSERT INTO uploads(id,tenant,kind,content_type,bytes,sha256,retention,created,expires) "
+                    "VALUES(?,?,?,?,?,?,?,?,?)",
+                    (ident, tenant, kind, content_type, total, digest.hexdigest(), retention, created, expires))
+                row = self.db.execute("SELECT * FROM uploads WHERE id=? AND tenant=?",
+                                      (ident, tenant)).fetchone()
         except Exception:
             try:
                 target.unlink()

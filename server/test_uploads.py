@@ -150,6 +150,112 @@ class StoreTests(unittest.TestCase):
         self.assertEqual(at_cap["artifact"]["bytes"], PRODUCT_MAX_BYTES)
         self.assertEqual(at_cap["artifact"]["contentSha256"], hashlib.sha256(payload).hexdigest())
 
+    def import_file(self, path, **overrides):
+        """Import one file under a fixed id, with the same defaults as `create`."""
+        ident = "art_" + "c" * 32
+        fields = dict(kind="text", content_type="text/plain", source=path, length=len(self.PAYLOAD),
+                      sha256=hashlib.sha256(self.PAYLOAD).hexdigest(), retention="workspace",
+                      created=1_000.0)
+        fields.update(overrides)
+        return self.store.import_file(LOCAL, ident, **fields), ident
+
+    PAYLOAD = b"restored-artefact-bytes"
+
+    def test_import_file_stores_bytes_under_the_original_id_and_enforces_every_upload_bound(self):
+        source = self.temp.name
+        with tempfile.NamedTemporaryFile(dir=source, delete=False) as handle:
+            handle.write(self.PAYLOAD)
+            path = Path(handle.name)
+        self.addCleanup(path.unlink)
+        view, ident = self.import_file(path)
+        self.assertEqual(view["artifact"]["id"], ident, "the archive record names this id")
+        self.assertEqual(view["artifact"]["bytes"], len(self.PAYLOAD))
+        self.assertEqual(view["artifact"]["contentSha256"], hashlib.sha256(self.PAYLOAD).hexdigest())
+        self.assertEqual(view["artifact"]["retention"], "workspace")
+        self.assertIsNone(view["expiresAt"])
+        self.assertEqual(Path(self.store.content(LOCAL, ident)[0]).read_bytes(), self.PAYLOAD)
+        self.assertEqual(self.store.get(LOCAL, ident), view)
+        self.assertEqual(oct(path.stat().st_mode & 0o777), "0o600", "the staged source keeps its mode")
+        # The same id twice: the stored file is never replaced.
+        with self.assertRaises(ArtefactError) as twice:
+            self.import_file(path)
+        self.assertEqual((twice.exception.status, twice.exception.code), (409, "already_exists"))
+        self.assertEqual(Path(self.store.content(LOCAL, ident)[0]).read_bytes(), self.PAYLOAD)
+
+        refused = [
+            (dict(length=MAX_BYTES + 1), 413, "too_large"),
+            (dict(length=MAX_BYTES), 413, "too_large"),
+            (dict(length=len(self.PAYLOAD) + 1), 400, "incomplete_upload"),
+            (dict(sha256="0" * 64), 400, "digest_mismatch"),
+            (dict(sha256="not-a-digest"), 400, "invalid_digest"),
+            (dict(kind="link"), 400, "kind_not_uploadable"),
+            (dict(content_type="text/html"), 400, "content_type_not_allowed"),
+            (dict(content_type="application/pdf"), 400, "content_type_mismatch"),
+            (dict(retention="device"), 400, "device_retention_is_local"),
+            (dict(created=-1), 400, "invalid_created"),
+        ]
+        other = "art_" + "d" * 32
+        for overrides, status, code in refused:
+            with self.subTest(overrides=overrides):
+                with self.assertRaises(ArtefactError) as refused_error:
+                    fields = dict(kind="text", content_type="text/plain", source=path,
+                                  length=len(self.PAYLOAD), sha256=hashlib.sha256(self.PAYLOAD).hexdigest(),
+                                  retention="workspace", created=1_000.0)
+                    fields.update(overrides)
+                    self.store.import_file(LOCAL, other, **fields)
+                self.assertEqual((refused_error.exception.status, refused_error.exception.code), (status, code))
+        self.assertIsNone(self.store.get(LOCAL, other), "a refused import writes no row")
+        self.assertEqual(sorted(item.name for item in (self.root / LOCAL).iterdir()), [ident],
+                         "a refused import leaves no file behind")
+        for bad_id in ("../" + other, "art_short", other.upper(), "", None, 7):
+            with self.assertRaises(ArtefactError) as invalid:
+                self.store.import_file(LOCAL, bad_id, kind="text", content_type="text/plain", source=path,
+                                       length=len(self.PAYLOAD), sha256=hashlib.sha256(self.PAYLOAD).hexdigest(),
+                                       retention="workspace", created=1_000.0)
+            self.assertEqual((invalid.exception.status, invalid.exception.code), (400, "invalid_id"))
+        with self.assertRaises(ArtefactError) as bad_tenant:
+            self.store.import_file("../" + LOCAL, other, kind="text", content_type="text/plain", source=path,
+                                   length=len(self.PAYLOAD), sha256=hashlib.sha256(self.PAYLOAD).hexdigest(),
+                                   retention="workspace", created=1_000.0)
+        self.assertEqual(bad_tenant.exception.code, "not_found")
+
+    def test_import_file_promotes_a_session_upload_to_workspace_retention(self):
+        """A restore keeps a session upload without keeping its expiry (#336, signed off
+        by Chief acting for Owner, 2026-12-30)."""
+        source = self.temp.name
+        with tempfile.NamedTemporaryFile(dir=source, delete=False) as handle:
+            handle.write(self.PAYLOAD)
+            path = Path(handle.name)
+        self.addCleanup(path.unlink)
+        view, ident = self.import_file(path, retention="session", session_expires=500.0)
+        self.assertEqual(view["artifact"]["retention"], "session")
+        self.assertEqual(view["expiresAt"], "1970-01-01T00:08:20+00:00")
+        self.assertIsNone(self.store.get(LOCAL, ident), "an expired session upload is dropped on read")
+
+    def test_retained_reports_rows_and_their_files_without_dropping_a_missing_file(self):
+        source = self.temp.name
+        with tempfile.NamedTemporaryFile(dir=source, delete=False) as handle:
+            handle.write(self.PAYLOAD)
+            path = Path(handle.name)
+        self.addCleanup(path.unlink)
+        view, ident = self.import_file(path)
+        rows = self.store.retained(LOCAL)
+        self.assertEqual([row["id"] for row in rows], [ident])
+        path, present = self.store.stored(rows[0])
+        self.assertEqual(path, self.root / LOCAL / ident)
+        self.assertTrue(present)
+        Path(path).unlink()
+        rows = self.store.retained(LOCAL)
+        self.assertEqual([row["id"] for row in rows], [ident], "a missing file does not remove the row")
+        path, present = self.store.stored(rows[0])
+        self.assertFalse(present, "the row is reported, and the caller decides what a missing file means")
+        # The lookup that serves a download is the one that drops such a row.
+        self.assertIsNone(self.store.content(LOCAL, ident))
+        self.assertEqual(self.store.retained(LOCAL), [])
+
+
+class UploadRouteTests(unittest.TestCase):
+
     def test_a_record_written_before_the_cap_is_still_listed_read_and_downloaded(self):
         # The window before the cap: the store accepted up to the schema bound.
         # The record must survive the cap unchanged.

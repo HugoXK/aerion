@@ -1189,6 +1189,312 @@ class ArtefactTenancyTests(unittest.TestCase):
         self.assertEqual(response.status, 200)
         return response.json()["artifact"]["id"]
 
+    def test_the_export_taken_before_deletion_carries_the_attachments_the_archive_names(self):
+        import hashlib
+        import json
+        import stat
+        import zipfile
+        payload = b"TENANT-A-PRIVATE-MARKER-" * 2000
+        uploaded = self.raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace", body=payload,
+                                 headers={"Content-Type": "text/plain"}, token=self.token_a)
+        self.assertEqual(uploaded.status, 200)
+        ident = uploaded.json()["artifact"]["id"]
+        self.upload(marker=b"NEVER-NAMED-BY-THE-ARCHIVE")
+        current = self.raw_call(self.node, "GET", "/api/state", token=self.token_a).json()
+        # The archive names the upload with the record the upload route handed back.
+        current["state"]["artifacts"] = [uploaded.json()["artifact"]]
+        saved = self.raw_call(self.node, "POST", "/api/state", body=json.dumps(current).encode(),
+                              headers={"Content-Type": "application/json"}, token=self.token_a)
+        self.assertEqual(saved.status, 200)
+        # The owner deletes Alpha from the other workspace, as the route requires.
+        deleted = self.raw_call(self.node, "POST", "/api/workspaces/%s/delete" % self.ws_a,
+                                body=json.dumps({"confirm": "Alpha"}).encode(),
+                                headers={"Content-Type": "application/json"}, token=self.token_b)
+        self.assertEqual(deleted.status, 200)
+        self.assertEqual(deleted.json()["unexportedOrphanUploads"], 1)
+        exports = self.node.dir / "exports"
+        name = deleted.json()["export"]
+        archive = json.loads((exports / name).read_text(encoding="utf-8"))
+        package_name = name.replace(".private.json", ".artefacts.zip")
+        package = exports / package_name
+        self.assertEqual(stat.S_IMODE(package.stat().st_mode), 0o600)
+        with zipfile.ZipFile(package) as export:
+            manifest = json.loads(export.read("manifest.json"))
+            digest = hashlib.sha256(export.read("manifest.json")).hexdigest()
+            self.assertEqual(json.loads(export.read("archive.json")), archive["state"])
+            self.assertEqual(export.read("artefacts/%s.bin" % ident), payload)
+        self.assertEqual(archive["artefacts"], {"file": package_name, "bytes": package.stat().st_size,
+                                                "manifestSha256": digest})
+        self.assertEqual(manifest["kind"], "aerion-artefacts")
+        self.assertEqual(manifest["files"], {ident: {"fileName": "artefacts/%s.bin" % ident,
+                                                    "sha256": hashlib.sha256(payload).hexdigest(),
+                                                    "kind": "text",
+                                                    "contentType": "text/plain"}})
+        self.assertNotIn(b"NEVER-NAMED", package.read_bytes(), "an upload the archive never names is not exported")
+        self.assertFalse((self.node.dir / "artefacts" / self.ws_a).exists())
+
+    def test_an_operator_deletion_states_the_uploads_it_did_not_export(self):
+        import json
+        self.upload(token=self.token_b, marker=b"BETA-NEVER-NAMED")
+        deleted = self.raw_call(self.node, "POST", "/api/admin/workspaces/%s/delete" % self.ws_b,
+                                body=json.dumps({"confirm": "Beta"}).encode(),
+                                headers={"Content-Type": "application/json"}, token=self.ADMIN)
+        self.assertEqual(deleted.status, 200)
+        self.assertEqual(deleted.json()["unexportedOrphanUploads"], 1)
+        exports = self.node.dir / "exports"
+        self.assertEqual([path.name for path in exports.iterdir()], [deleted.json()["export"]],
+                         "nothing was carried, so no package is written")
+        archive = json.loads((exports / deleted.json()["export"]).read_text(encoding="utf-8"))
+        self.assertNotIn("artefacts", archive)
+
+    def companion(self, payload):
+        """A companion package as the node writes it, with the hash of its manifest."""
+        import hashlib
+        import io
+        import json
+        from artefacts import export_manifest, write_package
+        ident = "art_" + "b" * 32
+        source = self.node.dir / "payload.bin"
+        source.write_bytes(payload)
+        carried = [({"id": ident, "sha256": hashlib.sha256(payload).hexdigest(), "content_type": "text/plain"}, source,
+                    {"id": ident, "kind": "text"})]
+        manifest = export_manifest(carried, "2026-12-30T05:00:00.000Z")
+        out = io.BytesIO()
+        write_package(out, manifest, {"artifacts": [{"id": ident, "kind": "text"}]}, carried)
+        return out.getvalue(), hashlib.sha256(
+            json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    def staged(self, body, declared, digest, headers=None, token=None):
+        return self.raw_call(self.node, "POST",
+                             "/api/import/artefacts?bytes=%d&manifestSha256=%s" % (declared, digest),
+                             body=body, headers=headers, token=token or self.token_a)
+
+    def staging(self):
+        return self.node.dir / "artefact-staging"
+
+    def test_an_owner_streams_a_companion_package_and_it_is_staged_for_her_session(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        self.assertEqual(list(self.staging().iterdir()), [], "a start leaves nothing staged")
+        staged = self.staged(data, len(data), digest, headers={"Content-Type": "application/zip"})
+        self.assertEqual(staged.status, 200, staged.raw[:200])
+        body = staged.json()
+        self.assertEqual(sorted(body), ["bytes", "import", "manifestSha256"])
+        self.assertEqual((body["bytes"], body["manifestSha256"]), (len(data), digest))
+        self.assertGreaterEqual(len(body["import"]), 40)
+        files = list(self.staging().iterdir())
+        self.assertEqual(len(files), 1)
+        self.assertNotEqual(files[0].name, body["import"], "the token is never the file's name")
+        self.assertEqual(oct(files[0].stat().st_mode & 0o777), "0o600")
+        self.assertEqual(oct(self.staging().stat().st_mode & 0o777), "0o700")
+        self.assertEqual(files[0].read_bytes(), data)
+        # Chunked framing carries the same kind of package without a Content-Length.
+        other, other_digest = self.companion(b"CHUNKED-COMPANION-" * 200)
+        framed = (b"%x\r\n" % 100 + other[:100] + b"\r\n" + b"%x\r\n" % (len(other) - 100)
+                  + other[100:] + b"\r\n0\r\n\r\n")
+        chunked = self.staged(framed, len(other), other_digest, headers={"Transfer-Encoding": "chunked"})
+        self.assertEqual(chunked.status, 200, chunked.raw[:200])
+        self.assertEqual(chunked.json()["bytes"], len(other))
+        self.assertEqual(len(list(self.staging().iterdir())), 2)
+
+    def test_a_companion_that_fails_its_declaration_is_refused_and_leaves_nothing(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        cases = [("length_mismatch", lambda: self.staged(data, len(data) + 1, digest)),
+                 ("manifest_mismatch", lambda: self.staged(data, len(data), "0" * 64)),
+                 ("artefact_export_corrupt", lambda: self.staged(data[:-40] + bytes(40), len(data), digest)),
+                 ("invalid_digest", lambda: self.staged(data, len(data), "zz")),
+                 ("invalid_length", lambda: self.staged(data, -1, digest))]
+        for code, call in cases:
+            response = call()
+            self.assertEqual((response.status, response.json().get("code")), (400, code), response.raw[:200])
+        self.assertEqual(list(self.staging().iterdir()), [])
+        # A chunked body that goes on past the declared size.
+        framed = b"%x\r\n" % (len(data) + 5) + data + b"12345\r\n0\r\n\r\n"
+        longer = self.staged(framed, len(data), digest, headers={"Transfer-Encoding": "chunked"})
+        self.assertEqual((longer.status, longer.json().get("code")), (400, "length_mismatch"), longer.raw[:200])
+        self.assertEqual(list(self.staging().iterdir()), [])
+
+    def test_a_companion_the_volumes_cannot_hold_is_refused_with_507(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        enormous = 1 << 62
+        refused = self.staged(data, enormous, digest, headers={"Content-Length": str(enormous)})
+        self.assertEqual(refused.status, 507, refused.raw[:200])
+        self.assertEqual(refused.json(), {"error": "Not enough space to stage the package",
+                                          "code": "insufficient_storage"})
+        self.assertEqual(list(self.staging().iterdir()), [])
+
+    def test_the_staging_route_keeps_the_guards_of_the_upload_route(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        cross_site = self.staged(data, len(data), digest, headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(cross_site.status, 403)
+        anonymous = self.staged(data, len(data), digest, token="not-a-session")
+        self.assertEqual(anonymous.status, 401)
+        self.assertEqual(list(self.staging().iterdir()), [])
+
+    def test_only_post_stages_a_companion_package(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        path = "/api/import/artefacts?bytes=%d&manifestSha256=%s" % (len(data), digest)
+        # A GET is a read the node serves, so it reaches the route; it must not
+        # stage what it carries. The other methods never reach the route.
+        got = self.raw_call(self.node, "GET", path, body=data, headers={"Content-Type": "application/zip"},
+                            token=self.token_a)
+        self.assertEqual((got.status, got.json()), (405, {"error": "Method not allowed"}), got.raw[:200])
+        self.assertEqual(got.header("Allow"), "POST")
+        self.assertEqual(list(self.staging().iterdir()), [], "a refused method stages nothing")
+        for method in ("PUT", "DELETE"):
+            refused = self.raw_call(self.node, method, path, token=self.token_a)
+            self.assertEqual(refused.status, 405, method)
+        self.assertEqual(list(self.staging().iterdir()), [])
+        # The method the route is documented with still stages the package.
+        staged = self.staged(data, len(data), digest, headers={"Content-Type": "application/zip"})
+        self.assertEqual((staged.status, len(list(self.staging().iterdir()))), (200, 1))
+
+    def test_an_archive_that_is_not_an_object_is_refused_as_an_invalid_archive(self):
+        # A number, a boolean or a list is no export. The import is refused as it
+        # was before attachments existed, whether or not a package is offered:
+        # not with a server error, and not as an export that needs a package.
+        count = lambda: len(self.raw_call(self.node, "GET", "/api/session", token=self.token_a).json()["workspaces"])
+        before = count()
+        for archive in (5, True, ["artefacts"]):
+            for offered in ({}, {"artefacts": {"import": "anything"}}):
+                refused = self.json_call("/api/workspaces/import", dict({"name": "No", "archive": archive}, **offered),
+                                         self.token_a)
+                self.assertEqual((refused.status, refused.json()), (400, {"error": "Invalid workspace archive"}),
+                                 (archive, offered, refused.raw[:200]))
+        self.assertEqual(count(), before, "a refused import leaves no workspace behind")
+
+    def json_call(self, path, body, token):
+        return self.raw_call(self.node, "POST", path, body=json.dumps(body).encode(),
+                             headers={"Content-Type": "application/json"}, token=token)
+
+    def test_an_export_restored_to_a_new_workspace_keeps_its_attachments_readable(self):
+        import json
+        payload = b"SESSION-RETAINED-ATTACHMENT-" * 200
+        uploaded = self.raw_call(self.node, "POST", "/api/uploads?kind=text&retention=session", body=payload,
+                                 headers={"Content-Type": "text/plain"}, token=self.token_a)
+        self.assertEqual(uploaded.status, 200, uploaded.raw[:200])
+        view = uploaded.json()["artifact"]
+        self.assertEqual(view["retention"], "session")
+        current = self.raw_call(self.node, "GET", "/api/state", token=self.token_a).json()
+        current["state"]["artifacts"] = [view]
+        self.assertEqual(self.json_call("/api/state", current, self.token_a).status, 200)
+        deleted = self.json_call("/api/workspaces/%s/delete" % self.ws_a, {"confirm": "Alpha"}, self.token_b)
+        self.assertEqual(deleted.status, 200, deleted.raw[:200])
+        exports = self.node.dir / "exports"
+        archive = json.loads((exports / deleted.json()["export"]).read_text(encoding="utf-8"))
+        package = (exports / archive["artefacts"]["file"]).read_bytes()
+        staged = self.staged(package, archive["artefacts"]["bytes"], archive["artefacts"]["manifestSha256"],
+                             token=self.token_b)
+        self.assertEqual(staged.status, 200, staged.raw[:200])
+        claim = {"name": "Restored", "archive": archive, "artefacts": {"import": staged.json()["import"]}}
+        restored = self.json_call("/api/workspaces/import", claim, self.token_b)
+        self.assertEqual(restored.status, 200, restored.raw[:300])
+        ident = restored.json()["workspace"]["id"]
+        self.assertEqual(list(self.staging().iterdir()), [], "the package is removed once it is used")
+        switched = self.json_call("/api/session/switch", {"workspaceId": ident}, self.token_b)
+        self.assertEqual(switched.status, 200, switched.raw[:200])
+        token = switched.json()["token"]
+        listed = self.raw_call(self.node, "GET", "/api/uploads", token=token).json()["uploads"]
+        self.assertEqual([item["artifact"]["id"] for item in listed], [view["id"]])
+        self.assertEqual(listed[0]["artifact"]["retention"], "workspace",
+                         "a session-retained attachment is restored for the workspace")
+        content = self.raw_call(self.node, "GET", "/api/uploads/%s/content" % view["id"], token=token)
+        self.assertEqual(content.status, 200)
+        self.assertEqual(content.raw, payload)
+        # The claim was spent by the restore.
+        again = self.json_call("/api/workspaces/import", claim, token)
+        self.assertEqual((again.status, again.json().get("code")), (404, "import_not_found"))
+
+    def test_an_import_refuses_a_package_that_is_not_the_companion_of_its_export(self):
+        import io
+        import json
+        import zipfile
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        staged = self.staged(data, len(data), digest)
+        self.assertEqual(staged.status, 200, staged.raw[:200])
+        claim = {"import": staged.json()["import"]}
+        with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+            state = json.loads(bundle.read("archive.json"))
+        described = {"format": "aerion-workspace-v1", "state": state, "research": [],
+                     "artefacts": {"file": "x.zip", "bytes": len(data), "manifestSha256": digest}}
+        before = len(self.raw_call(self.node, "GET", "/api/session", token=self.token_a).json()["workspaces"])
+        # Another session cannot spend the claim, and the package stays for its own session.
+        other = self.json_call("/api/workspaces/import", {"name": "No", "archive": described, "artefacts": claim},
+                               self.token_b)
+        self.assertEqual((other.status, other.json().get("code")), (404, "import_not_found"), other.raw[:200])
+        self.assertEqual(len(list(self.staging().iterdir())), 1)
+        # The archive describes another package than the one the claim names.
+        other_package = dict(described, artefacts=dict(described["artefacts"], manifestSha256="0" * 64))
+        mismatch = self.json_call("/api/workspaces/import", {"name": "No", "archive": other_package,
+                                                             "artefacts": claim}, self.token_a)
+        self.assertEqual((mismatch.status, mismatch.json().get("code")), (409, "artefact_import_mismatch"),
+                         mismatch.raw[:200])
+        self.assertEqual(list(self.staging().iterdir()), [])
+        # An export that names a companion is not restored without it; a claim is not taken without one.
+        needed = self.json_call("/api/workspaces/import", {"name": "No", "archive": described}, self.token_a)
+        self.assertEqual((needed.status, needed.json().get("code")), (400, "artefacts_required"), needed.raw[:200])
+        bare = dict(described, artefacts=None)
+        del bare["artefacts"]
+        stray_claim = self.json_call("/api/workspaces/import", {"name": "No", "archive": bare,
+                                                                "artefacts": {"import": "anything"}}, self.token_a)
+        self.assertEqual((stray_claim.status, stray_claim.json().get("code")), (400, "invalid_import"),
+                         stray_claim.raw[:200])
+        after = len(self.raw_call(self.node, "GET", "/api/session", token=self.token_a).json()["workspaces"])
+        self.assertEqual(after, before, "a refused import creates no workspace")
+
+    def tamper(self, token, payload):
+        """Upload, let the archive name it, then replace the bytes on disk."""
+        uploaded = self.raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace", body=payload,
+                                 headers={"Content-Type": "text/plain"}, token=token)
+        view = uploaded.json()["artifact"]
+        current = self.raw_call(self.node, "GET", "/api/state", token=token).json()
+        current["state"]["artifacts"] = current["state"]["artifacts"] + [view]
+        self.assertEqual(self.json_call("/api/state", current, token).status, 200)
+        (self.node.dir / "artefacts" / self.ws_a / view["id"]).write_bytes(b"not the recorded bytes")
+        return view["id"]
+
+    def test_an_upload_whose_bytes_fail_their_hash_is_left_out_counted_and_removed(self):
+        self.tamper(self.token_a, b"RECORDED-BYTES-" * 100)
+        exports = self.node.dir / "exports"
+        deleted = self.json_call("/api/workspaces/%s/delete" % self.ws_a, {"confirm": "Alpha"}, self.token_b)
+        self.assertEqual(deleted.status, 200, deleted.raw[:200])
+        self.assertEqual(tuple(deleted.json()[key] for key in
+                               ("exportedUploads", "unexportedOrphanUploads", "unexportedIntegrityFailedUploads")),
+                         (0, 0, 1))
+        self.assertEqual([path.name for path in exports.iterdir()], [deleted.json()["export"]],
+                         "nothing was carried, so no package is written")
+        self.assertNotIn("artefacts", json.loads((exports / deleted.json()["export"]).read_text(encoding="utf-8")),
+                         "the JSON export names no package")
+        self.assertFalse((self.node.dir / "artefacts" / self.ws_a).exists(), "the bytes go with the workspace")
+
+    def test_an_operator_deletion_counts_the_uploads_that_failed_their_hash(self):
+        uploaded = self.raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace", body=b"RECORDED",
+                                 headers={"Content-Type": "text/plain"}, token=self.token_b)
+        view = uploaded.json()["artifact"]
+        current = self.raw_call(self.node, "GET", "/api/state", token=self.token_b).json()
+        current["state"]["artifacts"] = [view]
+        self.assertEqual(self.json_call("/api/state", current, self.token_b).status, 200)
+        self.upload(token=self.token_b, marker=b"HEALTHY-BUT-NEVER-NAMED")
+        (self.node.dir / "artefacts" / self.ws_b / view["id"]).write_bytes(b"replaced")
+        deleted = self.json_call("/api/admin/workspaces/%s/delete" % self.ws_b, {"confirm": "Beta"}, self.ADMIN)
+        self.assertEqual(deleted.status, 200, deleted.raw[:200])
+        self.assertEqual(tuple(deleted.json()[key] for key in
+                               ("exportedUploads", "unexportedOrphanUploads", "unexportedIntegrityFailedUploads")),
+                         (0, 1, 1))
+
+    def test_a_workspace_without_attachments_exports_no_package_and_restores_as_before(self):
+        exports = self.node.dir / "exports"
+        deleted = self.json_call("/api/admin/workspaces/%s/delete" % self.ws_b, {"confirm": "Beta"}, self.ADMIN)
+        self.assertEqual(deleted.status, 200, deleted.raw[:200])
+        self.assertEqual(tuple(deleted.json()[key] for key in
+                               ("exportedUploads", "unexportedOrphanUploads", "unexportedIntegrityFailedUploads")),
+                         (0, 0, 0))
+        self.assertEqual([path.name for path in exports.iterdir()], [deleted.json()["export"]])
+        archive = json.loads((exports / deleted.json()["export"]).read_text(encoding="utf-8"))
+        self.assertNotIn("artefacts", archive, "an export with nothing to carry names no package")
+        restored = self.json_call("/api/workspaces/import", {"name": "Beta again", "archive": archive}, self.token_a)
+        self.assertEqual(restored.status, 200, restored.raw[:200])
+        self.assertEqual(restored.json()["imported"], True)
+
     def test_every_upload_route_refuses_another_workspace(self):
         ident = self.upload()
         self.assertTrue((self.node.dir / "artefacts" / self.ws_a / ident).is_file())

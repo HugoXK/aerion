@@ -11,7 +11,9 @@ const model = createServer(async (request, response) => {
   requests.push(JSON.parse(body).messages[1].content);
   const legs = [{ from: 'PVG', to: 'HKG', flightNumber: 'CX367', date: '2025-05-01', status: 'flown' }];
   if (typeof requests.at(-1) === 'string') {
-    legs[0].seat = '22A';
+    if (requests.at(-1).includes('CX368')) {
+      legs[0] = { date: '2025-05-02', from: 'HKG', to: 'PVG', flightNumber: 'CX368' };
+    } else legs[0].seat = '22A';
     legs.push({ flightNumber: 'invalid' });
   }
   response.setHeader('Content-Type', 'application/json');
@@ -77,10 +79,50 @@ try {
   const data = JSON.parse(await readFile(await backup.path(), 'utf8'));
   assert.equal(data.state.flights[0].seat, '14C');
   assert.equal(data.state.flights[0].status, 'unknown');
+  await page.goto(node.url + '/#/capture');
+  await page.reload();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: '批量导入行程' }).click();
+  const inbox = page.locator('dialog.travel-inbox');
+  const ticket = '2025-05-02 HKG PVG CX368';
+  await inbox.evaluate(root => {
+    const clipboardData = new DataTransfer();
+    clipboardData.items.add(new File(['invalid text'], 'broken.pdf', { type: 'application/pdf' }));
+    root.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true }));
+  });
+  await inbox.getByText('broken.pdf').waitFor();
+  const files = [
+    { name: 'booking.eml', mimeType: 'message/rfc822', buffer: Buffer.from('Subject: private marker\r\n\r\n' + ticket) },
+    { name: 'receipt.html', mimeType: 'text/html', buffer: Buffer.from('<p>' + ticket + '</p><script>throw Error()</script>') },
+  ];
+  await inbox.locator('input[type=file]').setInputFiles(files);
+  const run = inbox.getByRole('button', { name: '读取或识别待处理票据' });
+  await run.click();
+  await inbox.locator('textarea').nth(1).waitFor();
+  assert.equal(requests.length, 3);
+  await inbox.getByRole('button', { name: '重试此份' }).click();
+  await inbox.getByRole('button', { name: '移除此份' }).first().click();
+  assert.equal(await inbox.locator('textarea').first().inputValue(), ticket);
+  await run.click();
+  await inbox.locator('fieldset').nth(1).waitFor();
+  assert.equal(requests.length, 5);
+  assert.deepEqual(requests.slice(3), [ticket, ticket]);
+  const choices = inbox.getByRole('checkbox');
+  await choices.first().check();
+  assert.ok(await choices.nth(1).isDisabled());
+  await inbox.locator('[name=seat]').first().fill('12A');
+  assert.ok(await inbox.evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  page.once('dialog', d => d.accept());
+  await inbox.getByRole('button', { name: /保存所选航段/ }).click();
+  await inbox.waitFor({ state: 'detached' });
+  await page.getByText(/已新增 1 段/).first().waitFor();
+  await page.goto(node.url + '/#/flights');
+  await page.reload();
+  await page.getByText(/CX368/).first().waitFor();
   await page.goto(node.url + '/#/bad%2Fhash');
   await page.getByText('未找到页面').waitFor();
   assert.deepEqual(errors, []);
-  console.log('PASS text to editable saved flight, image, PDF, removal, handle, native routes');
+  console.log('PASS editable flight, image, PDF, clipboard retry, email and HTML review, deduplication and native routes');
 } finally {
   await browser?.close();
   await node?.close();

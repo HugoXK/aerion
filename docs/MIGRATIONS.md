@@ -1,6 +1,6 @@
 # Archive migrations
 
-Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 Aerion stores a versioned archive in JSON and in the local SQLite workspace.
 `schema/archive.json` is the single source of truth; the runtimes in
@@ -31,6 +31,7 @@ newer build is rejected before it can be modified.
 | 5 | The `changeSets` collection — a proposal with the leg revisions it was computed against — plus the `boolean` field type and the `change.*` audit kinds ([ADR-0017](adr/0017-ledger-change-sets.md)) |
 | 6 | The draft fields the paste channel writes — `operatingCarrierHints`, `cabin`, `bookingClass`, `seat`, `registration`, `proposedStatus`, `changeSetId`, `provenance` ([ADR-0019](adr/0019-pasted-itinerary-ingestion.md)) — and the optional archive `settings` key |
 | 7 | The clock of a leg — `departureTime`, `arrivalTime`, `arrivalDate`, `departureZone`, `arrivalZone`, and the `time` and `zone` field types ([ADR-0030](adr/0030-leg-times.md)) |
+| 8 | The `memory` and `entityFacts` collections — personal memory and time-versioned entity facts, defaulted to empty on load ([#76](https://github.com/HugoXK/aerion/issues/76)) |
 
 A v2 archive migrates to v3 by adding an empty wishlist; no ledger row changes.
 An archive without `wishes` normalises to an empty list, so a v3 build reads a

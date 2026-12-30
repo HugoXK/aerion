@@ -1,0 +1,591 @@
+{
+  "schemaVersion": 1,
+  "missionId": "msn_01j9zk4t7m8q2v3w5x6y7z8a9c",
+  "missionRevision": 1,
+  "runId": "rsr_01j9zk5a1b2c3d4e5f6g7h8j9m",
+  "brief": {
+    "title": "从 JFK 寻找 787-10 的可体验航段",
+    "origins": [
+      "JFK"
+    ],
+    "maxKm": 20000,
+    "targetVariant": "B78X",
+    "targetAirline": "BA",
+    "cabin": null,
+    "notes": "只纳入有历史客运证据的航段"
+  },
+  "candidates": [
+    {
+      "code": "LHR",
+      "name": "London Heathrow Airport",
+      "country": "GB",
+      "origin": "JFK",
+      "km": 5540,
+      "reason": "目标机型 / 航司在历史观测中出现过的机场",
+      "observed": {
+        "segments": 6,
+        "departuresPerformed": 540,
+        "targetSegments": 6,
+        "targetDepartures": 540,
+        "months": [
+          "2026-04",
+          "2026-05",
+          "2026-06"
+        ],
+        "carriers": [
+          "BA"
+        ],
+        "variants": [
+          "B78X"
+        ]
+      },
+      "constraints": [
+        {
+          "id": "origin",
+          "kind": "origin",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "JFK is a stated origin"
+        },
+        {
+          "id": "distance",
+          "kind": "distance",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "5540 km is inside 20000 km"
+        },
+        {
+          "id": "aircraft",
+          "kind": "aircraft",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "B78X appears in stored observations"
+        },
+        {
+          "id": "airline",
+          "kind": "airline",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "BA appears in stored observations"
+        }
+      ],
+      "verdict": {
+        "verdict": "eligible",
+        "reasons": [
+          "all hard constraints are supported by stored evidence"
+        ]
+      },
+      "claims": [
+        {
+          "id": "claim:lhr:observed-target-departures"
+        },
+        {
+          "id": "claim:lhr:current-schedule"
+        },
+        {
+          "id": "claim:lhr:announced"
+        },
+        {
+          "id": "claim:lhr:inferred"
+        },
+        {
+          "id": "claim:lhr:stale"
+        },
+        {
+          "id": "claim:lhr:conflict-a"
+        },
+        {
+          "id": "claim:lhr:conflict-b"
+        },
+        {
+          "id": "claim:lhr:source-verified"
+        },
+        {
+          "id": "claim:lhr:source-verified-incomplete"
+        }
+      ],
+      "evidenceBadge": {
+        "status": "target_observed",
+        "label": "目标机型/航司历史观测"
+      },
+      "selectable": true
+    },
+    {
+      "code": "CDG",
+      "name": "Paris Charles de Gaulle Airport",
+      "country": "FR",
+      "origin": "JFK",
+      "km": 5837,
+      "reason": "未到访的大型机场，位于研究距离内",
+      "observed": null,
+      "constraints": [
+        {
+          "id": "origin",
+          "kind": "origin",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "JFK is a stated origin"
+        },
+        {
+          "id": "distance",
+          "kind": "distance",
+          "hard": true,
+          "status": "satisfied",
+          "reason": "5837 km is inside 20000 km"
+        },
+        {
+          "id": "aircraft",
+          "kind": "aircraft",
+          "hard": true,
+          "status": "unknown",
+          "reason": "no stored observation of B78X on this route"
+        },
+        {
+          "id": "airline",
+          "kind": "airline",
+          "hard": true,
+          "status": "unknown",
+          "reason": "no stored observation of BA on this route"
+        }
+      ],
+      "verdict": {
+        "verdict": "needs_verification",
+        "reasons": [
+          "aircraft is unknown: no stored observation of B78X on this route"
+        ]
+      },
+      "claims": [],
+      "evidenceBadge": {
+        "status": "not_covered",
+        "label": "未覆盖"
+      },
+      "selectable": false
+    }
+  ],
+  "claims": [
+    {
+      "id": "claim:lhr:observed-target-departures",
+      "subject": {
+        "kind": "route",
+        "id": "JFK-LHR"
+      },
+      "predicate": "observed_target_departures",
+      "value": 540,
+      "verdict": "historical",
+      "source": {
+        "kind": "open_dataset",
+        "id": "bts-t100-intl",
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "contentSha256": "13d816962645c49cec4362ad39a95461cf648b7ff4e80bced4abd8febd537af2"
+      },
+      "verification": {
+        "claimId": "claim:lhr:observed-target-departures",
+        "supported": true,
+        "status": "verified",
+        "reason": "stored dataset rows support the claim"
+      },
+      "retrievedAt": "2026-12-18T00:00:00.000Z",
+      "observedAt": "2026-06",
+      "validFrom": "2026-04",
+      "validTo": "2026-06",
+      "confidence": "high",
+      "semantics": "observed",
+      "span": {
+        "start": 0,
+        "end": 60,
+        "quote": "BTS T-100: BA B78X JFK-LHR 540 departures (2026-04..2026-06)"
+      },
+      "privatePayload": "PRIVATE-DO-NOT-RENDER"
+    },
+    {
+      "id": "claim:lhr:current-schedule",
+      "subject": {
+        "kind": "schedule",
+        "id": "JFK-LHR"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "unknown",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-18T00:00:00.000Z",
+      "staleAfter": "2026-01-01T00:00:00.000Z",
+      "semantics": "scheduled",
+      "span": {
+        "start": 0,
+        "end": 76,
+        "quote": "No current schedule source is loaded for JFK-LHR; July seats remain unknown."
+      },
+      "verification": {
+        "claimId": "claim:lhr:current-schedule",
+        "supported": false,
+        "status": "unknown",
+        "reason": "no current schedule source is loaded"
+      }
+    },
+    {
+      "id": "claim:lhr:announced",
+      "subject": {
+        "kind": "route",
+        "id": "JFK-LHR"
+      },
+      "predicate": "announced_service",
+      "value": "future service",
+      "verdict": "unknown",
+      "source": {
+        "kind": "operator_page",
+        "id": "fixture-announcement"
+      },
+      "retrievedAt": "2026-12-18T00:00:00.000Z",
+      "confidence": "low",
+      "semantics": "announced",
+      "span": {
+        "start": 0,
+        "end": 78,
+        "quote": "The carrier announced a future JFK-LHR service subject to regulatory approval."
+      },
+      "verification": {
+        "claimId": "claim:lhr:announced",
+        "supported": false,
+        "status": "unknown",
+        "reason": "an announcement is not a schedule or an observed operation"
+      }
+    },
+    {
+      "id": "claim:lhr:inferred",
+      "subject": {
+        "kind": "route",
+        "id": "JFK-LHR"
+      },
+      "predicate": "target_variant_likely",
+      "value": "B78X",
+      "verdict": "inferred",
+      "semantics": "inferred",
+      "span": {
+        "start": 0,
+        "end": 66,
+        "quote": "Inferred from the target variant appearing in stored observations."
+      },
+      "verification": {
+        "claimId": "claim:lhr:inferred",
+        "supported": false,
+        "status": "unsupported",
+        "reason": "inferred claims are never source-verified"
+      }
+    },
+    {
+      "id": "claim:lhr:stale",
+      "subject": {
+        "kind": "schedule",
+        "id": "JFK-LHR"
+      },
+      "predicate": "current_schedule",
+      "value": null,
+      "verdict": "stale",
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-18T00:00:00.000Z",
+      "validFrom": "2025-01-01",
+      "validTo": "2025-12-31",
+      "staleAfter": "2026-01-01T00:00:00.000Z",
+      "confidence": "low",
+      "semantics": "scheduled",
+      "span": {
+        "start": 0,
+        "end": 55,
+        "quote": "Observed schedule window ended before the request date."
+      },
+      "verification": {
+        "claimId": "claim:lhr:stale",
+        "supported": false,
+        "status": "stale",
+        "reason": "claim is past its staleAfter boundary"
+      }
+    },
+    {
+      "id": "claim:lhr:conflict-a",
+      "subject": {
+        "kind": "carrier",
+        "id": "BA"
+      },
+      "predicate": "operates",
+      "value": true,
+      "verdict": "conflicted",
+      "conflict": {
+        "group": "carrier-ba-operates",
+        "note": "Two stored sources report different values."
+      },
+      "source": {
+        "kind": "open_dataset",
+        "id": "bts-t100-intl"
+      },
+      "retrievedAt": "2026-12-18T00:00:00.000Z",
+      "confidence": "medium",
+      "semantics": "observed",
+      "span": {
+        "start": 0,
+        "end": 62,
+        "quote": "BTS T-100 reports BA operating JFK-LHR in the observed months."
+      },
+      "verification": {
+        "claimId": "claim:lhr:conflict-a",
+        "supported": false,
+        "status": "conflicted",
+        "reason": "another source reports a different value"
+      }
+    },
+    {
+      "id": "claim:lhr:conflict-b",
+      "subject": {
+        "kind": "carrier",
+        "id": "BA"
+      },
+      "predicate": "operates",
+      "value": false,
+      "verdict": "conflicted",
+      "conflict": {
+        "group": "carrier-ba-operates",
+        "note": "Two stored sources report different values."
+      },
+      "source": {
+        "kind": "open_dataset",
+        "id": "tw-caa-schedule"
+      },
+      "retrievedAt": "2026-12-18T00:00:00.000Z",
+      "confidence": "low",
+      "semantics": "observed",
+      "span": {
+        "start": 3,
+        "end": 61,
+        "quote": "A second stored source reports no BA operation on JFK-LHR."
+      },
+      "verification": {
+        "claimId": "claim:lhr:conflict-b",
+        "supported": false,
+        "status": "conflicted",
+        "reason": "another source reports a different value"
+      }
+    },
+    {
+      "id": "claim:lhr:source-verified",
+      "subject": {
+        "kind": "route",
+        "id": "JFK-LHR"
+      },
+      "predicate": "seat_capacity_observed",
+      "value": 145800,
+      "verdict": "source_verified",
+      "source": {
+        "kind": "open_dataset",
+        "id": "bts-t100-intl",
+        "datasetId": "bts-t100-intl",
+        "datasetVersion": "2026-09",
+        "contentSha256": "13d816962645c49cec4362ad39a95461cf648b7ff4e80bced4abd8febd537af2"
+      },
+      "retrievedAt": "2026-12-18T00:00:00.000Z",
+      "observedAt": "2026-06",
+      "validFrom": "2026-04",
+      "validTo": "2026-06",
+      "confidence": "high",
+      "semantics": "observed",
+      "span": {
+        "start": 0,
+        "end": 63,
+        "quote": "BTS T-100 observed 145,800 seats on BA B78X JFK-LHR departures."
+      },
+      "verification": {
+        "claimId": "claim:lhr:source-verified",
+        "supported": true,
+        "status": "verified",
+        "reason": "stored dataset rows support the claim"
+      }
+    },
+    {
+      "id": "claim:lhr:source-verified-incomplete",
+      "subject": {
+        "kind": "route",
+        "id": "JFK-LHR"
+      },
+      "predicate": "seat_capacity_unconfirmed",
+      "value": 145800,
+      "verdict": "source_verified",
+      "source": {
+        "kind": "open_dataset",
+        "id": "bts-t100-intl"
+      },
+      "retrievedAt": "2026-12-18T00:00:00.000Z",
+      "confidence": "medium",
+      "semantics": "observed",
+      "span": {
+        "start": 0,
+        "end": 67,
+        "quote": "An incomplete citation without a dataset version or content digest."
+      },
+      "verification": {
+        "claimId": "claim:lhr:source-verified-incomplete",
+        "supported": true,
+        "status": "verified",
+        "reason": "the citation is missing the required version and digest"
+      }
+    }
+  ],
+  "constraintChecks": [
+    {
+      "candidateCode": "LHR",
+      "id": "origin",
+      "kind": "origin",
+      "hard": true,
+      "status": "satisfied"
+    },
+    {
+      "candidateCode": "CDG",
+      "id": "aircraft",
+      "kind": "aircraft",
+      "hard": true,
+      "status": "unknown"
+    }
+  ],
+  "mapLayers": [
+    {
+      "id": "research-candidates",
+      "label": "研究候选",
+      "kind": "point",
+      "semantics": "inferred",
+      "points": [
+        {
+          "id": "LHR",
+          "label": "London Heathrow Airport",
+          "lat": 51.470748,
+          "lon": -0.459909,
+          "semantics": "inferred",
+          "verdict": "eligible"
+        },
+        {
+          "id": "CDG",
+          "label": "Paris Charles de Gaulle Airport",
+          "lat": 49.0097,
+          "lon": 2.5479,
+          "semantics": "inferred",
+          "verdict": "needs_verification"
+        }
+      ],
+      "emptyReason": null
+    }
+  ],
+  "suggestedActions": [
+    {
+      "id": "select:LHR",
+      "kind": "select",
+      "candidateId": "LHR",
+      "label": "选定 LHR"
+    },
+    {
+      "id": "research:CDG",
+      "kind": "research",
+      "candidateId": "CDG",
+      "label": "核实 CDG 的机型与航司证据"
+    },
+    {
+      "id": "edit:brief",
+      "kind": "edit",
+      "label": "调整研究条件"
+    }
+  ],
+  "unresolvedQuestions": [
+    {
+      "id": "unknown:0",
+      "question": "当前是否直飞"
+    },
+    {
+      "id": "unknown:1",
+      "question": "日期、余票与机票价格"
+    }
+  ],
+  "observations": {
+    "available": true,
+    "datasetId": "bts-t100-intl",
+    "semantics": "observed",
+    "scope": "US-touching international segments",
+    "months": [
+      "2026-04",
+      "2026-05",
+      "2026-06"
+    ],
+    "originsObserved": true,
+    "eligibility": {
+      "counts": {
+        "eligible": 120,
+        "needs_verification": 4,
+        "ineligible": 6
+      },
+      "note": "F is a statistical service class, not a first-class cabin."
+    },
+    "routes": [
+      {
+        "carrier": "BA",
+        "origin": "JFK",
+        "destination": "LHR",
+        "variantId": "B78X",
+        "months": [
+          "2026-04",
+          "2026-05",
+          "2026-06"
+        ],
+        "departuresPerformed": 540,
+        "seats": 145800,
+        "passengers": 128000
+      }
+    ]
+  },
+  "executionStatus": {
+    "state": "ready",
+    "planStatus": "planned",
+    "toolCalls": 6,
+    "coverage": [
+      "entities",
+      "observed"
+    ],
+    "plan": {
+      "status": "planned",
+      "steps": [
+        {
+          "tool": "coverage.read",
+          "reason": "observed coverage is available for the stated origin"
+        },
+        {
+          "tool": "route.observed",
+          "reason": "match the target carrier and variant against stored rows"
+        },
+        {
+          "tool": "evidence.verify",
+          "reason": "re-check every claim against the stored dataset"
+        }
+      ],
+      "reasons": []
+    },
+    "toolResults": [
+      {
+        "tool": "ledger.read",
+        "outcome": "12 flights, 9 confirmed airports"
+      },
+      {
+        "tool": "mission.plan",
+        "outcome": "planned · 3 planned step(s)"
+      },
+      {
+        "tool": "observation.match",
+        "outcome": "6 observed route(s) for the target"
+      },
+      {
+        "tool": "evidence.check",
+        "outcome": "1 claim verified against the stored dataset"
+      }
+    ]
+  },
+  "summary": "已评估 2 个候选；1 个合格，1 个待核实。历史观测不等于当前班表。"
+}

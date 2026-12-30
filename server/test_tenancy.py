@@ -1259,6 +1259,123 @@ class ArtefactTenancyTests(unittest.TestCase):
         self.assertEqual(self.raw_call(self.node, "GET", "/api/uploads/" + keep,
                                        token=self.token_a).status, 200)
 
+    def binding(self, token):
+        session = self.raw_call(self.node, "GET", "/api/session", token=token).json()
+        return {
+            "X-Aerion-Workspace": session["workspace"]["id"],
+            "X-Aerion-Session": session["session"]["id"],
+        }
+
+    def test_upload_routes_validate_bindings_before_touching_bytes(self):
+        bind_a, bind_b = self.binding(self.token_a), self.binding(self.token_b)
+        rev_a = self.raw_call(self.node, "GET", "/api/state", token=self.token_a).json()["revision"]
+        rev_b = self.raw_call(self.node, "GET", "/api/state", token=self.token_b).json()["revision"]
+        self.assertEqual(rev_a, rev_b, "the stale-binding case is tested at equal revisions")
+        ident = self.upload()
+        path_a = self.node.dir / "artefacts" / self.ws_a / ident
+        self.assertTrue(path_a.is_file())
+        calls = [
+            ("GET", "/api/uploads", None),
+            ("GET", "/api/uploads/" + ident, None),
+            ("GET", "/api/uploads/%s/content" % ident, None),
+            ("POST", "/api/uploads?kind=text&retention=workspace", self.MARKER + b"-STALE"),
+            ("POST", "/api/uploads/%s/delete" % ident, None),
+        ]
+        for method, route, body in calls:
+            headers = {"Content-Type": "text/plain"} if body is not None else {}
+            stale = self.raw_call(self.node, method, route, body=body or b"",
+                                  headers={**headers, **bind_b}, token=self.token_a)
+            self.assertEqual((stale.status, stale.json().get("code")),
+                             (409, "session_binding_changed"), (method, route))
+            if "content" in route or route == "/api/uploads":
+                self.assertNotIn(self.MARKER, stale.raw)
+            reverse = self.raw_call(self.node, method, route, body=body or b"",
+                                    headers={**headers, **bind_a}, token=self.token_b)
+            self.assertEqual((reverse.status, reverse.json().get("code")),
+                             (409, "session_binding_changed"), (method, route, "reverse"))
+            if "content" in route or route == "/api/uploads":
+                self.assertNotIn(self.MARKER, reverse.raw)
+        self.assertTrue(path_a.is_file(), "a stale delete never removes the bytes")
+        self.assertEqual(path_a.read_bytes(), self.MARKER)
+        self.assertEqual(self.raw_call(self.node, "GET", "/api/uploads", token=self.token_a).json()
+                         ["uploads"][0]["artifact"]["id"], ident)
+        self.assertEqual(self.raw_call(self.node, "GET", "/api/uploads", token=self.token_b).json(),
+                         {"uploads": []})
+        self.assertEqual(len(list((self.node.dir / "artefacts" / self.ws_a).iterdir())), 1)
+        partial = self.raw_call(self.node, "GET", "/api/uploads",
+                                headers={"X-Aerion-Workspace": self.ws_a}, token=self.token_a)
+        self.assertEqual(partial.status, 409)
+        legacy = self.raw_call(self.node, "GET", "/api/uploads/%s/content" % ident,
+                               token=self.token_a)
+        self.assertEqual((legacy.status, legacy.raw), (200, self.MARKER))
+
+    def test_viewer_and_revoked_sessions_are_denied_without_side_effects(self):
+        bind_a = self.binding(self.token_a)
+        ident = self.upload()
+        path_a = self.node.dir / "artefacts" / self.ws_a / ident
+
+        def json_call(method, route, body=None, token=self.token_a):
+            response = self.raw_call(self.node, method, route,
+                                     body=json.dumps(body).encode() if body is not None else b"",
+                                     headers={"Content-Type": "application/json"}, token=token)
+            return response
+
+        invite = json_call("POST", "/api/workspaces/%s/invites" % self.ws_a,
+                           {"email": "viewer@example.com", "name": "Viewer", "role": "viewer"})
+        self.assertEqual(invite.status, 200, invite.raw)
+        accepted = json_call("POST", "/api/session/accept", {"token": invite.json()["token"]}, token=None)
+        self.assertEqual(accepted.status, 200, accepted.raw)
+        viewer = accepted.json()
+        self.assertEqual(viewer["role"], "viewer")
+        bind_v = {
+            "X-Aerion-Workspace": viewer["workspace"]["id"],
+            "X-Aerion-Session": viewer["session"]["id"],
+        }
+        viewer_token = viewer["token"]
+        read = self.raw_call(self.node, "GET", "/api/uploads/%s/content" % ident,
+                             headers=bind_v, token=viewer_token)
+        self.assertEqual((read.status, read.raw), (200, self.MARKER), "a viewer may read")
+        for headers, token, status in (
+            ({**{"Content-Type": "text/plain"}, **bind_v}, viewer_token, 403),
+            ({**{"Content-Type": "text/plain"}, **bind_a}, viewer_token, 403),
+        ):
+            refused = self.raw_call(self.node, "POST", "/api/uploads?kind=text&retention=workspace",
+                                    body=b"VIEWER-BYTES", headers=headers, token=token)
+            self.assertEqual(refused.status, status, refused.raw)
+        refused_delete = self.raw_call(self.node, "POST", "/api/uploads/%s/delete" % ident,
+                                       headers=bind_v, token=viewer_token)
+        self.assertEqual(refused_delete.status, 403)
+        self.assertEqual(path_a.read_bytes(), self.MARKER)
+        self.assertEqual(len(list((self.node.dir / "artefacts" / self.ws_a).iterdir())), 1)
+
+        # Revoke the viewer's session, then prove the revoked token is refused
+        # before any read, upload or delete even with its stale binding headers.
+        revoked = json_call("POST", "/api/workspaces/%s/sessions/%s" % (self.ws_a, viewer["session"]["id"]),
+                            {"action": "revoke"})
+        self.assertEqual(revoked.status, 200, revoked.raw)
+        stale_headers = {
+            "X-Aerion-Workspace": viewer["workspace"]["id"],
+            "X-Aerion-Session": viewer["session"]["id"],
+        }
+        checks = [
+            ("GET", "/api/uploads/" + ident, b"", {}),
+            ("GET", "/api/uploads/%s/content" % ident, b"", {}),
+            ("POST", "/api/uploads?kind=text&retention=workspace", b"REVOKED-BYTES",
+             {"Content-Type": "text/plain"}),
+            ("POST", "/api/uploads/%s/delete" % ident, b"", {}),
+        ]
+        for method, route, body, headers in checks:
+            refused = self.raw_call(self.node, method, route, body=body,
+                                    headers={**headers, **stale_headers}, token=viewer_token)
+            self.assertEqual(refused.status, 401, (method, route))
+            if "content" in route or route == "/api/uploads":
+                self.assertNotIn(self.MARKER, refused.raw)
+        self.assertEqual(path_a.read_bytes(), self.MARKER)
+        self.assertEqual(len(list((self.node.dir / "artefacts" / self.ws_a).iterdir())), 1)
+        self.assertEqual(self.raw_call(self.node, "GET", "/api/uploads", headers=bind_a,
+                                       token=self.token_a).json()["uploads"][0]["artifact"]["id"],
+                         ident)
+
     def test_sync_routes_are_scoped_to_the_authenticated_workspace(self):
         ident = self.upload()
         changes_a = self.raw_call(self.node, "GET", "/api/sync/changes", token=self.token_a)

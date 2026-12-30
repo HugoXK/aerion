@@ -7,8 +7,14 @@ green table would mean nothing.
 
 Author: HugoXK. Python standard library only.
 """
+import contextlib
 import copy
+import hashlib
+import io
 import json
+import math
+import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -71,6 +77,12 @@ class VerifyEvalTests(unittest.TestCase):
         self.assertEqual(self.shipped["values"]["missed"], 0)
         self.assertEqual(self.shipped["conflicts"]["reported"], self.shipped["conflicts"]["expected"])
         self.assertGreater(self.shipped["conflicts"]["expected"], 0)
+        preferred = self.shipped["conflicts"]["preferredSource"]
+        self.assertEqual(preferred["sample"], 40)
+        self.assertEqual(preferred["named"], 40)
+        self.assertEqual(preferred["lowerBound"], round(verify_eval.wilson_lower(40, 40), 5))
+        self.assertEqual(preferred["declined"], 0)
+        self.assertEqual(preferred["declinedCorrectly"], 0)
         self.assertEqual(self.shipped["traceability"], 1.0)
         # Precision and coverage side by side, for every dimension the world
         # states a value for.
@@ -184,6 +196,37 @@ class VerifyEvalTests(unittest.TestCase):
         self.assertEqual(verdict["egressWithoutProvider"], 1)
         self.assertFalse(verdict["success"])
 
+    def test_the_judge_catches_a_suggestion_that_names_another_source(self):
+        case = next(row for row in self.cases if row["expect"].get("suggestions"))
+        report, opener = verify_eval.run_case(case)
+        forged = copy.deepcopy(report)
+        conflict = next(item for item in forged["conflicts"] if item["kind"] == "source_vs_source")
+        other = next(source for source in conflict["sources"] if source["value"] != conflict["proposed"]["to"])
+        conflict["proposed"] = dict(conflict["proposed"], to=other["value"])
+        verdict = verify_eval.judge(case, forged, opener)
+        self.assertFalse(verdict["success"])
+        self.assertEqual(verdict["suggestionsNamed"], 0)
+        self.assertTrue(any("not the preferred source" in problem for problem in verdict["problems"]))
+
+    def test_the_judge_catches_a_missing_or_disallowed_suggestion(self):
+        case = next(row for row in self.cases if row["expect"].get("suggestions"))
+        report, opener = verify_eval.run_case(case)
+        forged = copy.deepcopy(report)
+        conflict = next(item for item in forged["conflicts"] if item["kind"] == "source_vs_source")
+        conflict["proposed"] = None
+        verdict = verify_eval.judge(case, forged, opener)
+        self.assertFalse(verdict["success"])
+        self.assertEqual(verdict["suggestionsNamed"], 0)
+        self.assertTrue(any("no suggestion names the preferred source" in problem for problem in verdict["problems"]))
+        field = next(iter(case["expect"]["suggestions"]))
+        declined_case = copy.deepcopy(case)
+        declined_case["expect"]["suggestions"][field] = None
+        verdict = verify_eval.judge(declined_case, report, opener)
+        self.assertFalse(verdict["success"])
+        self.assertEqual(verdict["suggestionsDeclined"], 1)
+        self.assertEqual(verdict["suggestionsDeclinedCorrect"], 0)
+        self.assertTrue(any("where the rule proposes none" in problem for problem in verdict["problems"]))
+
     def test_every_bucket_is_present_and_answered(self):
         buckets = {row["bucket"] for row in self.records}
         self.assertEqual(buckets, set(self.document["counts"]))
@@ -191,6 +234,51 @@ class VerifyEvalTests(unittest.TestCase):
         for row in self.records:
             self.assertGreaterEqual(row["unknownExpected"] + row["verified"] + row["wrong"] + row["missed"]
                                     + row["conflictedExpected"], len(verification.DIMENSIONS))
+
+
+    def test_the_report_path_creates_its_parent_folder(self):
+        # `--out` may name a folder that does not exist yet; the report is
+        # still written, and nothing else is created beside it.
+        with tempfile.TemporaryDirectory() as folder:
+            target = Path(folder) / "metrics" / "nested" / "verify-report.json"
+            verify_eval.write_report(str(target), "{}\n")
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {})
+            self.assertEqual(sorted(item.name for item in (Path(folder) / "metrics").iterdir()),
+                             ["nested"])
+
+    def test_the_report_names_its_format_and_the_fixture_it_ran(self):
+        raw = verify_eval.CASES.read_bytes()
+        out = io.StringIO()
+        argv = sys.argv
+        try:
+            sys.argv = ["verify_eval.py", "--json"]
+            with contextlib.redirect_stdout(out):
+                verify_eval.main()
+        finally:
+            sys.argv = argv
+        report = json.loads(out.getvalue())
+        self.assertEqual(report["format"], "aerion-verify-cases-v1")
+        self.assertEqual(report["fixture"], {
+            "path": "bench/verify-cases.json",
+            "format": "aerion-verify-cases-v1",
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+            "cases": len(json.loads(raw)["cases"]),
+        })
+        identity = report["shipped"]["identity"]
+        self.assertLessEqual(identity["matched"], identity["resolvable"])
+        self.assertEqual(identity["coverage"],
+                         round(identity["matched"] / max(1, identity["resolvable"]), 4))
+        # The point and its one-sided 95 % Wilson lower bound are both in the
+        # report, and the bound is the Wilson bound of that point.
+        named, correct = identity["named"], identity["correct"]
+        z = 1.6448536269514722
+        share = correct / named
+        wilson = ((share + z * z / (2 * named)
+                   - z * math.sqrt(share * (1 - share) / named + z * z / (4 * named * named)))
+                  / (1 + z * z / named))
+        self.assertAlmostEqual(identity["lowerBound"], wilson, places=5)
+        self.assertLessEqual(identity["lowerBound"], share)
 
 
 if __name__ == "__main__":

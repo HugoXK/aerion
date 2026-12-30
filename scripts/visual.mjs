@@ -3,10 +3,21 @@ import { dirname } from 'node:path';
 import { spawn } from 'node:child_process';
 import { setTimeout as delay } from 'node:timers/promises';
 
-import { EDITIONS, READY, ROOMS, THEMES, VIEWPORTS, pageKey, pagesFor, roomKey, roomViewports, useEdition, wearsEdition } from './design-matrix.mjs';
+import { ATELIER_LOCALES, ATELIER_PAGES, ATELIER_READY, ATELIER_THEMES, ATELIER_VIEWPORTS, CAPTURE_INPUT_SELECTOR, EDITIONS, READY, ROOMS, THEMES, VIEWPORTS, atelierKey, captureCopy, captureDifferences, compareStyles, pageKey, pagePath, pagesFor, roomKey, roomViewports, useAtelier, useEdition, wearsEdition } from './design-matrix.mjs';
+import { startAtelierNode } from './atelier-node.mjs';
+import { PIN_STORAGE_KEY } from '../src/passport-view.mjs';
 
 const { chromium } = await import(process.env.PLAYWRIGHT_MODULE || 'playwright');
 const BASELINE = 'test/fixtures/design/visual-baseline.json';
+// The boarding-pass control of the capture route is capability-scoped: it is
+// compared with this reviewed fixture on a device that reads barcodes and must
+// be absent on one that does not. The recorded baseline never learns about it.
+const CAPTURE_FIXTURE = 'test/fixtures/design/visual-capture-supported.json';
+// A host that reads barcodes cannot show what a device that reads none shows, so
+// the gate can remove the capability before the page loads and measure that path
+// for real. It is opt-in and never the default: a run without the flag measures
+// the device it is on.
+const NO_BARCODE = process.argv.includes('--no-barcode');
 const PORT = process.env.VISUAL_PORT || '4200';
 const url = `http://127.0.0.1:${PORT}/`;
 const SELECTORS = [
@@ -111,6 +122,57 @@ SELECTORS.push(
   '.first-run-card',
   '.first-run-card h3',
 );
+// The Atelier selectors are kept separate so adding them cannot change the
+// recorded classic baselines; both sets are measured through one sampler.
+const ATELIER_SELECTORS = [
+  'body',
+  '.app',
+  'aside',
+  '.brand',
+  '#nav',
+  '#nav a',
+  '#nav a[aria-current=page]',
+  '.identity',
+  'main',
+  'header',
+  '#heading',
+  '.tools',
+  '.preference',
+  '.notice',
+  '#status',
+  '#view',
+  '.lounge',
+  '.panorama',
+  '.welcome',
+  '.welcome h2',
+  '.museum',
+  '.museum .hall',
+  '.copilot',
+  '.composer',
+  '.composer input',
+  '.composer kbd',
+  '.composer button[type=submit]',
+  '.camera-tools',
+  '.orb canvas',
+  '.hint',
+  '.boarding',
+  '.panel',
+  'button',
+  'select',
+  'input',
+  'textarea'
+];
+
+// The public passport embed page.
+SELECTORS.push(
+  '.passport-avatar',
+  '.passport-status',
+  '.passport-verification',
+  '.passport-months',
+  '.passport-month',
+  '.passport-issuer',
+  '.passport-footer',
+);
 const PROPERTIES = [
   'color', 'backgroundColor', 'backgroundImage', 'borderColor', 'borderStyle', 'borderWidth',
   'borderRadius', 'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
@@ -119,34 +181,60 @@ const PROPERTIES = [
   'display', 'minHeight', 'justifyContent'
 ];
 
+const passportFixture = JSON.parse(await readFile('test/fixtures/passport/embed-v4.json', 'utf8'));
 const source = await readFile('src/tokens.css', 'utf8');
 const TOKEN_NAMES = [...new Set([...source.matchAll(/^\s*(--[\w-]+):/gm)].map(match => match[1]))];
 
-function compare(actual, expected) {
-  const differences = [];
-  const keys = new Set([...Object.keys(actual), ...Object.keys(expected)]);
-  for (const key of [...keys].sort()) {
-    const before = expected[key];
-    const after = actual[key];
-    if (JSON.stringify(after) === JSON.stringify(before)) continue;
-    if (before && after && typeof before === 'object' && typeof after === 'object') {
-      const changed = [...new Set([...Object.keys(before), ...Object.keys(after)])]
-        .filter(property => JSON.stringify(before[property]) !== JSON.stringify(after[property]));
-      const sample = changed.slice(0, 4)
-        .map(property => `${property}: ${JSON.stringify(before[property])} -> ${JSON.stringify(after[property])}`);
-      if (changed.length > sample.length) sample.push(`+${changed.length - sample.length} properties`);
-      differences.push(`${key} (${sample.join('; ')})`);
-    } else {
-      differences.push(`${key}: ${JSON.stringify(before)} -> ${JSON.stringify(after)}`);
-    }
-  }
-  return differences;
+// What the capture route shows for this device, read from the page itself: the
+// capability through the product's own boarding-pass helper, the boarding-pass
+// panel and its status line, every input of the route with its accept list, its
+// accessible label and whether it is visible, and whether the manual paste path
+// is usable. The capability decides what the gate expects; the presence of a
+// control never does (#243).
+async function captureState(page, locale) {
+  const copy = captureCopy(locale);
+  // The panel checks the device asynchronously, so a gate that measures before
+  // it settles would measure the "checking" message instead of the answer. A
+  // panel that never appears is reported by the state below, not by a timeout.
+  await page.waitForFunction(({ title, checking }) => {
+    const panel = [...document.querySelectorAll('#view section.panel')]
+      .find(section => section.querySelector('h2')?.textContent === title);
+    const status = panel?.querySelector('p[role=status]');
+    return Boolean(status && status.textContent !== checking);
+  }, { title: copy.title, checking: copy.checking }, { timeout: 15000 }).catch(() => {});
+  return page.evaluate(async ({ title }) => {
+    const mod = await import('/next/boarding-pass.mjs');
+    let supported = [];
+    try { supported = await mod.formats(); } catch { supported = []; }
+    const visible = element => {
+      const style = getComputedStyle(element);
+      const rect = element.getBoundingClientRect();
+      return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+    };
+    const panel = [...document.querySelectorAll('#view section.panel')]
+      .find(section => section.querySelector('h2')?.textContent === title);
+    const status = panel?.querySelector('p[role=status]');
+    const manual = document.querySelector('#view textarea');
+    return {
+      supported,
+      state: {
+        panel: Boolean(panel),
+        status: status ? status.textContent : null,
+        controls: [...document.querySelectorAll('#view input')].map(element => ({
+          accept: element.getAttribute('accept') || '',
+          label: element.getAttribute('aria-label') || '',
+          visible: visible(element),
+        })),
+        manualPath: Boolean(manual && !manual.disabled),
+      },
+    };
+  }, { title: copy.title });
 }
 
-async function snapshot(page, name, selector = READY[name]) {
+async function snapshot(page, name, selector = READY[name], selectors = SELECTORS, classic = true, exclude = []) {
   await page.locator(selector).first().waitFor({ state: 'visible' });
-  if (name === 'settings') await page.locator('#memory-panel').waitFor({ state: 'visible' });
-  if (name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
+  if (classic && name === 'settings') await page.locator('#memory-panel').waitFor({ state: 'visible' });
+  if (classic && name === 'gallery') await page.locator('#gallery-count').getByText(/个组件/).waitFor();
   // A click on a room leaves the pointer over that room, and the next page can
   // put a link under it: the cover map is a link, so its hover colour is
   // inherited by the map and by the land path inside it, and the snapshot would
@@ -159,20 +247,32 @@ async function snapshot(page, name, selector = READY[name]) {
   // a scroll-driven reveal is measured at the same progress on every run.
   await page.evaluate(() => document.fonts?.ready);
   await page.waitForTimeout(300);
-  return page.evaluate(({ selectors, properties, tokenNames }) => {
+  return page.evaluate(({ selectors, properties, tokenNames, exclude }) => {
     const root = getComputedStyle(document.documentElement);
     const tokens = {};
     for (const name of tokenNames) if (root.getPropertyValue(name).trim()) tokens[name] = root.getPropertyValue(name).trim();
     const styles = {};
     for (const selector of selectors) {
-      const node = [...document.querySelectorAll(selector)].find(element => {
-        const style = getComputedStyle(element);
-        const rect = element.getBoundingClientRect();
-        return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
-      });
+      const node = [...document.querySelectorAll(selector)]
+        // A capability-scoped control is measured by its own gate rule, so the
+        // generic entry keeps describing the element that is always there.
+        .filter(element => !exclude.some(rule => element.matches(rule)))
+        .find(element => {
+          const style = getComputedStyle(element);
+          const rect = element.getBoundingClientRect();
+          return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+        });
       if (!node) continue;
       const style = getComputedStyle(node);
-      const values = Object.fromEntries(properties.map(property => [property, style[property]]));
+      const origin = location.origin + '/';
+      const normalize = value => typeof value === 'string' ? value.replaceAll('url("' + origin, 'url("./') : value;
+      const values = Object.fromEntries(properties.map(property => [property, normalize(style[property])]));
+      // `.identity` closes the sidebar with `margin-top: auto`. Chromium
+      // resolves that auto margin to the remaining free space in pixels, which
+      // shifts by 1–2px with the runner's font metrics. Record the declared
+      // auto margin instead of the layout-dependent pixel value so the same
+      // baseline holds locally and in CI.
+      if (selector === '.identity') values.margin = 'auto 0px 0px';
       // Chromium reports the initial `medium` outline width (3px) on some platforms and 0px on others; only the ring that is actually painted is meaningful.
       if (values.outlineStyle === 'none') values.outlineWidth = 'none';
       // Chromium builds serialize the authored flex-end alignment differently.
@@ -180,7 +280,7 @@ async function snapshot(page, name, selector = READY[name]) {
       styles[selector] = values;
     }
     return { tokens, styles };
-  }, { selectors: SELECTORS, properties: PROPERTIES, tokenNames: TOKEN_NAMES });
+  }, { selectors, properties: PROPERTIES, tokenNames: TOKEN_NAMES, exclude });
 }
 
 const server = spawn(process.execPath, ['scripts/serve.mjs'], {
@@ -188,23 +288,31 @@ const server = spawn(process.execPath, ['scripts/serve.mjs'], {
   stdio: 'ignore'
 });
 let browser;
+let atelier;
 try {
   for (let i = 0; i < 40; i++) {
     try { if ((await fetch(url)).ok) break; } catch {}
     await delay(100);
   }
+  atelier = await startAtelierNode();
   browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
   // Computed styles are only comparable between the same browser build, so
   // the baseline records the build it was taken on and a run on another build
   // stops with an explanation instead of a wall of differences.
   const actual = { version: 2, browser: browser.version(), tokens: {}, pages: {} };
+  // Capability-scoped measurements are kept out of `actual`, so `--update` can
+  // never write them into the recorded baseline.
+  const capability = {};
+  if (NO_BARCODE) {
+    console.log('visual: BarcodeDetector is removed before the page loads, so this run measures the path of a device that reads no barcode.');
+  }
 
   // The tokens of both themes, read from the default edition.
   for (const theme of THEMES) {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const page = await context.newPage();
     await page.emulateMedia({ colorScheme: theme });
-    await page.goto(url, { waitUntil: 'load' });
+    await page.goto(url + 'classic.html', { waitUntil: 'load' });
     await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
     await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
     actual.tokens[theme] = (await snapshot(page, 'overview')).tokens;
@@ -215,11 +323,17 @@ try {
     for (const edition of EDITIONS) {
       const context = await browser.newContext({ viewport: { width, height: 900 } });
       await useEdition(context, edition);
+      await context.addInitScript(({ key, value }) => {
+        try { localStorage.setItem(key, value); } catch {}
+      }, { key: PIN_STORAGE_KEY, value: JSON.stringify(passportFixture.pins) });
       const page = await context.newPage();
+      await page.route(/\/passport\.json(\?.*)?$/, route => route.fulfill({
+        contentType: 'application/json', body: JSON.stringify(passportFixture.passport),
+      }));
       for (const theme of THEMES) {
         await page.emulateMedia({ colorScheme: theme });
         for (const [name, suffix] of pagesFor(edition)) {
-          await page.goto(url + suffix, { waitUntil: 'load' });
+          await page.goto(url + pagePath(name, suffix), { waitUntil: 'load' });
           await page.evaluate(theme => window.aerionSetTheme?.(theme), theme);
           await page.waitForFunction(() => !document.documentElement.hasAttribute('data-view-transition'));
           // A gate that photographs the wrong edition proves nothing.
@@ -239,10 +353,73 @@ try {
     }
   }
 
-  if (process.argv.includes('--update')) {
+  for (const locale of ATELIER_LOCALES) {
+    for (const width of ATELIER_VIEWPORTS) {
+      const context = await browser.newContext({
+        viewport: { width, height: 900 },
+        locale: locale === 'zh' ? 'zh-CN' : 'en-US',
+        reducedMotion: 'reduce',
+      });
+      await useAtelier(context, locale);
+      if (NO_BARCODE) {
+        await context.addInitScript(() => {
+          try {
+            Object.defineProperty(globalThis, 'BarcodeDetector', { value: undefined, configurable: true, writable: true });
+          } catch { /* a build that cannot be redefined keeps its own capability, and the gate then measures it */ }
+        });
+      }
+      const page = await context.newPage();
+      for (const theme of ATELIER_THEMES) {
+        await page.emulateMedia({ colorScheme: theme });
+        for (const [name, hash] of ATELIER_PAGES) {
+          await page.goto(atelier.url + '/next.html' + hash, { waitUntil: 'load' });
+          await page.waitForFunction(() => document.querySelector('#view')?.getAttribute('aria-busy') === 'false');
+          await page.locator(ATELIER_READY[name]).first().waitFor({ state: 'visible' });
+          // The signed identity is loaded after the static passport preview.
+          if (name === 'passport') await page.locator('.passport-identity input').waitFor();
+          const state = await page.evaluate(() => ({
+            route: document.body.dataset.route,
+            lang: document.documentElement.lang,
+          }));
+          if (state.route !== name) throw new Error(`visual: expected Atelier route ${name}, rendered ${state.route}`);
+          if (state.lang !== locale) throw new Error(`visual: expected Atelier lang ${locale}, rendered ${state.lang}`);
+          const key = atelierKey(name, width, theme, locale);
+          if (name === 'capture') {
+            // The boarding-pass control is measured on its own, so the generic
+            // `input` entry keeps describing the input that is always there and
+            // the recorded baseline stays valid on both kinds of device (#243).
+            const run = await captureState(page, locale);
+            actual.pages[key] = (
+              await snapshot(page, 'atelier:' + name, ATELIER_READY[name], ATELIER_SELECTORS, false, [CAPTURE_INPUT_SELECTOR])
+            ).styles;
+            capability[key] = {
+              locale,
+              supported: run.supported,
+              state: run.state,
+              styles: (await snapshot(page, 'atelier:' + name, ATELIER_READY[name], [CAPTURE_INPUT_SELECTOR], false))
+                .styles[CAPTURE_INPUT_SELECTOR] || null,
+            };
+            continue;
+          }
+          actual.pages[key] = (
+            await snapshot(page, 'atelier:' + name, ATELIER_READY[name], ATELIER_SELECTORS, false)
+          ).styles;
+        }
+      }
+      await context.close();
+    }
+  }
+
+  if (process.argv.includes('--print-capture')) {
+    // What this device shows on the capture route, printed for a human to
+    // review before a fixture is written. It writes no file: the supported
+    // fixture is recorded on a device that reads barcodes and reviewed by hand.
+    console.log(JSON.stringify({ browser: actual.browser, simulatedNoBarcode: NO_BARCODE, capability }, null, 2));
+  } else if (process.argv.includes('--update')) {
     await mkdir(dirname(BASELINE), { recursive: true });
     await writeFile(BASELINE, JSON.stringify(actual, null, 2) + '\n');
     console.log(`visual: baseline written to ${BASELINE} (${Object.keys(actual.pages).length} snapshots, Chromium ${actual.browser})`);
+    console.log(`visual: the boarding-pass control was not written; ${CAPTURE_FIXTURE} is recorded on a device that reads barcodes and reviewed by hand.`);
   } else {
     const baseline = JSON.parse(await readFile(BASELINE, 'utf8'));
     if (baseline.version !== actual.version) {
@@ -257,15 +434,43 @@ try {
     }
     const differences = [];
     for (const theme of THEMES) {
-      for (const key of compare(actual.tokens[theme] || {}, baseline.tokens?.[theme] || {})) differences.push(`token/${theme}/${key}`);
+      for (const key of compareStyles(actual.tokens[theme] || {}, baseline.tokens?.[theme] || {})) differences.push(`token/${theme}/${key}`);
     }
     for (const captured of Object.keys(actual.pages)) {
       const expected = baseline.pages?.[captured];
       if (!expected) { differences.push(`${captured} is new; run npm run test:visual -- --update`); continue; }
-      for (const selector of compare(actual.pages[captured], expected)) differences.push(`${captured}/${selector}`);
+      for (const selector of compareStyles(actual.pages[captured], expected)) differences.push(`${captured}/${selector}`);
     }
     for (const recorded of Object.keys(baseline.pages || {})) {
       if (!actual.pages[recorded]) differences.push(`${recorded} is no longer captured; run npm run test:visual -- --update`);
+    }
+    // The boarding-pass control of the capture route is capability-scoped: it is
+    // compared with the reviewed supported-device fixture on a device that
+    // reads barcodes and must be absent on one that does not. The recorded
+    // baseline never learns about it (#243).
+    let captureFixture = null;
+    if (Object.values(capability).some(run => run.supported.length)) {
+      try {
+        captureFixture = JSON.parse(await readFile(CAPTURE_FIXTURE, 'utf8'));
+      } catch {
+        console.error(`visual: FAIL — ${CAPTURE_FIXTURE} is missing and this device reads barcodes, so the boarding-pass control cannot be compared.`);
+        console.error('Record it on a device that reads barcodes and review it by hand; --update never writes it.');
+        process.exit(1);
+      }
+      if (captureFixture.browser !== actual.browser) {
+        console.error(`visual: FAIL — ${CAPTURE_FIXTURE} was recorded on Chromium ${captureFixture.browser} and this run uses ${actual.browser}.`);
+        console.error('Computed styles are compared between browser builds, so the two must be the same.');
+        process.exit(1);
+      }
+    }
+    for (const [key, run] of Object.entries(capability)) {
+      for (const difference of captureDifferences({
+        locale: run.locale,
+        supported: run.supported,
+        state: run.state,
+        styles: run.styles,
+        expected: run.supported.length ? captureFixture?.input : null,
+      })) differences.push(`${key}/${difference}`);
     }
     if (differences.length) {
       console.error(`visual: FAIL (${differences.length} changed)`);
@@ -273,7 +478,7 @@ try {
       if (differences.length > 60) console.error(`  … ${differences.length - 60} more`);
       process.exit(1);
     }
-    console.log(`visual: PASS (${Object.keys(actual.pages).length} page snapshots on Chromium ${actual.browser}, ${TOKEN_NAMES.length} tokens × ${THEMES.length} themes)`);
+    console.log(`visual: PASS (${Object.keys(actual.pages).length} page snapshots on Chromium ${actual.browser}, ${TOKEN_NAMES.length} tokens × ${THEMES.length} themes${NO_BARCODE ? ', device capability simulated: no barcode' : ''})`);
   }
 
   if (process.argv.includes('--self-test')) {
@@ -305,4 +510,5 @@ try {
 } finally {
   await browser?.close();
   server.kill();
+  await atelier?.close();
 }

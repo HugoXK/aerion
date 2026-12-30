@@ -150,6 +150,31 @@ class OfferGatewayTests(unittest.TestCase):
 
 
 class GoalPlannerTests(unittest.TestCase):
+    def test_future_history_is_separate_and_directional(self):
+        goal = dict(historyOnly=True, origin="PVG", destination="LAX",
+                    dateFrom="2027-02-01", dateTo="2027-02-28")
+        result = plan_goal(goal, offers=[offer()])
+        self.assertEqual(result["goal"]["dateFrom"], goal["dateFrom"])
+        self.assertEqual(result["history"]["windowCoverage"], "none")
+        self.assertEqual(result["candidates"], [])
+        self.assertEqual(result["pareto"], [])
+        self.assertEqual(result["offers"]["items"], [])
+        self.assertTrue(result["history"]["segments"])
+        for row in result["history"]["segments"]:
+            self.assertEqual((row["origin"], row["destination"]), ("PVG", "LAX"))
+            self.assertGreater(row["departuresPerformed"], 0)
+            self.assertIn(row["month"], row["evidenceRef"])
+            self.assertNotIn("price", row)
+        self.assertEqual(result["pack"]["source"]["semantics"], "observed")
+        self.assertNotIn("history", plan_goal({k: v for k, v in goal.items() if k != "historyOnly"}))
+
+    def test_history_requires_explicit_direct_route_and_rejects_silent_filters(self):
+        for extra in ({"destination": None}, {"budget": 42}, {"historyOnly": "true"}):
+            goal = dict(historyOnly=True, origin="PVG", destination="ICN",
+                        dateFrom="2027-01-01", dateTo="2027-01-02")
+            with self.assertRaises(PlanError):
+                plan_goal(dict(goal, **extra))
+
     def test_goal_produces_local_candidates_without_inventing_price(self):
         plan = plan_goal(GOAL)
         self.assertEqual(plan["format"], "aerion-goal-plan-v1")
@@ -170,6 +195,38 @@ class GoalPlannerTests(unittest.TestCase):
             self.assertEqual(kinds["budget"]["status"], "unknown")
             self.assertEqual(kinds["budget"]["hard"], True)
         self.assertNotIn("_pack_months", plan["candidates"][0])
+
+    def test_discovery_filters_before_limit_and_uses_confirmed_carriers(self):
+        goal = dict(GOAL, discovery=True, maxConnections=0, limit=1, newCarrier=True)
+        del goal["destination"]
+        first = plan_goal(goal)["candidates"][0]
+        self.assertFalse(first["segments"][0]["equipmentLabel"].isdigit())
+        excluded = first["carriers"]
+        fresh = plan_goal(goal, flown_carriers=excluded)["candidates"][0]
+        self.assertTrue(fresh["newCarrier"])
+        self.assertTrue(set(fresh["carriers"]).isdisjoint(excluded))
+        self.assertEqual(plan_goal(dict(goal, avoidCarriers=excluded))["candidates"][0]["id"], fresh["id"])
+        self.assertEqual(plan_goal(dict(goal, destination="LHR"), flown_carriers=[
+            row["segments"][0]["carrier"] for row in plan_goal(dict(goal, destination="LHR", limit=200))["candidates"]
+        ])["candidates"], [])
+
+    def test_discovery_transfers_are_distinct_performed_and_not_guaranteed(self):
+        goal = dict(GOAL, discovery=True, origin="FLL", destination="JFK", maxConnections=1)
+        rows = plan_goal(goal)["candidates"]
+        self.assertGreater(len(rows), 1)
+        seen = set()
+        for row in rows:
+            legs = row["segments"]
+            key = tuple((s["origin"], s["destination"], s["carrier"]) for s in legs)
+            self.assertNotIn(key, seen)
+            seen.add(key)
+            self.assertEqual(legs[0]["destination"], legs[1]["origin"])
+            self.assertTrue(all(s["departuresPerformed"] > 0 and s["month"] == "2026-09" for s in legs))
+            self.assertEqual(row["verdict"], "needs_verification")
+            self.assertIsNone(row["price"]["amount"])
+        self.assertFalse(plan_goal(dict(goal, maxConnections=0))["candidates"])
+        with self.assertRaises(PlanError):
+            plan_goal(dict(goal, discovery="true"))
 
     def test_date_outside_pack_returns_no_candidates(self):
         plan = plan_goal(dict(GOAL, dateFrom="2015-01-01", dateTo="2015-01-31"))
@@ -217,6 +274,24 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertEqual(plan["goal"]["dateFrom"], "2026-09-01")
         self.assertGreater(len(plan["preferencesApplied"]), 0)
 
+    def test_only_effective_memory_is_reported(self):
+        memory = [
+            {"id": "old", "kind": "home_airport", "value": "FLL"},
+            {"id": "current", "kind": "home_airport", "value": "CLT"},
+            {"id": "carriers", "kind": "carrier_preference", "value": "AA UA"},
+        ]
+        query = dict(GOAL, discovery=True, avoidCarriers=["AA"])
+        self.assertEqual(plan_goal(query, memory=memory)["preferencesApplied"], [
+            {"memoryId": "carriers", "kind": "carrier_preference", "fields": {"preferredCarriers": ["UA"]}}
+        ])
+        self.assertEqual(plan_goal(dict(query, useMemory=False), memory=memory)["preferencesApplied"], [])
+        with self.assertRaises(PlanError):
+            plan_goal(dict(query, useMemory="false"), memory=memory)
+        del query["origin"]
+        self.assertEqual(plan_goal(query, memory=memory)["preferencesApplied"][0]["memoryId"], "current")
+        with self.assertRaises(PlanError):
+            plan_goal(dict(query, useMemory=False), memory=memory)
+
     def test_pareto_front_returns_multiple_and_excludes_dominated(self):
         def candidate(identifier, amount, connections, observed, new):
             return {"id": identifier, "connections": connections, "observedDepartures": observed,
@@ -232,6 +307,23 @@ class GoalPlannerTests(unittest.TestCase):
         self.assertFalse(b["dominated"] is False)
         self.assertTrue(a["pareto"] if "pareto" in a else True)
         self.assertNotIn("bestId", {})
+
+    def test_open_destination_prices_only_matching_routes(self):
+        goal = dict(GOAL, origin="PVG", maxConnections=0)
+        del goal["destination"]
+        quote = dict(offer(), origin="PVG", destination="LAX", status="ok", available=True,
+                     source="fixture", retrievedAt="2026-12-18T11:00:00+00:00")
+        plan = plan_goal(goal, offers=[quote], now=quote["retrievedAt"])
+        destinations = {row["destination"] for row in plan["candidates"]}
+        self.assertIn("LAX", destinations)
+        self.assertGreater(len(destinations), 1)
+        for row in plan["candidates"]:
+            if row["destination"] == "LAX":
+                self.assertTrue(row["price"]["available"])
+            else:
+                self.assertNotIn("offerId", row)
+                self.assertIsNone(row["price"]["amount"])
+                self.assertFalse(row["price"]["available"])
 
     def test_revalidated_offer_prices_candidate_and_budget_constraint(self):
         registry = fixture_registry({"offers": [offer(amount=980.0)]}, {

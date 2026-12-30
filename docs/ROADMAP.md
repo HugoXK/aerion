@@ -1,6 +1,6 @@
 # Roadmap
 
-Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 Aerion ships in gates, not dates. A gate closes only when its acceptance
 criteria and verification record are complete; a missed gate does not move the
@@ -12,19 +12,22 @@ next one.
 | --- | --- | --- |
 | v0.9 | Local-first foundation: ledger, atlas, catalogue, research, profile | Shipped |
 | v1.0 | Contracts, data registry, observed pack, `AgentResult`, container, bench | Shipped |
-| **v1.1 beta** | Observed intelligence, coverage console, passport v2, Horizon shell, durable runtime, optional loopback draft, Horizon v2 interface, annual review and local share cards | **Current** (`v1.1.0-beta.1`) |
+| v1.1 beta | Observed intelligence, coverage console, passport v2, Horizon shell, durable runtime, optional loopback draft, Horizon v2 interface, annual review and local share cards | Superseded by v1.2.0 |
+| **v1.2.0** | The Atelier shell, the hosted-node launch kit, the verification stack, leg attachments, personal memory, signed passport v4, archive schema v8 | **Current** (official, [ADR-0033](adr/0033-official-release-v1-2-0.md)) |
 | Local identity (PR-44) | Multiple workspaces, owner/editor/viewer roles, opaque sessions and one-time invites, bounded audit, export-then-delete; invite/session revocation and ownership transfer (PR-50) | Shipped behind `--tenancy` |
 | Local sync (PR-45) | JSON bundles of append-only operations, field-level merge, tombstones, conflict restore, read-only pairing tokens | Shipped locally |
-| Local Circle (PR-46) | Passport v3, two-sided follows, per-leg shared logbooks, flight twins, trip reports, blocks and moderation queue | Shipped locally (JSON files) |
-| v1.1 stable | Two-reviewer evidence admission, production review | Blocked on [#4](https://github.com/HugoXK/aerion/issues/4) |
+| Local Circle (PR-46) | Passport v3/v4, two-sided follows, per-leg shared logbooks, flight twins, trip reports, blocks and moderation queue | Shipped locally (JSON files) |
+| v1.1 stable gate | Two-reviewer evidence admission, production review | Open as [#4](https://github.com/HugoXK/aerion/issues/4); no longer gates the version number ([ADR-0033](adr/0033-official-release-v1-2-0.md)) |
 
 The local product is complete enough to use, one machine can hold several
 workspaces with real roles, two copies of a workspace can exchange a file
-without a server, and two people can now exchange a signed passport and an
-opt-in shared logbook. The hosted node is merged and is not deployed
-([#106](https://github.com/HugoXK/aerion/issues/106)). What it still lacks is
-reach: no hosted replication, no discovery server, and no way for a friend to
-open your map without installing anything. That is the next chapter.
+without a server, and two people can now exchange a signed passport v4 (or a
+v3 document sealed with a content-consistency hash) and
+an opt-in shared logbook. `v1.2.0` is the first official release; the
+maintainer's live node still runs an older build pending redeployment
+([#106](https://github.com/HugoXK/aerion/issues/106)). What the product still
+lacks is reach: no hosted replication, no discovery server, and no way for a
+friend to open your map without installing anything. That is the next chapter.
 
 ## 2. Horizons
 
@@ -83,7 +86,7 @@ can see it.
 
 **Local slice shipped (PR-46).** A passport v3, two-sided follows, per-leg
 shared logbooks, trip reports, blocks and an owner-only moderation queue are
-verifiable on one machine through signed JSON files. Still open in H2: a custom
+verifiable on one machine through content-consistency-hash JSON files. Still open in H2: a custom
 domain, embeddable passport and Open Graph images, hosted discovery and push,
 a published content policy and transparency report, an age gate, and the
 abuse-case/deletion drills that the hosted launch requires.
@@ -131,6 +134,10 @@ map that makes it worth sharing.
 research cannot state an honest “unknown” for more than 20% of briefs without
 losing usefulness.
 
+How the node measures what it can of these criteria, and which of them stay
+`unmeasured`, is defined in [METRICS.md](METRICS.md). It changes no criterion
+and no target stated here.
+
 ## 5. Documents
 
 | Document | Purpose |
@@ -145,6 +152,7 @@ losing usefulness.
 | [`WORKSPACE.md`](WORKSPACE.md) | Local workspace, research runtime and recovery |
 | [`DEPLOY.md`](DEPLOY.md) | Local, container, hosted-node and widget deployment |
 | [`VERIFY.md`](VERIFY.md) | Checks that ran and checks still open |
+| [`METRICS.md`](METRICS.md) | The seven acceptance metrics: status rules, coverage map, reports |
 | [`plan/prs.md`](plan/prs.md) | PR stack, merge order and review gates |
 | [`plan/release-report.md`](plan/release-report.md) | Release gate evidence for the beta |
 | [`adr/`](adr/) | Durable decisions: stack, routes, evidence, runtime, view layer |

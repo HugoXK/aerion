@@ -1,141 +1,143 @@
-// Sentinel watches and self-hosted Web Push settings panel. Loaded on demand
-// from the settings route so the first-visit bundle stays under its budget.
-//
-// The node generates its own VAPID key pair and posts notifications directly
-// to the browser push endpoint; the browser never talks to a third-party push
-// service and never stores a notification history here.
-import {api} from './workspace-api.mjs';
-import {formatDateTime} from './i18n.mjs';
-
-const $=id=>document.getElementById(id);
-const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text!==undefined)e.textContent=text;if(cls)e.className=cls;return e};
-const WATCH_TYPE_LABELS={aircraft_type:'机型观测',new_carrier:'新增承运人',offer:'可用报价'};
-const MODE_LABELS={immediate:'即时',digest:'每日摘要',ignore:'仅记录'};
-let sentinelWired=false;
-
-function setStatus(text){const status=$('sentinel-status');if(status)status.textContent=text}
-function filterLabel(filter={}){
- if(filter.airport)return '机场 '+filter.airport;
- if(filter.origin&&filter.destination)return filter.origin+'→'+filter.destination;
- if(filter.origin)return '从 '+filter.origin+' 出发';
- if(filter.destination)return '抵达 '+filter.destination;
- return '航线';
-}
-function base64UrlBytes(text){
- const padded=String(text||'').replace(/-/g,'+').replace(/_/g,'/')+'==='.slice((String(text||'').length+3)%4);
- return Uint8Array.from(atob(padded),c=>c.charCodeAt(0));
-}
-function buildPanel(){
- const panel=node('section',undefined,'sheet-block');panel.id='sentinel-panel';
- const head=node('div',undefined,'section-head'),title=node('div');
- title.append(node('p','Sentinel','kicker'),node('h2','关注与推送'));
- const count=node('span','—','badge');count.id='sentinel-watch-count';head.append(title,count);panel.append(head);
- panel.append(node('p','长期关注保存在本节点；发现实质变化时通过自托管 Web Push 提醒本设备。节点自行生成 VAPID 密钥，不经过第三方推送服务，也不发送邮件。','muted'));
- const status=node('p',undefined,'muted');status.id='sentinel-status';status.setAttribute('role','status');status.setAttribute('aria-live','polite');panel.append(status);
- const tools=node('div',undefined,'tools');
- const enable=node('button','启用 Web Push 通知');enable.type='button';enable.id='sentinel-push-enable';
- const refresh=node('button','刷新','secondary');refresh.type='button';refresh.id='sentinel-push-refresh';
- tools.append(enable,refresh);panel.append(tools);
- panel.append(node('p','关注','eyebrow'));
- const watches=node('div','memory-list');watches.id='sentinel-watch-list';watches.setAttribute('aria-label','关注列表');panel.append(watches);
- panel.append(node('p','Web Push 设备','eyebrow'));
- const subs=node('div','memory-list');subs.id='sentinel-push-list';subs.setAttribute('aria-label','Web Push 订阅');panel.append(subs);
- panel.append(node('p','订阅只保存推送端点与元数据（创建、最近成功、最近失败、失败次数），不保存通知历史；端点失效时立即移除，90 天无成功投递自动清理，也可随时在此移除。','muted'));
- return panel;
-}
-function renderWatches(watches){
- const box=$('sentinel-watch-list');if(!box)return;
- const count=$('sentinel-watch-count');if(count)count.textContent=watches.length+' 项关注';
- box.replaceChildren();
- if(!watches.length){box.append(node('p','尚未创建关注；后续切片会在这里提供新建表单。','muted'));return}
- const list=node('ul');
- for(const watch of watches){
-  const li=node('li'),main=node('div',undefined,'memory-main');
-  main.append(node('strong',(WATCH_TYPE_LABELS[watch.type]||watch.type)+' · '+filterLabel(watch.filter)));
-  const bits=[(MODE_LABELS[watch.mode]||watch.mode),watch.enabled?'已启用':'已暂停',
-   '检查频率 '+Math.round(watch.frequencySeconds/3600)+' 小时'];
-  if(watch.lastStatus)bits.push('最近状态 '+watch.lastStatus);
-  if(watch.lastRunAt)bits.push('最近运行 '+formatDateTime(new Date(watch.lastRunAt)));
-  main.append(node('small',bits.join(' · ')));
-  const actions=node('div',undefined,'memory-actions');
-  const run=node('button','立即检查','secondary');run.type='button';
-  run.onclick=async()=>{run.disabled=true;try{const result=await api('sentinel/watches/'+encodeURIComponent(watch.id)+'/run',{});setStatus('检查完成：'+result.outcome+'，新增通知 '+result.notifications.length+' 条。');await loadSentinelPanel()}catch(e){setStatus('检查失败：'+e.message)}finally{run.disabled=false}};
-  const del=node('button','删除','secondary');del.type='button';
-  del.onclick=async()=>{if(!confirm('删除这项关注及其通知记录？'))return;try{await api('sentinel/watches/'+encodeURIComponent(watch.id)+'/delete',{});setStatus('关注已删除。');await loadSentinelPanel()}catch(e){setStatus('删除失败：'+e.message)}};
-  actions.append(run,del);li.append(main,actions);list.append(li);
- }
- box.append(list);
-}
-function renderSubscriptions(subscriptions){
- const box=$('sentinel-push-list');if(!box)return;
- box.replaceChildren();
- if(!subscriptions.length){box.append(node('p','尚未注册 Web Push 设备。','muted'));return}
- const list=node('ul');
- for(const sub of subscriptions){
-  const li=node('li'),main=node('div',undefined,'memory-main');
-  const bits=['创建于 '+formatDateTime(new Date(sub.created)),
-   '最近成功 '+(sub.lastSuccessAt?formatDateTime(new Date(sub.lastSuccessAt)):'无'),
-   '最近失败 '+(sub.lastFailureAt?formatDateTime(new Date(sub.lastFailureAt)):'无'),
-   '失败 '+sub.failureCount+' 次'];
-  main.append(node('strong','Web Push 设备'),node('small',bits.join(' · ')));
-  const actions=node('div',undefined,'memory-actions');
-  const remove=node('button','移除','secondary');remove.type='button';
-  remove.onclick=async()=>{if(!confirm('移除此设备的 Web Push 订阅？'))return;try{await api('sentinel/push/subscriptions/'+encodeURIComponent(sub.id)+'/delete',{});setStatus('已移除该设备的 Web Push 订阅。');await loadSentinelPanel()}catch(e){setStatus('移除失败：'+e.message)}};
-  actions.append(remove);li.append(main,actions);list.append(li);
- }
- box.append(list);
-}
-async function enablePush(){
- setStatus('正在启用 Web Push…');
- if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window))
-  throw Error('此浏览器不支持 Web Push 通知。');
- if(Notification.permission==='denied')throw Error('通知权限已被浏览器拒绝，请在站点设置中允许后重试。');
- if(Notification.permission==='default'){
-  const permission=await Notification.requestPermission();
-  if(permission!=='granted')throw Error('未授予通知权限，未创建推送订阅。');
- }
- const registration=await navigator.serviceWorker.ready;
- const key=await api('sentinel/push/key');
- const subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:base64UrlBytes(key.publicKey)});
- await api('sentinel/push/subscriptions',subscription.toJSON());
- setStatus('已在本设备注册 Web Push 订阅；通知由本节点直接推送。');
- await loadSentinelPanel();
-}
-async function loadSentinelPanel(){
- const panel=$('sentinel-panel');if(!panel)return;
- const enable=$('sentinel-push-enable');
- if(!window.aerionService){
-  if(enable)enable.hidden=true;
-  renderWatches([]);renderSubscriptions([]);
-  $('sentinel-watch-count').textContent='—';
-  setStatus('关注与推送需要连接本地节点；当前为静态界面，无法读取关注或注册 Web Push。');
-  return;
- }
- if(enable)enable.hidden=false;
- try{
-  const [watchData,subData]=await Promise.all([api('sentinel/watches'),api('sentinel/push/subscriptions')]);
-  renderWatches(watchData.watches||[]);
-  renderSubscriptions(subData.subscriptions||[]);
- }catch(error){setStatus('关注与推送读取失败：'+error.message)}
-}
-function wireSentinelPanel(){
- if(sentinelWired)return;sentinelWired=true;
- $('sentinel-push-enable').onclick=async event=>{
-  const button=event.currentTarget;button.disabled=true;
-  try{await enablePush()}catch(error){setStatus('启用失败：'+error.message)}finally{button.disabled=false}
- };
- $('sentinel-push-refresh').onclick=async()=>{
-  try{await loadSentinelPanel();setStatus('已刷新关注与 Web Push 状态。')}catch(error){setStatus('刷新失败：'+error.message)}
- };
-}
-export function mountSentinelPanel(){
- let panel=$('sentinel-panel');
- if(!panel){
-  panel=buildPanel();
-  const page=document.querySelector('[data-page="settings"]');
-  if(!page)return;
-  page.append(panel);
- }
- wireSentinelPanel();
- loadSentinelPanel();
+// Bind requests to the session that mounted this settings panel.
+export function mountWatches(host, request, airports, say) {
+  const make = (tag, text = '', id = '') => {
+    const item = document.createElement(tag);
+    item.textContent = text;
+    if (id) item.id = id;
+    return item;
+  };
+  const status = make('p', '', 'sentinel-status');
+  status.setAttribute('role', 'status');
+  const watches = make('ul', '', 'sentinel-watch-list');
+  const devices = make('ul', '', 'sentinel-push-list');
+  const inbox = make('div');
+  const form = make('form');
+  const airport = make('input');
+  airport.required = true;
+  airport.pattern = '[a-zA-Z]{3}';
+  airport.placeholder = 'IATA';
+  airport.maxLength = 3;
+  const type = make('input');
+  type.maxLength = 20;
+  const field = (text, input) => {
+    const label = make('label', text);
+    label.append(input);
+    return label;
+  };
+  const submit = make('button', say('添加关注', 'Add watch'));
+  form.className = 'action-row';
+  form.append(field(say('机场代码', 'Airport code'), airport),
+    field(say('机型代码（留空关注新增航司）', 'Aircraft code (leave blank for new carriers)'), type), submit);
+  const call = (path, body) => request('sentinel/' + path, body);
+  const date = value => new Date(value).toLocaleString(say('zh-CN', 'en-US'));
+  let busy = false;
+  async function perform(task) {
+    if (busy || !host.isConnected) return;
+    busy = true;
+    host.setAttribute('aria-busy', 'true');
+    status.textContent = say('正在更新…', 'Updating…');
+    host.querySelectorAll('button,input').forEach(item => { item.disabled = true; });
+    try {
+      status.textContent = await task();
+      await refresh();
+    } catch {
+      status.textContent = say('无法确认更新结果，请刷新后核对。', 'Could not confirm the update. Refresh to check.');
+    } finally {
+      busy = false;
+      host.removeAttribute('aria-busy');
+      host.querySelectorAll('button,input').forEach(item => { item.disabled = false; });
+    }
+  }
+  function action(text, task) {
+    const button = make('button', text);
+    button.type = 'button';
+    button.onclick = () => perform(task);
+    return button;
+  }
+  form.onsubmit = event => {
+    event.preventDefault();
+    const code = airport.value.toUpperCase();
+    if (!airports.has(code)) {
+      status.textContent = say('请检查机场代码。', 'Check the airport code.');
+      return;
+    }
+    const target = type.value.trim().toUpperCase();
+    const filter = { airport: code };
+    if (target) filter.target = target;
+    perform(async () => {
+      await call('watches', { type: target ? 'aircraft_type' : 'new_carrier', filter });
+      form.reset();
+      return say('已添加关注。', 'Watch added.');
+    });
+  };
+  function row(watch) {
+    const { airport, origin, destination, target } = watch.filter;
+    const route = airport || [origin || '…', destination || '…'].join(' → ');
+    const label = target || (watch.type === 'offer' ? say('票价', 'Fare') : say('新增航司', 'New carriers'));
+    const item = make('li', route + ' · ' + label);
+    const path = 'watches/' + encodeURIComponent(watch.id);
+    if (watch.lastRunAt) item.append(make('p', say('上次检查 ', 'Last checked ') + date(watch.lastRunAt)));
+    if (watch.lastError) item.append(make('p', say('上次检查失败，请重试。', 'Last check failed. Try again.')));
+    const actions = make('div');
+    actions.className = 'action-row';
+    actions.append(action(say('立即检查', 'Check now'), async () => {
+      const result = await call(path + '/run', {});
+      if (result.notifications.length) return say('有新发现，请查看下方消息。', 'New findings below.');
+      return ['error', 'failed', 'unavailable', 'ignored'].includes(result.outcome)
+        ? say('暂时无法核实变化。', 'Changes could not be verified.') : say('暂无新消息。', 'No new findings.');
+    }), action(watch.enabled ? say('暂停', 'Pause') : say('恢复', 'Resume'), async () => {
+      await call(path + '/update', { enabled: !watch.enabled });
+      return watch.enabled ? say('已暂停。', 'Paused.') : say('已恢复。', 'Resumed.');
+    }), action(say('删除关注', 'Delete watch'), async () => {
+      if (!confirm(say('删除关注和相关通知？', 'Delete the watch and its notifications?'))) return '';
+      await call(path + '/delete', {});
+      return say('已删除关注。', 'Watch deleted.');
+    }));
+    item.append(actions);
+    return item;
+  }
+  async function refresh() {
+    const [list, subs, messages] = await Promise.all([
+      call('watches'), call('push/subscriptions'), call('notifications?limit=10'),
+    ]);
+    if (!host.isConnected) return;
+    watches.replaceChildren(...list.watches.map(row));
+    inbox.replaceChildren(...messages.notifications.map(message => make('p', message.body)));
+    devices.replaceChildren();
+    for (const device of subs.subscriptions) {
+      const item = make('li', date(device.created) + ' · ' + say('失败 ' + device.failureCount + ' 次', 'Failures ' + device.failureCount));
+      item.append(action(say('移除', 'Remove'), async () => {
+        if (!confirm(say('停止向此设备推送？', 'Stop sending to this device?'))) return '';
+        await call('push/subscriptions/' + encodeURIComponent(device.id) + '/delete', {});
+        return say('已停止推送。', 'Delivery stopped.');
+      }));
+      devices.append(item);
+    }
+    if (!devices.children.length) devices.append(make('li', say('尚未注册推送设备。', 'No devices registered.')));
+  }
+  const enable = action(say('启用 Web Push 通知', 'Enable Web Push'), async () => {
+    if (!window.PushManager || !navigator.serviceWorker || !window.Notification)
+      return say('当前浏览器不支持推送。', 'Push is unavailable in this browser.');
+    if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted')
+      return say('请在浏览器设置中允许通知。', 'Allow notifications in browser settings.');
+    const registration = await navigator.serviceWorker.getRegistration();
+    if (!registration?.active) return say('请刷新页面后重试。', 'Reload and try again.');
+    const key = await call('push/key');
+    if (!host.isConnected) return '';
+    const bytes = atob(key.publicKey.replace(/-/g, '+').replace(/_/g, '/'));
+    const subscription = await registration.pushManager.subscribe({
+      userVisibleOnly: true, applicationServerKey: Uint8Array.from(bytes, c => c.charCodeAt(0)),
+    });
+    if (!host.isConnected) return '';
+    await call('push/subscriptions', subscription.toJSON());
+    return say('已在本设备注册 Web Push。', 'Push enabled on this device.');
+  });
+  enable.id = 'sentinel-push-enable';
+  host.id = 'sentinel-panel';
+  host.append(make('p', say('根据历史航线记录的更新提醒你发现机型或新航司。实时航变请向航司确认。',
+    'Track aircraft and new carriers in published route history. Check live changes with the airline.')),
+    form, status, watches, inbox, make('p', say('启用后，节点将通过浏览器的推送服务发送加密通知。',
+      'Encrypted alerts will be sent through the push service selected by your browser.')), enable, devices,
+    action(say('刷新关注', 'Refresh watches'), async () => ''));
+  perform(async () => '');
 }

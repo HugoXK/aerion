@@ -1,6 +1,6 @@
 # Aerion Studio reconstruction
 
-Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 Author: HugoXK.
 
@@ -60,6 +60,8 @@ The surface is deliberately small:
 | `/api/audit?limit=` | GET | member (bounded to 200) |
 
 The panel in `#/settings` shows the current role, workspace switcher, member roster, pending invites with a revoke action, active sessions with per-device revoke, recent identity events, session controls and export-then-delete. A viewer sees the roster, their own sessions and audit but no write controls; every write is also refused by the service.
+
+A workspace session in the Atelier shell serves the same account and workspace administration at `#/settings`, loaded on demand and speaking to the same routes: the role, the workspace switcher, the member roster with role change, ownership transfer and removal, invitations whose token is shown once, active sessions with per-device revoke, the recent identity events and the session controls. It uses the same confirmation sentences as the panel above, and a rotate, a switch, a leave or a logout reloads the shell because the shell's workspace and session binding names a session that no longer exists. Workspace create, import and export-then-delete, GitHub linking, sync packages, conflicts, device tokens and backups stay on the classic page behind the registered exit.
 
 **Upgrading.** On first start, an existing control database gains an additive `revoked` column on `invites`; existing members, sessions, invites and workspace files are unchanged.
 
@@ -123,8 +125,10 @@ node only through an authenticated same-origin route.
   link has no bytes); `retention` is `session` or `workspace` (`device` is
   refused because device bytes stay on the device); `Content-Type` must match
   the kind. HTML, XHTML, SVG and script media types are refused. The size bound
-  is the schema `artifact.bytes.max` of 100,000,000 bytes; `Content-Length` is
-  required and a short body leaves no row or file.
+  for a new upload is the product cap of 25,000,000 bytes (issue #116), below
+  the schema `artifact.bytes.max` of 100,000,000 bytes, which stays the ceiling
+  for a record; `Content-Length` is required and a short body leaves no row or
+  file.
 - **Routes.** Every route is scoped to the session's current workspace (or the
   single-user tenant): `401` without a session, `404` for another tenant's id.
   A `viewer` may list, read metadata and download; an `editor` may upload and
@@ -154,19 +158,25 @@ node only through an authenticated same-origin route.
   table and files; stop the node before switching builds.
 - **Limits and open decisions.** No timed workspace retention duration exists
   yet; the schema and [ADR-0013](adr/0013-schema-v4-flight-facts.md) leave "how
-  long an artefact is kept" open, and no smaller product attachment cap has been
-  chosen beyond the schema bound. Uploaded bytes are not included in the JSON
-  workspace export or in the per-collection sync routes (#84); a directory
-  backup contains both the SQLite databases and the artefact files. The hosted
-  nginx example's `client_max_body_size 8m` is below the 100 MB schema bound.
+  long an artefact is kept" open. The product attachment cap is 25 MB per file
+  (Owner decision on issue #116, 2026-12-19 06:34Z), below the 100 MB schema
+  bound, which stays the ceiling for a record. Uploaded bytes are not included
+  in the JSON workspace export or in the per-collection sync routes (#84); a
+  directory backup contains both the SQLite databases and the artefact files.
+  The hosted nginx example's `client_max_body_size 26m` passes a file at the
+  cap.
   The hosted client uses these routes for image and PDF leg attachments (#116);
   other kinds remain unused by the product UI and archive ingestion.
 
 ### Leg attachments in the browser
 
 The attach UI exposes image and PDF only; the other schema kinds stay out of
-it. The product attachment size limit is still pending an Owner decision: only
-the schema bound is enforced, and it is not presented as a product cap.
+it. The product attachment size limit is 25 MB per file (Owner decision on
+issue #116, 2026-12-19 06:34Z): the save service refuses a larger file before
+it is read, hashed or stored, the node refuses a larger upload with 413, and
+the attach button states the limit. The schema bound stays the ceiling for a
+record, so an attachment saved before the decision is still listed, read and
+downloaded.
 
 - **Archive metadata only.** The existing `artifact` record stores `id`, `kind`,
   `origin`, `receivedAt`, `contentSha256`, `bytes` and `retention`; the origin
@@ -272,22 +282,53 @@ guarantee.
 
 Circle is part of the same opt-in workspace service and shares its database. It
 is a file-exchange protocol, not a hosted account system: a passport, a follow
-and a shared logbook are signed JSON documents that the person moves by hand.
+and a shared logbook are JSON documents sealed with a content-consistency hash that the person moves by hand.
 
-- **Passport.** `aerion-passport-v3` embeds the signed public snapshot v3 and
-  adds a stable `pp_<32hex>` id, a handle (`^[a-z][a-z0-9_-]{2,23}$`, reserved
-  names refused), a display name, an initials avatar with a fixed tone and
-  month-level `{month, flights, km}` aggregates. The server derives months from
-  `flown` and `diverted` legs only. A passport carries no date, route, flight
-  number, registration, seat or note.
+- **Passport.** `aerion-passport-v4` embeds the public snapshot v3 (with its
+  content-consistency hash) and adds a stable `pp_<32hex>` id, a handle
+  (`^[a-z][a-z0-9_-]{2,23}$`, reserved names refused), a display name, an
+  initials avatar with a fixed tone and month-level `{month, flights, km}`
+  aggregates. It also carries `issuer: {keyId, algorithm: "Ed25519",
+  publicKey}` and an Ed25519 `signature` over the canonical content. Existing
+  `aerion-passport-v3` documents stay accepted as unsigned
+  content-consistency-hash documents, labelled as unsigned; re-publishing an
+  own v3 passport produces v4. The server derives months from `flown` and
+  `diverted` legs only. A passport carries no date, route, flight number,
+  registration, seat or note.
+- **Keys, pinning and rotation.** The first publish generates a device-local
+  Ed25519 key pair in the workspace Circle metadata; the seed is never exported
+  or served. Importing or embedding a v4 passport from an unknown key id fails
+  with typed `unknown_issuer` and requires explicit confirmation of the key id
+  and fingerprint before pinning (`confirmPin`); a rotated key is flagged
+  `rotation`. Pins are written only after every rejection check passes. An
+  unsigned v3 document cannot replace a passport id with a pinned v4 key
+  (`invalid_passport`, HTTP 409); follow and shared-logbook imports verify the
+  embedded sender against any existing pin (a forged issuer is `unknown_issuer`)
+  but never create a pin themselves. `POST /api/circle/passport/rotate` creates
+  a new key id and re-signs the traveller's own passport; rotation is
+  traveller-initiated and there is no automatic period, expiry, escrow or
+  recovery. Peers re-pin after rotation or key loss.
 - **Publish and revoke.** Publishing signs the document and serves it at
-  `GET /passport.json`; exporting downloads the same object. Revoking re-signs
-  with `revokedAt`, makes the old file unacceptable and moves every existing
-  follow to `revoked`. Editing the handle after publishing requires a new
-  publish, so an old QR code or file cannot silently change identity. Adding a
-  flown leg marks the panel stale until the passport is published again; the
-  stored document never changes by itself.
-- **Follows.** A follow is two signed documents, request then accept. Importing
+  `GET /passport.json`; exporting downloads the same object. Revoking adds
+  `revokedAt` and re-signs the document with the holder's key (or recomputes
+  the v3 consistency hash for a legacy own v3 document). A revocation is
+  trusted only when signed by a key matching an existing pin for that passport
+  id; such a node remembers the revocation locally, rejects re-import of any
+  document whose signed `publishedAt` is not later than it with
+  `revoked_passport` (so the old file stays unacceptable), and moves every
+  existing follow to `revoked`. A revoked document from an unknown, unpinned
+  or mismatched key (including an unsigned v3 document) returns
+  `revoked_passport` without pinning that key, recording a tombstone,
+  replacing a peer row, or changing follows or shares. A node may delist an
+  imported passport locally (`POST /api/circle/passports/delist`) without
+  forging a revocation; delisting keeps pin history and revocation memory.
+  Verification errors are typed: `invalid_passport`, `tampered_content`,
+  `unknown_issuer` and `revoked_passport`, in the order structural/signature,
+  revocation, then pin state (matching the browser helper). Editing the handle
+  after publishing requires a new publish, so an old QR code or file cannot
+  silently change identity. Adding a flown leg marks the panel stale until the
+  passport is published again; the stored document never changes by itself.
+- **Follows.** A follow is two documents sealed with a content-consistency hash, request then accept. Importing
   a request only creates a pending row; accepting generates the second
   document, and importing that completes the handshake. A pending request grants
   no access, and a follow never grants ledger access.
@@ -305,7 +346,7 @@ and a shared logbook are signed JSON documents that the person moves by hand.
   audience contains the peer. A report is a local moderation row (`spam`,
   `harassment`, `impersonation`, `privacy`, `other`); `dismiss` closes it and
   `remove` closes it and blocks the peer. The queue is owner-only.
-- **Limits.** The signature is a SHA-256 content hash: it proves that a document
+- **Limits.** The content-consistency hash is a SHA-256 hash: it proves that a document
   was not edited and that it was revoked, not that a handle belongs to a
   person. Trust is the out-of-band exchange. Documents are capped at 512 KB;
   passports, follows, blocks, shares and trips have row caps; no document is
@@ -377,6 +418,24 @@ integration. A cloud workspace is a tenant; a self-hosted node is not.
   sent only to the loopback model endpoint as a Bearer header; rotation
   replaces it, revocation removes it, and deleting the workspace removes it with
   the database.
+- **Provider spend (operator-only, #81).** Provider calls on the aviation-tool
+  provider path are checked and metered before egress. Node-level operator
+  configuration (`AERION_PROVIDER_SPEND_QUOTA` and `AERION_PROVIDER_PRICES_FILE`;
+  see `docs/DEPLOY.md`) sets a monthly UTC, node-wide quota in the price table's
+  single explicit currency, node-wide across every workspace on the node,
+  including deleted ones whose usage is carried into the node-level ledger in
+  the control database at deletion. Unset or invalid configuration, a missing
+  price entry and an exhausted quota all block provider calls before egress
+  with typed abstain answers; missing or unreadable stores fail closed and
+  unknown provider cost is recorded and reported as `unknown` with a reason,
+  never as `0`. Calls are stored additively in `billing_provider_usage`; brief
+  counting, model-draft counting, Free 10, the owner self-cap, plans and
+  invoices are unchanged. Provider cost is readable only through the
+  operator-token route `GET
+  /api/admin/provider-cost` or the node-local `python3 server/provider_spend.py
+  --db <node-db>` command. It never enters any `/api/billing/*` response, the
+  classic `#/billing` page or a workspace session, and there is no admin write
+  API.
 - **Static fallback.** Without a service the page shows an explicit empty
   state. A viewer can read the subscription, usage and invoices but cannot
   change the plan or self-cap, issue an invoice, or see the key panel.
@@ -453,9 +512,9 @@ Navigation is deliberately two-tiered: five primary destinations (Atlas / Ledger
 
 `GET /api/intelligence/atlas?month=...&limit=...` returns the observed route network for one month. Directions are merged into one route, rows carry the reported endpoint coordinates, and each route reports observations, performed departures, seats, passengers, load factor and the departure-weighted stage distance. Routes with a missing local coordinate stay in the totals but are not drawn. The atlas overlay is a great-circle schematic of reported endpoints, not a flown track or a current schedule.
 - Research: a persistent brief with an optional target aircraft, airline and cabin; queued execution; evidence-based limitations; candidate comparison; selection; source notes and post-flight review. Each candidate can carry directional observed evidence: the exact carrier, segment, aircraft variant and month reported by BTS. Cabin remains a personal target because the observation pack has no cabin product data, and the dossier says so.
-- Data cutoff and feedback: no surface prints a dataset version as the age of its data. `scripts/build-freshness.mjs` generates `src/freshness-data.mjs` from `data/sources/*.json`, and `src/domain/freshness.mjs` turns it into the cutoff of a registry (the observation window's last month, else the oldest dated input) with its basis. `taxonomyVersion` stays in the signed snapshot and is mapped to a date in the widget footer, or printed as the version it is. The in-app report of stale or wrong data builds text and a pre-filled issue link; it calls no network, keeps no record and carries no flight data ([ADR-0011](adr/0011-data-cutoff-and-reports.md)).
-- Profile: a `ProfileSnapshot` DTO (contract version 3) with `snapshotVersion`, `generatedAt`, `taxonomyVersion`, aggregate counts, collection coverage, a SHA-256 content signature and `revokedAt`. Two publishing paths are separate: “导出 JSON” always produces a file for a host you control, while “发布到本地服务” stores the same snapshot in SQLite and serves it at `GET /profile.json`. Revoking re-signs the snapshot with `revokedAt`, so the widget refuses the old link. Preview and publish render/serialise the same object; extra or private fields are rejected. `coverage` reports seen/total for airlines, aircraft variants and manufacturer families against the versioned taxonomy denominators, so breadth is visible without exposing a route, date or flight number. The workspace preview and the standalone widget render the same `snapshotView` model: five aggregate metrics, three coverage meters, the airline and aircraft lists, the privacy notes, and the taxonomy version, formatted generation time and short signature.
-- Circle: local passports, month aggregates, two-sided follows, per-leg shared logbooks, flight twins, trip reports, blocks and an owner-only moderation queue. Documents are signed JSON files and no document is uploaded.
+- Data cutoff and feedback: no surface prints a dataset version as the age of its data. `scripts/build-freshness.mjs` generates `src/freshness-data.mjs` from `data/sources/*.json`, and `src/domain/freshness.mjs` turns it into the cutoff of a registry (the observation window's last month, else the oldest dated input) with its basis. `taxonomyVersion` stays in the snapshot with its content-consistency hash and is mapped to a date in the widget footer, or printed as the version it is. The in-app report of stale or wrong data builds text and a pre-filled issue link; it calls no network, keeps no record and carries no flight data ([ADR-0011](adr/0011-data-cutoff-and-reports.md)).
+- Profile: a `ProfileSnapshot` DTO (contract version 3) with `snapshotVersion`, `generatedAt`, `taxonomyVersion`, aggregate counts, collection coverage, a SHA-256 content-consistency hash and `revokedAt`. Two publishing paths are separate: “导出 JSON” always produces a file for a host you control, while “发布到本地服务” stores the same snapshot in SQLite and serves it at `GET /profile.json`. Revoking recomputes the snapshot's content-consistency hash with `revokedAt`, so the widget refuses the old link. Preview and publish render/serialise the same object; extra or private fields are rejected. `coverage` reports seen/total for airlines, aircraft variants and manufacturer families against the versioned taxonomy denominators, so breadth is visible without exposing a route, date or flight number. The workspace preview and the standalone widget render the same `snapshotView` model: five aggregate metrics, three coverage meters, the airline and aircraft lists, the privacy notes, and the taxonomy version, formatted generation time and short content-consistency hash.
+- Circle: local passports, month aggregates, two-sided follows, per-leg shared logbooks, flight twins, trip reports, blocks and an owner-only moderation queue. Documents are sealed with a content-consistency hash and no document is uploaded.
 - Annual review: `src/annual.mjs` derives one year from the local ledger and keeps the four-state boundary explicit. Only `flown` and `diverted` legs enter the headline totals; `scheduled`, `cancelled` and `unknown` legs are counted separately and never fill a number. New airports, aircraft and airlines are compared with earlier years. `src/share-card.mjs` renders a self-contained 1200×630 SVG for the year or one confirmed flight, using only design tokens and the outlined wordmark. Airport codes are opt-in on the annual card; a flight card omits the full date, registration, seat and note. The browser rasterises the same SVG to PNG without a server or a font request.
 - Settings: private backup, restore and workspace recovery; when the node runs with `--tenancy`, also the identity panel (role, members, invites, active sessions, audit, switch, export-then-delete).
 
@@ -481,6 +540,8 @@ A target aircraft and airline are matched against the committed BTS T-100 pack o
 Every candidate carries `EvidenceClaim`s and a verification record. Generation and verification are separate: the verifier re-checks a claim against the stored dataset, and returns `verified`, `unsupported`, `unknown`, `stale` or `conflicted`. A claim whose cited dataset does not match the stored dataset is `unsupported`; two claims with the same subject and predicate but different values are `conflicted`; a claim past `staleAfter` flips to `stale` without a code change. None of these stages can create a current schedule, a fare, a cabin or a future aircraft assignment.
 
 The workspace renders one typed `AgentResult` v1 (`src/agent-result.mjs`, `server/agent_result.py`), never prose. It carries the brief, candidates with constraint checks and evidence badges, claims, flattened constraint checks, map layers, suggested actions, unresolved questions and execution status. The dossier has six tabs: plan, candidates, constraints, evidence, unresolved and map layers. `unknown`, `violated` and `satisfied` have distinct badges; a candidate whose hard constraint is unknown is shown but not selectable. Map layers and their list equivalent come from `mapLayers`, not from a renderer rule. The result is validated as a whole before rendering; an invalid object shows an error state and no partial candidate table. `test/fixtures/agent-result/golden.json` is the shared corpus, and deleting the legacy `steps[]` field does not affect rendering. `server/service.py` still emits the legacy fields for one release so the previous renderer can be restored by flag; the new path does not read them.
+
+A candidate may carry `availability` (version 1, optional): a route-evidence `level` (`published_schedule`, `historical_observation`, `unknown_or_conflicting` or `geographic_candidate`, strongest first), an `evidence` state, `explorationOnly`, the `direction`, `source`, `window` and `operators` the level rests on, `currentService`, `sameCityAsOrigin`, `reasons`, and the facts `service`, `seat`, `fare` and `assignedAircraft`, each `scheduled` only when a valid schedule establishes it and otherwise `unknown`. The node computes it from schedules and observations already stored on the node; it never fetches a timetable. An absent observation is `no_operation_observed` only when the origin is covered by the loaded window and the pair is one the stored pack could hold: both airports listed in the pack, exactly one of them in the United States by the pack's own country columns; any other pair is `not_covered`, as is every pair of a research that states neither a variant nor an airline (such a lookup reads no candidate from the pack). Both validators (`src/agent-result.mjs` and `server/agent_result.py`) apply the same rule: a present `availability` that is not an object is invalid; an object whose `version` is not 1 is skipped; version 1 is checked strictly. The renderers group and label candidates by the level only when the version is 1. `test/fixtures/agent-result/route-evidence.json` is the shared corpus for this field and for the regression evaluation in `bench/route_evidence_eval.py`.
 
 State transitions: queued -> running -> ready -> selected -> reviewed; planned runs may also end as `no_covered_path` or `budget_exhausted`. queued/running/failed and both uncovered states can be cancelled; failed/cancelled/uncovered can retry. Every execution is a `research_runs` row with its own fence token, trigger, attempt and checkpoint. An expired lease is re-queued with a new fence, so a late or zombie worker is recorded as `discarded` and can never publish over the current result. A completed calculation writes only when its fence, `run_id` and `status='running'` still match. Cancelling or retrying increments the fence immediately; a manual retry resets `attempts` to zero.
 
@@ -526,7 +587,7 @@ Airport updates go through `npm run airports -- /path/to/airports.csv`. The adap
 
 `GET /api/observations/months` lists the available observation months, part hashes, exclusion counts and aggregate totals. `GET /api/observations` requires `month=YYYY-MM` and accepts `carrier`, `origin`, `destination`, `variant` (an ICAO designator or `UNKNOWN`) and `class`; `limit` is clamped to 500. Totals are computed over the whole filtered set while `rows` is bounded, and `truncated` tells the UI whether more rows matched. A missing or malformed month is a typed 400, an uncovered month is a 404, and an unreadable pack is a 503. The response names `datasetId`, dataset version, month file hash, source, licence and `semantics: observed`; it never presents an observation as a schedule.
 
-The public profile has a small, explicit service surface. `POST /api/profile/publish` validates the allow-list, the snapshot version, the aggregate shape and the SHA-256 signature before writing a single row; `GET /api/profile/snapshot` returns the stored DTO; `GET /profile.json` serves it without authentication for embedding; `GET /api/profile` reports whether anything is published and whether it is revoked. Snapshot payloads over 64 KB and unknown fields are rejected. Contract version 3 is a breaking change: a snapshot published by an older build is rejected as an unsupported version and must be republished once. There is no automatic republishing: a change to the ledger reaches the public link only after the user publishes again.
+The public profile has a small, explicit service surface. `POST /api/profile/publish` validates the allow-list, the snapshot version, the aggregate shape and the SHA-256 content-consistency hash before writing a single row; `GET /api/profile/snapshot` returns the stored DTO; `GET /profile.json` serves it without authentication for embedding; `GET /api/profile` reports whether anything is published and whether it is revoked. Snapshot payloads over 64 KB and unknown fields are rejected. Contract version 3 is a breaking change: a snapshot published by an older build is rejected as an unsupported version and must be republished once. There is no automatic republishing: a change to the ledger reaches the public link only after the user publishes again.
 
 ## Entity identity and equipment crosswalk
 `data/entities/query/*.rq` holds the pinned SPARQL text; `npm run entities:fetch` is the only command that touches the network. The cached SPARQL result is committed in `data/entities/raw/` with a `.meta.json` sidecar that binds the query hash, row count and result hash at fetch time. `data/sources/wikidata.json` pins the same values; `entities:build` refuses to run when a query was edited after its fetch. `npm run entities:build` reproduces `data/entities/airlines.json`, `aircraft.json`, `airports.json`, `data/crosswalk/equipment.json` and `data/entities/index.json` byte-for-byte from that cache; `npm run entities:verify` checks the pinned hashes and `npm run entities:check` fails CI on any drift. The app never calls SPARQL at request time.
@@ -542,8 +603,8 @@ Workspace export preserves research inputs, reports, evidence and ledger. Restor
 Recovery files contain personal information; protect the .aerion directory. Preserve a whole workspace backup rather than copying an active WAL database file.
 
 ## Verification
-- Node domain/storage/worker tests: 421 passing, including the reconciliation matrix, status semantics, private-export checks, adapter detection, explicit mapping, import dry-run/apply parity, forced save failure, duplicate ids, taxonomy arithmetic, excluded/unknown states, rarity boundaries, determinism, snapshot allow-list/signature/revocation, manifest validation/checksum failure, freshness, coverage cells, the coverage summary/capability/dataset ledger contract, airport parser/diff/removal guard, a 10k-row preview budget, pinned entity reproducibility, family-aggregate rejection, bilingual alias coverage, the mapped/ambiguous/family-only/unmapped crosswalk matrix, T-100 parsing/exclusion/idempotency, prepared-part tampering, ZIP reading, committed-pack invariants, the shared MissionSpec fixture and the shared AgentResult golden contract (including steps-independent rendering and unknown-vs-violated selectability), the ADR structure guard (numbering, required sections, ADR-0001 supersession and the measured ADR-0005 decision), the experience-shell guard (one persistent context band, a named static and unknown state, disabled refresh while loading, skip navigation and the no-script fallback), the locale-safe formatter contract (numbers, percentages, timestamps and text direction with an explicit locale), the public-profile v3 coverage contract (seen/total validation, rejection of impossible counts, and the same view model for preview and widget), the annual-review contract (confirmed-only totals, explicit pending counts, firsts against prior years, empty years, partial-date exclusion, longest-leg tie-breaking, distance and month arithmetic, self-contained share cards, opt-in airport detail and private-field omission), and the accessibility contract (ten-page audit matrix, live region, one main landmark, named navigation, no positive tabindex, skip-link resolution and forced-colour rules).
-- Python service tests: 307 passing, including the operator routes (absent without the token, token-only, suspension on every path, export-before-delete, the last-workspace refusal), the local identity layer (token digest and forgery, expiry, rotation, role matrix, one-time and expired invites, pre-acceptance invite revocation, scoped session listing and revocation, cross-workspace refusal, last-owner guard, explicit ownership transfer, re-entry, removal and re-join, export-then-delete with file cleanup, bounded audit without tokens), the Circle protocol (passport v3 signature/allow-lists and month derivation, abuse corpus, two-sided follows and nonce binding, revoked passport/share rejection, block and moderation, trip validation, no-ledger-access share import, per-peer twins), and the loopback-only local-model configuration, strict draft schema, explicit-scope preservation, private-ledger exclusion, malformed/oversized/redirect/timeout fallback and a draft endpoint that never writes a research row, revision conflicts, restart persistence, job cancellation/retry, fence-guarded writes, lease recovery that never duplicates a completed write, scheduled re-runs with pause/resume, checkpoint resume without repeating the evidence query, bounded timeout retries with typed `failure_kind`, unknown-tool refusal, the write/external approval gate, the tool-call budget and deadline, additive upgrades of an old research table, target validation, target-variant observation evidence, explicit coverage gaps, evidence URL rejection, confirmed-and-dated flight-bound review with target aircraft/airline matching, profile publish/snapshot/revoke, backup restore that disables scheduling, the manifest-derived coverage matrix with summary and dataset ledger, the entity summary, kind-scoped identity resolution with ordered code/alias matching, explicit ambiguity and BTS-code non-inference, observation months/totals, unknown-equipment filtering, the per-row passenger verdict and the passenger-only filter with explicit exclusion reasons, the carrier/route/aircraft metric groups with reconciled totals and denominator checks, the cross-month coverage index with explicit gaps and month-query reconciliation, the typed airline/airport/aircraft domain query with reconciled monthly totals, both-direction airport counting, raw-code aircraft matching, explicit gaps and passenger exclusion, the aircraft intelligence report with reconciled operators/routes, month-bound family comparison and unknown-equipment separation, the airline intelligence report with reconciled network/fleet groups and explicit raw equipment codes, the airport intelligence report with both-direction counting and reconciled destination totals, the observed atlas with merged directions and coordinate coverage, deterministic temporal verdicts with explicit references and source lag, bounded adaptive evidence windows with typed stop reasons, typed month errors, the shared MissionSpec contract with non-truncated explicit codes, passenger eligibility, confirmed-visit semantics, coverage-aware planning with `no_covered_path` and `budget_exhausted`, constraint checks, claim verification, conflict and staleness handling, the AgentResult builder/validator golden contract, the invalid-result rejection path, SSRF/DNS-rebinding rejection, redirect-chain revalidation, the API rate limiter, readiness stages, the migration lock/pre-migration backup and the structured-log allow-list.
+- Node domain/storage/worker tests: 421 passing, including the reconciliation matrix, status semantics, private-export checks, adapter detection, explicit mapping, import dry-run/apply parity, forced save failure, duplicate ids, taxonomy arithmetic, excluded/unknown states, rarity boundaries, determinism, snapshot allow-list/content-consistency-hash/revocation, manifest validation/checksum failure, freshness, coverage cells, the coverage summary/capability/dataset ledger contract, airport parser/diff/removal guard, a 10k-row preview budget, pinned entity reproducibility, family-aggregate rejection, bilingual alias coverage, the mapped/ambiguous/family-only/unmapped crosswalk matrix, T-100 parsing/exclusion/idempotency, prepared-part tampering, ZIP reading, committed-pack invariants, the shared MissionSpec fixture and the shared AgentResult golden contract (including steps-independent rendering and unknown-vs-violated selectability), the ADR structure guard (numbering, required sections, ADR-0001 supersession and the measured ADR-0005 decision), the experience-shell guard (one persistent context band, a named static and unknown state, disabled refresh while loading, skip navigation and the no-script fallback), the locale-safe formatter contract (numbers, percentages, timestamps and text direction with an explicit locale), the public-profile v3 coverage contract (seen/total validation, rejection of impossible counts, and the same view model for preview and widget), the annual-review contract (confirmed-only totals, explicit pending counts, firsts against prior years, empty years, partial-date exclusion, longest-leg tie-breaking, distance and month arithmetic, self-contained share cards, opt-in airport detail and private-field omission), and the accessibility contract (ten-page audit matrix, live region, one main landmark, named navigation, no positive tabindex, skip-link resolution and forced-colour rules).
+- Python service tests: 307 passing, including the operator routes (absent without the token, token-only, suspension on every path, export-before-delete, the last-workspace refusal), the local identity layer (token digest and forgery, expiry, rotation, role matrix, one-time and expired invites, pre-acceptance invite revocation, scoped session listing and revocation, cross-workspace refusal, last-owner guard, explicit ownership transfer, re-entry, removal and re-join, export-then-delete with file cleanup, bounded audit without tokens), the Circle protocol (passport v3 content-consistency hash/allow-lists and month derivation, abuse corpus, two-sided follows and nonce binding, revoked passport/share rejection, block and moderation, trip validation, no-ledger-access share import, per-peer twins), and the loopback-only local-model configuration, strict draft schema, explicit-scope preservation, private-ledger exclusion, malformed/oversized/redirect/timeout fallback and a draft endpoint that never writes a research row, revision conflicts, restart persistence, job cancellation/retry, fence-guarded writes, lease recovery that never duplicates a completed write, scheduled re-runs with pause/resume, checkpoint resume without repeating the evidence query, bounded timeout retries with typed `failure_kind`, unknown-tool refusal, the write/external approval gate, the tool-call budget and deadline, additive upgrades of an old research table, target validation, target-variant observation evidence, explicit coverage gaps, evidence URL rejection, confirmed-and-dated flight-bound review with target aircraft/airline matching, profile publish/snapshot/revoke, backup restore that disables scheduling, the manifest-derived coverage matrix with summary and dataset ledger, the entity summary, kind-scoped identity resolution with ordered code/alias matching, explicit ambiguity and BTS-code non-inference, observation months/totals, unknown-equipment filtering, the per-row passenger verdict and the passenger-only filter with explicit exclusion reasons, the carrier/route/aircraft metric groups with reconciled totals and denominator checks, the cross-month coverage index with explicit gaps and month-query reconciliation, the typed airline/airport/aircraft domain query with reconciled monthly totals, both-direction airport counting, raw-code aircraft matching, explicit gaps and passenger exclusion, the aircraft intelligence report with reconciled operators/routes, month-bound family comparison and unknown-equipment separation, the airline intelligence report with reconciled network/fleet groups and explicit raw equipment codes, the airport intelligence report with both-direction counting and reconciled destination totals, the observed atlas with merged directions and coordinate coverage, deterministic temporal verdicts with explicit references and source lag, bounded adaptive evidence windows with typed stop reasons, typed month errors, the shared MissionSpec contract with non-truncated explicit codes, passenger eligibility, confirmed-visit semantics, coverage-aware planning with `no_covered_path` and `budget_exhausted`, constraint checks, claim verification, conflict and staleness handling, the AgentResult builder/validator golden contract, the invalid-result rejection path, SSRF/DNS-rebinding rejection, redirect-chain revalidation, the API rate limiter, readiness stages, the migration lock/pre-migration backup and the structured-log allow-list.
 - Agent evaluation: 8 briefs (5 executable, 3 invalid) pass `adaptiveContract`, `unknownPreservation`, `claimGrounding`, `trajectoryIntegrity`, `budgetDiscipline` and `determinism` at 1.0 with `fabricationRate` 0.0; the fabricator scores 0.0 unknown preservation and 1.0 fabrication. `npm run agent:eval:check` fails if the shipped executor or the fabricator decision regresses. Bench self-tests: 17 passing.
 - Aviation agent evaluation: 48 frozen cases (30 observed, 6 uncovered, 6 codeshare, 6 rebooking, 6 diversion) across region, year, carrier, source coverage and scenario. The shipped adapter scores precision 1.000 and coverage 1.000 over 90 expected facts with unknown preservation 1.000 and 0 fabricated claims; always-unknown has null precision, 0.000 coverage and 0.125 mission success; the fabricator has 0.385 precision, 0.000 unknown preservation and 144 fabricated claims; the wrong-fact baseline has 0.533 precision and 0.533 coverage. Five faults (timeout, partial response, stale cache, conflicting sources, restart mid-run) preserve every acceptable unknown with 0 fabricated and 0 wrong claims. `npm run aviation:eval:check` fails on any regression.
 - Build passes, `npm run schema:check`, `npm run taxonomy:check`, `npm run data:check`, `npm run observations:verify`, `npm run observations:check`, `npm run entities:verify` and `npm run entities:check` pass locally.
@@ -568,4 +629,4 @@ ADR-0005 keeps vanilla ESM and the SVG atlas for v1.1. It cites the measured bun
 Both local browser smoke journeys pass. Remote CI for the latest commit must be checked independently.
 
 ## Release status
-`v1.1.0-beta.1` ships the surfaces described in this document. It is a beta, not a stable release: live schedules, fares and current operated aircraft, model-generated evidence or narrative, full official aircraft/airline registries, hosted authentication (OIDC, passkeys, Postgres + RLS) and production deployment remain open; local multi-workspace identity is opt-in and deliberately not a substitute. The tagged release, its evidence and every known limitation are recorded in [`plan/release-report.md`](plan/release-report.md).
+`v1.2.0` ships the surfaces described in this document. Live schedules, fares and current operated aircraft, model-generated evidence or narrative, full official aircraft/airline registries, hosted authentication (OIDC, passkeys, Postgres + RLS) and production deployment remain open; local multi-workspace identity is opt-in and deliberately not a substitute. The tagged release, its evidence and every known limitation are recorded in [`plan/release-report.md`](plan/release-report.md).

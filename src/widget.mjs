@@ -63,8 +63,8 @@ try {
     collections.append(block);
   }
   notes.textContent = view.notes.join(' ');
-  footer.textContent = `${versionLabel(dto.taxonomyVersion)} · 生成于 ${formatDateTime(dto.generatedAt)} · 签名 ${dto.signature.slice(0, 12)}…`;
-  message.textContent = '签名校验通过 · 公开聚合统计';
+  footer.textContent = `${versionLabel(dto.taxonomyVersion)} · 生成于 ${formatDateTime(dto.generatedAt)} · 内容一致性哈希 ${dto.signature.slice(0, 12)}…`;
+  message.textContent = '内容一致性哈希校验通过 · 公开聚合统计';
 } catch (error) {
   clear();
   message.textContent = error.code === 'revoked_snapshot' ? error.message : `公开档案不可用：${error.message}`;

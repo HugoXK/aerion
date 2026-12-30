@@ -557,6 +557,210 @@ def candidate_verdict(mission, checks):
     return {"verdict": "eligible", "reasons": ["all hard constraints are supported by stored evidence"]}
 
 
+# Availability (issue #229).  Eligibility asks whether a candidate meets the
+# mission's constraints; availability asks what evidence there is that a route
+# exists for the requested date, origin and direction.  They are reported side
+# by side and never merged: a satisfied distance says nothing about service.
+AVAILABILITY_VERSION = 1
+# Strongest first.  `unknown_or_conflicting` means evidence exists but cannot
+# be read as a route; `geographic_candidate` means no route evidence at all.
+AVAILABILITY_LEVELS = ("published_schedule", "historical_observation",
+                       "unknown_or_conflicting", "geographic_candidate")
+EXPLORATION_ONLY_LEVEL = "geographic_candidate"
+# What the evidence says about the pair, independent of how strong it is.
+EVIDENCE_STATES = (
+    "scheduled",                              # a valid published schedule operates the pair
+    "observed_in_window",                     # passenger segments were observed in the window
+    "operation_without_passenger_service",    # rows exist, none of them passenger service
+    "conflicting",                            # valid evidence for the date disagrees
+    "scheduled_not_operated",                 # a valid schedule says the pair is not operated
+    "no_operation_observed",                  # the pair is in the dataset's scope and the window holds no segment for it
+    "not_covered",                            # the observation dataset does not cover this pair
+    "no_evidence",                            # no observation dataset could be read
+)
+CURRENT_SERVICE_VALUES = ("scheduled", "unknown")
+SAME_CITY_UNKNOWN = {"status": "unknown",
+                    "reason": "the airport registry holds no city or metro relation"}
+UNKNOWN_FACTS = {"service": "unknown", "seat": "unknown", "fare": "unknown", "assignedAircraft": "unknown"}
+
+
+def month_covers(window, date):
+    """Whether a ``YYYY-MM-DD`` date falls in a ``{"first", "last"}`` window of months."""
+    try:
+        month = str(date)[:7]
+        return bool(month) and str(window.get("first")) <= month <= str(window.get("last"))
+    except (TypeError, ValueError, AttributeError):
+        return False
+
+
+def _following_month(month):
+    """The month after a ``YYYY-MM`` string, or None when the string is not one."""
+    year, _, number = str(month).partition("-")
+    try:
+        return "%04d-%02d" % (int(year) + (int(number) == 12), int(number) % 12 + 1) if 1 <= int(number) <= 12 else None
+    except ValueError:
+        return None
+
+
+def observed_window_text(months):
+    """The months a statement was checked over, named without overstating them.
+
+    A range ("2026-04 to 2026-09") is written only when the months run from
+    one to the next without a gap; months with a gap are listed one by one, so
+    a month that was not loaded is never implied to have been checked.
+    """
+    months = [str(month) for month in (months or [])]
+    if not months:
+        return "the window"
+    if all(_following_month(months[index]) == months[index + 1] for index in range(len(months) - 1)):
+        return months[0] + " to " + months[-1] if len(months) > 1 else months[0]
+    return ", ".join(months)
+
+
+def availability_assessment(candidate, scoped=(), coverage=None, requested=None):
+    """Derive one candidate's availability from explicit scoped evidence only.
+
+    ``scoped`` lists the evidence that exists for this pair (origin,
+    candidate).  Each entry names its ``kind`` (``historical_observation`` or
+    ``published_schedule``), its ``direction`` (``origin->candidate`` to
+    count), its ``source``, its ``window`` (``first`` and ``last`` month), the
+    ``operators`` it applies to, whether it is ``passenger`` service and, for
+    a schedule, whether the pair is ``operated``.  ``coverage`` says whether
+    the observation dataset was read (``available``) and which origins it
+    covers (``originsCovered``) and whether the pair is inside its scope
+    (``pairInScope``): a pair the dataset could not have observed is
+    never read as evidence of no operation.  A caller that does not state
+    ``pairInScope`` is read as out of scope, because an unstated premise
+    cannot support that negative statement.  ``requested`` carries the mission's
+    requested ``date`` and ``airline`` when it has them.
+
+    A reverse leg, a schedule that does not cover the requested date, an
+    operation without passenger service and evidence that does not apply to
+    the requested airline never establish a route.  Nothing here turns a
+    distance into service, a seat, a fare or an assigned aircraft.
+    """
+    origin, code = candidate.get("origin"), candidate.get("code")
+    direction = "%s->%s" % (origin, code)
+    requested = requested or {}
+    date, airline = requested.get("date"), requested.get("airline")
+    reasons, accepted, rejected = [], [], []
+    for entry in scoped or ():
+        kind = entry.get("kind")
+        if entry.get("direction") != direction:
+            rejected.append("a %s leg does not establish %s" % (entry.get("direction"), direction))
+            continue
+        if kind not in ("historical_observation", "published_schedule"):
+            rejected.append("unsupported evidence kind: %s" % kind)
+            continue
+        operators = sorted(str(item) for item in entry.get("operators") or [])
+        if airline and airline not in operators:
+            rejected.append("the evidence of %s does not apply to airline %s" % (", ".join(operators) or "no operator", airline))
+            continue
+        if entry.get("passenger") is False:
+            rejected.append("operation observed without passenger service")
+            continue
+        if kind == "published_schedule":
+            if not date:
+                rejected.append("the mission requests no date, so the schedule cannot be judged valid")
+                continue
+            if not all(month_covers(entry.get("window") or {}, day)
+                       for day in (date, requested.get("dateEnd") or date)):
+                rejected.append("the schedule does not cover the requested date")
+                continue
+            if not operators:
+                rejected.append("the schedule names no operator")
+                continue
+        accepted.append(entry)
+    schedules = [entry for entry in accepted if entry["kind"] == "published_schedule"]
+    operated = [entry for entry in schedules if entry.get("operated", True)]
+    observations = [entry for entry in accepted if entry["kind"] == "historical_observation"]
+    coverage = coverage or {}
+    reasons += rejected
+    strongest = None
+    if schedules and len({bool(entry.get("operated", True)) for entry in schedules}) > 1:
+        level, evidence = "unknown_or_conflicting", "conflicting"
+        strongest = schedules[0]
+        reasons.append("valid schedules disagree on whether the pair is operated")
+    elif operated:
+        level, evidence, strongest = "published_schedule", "scheduled", operated[0]
+    elif observations:
+        level, evidence, strongest = "historical_observation", "observed_in_window", observations[0]
+    elif schedules:
+        level, evidence, strongest = "geographic_candidate", "scheduled_not_operated", schedules[0]
+    elif any("passenger service" in reason for reason in rejected):
+        level, evidence = "unknown_or_conflicting", "operation_without_passenger_service"
+    elif any("valid schedules disagree" in reason for reason in reasons):
+        level, evidence = "unknown_or_conflicting", "conflicting"
+    elif not coverage.get("available"):
+        level, evidence = "geographic_candidate", "no_evidence"
+        reasons.append("no observation dataset could be read; only geography is known")
+    elif origin not in (coverage.get("originsCovered") or []) or coverage.get("pairInScope") is not True:
+        level, evidence = "geographic_candidate", "not_covered"
+        reasons.append("no observation of %s supports a route for this research; only geography is known" % direction)
+    else:
+        level, evidence = "geographic_candidate", "no_operation_observed"
+        reasons.append("origin %s is covered and no passenger segment to %s was observed in %s" % (
+            origin, code, observed_window_text(coverage.get("months"))))
+    operators = sorted({str(item) for entry in accepted for item in entry.get("operators") or []})
+    scheduled = evidence == "scheduled"
+    # A valid schedule supports scheduled service and nothing more: a seat,
+    # a fare and the assigned aircraft stay unknown on every piece of
+    # evidence this node can hold.
+    return dict({"version": AVAILABILITY_VERSION,
+                 "level": level,
+                 "evidence": evidence,
+                 "explorationOnly": level == EXPLORATION_ONLY_LEVEL,
+                 "direction": direction,
+                 "source": (strongest or {}).get("source"),
+                 "window": (strongest or {}).get("window"),
+                 "operators": operators,
+                 "currentService": "scheduled" if scheduled else "unknown",
+                 "sameCityAsOrigin": dict(SAME_CITY_UNKNOWN),
+                 "reasons": reasons}, **dict(UNKNOWN_FACTS, service="scheduled" if scheduled else "unknown"))
+
+
+def scoped_observations(candidate, dataset):
+    """The explicit scoped evidence the stored observation holds for one pair.
+
+    The observation bucket is already directional (research origin to the
+    candidate airport) and holds passenger-eligible rows only, so it is one
+    ``historical_observation`` entry whose source, window and operators are
+    the dataset's.  Nothing else on the node is turned into an entry.
+    """
+    observed = candidate.get("observed") or {}
+    if not observed.get("segments"):
+        return []
+    return [{"kind": "historical_observation",
+             "direction": "%s->%s" % (candidate.get("origin"), candidate.get("code")),
+             "source": {"kind": "open_dataset", "id": dataset.get("id"),
+                        "semantics": dataset.get("semantics"), "scope": dataset.get("scope")},
+             "window": {"first": observed.get("firstMonth"), "last": observed.get("lastMonth")},
+             "operators": sorted(observed.get("carriers") or []),
+             "passenger": True, "operated": True}]
+
+
+def rank_by_evidence(candidates):
+    """Order candidates by evidence level, strongest applicable first.
+
+    A candidate that violates a hard constraint stays after every other: it
+    cannot be selected whatever its evidence.  Inside a group the earlier
+    order is kept: eligible before needs_verification, a candidate with an
+    observed target first, then one with an observed route, then ascending
+    great-circle distance and code.  A candidate without an assessment ranks
+    with the weakest evidence.
+    """
+    def key(candidate):
+        verdict = (candidate.get("verdict") or {}).get("verdict")
+        level = (candidate.get("availability") or {}).get("level")
+        observed = candidate.get("observed") or {}
+        return (1 if verdict == "ineligible" else 0,
+                AVAILABILITY_LEVELS.index(level) if level in AVAILABILITY_LEVELS else len(AVAILABILITY_LEVELS),
+                0 if verdict == "eligible" else 1 if verdict == "needs_verification" else 2,
+                0 if observed.get("targetSegments") else 1 if observed else 2,
+                candidate.get("km", 0), candidate.get("code", ""))
+    return sorted(candidates, key=key)
+
+
 def verify_claim(claim, dataset, now=None):
     """Re-check a claim against stored rows. Returns a verdict, never a new fact."""
     source = claim.get("source") or {}

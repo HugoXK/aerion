@@ -9,79 +9,104 @@
 //
 // Bump VERSION whenever the shipped shell changes. The old cache is removed
 // on activate, so a deploy cannot leave two generations behind.
-const VERSION = 'aerion-shell-v28';
+const VERSION = 'aerion-shell-v68';
 
 const SHELL = [
   './',
   './index.html',
-  './style.css',
-  './editions.css',
-  './chart-preview.svg',
-  './journal-preview.svg',
-  './museum-preview.svg',
-  './theme-boot.js',
-  './tokens.css',
-  './app.mjs',
+  './archive-mode.mjs',
+  './archive-write.mjs',
   './agent-result.mjs',
   './artefacts.mjs',
+  './attachment-save.mjs',
   './annual.mjs',
-  './atlas.mjs',
   './changes.mjs',
   './core.mjs',
-  './discovery.mjs',
   './domain/assets.mjs',
   './domain/archive-audit.mjs',
   './domain/catalogue.mjs',
   './domain/collection.mjs',
   './domain/copy.mjs',
-  './domain/dimensions.mjs',
-  './domain/experience.mjs',
   './domain/freshness.mjs',
   './domain/geo.mjs',
   './domain/library.mjs',
-  './domain/memory.mjs',
-  './domain/temporal.mjs',
   './domain/registry.mjs',
   './domain/report.mjs',
   './domain/semantics.mjs',
   './domain/suggestions.mjs',
   './domain/wishes.mjs',
-  './explore.mjs',
-  './first-run.mjs',
   './freshness-data.mjs',
-  './hangar.mjs',
   './i18n.mjs',
   './import.mjs',
   './ingest.mjs',
-  './mission.mjs',
-  './motion.mjs',
   './offline.mjs',
   './profile.mjs',
   './profile-schema.mjs',
-  './report.mjs',
+  './passport-crypto.mjs',
+  './passport-view.mjs',
   './schema.mjs',
   './schema-data.mjs',
-  './session-gate.mjs',
   './share-card.mjs',
   './sentinel-panel.mjs',
-  './shell/command-palette.mjs',
-  './shell/dom.mjs',
   './shell/entity-combobox.mjs',
-  './shell/nav.mjs',
-  './shell/worlds.mjs',
+  './shell/return-links.mjs',
   './storage.mjs',
   './support.mjs',
   './taxonomy.mjs',
   './taxonomy-data.mjs',
-  './temporal-data.mjs',
-  './theme.mjs',
-  './verification-workbench.mjs',
-  './verify.mjs',
   './workspace-api.mjs',
-  './workspace.mjs',
   './zip.mjs',
-  './memory-panel.mjs',
-  './goal-planner.mjs',
+  './domain/memory.mjs',
+  './domain/dimensions.mjs',
+  './domain/temporal.mjs',
+  './temporal-data.mjs',
+  './discovery.mjs',
+  './icons.mjs',
+  './next.html',
+  './next/shell.css',
+  './next/lounge.css',
+  './next/main.mjs',
+  './capture-limits.mjs',
+  './capture-file.mjs',
+  './lifecycle-data.mjs',
+  './next/account-gate.mjs',
+  './next/gate.css',
+  './next/workspace-tools.mjs',
+  './next/memory.mjs',
+  './next/settings.mjs',
+  './next/settings.css',
+  './next/passport.mjs',
+  './next/circle-passport.mjs',
+  './next/airframe.mjs',
+  './next/annual.mjs',
+  './next/boarding-pass.mjs',
+  './next/capture-preview.mjs',
+  './next/controller.mjs',
+  './next/editor-search.mjs',
+  './next/archive-tools.mjs',
+  './next/device-files.mjs',
+  './next/decisions.mjs',
+  './next/dictation.mjs',
+  './next/earth.mjs',
+  './next/entry-routes.mjs',
+  './next/experience.mjs',
+  './next/exhibit-detail.mjs',
+  './next/globe.mjs',
+  './next/lounge.mjs',
+  './next/messages.mjs',
+  './next/next-flight.mjs',
+  './next/preferences.mjs',
+  './next/production-domain.mjs',
+  './next/recorder.mjs',
+  './next/research.mjs',
+  './next/research-plan.mjs',
+  './next/route-planner.mjs',
+  './next/route-history.mjs',
+  './next/selection.mjs',
+  './next/day.webp',
+  './next/night.webp',
+  './next/lounge.webp',
+  './next/earth.webp',
   './data/airports.json',
   './data/airports.metadata.json',
   './data/catalogue/airlines.json',
@@ -102,14 +127,19 @@ const SHELL = [
 const NETWORK_ONLY = pathname =>
   pathname.startsWith('/api/') ||
   pathname === '/healthz' ||
+  pathname.endsWith('/direct-history.json') ||
   pathname === '/readyz' ||
   pathname === '/profile.json' ||
   pathname === '/passport.json';
 
 // The operator console is not part of the shell and is never stored: a copy in
 // a browser cache would outlive the operator's session.
+//
+// Atelier's own code, styles and static scenes are public shell assets, so they
+// are cached like the classic shell: that lets the same recovery mode load when
+// the node is unreachable. Private API responses stay network-only above, and a
+// shared workspace's archive is never written to browser storage at all.
 const NEVER_CACHED = pathname =>
-  pathname === '/next.html' || pathname.startsWith('/next/') ||
   pathname === '/admin.html' ||
   pathname === '/admin.mjs' ||
   pathname === '/admin.css';
@@ -155,10 +185,13 @@ self.addEventListener('fetch', event => {
         if (response.ok) await put(request, response);
         return response;
       } catch {
+        if (request.mode === 'navigate' && (url.pathname === '/classic.html' || ['/', '/index.html', '/next.html'].includes(url.pathname))) {
+          const shellEntry = url.pathname === '/next.html' ? './next.html' : './index.html';
+          const nextShell = (await caches.match(shellEntry)) || (await caches.match('./index.html'));
+          if (nextShell) return nextShell;
+        }
         const cached = await caches.match(request);
         if (cached) return cached;
-        const shell = await caches.match('./index.html');
-        if (shell) return shell;
         return new Response('Aerion 离线且没有可用缓存。请恢复连接后重新载入。', {
           status: 503,
           headers: {'Content-Type': 'text/plain; charset=utf-8'},
@@ -199,8 +232,7 @@ self.addEventListener('push', event => {
 
 self.addEventListener('notificationclick', event => {
   event.notification.close();
-  const raw = event.notification.data?.url;
-  const target = typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//') ? raw : '/#/settings';
+  const target = '/#/settings';
   event.waitUntil((async () => {
     const windows = await self.clients.matchAll({type: 'window', includeUncontrolled: true});
     for (const client of windows) {

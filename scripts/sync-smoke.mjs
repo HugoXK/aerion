@@ -144,7 +144,9 @@ try {
   const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.goto(baseA + '/#/settings');
+  // Atelier owns root #/settings (#200); the classic sync panel is reached
+  // through its registered classic exit.
+  await page.goto(baseA + '/classic.html#/settings');
   await page.locator('#sync-panel').waitFor({state: 'visible'});
   await page.locator('#sync-badge').getByText(/条记录/).waitFor();
   assert.match(await page.locator('#sync-summary').innerText(), /设备 dev_/);

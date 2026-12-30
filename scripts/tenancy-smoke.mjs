@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import {setTimeout as delay} from 'node:timers/promises';
 
 const base = 'http://127.0.0.1:4197';
+const ADMIN_TOKEN = 'tenancy-admin-' + '0123456789abcdef'.repeat(2);
 const temp = await mkdtemp(join(tmpdir(), 'aerion-tenancy-'));
 // The GitHub client is configured with placeholder values, so the start
 // redirect and the state gate are exercised without any network egress.
@@ -19,6 +20,7 @@ const server = spawn('python3', ['server/service.py', '--port', '4197', '--tenan
     AERION_GITHUB_CLIENT_SECRET: 'placeholder-client-secret-0123456789',
     AERION_PUBLIC_ORIGIN: '',
     AERION_BOOTSTRAP_TOKEN: '',
+    AERION_ADMIN_TOKEN: ADMIN_TOKEN,
   },
 });
 
@@ -41,11 +43,63 @@ const hostedServer = spawn('python3', ['server/service.py', '--port', '4196', '-
   },
 });
 
+// A third node, still unclaimed, for the Atelier gate's own claim: a node is
+// claimed once, and the node above is claimed through the classic gate.
+const atelierBase = 'http://127.0.0.1:4192';
+const atelierTemp = await mkdtemp(join(tmpdir(), 'aerion-atelier-'));
+const atelierServer = spawn('python3', ['server/service.py', '--port', '4192', '--tenancy', '--db', join(atelierTemp, 'workspace.db')], {
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    AERION_GITHUB_CLIENT_ID: 'Iv1.0000000000000000',
+    AERION_GITHUB_CLIENT_SECRET: 'placeholder-client-secret-0123456789',
+    AERION_PUBLIC_ORIGIN: 'https://aerion.example',
+    AERION_BOOTSTRAP_TOKEN: BOOTSTRAP,
+    AERION_SIGNUP: 'open',
+    AERION_MAX_WORKSPACES: '2',
+    AERION_MAX_TENANTS: '2',
+  },
+});
+
+// A fourth node for the native Settings surface. The journeys above leave the
+// first node close to its 240 requests per minute guard, and this journey
+// asks for a workspace of its own, so it runs on a node of its own: it neither
+// depends on what the journeys above left behind nor spends their budget.
+const settingsBase = 'http://127.0.0.1:4191';
+const settingsTemp = await mkdtemp(join(tmpdir(), 'aerion-settings-'));
+const settingsServer = spawn('python3', ['server/service.py', '--port', '4191', '--tenancy', '--db', join(settingsTemp, 'workspace.db')], {
+  stdio: 'inherit',
+  env: {
+    ...process.env,
+    AERION_GITHUB_CLIENT_ID: 'Iv1.0000000000000000',
+    AERION_GITHUB_CLIENT_SECRET: 'placeholder-client-secret-0123456789',
+    AERION_PUBLIC_ORIGIN: '',
+    AERION_BOOTSTRAP_TOKEN: '',
+    AERION_ADMIN_TOKEN: ADMIN_TOKEN,
+  },
+});
+
 async function call(path, {token, body, method, binding} = {}) {
   const headers = {Accept: 'application/json', ...binding};
   if (token) headers.Authorization = 'Bearer ' + token;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const response = await fetch(base + path, {
+    method: method || (body === undefined ? 'GET' : 'POST'),
+    headers,
+    ...(body === undefined ? {} : {body: JSON.stringify(body)}),
+  });
+  let data = {};
+  try {
+    data = await response.json();
+  } catch {}
+  return {status: response.status, data, headers: response.headers};
+}
+
+async function callSettings(path, {token, body, method} = {}) {
+  const headers = {Accept: 'application/json'};
+  if (token) headers.Authorization = 'Bearer ' + token;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const response = await fetch(settingsBase + path, {
     method: method || (body === undefined ? 'GET' : 'POST'),
     headers,
     ...(body === undefined ? {} : {body: JSON.stringify(body)}),
@@ -100,6 +154,18 @@ try {
   for (let i = 0; i < 60; i++) {
     try {
       if ((await fetch(hostedBase + '/readyz')).ok) break;
+    } catch {}
+    await delay(100);
+  }
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(atelierBase + '/readyz')).ok) break;
+    } catch {}
+    await delay(100);
+  }
+  for (let i = 0; i < 60; i++) {
+    try {
+      if ((await fetch(settingsBase + '/readyz')).ok) break;
     } catch {}
     await delay(100);
   }
@@ -243,6 +309,32 @@ try {
   assert.equal(ownerUpgrade.data.code, 'payment_provider_unavailable');
   assert.equal((await call('/api/billing/subscription', {token: clubAdmin,
     body: {plan: 'free'}})).status, 200, 'an owner can stay on or downgrade to Free');
+
+  // #81: provider cost is operator-only. Workspace sessions (viewer, editor,
+  // owner) never authenticate the operator route, and no /api/billing/*
+  // response carries provider cost. There is no admin write API.
+  for (const roleToken of [viewer, editorSession, clubAdmin]) {
+    assert.equal((await call('/api/admin/provider-cost', {token: roleToken})).status, 401,
+      'a workspace session never authenticates the operator provider-cost route');
+  }
+  assert.equal((await call('/api/admin/provider-cost')).status, 401);
+  const providerCost = await call('/api/admin/provider-cost', {token: ADMIN_TOKEN});
+  assert.equal(providerCost.status, 200, JSON.stringify(providerCost.data));
+  assert.equal(providerCost.data.format, 'aerion-provider-cost-v1');
+  assert.equal(providerCost.data.config.status, 'unconfigured');
+  assert.equal(providerCost.data.config.reason, 'provider_spend_unconfigured');
+  assert.equal(providerCost.data.nodeSpend.calledMinor, null);
+  assert.equal((await call('/api/admin/provider-cost', {token: ADMIN_TOKEN, body: {}})).status, 404,
+    'no admin write API exists for the quota or price table');
+  for (const surface of [viewerBilling.data,
+    (await call('/api/billing/status', {token: clubAdmin})).data,
+    (await call('/api/billing/budget', {token: viewer})).data,
+    (await call('/api/billing/invoices', {token: viewer})).data]) {
+    const text = JSON.stringify(surface);
+    assert.ok(!text.includes('providerSpend'));
+    assert.ok(!text.includes('costMinor'));
+    assert.ok(!text.includes('perTask'));
+  }
   response = await call(`/api/workspaces/${club.id}/members/${ownerMember.id}`, {token: clubAdmin, body: {action: 'role', role: 'viewer'}});
   assert.equal(response.status, 409, 'the last owner cannot be demoted');
 
@@ -357,9 +449,17 @@ try {
   const ownerPage = await ownerContext.newPage();
   const errors = [];
   ownerPage.on('pageerror', error => errors.push(error.message));
-  await ownerPage.goto(base + '/');
+  // The classic gate stays the fallback when the Atelier gate cannot be
+  // loaded; it is opened directly, with the return that fallback would carry.
+  await ownerPage.goto(base + '/classic.html?return=atelier');
   await ownerPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   await ownerPage.locator('#github-signin').waitFor();
+  await ownerPage.waitForFunction(() => document.querySelector('#atelier-gate')?.sheet);
+  for (const width of [390, 768, 1024, 1440]) {
+    await ownerPage.setViewportSize({width, height: 900});
+    assert.ok(await ownerPage.locator('#session-gate').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+    if (process.env.NEXT_RECORD) await ownerPage.screenshot({path: '.tmp/gate-' + width + '.png'});
+  }
   assert.equal(await ownerPage.locator('#github-signin').getAttribute('href'), '/api/auth/github/start?intent=signin');
   assert.equal(await ownerPage.locator('#claim-form').isVisible(), false, 'a claimed node hides the claim form');
   assert.equal(await ownerPage.locator('#reenter-form').isVisible(), true);
@@ -369,6 +469,71 @@ try {
   await ownerPage.locator('#reenter-workspace').waitFor({state: 'visible'});
   await ownerPage.locator('#reenter-workspace').selectOption({label: '主档案'});
   await ownerPage.locator('#reenter-form button[type=submit]').click();
+  await ownerPage.locator('.lounge').waitFor();
+  assert.equal(await ownerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+  // --- browser: the Atelier document serves the gate itself -----------------
+  // An unauthenticated visitor of the root entry stays in Atelier: the gate is
+  // mounted in place, nothing private is rendered, and a sign-in reloads the
+  // shell onto the route the traveller asked for.
+  const gateContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  const gatePage = await gateContext.newPage();
+  const gateClassicDocuments = [];
+  gatePage.on('pageerror', error => errors.push(error.message));
+  gatePage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      gateClassicDocuments.push(request.url());
+    }
+  });
+  await gatePage.goto(base + '/#/flights');
+  await gatePage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(new URL(gatePage.url()).pathname, '/');
+  assert.equal(new URL(gatePage.url()).hash, '#/flights');
+  assert.equal(await gatePage.evaluate(() => document.documentElement.dataset.atelierAuth), 'required');
+  assert.equal(await gatePage.locator('#view').isVisible(), false, 'the shell is hidden behind the gate');
+  assert.equal(await gatePage.locator('#atelier-gate-github').isVisible(), true);
+  assert.equal(await gatePage.locator('#atelier-gate-github').getAttribute('href'), '/api/auth/github/start?intent=signin');
+  assert.equal(await gatePage.locator('#atelier-gate-claim').isVisible(), false, 'a claimed node hides the claim form');
+  assert.equal(await gatePage.locator('#atelier-gate-token-label').isVisible(), false);
+  assert.equal(await gatePage.locator('#atelier-gate-accept').isVisible(), true);
+  assert.equal(await gatePage.locator('#atelier-gate-reenter').isVisible(), true);
+  assert.match(await gatePage.locator('#atelier-gate-deck').innerText(), /已关联的 GitHub/);
+  assert.match(await gatePage.locator('#atelier-gate-status').innerText(), /工作区所有者也可以使用邮箱进入/);
+  assert.deepEqual(await gatePage.evaluate(() => window.aerionCapabilities),
+    {edits: false, research: false, attachments: false, sync: false});
+  for (const width of [390, 768, 1024, 1440]) {
+    await gatePage.setViewportSize({width, height: 900});
+    assert.ok(await gatePage.locator('#atelier-account-gate').evaluate(el => el.scrollWidth <= el.clientWidth + 1));
+  }
+  await gatePage.setViewportSize({width: 1440, height: 1000});
+  // The same gate in an English browser: every sentence the gate shows is
+  // translated, and nothing else changes.
+  const englishContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const englishPage = await englishContext.newPage();
+  englishPage.on('pageerror', error => errors.push(error.message));
+  await englishPage.goto(base + '/#/flights');
+  await englishPage.getByRole('heading', {name: 'Open your flight archive'}).waitFor();
+  assert.match(await englishPage.locator('#atelier-gate-deck').innerText(), /linked GitHub account/);
+  assert.equal(await englishPage.locator('#atelier-gate-github').innerText(), 'Sign in with GitHub');
+  assert.equal(await englishPage.locator('#atelier-gate-reenter button[type=submit]').innerText(), 'Enter as owner');
+  await englishContext.close();
+  await gatePage.locator('#atelier-gate-reenter [name=email]').fill('owner@example.com');
+  await gatePage.locator('#atelier-gate-reenter button[type=submit]').click();
+  await gatePage.locator('#atelier-gate-workspace').waitFor({state: 'visible'});
+  await gatePage.locator('#atelier-gate-workspace').selectOption({label: '主档案'});
+  await gatePage.locator('#atelier-gate-reenter button[type=submit]').click();
+  await gatePage.waitForFunction(() => document.body.dataset.route === 'flights');
+  assert.equal(new URL(gatePage.url()).pathname, '/next.html');
+  assert.equal(new URL(gatePage.url()).hash, '#/flights', 'the sign-in reloads onto the route the traveller asked for');
+  assert.deepEqual(gateClassicDocuments, [], 'the Atelier gate never leaves for the classic shell');
+  // The extra owner session is revoked so the review panel below stays deterministic.
+  const gateSession = await gatePage.evaluate(async () =>
+    (await (await fetch('/api/session', {cache: 'no-store'})).json()).session.id);
+  response = await call(`/api/workspaces/${main.id}/sessions/${gateSession}`,
+    {token: secondOwnerSession, body: {action: 'revoke'}});
+  assert.equal(response.status, 200, 'the gate session is revoked after the check');
+  await gateContext.close();
+
+  await ownerPage.goto(base + '/classic.html');
   await ownerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
   assert.match(await ownerPage.locator('#context-mode').innerText(), /主档案 · 所有者/);
   // A shared workspace never mirrors its archive into browser storage, and a
@@ -420,7 +585,7 @@ try {
   assert.match(await ownerPage.locator('#first-run-lead').innerText(), /工作区成员都能看到/);
   await ownerPage.locator('#github-link:not([hidden])').waitFor({state:'attached'});
   assert.equal(await ownerPage.locator('#github-link').getAttribute('href'), '/api/auth/github/start?intent=link');
-  await ownerPage.goto(base + '/#/settings');
+  await ownerPage.goto(base + '/classic.html#/settings');
   await ownerPage.locator('#workspace-panel').waitFor({state: 'visible'});
   await ownerPage.locator('#workspace-members tbody tr').first().waitFor();
   assert.equal(await ownerPage.locator('#workspace-role').innerText(), '所有者');
@@ -474,25 +639,50 @@ try {
   const viewerContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
   const viewerPage = await viewerContext.newPage();
   viewerPage.on('pageerror', error => errors.push(error.message));
+  // The invitation link opens the gate inside the Atelier document. The token
+  // is in the form and no longer in the address bar, and no archive is loaded
+  // behind the gate.
+  const joinClassicDocuments = [];
+  viewerPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      joinClassicDocuments.push(request.url());
+    }
+  });
   await viewerPage.goto(base + '/#/join/' + browserInvite);
-  await viewerPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
-  assert.equal(await viewerPage.locator('#accept-form [name=token]').inputValue(), browserInvite);
-  await viewerPage.locator('#accept-form button[type=submit]').click();
+  await viewerPage.getByRole('heading', {name: /打开飞行档案|Open your flight archive/}).waitFor();
+  assert.equal(new URL(viewerPage.url()).hash, '', 'the single-use token leaves the address bar');
+  assert.equal(await viewerPage.locator('#atelier-gate-accept [name=token]').inputValue(), browserInvite);
+  assert.equal(await viewerPage.locator('#atelier-gate-claim').isVisible(), false);
+  assert.equal(await viewerPage.locator('#view').isVisible(), false);
+  await viewerPage.locator('#atelier-gate-accept button[type=submit]').click();
+  // A sign-in reloads the shell, which re-bootstraps and re-validates the
+  // session binding: the read-only member lands on the Atelier home.
+  await viewerPage.locator('.lounge').waitFor({timeout: 15000});
+  const joined = new URL(viewerPage.url());
+  assert.equal(joined.pathname, '/next.html');
+  assert.equal(joined.search, '');
+  assert.equal(joined.hash, '');
+  assert.equal(await viewerPage.locator('#role').innerText(), 'viewer');
+  assert.deepEqual(await viewerPage.evaluate(() => window.aerionCapabilities),
+    {edits: false, research: false, attachments: false, sync: false});
+  assert.deepEqual(joinClassicDocuments, [], 'an invitation link never leaves the Atelier document');
+  // The classic shell shows the same read-only session.
+  await viewerPage.goto(base + '/classic.html');
   await viewerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
   assert.match(await viewerPage.locator('#context-mode').innerText(), /俱乐部档案 · 只读/);
   assert.equal(await viewerPage.evaluate(() => document.documentElement.dataset.role), 'viewer');
   assert.equal(await viewerPage.evaluate(() => window.aerionRole), 'viewer');
   // A read-only member is never asked to start a collection, whatever the archive holds.
-  await viewerPage.goto(base + '/');
+  await viewerPage.goto(base + '/classic.html');
   await viewerPage.locator('#workspace-context[data-state=ready]').waitFor({timeout: 15000});
   assert.equal(await viewerPage.locator('#first-run').isVisible(), false, 'a read-only member is never shown the first-run cards');
-  await viewerPage.goto(base + '/#/settings');
+  await viewerPage.goto(base + '/classic.html#/settings');
   await viewerPage.locator('#workspace-panel').waitFor({state: 'visible'});
   assert.equal(await viewerPage.locator('#workspace-role').innerText(), '只读');
   assert.equal(await viewerPage.locator('#workspace-invite').isVisible(), false);
   assert.equal(await viewerPage.locator('#workspace-create').isVisible(), false);
   assert.match(await viewerPage.locator('#workspace-delete-note').innerText(), /只有所有者/);
-  await viewerPage.goto(base + '/#/billing');
+  await viewerPage.goto(base + '/classic.html#/billing');
   await viewerPage.locator('#billing-badge').getByText('云端 · Free').waitFor();
   await viewerPage.locator('#billing-metrics').getByText('本月新研究').waitFor();
   assert.equal(await viewerPage.locator('#billing-budget-form').isVisible(), false);
@@ -500,6 +690,75 @@ try {
   assert.equal(await viewerPage.locator('.billing-plan-action').first().isVisible(), false);
   assert.equal(await viewerPage.locator('#billing-key').isVisible(), false);
   if (process.env.PREVIEW_TENANCY_VIEWER) await viewerPage.screenshot({path: process.env.PREVIEW_TENANCY_VIEWER, fullPage: true});
+
+  // --- Atelier workspace offline/recovery and session revocation -----------
+  // The shared workspace never mirrors its archive: the Atelier shell loads
+  // from the worker cache, shows the node requirement and refuses local edits.
+  const viewerClassicDocuments = [];
+  viewerPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      viewerClassicDocuments.push(request.url());
+    }
+  });
+  await viewerPage.goto(base + '/next.html#/today', {waitUntil: 'load'});
+  await viewerPage.locator('.lounge').waitFor();
+  await viewerPage.waitForFunction(() => navigator.serviceWorker.ready.then(() => true));
+  await viewerPage.reload({waitUntil: 'load'});
+  await viewerPage.locator('.lounge').waitFor();
+  assert.deepEqual(await viewerPage.evaluate(() => window.aerionCapabilities),
+    {edits: false, research: false, attachments: false, sync: false});
+  await viewerContext.setOffline(true);
+  await viewerPage.reload({waitUntil: 'load'});
+  await viewerPage.locator('#recovery:not([hidden])').waitFor();
+  assert.equal(await viewerPage.evaluate(() => document.documentElement.dataset.archiveMode), 'workspace-offline');
+  assert.equal(await viewerPage.evaluate(() => document.documentElement.dataset.recovery), 'true');
+  assert.deepEqual(await viewerPage.evaluate(() => window.aerionCapabilities),
+    {edits: false, research: false, attachments: false, sync: false});
+  assert.match(await viewerPage.locator('#recovery').innerText(), /(工作区需要连接服务|needs its node)/);
+  assert.equal(await viewerPage.locator('#view').isVisible(), false);
+  assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null,
+    'a shared workspace never creates a browser mirror offline');
+  assert.deepEqual(viewerClassicDocuments, [], 'workspace offline recovery stays in Atelier');
+  await viewerContext.setOffline(false);
+  await viewerPage.reload({waitUntil: 'load'});
+  await viewerPage.locator('.lounge').waitFor();
+  assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+
+  // A fresh club-owner session revokes the browser viewer session; reloading
+  // Atelier then gates the document in place and shows no workspace archive.
+  let tempSession = await call('/api/session/reenter', {body: {email: 'owner@example.com', workspaceId: main.id}});
+  assert.equal(tempSession.status, 200);
+  response = await call('/api/session/switch', {token: tempSession.data.token, body: {workspaceId: club.id}});
+  assert.equal(response.status, 200);
+  const tempClubOwner = response.data.token;
+  const browserViewerSession = await viewerPage.evaluate(async () =>
+    (await (await fetch('/api/session', {cache: 'no-store'})).json()).session.id);
+  response = await call(`/api/workspaces/${club.id}/sessions/${browserViewerSession}`,
+    {token: tempClubOwner, body: {action: 'revoke'}});
+  assert.equal(response.status, 200, 'the club owner revokes the browser viewer session');
+  await viewerPage.reload({waitUntil: 'load'});
+  // This context keeps the browser's own language, so the gate may answer in
+  // either catalogue.
+  await viewerPage.getByRole('heading', {name: /打开飞行档案|Open your flight archive/}).waitFor();
+  assert.equal(new URL(viewerPage.url()).pathname, '/next.html');
+  assert.deepEqual(viewerClassicDocuments, [], 'a revoked session is gated inside Atelier');
+  assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+  assert.equal(await viewerPage.locator('#atelier-account-gate').isVisible(), true);
+  assert.equal(await viewerPage.locator('#view').isVisible(), false);
+
+  // Operator suspension ends every session and says the workspace is
+  // suspended; it is not a logout and never exposes the archive.
+  response = await call(`/api/admin/workspaces/${club.id}/suspend`,
+    {token: ADMIN_TOKEN, body: {reason: 'recovery smoke'}});
+  assert.equal(response.status, 200);
+  assert.equal(response.data.workspace.state, 'suspended');
+  assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+  response = await call('/api/session/reenter', {body: {email: 'owner@example.com', workspaceId: club.id}});
+  assert.equal(response.status, 403);
+  assert.equal(response.data.code, 'workspace_suspended');
+  response = await call('/api/admin/workspaces/' + club.id + '/resume', {token: ADMIN_TOKEN, body: {}});
+  assert.equal(response.status, 200);
+  assert.equal(await viewerPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
 
   // --- deletion: export, revoke every session, remove the files -----------
   const exportsBefore = await readdir(join(temp, 'exports'));
@@ -598,7 +857,7 @@ try {
   const hostedContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
   const hostedPage = await hostedContext.newPage();
   hostedPage.on('pageerror', error => errors.push(error.message));
-  await hostedPage.goto(hostedBase + '/');
+  await hostedPage.goto(hostedBase + '/classic.html');
   await hostedPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.equal(await hostedPage.locator('#claim-form').isVisible(), true);
   assert.equal(await hostedPage.locator('#claim-token-label').isVisible(), true);
@@ -648,7 +907,7 @@ try {
   const guestContext = await browser.newContext({viewport: {width: 1440, height: 1000}});
   const guestPage = await guestContext.newPage();
   guestPage.on('pageerror', error => errors.push(error.message));
-  await guestPage.goto(hostedBase + '/');
+  await guestPage.goto(hostedBase + '/classic.html');
   await guestPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
   assert.equal(await guestPage.locator('#claim-form').isVisible(), false);
   assert.equal(await guestPage.locator('#claim-token-label').isVisible(), false);
@@ -657,12 +916,307 @@ try {
   assert.equal(await guestPage.locator('#github-signin').innerText(), '使用 GitHub 登录或注册');
   assert.match(await guestPage.locator('.gate-deck').innerText(), /首次登录/);
 
+  // The same claimed node in the Atelier document: the gate is mounted in
+  // place, with no navigation to the classic shell.
+  const atelierGuestContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  const atelierGuestPage = await atelierGuestContext.newPage();
+  const atelierGuestClassic = [];
+  atelierGuestPage.on('pageerror', error => errors.push(error.message));
+  atelierGuestPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      atelierGuestClassic.push(request.url());
+    }
+  });
+  await atelierGuestPage.goto(hostedBase + '/');
+  await atelierGuestPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(new URL(atelierGuestPage.url()).pathname, '/');
+  assert.equal(await atelierGuestPage.locator('#atelier-gate-claim').isVisible(), false);
+  assert.equal(await atelierGuestPage.locator('#atelier-gate-token-label').isVisible(), false);
+  assert.equal(await atelierGuestPage.locator('#atelier-gate-reenter').isVisible(), false);
+  assert.equal(await atelierGuestPage.locator('#atelier-gate-github').isVisible(), true);
+  assert.equal(await atelierGuestPage.locator('#atelier-gate-github').innerText(), '使用 GitHub 登录或注册');
+  assert.match(await atelierGuestPage.locator('#atelier-gate-deck').innerText(), /首次登录/);
+  assert.deepEqual(atelierGuestClassic, [], 'the Atelier gate never leaves for the classic shell');
+  await atelierGuestContext.close();
+
+  // An unclaimed node, claimed through the Atelier gate: the bootstrap token
+  // is asked for, a wrong proof is refused and dropped from the page, and the
+  // right one leaves a session that reopens the shell in place.
+  const atelierContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  const atelierPage = await atelierContext.newPage();
+  const atelierClassic = [];
+  atelierPage.on('pageerror', error => errors.push(error.message));
+  atelierPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      atelierClassic.push(request.url());
+    }
+  });
+  await atelierPage.goto(atelierBase + '/');
+  await atelierPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  assert.equal(await atelierPage.locator('#atelier-gate-claim').isVisible(), true);
+  assert.equal(await atelierPage.locator('#atelier-gate-token-label').isVisible(), true);
+  assert.equal(await atelierPage.locator('#atelier-gate-accept').isVisible(), false);
+  assert.match(await atelierPage.locator('#atelier-gate-deck').innerText(), /引导令牌/);
+  await atelierPage.locator('#atelier-gate-claim [name=name]').fill('Hugo');
+  await atelierPage.locator('#atelier-gate-claim [name=email]').fill('owner@example.com');
+  await atelierPage.locator('#atelier-gate-claim [name=workspaceName]').fill('主档案');
+  await atelierPage.locator('#atelier-gate-claim [name=bootstrapToken]').fill('wrong-' + '0'.repeat(40));
+  await atelierPage.locator('#atelier-gate-claim button[type=submit]').click();
+  await atelierPage.locator('#atelier-gate-status').filter({hasText: '引导令牌不正确'}).waitFor();
+  assert.equal(await atelierPage.locator('#atelier-gate-claim [name=bootstrapToken]').inputValue(), '',
+    'a refused proof is dropped from the page');
+  await atelierPage.locator('#atelier-gate-claim [name=bootstrapToken]').fill(BOOTSTRAP);
+  await Promise.all([
+    atelierPage.waitForResponse(answer => answer.url().endsWith('/api/session/claim') && answer.status() === 200),
+    atelierPage.locator('#atelier-gate-claim button[type=submit]').click(),
+  ]);
+  await atelierPage.locator('#identity').filter({hasText: 'Hugo'}).waitFor();
+  const atelierOwnerCookie = (await atelierContext.cookies()).find(cookie => cookie.name === 'aerion_session');
+  assert.ok(atelierOwnerCookie?.value.startsWith('aer1s_'), 'the claim left its session in the browser cookie jar');
+  assert.deepEqual(atelierClassic, [], 'the Atelier claim never leaves for the classic shell');
+  await atelierContext.close();
+
+  // --- browser: Settings serves account and workspace administration -------
+  // The node's own roster decides what the page shows: a second workspace to
+  // switch to, a second member whose role can change and whose session can be
+  // revoked, and the classic exits that stay registered for the groups that
+  // are still classic. Every rule is the node's; the page only asks.
+  response = await callSettings('/api/session/claim', {body: {name: 'Hugo', email: 'owner@example.com', workspaceName: '主档案'}});
+  assert.equal(response.status, 200);
+  assert.equal(response.data.role, 'owner');
+  const settingsOwner = response.data.token;
+  const settingsMain = (await callSettings('/api/workspaces', {token: settingsOwner})).data.current;
+  assert.equal(settingsMain.name, '主档案');
+  response = await callSettings('/api/workspaces', {token: settingsOwner, body: {name: '切换目标'}});
+  assert.equal(response.status, 200);
+  const switchTarget = response.data.workspace;
+  assert.equal(switchTarget.path, undefined, 'workspace filesystem paths must not leak');
+  response = await callSettings(`/api/workspaces/${settingsMain.id}/invites`, {token: settingsOwner,
+    body: {email: 'settings@example.com', name: '设置成员', role: 'editor'}});
+  assert.equal(response.status, 200);
+  response = await callSettings('/api/session/accept', {body: {token: response.data.token}});
+  assert.equal(response.status, 200);
+  assert.equal(response.data.role, 'editor');
+  const settingsMemberToken = response.data.token;
+  assert.match(settingsMemberToken, /^aer1s_/, 'an accepted invitation opens a session token');
+  const settingsMemberId = (await callSettings('/api/session', {token: settingsMemberToken})).data.member.id;
+
+  const settingsContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  const settingsPage = await settingsContext.newPage();
+  const settingsClassic = [];
+  settingsPage.on('pageerror', error => errors.push(error.message));
+  settingsPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      settingsClassic.push(request.url());
+    }
+  });
+  await settingsPage.goto(settingsBase + '/#/settings');
+  await settingsPage.getByRole('heading', {name: '打开飞行档案'}).waitFor();
+  await settingsPage.locator('#atelier-gate-reenter [name=email]').fill('owner@example.com');
+  await settingsPage.locator('#atelier-gate-reenter button[type=submit]').click();
+  await settingsPage.locator('#atelier-gate-workspace').waitFor({state: 'visible'});
+  await settingsPage.locator('#atelier-gate-workspace').selectOption({label: '主档案'});
+  await settingsPage.locator('#atelier-gate-reenter button[type=submit]').click();
+  await settingsPage.waitForFunction(() => document.body.dataset.route === 'settings');
+  await settingsPage.locator('#atelier-settings').waitFor({state: 'visible'});
+  await settingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  assert.equal(new URL(settingsPage.url()).hash, '#/settings', 'the sign-in reloads onto the route the traveller asked for');
+  assert.equal(await settingsPage.locator('#role').innerText(), 'owner');
+  assert.match(await settingsPage.locator('#atelier-settings-account').innerText(),
+    /^当前工作区 主档案 · 所有者 · owner@example\.com · 会话到期 /);
+  assert.equal(await settingsPage.locator('#atelier-settings-note').innerText(),
+    '轮换会立即撤销旧令牌；退出登录或退出工作区会立即结束当前会话。');
+  assert.equal(await settingsPage.locator('a[href*="classic.html"]').count(), 0);
+  const usage = settingsPage.getByText('订阅与用量', { exact: true });
+  await usage.click();
+  await settingsPage.getByText(/^研究任务 · /).waitFor();
+  await usage.click();
+  assert.equal(new URL(settingsPage.url()).hash, '#/settings');
+  assert.equal(await settingsPage.locator('#atelier-settings-workspaces .badge').innerText(), '主档案 · 当前');
+  assert.equal(await settingsPage.locator('#atelier-settings-workspaces button').innerText(), '切换到 切换目标');
+  // The roster is the node's, and the current member is never given a control
+  // that would act on themselves.
+  const memberRows = settingsPage.locator('#atelier-settings-members tbody tr');
+  assert.equal(await memberRows.count(), 2);
+  const selfRow = memberRows.filter({hasText: 'owner@example.com'});
+  assert.equal(await selfRow.locator('select').count(), 0, 'the current member has no role control');
+  assert.equal(await selfRow.locator('button').count(), 0, 'the current member has no removal control');
+  assert.match(await selfRow.innerText(), /当前会话/);
+  const otherRow = memberRows.filter({hasText: 'settings@example.com'});
+  assert.equal(await otherRow.locator('select').count(), 1);
+  assert.equal(await otherRow.getByRole('button', {name: '移交'}).count(), 1);
+  assert.equal(await otherRow.getByRole('button', {name: '移除'}).count(), 1);
+  assert.match(await otherRow.innerText(), /编辑/);
+  assert.equal(await settingsPage.locator('#atelier-settings-invite').isVisible(), true);
+  // The identity events are the node's audit, in the product's words.
+  assert.equal(await settingsPage.locator('#atelier-settings-audit li').count() > 0, true);
+  assert.match(await settingsPage.locator('#atelier-settings-audit').innerText(), /成员加入|建立会话/);
+  // The surface is built to be read by a keyboard and a screen reader: every
+  // table names itself, every header states its scope, the scrolling regions
+  // are focusable and named, the status line announces itself, and every
+  // field of the invitation form has a label.
+  assert.equal(await settingsPage.locator('#atelier-settings table').count(), 2);
+  assert.equal(await settingsPage.locator('#atelier-settings table > caption').count(), 2);
+  assert.equal(await settingsPage.locator('#atelier-settings th:not([scope])').count(), 0);
+  assert.equal(await settingsPage.locator('#atelier-settings .settings-scroll:not([tabindex="0"])').count(), 0);
+  assert.equal(await settingsPage.locator('#atelier-settings .settings-scroll:not([role="region"])').count(), 0);
+  assert.equal(await settingsPage.locator('#atelier-settings .settings-scroll:not([aria-label])').count(), 0);
+  assert.equal(await settingsPage.locator('#atelier-settings-status').getAttribute('role'), 'status');
+  assert.equal(await settingsPage.locator('#atelier-settings-status').getAttribute('aria-live'), 'polite');
+  assert.equal(await settingsPage.locator('#atelier-settings-invite label').count(), 3);
+  assert.equal(await settingsPage.locator('#atelier-settings-members select:not([aria-label])').count(), 0);
+
+  // An invitation is created by the node, its token is shown once in the page,
+  // and the token never reaches browser storage or the address bar.
+  await settingsPage.locator('#atelier-settings-invite [name=email]').fill('invited@example.com');
+  await settingsPage.locator('#atelier-settings-invite [name=name]').fill('受邀成员');
+  await settingsPage.locator('#atelier-settings-invite [name=role]').selectOption('viewer');
+  await settingsPage.locator('#atelier-settings-invite button[type=submit]').click();
+  await settingsPage.locator('#atelier-settings-invite-result code').waitFor({state: 'visible'});
+  const shownToken = await settingsPage.locator('#atelier-settings-invite-result code').innerText();
+  assert.match(shownToken, /^aer1i_/);
+  assert.match(await settingsPage.locator('#atelier-settings-invite-result').innerText(), /\/#\/join\//);
+  assert.match(await settingsPage.locator('#atelier-settings-status').innerText(), /已为 invited@example\.com 生成邀请。/);
+  assert.equal(await settingsPage.evaluate((token) => {
+    const stored = [...Object.values(localStorage), ...Object.values(sessionStorage)];
+    return stored.some(value => String(value).includes(token)) || location.href.includes(token);
+  }, shownToken), false, 'an invitation token never enters browser storage or the address bar');
+  // The roster scrolls inside its own region: the surface itself never
+  // overflows the viewport, at any width the gate measures.
+  for (const width of [390, 768, 1024, 1440]) {
+    await settingsPage.setViewportSize({width, height: 900});
+    assert.ok(await settingsPage.locator('#atelier-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1),
+      'the native Settings surface fits ' + width + 'px');
+  }
+  await settingsPage.setViewportSize({width: 1440, height: 1000});
+  await settingsPage.locator('#atelier-settings-members .settings-invites li').first().waitFor();
+  assert.equal(await settingsPage.locator('#atelier-settings-members .settings-invites li').count(), 1);
+  assert.match(await settingsPage.locator('#atelier-settings-members .settings-invites').innerText(),
+    /invited@example\.com · 只读 · 到期 /);
+  settingsPage.once('dialog', dialog => dialog.accept());
+  await settingsPage.locator('#atelier-settings-members .settings-invites').getByRole('button', {name: '撤销'}).click();
+  await settingsPage.waitForFunction(() => !document.querySelector('#atelier-settings-members .settings-invites'));
+  assert.equal(await settingsPage.locator('#atelier-settings-invite-result code').count(), 0,
+    'a revoked token leaves the page');
+  assert.equal((await callSettings('/api/session/accept', {body: {token: shownToken}})).status, 401,
+    'the invitation the browser revoked cannot be accepted');
+
+  // A role change is the node's, and the roster says so afterwards.
+  await otherRow.locator('select').selectOption('viewer');
+  await settingsPage.locator('#atelier-settings-status').filter({hasText: '已更新 设置成员 的角色'}).waitFor();
+  await memberRows.filter({hasText: 'settings@example.com'}).filter({hasText: '只读'}).waitFor();
+  response = await callSettings(`/api/workspaces/${settingsMain.id}/members`, {token: settingsOwner});
+  assert.equal(response.data.members.find(row => row.id === settingsMemberId).role, 'viewer');
+
+  // The same page, in the browser of the member the node just made read-only.
+  // The node's own roster decides what a viewer is shown, and the node refuses
+  // the write the page does not offer.
+  const viewerSettingsContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  await viewerSettingsContext.addCookies([
+    {name: 'aerion_session', value: settingsMemberToken, url: settingsBase, httpOnly: true, sameSite: 'Strict'},
+  ]);
+  const viewerSettingsPage = await viewerSettingsContext.newPage();
+  viewerSettingsPage.on('pageerror', error => errors.push(error.message));
+  await viewerSettingsPage.goto(settingsBase + '/#/settings');
+  await viewerSettingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  assert.equal(await viewerSettingsPage.locator('#role').innerText(), 'viewer');
+  assert.match(await viewerSettingsPage.locator('#atelier-settings-account').innerText(),
+    /^当前工作区 主档案 · 只读 · settings@example\.com · 会话到期 /);
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-note').innerText(),
+    '只有所有者可以邀请成员、调整角色或删除工作区。');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-invite').isVisible(), false);
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-members tbody tr').count(), 2);
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-members select').count(), 0,
+    'a viewer is shown no role control');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-members button').count(), 0,
+    'a viewer is shown no member or invitation action');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-sessions tbody tr').count(), 1,
+    'a member sees their own sessions only');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-sessions button').count(), 0,
+    'the current session is ended by logging out, not by revoking it');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-workspaces button').count(), 0,
+    'a member sees only the workspace they belong to');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-workspaces .badge').innerText(), '主档案 · 当前');
+  assert.equal(await viewerSettingsPage.locator('#atelier-settings-audit li').count() > 0, true);
+  assert.equal(await viewerSettingsPage.evaluate(async (id) => (await fetch('/api/workspaces/' + id + '/invites', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({email: 'refused@example.com', name: '被拒', role: 'viewer'}),
+  })).status, settingsMain.id), 403, 'the node refuses the write the page does not offer');
+  response = await callSettings(`/api/workspaces/${settingsMain.id}/members`, {token: settingsOwner});
+  assert.equal(response.data.invites.length, 0, 'the refused invitation was never created');
+
+  // A session is revoked from the page; the current one is ended by logging out.
+  const sessionRows = settingsPage.locator('#atelier-settings-sessions tbody tr');
+  assert.equal(await sessionRows.filter({hasText: '当前会话'}).count(), 1);
+  settingsPage.once('dialog', dialog => dialog.accept());
+  await sessionRows.filter({hasText: '设置成员'}).first().getByRole('button', {name: '撤销'}).click();
+  await settingsPage.waitForFunction(() => {
+    const box = document.querySelector('#atelier-settings-sessions');
+    return Boolean(box) && !box.innerText.includes('设置成员');
+  });
+  assert.equal((await callSettings('/api/session', {token: settingsMemberToken})).status, 401,
+    'the browser revoked that member session');
+  assert.equal(await viewerSettingsPage.evaluate(async () =>
+    (await fetch('/api/session', {cache: 'no-store'})).status), 401,
+    'the revoked session is dead in the other browser too');
+  await viewerSettingsContext.close();
+
+  // The only owner cannot leave: the node refuses, and a refusal stays a
+  // refusal instead of turning into a sign-in gate.
+  settingsPage.once('dialog', dialog => dialog.accept());
+  await settingsPage.locator('#atelier-settings-leave').click();
+  await settingsPage.locator('#atelier-settings-status[data-error=true]').waitFor();
+  assert.match(await settingsPage.locator('#atelier-settings-status').innerText(), /Transfer ownership before leaving/);
+  assert.equal(await settingsPage.locator('#atelier-account-gate').isVisible(), false, 'a refusal is not a sign-in gate');
+  assert.equal(await settingsPage.locator('#view').isVisible(), true);
+  assert.equal(await settingsPage.evaluate(async () => (await fetch('/api/session', {cache: 'no-store'})).status), 200);
+
+  // Rotating replaces the session and the shell reloads onto the same route.
+  const beforeSession = await settingsPage.evaluate(async () =>
+    (await (await fetch('/api/session', {cache: 'no-store'})).json()).session.id);
+  const rotated = settingsPage.waitForEvent('load');
+  await settingsPage.locator('#atelier-settings-rotate').click();
+  await rotated;
+  await settingsPage.locator('#atelier-settings').waitFor({state: 'visible'});
+  await settingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  const afterSession = await settingsPage.evaluate(async () =>
+    (await (await fetch('/api/session', {cache: 'no-store'})).json()).session.id);
+  assert.notEqual(afterSession, beforeSession, 'rotating replaces the session');
+  assert.match(await settingsPage.locator('#atelier-settings-account').innerText(), /^当前工作区 主档案 · 所有者/);
+  assert.equal(await settingsPage.locator('#atelier-account-gate').isVisible(), false);
+
+  // Switching workspace rebinds the shell; the page reloads onto the new one.
+  const switched = settingsPage.waitForEvent('load');
+  await settingsPage.locator('#atelier-settings-workspaces').getByRole('button', {name: '切换到 切换目标'}).click();
+  await switched;
+  await settingsPage.locator('#atelier-settings').waitFor({state: 'visible'});
+  await settingsPage.locator('#atelier-settings[data-state=ready]').waitFor();
+  assert.match(await settingsPage.locator('#atelier-settings-account').innerText(), /^当前工作区 切换目标 · 所有者/);
+  assert.equal(await settingsPage.locator('#role').innerText(), 'owner');
+  assert.equal(await settingsPage.locator('#atelier-settings-invite').isVisible(), true);
+
+  // Logging out ends the session and the gate is mounted in place.
+  const loggedOut = settingsPage.waitForEvent('load');
+  settingsPage.once('dialog', dialog => dialog.accept());
+  await settingsPage.locator('#atelier-settings-logout').click();
+  await loggedOut;
+  await settingsPage.locator('#atelier-account-gate').waitFor({state: 'visible'});
+  assert.equal(await settingsPage.locator('#view').isVisible(), false);
+  assert.deepEqual(settingsClassic, [], 'native Settings never leaves for the classic shell');
+  assert.equal(await settingsPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
+  await settingsContext.close();
+
   assert.deepEqual(errors, []);
-  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps.');
+  console.log('PASS tenancy: claim, HttpOnly cookie, workspace isolation, roles, invite and session revocation, ownership transfer, audit, export-on-delete, owner re-entry, loopback-only gate, cross-site refusal, GitHub start redirect and state gate, hosted claim with a bootstrap token, open sign-up gate and workspace caps, the same gate served inside the Atelier document, and native Settings with invitations, role change, session revocation, refusal, rotation, workspace switch and logout.');
 } finally {
   await browser?.close();
   server.kill();
   hostedServer.kill();
+  atelierServer.kill();
+  settingsServer.kill();
   await rm(temp, {recursive: true, force: true});
   await rm(hostedTemp, {recursive: true, force: true});
+  await rm(atelierTemp, {recursive: true, force: true});
+  await rm(settingsTemp, {recursive: true, force: true});
 }

@@ -1,6 +1,6 @@
 {
  "format": "aerion-catalogue-v1",
- "generated": "2026-12-14",
+ "generated": "2026-12-22",
  "scope": "客运航司素材目录：产品能够命名并展示标志的客运航司（含包机）。它不是完成度分母，也不证明任何一家航司当前在营。纯货运承运人与非航司运营人不收录。",
  "notices": [
   "A catalogue entry is an identity, not evidence of current service: the operating status of every entry is unverified.",
@@ -65,11 +65,11 @@
    "N8",
    "NC",
    "O3",
+   "P3",
    "P8",
    "P9",
    "QT",
    "RE",
-   "RF",
    "RH",
    "RI",
    "RU",
@@ -431,6 +431,12 @@
     "reason": "cargo airline"
    },
    {
+    "code": "P3",
+    "name": "CargoLogicAir",
+    "kind": "cargo",
+    "reason": "name: cargo"
+   },
+   {
     "code": "P8",
     "name": "SprintAir",
     "kind": "cargo",
@@ -451,12 +457,6 @@
    {
     "code": "RE",
     "name": "Airhub Airlines",
-    "kind": "cargo",
-    "reason": "cargo airline"
-   },
-   {
-    "code": "RF",
-    "name": "Aero K",
     "kind": "cargo",
     "reason": "cargo airline"
    },
@@ -603,6 +603,24 @@
    "licence": "MIT for the catalogue data; the marks are trademarks of their owners and are included for identification only",
    "note": "Vector logos with colour, mono and dark variants; the mono variants use currentColor. The upstream project honours removal requests from a mark owner.",
    "verified": true
+  },
+  {
+   "id": "planeimgs",
+   "name": "PlaneIMGS",
+   "version": "9ed7534f164a087dbb44f7bb53c7d1a92fc3d2aa",
+   "url": "https://github.com/abriginets/planeimgs/tree/9ed7534f164a087dbb44f7bb53c7d1a92fc3d2aa",
+   "licence": "MIT (see NOTICE); manufacturer marks for identification only",
+   "note": "Manufacturer profiles. Edge-connected white paper removed from Airbus illustrations.",
+   "verified": false
+  },
+  {
+   "id": "airlines-logos-dataset",
+   "name": "Airlines Logos Dataset",
+   "version": "7b001fb8d5d0a2f875d57b2b5a8a8056b2fbc63a",
+   "url": "https://github.com/imgmongelli/airlines-logos-dataset/tree/7b001fb8d5d0a2f875d57b2b5a8a8056b2fbc63a",
+   "licence": "MIT per upstream README; airline marks for identification only",
+   "note": "Selected by name, ICAO and IATA, then visually reviewed.",
+   "verified": false
   },
   {
    "id": "aerion-asset-archive",
@@ -1405,6 +1423,14 @@
    "match": "catalogue"
   },
   {
+   "code": "6H",
+   "name": "Israir Airlines",
+   "source": "airlines-logos-dataset",
+   "mark": true,
+   "icao": "ISR",
+   "match": "name+iata"
+  },
+  {
    "code": "6I",
    "name": "Air Alsie",
    "source": "aerion-asset-archive",
@@ -1891,6 +1917,14 @@
    "founded": null,
    "website": "",
    "color": "",
+   "match": "name+iata"
+  },
+  {
+   "code": "9E",
+   "name": "Endeavor Air",
+   "source": "airlines-logos-dataset",
+   "mark": true,
+   "icao": "FLG",
    "match": "name+iata"
   },
   {
@@ -2574,20 +2608,19 @@
   },
   {
    "code": "AZ",
-   "name": "Alitalia",
+   "name": "ITA Airways",
    "source": "soaring-symbols",
    "mark": true,
-   "icao": "AZA",
+   "icao": "ITY",
    "country": "IT",
-   "alliance": "SkyTeam",
+   "alliance": "Star Alliance",
    "hubs": [
-    "FCO",
-    "LIN"
+    "FCO"
    ],
    "model": "full-service",
    "flagCarrier": true,
-   "founded": 1946,
-   "website": "https://www.alitalia.com",
+   "founded": 2020,
+   "website": "https://www.ita-airways.com",
    "color": "#006643",
    "match": "catalogue"
   },
@@ -3029,22 +3062,6 @@
    "website": "https://ceibaintercontinentalairlines.com",
    "color": "#b16d03",
    "match": "catalogue"
-  },
-  {
-   "code": "C4",
-   "name": "Conquest Air",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "QAI",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
   },
   {
    "code": "CA",
@@ -4389,22 +4406,6 @@
    "website": "",
    "color": "",
    "match": "name+iata"
-  },
-  {
-   "code": "GP",
-   "name": "APG Airlines",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "RIV",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
   },
   {
    "code": "GQ",
@@ -6683,6 +6684,14 @@
    "match": "source-identity"
   },
   {
+   "code": "NO",
+   "name": "Neos",
+   "source": "airlines-logos-dataset",
+   "mark": true,
+   "icao": "NOS",
+   "match": "name+iata"
+  },
+  {
    "code": "NP",
    "name": "Nile Air",
    "source": "aerion-asset-archive",
@@ -6938,6 +6947,14 @@
    "match": "name+iata"
   },
   {
+   "code": "OO",
+   "name": "SkyWest Airlines",
+   "source": "airlines-logos-dataset",
+   "mark": true,
+   "icao": "SKW",
+   "match": "name+iata"
+  },
+  {
    "code": "OQ",
    "name": "Chongqing Airlines",
    "source": "aerion-asset-archive",
@@ -7071,22 +7088,6 @@
    "match": "name+iata"
   },
   {
-   "code": "P3",
-   "name": "Porter Airlines",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "POE",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
-  },
-  {
    "code": "P4",
    "name": "Air Peace",
    "source": "aerion-asset-archive",
@@ -7108,22 +7109,6 @@
    "source": "aerion-asset-archive",
    "mark": true,
    "icao": "PSC",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
-  },
-  {
-   "code": "PA",
-   "name": "AirBlue",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "ABQ",
    "country": "",
    "alliance": "",
    "hubs": [],
@@ -7165,6 +7150,14 @@
    "website": "https://www.flypgs.com",
    "color": "#fdb913",
    "match": "catalogue"
+  },
+  {
+   "code": "PD",
+   "name": "Porter Airlines",
+   "source": "airlines-logos-dataset",
+   "mark": true,
+   "icao": "POE",
+   "match": "name+iata"
   },
   {
    "code": "PF",
@@ -7797,22 +7790,6 @@
    "match": "name+iata"
   },
   {
-   "code": "R4",
-   "name": "RUS Aviation",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "RLB",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
-  },
-  {
    "code": "R5",
    "name": "Jordan Aviation",
    "source": "aerion-asset-archive",
@@ -7887,6 +7864,22 @@
    "source": "aerion-asset-archive",
    "mark": true,
    "icao": "SNA",
+   "country": "",
+   "alliance": "",
+   "hubs": [],
+   "model": "",
+   "flagCarrier": false,
+   "founded": null,
+   "website": "",
+   "color": "",
+   "match": "source-identity"
+  },
+  {
+   "code": "RF",
+   "name": "Aero K",
+   "source": "aerion-asset-archive",
+   "mark": true,
+   "icao": "EOK",
    "country": "",
    "alliance": "",
    "hubs": [],
@@ -7999,18 +7992,10 @@
   },
   {
    "code": "RV",
-   "name": "Caspian Airlines",
-   "source": "aerion-asset-archive",
+   "name": "Air Canada Rouge",
+   "source": "airlines-logos-dataset",
    "mark": true,
-   "icao": "CPN",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
+   "icao": "ROU",
    "match": "name+iata"
   },
   {
@@ -8031,6 +8016,14 @@
    "website": "https://www.riyadhair.com",
    "color": "#240852",
    "match": "catalogue"
+  },
+  {
+   "code": "S4",
+   "name": "Azores Airlines",
+   "source": "airlines-logos-dataset",
+   "mark": true,
+   "icao": "RZO",
+   "match": "name+iata"
   },
   {
    "code": "S5",
@@ -8073,22 +8066,6 @@
    "source": "aerion-asset-archive",
    "mark": true,
    "icao": "SDA",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
-  },
-  {
-   "code": "S9",
-   "name": "FlyBig",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "FLG",
    "country": "",
    "alliance": "",
    "hubs": [],
@@ -8585,22 +8562,6 @@
    "website": "https://www.thaiairways.com",
    "color": "#361d66",
    "match": "catalogue"
-  },
-  {
-   "code": "TI",
-   "name": "Tailwind Airlines",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "TWI",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
   },
   {
    "code": "TJ",
@@ -9749,22 +9710,6 @@
    "match": "catalogue"
   },
   {
-   "code": "WU",
-   "name": "Jetways Airlines",
-   "source": "aerion-asset-archive",
-   "mark": true,
-   "icao": "JWX",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
-  },
-  {
    "code": "WV",
    "name": "Westair Aviation",
    "source": "aerion-asset-archive",
@@ -10123,19 +10068,11 @@
   },
   {
    "code": "YP",
-   "name": "Perimeter Aviation",
-   "source": "aerion-asset-archive",
+   "name": "Air Premia",
+   "source": "airlines-logos-dataset",
    "mark": true,
-   "icao": "PAG",
-   "country": "",
-   "alliance": "",
-   "hubs": [],
-   "model": "",
-   "flagCarrier": false,
-   "founded": null,
-   "website": "",
-   "color": "",
-   "match": "source-identity"
+   "icao": "APZ",
+   "match": "name+iata"
   },
   {
    "code": "YQ",

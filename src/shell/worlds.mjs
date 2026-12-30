@@ -85,3 +85,5 @@ export function subtabsFor(page) {
   if (world === ACCOUNT || tabs.length < 2) return [];
   return tabs.map(item => ({ page: item, label: SUBTABS[item] || PAGE_LABELS[item], href: pageHref(item) }));
 }
+
+export * from './return-links.mjs';

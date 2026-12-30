@@ -1,0 +1,78 @@
+{
+  "passport": {
+    "format": "aerion-passport-v3",
+    "passportVersion": 3,
+    "passportId": "pp_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "handle": "skylark",
+    "displayName": "云端旅人 Cloud Lark",
+    "avatar": {
+      "initials": "CL",
+      "tone": "sky"
+    },
+    "months": [
+      {
+        "month": "2025-03",
+        "flights": 2,
+        "km": 15433
+      },
+      {
+        "month": "2025-07",
+        "flights": 1,
+        "km": 6023
+      }
+    ],
+    "snapshot": {
+      "snapshotVersion": 3,
+      "kind": "aerion-public",
+      "generatedAt": "2026-01-01T00:00:00.000Z",
+      "taxonomyVersion": "2026.12.1",
+      "aggregates": {
+        "flights": 3,
+        "airports": 4,
+        "airlines": 2,
+        "aircraft": 2,
+        "km": 21456
+      },
+      "coverage": {
+        "airlines": {
+          "seen": 2,
+          "total": 136
+        },
+        "aircraft": {
+          "seen": 2,
+          "total": 47
+        },
+        "families": {
+          "seen": 2,
+          "total": 16
+        }
+      },
+      "airlines": [
+        [
+          "MU",
+          2
+        ],
+        [
+          "CX",
+          1
+        ]
+      ],
+      "aircraft": [
+        [
+          "B789",
+          2
+        ],
+        [
+          "A359",
+          1
+        ]
+      ],
+      "revokedAt": null,
+      "signature": "3721853cfaba9f26d9667f74a974cf4f981028ee9871e403d3802cb8ce275a04"
+    },
+    "publishedAt": "2026-01-01T00:00:00.000000+00:00",
+    "revokedAt": null,
+    "signature": "f7e62e34c94af42af935e5211a95b0c30b6c263707bcc051a5a29cd0d009a040"
+  },
+  "fingerprint": null
+}

@@ -142,6 +142,27 @@ def suspended_error():
                         {"code": "workspace_suspended"})
 
 
+class ProviderSpendLedger:
+    """Node-level carry-over of provider spend from deleted workspaces.
+
+    The control database is not removed with a tenant, so rows copied here
+    before a workspace database is unlinked keep the node-wide monthly quota
+    and the operator report from resetting when a workspace is deleted.
+    """
+
+    def __init__(self, db, lock):
+        self.db = db
+        self.lock = lock
+
+    def provider_spend_minor(self, month, currency):
+        with self.lock:
+            row = self.db.execute(
+                "SELECT COALESCE(SUM(cost_minor),0) FROM provider_spend_ledger "
+                "WHERE month=? AND currency=? AND outcome='called' AND cost_status='known'",
+                (month, currency)).fetchone()
+        return int(row[0])
+
+
 class Registry:
     """Control database plus a lazily opened workspace database per id."""
 
@@ -203,7 +224,19 @@ class Registry:
           created TEXT NOT NULL, last_used TEXT,
           UNIQUE(provider,subject,member_id), UNIQUE(member_id,provider));
         CREATE INDEX IF NOT EXISTS identities_subject ON identities(provider,subject);
+        CREATE TABLE IF NOT EXISTS provider_spend_ledger(
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          at TEXT NOT NULL, month TEXT NOT NULL, workspace TEXT,
+          traveller TEXT, run_id TEXT, task_key TEXT,
+          provider TEXT NOT NULL, tool TEXT NOT NULL, units INTEGER NOT NULL,
+          price_lookup TEXT NOT NULL, outcome TEXT NOT NULL, cost_status TEXT NOT NULL,
+          cost_minor INTEGER, currency TEXT, reason TEXT,
+          source_workspace TEXT NOT NULL, source_id INTEGER,
+          UNIQUE(source_workspace, source_id));
+        CREATE INDEX IF NOT EXISTS provider_spend_ledger_month
+          ON provider_spend_ledger(month,outcome,currency);
         """)
+        self.provider_spend_ledger = ProviderSpendLedger(self.db, self.lock)
         # Additive migration: a one-time invite must be revocable before it is
         # accepted. Older control databases predate the column.
         columns = {row["name"] for row in self.db.execute("PRAGMA table_info(invites)")}
@@ -801,6 +834,7 @@ class Registry:
             token, session = self._issue(workspace_id, member_id, epoch, SESSION_TTL,
                                          auth=provider, identity_id=identity_id, auth_subject=subject)
             self._audit(workspace_id, member_id, "session.created", {"session": session["id"], "auth": provider})
+            self.open(workspace_id)
             return {"principal": self._principal(session, token), "created": True}
 
     def unlink_identity(self, actor, provider):
@@ -1150,6 +1184,10 @@ class Registry:
                                  member_id, ident, login, stamp, stamp))
                 self._audit(ident, member_id, "identity.linked",
                             {"provider": identity["provider"], "login": login, "via": "workspace.created"})
+            # Materialise the database at creation so a missing active workspace
+            # file later is an anomaly that fails closed, never a never-opened
+            # workspace mistaken for zero spend.
+            self.open(ident)
         return {"workspace": self.describe(ident), "memberId": member_id}
 
     def discard(self, workspace_id, reason="import_failed"):
@@ -1158,6 +1196,7 @@ class Registry:
             row = self.db.execute("SELECT * FROM workspaces WHERE id=?", (workspace_id,)).fetchone()
             if row is None:
                 return False
+            self._carry_provider_usage(row, workspace_id)
             self.db.execute("UPDATE workspaces SET deleted_at=?,deleted_reason=? WHERE id=?",
                             (_stamp(self._now()), reason, workspace_id))
             self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
@@ -1232,6 +1271,7 @@ class Registry:
                 error.details = {**error.details, "export": Path(path).name}
                 raise
             epoch = _stamp(self._now())
+            self._carry_provider_usage(workspace, workspace_id)
             self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
                             (epoch, workspace_id))
             self._drop_identities(workspace_id, None, "workspace.deleted")
@@ -1430,6 +1470,7 @@ class Registry:
                 error.details = {**error.details, "export": Path(path).name}
                 raise
             epoch = _stamp(self._now())
+            self._carry_provider_usage(workspace, workspace_id)
             self.db.execute("UPDATE sessions SET revoked=? WHERE workspace_id=? AND revoked IS NULL",
                             (epoch, workspace_id))
             self._drop_identities(workspace_id, None, "workspace.deleted")
@@ -1511,6 +1552,91 @@ class Registry:
             instance = self.factory(path)
             self.instances[workspace_id] = instance
             return instance
+
+    def provider_spend_store(self, workspace_id):
+        """The billing store for one active workspace, or fail closed.
+
+        An absent or unopenable workspace store is never replaced with a fresh
+        empty database: that would make node-wide spend look smaller than it is.
+        """
+        with self.lock:
+            workspace = self._workspace(workspace_id)
+            if workspace_id not in self.instances and not Path(workspace["path"]).is_file():
+                raise TenancyError("The workspace spend store is missing", 503,
+                                   {"code": "provider_spend_unavailable"})
+            try:
+                instance = self.open(workspace_id)
+            except TenancyError:
+                raise
+            except Exception as error:
+                raise TenancyError("The workspace spend store could not be opened", 503,
+                                   {"code": "provider_spend_unavailable"}) from error
+            billing = getattr(instance, "billing", None)
+            if billing is None:
+                raise TenancyError("The workspace has no spend store", 503,
+                                   {"code": "provider_spend_unavailable"})
+            return billing
+
+    def provider_spend_stores(self):
+        """Every active workspace store plus the node-level carry-over ledger."""
+        with self.lock:
+            active = self.active_workspaces()
+        stores = [self.provider_spend_store(row["id"]) for row in active]
+        stores.append(self.provider_spend_ledger)
+        return stores
+
+    def _provider_usage_rows(self, workspace_id, path):
+        """Read a workspace's provider usage rows before its file is removed."""
+        instance = self.instances.get(workspace_id)
+        if instance is not None:
+            billing = getattr(instance, "billing", None)
+            if billing is None:
+                return []
+            try:
+                tables = {row[0] for row in billing.db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+                if "billing_provider_usage" not in tables:
+                    return []
+                return [dict(row) for row in billing.db.execute(
+                    "SELECT id,at,month,workspace,traveller,run_id,task_key,provider,tool,units,"
+                    "price_lookup,outcome,cost_status,cost_minor,currency,reason "
+                    "FROM billing_provider_usage ORDER BY id").fetchall()]
+            except sqlite3.Error as error:
+                raise TenancyError("Provider spend could not be preserved before deletion", 503,
+                                   {"code": "provider_spend_unreadable"}) from error
+        target = Path(path)
+        if not target.is_file():
+            return []
+        try:
+            connection = sqlite3.connect("file:%s?mode=ro" % target, uri=True)
+            connection.row_factory = sqlite3.Row
+            try:
+                tables = {row[0] for row in connection.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'").fetchall()}
+                if "billing_provider_usage" not in tables:
+                    return []
+                return [dict(row) for row in connection.execute(
+                    "SELECT id,at,month,workspace,traveller,run_id,task_key,provider,tool,units,"
+                    "price_lookup,outcome,cost_status,cost_minor,currency,reason "
+                    "FROM billing_provider_usage ORDER BY id").fetchall()]
+            finally:
+                connection.close()
+        except sqlite3.Error as error:
+            raise TenancyError("Provider spend could not be preserved before deletion", 503,
+                               {"code": "provider_spend_unreadable"}) from error
+
+    def _carry_provider_usage(self, workspace, workspace_id):
+        """Copy one workspace's provider usage into the node ledger in this tx."""
+        rows = self._provider_usage_rows(workspace_id, workspace["path"])
+        for row in rows:
+            self.db.execute(
+                "INSERT OR IGNORE INTO provider_spend_ledger(at,month,workspace,traveller,run_id,"
+                "task_key,provider,tool,units,price_lookup,outcome,cost_status,cost_minor,currency,"
+                "reason,source_workspace,source_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                (row["at"], row["month"], row["workspace"], row["traveller"], row["run_id"],
+                 row["task_key"], row["provider"], row["tool"], row["units"], row["price_lookup"],
+                 row["outcome"], row["cost_status"], row["cost_minor"], row["currency"],
+                 row["reason"], workspace_id, row["id"]))
 
     def attach(self, workspace_id, instance):
         """Register an already booted workspace (the legacy default)."""

@@ -162,10 +162,23 @@ export function previewImport(existing, table, airports, options = {}) {
   const missing = REQUIRED_FIELDS.filter(field => !mapping[field]);
   const mapped = (table.rows || []).map(row => mapRow(row, mapping));
   const source = options.source || 'import.csv';
-  const plan = planChanges(existing, mapped, airports, {
+  const planOptions = {
     source: { kind: 'import', ref: source },
     now: options.now,
-  });
+  };
+  let plan = planChanges(existing, mapped, airports, planOptions);
+  // An enrichment later in this file must address the same new leg after
+  // reload and approval. Keep ordinary additions on the original ID path.
+  const targets = new Set(plan.items.map(item => item.legId).filter(Boolean));
+  const linked = plan.results.filter(r => r.outcome === 'added' && targets.has(r.id) && !mapped[r.row - 1].id);
+  if (linked.length) {
+    const rows = mapped.slice();
+    for (const { row, key } of linked) {
+      const id = 'import-leg-' + sha256Hex(JSON.stringify([source, key, row])).slice(0, 32);
+      rows[row - 1] = { ...rows[row - 1], id };
+    }
+    plan = planChanges(existing, rows, airports, planOptions);
+  }
   const warnings = [];
   if (missing.length) warnings.push('需要映射必填列：' + missing.join(', '));
   if (!mapping.status) warnings.push('未映射“状态”列：导入记录会标记为待确认，不会自动算作已完成经历');

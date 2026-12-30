@@ -11,8 +11,8 @@ Product defaults approved by the Owner (issue #78, 2026-12-19) are named
 configuration in `DEFAULTS`; a workspace may edit the values and a watch may
 override them. Web Push is the only notification channel: the node generates
 its own VAPID key pair and encrypts each payload (RFC 8291, aes128gcm) with the
-subscription's key, then posts it directly to the browser's push endpoint. No
-third-party notification service and no mail provider are involved.
+subscription's key, then posts it directly to the browser's push endpoint. The
+control of the push endpoint belongs to the browser provider.
 """
 import base64
 import copy

@@ -1,7 +1,16 @@
 name: Aerion CI
 on:
   push:
+    # A v* tag is verified by the release workflow, which calls this workflow;
+    # running both would verify the same commit twice. `branches` has to stay
+    # next to `tags-ignore`: a push filter that defines only a tag filter does
+    # not run on branch pushes at all.
+    branches:
+      - '**'
+    tags-ignore:
+      - 'v*'
   pull_request:
+  workflow_call:
 permissions:
   contents: read
 jobs:
@@ -17,6 +26,8 @@ jobs:
         with:
           python-version: '3.11'
       - run: npm run schema:check
+      - run: npm run parity:check
+      - run: npm run action-ledger:check
       - run: npm run taxonomy:check
       - run: npm run data:check
       - run: npm run observations:verify
@@ -41,19 +52,12 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run test:a11y
-      - run: npm run test:visual
-      - run: npm run test:perf
-      - run: npm run test:browser
-      - run: node scripts/next-smoke.mjs
-      - run: npm run test:locale
-      - run: npm run test:workspace
-      - run: npm run test:tenancy
-      - run: npm run test:admin
-      - run: npm run test:sync
-      - run: npm run test:circle
-      - run: npm run test:billing
-      - run: npm run test:pwa
+      - run: node scripts/atelier-only-smoke.mjs
+      - run: node scripts/capture-smoke.mjs
+      - run: node scripts/route-planner-smoke.mjs
+      - run: node scripts/memory-smoke.mjs
+      - name: Historical archive and cross-version regression tests in an isolated copy
+        run: sh scripts/test-compat.sh a11y visual perf browser next locale workspace tenancy admin sync circle billing pwa
       - run: npm audit --omit=dev
   container:
     runs-on: ubuntu-24.04
@@ -147,7 +151,7 @@ jobs:
           docker run --rm -i --entrypoint sh \
             -v aerion-hosted-data:/backup:ro \
             -v aerion-hosted-restore:/data \
-            aerion:1.1.0-beta.1 -s -- --restore "/backup/backup/$name" /data \
+            aerion:1.2.0 -s -- --restore "/backup/backup/$name" /data \
             < deploy/hosted/backup.sh
           AERION_DATA_VOLUME=aerion-hosted-restore $compose up -d
           code=""
@@ -169,7 +173,7 @@ jobs:
           docker run --rm -i --entrypoint sh \
             -v "$PWD/backups:/backup:ro" \
             -v aerion-hosted-restore-host:/data \
-            aerion:1.1.0-beta.1 -s -- --restore "/backup/$name" /data \
+            aerion:1.2.0 -s -- --restore "/backup/$name" /data \
             < deploy/hosted/backup.sh
           chmod 700 ./backups && chmod 600 "./backups/$name"
           AERION_DATA_VOLUME=aerion-hosted-restore-host $compose up -d

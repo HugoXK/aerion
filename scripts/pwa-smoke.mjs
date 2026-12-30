@@ -4,6 +4,7 @@ import {mkdir, mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
+import {createServer} from 'node:net';
 import {chromium} from 'playwright';
 
 const PORT = Number(process.env.PWA_PORT || 4321);
@@ -11,8 +12,18 @@ const root = new URL('..', import.meta.url).pathname;
 const temp = await mkdtemp(join(tmpdir(), 'aerion-pwa-'));
 const server = spawn('python3', ['server/service.py', '--port', String(PORT),
   '--db', join(temp, 'workspace.db')], {cwd: root, stdio: 'ignore'});
-let hostedServer;
+let hostedServer, staticServer;
 const base = 'http://127.0.0.1:' + PORT;
+async function freePort() {
+  const probe = createServer();
+  await new Promise((resolve, reject) => {
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', resolve);
+  });
+  const {port} = probe.address();
+  await new Promise((resolve) => probe.close(resolve));
+  return port;
+}
 
 async function ready() {
   for (let i = 0; i < 80; i++) {
@@ -26,7 +37,7 @@ async function ready() {
 }
 
 async function addFlight(page, flight, expectSaved = true) {
-  await page.goto(base + '/#/ledger');
+  await page.goto(base + '/classic.html#/ledger');
   await page.locator('#flight-form [name=date]').fill(flight.date);
   await page.locator('#flight-form [name=from]').fill(flight.from);
   await page.locator('#flight-form [name=to]').fill(flight.to);
@@ -44,12 +55,12 @@ try {
   await ready();
   browser = await chromium.launch({headless: true,
     ...(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {})});
-  const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+  const context = await browser.newContext({locale: 'zh-CN', viewport: {width: 1440, height: 1000}});
   const page = await context.newPage();
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
 
-  await page.goto(base + '/', {waitUntil: 'load'});
+  await page.goto(base + '/classic.html', {waitUntil: 'load'});
   await page.waitForFunction(() => window.aerionService === true);
 
   // 1. The shell is installable: manifest, icons, display mode, shortcuts.
@@ -58,7 +69,8 @@ try {
     return {type: response.headers.get('content-type'), body: await response.json()};
   });
   assert.match(manifest.type, /application\/manifest\+json/);
-  assert.equal(manifest.body.name, 'Aerion · 飞行图鉴');
+  assert.equal(manifest.body.name, 'Aerion · Atelier');
+  assert.equal(manifest.body.start_url, '/');
   assert.equal(manifest.body.display, 'standalone');
   assert.equal(manifest.body.scope, '/');
   assert.ok(manifest.body.icons.some(icon => icon.sizes === '192x192'));
@@ -94,8 +106,34 @@ try {
     if (raw.includes('"token"')) throw new Error('bearer token leaked into the mirror');
   });
 
-  // 4. Offline reload serves the cached shell and the read-only mirror.
+  // 4. Offline reload serves the cached Atelier shell, which reads the same
+  // single-user mirror read-only and marks it stale; classic still has its own
+  // offline mirror fallback for a classic-entry cache.
   await context.setOffline(true);
+  await page.goto(base + '/', {waitUntil: 'load'});
+  await page.locator('#archive-banner:not([hidden])').waitFor();
+  await page.locator('.lounge').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.stale), 'true');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.archiveMode), 'mirror');
+  assert.deepEqual(await page.evaluate(() => window.aerionCapabilities),
+    {edits: false, research: false, attachments: false, sync: false});
+  assert.match(await page.locator('#archive-banner').innerText(), /(离线只读|Offline read-only)/);
+  const nextCached = await page.evaluate(async () => ({
+    html: Boolean(await caches.match('/next.html')),
+    main: Boolean(await caches.match('/next/main.mjs')),
+    css: Boolean(await caches.match('/next/shell.css')),
+  }));
+  assert.deepEqual(nextCached, {html: true, main: true, css: true}, 'the Atelier shell is cached for offline recovery');
+  await page.evaluate(() => { location.hash = '#/flights'; });
+  await page.locator('#view .row').filter({hasText: 'PVG'}).first().waitFor();
+  await page.evaluate(() => { location.hash = '#/capture'; });
+  await page.getByText(/(离线只读|Offline read-only)/).first().waitFor();
+  assert.equal(await page.getByRole('textbox', {name: /(待解析行程|Trip text)/}).count(), 0,
+    'offline mirror never offers an editable capture form');
+  await page.reload({waitUntil: 'load'});
+  await page.locator('#archive-banner:not([hidden])').waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.archiveMode), 'mirror');
+  await page.goto(base + '/classic.html#/ledger');
   await page.reload({waitUntil: 'load'});
   await page.locator('#offline-banner:not([hidden])').waitFor();
   await page.locator('#offline-text').getByText(/离线只读/).waitFor();
@@ -109,17 +147,14 @@ try {
   const apiOffline = await page.evaluate(() =>
     fetch('/api/state').then(() => 'ok').catch(() => 'blocked'));
   assert.equal(apiOffline, 'blocked', 'live state must not be served from cache');
-  // The lazily loaded memory panel and dimensions chain must still come from the shell cache offline.
+  // The lazily loaded workspace tools and dimensions chain must still come from the shell cache offline.
   const shellModules = await page.evaluate(async () => {
-    const names = ['/memory-panel.mjs', '/domain/memory.mjs', '/domain/dimensions.mjs', '/domain/temporal.mjs', '/temporal-data.mjs'];
+    const names = ['/next/workspace-tools.mjs', '/domain/memory.mjs', '/domain/dimensions.mjs', '/domain/temporal.mjs', '/temporal-data.mjs'];
     const cached = {};
     for (const name of names) cached[name] = Boolean(await caches.match(name));
     return cached;
   });
   assert.deepEqual(Object.values(shellModules), [true, true, true, true, true], JSON.stringify(shellModules));
-  await page.evaluate(() => { location.hash = '#/settings'; });
-  await page.locator('#memory-panel').waitFor();
-  assert.match(await page.locator('#memory-panel').innerText(), /个人航空记忆/);
   const offlineDimensions = await page.evaluate(async () => {
     const mod = await import('/discovery.mjs');
     return (await mod.dimensions([], {})).dimensions.length;
@@ -139,10 +174,106 @@ try {
   assert.equal(await page.locator('#offline-banner').isVisible(), false);
   assert.equal(await page.evaluate(() => window.aerionState().flights.length), 1);
 
+  // 5b. Fresh static browser archive: offline edits persist in the allowed
+  // mode; corrupt JSON keeps the damaged bytes, exports them and restores the
+  // previous copy only after confirmation. This uses a real static host (the
+  // same serve.mjs that renders the built shell) so no node is present.
+  const staticPort = await freePort();
+  const staticBase = 'http://127.0.0.1:' + staticPort;
+  staticServer = spawn(process.execPath, ['scripts/serve.mjs'], {
+    cwd: root, env: {...process.env, PORT: String(staticPort)}, stdio: 'ignore',
+  });
+  for (let i = 0; i < 80; i++) {
+    try { if ((await fetch(staticBase + '/index.html')).ok) break; } catch {}
+    await delay(100);
+  }
+  const staticContext = await browser.newContext({viewport: {width: 1440, height: 1000}, locale: 'zh-CN'});
+  const staticPage = await staticContext.newPage();
+  const staticErrors = [];
+  staticPage.on('pageerror', error => staticErrors.push(error.message));
+  staticPage.on('dialog', dialog => dialog.accept());
+  await staticPage.goto(staticBase + '/', {waitUntil: 'load'});
+  await staticPage.locator('.lounge').waitFor();
+  await staticPage.waitForFunction(() => window.aerionCapabilities?.edits === true);
+  assert.deepEqual(await staticPage.evaluate(() => window.aerionCapabilities),
+    {edits: true, research: false, attachments: true, sync: false});
+  await staticPage.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+  await staticPage.reload({waitUntil: 'load'});
+  await staticPage.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await staticPage.locator('.lounge').waitFor();
+  await staticContext.setOffline(true);
+  await staticPage.reload({waitUntil: 'load'});
+  await staticPage.locator('.lounge').waitFor();
+  assert.equal(await staticPage.evaluate(() => document.documentElement.dataset.archiveMode), 'static');
+  assert.equal(await staticPage.evaluate(() => navigator.onLine), false);
+  const addStaticFlight = async (text, expected) => {
+    await staticPage.evaluate(() => { location.hash = '#/capture'; });
+    const box = staticPage.getByRole('textbox', {name: '待解析行程'});
+    await box.waitFor();
+    await box.fill(text);
+    await staticPage.getByRole('button', {name: '解析预览'}).click();
+    await staticPage.getByRole('button', {name: '保存草稿与待审批提案'}).click();
+    await staticPage.getByRole('button', {name: '批准并写入'}).click();
+    await staticPage.waitForFunction(
+      (marker) => {
+        try {
+          const state = JSON.parse(localStorage.getItem('aerion.v1') || 'null');
+          return Boolean(state?.flights?.some((f) => f.date === marker));
+        } catch {
+          return false;
+        }
+      }, expected);
+  };
+  await addStaticFlight('2024-03-01 PVG → HKG MU501', '2024-03-01');
+  await addStaticFlight('2024-04-02 HKG → PVG MU502', '2024-04-02');
+  assert.ok(await staticPage.evaluate(() => localStorage.getItem('aerion.v1.previous')));
+  await staticPage.evaluate(() => { location.hash = '#/flights'; });
+  await staticPage.locator('#view .row').filter({hasText: 'PVG → HKG'}).first().waitFor();
+  await staticPage.reload({waitUntil: 'load'});
+  await staticPage.locator('#view .row').filter({hasText: 'PVG → HKG'}).first().waitFor();
+  assert.match(await staticPage.evaluate(() => localStorage.getItem('aerion.v1')), /2024-04-02/,
+    'a static offline edit survives reload in the browser archive');
+  // Corrupt the current archive; the damaged original must stay in place until
+  // the traveller chooses recovery, and the recovery panel must offer export
+  // and previous-copy restore without falling back to blank data.
+  await staticPage.evaluate(() => localStorage.setItem('aerion.v1', '{broken'));
+  await staticPage.reload({waitUntil: 'load'});
+  await staticPage.locator('#recovery:not([hidden])').waitFor();
+  assert.equal(await staticPage.locator('#recovery-heading').innerText(), '档案恢复');
+  assert.equal(await staticPage.evaluate(() => document.documentElement.dataset.archiveMode), 'recovery-corrupt');
+  assert.equal(await staticPage.evaluate(() => document.documentElement.dataset.recovery), 'true');
+  assert.equal(await staticPage.evaluate(() => localStorage.getItem('aerion.v1')), '{broken');
+  assert.equal(await staticPage.locator('#view').isVisible(), false);
+  assert.equal(await staticPage.locator('#archive-banner').isVisible(), false);
+  const [download] = await Promise.all([
+    staticPage.waitForEvent('download'),
+    staticPage.getByRole('button', {name: '下载原始数据'}).click(),
+  ]);
+  assert.equal(download.suggestedFilename(), 'aerion-recovery-original.private.json');
+  assert.equal(await readFile(await download.path(), 'utf8'), '{broken');
+  await staticPage.getByText('原始数据已下载').waitFor();
+  assert.equal(await staticPage.evaluate(() => localStorage.getItem('aerion.v1')), '{broken',
+    'exporting the damaged original never replaces it');
+  const restored = staticPage.waitForEvent('load');
+  await staticPage.getByRole('button', {name: '恢复上一份存档'}).click();
+  await restored;
+  await staticPage.locator('#recovery').waitFor({state: 'hidden'});
+  assert.equal(await staticPage.locator('#recovery').isVisible(), false);
+  await staticPage.evaluate(() => { location.hash = '#/flights'; });
+  await staticPage.locator('#view .row').filter({hasText: 'PVG → HKG'}).first().waitFor();
+  assert.equal(await staticPage.evaluate(() => localStorage.getItem('aerion.v1.recovery-original')), '{broken',
+    'the damaged original is preserved before the previous copy replaces it');
+  const restoredState = JSON.parse(await staticPage.evaluate(() => localStorage.getItem('aerion.v1')));
+  assert.deepEqual(restoredState.flights.map((f) => f.date), ['2024-03-01'],
+    'recovery restores the previous copy, not the damaged latest bytes');
+  assert.deepEqual(staticErrors, []);
+  await staticContext.close();
+  staticServer.kill('SIGTERM');
+
   // 6. A published profile is signed and revocable, so the worker must never
   // answer it from the shell cache: a cached copy would keep showing a snapshot
   // the traveller has already withdrawn.
-  await page.goto(base + '/#/profile');
+  await page.goto(base + '/classic.html#/profile');
   await page.click('#publish-profile');
   await page.locator('#publish-state').getByText(/公开档案已发布/).waitFor();
   const profileState = await page.evaluate(async () => {
@@ -209,13 +340,24 @@ try {
   });
   await page.goto(base + '/#/settings');
   await page.locator('#sentinel-panel').waitFor();
-  // Headless Chromium answers Notification.permission as "denied"; the page
-  // only reads that permission to gate the subscribe call, so the browser gate
-  // states the granted outcome it is testing around the stubbed push endpoint.
+  assert.match(await page.locator('#sentinel-panel').innerText(), /关注与推送/);
+  const panel = page.locator('#sentinel-panel');
+  await panel.getByLabel('机场代码').fill('JFK');
+  await panel.getByRole('button', {name:'添加关注'}).click();
+  await panel.getByText(/JFK/).waitFor();
+  await page.reload();
+  await panel.getByText(/JFK/).waitFor();
+  await panel.getByRole('button', {name:'暂停', exact:true}).click();
+  await panel.getByRole('button', {name:'恢复', exact:true}).click();
+  await panel.getByRole('button', {name:'暂停', exact:true}).waitFor();
+  await panel.getByRole('button', {name:'立即检查'}).click();
+  await panel.getByText(/上次检查/).first().waitFor();
+  page.once('dialog', dialog => dialog.accept());
+  await panel.getByRole('button', {name:'删除关注'}).click();
+  await panel.getByText(/JFK/).waitFor({state:'detached'});
   await page.evaluate(() => {
     Object.defineProperty(Notification, 'permission', {configurable: true, get: () => 'granted'});
   });
-  assert.match(await page.locator('#sentinel-panel').innerText(), /关注与推送/);
   const pushKey = await page.evaluate(async () => {
     const session = await fetch('/api/session', {cache: 'no-store'}).then(response => response.json());
     const headers = {Authorization: 'Bearer ' + session.token};
@@ -321,7 +463,7 @@ try {
   const hostedPage = await hostedContext.newPage();
   const hostedErrors = [];
   hostedPage.on('pageerror', error => hostedErrors.push(error.message));
-  await hostedPage.goto(hostedBase + '/', {waitUntil: 'load'});
+  await hostedPage.goto(hostedBase + '/classic.html', {waitUntil: 'load'});
   await hostedPage.waitForFunction(() => window.aerionService === true && window.aerionSession?.mode === 'workspace');
   await hostedPage.locator('#first-run').waitFor();
   await hostedPage.locator('.first-run-card .button[data-door=add]').click();
@@ -330,7 +472,7 @@ try {
   for (const [k, v] of Object.entries({date: '2026-04-01', from: 'PVG', to: 'SZX', airline: 'MU', aircraft: 'A320', number: 'MU1161'})) await hostedForm.locator('[name=' + k + ']').fill(v);
   await hostedForm.getByRole('button', {name: '保存飞行'}).click();
   await hostedPage.locator('#flights .record').first().waitFor();
-  await hostedPage.goto(hostedBase + '/#/ledger'); await hostedPage.locator('#flights .record').first().waitFor();
+  await hostedPage.goto(hostedBase + '/classic.html#/ledger'); await hostedPage.locator('#flights .record').first().waitFor();
   const hostedRecord = hostedPage.locator('#flights .record').first();
   await hostedRecord.locator('details summary').click();
   const hostedPng = await readFile(join(root, 'brand/icon-192.png'));
@@ -374,17 +516,47 @@ try {
   const hostedThumb = hostedPage.locator('#flights .record').first().locator('.attachment[data-artifact-id=' + hostedId + '] img.attachment-thumb');
   await hostedThumb.waitFor();
   assert.equal(await hostedThumb.evaluate(img => img.complete && img.naturalWidth > 0 ? true : new Promise(resolve => { img.onload = () => resolve(img.naturalWidth > 0); img.onerror = () => resolve(false); })), true, 'the hosted attachment still opens from the node after reload');
+  // Offline reload of the Atelier shell shows the node requirement, never the
+  // shared workspace archive; the workspace flag does not authorize local edits.
+  await hostedPage.goto(hostedBase + '/next.html', {waitUntil: 'load'});
+  await hostedPage.locator('.lounge').waitFor();
+  await hostedPage.waitForFunction(() => navigator.serviceWorker.ready.then(() => true));
+  await hostedPage.reload({waitUntil: 'load'});
+  await hostedPage.locator('.lounge').waitFor();
+  const hostedClassicDocuments = [];
+  hostedPage.on('request', request => {
+    if (request.resourceType() === 'document' && new URL(request.url()).pathname.endsWith('/classic.html')) {
+      hostedClassicDocuments.push(request.url());
+    }
+  });
+  await hostedContext.setOffline(true);
+  await hostedPage.reload({waitUntil: 'load'});
+  await hostedPage.locator('#recovery:not([hidden])').waitFor();
+  assert.equal(await hostedPage.evaluate(() => document.documentElement.dataset.archiveMode), 'workspace-offline');
+  assert.deepEqual(await hostedPage.evaluate(() => window.aerionCapabilities),
+    {edits: false, research: false, attachments: false, sync: false});
+  assert.match(await hostedPage.locator('#recovery').innerText(), /(工作区需要连接服务|needs its node)/);
+  assert.equal(await hostedPage.locator('#view').isVisible(), false);
+  assert.equal(await hostedPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null,
+    'offline workspace recovery never creates a browser mirror');
+  assert.deepEqual(hostedClassicDocuments, [], 'offline recovery stays in Atelier, not a classic document request');
+  await hostedContext.setOffline(false);
+  await hostedPage.reload({waitUntil: 'load'});
+  await hostedPage.locator('.lounge').waitFor();
+  assert.equal(await hostedPage.evaluate(() => localStorage.getItem('aerion.server.mirror.v1')), null);
   assert.deepEqual(hostedErrors, []);
   await hostedContext.close();
   assert.deepEqual(errors, []);
 
-  console.log('PASS pwa: manifest, icons, service worker shell cache, offline read-only mirror, API, private uploads and published documents not cached, self-hosted Web Push registration with no third-party request, operator console not cached, reconnect.');
+  console.log('PASS pwa: manifest, icons, service worker shell cache (classic and Atelier), offline read-only mirror, static offline edits and corrupt-original recovery, workspace-node requirement without a mirror, API/private uploads/published documents/operator console not cached, reconnect without replay.');
 } finally {
   await browser?.close();
   hostedServer?.kill('SIGTERM');
+  staticServer?.kill('SIGTERM');
   server.kill('SIGTERM');
   await delay(100);
   server.kill('SIGKILL');
   hostedServer?.kill('SIGKILL');
+  staticServer?.kill('SIGKILL');
   await rm(temp, {recursive: true, force: true});
 }

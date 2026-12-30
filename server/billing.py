@@ -142,6 +142,26 @@ CREATE TABLE IF NOT EXISTS billing_statements(
   body TEXT NOT NULL,
   created TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS billing_provider_usage(
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  at TEXT NOT NULL,
+  month TEXT NOT NULL,
+  workspace TEXT,
+  traveller TEXT,
+  run_id TEXT,
+  task_key TEXT,
+  provider TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  units INTEGER NOT NULL,
+  price_lookup TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  cost_status TEXT NOT NULL,
+  cost_minor INTEGER,
+  currency TEXT,
+  reason TEXT
+);
+CREATE INDEX IF NOT EXISTS billing_provider_usage_month
+  ON billing_provider_usage(month,outcome,currency);
 """
 
 
@@ -381,6 +401,77 @@ class BillingStore:
         meta = {"model": model} if model else {}
         self.db.execute("INSERT INTO billing_usage(kind,at,meta) VALUES('model.draft',?,?)",
                         (self.clock(), json.dumps(meta, ensure_ascii=False, sort_keys=True)))
+
+    # -------------------------------------------------------- provider spend
+    # #81: provider-call metering is additive and operator-only. These rows are
+    # never read by ``usage``, ``status`` or invoice code, so no workspace role
+    # learns a provider cost through ``/api/billing/*``.
+    @staticmethod
+    def _provider_cost(status, amount, currency, reason):
+        if status == "unknown":
+            if amount is not None:
+                raise BillingError("An unknown provider cost cannot carry an amount")
+            if not isinstance(reason, str) or not reason.strip():
+                raise BillingError("An unknown provider cost needs a reason")
+            if currency is not None and not (isinstance(currency, str) and re.fullmatch(r"[A-Z]{3}", currency)):
+                raise BillingError("A provider cost currency must be an explicit 3-letter code")
+            return None, currency, reason
+        if status != "known":
+            raise BillingError("Provider cost status must be known or unknown")
+        if isinstance(amount, bool) or not isinstance(amount, int) or amount < 0:
+            raise BillingError("A known provider cost must be a non-negative whole number of minor units")
+        if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
+            raise BillingError("A known provider cost needs an explicit 3-letter currency")
+        return amount, currency, reason
+
+    def record_provider_usage(self, *, provider, tool, at, month, price_lookup, outcome,
+                              cost_status, cost_minor=None, currency=None, reason=None,
+                              workspace=None, traveller=None, run_id=None, task_key=None, units=1):
+        """Record one provider call attempt (``called`` after egress, ``refused``)."""
+        if not isinstance(provider, str) or not provider.strip():
+            raise BillingError("A provider usage record needs a provider")
+        if not isinstance(tool, str) or not tool.strip():
+            raise BillingError("A provider usage record needs a tool")
+        if isinstance(units, bool) or not isinstance(units, int) or units < 1:
+            raise BillingError("Provider usage units must be a positive whole number")
+        if not isinstance(month, str) or not MONTH.match(month):
+            raise BillingError("Month must be YYYY-MM")
+        if price_lookup not in ("found", "missing", "unconfigured", "invalid_config"):
+            raise BillingError("Provider price lookup must be found, missing, unconfigured or invalid_config")
+        if outcome not in ("called", "refused"):
+            raise BillingError("Provider call outcome must be called or refused")
+        amount, currency, reason = self._provider_cost(cost_status, cost_minor, currency, reason)
+        cursor = self.db.execute(
+            "INSERT INTO billing_provider_usage(at,month,workspace,traveller,run_id,task_key,"
+            "provider,tool,units,price_lookup,outcome,cost_status,cost_minor,currency,reason) "
+            "VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (str(at), month, None if workspace is None else str(workspace),
+             None if traveller is None else str(traveller),
+             None if run_id is None else str(run_id),
+             None if task_key is None else str(task_key),
+             provider, tool, units, price_lookup, outcome, cost_status,
+             amount, currency, reason))
+        return int(cursor.lastrowid)
+
+    def settle_provider_usage(self, row_id, *, outcome="refused", reason="pre_egress_failure"):
+        """Settle a pre-egress record: a call that never left the node is not billed."""
+        if outcome not in ("called", "refused"):
+            raise BillingError("Provider call outcome must be called or refused")
+        cursor = self.db.execute(
+            "UPDATE billing_provider_usage SET outcome=?,reason=? WHERE id=?",
+            (outcome, reason, int(row_id)))
+        return cursor.rowcount > 0
+
+    def provider_spend_minor(self, month, currency):
+        """Total known cost of calls that actually left the node in one UTC month."""
+        month = self._month(month)
+        if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
+            raise BillingError("A provider cost currency must be an explicit 3-letter code")
+        row = self.db.execute(
+            "SELECT COALESCE(SUM(cost_minor),0) FROM billing_provider_usage "
+            "WHERE month=? AND currency=? AND outcome='called' AND cost_status='known'",
+            (month, currency)).fetchone()
+        return int(row[0])
 
     # ------------------------------------------------------------- invoices
     def _line(self, kind, label, quantity, unit):

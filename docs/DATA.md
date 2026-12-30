@@ -1,6 +1,6 @@
 # Data policy
 
-Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 | Dataset | Source | Status |
 |---|---|---|

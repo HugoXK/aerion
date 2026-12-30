@@ -97,7 +97,7 @@ test('every formatter outside the locale module takes an explicit locale, and on
     if (file === 'src/i18n.mjs') continue;
     if (/new Intl\.(?:NumberFormat|DateTimeFormat)\(/.test(await readFile(file, 'utf8'))) users.push(file);
   }
-  assert.deepEqual(users, ['src/next/experience.mjs', 'src/next/main.mjs', 'src/share-card.mjs', 'src/workspace.mjs']);
+  assert.deepEqual(users, ['src/next/experience.mjs', 'src/next/main.mjs', 'src/next/next-flight.mjs', 'src/share-card.mjs', 'src/workspace.mjs']);
   const workspace = await readFile('src/workspace.mjs', 'utf8');
   assert.match(workspace, /new Intl\.NumberFormat\(APP_LOCALE,/);
   // The Atelier shell selects one interface language for itself (#114), so its
@@ -112,6 +112,13 @@ test('every formatter outside the locale module takes an explicit locale, and on
   // The share card is the declared English exception: its copy is English, so
   // it pins en-US on purpose until stage 2 moves the copy into the catalogue.
   assert.deepEqual([...DECLARED_LOCALE_EXCEPTIONS], [['src/share-card.mjs', 'en-US']]);
+  // The pure next-flight selector reads numeric wall-clock parts in a stated
+  // IANA zone; this is not display text, and the explicit en-US pin keeps the
+  // extracted parts deterministic across hosts.
+  const nextFlight = await readFile('src/next/next-flight.mjs', 'utf8');
+  assert.match(nextFlight, /new Intl\.DateTimeFormat\('en-US', \{/);
+  assert.match(nextFlight, /timeZone: zone/);
+  assert.match(nextFlight, /hourCycle: 'h23'/);
   const card = await readFile('src/share-card.mjs', 'utf8');
   assert.match(card, /const CARD_LOCALE = 'en-US';/);
   assert.match(card, /new Intl\.NumberFormat\(CARD_LOCALE,/);

@@ -1,6 +1,6 @@
 # Architecture
 
-Status: the **shipped** section describes `v1.1.0-beta.1` and can be verified in
+Status: the **shipped** section describes `v1.2.0` and can be verified in
 this repository, including the opt-in local identity layer. The **target**
 section describes the hosted, multi-tenant service; it is a design, not a
 claim: it marks what is already shipped locally, and §3 lists what is not
@@ -76,7 +76,7 @@ the database, its `-wal` and `-shm` files.
 | `src/discovery.mjs` | Compatibility surface over `src/domain/collection.mjs`: completion, family rollup, gaps, firsts, passport, rarity with `taxonomyVersion` |
 | `src/annual.mjs` | Deterministic annual review; confirmed-only totals, explicit pending counts, firsts against prior years, month and distance arithmetic |
 | `src/share-card.mjs` | Self-contained 1200×630 SVG for a year or one confirmed flight; token-only colours, outlined wordmark, opt-in airport detail |
-| `src/profile.mjs`, `src/profile-schema.mjs` | `ProfileSnapshot` builder, allow-list, SHA-256 signature, strict validator, publish and revoke |
+| `src/profile.mjs`, `src/profile-schema.mjs` | `ProfileSnapshot` builder, allow-list, SHA-256 content-consistency hash, strict validator, publish and revoke |
 | `src/widget.mjs` | Validates a separately published aggregate; no private access |
 | `src/mission.mjs` | Offline deterministic mission execution, interval mode, lock, atomic replace |
 | `src/workspace.mjs` | Research UI, candidates, evidence, review |
@@ -95,6 +95,9 @@ the database, its `-wal` and `-shm` files.
 | `src/session-gate.mjs` | Claim, invite acceptance and loopback owner re-entry; never stores a token in `localStorage` |
 | `src/offline.mjs`, `src/sw.js`, `src/manifest.webmanifest` | Installable shell, versioned asset cache, server-only API policy, single-user read-only mirror, workspace flag without secrets |
 | `server/local_model.py` | Optional loopback OpenAI-compatible Mission DSL drafting; disabled by default |
+| `server/inference_adapter.py` | Optional loopback inference adapter: the local model that `server/local_model.py` configures may propose an ordered list of read-only tools; the proposal is checked against the tool allow-list and nothing runs inside the adapter; in use only when `AERION_AGENT_ADAPTER=1` (default signed off by Chief acting for Owner, 2026-12-30: [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138), [appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180), [decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)) |
+| `server/agent_policy.py` | Single-use approval records bound to the content hash of the exact proposal and inputs; a missing, undecided, refused, changed or used record fails closed and the refusal is written to the event history |
+| `server/agent_history.py` | Owner-only, tenant-scoped agent event history in two additive tables: allow-list decisions, tool calls, approvals, failure reasons and bounded model outputs; no ledger rows, no export, kept until the owner deletes it |
 | `scripts/` | Build, local server, data update, token/brand generation, asset-pack generation, source-date table generation, a11y/visual/perf/browser gates |
 | `data/` | Versioned open data and provenance manifests |
 | `data/curation/`, `data/registry/` | Curated facts, names, pointers and merges; the generated evidence-bounded entity packs and their pinned index ([ADR-0007](adr/0007-evidence-bounded-registry.md)) |
@@ -124,11 +127,11 @@ the database, its `-wal` and `-shm` files.
   Tool results are untrusted data and cannot change permissions or trigger
   actions.
 - **Public snapshot.** `SNAPSHOT_FIELDS` is the allow-list; anything else is
-  rejected. `coverage` is `{seen, total}` per entity class. The signature is a
-  SHA-256 hash over the canonical payload, verified identically in Node and the
-  browser. Revocation re-signs with `revokedAt`.
+  rejected. `coverage` is `{seen, total}` per entity class. The content-consistency
+  hash is a SHA-256 hash over the canonical payload, verified identically in
+  Node and the browser. Revocation recomputes it with `revokedAt`.
 - **Memory and dated facts.** Schema v8 adds `memory` and `entityFacts` to the archive (and to the SQLite relations) with additive migration from v7; items store source and updated time, exports use `aerion-memory-v1`, and deletion removes the item. `data/curation/temporal.json` pins curated entity facts with `validFrom`/`validTo`; resolution at a date never falls back to today's value, and a missing fact is `unknown`. Rarity for fact-backed dimensions is `not_assessed` below the sample floor.
-- **Sentinel watches.** Additive `sentinel_*` and `watch_*` tables store watch specs, run/event history, notifications with stable dedup keys, push subscriptions (endpoint and keys only, never notification history) and one node-generated VAPID key pair. Each run acquires a lease with a monotonic fence; failures back off within the watch frequency. Change detection is stateful and deterministic: a new carrier is compared with the known set, an aircraft-type match carries a dedup key, and an offer finding is identified by offer id, amount and currency and is re-priced before delivery. Policy defaults approved by the Owner (2026-12-19): quiet hours 22:00–08:00 local (editable/disableable), digest opt-in at 09:00 local with immediate as the default, minimum interval 1h/default 6h, budget 3 notifications per watch per local day (digest counts once), cooldown 6h, TTL 24h, subscription removal on invalid endpoint and prune after 90 days without a successful delivery. Web Push is the only channel: the node signs with its own VAPID key and encrypts each payload; no mail and no third-party service are involved.
+- **Sentinel watches.** Additive `sentinel_*` and `watch_*` tables store watch specs, run/event history, notifications with stable dedup keys, push subscriptions (endpoint and keys only, never notification history) and one node-generated VAPID key pair. Each run acquires a lease with a monotonic fence; failures back off within the watch frequency. Change detection is stateful and deterministic: a new carrier is compared with the known set, an aircraft-type match carries a dedup key, and an offer finding is identified by offer id, amount and currency and is re-priced before delivery. Policy defaults approved by the Owner (2026-12-19): quiet hours 22:00–08:00 local (editable/disableable), digest opt-in at 09:00 local with immediate as the default, minimum interval 1h/default 6h, budget 3 notifications per watch per local day (digest counts once), cooldown 6h, TTL 24h, subscription removal on invalid endpoint and prune after 90 days without a successful delivery. Web Push is the only channel: the node signs with its own VAPID key and encrypts each payload; the browser selects the push service, and delivery uses no mail provider.
 - **Four states.** `OBSERVED`, `SCHEDULED`, `ANNOUNCED`, `INFERRED` are never
   merged; `Unknown` is a visible value. A great-circle estimate is never
   rendered as a schedule or an operated aircraft.
@@ -146,6 +149,45 @@ the database, its `-wal` and `-shm` files.
   or matches an email. An identity session switches only to workspaces bound to
   the same account, and the binding is deleted when the member is removed or
   leaves and when the workspace is deleted or discarded.
+
+### Agent inference boundary
+
+The research worker is deterministic. An optional inference adapter
+(`server/inference_adapter.py`) lets a model on the user's own machine propose
+an ordered list of read-only tools; the proposal is checked against the tool
+allow-list and nothing runs inside the adapter. The proposal is recorded in the
+event history and is not carried out: the worker runs the same tools in the
+same order as without a model (default signed off by Chief acting for Owner,
+2026-12-30: [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+[appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+[decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). The
+worker keeps the same `ToolRegistry` (`server/research_runtime.py`): every call
+is checked against
+the allow-list and reported, and a write or external tool runs only through a
+single-use approval record (`server/agent_policy.py`). Allow-list decisions,
+tool calls, approvals, failure reasons and the bounded model output are stored
+in the owner-only event history (`server/agent_history.py`). Rows carry the
+tenant of the workspace: its id on a hosted node, `local` on a personal node.
+The owner deletes the history through `POST /api/agent/history/delete`, all of
+it or one run at a time. The deletion and its `audit` row are one transaction,
+and on a hosted node the registry's audit log records the owner who asked.
+Nothing reads it over HTTP yet.
+
+Configuration contract (default signed off by Chief acting for Owner, 2026-12-30: [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138), [appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180), [decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)):
+
+| Variable | Meaning | Default |
+| --- | --- | --- |
+| `AERION_LOCAL_MODEL_URL` | Loopback OpenAI-compatible endpoint, shared with the capture model | Unset: no model, so no adapter |
+| `AERION_LOCAL_MODEL_NAME` | Model id sent in the request | `local-model` |
+| `AERION_LOCAL_MODEL_TIMEOUT` | Request timeout in seconds, at most 10 | `5` |
+| `AERION_AGENT_ADAPTER` | Set to `1` to let the agent use the model | Unset: the agent stays deterministic |
+
+To disable the adapter, unset `AERION_AGENT_ADAPTER` or set it to any other
+value; the capture model keeps working. A host that is not loopback is refused
+before any request is made. The adapter adds no egress host (ADR-0015) and no
+runtime dependency. One call sends the text of the research request and the
+names and descriptions of the read-only tools; no ledger row and nothing else
+leaves the node.
 
 ## 2. Target topology
 
@@ -303,7 +345,7 @@ availability or confidentiality guarantee; see `docs/THREAT_MODEL.md`.
 
 Shipped locally (PR-46) in `server/circle.py`, in the same per-workspace
 database. It is a file-exchange protocol, not a hosted social network: every
-document is a signed JSON file the user moves by hand.
+document is a JSON file sealed with a content-consistency hash that the user moves by hand.
 
 | Scope | Visible to | Default |
 | --- | --- | --- |
@@ -311,13 +353,23 @@ document is a signed JSON file the user moves by hand.
 | `passport` | Anyone with the file or `/passport.json` | Handle, avatar, month-level aggregates, public snapshot |
 | `followers` | Accepted follows, per selected leg | Allow-listed flight fields and an explicit trip report |
 
-- A **passport** (`aerion-passport-v3`) embeds the existing signed public
-  snapshot v3 and adds a stable `pp_<32hex>` id, handle, display name, initials
-  avatar and month-level `{month, flights, km}` aggregates. The server derives
-  months from `flown` and `diverted` legs only; scheduled, cancelled and unknown
-  legs never enter the document. Dates, routes, flight numbers, registrations,
-  seats and notes are absent.
-- A **follow** is a two-sided handshake of signed `aerion-follow-v1` documents:
+- A **passport** embeds the existing public snapshot v3 (with its
+  content-consistency hash) and adds a stable `pp_<32hex>` id, handle,
+  display name, initials avatar and month-level `{month, flights, km}`
+  aggregates. The current format `aerion-passport-v4` adds an `issuer`
+  (`keyId`, `algorithm: "Ed25519"`, `publicKey`) and a real Ed25519
+  `signature` over the canonical passport content; a device-local key pair is
+  generated on first publish. Peers pin a key by fingerprint only after
+  explicit confirmation, rotation creates a new key id and re-signs, and the
+  holder signs revocation. Existing `aerion-passport-v3` documents remain
+  accepted as unsigned content-consistency-hash documents and are labelled
+  honestly with a re-publish-as-signed offer. See
+  [ADR-0032](adr/0032-signed-passport-v4.md). The server derives months from
+  `flown` and `diverted` legs only; scheduled, cancelled and unknown legs never
+  enter the document. Dates, routes, flight numbers, registrations, seats and
+  notes are absent.
+- A **follow** is a two-sided handshake of `aerion-follow-v1` documents, each
+  sealed with a content-consistency hash:
   request → import → accept → import. A pending request grants nothing, and a
   follow never grants ledger access. Both sides must hold an accepted state
   before either can share.
@@ -335,8 +387,8 @@ document is a signed JSON file the user moves by hand.
   shared logbook and the local flown legs on the same flight identity. It is
   bound to one accepted, non-blocked, non-revoked peer and is never aggregated
   across peers, so it cannot become a leaderboard.
-- The signature is a SHA-256 content hash. It proves integrity and revocation,
-  not human identity; trust is the out-of-band exchange itself. See
+- The content-consistency hash is a SHA-256 hash. It proves integrity and
+  revocation, not human identity; trust is the out-of-band exchange itself. See
   `docs/THREAT_MODEL.md` for that limit.
 - Still planned for the hosted service: server-side identity, discovery,
   follower counts, push notifications, encrypted transport and a published
@@ -370,6 +422,7 @@ is still shipped as a container and as `npm run workspace`.
 | Multi-device sync and conflict UI | Shipped locally (JSON bundles) |
 | Passports, follows, shared logbooks, twins, moderation queue | Shipped locally (JSON files) |
 | Cloud tenant subscription, plan quotas, unpriced invoices and loopback model key | Shipped behind `--cloud` / `--tenancy` (`server/billing.py`); provider adapter is a stub |
+| Provider-call metering, node-level operator provider-spend quota and price table, operator cost report | Shipped (`server/provider_spend.py`, additive `billing_provider_usage` table in `server/billing.py` and node carry-over `provider_spend_ledger` in the control database); operator-only, no quota default, no admin write API |
 | Payment processor, checkout, tax and hosted billing database | Planned |
 | Offline write queue and background sync | Planned (reads already work offline) |
 | Native mobile apps | Planned (installable PWA first) |

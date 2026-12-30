@@ -20,19 +20,19 @@ try{
   const page=await context.newPage();
   const errors=[];page.on('pageerror',error=>errors.push(String(error)));
   // One leg, far enough that a thousands separator exists: SFO → PVG.
-  await page.goto(url+'#/ledger');
+  await page.goto(url+'classic.html#/ledger');
   const form=page.locator('#flight-form');
   for(const [name,value] of Object.entries({date:'2024-12-01',from:'SFO',to:'PVG',airline:'UA',aircraft:'B77W',number:'UA857'}))await form.locator('[name='+name+']').fill(value);
   await form.getByRole('button',{name:'保存飞行'}).click();
   await page.waitForFunction(()=>document.querySelectorAll('#flights .record').length===1);
-  await page.goto(url+'#/atlas');
+  await page.goto(url+'classic.html#/atlas');
   await page.locator('#atlas-rows tr').first().waitFor();
   const row=(await page.locator('#atlas-rows tr').first().innerText()).trim();
   const cell=(await page.locator('#atlas-rows tr').first().locator('td').nth(3).innerText()).trim();
   const routeRow=page.locator('#atlas-rows button[data-route-row]');await routeRow.focus();await page.keyboard.press('Enter');
   await page.waitForFunction(()=>document.querySelector('#atlas-detail')?.textContent.includes('PVG → SFO'));
   const detail=(/([\d.,]+) km 大圆估算/.exec(await page.locator('#atlas-detail').innerText())||[])[1];
-  await page.goto(url);
+  await page.goto(url+'classic.html');
   await page.locator('#passport .collection').first().waitFor();
   const passport=(/([\d.,]+) km/.exec(await page.locator('#passport').innerText())||[])[1];
   const km=Number(cell.replace(/\D/g,''));

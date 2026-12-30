@@ -1,6 +1,6 @@
 # 安全与隐私威胁模型
 
-Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 本文件是 Aerion 本地工作区的安全基线。它描述资产、信任边界、威胁与对应测试；任何新增外部输入或网络能力都必须先在这里登记。
 
@@ -29,7 +29,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 圈子护照与共享包 | SQLite `circle_*` 表、`/passport.json`、用户导出的 JSON | 主动公开的聚合、用户名、头像与逐段勾选的航段；不包含私人字段 |
 | 圈子关注/屏蔽/举报 | SQLite `circle_follows`/`circle_blocks`/`circle_reports` | 社交关系、被屏蔽对象与本机审核记录 |
 | 关注与通知 | SQLite `watch_specs`/`watch_runs`/`watch_events`/`sentinel_notifications`/`sentinel_push_subscriptions`/`sentinel_vapid` | 关注目标、通知内容与推送端点可泄露行程意图或触发浏览器通知；VAPID 私钥只留在节点 SQLite 中，API 只返回公钥 |
-| 圈子签名 | 文档内 SHA-256 内容哈希 | 只证明完整性/撤销，不证明真实身份 |
+| 圈子内容一致性哈希 | 文档内 SHA-256 内容一致性哈希 | 只证明完整性/撤销，不证明真实身份 |
 | 本地模型访问 key | `<db-parent>/<db-stem>.model.key`（`0600`） | 可代表本机向回环模型网关鉴权；不进入 SQLite、备份、日志或 API 响应 |
 | 身份控制库 | `<db>.control.db` | 成员邮箱、角色、会话与审计元数据泄露 |
 | 身份绑定 | 控制库 `identities`（provider、GitHub 数字 id、成员 id、登录名）与 `sessions.auth_subject`（该会话证明过的 provider + 数字 id） | 可代表该成员进入其工作区 |
@@ -47,7 +47,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 3. **本地 API → 文件系统**：`dist` 路径必须落在构建目录内；数据库、控制库与导出目录由启动参数决定。
 4. **服务 → 外部 URL**：当前**不在请求时抓取**任何证据 URL；只校验并存储。未来若增加抓取器，必须复用 `server/net_guard.py` 的逐跳校验。
 5. **同步包/配对令牌 → 工作区**：合并只接受 `aerion-sync-v1`、校验 epoch、操作 id、设备 id、字段名与字段值上限；配对令牌只能读取 `GET /api/sync/changes`，不能读写档案。
-6. **圈子文档 → 工作区**：护照、关注和共享包分别只接受 `aerion-passport-v3`、`aerion-follow-v1`、`aerion-logbook-v1`；校验固定格式、签名、允许列表、尺寸/数量上限、收件人与撤销状态。共享包导入只写 `circle_*`，永不修改 `state`。
+6. **圈子文档 → 工作区**：护照接受 `aerion-passport-v4` 与 `aerion-passport-v3`，关注和共享包分别只接受 `aerion-follow-v1`、`aerion-logbook-v1`；校验固定格式、允许列表、尺寸/数量上限、收件人与撤销状态。v4 护照用设备密钥 Ed25519 签名校验内容，未知或轮换的密钥 ID/指纹必须先经用户明确确认才会固定，篡改、未知签发者与撤销分别返回类型化错误；v3 护照仍按未签名的内容一致性哈希文档校验并如实标注。关注与共享包保持内容一致性哈希校验。共享包导入只写 `circle_*`，永不修改 `state`。
 7. **公网/局域网 → `/passport.json`**：只返回用户已发布且未撤销的护照文档；未发布返回 `404`；多工作区节点必须显式指定 `?workspace=`。该端点是主动公开面，不能返回档案、备注或成员信息。
 8. **服务 → 回环模型网关**：只允许 `http` + `127.0.0.1`/`::1`，禁用代理与重定向；访问 key 只从数据库旁的 `0600` 文件读取，作为 Bearer 头发送，绝不回显、写库、写日志或进入备份。轮换后旧 key 立即不再使用。
 9. **本地模型端点 → 服务**：只在显式配置时启用，仅允许回环 HTTP；请求不带飞行档案，返回的草案必须通过严格 JSON allow-list 与 Mission DSL 校验。
@@ -58,7 +58,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 14. **运营控制台 → `/api/admin/*`**：只接受 `Authorization: Bearer <运营令牌>`，常量时间比较，不接受会话或 cookie；跨站请求 403；每个客户端 IP 每分钟 60 次；响应只含元数据，不含航段、备注、座位、注册号、成员邮箱或令牌。
 15. **服务 → 航空数据供应商**：产品**不携带任何供应商适配器**，所以今天这条边界上没有出站请求，节点的出站主机仍然只有 GitHub 的两个。只有 `server/aviation_tools.py` 里的工具可以发起出站请求，且必须同时满足：工具在十二个工具的契约内；供应商已注册；该旅行者已对该供应商开启（默认关闭，可按工具收窄，可撤销）；请求只含该工具输入契约里的字段，未知字段在出站前被拒绝；主机在该供应商的白名单内（先比白名单再解析，禁用代理与重定向，10 秒超时，响应上限 1 MB）。返回的一切都变成档案里的证据：一条 `artifact`（链接、SHA-256、字节数、留存期）与一条 `evidence`（声明、URL、时间、`pending`、来源）；请求头从不存储，凭据形状的查询参数在写入档案前脱敏。节点只暴露能力发现与开关（`GET /api/tools`、`POST /api/tools/enable|revoke`，后者仅 owner 并写审计），**没有任何调用工具的 HTTP 路由**。
 16. **本地核验报告文件 → 浏览器核验工作台**：报告只由旅行者在本机通过文件选择器读取（JSON），工作台不发起任何 HTTP 请求、不调用供应商或模型，也没有触发核验或出站的 HTTP 路由；报告字段经过结构校验，证据只以文本节点渲染，不渲染链接、图片或 HTML。加载或切换页面不写入；接受、编辑、拒绝和批量决定都只经现有 `proposeChangeSet`/`approveAndCommit` 路径写为变更集，携带证据 id、基础 revision 与审计；证据类型不一致时拒绝批量决定。
-17. **服务 → 浏览器推送端点**：只向用户在本机注册的 Web Push 订阅端点发送（默认禁止代理与重定向，10 秒超时，响应上限 64 KB）；每次发送前用 `net_guard.validate_https_url` 校验 HTTPS、无凭据与所有解析地址为公网；推送载荷用订阅密钥按 RFC 8291（aes128gcm）加密，并用节点自生成的 VAPID 密钥（RFC 8292）签名。没有第三方通知服务、邮件或固定新增出站主机；`AERION_VAPID_SUBJECT` 可选的只是 JWT `sub` 声明。API 只返回 VAPID 公钥，私钥不出节点、不入日志或响应；全局仅生成一对密钥并持久化在 `sentinel_vapid`。
+17. **服务 → 浏览器推送端点**：只向用户在本机注册的 Web Push 订阅端点发送（默认禁止代理与重定向，10 秒超时，响应上限 64 KB）；每次发送前用 `net_guard.validate_https_url` 校验 HTTPS、无凭据与所有解析地址为公网；推送载荷用订阅密钥按 RFC 8291（aes128gcm）加密，并用节点自生成的 VAPID 密钥（RFC 8292）签名。浏览器选择推送服务，没有邮件或固定新增出站主机；`AERION_VAPID_SUBJECT` 可选的只是 JWT `sub` 声明。API 只返回 VAPID 公钥，私钥不出节点、不入日志或响应；全局仅生成一对密钥并持久化在 `sentinel_vapid`。
 
 ## 威胁与缓解
 
@@ -80,14 +80,14 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 用旧同步包复活已删除航段 | 删除是 tombstone，并带时间与设备 id；比删除旧的编辑只记为冲突，不重建记录 | `server/test_sync.py` 的 tombstone 测试、`scripts/sync-smoke.mjs` |
 | 两台设备离线创建同一航班（自然身份相同、id 不同） | 合并按自然身份归并，并确定性收敛到较小 id；物化后仍校验重复自然身份，冲突则整包回滚 | `server/test_sync.py` 的离线重复身份测试 |
 | 同步配对令牌越权或长期有效 | 令牌为 `aer1p_<id>.<secret>`，只存 SHA-256 digest，只能 `GET /api/sync/changes`；读写档案返回 `401`；owner 才能创建/撤销，撤销立即生效 | `server/test_sync.py` 的 digest/作用域/撤销测试、`scripts/sync-smoke.mjs` |
-| 伪造/篡改圈子护照、关注或共享包 | 每种文档固定 `format` 与精确允许列表；字段类型、长度、id/句柄/日期/机场/航司格式全部校验；SHA-256 内容签名不匹配即整包拒绝 | `server/test_circle.py` 的篡改矩阵、`scripts/circle-smoke.mjs` |
-| 已撤销护照或共享包被重放 | 撤销会重新签名并写入 `revokedAt`；导入已撤销护照/共享包返回 `410`；撤销护照立即使现有双向关注失效，撤销共享立即让旧文件失效 | `server/test_circle.py` 的撤销/重放测试、`scripts/circle-smoke.mjs` |
-| 单向请求被当成已关注 | 关注是两次签名文档的握手；请求只产生 `pending`，未接受前不能共享航段；接受文件必须引用请求 nonce、目标护照和本地护照 | `server/test_circle.py` 的 pending/nonce/伪造接受测试 |
+| 伪造/篡改圈子护照、关注或共享包 | 每种文档固定 `format` 与精确允许列表；字段类型、长度、id/句柄/日期/机场/航司格式全部校验；SHA-256 内容一致性哈希不匹配即整包拒绝 | `server/test_circle.py` 的篡改矩阵、`scripts/circle-smoke.mjs` |
+| 已撤销护照或共享包被重放 | 撤销会重新计算内容一致性哈希并写入 `revokedAt`；导入已撤销护照/共享包返回 `410`；撤销护照立即使现有双向关注失效，撤销共享立即让旧文件失效 | `server/test_circle.py` 的撤销/重放测试、`scripts/circle-smoke.mjs` |
+| 单向请求被当成已关注 | 关注是两次带内容一致性哈希的文档的握手；请求只产生 `pending`，未接受前不能共享航段；接受文件必须引用请求 nonce、目标护照和本地护照 | `server/test_circle.py` 的 pending/nonce/伪造接受测试 |
 | 共享包泄露座位、注册号或备注 | 共享文档只允许航段日期、机场、承运人、航班号、实际机型、状态与用户显式手记；导入端再次执行允许列表，出现额外字段整包拒绝 | `server/test_circle.py` 的私有字段拒绝测试、`scripts/circle-smoke.mjs` 的 `12A`/`B-2022`/备注断言 |
 | 导入共享包修改本机档案 | `import_share` 只写 `circle_shares`/`circle_passports`；导入前后对 `/api/state` 做深比较 | `server/test_circle.py` 的 no-ledger-access 测试、`scripts/circle-smoke.mjs` |
 | 屏蔽后仍能看到对方或继续共享 | 屏蔽删除关注、拒绝该护照的所有新文档、撤销收到的共享与发给该对象的出站共享；双生计算跳过被屏蔽/撤销/未接受对象 | `server/test_circle.py` 的 block/twin 测试 |
 | 举报内容或审核队列越权 | 举报原因固定枚举，说明 ≤500 字符且拒绝控制字符；队列仅 owner 可读/处理；`remove` 只在本地屏蔽，不对外发布 | `server/test_circle.py` 的举报/角色测试 |
-| 圈子签名被冒充为真实身份 | 签名是内容哈希，不是非对称身份证明；本机没有证书或账号体系，信任来自线下交换。文档只展示“签名/已发布”，不声明已认证 | `docs/THREAT_MODEL.md`、`server/test_circle.py`、`scripts/circle-smoke.mjs` |
+| 圈子内容一致性哈希被冒充为真实身份 | 内容一致性哈希是 SHA-256 内容哈希，不是非对称身份证明；本机没有证书或账号体系，信任来自线下交换。文档只展示“内容一致性哈希/已发布”，不声明已认证 | `docs/THREAT_MODEL.md`、`server/test_circle.py`、`scripts/circle-smoke.mjs` |
 | 超大或畸形圈子文件耗尽资源 | 单文档 ≤512 KB；护照/航段/关注/屏蔽/举报/共享均有数量上限；字段长度与月份范围受限 | `server/test_circle.py` 的边界测试 |
 | 公开护照端点泄露工作区信息 | `/passport.json` 只返回已发布护照；未发布 `404`；多工作区必须显式 `?workspace=`；不返回成员、成员邮箱或档案 | `server/test_circle.py`、`scripts/circle-smoke.mjs` |
 | 浏览器脚本读取会话令牌 | 浏览器只收到 HttpOnly cookie；只有不带 Fetch Metadata 的请求（CLI/测试）才在 JSON 返回 token | `scripts/tenancy-smoke.mjs` 断言带 `Sec-Fetch-Site` 的响应无 `token` |
@@ -113,7 +113,7 @@ Status: current for `v1.1.0-beta.1`（本文件正文为中文）. Precedence: [
 | 关注通知重复打扰或形成通知风暴 | 稳定去重键保证一次实质变化只通知一次，重复相同结果不再通知；静默时段 22:00–08:00、6 小时冷却、每关注每本地日最多 3 条（摘要计 1 条）、24 小时 TTL；超出额度或被冷却的变更合并等待下一允许时段 | `server/test_sentinel.py` 的去重、静默时段、摘要、冷却、TTL 与预算测试 |
 | 过期、下架或未重新核验的报价被通知 | 过期或不可用报价不生成通知；投递前再次调用报价网关重新核验，过期、下架、价格变化或提供方缺失时丢弃并记录原因 | `server/test_sentinel.py` 的报价关注与投递前重核测试 |
 | 推送订阅端点被替换成私网或重定向（SSRF） | 注册时拒绝非 HTTPS、带凭据、私有 IP 与非法密钥；每次发送前重新解析并校验公网地址，禁用代理与重定向，限制超时与响应字节；端点失效（404/410）立即移除订阅 | `server/test_sentinel.py` 的端点/订阅校验、推送发送与失效移除测试、`server/test_net_guard.py` |
-| 向第三方推送服务或邮件泄露关注内容 | 仅自托管 Web Push：节点自生成 VAPID 密钥、本地加密并直连订阅端点；不接入第三方推送服务、不发送邮件；浏览器面板与 service worker 不发起第三方请求 | `server/test_sentinel.py` 的 RFC 8291/8292 向量与 VAPID 测试、`scripts/pwa-smoke.mjs` 的无第三方请求断言、`scripts/smoke.mjs` |
+| 向第三方推送服务或邮件泄露关注内容 | 仅自托管 Web Push：节点自生成 VAPID 密钥、本地加密并直连订阅端点；由浏览器选择推送服务，不发送邮件，只有工作区所有者可以管理订阅 | `server/test_sentinel.py` 的 RFC 8291/8292 向量与 VAPID 测试、`scripts/pwa-smoke.mjs` 的无第三方请求断言、`server/test_tool_routes.py` |
 | 推送订阅元数据长期留存或泄露通知历史 | 订阅表只保存端点、密钥、创建/最近成功/最近失败时间与失败次数，不保存通知历史；端点失效立即移除，90 天无成功投递自动清理，用户可随时移除；订阅列表 API 不返回端点或密钥 | `server/test_sentinel.py` 的元数据、移除与 90 天清理测试 |
 | VAPID 私钥外泄或被伪造推送 | 密钥只由节点在本地生成并保存在工作区 SQLite；API 只返回公钥与主体；JWT 由节点签名，浏览器订阅时只拿到公钥；私钥不进入日志或响应 | `server/test_sentinel.py` 的密钥稳定与 VAPID 声明/签名测试 |
 | 未配置报价提供方仍发起出站请求 | 报价关注在 `registry_provider` 未配置时返回 `not_configured`，不生成通知、不调用工具、不出站 | `server/test_sentinel.py` 的无提供方测试、`server/test_aviation_tools.py` |
@@ -292,11 +292,14 @@ here:
   `StoreTests.test_purge_and_bad_tenant_never_escape_the_root`,
   `ArtefactTenancyTests.test_operator_metadata_never_exposes_upload_bytes_ids_hashes_or_paths`,
   `UploadRouteTests.test_upload_metadata_content_and_delete_round_trip`.
-- **Active content is refused.** Kinds and the 100,000,000-byte bound come from
-  `schema/archive.json`; a kind/type pair must match, and HTML, XHTML, SVG and
-  script media types are rejected. Downloads are `attachment`, `no-store`,
-  `nosniff`, carry the node CSP and send no `Location`. Tests:
+- **Active content is refused.** Kinds come from `schema/archive.json`; a new
+  upload is bounded by the 25,000,000-byte product cap and the schema's
+  100,000,000-byte record ceiling, a kind/type pair must match, and HTML, XHTML,
+  SVG and script media types are rejected. Downloads are `attachment`,
+  `no-store`, `nosniff`, carry the node CSP and send no `Location`. Tests:
   `StoreTests.test_content_type_and_kind_validation`,
+  `StoreTests.test_product_cap_refuses_a_larger_upload_and_accepts_exactly_the_cap`,
+  `StoreTests.test_a_record_written_before_the_cap_is_still_listed_read_and_downloaded`,
   `UploadRouteTests.test_validation_errors_and_body_limit`,
   `UploadRouteTests.test_upload_metadata_content_and_delete_round_trip`.
 - **Size and partial writes fail closed.** `Content-Length` is required, a body
@@ -318,6 +321,120 @@ here:
   the browser gates assert that upload metadata and bytes never enter a cache;
   a shared workspace never mirrors its archive into `localStorage`. Tests:
   `scripts/pwa-smoke.mjs`, `scripts/tenancy-smoke.mjs`.
+
+## Agent inference boundary (PR-165)
+
+`server/inference_adapter.py`, `server/agent_policy.py` and
+`server/agent_history.py` add an optional loopback model, single-use approvals
+and an owner-only event history to the boundary `server/research_runtime.py`
+enforces. No new external input or egress host is added: the adapter reaches
+only the loopback endpoint `server/local_model.py` already allows (ADR-0015),
+and no runtime dependency is added. Boundaries registered here:
+
+- **The model proposes; it never acts.** One call sends the text of the
+  research request and the names and descriptions of the read-only tools. The
+  adapter receives a JSON object, accepts only known, read-only, distinct
+  tools, at most 12 steps by default, and returns the list of steps. It has no
+  tool access and never receives the captured ledger. The proposal is written
+  to the event history and is not carried out: with a model and without one the
+  worker runs the same tools in the same order (default signed off by Chief
+  acting for Owner, 2026-12-30:
+  [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+  [appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+  [decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). Any other output is refused with its code, and the raw
+  output is kept, bounded, for the event history. Tests:
+  `InferenceAdapterPlanTests.test_a_call_sends_only_the_brief_and_the_read_only_tool_names`,
+  `InferenceAdapterPlanTests.test_every_plan_is_checked_against_the_catalog`,
+  `AgentWiringTests.test_an_enabled_adapter_records_its_proposal_and_changes_nothing_else`,
+  `AgentWiringTests.test_a_failing_model_call_is_recorded_and_the_run_still_finishes`.
+- **Loopback only, and off unless asked for.** The adapter is in use only when
+  `AERION_AGENT_ADAPTER` is exactly `1`; it then uses the endpoint
+  `LocalModel.from_env()` reads, which accepts loopback hosts only, and a
+  remote host is refused before any request is made (default signed off by
+  Chief acting for Owner, 2026-12-30:
+  [record](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205084138),
+  [appendix](https://github.com/HugoXK/aerion/issues/165#issuecomment-8205260180),
+  [decision](https://github.com/HugoXK/aerion/pull/318#issuecomment-8194424781)). Tests:
+  `InferenceAdapterEnvTests.test_a_non_loopback_host_never_receives_a_request`,
+  `InferenceAdapterEnvTests.test_the_switch_accepts_only_1`,
+  `InferenceAdapterEnvTests.test_nothing_configured_keeps_the_adapter_off`,
+  `AgentWiringTests.test_no_adapter_configured_keeps_the_worker_deterministic`.
+- **Every tool call is checked and recorded.** `ToolRegistry` reports one
+  allow-list decision per call before anything runs: an unknown tool as
+  `not_in_allowlist`, a read tool as `read_tool`. The decision and the call
+  record (tool, outcome, duration, error) are written to the event history.
+  Tests:
+  `RegistryDecisionTests.test_every_call_is_checked_against_the_allow_list_and_reported`,
+  `RegistryDecisionTests.test_an_unknown_tool_is_refused_before_it_runs`,
+  `RegistryDecisionTests.test_the_history_receives_decisions_and_calls_in_order`,
+  `AgentWiringTests.test_every_tool_call_is_preceded_by_an_allow_list_decision`.
+- **A write or external action fails closed.** A non-read tool runs only
+  through an approval record that a human decided, that is bound to the
+  SHA-256 hash of the exact tool and inputs, and that has not been used. No
+  record (`approval_required`), an undecided record (`approval_pending`), a
+  refusal (`approval_denied`), a changed proposal or inputs (`approval_stale`)
+  and a second use (`approval_used`) all refuse: the action does not run and
+  the refusal is written to the history. A resolver that fails for any other
+  reason refuses as well. Tests:
+  `RegistryDecisionTests.test_a_write_tool_fails_closed_without_a_hook_or_a_legacy_approval`,
+  `RegistryDecisionTests.test_a_write_runs_once_with_an_approval_bound_to_its_content`,
+  `RegistryDecisionTests.test_changed_inputs_fail_closed`,
+  `RegistryDecisionTests.test_any_hook_failure_fails_closed`,
+  `ApprovalPolicyTests.test_an_approval_is_single_use`,
+  `ApprovalPolicyTests.test_changed_proposal_or_inputs_expire_the_approval`.
+- **The history is owner-only and carries no ledger.** `agent_events` and
+  `agent_approvals` are additive tables. Every read and delete is filtered by
+  the tenant (`local` on a personal node). Each event kind may carry only its
+  own keys, so a `ledger` or `request` key is dropped before the row is
+  written; text, lists, nesting and the total payload are bounded, and a
+  payload that stays too large is refused. No route exports, syncs or
+  publishes the history, and rows are kept until the owner deletes them. Every
+  read and delete is filtered by the tenant: the id of the workspace on a
+  hosted node, also for the workspace a node is adopted as at start-up, and
+  `local` on a personal node. Tests:
+  `AgentHistoryTests.test_keys_outside_the_event_kind_are_dropped_before_writing`,
+  `AgentHistoryTests.test_a_payload_that_stays_too_large_is_refused_not_stored_whole`,
+  `AgentHistoryTests.test_events_are_tenant_scoped_and_paged`,
+  `AgentHistoryTests.test_history_is_kept_until_the_owner_deletes_it`,
+  `AgentHistoryTests.test_history_survives_a_restart`,
+  `AgentHistoryTests.test_schema_is_additive_and_repeatable`,
+  `AgentWiringTests.test_a_new_database_gets_the_agent_tables`,
+  `AgentWiringTests.test_a_failed_attempt_records_its_reason`,
+  `AgentWiringTests.test_history_rows_carry_the_workspace_tenant`,
+  `HistoryDeletionTenancyTests.test_the_owner_deletes_the_history_of_the_workspace`.
+- **Deleting the history is the owner's decision.** `POST /api/agent/history/delete`
+  removes every event and approval record of the caller's workspace, or of one
+  run when the body names `runId`. On a personal node the call needs the
+  session token that every `/api/` call needs. On a hosted node the route
+  requires the owner role through the existing `require_role`: a viewer or an
+  editor receives 403 and nothing is removed. Because the store is filtered by
+  the tenant, the call reaches the rows of the caller's workspace only. The
+  deletion and the `audit` row that records it (`agent.history.deleted` or
+  `agent.history.run.deleted`) are one transaction: when the row cannot be
+  written the deletion is undone, so the history is never removed without its
+  record. That `audit` row holds the event and the time only; it does not name
+  who asked. On a hosted node the registry's audit log also records the
+  deletion against the owner who asked, with the scope and the rows removed.
+  The registry's database is not the workspace database, so that record is
+  written after the deletion and the workspace's `audit` row have committed,
+  not in their transaction: when it cannot be written the route answers 500,
+  the deletion stays in effect and the workspace keeps its `audit` row without
+  a record of the owner. Nothing reads the history over HTTP. Tests:
+  `HistoryDeletionLocalTests.test_the_owner_deletes_the_whole_history`,
+  `HistoryDeletionLocalTests.test_one_run_can_be_deleted_on_its_own`,
+  `HistoryDeletionLocalTests.test_a_bad_run_id_changes_nothing`,
+  `HistoryDeletionLocalTests.test_a_post_without_the_session_token_is_refused`,
+  `HistoryDeletionLocalTests.test_a_get_does_not_reach_the_route`,
+  `HistoryDeletionLocalTests.test_an_audit_row_that_cannot_be_written_undoes_the_deletion`,
+  `HistoryDeletionTenancyTests.test_a_viewer_cannot_delete_the_history`,
+  `HistoryDeletionTenancyTests.test_an_editor_cannot_delete_the_history_either`,
+  `HistoryDeletionTenancyTests.test_without_a_session_the_route_refuses`,
+  `HistoryDeletionTenancyTests.test_the_deletion_is_recorded_against_the_owner_who_asked`,
+  `HistoryDeletionTenancyTests.test_an_audit_row_that_cannot_be_written_undoes_the_deletion`,
+  `HistoryDeletionTenancyTests.test_a_record_that_cannot_name_the_owner_leaves_the_deletion_audited_in_the_workspace`
+  in `server/test_agent_history_routes.py`, and `AgentHistoryDeletionTests` in
+  `server/test_agent_wiring.py`, in particular
+  `AgentHistoryDeletionTests.test_the_note_is_written_once_the_deletion_has_committed`.
 
 ## Conditional agent team boundary (PR-75)
 
@@ -396,3 +513,31 @@ dependency is added. Tests: `test/artefacts.test.mjs`,
 `test/import.test.mjs`, the static attach/list/download/corrupt/delete/zip
 round trip in `scripts/smoke.mjs`, and the hosted no-browser-storage checks in
 `scripts/pwa-smoke.mjs`.
+
+## Bounded request-metric history (#310)
+
+The node mirrors its own request counters into `metrics-history.jsonl` beside
+the database, so an operator can ask about a window after a restart. The file
+is the node's own arithmetic and nothing else: a request count, five status
+classes, seventeen latency buckets, a total and a maximum, for the API group and
+for the whole node, under one stamp — the moment the interval was harvested. No
+route label, no workspace id, no member id, no path and no stamp of any request
+is written to the file or returned by `GET /api/admin/metrics/history`, so the
+history cannot become a record of who used the node or of what they sent.
+
+The file is created `0600`, complete before it has its final name, and is
+rewritten from the ring on every interval, so it never exceeds the configured
+count or byte cap. A line that is not exactly that shape, or whose classes and
+buckets do not add up to its count, is skipped when the file is read. A file
+that cannot be read or written leaves the ring in memory and is reported as
+`persisted: false` with a reason code — never a path — and the node keeps
+serving. The route is operator-only: it exists only when an operator token
+source is configured, a session or a cookie is refused with 401
+`admin_unauthorized`, a cross-site request with 403, and one client address is
+limited to 60 requests per minute. The verdict is `met`, `unmet` or `unknown`
+and never turns an unmeasured window into a number.
+
+No new egress host, telemetry destination or runtime dependency is added: the
+history stays on the node and is read by the operator or by a directory backup.
+Tests: `server/test_metrics.py`, `server/test_metrics_history.py` and the two
+operator-route tests in `server/test_admin_routes.py`.

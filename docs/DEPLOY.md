@@ -1,6 +1,6 @@
 # Deployment
 
-Status: current for `v1.1.0-beta.1`. Precedence: [plan/README.md](plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [plan/README.md](plan/README.md#0-precedence).
 
 Aerion runs in three shapes, and all three are in this repository:
 
@@ -254,7 +254,7 @@ docker volume create aerion-hosted-restore
 docker run --rm -i --entrypoint sh \
   -v aerion-hosted-data:/backup:ro \
   -v aerion-hosted-restore:/data \
-  aerion:1.1.0-beta.1 -s -- --restore /backup/backup/<archive>.tar.gz /data \
+  aerion:1.2.0 -s -- --restore /backup/backup/<archive>.tar.gz /data \
   < deploy/hosted/backup.sh
 AERION_HOST_PORT=4174 AERION_DATA_VOLUME=aerion-hosted-restore \
   docker compose -f deploy/hosted/docker-compose.yml up -d
@@ -277,7 +277,7 @@ chmod 711 ./backups && chmod 644 ./backups/<archive>.tar.gz
 docker run --rm -i --entrypoint sh \
   -v "$PWD/backups:/backup:ro" \
   -v aerion-hosted-restore:/data \
-  aerion:1.1.0-beta.1 -s -- --restore /backup/<archive>.tar.gz /data \
+  aerion:1.2.0 -s -- --restore /backup/<archive>.tar.gz /data \
   < deploy/hosted/backup.sh
 chmod 700 ./backups && chmod 600 ./backups/<archive>.tar.gz
 AERION_DATA_VOLUME=aerion-hosted-restore \
@@ -407,9 +407,11 @@ outside `/data` is not covered by the directory backup or the restore drill.
   authenticated principal, never from the URL. There is no public URL.
 - `kind` is an archive kind other than `link`; `retention` is `session` or
   `workspace`; `device` is refused. Active content (HTML, XHTML, SVG and script
-  types) is refused. The code enforces the schema bound of 100,000,000 bytes;
-  the nginx example's `client_max_body_size 8m` is lower, so a larger proxied
-  upload is refused by the proxy until the operator raises it deliberately.
+  types) is refused. The code enforces the product cap of 25,000,000 bytes per
+  file (issue #116) and advertises it as `uploadMaxBytes`; the schema bound of
+  100,000,000 bytes stays the ceiling for a record. The nginx example's
+  `client_max_body_size 26m` passes a file at the cap; a proxy configured lower
+  refuses a larger upload before the node sees it.
 - Downloads are `Content-Disposition: attachment`, `Cache-Control: no-store`
   and `X-Content-Type-Options: nosniff`. The service worker never caches an
   `/api/` answer.
@@ -443,8 +445,8 @@ outside `/data` is not covered by the directory backup or the restore drill.
 
 `Dockerfile` builds the static bundle with a pinned Node runtime and serves it
 from a stdlib-only Python image as UID 10001. The image is labelled
-`org.opencontainers.image.version=1.1.0-beta.1`; `docker-compose.yml` tags it
-`aerion:1.1.0-beta.1`, publishes the service only on `127.0.0.1:4174`, keeps
+`org.opencontainers.image.version=1.2.0`; `docker-compose.yml` tags it
+`aerion:1.2.0`, publishes the service only on `127.0.0.1:4174`, keeps
 `/data` in a named volume, runs with a read-only root filesystem, drops all
 capabilities and probes `/readyz`.
 
@@ -696,11 +698,49 @@ OAuth App is registered — so treat the first live sign-in as the verification
 step. `docs/THREAT_MODEL.md` lists the assets, the two egress endpoints and the
 limits; [ADR-0012](adr/0012-github-identity.md) records the decision.
 
+#### Request metric history and the SLO window
+
+The node harvests its own request counters into a bounded history beside the
+database, so an operator can ask about a window instead of about "since the last
+restart". `GET /api/admin/metrics/history?window=<seconds>` (operator token)
+answers the merged window, the span it covers and a verdict on the two quality
+targets the node can measure; [`SLO.md`](SLO.md) states the rules.
+
+```sh
+curl -H "Authorization: Bearer $AERION_ADMIN_TOKEN" \
+  "$AERION_ORIGIN/api/admin/metrics/history?window=86400"
+```
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `AERION_METRICS_INTERVAL` | `300` | seconds between harvests; a window below it is refused |
+| `AERION_METRICS_HISTORY_INTERVALS` | `2016` | most intervals kept (seven days at five minutes) |
+| `AERION_METRICS_HISTORY_BYTES` | `2097152` | most bytes kept; never below 65536 |
+| `AERION_SLO_MIN_SAMPLES` | `100` | fewest API requests a window may hold and still be judged |
+| `AERION_METRICS_HISTORY_FILE` | `<data dir>/metrics-history.jsonl` | where the ring is mirrored |
+| `AERION_METRICS_HISTORY` | on | `off` keeps the ring in memory only |
+
+- A value that is not a whole number, or is below its floor, **refuses to
+  start** — before the database is opened, so a refused node never touches the
+  archive.
+- The file is written `0600`, complete before it has its final name, and is
+  rewritten from the ring on every interval, so it never exceeds the configured
+  count or byte cap. The cost is one rewrite of at most the byte cap per
+  interval; a busy node should raise the interval or lower the count.
+- The file holds the node's own arithmetic only — counts, status classes,
+  latency buckets and one stamp per interval. No route label, no workspace id,
+  no member id, no path and no request stamp.
+- A file that cannot be read or written leaves the ring in memory and is
+  reported as `persisted: false` with a reason code, never a path; the node
+  keeps serving.
+- A directory backup contains the file, so the history survives a restore.
+  Nothing in it is a traveller's data, and nothing is sent anywhere.
+
 ### Device sync (local bundles)
 
 Device sync is built into the workspace service and works in both the default single-user mode and the opt-in identity mode. Nothing is uploaded.
 
-1. On device A open `#/settings` and choose **导出同步包**. The file is `aerion-sync-v1` JSON containing the operations after cursor 0.
+1. On device A open `/#/sync` and choose **导出同步包**. For more than 1,000 operations, export each additional part and import the files in order.
 2. Copy it to device B by any means you already trust, then choose **导入同步包** in the same panel. B merges, materialises only the touched flights and lists any field conflicts with both values.
 3. Keep the newer value or restore the losing one. Restoring is a normal local edit, so the next export carries it back to A.
 4. Optionally create a read-only pairing token (`aer1p_…`) on the serving device and read `GET /api/sync/changes?since=<cursor>` over loopback from the other device. The token cannot write; revoke it in the same panel.
@@ -723,7 +763,7 @@ trust.
    **发布护照**. The service signs the passport and serves it at
    `/passport.json`; **导出护照** downloads the same object.
 2. Import the other passport with **导入护照 / 关注文件**. Send a follow
-   request; the peer imports it, accepts, and returns the signed acceptance.
+   request; the peer imports it, accepts, and returns the acceptance carrying the content-consistency hash.
    Import that file to complete the two-sided handshake.
 3. Select individual flown legs and **生成共享包**. The peer imports the
    `aerion-logbook-v1` file; it appears in their twins and never changes their
@@ -734,18 +774,61 @@ trust.
 Operational notes:
 
 - The passport document contains only handle, display name, initials avatar,
-  month aggregates and the signed public snapshot. Shared legs contain only the
+  month aggregates and the public snapshot with its content-consistency hash. Shared legs contain only the
   documented allow-list plus an explicit trip report; registration, seat and
   note are never copied.
-- Revoking a passport re-signs it with `revokedAt`; importing that file is
+- Revoking a passport recomputes its content-consistency hash with `revokedAt`; importing that file is
   refused (`410`) and existing follows become `revoked`. Re-publish to create a
   new valid passport.
 - Documents are capped at 512 KB, and each table has a row cap. There is no
   background sync or discovery server in this release.
-- The signature is a content hash, not proof of human identity. Trust comes from
+- The content-consistency hash is a SHA-256 hash, not proof of human identity. Trust comes from
   the out-of-band exchange; see `docs/THREAT_MODEL.md`.
 - In a multi-workspace node, `/passport.json` needs `?workspace=<id>` unless the
   node has exactly one live workspace; a suspended workspace is not served.
+
+### Embeddable passport page (`passport.html`)
+
+The public passport embed page lives at `/passport.html` and reads
+`/passport.json` from the same origin; on a multi-workspace node open it as
+`/passport.html?workspace=<id>` and the page forwards the query. It is shipped in
+`dist/` but is not precached by the service worker (`notPrecached` in
+`scripts/build.mjs`), so there is no shell cache bump and no offline copy of a
+revocable document.
+
+- **Allow-listed rendering.** The page renders only public passport fields:
+  handle, display name, initials avatar, monthly aggregates, the public snapshot
+  (aggregates and collection counts), publish time and the issuer key block. Extra
+  or private fields on a document are never read or shown; a snapshot carrying an
+  unexpected field is refused.
+- **Client-side verification.** `passport.mjs` verifies an `aerion-passport-v4`
+  document with `verifyPassport` from `src/passport-crypto.mjs` (WebCrypto
+  Ed25519). A valid signature from a confirmed key renders the profile with
+  `valid`; a mismatched signature renders `tampered_content` and no profile; a
+  revoked document renders `revoked_passport` and no profile; an invalid or
+  missing document renders `invalid_passport`, `unpublished` or `error` and no
+  profile. An `aerion-passport-v3` document is verified only by its
+  content-consistency hash and is labelled unsigned; it cannot authenticate an
+  issuer and shows no issuer block.
+- **Explicit issuer confirmation.** A v4 document from a key this browser has not
+  confirmed returns `unknown_issuer` (key id and fingerprint shown) and no profile
+  content until the visitor confirms the fingerprint. Confirmation stores the
+  fingerprint per passport id under `localStorage` `aerion.passport.pins.v1`;
+  nothing is pinned automatically. A rotated key or a new device needs one
+  explicit confirmation.
+- **Open Graph and embed metadata.** The static document carries
+  `og:type=profile`, `og:title`, `og:description`, `og:image` (the local
+  `brand/icon-512.png`), `twitter:card` and a description; after verification the
+  page updates `og:title`, `og:description`, `og:url` and `og:image` to the
+  public profile title and stats. Crawlers that do not run JavaScript see the
+  generic card; no server-side rendering or additional egress host is added.
+- **Static hosting.** To publish on a static host, copy `dist/` or the minimal
+  set `passport.html`, `passport.mjs`, `passport-view.mjs`, `passport.css`,
+  `style.css`, `tokens.css`, `passport-crypto.mjs`, `profile-schema.mjs`,
+  `i18n.mjs`, `domain/freshness.mjs`, `freshness-data.mjs`, `brand/logo.svg`,
+  `brand/favicon.svg`, `brand/icon-512.png` and the reviewed `passport.json`.
+  `/passport.json` must never be served from a cache or a shared proxy: a
+  revoked or suspended document must stop being served.
 
 ### Cloud billing and model key
 
@@ -797,10 +880,10 @@ Operational notes:
 Sentinel watches are stored per workspace and run from the node scheduler
 (`SentinelService.tick`). The notification channel is Web Push only: the node
 generates one VAPID key pair on first use and stores it in the workspace
-database; it never calls a third-party push service and there is no mail
+database. The browser selects the push service. There is no mail
 provider. Existing workspaces upgrade additively; no archive rows are rewritten.
 
-- **Routes** (all require the normal session or local bearer token):
+- **Routes** (all require workspace owner access or the local bearer token):
   `GET/POST /api/sentinel/settings`, `GET/POST /api/sentinel/watches`,
   `GET /api/sentinel/watches/<id>`, `POST /api/sentinel/watches/<id>/update`,
   `POST /api/sentinel/watches/<id>/delete`, `POST /api/sentinel/watches/<id>/run`,
@@ -845,6 +928,104 @@ provider. Existing workspaces upgrade additively; no archive rows are rewritten.
   notifies once for the lifetime of the watch and filter edits do not reset
   it.
 
+### Provider spend metering and quota
+
+Provider calls on the aviation-tool provider path are checked and metered
+before any egress. Configuration is node-level and operator-only; there is no
+admin write API and no workspace role can read provider cost through
+`/api/billing/*`.
+
+- `AERION_PROVIDER_SPEND_QUOTA` — a non-negative whole number of minor units of
+  the price-table currency, enforced per calendar month in UTC, node-wide across
+  every workspace on the node, including deleted workspaces whose usage rows
+  were carried into the control database's node-level ledger at deletion. There
+  is **no built-in default**: when it is unset, provider calls are refused
+  fail-closed before egress (`provider_spend_unconfigured`). Research briefs,
+  model drafts, the Free 10 briefs/month plan quota and the owner self-cap are
+  unchanged and keep working without this configuration.
+- `AERION_PROVIDER_PRICES_FILE` — the path to a JSON price table with one
+  explicit 3-letter uppercase currency. Every entry must carry the same
+  currency; a mismatch or any malformed field makes the configuration invalid
+  and blocks all provider calls fail-closed (`provider_spend_invalid_config`).
+  There is no exchange-rate lookup or currency conversion.
+
+```json
+{
+  "format": "aerion-provider-prices-v1",
+  "currency": "USD",
+  "prices": {
+    "provider-id": {
+      "tool-id": {"amountMinor": 25, "currency": "USD"}
+    }
+  }
+}
+```
+
+A missing price entry blocks the call before egress and records provider cost
+as `unknown` with the reason `provider_price_unknown`; unknown is never stored
+or reported as `0`. A call that would exceed the monthly quota is refused with
+`provider_quota_exhausted` and causes no egress. A call that never leaves the
+node (adapter request failure or an egress refusal) is settled as refused and
+is not billed.
+
+The rows are stored additively in `billing_provider_usage` in each workspace
+database (`BillingStore.SCHEMA_SQL`; old databases gain the table on open
+without losing existing usage or invoices). Per-call rows carry workspace,
+traveller, run/task identity when present, provider, tool, units, price lookup
+result, outcome, cost status (`known` or `unknown` with a reason), amount in
+minor units and explicit currency when known, and timestamp. The per-task
+aggregate includes only terminal workflow tasks (`succeeded`, `failed`,
+`skipped`); `pending` and `running` tasks are excluded.
+
+When a workspace is deleted (by its owner or by the operator), its provider
+usage rows are copied into the `provider_spend_ledger` table in the node
+control database before the workspace database, WAL or SHM is removed. The
+node-wide quota and report therefore still count that month's spend across
+delete-and-recreate cycles. If an active workspace store is missing or
+unreadable, the quota gate refuses provider calls before egress
+(`provider_spend_unavailable`) rather than skipping that store and
+undercounting. In the operator report, a missing, corrupt or unreadable source
+sets `readStatus` to `unknown`, records the source in `readErrors`, and returns
+null `calledMinor`/`remainingMinor`/`exhausted` with `provider_spend_read_error`
+— never zero.
+
+Provider cost is operator-only:
+
+- `GET /api/admin/provider-cost` (optionally `?month=YYYY-MM`, default current
+  UTC month) returns the `aerion-provider-cost-v1` report with node spend,
+  configuration state, per-provider totals, per-task totals and refused-call
+  counts. It requires the operator token (`AERION_ADMIN_TOKEN` or the admin
+  token file) and a `--tenancy` node; a workspace session is never accepted.
+- Node-local output works on any node: `python3 server/provider_spend.py --db
+  <node-db> [--month YYYY-MM] [--json]` reads the node database (and, on a
+  tenancy node, every active workspace database plus the control database's
+  node-level ledger) read-only and prints the same report.
+
+Acceptance metrics are operator-only as well (#137), and every figure is an
+aggregate: the report names no workspace, traveller, run or task.
+
+- `GET /api/admin/metrics/acceptance` returns the seven acceptance metrics of
+  `docs/METRICS.md`. It requires the operator token and accepts GET only; a
+  workspace session is never accepted, and the answer is never cached
+  (`Cache-Control: no-store`). There is no admin UI for it.
+- `python3 server/acceptance_report.py --db <node-db> [--json]` prints the
+  same report from the node's databases, each opened read-only. Add `--json`
+  for the body the route returns.
+- Each metric is `measured`, `unmeasured` or `unknown`. A fact the node does
+  not hold is `unmeasured` or `unknown` with its reason and a `null` value;
+  it is never reported as zero. Metric 2 and metric 7 read the local reports
+  `.aerion/metrics/verify-report.json` and `.aerion/metrics/perf-report.json`
+  beside the checkout; without them both are `unmeasured`, and the reason
+  names the command that writes the report. The node reads them from
+  `<db directory>/metrics/`; with the default database path that folder is
+  `.aerion/metrics/`, where the standard commands write them. To make a run
+  that wrote its reports elsewhere available to the node, copy the two files
+  into `<db directory>/metrics/`. They are local runtime artifacts and are
+  never committed.
+
+The billing summary is unchanged and shows no provider cost; provider
+cost never enters any `/api/billing/*` response.
+
 ### Installable shell and offline reading
 
 `manifest.webmanifest` and `sw.js` ship with the static build, so any HTTPS
@@ -876,8 +1057,8 @@ cannot outlive itself in a cache.
 Publish **dist/** only to a static host that supports HTTPS and JavaScript modules (e.g. a self-hosted Caddy/Nginx site). Set correct MIME types for .mjs and .json, compression, and `X-Content-Type-Options: nosniff`. The source repository is public; never publish a workspace backup or `.private.json` file. GitHub Pages can serve `dist/` from a public repository; a private repository would need a paid plan. No hosting deployment is claimed. `dist/` also contains `admin.html`; it only ever talks to its own origin and refuses to send a token to a host that does not answer `/healthz` like a node, so a static publication may keep or delete it.
 
 ## I am an aviation enthusiast on hugoxk.github.io
-1. In Aerion choose **导出公开档案 JSON**. The downloaded snapshot contains only aggregate counts, collection coverage, airline/aircraft code counts, the taxonomy version, a generation time and a content signature; no date, route, flight number, seat, registration or note. In the local workspace service, **发布到本地服务** instead stores the same snapshot and serves it at `/profile.json`; both paths produce the same signed bytes.
-2. Place the reviewed profile.json alongside widget.html, widget.mjs, profile-schema.mjs, i18n.mjs, style.css, tokens.css and brand/logo.svg + brand/favicon.svg on the static host. Re-publish after each update. The widget validates the snapshot version, allow-list and signature before rendering. A contract version 3 snapshot is required; a version 2 file is refused and must be republished from the current build.
+1. In Aerion choose **导出公开档案 JSON**. The downloaded snapshot contains only aggregate counts, collection coverage, airline/aircraft code counts, the taxonomy version, a generation time and a content-consistency hash; no date, route, flight number, seat, registration or note. In the local workspace service, **发布到本地服务** instead stores the same snapshot and serves it at `/profile.json`; both paths produce the same snapshot bytes and content-consistency hash.
+2. Place the reviewed profile.json alongside widget.html, widget.mjs, profile-schema.mjs, i18n.mjs, style.css, tokens.css and brand/logo.svg + brand/favicon.svg on the static host. Re-publish after each update. The widget validates the snapshot version, allow-list and content-consistency hash before rendering. A contract version 3 snapshot is required; a version 2 file is refused and must be republished from the current build.
 3. To withdraw a published identity, choose **撤销发布** and replace the hosted profile.json with the newly downloaded revoked file (or publish the revoked snapshot through the local service). The widget then refuses the snapshot with the revocation time. Revocation is local: the old file remains readable if it is still hosted, so overwrite or remove it on the static host.
 4. After verifying the widget URL, add the following separately to the homepage (not modified in this work):
 
@@ -901,7 +1082,165 @@ export AERION_LOCAL_MODEL_TIMEOUT=5
 npm run workspace
 ```
 
-The URL must use `http` and loopback (`127.0.0.1` or `::1`); `localhost` is rewritten to `127.0.0.1`. Credentials, queries, fragments, redirects, arbitrary paths and non-loopback hosts are refused. `GET /api/session` reports whether the adapter is enabled, and the draft control stays hidden when it is not. Only fields the user typed are sent; the ledger, profile, flight numbers, dates, registrations and row notes are never part of the request. The model response must match a strict JSON schema and still pass `compile_mission`; any error falls back to the deterministic compiler with a typed reason. The repository bundles no weights and downloads no runtime. If the service runs in the container, the model must be reachable on the container's loopback; publishing a host endpoint is not supported by the default Compose file.
+The URL must use `http` and loopback (`127.0.0.1` or `::1`); `localhost` is rewritten to `127.0.0.1`. Credentials, queries, fragments, redirects, arbitrary paths and non-loopback hosts are refused. `GET /api/session` reports whether the adapter is enabled, and the draft control stays hidden when it is not. For mission drafting, only fields the user typed are sent; the ledger, profile, flight numbers, dates, registrations and row notes are never part of the request. The model response must match a strict JSON schema and still pass `compile_mission`; any error falls back to the deterministic compiler with a typed reason. The repository bundles no weights and downloads no runtime. If the service runs in the container, the model must be reachable on the container's loopback; publishing a host endpoint is not supported by the default Compose file.
+
+### Flight recognition
+
+The same loopback endpoint powers **Autofill flights** on Home and Capture.
+Choose a locally hosted vision-language model that understands Chat Completions
+image inputs and supports structured JSON via `response_format.json_schema`.
+For PDF input, either use a model server that accepts inline file messages
+or enable local rendering as described below. Configure the model to run entirely on the
+node, with remote forwarding and prompt logging disabled. The browser never
+receives the model key. A static build alone has no inference service.
+
+Users explicitly submit redacted text or a selected original file to the
+workspace. Files can contain passenger data. The authenticated endpoint
+`POST /api/capture/extract` accepts up to 20,000 characters or a 3 MiB
+JPEG, PNG, WebP or PDF. Recognition has two concurrent slots. Socket timeouts
+are 60 seconds for text and 120 seconds for images or PDFs. The server returns up to 16 proposed legs without saving the
+input or changing the archive. The editor requires review and a separate
+save for each leg. Verify the deployment with a consented sample of each
+supported format. The automated browser gate uses a loopback test double
+and checks transport, editing and persistence, without measuring accuracy.
+
+#### Local vision setup
+
+One tested combination is llama.cpp b13791 with Qwen3-VL-2B-Instruct
+(Q4_K_M and its Q8_0 vision projector). Obtain and verify compatible files
+separately. Run the model as an unprivileged service on the same node.
+
+```sh
+llama-server -m /models/model.gguf --mmproj /models/mmproj.gguf -a qwen \
+  --host 127.0.0.1 --port 18505 -c 8192 -np 1 --no-webui
+```
+
+In the workspace shell on Linux, install Poppler and util-linux for
+`/usr/bin/pdftoppm` and `/usr/bin/prlimit`, then run
+
+```sh
+export AERION_LOCAL_MODEL_URL=http://127.0.0.1:18505/v1
+export AERION_LOCAL_MODEL_NAME=qwen
+export AERION_CAPTURE_PDF_RENDER=1
+npm run build && npm run workspace
+```
+
+Rendering converts up to three pages to JPEG in a private temporary
+directory and removes it after reading. Split longer documents before
+uploading. Use a memory-backed temporary directory for sensitive files.
+Allow at least 150 seconds for upstream responses at the reverse proxy.
+
+For Docker, set `AERION_LLAMA_IMAGE` to a trusted, digest-pinned
+llama.cpp server image and `AERION_MODEL_DIR` to an absolute directory
+containing only `model.gguf` and `mmproj.gguf`, readable by UID 10001.
+The optional overlay enables rendering, mounts the files read-only and
+shares the application's loopback interface without publishing a model port.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.vision.yml up -d --build
+```
 
 ## Long-lived mission worker
 Export private JSON, store locally with restricted permissions, run `npm run mission -- /absolute/path/to/state.private.json`. Writes via restricted temporary file + rename with an exclusive lock. For a persistent process run `npm run mission -- /absolute/path/to/state.private.json --interval 3600` (seconds 60–86400; Ctrl-C to stop). After a crash a stale .lock file must be inspected and removed only when the original process is confirmed absent. A local scheduler can also invoke the one-shot command; set working directory to repository root. Import the resulting file into Aerion after backing up existing state. No continuous service or scheduler is installed by default, and browser and CLI do not automatically synchronize.
+
+## Atelier entry and rollback
+
+Publish a clean **dist/** directory. Atelier serves every workspace at
+`/`, `/index.html` and `/next.html`. The build ignores `AERION_ENTRY`.
+Replace the previous directory or image and purge stale CDN files, including
+`classic.html`. Configure static hosts to redirect that path to `/` without
+overriding the browser fragment. The bundled servers already do this.
+Roll back by redeploying a previous known-good image and its matching assets.
+
+### Route parity ledger
+
+Atelier handles shared fragments, invitation links, sign-in returns and
+unknown paths in its own document. The offline worker never switches to the
+classic document. A failed account gate offers a reload on the original URL.
+
+Existing bookmarks use the closest native view. Verification opens Capture,
+Circle opens Passport, and billing, coverage and knowledge open Settings.
+Entity links preserve the kind and exact identifier. These aliases preserve
+navigation while the capability ledger tracks remaining feature gaps.
+
+The checked-in source of truth is [`schema/parity-ledger.json`](../schema/parity-ledger.json).
+Each row is a capability with a stable id, its classic page, its Atelier
+destination(s) and any gap in native support with an owner issue.
+`npm run parity:check` validates the ledger against the classic page registry,
+the Atelier route registry and every classic exit in the Atelier entry and
+static shell, and fails when this table drifts from the JSON. Run
+`npm run parity:build` after editing the ledger to regenerate the table below.
+
+<!-- parity-ledger:start -->
+| Id | Classic page | Capability | Atelier destination | Retained gap and owner |
+| --- | --- | --- | --- | --- |
+| overview.home | overview | Overview home | `#/today` | none |
+| overview.first-run | overview | First-run cards | pending migration | first-run cards (#136) |
+| overview.editions | overview | Edition controls | pending migration | edition controls (#136) |
+| atlas.map | atlas | Atlas map | `#/atlas` | none |
+| atlas.filters | atlas | Map filters | `#/atlas` | additional map filters (#136) |
+| atlas.observation-layers | atlas | Observation layers | pending migration | observation layers (#136) |
+| ledger.flights | ledger | Flight ledger | `#/flights` | none |
+| ledger.capture | ledger | Capture and review | `#/capture` | none |
+| ledger.editing | ledger | Flight editing and attachments | pending migration | editing and attachments (#136) |
+| ledger.import | ledger | Import and backup | `#/settings`, `#/sync` | bulk import and attachment backups (#136) |
+| ledger.recovery | ledger | Recovery | pending migration | recovery (#136) |
+| ledger.approval | ledger | Full approval | pending migration | full approval (#136) |
+| verify.reports | verify | Verification reports | pending migration | Verification reports (#136) |
+| verify.conflicts | verify | Source conflicts | pending migration | Source conflicts (#136) |
+| collections.hangar | collections | Hangar collections | `#/hangar` | none |
+| collections.favorites | collections | Favorites | `#/favorites` | none |
+| collections.catalogue | collections | Full catalogue and sources | pending migration | the full catalogue and sources (#136) |
+| collections.wishes | collections | Wish editing | `#/favorites` | none |
+| detail.identifiers | detail | Entity identifiers | `#/hangar` | none |
+| detail.references | detail | Entity references | `#/hangar` | none |
+| detail.reports | detail | Entity reports | `#/hangar` | Advanced reports (#136) |
+| research.explore | research | Explore research workspace | `#/explore` | none |
+| research.planner | research | Planner | `#/explore` | none |
+| research.memory | research | Memory | `#/settings`, `#/explore` | none |
+| research.missions | research | Mission tools | pending migration | mission tools (#136) |
+| profile.passport | profile | Passport | `#/passport` | none |
+| profile.publication | profile | Passport publication | pending migration | Legacy v3 public profile publication unavailable, signed-v4 passport publish is native on #/passport (#136) |
+| profile.preview | profile | Passport preview | `#/passport` | none |
+| profile.revocation | profile | Passport revocation | pending migration | Legacy v3 public profile revocation unavailable, signed-v4 passport revoke is native on #/passport (#136) |
+| annual.story | annual | Annual story | `#/annual` | none |
+| annual.exports | annual | Annual exports | `#/annual` | none |
+| circle.membership | circle | Membership controls | `#/passport` | none |
+| circle.sharing | circle | Sharing controls | `#/passport` | none |
+| coverage.datasets | coverage | Dataset coverage | `#/settings` | none |
+| coverage.observations | coverage | Observation reports | `#/settings`, `#/explore` | Detailed temporal and crosswalk reports (#136) |
+| knowledge.library | knowledge | Reference library | `#/settings` | none |
+| knowledge.inspection | knowledge | Reference inspection | `#/settings` | none |
+| billing.usage | billing | Usage management | `#/settings` | none |
+| billing.quota | billing | Quota management | `#/settings` | none |
+| settings.sync | settings | Device sync | `#/sync` | none |
+| settings.settings | settings | Settings home | `#/settings` | none |
+| settings.account | settings | Account controls | `#/settings` | none |
+| settings.identity | settings | GitHub identity linking | `#/settings` | none |
+| settings.workspace-lifecycle | settings | Workspace create, import and export-then-delete | `#/settings` | none |
+| settings.conflicts | settings | Sync conflicts | `#/sync` | none |
+| settings.device-tokens | settings | Device tokens | `#/sync` | none |
+| settings.backups | settings | Backups | `#/settings`, `#/sync` | Workspace restore and attachment backups (#136) |
+<!-- parity-ledger:end -->
+
+Invitation fragments, OAuth errors and identity linking stay with the account
+gate. Successful sign-in and account creation open Atelier. Widget, operator
+console and public documents keep their own URLs.
+
+### Action ledger and classic-exit ratchet
+
+The checked-in source of truth for action ownership is
+[`schema/action-ledger.json`](../schema/action-ledger.json). Each entry is
+keyed by a stable capability id and records its kind, source symbol, mode,
+required permission, destination, maturity, owner issue, regression id and
+retirement condition; shipped capabilities are tracked separately from planned
+ones. The exception registry in `src/next/classic-exits.mjs` is empty.
+The application must not import a legacy navigation builder or redirect to
+the classic document.
+
+`npm run action-ledger:check` validates the ledger, the exit registry and the
+source scan, and the same negative tests run under `npm test`. A new classic
+reference or an unused registry exception fails the check, so a feature pull
+request that replaces an exception removes it from both the registry and the
+ledger instead of leaving it behind. The parity table above remains the
+page-level summary of classic capabilities and retained gaps.

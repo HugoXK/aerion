@@ -19,7 +19,9 @@ Inputs:
            expiresAt, available). Candidates only receive a price from an offer
            whose `available` is True and whose expiry is after `now`.
 """
+import csv
 import datetime as dt
+import functools
 import hashlib
 import json
 import math
@@ -42,7 +44,7 @@ DEFAULT_WEIGHTS = {"price": 0.4, "connections": 0.2, "observations": 0.2, "newCa
 ALLOWED_GOAL_KEYS = frozenset({
     "origin", "destination", "dateFrom", "dateTo", "budget", "currency",
     "maxConnections", "minConnectionMinutes", "cabin", "preferredCarriers",
-    "avoidCarriers", "flownCarriers", "newCarrier", "weights", "limit",
+    "avoidCarriers", "flownCarriers", "newCarrier", "weights", "limit", "discovery", "useMemory",
 })
 CABINS = ("F", "J", "W", "Y")
 # Bound the search work of one planner call. A legitimate 0- or 1-connection
@@ -291,7 +293,10 @@ def normalize_goal(goal, memory=None, flown_carriers=None):
     unknown = sorted(set(goal) - ALLOWED_GOAL_KEYS)
     if unknown:
         raise PlanError("invalid_goal", "the goal carries fields outside the contract: %s" % ", ".join(unknown))
-    memory_values, applied = preferences_from_memory(memory)
+    use_memory = goal.get("useMemory", True)
+    if not isinstance(use_memory, bool):
+        raise PlanError("invalid_goal", "useMemory must be a boolean")
+    memory_values, applied = preferences_from_memory(memory if use_memory else [])
     merged = dict(memory_values)
     merged.update({key: value for key, value in goal.items() if value is not None})
     origin = merged.get("origin")
@@ -338,6 +343,8 @@ def normalize_goal(goal, memory=None, flown_carriers=None):
     for code in _code_list(flown_carriers, "flownCarriers", CARRIER) if flown_carriers else []:
         if code not in flown:
             flown.append(code)
+    if goal.get("preferredCarriers") is None:
+        preferred = [code for code in preferred if code not in avoid]
     if any(code in avoid for code in preferred):
         raise PlanError("invalid_goal", "a carrier cannot be both preferred and avoided")
     weights = dict(DEFAULT_WEIGHTS)
@@ -347,9 +354,31 @@ def normalize_goal(goal, memory=None, flown_carriers=None):
             raise PlanError("invalid_goal", "weights accepts only price, connections, observations and newCarrier")
         for key, value in raw_weights.items():
             weights[key] = _as_number(value, "weights.%s" % key, 0.0, 1.0)
+    discovery = goal.get("discovery", False)
+    if not isinstance(discovery, bool):
+        raise PlanError("invalid_goal", "discovery must be a boolean")
     new_carrier = merged.get("newCarrier", False)
     if not isinstance(new_carrier, bool):
         raise PlanError("invalid_goal", "newCarrier must be a boolean")
+    # Explicit choices win. For scalar defaults the last saved value wins,
+    # while carrier lists contribute distinct, non-excluded codes.
+    used, claimed = [], set()
+    for entry in reversed(applied):
+        fields = {}
+        for key, value in entry["fields"].items():
+            if goal.get(key) is not None:
+                continue
+            if key == "preferredCarriers":
+                codes = [code for code in dict.fromkeys(value) if code in preferred and code not in claimed]
+                if codes:
+                    fields[key] = codes
+                    claimed.update(codes)
+            elif key not in claimed:
+                fields[key] = value
+                claimed.add(key)
+        if fields:
+            used.append({**entry, "fields": fields})
+    applied = list(reversed(used))
     limit = _as_int(merged.get("limit", 40), "limit", 1, 200)
     return {
         "origin": origin, "destination": destination, "dateFrom": date_from, "dateTo": date_to,
@@ -357,7 +386,7 @@ def normalize_goal(goal, memory=None, flown_carriers=None):
         "maxConnections": max_connections, "minConnectionMinutes": min_connection,
         "cabin": cabin, "preferredCarriers": preferred, "avoidCarriers": avoid,
         "flownCarriers": flown, "newCarrier": new_carrier, "weights": weights,
-        "limit": limit, "preferencesApplied": applied,
+        "limit": limit, "preferencesApplied": applied, "discovery": discovery,
     }
 
 
@@ -379,10 +408,10 @@ def _constraint(kind, hard, status, reason, value=None):
     return {"kind": kind, "hard": hard, "status": status, "reason": reason, "value": value}
 
 
-def _price_matches(offer, goal):
-    if offer.get("origin") != goal["origin"]:
+def _price_matches(offer, goal, candidate):
+    if offer.get("origin") != candidate["origin"]:
         return False
-    if goal["destination"] is not None and offer.get("destination") != goal["destination"]:
+    if offer.get("destination") != candidate["destination"]:
         return False
     if goal["cabin"] is not None and offer.get("cabin") not in (None, goal["cabin"]):
         return False
@@ -508,6 +537,56 @@ def _verdict(checks):
     return "eligible", ["all hard constraints are satisfied"]
 
 
+def _discover_paths(goal, pack, months, limit):
+    """Rank performed routes before truncation. Never pair different months."""
+    # Retain a single real equipment row per carrier and direction. Other
+    # aircraft variants must not crowd distinct routes out of the shortlist.
+    from collections import defaultdict
+    from heapq import nsmallest
+
+    allowed = set(months)
+    avoid = set(goal["avoidCarriers"])
+    flown = set(goal["flownCarriers"])
+    preferred = set(goal["preferredCarriers"])
+    by_hub = defaultdict(dict)
+    for origin, rows in pack["adjacency"].items():
+        for row in rows:
+            if (row["month"] not in allowed or row["carrier"] in avoid
+                    or row["departuresPerformed"] <= 0):
+                continue
+            group = by_hub[origin, row["month"]]
+            key = row["destination"], row["carrier"]
+            if key not in group or row["departuresPerformed"] > group[key]["departuresPerformed"]:
+                group[key] = row
+
+    def paths():
+        work = 0
+        origin, end = goal["origin"], goal["destination"]
+        for month in months:
+            for first in by_hub[origin, month].values():
+                hub = first["destination"]
+                if (not end or hub == end) and (not goal["newCarrier"] or first["carrier"] not in flown):
+                    yield [first]
+                if not goal["maxConnections"] or hub == end:
+                    continue
+                for second in by_hub[hub, month].values():
+                    work += 1
+                    if work > MAX_SEARCH_EXPANSIONS:
+                        raise PlanError("search_limit", "narrow the goal")
+                    if second["destination"] == origin or (end and second["destination"] != end):
+                        continue
+                    if goal["newCarrier"] and first["carrier"] in flown and second["carrier"] in flown:
+                        continue
+                    yield [first, second]
+
+    def rank(path):
+        return (len(path), not any(row["carrier"] in preferred for row in path),
+                -min(row["departuresPerformed"] for row in path),
+                tuple(row["evidenceRef"] for row in path))
+
+    return nsmallest(limit, paths(), key=rank)
+
+
 def _search_paths(goal, pack, months, limit):
     adjacency = pack["adjacency"]
     month_set = set(months)
@@ -579,6 +658,16 @@ def _search_paths(goal, pack, months, limit):
     return candidates[:limit]
 
 
+@functools.lru_cache(maxsize=1)
+def _equipment_labels():
+    # Preserve grouped types as published instead of guessing a single variant.
+    try:
+        with (ROOT / "data/observations/lookup/aircraft-types.csv").open(encoding="utf-8-sig", newline="") as handle:
+            return {row["Code"]: row["Description"] for row in csv.DictReader(handle)}
+    except (OSError, KeyError, ValueError, csv.Error):
+        return {}
+
+
 def _candidate_base(path, pack, goal):
     segments = []
     for segment in path:
@@ -591,6 +680,10 @@ def _candidate_base(path, pack, goal):
             "seats": segment["seats"], "passengers": segment["passengers"],
             "distanceMiles": segment["distanceMiles"], "evidenceRef": segment["evidenceRef"],
         })
+    if goal["discovery"]:
+        for segment in segments:
+            code = segment["aircraftType"] or ""
+            segment["equipmentLabel"] = _equipment_labels().get(code) if code.isdigit() else code
     carriers = sorted({segment["carrier"] for segment in segments})
     months = sorted({segment["month"] for segment in segments})
     types = sorted({segment["aircraftType"] for segment in segments if segment["aircraftType"]})
@@ -709,6 +802,55 @@ def pareto_front(candidates, weights=None):
     return ranked
 
 
+def _route_history(goal, pack_dir):
+    """An explicit, read-only comparison. Never rank observations as trip options."""
+    allowed = {"historyOnly", "origin", "destination", "dateFrom", "dateTo"}
+    if set(goal) - allowed:
+        raise PlanError("invalid_goal", "history accepts only endpoints and a travel window")
+    route = normalize_goal({key: value for key, value in goal.items() if key != "historyOnly"})
+    origin, destination = route["origin"], route["destination"]
+    if not destination:
+        raise PlanError("invalid_goal", "direct history requires a destination")
+    pack = _pack(pack_dir)
+    covered = sorted({entry["month"] for entry in pack["months"]})
+    overlap = _matching_months(pack, route["start"], route["end"])
+    requested = ((route["end"].year - route["start"].year) * 12
+                 + route["end"].month - route["start"].month + 1)
+    rows = [row for row in pack["adjacency"].get(origin, ())
+            if row["destination"] == destination and row["serviceClass"] == "F"
+            and row["departuresPerformed"] > 0]
+    rows.sort(key=lambda row: row["month"], reverse=True)
+    status = "observed" if rows else "no_observations"
+    if not rows:
+        countries = _airport_countries()
+        endpoints = (countries.get(origin), countries.get(destination))
+        if all(endpoints) and "US" not in endpoints:
+            status = "outside_us_scope"
+    fields = ("month", "origin", "destination", "carrier", "aircraftType",
+              "departuresPerformed", "evidenceRef")
+    return {
+        "format": "aerion-direct-history-v1",
+        "goal": {key: route[key] for key in ("origin", "destination", "dateFrom", "dateTo")},
+        "pack": {"source": pack["source"], "coveredMonths": covered, "matchingMonths": overlap},
+        "history": {
+            "status": status,
+            "windowCoverage": "none" if not overlap else "full" if len(overlap) == requested else "partial",
+            "segments": [{key: row[key] for key in fields} for row in rows[:200]],
+            "truncated": len(rows) > 200,
+        },
+        "candidates": [], "pareto": [], "offers": {"status": "not_requested", "items": []},
+    }
+
+
+@functools.lru_cache(maxsize=1)
+def _airport_countries():
+    try:
+        rows = json.loads((ROOT / "data/airports.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {row[0]: row[4] for row in rows if isinstance(row, list) and len(row) > 4}
+
+
 def plan_goal(goal, *, memory=None, flown_carriers=None, offers=None, pack_dir=None, now=None):
     """Plan candidate itineraries over the pinned pack.
 
@@ -716,6 +858,8 @@ def plan_goal(goal, *, memory=None, flown_carriers=None, offers=None, pack_dir=N
     candidate only gets a price when an offer is available, unexpired and for
     the same route (and cabin when the goal states one).
     """
+    if isinstance(goal, dict) and goal.get("historyOnly") is True:
+        return _route_history(goal, pack_dir)
     normalized = normalize_goal(goal, memory=memory, flown_carriers=flown_carriers)
     pack = _pack(pack_dir)
     months = _matching_months(pack, normalized["start"], normalized["end"])
@@ -761,18 +905,19 @@ def plan_goal(goal, *, memory=None, flown_carriers=None, offers=None, pack_dir=N
                                              {"dateFrom": normalized["dateFrom"], "dateTo": normalized["dateTo"]})]
         result["notes"].append("no candidate can be produced from the local data for this date window")
         return result
-    if normalized["destination"] is not None:
+    if normalized["destination"] is not None and not normalized["discovery"]:
         observed = set()
         for month in months:
             observed |= pack["destinationsByMonth"].get(month, set())
         if normalized["destination"] not in observed:
             raise PlanError("invalid_goal",
                             "destination is not present in the observation graph for the requested months")
-    paths = _search_paths(normalized, pack, months, normalized["limit"])
+    search = _discover_paths if normalized["discovery"] else _search_paths
+    paths = search(normalized, pack, months, normalized["limit"])
     raw_candidates = []
     for path in paths:
         base = _candidate_base(path, pack, normalized)
-        matching = [offer for offer in offer_list if _price_matches(offer, normalized)]
+        matching = [offer for offer in offer_list if _price_matches(offer, normalized, base)]
         if not matching:
             candidate = dict(base)
             candidate["price"] = _price_block(None, now_iso)

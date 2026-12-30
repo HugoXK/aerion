@@ -217,9 +217,23 @@ export const CHECKS = [
 export async function probeOrigin(origin, options = {}) {
   const context = {origin, host: options.host || null, entry: null, nextEntry: null, signup: null, github: null, claim: null};
   const checks = [];
-  for (const check of CHECKS) {
+  const expected = options.bundle || {};
+  const additional = Object.keys(expected).filter(path => !CHECKS.some(check => check.path === path));
+  const files = additional.map(path => ({
+    path, expected: '200 matching release file',
+    judge: answer => inFront(answer) || (answer.status === 200 ? pass('200') : fail(describe(answer))),
+  }));
+  for (const check of [...CHECKS, ...files]) {
     const answer = await fetchPath(origin, check.path, options);
-    const verdict = check.judge(answer, context);
+    let verdict = check.judge(answer, context);
+    if (Object.hasOwn(expected, check.path) && verdict.ok) {
+      if (answer.status !== 200 || answer.body !== expected[check.path]) {
+        verdict = fail(check.path === '/' ? 'deployed home differs from the local Atelier build' :
+          'missing or stale build file (HTTP ' + answer.status + ')');
+      } else {
+        verdict = pass('matches local build');
+      }
+    }
     checks.push({
       path: check.path,
       expected: check.expected,

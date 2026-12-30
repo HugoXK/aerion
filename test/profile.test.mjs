@@ -102,6 +102,17 @@ test('tampering, unexpected fields and old versions are rejected', () => {
   assert.throws(() => validateSnapshot(old), error => error.code === 'unsupported_snapshot_version');
 });
 
+test('v3 keeps the signature wire field while the error wording says content-consistency hash', () => {
+  const dto = build([flight(base, airports)]);
+  assert.match(serializeSnapshot(dto), /"signature": "[0-9a-f]{64}"/);
+  const tampered = JSON.parse(serializeSnapshot(dto));
+  tampered.aggregates.flights += 1;
+  assert.throws(() => validateSnapshot(tampered), error =>
+    error.code === 'signature_mismatch' &&
+    error.message.includes('内容一致性哈希') &&
+    !error.message.includes('签名'));
+});
+
 test('only flown legs count and scheduled/cancelled rows cannot leak', () => {
   const flown = flight(base, airports);
   const planned = flight({ ...base, number: 'MU2', date: '2030-01-01', status: 'scheduled' }, airports);

@@ -1,6 +1,6 @@
 # Contributing
 
-Status: current for `v1.1.0-beta.1`. Precedence: [docs/plan/README.md](docs/plan/README.md#0-precedence).
+Status: current for `v1.2.0`. Precedence: [docs/plan/README.md](docs/plan/README.md#0-precedence).
 
 Aerion is a public preview. Before a large change, open an issue with the
 problem, the scope and the acceptance criteria. Keep changes small and
@@ -40,6 +40,13 @@ what changed, what was measured and what was not.
 data and contract checks, the build, accessibility, visual, performance, the
 browser journey and the hosted smokes. The full list and the last recorded
 result are in [`docs/VERIFY.md`](docs/VERIFY.md).
+
+## Releases
+
+A version is cut by a release pull request and published by pushing an
+annotated `v*` tag on its merge commit: the release workflow verifies the
+tagged commit and publishes the GitHub release from the changelog section. The
+steps and the checks are in [`docs/RELEASING.md`](docs/RELEASING.md).
 
 ## Commits and pull requests
 

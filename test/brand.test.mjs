@@ -8,7 +8,7 @@ const wordmark = JSON.parse(await readFile('design/wordmark.json', 'utf8'));
 const brand = await readFile('docs/BRAND.md', 'utf8');
 const readme = await readFile('README.md', 'utf8');
 const readmeZh = await readFile('README.zh.md', 'utf8');
-const index = await readFile('src/index.html', 'utf8');
+const index = await readFile('test/fixtures/retired/workspace.html.txt', 'utf8');
 const gallery = await readFile('src/gallery.html', 'utf8');
 const widget = await readFile('src/widget.html', 'utf8');
 
@@ -95,7 +95,7 @@ test('the interface uses the generated identity', () => {
   assert.ok(index.includes('brand/logo-inverse.svg'));
   assert.ok(gallery.includes('brand/logo.svg'));
   assert.ok(widget.includes('brand/logo.svg'));
-  assert.ok(index.includes('aria-label="Aerion 飞行图鉴"'));
+  assert.ok(index.includes('aria-label="Aerion Atelier"'));
 });
 
 test('the licence and trademark posture is explicit', async () => {

@@ -7,8 +7,8 @@ export class ArchiveController {
   #busy = false;
   #preview = null;
   #parseNonce = 0;
-  constructor({ repository, domain, canWrite, onChange = () => {}, onInvalidate = () => {} }) {
-    Object.assign(this, { repository, domain, canWrite, onChange, onInvalidate });
+  constructor({ repository, domain, canWrite, canRestore = () => false, onChange = () => {}, onInvalidate = () => {} }) {
+    Object.assign(this, { repository, domain, canWrite, canRestore, onChange, onInvalidate });
   }
   get state() {
     return this.#state;
@@ -56,13 +56,13 @@ export class ArchiveController {
     if (!this.canWrite()) throw new Error('Read-only or signed out.');
     if (this.#busy) throw new Error('An archive operation is in progress.');
   }
-  async parse(text) {
+  async parse(text, isCurrent = () => true) {
     this.#assertWrite();
     const epoch = this.#epoch,
       generation = this.#generation,
       nonce = ++this.#parseNonce;
     const parsed = await this.domain.parse(text);
-    if (nonce !== this.#parseNonce || epoch !== this.#epoch || generation !== this.#generation || this.#busy)
+    if (!isCurrent() || nonce !== this.#parseNonce || epoch !== this.#epoch || generation !== this.#generation || this.#busy)
       throw new Error('Archive changed; parse again.');
     this.#preview = { parsed, plan: this.domain.plan(this.#state, parsed), epoch };
     this.#emit();
@@ -82,7 +82,7 @@ export class ArchiveController {
       this.#emit();
     }
   }
-  async #mutate(expectedEpoch, operation) {
+  async #mutate(expectedEpoch, operation, restoring = false) {
     this.#assertWrite();
     if (expectedEpoch !== this.#epoch) throw new Error('Archive changed; review again.');
     const generation = this.#generation,
@@ -94,10 +94,21 @@ export class ArchiveController {
       if (generation !== this.#generation || expectedEpoch !== this.#epoch || !this.canWrite())
         throw new Error('Session or archive changed.');
       if (result.state === previous) return result;
-      const next = this.domain.finalize(previous, result.state);
+      // Restoring an already validated local backup preserves its audit and
+      // mission history verbatim. Replaying these as fresh edits would not.
+      if (restoring && !this.canRestore()) throw new Error('Local restore unavailable.');
+      const next = restoring ? result.state : this.domain.finalize(previous, result.state);
       let committed;
       try {
-        committed = await this.repository.saveLocked(next);
+        if (restoring && result.writes?.length) {
+          const { stageFiles } = await import('./device-files.mjs');
+          committed = await stageFiles(result.writes, async () => {
+            if (!this.canRestore() || !this.canWrite() || generation !== this.#generation ||
+                expectedEpoch !== this.#epoch) throw new Error('Archive changed during restore.');
+            return this.repository.saveLocked(next);
+          }, this.repository.device);
+          delete result.writes;
+        } else committed = await this.repository.saveLocked(next);
       } catch (error) {
         // Ambiguous network outcome: never automatically retry a mutation.
         // A fresh read is required, even when the server actually committed.
@@ -114,10 +125,84 @@ export class ArchiveController {
       this.#emit();
     }
   }
-  async file(expectedEpoch) {
+  async changeMemory(action, input, expectedEpoch) {
+    if (this.#preview) throw new Error('Finish the current itinerary review first.');
+    return this.#mutate(expectedEpoch, state => this.domain.changeMemory(state, action, input));
+  }
+  async addWish(input, expectedEpoch) {
+    if (this.#preview) throw new Error('Finish the current itinerary review first.');
+    return this.#mutate(expectedEpoch, state => this.domain.addWish(state, input));
+  }
+  async removeWish(id, expectedEpoch) {
+    if (this.#preview) throw new Error('Finish the current itinerary review first.');
+    return this.#mutate(expectedEpoch, state => this.domain.removeWish(state, id));
+  }
+  async file(expectedEpoch, reviewed = this.#preview) {
     const preview = this.#preview;
-    if (!preview || preview.epoch !== expectedEpoch) throw new Error('Preview expired.');
+    if (!preview || preview !== reviewed || preview.epoch !== expectedEpoch) throw new Error('Preview expired.');
     return this.#mutate(expectedEpoch, (state) => this.domain.file(state, preview.plan));
+  }
+  async changeFlight(command, expectedEpoch) {
+    this.#assertWrite();
+    if (this.#preview) throw new Error('Finish the current itinerary review first.');
+    if (expectedEpoch !== this.#epoch) throw new Error('Archive changed; review again.');
+    // Validate before the busy render so field errors leave the editor intact.
+    const result = this.domain.changeFlight(this.#state, command);
+    if (result.state === this.#state) return result;
+    return this.#mutate(expectedEpoch, () => result);
+  }
+  async attachLocal(legId, file, epoch) {
+    const { saveLegAttachment } = await import('../attachment-save.mjs');
+    const { insertDeviceBlob } = await import('../artefacts.mjs');
+    this.#assertWrite();
+    if (!file?.size || this.#preview || epoch !== this.#epoch || !this.canRestore())
+      throw new Error('Select a nonempty file in the current local archive.');
+    const state = this.#state;
+    const current = () => this.canRestore() && this.canWrite() && epoch === this.#epoch;
+    this.#busy = true;
+    this.#emit();
+    let attempted = false;
+    try {
+      const result = await saveLegAttachment({
+        state, legId, file, role: 'local', mode: 'device',
+        device: { put: this.repository.device?.insert || insertDeviceBlob, remove: this.repository.device?.remove },
+        repository: {
+          load: () => this.repository.load(),
+          saveLocked: next => {
+            attempted = true;
+            if (!current()) throw new Error('Archive changed.');
+            return this.repository.saveLocked(this.domain.finalize(state, next));
+          },
+        },
+      });
+      if (!current()) throw new Error('Reload the local archive.');
+      this.#state = result.state;
+      this.#epoch++;
+      return result.metadata;
+    } catch (error) {
+      // Reconciliation may have refreshed the underlying storage snapshot.
+      if (attempted) this.invalidate();
+      throw error;
+    } finally {
+      this.#busy = false;
+      this.#emit();
+    }
+  }
+  async detachLocal(legId, id, epoch) {
+    const { artifactsForLeg, withoutAttachment, deleteDeviceBlob } = await import('../artefacts.mjs');
+    if (!this.canRestore() || this.#preview || !artifactsForLeg(this.#state, legId).some(a => a.id === id))
+      throw new Error('Attachment unavailable.');
+    await this.#mutate(epoch, state => ({ state: withoutAttachment(state, id) }));
+    // A validation error (e.g. evidence still in use) must leave the bytes intact.
+    await (this.repository.device?.remove || deleteDeviceBlob)(id);
+  }
+  async commitFile(review, expectedEpoch) {
+    const { materialize } = await import('./archive-tools.mjs');
+    this.#assertWrite();
+    if (this.#preview || expectedEpoch !== this.#epoch) throw new Error('Archive changed; review again.');
+    const result = materialize(this.#state, review, this.canRestore());
+    if (result.state === this.#state) return result;
+    return this.#mutate(expectedEpoch, () => result, result.outcome === 'restore');
   }
   async decide(id, action, expectedEpoch) {
     if (!['approve', 'reject', 'rebase'].includes(action)) throw new Error('Unsupported decision.');

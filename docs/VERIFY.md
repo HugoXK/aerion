@@ -2814,11 +2814,14 @@ carried a reason and a null value, never a zero:
 Proposed defaults on #137, pending the Owner's sign-off: the leg rule and
 its breakdown for metric 1 (confirmed or evidenced experience, or flown and
 not disputed; flown legs with an unconfirmed or missing experience counted
-apart); the `restoredAt` marker written on every successful restore, with
-metric 1 `unmeasured` for such an archive; metric 6 read from the #263
+apart); metric 6 read from the #263
 provider ledger over all time, per terminal `workflow_tasks` row, carried
 rows outside the per-task figure, refused calls with an unknown cost status
 left `unknown`, and no workspace id in the output.
+
+Implemented, and not one of those proposed defaults: the `restoredAt` marker
+is written on every successful restore, and metric 1 is `unmeasured` for such
+an archive (`server/test_workspace_meta.py`, `server/test_acceptance_metrics.py`).
 
 A `ResourceWarning` ("unclosed resource") appears in the service suite. Its
 source is a test fixture response, an `HTTPError 404` raised for the "no

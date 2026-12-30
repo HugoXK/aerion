@@ -241,7 +241,7 @@ async function nativeLedgerJourney(browser, url) {
       dialog.getByRole('button', { name: 'Replace browser archive' }).click());
     await page.waitForFunction(id => JSON.parse(localStorage.getItem('aerion.v1')).artifacts[0].id !== id, oldId);
     await page.reload();
-    await files.click();
+    await row.getByRole('button', { name: 'Files (1)', exact: true }).click();
     assert.deepEqual(await download('Download'), payload);
     await confirmThen('removing a file from the device', () =>
       dialog.getByRole('button', { name: 'Remove' }).click());

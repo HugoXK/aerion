@@ -279,3 +279,18 @@ test('selection.mjs keeps File data out of storage, URLs, logs, network and tele
   assert.doesNotMatch(source, /\bfetch\s*\(|XMLHttpRequest|sendBeacon|WebSocket/);
   assert.doesNotMatch(source, /console\.|location\.|history\.|telemetry/);
 });
+
+test('private source follows only the current validated chip', async () => {
+  const { owner } = harness();
+  const input = file(pdfBytes, 'ticket.pdf', 'application/pdf');
+  const record = await owner.select(input, { kind: 'document' });
+  assert.equal(owner.fileFor(record), input);
+  assert.equal(owner.fileFor({ ...record }), null);
+  await assert.rejects(owner.replace(file(png, 'bad.pdf', 'application/pdf'), { kind: 'document' }));
+  assert.equal(owner.fileFor(record), input);
+  const image = await owner.replace(file(png, 'pass.png', 'image/png'), { kind: 'image' });
+  assert.equal(owner.fileFor(record), null);
+  assert.equal(owner.fileFor(image).name, 'pass.png');
+  owner.dispose();
+  assert.equal(owner.fileFor(image), null);
+});

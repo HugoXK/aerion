@@ -144,15 +144,45 @@ try {
   page.setDefaultTimeout(12000);
   page.on('dialog', dialog => dialog.accept());
   const base = tenant.url;
+  const issues = [];
+  page.on('response', response => {
+    if (response.status() >= 400) issues.push(response.status() + ' ' + response.request().resourceType());
+    assert.ok(!new URL(response.url()).pathname.startsWith('/api/sentinel/'), 'closed alerts must not load private data');
+  });
+  page.on('pageerror', error => issues.push(error.name));
+
   const response = await page.request.post(base + '/api/session/claim', {
     headers: { Origin: base }, data: { name: 'Hugo', email: 'owner@example.com', workspaceName: '主档案' },
   });
   assert.equal(response.status(), 200);
   await page.goto(base + '/#/settings');
-  const open = () => page.getByText('登录方式与工作区管理').click();
+  // The account disclosure moves when the asynchronous workspace list above
+  // it is painted. Anchor every interaction to the newly loaded session.
+  const ready = page.locator('#atelier-settings[data-state="ready"]');
+  // Let first install finish before workspace writes trigger document reloads.
+  await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  const expectReady = async () => {
+    await ready.waitFor().catch(async error => {
+      const state = await page.locator('#atelier-settings').evaluateAll(nodes => nodes[0]?.dataset.state);
+      throw Error('Workspace settings state ' + (state || 'absent') + ', errors ' + JSON.stringify(issues), { cause: error });
+    });
+    await page.waitForLoadState('networkidle');
+  };
+  const open = async () => {
+    await expectReady();
+    const account = page.locator('details').filter({ has: page.locator('summary').filter({ hasText: '登录方式与工作区管理' }) });
+    if (!await account.evaluate(el => el.open)) await page.getByText('登录方式与工作区管理').click();
+    await page.getByPlaceholder('新工作区名称').waitFor();
+  };
+  const reloadAfter = async label => {
+    const loaded = page.waitForEvent('load');
+    await page.getByText(label, { exact: true }).click();
+    await loaded;
+    await expectReady();
+  };
   await open();
   await page.getByPlaceholder('新工作区名称').fill('临时工作区');
-  await page.getByText('创建空白工作区', { exact: true }).click();
+  await reloadAfter('创建空白工作区');
   await page.locator('#atelier-settings-workspaces').getByText(/临时工作区/).waitFor();
   await open();
   await page.getByText('导出并删除工作区 · 临时工作区').click();
@@ -161,14 +191,14 @@ try {
   await page.getByText('导出并删除', { exact: true }).click();
   await page.getByText('工作区名称不匹配。').waitFor();
   await field.fill('临时工作区');
-  await Promise.all([page.waitForEvent('load'), page.getByText('导出并删除', { exact: true }).click()]);
+  await reloadAfter('导出并删除');
   const list = await (await page.request.get(base + '/api/workspaces')).json();
   assert.deepEqual(list.workspaces.map(row => row.name), ['主档案']);
   await open();
   const backup = await (await page.request.get(base + '/api/backup')).body();
   await page.getByPlaceholder('新工作区名称').fill('恢复的工作区');
   await page.getByLabel('选择备份', { exact: true }).setInputFiles({ name: 'backup.json', mimeType: 'application/json', buffer: backup });
-  await page.getByText('从备份创建', { exact: true }).click();
+  await reloadAfter('从备份创建');
   await page.locator('#atelier-settings-workspaces').getByText(/恢复的工作区/).waitFor();
   console.log('PASS temporary workspace creation, exact-name guard, server backup before deletion and restore into a new workspace');
 } catch (error) {

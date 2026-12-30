@@ -203,6 +203,17 @@ class TenancyNodeTests(unittest.TestCase):
     def test_discovery_needs_a_session(self):
         self.assertEqual(self.node.call("GET", "/api/tools").status, 401)
 
+    def test_only_an_owner_can_manage_shared_alerts(self):
+        watches = "/api/sentinel/watches"
+        push = "/api/sentinel/push/subscriptions"
+        self.assertEqual(self.node.call("GET", watches, token=self.owner).status, 200)
+        for role in ("viewer", "editor"):
+            token = self.member(role + "@example.com", role)
+            for path in (watches, push):
+                self.assertEqual(self.node.call("GET", path, token=token).status, 403)
+                self.assertEqual(self.node.call("POST", path, body={}, token=token).status, 403)
+        self.assertEqual(self.node.call("GET", push, token=self.owner).json()["subscriptions"], [])
+
     def test_a_viewer_reads_the_contract_and_cannot_consent(self):
         viewer = self.member("viewer@example.com", "viewer")
         response = self.node.call("GET", "/api/tools", token=viewer)

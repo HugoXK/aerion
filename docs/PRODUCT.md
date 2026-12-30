@@ -64,6 +64,7 @@ research the next airport → fly it → write the review → record the real fl
 | Offline shell | Installable PWA, cached classic and Atelier interfaces, editable static browser archive, read-only single-user mirror, no workspace mirror, recovery panel with protected original export and previous-copy restore, explicit retry/reconnect | Shipped; background sync and an offline write queue are planned |
 | First run | Three doors from an empty archive to the first lit collection — paste, import, add — and a first confirmed leg named from its own data | Shipped ([ADR-0029](adr/0029-first-run-and-settings.md)) |
 | Personal memory and temporal facts | Settings holds a traveller-owned personal aviation memory (home airports, preferences, budget, holidays, connection time, trade-offs, past research) where every item records its source and updated time, can be edited, exported locally or deleted, and a one-off trip request never becomes a permanent preference. Entity facts carry valid-from/valid-to windows, so an old flight resolves against its own year rather than today's data. Ten collection dimensions (maker, family, sub-type, individual aircraft, livery, alliance, cabin product, airport experience, special route, milestone) report `not_assessed` when the sample is below the floor and record their sample source | Shipped (local; schema v8) |
+| Sentinel watches | Long-lived watches over the pinned BTS T-100 observation pack (observed aircraft type on a route/airport, new carrier on a route/airport) and re-priced real offers via the offer gateway. A deterministic change detector uses stable de-duplication keys, so repeated identical results never re-notify; the notification policy is immediate, opt-in daily digest at a local time, or ignore, with quiet hours (22:00–08:00 local, editable and disableable), 6-hour cooldown (changes during cooldown coalesce into the next notification), 24-hour TTL, 3 notifications per watch per local day, and offer revalidation before delivery (expired, unavailable or un-repriced offers are dropped). The node scheduler runs watches with leases/fences, bounded runs and failure backoff. Self-hosted Web Push only: the node generates its own VAPID key pair and posts encrypted payloads directly to the browser subscription endpoint; the browser selects the push service. No email is sent. Settings has a lazily loaded watch and push subscription panel | Shipped locally for the first three watch types; remaining target types are tracked on #78. Workspace JSON export/import does not carry sentinel tables; use the whole-node backup. A target de-duplicates for the lifetime of its watch |
 
 ## 4. Who it is for
 
@@ -879,3 +880,17 @@ unavailable, enter the itinerary manually. Each leg shows its route and
 flight number. Enter the departure year printed on the ticket and check
 the resulting date, especially for December connections and leap years.
 Two different passes require cropping. A scan never proves travel.
+
+## Attach a document from Today
+
+Choose an image or PDF and use **Attach to flight**. Search by date, flight
+number or airport code, select a record and check the destination before
+saving. Search results include the archive row number to distinguish similar
+flights. PDFs are stored without parsing. Attaching an image retains the
+original, including any personal data. The local barcode reader is separate.
+
+Workspace saves upload the file to the current workspace. In static and
+single-user mode the file stays in this browser, even when metadata lives
+on a local node. Open **Flights → Files** to download a verified copy.
+Cancelling keeps the selection on Today. Leaving Today clears it. If a save
+cannot be confirmed, reload and check the selected flight before retrying.

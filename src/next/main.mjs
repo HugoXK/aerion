@@ -645,6 +645,16 @@ function today(s) {
     selectionOwner: selectionForHome(),
     canRecognize: !!recognitionTools(),
     reviewText,
+    attachFile: capabilities.attachments && archive.canManageFiles() && (async (record, trigger, feedback, fallback) => {
+      const owner = selectionOwner, signal = pageScope.signal, key = currentSessionKey(), controller = archive;
+      const active = () => !signal.aborted && owner?.current === record && controller === archive &&
+        capabilities.attachments && key === currentSessionKey();
+      const { chooseFlight } = await import('./flight-files.mjs');
+      if (!active()) return;
+      if (!writable() || archive.preview) throw Error('Busy');
+      chooseFlight({ archive, owner, record, trigger, feedback, fallback, view, signal, active, session,
+        say: (zh, en) => locale === 'en' ? en : zh, el, button, status });
+    }),
     // A boarding-pass image chosen in the composer: the disclosure opens on
     // the scan surface, which takes the File from the host's own picker and
     // borrows the object URL the composer's selection already holds, so a
@@ -1232,6 +1242,11 @@ function flights(s) {
         input,
         link(t('录入'), '#/capture'),
         link(say('核验航段', 'Check flights'), '#/verify'),
+        button(say('导出航班日历', 'Export flight calendar'), async () => {
+          const signal = pageScope.signal;
+          const { openCalendar } = await import('./flight-calendar.mjs');
+          if (!signal.aborted) openCalendar({ flights: searchArchive(s.flights, input.value).rows, say, downloadText, signal });
+        }),
         ...(session.mode === 'static' ? [link(locale === 'en' ? 'Back up' : '备份', '#/sync')] : []),
       ),
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
@@ -1767,9 +1782,17 @@ function capture(s) {
     el('div', undefined, 'action-row'),
     voice,
   );
+  const batch = button(locale === 'en' ? 'Import itineraries' : '批量导入行程', async () => {
+    const signal = pageScope.signal;
+    const { openInbox } = await import('./travel-inbox.mjs');
+    if (!signal.aborted && writable()) openInbox({
+      archive, airports, request: nodeRequest, model: !!recognitionTools(), signal, status,
+      say: (zh, en) => locale === 'en' ? en : zh, initial: input.value,
+    });
+  });
   const capturePanel = panel(
     t('航空记忆录入'),
-    ...(can && !archive.preview ? [importAction()] : []),
+    ...(can && !archive.preview ? [importAction(), batch] : []),
     ...(can && !archive.preview ? [button(locale === 'en' ? 'Add flight' : '添加航班', () => flightEditor())] : []),
     el('p', locale === 'en' ? 'Paste an itinerary or scan a boarding pass barcode.' : '粘贴行程文字，或扫描登机牌条码。', 'muted'),
     input,
@@ -2992,6 +3015,23 @@ function render() {
         if (session.mode === 'mirror') break;
         view.append(workspaceControls('memory', say('出行偏好', 'Travel preferences'), false));
         if (session.mode !== 'static') view.append(workspaceInsights(say));
+        if (nodeRequest && writable() && (session.mode === 'local-single-user' || session.role === 'owner')) {
+          const alerts = el('details', undefined, 'panel workspace-controls');
+          const request = nodeRequest;
+          alerts.append(el('summary', say('关注与推送', 'Watches and alerts')));
+          view.append(alerts);
+          // Opening settings must not fetch a workspace's private alert history.
+          alerts.ontoggle = async () => {
+            if (!alerts.open) return;
+            alerts.ontoggle = null;
+            try {
+              const { mountWatches } = await import('../sentinel-panel.mjs');
+              if (alerts.isConnected && request === nodeRequest) mountWatches(alerts, request, airports, say);
+            } catch {
+              alerts.append(el('p', say('无法加载关注，请刷新重试。', 'Reload to retry loading watches.')));
+            }
+          };
+        }
         const guide = panel(t('知识库'));
         const query = el('input');
         query.type = 'search';

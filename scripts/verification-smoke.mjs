@@ -23,7 +23,12 @@ try {
   const file = panel.getByLabel('选择核验报告');
   await file.waitFor();
   page.on('request', request => {
-    if (request.method() === 'POST') writes.push(new URL(request.url()).pathname);
+    if (request.method() !== 'POST') return;
+    const path = new URL(request.url()).pathname;
+    // An automatic review reads the saved snapshot. This single-leg test
+    // permits only the empty query, never report contents or client legs.
+    if (path === '/api/flights/review' && request.postData() === '{}') return;
+    writes.push(path);
   });
   const report = {
     version: 1, outcome: 'partial', subject: { id: leg.id, kind: 'leg' },
@@ -51,6 +56,7 @@ try {
   await file.waitFor();
   const after = await api();
   assert.deepEqual(writes, ['/api/state']);
+  assert.equal(after.revision, before.revision + 1);
   assert.equal(after.state.flights[0].aircraftActual, 'B789');
   assert.equal(after.state.flights[0].experience, 'unconfirmed');
   assert.equal(after.state.artifacts[0].id, 'art_test');

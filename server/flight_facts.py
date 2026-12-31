@@ -246,7 +246,8 @@ PAGE = 250
 
 def review_page(snapshot, query, airports):
     """Review an ordered slice of one workspace. Never trust client flight values."""
-    if not isinstance(query, dict) or not set(query) <= {'offset', 'revision', 'index'}:
+    probe = isinstance(query, dict) and set(query) == {'probe'} and query['probe'] is True
+    if not probe and (not isinstance(query, dict) or not set(query) <= {'offset', 'revision', 'index'}):
         raise ValueError('invalid review query')
     offset = query.get('offset', 0)
     records = snapshot['state']['flights']
@@ -264,6 +265,8 @@ def review_page(snapshot, query, airports):
             return {'status': 'stale'}
         index = '%x-%x-%x' % (stat.st_ino, stat.st_mtime_ns, stat.st_size)
         revision = snapshot['revision']
+        if probe:
+            return {'status': 'ok', 'revision': revision, 'index': index, 'total': len(records)}
         if offset and (query.get('revision') != revision or query.get('index') != index):
             return {'status': 'stale'}
         reports = []

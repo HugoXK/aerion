@@ -52,3 +52,53 @@ test('stale or interrupted scans discard results and the export excludes private
   await assert.rejects(scan([leg],async()=>({...answer,reports:[{...row,revision:10}]}),()=>true,()=>{}));
   assert.equal(await scan([leg],async()=>answer,()=>false,()=>{}),null);
 });
+
+test('review versions track both archive and reference replacements without retaining reports', async () => {
+  const { sameReview } = await import('../src/next/dated-review.mjs');
+  const answer = { status:'ok', total:1, reports:[row], next:null, revision:7, index:'first' };
+  let token;
+  await scan([leg],async()=>answer,()=>true,()=>{},meta=>{ token=meta; });
+  assert.deepEqual(token,{status:'ok',total:1,revision:7,index:'first'});
+  assert.ok(sameReview(token,answer));
+  for (const change of [{status:'unavailable'},{revision:8},{total:2},{index:'second'}])
+    assert.equal(sameReview(token,{...answer,...change}),false);
+});
+
+test('visible archive refresh skips unchanged lookups and stops on page exit', async t => {
+  const { watchReview } = await import('../src/next/dated-review.mjs');
+  const { Scope } = await import('../src/next/experience.mjs');
+  const scope = new Scope();
+  const tab = new EventTarget();
+  globalThis.document = tab;
+  t.after(() => { scope.close(); delete globalThis.document; });
+  t.mock.timers.enable({ apis:['setTimeout'] });
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  let index = 'v1', scans = 0, probes = 0;
+  const check = { isConnected:true, textContent:'Check flights' };
+  const request = async (path, query) => {
+    const meta = { status:'ok', revision:3, index, total:1 };
+    if (query.probe) { probes++; return meta; }
+    scans++;
+    return { ...meta, next:null, reports:[index === 'v1' ? row : {...row,outcome:'conflict'}] };
+  };
+  watchReview({scope, check, flights:[leg], request, say:(_,en)=>en});
+  await tick(1000);
+  assert.match(check.textContent,/1 to complete/);
+  await tick(300000);
+  assert.deepEqual([scans,probes],[1,1]);
+  tab.hidden = true;
+  tab.dispatchEvent(new Event('visibilitychange'));
+  index = 'v2';
+  await tick(300000);
+  assert.deepEqual([scans,probes],[1,1]);
+  tab.hidden = false;
+  tab.dispatchEvent(new Event('visibilitychange'));
+  await tick(1000);
+  assert.match(check.textContent,/1 to review/);
+  scope.close();
+  await tick(300000);
+  assert.deepEqual([scans,probes],[2,2]);
+});

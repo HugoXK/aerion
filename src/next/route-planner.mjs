@@ -32,7 +32,12 @@ export function mountRoutePlanner({ request, airports, airportNames, locale, can
     const label = node('label', title, 'plan-field');
     const input = node(tag);
     input.name = name;
-    label.append(input);
+    // Keep focus and the text selection when the suggestion module arrives.
+    if (name === 'origin' || name === 'destination') {
+      const host = node('span', '', 'entity-combobox');
+      host.append(input);
+      label.append(host);
+    } else label.append(input);
     fields.append(label);
     return input;
   }

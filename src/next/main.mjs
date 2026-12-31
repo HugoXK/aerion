@@ -1175,6 +1175,7 @@ function importAction() {
 }
 
 function flights(s) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
   const fileCounts = new Map();
   for (const item of s.artifacts || []) {
     const id = legBinding(item)?.legId;
@@ -1186,8 +1187,14 @@ function flights(s) {
   input.value = flightQuery;
   input.setAttribute('aria-label', t('搜索飞行档案'));
   departureBoard(s.flights, input);
+  const check = link(say('核验航段', 'Check flights'), '#/verify');
+  if (s.flights.length && writable() && !archive.preview && session.mode !== 'static' && nodeRequest) {
+    const scope = pageScope, request = nodeRequest;
+    import('./dated-review.mjs').then(({ watchReview }) => {
+      if (!scope.signal.aborted) watchReview({ scope, request, flights: s.flights, check, say });
+    }).catch(() => {});
+  }
   const list = el('div');
-  const say = (zh, en) => locale === 'en' ? en : zh;
   const hint = el('p', say('按方向搜索，如 PVG → ICN 或 PVG-ICN。', 'Search a direction, e.g. PVG → ICN or PVG-ICN.'), 'muted');
   hint.id = 'archive-search-hint';
   input.setAttribute('aria-describedby', hint.id);
@@ -1303,7 +1310,7 @@ function flights(s) {
         el('div', undefined, 'action-row'),
         input,
         link(t('录入'), '#/capture'),
-        link(say('核验航段', 'Check flights'), '#/verify'),
+        check,
         button(say('导出航班日历', 'Export flight calendar'), async () => {
           const signal = pageScope.signal;
           const { openCalendar } = await import('./flight-calendar.mjs');

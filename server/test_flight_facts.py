@@ -78,6 +78,12 @@ class FlightFactsTests(unittest.TestCase):
         self.assertEqual(first['reports'][0]['source'], 'Operator')
         self.assertEqual(records[0]['aircraftActual'],'A359')
         query = dict(offset=first['next'],revision=7,index=first['index'])
+        with patch.object(facts, 'review', side_effect=AssertionError('unnecessary lookup')):
+            meta = facts.review_page(snapshot, {'probe': True}, AIRPORTS)
+        self.assertEqual(meta, {key:first[key] for key in ('status','index','revision','total')})
+        for invalid in ({'probe':1}, {'probe':False}, {'probe':True,'offset':0}):
+            with self.assertRaises(ValueError):
+                facts.review_page(snapshot, invalid, AIRPORTS)
         last = facts.review_page(snapshot,query,AIRPORTS)
         self.assertIsNone(last['next'])
         self.assertEqual(last['reports'][0]['outcome'],'incomplete')

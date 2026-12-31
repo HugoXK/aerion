@@ -14,6 +14,12 @@ try {
   page.on('request', req => {
     if (req.url().includes('classic.html')) errors.push(req.url());
   });
+  let resume;
+  const ready = new Promise(resolve => { resume = resolve; });
+  await page.route('**/entity-combobox.mjs*', async route => {
+    await ready;
+    await route.continue();
+  }, { times: 1 });
   await page.goto(server.url + '/#/explore');
   const panel = page.locator('.route-discovery');
   await panel.locator('summary').click();
@@ -22,8 +28,15 @@ try {
   const to = panel.locator('[name=destination]');
   const search = panel.locator('button[type=submit]');
   const cards = panel.locator('form > .route-options .route-choice');
-  await from.fill('CLT');
+  await from.focus();
+  await page.keyboard.type('CL');
+  resume();
+  await panel.locator('[name=origin][role=combobox]').waitFor();
+  await page.keyboard.type('T');
+  assert.equal(await from.inputValue(), 'CLT');
   await to.fill('LHR');
+  await to.press('Escape');
+  assert.equal(await to.inputValue(), 'LHR');
   await search.click();
   await cards.first().getByRole('heading', { name: 'CLT → LHR' }).waitFor();
   await panel.locator('[name=avoid]').fill(await cards.first().locator('a').first().innerText());

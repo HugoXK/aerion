@@ -4454,6 +4454,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                             dropped+=len(chunk)
                     except OSError:pass
                 raise
+            if registry is not None:
+                # One row per staged package, as an upload writes one, scoped to
+                # the workspace of the member who staged it: the package itself
+                # belongs to no workspace until the import claims it. The row
+                # carries two counts only. The import token, the members' names,
+                # hashes and content and the manifest hash stay out of it; a
+                # staging that is refused above writes nothing.
+                registry.note(principal["workspace"]["id"],principal["member"]["id"],"artefact.staged",
+                              {"bytes":record["bytes"],"files":len(record["files"])})
             return self.send(200,{"import":token,"bytes":record["bytes"],"manifestSha256":record["manifestSha256"]})
         def upload_route(self,path,query,active,principal):
             """Artefact bytes and metadata for the authenticated tenant only.

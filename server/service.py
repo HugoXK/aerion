@@ -2032,6 +2032,7 @@ class Workspace:
         # What an audit row of this workspace may carry, and how long it may stay.
         self.audit_policy = policy or audit_policy.from_env()
         self._audit_writes = 0
+        self.flight_reviews = flight_facts.PreparedReviews()
         self.db = sqlite3.connect(path, check_same_thread=False, isolation_level=None)
         self.db.row_factory = sqlite3.Row
         self.db.executescript("""
@@ -2306,8 +2307,15 @@ class Workspace:
                     raise
         return self.migrations_applied
     def close(self):
-        self.artefacts.close()
-        self.db.close()
+        # A worker may already be reading this workspace when a tenant is
+        # deleted. Never close SQLite underneath that read.
+        with self.lock:
+            self.flight_reviews.clear()
+            self.artefacts.close()
+            self.db.close()
+    def flight_revision(self):
+        with self.lock:
+            return self.db.execute("SELECT revision FROM state").fetchone()[0]
     def state(self):
         with self.lock:
             r = self.db.execute("SELECT * FROM state").fetchone()
@@ -4110,6 +4118,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     stop=threading.Event()
     failure={"exit":1}
     def worker():
+        turn=0
         targets=[workspace] if registry is None else []
         while not stop.wait(.5):
             if registry is not None:
@@ -4119,6 +4128,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     target.tick()
                 except Exception:
                     log("worker.error", code="tick_failed")
+            if targets and os.getenv("AERION_FLIGHT_INDEX") and not stop.is_set():
+                target=targets[turn % len(targets)]
+                turn+=1
+                try:
+                    target.flight_reviews.advance(target.flight_revision,target.state,AIRPORTS)
+                except Exception:
+                    log("worker.error",code="flight_review_failed")
     class Handler(BaseHTTPRequestHandler):
         # Per request, set in begin(); the class attributes are what a response
         # sees if the base class asks for one before a handler runs.
@@ -5615,7 +5631,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         if path=="/api/flights/search":
                             return self.send(200,flight_facts.route_search(body,AIRPORTS))
                         if path=="/api/flights/review":
-                            return self.send(200,flight_facts.review_page(active.state(),body,AIRPORTS))
+                            return self.send(200,flight_facts.review_page(active.state(),body,AIRPORTS,active.flight_reviews))
                         if isinstance(body,dict) and set(body)=={"id"} and isinstance(body["id"],str):
                             saved=next((leg for leg in active.state()["state"]["flights"]
                                         if leg["id"]==body["id"]),None)

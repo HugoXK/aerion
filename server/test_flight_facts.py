@@ -169,3 +169,93 @@ class FlightFactsTests(unittest.TestCase):
             query = dict(QUERY,flightNumber='AA1')
             self.assertEqual(facts.lookup(query,AIRPORTS), {'status':'ambiguous','matches':[]})
             self.assertEqual(len(facts.lookup(query,service.AIRPORTS)['matches']),2)
+
+    def test_worker_prepares_saved_flight_without_a_review_request(self):
+        import threading
+        import time
+        node = Node(self)
+        token = node.local_token()
+        data = node.call('GET','/api/state',token=token).json()
+        data['state']['flights'] = [{'id':'leg1', 'from':'PVG', 'to':'HKG', 'date':'2025-05-01',
+            'flightNumber':'CX367', 'status':'unknown', 'note':'private-note'}]
+        ready = threading.Event()
+        original = facts.review
+        def observed(record, airports, connection):
+            result = original(record, airports, connection)
+            if record['id'] == 'leg1':
+                ready.set()
+            return result
+        with patch.object(facts, 'review', observed):
+            response = node.call('POST','/api/state',data,token)
+            self.assertEqual(response.status,200)
+            before = node.call('GET','/api/state',token=token).json()
+            self.assertTrue(ready.wait(12))
+            # Wait for publication, not just completion of the final lookup.
+            deadline = time.monotonic() + 5
+            while True:
+                page = node.call('POST','/api/flights/review',{},token).json()
+                if page.get('prepared'):
+                    break
+                self.assertLess(time.monotonic(),deadline)
+                time.sleep(.05)
+        self.assertEqual(page['reports'][0]['suggestions']['aircraftActual'],'B77W')
+        self.assertEqual(node.call('GET','/api/state',token=token).json(),before)
+        self.assertNotIn('private-note',str(page))
+        self.assertNotIn('private-note',str(node.records))
+
+    def test_prepared_pages_are_isolated_bounded_and_never_bypass_validation(self):
+        def archive(name):
+            leg = dict(QUERY, **{'from':'PVG','to':'HKG','revision':1,'note':'private-note'})
+            return {'revision':8,'state':{'flights':[dict(leg,id=name+str(n)) for n in range(251)]}}
+        one, two = archive('first'), archive('second')
+        a, b = facts.PreparedReviews(), facts.PreparedReviews()
+        for queue, data in ((a, one), (b, two)):
+            queue.advance(lambda:8,lambda:data,AIRPORTS)
+        first = facts.review_page(one,{},AIRPORTS,a)
+        self.assertEqual(first['reports'][0]['id'],'first0')
+        self.assertEqual(facts.review_page(two,{},AIRPORTS,b)['reports'][0]['id'],'second0')
+        self.assertNotIn('private-note',str(a.published))
+        first['reports'].clear()
+        self.assertEqual(len(facts.review_page(one,{},AIRPORTS,a)['reports']),250)
+        query = {'offset':250,'revision':8,'index':first['index']}
+        self.assertNotIn('prepared',facts.review_page(one,query,AIRPORTS,a))
+        a.advance(lambda:8,lambda:one,AIRPORTS)
+        with patch.object(facts,'review',side_effect=AssertionError('unexpected lookup')):
+            self.assertTrue(facts.review_page(one,query,AIRPORTS,a)['prepared'])
+            self.assertEqual(facts.review_page(one,dict(query,revision=7),AIRPORTS,a)['status'],'stale')
+            with self.assertRaises(ValueError):
+                facts.review_page(one,{'flights':[]},AIRPORTS,a)
+            a.advance(lambda:8,lambda:self.fail('read unchanged archive'),AIRPORTS,lambda:1e12)
+        b.MAX_BYTES = 1
+        b.clear()
+        b.advance(lambda:8,lambda:two,AIRPORTS)
+        self.assertTrue(b.finished)
+        self.assertNotIn('prepared',facts.review_page(two,{},AIRPORTS,b))
+
+    def test_revision_and_atomic_index_replacement_discard_old_results(self):
+        import shutil
+        data = {'revision':1,'state':{'flights':[dict(QUERY, **{'from':'PVG','to':'HKG','id':'one'})]}}
+        queue = facts.PreparedReviews()
+        def refresh():
+            queue.advance(lambda:data['revision'],lambda:data,AIRPORTS,lambda:0)
+        refresh()
+        page = facts.review_page(data,{},AIRPORTS,queue)
+        self.assertTrue(page['prepared'])
+        data['revision'] += 1
+        self.assertNotIn('prepared',facts.review_page(data,{},AIRPORTS,queue))
+        queue.clear()
+        refresh()
+        copy = self.output.with_suffix('.new')
+        shutil.copyfile(self.output,copy)
+        os.replace(copy,self.output)
+        self.assertNotIn('prepared',facts.review_page(data,{},AIRPORTS,queue))
+        queue.clear()
+        revisions = iter([2,3])
+        queue.advance(lambda:next(revisions),lambda:data,AIRPORTS)
+        self.assertFalse(queue.published[1])
+        with patch.object(facts,'review_page',side_effect=OSError('offline')):
+            with self.assertRaises(OSError):
+                refresh()
+            refresh()  # suppressed during backoff
+        queue.advance(lambda:2,lambda:data,AIRPORTS,lambda:61)
+        self.assertTrue(facts.review_page(data,{},AIRPORTS,queue)['prepared'])

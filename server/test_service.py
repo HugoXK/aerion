@@ -448,7 +448,10 @@ class WorkspaceTests(unittest.TestCase):
         explanation = by_code["CJS"]["explanation"]
         self.assertEqual((explanation["verdict"], explanation["blocker"]["constraintId"]), ("ineligible", "distance"))
         self.assertEqual(explanation["blocker"]["adjustment"]["to"], 5201)
-        self.assertEqual(explanation["proposedBrief"], dict(job["result"]["brief"], maxKm=5201))
+        # The proposal is built from the brief the report archives.
+        brief = job["result"]["agentResult"]["brief"]
+        self.assertEqual(explanation["proposedBrief"], dict(brief, maxKm=5201))
+        self.assertEqual(explanation["blocker"]["adjustment"]["from"], brief["maxKm"])
         self.assertIsNone(explanation["conflict"])
 
     def test_an_observation_of_another_airline_is_not_described_as_unread(self):

@@ -1647,7 +1647,19 @@ class ArtefactTenancyTests(unittest.TestCase):
                              token=self.token_b)
         self.assertEqual(staged.status, 200, staged.raw[:200])
         claim = {"name": "Restored", "archive": archive, "artefacts": {"import": staged.json()["import"]}}
-        restored = self.json_call("/api/workspaces/import", claim, self.token_b)
+        # Check the actual response boundary. Looking after the HTTP call
+        # returns can miss a cleanup that races the client.
+        from http.server import BaseHTTPRequestHandler
+        from unittest.mock import patch
+        published = []
+        end_headers = BaseHTTPRequestHandler.end_headers
+        def observe(handler):
+            if handler.path == "/api/workspaces/import":
+                published.append(list(self.staging().iterdir()))
+            return end_headers(handler)
+        with patch.object(BaseHTTPRequestHandler, "end_headers", observe):
+            restored = self.json_call("/api/workspaces/import", claim, self.token_b)
+        self.assertEqual(published, [[]])
         self.assertEqual(restored.status, 200, restored.raw[:300])
         ident = restored.json()["workspace"]["id"]
         self.assertEqual(list(self.staging().iterdir()), [], "the package is removed once it is used")

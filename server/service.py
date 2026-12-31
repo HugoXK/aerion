@@ -4343,7 +4343,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 registry.discard(ident,"import_failed")
                 raise
             registry.note(ident,created["memberId"],"workspace.imported",{"name":created["workspace"]["name"]})
-            return self.send(200,{"workspace":registry.describe(ident),"imported":True})
+            return {"workspace":registry.describe(ident),"imported":True}
         def claimed_package(self,principal,body):
             """Check the companion package an import claims, before anything is created.
 
@@ -5039,20 +5039,22 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 # An export is an object. Anything else is refused as the invalid
                 # archive it is, on the path that asks for no companion package.
                 if not isinstance(archive,dict):
-                    return self.import_workspace(principal,body,None)
+                    return self.send(200,self.import_workspace(principal,body,None))
                 if "artefacts" not in archive:
                     if "artefacts" in body:
                         raise ArtefactError("This export has no companion package",400,"invalid_import")
-                    return self.import_workspace(principal,body,None)
+                    return self.send(200,self.import_workspace(principal,body,None))
                 # An export that names a companion is restored with it or not at all: without its
                 # bytes the archive would name attachments the workspace does not have.
                 if "artefacts" not in body:
                     raise ArtefactError("This export carries attachments, so it can currently be restored only through the API, together with its companion package: send that package to POST /api/import/artefacts and pass the token it returns as the \"import\" member of the \"artefacts\" object with the import. The server refused this import and nothing was changed.",400,"artefacts_required")
                 package=self.claimed_package(principal,body)
                 try:
-                    return self.import_workspace(principal,body,package)
+                    result=self.import_workspace(principal,body,package)
                 finally:
+                    # Finish cleanup before the client can observe success.
                     StagedPackages.discard(package)
+                return self.send(200,result)
             if path.startswith("/api/workspaces/"):
                 parts=[part for part in path.strip("/").split("/") if part]
                 if len(parts)<3:raise DomainError("Not found",404)

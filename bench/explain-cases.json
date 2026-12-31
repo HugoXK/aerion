@@ -21,7 +21,7 @@
     {
       "id": "unknown-price-is-a-verification-request",
       "brief": {"title": "Any route under a budget", "origins": ["JFK"], "maxKm": 5000, "budget": 900},
-      "candidate": {"code": "LHR", "origin": "JFK", "km": 5540},
+      "candidate": {"code": "LHR", "origin": "JFK", "km": 4500},
       "expect": {"proposal": false, "verification": "budget"}
     },
     {

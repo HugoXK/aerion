@@ -455,7 +455,7 @@ class BlockerExplanationTests(unittest.TestCase):
 
     def test_an_unknown_price_is_a_verification_request_and_never_an_adjustment(self):
         brief = {"title": "Any route under a budget", "origins": ["JFK"], "maxKm": 5000, "budget": 900}
-        explanation, _ = self.explain(brief, {"code": "LHR", "origin": "JFK", "km": 5540})
+        explanation, _ = self.explain(brief, {"code": "LHR", "origin": "JFK", "km": 4500})
         self.assertEqual(explanation["verdict"], "needs_verification")
         self.assertIsNone(explanation["blocker"])
         self.assertEqual(explanation["verification"],
@@ -473,7 +473,7 @@ class BlockerExplanationTests(unittest.TestCase):
         for fields, extra, kind in cases:
             with self.subTest(kind=kind):
                 brief = {"title": "Proof first", "origins": ["JFK"], "maxKm": 5000, **fields}
-                explanation, _ = self.explain(brief, {"code": "LHR", "origin": "JFK", "km": 5540}, extra=extra)
+                explanation, _ = self.explain(brief, {"code": "LHR", "origin": "JFK", "km": 4500}, extra=extra)
                 self.assertEqual((explanation["verdict"], explanation["verification"]["kind"]),
                                  ("needs_verification", kind))
                 self.assertIsNone(explanation["blocker"])
@@ -510,10 +510,12 @@ class BlockerExplanationTests(unittest.TestCase):
         self.assertEqual(changes[1]["constraintId"], "budget")
         self.assertIsNone(explanation["blocker"]["adjustment"])
         self.assertEqual((explanation["proposedBrief"], explanation["changed"]), (None, None))
-        # A rebuild that would add a constraint is withheld the same way.
-        without_cabin = compile_mission({key: value for key, value in self.BRIEF.items() if key != "cabin"})
+        # A rebuild that would add a constraint is withheld the same way. The
+        # stored mission has the brief's distance, so this is not a conflict.
         brief = dict(self.BRIEF, maxKm=6000)
+        without_cabin = compile_mission({key: value for key, value in brief.items() if key != "cabin"})
         explanation, _ = self.explain(brief, candidate, mission=without_cabin)
+        self.assertIsNone(explanation["conflict"])
         self.assertEqual(explanation["blocker"]["constraintId"], "distance")
         self.assertIsNone(explanation["blocker"]["adjustment"])
         self.assertEqual((explanation["proposedBrief"], explanation["changed"]), (None, None))

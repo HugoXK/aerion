@@ -1,0 +1,59 @@
+{
+  "format": "aerion.explain-cases.v1",
+  "dataset": {
+    "id": "explain-blocker-slice-a",
+    "semantics": "synthetic",
+    "note": "Synthetic briefs and candidates for the blocker adapter of #230 slice A. No airport, distance, fare or schedule fact is asserted; the distances are inputs chosen to exercise each rule."
+  },
+  "cases": [
+    {
+      "id": "distance-near-miss",
+      "brief": {"title": "Find a 787-10 route from New York", "origins": ["JFK"], "maxKm": 5000, "targetVariant": "B78X", "targetAirline": "BA", "cabin": "J", "notes": ""},
+      "candidate": {"code": "LHR", "origin": "JFK", "km": 6119.4},
+      "expect": {"proposal": true, "blocker": "distance", "unit": "km", "to": 6120}
+    },
+    {
+      "id": "two-blockers-keep-the-destination",
+      "brief": {"title": "Find a 787-10 route from New York", "origins": ["JFK"], "maxKm": 5000, "destination": ["LHR"], "targetVariant": "B78X", "targetAirline": "BA", "cabin": "J", "notes": ""},
+      "candidate": {"code": "CDG", "origin": "JFK", "km": 5837.1},
+      "expect": {"proposal": true, "blocker": "distance", "to": 5838, "remaining": ["destination", "aircraft", "airline", "cabin"]}
+    },
+    {
+      "id": "unknown-price-is-a-verification-request",
+      "brief": {"title": "Any route under a budget", "origins": ["JFK"], "maxKm": 5000, "budget": 900},
+      "candidate": {"code": "LHR", "origin": "JFK", "km": 4500},
+      "expect": {"proposal": false, "verification": "budget"}
+    },
+    {
+      "id": "conflicting-sources",
+      "brief": {"title": "Find a 787-10 route from New York", "origins": ["JFK"], "maxKm": 4000, "targetVariant": "B78X", "targetAirline": "BA", "cabin": "J", "notes": ""},
+      "mission": {"maxKm": 5000},
+      "candidate": {"code": "LHR", "origin": "JFK", "km": 5500},
+      "expect": {"proposal": false, "blocker": "distance", "conflict": true}
+    },
+    {
+      "id": "no-alternative-within-the-accepted-range",
+      "brief": {"title": "Find a 787-10 route from New York", "origins": ["JFK"], "maxKm": 5000, "targetVariant": "B78X", "targetAirline": "BA", "cabin": "J", "notes": ""},
+      "candidate": {"code": "SYD", "origin": "JFK", "km": 20000.5},
+      "expect": {"proposal": false, "blocker": "distance"}
+    },
+    {
+      "id": "origin-violated-is-not-relaxable",
+      "brief": {"title": "Find a 787-10 route from New York", "origins": ["JFK"], "maxKm": 5000, "targetVariant": "B78X", "targetAirline": "BA", "cabin": "J", "notes": ""},
+      "candidate": {"code": "LHR", "origin": "EWR", "km": 5540},
+      "expect": {"proposal": false, "blocker": "origin"}
+    },
+    {
+      "id": "observation-miles-are-never-read",
+      "brief": {"title": "Find a 787-10 route from New York", "origins": ["JFK"], "maxKm": 5000, "targetVariant": "B78X", "targetAirline": "BA", "cabin": "J", "notes": ""},
+      "candidate": {"code": "LHR", "origin": "JFK", "km": 6119.4, "distanceMiles": 3802.9, "distanceKm": 100},
+      "expect": {"proposal": true, "blocker": "distance", "unit": "km", "to": 6120}
+    },
+    {
+      "id": "eligible-candidate-has-nothing-to-explain",
+      "brief": {"title": "Anywhere within reach", "origins": ["JFK"], "maxKm": 5000},
+      "candidate": {"code": "BOS", "origin": "JFK", "km": 300},
+      "expect": {"proposal": false}
+    }
+  ]
+}

@@ -137,3 +137,86 @@ test('availability is optional and strictly checked, as on the Python side', () 
     });
   }
 });
+
+// Blocker explanation (#230): optional on a candidate and checked when present.
+const missingProof = (code, constraintId = 'aircraft') => ({
+  candidateCode: code,
+  verdict: 'needs_verification',
+  blocker: null,
+  verification: {constraintId, kind: constraintId,
+    reason: 'historical absence of the target aircraft does not prove future operation'},
+  remainingBlockers: [{constraintId: 'airline', kind: 'airline', status: 'unknown'}],
+  remainingCount: 1,
+  proposedBrief: null,
+  changed: null,
+  conflict: null,
+});
+
+const proposal = (code, constraintId = 'distance') => ({
+  candidateCode: code,
+  verdict: 'ineligible',
+  blocker: {constraintId, kind: constraintId, op: 'lte', hard: true, provenance: 'explicit', status: 'violated',
+    reason: 'great-circle distance is 6119.4 km', value: 5000,
+    adjustment: {field: 'maxKm', unit: 'km', from: 5000, to: 6120, boundary: 'inclusive'}},
+  verification: null,
+  remainingBlockers: [],
+  remainingCount: 0,
+  proposedBrief: {title: 'Find a 787-10 route from New York', origins: ['JFK'], maxKm: 6120},
+  changed: {field: 'maxKm', constraintId},
+  conflict: null,
+});
+
+const blockedCandidate = explanation => ({
+  ...clone().candidates[1],
+  code: 'LHR',
+  selectable: false,
+  verdict: {verdict: 'ineligible', reasons: ['distance is violated: great-circle distance is 6119.4 km']},
+  explanation,
+});
+
+test('a well-formed explanation is accepted, and a result without one still is', () => {
+  const result = clone();
+  assert.equal(result.candidates.some(candidate => candidate.explanation !== undefined), false);
+  assert.deepEqual(validateAgentResult(result), result);
+  result.candidates[1].explanation = missingProof(result.candidates[1].code);
+  result.candidates.push(blockedCandidate(proposal('LHR')));
+  assert.deepEqual(validateAgentResult(result), result);
+  // A conflict is stated and nothing is proposed.
+  const conflicted = proposal('LHR');
+  conflicted.blocker.adjustment = null;
+  conflicted.proposedBrief = null;
+  conflicted.changed = null;
+  conflicted.conflict = {field: 'maxKm', briefValue: 4000, missionValue: 5000};
+  result.candidates[result.candidates.length - 1] = blockedCandidate(conflicted);
+  assert.deepEqual(validateAgentResult(result), result);
+});
+
+test('a malformed explanation is rejected instead of rendered partially', () => {
+  const code = clone().candidates[1].code;
+  const withProof = change => {
+    const result = clone();
+    result.candidates[1].explanation = change(missingProof(code));
+    return result;
+  };
+  const rejected = (result, fragment) => assert.throws(() => validateAgentResult(result), error => {
+    assert.ok(error instanceof AgentResultError);
+    assert.ok(error.errors.some(message => message.includes(fragment)), error.errors.join('; '));
+    return true;
+  });
+  rejected(withProof(explanation => ({...explanation, candidateCode: 'XXX'})), '.candidateCode');
+  rejected(withProof(explanation => ({...explanation, verdict: 'ineligible'})), '.verdict');
+  rejected(withProof(explanation => ({...explanation, remainingCount: 2})), '.remainingCount');
+  rejected(withProof(() => 'none'), '.explanation must be an object');
+  // A proposal is three fields together.
+  const partial = proposal('LHR');
+  delete partial.proposedBrief;
+  const result = clone();
+  result.candidates.push(blockedCandidate(partial));
+  rejected(result, 'together');
+  // An ineligible candidate must name its blocker.
+  const unnamed = proposal('LHR');
+  unnamed.blocker = null;
+  const nameless = clone();
+  nameless.candidates.push(blockedCandidate(unnamed));
+  rejected(nameless, 'must name one blocker');
+});

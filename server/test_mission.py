@@ -8,15 +8,20 @@ from pathlib import Path
 
 from mission import (
     AVAILABILITY_LEVELS,
+    RELAXABLE_KINDS,
+    UNIT_BY_KIND,
     MissionError,
     annotate_claims,
     availability_assessment,
     build_claims,
     candidate_verdict,
+    compare_replan,
     compile_mission,
     confirmed_visited,
     constraint_checks,
+    constraint_mutations,
     eligibility,
+    explain_blocker,
     plan_mission,
     rank_by_evidence,
     scoped_observations,
@@ -399,3 +404,210 @@ class AvailabilityTests(unittest.TestCase):
         none = availability_assessment(candidate, coverage=dict(coverage, months=[]))["reasons"][-1]
         self.assertTrue(single.endswith("was observed in 2026-04"), single)
         self.assertTrue(none.endswith("was observed in the window"), none)
+
+
+class BlockerExplanationTests(unittest.TestCase):
+    """The blocker adapter of #230: pure, keyed by constraint id, one change only."""
+
+    BRIEF = {"title": "Find a 787-10 route from New York", "origins": ["JFK"], "maxKm": 5000,
+             "targetVariant": "B78X", "targetAirline": "BA", "cabin": "J", "notes": "Somewhere in Europe"}
+
+    @staticmethod
+    def constraint(identifier, kind, op, value):
+        return {"id": identifier, "kind": kind, "op": op, "value": value, "hard": True, "provenance": "explicit"}
+
+    def explain(self, brief, candidate, mission=None, extra=()):
+        brief = dict(brief)
+        compiled = mission or compile_mission(dict(brief))
+        if extra:
+            compiled = validate_mission(dict(compiled, constraints=list(compiled["constraints"]) + list(extra)))
+        return explain_blocker(compiled, constraint_checks(compiled, candidate), candidate, brief), compiled
+
+    @staticmethod
+    def status(mission, candidate, kind):
+        return next(check for check in constraint_checks(mission, candidate) if check["kind"] == kind)["status"]
+
+    def test_a_distance_near_miss_proposes_the_smallest_boundary_at_which_the_check_passes(self):
+        candidate = {"code": "LHR", "origin": "JFK", "km": 6119.4}
+        explanation, mission = self.explain(self.BRIEF, candidate)
+        self.assertEqual((explanation["verdict"], explanation["candidateCode"]), ("ineligible", "LHR"))
+        blocker = explanation["blocker"]
+        self.assertEqual((blocker["constraintId"], blocker["kind"], blocker["op"]), ("distance", "distance", "lte"))
+        self.assertEqual((blocker["hard"], blocker["provenance"], blocker["status"]),
+                         (True, "explicit", "violated"))
+        self.assertEqual((blocker["value"], blocker["reason"]), (5000, "great-circle distance is 6119.4 km"))
+        self.assertEqual(blocker["adjustment"],
+                         {"field": "maxKm", "unit": "km", "from": 5000, "to": 6120, "boundary": "inclusive"})
+        self.assertEqual(explanation["proposedBrief"], dict(self.BRIEF, maxKm=6120))
+        self.assertEqual(explanation["changed"], {"field": "maxKm", "constraintId": "distance"})
+        self.assertEqual([(item["constraintId"], item["status"]) for item in explanation["remainingBlockers"]],
+                         [("aircraft", "unknown"), ("airline", "unknown"), ("cabin", "unknown")])
+        self.assertEqual(explanation["remainingCount"], 3)
+        self.assertIsNone(explanation["verification"])
+        self.assertIsNone(explanation["conflict"])
+        # The brief and the mission the report was built from are not touched.
+        self.assertEqual(self.BRIEF["maxKm"], 5000)
+        self.assertEqual(self.status(mission, candidate, "distance"), "violated")
+        # 6120 is the smallest integer limit at which the same check passes.
+        self.assertEqual(self.status(compile_mission(explanation["proposedBrief"]), candidate, "distance"), "satisfied")
+        shorter = compile_mission(dict(self.BRIEF, maxKm=6119))
+        self.assertEqual(self.status(shorter, candidate, "distance"), "violated")
+
+    def test_an_unknown_price_is_a_verification_request_and_never_an_adjustment(self):
+        brief = {"title": "Any route under a budget", "origins": ["JFK"], "maxKm": 5000, "budget": 900}
+        explanation, _ = self.explain(brief, {"code": "LHR", "origin": "JFK", "km": 4500})
+        self.assertEqual(explanation["verdict"], "needs_verification")
+        self.assertIsNone(explanation["blocker"])
+        self.assertEqual(explanation["verification"],
+                         {"constraintId": "budget", "kind": "budget", "reason": "no fare data is available"})
+        self.assertEqual((explanation["proposedBrief"], explanation["changed"], explanation["conflict"]),
+                         (None, None, None))
+        self.assertEqual((explanation["remainingBlockers"], explanation["remainingCount"]), ([], 0))
+
+    def test_an_unknown_check_never_gets_an_adjustment(self):
+        date = self.constraint("date", "date", "between", {"from": "2026-01-01", "to": "2026-01-31"})
+        cases = [({"targetVariant": "B78X"}, None, "aircraft"),
+                 ({"targetAirline": "BA"}, None, "airline"),
+                 ({"cabin": "J"}, None, "cabin"),
+                 ({}, [date], "date")]
+        for fields, extra, kind in cases:
+            with self.subTest(kind=kind):
+                brief = {"title": "Proof first", "origins": ["JFK"], "maxKm": 5000, **fields}
+                explanation, _ = self.explain(brief, {"code": "LHR", "origin": "JFK", "km": 4500}, extra=extra)
+                self.assertEqual((explanation["verdict"], explanation["verification"]["kind"]),
+                                 ("needs_verification", kind))
+                self.assertIsNone(explanation["blocker"])
+                self.assertIsNone(explanation["proposedBrief"])
+
+    def test_two_blockers_return_the_first_in_mission_order_and_name_the_rest(self):
+        brief = dict(self.BRIEF, destination=["LHR"])
+        candidate = {"code": "CDG", "origin": "JFK", "km": 5837.1}
+        explanation, mission = self.explain(brief, candidate)
+        self.assertEqual(explanation["blocker"]["constraintId"], "distance")
+        self.assertEqual([(item["constraintId"], item["status"]) for item in explanation["remainingBlockers"]],
+                         [("destination", "violated"), ("aircraft", "unknown"), ("airline", "unknown"),
+                          ("cabin", "unknown")])
+        self.assertEqual(explanation["remainingCount"], 4)
+        # Deterministic, and serialisable the way the report stores it.
+        again, _ = self.explain(brief, candidate)
+        self.assertEqual(explanation, again)
+        self.assertEqual(json.loads(json.dumps(explanation)), explanation)
+        # The destination is protected: only the distance changes.
+        rebuilt = compile_mission(explanation["proposedBrief"])
+        self.assertEqual(constraint_mutations(mission, rebuilt),
+                         [{"constraintId": "distance", "kind": "distance", "change": "value",
+                           "before": mission["constraints"][1], "after": rebuilt["constraints"][1]}])
+
+    def test_a_rebuild_that_changes_more_than_the_keyed_constraint_withholds_the_proposal(self):
+        # Signed reading of design rule 4 (Aerion Lead): the proposal is
+        # withheld as a whole when any other constraint would change.
+        budget = self.constraint("budget", "budget", "lte", 900)
+        candidate = {"code": "LHR", "origin": "JFK", "km": 6119.4}
+        explanation, mission = self.explain(self.BRIEF, candidate, extra=[budget])
+        self.assertEqual(explanation["blocker"]["constraintId"], "distance")
+        changes = constraint_mutations(mission, compile_mission(dict(self.BRIEF, maxKm=6120)))
+        self.assertEqual([change["change"] for change in changes], ["value", "removed"])
+        self.assertEqual(changes[1]["constraintId"], "budget")
+        self.assertIsNone(explanation["blocker"]["adjustment"])
+        self.assertEqual((explanation["proposedBrief"], explanation["changed"]), (None, None))
+        # A rebuild that would add a constraint is withheld the same way. The
+        # stored mission has the brief's distance, so this is not a conflict.
+        brief = dict(self.BRIEF, maxKm=6000)
+        without_cabin = compile_mission({key: value for key, value in brief.items() if key != "cabin"})
+        explanation, _ = self.explain(brief, candidate, mission=without_cabin)
+        self.assertIsNone(explanation["conflict"])
+        self.assertEqual(explanation["blocker"]["constraintId"], "distance")
+        self.assertIsNone(explanation["blocker"]["adjustment"])
+        self.assertEqual((explanation["proposedBrief"], explanation["changed"]), (None, None))
+
+    def test_conflicting_sources_are_named_and_nothing_is_proposed(self):
+        candidate = {"code": "LHR", "origin": "JFK", "km": 6119.4}
+        mission = compile_mission(dict(self.BRIEF, maxKm=5000))
+        explanation, _ = self.explain(dict(self.BRIEF, maxKm=4000), candidate, mission=mission)
+        self.assertEqual(explanation["conflict"], {"field": "maxKm", "briefValue": 4000, "missionValue": 5000})
+        self.assertIsNone(explanation["blocker"]["adjustment"])
+        self.assertEqual((explanation["proposedBrief"], explanation["changed"]), (None, None))
+        # A brief that does not compile has no determinable distance.
+        explanation = explain_blocker(mission, constraint_checks(mission, candidate), candidate, {"origins": ["JFK"]})
+        self.assertEqual(explanation["conflict"], {"field": "maxKm", "briefValue": None, "missionValue": 5000})
+        self.assertEqual((explanation["proposedBrief"], explanation["blocker"]["adjustment"]), (None, None))
+
+    def test_no_alternative_within_the_accepted_range_gives_no_adjustment(self):
+        candidate = {"code": "SYD", "origin": "JFK", "km": 20000.5}
+        explanation, mission = self.explain(self.BRIEF, candidate)
+        self.assertEqual(explanation["blocker"]["constraintId"], "distance")
+        self.assertEqual((explanation["blocker"]["adjustment"], explanation["proposedBrief"]), (None, None))
+        # The largest accepted distance still gets one.
+        explanation, _ = self.explain(self.BRIEF, dict(candidate, km=20000))
+        self.assertEqual(explanation["blocker"]["adjustment"]["to"], 20000)
+        # A missing distance is never turned into a number.
+        checks = constraint_checks(mission, candidate)
+        explanation = explain_blocker(mission, checks, dict(candidate, km=None), self.BRIEF)
+        self.assertIsNone(explanation["blocker"]["adjustment"])
+        self.assertIsNone(explanation["proposedBrief"])
+
+    def test_units_are_never_mixed_and_only_distance_is_relaxable(self):
+        candidate = {"code": "LHR", "origin": "JFK", "km": 6119.4, "distanceMiles": 3802.9, "distanceKm": 100}
+        explanation, _ = self.explain(self.BRIEF, candidate)
+        adjustment = explanation["blocker"]["adjustment"]
+        self.assertEqual((adjustment["unit"], adjustment["from"], adjustment["to"]), ("km", 5000, 6120))
+        self.assertEqual(explanation["proposedBrief"]["maxKm"], 6120)
+        # Adding a relaxable kind is a contract change and needs its own sign-off.
+        self.assertEqual((RELAXABLE_KINDS, UNIT_BY_KIND), (("distance",), {"distance": "km"}))
+
+    def test_a_non_relaxable_blocker_names_the_constraint_and_proposes_nothing(self):
+        explanation, _ = self.explain(self.BRIEF, {"code": "LHR", "origin": "EWR", "km": 5540})
+        self.assertEqual((explanation["blocker"]["constraintId"], explanation["blocker"]["op"]), ("origin", "in"))
+        self.assertEqual((explanation["blocker"]["adjustment"], explanation["proposedBrief"]), (None, None))
+
+    def test_an_eligible_candidate_has_nothing_to_explain(self):
+        brief = {"title": "Anywhere within reach", "origins": ["JFK"], "maxKm": 5000}
+        explanation, _ = self.explain(brief, {"code": "BOS", "origin": "JFK", "km": 300})
+        self.assertEqual(explanation["verdict"], "eligible")
+        self.assertEqual((explanation["blocker"], explanation["verification"], explanation["remainingCount"],
+                          explanation["proposedBrief"], explanation["conflict"]), (None, None, 0, None, None))
+
+    def test_constraint_mutations_lists_every_change_by_constraint_id(self):
+        before = compile_mission(dict(self.BRIEF))
+        after = compile_mission(dict(self.BRIEF, maxKm=6120, cabin=None, budget=900, destination=["LHR"]))
+        changes = constraint_mutations(before, after)
+        self.assertEqual([(change["constraintId"], change["change"]) for change in changes],
+                         [("distance", "value"), ("destination", "added"), ("budget", "added"), ("cabin", "removed")])
+        self.assertEqual((changes[0]["before"]["value"], changes[0]["after"]["value"]), (5000, 6120))
+        self.assertEqual((changes[-1]["before"]["kind"], changes[-1]["after"]), ("cabin", None))
+        self.assertEqual(constraint_mutations(before, compile_mission(dict(self.BRIEF))), [])
+        # A constraint that turns soft is a change too.
+        softened = validate_mission(dict(before, constraints=[
+            dict(item, hard=False) if item["id"] == "cabin" else item for item in before["constraints"]]))
+        self.assertEqual([(change["constraintId"], change["change"]) for change in constraint_mutations(before, softened)],
+                         [("cabin", "value")])
+
+    def test_compare_replan_reports_each_outcome_by_candidate_code_and_constraint_id(self):
+        blocked = {"id": "distance", "kind": "distance", "hard": True, "status": "violated",
+                   "reason": "great-circle distance is 6119.4 km", "value": 5000}
+
+        def check(code, status):
+            return {"candidateCode": code, "id": "distance", "kind": "distance", "hard": True, "status": status,
+                    "reason": "great-circle distance is 6119.4 km", "value": 6120}
+
+        proof = {"candidateCode": "LHR", "id": "aircraft", "kind": "aircraft", "hard": True,
+                 "status": "unknown", "reason": "no stored evidence can decide this constraint"}
+        self.assertEqual(compare_replan(blocked, [check("LHR", "satisfied")], "LHR"),
+                         {"candidateCode": "LHR", "constraintId": "distance",
+                          "before": {"status": "violated", "reason": "great-circle distance is 6119.4 km"},
+                          "after": {"status": "satisfied", "reason": "great-circle distance is 6119.4 km"},
+                          "outcome": "qualifies"})
+        self.assertEqual(compare_replan(blocked, [check("LHR", "violated")], "LHR")["outcome"], "still_blocked")
+        self.assertEqual(compare_replan(blocked, [check("LHR", "satisfied"), proof], "LHR")["outcome"],
+                         "needs_verification")
+        absent = compare_replan(blocked, [check("CDG", "satisfied")], "LHR")
+        self.assertEqual((absent["outcome"], absent["after"]), ("not_in_new_plan", None))
+        # Another candidate's checks are never read as this one's.
+        mixed = [check("CDG", "violated"), check("LHR", "satisfied")]
+        self.assertEqual(compare_replan(blocked, mixed, "LHR")["outcome"], "qualifies")
+        # The explanation's blocker is accepted as the stored check, and one
+        # candidate's own list carries no candidate code.
+        self.assertEqual(compare_replan({"constraintId": "distance", "status": "violated", "reason": "r"},
+                                        [check("LHR", "satisfied")], "LHR")["outcome"], "qualifies")
+        own = [{key: value for key, value in check("LHR", "satisfied").items() if key != "candidateCode"}]
+        self.assertEqual(compare_replan(blocked, own, "LHR")["outcome"], "qualifies")

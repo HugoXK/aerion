@@ -23,7 +23,6 @@ import { assetFor, assetManifestState } from '../domain/assets.mjs';
 import { ArchiveController } from './controller.mjs';
 import { createDomain } from './production-domain.mjs';
 import { ResearchController } from './research.mjs';
-import { mountRouteHistory, staticHistoryRequest } from './route-history.mjs';
 import { ResearchPlan, mountPlanReview } from './research-plan.mjs';
 import { Scope, environmentClock } from './experience.mjs';
 import { mountGlobe } from './globe.mjs';
@@ -2202,6 +2201,27 @@ const RESEARCH_STATUS = {
   no_covered_path: ['无覆盖路径', 'No covered path'],
   budget_exhausted: ['预算用尽', 'Budget exhausted'],
 };
+// Both Explore modes share this optional panel. Preserve its place while
+// loading and discard delayed modules after navigation or a session change.
+function historyPanel(local) {
+  const slot = el('div'), scope = pageScope, owner = archive;
+  const current = () => !scope.signal.aborted && slot.isConnected && owner === archive;
+  import('./route-history.mjs').then(({ mountRouteHistory, staticHistoryRequest }) => {
+    if (!current()) return;
+    const comparison = mountRouteHistory({
+      request: local ? staticHistoryRequest(airports) : nodeRequest,
+      airports, locale, local,
+      canResearch: local ? () => archiveResolution?.mode === 'static' : canResearch,
+    });
+    comparison.root.open = local;
+    slot.replaceWith(comparison.root);
+    scope.add(comparison.dispose);
+  }).catch(() => {
+    if (current()) slot.append(button(t('重试连接'), () => location.reload()));
+  });
+  return slot;
+}
+
 function researchStatusText(status) {
   const label = RESEARCH_STATUS[status];
   return label ? t(label[0]) : status || 'Unknown';
@@ -2514,9 +2534,7 @@ function explore() {
     }).catch(() => {
       if (!visit.signal.aborted) slot.textContent = say('请刷新以加载航线规划。', 'Reload to load the route planner.');
     });
-    const comparison = mountRouteHistory({ request: nodeRequest, airports, locale, canResearch });
-    view.append(comparison.root);
-    pageScope.add(comparison.dispose);
+    view.append(historyPanel(false));
   }
   view.append(append(el('div', undefined, 'section'), jobs), inspectorHost);
   let previous = '', pendingRefresh = false;
@@ -2997,13 +3015,7 @@ function render() {
     }
     const s = archive.state;
     if (archiveResolution?.mode === 'static' && route.name === 'explore') {
-      const comparison = mountRouteHistory({
-        request: staticHistoryRequest(airports), airports, locale, local: true,
-        canResearch: () => archiveResolution?.mode === 'static',
-      });
-      comparison.root.open = true;
-      view.append(comparison.root, compareBookings(s));
-      pageScope.add(comparison.dispose);
+      view.append(historyPanel(true), compareBookings(s));
       return;
     }
     switch (route.name) {

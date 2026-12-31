@@ -6780,8 +6780,10 @@ async function staticHistoryJourney(browser, url) {
     const page = await context.newPage();
     await page.route('**/healthz', route => route.fulfill({ status: 404, body: '' }));
     const requests = [];
+    let historyLoads = 0;
     page.on('request', request => {
       const target = new URL(request.url());
+      if (target.pathname === '/next/route-history.mjs') historyLoads++;
       if (target.pathname === '/direct-history.json' || target.pathname.startsWith('/api/')) {
         requests.push([request.method(), target.pathname + target.search, request.postData()]);
       }
@@ -6828,12 +6830,14 @@ async function staticHistoryJourney(browser, url) {
     await page.locator('#nav a[href="#/atlas"]').click();
     await page.locator('.atlas-options summary').click();
     await page.locator('.atlas-filters button').click();
+    assert.equal(historyLoads, 0, 'history code stays off the initial visit');
     await page.locator('#nav a[href="#/explore"]').click();
     assert.ok(documents.every(path => path === '/next.html'), documents.join(', '));
     const panel = page.locator('details.panel').filter({ has: page.locator('.plan-history-results') });
     for (const [name, value] of Object.entries({
       origin: 'PVG', destination: 'LAX', dateFrom: '2027-02-01', dateTo: '2027-02-28',
     })) await panel.locator('[name="' + name + '"]').fill(value);
+    assert.equal(historyLoads, 1, 'Explore loads its history panel once');
     assert.deepEqual(requests, [], 'typing does not load the snapshot or call a node');
     await panel.locator('button').click();
     const records = panel.locator('.plan-history-results');

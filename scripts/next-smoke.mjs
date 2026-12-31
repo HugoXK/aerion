@@ -204,6 +204,64 @@ async function nativeLedgerJourney(browser, url) {
     await save.click();
     await edit.waitFor();
     await page.reload();
+    // #205 slice 1: one flight's read-only detail is a route. The deep link
+    // survives a reload, offers no write control even in this writable
+    // session, and Back from it returns to the list with the typed search.
+    const legId = await page.evaluate(() => JSON.parse(localStorage.getItem('aerion.v1')).flights[0].id);
+    const detailLink = '#/flights/' + encodeURIComponent(legId);
+    const detail = page.locator('#view .flight-detail');
+    await page.goto(url + '/next.html' + detailLink);
+    await detail.waitFor();
+    assert.equal(await detail.locator('h2').innerText(), 'PVG → HKG');
+    assert.match(await detail.innerText(), /Read-only view: this page offers no edit or delete\./);
+    assert.equal(await detail.locator('button, input, select, textarea, form').count(), 0, 'the detail offers no write control');
+    assert.equal(await detail.locator('dt').count(), 21, 'eighteen fields and three record facts');
+    await page.reload();
+    await detail.waitFor();
+    assert.equal(await detail.locator('h2').innerText(), 'PVG → HKG', 'the deep link survives a reload');
+    for (const width of [390, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await detail.evaluate(el => el.scrollWidth <= el.clientWidth + 1), 'no overflow at ' + width);
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    // An id that matches no flight shows the way back instead of a blank page,
+    // and the link works from the keyboard.
+    await page.goto(url + '/next.html#/flights/not-a-flight');
+    const missing = page.locator('#view .flight-detail.is-not-found');
+    await missing.waitFor();
+    assert.equal(await missing.locator('h2').innerText(), 'Flight not found');
+    await missing.getByRole('link', { name: 'Back to Flights' }).focus();
+    await page.keyboard.press('Enter');
+    await edit.waitFor();
+    // The list keeps its search: enter the route from the list, then go Back.
+    const search = page.locator('#view input[type=search]');
+    await search.fill('CX123');
+    await page.evaluate(hash => { location.hash = hash; }, detailLink);
+    await detail.waitFor();
+    assert.equal(await detail.getByRole('link', { name: 'Back to Flights' }).getAttribute('href'), '#/flights');
+    await page.goBack();
+    await edit.waitFor();
+    assert.equal(await search.inputValue(), 'CX123', 'Back from the detail restores the list with its search');
+    // The same archive in a zh-CN browser: the page's own words are Chinese.
+    const storage = await page.evaluate(() => Object.fromEntries(Object.entries(localStorage)));
+    const zh = await browser.newContext({ locale: 'zh-CN', serviceWorkers: 'block', viewport: { width: 768, height: 900 } });
+    try {
+      await zh.addInitScript(entries => {
+        if (!localStorage.getItem('aerion.v1')) for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
+      }, storage);
+      const zhPage = await zh.newPage();
+      await zhPage.goto(url + '/next.html' + detailLink);
+      const zhDetail = zhPage.locator('#view .flight-detail');
+      await zhDetail.waitFor();
+      assert.equal(await zhDetail.locator('h2').innerText(), 'PVG → HKG');
+      assert.match(await zhDetail.innerText(), /只读详情：此页面不提供编辑或删除。/);
+      assert.equal(await zhDetail.getByRole('link', { name: '返回飞行档案' }).count(), 1);
+      await zhPage.goto(url + '/next.html#/flights/not-a-flight');
+      await zhPage.locator('#view .flight-detail.is-not-found').waitFor();
+      assert.equal(await zhPage.locator('#view .flight-detail h2').innerText(), '找不到这个航班');
+    } finally {
+      await zh.close();
+    }
     await edit.click();
     assert.equal(await field('arrivalDate').inputValue(), '2025-01-02');
     assert.equal(await field('arrivalZone').inputValue(), 'Asia/Hong_Kong');

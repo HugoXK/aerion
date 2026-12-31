@@ -7,6 +7,8 @@ import {
   ATELIER_ROUTE_NAMES,
 
   entryTarget,
+  flightDetailHash,
+  hashName,
   joinTokenFromHash,
   parseAtelierRoute,
   parseEntryContext,
@@ -35,7 +37,7 @@ const REGRESSION_IDS = [
   'atelier-routes:account',
 ];
 const REPOSITORY_IDS = [
-  'page.today', 'page.flights', 'page.atlas', 'page.hangar', 'page.capture',
+  'page.today', 'page.flights', 'page.flight-detail', 'page.atlas', 'page.hangar', 'page.capture',
   'page.explore', 'page.passport', 'page.favorites', 'page.sync', 'page.settings',
   'action.add', 'account.atelier-join', 'account.atelier-callback', 'account.github-return', 'account.auth-gate',
   'account.atelier-gate',
@@ -85,6 +87,18 @@ test('every ROUTES destination and named action resolves to one ledger entry', a
   for (const alias of Object.keys(ATELIER_ALIASES)) {
     assert.ok(resolveRouteEntry(ledger, '#/' + alias), alias);
   }
+  // The flight detail route carries a parameter, so no name list above reaches
+  // it. It is checked through a link, and it resolves to its own entry while the
+  // Flights list keeps its page entry.
+  const legLink = flightDetailHash('0b1c2d3e-4f50-4a6b-8c7d-8e9f0a1b2c3d');
+  assert.equal(resolveRouteEntry(ledger, legLink)?.id, 'page.flight-detail');
+  assert.equal(resolveRouteEntry(ledger, '#/flights')?.id, 'page.flights');
+  const withoutDetail = structuredClone(ledger);
+  withoutDetail.shipped = withoutDetail.shipped.filter((row) => row.id !== 'page.flight-detail');
+  assert.match(
+    validateActionLedger(withoutDetail).join('\n'),
+    /Atelier route "#\/flights\/<legId>" resolves to no action-ledger entry/,
+  );
   for (const row of [...ledger.shipped, ...ledger.planned]) {
     assert.equal(resolveAction(ledger, row.id), row, `${row.id} resolves uniquely`);
   }
@@ -162,6 +176,7 @@ test('malformed hashes and encoded separators cannot redirect to another path or
     '#/atlas/extra', '#/detail/unknown/B789', '#/detail/aircraft',
     '#/detail//B789', '#/bad hash', 'not-a-hash', '#//evil.example',
     '#/ledger/%2F%2Fevil.example',
+    '#/flights/a/b', '#/flights/', '#/flights/%2F', '#/flights/%2e%2e', '#/flights/bad%',
   ];
   for (const hash of malformed) {
     const route = parseAtelierRoute(hash);
@@ -173,7 +188,7 @@ test('malformed hashes and encoded separators cannot redirect to another path or
   const unsafeReturns = [
     '#/bad%2Fhash', '#/bad%2fhash', '#/bad%5Cname', '#/bad%5cname',
     '#/bad%', '#/bad%ZZ', '#/..', '#/%2e%2e/secret', '#/%2e',
-    '#/bad hash', 'not-a-hash', '#/ledger/%2F%2Fevil.example',
+    '#/bad hash', 'not-a-hash', '#/ledger/%2F%2Fevil.example', '#/flights/%2F',
   ];
   for (const hash of unsafeReturns) {
     assert.equal(safeReturnHash(hash), '', hash);
@@ -184,10 +199,40 @@ test('malformed hashes and encoded separators cannot redirect to another path or
   assert.equal(joinTokenFromHash('#/join/bad%2Ftoken'), '');
   assert.equal(joinTokenFromHash('#/join/%ZZ'), '');
   assert.equal(joinTokenFromHash('#/join/'), '');
-  for (const safe of ['#/ledger', '#/add', '#/detail/aircraft/B789', '#/detail/airline/%E4%B8%AD%E5%9B%BD']) {
+  for (const safe of ['#/ledger', '#/add', '#/detail/aircraft/B789', '#/detail/airline/%E4%B8%AD%E5%9B%BD',
+    '#/flights/0b1c2d3e-4f50-4a6b-8c7d-8e9f0a1b2c3d']) {
     assert.equal(safeReturnHash(safe), safe);
   }
 
+});
+
+test('the flight detail route addresses one leg by its id and keeps its link', () => {
+  const id = '0b1c2d3e-4f50-4a6b-8c7d-8e9f0a1b2c3d';
+  const hash = flightDetailHash(id);
+  assert.equal(hash, '#/flights/' + id);
+  const route = parseAtelierRoute(hash);
+  assert.deepEqual(route, {
+    context: 'page', kind: 'leg', name: 'flights', page: 'flights', leg: { id },
+  });
+  assert.ok(Object.isFrozen(route) && Object.isFrozen(route.leg));
+  assert.equal(serializeAtelierRoute(route), hash);
+  assert.deepEqual(resolveAtelierRoute(hash), { name: 'flights', leg: { id } });
+  assert.equal(entryTarget({ hash }).mode, 'atelier');
+  assert.equal(entryTarget({ hash }).stripHome, false);
+  // Without a leg the same first segment is the Flights list, as before.
+  const list = parseAtelierRoute('#/flights');
+  assert.equal(list.context, 'page');
+  assert.equal(list.name, 'flights');
+  assert.equal(Object.hasOwn(list, 'leg'), false);
+  assert.equal(hashName(hash), 'flights');
+  // An id with a reserved character is encoded once in the link and decoded
+  // once by the parser, so the leg is found under its own id.
+  const odd = flightDetailHash('leg 1#2');
+  assert.equal(odd, '#/flights/leg%201%232');
+  assert.equal(parseAtelierRoute(odd).leg.id, 'leg 1#2');
+  // No id is the list, never a malformed link.
+  assert.equal(flightDetailHash(''), '#/flights');
+  assert.equal(flightDetailHash(undefined), '#/flights');
 });
 
 test('return contexts distinguish OAuth callbacks from page and action navigation', () => {

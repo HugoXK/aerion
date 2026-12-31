@@ -6,7 +6,9 @@ import { artifactsForLeg } from '../artefacts.mjs';
 import { auditChanges } from '../domain/archive-audit.mjs';
 import { activeAircraftRegistry, activeAirlineRegistry, lifecycleFacts } from '../domain/registry.mjs';
 
-const EDIT_FIELDS = [
+// The fields the flight editor saves. Exported so the read-only detail and the
+// parity fixture pin the same set.
+export const EDIT_FIELDS = [
   'from', 'to', 'date', 'status', 'arrivalDate', 'departureTime', 'arrivalTime',
   'departureZone', 'arrivalZone', 'flightNumber', 'operatingCarrier', 'marketingCarrier',
   'aircraftPlanned', 'aircraftActual', 'cabin', 'seat', 'registration', 'note',

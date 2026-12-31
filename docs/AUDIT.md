@@ -59,6 +59,7 @@ a stated gap; `Planned` means it is specified but absent.
 | Visual regression | Done | 104 snapshots + mutation self-test; `npm run test:visual` |
 | Performance budget | Done | `npm run test:perf` (bundle, FCP, atlas, DOM, heap) |
 | Local identity and workspaces | Done, opt-in | `--tenancy`; separate DB per workspace; invite and session revocation, ownership transfer; `server/test_tenancy.py`; `scripts/tenancy-smoke.mjs` |
+| Companion package staging audit | Done (`artefact.staged` is a proposed default, pending Owner sign-off, issue #390) | `POST /api/import/artefacts` writes one `artefact.staged` row per staged package with `bytes` and `files` only, as an upload writes `artefact.uploaded` and a deletion writes `artefact.deleted`; a refused staging writes none; `server/test_tenancy.py`; the row cannot be tied to the `workspace.imported` row of the import that consumes the package (§5) |
 | Hosted accounts, OIDC, passkeys, Postgres + RLS | Planned | [`ARCHITECTURE.md`](ARCHITECTURE.md) §2 |
 | Multi-device sync | Done (local JSON bundles) | `server/sync.py`; field-level LWW, tombstones, conflict restore; `npm run test:sync` |
 | Passports, follows, shared logbooks, twins, reports, moderation | Done (local JSON exchange) | `server/circle.py`; no ledger access, opt-in both sides; `npm run test:circle`; hosted discovery and transparency report remain planned |
@@ -110,6 +111,15 @@ These must not regress. Each has a check.
   It is not device attestation: it cannot name a device, and revoking a session
   ends it on the next request rather than reaching into the client. Session
   revocation is scoped to the current workspace.
+- A staged companion package (`POST /api/import/artefacts`) writes one
+  `artefact.staged` row in the audit trail of the workspace the staging member
+  belongs to, with the bytes received and the number of members the manifest
+  declares and nothing else: no import token, member file name, member content
+  or manifest hash. The import that consumes the package writes
+  `workspace.imported` for the new workspace it creates, so the two rows cannot
+  be tied together, and a refused staging leaves no row. The event name, its
+  fields and the handling of a refused staging are a proposed default, pending
+  Owner sign-off (issue #390).
 - Billing is cloud tenant accounting, not payment. A cloud workspace starts on
   Free with a 10-brief monthly quota; paid plans are refused while the provider
   adapter is disconnected; invoices carry no price, currency or amount; the

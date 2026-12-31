@@ -1366,6 +1366,101 @@ class ArtefactTenancyTests(unittest.TestCase):
         staged = self.staged(data, len(data), digest, headers={"Content-Type": "application/zip"})
         self.assertEqual((staged.status, len(list(self.staging().iterdir()))), (200, 1))
 
+    def companions(self, *payloads):
+        """A companion package whose manifest declares one member per payload."""
+        import hashlib
+        import io
+        import json
+        from artefacts import export_manifest, write_package
+        carried, records = [], []
+        for index, payload in enumerate(payloads):
+            ident = "art_" + chr(ord("b") + index) * 32
+            source = self.node.dir / ("payload-%d.bin" % index)
+            source.write_bytes(payload)
+            carried.append(({"id": ident, "sha256": hashlib.sha256(payload).hexdigest(),
+                             "content_type": "text/plain"}, source, {"id": ident, "kind": "text"}))
+            records.append({"id": ident, "kind": "text"})
+        manifest = export_manifest(carried, "2026-12-30T05:00:00.000Z")
+        out = io.BytesIO()
+        write_package(out, manifest, {"artifacts": records}, carried)
+        return out.getvalue(), hashlib.sha256(
+            json.dumps(manifest, indent=2, ensure_ascii=False).encode("utf-8")).hexdigest()
+
+    def staged_events(self, token=None):
+        """The audit page a member reads, and its `artefact.staged` rows."""
+        import json
+        response = self.node.call("GET", "/api/audit?limit=200", token=token or self.token_a)
+        self.assertEqual(response.status, 200, response.raw[:200])
+        events = response.json()["events"]
+        return json.dumps(events), [event for event in events if event["action"] == "artefact.staged"]
+
+    def test_a_staged_companion_package_writes_one_audit_row_that_carries_counts_only(self):
+        import io
+        import json
+        import zipfile
+        data, digest = self.companions(b"FIRST-MEMBER-CONTENT-" * 40, b"SECOND-MEMBER-CONTENT-" * 60)
+        manifest = json.loads(zipfile.ZipFile(io.BytesIO(data)).read("manifest.json"))
+        self.assertEqual(len(manifest["files"]), 2)
+        # An upload by the same session names the member its rows are written by.
+        self.upload()
+        _, rows = self.staged_events()
+        self.assertEqual(rows, [])
+        staged = self.staged(data, len(data), digest, headers={"Content-Type": "application/zip"})
+        self.assertEqual(staged.status, 200, staged.raw[:200])
+        answer = staged.json()
+        text, rows = self.staged_events()
+        # One row per staged package, and it is the newest event.
+        self.assertEqual(len(rows), 1, text[:600])
+        row = rows[0]
+        newest = json.loads(text)[0]
+        self.assertEqual((newest["id"], newest["action"]), (row["id"], "artefact.staged"))
+        uploaded = [event for event in json.loads(text) if event["action"] == "artefact.uploaded"]
+        self.assertEqual((row["memberId"], row["actorKind"], row["actorId"], row["outcome"]),
+                         (uploaded[0]["memberId"], "member", uploaded[0]["memberId"], "ok"))
+        # The agreed fields, and nothing else: the bytes as received and the
+        # number of members the manifest declares.
+        self.assertEqual(row["detail"], {"bytes": len(data), "files": 2})
+        self.assertEqual(row["detail"]["bytes"], answer["bytes"])
+        # The row never carries the import token, a member's name, hash or
+        # content, or the manifest hash the minimal default leaves out.
+        forbidden = [answer["import"], answer["manifestSha256"],
+                     "FIRST-MEMBER-CONTENT", "SECOND-MEMBER-CONTENT"]
+        for entry in manifest["files"].values():
+            forbidden += [entry["fileName"], entry["sha256"]]
+        for value in forbidden:
+            self.assertNotIn(value, text, "the audit page carries a value it must not: " + value)
+        # The row belongs to the workspace of the member who staged the package.
+        _, other = self.staged_events(token=self.token_b)
+        self.assertEqual(other, [])
+
+    def test_a_refused_staging_writes_no_audit_row(self):
+        data, digest = self.companion(b"COMPANION-PACKAGE-BYTES-" * 300)
+        enormous = 1 << 62
+        framed = b"%x\r\n" % (len(data) + 5) + data + b"12345\r\n0\r\n\r\n"
+        refused = [("invalid_length", lambda: self.staged(data, -1, digest)),
+                   ("length_mismatch", lambda: self.staged(data, len(data) + 1, digest)),
+                   ("length_mismatch", lambda: self.staged(framed, len(data), digest,
+                                                          headers={"Transfer-Encoding": "chunked"})),
+                   ("manifest_mismatch", lambda: self.staged(data, len(data), "0" * 64)),
+                   ("artefact_export_corrupt",
+                    lambda: self.staged(data[:-40] + bytes(40), len(data), digest)),
+                   ("insufficient_storage",
+                    lambda: self.staged(data, enormous, digest, headers={"Content-Length": str(enormous)})),
+                   ("session_binding_changed",
+                    lambda: self.staged(data, len(data), digest, headers={"X-Aerion-Workspace": self.ws_b}))]
+        _, rows = self.staged_events()
+        self.assertEqual(rows, [])
+        for code, call in refused:
+            response = call()
+            self.assertEqual(response.json().get("code"), code, response.raw[:200])
+        cross_site = self.staged(data, len(data), digest, headers={"Sec-Fetch-Site": "cross-site"})
+        self.assertEqual(cross_site.status, 403)
+        anonymous = self.staged(data, len(data), digest, token="not-a-session")
+        self.assertEqual(anonymous.status, 401)
+        self.assertEqual(list(self.staging().iterdir()), [])
+        _, rows = self.staged_events()
+        self.assertEqual(rows, [])
+
     def test_an_archive_that_is_not_an_object_is_refused_as_an_invalid_archive(self):
         # A number, a boolean or a list is no export. The import is refused as it
         # was before attachments existed, whether or not a package is offered:

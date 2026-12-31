@@ -445,13 +445,14 @@ class Registry:
         return dict(row)
 
     def _owner_count(self, workspace_id=None):
-        sql = ("SELECT COUNT(*) FROM members m JOIN workspaces w ON w.id=m.workspace_id "
-               "WHERE m.role='owner' AND m.status='active' AND w.deleted_at IS NULL")
-        args = ()
-        if workspace_id:
-            sql += " AND m.workspace_id=?"
-            args = (workspace_id,)
-        return int(self.db.execute(sql, args).fetchone()[0])
+        with self.lock:
+            sql = ("SELECT COUNT(*) FROM members m JOIN workspaces w ON w.id=m.workspace_id "
+                   "WHERE m.role='owner' AND m.status='active' AND w.deleted_at IS NULL")
+            args = ()
+            if workspace_id:
+                sql += " AND m.workspace_id=?"
+                args = (workspace_id,)
+            return int(self.db.execute(sql, args).fetchone()[0])
 
     def _active_workspace_count(self):
         return int(self.db.execute("SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL").fetchone()[0])

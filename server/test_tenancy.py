@@ -248,13 +248,15 @@ class TenancyTests(unittest.TestCase):
             worker.join(timeout=2)
         self.assertEqual(failures, [])
 
-    def test_live_workspaces_and_pending_invites_wait_for_a_locked_writer(self):
+    def test_route_reads_wait_for_a_locked_writer(self):
         # live_workspaces feeds the serving paths (profile, passport, pairing
-        # resolution, the background worker) and pending_invites the settings
-        # view. Both run on the one sqlite connection the registry shares with
-        # request threads, so each holds the registry lock while its statement
-        # runs: an unlocked statement interleaves with a write that another
-        # thread has begun on that connection and reads in-flight state.
+        # resolution, the background worker), pending_invites the settings
+        # view, and has_owner two error branches of GET /api/session that a
+        # route thread reaches without the lock. All of them run on the one
+        # sqlite connection the registry shares with request threads, so each
+        # holds the registry lock while its statement runs: an unlocked
+        # statement interleaves with a write that another thread has begun on
+        # that connection and reads in-flight state.
         #
         # One read per round and a fixed number of rounds. The writer thread
         # holds the lock with a write transaction open until the read has
@@ -273,10 +275,16 @@ class TenancyTests(unittest.TestCase):
         waiting = threading.Event()   # the read of the round waited for the registry lock
         returned = threading.Event()  # the read of the round came back
         failures = []
+        reads = (("live_workspaces", lambda: [row["id"] for row in registry.live_workspaces()],
+                  [workspace_id]),
+                 ("pending_invites", lambda: [row["id"] for row in registry.pending_invites(workspace_id)],
+                  [invite_id]),
+                 ("has_owner", registry.has_owner, True),
+                 ("_owner_count", registry._owner_count, 1))
 
         def write_in_flight():
             try:
-                for _ in range(rounds * 2):
+                for _ in range(rounds * len(reads)):
                     asked.wait()
                     asked.clear()
                     with registry.lock:
@@ -286,6 +294,8 @@ class TenancyTests(unittest.TestCase):
                                                 (self.clock[0], workspace_id))
                             registry.db.execute("UPDATE invites SET revoked=? WHERE id=?",
                                                 (self.clock[0], invite_id))
+                            registry.db.execute("UPDATE workspaces SET deleted_at=? WHERE id=?",
+                                                (self.clock[0], workspace_id))
                             opened.set()
                             while not (waiting.is_set() or returned.is_set()):
                                 time.sleep(0)
@@ -295,10 +305,6 @@ class TenancyTests(unittest.TestCase):
             except Exception as error:  # noqa: BLE001 - asserted on the main thread
                 failures.append(error)
 
-        reads = (("live_workspaces", lambda: [row["id"] for row in registry.live_workspaces()],
-                  [workspace_id]),
-                 ("pending_invites", lambda: [row["id"] for row in registry.pending_invites(workspace_id)],
-                  [invite_id]))
         registry.lock = WaitReportingLock(registry.lock, waiting)
         writer = threading.Thread(target=write_in_flight, daemon=True)
         writer.start()

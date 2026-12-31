@@ -1,0 +1,10 @@
+[Unit]
+Description=Check the local Aerion flight feed for a new release
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=15min
+Unit=aerion-flight-refresh.service
+
+[Install]
+WantedBy=timers.target

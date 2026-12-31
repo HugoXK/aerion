@@ -1,0 +1,15 @@
+[Unit]
+Description=Validate and publish the local Aerion flight feed
+
+[Service]
+Type=oneshot
+User=aerion
+Group=aerion
+EnvironmentFile=/etc/aerion/hosted-ops.env
+ExecStart=/usr/bin/python3 -B ${AERION_REPO}/server/flight_refresh.py /var/lib/aerion/flights --manifest /var/lib/aerion/incoming/release.json
+UMask=0027
+PrivateNetwork=yes
+PrivateTmp=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/aerion/flights

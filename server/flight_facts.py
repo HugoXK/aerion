@@ -4,6 +4,8 @@ import contextlib
 import csv
 import datetime as dt
 import io
+import json
+import time
 import os
 from pathlib import Path
 import re
@@ -244,7 +246,70 @@ def review(record, airports, connection=None):
 PAGE = 250
 
 
-def review_page(snapshot, query, airports):
+def index_version(stat):
+    return '%x-%x-%x-%x' % (stat.st_dev, stat.st_ino, stat.st_mtime_ns, stat.st_size)
+
+
+class PreparedReviews:
+    """One workspace, one worker writer. Readers see immutable published pages."""
+    MAX_BYTES = 512 * 1024
+    MAX_PAGES = 8
+
+    def __init__(self):
+        self.clear()
+
+    def clear(self):
+        self.published = (None, ())
+        self.finished = False
+        self.due = 0
+
+    def read(self, revision, index, offset):
+        key, pages = self.published
+        if key == (revision, index) and offset // PAGE < len(pages):
+            return json.loads(pages[offset // PAGE])
+        return None
+
+    def advance(self, revision, snapshot, airports, clock=time.monotonic):
+        # No thread per tenant. Process at most one page on each turn, never
+        # retaining an archive, attachment, ticket, seat or passenger note.
+        now = clock()
+        if now < self.due:
+            return
+        self.due = now + 60  # back off on missing or unreadable reference files
+        path = os.getenv('AERION_FLIGHT_INDEX')
+        if not path:
+            self.clear()
+            return
+        key = (revision(), index_version(os.stat(path)))
+        previous, pages = self.published
+        if previous != key:
+            pages = ()
+            self.published = (key, pages)
+            self.finished = False
+        elif self.finished:
+            self.due = now + 5
+            return
+        offset = len(pages) * PAGE
+        query = {'offset': offset, 'revision': key[0], 'index': key[1]}
+        data = snapshot()
+        if data['revision'] != key[0]:
+            self.clear()
+            return
+        page = review_page(data, query, airports)
+        if (page.get('index') != key[1] or revision() != key[0] or
+                index_version(os.stat(path)) != key[1]):
+            self.clear()
+            return
+        encoded = json.dumps(page, separators=(',', ':')).encode()
+        if sum(map(len, pages)) + len(encoded) > self.MAX_BYTES:
+            self.finished = True
+        else:
+            self.published = (key, pages + (encoded,))
+            self.finished = page['next'] is None or len(pages) + 1 >= self.MAX_PAGES
+        self.due = now + 5 if self.finished else 0
+
+
+def review_page(snapshot, query, airports, prepared=None):
     """Review an ordered slice of one workspace. Never trust client flight values."""
     probe = isinstance(query, dict) and set(query) == {'probe'} and query['probe'] is True
     if not probe and (not isinstance(query, dict) or not set(query) <= {'offset', 'revision', 'index'}):
@@ -263,12 +328,16 @@ def review_page(snapshot, query, airports):
         stat = os.stat(path)
         if not os.path.samestat(before, stat):
             return {'status': 'stale'}
-        index = '%x-%x-%x' % (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+        index = index_version(stat)
         revision = snapshot['revision']
         if probe:
             return {'status': 'ok', 'revision': revision, 'index': index, 'total': len(records)}
         if offset and (query.get('revision') != revision or query.get('index') != index):
             return {'status': 'stale'}
+        if prepared is not None:
+            cached = prepared.read(revision, index, offset)
+            if cached is not None:
+                return dict(cached, prepared=True)
         reports = []
         with cx:
             cx.execute('BEGIN')

@@ -1528,6 +1528,29 @@ Run `node scripts/dated-flight-smoke.mjs` after building the web app to
 exercise a temporary CSV. Supply the path to the May 2025 BTS index as the
 first argument to exercise a real AA1 occurrence on an isolated local node.
 
+### Automatic flight review on the node
+
+With `AERION_FLIGHT_INDEX` configured, the existing worker prepares dated
+flight checks for live workspaces while the browser is closed. No separate
+scheduler, credentials or network connection are required. It never downloads
+the next data file. Replace the complete SQLite file atomically at the configured
+path. Do not modify an open index in place.
+
+The worker rotates through workspaces and prepares one page of up to 250
+flights per turn. A finished workspace is eligible for another version check
+after five seconds. A failed lookup backs off for one minute. Worker load and
+the number of active workspaces affect latency. Each workspace retains at most
+eight pages or 512 KiB of encoded results in process memory, whichever limit is
+reached first. Treat this memory as private. Restarting discards it.
+
+The authenticated review route checks the archive revision and index version
+before using a prepared page. A hit includes `prepared: true`. Unprepared
+pages, including the remainder of a large archive, still work on demand.
+Nothing is written to the flight log. Suggestions still require approval and
+cannot establish that someone took a flight. Local duplicate and overlap
+checks still run in the browser. To disable preparation and dated lookups,
+unset the index variable and restart the node.
+
 ### Marketing numbers and dated fleet evidence
 
 The same importer accepts the US DOT **Marketing Carrier On-Time Performance**

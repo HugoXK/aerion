@@ -250,6 +250,7 @@ async function nativeLedgerJourney(browser, url) {
         if (!localStorage.getItem('aerion.v1')) for (const [key, value] of Object.entries(entries)) localStorage.setItem(key, value);
       }, storage);
       const zhPage = await zh.newPage();
+      await zhPage.route('**/healthz', route => route.fulfill({ status: 404, body: '' }));
       await zhPage.goto(url + '/next.html' + detailLink);
       const zhDetail = zhPage.locator('#view .flight-detail');
       await zhDetail.waitFor();

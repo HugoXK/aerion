@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { launchEngine, requestedEngines } from './browser-engine.mjs';
@@ -81,8 +81,16 @@ try {
   await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
   await dialog.waitFor({ state: 'detached' });
   await page.getByText('航段已保存。', { exact: true }).waitFor();
-  await page.goto(server.url + '/#/verify');
-  await page.getByRole('button', { name: '检查整份档案' }).click();
+  await page.getByRole('link', { name: /核验航段.*1 段可补充/ }).click();
+  if (!supplied) {
+    await page.getByRole('checkbox', { name: /补充.*N117AN/ }).check();
+    await copyFile(flightIndex, flightIndex + '.new');
+    await rename(flightIndex + '.new', flightIndex);
+    page.once('dialog', prompt => prompt.accept());
+    await page.getByRole('button', { name: /保存所选补充/ }).click();
+    await page.getByText(/数据已更新，请重新检查后再保存/).waitFor();
+    await page.getByRole('button', { name: '检查整份档案' }).click();
+  }
   await page.getByRole('checkbox', { name: /补充.*N117AN/ }).check();
   const pending = page.waitForEvent('download');
   await page.getByRole('button', { name: '导出私人检查清单' }).click();

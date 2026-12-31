@@ -59,7 +59,7 @@ export function qualityFlags(flights, now = Date.now()) {
   return issues;
 }
 
-export async function scan(flights, request, active, progress) {
+export async function scan(flights, request, active, progress, snapshot) {
   const flags = qualityFlags(flights);
   const reports = [];
   let query = {};
@@ -69,6 +69,7 @@ export async function scan(flights, request, active, progress) {
     if (page.status === 'unavailable' && !reports.length) break;
     if (page.status !== 'ok' || page.total !== flights.length || !page.reports.length ||
         (reports.length && (page.revision !== query.revision || page.index !== query.index))) throw Error('Stale page');
+    if (!reports.length) snapshot?.({ status: page.status, revision: page.revision, index: page.index, total: page.total });
     for (const row of page.reports) {
       const saved = flights[reports.length];
       if (saved?.id !== row.id || saved.revision !== row.revision) throw Error('Stale flight');
@@ -128,8 +129,9 @@ export function mountDatedReview(host, options) {
     const progress = n => { summary.textContent = say('正在核对 ', 'Checking ') + n + ' / ' + state.flights.length; };
     progress(0);
     try {
-      const rows = await scan(state.flights, request, current, progress);
-      if (current()) render(rows);
+      let version;
+      const rows = await scan(state.flights, request, current, progress, meta => { version = meta; });
+      if (current()) render(rows, version);
     } catch {
       if (!current()) return;
       content.replaceChildren();
@@ -138,7 +140,7 @@ export function mountDatedReview(host, options) {
       if (current()) run.disabled = false;
     }
   });
-  function render(rows) {
+  function render(rows, version) {
     const selected = new Set();
     const list = el('div'), controls = el('div'), filter = el('select');
     const problems = rows.filter(r => r.issue), fills = rows.filter(r => r.fill);
@@ -151,10 +153,29 @@ export function mountDatedReview(host, options) {
     const save = button('', async () => {
       if (!active() || !selected.size || !confirm(say('仅填入所选空白项？不会更改乘机状态。',
         'Fill only selected blanks? Travel status stays unchanged.'))) return;
+      controls.inert = list.inert = true;
+      save.disabled = true;
+      let writing = false;
       try {
-        const result = await archive.fillReviewed([...selected], epoch);
+        const items = [...selected];
+        const latest = await request('flights/review', { probe: true });
+        if (!active() || !save.isConnected) return;
+        if (!sameReview(version, latest)) {
+          content.replaceChildren();
+          summary.textContent = say('数据已更新，请重新检查后再保存。', 'Data changed. Check again before saving.');
+          return;
+        }
+        writing = true;
+        const result = await archive.fillReviewed(items, epoch);
         status(say('已补充 ' + result.count + ' 段。', 'Updated ' + result.count + ' flights.'));
       } catch {
+        if (!active() || !save.isConnected) return;
+        controls.inert = list.inert = false;
+        sync();
+        if (!writing) {
+          summary.textContent = say('暂时无法核对最新数据，未保存。请重试。', 'Could not recheck data. Nothing saved. Retry.');
+          return;
+        }
         status(say('无法确认保存，请重新载入档案核对。', 'Save unconfirmed. Reload and check.'), true);
       }
     });
@@ -210,4 +231,52 @@ export function mountDatedReview(host, options) {
   }
   section.append(run, summary, content);
   host.append(section);
+  if (request && location.hash === '#/verify') run.click();
+}
+
+// Keep only a version token and counts between checks, scoped to this page.
+export function sameReview(a, b) {
+  return a?.status === 'ok' && b?.status === 'ok' && !!a.index &&
+    a.index === b.index && a.revision === b.revision && a.total === b.total;
+}
+
+export function watchReview({ scope, request, flights, check, say }) {
+  const title = check.textContent;
+  let last, timer, busy = false;
+  const active = () => !scope.signal.aborted && check.isConnected && !document.hidden;
+  function schedule(delay) {
+    clearTimeout(timer);
+    if (active()) timer = setTimeout(refresh, delay);
+  }
+  async function refresh() {
+    if (!active() || busy) return;
+    busy = true;
+    try {
+      if (last) {
+        const meta = await request('flights/review', { probe: true });
+        if (!active() || sameReview(last, meta)) return;
+      }
+      let version;
+      const rows = await scan(flights, request, active, () => {}, meta => { version = meta; });
+      if (!rows || !active()) return;
+      last = version;
+      const parts = [title];
+      const issues = rows.filter(row => row.issue).length;
+      const fills = rows.filter(row => row.fill).length;
+      if (issues) parts.push(say(issues + ' 段需检查', issues + ' to review'));
+      if (fills) parts.push(say(fills + ' 段可补充', fills + ' to complete'));
+      check.textContent = parts.join(' · ');
+    } catch {
+      if (active()) {
+        last = undefined;
+        check.textContent = title;
+      }
+    } finally {
+      busy = false;
+      schedule(300000);
+    }
+  }
+  scope.add(() => clearTimeout(timer));
+  scope.listen(document, 'visibilitychange', () => schedule(1000));
+  schedule(1000);
 }

@@ -259,3 +259,61 @@ class FlightFactsTests(unittest.TestCase):
             refresh()  # suppressed during backoff
         queue.advance(lambda:2,lambda:data,AIRPORTS,lambda:61)
         self.assertTrue(facts.review_page(data,{},AIRPORTS,queue)['prepared'])
+
+    def test_schedule_and_operated_row_complete_one_leg_in_lookup_archive_and_search(self):
+        schedule = self.output.parent / 'schedule.csv'
+        schedule.write_text('date,flightNumber,from,to,operation,departureTime,arrivalTime,aircraftPlanned\n'
+                            '2025-05-01,AA1,JFK,LAX,scheduled,07:00,10:20,A321\n')
+        fleet = self.output.parent / 'fleet.csv'
+        fleet.write_text('registration,aircraftType,validFrom,validThrough\nN117AN,A21N,2025-01-01,2025-12-31\n')
+        index = schedule.with_suffix('.db')
+        facts.build(index,[schedule,schedule.parent/'bts.zip'],'Schedule',fleet,'Fleet')
+        route = {'date':'2025-05-01','from':'JFK','to':'LAX'}
+        saved = dict(route,id='one',revision=1,flightNumber='AA1',status='unknown')
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=str(index)):
+            result = facts.review(saved,AIRPORTS)
+            self.assertEqual(result['matches'],facts.route_search(route,AIRPORTS)['matches'])
+            match, = result['matches']
+            self.assertEqual(match['operation'],'operated')
+            for source in (facts.BTS,'Schedule','Fleet'):
+                self.assertIn(source,match['source'])
+            report = result['review']
+            self.assertEqual(report['travel'],'self_reported')
+            self.assertEqual(report['suggestions'],dict(aircraftPlanned='A321',aircraftActual='A21N',
+                registration='N117AN',departureTime='07:00',arrivalTime='10:20'))
+
+    def test_conflicting_sources_never_merge_partial_evidence(self):
+        schedule = self.output.parent / 'other.csv'
+        schedule.write_text('date,flightNumber,from,to,operation,departureTime,arrivalTime,registration,aircraftPlanned\n'
+                            '2025-05-01,AA1,JFK,LAX,scheduled,07:00,10:20,,A321\n'
+                            '2025-05-01,AA1,JFK,LAX,operated,07:00,10:20,N99999,\n')
+        index = schedule.with_suffix('.db')
+        facts.build(index,[schedule,schedule.parent/'bts.zip'],'Schedule')
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=str(index)):
+            saved = {'date':'2025-05-01','from':'JFK','to':'LAX','flightNumber':'AA1','id':'leg'}
+            result = facts.review(saved,AIRPORTS)
+            self.assertEqual(len(result['matches']),3)
+            self.assertEqual(result['review']['outcome'],'ambiguous')
+            self.assertNotIn('suggestions',result['review'])
+
+    def test_route_pagination_counts_combined_choices_and_keeps_unresolved_candidates(self):
+        schedule = self.output.parent / 'multiple.csv'
+        schedule.write_text('date,flightNumber,from,to,operation,departureTime,aircraftPlanned,aircraftActual\n' +
+            ''.join(f'2025-05-01,AA{i},JFK,LAX,scheduled,{i:02}:00,A321,\n' for i in range(1,13)) +
+            '2025-05-01,AA10,JFK,LAX,operated,10:00,,A21N\n'
+            '2025-05-01,AA11,JFK,LAX,cancelled,11:00,,\n'
+            '2025-05-01,AA12,JFK,LAX,operated,,,A21N\n')
+        index = schedule.with_suffix('.db')
+        facts.build(index,[schedule],'Schedule')
+        query = {'date':'2025-05-01','from':'JFK','to':'LAX'}
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=str(index)):
+            first = facts.route_search(query,AIRPORTS)
+            last = facts.route_search(dict(query,offset=first['next']),AIRPORTS)
+            self.assertIsNone(last['next'])
+            choices = first['matches'] + last['matches']
+            self.assertEqual(len(choices),14)
+            combined, = [m for m in choices if m['flightNumber']=='AA10']
+            self.assertEqual(combined['aircraftActual'],'A21N')
+            self.assertEqual(combined['aircraftPlanned'],'A321')
+            for code in ('AA11','AA12'):
+                self.assertEqual(len([m for m in choices if m['flightNumber']==code]),2)

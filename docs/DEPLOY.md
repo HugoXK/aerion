@@ -1570,3 +1570,15 @@ intervals for the same registration and a type contradicting direct evidence.
 Only operated or diverted records with an observed tail and a matching
 interval can gain an actual aircraft type. No type is derived from today's
 ownership, a scheduled type or an undated registration list.
+
+### Combining schedules and observed operations
+
+An authorized schedule can supply the planned type while an operating
+record supplies actual times, registration or the actual type. The node
+combines records only for the same marketed number, departure date, airport
+pair and known scheduled departure minute. Every other shared value must
+agree. A scheduled or unknown operation may be resolved by an operated
+record. Cancellations, diversions, missing departure times and conflicting
+groups remain separate. A merged result names the contributing sources.
+This rule applies to flight lookup, route search and background reviews.
+Passenger confirmation remains a separate decision.

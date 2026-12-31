@@ -14,7 +14,8 @@ try {
   if (!supplied) {
     const csv = join(dir, 'flights.csv');
     await writeFile(csv, 'date,flightNumber,from,to,operation,departureTime,arrivalTime,registration,aircraftPlanned,aircraftActual\n' +
-      '2025-05-01,AA1,JFK,LAX,operated,07:00,10:20,N117AN,A321,A21N\n' +
+      '2025-05-01,AA1,JFK,LAX,scheduled,07:00,10:20,,A321,\n' +
+      '2025-05-01,AA1,JFK,LAX,operated,07:00,10:20,N117AN,,A21N\n' +
       '2025-05-02,AA10,JFK,LAX,operated,07:00,10:20,N117AN,A321,A21N\n' +
       '2025-05-02,AA10,LAX,SFO,operated,11:00,12:20,N117AN,A321,A21N\n');
     execFileSync('python3', ['server/flight_facts.py', flightIndex, csv, '--source', 'Operator']);

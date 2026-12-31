@@ -4,6 +4,7 @@ import contextlib
 import csv
 import datetime as dt
 import io
+import itertools
 import json
 import time
 import os
@@ -165,6 +166,44 @@ def build(output, paths, source=None, fleet=None, fleet_source=None):
     return count
 
 
+def occurrence_key(row):
+    # An operating number can return several different marketing numbers.
+    # Preserve each identity and never join two departure times or legs.
+    return row[:5]
+
+
+def reconcile(rows):
+    """Combine a complete occurrence group only if every populated field agrees."""
+    records = [{key: value for key, value in zip(FIELDS, row) if value} for row in rows]
+    if len(records) < 2 or not records[0].get('departureTime'):
+        return records
+    states = {record['operation'] for record in records}
+    if not states <= {'scheduled', 'unknown', 'operated'}:
+        return records
+    merged = {}
+    for record in records:
+        for key, value in record.items():
+            if key in ('source', 'operation'):
+                continue
+            if key in merged and merged[key] != value:
+                return records
+            merged[key] = value
+    merged['operation'] = next(state for state in ('operated', 'scheduled', 'unknown') if state in states)
+    merged['source'] = ' + '.join(sorted({record['source'] for record in records}))
+    return [merged]
+
+
+def route_candidates(cursor):
+    for _, group in itertools.groupby(cursor, occurrence_key):
+        rows = list(itertools.islice(group, 17))
+        if len(rows) > 16:
+            # Never merge only a prefix when another record may contradict it.
+            for row in itertools.chain(rows, group):
+                yield from reconcile([row])
+        else:
+            yield from reconcile(rows)
+
+
 def lookup(body, airports, connection=None):
     if not isinstance(body, dict) or set(body) != {'date', 'flightNumber'}:
         raise ValueError('expected only date and flight number')
@@ -183,8 +222,10 @@ def lookup(body, airports, connection=None):
     # Never turn one unsupported segment into a unique but wrong match.
     if len(rows) > 16 or any(row[2] not in airports or row[3] not in airports for row in rows):
         return {'status': 'ambiguous', 'matches': []}
-    matches = [{k: v for k, v in zip(FIELDS, row) if v} for row in rows
-               if row[2] in airports and row[3] in airports]
+    groups = {}
+    for row in rows:
+        groups.setdefault(occurrence_key(row), []).append(row)
+    matches = [match for group in groups.values() for match in reconcile(group)]
     return {'status': 'found' if matches else 'missing', 'matches': matches}
 
 
@@ -201,11 +242,13 @@ def route_search(body, airports):
     if not path:
         return {'status':'unavailable','matches':[]}
     with open_index(path) as cx:
-        rows = cx.execute('SELECT DISTINCT * FROM facts WHERE date=? AND "from"=? AND "to"=? '
-                          'ORDER BY departureTime, flightNumber, source, registration LIMIT 11 OFFSET ?',
-                          (date,start,end,offset)).fetchall()
-    return {'status':'found' if rows else 'missing',
-            'matches':[{k:v for k,v in zip(FIELDS,row) if v} for row in rows[:10]],
+        cursor = cx.execute('SELECT DISTINCT * FROM facts WHERE date=? AND "from"=? AND "to"=? '
+                            'ORDER BY departureTime, flightNumber, source, registration',
+                            (date,start,end))
+        # Paginate logical choices, so a schedule and an operation straddling
+        # a page boundary cannot be offered separately.
+        rows = list(itertools.islice(route_candidates(cursor), offset, offset + 11))
+    return {'status':'found' if rows else 'missing', 'matches':rows[:10],
             'next':offset+10 if len(rows)>10 and offset<1000 else None}
 
 

@@ -1511,7 +1511,7 @@ Pass all months to keep. The builder checks every row and publishes to a new
 path only after a successful build. Set AERION_FLIGHT_INDEX to that path on
 the node and restart it. Keep the index outside dist and mount it read-only
 for the service user. Retain the previous index for rollback. Unset the
-variable to turn the lookup off. This snapshot does not refresh itself.
+variable to turn the lookup off. For scheduled publication, use the managed directory below.
 
 For licensed schedules, supply UTF-8 CSV files instead of or alongside ZIPs
 and add `--source "Operator name"`. Required columns are `date` (YYYY-MM-DD),
@@ -1527,6 +1527,72 @@ cannot validate the identity of a passenger.
 Run `node scripts/dated-flight-smoke.mjs` after building the web app to
 exercise a temporary CSV. Supply the path to the May 2025 BTS index as the
 first argument to exercise a real AA1 occurrence on an isolated local node.
+
+### Publish local flight releases on a timer
+
+The optional Linux updater takes a complete snapshot from an authorized
+local feed. It makes no network requests. The provider or operator supplies
+the files and a trusted release manifest. A checksum detects changed bytes
+but does not authenticate their publisher. Never use a passenger upload
+directory as the feed.
+
+Use a dedicated empty publication directory on a local filesystem with
+hard links, atomic rename and directory locks. Keep it separate from the
+workspace database. The updater needs enough space for the incoming files,
+a staged copy, the build and the retained releases. Only the updater should
+have write access. The node needs read access to the directory and group
+read access to the files. For the hosted image, map the reader group to
+container GID 10001. Mount the **directory** read-only in the container.
+A file bind mount would keep pointing at the old inode.
+
+Place each complete BTS ZIP or operator CSV beside `release.json`. Use
+unique filenames, finish writing the files first, and atomically rename the
+manifest into place last. The example below uses the known May 2025 BTS row
+count. Use the provider's expected counts and dates for your release.
+
+```sh
+cd /var/lib/aerion/incoming
+digest=$(sha256sum may.zip | cut -d ' ' -f1)
+printf '{"generation":1,"rows":605648,"first":"2025-05-01","last":"2025-05-31","files":{"may.zip":"%s"}}\n' "$digest" > release.pending
+mv release.pending release.json
+```
+
+Increase `generation` with every change. List every retained month and
+include the total row count across all flight files. For licensed CSVs,
+also set `source`. For a dated equipment mapping, include its checksum in
+`files` and add `"fleet":{"file":"fleet.csv","source":"<provider>"}`.
+The fleet rows do not count toward the flight total. The updater checks the
+counts, bounds, SQLite integrity and presence of every previously covered
+service date. These checks cannot establish the accuracy of individual
+records or detect every omission within a date.
+
+From the repository root, run as the updater account.
+
+```sh
+dir=/var/lib/aerion/flights
+python3 server/flight_refresh.py "$dir" --manifest /var/lib/aerion/incoming/release.json
+python3 server/flight_refresh.py "$dir" --status
+```
+
+Point `AERION_FLIGHT_INDEX` at the node's path to `current.sqlite` and
+restart the node once. Subsequent publications work without a restart.
+The same manifest returns `unchanged`. Failed validation leaves the live
+index in service. Inspect the exit code and service journal after an error.
+
+For unattended operation, provision a dedicated host account and group
+named `aerion`, create both directories, and set `AERION_REPO` to the
+absolute checkout path in `/etc/aerion/hosted-ops.env`. The account must
+be able to read the repository and incoming files and write the publication
+directory. Copy `deploy/hosted/aerion-flight-refresh.service` and its
+`.timer` to `/etc/systemd/system/`, run `systemctl daemon-reload`, then
+`systemctl enable --now aerion-flight-refresh.timer`. The timer checks two
+minutes after boot and fifteen minutes after each completed run.
+
+For a bad release, run `python3 server/flight_refresh.py "$dir" --rollback`.
+This validates and restores the previous release, keeping the rejected
+generation blocked. Supply a higher generation with corrected data before
+the next publication. The rejected file may remain as `rejected.sqlite`.
+Keep independent backups for disk failures and longer retention.
 
 ### Automatic flight review on the node
 

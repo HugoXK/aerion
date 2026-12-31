@@ -163,7 +163,9 @@ test('the view names the flight, states that it is read-only and renders no writ
 test('a missing value keeps its row and is marked as missing', () => {
   withDocument(() => {
     const sparse = { ...leg, seat: '', note: '', registration: undefined, arrivalDate: null };
-    const view = flightDetail({ leg: sparse, say: say('en') });
+    // The route passes the linked-file count (src/next/main.mjs). Without one the
+    // Linked files row shows Unknown and is marked missing.
+    const view = flightDetail({ leg: sparse, fileCount: 0, say: say('en') });
     assert.equal(row(view, 'Seat'), 'Not recorded');
     assert.equal(row(view, 'Private note'), 'Not recorded');
     assert.equal(row(view, 'Registration'), 'Not recorded');

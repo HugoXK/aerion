@@ -6,6 +6,7 @@ src/mission.mjs mirrors this validator; test/fixtures/mission/basic.json is the
 shared corpus. A shape accepted by one side and rejected by the other is a bug.
 """
 import json
+import math
 import re
 import uuid
 
@@ -555,6 +556,185 @@ def candidate_verdict(mission, checks):
         return {"verdict": "needs_verification", "reasons": [
             f"{item['kind']} is unknown: {item.get('reason','')}" for item in unknown]}
     return {"verdict": "eligible", "reasons": ["all hard constraints are supported by stored evidence"]}
+
+
+# --- Blocker explanation (#230) --------------------------------------------------
+# MissionSpec v1 has no entry for marking a constraint non-negotiable:
+# compile_mission builds every constraint hard and explicit. The protection of
+# the traveller's other constraints is therefore structural, not a flag. A
+# proposal may change the one keyed constraint and nothing else, and
+# constraint_mutations is the single definition of any other change. Adding a
+# kind to RELAXABLE_KINDS is a contract change and needs its own sign-off.
+RELAXABLE_KINDS = ("distance",)
+UNIT_BY_KIND = {"distance": "km"}
+MAX_DISTANCE_KM = 20000  # the largest maxKm compile_mission accepts
+REPLAN_OUTCOMES = ("qualifies", "still_blocked", "needs_verification", "not_in_new_plan")
+
+
+def _is_number(value):
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _constraint_body(item):
+    return {key: item.get(key) for key in ("kind", "op", "value", "hard", "provenance")}
+
+
+def constraint_mutations(before, after):
+    """List the constraint changes between two missions, keyed by constraint id.
+
+    Each entry is ``{constraintId, kind, change, before, after}`` and ``change``
+    is ``added``, ``removed`` or ``value``. Any difference in op, value, hard or
+    provenance counts as a ``value`` change. Entries follow the order of
+    ``after`` and then the removed constraints in the order of ``before``, so the
+    output is deterministic.
+    """
+    old = {item["id"]: item for item in (before or {}).get("constraints") or []}
+    new = {item["id"]: item for item in (after or {}).get("constraints") or []}
+    changes = []
+    for identifier, item in new.items():
+        previous = old.get(identifier)
+        if previous is None:
+            changes.append({"constraintId": identifier, "kind": item.get("kind"),
+                            "change": "added", "before": None, "after": item})
+        elif _constraint_body(previous) != _constraint_body(item):
+            changes.append({"constraintId": identifier, "kind": item.get("kind"),
+                            "change": "value", "before": previous, "after": item})
+    for identifier, item in old.items():
+        if identifier not in new:
+            changes.append({"constraintId": identifier, "kind": item.get("kind"),
+                            "change": "removed", "before": item, "after": None})
+    return changes
+
+
+def _brief_distance(brief):
+    """The distance a brief compiles to, or None when the brief does not compile."""
+    try:
+        return constraint_value(compile_mission(dict(brief or {})), "distance")
+    except (MissionError, AttributeError, TypeError, ValueError):
+        return None
+
+
+def explain_blocker(mission, checks, candidate, brief):
+    """Explain what keeps a candidate out of the eligible group.
+
+    Pure: no I/O, no clock, no network, and nothing is recomputed from
+    evidence. ``checks`` are the checks the report already carries, keyed by
+    the original constraint ids. The result holds:
+
+    - ``blocker``: the first hard check that is violated, in mission order.
+      Its ``adjustment`` is set only when the constraint is relaxable, its
+      boundary is inclusive (``lte``) and the candidate's ``km`` is a number
+      above it. ``to`` is then the smallest integer boundary at which the same
+      check passes.
+    - ``verification``: when no hard check is violated, the first hard check
+      that is unknown, with its stored reason. It asks for proof, never a change.
+    - ``remainingBlockers`` and ``remainingCount``: every other hard check that
+      is violated or unknown.
+    - ``proposedBrief`` and ``changed``: the brief with ``maxKm`` replaced by
+      ``to``. They are present only when compiling that brief changes exactly
+      the keyed constraint. Otherwise the proposal is withheld as a whole, so
+      no other constraint of the original mission is ever relaxed.
+    - ``conflict``: the brief and the report's mission disagree on the
+      distance. Nothing is proposed then.
+
+    Distance comes from the candidate's ``km`` only. The observation fields
+    ``distanceMiles`` and ``distanceKm`` are never read, so miles and
+    kilometres are never mixed.
+    """
+    constraints = {item["id"]: item for item in (mission or {}).get("constraints") or []}
+    checks = list(checks or [])
+    hard = [check for check in checks if check.get("hard")]
+    violated = [check for check in hard if check.get("status") == "violated"]
+    unknown = [check for check in hard if check.get("status") == "unknown"]
+    keyed = violated[0] if violated else None
+    missing = None if keyed is not None else (unknown[0] if unknown else None)
+    rest = [check for check in violated + unknown
+            if check is not keyed and check is not missing]
+    explanation = {
+        "candidateCode": candidate.get("code"),
+        "verdict": candidate_verdict(mission, checks)["verdict"],
+        "blocker": None,
+        "verification": None,
+        "remainingBlockers": [{"constraintId": check.get("id"), "kind": check.get("kind"),
+                               "status": check.get("status")} for check in rest],
+        "remainingCount": len(rest),
+        "proposedBrief": None,
+        "changed": None,
+        "conflict": None,
+    }
+    if missing is not None:
+        explanation["verification"] = {"constraintId": missing.get("id"),
+                                       "kind": missing.get("kind"),
+                                       "reason": missing.get("reason")}
+    if keyed is None:
+        return explanation
+    constraint = constraints.get(keyed.get("id")) or {}
+    blocker = {"constraintId": keyed.get("id"), "kind": keyed.get("kind"),
+               "op": constraint.get("op"), "hard": keyed.get("hard"),
+               "provenance": constraint.get("provenance"), "status": keyed.get("status"),
+               "reason": keyed.get("reason"), "value": keyed.get("value"),
+               "adjustment": None}
+    explanation["blocker"] = blocker
+    distance_checks = [check for check in checks if check.get("kind") == "distance"]
+    brief_value = _brief_distance(brief)
+    if distance_checks and brief_value != distance_checks[0].get("value"):
+        explanation["conflict"] = {"field": "maxKm", "briefValue": brief_value,
+                                   "missionValue": distance_checks[0].get("value")}
+        return explanation
+    travel = candidate.get("km")
+    limit = keyed.get("value")
+    if not (keyed.get("kind") in RELAXABLE_KINDS and constraint.get("op") == "lte"
+            and _is_number(travel) and _is_number(limit) and travel > limit
+            and math.ceil(travel) <= MAX_DISTANCE_KM):
+        return explanation
+    proposed = dict(brief or {})
+    proposed["maxKm"] = math.ceil(travel)
+    try:
+        rebuilt = compile_mission(proposed)
+    except (MissionError, AttributeError, TypeError, ValueError):
+        # A brief that does not compile cannot be the traveller's next brief.
+        return explanation
+    mutations = constraint_mutations(mission, rebuilt)
+    if not (len(mutations) == 1 and mutations[0]["constraintId"] == keyed.get("id")
+            and mutations[0]["change"] == "value"):
+        return explanation
+    blocker["adjustment"] = {"field": "maxKm", "unit": UNIT_BY_KIND[keyed["kind"]],
+                             "from": limit, "to": math.ceil(travel), "boundary": "inclusive"}
+    explanation["proposedBrief"] = proposed
+    explanation["changed"] = {"field": "maxKm", "constraintId": keyed.get("id")}
+    return explanation
+
+
+def compare_replan(blocked, newChecks, candidateCode):
+    """Compare one blocked check with the checks of a re-plan.
+
+    ``blocked`` is the check stored at consent, either as the report's check
+    (``id``) or as the explanation's blocker (``constraintId``). ``newChecks``
+    are the re-plan's checks: one candidate's list, or the flattened
+    ``constraintChecks`` that carry a ``candidateCode``. The candidate code and
+    the constraint id are the stable identity. The outcome is one of
+    REPLAN_OUTCOMES: ``not_in_new_plan`` when the candidate has no such check,
+    otherwise the new verdict of the candidate.
+    """
+    source = blocked or {}
+    identifier = source.get("id") if "id" in source else source.get("constraintId")
+    offered = [check for check in newChecks or []
+               if check.get("candidateCode", candidateCode) == candidateCode]
+    before = {"status": source.get("status"), "reason": source.get("reason")}
+    comparison = {"candidateCode": candidateCode, "constraintId": identifier,
+                  "before": before, "after": None, "outcome": "not_in_new_plan"}
+    if not offered:
+        return comparison
+    verdict = candidate_verdict(None, offered)["verdict"]
+    current = next((check for check in offered if check.get("id") == identifier), None)
+    if current is not None:
+        comparison["after"] = {"status": current.get("status"), "reason": current.get("reason")}
+    comparison["outcome"] = {"eligible": "qualifies", "needs_verification": "needs_verification",
+                             "ineligible": "still_blocked"}[verdict]
+    if current is None:
+        # The candidate is in the new plan but the keyed constraint is gone.
+        comparison["outcome"] = "not_in_new_plan"
+    return comparison
 
 
 # Availability (issue #229).  Eligibility asks whether a candidate meets the

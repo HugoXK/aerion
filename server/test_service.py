@@ -424,6 +424,36 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual(written["queried"], sorted(asked))
         self.assertEqual(written["window"], 6)
 
+    def test_a_blocked_candidate_carries_its_explanation_and_an_eligible_one_none(self):
+        # The report computes the explanation once, when it ranks the
+        # candidates. A candidate beyond the distance limit is named together
+        # with the smallest limit at which it would pass; a candidate inside
+        # the limit carries no explanation at all (#230).
+        import json
+        record = {"stage": "evidence",
+                  "adaptive": {"enabled": True, "widened": False, "attempts": [], "stop": "no_target"},
+                  "windows": [3, 6], "windowIndex": 0, "queried": ["LHR", "CJS"], "window": 3,
+                  "evidence": {"available": False}, "terminal": False,
+                  "candidates": [{"code": "LHR", "origin": "ELP", "km": 30},
+                                 {"code": "CJS", "origin": "ELP", "km": 5200.4}]}
+        job = self.ws.enqueue({"title": "Near miss", "origins": ["ELP"]})
+        self.ws.db.execute("UPDATE research SET checkpoint=? WHERE id=?", (json.dumps(record), job["id"]))
+        self.ws.tick()
+        job = self.ws.get(job["id"])
+        self.assertEqual(job["status"], "ready", job.get("error"))
+        by_code = {candidate["code"]: candidate for candidate in job["result"]["candidates"]}
+        self.assertEqual(set(by_code), {"LHR", "CJS"})
+        self.assertEqual(by_code["LHR"]["verdict"]["verdict"], "eligible")
+        self.assertNotIn("explanation", by_code["LHR"])
+        explanation = by_code["CJS"]["explanation"]
+        self.assertEqual((explanation["verdict"], explanation["blocker"]["constraintId"]), ("ineligible", "distance"))
+        self.assertEqual(explanation["blocker"]["adjustment"]["to"], 5201)
+        # The proposal is built from the brief the report archives.
+        brief = job["result"]["agentResult"]["brief"]
+        self.assertEqual(explanation["proposedBrief"], dict(brief, maxKm=5201))
+        self.assertEqual(explanation["blocker"]["adjustment"]["from"], brief["maxKm"])
+        self.assertIsNone(explanation["conflict"])
+
     def test_an_observation_of_another_airline_is_not_described_as_unread(self):
         # The research asks about airline B6. A candidate the lookup was not
         # asked about carries a bucket of rows other airlines flew: that

@@ -48,6 +48,131 @@ def _finite(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def _validate_explanation(errors, explanation, candidate, where):
+    """Check the optional blocker explanation of one candidate (#230).
+
+    A proposal is three fields together: blocker.adjustment, proposedBrief
+    and changed. They are all present or all absent.
+    """
+    at = where + ".explanation"
+    if not _is_object(explanation):
+        errors.append(at + " must be an object")
+        return
+
+    def strings(item, fields, label):
+        for field in fields:
+            _text(errors, item, field, label)
+
+    verdict = explanation.get("verdict")
+    if verdict not in VERDICTS:
+        errors.append(at + ".verdict is invalid")
+    if explanation.get("candidateCode") != candidate.get("code"):
+        errors.append(at + ".candidateCode must equal the candidate code")
+    reported = candidate.get("verdict")
+    reported = reported.get("verdict") if _is_object(reported) else None
+    if verdict in VERDICTS and reported in VERDICTS and verdict != reported:
+        errors.append(at + ".verdict must equal the candidate verdict")
+    blocker = explanation.get("blocker")
+    verification = explanation.get("verification")
+    proposed_brief = explanation.get("proposedBrief")
+    changed = explanation.get("changed")
+    conflict = explanation.get("conflict")
+    adjustment = None
+    if blocker is not None:
+        label = at + ".blocker"
+        if not _is_object(blocker):
+            errors.append(label + " must be an object or null")
+        else:
+            strings(blocker, ("constraintId", "kind", "op", "provenance", "reason"), label)
+            if blocker.get("status") not in CHECK_STATUSES:
+                errors.append(label + ".status is invalid")
+            if not isinstance(blocker.get("hard"), bool):
+                errors.append(label + ".hard must be a boolean")
+            value = blocker.get("value")
+            if not (_finite(value) or (isinstance(value, str) and value) or isinstance(value, list)):
+                errors.append(label + ".value must be a number, a non-empty string or an array")
+            adjustment = blocker.get("adjustment")
+            if adjustment is not None:
+                spot = label + ".adjustment"
+                if not _is_object(adjustment):
+                    errors.append(spot + " must be an object or null")
+                else:
+                    strings(adjustment, ("field", "unit"), spot)
+                    if not _finite(adjustment.get("from")) or adjustment["from"] < 0:
+                        errors.append(spot + ".from must be a non-negative number")
+                    target = adjustment.get("to")
+                    if not isinstance(target, int) or isinstance(target, bool) or target < 1 \
+                            or not _finite(adjustment.get("from")) or target <= adjustment["from"]:
+                        errors.append(spot + ".to must be an integer above from")
+                    if adjustment.get("boundary") != "inclusive":
+                        errors.append(spot + ".boundary must be inclusive")
+    if verification is not None:
+        label = at + ".verification"
+        if not _is_object(verification):
+            errors.append(label + " must be an object or null")
+        else:
+            strings(verification, ("constraintId", "kind", "reason"), label)
+    if ((blocker is not None and verification is not None)
+            or (verdict == "ineligible") != (blocker is not None)
+            or (verdict == "needs_verification") != (verification is not None)):
+        errors.append(at + " must name one blocker for an ineligible candidate, or one missing proof for a "
+                            "candidate that needs verification, and nothing for an eligible one")
+    remaining = explanation.get("remainingBlockers")
+    if not isinstance(remaining, list):
+        errors.append(at + ".remainingBlockers must be an array")
+        remaining = []
+    for index, item in enumerate(remaining):
+        label = at + ".remainingBlockers[%d]" % index
+        if not _is_object(item):
+            errors.append(label + " must be an object")
+            continue
+        strings(item, ("constraintId", "kind"), label)
+        if item.get("status") not in CHECK_STATUSES:
+            errors.append(label + ".status is invalid")
+    count = explanation.get("remainingCount")
+    if not isinstance(count, int) or isinstance(count, bool) or count != len(remaining):
+        errors.append(at + ".remainingCount must equal the number of remaining blockers")
+    if proposed_brief is not None:
+        label = at + ".proposedBrief"
+        if not _is_object(proposed_brief):
+            errors.append(label + " must be an object or null")
+        else:
+            _text(errors, proposed_brief, "title", label)
+            origins = proposed_brief.get("origins")
+            if not isinstance(origins, list):
+                errors.append(label + ".origins must be an array")
+            else:
+                for index, origin in enumerate(origins):
+                    if not isinstance(origin, str) or not origin:
+                        errors.append(label + ".origins[%d] must be a non-empty string" % index)
+            if not _finite(proposed_brief.get("maxKm")) or proposed_brief["maxKm"] <= 0:
+                errors.append(label + ".maxKm must be a positive number")
+    if changed is not None:
+        label = at + ".changed"
+        if not _is_object(changed):
+            errors.append(label + " must be an object or null")
+        else:
+            strings(changed, ("field", "constraintId"), label)
+    if conflict is not None:
+        label = at + ".conflict"
+        if not _is_object(conflict):
+            errors.append(label + " must be an object or null")
+        else:
+            strings(conflict, ("field",), label)
+            for field in ("briefValue", "missionValue"):
+                if conflict.get(field) is not None and not _finite(conflict.get(field)):
+                    errors.append("%s.%s must be a number or null" % (label, field))
+    proposed = proposed_brief is not None or changed is not None or adjustment is not None
+    if proposed and (proposed_brief is None or changed is None or adjustment is None or conflict is not None):
+        errors.append(at + " must carry adjustment, proposedBrief and changed together, and no conflict")
+    elif proposed and _is_object(blocker) and _is_object(changed):
+        if changed.get("constraintId") != blocker.get("constraintId"):
+            errors.append(at + ".changed.constraintId must equal the blocker constraint")
+        if _is_object(proposed_brief) and _is_object(adjustment) \
+                and proposed_brief.get("maxKm") != adjustment.get("to"):
+            errors.append(at + ".proposedBrief.maxKm must equal the adjustment target")
+
+
 def validate_agent_result(value):
     errors = []
     if not _is_object(value):
@@ -105,6 +230,9 @@ def validate_agent_result(value):
         if not _is_object(badge) or not isinstance(badge.get("status"), str) \
                 or not isinstance(badge.get("label"), str):
             errors.append(where + ".evidenceBadge must carry status and label strings")
+        explanation = candidate.get("explanation")
+        if explanation is not None:
+            _validate_explanation(errors, explanation, candidate, where)
         availability = candidate.get("availability")
         if availability is not None:
             at = where + ".availability"

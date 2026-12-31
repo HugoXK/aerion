@@ -37,6 +37,27 @@ class WorkspaceTests(unittest.TestCase):
         self.assertEqual([(event["seq"], event["kind"]) for event in self.ws._events(job["id"])],
                          [(1, "research.enqueued")])
 
+    def test_workspace_close_serializes_with_background_reads(self):
+        import threading
+        entered = threading.Event()
+        lock = self.ws.lock
+        class ObservableLock:
+            def __enter__(self):
+                entered.set()
+                return lock.__enter__()
+            def __exit__(self, *args):
+                return lock.__exit__(*args)
+        self.ws.lock = ObservableLock()
+        with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
+            with lock:
+                closing = pool.submit(self.ws.close)
+                self.assertTrue(entered.wait(5))
+                self.assertFalse(closing.done())
+                self.assertEqual(self.ws.flight_revision(), 0)
+            closing.result(timeout=5)
+        with self.assertRaises(sqlite3.ProgrammingError):
+            self.ws.flight_revision()
+
     def test_persistence_and_conflict(self):
         self.ws.save(EMPTY,0)
         with self.assertRaises(DomainError) as error:self.ws.save(EMPTY,0)

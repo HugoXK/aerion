@@ -422,6 +422,12 @@ class Registry:
                             actor=("operator", operator) if operator else None,
                             target=("workspace", workspace_id))
 
+    # The registry shares one sqlite connection across request threads, so a
+    # statement that runs without the lock can interleave with a locked write
+    # on that connection and read an in-flight state. These two lookups are
+    # the base of every route-facing read (describe, workspace_path,
+    # _principal, and the locked flows), so they take the reentrant lock
+    # themselves; callers already holding it re-enter harmlessly.
     def _workspace(self, workspace_id):
         with self.lock:
             row = self.db.execute("SELECT * FROM workspaces WHERE id=? AND deleted_at IS NULL",
@@ -439,13 +445,14 @@ class Registry:
         return dict(row)
 
     def _owner_count(self, workspace_id=None):
-        sql = ("SELECT COUNT(*) FROM members m JOIN workspaces w ON w.id=m.workspace_id "
-               "WHERE m.role='owner' AND m.status='active' AND w.deleted_at IS NULL")
-        args = ()
-        if workspace_id:
-            sql += " AND m.workspace_id=?"
-            args = (workspace_id,)
-        return int(self.db.execute(sql, args).fetchone()[0])
+        with self.lock:
+            sql = ("SELECT COUNT(*) FROM members m JOIN workspaces w ON w.id=m.workspace_id "
+                   "WHERE m.role='owner' AND m.status='active' AND w.deleted_at IS NULL")
+            args = ()
+            if workspace_id:
+                sql += " AND m.workspace_id=?"
+                args = (workspace_id,)
+            return int(self.db.execute(sql, args).fetchone()[0])
 
     def _active_workspace_count(self):
         return int(self.db.execute("SELECT COUNT(*) FROM workspaces WHERE deleted_at IS NULL").fetchone()[0])
@@ -469,9 +476,13 @@ class Registry:
         profile and passport, and pairing-token resolution — so a suspended
         workspace stops being served without a single deletion.
         """
-        rows = self.db.execute("SELECT id,name,kind,path,created FROM workspaces "
-                               "WHERE deleted_at IS NULL AND suspended_at IS NULL "
-                               "ORDER BY created,id").fetchall()
+        # Reads take the registry lock too: the registry shares one sqlite
+        # connection across request threads, and an unlocked statement can
+        # interleave with a locked write on that same connection.
+        with self.lock:
+            rows = self.db.execute("SELECT id,name,kind,path,created FROM workspaces "
+                                   "WHERE deleted_at IS NULL AND suspended_at IS NULL "
+                                   "ORDER BY created,id").fetchall()
         return [dict(row) for row in rows]
 
     @staticmethod
@@ -1016,8 +1027,9 @@ class Registry:
         return {"unlinked": provider}
 
     def identities_of(self, member_id):
-        rows = self.db.execute("SELECT provider,subject,login,created,last_used FROM identities "
-                               "WHERE member_id=? ORDER BY created,id", (member_id,)).fetchall()
+        with self.lock:
+            rows = self.db.execute("SELECT provider,subject,login,created,last_used FROM identities "
+                                   "WHERE member_id=? ORDER BY created,id", (member_id,)).fetchall()
         return [{"provider": row["provider"], "subject": row["subject"], "login": row["login"],
                  "created": row["created"], "lastUsed": row["last_used"]} for row in rows]
 
@@ -1147,15 +1159,20 @@ class Registry:
 
     # ---------------------------------------------------------------- members
     def members(self, workspace_id):
-        rows = self.db.execute("SELECT id,email,name,role,status,created,last_seen FROM members "
-                               "WHERE workspace_id=? ORDER BY created,id", (workspace_id,)).fetchall()
+        # Reads take the registry lock too: the registry shares one sqlite
+        # connection across request threads, and an unlocked statement can
+        # interleave with a locked write on that same connection.
+        with self.lock:
+            rows = self.db.execute("SELECT id,email,name,role,status,created,last_seen FROM members "
+                                   "WHERE workspace_id=? ORDER BY created,id", (workspace_id,)).fetchall()
         return [dict(row) for row in rows]
 
     def pending_invites(self, workspace_id):
-        rows = self.db.execute("SELECT id,email,name,role,created,expires FROM invites "
-                               "WHERE workspace_id=? AND used IS NULL AND revoked IS NULL AND expires>? "
-                               "ORDER BY created,id",
-                               (workspace_id, self._now())).fetchall()
+        with self.lock:
+            rows = self.db.execute("SELECT id,email,name,role,created,expires FROM invites "
+                                   "WHERE workspace_id=? AND used IS NULL AND revoked IS NULL AND expires>? "
+                                   "ORDER BY created,id",
+                                   (workspace_id, self._now())).fetchall()
         return [{"id": row["id"], "email": row["email"], "name": row["name"], "role": row["role"],
                  "created": row["created"], "expiresAt": _iso(row["expires"])} for row in rows]
 

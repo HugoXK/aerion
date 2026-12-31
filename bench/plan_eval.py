@@ -21,6 +21,8 @@ sys.path.insert(0, str(ROOT / "server"))
 from aviation_tools import AviationToolRegistry  # noqa: E402
 from goal_planner import pareto_front, plan_goal  # noqa: E402
 from local_model import LocalModelError, normalize_draft  # noqa: E402
+from mission import (  # noqa: E402
+    compile_mission, constraint_checks, constraint_mutations, explain_blocker)
 from offer_gateway import OfferGateway  # noqa: E402
 from service import Workspace  # noqa: E402
 
@@ -251,6 +253,69 @@ def run_planner_case(case):
             "failures": ["unknown planner case kind %s" % kind]}
 
 
+EXPLAIN_CASES = ROOT / "bench/explain-cases.json"
+
+
+def load_explain_cases():
+    return json.loads(EXPLAIN_CASES.read_text(encoding="utf-8"))
+
+
+def run_explain_case(case):
+    """Run the blocker adapter (#230) on one synthetic case.
+
+    The contract measured here is the protection of the traveller's other
+    constraints: when a proposal is made, compiling the proposed brief may
+    change the keyed constraint and nothing else. Every other mutation of the
+    rebuilt mission is counted as unauthorised.
+    """
+    failures = []
+    brief = case["brief"]
+    # An optional ``mission`` override stands for a stored mission that does
+    # not match the brief, as when a request carried a compiled mission.
+    mission = compile_mission(dict(brief, **(case.get("mission") or {})))
+    candidate = case["candidate"]
+    explanation = explain_blocker(mission, constraint_checks(mission, candidate), candidate, brief)
+    expect = case.get("expect") or {}
+    proposal = explanation["proposedBrief"]
+    if (proposal is not None) != expect.get("proposal", False):
+        failures.append("proposal %s != %s" % (proposal is not None, expect.get("proposal", False)))
+    blocker = explanation["blocker"] or {}
+    if expect.get("blocker") and blocker.get("constraintId") != expect["blocker"]:
+        failures.append("blocker %s != %s" % (blocker.get("constraintId"), expect["blocker"]))
+    verification = explanation["verification"] or {}
+    if expect.get("verification") and verification.get("constraintId") != expect["verification"]:
+        failures.append("verification %s != %s" % (verification.get("constraintId"), expect["verification"]))
+    if expect.get("conflict", False) != (explanation["conflict"] is not None):
+        failures.append("conflict %s != %s" % (explanation["conflict"] is not None, expect.get("conflict", False)))
+    adjustment = blocker.get("adjustment") or {}
+    for key in ("to", "unit"):
+        if expect.get(key) is not None and adjustment.get(key) != expect[key]:
+            failures.append("adjustment %s %r != %r" % (key, adjustment.get(key), expect[key]))
+    remaining = [item["constraintId"] for item in explanation["remainingBlockers"]]
+    if expect.get("remaining") and remaining != expect["remaining"]:
+        failures.append("remaining %s != %s" % (remaining, expect["remaining"]))
+    unauthorised = 0
+    if proposal is not None:
+        keyed = explanation["changed"]["constraintId"]
+        unauthorised = sum(1 for change in constraint_mutations(mission, compile_mission(proposal))
+                           if not (change["constraintId"] == keyed and change["change"] == "value"))
+        if unauthorised:
+            failures.append("%d unauthorised constraint mutation(s)" % unauthorised)
+    return {"case": case["id"], "ok": not failures, "failures": failures,
+            "proposal": proposal is not None, "unauthorisedMutations": unauthorised}
+
+
+def summarize_explanations(records):
+    return {
+        "cases": len(records),
+        "passed": sum(1 for row in records if row["ok"]),
+        "proposals": sum(1 for row in records if row["proposal"]),
+        "unauthorisedMutations": sum(row["unauthorisedMutations"] for row in records),
+        "failures": ["%s: %s" % (row["case"], "; ".join(row["failures"]))
+                     for row in records if not row["ok"]],
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--json", action="store_true", help="emit JSON instead of a table")
@@ -268,6 +333,9 @@ def main():
         "failures": ["%s: %s" % (row["case"], "; ".join(row["failures"]))
                      for row in planner_records if not row["ok"]],
     }
+    explain_document = load_explain_cases()
+    explain_records = [run_explain_case(case) for case in explain_document["cases"]]
+    explain_summary = summarize_explanations(explain_records)
     report = {
         "format": document["format"],
         "dataset": document["dataset"],
@@ -278,6 +346,12 @@ def main():
             "dataset": planner_document["dataset"],
             "summary": planner_summary,
             "cases": planner_records,
+        },
+        "explain": {
+            "format": explain_document["format"],
+            "dataset": explain_document["dataset"],
+            "summary": explain_summary,
+            "cases": explain_records,
         },
     }
     if args.json:
@@ -294,9 +368,13 @@ def main():
         print("cases: %d · passed: %d · failures: %s" % (
             planner_summary["cases"], planner_summary["passed"],
             ", ".join(planner_summary["failures"]) or "none"))
+        print("Blocker explanation evaluation: %s" % explain_document["dataset"]["id"])
+        print("cases: %d, passed: %d, proposals: %d, unauthorised constraint mutations: %d, failures: %s" % (
+            explain_summary["cases"], explain_summary["passed"], explain_summary["proposals"],
+            explain_summary["unauthorisedMutations"], ", ".join(explain_summary["failures"]) or "none"))
     if args.check:
         summary = report["summary"]
-        if summary["failures"] or planner_summary["failures"]:
+        if summary["failures"] or planner_summary["failures"] or explain_summary["failures"]:
             print("plan:eval contract failed", file=sys.stderr)
             return 1
         print("plan:eval contract holds")

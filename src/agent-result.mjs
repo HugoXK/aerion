@@ -35,6 +35,109 @@ export class AgentResultError extends Error {
 
 const isObject = value => value !== null && typeof value === 'object' && !Array.isArray(value);
 const finite = value => typeof value === 'number' && Number.isFinite(value);
+const nonEmpty = value => typeof value === 'string' && value.length > 0;
+
+// Blocker explanation (#230): optional on a candidate and checked when present.
+// A proposal is three fields together: blocker.adjustment, proposedBrief and
+// changed. They are all present or all absent.
+const validateExplanation = (explanation, candidate, where, fail) => {
+  const at = where + '.explanation';
+  if (!isObject(explanation)) { fail(at + ' must be an object'); return; }
+  if (explanation.candidateCode !== candidate.code) fail(at + '.candidateCode must equal the candidate code');
+  if (!VERDICTS.includes(explanation.verdict)) fail(at + '.verdict is invalid');
+  else if (isObject(candidate.verdict) && VERDICTS.includes(candidate.verdict.verdict) &&
+      explanation.verdict !== candidate.verdict.verdict) {
+    fail(at + '.verdict must equal the candidate verdict');
+  }
+  const strings = (object, fields, label) => {
+    for (const field of fields) if (!nonEmpty(object[field])) fail(label + '.' + field + ' must be a non-empty string');
+  };
+  const { blocker, verification, proposedBrief, changed, conflict } = explanation;
+  let adjustment = null;
+  if (blocker != null) {
+    const label = at + '.blocker';
+    if (!isObject(blocker)) fail(label + ' must be an object or null');
+    else {
+      strings(blocker, ['constraintId', 'kind', 'op', 'provenance', 'reason'], label);
+      if (!CHECK_STATUSES.includes(blocker.status)) fail(label + '.status is invalid');
+      if (typeof blocker.hard !== 'boolean') fail(label + '.hard must be a boolean');
+      if (!finite(blocker.value) && !nonEmpty(blocker.value) && !Array.isArray(blocker.value)) {
+        fail(label + '.value must be a number, a non-empty string or an array');
+      }
+      adjustment = blocker.adjustment;
+      if (adjustment != null) {
+        const spot = label + '.adjustment';
+        if (!isObject(adjustment)) fail(spot + ' must be an object or null');
+        else {
+          strings(adjustment, ['field', 'unit'], spot);
+          if (!finite(adjustment.from) || adjustment.from < 0) fail(spot + '.from must be a non-negative number');
+          if (!Number.isInteger(adjustment.to) || adjustment.to < 1 || !(adjustment.to > adjustment.from)) {
+            fail(spot + '.to must be an integer above from');
+          }
+          if (adjustment.boundary !== 'inclusive') fail(spot + '.boundary must be inclusive');
+        }
+      }
+    }
+  }
+  if (verification != null) {
+    const label = at + '.verification';
+    if (!isObject(verification)) fail(label + ' must be an object or null');
+    else strings(verification, ['constraintId', 'kind', 'reason'], label);
+  }
+  if ((blocker != null && verification != null) ||
+      (explanation.verdict === 'ineligible') !== (blocker != null) ||
+      (explanation.verdict === 'needs_verification') !== (verification != null)) {
+    fail(at + ' must name one blocker for an ineligible candidate, or one missing proof for a candidate that needs ' +
+      'verification, and nothing for an eligible one');
+  }
+  const remaining = explanation.remainingBlockers;
+  if (!Array.isArray(remaining)) fail(at + '.remainingBlockers must be an array');
+  else remaining.forEach((item, i) => {
+    const label = at + '.remainingBlockers[' + i + ']';
+    if (!isObject(item)) { fail(label + ' must be an object'); return; }
+    strings(item, ['constraintId', 'kind'], label);
+    if (!CHECK_STATUSES.includes(item.status)) fail(label + '.status is invalid');
+  });
+  if (!Number.isInteger(explanation.remainingCount) ||
+      explanation.remainingCount !== (Array.isArray(remaining) ? remaining.length : 0)) {
+    fail(at + '.remainingCount must equal the number of remaining blockers');
+  }
+  if (proposedBrief != null) {
+    const label = at + '.proposedBrief';
+    if (!isObject(proposedBrief)) fail(label + ' must be an object or null');
+    else {
+      if (!nonEmpty(proposedBrief.title)) fail(label + '.title must be a non-empty string');
+      if (!Array.isArray(proposedBrief.origins)) fail(label + '.origins must be an array');
+      else proposedBrief.origins.forEach((origin, i) => {
+        if (!nonEmpty(origin)) fail(label + '.origins[' + i + '] must be a non-empty string');
+      });
+      if (!finite(proposedBrief.maxKm) || proposedBrief.maxKm <= 0) fail(label + '.maxKm must be a positive number');
+    }
+  }
+  if (changed != null) {
+    const label = at + '.changed';
+    if (!isObject(changed)) fail(label + ' must be an object or null');
+    else strings(changed, ['field', 'constraintId'], label);
+  }
+  if (conflict != null) {
+    const label = at + '.conflict';
+    if (!isObject(conflict)) fail(label + ' must be an object or null');
+    else {
+      strings(conflict, ['field'], label);
+      if (conflict.briefValue !== null && !finite(conflict.briefValue)) fail(label + '.briefValue must be a number or null');
+      if (conflict.missionValue !== null && !finite(conflict.missionValue)) fail(label + '.missionValue must be a number or null');
+    }
+  }
+  const proposed = proposedBrief != null || changed != null || adjustment != null;
+  if (proposed && (proposedBrief == null || changed == null || adjustment == null || conflict != null)) {
+    fail(at + ' must carry adjustment, proposedBrief and changed together, and no conflict');
+  } else if (proposed && isObject(blocker) && isObject(changed)) {
+    if (changed.constraintId !== blocker.constraintId) fail(at + '.changed.constraintId must equal the blocker constraint');
+    if (isObject(proposedBrief) && isObject(adjustment) && proposedBrief.maxKm !== adjustment.to) {
+      fail(at + '.proposedBrief.maxKm must equal the adjustment target');
+    }
+  }
+};
 
 export function validateAgentResult(value) {
   const errors = [];
@@ -91,6 +194,7 @@ export function validateAgentResult(value) {
     if (!isObject(badge) || typeof badge.status !== 'string' || typeof badge.label !== 'string') {
       fail(where + '.evidenceBadge must carry status and label strings');
     }
+    if (candidate.explanation !== undefined) validateExplanation(candidate.explanation, candidate, where, fail);
     list(candidate, 'claims', where).forEach((claim, i) => {
       if (!isObject(claim) || typeof claim.id !== 'string' || !claim.id) fail(where + '.claims[' + i + '] must carry an id');
     });

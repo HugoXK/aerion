@@ -67,6 +67,7 @@ from mission import (
     constraint_checks,
     constraint_value,
     eligibility,
+    explain_blocker,
     plan_mission,
     rank_by_evidence,
     scoped_observations,
@@ -3447,11 +3448,21 @@ class Workspace:
             candidates.sort(key=lambda x: (0 if (x.get("observed") or {}).get("targetSegments")
                                            else 1 if x.get("observed") else 2,
                                            x["km"], x["code"]))
+            # The brief the report carries. It is also the base of the single
+            # change a blocker explanation may propose (#230).
+            brief = {"title": row["title"], "origins": list(origins), "maxKm": maximum,
+                     "targetVariant": variant, "targetAirline": airline, "cabin": cabin,
+                     "notes": req.get("notes", "")}
             generated = now()
             def rank_candidates():
                 for candidate in candidates[:40]:
                     candidate["constraints"] = constraint_checks(mission, candidate)
                     candidate["verdict"] = candidate_verdict(mission, candidate["constraints"])
+                    if candidate["verdict"]["verdict"] != "eligible":
+                        # Computed once, from the checks this report already
+                        # carries. Reading it in the workspace spends nothing.
+                        candidate["explanation"] = explain_blocker(
+                            mission, candidate["constraints"], candidate, brief)
                     candidate["claims"] = annotate_claims(
                         build_claims(mission, candidate, evidence["dataset"], generated),
                         evidence["dataset"], generated)
@@ -3522,9 +3533,6 @@ class Workspace:
                 status = "no_covered_path"
             elif plan["status"] == "budget_exhausted":
                 status = "budget_exhausted"
-            brief = {"title": row["title"], "origins": list(origins), "maxKm": maximum,
-                     "targetVariant": variant, "targetAirline": airline, "cabin": cabin,
-                     "notes": req.get("notes", "")}
             agent = build_agent_result(mission, row["id"], status, brief, top, claims, plan, coverage,
                                        steps, AIRPORTS, mission.get("unresolvedEntities") or [], unknown, observed)
             result = {"version": 5, "generated": generated, "candidates": top,

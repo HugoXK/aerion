@@ -2,7 +2,9 @@
 import argparse
 import contextlib
 import datetime as dt
+import gzip
 import hashlib
+import flight_facts
 import ipaddress
 import json
 import math
@@ -22,6 +24,7 @@ try:
     import fcntl
 except ImportError:  # pragma: no cover - Windows
     fcntl = None
+from email.utils import format_datetime, parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, unquote, parse_qs
 import audit as audit_policy
@@ -51,6 +54,7 @@ from agent_policy import ApprovalPolicy, registry_resolver
 from inference_adapter import AdapterError, InferenceAdapter
 from research_runtime import TOOL_SPECS
 from capture_model import extract as extract_capture
+from itinerary_mail import preview as ticket_text
 from mission import (
     MissionError,
     adaptive_evidence_windows,
@@ -80,7 +84,11 @@ from workflow_runtime import (
     principal_tenant,
 )
 from agent_team import AgentTeam, ensure_schema as ensure_agent_schema
+from sentinel import (SentinelError, SentinelService, ensure_schema as ensure_sentinel_schema,
+                      validate_vapid_subject)
 from reports import ReportError, ReportStore, parts as report_parts, report_session_key
+import rate_limits
+from rate_limits import RateLimitError, RateLimits
 from research_runtime import (
     ApprovalRequired,
     Deadline,
@@ -2005,7 +2013,7 @@ def observation_evidence(variant=None, airline=None, origins=None, candidates=No
 
 class Workspace:
     def __init__(self, path, readiness=None, migrate=True, cloud=False, artefacts_dir=None, *,
-                 first_creation=False, tenant=LOCAL_TENANT, policy=None):
+                 first_creation=False, tenant=LOCAL_TENANT, policy=None, tools=None):
         self.path = str(path)
         self.cloud = bool(cloud)
         # Tenant label of the agent event history: ``local`` on a personal node, the
@@ -2014,6 +2022,7 @@ class Workspace:
         # label is read the first time it is needed rather than at start-up.
         self._tenant = tenant if callable(tenant) else str(tenant or LOCAL_TENANT)
         self.agent_adapter = InferenceAdapter(LocalModel())
+        self.tools = tools
         if self.path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self.lock = threading.RLock()
@@ -2067,6 +2076,10 @@ class Workspace:
         self._ensure_research_schema()
         ensure_workflow_schema(self.db)
         ensure_agent_schema(self.db)
+        ensure_sentinel_schema(self.db)
+        self.sentinel = SentinelService(
+            self.db, lock=self.lock, observation_provider=self._sentinel_evidence,
+            registry_provider=lambda: self.tools, log=emit)
         AgentHistory(self.db, self.lock).ensure_schema()
         try:
             if migrate:
@@ -3152,8 +3165,48 @@ class Workspace:
                     self._append_event(rid,"schedule.disabled",{})
             else: raise DomainError("Unknown research action")
         return self.get(rid)
+    def _sentinel_evidence(self, watch_id, watch_type, filter_body):
+        """One month of the pinned observation pack for a sentinel watch."""
+        if not observations_available():
+            return {"available": False, "reason": "observation pack is not built"}
+        index = _observation_index()
+        months = [entry["month"] for entry in index.get("months", [])]
+        month = filter_body.get("month") or (months[-1] if months else None)
+        entry = next((item for item in index.get("months", []) if item["month"] == month), None)
+        if entry is None:
+            return {"available": False, "reason": "observation month %s is not in the pack" % month}
+        part = _observation_part(entry, index.get("columns") or [])
+        single = filter_body.get("airport")
+        rows = []
+        for raw in part.get("rows") or []:
+            carrier, origin, destination = raw[0], raw[1], raw[3]
+            type_code = raw[5]
+            variant_id = raw[13] if len(raw) > 13 else None
+            if single:
+                if single not in (origin, destination):
+                    continue
+            else:
+                if filter_body.get("origin") and origin != filter_body["origin"]:
+                    continue
+                if filter_body.get("destination") and destination != filter_body["destination"]:
+                    continue
+            rows.append({"carrier": carrier, "origin": origin, "destination": destination,
+                         "typeCode": type_code, "variantId": variant_id or None})
+        rows.sort(key=lambda item: (item["carrier"], item["origin"], item["destination"],
+                                    item["typeCode"] or "", item["variantId"] or ""))
+        manifest = _observation_manifest()
+        return {"available": True, "month": month, "rows": rows,
+                "dataset": {"id": index.get("datasetId"), "version": index.get("version"),
+                            "semantics": index.get("semantics"), "month": month,
+                            "source": index.get("source"), "contentSha256": manifest.get("contentSha256"),
+                            "monthSha256": entry.get("sha256")}}
     def tick(self, now_epoch=None, clock=time.monotonic):
         epoch = time.time() if now_epoch is None else float(now_epoch)
+        sentinel_ran = False
+        try:
+            sentinel_ran = self.sentinel.tick(now=epoch)
+        except Exception:
+            emit("worker.error", code="sentinel_tick_failed")
         stamp = now()
         with self.lock:
             # Recover runs whose process died before writing a result. The old
@@ -3173,7 +3226,7 @@ class Workspace:
                 "AND next_run_at IS NOT NULL AND next_run_at<=?) "
                 "ORDER BY COALESCE(next_run_at,0),created LIMIT 1", (epoch, epoch)).fetchone()
             if row is None:
-                return False
+                return sentinel_ran
             previous_status = row["status"]
             fence = int(row["fence"] or 0) + 1
             run_id = str(uuid.uuid4())
@@ -3807,6 +3860,22 @@ def _backup_state(directory):
     return state
 
 
+def accepts_gzip(values):
+    """Only compress for explicit support, respecting a gzip veto over *."""
+    wildcard = False
+    for item in ",".join(values or ()).lower().split(","):
+        coding, *params = (part.strip() for part in item.split(";"))
+        if coding not in ("gzip", "*"):
+            continue
+        enabled = not params or (len(params) == 1 and
+            re.fullmatch(r"q=(?:0(?:\.[0-9]{0,3})?|1(?:\.0{0,3})?)", params[0]) is not None
+            and float(params[0][2:]) > 0)
+        if coding == "gzip":
+            return enabled
+        wildcard = enabled
+    return wildcard
+
+
 def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=False,cloud=False,github=None,on_listening=None,tools=None):
     refuse_incomplete_restore(database)
     log=log or emit
@@ -3851,11 +3920,21 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         raise SystemExit(str(error))
     if admin_auth.enabled and not tenancy:
         raise SystemExit("operator token configuration needs the identity layer: start with --tenancy")
+    # #383: the rate-limit budgets, read before the database is opened so a
+    # value the node cannot use is a refusal and not a half-configured node.
+    try:
+        rate_limits.limits_from_env()
+    except rate_limits.RateLimitConfigError as error:
+        raise SystemExit(str(error))
     # The traveller's support path and the directory the node looks into for the
     # newest backup. Both are read before the database is opened, so a value
     # the node cannot use is a refusal and not a half-configured node.
     support_url=_operator_link("AERION_SUPPORT_URL")
     status_url=_operator_link("AERION_STATUS_URL")
+    try:
+        validate_vapid_subject(os.environ.get("AERION_VAPID_SUBJECT",""))
+    except SentinelError as error:
+        raise SystemExit(str(error))
     backup_dir=os.environ.get("AERION_BACKUP_DIR","").strip() or str(Path(database).parent/"backup")
     artefacts_dir=(os.environ.get("AERION_ARTEFACT_DIR","").strip() or
                    (None if database==":memory:" else str(Path(database).parent/"artefacts")))
@@ -3880,11 +3959,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     # The agent uses the same local model only when AERION_AGENT_ADAPTER=1.
     workspace.agent_adapter=InferenceAdapter.from_env(model=local_model)
     token=secrets.token_urlsafe(32)
-    limiter=RateLimiter()
-    auth_limiter=RateLimiter(limit=20,window=60.0)
-    admin_limiter=RateLimiter(limit=60,window=60.0)
     # A report is a deliberate act: five a minute from one session is plenty,
-    # and the key is a digest of the session id, never the id itself.
+    # and the key is a digest of the session id, never the id itself. This one
+    # budget stays in the process; every other budget is counted in the
+    # control database (see `limits` below), so a restart does not forget a
+    # window that was already spent.
     report_limiter=RateLimiter(limit=5,window=60.0)
     # The queue of data reports, opened with the control database below.
     reports=None
@@ -3894,6 +3973,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
     # The aviation tool registry ships no provider: every tool answers
     # not_configured until an adapter is registered and a traveller enables it.
     tools=tools if tools is not None else AviationToolRegistry()
+    workspace.tools=tools
     trusted_hosts={f"127.0.0.1:{port}",f"localhost:{port}"}
     trusted_hosts.update(allowed_hosts or ())
     origins={"http://127.0.0.1:"+str(port),"http://localhost:"+str(port)}
@@ -3909,7 +3989,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             database_path.with_name(database_path.name+".control.db"),
             workspace_dir=database_path.parent/"workspaces",
             exports_dir=database_path.parent/"exports",
-            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir,
+            factory=lambda path: Workspace(path,migrate=True,cloud=cloud,artefacts_dir=artefacts_dir,tools=tools,
                                             tenant=lambda: registry.workspace_id_for_path(path) or LOCAL_TENANT),
             hosted=hosted,
             signup=signup_mode,
@@ -3936,6 +4016,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 registry.db,registry.lock,ttl_days=admin_auth.credential_ttl_days,
                 record=lambda action,detail,label: registry.record_outcome(
                     None,None,action,"ok",detail,actor=("system",None),target=("key",label))))
+    # #383: the budgets that outlive the process. They are counted in the
+    # control database when there is one, so a restart does not forget a spent
+    # window and two processes that open this database cannot both spend one
+    # budget. A node without the identity layer has no control database and
+    # keeps its counters in the process, which docs/DEPLOY.md records.
+    limits=RateLimits(registry.db if registry is not None else None,
+                      registry.lock if registry is not None else None)
     if hasattr(tools,"set_spend_gate"):
         # #81: node-level operator configuration (environment/file), checked
         # before any provider egress. The quota is node-wide across every
@@ -4031,6 +4118,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         started=None
         label="other"
         settled=False
+        head_only=False
         # The one audit row an operator request owes, set by admin_route and
         # written by send before the answer leaves; every other route has none.
         admin_record=None
@@ -4046,6 +4134,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             audit_policy.begin_request(self.request_id)
             self.started=time.monotonic()
             self.settled=False
+            # A HEAD never writes a body; do_HEAD turns this on for the one
+            # kind of answer it gives, and every other request starts at False.
+            self.head_only=False
             self.label=route_label(urlparse(getattr(self,"path","") or "").path)
             if getattr(self,"request_version","HTTP/1.0")=="HTTP/0.9":
                 # A request line the standard library could not read has no
@@ -4100,9 +4191,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             finally:
                 self.settle(code)
         def _extra_headers(self,content_type,length,headers=None):
-            extra={"Content-Type":content_type,"Content-Length":str(length),"Cache-Control":"no-store",
-                   "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
-                   "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"}
+            # A 304 names no representation: it carries neither a type nor a
+            # length, because a client that saw a length would wait for bytes
+            # that never come. Every other answer names both.
+            extra={}
+            if content_type is not None:extra["Content-Type"]=content_type
+            if length is not None:extra["Content-Length"]=str(length)
+            extra.update({"Cache-Control":"no-store",
+                          "X-Content-Type-Options":"nosniff","Referrer-Policy":"no-referrer",
+                          "Content-Security-Policy":"default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'self'"})
             if hosted:extra["Strict-Transport-Security"]="max-age=31536000"
             extra.update(headers or {})
             # The id is the node's own, whatever a caller passed in `headers`.
@@ -4123,8 +4220,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             record,self.admin_record=self.admin_record,None
             if record is not None:record(status)
             self._write_headers(status,content_type,len(payload),headers)
-            self.wfile.write(payload)
+            # The headers of a HEAD are the headers of the GET; the body is not
+            # sent, and only a document-root answer ever sets head_only.
+            if not self.head_only:self.wfile.write(payload)
             self.settle(status)
+        def send_not_modified(self,headers):
+            # 304: the validators the caller already holds, and nothing else.
+            if self.request_id is None:self.begin()
+            self._write_headers(304,None,None,headers)
+            self.settle(304)
         def send_file(self,status,path,content_type,headers=None):
             if self.request_id is None:self.begin()
             size=path.stat().st_size
@@ -4148,6 +4252,23 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 except ValueError:pass
                 else:return candidate
             return self.client_address[0]
+        def budget_class(self):
+            """The one budget class this request is counted against (#383).
+
+            It is read from the path, the method and whether a pairing token
+            was offered, so a caller cannot choose the class it is charged to.
+            """
+            return rate_limits.classify(urlparse(self.path).path,self.command,
+                                        self.headers.get("Authorization",""))
+        def authenticate(self):
+            """The principal of this request, counted against its workspace's budget.
+
+            The workspace dimension can only be spent once the node knows which
+            workspace the caller is, so it is counted here and never before.
+            """
+            principal=registry.authenticate(self.session_token())
+            limits.spend("workspace",self.budget_class(),principal["workspace"]["id"])
+            return principal
         def cookie(self,value,max_age):
             return "aerion_session=%s; Path=/; HttpOnly; SameSite=Strict; Max-Age=%d%s" % (value,max_age,"; Secure" if hosted else "")
         def oauth_cookie(self,name,value,max_age):
@@ -4173,6 +4294,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             header=self.headers.get("Authorization","")
             if not header.startswith("Bearer aer1p_"):return False
             token=header[7:]
+            # Charged before a single workspace is opened: a caller with no
+            # token at all must not be able to make the node open every one.
+            limits.spend("ip","sync_peer",self.client_ip())
             if registry is None:
                 candidates=[workspace]
             else:
@@ -4452,23 +4576,31 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
         def github_route(self,path,query):
             """The two browser navigations of the GitHub flow. Always a redirect."""
             if self.command!="GET":raise DomainError("Not found",404)
-            def back(code,state=None):
+            def back(code,state=None,retry_after=None):
                 # The nonce cookie is named for the state it belongs to, so a
                 # refusal clears the one this attempt used and leaves the nonce
                 # of another tab alone. The name is a digest of the state and a
                 # state that is not one this node issues names no cookie at all.
                 name=GITHUB_NONCE_COOKIE(state) if state and GITHUB_STATE.match(state) else None
-                return self.redirect("/?github_error="+code,
-                                     headers={"Set-Cookie":self.oauth_cookie(name,"",0)} if name else None)
-            if not auth_limiter.allow(self.client_ip()):
+                headers={"Set-Cookie":self.oauth_cookie(name,"",0)} if name else {}
+                # #383: a spent budget stays a redirect and says when to retry.
+                if retry_after is not None:headers["Retry-After"]=str(retry_after)
+                return self.redirect("/?github_error="+code,headers=headers or None)
+            try:
+                limits.spend("ip","auth",self.client_ip())
+            except RateLimitError as error:
+                # The two sign-in navigations are browser navigations: a spent
+                # budget stays a redirect, and says when to try again.
                 log("auth.github",route=path,status="rate_limited")
-                return back("rate_limited")
+                return back("rate_limited",retry_after=error.retry_after)
             if path==GITHUB_START:
                 if not github.configured:return back("unconfigured")
                 intent=query.get("intent",["signin"])[0]
                 if intent not in ("signin","link"):return back("invalid_request")
                 fields={"intent":intent}
                 if intent=="link":
+                    # The link intent is a browser navigation: it keeps the
+                    # redirect contract and is not charged a workspace budget.
                     try:principal=registry.authenticate(self.session_token())
                     except TenancyError:return back("auth_required")
                     fields.update(workspaceId=principal["workspace"]["id"],memberId=principal["member"]["id"],
@@ -4622,9 +4754,11 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if self.headers.get("Sec-Fetch-Site")=="cross-site":
                 request_log("cross_site")
                 raise DomainError("Forbidden",403)
-            if not admin_limiter.allow(self.client_ip()):
+            try:
+                limits.spend("ip","operator",self.client_ip())
+            except RateLimitError:
                 request_log("rate_limited")
-                raise DomainError("Too many requests",429)
+                raise
             locked=admin_auth.locked_for()
             if locked:
                 # A run of failures reached the threshold the operator set, so
@@ -4762,7 +4896,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/api/session" and self.command=="GET":
                 if self.headers.get("Sec-Fetch-Site")=="cross-site":raise DomainError("Forbidden",403)
                 try:
-                    principal=registry.authenticate(self.session_token())
+                    principal=self.authenticate()
                 except TenancyError as error:
                     if error.details.get("code")=="workspace_suspended":
                         # The session outlived its workspace's suspension (another
@@ -4806,13 +4940,13 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 payload=dict(self.session_payload(principal),reentered=True)
                 return self.send(200,payload,headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
             if path=="/api/session/identity" and self.command=="GET":
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 return self.send(200,{"identities":registry.identities_of(principal["member"]["id"]),
                                       "auth":principal["auth"],"github":github.status()})
             if path=="/api/session/identity/github/unlink":
                 if self.command!="POST":raise DomainError("Not found",404)
                 self.read_body()
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 result=registry.unlink_identity(principal,"github")
                 return self.send(200,dict(result,auth="local"))
             if path=="/api/session/accept":
@@ -4823,14 +4957,14 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 return self.send(200,payload,headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
             if path=="/api/session/rotate":
                 if self.command!="POST":raise DomainError("Not found",404)
-                registry.authenticate(self.session_token())
+                self.authenticate()
                 principal=registry.rotate(self.session_token())
                 return self.send(200,self.session_payload(principal),
                                  headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
             if path=="/api/session/switch":
                 if self.command!="POST":raise DomainError("Not found",404)
                 body=self.read_body()
-                registry.authenticate(self.session_token())
+                self.authenticate()
                 principal=registry.switch(self.session_token(),body.get("workspaceId"))
                 return self.send(200,self.session_payload(principal),
                                  headers={"Set-Cookie":self.cookie(principal["token"],SESSION_TTL)})
@@ -4843,12 +4977,12 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             if path=="/api/session/leave":
                 if self.command!="POST":raise DomainError("Not found",404)
                 body=self.read_body()
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 registry.leave(principal,principal["workspace"]["id"])
                 return self.send(200,{"left":True},
                                  headers={"Set-Cookie":self.cookie("",0)})
             if path=="/api/audit" and self.command=="GET":
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 self.require(principal,"viewer")
                 # One bounded page, newest first. `nextBefore` is the id to pass
                 # as `before` for the page before this one, and is null at the
@@ -4857,7 +4991,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                                         query.get("limit",["50"])[0],
                                                         query.get("before",[""])[0] or None))
             if path=="/api/audit/export" and self.command=="GET":
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 self.require(principal,"viewer")
                 # The same rows `/api/audit` answers, up to the export bound,
                 # as one attachment. `truncated` says the table holds more.
@@ -4870,7 +5004,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                  headers={"Content-Disposition":'attachment; filename="aerion-audit-%s.json"'
                                           % principal["workspace"]["id"]})
             if path=="/api/workspaces":
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 if self.command=="GET":
                     return self.send(200,{"current":principal["workspace"],
                                           "workspaces":registry.workspaces_for(principal)})
@@ -4881,7 +5015,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                       "role":"owner","created":True})
             if path=="/api/workspaces/import":
                 if self.command!="POST":raise DomainError("Not found",404)
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 self.require(principal,"owner")
                 body=self.read_body()
                 archive=body.get("archive")
@@ -4909,7 +5043,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 if ident=="import":raise DomainError("Not found",404)
                 try:registry.describe(ident)
                 except TenancyError:raise DomainError("Workspace not found",404)
-                principal=registry.authenticate(self.session_token())
+                principal=self.authenticate()
                 same=principal["workspace"]["id"]==ident
                 if len(parts)==4 and parts[3]=="delete" and self.command=="POST":
                     body=self.read_body()
@@ -4960,7 +5094,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             """
             if self.command!="POST" or reports is None:raise DomainError("Not found",404)
             from next_session import binding_matches
-            principal=registry.authenticate(self.session_token())
+            principal=self.authenticate()
             self.require(principal,"viewer")
             if not binding_matches(self.headers,principal):
                 return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
@@ -4968,11 +5102,130 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             # The words are checked before the limiter, so a report the node
             # refuses never uses up the session's allowance.
             values=report_parts(body)
-            if not report_limiter.allow(report_session_key(principal)):
-                raise ReportError("Too many reports from this session",429,"report_rate_limited")
+            limits.spend("ip","report",self.client_ip())
+            key=report_session_key(principal)
+            if not report_limiter.allow(key):
+                refusal=ReportError("Too many reports from this session",429,"report_rate_limited")
+                refusal.retry_after=report_limiter.retry_after(key)
+                raise refusal
             receipt=reports.add(values)
             log("report.received",status="ok",requestId=self.request_id)
             return self.send(201,{"report":receipt})
+        def sentinel_route(self, path, query, body, active, scope):
+            svc = active.sentinel
+            parts = [part for part in path.strip("/").split("/") if part]
+            if len(parts) < 3 or parts[:2] != ["api", "sentinel"]:
+                raise DomainError("Not found", 404)
+            if parts[2] == "settings":
+                if self.command == "GET":
+                    return self.send(200, svc.settings())
+                if len(parts) != 3:
+                    raise DomainError("Not found", 404)
+                return self.send(200, svc.update_settings(body))
+            if parts[2] == "watches":
+                if len(parts) == 3:
+                    if self.command == "GET":
+                        return self.send(200, {"watches": svc.list_watches()})
+                    return self.send(201, svc.create_watch(body, scope=scope))
+                watch_id = unquote(parts[3])
+                if len(parts) == 4:
+                    if self.command != "GET":
+                        raise DomainError("Not found", 404)
+                    return self.send(200, svc.get_watch(watch_id, include_history=True))
+                if len(parts) == 5 and self.command == "POST":
+                    if parts[4] == "update":
+                        return self.send(200, svc.update_watch(watch_id, body))
+                    if parts[4] == "delete":
+                        return self.send(200, svc.delete_watch(watch_id))
+                    if parts[4] == "run":
+                        return self.send(200, svc.run_watch(watch_id))
+                raise DomainError("Not found", 404)
+            if parts[2] == "notifications":
+                if len(parts) != 3 or self.command != "GET":
+                    raise DomainError("Not found", 404)
+                pick = lambda name, default="": query.get(name, [default])[0]
+                return self.send(200, {"notifications": svc.list_notifications(
+                    state=pick("state") or None, watch_id=pick("watch") or None,
+                    limit=pick("limit") or 100)})
+            if parts[2] == "push":
+                if len(parts) == 4 and parts[3] == "key":
+                    if self.command != "GET":
+                        raise DomainError("Not found", 404)
+                    return self.send(200, svc.vapid_key())
+                if len(parts) == 4 and parts[3] == "subscriptions":
+                    if self.command == "GET":
+                        return self.send(200, {"subscriptions": svc.list_subscriptions()})
+                    return self.send(201, svc.register_subscription(
+                        body, user_agent=self.headers.get("User-Agent", "")))
+                if (len(parts) == 6 and parts[3] == "subscriptions" and parts[5] == "delete"
+                        and self.command == "POST"):
+                    return self.send(200, svc.remove_subscription(unquote(parts[4])))
+                raise DomainError("Not found", 404)
+            raise DomainError("Not found", 404)
+        def document_root_path(self,path):
+            """Whether a path is answered from `dist/` rather than by a route.
+
+            A HEAD is served for these paths only, so no route — and no write —
+            can ever be reached by a method that carries no body.
+            """
+            return not (path.startswith("/api/") or path in ("/healthz","/readyz","/profile.json","/passport.json"))
+        def is_current(self,digest,modified):
+            """Whether the caller already holds this file (RFC 7232 conditional requests).
+
+            If-None-Match decides when both validators are sent, and its tags are
+            compared weakly, so a `W/` prefix still matches the tag the node sent.
+            A header the node cannot read is not a reason to refuse the file.
+            """
+            offered=self.headers.get("If-None-Match")
+            if offered is not None:
+                return offered.strip()=="*" or digest in re.findall(r'(?:W/)?"([^"]*)"',offered)
+            since=self.headers.get("If-Modified-Since")
+            if since is None:return False
+            try:offered_at=parsedate_to_datetime(since)
+            except (TypeError,ValueError):return False
+            if offered_at.tzinfo is None:offered_at=offered_at.replace(tzinfo=dt.timezone.utc)
+            return modified<=offered_at
+        def document_root(self,path):
+            """One file of the built shell; a sub-resource is revalidatable.
+
+            `dist/` is what a deploy ships: no session, cookie or workspace can
+            change a byte in it, so a sub-resource may be reused for ten minutes
+            and is then revalidated. The tag is a digest of the bytes, so a file
+            that changed always has a tag that changed, whatever its size and
+            timestamp say.
+
+            An HTML document is answered exactly as it has always been: no
+            validator, `no-store`, never a 304. That policy is a gate —
+            `npm run check:go-live` requires the entry document to answer
+            `no-store` — and it is not this method's to change.
+            """
+            file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
+            if path=="/":file=ROOT/"dist/index.html"
+            if path=="/classic.html" and not file.exists():
+                return self.redirect("/")
+            if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
+            mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".webmanifest":"application/manifest+json; charset=utf-8",".md":"text/markdown; charset=utf-8",".svg":"image/svg+xml",".webp":"image/webp",".png":"image/png"}
+            payload=file.read_bytes()
+            content_type=mime.get(file.suffix,"application/octet-stream")
+            # An HTML document is sent as the node has always sent it: the
+            # default `no-store` of every other answer, and no validator.
+            if content_type.startswith("text/html"):return self.send(200,payload,content_type)
+            # Only public, immutable-for-this-response shell bytes. Never
+            # compress cookies, session-dependent JSON, HTML or private files.
+            variants={}
+            if 1024 <= len(payload) <= 2*1024*1024 and file.suffix in (".js",".mjs",".css",".json",".svg"):
+                variants["Vary"]="Accept-Encoding"
+                if accepts_gzip(self.headers.get_all("Accept-Encoding")):
+                    encoded=gzip.compress(payload,compresslevel=4,mtime=0)
+                    if len(encoded)<len(payload):
+                        payload=encoded
+                        variants["Content-Encoding"]="gzip"
+            digest=hashlib.sha256(payload).hexdigest()
+            modified=dt.datetime.fromtimestamp(int(file.stat().st_mtime),dt.timezone.utc)
+            headers={**variants,"Cache-Control":"public, max-age=600, must-revalidate",
+                     "ETag":'"%s"' % digest,"Last-Modified":format_datetime(modified,usegmt=True)}
+            if self.is_current(digest,modified):return self.send_not_modified(headers)
+            return self.send(200,payload,content_type,headers)
         def route(self):
             if self.headers.get("Host") not in trusted_hosts:
                 raise DomainError("Invalid host",403)
@@ -4995,8 +5248,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 status,body=readiness.probe()
                 body["error"]="workspace is still starting"
                 return self.send(503,body)
-            if path.startswith("/api/") and not limiter.allow(self.client_ip()):
-                raise DomainError("Too many requests",429)
+            if path.startswith("/api/"):
+                # Every API path inherits the node-wide per-address budget, so
+                # a new route cannot arrive without one.
+                limits.spend("ip","all",self.client_ip())
             if path.startswith("/api/auth/github/"):
                 if registry is None:raise DomainError("Not found",404)
                 return self.github_route(path,query)
@@ -5028,11 +5283,15 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     active=workspace
                     principal=None
                 else:
-                    principal=registry.authenticate(self.session_token())
+                    principal=self.authenticate()
                     self.require(principal,"viewer" if self.command=="GET" else "editor")
                     if not binding_matches(self.headers,principal):
                         return self.send(409,{"error":"Session changed. Reload.","code":"session_binding_changed"})
                     active=registry.open(principal["workspace"]["id"])
+                # The address dimension of this request's own class. The
+                # workspace dimension was charged by `authenticate`, once the
+                # node knew which workspace the caller is.
+                limits.spend("ip",self.budget_class(),self.client_ip())
                 if path=="/api/uploads" or path.startswith("/api/uploads/") or path=="/api/import/artefacts":
                     return self.upload_route(path,query,active,principal)
                 body=self.read_body()
@@ -5062,6 +5321,10 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                     if registry is not None:
                         registry.note(scope[0],scope[1],action,dict(record,provider=provider))
                     return self.send(200,dict(record,provider=provider))
+                if path=="/api/sentinel" or path.startswith("/api/sentinel/"):
+                    if registry is not None: require_role(principal,"owner")
+                    scope=("local","local") if registry is None else (principal["workspace"]["id"],principal["member"]["id"])
+                    return self.sentinel_route(path,query,body,active,scope)
                 if path=="/api/sync/status" and self.command=="GET":
                     return self.send(200,active.sync_status())
                 if path=="/api/sync/changes" and self.command=="GET":
@@ -5328,6 +5591,27 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                         month=pick("month"), as_of=pick("as_of")))
                 if path=="/api/research":
                     return self.send(200,active.list_research() if self.command=="GET" else active.enqueue(body))
+                if path in ("/api/flights/lookup","/api/flights/review","/api/flights/search") and self.command=="POST":
+                    try:
+                        if path=="/api/flights/search":
+                            return self.send(200,flight_facts.route_search(body,AIRPORTS))
+                        if path=="/api/flights/review":
+                            return self.send(200,flight_facts.review_page(active.state(),body,AIRPORTS))
+                        if isinstance(body,dict) and set(body)=={"id"} and isinstance(body["id"],str):
+                            saved=next((leg for leg in active.state()["state"]["flights"]
+                                        if leg["id"]==body["id"]),None)
+                            if not saved:return self.send(404,{"error":"Flight not found"})
+                            return self.send(200,flight_facts.review(saved,AIRPORTS))
+                        return self.send(200,flight_facts.lookup(body,AIRPORTS))
+                    except (KeyError,TypeError,ValueError):
+                        return self.send(400,{"error":"Invalid flight lookup"})
+                    except (sqlite3.Error,OSError):
+                        return self.send(503,{"error":"Flight reference data unavailable"})
+                if path=="/api/capture/preview" and self.command=="POST":
+                    try:
+                        return self.send(200, ticket_text(body))
+                    except (ValueError, LookupError, TypeError, RecursionError, AssertionError):
+                        return self.send(400, {"error":"Unreadable document","code":"invalid_document"})
                 if path=="/api/capture/extract" and self.command=="POST":
                     try:
                         return self.send(200,extract_capture(local_model,body,airports=AIRPORTS,review=True,
@@ -5372,14 +5656,8 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 else:
                     raise DomainError("Specify ?workspace=<id> for this multi-workspace node",404)
                 return self.send(200,registry.open(ident).circle_passport())
-            if self.command!="GET":raise DomainError("Not found",404)
-            file=(ROOT/"dist"/unquote(path).lstrip("/")).resolve()
-            if path=="/":file=ROOT/"dist/index.html"
-            if path=="/classic.html" and not file.exists():
-                return self.redirect("/")
-            if not file.is_relative_to((ROOT/"dist").resolve()) or not file.is_file():raise DomainError("Not found",404)
-            mime={".html":"text/html; charset=utf-8",".mjs":"text/javascript; charset=utf-8",".js":"text/javascript; charset=utf-8",".css":"text/css; charset=utf-8",".json":"application/json",".webmanifest":"application/manifest+json; charset=utf-8",".md":"text/markdown; charset=utf-8",".svg":"image/svg+xml",".webp":"image/webp",".png":"image/png"}
-            self.send(200,file.read_bytes(),mime.get(file.suffix,"application/octet-stream"))
+            if self.command not in ("GET","HEAD"):raise DomainError("Not found",404)
+            return self.document_root(path)
         def do_GET(self):
             self.begin()
             try:
@@ -5388,6 +5666,20 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                 self.settle()
                 # This thread may serve another request next: the actor of this
                 # request never leaks into it.
+                audit_policy.clear()
+        def do_HEAD(self):
+            # The shell's files answer a HEAD exactly as they answer a GET, minus
+            # the body. Every other path keeps the refusal it has always had, so
+            # a HEAD never reaches a route and can never write anything.
+            if self.headers.get("Host") not in trusted_hosts or not self.document_root_path(
+                    urlparse(getattr(self,"path","") or "").path):
+                return self.not_allowed()
+            self.begin()
+            try:
+                self.head_only=True
+                self.dispatch()
+            finally:
+                self.settle()
                 audit_policy.clear()
         def dispatch(self):
             try:self.route()
@@ -5399,6 +5691,9 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             except DomainError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})
+            except SentinelError as e:
+                log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
+                self.send(e.status,{"error":str(e),"code":e.code})
             except SyncError as e:
                 log("request.error", status=e.status, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e)})
@@ -5413,9 +5708,16 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
             except BillingError as e:
                 log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
                 self.send(e.status,{"error":str(e),"code":e.code})
+            except RateLimitError as e:
+                # #383: a spent budget says what was limited and when to try
+                # again, and nothing else — no path, no token, no address.
+                log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
+                self.send(e.status,e.body(),headers=e.headers())
             except ReportError as e:
                 log("request.error", status=e.status, method=self.command, code=e.code, route=self.label, requestId=self.request_id)
-                self.send(e.status,{"error":str(e),"code":e.code})
+                retry=getattr(e,"retry_after",None)
+                self.send(e.status,{"error":str(e),"code":e.code},
+                          headers={"Retry-After":str(retry)} if retry else None)
             except Exception:
                 log("request.error", status=500, method=self.command, route=self.label, requestId=self.request_id)
                 self.send(500,{"error":"Workspace operation failed"})

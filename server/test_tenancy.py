@@ -107,6 +107,24 @@ class TenancyTests(unittest.TestCase):
             self.registry.authenticate(self.owner["token"])
         self.assertEqual(expired.exception.status, 401)
 
+    def test_concurrent_settings_requests_keep_the_same_workspace_and_member(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+
+        start = Barrier(6)
+
+        def read_settings(_):
+            start.wait(timeout=10)
+            for _ in range(30):
+                principal = self.registry.authenticate(self.owner["token"])
+                self.assertEqual(principal["workspace"], self.owner["workspace"])
+                self.assertEqual(principal["member"], self.owner["member"])
+                self.assertEqual(principal["role"], "owner")
+                self.registry.workspaces_for(principal)
+
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(read_settings, range(6)))
+
     def test_rotation_revokes_the_previous_token(self):
         rotated = self.registry.rotate(self.owner["token"])
         self.assertNotEqual(rotated["token"], self.owner["token"])

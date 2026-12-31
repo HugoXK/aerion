@@ -161,6 +161,7 @@ test('the empty annual card still names the state instead of fabricating numbers
   const empty = annualReview(ledger, airports, '2030');
   const svg = annualCard(empty, { wordmark, colors: tokens.color });
   assert.match(svg, /No confirmed flights/);
+  assert.match(svg, /NOT PROOF OF TRAVEL/);
   assert.match(svg, /The ledger has no operated leg in this year/);
 });
 
@@ -177,6 +178,7 @@ test('a single flight card only exists for a confirmed leg and hides private fie
     status: 'flown',
   });
   const svg = flightCard(row, airports, { wordmark, colors: tokens.color });
+  assert.match(svg, /NOT PROOF OF TRAVEL/);
   assert.match(svg, /SZX/);
   assert.match(svg, /SIN/);
   assert.match(svg, /FLIGHT CARD/);

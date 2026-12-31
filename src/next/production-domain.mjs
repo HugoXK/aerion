@@ -78,6 +78,18 @@ export function createDomain(airports, index) {
     },
     plan: (state, parsed) => ingest.planIngest(state, parsed, opts),
     choose: ingest.chooseCandidate,
+    async addOccurrences(state, items) {
+      const { addOccurrences } = await import('./flight-lookup.mjs');
+      return addOccurrences(state, items, airports);
+    },
+    async fillReviewed(state, items) {
+      const { fillReviewed } = await import('./dated-review.mjs');
+      return fillReviewed(state, items, airports);
+    },
+    async saveTickets(state, rows) {
+      const { applyBatch } = await import('./inbox-plan.mjs');
+      return applyBatch(state, rows, airports);
+    },
     changeFlight(state, { action, id, revision, fields = {} }) {
       if (!['create', 'edit', 'delete'].includes(action)) flightError('invalid_command');
       const old = action === 'create' ? null : state.flights.find(row => row.id === id);

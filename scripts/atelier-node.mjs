@@ -19,10 +19,11 @@ async function freePort() {
   return port;
 }
 
-export async function startAtelierNode({ modelPort, renderPdf = false, tenancy = false } = {}) {
+export async function startAtelierNode({ modelPort, flightIndex, renderPdf = false, tenancy = false } = {}) {
   const port = await freePort();
   const temp = await mkdtemp(join(tmpdir(), 'aerion-atelier-gate-'));
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('AERION_')));
+  if (flightIndex) env.AERION_FLIGHT_INDEX = flightIndex;
   if (renderPdf) env.AERION_CAPTURE_PDF_RENDER = '1';
   if (modelPort) env.AERION_LOCAL_MODEL_URL = 'http://127.0.0.1:' + modelPort + '/v1';
   const child = spawn(

@@ -246,6 +246,25 @@ async function nativeLedgerJourney(browser, url) {
     await confirmThen('removing a file from the device', () =>
       dialog.getByRole('button', { name: 'Remove' }).click());
     await page.waitForFunction(() => JSON.parse(localStorage.getItem('aerion.v1')).artifacts.length === 0);
+    await page.goto(url + '/next.html#/today');
+    await page.locator('.composer input[type=search]').fill('PVG HKG');
+    await page.locator('input[type=file][accept*="application/pdf"]').first().setInputFiles({
+      name: 'ticket.pdf', mimeType: 'application/pdf', buffer: payload,
+    });
+    await page.getByRole('button', { name: 'Attach to flight', exact: true }).click();
+    await dialog.locator('input[type=search]').fill('cx123 2025-01-01');
+    const pick = dialog.locator('select');
+    assert.equal(await pick.inputValue(), '');
+    await pick.selectOption({ index: 1 });
+    await dialog.getByRole('button', { name: 'Save attachment' }).click();
+    await dialog.waitFor({ state: 'detached' });
+    assert.equal(await page.locator('.composer input[type=search]').inputValue(), 'PVG HKG');
+    await page.goto(url + '/next.html#/flights');
+    await page.reload();
+    await row.getByRole('button', { name: 'Files (1)', exact: true }).click();
+    assert.deepEqual(await download('Download'), payload);
+    await confirmThen('removing the linked file', () => dialog.getByRole('button', { name: 'Remove' }).click());
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('aerion.v1')).artifacts.length === 0);
     await edit.click();
     assert.equal(await field('seat').inputValue(), '2A');
     assert.equal(await field('aircraftPlanned').inputValue(), 'A359');
@@ -2685,7 +2704,8 @@ async function atelierPassportJourney(browser, url) {
     assert.ok(statusText.includes(identityStatus.identity.key.keyId.replace(/^pk_/, '').slice(0, 10)), 'key id prefix shown');
     assert.ok(statusText.includes(fingerprint.slice(0, 12)), 'fingerprint prefix shown');
     await page.locator('.passport-verify-result[data-verification-state="valid"]').waitFor();
-    assert.equal(await page.locator('.passport-verify-label').innerText(), '公开护照已验证');
+    assert.equal(await page.locator('.passport-verify-label').innerText(), '护照签名有效');
+    assert.match(await page.locator('.passport-travel-scope').innerText(), /不能证明持有人身份或本人乘机/);
     const verifyText = await page.locator('.passport-verify-result').innerText();
     assert.ok(verifyText.includes(fingerprint), 'verify row shows the full issuer fingerprint');
     assert.ok(verifyText.includes(identityStatus.identity.key.keyId), 'verify row shows the issuer key id');
@@ -2830,7 +2850,8 @@ async function atelierPassportJourney(browser, url) {
     await enPage.locator('.passport-signed[data-state="published-v4"]').waitFor();
     assert.equal(await enPage.locator('.passport-status strong').innerText(), 'Published · Ed25519 signed');
     await enPage.locator('.passport-verify-result[data-verification-state="valid"]').waitFor();
-    assert.equal(await enPage.locator('.passport-verify-label').innerText(), 'Public passport verified');
+    assert.equal(await enPage.locator('.passport-verify-label').innerText(), 'Passport signature valid');
+    assert.match(await enPage.locator('.passport-travel-scope').innerText(), /cannot establish passenger identity or travel/);
     assert.doesNotMatch(await enPage.locator('.passport-signed').innerText(), /[一-龥]/, 'English signed panel has no Chinese copy');
     assert.doesNotMatch(await enPage.locator('.passport-verify-result').innerText(), /[一-龥]/, 'English verification has no Chinese copy');
 
@@ -3988,6 +4009,24 @@ async function selectionPickerJourney(browser, url) {
     assert.equal(await page.locator('.composer-chip').evaluate((node) => node.innerText.includes('parsed:') || node.innerText.includes('fields')), false);
     assert.equal(await page.locator('.composer button[type=submit]').isDisabled(), true);
     assertNoWrites({ requests: requestMark }, 'PDF selection');
+    const attachAction = page.getByRole('button', { name: 'Attach to flight', exact: true });
+    const beforeChooser = page.url(), beforeQuestion = await search.inputValue();
+    await attachAction.press('Enter');
+    const chooser = page.locator('dialog.flight-files');
+    await chooser.waitFor();
+    assert.match(await chooser.innerText(), /No itinerary extracted/);
+    assert.equal(await chooser.locator('iframe,object,embed').count(), 0);
+    if (await chooser.locator('select').count()) {
+      assert.equal(await chooser.locator('select').inputValue(), '');
+      assert.ok(await chooser.getByRole('button', { name: 'Save attachment' }).isDisabled());
+    } else assert.equal(await chooser.locator('a').getAttribute('href'), '#/capture');
+    await page.keyboard.press('Escape');
+    await chooser.waitFor({ state: 'detached' });
+    assert.ok(await attachAction.evaluate(node => node === document.activeElement));
+    assert.equal(page.url(), beforeChooser);
+    assert.equal(await search.inputValue(), beforeQuestion);
+    assert.equal(await chipName(), 'ticket.pdf');
+    assertNoWrites({ requests: requestMark }, 'PDF chooser cancelled');
 
     // Selection, removal, and responsive layout at the issue widths.
     for (const width of [390, 768, 1024, 1440]) {

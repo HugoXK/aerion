@@ -145,9 +145,12 @@ export function attachEntityCombobox(input, options = {}) {
   };
 
   const listId = `entity-suggestions-${++nextId}`;
-  const wrapper = element('span', 'entity-combobox');
-  input.parentNode.insertBefore(wrapper, input);
-  wrapper.append(input);
+  let wrapper = input.parentNode;
+  if (!wrapper.classList?.contains('entity-combobox')) {
+    wrapper = element('span', 'entity-combobox');
+    input.parentNode.insertBefore(wrapper, input);
+    wrapper.append(input);
+  }
   const listbox = element('div', 'entity-suggestions');
   listbox.id = listId;
   listbox.setAttribute('role', 'listbox');

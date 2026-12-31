@@ -23,17 +23,27 @@ test('the accessibility audit covers the full workspace, not only the landing pa
   assert.equal(READY.verify, '#verify-summary[data-ready=true]');
 });
 
-test('both gates audit the same matrix: every edition, every room, both themes', () => {
-  for (const [gate, source] of [['a11y', audit], ['visual', visual]]) {
-    assert.match(source, /from '\.\/design-matrix\.mjs'/, `${gate} must read the shared matrix`);
-    assert.match(source, /for \(const width of VIEWPORTS\)/, `${gate} must walk every viewport`);
-    assert.match(source, /for \(const edition of EDITIONS\)/, `${gate} must walk every edition`);
-    assert.match(source, /for \(const theme of THEMES\)/, `${gate} must walk both themes`);
-    assert.match(source, /pagesFor\(edition\)/, `${gate} must audit the pages that wear the edition`);
-    assert.match(source, /for \(const room of ROOMS\.slice\(1\)\)/, `${gate} must open every Hangar room`);
-    assert.match(source, /roomViewports\(edition\)/, `${gate} must open the rooms at the widths the matrix gives the edition`);
-    assert.match(source, /dataset\.edition/, `${gate} must check the edition the page wears`);
+test('the a11y gate audits the surfaces that still ship, the visual gate the retired journal matrix', () => {
+  // The journal app was retired by the atelier-only release (#314): the
+  // a11y gate audits the static gallery/passport documents and the Atelier;
+  // the visual gate still carries the retired journal matrix for its
+  // snapshot history, so the journal assertions apply to it alone.
+  assert.match(audit, /from '\.\/design-matrix\.mjs'/, 'a11y must read the shared matrix');
+  assert.match(audit, /staticPages/, 'a11y must audit the static pages the server still ships');
+  assert.match(audit, /\['gallery', 'gallery\.html'\]/, 'a11y must audit the gallery document');
+  assert.match(audit, /\['passport', 'passport\.html'\]/, 'a11y must audit the passport document');
+  assert.match(audit, /for \(const theme of THEMES\)/, 'a11y must walk both themes');
+  assert.match(audit, /A11Y_PORT/, 'a11y must start its own static server on a known port');
+  for (const source of [audit, visual]) {
+    assert.match(source, /from '\.\/design-matrix\.mjs'/, 'every gate must read the shared matrix');
   }
+  assert.match(visual, /for \(const width of VIEWPORTS\)/, 'visual must walk every viewport');
+  assert.match(visual, /for \(const edition of EDITIONS\)/, 'visual must walk every edition');
+  assert.match(visual, /for \(const theme of THEMES\)/, 'visual must walk both themes');
+  assert.match(visual, /pagesFor\(edition\)/, 'visual must audit the pages that wear the edition');
+  assert.match(visual, /for \(const room of ROOMS\.slice\(1\)\)/, 'visual must open every Hangar room');
+  assert.match(visual, /roomViewports\(edition\)/, 'visual must open the rooms at the widths the matrix gives the edition');
+  assert.match(visual, /dataset\.edition/, 'visual must check the edition the page wears');
   // The matrix itself: the pages that wear an edition in every edition, and
   // the rooms at the widths where a layout differs most.
   assert.deepEqual([...EDITIONS], ['journal', 'flight', 'museum']);
@@ -45,12 +55,12 @@ test('both gates audit the same matrix: every edition, every room, both themes',
   for (const edition of ['flight', 'museum']) assert.deepEqual(roomViewports(edition), ROOM_VIEWPORTS);
   assert.ok(ROOMS.length >= 6, 'the Hangar has more rooms than a gate may skip');
   for (const edition of EDITIONS) assert.ok(pagesFor(edition).length >= EDITION_PAGES.length);
-  // The gallery is the one document that wears no edition, and both gates
+  // The gallery is the one document that wears no edition, and the gates
   // must know it instead of failing on it.
   assert.equal(wearsEdition('gallery'), false);
   assert.equal(wearsEdition('passport'), false);
   assert.equal(wearsEdition('overview'), true);
-  for (const source of [audit, visual]) assert.match(source, /wearsEdition\(name\)/);
+  assert.match(visual, /wearsEdition\(name\)/);
   // The visual gate records computed styles, so it must not measure the hover
   // state a click on a room left behind: the cover map is a link, and its hover
   // colour is inherited by the map and by the land path inside it.

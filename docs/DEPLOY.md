@@ -35,8 +35,9 @@ The kit is `deploy/hosted/`:
 | `status.html` | a static status page you publish yourself; the node never serves it |
 
 The service is one process: a GitHub sign-in that starts on it must finish on
-it (the flow state is in memory), and the rate limiters are per process. Do not
-put a second replica or a load balancer in front of it.
+it (the flow state is in memory). Do not put a second replica or a load
+balancer in front of it. The rate limits are counted in the control database
+and so are shared by any process that opens it, but the sign-in flow is not.
 
 ### 1. Before the first start
 
@@ -943,7 +944,7 @@ Operational notes:
   refused (`410`) and existing follows become `revoked`. Re-publish to create a
   new valid passport.
 - Documents are capped at 512 KB, and each table has a row cap. There is no
-  background sync, discovery server or push notification.
+  background sync or discovery server in this release.
 - The content-consistency hash is a SHA-256 hash, not proof of human identity. Trust comes from
   the out-of-band exchange; see `docs/THREAT_MODEL.md`.
 - In a multi-workspace node, `/passport.json` needs `?workspace=<id>` unless the
@@ -992,6 +993,59 @@ revocable document.
   `/passport.json` must never be served from a cache or a shared proxy: a
   revoked or suspended document must stop being served.
 
+### Sentinel watches and self-hosted Web Push
+
+Sentinel watches are stored per workspace and run from the node scheduler
+(`SentinelService.tick`). The notification channel is Web Push only: the node
+generates one VAPID key pair on first use and stores it in the workspace
+database. The browser selects the push service. There is no mail
+provider. Existing workspaces upgrade additively; no archive rows are rewritten.
+
+- **Routes** (all require workspace owner access or the local bearer token):
+  `GET/POST /api/sentinel/settings`, `GET/POST /api/sentinel/watches`,
+  `GET /api/sentinel/watches/<id>`, `POST /api/sentinel/watches/<id>/update`,
+  `POST /api/sentinel/watches/<id>/delete`, `POST /api/sentinel/watches/<id>/run`,
+  `GET /api/sentinel/notifications`,
+  `GET /api/sentinel/push/key`, `GET/POST /api/sentinel/push/subscriptions`,
+  `POST /api/sentinel/push/subscriptions/<id>/delete`. All are under `/api/`,
+  so the service worker never caches them.
+- **Browser registration.** Open `#/settings` in a workspace or single-user
+  node over HTTPS (or `localhost`), press **启用 Web Push 通知** and grant
+  notification permission. The panel loads the node's VAPID public key and
+  sends the browser subscription to the node. The subscription list shows
+  metadata only (created, last success, last failure, failure count) and can be
+  removed at any time. The service worker's `push` and `notificationclick`
+  handlers display the payload and focus or open a same-origin route.
+- **Egress.** The only outbound request is a direct HTTPS POST to the push
+  endpoint the browser subscription carries. Each send validates the URL
+  (HTTPS, public IP only, no credentials, no proxy, no redirects, 10 s timeout,
+  64 KB response cap) and payloads are encrypted with the subscription keys and
+  signed with the node's VAPID key. A 404/410 from the push endpoint removes
+  that subscription immediately; subscriptions with no successful delivery for
+  90 days are pruned. No fixed third-party host is added.
+- **Optional setting.** `AERION_VAPID_SUBJECT` sets the VAPID JWT `sub` claim
+  (for example `mailto:operator@example.org`); the default is
+  `https://localhost`. It must be one `https` or `mailto` link of at most 200
+  characters, without credentials or a fragment; an unusable value refuses
+  startup. The private key is never returned by the API or logged.
+- **Policy defaults** (editable through `/api/sentinel/settings` or per watch):
+  quiet hours 22:00–08:00 local, digest off by default at 09:00 local,
+  minimum interval 1 h/default 6 h (values below one hour are rejected),
+  3 notifications per watch per local day, 6 h cooldown, 24 h TTL. An expired
+  or un-revalidated offer is dropped before delivery and never notified.
+  Changes found during cooldown or quiet hours that share a deferred delivery
+  time coalesce into one notification at the next allowed time.
+- **Known limits.** Push delivery runs outside the workspace lock and is
+  bounded per tick by an internal time/attempt budget (25 s wall clock, 200
+  send attempts, 120 s claim lease); these are defensive bounds, not
+  user-configurable product quotas and are not shown in the UI. The workspace
+  JSON export/import (`aerion-workspace-v1`) does not carry sentinel tables
+  (watches, push subscriptions, notification history or the VAPID key): use
+  the whole-data-directory backup (`backup.sh`) to preserve them. An
+  `aircraft_type` de-duplication key is `[watch, kind, target]`, so a target
+  notifies once for the lifetime of the watch and filter edits do not reset
+  it.
+
 ### Cloud billing and model key
 
 Billing is tenant-scoped accounting for a cloud deployment. There is no payment
@@ -1036,6 +1090,80 @@ Operational notes:
 - The provider adapter is deliberately disconnected. Wiring Stripe, Paddle or an
   internal billing service must add checkout, webhook verification, tax and
   collection before any paid plan is offered; none of that is claimed here.
+
+### Rate limits
+
+Every `/api/*` request is charged to the node-wide per-address budget before it
+is routed, and to one budget of its own route class as soon as the node knows
+that class. The counters live in the control database's `rate_limit_hits` table,
+so a restart does not forget a window that was already spent and two processes
+that open the same control database cannot both spend one budget. A refusal
+answers `429` with a `Retry-After` header and a body that names the dimension
+and the budget class and nothing else — no path, no token, no secret and no
+client address.
+
+Two dimensions are counted:
+
+- **IP** — the client address the node saw, stored as a SHA-256 digest and never
+  as the address itself. On a hosted node that is the right-most
+  `X-Forwarded-For` hop, which is why the proxy must overwrite that header. The
+  digest is not a secret: anyone who can read the control database can recover
+  an IPv4 address from it by enumerating the address space, so the table is
+  node-internal data like the rest of that database.
+- **WORKSPACE** — the workspace id the node made. It can only be charged once
+  the node knows which workspace the caller is, so it is charged after
+  authentication. The sign-in and operator routes have no workspace, so they
+  have no workspace budget.
+
+| Budget | Charged for | Default |
+| --- | --- | --- |
+| `IP_ALL` | every `/api/*` request | 240 per 60 s |
+| `IP_AUTH` | `/api/auth/github/*` | 20 per 60 s |
+| `IP_OPERATOR` | `/api/admin` and `/api/admin/*` | 60 per 60 s |
+| `IP_READ` / `WORKSPACE_READ` | a `GET` that is none of the above | 0 (not enforced) |
+| `IP_WRITE` / `WORKSPACE_WRITE` | any other method | 0 (not enforced) |
+| `IP_REPORT` / `WORKSPACE_REPORT` | `/api/reports` | 0 (not enforced) |
+| `IP_SYNC_MERGE` / `WORKSPACE_SYNC_MERGE` | `/api/sync/merge` | 0 (not enforced) |
+| `IP_SYNC_PEER` | a request that offers a pairing token, and `/api/sync/peers*` | 0 (not enforced) |
+| `WORKSPACE_SYNC_PEER` | `/api/sync/peers*` with a member session | 0 (not enforced) |
+
+A request that offers a pairing token is charged the address budget only, before
+the node opens a single workspace: which workspace the token names is not known
+until it has been checked against every live one, and a caller with no token at
+all must not be able to make the node open them.
+
+A default of `0` requests means the budget is not enforced: nothing is counted
+and nothing is written. The numbers of the new budgets are a product decision
+that has not been taken; set one only when you mean it.
+
+Configure a budget as `AERION_RATE_LIMIT_<DIMENSION>_<BUDGET>=<requests>/<seconds>`,
+for example `AERION_RATE_LIMIT_WORKSPACE_WRITE=120/60`. A value the node cannot
+use — a missing slash, a negative request count, a window of zero seconds —
+stops the process before the database is opened. A name the node does not have
+is ignored rather than refused, so a typo silently leaves the default in place;
+there is no workspace `ALL`, `AUTH` or `OPERATOR` budget to set.
+
+The per-session report limit (five a minute, keyed on a digest of the session
+id) is separate and stays in the process; its refusal answers `429` with code
+`report_rate_limited` and now carries `Retry-After` too.
+
+**What this costs.** An enforced budget writes one row per allowed request to
+the control database, inside one `BEGIN IMMEDIATE` transaction on the
+connection the registry already uses. A refused request writes nothing, so a
+caller who keeps trying cannot push the window further away. Expired rows of
+keys nobody touches again are swept at most once a minute.
+
+**Known limits.**
+
+- A node without the identity layer (`--tenancy` off) has no control database,
+  so its budgets are counted in the process and a restart clears them. Every
+  budget is still enforced; only the memory of a spent window is lost.
+- A spend waits for the control database's write lock for as long as that
+  connection's busy timeout allows — SQLite's default five seconds, measured
+  here as 5.43 s — and then fails with `database is locked`, which the node
+  answers as its generic `500`. Two processes contending for longer than that
+  is the only way to reach it; the node does not turn a lock it could not take
+  into a refusal, because the budget's state is then unknown.
 
 ### Provider spend metering and quota
 
@@ -1361,3 +1489,61 @@ reference or an unused registry exception fails the check, so a feature pull
 request that replaces an exception removes it from both the registry and the
 ledger instead of leaving it behind. The parity table above remains the
 page-level summary of classic capabilities and retained gaps.
+
+## Dated flight lookup
+
+The authenticated editor can query a private, operator-installed SQLite index.
+No provider key, model, or outbound request is involved. With no index the
+traveller can still enter fields or reuse a route from their own records.
+Use only files licensed for the deployment and for display to all its users.
+Never load passenger manifests or booking details.
+
+Download a **Reporting Carrier On-Time Performance** monthly ZIP from
+[US DOT BTS](https://www.transtats.bts.gov/Fields.asp?gnoyr_VQ=FGJ).
+For example, the [May 2025 archive](https://transtats.bts.gov/PREZIP/On_Time_Reporting_Carrier_On_Time_Performance_1987_present_2025_5.zip)
+contains US reporting carrier records. Leave the ZIP intact.
+
+```sh
+python3 server/flight_facts.py /data/flights-new.db /imports/*.zip
+```
+
+Pass all months to keep. The builder checks every row and publishes to a new
+path only after a successful build. Set AERION_FLIGHT_INDEX to that path on
+the node and restart it. Keep the index outside dist and mount it read-only
+for the service user. Retain the previous index for rollback. Unset the
+variable to turn the lookup off. This snapshot does not refresh itself.
+
+For licensed schedules, supply UTF-8 CSV files instead of or alongside ZIPs
+and add `--source "Operator name"`. Required columns are `date` (YYYY-MM-DD),
+`flightNumber`, `from`, `to` (IATA). Optional columns are `departureTime`,
+`arrivalTime` (scheduled local HH:MM), `arrivalDate`, `operatingCarrier`,
+`aircraftPlanned`, `aircraftActual`, `registration`, `actualDeparture`,
+`actualArrival` and `operation` (unknown, scheduled, operated, cancelled or
+diverted). Actual equipment and clocks require operated or diverted evidence.
+A BTS record supplies a tail number when available. It does not supply a
+planned or actual aircraft type, or a local arrival date. Operating data
+cannot validate the identity of a passenger.
+
+Run `node scripts/dated-flight-smoke.mjs` after building the web app to
+exercise a temporary CSV. Supply the path to the May 2025 BTS index as the
+first argument to exercise a real AA1 occurrence on an isolated local node.
+
+### Marketing numbers and dated fleet evidence
+
+The same importer accepts the US DOT **Marketing Carrier On-Time Performance**
+ZIP, including the [May 2025 release](https://transtats.bts.gov/PREZIP/On_Time_Marketing_Carrier_On_Time_Performance_Beginning_January_2018_2025_5.zip).
+A new index supports both the marketed and operating flight number. Choose
+one BTS series per month to avoid overlapping evidence from the two tables.
+Licensed flight CSVs can supply `marketingCarrier` and `operatingFlightNumber`
+alongside the marketed `flightNumber` and `operatingCarrier`. A previous
+reporting-only index remains readable. Rebuild it to add operating numbers.
+
+To resolve operating aircraft types from an authorized historical fleet
+register, add `--fleet /imports/fleet.csv --fleet-source "Registry name"`.
+The UTF-8 header is `registration,validFrom,validThrough,aircraftType`.
+Dates are inclusive ISO calendar days in the scheduled departure location.
+Use only intervals that are known to be valid. The builder rejects overlapping
+intervals for the same registration and a type contradicting direct evidence.
+Only operated or diverted records with an observed tail and a matching
+interval can gain an actual aircraft type. No type is derived from today's
+ownership, a scheduled type or an undated registration list.

@@ -28,6 +28,7 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 | 同步包文件 | 用户选择的本机路径 | 包含档案差异，交给另一台设备前由用户负责保管 |
 | 圈子护照与共享包 | SQLite `circle_*` 表、`/passport.json`、用户导出的 JSON | 主动公开的聚合、用户名、头像与逐段勾选的航段；不包含私人字段 |
 | 圈子关注/屏蔽/举报 | SQLite `circle_follows`/`circle_blocks`/`circle_reports` | 社交关系、被屏蔽对象与本机审核记录 |
+| 关注与通知 | SQLite `watch_specs`/`watch_runs`/`watch_events`/`sentinel_notifications`/`sentinel_push_subscriptions`/`sentinel_vapid` | 关注目标、通知内容与推送端点可泄露行程意图或触发浏览器通知；VAPID 私钥只留在节点 SQLite 中，API 只返回公钥 |
 | 圈子内容一致性哈希 | 文档内 SHA-256 内容一致性哈希 | 只证明完整性/撤销，不证明真实身份 |
 | 本地模型访问 key | `<db-parent>/<db-stem>.model.key`（`0600`） | 可代表本机向回环模型网关鉴权；不进入 SQLite、备份、日志或 API 响应 |
 | 身份控制库 | `<db>.control.db` | 成员邮箱、角色、会话与审计元数据泄露 |
@@ -57,6 +58,7 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 14. **运营控制台 → `/api/admin/*`**：只接受 `Authorization: Bearer <运营令牌>`，常量时间比较，不接受会话或 cookie；跨站请求 403；每个客户端 IP 每分钟 60 次；响应只含元数据，不含航段、备注、座位、注册号、成员邮箱或令牌。
 15. **服务 → 航空数据供应商**：产品**不携带任何供应商适配器**，所以今天这条边界上没有出站请求，节点的出站主机仍然只有 GitHub 的两个。只有 `server/aviation_tools.py` 里的工具可以发起出站请求，且必须同时满足：工具在十二个工具的契约内；供应商已注册；该旅行者已对该供应商开启（默认关闭，可按工具收窄，可撤销）；请求只含该工具输入契约里的字段，未知字段在出站前被拒绝；主机在该供应商的白名单内（先比白名单再解析，禁用代理与重定向，10 秒超时，响应上限 1 MB）。返回的一切都变成档案里的证据：一条 `artifact`（链接、SHA-256、字节数、留存期）与一条 `evidence`（声明、URL、时间、`pending`、来源）；请求头从不存储，凭据形状的查询参数在写入档案前脱敏。节点只暴露能力发现与开关（`GET /api/tools`、`POST /api/tools/enable|revoke`，后者仅 owner 并写审计），**没有任何调用工具的 HTTP 路由**。
 16. **本地核验报告文件 → 浏览器核验工作台**：报告只由旅行者在本机通过文件选择器读取（JSON），工作台不发起任何 HTTP 请求、不调用供应商或模型，也没有触发核验或出站的 HTTP 路由；报告字段经过结构校验，证据只以文本节点渲染，不渲染链接、图片或 HTML。加载或切换页面不写入；接受、编辑、拒绝和批量决定都只经现有 `proposeChangeSet`/`approveAndCommit` 路径写为变更集，携带证据 id、基础 revision 与审计；证据类型不一致时拒绝批量决定。
+17. **服务 → 浏览器推送端点**：只向用户在本机注册的 Web Push 订阅端点发送（默认禁止代理与重定向，10 秒超时，响应上限 64 KB）；每次发送前用 `net_guard.validate_https_url` 校验 HTTPS、无凭据与所有解析地址为公网；推送载荷用订阅密钥按 RFC 8291（aes128gcm）加密，并用节点自生成的 VAPID 密钥（RFC 8292）签名。浏览器选择推送服务，没有邮件或固定新增出站主机；`AERION_VAPID_SUBJECT` 可选的只是 JWT `sub` 声明。API 只返回 VAPID 公钥，私钥不出节点、不入日志或响应；全局仅生成一对密钥并持久化在 `sentinel_vapid`。
 
 ## 威胁与缓解
 
@@ -78,6 +80,7 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 | 用旧同步包复活已删除航段 | 删除是 tombstone，并带时间与设备 id；比删除旧的编辑只记为冲突，不重建记录 | `server/test_sync.py` 的 tombstone 测试、`scripts/sync-smoke.mjs` |
 | 两台设备离线创建同一航班（自然身份相同、id 不同） | 合并按自然身份归并，并确定性收敛到较小 id；物化后仍校验重复自然身份，冲突则整包回滚 | `server/test_sync.py` 的离线重复身份测试 |
 | 同步配对令牌越权或长期有效 | 令牌为 `aer1p_<id>.<secret>`，只存 SHA-256 digest，只能 `GET /api/sync/changes`；读写档案返回 `401`；owner 才能创建/撤销，撤销立即生效 | `server/test_sync.py` 的 digest/作用域/撤销测试、`scripts/sync-smoke.mjs` |
+| 拿一个无效配对令牌让节点逐个打开所有工作区 | 配对令牌请求在打开任何工作区之前先扣 `sync_peer` 预算（默认不启用，0 次/分钟即不限）；`/api/sync/merge` 与 `/api/sync/peers*` 各有自己的预算类别 | `server/test_rate_limits.py` |
 | 伪造/篡改圈子护照、关注或共享包 | 每种文档固定 `format` 与精确允许列表；字段类型、长度、id/句柄/日期/机场/航司格式全部校验；SHA-256 内容一致性哈希不匹配即整包拒绝 | `server/test_circle.py` 的篡改矩阵、`scripts/circle-smoke.mjs` |
 | 已撤销护照或共享包被重放 | 撤销会重新计算内容一致性哈希并写入 `revokedAt`；导入已撤销护照/共享包返回 `410`；撤销护照立即使现有双向关注失效，撤销共享立即让旧文件失效 | `server/test_circle.py` 的撤销/重放测试、`scripts/circle-smoke.mjs` |
 | 单向请求被当成已关注 | 关注是两次带内容一致性哈希的文档的握手；请求只产生 `pending`，未接受前不能共享航段；接受文件必须引用请求 nonce、目标护照和本地护照 | `server/test_circle.py` 的 pending/nonce/伪造接受测试 |
@@ -96,7 +99,10 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 | 公开快照泄露私密字段 | 快照字段**精确允许列表**；发布前校验；撤销写入 `revokedAt`；不含备注、研究、证据 | `test/public-profile`、`server/test_service.py` |
 | 依赖高危漏洞 | CI 执行 `npm audit --omit=dev` | `.github/workflows/ci.yml` |
 | 仓库中的凭据 | `npm run secrets:check` 扫描受版本控制文件 | `scripts/secrets.mjs`、CI |
-| API 被本地循环或误用打满 | 进程内固定窗口限流（240 次/分钟/IP），超限返回 429 | `server/test_net_guard.py` |
+| API 被本地循环或误用打满 | 每个 `/api/*` 请求先扣节点级每地址预算（240 次/分钟）；超限返回 429 与 `Retry-After` | `server/test_net_guard.py`、`server/test_rate_limits.py` |
+| 重启或换进程就白拿一整个预算 | 预算计数写在控制库的 `rate_limit_hits` 表里，一次扣费是一个 `BEGIN IMMEDIATE` 事务；重启后窗口仍在，两个打开同一控制库的进程不能各花一份预算；被拒的请求不写任何行，过期行按分钟清扫 | `server/test_rate_limits.py`（边界、重启、两个连接、第二个进程） |
+| 一个工作区花掉别人（或自己所有地址）的预算 | 第二个维度按工作区计数：认证之后才知道是哪个工作区，所以工作区预算在认证之后扣；计数键是节点自己签发的工作区 id，地址键是地址的 SHA-256 摘要，库里不存原始地址（摘要不是秘密：能读控制库的人可以枚举还原 IPv4 地址，所以这张表与控制库其余部分同等对待） | `server/test_rate_limits.py` |
+| 拒绝响应泄露路径、令牌或地址 | 429 只说明被限的维度与预算类别（`dimension`、`budget`）和 `retryAfter`，不含路径、令牌、密钥、地址或工作区 id；GitHub 起止端点的拒绝仍是 302 并带上 `Retry-After` | `server/test_rate_limits.py` |
 | 核验报告注入 HTML、链接或图片触发外连或污染档案 | 报告只在浏览器本地读取且不发网络请求；字段结构校验；证据与建议只用 `textContent` 文本渲染，不解析链接/图片；动作只经现有变更集路径 | `test/verification-workbench.test.mjs`、`scripts/smoke.mjs` |
 | Prompt injection：未来抓取内容进入模型 | 抓取内容只作为数据，不能扩大工具/权限；不自动执行其中指令。当前不抓取外部内容 | 设计约束，新增抓取器时补测试 |
 | 私有飞行档案发送给本地模型 | `server/local_model.py` 只序列化用户填写的 title/origins/destination/maxKm/targetVariant/targetAirline/cabin/notes/category/text；ledger、profile、航班号、日期、注册号与备注永不进入请求 | `server/test_local_model.py` 的私有账本排除测试 |
@@ -108,6 +114,13 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 | 账单被改写或把用量伪装成收费 | 每月只签发一次，正文含 SHA-256 内容哈希、计划快照、用量快照与固定行项目；`charge` 必须为 `none` 且金额为空；对账同时校验哈希、数量与总额，篡改即失败 | `server/test_billing.py` 的不可变、篡改与对账测试、`scripts/billing-smoke.mjs` |
 | 计划配额或自限把档案锁死 | 云端计划配额只拦截“新建研究任务”；自限只能收紧且默认关闭；已有研究、周期运行、档案、地图与护照不受影响；owner 才能修改计划或自限 | `server/test_billing.py` 的 0/计划配额/自限/关闭测试、`scripts/tenancy-smoke.mjs` |
 | 未接入支付却假装已订阅或已收款 | 默认 provider 为 `none`，付费计划变更返回 `409 payment_provider_unavailable`；账单固定 `pricing: unpublished`、`collection: not_collected`、金额为空 | `server/test_billing.py` 的 provider 拒绝与降级测试、`scripts/billing-smoke.mjs` |
+| 关注通知重复打扰或形成通知风暴 | 稳定去重键保证一次实质变化只通知一次，重复相同结果不再通知；静默时段 22:00–08:00、6 小时冷却、每关注每本地日最多 3 条（摘要计 1 条）、24 小时 TTL；超出额度或被冷却的变更合并等待下一允许时段 | `server/test_sentinel.py` 的去重、静默时段、摘要、冷却、TTL 与预算测试 |
+| 过期、下架或未重新核验的报价被通知 | 过期或不可用报价不生成通知；投递前再次调用报价网关重新核验，过期、下架、价格变化或提供方缺失时丢弃并记录原因 | `server/test_sentinel.py` 的报价关注与投递前重核测试 |
+| 推送订阅端点被替换成私网或重定向（SSRF） | 注册时拒绝非 HTTPS、带凭据、私有 IP 与非法密钥；每次发送前重新解析并校验公网地址，禁用代理与重定向，限制超时与响应字节；端点失效（404/410）立即移除订阅 | `server/test_sentinel.py` 的端点/订阅校验、推送发送与失效移除测试、`server/test_net_guard.py` |
+| 向第三方推送服务或邮件泄露关注内容 | 仅自托管 Web Push：节点自生成 VAPID 密钥、本地加密并直连订阅端点；由浏览器选择推送服务，不发送邮件，只有工作区所有者可以管理订阅 | `server/test_sentinel.py` 的 RFC 8291/8292 向量与 VAPID 测试、`scripts/pwa-smoke.mjs` 的无第三方请求断言、`server/test_tool_routes.py` |
+| 推送订阅元数据长期留存或泄露通知历史 | 订阅表只保存端点、密钥、创建/最近成功/最近失败时间与失败次数，不保存通知历史；端点失效立即移除，90 天无成功投递自动清理，用户可随时移除；订阅列表 API 不返回端点或密钥 | `server/test_sentinel.py` 的元数据、移除与 90 天清理测试 |
+| VAPID 私钥外泄或被伪造推送 | 密钥只由节点在本地生成并保存在工作区 SQLite；API 只返回公钥与主体；JWT 由节点签名，浏览器订阅时只拿到公钥；私钥不进入日志或响应 | `server/test_sentinel.py` 的密钥稳定与 VAPID 声明/签名测试 |
+| 未配置报价提供方仍发起出站请求 | 报价关注在 `registry_provider` 未配置时返回 `not_configured`，不生成通知、不调用工具、不出站 | `server/test_sentinel.py` 的无提供方测试、`server/test_aviation_tools.py` |
 | 研究运行时越权调用工具 | `server/research_runtime.py` 使用 allow-list；未注册工具直接拒绝；`write`/`external` 工具必须存在已批准的 `research_approvals` 记录，否则 fail closed | `server/test_scheduler.py` 的未知工具、写入/外部工具审批与预算测试 |
 | 旧运行覆盖新结果（僵尸 worker） | 每次运行递增 `fence`，结果、检查点与重试写入同时校验 `fence`、`run_id` 与 `status='running'`；迟到写入记为 `discarded` | `server/test_scheduler.py` 的 fence、取消与过期租约测试 |
 | 重试风暴或无限执行 | 每份简报有 `maxAttempts`（1–5）与工具调用预算；退避固定为 5/20/80/300 秒；超时为类型化失败 | `server/test_scheduler.py` 的超时与有界重试测试 |
@@ -127,12 +140,12 @@ Status: current for `v1.2.0`（本文件正文为中文）. Precedence: [plan/RE
 | GitHub 端点被替换或重定向到私网（SSRF / DNS rebinding） | `validate_allowed_url` 先比白名单再解析，任一解析地址非公网即拒绝；禁用代理与重定向 | `server/test_net_guard.py`、`server/test_github_auth.py` |
 | 回调参数反射或开放重定向 | 回调只重定向到本机固定路径 `/?github=…` 或 `/?github_error=<固定枚举>`；不回显 `code`、`state`、`error_description` | `server/test_github_routes.py` |
 | 畸形或恶意的 GitHub 响应 | 严格 JSON 结构校验（数字 id、登录名格式、令牌类型），64 KB 上限与 5 秒超时；失败是类型化错误且不签发会话 | `server/test_github_auth.py` |
-| 授权端点被滥用（暴力、状态堆积） | 起止端点每 IP 每分钟 20 次（在 240 次/分钟之上，按进程计数）；每个客户端 IP 最多同时持有 8 个待定 state，超出即拒绝；全局上限 256，到顶时淘汰最早的一条而不是拒绝新的；两个上限都在控制库的一个写事务里计数，所以对共享同一个控制库的所有进程成立，过期行在下一次发起时被删除；托管节点用 `X-Forwarded-For` 最右一跳作限流键 | `server/test_github_routes.py`、`server/test_github_auth.py`、`server/test_oauth_state.py` |
+| 授权端点被滥用（暴力、状态堆积） | 起止端点每 IP 每分钟 20 次（在 240 次/分钟之上）；有控制库的节点把预算记在控制库里，重启不丢、共享同一个控制库的进程看到同一个已花掉的窗口，没有控制库的节点仍在进程内计数；超限仍是 302 并带 `Retry-After`；每个客户端 IP 最多同时持有 8 个待定 state，超出即拒绝；全局上限 256，到顶时淘汰最早的一条而不是拒绝新的；两个上限都在控制库的一个写事务里计数，过期行在下一次发起时被删除；托管节点用 `X-Forwarded-For` 最右一跳作限流键 | `server/test_github_routes.py`、`server/test_github_auth.py`、`server/test_oauth_state.py`、`server/test_rate_limits.py` |
 | 成员被移除后旧绑定复活 | 移除成员、退出工作区时删除其身份绑定；删除或丢弃工作区时删除该工作区的绑定 | `server/test_tenancy.py` |
 | 托管节点最后一个 owner 解绑后无人可进 | 托管节点上最后一个 owner 不能解绑（409 `last_owner_identity`） | `server/test_tenancy.py` |
 | 解绑后旧的 GitHub 会话继续有效 | 解绑时撤销该成员由该绑定签发的其他会话，当前会话降级为本地会话；切换后的会话指向所在 workspace 的绑定，所以在一个 workspace 解绑不会撤销另一个 workspace 的会话 | `server/test_tenancy.py` |
 | 托管节点以明文 HTTP 暴露单用户 Bearer 令牌 | 配置公网来源时必须启用身份层，否则拒绝启动；cookie 带 `Secure`，响应带 HSTS；部署文档要求前置 TLS 代理 | `server/test_github_routes.py`、`docs/DEPLOY.md` |
-| 运营令牌被猜中、暴力尝试，或被成员会话冒充 | 未配置令牌时路由不存在（404）；令牌至少 32 字符并常量时间比较；成员会话与 cookie 一律 401 `admin_unauthorized`；跨站请求 403；每个客户端 IP 每分钟 60 次，超限 429 | `server/test_admin_routes.py`、`scripts/admin-smoke.mjs` |
+| 运营令牌被猜中、暴力尝试，或被成员会话冒充 | 未配置令牌时路由不存在（404）；令牌至少 32 字符并常量时间比较；成员会话与 cookie 一律 401 `admin_unauthorized`；跨站请求 403；每个客户端 IP 每分钟 60 次，超限 429 与 `Retry-After` | `server/test_admin_routes.py`、`scripts/admin-smoke.mjs` |
 | 运营令牌在浏览器、日志或缓存里留下痕迹 | 控制台只在模块内存里保存令牌，每次提交都清空输入框，不写入 storage、cookie、地址栏或 DOM；`oplog` 只写固定路由标签与状态；`admin.html`/`admin.mjs`/`admin.css` 与 `/api/admin/*` 永不进入 service worker 缓存 | `scripts/admin-smoke.mjs`、`scripts/pwa-smoke.mjs`、容器日志扫描 |
 | 被暂停的租户继续读写、登录、被切换进入或继续对外发布 | 暂停在一个事务里撤销该工作区全部会话；`authenticate`、`switch`、`sign_in`/`sign_up`、邀请、接受、重新进入、配对令牌与已发布的 `/profile.json`、`/passport.json` 全部拒绝（403 `workspace_suspended`）；暂停的工作区仍计入账号与节点配额 | `server/test_tenancy.py` 的 `SuspensionTests`、`server/test_admin_routes.py`、`scripts/admin-smoke.mjs` |
 | 运营方删除导致数据丢失 | 删除必须输入工作区全名；先写完整导出到 `exports/`（`0600`），成功后才撤销会话并删除文件；最后一个工作区拒绝（409），且拒绝时不写导出 | `server/test_admin_routes.py`、`server/test_tenancy.py` 的 `OperatorTests` |

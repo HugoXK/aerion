@@ -23,6 +23,14 @@ const env = {
   AERION_GITHUB_CLIENT_SECRET: '',
   AERION_PUBLIC_ORIGIN: '',
   AERION_BOOTSTRAP_TOKEN: '',
+  // The console's own smoke is not an operator: it loads every section, pages
+  // the audit list and restarts the node in the middle, and #383 counts the
+  // budget in the control database, so the window no longer starts again at
+  // the restart. Measured in CI before this line existed: 68 operator requests
+  // and the 60/60 default tripped. This node is given a budget that measures
+  // the console; the default is unchanged and is measured by
+  // server/test_rate_limits.py and server/test_hosted_ops.py.
+  AERION_RATE_LIMIT_IP_OPERATOR: '600/60',
 };
 let server = spawn('python3', ['server/service.py', '--port', String(PORT), '--tenancy', '--db', join(temp, 'workspace.db')], {
   stdio: 'inherit',
@@ -193,6 +201,7 @@ try {
   // --- the queue of data reports: the overview carries the count, and the
   //     travellers' words are read only when the operator asks for them ------
   await page.locator('#admin-reports').waitFor();
+  await page.locator('#admin-report-hint').filter({ hasText: '有 1 条待处理的报告。' }).waitFor();
   assert.match(await page.locator('#admin-report-hint').innerText(), /有 1 条待处理的报告。/);
   assert.equal(await page.locator('#admin-report-body').isVisible(), false, 'the words are not read until asked for');
   assert.equal(await page.locator('#admin-report-table tbody tr').count(), 0);
@@ -319,8 +328,8 @@ try {
   await page.locator('#admin-connect-panel').waitFor();
   assert.equal(await page.locator('#admin-overview').isVisible(), false, 'a reload asks for the token again');
 
-  // --- the node restarts: the queue is durable, and the limiter's window is
-  //     in memory, so the console's own request budget starts again ----------
+  // --- the node restarts: the queue is durable, and so is the limiter's
+  //     window, which #383 counts in the control database -------------------
   server.kill();
   await once(server, 'exit');
   server = spawn('python3', ['server/service.py', '--port', String(PORT), '--tenancy', '--db', join(temp, 'workspace.db')], {
@@ -337,6 +346,7 @@ try {
   await page.locator('#admin-overview').waitFor();
   // The report a member of the deleted workspace filed is still here: the
   // queue belongs to the node, and it survived the restart.
+  await page.locator('#admin-report-hint').filter({ hasText: '有 1 条待处理的报告。' }).waitFor();
   assert.match(await page.locator('#admin-report-hint').innerText(), /有 1 条待处理的报告。/);
   assert.equal(await page.locator('#admin-report-body').isVisible(), false);
 
@@ -372,6 +382,7 @@ try {
   await page.locator('#admin-report-form button[type=submit]').click();
   await page.locator('#admin-status').filter({hasText: '已保存处理：已采纳。报告和它的历史都保留着。'}).waitFor();
   assert.match(await page.locator('#admin-report-table tbody').innerText(), /没有待处理的报告。/);
+  await page.locator('#admin-report-hint').filter({ hasText: '没有待处理的报告。' }).waitFor();
   assert.match(await page.locator('#admin-report-hint').innerText(), /没有待处理的报告。/);
   assert.match(await page.locator('#admin-report-summary').innerText(), /状态：已采纳/);
   const history = page.locator('#admin-report-history');

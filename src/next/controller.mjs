@@ -146,6 +146,18 @@ export class ArchiveController {
     if (!preview || preview !== reviewed || preview.epoch !== expectedEpoch) throw new Error('Preview expired.');
     return this.#mutate(expectedEpoch, (state) => this.domain.file(state, preview.plan));
   }
+  async addOccurrences(items, epoch) {
+    if (this.#preview) throw Error('Finish itinerary review first.');
+    return this.#mutate(epoch, state => this.domain.addOccurrences(state, items));
+  }
+  async fillReviewed(items, epoch) {
+    if (this.#preview) throw Error('Finish itinerary review first.');
+    return this.#mutate(epoch, state => this.domain.fillReviewed(state, items));
+  }
+  async saveTickets(rows, expectedEpoch) {
+    if (this.#preview) throw Error('Finish itinerary review first.');
+    return this.#mutate(expectedEpoch, state => this.domain.saveTickets(state, rows));
+  }
   async changeFlight(command, expectedEpoch) {
     this.#assertWrite();
     if (this.#preview) throw new Error('Finish the current itinerary review first.');
@@ -160,7 +172,7 @@ export class ArchiveController {
     return this.canWrite() && (this.canRestore() || !!f && (f.binding
       ? ['owner', 'editor'].includes(f.role) : f.role === 'local'));
   }
-  async attachFile(legId, file, epoch) {
+  async attachFile(legId, file, epoch, active = () => true) {
     const { saveLegAttachment } = await import('../attachment-save.mjs');
     const { insertDeviceBlob } = await import('../artefacts.mjs');
     this.#assertWrite();
@@ -168,13 +180,13 @@ export class ArchiveController {
       throw new Error('Select a nonempty file in the current archive.');
     const { binding, role = 'local', uploadBound } = this.repository.files || {};
     const state = this.#state;
-    const current = () => this.canManageFiles() && epoch === this.#epoch;
+    const current = () => active() && this.canManageFiles() && epoch === this.#epoch;
     this.#busy = true;
     this.#emit();
     let attempted = false;
     try {
       const result = await saveLegAttachment({
-        state, legId, file, role, binding, mode: binding ? 'hosted' : 'device', uploadBound: binding ? uploadBound : undefined,
+        state, legId, file, current, preventDuplicate: true, role, binding, mode: binding ? 'hosted' : 'device', uploadBound: binding ? uploadBound : undefined,
         device: { put: this.repository.device?.insert || insertDeviceBlob, remove: this.repository.device?.remove },
         repository: {
           load: () => this.repository.load(),

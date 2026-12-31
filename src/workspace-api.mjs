@@ -95,10 +95,10 @@ function bindingHeaders(binding) {
     : {};
 }
 
-export async function bootstrap() {
+export async function bootstrap(signal) {
   if (info) return info;
   const started = ++sequence;
-  const response = await send('/api/session', { credentials: 'same-origin', headers: { Accept: 'application/json' } });
+  const response = await send('/api/session', { signal, credentials: 'same-origin', headers: { Accept: 'application/json' } });
   if (response.status === 401) {
     const data = await json(response);
     throw new AuthRequiredError(data.claim, { ...data, requestId: requestId(response) });
@@ -115,7 +115,9 @@ export async function bootstrap() {
     announce(error);
     throw error;
   }
-  info = await json(response);
+  const data = await json(response);
+  signal?.throwIfAborted();
+  info = data;
   setNodeLinks(info);
   if (!info || (!info.token && !info.mode)) throw Error('研究服务不可用');
   if (info.token) sessionToken = info.token;
@@ -131,16 +133,20 @@ export function currentSession() {
   return info;
 }
 
-export async function api(path, body, {binding = null} = {}) {
-  await bootstrap();
+export async function api(path, body, {binding = null, signal} = {}) {
+  // Cancellation applies to reads only. Never interrupt or replay a write.
+  if (body !== undefined) signal = undefined;
+  await bootstrap(signal);
   const started = ++sequence;
   const response = await send('/api/' + path, {
+    signal,
     method: body === undefined ? 'GET' : 'POST',
     headers: authHeaders({ ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...bindingHeaders(binding) }),
     credentials: 'same-origin',
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
   const data = await json(response);
+  signal?.throwIfAborted();
   const id = requestId(response);
   if (response.status === 401 && data.code === 'auth_required') {
     const error = new AuthRequiredError(false, { ...(info || {}), requestId: id, status: response.status });
@@ -300,14 +306,17 @@ export async function resetSession() {
 }
 
 export class ServerStore {
-  constructor(validate, {binding = null} = {}) {
+  constructor(validate, {binding = null, initialSignal} = {}) {
+    this.initialSignal = initialSignal;
     this.validate = validate;
     this.binding = binding;
     this.revision = 0;
     this.previous = null;
   }
   async load() {
-    const data = await api('state', undefined, {binding: this.binding});
+    const signal = this.initialSignal;
+    this.initialSignal = undefined;
+    const data = await api('state', undefined, {binding: this.binding, signal});
     this.revision = data.revision;
     return this.validate(data.state);
   }

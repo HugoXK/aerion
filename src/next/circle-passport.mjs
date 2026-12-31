@@ -36,7 +36,7 @@ export const REVOKE_COPY = Object.freeze({
 
 
 const EN_VERIFY_LABELS = Object.freeze({
-  valid: 'Public passport verified',
+  valid: 'Passport signature valid',
   unsigned: 'Unsigned v3 public passport',
   unknown_issuer: 'Issuer key not confirmed',
   revoked_passport: 'This passport has been revoked',
@@ -271,8 +271,8 @@ export async function circlePassport(root, ctx) {
           head.append(el('small', say('指纹 ', 'Fingerprint ') + String(key.fingerprint || '').slice(0, 12) + '…'));
         } else {
           head.append(el('small', say('未签名 v3 · 内容一致性哈希 ', 'Unsigned v3 · content-consistency hash ') + String(identity.signature || '').slice(0, 12) + '…'));
-          head.append(el('p', say('此护照尚未签名，重新发布后即可验证身份。',
-            'Publish again to sign this passport for identity verification.'), 'muted passport-legacy-note'));
+          head.append(el('p', say('此护照尚未签名。重新发布后，读者可核对签发密钥和文档内容。',
+            'Publish again so readers can check the issuing key and document integrity.'), 'muted passport-legacy-note'));
         }
       }
       if (derived.stale) head.append(el('p', say('有新的已飞航段，重新发布可更新月度聚合。', 'New flown legs exist; re-publish to update the monthly totals.'), 'muted passport-stale-note'));
@@ -385,6 +385,10 @@ export async function circlePassport(root, ctx) {
     const key = state.verificationStateKey || 'error';
     box.dataset.verificationState = key;
     box.append(el('h3', say('核验', 'Verification')), el('p', verificationLabel(key, say), 'passport-verify-label'));
+    if (key === 'valid' || key === 'unsigned') {
+      box.append(el('p', say('航程来自个人档案。签名不能证明持有人身份或本人乘机。',
+        'Flight totals come from personal records. A signature cannot establish passenger identity or travel.'), 'passport-travel-scope'));
+    }
     const profile = state.model?.profile;
     if (!profile) {
       box.append(el('p', say('未显示任何公开护照内容。', 'No public passport content is displayed.'), 'muted'));

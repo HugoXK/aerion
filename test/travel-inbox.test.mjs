@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { blank, flight } from '../src/core.mjs';
+import { ArchiveController } from '../src/next/controller.mjs';
+import { createDomain } from '../src/next/production-domain.mjs';
+import { applyBatch, inspect } from '../src/next/inbox-plan.mjs';
+
+const airports = new Map([['PVG', []], ['HKG', []]]);
+const outbound = { date: '2025-05-01', from: 'PVG', to: 'HKG', flightNumber: 'CX367' };
+const inbound = { date: '2025-05-02', from: 'HKG', to: 'PVG', flightNumber: 'CX368' };
+const row = (values, checked = true) => ({ values, checked });
+const issues = (rows, flights = []) => inspect(rows, flights, airports).map(p => p.kind);
+
+test('batch checks airport, calendar date, number, seat and intent independently', () => {
+  for (const [patch, reason] of [
+    [{ to: '' }, 'incomplete'], [{ from: 'HKG' }, 'airport'], [{ date: '2025-02-30' }, 'invalid'],
+    [{ flightNumber: '1234' }, 'number'], [{ seat: 'A' }, 'seat'],
+  ]) assert.deepEqual(issues([row({ ...outbound, ...patch })]), [reason]);
+  assert.deepEqual(issues([row(outbound), row(outbound)]), ['create', 'repeated']);
+  assert.deepEqual(issues([row(outbound, false), row(outbound)]), ['create', 'create']);
+  assert.throws(() => applyBatch(blank(), [row(outbound, false)], airports));
+  assert.throws(() => applyBatch(blank(), Array(129).fill(row(outbound)), airports));
+});
+
+test('the same flight with an operator is enriched without rewriting evidence or accepting conflicts', () => {
+  const existing = flight({ ...outbound, operatingCarrier: 'CX', status: 'flown', seat: '14C' }, airports);
+  const state = { ...blank(), flights: [existing] };
+  assert.deepEqual(issues([row(outbound)], state.flights), ['duplicate']);
+  assert.deepEqual(issues([row({ ...outbound, flightNumber: '' })], state.flights), ['ambiguous']);
+  assert.deepEqual(issues([row({ ...outbound, seat: '12A' })], state.flights), ['conflict']);
+  const result = applyBatch(state, [row({ ...outbound, departureTime: '08:45', status: 'cancelled' })], airports);
+  const edited = result.state.flights[0];
+  assert.equal(edited.id, existing.id);
+  assert.equal(edited.revision, existing.revision + 1);
+  assert.equal(edited.departureTime, '08:45');
+  for (const key of ['status', 'seat', 'experience', 'occurrence', 'operatingCarrier'])
+    assert.equal(edited[key], existing[key]);
+  assert.equal(existing.departureTime, undefined);
+});
+
+test('batch commit revalidates the entire selection, writes once and never infers flown', async () => {
+  let writes = 0, access = true;
+  const archive = new ArchiveController({
+    domain: createDomain(airports, {}), canWrite: () => access,
+    repository: { load: async () => blank(), saveLocked: async state => { writes++; return state; } },
+  });
+  await archive.load();
+  const epoch = archive.epoch;
+  await assert.rejects(archive.saveTickets([row(outbound), row(outbound)], epoch));
+  await assert.rejects(archive.saveTickets([row(outbound), row({})], epoch));
+  access = false;
+  await assert.rejects(archive.saveTickets([row(outbound)], epoch));
+  access = true;
+  assert.equal(writes, 0);
+  await archive.saveTickets([row({ ...outbound, status: 'flown', experience: 'confirmed', note: 'secret' }),
+    row(inbound), row({}, false)], epoch);
+  assert.equal(writes, 1);
+  assert.equal(archive.state.flights.length, 2);
+  assert.equal(archive.state.flights[0].status, 'unknown');
+  assert.equal(archive.state.flights[0].experience, 'unconfirmed');
+  assert.equal(archive.state.flights[0].note, undefined);
+  await assert.rejects(archive.saveTickets([row(outbound)], epoch));
+  assert.equal(writes, 1);
+});
+
+test('ambiguous network failure invalidates the visit and never retries', async () => {
+  let attempts = 0;
+  const archive = new ArchiveController({
+    domain: createDomain(airports, {}), canWrite: () => true,
+    repository: { load: async () => blank(), saveLocked: async () => { attempts++; throw Error(); } },
+  });
+  await archive.load();
+  await assert.rejects(archive.saveTickets([row(outbound)], archive.epoch));
+  assert.equal(attempts, 1);
+  assert.equal(archive.state, null);
+});
+
+test('each conflicting value requires a fresh decision for the exact saved revision', () => {
+  const existing = flight({ ...outbound, status: 'flown', departureTime: '08:10', seat: '14C' }, airports);
+  const state = { ...blank(), flights: [existing] };
+  const change = row({ ...outbound, departureTime: '09:10', seat: '12A', arrivalTime: '13:40' });
+  const [plan] = inspect([change], state.flights, airports);
+  assert.deepEqual(plan.conflicts, ['departureTime', 'seat']);
+  change.review = { pair: plan.pair, choices: { departureTime: 'replace' } };
+  assert.throws(() => applyBatch(state, [change], airports));
+  change.review.choices.seat = 'keep';
+  const result = applyBatch(state, [change], airports);
+  assert.equal(result.updated, 1);
+  const [saved] = result.state.flights;
+  assert.equal(saved.id, existing.id);
+  assert.equal(saved.seat, '14C');
+  assert.equal(saved.departureTime, '09:10');
+  assert.equal(saved.arrivalTime, '13:40');
+  assert.equal(saved.experience, existing.experience);
+  assert.equal(existing.departureTime, '08:10');
+  assert.throws(() => applyBatch(blank(), [change], airports));
+  assert.throws(() => applyBatch({ ...state, flights: [{ ...existing, revision: existing.revision + 1 }] }, [change], airports));
+  change.values.seat = '28C';
+  assert.throws(() => applyBatch(state, [change], airports));
+});

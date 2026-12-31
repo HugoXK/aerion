@@ -701,6 +701,7 @@ atlas build 322 ms / 1500, DOM nodes 392 / 1500, heap 28.0 MB / 150 MB;
 `npm run test:service` 534 tests OK (105.987 s), `npm run secrets:check`
 1,699 tracked files clean.
 
+Sentinel watches and self-hosted Web Push (2026-12-19, branch `feat/78-sentinel-watches` with `origin/main` `338206c` merged and fixes at `47682f8`, first PR slice of #78). `server/sentinel.py` adds additive watch storage (`watch_specs`, `watch_runs`, `watch_events`, `sentinel_notifications`, `sentinel_push_subscriptions`, `sentinel_vapid`), deterministic change detection for observed aircraft type/new carrier over the pinned BTS T-100 pack and re-priced offers through the offer gateway, notification policy, scheduler tick with leases/fences and bounded backoff, node-generated VAPID keys and direct RFC 8291/8292 Web Push delivery. Owner-approved defaults (2026-12-19 06:34Z): quiet hours 22:00–08:00 local editable/disableable, digest opt-in at 09:00 local with immediate default, minimum interval 1 h (values below 3600 s rejected) /default 6 h, budget 3 per watch per local day (digest counts once), cooldown 6 h, TTL 24 h with expired/unrevalidated offers dropped before delivery, subscription removal on invalid endpoint and prune after 90 days with metadata-only storage; Web Push only, self-generated VAPID, no mail and no third-party service. Changes found during cooldown or quiet hours that share a deferred delivery time coalesce into one notification at the next allowed time. Push delivery performs its DNS/HTTPS I/O outside the workspace lock, using a default `socket.getaddrinfo` resolver, with internal defensive bounds of 200 send attempts and a 25 s wall-clock budget per tick and a 120 s claim lease. `AERION_VAPID_SUBJECT` must be one https or mailto link of at most 200 characters without credentials or a fragment; an unusable value refuses startup. The settings route gains a lazily imported `src/sentinel-panel.mjs` (VAPID-keyed subscription registration, metadata-only list, removal, watch list with run/delete) and `src/sw.js` gains `push`/`notificationclick` handlers (VERSION stays `aerion-shell-v28`); `/api/sentinel/*` stays network-only and is named in the metrics vocabulary. `server/test_sentinel.py` holds 47 tests with an injected clock and fixture provider/recording push opener. Measured on 2026-12-19 after merging main `338206c`: `npm test` 596/596 pass, `npm run test:service` 610 tests OK (47 sentinel tests; a verbose rerun also passed 610 after one transient segfault in an earlier standard run), `npm run build` 86 files shipped, `npm run test:browser` PASS (static settings panel says push needs the node), `npm run test:pwa` PASS (self-hosted subscription registered with the node's VAPID public key, no third-party request), `npm run test:workspace` PASS, `npm run test:a11y` PASS 288 audits (passed on rerun after one timeout waiting for `#metrics .metric`), `npm run test:visual` PASS 288 snapshots, `npm run test:perf` PASS first-visit 198.2 KB gzip under the 200.0 KB budget (47 files, 726.4 KB raw; on-demand 44 files, 396.3 KB raw → 132.1 KB gzip; sentinel-panel 3.1 KB on demand), `npm run secrets:check` 1711 tracked files with no credential patterns. Limits: the observation pack is monthly historical evidence; no offer provider is configured so offer watches report `not_configured` and never egress; watch creation UI is not in this slice (the node API creates watches); the remaining watch target types stay tracked on #78; workspace JSON export/import (`aerion-workspace-v1`) does not carry sentinel tables (watches, subscriptions, VAPID key, notification history), so use the whole-node backup to preserve them; an `aircraft_type` dedup key is `[watch, kind, target]` and a target notifies once for the watch lifetime; the 100-watch, 50-subscription, 200-notification, 300 s push-TTL and send-budget values are internal defensive bounds, not UI-surfaced product quotas; Chromium push registration stubs the browser push endpoint because headless Chromium has no push service; only Chromium was measured; egress host policy for user-provided push endpoints remains pending the ADR-0015 Owner decision.
 ## Operator token lifecycle, identities and failure counter (2026-12-19)
 
 Issue #100 implements the four Owner decisions of 2026-12-19 06:34Z.
@@ -2618,7 +2619,7 @@ the run is documentation only):
   `agent:eval:check`, `aviation:eval:check`, `plan:eval:check`,
   `verify:eval:check`, `test:bench`.
 - `npm run test:service`: 592 tests OK (82 s).
-- `drill:restore`, the three hosted self-tests (`backup.sh`, 
+- `drill:restore`, the three hosted self-tests (`backup.sh`,
   `scheduled-backup.sh`, `hosted-check.sh`): PASS.
 - `npm run build`: exit 0 (3 s).
 - `npm run test:tenancy`: PASS (10 s). `npm run test:a11y`: PASS, 378 audits
@@ -3087,6 +3088,188 @@ hosted node (not reachable from here). No production number exists yet, so the
 targets in `docs/PRODUCT.md` §8 are still targets; `AERION_SLO_MIN_SAMPLES`
 defaults to 100 as a provisional value the maintainer has not decided, and
 `deploy/hosted/hosted-check.sh` is unchanged.
+
+## Verification: browser CI matrix and keyboard-only accessibility gate (#161)
+
+Measured 2026-12-30 on `feat/161-browser-ci-a11y-gate` merged into
+`origin/main` `89c515a` (merge commit `bc47a01`). Chromium and WebKit ran on
+this host (Playwright 1.58.2, WebKit 26.0 build 2248); firefox is not
+installed here, so its evidence is CI's, not this host's. A missing engine is
+a skip, never a pass. `origin/main` has since moved on to `eaac8d4` (operator
+credentials, OAuth state); this branch does not take it, and `git merge-tree`
+shows that merge is conflict-free.
+
+What the red matrix jobs were, and what fixed them:
+
+- `browser (webkit)` failed twice at `scripts/atelier-only-smoke.mjs:128`
+  (`assert.deepEqual(errors, [])`) with the page errors `Returned response is
+  null.` and `/127.0.0.1:<port>/data/search-index.json.`. The cause is in the
+  product: the data branch of `src/sw.js` answered `respondWith` with
+  `cached || network`, which is not a Response when a data request is neither
+  cached nor answerable, and WebKit raises that as a page error where
+  chromium and firefox report a network error. `origin/main` already carries
+  the fix (#382, `3bfc080`, merged as `ec91fed`, pinned by
+  `test/sw-offline-data-response.test.mjs`), so this branch takes it from the
+  merge and changes nothing in `src/sw.js`.
+- `browser (chromium)` failed at `scripts/atelier-only-smoke.mjs` in the
+  workspace-settings waits, on CI only. Run `52663840283` (head `188a9e0`):
+  `locator.waitFor: Timeout 12000ms exceeded` waiting for
+  `locator('#atelier-settings-workspaces').getByText(/临时工作区/)` to be
+  visible at `scripts/atelier-only-smoke.mjs:156:73`. Run `52681134669` (this
+  head, `push` event): the same timeout one step later, waiting for
+  `getByText(/恢复的工作区/)` at `scripts/atelier-only-smoke.mjs:172:74`, while
+  the `pull_request` run `52681141697` on the same SHA passed every step.
+  Firefox failed once in the same step (`getByText(/恢复的工作区/)`,
+  `scripts/atelier-only-smoke.mjs:149:74`, run `52650905678`, head `3a5badf`),
+  and one run on this host failed at the restore wait (pre-merge head
+  `3aade97`). Not reproduced here: ten consecutive runs of the create step on
+  chromium took 198–222 ms and all passed. The reason is Unknown; what the
+  wait covers is visible in the source — `src/next/workspace-tools.mjs`
+  answers a create or an import by reloading the page (`location.reload()`),
+  so the wait spans that reload, the boot behind it, the dynamic
+  `import('./settings.mjs')` and the panel's four requests (`workspaces`,
+  `members`, `sessions`, `audit`), and the gate prints no page state when it
+  times out. No timeout was raised and no step was changed.
+
+- `AERION_ENGINE=chromium node scripts/keyboard-journey.mjs` — rc=0,
+  `PASS (2 runs: chromium:zh, chromium:en; 0 skipped: none)`. A keyboard-only
+  traveller completes flight (home composer) → brief (plan review) → select
+  (decision option cards) → review (comparison table and its gate). Two gate
+  defects were found and fixed inside the gate script: confirming the plan
+  leaves the home view, so the journey now follows the job card's timeline
+  link to `#/explore` before waiting for the decision; and the script's own
+  `/api/research` recheck now takes the session token from `GET /api/session`
+  the way the browser does. The comparison section sits earlier in the tab
+  order than the candidate cards (`src/next/decisions.mjs`, `renderComparison`
+  before the card loop), so from an open candidate the walk to it is
+  Shift+Tab; every stop asserts the visible focus ring. The journey mapping
+  is signed off by Chief acting for Owner, 2026-12-30
+  (https://github.com/HugoXK/aerion/pull/355#issuecomment-8205258218).
+- `AERION_ENGINE=chromium node scripts/a11y.mjs --routes today,flights,atlas,hangar,capture,explore,passport,favorites,sync,settings`
+  — rc=0, `PASS (10 audits: route mode (…) on an isolated atelier node)`.
+  The audit is parameterized by base URL and route list; exceptions live in
+  the fence below and an exception that never matches is stale and fails the
+  gate.
+- `AERION_ENGINE=chromium node scripts/atelier-only-smoke.mjs` — rc=0, two
+  PASS lines (native-only build, old bookmark, device token lifecycle,
+  knowledge, coverage, statements and signed passport exchange; temporary
+  workspace creation, exact-name guard, server backup before deletion and
+  restore into a new workspace). Honesty note: one earlier run on the
+  pre-merge head `3aade97` failed at the restore wait (12 s timeout,
+  `scripts/atelier-only-smoke.mjs:149`, `.tmp/g3-atelier-only.log` — not
+  committed); the reason is Unknown. The commits the merge brought in
+  touch none of that step, so the merge is not claimed as the fix, and no
+  port/listener snapshot was taken before the failing run;
+  `scripts/atelier-node.mjs` picks a free port per node (`freePort()`), so
+  the gate never binds a fixed port.
+- `AERION_ENGINE=chromium node scripts/capture-smoke.mjs` — rc=0,
+  `PASS text to editable saved flight, image, PDF, removal, handle, native routes`.
+- `AERION_ENGINE=chromium node scripts/route-planner-smoke.mjs` — rc=0,
+  `PASS planner: nonstop, transfers, compare, reset, validation, open destination at 390px`.
+- `AERION_ENGINE=chromium node scripts/memory-smoke.mjs` — rc=0,
+  `PASS memory: save, reload, edit, export, applied origin, one-run bypass, delete`.
+- Gate hygiene, measured: the no-engine failure path prints nothing on
+  stdout (`AERION_ENGINE=firefox … > stdout.log 2> stderr.log` → rc=1,
+  stdout 0 lines, stderr 2 lines: the skip line and
+  `keyboard-journey: FAIL (no engine ran: firefox)`); failures exit via
+  `process.exitCode` so the node child is closed, and a full run leaves no
+  orphan `aerion-atelier-gate-*` process.
+
+WebKit, the same six steps — they had never run on WebKit in CI before this
+head, because the job stopped at its first step:
+
+- `AERION_ENGINE=webkit node scripts/atelier-only-smoke.mjs`,
+  `capture-smoke.mjs`, `route-planner-smoke.mjs` and `memory-smoke.mjs` —
+  rc=0 each, the same PASS lines as chromium.
+- `AERION_ENGINE=webkit node scripts/a11y.mjs --routes …` — rc=0 after the
+  select fix below; before it the run failed with
+  `route:hangar: target-size: <select> is 111×23`.
+- `AERION_ENGINE=webkit node scripts/keyboard-journey.mjs` — rc=1 on this
+  host: `webkit:zh draft plan stop 3: focus is on the document body after a
+  keyboard step`. Measured cause, and not a product defect: on this host's
+  WebKit a plain Tab reaches text fields, `summary` and elements with an
+  explicit `tabindex="0"`, and skips a plain `<button>` and `<a href>`;
+  Option+Tab reaches them, and chromium reaches them with plain Tab. The gate
+  walks with plain Tab only, so the journey's first button (生成计划草稿) is
+  out of reach on macOS WebKit with the platform's default keyboard
+  navigation, and CI's Linux WebKit passes the same journey (below). Nothing
+  was changed to make this pass: whether the gate should use the platform's
+  full-keyboard-access modifier on WebKit, or the product should force these
+  controls into the plain-Tab order, is a maintainer decision that only
+  concerns macOS WebKit and Safari travellers.
+
+Two fixes this merge adds, measured on WebKit and neutral on chromium:
+
+- `scripts/capture-smoke.mjs` and `scripts/memory-smoke.mjs` wait for
+  `networkidle` before their `page.reload()`. A navigation that aborts an
+  in-flight boot fetch is a page error on WebKit (`Fetch API cannot load
+  …/api/session due to access control checks.`, raised 20–30 ms after the
+  reload), and both gates assert zero page errors. Measured on this host's
+  WebKit: with the parent commit's scripts `capture-smoke` passed 1 of 3 runs
+  and `memory-smoke` 0 of 3, every failure being that page error; at this head
+  `memory-smoke` passes 6 of 6 and `capture-smoke` 14 of 16, and chromium
+  passes 3 of 3 runs of each. The two remaining `capture-smoke` failures were
+  not the reload error: the one whose output was kept timed out at the gate's
+  first step — `locator.click: Timeout 10000ms exceeded` waiting for
+  `getByRole('button', { name: '智能填表', exact: true })` to be visible,
+  enabled and stable, `scripts/capture-smoke.mjs:33:14`, which is before the
+  reload — and 20 further runs of exactly those first steps all clicked in
+  847–873 ms, so its cause is Unknown; the other run printed neither an
+  assertion error nor that page error (its output was not kept), so it was a
+  timeout or another thrown error, and its cause is Unknown too.
+  No assertion was relaxed.
+- `src/next/shell.css` gives `select` an explicit `height: 40px`. WebKit
+  paints a native menulist at its theme metrics and ignores the author
+  padding, `min-height` and `border-radius`, so the hangar's 收藏维度 select
+  rendered 23px tall and failed the gate's 24×24 target size: measured
+  111×23 → 111×40 on WebKit, and chromium stays at 126×40. A `min-height`
+  floor cannot fix this (WebKit ignores it on the native control too), so the
+  44px `min-height` floors elsewhere in the shell do not apply on WebKit.
+
+What CI measured on this head (`4b54044`), from the two runs the push started:
+
+- `pull_request` run `52681141697` — `container`, `browser (chromium)`,
+  `browser (firefox)`, `browser (webkit)` and `verification` all green. WebKit's
+  six steps pass on CI's `ubuntu-24.04` WebKit, `keyboard-journey` and the
+  10-route `a11y` audit included, so the Tab limitation above is this host's
+  macOS WebKit and not WebKit's.
+- `push` run `52681134669` — `browser (webkit)`, `browser (firefox)`,
+  `container` and `verification` green, `browser (chromium)` red at
+  `atelier-only-smoke` (above). Same SHA, same code, different outcome.
+
+Not verified on this host: firefox (not installed; CI's firefox job passed all
+six steps in both runs on this head); `keyboard-journey` on WebKit (fails here
+for the platform reason above, passes on CI); `npm run test:visual` (times out
+waiting for `#metrics .metric` on the retired `classic.html`, identically on
+`origin/main`); `npm run test:admin` (flaky here: 2 of 3 runs failed on this
+branch and 1 of 3 on `origin/main`, with the same empty support-line
+assertion); and real-device baselines on the newest iOS Safari / Android
+Chrome (no such device here; the baseline scope is signed off by Chief acting
+for Owner, 2026-12-30:
+https://github.com/HugoXK/aerion/pull/355#issuecomment-8205258218).
+
+Measured on chromium in an isolated copy with `cp -n`'s no-clobber semantics
+(`rsync --ignore-existing src/ dist/`) and the retired `classic.html` in
+place, the way `scripts/test-compat.sh` runs them: `npm test` 935 pass / 0
+fail; `test:a11y` PASS (84 audits: 2 static pages × 2 themes; 10 Atelier
+routes × 4 viewports × 1 theme × 2 locales); `test:perf` PASS with a
+first-visit bundle of 201,599 bytes gzip against the 204,800-byte budget
+(`origin/main` measures 201,595 bytes on this host); `test:browser`,
+`node scripts/next-smoke.mjs`, `test:locale`, `test:workspace`,
+`test:tenancy`, `test:sync`, `test:circle`, `test:billing` and `test:pwa` all
+rc=0. `npm run test:perf` outside that copy times out on
+`#verify-summary[data-ready=true]`, because the build ships no
+`dist/classic.html`.
+
+```a11y-exceptions
+# The documented accessibility exception list (#161). Format:
+#   scope | rule | selector | reason | owner
+# scope: all, static (gallery/passport pages) or atelier (next.html app).
+# A row that matches no violation in a full run is stale and fails the gate.
+# The list is empty by measurement: the 10-route audit above passes with
+# no exception needed on 2026-12-30.
+```
+
 ## Verification: boarding-pass scan in place (#188, 2026-12-28)
 
 Base `115fd70dca464fcee3b0bed8de657323dd0e0350`; head before the fixes below
@@ -3391,3 +3574,107 @@ bundle), `npm run drill:restore` and the container job (no Docker daemon on this
 host), and anything on a hosted node (not reachable from here). The digest is
 SHA-256 without a salt or a work factor: that is a limit of this change, not a
 measurement.
+
+## Verification: rate limits that survive a restart, count per workspace and say when to retry (#383, 2026-12-30)
+
+Before this change every budget was counted in the memory of the process that
+served the request (`net_guard.RateLimiter`): a restart forgot a window that was
+already spent, two processes that open the same control database each started
+with a full budget, and a refusal answered a bare `429` that said nothing about
+when to try again (`grep -rni "retry.after" server/` matched nothing). The
+budgets are now counted in a new additive table of the control database,
+`rate_limit_hits` (`server/rate_limits.py`), in two dimensions — the client
+address as a SHA-256 digest, and the workspace id the node made — and in seven
+route classes. A refusal answers `429` with `Retry-After` and a body naming the
+dimension and the budget class and nothing else. The three budgets the node
+already had keep their numbers (240 per 60 s node-wide per address, 20 per 60 s
+sign-in, 60 per 60 s operator); every budget this change adds ships at `0`
+requests, which counts nothing and writes nothing, because its number is a
+maintainer decision. Measured on macOS 15.7.3 with Node 22.23.2 and Python
+3.9.13, on `feat/workspace-rate-limits` on top of `e17c954`; `origin/main` has
+since moved to `89c515a` and this branch has not been rebased. No file under
+`src/`, `scripts/` or `test/` changed, so `npm run build` was not run and no
+browser gate was run.
+
+| Command | Result |
+|---|---|
+| `npm test` | 912 tests, 912 pass, 0 fail (10.4 s) |
+| `npm run test:service` | 902 tests OK (116.6 s); 874 before this change |
+| `npm run schema:check` | `generated files match schema v8` |
+| `npm run secrets:check` | 1854 tracked files, no credential patterns found |
+| `node --test test/hosted-deploy.test.mjs` | 6 tests, 6 pass, 0 fail |
+| `python3 -m unittest test_rate_limits` in `server/` | 28 tests OK (2.9 s); the module is new |
+| `python3 -m unittest test_rate_limits test_net_guard test_metrics test_ops test_admin_routes test_github_routes test_reports test_service test_tenancy test_audit test_hosted_ops` in `server/` | 332 tests OK (64.1 s) |
+
+What the new tests measure, against the acceptance criteria of #383:
+
+- **The boundary** (7): exactly at the limit is allowed and one over is refused;
+  the window slides out one hit at a time, including 59.999 s after the oldest
+  hit and at exactly one window; `Retry-After` counts down to the oldest hit
+  (60, 50, 1); a permissive budget writes no row in 2000 spends; two workspaces
+  and two addresses do not share one budget; the expired rows of a key nobody
+  touches again are swept; the table may be created again and every statement
+  in it is `IF NOT EXISTS`.
+- **A restart** (3 in the store, 1 on a real service): a second store on the
+  same control database sees the spent window and the window still ends when it
+  would have ended; two connections cannot both spend one budget; a second
+  process — a real `subprocess` — is allowed exactly the one request the first
+  process had left; and a real service on loopback, stopped and started again on
+  the same database, still answers `429` for the window spent before the
+  restart.
+- **The refusal** (3 in the store, 3 on a real node): the body is
+  `{"error","code","dimension","budget","retryAfter"}` and the header is
+  `Retry-After` for all seven budget classes, and the body names neither the
+  subject it counted nor a path; an address is stored as a 64-character digest
+  and never as itself; a workspace is counted by the id the node made. On a real
+  node the refusal carries `Cache-Control: no-store`, names no path, no token
+  and no workspace, and wrote no row; the workspace dimension refuses with
+  `dimension: workspace`; and the sign-in tier stays a `302` to
+  `/?github_error=rate_limited` and gains `Retry-After`.
+- **The configuration** (4 and 1 start-up refusal): a budget is read from
+  `AERION_RATE_LIMIT_<DIMENSION>_<BUDGET>`; an empty value keeps the default;
+  eight values the node cannot use are refused; a name the node does not have
+  is not read; and a value the node cannot use stops `serve()` before the
+  database is opened, leaving an empty directory behind.
+- **The defaults** (4): the three budgets the node already had keep their
+  numbers; every budget this change adds is `0` requests over 60 s; there is no
+  workspace budget for a route without a workspace; and a node without a
+  control database keeps its counters in the process.
+- **The route classes** (2): each path belongs to exactly one class, and a
+  caller cannot choose a cheaper one — a query string, a `..` segment or an
+  offered pairing token does not move a request into another class.
+
+Measured costs and limits:
+
+- An enforced budget writes one row per allowed request. A burst of 200 allowed
+  spends on one key wrote 1 882 840 bytes into the control database's files
+  (9 414 bytes a spend, write-ahead log frames included) and took 0.146 ms a
+  spend.
+- The table does not grow without bound: 5 000 allowed spends over 1 500 s of an
+  injected clock held 200 rows at the peak and at the end, and the database's
+  files 4 243 080 bytes at the peak and at the end.
+- A spend that cannot take the control database's write lock within that
+  connection's busy timeout raises `sqlite3.OperationalError: database is
+  locked` after 5.43 s, which the node answers as its generic `500`; the same
+  spend succeeded 1.0 ms after the lock was released. The node does not turn a
+  lock it could not take into a refusal, because the budget's state is then
+  unknown.
+- A node without the identity layer has no control database, so its budgets are
+  counted in the process and a restart clears them; every budget is still
+  enforced.
+- An address digest is not a secret: anyone who can read the control database
+  can recover an IPv4 address from it by enumerating the address space.
+
+Not run: `npm run build` (nothing under `src/` or `scripts/` changed), every
+browser gate (`test:browser`, `test:workspace`, `test:tenancy`, `test:admin`,
+`test:pwa`, `test:a11y`, `test:visual`, `test:perf`, `test:sync`, `test:circle`,
+`test:billing`, `test:locale` and the smoke scripts — this change touches no
+page, no stylesheet and no script), `npm run drill:restore`, `npm run
+parity:check`, `npm audit --omit=dev`, the container job (no Docker daemon on
+this host) and anything on a hosted node (not reachable from here). CI runs the
+whole list on `ubuntu-24.04` with Python 3.11; this host has Python 3.9.13 and
+the new module uses no syntax newer than that. One existing assertion changed:
+`server/test_hosted_ops.py` compared the metrics route's storage bytes with the
+overview's to the byte, and a request now writes rate-limit rows between those
+two answers, so it asserts that the difference is bounded by 64 KiB instead of
+being zero; the difference measured 96, 16 480 and 24 720 bytes in three runs.

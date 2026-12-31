@@ -1,0 +1,165 @@
+import os
+from pathlib import Path
+import tempfile
+import unittest
+from unittest.mock import patch
+import zipfile
+
+import flight_facts as facts
+from test_tool_routes import Node
+
+QUERY = {'date':'2025-05-01', 'flightNumber':'CX 0367'}
+AIRPORTS = {'HKG','PVG','JFK','LAX'}
+
+
+class FlightFactsTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        root = Path(temp.name)
+        self.output = root / 'daily.db'
+        source = root / 'airline.csv'
+        source.write_text('date,flightNumber,from,to,operation,aircraftPlanned,aircraftActual,registration\n'
+                          '2025-05-01,CX367,PVG,HKG,operated,A359,B77W,B-KPA\n'
+                          '2025-05-02,CX367,PVG,HKG,cancelled,A359,B77W,B-KPA\n')
+        package = root / 'bts.zip'
+        with zipfile.ZipFile(package, 'w') as stream:
+            stream.writestr('month.csv', 'FlightDate,IATA_CODE_Reporting_Airline,Flight_Number_Reporting_Airline,'
+                            'Origin,Dest,CRSDepTime,CRSArrTime,DepTime,ArrTime,WheelsOff,Cancelled,Diverted,Tail_Number\n'
+                            '2025-05-01,AA,1,JFK,LAX,0700,1020,0657,0954,0722,0,0,N117AN\n')
+        self.assertEqual(facts.build(self.output, [package,source], 'Operator'), 3)
+        env = patch.dict(os.environ, AERION_FLIGHT_INDEX=str(self.output))
+        env.start()
+        self.addCleanup(env.stop)
+
+    def test_bts_clocks_and_tail_are_not_guessed_aircraft_or_travel(self):
+        match, = facts.lookup(dict(QUERY, flightNumber='AA1'), AIRPORTS)['matches']
+        self.assertEqual((match['departureTime'],match['actualDeparture'],match['registration']), ('07:00','06:57','N117AN'))
+        for key in ('aircraftActual','aircraftPlanned','status','experience','arrivalDate'):
+            self.assertNotIn(key, match)
+
+    def test_compare_fields_without_certifying_a_passenger(self):
+        record = {**QUERY, 'id':'leg', 'from':'PVG','to':'HKG','status':'flown','aircraftActual':'A359'}
+        report = facts.review(record,AIRPORTS)['review']
+        self.assertEqual(report['conflicts'], ['aircraftActual'])
+        self.assertEqual(report['travel'],'self_reported')
+        cancelled = facts.review(dict(record,date='2025-05-02'),AIRPORTS)
+        self.assertNotIn('aircraftActual',cancelled['matches'][0])
+        self.assertEqual(cancelled['review']['conflicts'], ['status'])
+        self.assertEqual(facts.review(dict(record,to='LAX'), AIRPORTS)['review']['outcome'],'route_mismatch')
+
+    def test_lookup_is_scoped_read_only_and_rejects_forged_evidence(self):
+        node = Node(self)
+        token = node.local_token()
+        path = '/api/flights/lookup'
+        self.assertEqual(node.call('POST',path,QUERY).status,401)
+        self.assertEqual(node.call('POST',path,dict(QUERY,verified=True),token).status,400)
+        self.assertEqual(node.call('POST',path,{'id':'missing'},token).status,404)
+        before = node.call('GET','/api/state',token=token).json()
+        match, = node.call('POST',path,QUERY,token).json()['matches']
+        self.assertEqual((match['aircraftPlanned'],match['aircraftActual']),('A359','B77W'))
+        self.assertEqual(node.call('GET','/api/state',token=token).json(),before)
+        self.assertNotIn('CX367',str(node.records))
+
+    def test_unavailable_invalid_and_missing_are_distinct(self):
+        self.assertEqual(facts.lookup(dict(QUERY,date='2025-05-03'),AIRPORTS)['status'],'missing')
+        with self.assertRaises(ValueError):
+            facts.lookup(dict(QUERY,date='2025-02-29'),AIRPORTS)
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=''):
+            self.assertEqual(facts.lookup(QUERY,AIRPORTS)['status'],'unavailable')
+
+    def test_archive_review_is_paged_snapshot_bound_and_read_only(self):
+        leg = {**QUERY, 'from':'PVG', 'to':'HKG', 'revision':2, 'aircraftActual':'A359'}
+        records = [dict(leg, id=str(i)) for i in range(250)] + [{'id':'last','revision':1}]
+        snapshot = {'revision':7, 'state':{'flights':records}}
+        first = facts.review_page(snapshot, {}, AIRPORTS)
+        self.assertEqual(len(first['reports']),250)
+        self.assertEqual(first['reports'][0]['conflicts'], ['aircraftActual'])
+        self.assertEqual(first['reports'][0]['source'], 'Operator')
+        self.assertEqual(records[0]['aircraftActual'],'A359')
+        query = dict(offset=first['next'],revision=7,index=first['index'])
+        last = facts.review_page(snapshot,query,AIRPORTS)
+        self.assertIsNone(last['next'])
+        self.assertEqual(last['reports'][0]['outcome'],'incomplete')
+        for key in ('revision','index'):
+            self.assertEqual(facts.review_page(snapshot,dict(query,**{key:0}),AIRPORTS)['status'],'stale')
+        for bad in ({'offset':True},{'offset':-1},{'flights':[]},{'offset':1000}):
+            with self.assertRaises(ValueError):
+                facts.review_page(snapshot,bad,AIRPORTS)
+
+    def test_review_route_refuses_client_supplied_legs(self):
+        node = Node(self)
+        path = '/api/flights/review'
+        self.assertEqual(node.call('POST',path,{}).status,401)
+        token = node.local_token()
+        self.assertEqual(node.call('POST',path,{'flights':[]},token).status,400)
+        self.assertEqual(node.call('POST',path,{},token).json()['reports'],[])
+
+    def test_marketing_and_operating_codes_share_the_same_occurrence(self):
+        source = self.output.parent / 'marketed.zip'
+        with zipfile.ZipFile(source,'w') as z:
+            z.writestr('month.csv', 'FlightDate,IATA_Code_Marketing_Airline,Flight_Number_Marketing_Airline,'
+                       'IATA_Code_Operating_Airline,Flight_Number_Operating_Airline,Origin,Dest,CRSDepTime,'
+                       'CRSArrTime,DepTime,ArrTime,WheelsOff,Cancelled,Diverted,Tail_Number\n'
+                       '2025-05-30,UA,4816,C5,4816,AMA,IAH,1520,1717,1548,1720,1600,0,0,N16170\n')
+        index = source.with_suffix('.db')
+        facts.build(index,[source])
+        ports = {'AMA','IAH'}
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=str(index)):
+            marketed, operated = [facts.lookup({'date':'2025-05-30','flightNumber':code},ports)
+                                   for code in ('UA4816','C54816')]
+            self.assertEqual(marketed,operated)
+            match, = operated['matches']
+            self.assertEqual((match['marketingCarrier'], match['operatingCarrier']),('UA','C5'))
+            self.assertEqual(match['source'],facts.MARKETING)
+
+    def test_historical_aircraft_from_unambiguous_dated_tail_evidence_only(self):
+        fleet = self.output.parent / 'fleet.csv'
+        source = fleet.parent / 'dated.csv'
+        source.write_text('date,flightNumber,from,to,operation,registration\n'
+                          '2023-05-01,AA1,JFK,LAX,operated,N123\n'
+                          '2024-05-01,AA1,JFK,LAX,operated,N123\n'
+                          '2025-05-01,AA1,JFK,LAX,operated,N123\n')
+        fleet.write_text('registration,validFrom,validThrough,aircraftType\n'
+                         'N123,2023-01-01,2023-05-01,A320\nN123,2024-05-01,2024-08-01,B789\n')
+        index = fleet.with_suffix('.db')
+        facts.build(index,[source],'Operator',fleet,'Dated registry')
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=str(index)):
+            for year, expected in [(2023,'A320'),(2024,'B789'),(2025,None)]:
+                data = facts.lookup(dict(date=f'{year}-05-01',flightNumber='AA1'),AIRPORTS)
+                self.assertEqual(data['matches'][0].get('aircraftActual'),expected)
+                self.assertNotIn('aircraftPlanned',data['matches'][0])
+        with fleet.open('a') as file:
+            file.write('N123,2024-07-31,2025-01-01,A359\n')
+        with self.assertRaises(ValueError):
+            facts.load_fleet(fleet)
+
+    def test_search_route_paginates_in_scheduled_order_and_rejects_unbounded_filters(self):
+        source = self.output.parent / 'schedule.csv'
+        source.write_text('date,flightNumber,from,to,departureTime\n' + ''.join(
+            f'2025-05-01,AA{i},JFK,LAX,{i:02}:30\n' for i in range(12,0,-1)))
+        index = source.with_suffix('.db')
+        facts.build(index,[source],'Airline')
+        query = {'date':'2025-05-01','from':'JFK','to':'LAX'}
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=str(index)):
+            page = facts.route_search(query,AIRPORTS)
+            self.assertEqual(page['next'],10)
+            self.assertEqual(page['matches'][0]['flightNumber'],'AA1')
+            last = facts.route_search(dict(query,offset=10),AIRPORTS)
+            self.assertEqual(len(last['matches']),2)
+            self.assertIsNone(last['next'])
+            for extra in [{'to':'JFK'},{'offset':-1},{'offset':True},{'name':'traveller'}]:
+                with self.assertRaises(ValueError):
+                    facts.route_search(dict(query,**extra),AIRPORTS)
+
+    def test_missing_airport_cannot_turn_multiple_legs_into_one_match(self):
+        import service
+        self.assertIn('PBI', service.AIRPORTS)
+        source = self.output.parent / 'stops.csv'
+        source.write_text('date,flightNumber,from,to\n2025-05-01,AA1,JFK,LAX\n2025-05-01,AA1,LAX,PBI\n')
+        index = source.with_suffix('.db')
+        facts.build(index,[source],'Airline')
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=str(index)):
+            query = dict(QUERY,flightNumber='AA1')
+            self.assertEqual(facts.lookup(query,AIRPORTS), {'status':'ambiguous','matches':[]})
+            self.assertEqual(len(facts.lookup(query,service.AIRPORTS)['matches']),2)

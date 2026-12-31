@@ -64,6 +64,7 @@ research the next airport → fly it → write the review → record the real fl
 | Offline shell | Installable PWA, cached classic and Atelier interfaces, editable static browser archive, read-only single-user mirror, no workspace mirror, recovery panel with protected original export and previous-copy restore, explicit retry/reconnect | Shipped; background sync and an offline write queue are planned |
 | First run | Three doors from an empty archive to the first lit collection — paste, import, add — and a first confirmed leg named from its own data | Shipped ([ADR-0029](adr/0029-first-run-and-settings.md)) |
 | Personal memory and temporal facts | Settings holds a traveller-owned personal aviation memory (home airports, preferences, budget, holidays, connection time, trade-offs, past research) where every item records its source and updated time, can be edited, exported locally or deleted, and a one-off trip request never becomes a permanent preference. Entity facts carry valid-from/valid-to windows, so an old flight resolves against its own year rather than today's data. Ten collection dimensions (maker, family, sub-type, individual aircraft, livery, alliance, cabin product, airport experience, special route, milestone) report `not_assessed` when the sample is below the floor and record their sample source | Shipped (local; schema v8) |
+| Sentinel watches | Long-lived watches over the pinned BTS T-100 observation pack (observed aircraft type on a route/airport, new carrier on a route/airport) and re-priced real offers via the offer gateway. A deterministic change detector uses stable de-duplication keys, so repeated identical results never re-notify; the notification policy is immediate, opt-in daily digest at a local time, or ignore, with quiet hours (22:00–08:00 local, editable and disableable), 6-hour cooldown (changes during cooldown coalesce into the next notification), 24-hour TTL, 3 notifications per watch per local day, and offer revalidation before delivery (expired, unavailable or un-repriced offers are dropped). The node scheduler runs watches with leases/fences, bounded runs and failure backoff. Self-hosted Web Push only: the node generates its own VAPID key pair and posts encrypted payloads directly to the browser subscription endpoint; the browser selects the push service. No email is sent. Settings has a lazily loaded watch and push subscription panel | Shipped locally for the first three watch types; remaining target types are tracked on #78. Workspace JSON export/import does not carry sentinel tables; use the whole-node backup. A target de-duplicates for the lifetime of its watch |
 
 ## 4. Who it is for
 
@@ -707,6 +708,27 @@ this build does not understand is skipped rather than rejecting the
 report. The ranking rule and the level order are proposed defaults,
 pending Owner sign-off.
 
+### Keyboard-only release journey and accessibility gate (#161)
+
+A traveller who never touches a pointer can complete the whole research
+flow: the home composer question (flight), the plan review sheet (brief),
+the decision option cards (select) and the comparison table with its
+review gate (review). Confirming the plan closes the sheet and shows the
+job card; the card's timeline link is the keyboard path to the Explore
+timeline where the decision renders. The comparison section sits earlier
+in the tab order than the candidate cards, so from an open candidate the
+keyboard path to it runs backwards with Shift+Tab; both directions keep
+the visible focus ring asserted at every stop. This mapping of the
+release journey onto the Atelier surfaces is signed off by Chief acting
+for Owner, 2026-12-30
+(https://github.com/HugoXK/aerion/pull/355#issuecomment-8205258218). The
+gate runs as `node scripts/keyboard-journey.mjs`
+with `AERION_ENGINE` selecting the browser engine, alongside the
+parameterized route audit `node scripts/a11y.mjs --routes …` and the
+Atelier smoke gates, on every engine of the browser CI matrix
+(chromium, firefox, webkit); engines not installed on a host are
+reported as skips, never as passes.
+
 ### Explore claim inspector and fact-state views (#209)
 
 Each fact in an Explore report opens a local inspector without a page reload.
@@ -858,3 +880,51 @@ unavailable, enter the itinerary manually. Each leg shows its route and
 flight number. Enter the departure year printed on the ticket and check
 the resulting date, especially for December connections and leap years.
 Two different passes require cropping. A scan never proves travel.
+
+## Attach a document from Today
+
+Choose an image or PDF and use **Attach to flight**. Search by date, flight
+number or airport code, select a record and check the destination before
+saving. Search results include the archive row number to distinguish similar
+flights. PDFs are stored without parsing. Attaching an image retains the
+original, including any personal data. The local barcode reader is separate.
+
+Workspace saves upload the file to the current workspace. In static and
+single-user mode the file stays in this browser, even when metadata lives
+on a local node. Open **Flights → Files** to download a verified copy.
+Cancelling keeps the selection on Today. Leaving Today clears it. If a save
+cannot be confirmed, reload and check the selected flight before retrying.
+
+## Check an archive against dated records
+
+In **Flights → Check flights**, select **Check entire archive**. This reads
+the saved workspace in pages of 250 flights. Changes to the workspace or
+reference snapshot invalidate a scan. The traveller can stop between pages.
+Without a dated index the check still highlights possible duplicate numbers,
+future journeys marked flown, reversed times and overlapping journeys. Only
+unambiguous clocks with a dated arrival and time zones are used for overlaps.
+
+Review differences first. The editor shows the dated source and lets the
+traveller correct one value at a time. For matching routes, select up to 250
+non-conflicting records to fill missing scheduled times, equipment and
+registration together. No status or passenger claim changes. A conflicting
+record or a local anomaly is excluded from that batch.
+
+The private checklist is JSON. It includes dates, routes, flight numbers,
+field names and source labels, so share it only with an intended recipient.
+It omits seat, tail number, notes, archive identifiers and proposed values.
+It is an unsigned checklist and cannot serve as a boarding certificate.
+
+### Find a flight without a number
+
+In Add flight, leave the number empty and enter departure date, origin and
+destination. Search the route to see ten flights at a time in scheduled order.
+Choosing a row fills missing details. A cancelled result remains visible for
+reference. When the data includes a marketing and operating number, either
+number can locate the flight.
+
+When one number on one date has several distinct routes, the empty Add flight
+form offers individual checkboxes. Confirm the exact segments to add together.
+The multi-segment action uses the selected records only, discards other draft
+edits after confirmation, and leaves passenger travel unconfirmed. An existing
+duplicate or a failed validation stops the entire batch.

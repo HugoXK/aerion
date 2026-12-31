@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { flight, blank } from '../src/core.mjs';
+import { scan, checklist, qualityFlags, fillReviewed } from '../src/next/dated-review.mjs';
+import { ArchiveController } from '../src/next/controller.mjs';
+import { createDomain } from '../src/next/production-domain.mjs';
+const airports = new Map([['JFK', []],['LAX', []]]);
+const leg = flight({ date:'2025-05-01', flightNumber:'AA1', status:'flown', from:'JFK', to:'LAX',
+  note:'private booking', seat:'32B' }, airports);
+const row = { id:leg.id, revision:leg.revision, outcome:'route_matched', source:'BTS', flags:[], conflicts:[],
+  suggestions:{ registration:'N117AN' } };
+const state = { ...blank(), flights:[leg] };
+
+test('reviewed blanks commit once without replacing facts, travel or private notes', async () => {
+  let saves = 0;
+  const archive = new ArchiveController({domain:createDomain(airports, {}), canWrite:()=>true,
+    repository:{load:async()=>state,saveLocked:async value=>{ saves++; return value; }}});
+  await archive.load();
+  const epoch = archive.epoch;
+  for (const change of [{ flags:['duplicate'] },{ conflicts:['status'] },{ revision:5 },{ suggestions:{status:'unknown'} },
+    { suggestions:{seat:'1A'} },{ suggestions:{registration:'N117AN',experience:'disputed'} }])
+    assert.throws(() => fillReviewed(state,[{ ...row,...change }],airports));
+  await assert.rejects(archive.fillReviewed([row,row],epoch));
+  assert.equal(saves,0);
+  await archive.fillReviewed([row],epoch);
+  await assert.rejects(archive.fillReviewed([row],epoch));
+  assert.equal(saves,1);
+  const saved = archive.state.flights[0];
+  assert.equal(saved.registration,'N117AN');
+  for (const key of ['note','seat','experience','status','id']) assert.equal(saved[key],leg[key]);
+});
+
+test('overlap, backward time, normalized duplicate and future travel flags never modify the record', () => {
+  const timed = { ...leg, id:'a', departureZone:'Etc/UTC', arrivalZone:'Etc/UTC',
+    departureTime:'10:00', arrivalDate:leg.date, arrivalTime:'12:00' };
+  const flags = qualityFlags([timed,{ ...timed,id:'b',flightNumber:'AA0001',departureTime:'11:00' },
+    { ...timed,id:'c',flightNumber:'AA2',arrivalTime:'09:00' },{ ...leg,id:'d',date:'2030-01-01' }],
+    Date.parse('2025-05-02T12:00Z'));
+  assert.ok(flags.get('a').has('duplicate'));
+  assert.ok(flags.get('b').has('overlap'));
+  assert.ok(flags.get('c').has('backwards'));
+  assert.ok(flags.get('d').has('future'));
+});
+
+test('stale or interrupted scans discard results and the export excludes private evidence', async () => {
+  const answer = { status:'ok', total:1, reports:[row], next:null };
+  const rows = await scan([leg],async()=>answer,()=>true,()=>{});
+  assert.equal(rows[0].fill,true);
+  assert.doesNotMatch(checklist(rows),/32B|private booking|N117AN/);
+  assert.equal(JSON.parse(checklist(rows)).provesTravel,false);
+  await assert.rejects(scan([leg],async()=>({...answer,total:2}),()=>true,()=>{}));
+  await assert.rejects(scan([leg],async()=>({...answer,reports:[{...row,revision:10}]}),()=>true,()=>{}));
+  assert.equal(await scan([leg],async()=>answer,()=>false,()=>{}),null);
+});

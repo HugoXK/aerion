@@ -31,6 +31,7 @@ import { checkedImageType, createSelection, selectionErrorKey } from './selectio
 import {
   resolveAtelierRoute,
   entryTarget,
+  flightDetailHash,
   githubSignInReturn,
   takeAtelierReturn,
 } from './entry-routes.mjs';
@@ -1174,13 +1175,56 @@ function importAction() {
   });
 }
 
-function flights(s) {
-  const say = (zh, en) => locale === 'en' ? en : zh;
+// Files linked to each leg, by leg id. The list and the flight detail count
+// the same way.
+function flightFileCounts(s) {
   const fileCounts = new Map();
   for (const item of s.artifacts || []) {
     const id = legBinding(item)?.legId;
     if (id) fileCounts.set(id, (fileCounts.get(id) || 0) + 1);
   }
+  return fileCounts;
+}
+// #/flights/<legId>: one flight's read-only detail, in every session. The
+// module is lazy, so a loading line shows first and a failed load says so;
+// the page is never blank, and nothing here writes to the archive. The list
+// keeps its search and page in flightQuery and flightPage, so returning
+// restores them.
+function flightDetailRoute(s, legRoute) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const owner = archive, signal = pageScope.signal;
+  const back = link(say('返回飞行档案', 'Back to Flights'), '#/flights');
+  const host = el('div', undefined, 'flight-detail-host');
+  host.setAttribute('aria-busy', 'true');
+  host.append(panel(say('正在读取航班…', 'Loading flight…'), back));
+  view.append(host);
+  const current = () => !signal.aborted && archive === owner && owner.state === s;
+  import('./flight-editor.mjs')
+    .then(({ mountFlightDetail }) => {
+      if (!current()) return;
+      const leg = s.flights.find(f => f.id === legRoute.id);
+      mountFlightDetail({ host, leg, legId: legRoute.id,
+        fileCount: leg ? flightFileCounts(s).get(leg.id) || 0 : undefined, say });
+    })
+    .catch(() => {
+      if (!current()) return;
+      host.setAttribute('aria-busy', 'false');
+      host.replaceChildren(panel(say('航班详情', 'Flight details'),
+        el('p', say('无法读取航班详情。请检查连接后重试。', 'Could not load the flight details. Check your connection and try again.'), 'muted'),
+        append(el('div', undefined, 'action-row'), back, button(t('重试连接'), () => render()))));
+    });
+}
+// The row's link to #/flights/<legId>. Every row shows the same word, so the
+// link also names the flight for a screen reader.
+function flightDetailLink(f, say) {
+  const a = link(say('详情', 'Details'), flightDetailHash(f.id));
+  a.classList.add('row-link');
+  a.setAttribute('aria-label', say('详情：', 'Details: ') + f.from + ' → ' + f.to + (f.date ? ', ' + f.date : ''));
+  return a;
+}
+function flights(s) {
+  const say = (zh, en) => locale === 'en' ? en : zh;
+  const fileCounts = flightFileCounts(s);
   const input = el('input');
   input.type = 'search';
   input.placeholder = t('航班号、机场、日期、机型');
@@ -1255,7 +1299,11 @@ function flights(s) {
     list.replaceChildren(
       ...rows.slice(page * 30, (page + 1) * 30).map(f => {
         const row = route || f.status === 'cancelled' || f.experience === 'disputed' ? routeRow(f) : flightRow(f);
-        const open = button(writable() && !archive.preview ? say('编辑', 'Edit') : say('详情', 'Details'), () => flightEditor(f));
+        // A read-only session opens the flight's routed detail, a link that can
+        // be shared and survives a reload. A writable session keeps the editor.
+        const open = writable() && !archive.preview
+          ? button(say('编辑', 'Edit'), () => flightEditor(f))
+          : flightDetailLink(f, say);
         row.append(open);
         if (writable() && !archive.preview && archive.canManageFiles()) {
           row.classList.add('with-files');
@@ -2982,7 +3030,8 @@ function render() {
         todayLive = today(s);
         break;
       case 'flights':
-        flights(s);
+        if (route.leg) flightDetailRoute(s, route.leg);
+        else flights(s);
         break;
       case 'atlas':
         view.append(atlasPanel(s));

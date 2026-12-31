@@ -122,7 +122,14 @@ function validateRow(row, section, index, ids, errors, sources) {
   }
 }
 
+// The flight detail route (#/flights/<legId>) is a page context under the
+// Flights page, but it is one capability of its own: the page row covers the
+// list, and this entry covers the read-only detail of one leg.
+const FLIGHT_DETAIL_LEDGER_ID = 'page.flight-detail';
+const FLIGHT_DETAIL_LINK = '#/flights/00000000-0000-4000-8000-000000000000';
+
 function routeLedgerId(route) {
+  if (route.context === 'page' && route.kind === 'leg') return FLIGHT_DETAIL_LEDGER_ID;
   if (route.context === 'page') return `page.${route.name}`;
   if (route.context === 'action') return `action.${route.action}`;
   if (route.context === 'legacy') return `page.${route.old.split('/')[0]}`;
@@ -228,6 +235,11 @@ export function validateActionLedger(ledger, { sources } = {}) {
 
   for (const name of ATELIER_ROUTE_NAMES) {
     if (!resolveRouteEntry(ledger, '#/' + name)) errors.push(`Atelier route "${name}" resolves to no action-ledger entry`);
+  }
+  // A route with a parameter is not a name in the lists above, so it is
+  // checked through a representative link.
+  if (!resolveRouteEntry(ledger, FLIGHT_DETAIL_LINK)) {
+    errors.push('Atelier route "#/flights/<legId>" resolves to no action-ledger entry');
   }
   for (const alias of Object.keys(ATELIER_ALIASES)) {
     if (!resolveRouteEntry(ledger, '#/' + alias)) errors.push(`Atelier alias "${alias}" resolves to no action-ledger entry`);

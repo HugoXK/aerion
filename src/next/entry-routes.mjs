@@ -89,6 +89,18 @@ export function parseAtelierRoute(hash = '') {
       detail: Object.freeze({ kind, id }),
     });
   }
+  if (first === 'flights' && rest.length === 1) {
+    // One flight's read-only detail, addressed by the leg's stable id. The id
+    // segment went through the same decodeRouteSegment as a detail id, so an
+    // encoded separator, a dot segment or a malformed escape never reaches here.
+    return Object.freeze({
+      context: 'page',
+      kind: 'leg',
+      name: 'flights',
+      page: 'flights',
+      leg: Object.freeze({ id: rest[0] }),
+    });
+  }
   if (Object.hasOwn(ATELIER_ALIASES, first)) {
     if (rest.length) return Object.freeze({ context: 'malformed', name: 'not-found', page: 'not-found' });
     const page = ATELIER_ALIASES[first];
@@ -106,11 +118,20 @@ export function parseAtelierRoute(hash = '') {
 
 // Pure serializer. It keeps the alias the traveller used and re-encodes a
 // detail id once, so reload, Back and Forward do not rename shared links.
+// Stable link to one flight's read-only detail. The id is encoded once, so a
+// link keeps its name across reload, Back and Forward. Without an id it is the
+// Flights list, never a malformed link.
+export function flightDetailHash(legId) {
+  const id = String(legId ?? '');
+  return id ? '#/flights/' + encodeURIComponent(id) : '#/flights';
+}
+
 export function serializeAtelierRoute(route) {
   const value = typeof route === 'string' ? parseAtelierRoute(route) : route || {};
   if (value.context === 'return' && value.kind === 'join') {
     return '#/join' + (value.token ? '/' + encodeURIComponent(value.token) : '');
   }
+  if (value.leg) return flightDetailHash(value.leg.id);
   if (value.detail) return '#/detail/' + value.detail.kind + '/' + encodeURIComponent(value.detail.id);
   if (value.context === 'action') return '#/' + (value.alias || value.action || 'add');
   if (value.context === 'page') return '#/' + (value.alias || value.page || 'today');
@@ -143,6 +164,7 @@ export function hashName(hash) {
 
 export function resolveAtelierRoute(hash) {
   const route = parseAtelierRoute(hash);
+  if (route.leg) return { name: route.name, leg: route.leg };
   if (route.detail) return { name: route.name, detail: route.detail };
   if (route.context === 'page') return { name: route.name };
   if (route.context === 'action') return { name: route.name, action: route.action };

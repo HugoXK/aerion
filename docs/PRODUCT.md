@@ -448,6 +448,15 @@ actual aircraft. Confirming travel is explicit. Read-only archives allow
 inspection. A flight with linked files must still be deleted through the
 full editor so its files are handled together with the record.
 
+Each flight also has a read-only detail page at `#/flights/<leg id>`. In a
+read-only session **Details** on a Flights row opens it; in any session a
+shared link does, and it survives a reload. The page says that it is
+read-only. It shows the editor's fields, the confirmation state, any recorded
+aircraft change and the number of linked files, and it offers no edit or
+delete control in any session. A link whose flight no longer exists shows a
+not-found page with a link back to Flights. The Flights search and page are
+kept when the traveller returns from the detail.
+
 In Atelier Capture, choose one boarding-pass image on a device that supports
 native barcode detection. Supply each departure year from the ticket. The
 review shows the operating designator, flight, airports, seat and coded

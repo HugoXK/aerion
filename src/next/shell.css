@@ -674,6 +674,26 @@ body:has(.exhibit-sheet[open]) { overflow: hidden; }
   .passport-verify-fields dd { margin-bottom: 8px; }
 }
 
+/* #205 slice 1: read-only flight detail at #/flights/<legId>. */
+.flight-detail-host[aria-busy='true'] { min-height: 160px; }
+.flight-detail h2 { margin: 4px 0; overflow-wrap: anywhere; }
+.flight-detail h3 { margin: 16px 0 6px; font-size: 14px; }
+.flight-detail-facts,
+.flight-detail-fields { display: grid; gap: 6px 14px; margin: 0; }
+.flight-detail-row { display: grid; grid-template-columns: minmax(120px, 180px) minmax(0, 1fr); gap: 2px 14px; }
+.flight-detail-row dt { color: var(--muted); }
+.flight-detail-row dd { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.flight-detail-row dd.is-missing { color: var(--muted); font-style: italic; }
+.flight-detail-row dd.is-multiline { white-space: pre-wrap; }
+.flight-detail-group + .flight-detail-group { padding-top: 4px; border-top: 1px solid var(--line); }
+.flight-detail-id code { overflow-wrap: anywhere; }
+/* A row action that is a link keeps the look of the button beside it. */
+a.row-link { display: inline-block; border: 1px solid var(--line); border-radius: 7px; background: #102436; padding: 9px 12px; text-decoration: none; }
+@media (max-width: 640px) {
+  .flight-detail-row { grid-template-columns: minmax(0, 1fr); }
+  .flight-detail-row dd { margin-bottom: 6px; }
+}
+
 /* #191: shared research plan editor/review. The inline home editor is a flow
    section outside the compact composer dock; Explore mounts the same markup. */
 .plan-home { margin: 2vh 1.7vw 0 4.6vw; min-width: 0; }

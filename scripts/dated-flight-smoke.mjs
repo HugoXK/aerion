@@ -177,6 +177,36 @@ try {
     await page.getByText('已新增 2 段。', { exact: true }).waitFor();
     await page.reload();
     await page.locator('#view .row').filter({hasText:'AA10'}).nth(1).waitFor();
+    const revision = join(dir, 'updated.csv');
+    await writeFile(revision, 'date,flightNumber,from,to,operation,departureTime,aircraftPlanned\n' +
+      '2025-05-01,AA1,JFK,LAX,cancelled,07:00,A321\n' +
+      '2025-05-01,AA22,JFK,LAX,scheduled,10:00,B789\n');
+    execFileSync('python3', ['server/flight_facts.py', flightIndex + '.new', revision, '--source', 'Operator']);
+    await rename(flightIndex + '.new', flightIndex);
+    await page.reload();
+    await page.getByRole('link', { name: /1 段取消或备降/ }).click();
+    const findOther = page.getByRole('button', { name: '查找当天其他航班' });
+    await findOther.click();
+    const replacement = page.getByRole('button', { name: /新建记录.*AA22.*B789/ });
+    await replacement.waitFor();
+    await copyFile(flightIndex, flightIndex + '.new');
+    await rename(flightIndex + '.new', flightIndex);
+    await replacement.click();
+    await page.getByText('数据有变，请重新检查航班。').waitFor();
+    assert.equal(await dialog.count(), 0);
+    await page.getByRole('button', { name: '检查整份档案' }).click();
+    await findOther.click();
+    await replacement.click();
+    assert.equal(await field('flightNumber').inputValue(), 'AA22');
+    assert.equal(await field('seat').inputValue(), '');
+    assert.equal(await field('registration').inputValue(), '');
+    assert.equal(await field('status').inputValue(), 'unknown');
+    await dialog.getByRole('button', { name: '保存航班', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await page.goto(server.url + '/#/flights');
+    await page.reload();
+    for (const code of ['AA1', 'AA22'])
+      await page.locator('#view .row').filter({hasText:new RegExp(code + '(?![0-9])')}).first().waitFor();
   }
   assert.deepEqual(errors, []);
   console.log('PASS dated lookup, blank-only fill, identity change, traveller intent, saved conflict review');

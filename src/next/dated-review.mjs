@@ -99,6 +99,65 @@ export function checklist(rows) {
     })) }, null, 2);
 }
 
+// Start a fresh draft. Never carry a passenger, booking, status or seat
+// from the cancelled leg into the new record.
+export function replacementDraft(leg, match) {
+  if (!['scheduled', 'operated'].includes(match.operation) || !match.source || !match.flightNumber ||
+      ['date', 'from', 'to'].some(k => leg[k] !== match[k]) || match.flightNumber === leg.flightNumber)
+    throw Error('Invalid alternative');
+  const fields = ['date', 'from', 'to', 'flightNumber', 'marketingCarrier', 'operatingCarrier', ...permitted];
+  return Object.fromEntries(fields.filter(k => match[k]).map(k => [k, match[k]]));
+}
+
+function showAlternatives(card, leg, version, options) {
+  const { active, request, say, button, el, flightEditor } = options;
+  const result = el('div');
+  result.setAttribute('aria-live', 'polite');
+  const show = button(say('查找当天其他航班', 'Find other flights that day'), () => search(0));
+  card.append(show, result);
+  const live = () => active() && card.isConnected;
+  const stale = () => result.replaceChildren(el('p', say('数据有变，请重新检查航班。', 'Data changed. Check flights again.')));
+  const fresh = async () => sameReview(version, await request('flights/review', { probe: true }));
+  const failed = () => result.replaceChildren(el('p', say('查询失败，请重试。', 'Search failed. Please retry.')));
+  async function search(offset) {
+    if (!live() || show.disabled) return;
+    show.disabled = true;
+    result.replaceChildren(el('p', say('正在查询…', 'Searching…')));
+    try {
+      const data = await request('flights/search', {
+        date: leg.date, from: leg.from, to: leg.to, replacementFor: leg.flightNumber, offset,
+      });
+      const current = await fresh();
+      if (!live()) return;
+      if (!current || data.status === 'stale') return stale();
+      if (!data.matches.length) return result.replaceChildren(el('p',
+        say('当天未找到其他航班。', 'No other flights found for this date.')));
+      result.replaceChildren(el('p', say('仅供核对改签记录，不提供余票或改签服务。原航段将保留。',
+        'Check against your rebooking. This search shows no seat availability and keeps the original flight.')));
+      for (const match of data.matches) {
+        const draft = replacementDraft(leg, match);
+        const label = [say('新建记录', 'New record'), match.flightNumber, match.departureTime,
+          match.arrivalTime, match.aircraftPlanned, match.source].filter(Boolean).join(' · ');
+        const pick = button(label, async () => {
+          if (!live() || show.disabled) return;
+          show.disabled = result.inert = true;
+          try {
+            const ok = await fresh();
+            if (!live() || !pick.isConnected) return;
+            if (!ok) return stale();
+            flightEditor(null, draft);
+          } catch { if (live()) failed(); }
+          finally { show.disabled = result.inert = false; }
+        });
+        result.append(pick);
+      }
+      if (offset) result.append(button(say('上一页', 'Previous'), () => search(offset - 10)));
+      if (data.next != null) result.append(button(say('下一页', 'Next'), () => search(data.next)));
+    } catch { if (live()) failed(); }
+    finally { show.disabled = false; }
+  }
+}
+
 export function mountDatedReview(host, options) {
   const { archive, state, epoch, active, request, say, status, button, el, flightEditor, downloadText } = options;
   const section = el('section'), summary = el('p'), content = el('div');
@@ -225,6 +284,7 @@ export function mountDatedReview(host, options) {
           card.append(label);
         }
         card.append(button(say('核对并修改', 'Review and edit'), () => { if (active()) flightEditor(leg); }));
+        if (row.canSearchAlternatives && request && version) showAlternatives(card, leg, version, options);
         list.append(card);
       }
       if (page) list.append(button(say('上一组', 'Previous group'), () => { page--; draw(); }));

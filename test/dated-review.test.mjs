@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { flight, blank } from '../src/core.mjs';
-import { scan, checklist, qualityFlags, fillReviewed } from '../src/next/dated-review.mjs';
+import { scan, checklist, qualityFlags, fillReviewed, replacementDraft } from '../src/next/dated-review.mjs';
 import { ArchiveController } from '../src/next/controller.mjs';
 import { createDomain } from '../src/next/production-domain.mjs';
 const airports = new Map([['JFK', []],['LAX', []]]);
@@ -124,4 +124,17 @@ test('a disruption precedes ordinary conflicts and cannot enter batch completion
   assert.equal(rows[0].fill, false);
   assert.equal(JSON.parse(checklist(rows)).flights[0].disruption, 'diverted');
   assert.throws(() => fillReviewed({ flights:[second] }, [rows[0]], airports), /Review required/);
+});
+
+test('another flight starts a clean draft and never changes the cancelled leg', () => {
+  const before = JSON.stringify(leg);
+  const match = { ...leg, operation:'scheduled', flightNumber:'AA3', source:'Operator',
+    aircraftPlanned:'A321', registration:'N117AN', experience:'evidenced' };
+  assert.deepEqual(replacementDraft(leg, match), {
+    date:leg.date, from:'JFK', to:'LAX', flightNumber:'AA3', aircraftPlanned:'A321', registration:'N117AN',
+  });
+  for (const patch of [{ operation:'cancelled' }, { operation:'diverted' }, { date:'2025-05-02' },
+    { flightNumber:leg.flightNumber }, { to:'HKG' }, { source:'' }])
+    assert.throws(() => replacementDraft(leg, { ...match, ...patch }));
+  assert.equal(JSON.stringify(leg), before);
 });

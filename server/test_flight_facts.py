@@ -59,7 +59,9 @@ class FlightFactsTests(unittest.TestCase):
         self.assertEqual(cancelled['disruption'], 'cancelled')
         self.assertNotIn('equipmentChange', cancelled)
         self.assertNotIn('suggestions', cancelled)
-        self.assertNotIn('disruption', facts.review(dict(saved, status='cancelled'), AIRPORTS)['review'])
+        acknowledged = facts.review(dict(saved, status='cancelled'), AIRPORTS)['review']
+        self.assertNotIn('disruption', acknowledged)
+        self.assertTrue(acknowledged['canSearchAlternatives'])
         self.assertNotIn('disruption', facts.review(dict(saved, to='JFK'), AIRPORTS)['review'])
         with patch.object(facts, 'lookup', return_value={'matches':[
                 {'from':'PVG','to':'HKG','operation':'diverted','source':'Operator','registration':'B-KPA'}]}):
@@ -315,6 +317,34 @@ class FlightFactsTests(unittest.TestCase):
             self.assertEqual(len(result['matches']),3)
             self.assertEqual(result['review']['outcome'],'ambiguous')
             self.assertNotIn('suggestions',result['review'])
+
+    def test_cancelled_replacements_filter_before_paging_and_exclude_codeshares(self):
+        source = self.output.parent / 'recovery.csv'
+        source.write_text('date,flightNumber,from,to,operation,departureTime,operatingCarrier,operatingFlightNumber\n'
+                          '2025-05-01,AA1,JFK,LAX,cancelled,07:00,BA,BA1\n'
+                          '2025-05-01,AA2,JFK,LAX,scheduled,07:00,BA,BA1\n'
+                          '2025-05-01,AA3,JFK,LAX,diverted,08:00,,\n'
+                          '2025-05-01,AA4,JFK,LAX,unknown,09:00,,\n'
+                          '2025-05-01,AA5,JFK,LAX,scheduled,09:00,,\n'
+                          '2025-05-01,AA5,JFK,LAX,cancelled,09:00,,\n'
+                          '2025-05-01,AA6,JFK,LAX,scheduled,10:00,BA,BA2\n'
+                          '2025-05-01,AA8,JFK,LAX,scheduled,10:00,BA,BA3\n'
+                          '2025-05-01,AA9,JFK,LAX,scheduled,10:30,BA,BA3\n'
+                          '2025-05-01,AA7,JFK,LAX,scheduled,10:00,BA,BA2\n' +
+                          ''.join(f'2025-05-01,AA{i},JFK,LAX,operated,{i:02}:30,,\n' for i in range(11,21)))
+        index = source.with_suffix('.db')
+        facts.build(index,[source],'Operator')
+        query = {'date':'2025-05-01','from':'JFK','to':'LAX','replacementFor':'AA01'}
+        with patch.dict(os.environ, AERION_FLIGHT_INDEX=str(index)):
+            first = facts.route_search(query, AIRPORTS)
+            self.assertEqual(first['next'], 10)
+            last = facts.route_search(dict(query,offset=10), AIRPORTS)
+            self.assertIsNone(last['next'])
+            self.assertEqual([m['flightNumber'] for m in first['matches'] + last['matches']],
+                             ['AA6'] + [f'AA{i}' for i in range(11,21)])
+            self.assertEqual(facts.route_search(dict(query,replacementFor='AA6'), AIRPORTS)['status'], 'stale')
+            with self.assertRaises(ValueError):
+                facts.route_search(dict(query,replacementFor=''), AIRPORTS)
 
     def test_route_pagination_counts_combined_choices_and_keeps_unresolved_candidates(self):
         schedule = self.output.parent / 'multiple.csv'

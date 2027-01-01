@@ -220,3 +220,48 @@ test('export-with-files zip restores metadata and hashes on a fresh profile', as
   assert.equal(sha256Hex(parsed.files.get(metadata.id).bytes), metadata.contentSha256);
   assert.equal(parsed.files.get(metadata.id).fileName, 'artefacts/' + metadata.id + '.png');
 });
+
+const flightyCSV = readFileSync('test/fixtures/flighty-synthetic.csv', 'utf8');
+
+test('Flighty maps a dated export by name and approval preserves overnight times without confirming travel', () => {
+  const state = blank();
+  const before = JSON.stringify(state);
+  const preview = previewImport(state.flights, parseTable(flightyCSV), airports);
+  assert.equal(preview.adapter, 'flighty');
+  assert.equal(preview.added, 1);
+  assert.equal(preview.pendingUnknown, 1);
+  assert.ok(preview.warnings.includes('未映射列：Extra'));
+  assert.ok(preview.warnings.includes('未映射列：Gate Departure (Actual)'));
+  assert.ok(!JSON.stringify(preview).includes('PRIVATE'));
+  assert.equal(JSON.stringify(state), before);
+  const filed = applyImport(state, preview);
+  assert.equal(filed.state.flights.length, 0);
+  const approved = approveAndCommit(filed.state, filed.changeSet.id, { airports });
+  assert.equal(approved.outcome, 'applied');
+  const [leg] = approved.state.flights;
+  for (const [field, value] of Object.entries({
+    flightNumber: 'MU123', cabin: 'W', registration: 'B-TEST', departureTime: '23:00',
+    arrivalDate: '2025-01-02', arrivalTime: '01:30', status: 'unknown', note: 'one, two',
+  })) {
+    assert.equal(preview.samples[0][field], value);
+    assert.equal(leg[field], value);
+  }
+});
+
+test('Flighty rejects renamed required columns even when generic aliases exist', () => {
+  for (const [column, alias] of [['Date', 'Day'], ['From', 'Origin'], ['To', 'Destination']]) {
+    const table = parseTable(flightyCSV.replace(column, alias));
+    assert.throws(() => previewImport([], table, airports), { code: 'flightyColumn', column });
+  }
+});
+
+test('Flighty respects cancellations, manual time selection and invalid local timestamps', () => {
+  const table = parseTable(flightyCSV.replace('false', 'true').replace('PREMIUM_ECONOMY', 'Business'));
+  const mapping = resolveMapping(table.headers, { departureTime: 'Gate Departure (Actual)' });
+  const preview = previewImport([], table, airports, { mapping });
+  assert.equal(preview.flights[0].status, 'cancelled');
+  assert.equal(preview.flights[0].departureTime, '23:25');
+  assert.equal(preview.flights[0].cabin, 'J');
+  table.rows[0][mapping.departureTime] += 'Z';
+  assert.equal(previewImport([], table, airports, { mapping }).invalid.length, 1);
+});

@@ -56,7 +56,61 @@ const ALIASES = {
 
 const normalize = value => String(value ?? '').replace(/^\uFEFF/, '').trim().toLowerCase().replace(/[\s_.-]+/g, '');
 
+const flightyKey = header => normalize(header).replace(/[()]/g, '');
+const flightyColumns = {
+  date: ['Date'], from: ['From'], to: ['To'], marketingCarrier: ['Airline'],
+  flightNumber: ['Flight'], cabin: ['Cabin Class'], registration: ['Tail Number'],
+  seat: ['Seat'], note: ['Notes'], status: ['Canceled'],
+  departureTime: ['Gate Departure (Scheduled)', 'Gate Departure (Actual)'],
+  arrivalTime: ['Gate Arrival (Scheduled)', 'Gate Arrival (Actual)'],
+};
+
+function validateFlighty(headers) {
+  const names = headers.map(flightyKey);
+  for (const field of REQUIRED_FIELDS) {
+    const [column] = flightyColumns[field];
+    if (!names.includes(flightyKey(column))) {
+      throw Object.assign(new Error('Flighty CSV — ' + column), { code: 'flightyColumn', column });
+    }
+  }
+}
+
+const cabins = new Map([
+  ['first', 'F'], ['firstclass', 'F'], ['business', 'J'], ['premium', 'W'],
+  ['premiumeconomy', 'W'], ['economy+', 'W'], ['economy', 'Y'],
+]);
+
+function mapFlighty(mapped, mapping) {
+  if (mapped.cabin) mapped.cabin = cabins.get(normalize(mapped.cabin)) || mapped.cabin;
+  if (flightyKey(mapping.status) === 'canceled') {
+    const flag = normalize(mapped.status);
+    if (flag === 'true') mapped.status = 'cancelled';
+    if (flag === 'false') mapped.status = 'unknown';
+  }
+  if (/^[a-z0-9]{2,3}$/i.test(mapped.marketingCarrier || '') && /^\d+$/.test(mapped.flightNumber)) {
+    mapped.flightNumber = mapped.marketingCarrier + mapped.flightNumber;
+  }
+  // Local wall clocks only. Leave malformed timestamps intact for schema errors.
+  for (const field of ['departureTime', 'arrivalTime']) {
+    const parts = /^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(?::00)?$/.exec(mapped[field]);
+    if (!parts) continue;
+    if (field === 'departureTime' && parts[1] !== mapped.date) continue;
+    if (field === 'arrivalTime' && !mapping.arrivalDate) mapped.arrivalDate = parts[1];
+    mapped[field] = parts[2];
+  }
+  return mapped;
+}
+
 const ADAPTERS = [
+  {
+    id: 'flighty',
+    version: 1,
+    detect(headers) {
+      const keys = new Set(headers.map(flightyKey));
+      return ['gatedeparturescheduled', 'gatearrivalscheduled', 'gatedepartureactual', 'gatearrivalactual']
+        .some(key => keys.has(key)) && ['cabinclass', 'tailnumber', 'flightreason', 'aircrafttypename'].some(key => keys.has(key));
+    },
+  },
   {
     id: 'aerion-v2',
     version: 2,
@@ -96,19 +150,23 @@ export function detectAdapter(headers) {
 }
 
 export function resolveMapping(headers, override = {}) {
-  const byNormalized = new Map(headers.map(header => [normalize(header), header]));
+  const flighty = detectAdapter(headers)?.id === 'flighty';
+  if (flighty) validateFlighty(headers);
+  const aliases = flighty ? flightyColumns : ALIASES;
+  const key = flighty ? flightyKey : normalize;
+  const byNormalized = new Map(headers.map(header => [key(header), header]));
   const mapping = {};
   for (const field of FIELDS) {
     const chosen = override[field];
     if (chosen) {
-      const header = byNormalized.get(normalize(chosen));
+      const header = byNormalized.get(key(chosen));
       if (header !== undefined) {
         mapping[field] = header;
         continue;
       }
     }
-    for (const alias of ALIASES[field] || []) {
-      const header = byNormalized.get(normalize(alias));
+    for (const alias of aliases[field] || []) {
+      const header = byNormalized.get(key(alias));
       if (header !== undefined) {
         mapping[field] = header;
         break;
@@ -145,22 +203,24 @@ function mapStatus(value) {
   return STATUS_ALIASES[text.toLowerCase()] || text;
 }
 
-function mapRow(row, mapping) {
+export function mapImportRow(row, mapping, adapterId) {
   const mapped = {};
   for (const field of FIELDS) {
     const header = mapping[field];
     if (header === undefined || row[header] === undefined) continue;
     mapped[field] = field === 'status' ? mapStatus(row[header]) : row[header];
   }
-  return mapped;
+  return adapterId === 'flighty' ? mapFlighty(mapped, mapping) : mapped;
 }
 
 export function previewImport(existing, table, airports, options = {}) {
   const headers = table.headers || [];
-  const adapter = options.adapter !== undefined ? options.adapter : detectAdapter(headers);
+  const detected = detectAdapter(headers);
+  const adapter = options.adapter !== undefined ? options.adapter : detected;
   const mapping = options.mapping || resolveMapping(headers);
   const missing = REQUIRED_FIELDS.filter(field => !mapping[field]);
-  const mapped = (table.rows || []).map(row => mapRow(row, mapping));
+  if (detected?.id === 'flighty' && options.mapping) validateFlighty(headers);
+  const mapped = (table.rows || []).map(row => mapImportRow(row, mapping, detected?.id));
   const source = options.source || 'import.csv';
   const planOptions = {
     source: { kind: 'import', ref: source },

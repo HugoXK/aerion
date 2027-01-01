@@ -64,6 +64,14 @@ async function archiveImportJourney(browser, url) {
     await open.waitFor();
     const before = await page.evaluate(() => localStorage.getItem('aerion.v1'));
     await open.click();
+    const flighty = await readFile('test/fixtures/flighty-synthetic.csv', 'utf8');
+    await upload('history.csv', 'text/csv', flighty);
+    await dialog.getByText(/MU123 W B-TEST 23:00 2025-01-02 01:30/).waitFor();
+    await dialog.getByText(/Ignored columns.*PNR.*Extra/).waitFor();
+    await upload('broken.csv', 'text/csv', flighty.replace('From', 'Origin'));
+    await dialog.getByText('Missing required Flighty column From').waitFor();
+    assert.equal(await dialog.getByRole('button', { name: /Propose changes/ }).count(), 0);
+    assert.equal(await page.evaluate(() => localStorage.getItem('aerion.v1')), before);
     const lines = Array.from({ length: 21 }, (_, i) => '2025-01-01,PVG,HKG,CX' + i);
     await upload('flights.csv', 'text/csv', ['date,from,to,flightNumber', ...lines, lines[0]].join('\n'));
     await dialog.getByText(/New 21.*Duplicates 1/).waitFor();

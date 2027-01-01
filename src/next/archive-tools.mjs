@@ -2,7 +2,7 @@ import { ZIP_LIMIT, downloadBytes, exportDevice, unpackDevice } from './device-f
 import { parseTable, restore, auditEntry } from '../core.mjs';
 import { LIMITS } from '../schema.mjs';
 import { sha256Hex } from '../profile-schema.mjs';
-import { previewImport, applyImport, resolveMapping, IMPORT_FIELDS, REQUIRED_FIELDS } from '../import.mjs';
+import { mapImportRow, previewImport, applyImport, resolveMapping, IMPORT_FIELDS, REQUIRED_FIELDS } from '../import.mjs';
 
 // Keep the reviewed payload private. Detached summaries, stale controller
 // epochs and previews from another archive cannot authorize a write.
@@ -26,13 +26,17 @@ export function openTable(bytes, encoding = 'utf-8') {
       const plan = previewImport(state.flights, table, airports, { mapping, source: 'import.csv' });
       if (plan.flights.length > LIMITS.flights) fail('capacity');
       const summary = {
-        added: plan.added, updated: plan.updated, duplicates: plan.duplicates,
+        adapter: plan.adapter, added: plan.added, updated: plan.updated, duplicates: plan.duplicates,
         conflicts: plan.conflicts.length, invalid: plan.invalid.length,
         pendingUnknown: plan.pendingUnknown, proposed: plan.items.length,
-        rows: plan.outcomes.map(({ row, outcome, column, error }) => ({
-          row, outcome, column, error, sample: [mapping.date, mapping.from, mapping.to, mapping.flightNumber]
-            .filter(Boolean).map(key => table.rows[row - 1][key]).join(' '),
-        })),
+        rows: plan.outcomes.map(({ row, outcome, column, error }) => {
+          const values = mapImportRow(table.rows[row - 1], mapping, plan.adapter);
+          const sample = [values.date, values.from, values.to, values.flightNumber];
+          if (plan.adapter === 'flighty') {
+            sample.push(values.cabin, values.registration, values.departureTime, values.arrivalDate, values.arrivalTime);
+          }
+          return { row, outcome, column, error, sample: sample.filter(Boolean).join(' ') };
+        }),
       };
       pending.set(summary, { state, plan, hash, bytes: bytes.length });
       return summary;
@@ -114,6 +118,10 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
   };
   const report = error => {
     result.replaceChildren();
+    if (error.code === 'flightyColumn') {
+      notice.textContent = say('Flighty 文件缺少必填列 ', 'Missing required Flighty column ') + error.column;
+      return;
+    }
     notice.textContent = errors[error.code] || say('无法读取，请检查格式与编码。', 'Check format and encoding. ') + error.message;
   };
   const submit = async (review, n, restoreMode) => {
@@ -195,6 +203,10 @@ export function openArchiveTools({ archive, airports, local, previousStore, loca
           say('重复 ', 'Duplicates ') + review.duplicates, say('冲突 ', 'Conflicts ') + review.conflicts,
           say('无效 ', 'Invalid ') + review.invalid, say('待确认 ', 'Unconfirmed ') + review.pendingUnknown,
         ].join(' · ');
+        if (review.adapter === 'flighty') {
+          const times = [columns.departureTime, columns.arrivalTime].filter(Boolean);
+          result.append(el('p', ['Flighty', ...times].join(' · ')));
+        }
         const ignored = table.headers.filter(h => !Object.values(columns).includes(h));
         if (ignored.length) result.append(el('p', say('忽略列 · ', 'Ignored columns · ') + ignored.join(', ')));
         if (!columns.status) result.append(el('p', say('未指定状态，新增记录不计入已乘坐。', 'No status mapped. New flights remain unconfirmed.')));

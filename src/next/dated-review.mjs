@@ -1,4 +1,5 @@
 import { applyUserEdit } from '../schema.mjs';
+import { upcomingDepartures } from './next-flight.mjs';
 import { calendarEntry } from './flight-calendar.mjs';
 
 const permitted = ['aircraftPlanned', 'aircraftActual', 'registration', 'departureTime', 'arrivalTime', 'arrivalDate', 'departureZone', 'arrivalZone'];
@@ -174,6 +175,37 @@ export function scheduleEdit(row) {
   return { action:'edit', id:leg.id, revision:leg.revision, fields };
 }
 
+// Keep the saved itinerary order fixed while previewing one edit. Re-sorting
+// after an earlier departure could hide the very conflict we need to show.
+export function transferPreview(flights, now = Date.now()) {
+  const board = upcomingDepartures(flights, { now: now - 48 * 3600000 });
+  const positions = new Map(board.map(({ leg }, i) => [leg.id, i]));
+  return (leg, fields) => {
+    const i = positions.get(leg.id);
+    if (i === undefined || leg.experience === 'disputed') return [];
+    const before = calendarEntry(leg), after = calendarEntry({ ...leg, ...fields });
+    const impacts = [];
+    function pair(left, right, oldEnd, oldStart, newEnd, newStart) {
+      if (!left || !right || left.to !== right.from || !left.arrivalZone ||
+          left.arrivalZone !== right.departureZone || ![oldEnd, oldStart, newEnd, newStart].every(Number.isFinite)) return;
+      const previous = (oldStart - oldEnd) / 60000;
+      const proposed = (newStart - newEnd) / 60000;
+      if (previous !== proposed) impacts.push({ airport:left.to, inbound:left.flightNumber,
+        outbound:right.flightNumber, previous, proposed });
+    }
+    const prior = board[i - 1]?.leg, next = board[i + 1]?.leg;
+    if (prior && fields.departureTime) {
+      const end = calendarEntry(prior)?.end;
+      pair(prior, leg, end, before?.start, end, after?.start);
+    }
+    if (next && (fields.arrivalTime || fields.arrivalDate)) {
+      const start = calendarEntry(next)?.start;
+      pair(leg, next, before?.end, start, after?.end, start);
+    }
+    return impacts;
+  };
+}
+
 export function mountDatedReview(host, options) {
   const { archive, state, epoch, active, request, say, status, button, el, flightEditor, downloadText } = options;
   const section = el('section'), summary = el('p'), content = el('div');
@@ -220,6 +252,7 @@ export function mountDatedReview(host, options) {
   });
   function render(rows, version) {
     const selected = new Set();
+    let transfers;
     const list = el('div'), controls = el('div'), filter = el('select');
     const problems = rows.filter(r => r.issue), fills = rows.filter(r => r.fill);
     filter.setAttribute('aria-label', say('检查范围', 'Check results'));
@@ -289,7 +322,26 @@ export function mountDatedReview(host, options) {
           for (const text of comparison) card.append(el('p', text));
         }
         const command = scheduleEdit(row);
-        if (command && request && version) {
+        const backwards = command && calendarEntry({ ...leg, ...command.fields })?.backwards;
+        if (backwards) card.append(el('p', say('新计划的到达时间未晚于出发，请核对日期和时区。',
+          'Arrival would not follow departure. Review dates and time zones.')));
+        if (command && !backwards && request && version) {
+          transfers ??= transferPreview(state.flights);
+          const impacts = transfers(leg, command.fields);
+          const interval = minutes => minutes < 0
+            ? say('重叠 ' + -minutes + ' 分钟', 'Overlap of ' + -minutes + ' min')
+            : say(minutes + ' 分钟', minutes + ' min');
+          for (const change of impacts) {
+            const { airport, inbound, outbound, previous, proposed } = change;
+            const text = [airport, [inbound, outbound].filter(Boolean).join(' → '),
+              say('计划间隔 ', 'Scheduled gap ') + interval(previous) + ' → ' + interval(proposed)].filter(Boolean).join(' · ');
+            comparison.push(text);
+            const note = el('p', text);
+            if (proposed <= 0) note.className = 'plan-warning';
+            card.append(note);
+          }
+          if (impacts.length) card.append(el('small', say('按其余航段的已存时间计算，请向航司核对衔接要求。',
+            'Uses saved times for adjacent flights. Check transfer requirements with the airline.')));
           const accept = button(say('采用新计划', 'Apply schedule update'), async () => {
             if (!active() || !card.isConnected) return;
             if (selected.size) {

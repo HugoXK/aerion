@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { flight, blank } from '../src/core.mjs';
-import { scan, checklist, qualityFlags, fillReviewed, replacementDraft, scheduleEdit } from '../src/next/dated-review.mjs';
+import { scan, checklist, qualityFlags, fillReviewed, replacementDraft, scheduleEdit, transferPreview } from '../src/next/dated-review.mjs';
 import { ArchiveController } from '../src/next/controller.mjs';
 import { createDomain } from '../src/next/production-domain.mjs';
 const airports = new Map([['JFK', []],['LAX', []]]);
@@ -158,4 +158,30 @@ test('schedule changes require the reviewed revision and cannot overwrite passen
   assert.equal(saved.aircraftPlanned,'B789');
   for (const key of ['id','seat','note','status','experience']) assert.equal(saved[key],planned[key]);
   await assert.rejects(archive.changeFlight(command, archive.epoch));
+});
+
+test('schedule preview compares both saved connections across midnight without reordering', () => {
+  const base = { status:'scheduled', date:'2026-04-01', departureZone:'Etc/UTC', arrivalZone:'Etc/UTC',
+    arrivalDate:'2026-04-01' };
+  const first = { ...base, id:'a', flightNumber:'AA1', from:'JFK', to:'LAX', departureTime:'16:00', arrivalTime:'19:30' };
+  const mid = { ...base, id:'b', flightNumber:'AA2', from:'LAX', to:'SFO', departureTime:'20:00', arrivalTime:'23:30' };
+  const last = { ...base, id:'c', flightNumber:'AA3', from:'SFO', to:'JFK', date:'2026-04-02', departureTime:'00:20' };
+  const fields = { departureTime:'19:20', arrivalTime:'00:20', arrivalDate:'2026-04-02' };
+  const preview = flights => transferPreview(flights, Date.parse('2026-04-01T17:00Z'))(mid, fields);
+  assert.deepEqual(preview([last, first, mid]), [
+    { airport:'LAX', inbound:'AA1', outbound:'AA2', previous:30, proposed:-10 },
+    { airport:'SFO', inbound:'AA2', outbound:'AA3', previous:50, proposed:0 },
+  ]);
+  assert.deepEqual(preview([{ ...first, arrivalZone:'Asia/Tokyo' },mid,{ ...last, departureZone:'' }]), []);
+  assert.deepEqual(preview([{ ...first, arrivalDate:'' },mid,{ ...last, from:'HKG' }]), []);
+  assert.equal(mid.arrivalTime,'23:30');
+});
+
+test('ambiguous DST arrivals never supply transfer intervals', () => {
+  const leg = { status:'scheduled', id:'a', from:'SFO', to:'JFK', date:'2026-10-31', departureTime:'15:00',
+    departureZone:'America/Los_Angeles', arrivalZone:'America/New_York', arrivalDate:'2026-11-01', arrivalTime:'01:30' };
+  const next = { ...leg, id:'b', from:'JFK', to:'HKG', date:'2026-11-01', departureTime:'03:30',
+    departureZone:'America/New_York' };
+  const preview = transferPreview([leg,next], Date.parse('2026-10-31T00:00Z'));
+  assert.deepEqual(preview(leg, { arrivalTime:'02:45' }), []);
 });

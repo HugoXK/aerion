@@ -957,7 +957,12 @@ unconfirmed. The original seat and notes stay with the original flight.
 Compare the saved and dated values side by side. When both records are
 scheduled and differences are limited to scheduled clocks, arrival date
 and planned aircraft, **Apply schedule update** previews the changes for
-one flight. Confirm to replace the displayed values together. If other
+one flight. For adjacent scheduled legs with exact times and matching
+airport zones, the preview and confirmation show how that one change
+affects the saved transfer intervals. Overlaps are highlighted. These
+intervals do not establish a protected connection or minimum transfer time.
+A change that places arrival at or before departure requires manual review.
+Confirm to replace the displayed values together. If other
 conflicts or local anomalies are present, use the editor instead.
 
 Review differences first. The editor shows the dated source and lets the

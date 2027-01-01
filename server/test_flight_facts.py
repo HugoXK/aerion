@@ -317,3 +317,29 @@ class FlightFactsTests(unittest.TestCase):
             self.assertEqual(combined['aircraftPlanned'],'A321')
             for code in ('AA11','AA12'):
                 self.assertEqual(len([m for m in choices if m['flightNumber']==code]),2)
+
+    def test_interactive_miss_offers_only_adjacent_dates_without_equipment(self):
+        query = dict(QUERY, date='2025-04-30')
+        hint = facts.lookup(query,AIRPORTS,alternatives=True)
+        self.assertFalse(hint['dateAvailable'])
+        self.assertEqual(hint['matches'],[])
+        self.assertEqual(hint['adjacent'],[{'date':'2025-05-01','from':'PVG','to':'HKG'}])
+        self.assertEqual(facts.lookup(query,AIRPORTS),{'status':'missing','matches':[]})
+        cancelled = facts.lookup(dict(QUERY,date='2025-05-03'),AIRPORTS,alternatives=True)
+        self.assertEqual(cancelled['adjacent'],[])
+        other = facts.lookup(dict(QUERY,date='2025-05-02',flightNumber='AA1'),AIRPORTS,alternatives=True)
+        self.assertTrue(other['dateAvailable'])
+        self.assertEqual(other['adjacent'],[{'date':'2025-05-01','from':'JFK','to':'LAX','departureTime':'07:00'}])
+        saved = facts.review(dict(query,id='saved',**{'from':'PVG','to':'HKG'}),AIRPORTS)
+        self.assertNotIn('adjacent',saved)
+        self.assertEqual(saved['review']['outcome'],'unverified')
+        self.assertNotIn('suggestions',saved['review'])
+
+    def test_adjacent_hints_are_not_returned_to_unauthenticated_clients(self):
+        node = Node(self)
+        query = dict(QUERY,date='2025-04-30')
+        path = '/api/flights/lookup'
+        self.assertEqual(node.call('POST',path,query).status,401)
+        response = node.call('POST',path,query,node.local_token()).json()
+        self.assertEqual(response['adjacent'][0]['date'],'2025-05-01')
+        self.assertEqual(response['matches'],[])

@@ -62,17 +62,23 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
   };
   const applied = new Map();
   let timer, generation = 0;
+  const feedback = document.createElement('div');
+  const automatic = key => applied.has(key) && input(key).value === applied.get(key);
+  const hasRoute = () => ['from', 'to'].every(k => /^[A-Z]{3}$/.test(normalize(input(k).value))) &&
+    normalize(input('from').value) !== normalize(input('to').value);
   function clearApplied() {
     for (const [key, value] of applied) if (input(key).value === value) input(key).value = '';
     applied.clear();
   }
   const valid = id => dialog.open && dialog.isConnected && id === generation;
   function fill(match) {
-    if (!editable) return;
-    if (['from', 'to'].some(k => input(k).value && normalize(input(k).value) !== match[k])) {
+    if (!editable || match.operation === 'cancelled') return;
+    if (['from', 'to'].some(k => !automatic(k) && input(k).value && normalize(input(k).value) !== match[k])) {
       line(say('机场与记录不符，请先核对航段。', 'Check the route before applying these details.'));
       return;
     }
+    // Replace the previous candidate as a unit. Keep every traveller edit.
+    clearApplied();
     let count = 0;
     for (const key of fillable) {
       if (input(key).value || !match[key]) continue;
@@ -80,9 +86,19 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
       applied.set(key, input(key).value);
       count++;
     }
-    line(count ? say('已补齐空白项，请核对后保存。', 'Missing details filled. Review before saving.')
-      : say('已有内容均已保留。', 'Existing values kept.'));
-    if (count && !leg) action(say('保存航班记录', 'Save this record'), () => date.form.requestSubmit());
+    feedback.replaceChildren();
+    const message = document.createElement('p');
+    message.textContent = count ? say('已补齐空白项，请核对后保存。', 'Missing details filled. Review before saving.')
+      : say('已有内容均已保留。', 'Existing values kept.');
+    feedback.append(message);
+    if (count && !leg) {
+      const save = document.createElement('button');
+      save.type = 'button';
+      save.textContent = say('保存航班记录', 'Save this record');
+      save.onclick = () => date.form.requestSubmit();
+      feedback.append(save);
+    }
+    panel.append(feedback);
   }
   function fallback(code) {
     if (leg || !editable) return;
@@ -90,6 +106,32 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
       action(say('沿用个人记录的航线', 'Reuse saved route') + ' · ' + previous.date + ' · ' +
         previous.from + ' → ' + previous.to, () => fill(previous));
     }
+  }
+  function missing(data, code, id) {
+    if (data.status === 'unavailable') {
+      line(say('暂无当日航班数据，可手动记录。', 'No schedule available. Enter details manually.'));
+    } else if (data.status === 'ambiguous') {
+      line(say('无法确定唯一航段，请核对出发和到达机场。', 'Check the airports to identify the flight.'));
+    } else if (data.dateAvailable === false) {
+      line(say('暂未收录这一天的航班。', 'Flight data is unavailable for this date.'));
+    } else {
+      line(say('未查到匹配航班，请核对航班号和出发地当地日期。', 'Check the flight number and local departure date.'));
+    }
+    if (!leg && editable) {
+      if (hasRoute() && data.dateAvailable !== false && data.status !== 'unavailable')
+        action(say('按机场和日期查找航班', 'Find flights by route and date'), () => searchRoute());
+      for (const hint of data.adjacent || []) {
+        const route = hint.from + ' → ' + hint.to;
+        action(say('改查 ', 'Check instead on ') + hint.date + ' · ' + route +
+          (hint.departureTime ? ' · ' + hint.departureTime : ''), () => {
+          if (!valid(id)) return;
+          date.value = hint.date;
+          date.dispatchEvent(new Event('change', { bubbles: true }));
+          schedule();
+        });
+      }
+    }
+    fallback(code);
   }
   function searchRoute(offset = 0) {
     const id = ++generation;
@@ -129,9 +171,7 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
       if (!valid(id)) return;
       panel.replaceChildren();
       if (!data.matches.length) {
-        line(data.status === 'unavailable' ? say('暂无当日航班数据，可手动记录。', 'No schedule available. Enter details manually.')
-          : say('没有可确认的匹配，记录将保留为自报。', 'No reliable match. Your entry remains self-reported.'));
-        fallback(code);
+        missing(data, code, id);
         return;
       }
       if (data.review) {
@@ -178,7 +218,9 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
           }
         }
         if (editable && !leg && data.matches.length === 1 && m.operation !== 'cancelled') fill(m);
-        else if (editable) action(say('补充空白项', 'Fill blanks') + ' · ' + m.from + ' → ' + m.to, () => fill(m));
+        else if (editable && m.operation !== 'cancelled')
+          action([say('补充空白项', 'Fill blanks'), m.from + ' → ' + m.to, m.departureTime, m.source]
+            .filter(Boolean).join(' · '), () => fill(m));
       }
       if (multi) action(say('保存多段行程', 'Save multiple segments'), async () => {
         if (selected.size < 2) return line(say('请至少勾选两段。', 'Choose at least two segments.'));
@@ -208,7 +250,7 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
     panel.replaceChildren();
     const code = normalize(number.value), day = date.value;
     if (!day || !/^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])[0-9]{1,4}$/.test(code)) {
-      if (editable && !code && day && request && ['from','to'].every(k => /^[A-Z]{3}$/.test(normalize(input(k).value)))) {
+      if (editable && !code && day && request && hasRoute()) {
         action(say('按机场和日期查找航班', 'Find flights by route and date'), () => searchRoute());
         return;
       }
@@ -218,12 +260,9 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
     timer = setTimeout(() => run(id, code, day), 400);
   }
   function edited(event) {
+    applied.delete(event.target.name);
     if (event.target === number || event.target === date ||
-        (!number.value && ['from','to'].includes(event.target.name))) schedule();
-    else if (applied.has(event.target.name)) {
-      applied.delete(event.target.name);
-      if (['from','to'].includes(event.target.name)) clearApplied();
-    }
+        ['from', 'to'].includes(event.target.name)) schedule();
   }
   dialog.addEventListener('input', edited);
   schedule();

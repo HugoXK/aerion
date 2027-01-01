@@ -5637,7 +5637,7 @@ def serve(database,port,host="127.0.0.1",allowed_hosts=None,log=None,tenancy=Fal
                                         if leg["id"]==body["id"]),None)
                             if not saved:return self.send(404,{"error":"Flight not found"})
                             return self.send(200,flight_facts.review(saved,AIRPORTS))
-                        return self.send(200,flight_facts.lookup(body,AIRPORTS))
+                        return self.send(200,flight_facts.lookup(body,AIRPORTS,alternatives=True))
                     except (KeyError,TypeError,ValueError):
                         return self.send(400,{"error":"Invalid flight lookup"})
                     except (sqlite3.Error,OSError):

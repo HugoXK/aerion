@@ -181,6 +181,7 @@ class GateTests(unittest.TestCase):
         self.ws.db.execute(
             "INSERT INTO research(id,title,status,request,created,updated) VALUES(?,?,?,?,?,?)",
             ("r1", "Brief", "ready", "{}", "2026-12-01T00:00:00+00:00", "2026-12-01T00:00:00+00:00"))
+        self.ws.billing.clock = self.clock
         self.ws.billing.record_model_draft("local")
         self.ws.billing.assert_brief_allowed()
         usage = self.ws.billing.usage(MONTH)
@@ -557,6 +558,7 @@ class ReportTests(unittest.TestCase):
             "INSERT INTO research(id,title,status,request,created,updated) VALUES(?,?,?,?,?,?)",
             ("r1", "Existing brief", "ready", "{}", "2026-12-01T00:00:00+00:00",
              "2026-12-01T00:00:00+00:00"))
+        self.ws.billing.clock = self.clock
         self.ws.billing.record_model_draft("model-x")
         statement = self.ws.billing.issue(MONTH)
         path = self.ws.path

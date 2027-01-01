@@ -210,9 +210,9 @@ try {
     // A change arrives while the traveller is outside Flights. Exercise a
     // real node and replacement index, including withdrawal of the alert.
     const day = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
-    const publish = async operation => {
+    const publish = async (operation, clock = '12:00') => {
       await writeFile(revision, 'date,flightNumber,from,to,operation,departureTime,aircraftPlanned\n' +
-        day + ',AA32,JFK,LAX,' + operation + ',12:00,B789\n');
+        day + ',AA32,JFK,LAX,' + operation + ',' + clock + ',B789\n');
       execFileSync('python3', ['server/flight_facts.py', flightIndex + '.new', revision, '--source', 'Operator']);
       await rename(flightIndex + '.new', flightIndex);
     };
@@ -239,6 +239,23 @@ try {
     await publish('scheduled');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await alerts.waitFor({ state:'hidden' });
+    await publish('scheduled', '13:30');
+    await page.evaluate(() => window.dispatchEvent(new Event('online')));
+    await alerts.getByRole('link', { name:'对照变更' }).click();
+    const applySchedule = page.getByRole('button', { name:'采用新计划' });
+    await page.getByText('计划出发 · 12:00 → 13:30', { exact:true }).waitFor();
+    page.once('dialog', prompt => prompt.dismiss());
+    await applySchedule.click();
+    await applySchedule.waitFor();
+    page.once('dialog', prompt => prompt.accept());
+    await applySchedule.click();
+    await page.getByText('已更新航班计划。', { exact:true }).waitFor();
+    await page.reload();
+    await page.getByText(/已检查 .* 段/).waitFor();
+    assert.equal(await applySchedule.count(), 0);
+    await page.locator('article').filter({hasText:'AA32'}).getByRole('button',{name:'核对并修改'}).click();
+    assert.equal(await field('departureTime').inputValue(), '13:30');
+    assert.equal(await field('status').inputValue(), 'scheduled');
   }
   assert.deepEqual(errors, []);
   console.log('PASS dated lookup, blank-only fill, identity change, traveller intent, saved conflict review');

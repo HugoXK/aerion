@@ -158,6 +158,22 @@ function showAlternatives(card, leg, version, options) {
   }
 }
 
+// Replacing stated values is deliberately separate from filling blanks.
+export function scheduleEdit(row) {
+  const { leg, differences, conflicts } = row;
+  if (!row.scheduleUpdate || row.outcome !== 'conflict' || !row.source || row.disruption ||
+      row.flags.length || leg.status !== 'scheduled' || row.id !== leg.id || row.revision !== leg.revision ||
+      !differences || !conflicts.length || conflicts.length !== Object.keys(differences).length) return null;
+  const fields = {};
+  for (const key of conflicts) {
+    if (!['departureTime', 'arrivalTime', 'arrivalDate', 'aircraftPlanned'].includes(key) ||
+        !Object.hasOwn(differences, key) || !leg[key] || typeof differences[key] !== 'string' ||
+        !differences[key] || differences[key] === leg[key] || Object.hasOwn(fields, key)) return null;
+    fields[key] = differences[key];
+  }
+  return { action:'edit', id:leg.id, revision:leg.revision, fields };
+}
+
 export function mountDatedReview(host, options) {
   const { archive, state, epoch, active, request, say, status, button, el, flightEditor, downloadText } = options;
   const section = el('section'), summary = el('p'), content = el('div');
@@ -209,9 +225,10 @@ export function mountDatedReview(host, options) {
     filter.setAttribute('aria-label', say('检查范围', 'Check results'));
     const disruptions = rows.filter(r => r.disruption);
     const equipment = rows.filter(r => r.equipmentChange);
-    const groups = [rows, problems, fills, rows.filter(r => r.outcome !== 'route_matched' && !r.issue), disruptions, equipment];
+    const groups = [rows, problems, fills, rows.filter(r => r.outcome !== 'route_matched' && !r.issue), disruptions, equipment, rows.filter(row => scheduleEdit(row))];
     [say('全部', 'All'), say('需检查', 'Needs review'), say('可补充', 'Can fill'), say('缺乏依据', 'No corroboration'),
-      say('取消或备降', 'Cancellations or diversions'), say('机型变更', 'Aircraft changes')]
+      say('取消或备降', 'Cancellations or diversions'), say('机型变更', 'Aircraft changes'),
+      say('时刻或计划机型调整', 'Schedule updates')]
       .forEach((name, i) => filter.add(new Option(name + ' (' + groups[i].length + ')', String(i))));
     summary.textContent = say('已检查 ' + rows.length + ' 段，需检查 ' + problems.length + ' 段。航班数据不能证明乘机。',
       'Checked ' + rows.length + ' flights. Review ' + problems.length + '. Flight data cannot prove travel.');
@@ -264,6 +281,46 @@ export function mountDatedReview(host, options) {
           card.append(el('p', labels.aircraftPlanned + ' ' + planned + ' → ' + labels.aircraftActual + ' ' + actual));
         }
         if (row.source) card.append(el('small', row.source));
+        const comparison = Object.entries(row.differences || {})
+          .filter(([key]) => Object.hasOwn(labels, key) && leg[key])
+          .map(([key, value]) => labels[key] + ' · ' + leg[key] + ' → ' + value);
+        if (comparison.length) {
+          card.append(el('p', say('已保存 → 当日记录', 'Saved → Dated record')));
+          for (const text of comparison) card.append(el('p', text));
+        }
+        const command = scheduleEdit(row);
+        if (command && request && version) {
+          const accept = button(say('采用新计划', 'Apply schedule update'), async () => {
+            if (!active() || !card.isConnected) return;
+            if (selected.size) {
+              summary.textContent = say('请先保存或取消已勾选的补充项。', 'Save or clear the selected details first.');
+              return;
+            }
+            if (!confirm([say('更新这一段的计划？', 'Update this flight’s schedule?'), leg.date + ' ' + leg.flightNumber,
+              ...comparison, row.source].join('\n'))) return;
+            controls.inert = list.inert = run.disabled = true;
+            let writing = false;
+            try {
+              const latest = await request('flights/review', { probe:true });
+              if (!active() || !card.isConnected) return;
+              if (!sameReview(version, latest)) {
+                content.replaceChildren();
+                summary.textContent = say('数据已更新，请重新检查后再保存。', 'Data changed. Check again before saving.');
+                return;
+              }
+              writing = true;
+              await archive.changeFlight(command, epoch);
+              status(say('已更新航班计划。', 'Schedule updated.'));
+            } catch {
+              if (active() && card.isConnected) summary.textContent = writing
+                ? say('无法确认保存结果，请重新载入档案。', 'Reload to check whether the schedule was saved.')
+                : say('暂时无法核对最新数据，未保存。请重试。', 'Could not recheck data. Nothing saved. Retry.');
+            } finally {
+              controls.inert = list.inert = run.disabled = false;
+            }
+          });
+          card.append(accept);
+        }
         if (row.unsupported?.length) card.append(el('p', say('缺少依据 · ', 'No evidence · ') +
           row.unsupported.map(k => labels[k]).join(' · ')));
         if (row.fill) {

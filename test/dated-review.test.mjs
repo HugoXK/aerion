@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { flight, blank } from '../src/core.mjs';
-import { scan, checklist, qualityFlags, fillReviewed, replacementDraft } from '../src/next/dated-review.mjs';
+import { scan, checklist, qualityFlags, fillReviewed, replacementDraft, scheduleEdit } from '../src/next/dated-review.mjs';
 import { ArchiveController } from '../src/next/controller.mjs';
 import { createDomain } from '../src/next/production-domain.mjs';
 const airports = new Map([['JFK', []],['LAX', []]]);
@@ -137,4 +137,25 @@ test('another flight starts a clean draft and never changes the cancelled leg', 
     { flightNumber:leg.flightNumber }, { to:'HKG' }, { source:'' }])
     assert.throws(() => replacementDraft(leg, { ...match, ...patch }));
   assert.equal(JSON.stringify(leg), before);
+});
+
+test('schedule changes require the reviewed revision and cannot overwrite passenger facts', async () => {
+  const planned = flight({ date:'2025-05-01', flightNumber:'AA1', status:'scheduled', from:'JFK', to:'LAX',
+    departureTime:'07:00', aircraftPlanned:'A321', seat:'12C', note:'private' }, airports);
+  const report = { id:planned.id, revision:planned.revision, outcome:'conflict', source:'Operator', flags:[],
+    leg:planned, scheduleUpdate:true, conflicts:['departureTime','aircraftPlanned'],
+    differences:{ departureTime:'07:30', aircraftPlanned:'B789' } };
+  for (const patch of [{ revision:0 }, { flags:['overlap'] }, { disruption:'cancelled' }, { source:'' },
+    { differences:{...report.differences, status:'flown'} }, { conflicts:['seat'], differences:{seat:'1A'} }])
+    assert.equal(scheduleEdit({...report, ...patch}), null);
+  const archive = new ArchiveController({ domain:createDomain(airports, {}), canWrite:()=>true,
+    repository:{load:async()=>({...blank(), flights:[planned]}),saveLocked:async value=>value} });
+  await archive.load();
+  const command = scheduleEdit(report);
+  await archive.changeFlight(command, archive.epoch);
+  const saved = archive.state.flights[0];
+  assert.equal(saved.departureTime,'07:30');
+  assert.equal(saved.aircraftPlanned,'B789');
+  for (const key of ['id','seat','note','status','experience']) assert.equal(saved[key],planned[key]);
+  await assert.rejects(archive.changeFlight(command, archive.epoch));
 });

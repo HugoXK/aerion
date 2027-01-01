@@ -90,6 +90,23 @@ class FlightFactsTests(unittest.TestCase):
         with patch.dict(os.environ,AERION_FLIGHT_INDEX=''):
             self.assertEqual(facts.lookup(QUERY,AIRPORTS)['status'],'unavailable')
 
+    def test_schedule_diff_never_authorizes_mixed_conflicts_or_unsupported_claims(self):
+        leg = {**QUERY, 'from':'PVG','to':'HKG', 'status':'scheduled', 'id':'a',
+               'departureTime':'08:00','aircraftPlanned':'A320','seat':'12A','registration':'B-TEST'}
+        fact = {'from':'PVG','to':'HKG','operation':'scheduled','source':'Operator',
+                'departureTime':'08:15','aircraftPlanned':'A321'}
+        with patch.object(facts, 'lookup', return_value={'matches':[fact]}):
+            report = facts.review(leg, AIRPORTS)['review']
+            self.assertTrue(report['scheduleUpdate'])
+            self.assertEqual(report['differences'], {'departureTime':'08:15','aircraftPlanned':'A321'})
+            self.assertNotIn('scheduleUpdate', facts.review(dict(leg,status='flown'), AIRPORTS)['review'])
+            fact['registration'] = 'B-OTHER'
+            self.assertNotIn('scheduleUpdate', facts.review(leg, AIRPORTS)['review'])
+            del fact['registration']
+            for operation in ('unknown','diverted','cancelled','operated'):
+                fact['operation'] = operation
+                self.assertNotIn('scheduleUpdate', facts.review(leg, AIRPORTS)['review'])
+
     def test_scheduled_notices_are_bounded_private_and_require_a_unique_route(self):
         base = {**QUERY, 'from':'PVG','to':'HKG','revision':1,'status':'scheduled',
                 'aircraftPlanned':'A321','note':'secret','seat':'1A'}

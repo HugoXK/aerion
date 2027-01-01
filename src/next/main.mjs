@@ -1008,12 +1008,15 @@ function recognitionTools() {
   };
 }
 
-function flightEditor(leg = null, suggestion = null, saved = null) {
+function flightEditor(leg = null, suggestion = null, saved = null, draft = null) {
   const say = (zh, en) => locale === 'en' ? en : zh;
   const epoch = archive.epoch;
-  const editable = writable() && !archive.preview;
+  const mode = session.mode, owner = archive;
+  const draftOnly = !leg && mode === 'mirror';
+  const editable = draftOnly || (writable() && !archive.preview);
   const dialog = el('dialog', undefined, 'leg-editor');
   const title = el('h2', leg ? leg.from + ' → ' + leg.to : say('添加航班', 'Add flight'));
+  if (draftOnly) title.textContent = say('离线航班草稿', 'Offline flight draft');
   title.id = 'leg-editor-title';
   dialog.setAttribute('aria-labelledby', title.id);
   const form = el('form', undefined, 'form');
@@ -1105,14 +1108,63 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
     dialog.remove();
   };
   const actions = append(el('div', undefined, 'action-row'), button(t('关闭'), cancel));
+  const current = () => !signal.aborted && owner === archive && archive.epoch === epoch && dialog.open;
+  const changed = () => window.dispatchEvent(new Event('aerion-drafts'));
+  const draftError = error => {
+    problem.textContent = error?.message === 'stale' ? say('草稿已更改或删除，请重新打开。', 'Draft changed or deleted. Reopen it.')
+      : error?.message === 'empty' ? say('请至少填写一项航班信息。', 'Enter at least one flight detail.')
+      : say('未能保存草稿，请检查字段长度和浏览器存储权限。', 'Draft not saved. Check field lengths and browser storage.');
+  };
+  const keep = async () => {
+    if (form.inert) return;
+    form.inert = true;
+    const fields = values();
+    try {
+      const { draftInbox } = await import('./flight-drafts.mjs');
+      if (!current()) return;
+      await draftInbox(mode, owner).save(fields, draft);
+      if (!current()) return;
+      dialog.close();
+      changed();
+      status(mode === 'workspace' ? say('草稿已暂存在当前标签页。', 'Draft saved in this tab.')
+        : say('已存到本机。可在飞行档案中继续填写。', 'Draft saved on device. Resume it in Flights.'));
+    } catch (error) { if (current()) draftError(error); }
+    finally { form.inert = false; }
+  };
   const commit = async action => {
+    if (draftOnly || form.inert) return;
+    if (!leg && mode !== 'static' && !navigator.onLine) {
+      problem.textContent = mode === 'workspace'
+        ? say('已离线，请暂存到本标签页，联网后再保存。', 'Offline. Keep this draft in the tab and save when connected.')
+        : say('已离线，请存为本机草稿，联网后再保存。', 'Offline. Save a device draft and review after reconnecting.');
+      return;
+    }
     const fields = values();
     if (fields.flightNumber) fields.flightNumber = fields.flightNumber.trim().replace(/ +/g, '').toUpperCase();
     if (action === 'delete' && !confirm(say('删除此航段？', 'Delete this flight? ') + title.textContent + ' · ' + leg.date)) return;
     if (action !== 'delete' && ['flown', 'diverted'].includes(fields.status) && fields.status !== leg?.status &&
         !confirm(say('确认本人乘坐了这个航段？', 'Confirm you travelled on this flight?'))) return;
     try {
-      await archive.changeFlight({ action, id: leg?.id, revision: leg?.revision, fields }, epoch);
+      let inbox;
+      if (draft) {
+        const { draftInbox, existingLeg } = await import('./flight-drafts.mjs');
+        inbox = draftInbox(mode, owner);
+        const rows = await inbox.list();
+        if (!current()) return;
+        if (!rows.some(row => row.id === draft.id && row.version === draft.version)) return draftError(Error('stale'));
+        if (existingLeg(fields, owner.state.flights)) {
+          problem.textContent = say('档案已有相同航段，请核对原记录。', 'This flight is already in the archive. Check the original.');
+          return;
+        }
+      }
+      await owner.changeFlight({ action, id: leg?.id, revision: leg?.revision, fields }, epoch);
+      if (inbox) {
+        try { await inbox.remove(draft); }
+        catch {
+          status(say('航班已保存，草稿未删除。请检查草稿列表。', 'Flight saved. Check the remaining draft.'), true);
+          return;
+        } finally { changed(); }
+      }
       saved?.();
       if (dialog.isConnected) dialog.close();
       status(action === 'delete' ? say('航段已删除。', 'Flight deleted.') : say('航段已保存。', 'Flight saved.'));
@@ -1133,8 +1185,18 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
       }
     }
   };
-  form.onsubmit = event => { event.preventDefault(); if (editable) commit(leg ? 'edit' : 'create'); };
-  if (editable) {
+  form.onsubmit = event => {
+    event.preventDefault();
+    if (draftOnly) keep();
+    else if (editable) commit(leg ? 'edit' : 'create');
+  };
+  if (editable && !leg) {
+    const tab = mode === 'workspace';
+    actions.append(button(tab ? say('暂存到本标签页', 'Keep in tab') : say('存为本机草稿', 'Save device draft'), keep));
+    form.append(el('small', tab ? say('暂存内容会在关闭或刷新标签页时清除。', 'Closing or refreshing this tab clears its drafts.')
+      : say('本机草稿含私人信息，不会自动同步。', 'Device drafts include private details and never sync automatically.'), 'muted'));
+  }
+  if (editable && !draftOnly) {
     const save = el('button', say('保存航班', 'Save flight'), 'primary');
     save.type = 'submit';
     actions.append(save);
@@ -1146,6 +1208,7 @@ function flightEditor(leg = null, suggestion = null, saved = null) {
   dialog.append(title, form);
   view.append(dialog);
   dialog.showModal();
+  if (draftOnly) return;
   import('./flight-lookup.mjs').then(({ connectLookup }) => {
     if (!signal.aborted && dialog.open && dialog.isConnected)
       disposeLookup = connectLookup({ controls, leg, request: editable ? nodeRequest : null,
@@ -1277,6 +1340,15 @@ function flights(s) {
     );
     if (changes) summary.append(el('p', say('已记录机型变更 · ', 'Recorded aircraft changes · ') + changes));
   }
+  const drafts = el('div');
+  const draftOnly = session.mode === 'mirror';
+  if (draftOnly || (writable() && !archive.preview)) {
+    const scope = pageScope;
+    import('./flight-drafts.mjs').then(({ mountDrafts }) => {
+      if (!scope.signal.aborted) mountDrafts(drafts, { mode:session.mode, archive, scope, say, button, el,
+        open: row => flightEditor(null, row.fields, null, row) });
+    }).catch(() => { drafts.textContent = say('草稿暂不可用。', 'Drafts unavailable.'); });
+  }
   const add = button(say('添加航班', 'Add flight'), () => flightEditor(), { primary: true });
   function routeRow(f) {
     const row = flightRow(f);
@@ -1368,7 +1440,9 @@ function flights(s) {
         ...(session.mode === 'static' ? [link(locale === 'en' ? 'Back up' : '备份', '#/sync')] : []),
       ),
       ...(writable() && !archive.preview ? [append(el('div', undefined, 'action-row'), add, importAction())] : []),
-      hint, summary, reverse, list,
+      ...(draftOnly ? [button(say('新建离线草稿', 'New offline draft'),
+        () => flightEditor(null, { date:localDayOf(), status:'unknown' }))] : []),
+      drafts, hint, summary, reverse, list,
     ),
   );
 }
@@ -3502,7 +3576,8 @@ async function start() {
     try {
       status(locale === 'en' ? 'Opening your archive…' : '正在打开飞行档案…');
       await archive.load();
-      if (getRoute().action === 'add' && writable() && !archive.preview) flightEditor(null, { status: 'unknown' });
+      if (getRoute().action === 'add' && (writable() || session.mode === 'mirror') && !archive.preview)
+        flightEditor(null, { date:localDayOf(), status:'unknown' });
       if (sharing && getRoute().name === 'capture') {
         if (writable() && sharedText && !captureText && !archive.preview) {
           captureText = sharedText;

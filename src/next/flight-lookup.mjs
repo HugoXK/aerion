@@ -1,10 +1,32 @@
 import { flight } from '../core.mjs';
 
 // Dated operator data can corroborate a flight, never its passengers.
-const fillable = ['from', 'to', 'marketingCarrier', 'operatingCarrier', 'departureTime', 'arrivalTime', 'arrivalDate',
+const fillable = ['from', 'to', 'marketingCarrier', 'operatingCarrier', 'departureTime', 'arrivalTime', 'arrivalDate', 'departureZone', 'arrivalZone',
   'aircraftPlanned', 'aircraftActual', 'registration'];
 const normalize = value => value.trim().toUpperCase().replace(/ +/g, '');
 const identity = value => normalize(value).replace(/^([A-Z]{2,3}|[0-9][A-Z]|[A-Z][0-9])0+(?=[0-9])/, '$1');
+
+// Only offer a zone the traveller has already recorded consistently for
+// the same airport. A choice is never inferred from country or device time.
+const zoneFields = [['from', 'departureZone'], ['to', 'arrivalZone']];
+export function previousZones(flights) {
+  const zones = new Map();
+  for (const f of flights) {
+    if (f.status === 'cancelled' || f.experience === 'disputed') continue;
+    for (const [airport, key] of zoneFields) {
+      const code = f[airport], zone = f[key];
+      if (!code || !zone) continue;
+      if (zones.has(code) && zones.get(code) !== zone) zones.set(code, null);
+      else zones.set(code, zone);
+    }
+  }
+  for (const [code, zone] of zones) {
+    if (!zone) zones.delete(code);
+    else try { new Intl.DateTimeFormat('en', { timeZone: zone }); }
+    catch { zones.delete(code); }
+  }
+  return zones;
+}
 
 export function previousRoutes(flights, number) {
   const routes = new Map();
@@ -57,6 +79,7 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
     from: say('始发', 'Origin'), to: say('目的地', 'Destination'),
     departureTime: say('计划出发', 'Scheduled departure'), arrivalTime: say('计划到达', 'Scheduled arrival'),
     marketingCarrier: say('销售航司', 'Marketing carrier'), operatingCarrier: say('承运航司', 'Operator'), arrivalDate: say('到达日期', 'Arrival date'),
+    departureZone: say('出发时区', 'Departure zone'), arrivalZone: say('到达时区', 'Arrival zone'),
     aircraftPlanned: say('计划机型', 'Planned aircraft'), aircraftActual: say('实际机型', 'Actual aircraft'),
     registration: say('注册号', 'Registration'), status: say('航班状态', 'Flight status'),
   };
@@ -66,6 +89,39 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
   const automatic = key => applied.has(key) && input(key).value === applied.get(key);
   const hasRoute = () => ['from', 'to'].every(k => /^[A-Z]{3}$/.test(normalize(input(k).value))) &&
     normalize(input('from').value) !== normalize(input('to').value);
+  let zones;
+  const chosenZones = new Map();
+  const reuse = document.createElement('div');
+  reuse.className = 'dated-flight action-row';
+  panel.after(reuse);
+  function offerZones() {
+    reuse.replaceChildren();
+    reuse.hidden = true;
+    if (!editable) return;
+    for (const [airport, key] of zoneFields) {
+      const code = normalize(input(airport).value);
+      const chosen = chosenZones.get(key);
+      if (chosen && chosen.code !== code) {
+        if (input(key).value === chosen.zone) input(key).value = '';
+        chosenZones.delete(key);
+      }
+      if (input(key).value || !/^[A-Z]{3}$/.test(code)) continue;
+      zones ??= previousZones(flights);
+      const zone = zones.get(code);
+      if (!zone) continue;
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = say('沿用个人记录的时区', 'Reuse saved time zone') + ' · ' + code + ' · ' + zone;
+      button.onclick = () => {
+        if (!dialog.open || input(key).value || normalize(input(airport).value) !== code) return;
+        input(key).value = zone;
+        chosenZones.set(key, { code, zone });
+        offerZones();
+      };
+      reuse.hidden = false;
+      reuse.append(button);
+    }
+  }
   function clearApplied() {
     for (const [key, value] of applied) if (input(key).value === value) input(key).value = '';
     applied.clear();
@@ -79,6 +135,13 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
     }
     // Replace the previous candidate as a unit. Keep every traveller edit.
     clearApplied();
+    for (const [airport, key] of zoneFields) {
+      const chosen = chosenZones.get(key);
+      if (chosen && chosen.code !== match[airport]) {
+        if (input(key).value === chosen.zone) input(key).value = '';
+        chosenZones.delete(key);
+      }
+    }
     let count = 0;
     for (const key of fillable) {
       if (input(key).value || !match[key]) continue;
@@ -86,6 +149,7 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
       applied.set(key, input(key).value);
       count++;
     }
+    offerZones();
     feedback.replaceChildren();
     const message = document.createElement('p');
     message.textContent = count ? say('已补齐空白项，请核对后保存。', 'Missing details filled. Review before saving.')
@@ -213,6 +277,7 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
               if (input('from').value !== m.from || input('to').value !== m.to) return;
               if (!confirm(names[key] + ' · ' + input(key).value + ' → ' + m[key])) return;
               input(key).value = m[key];
+              offerZones();
               line(say('已修改草稿，保存后重新核对。', 'Draft changed. Save and reopen to check.'));
             });
           }
@@ -247,6 +312,7 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
     const id = ++generation;
     clearTimeout(timer);
     clearApplied();
+    offerZones();
     panel.replaceChildren();
     const code = normalize(number.value), day = date.value;
     if (!day || !/^(?:[A-Z]{2,3}|[A-Z][0-9]|[0-9][A-Z])[0-9]{1,4}$/.test(code)) {
@@ -261,6 +327,8 @@ export function connectLookup({ controls, leg, request, flights, say, dialog, ed
   }
   function edited(event) {
     applied.delete(event.target.name);
+    chosenZones.delete(event.target.name);
+    if (['departureZone', 'arrivalZone'].includes(event.target.name)) offerZones();
     if (event.target === number || event.target === date ||
         ['from', 'to'].includes(event.target.name)) schedule();
   }

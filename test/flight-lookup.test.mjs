@@ -30,3 +30,16 @@ test('multiple segments need the same flight and cannot certify travel or duplic
   assert.throws(()=>addOccurrences(initial,[first,{...second,operation:'cancelled'}],airports));
   assert.throws(()=>addOccurrences(initial,[first,{...second,date:'2025-05-02'}],airports));
 });
+
+test('airport zone shortcuts require consistent personal evidence across both directions', async () => {
+  const { previousZones } = await import('../src/next/flight-lookup.mjs');
+  const saved = { from:'JFK', departureZone:'America/New_York', to:'LAX', arrivalZone:'America/Los_Angeles' };
+  const result = previousZones([saved,
+    { to:'JFK', arrivalZone:'America/New_York' },
+    { from:'LAX', departureZone:'Asia/Shanghai' }, saved,
+    { from:'HKG', departureZone:'Asia/Hong_Kong', experience:'disputed' },
+    { from:'PVG', departureZone:'Asia/Shanghai', status:'cancelled' },
+    { to:'SFO', arrivalZone:'Earth/Missing' },
+  ]);
+  assert.deepEqual([...result],[['JFK','America/New_York']]);
+});

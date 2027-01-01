@@ -1637,6 +1637,22 @@ Only operated or diverted records with an observed tail and a matching
 interval can gain an actual aircraft type. No type is derived from today's
 ownership, a scheduled type or an undated registration list.
 
+### Local time zones on operator schedules
+
+The optional CSV fields `departureZone` and `arrivalZone` accept explicit
+IANA time zone names. The machine building the index needs an installed
+time zone database (for example the Linux tzdata package) when either
+column is populated. An unknown name or a numeric offset fails the build.
+Older indexes remain readable. Rebuild with a new feed generation to use
+the extra fields. No time zone is inferred from a BTS clock, an airport
+code, the device location or a country's default zone.
+
+The editor can offer a previously recorded zone for an airport. It requires
+an explicit choice and hides inconsistent, cancelled or disputed evidence.
+The archive stores local readings. Its schema omits a same-day arrival date
+and cannot store an arrival date earlier than departure. Bulk completion
+therefore proposes only later arrival dates.
+
 ### Combining schedules and observed operations
 
 An authorized schedule can supply the planned type while an operating

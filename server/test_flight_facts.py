@@ -343,3 +343,24 @@ class FlightFactsTests(unittest.TestCase):
         response = node.call('POST',path,query,node.local_token()).json()
         self.assertEqual(response['adjacent'][0]['date'],'2025-05-01')
         self.assertEqual(response['matches'],[])
+
+    def test_explicit_time_zones_survive_lookup_and_are_reviewed_independently(self):
+        source = self.output.parent / 'zoned.csv'
+        source.write_text('date,flightNumber,from,to,departureTime,arrivalTime,arrivalDate,departureZone,arrivalZone\n'
+                          '2025-05-01,AA1,JFK,LAX,07:00,10:20,2025-05-01,America/New_York,America/Los_Angeles\n')
+        target = source.with_suffix('.db')
+        facts.build(target, [source], 'Schedule')
+        leg = dict(QUERY, id='one',flightNumber='AA1',**{'from':'JFK','to':'LAX'})
+        with patch.dict(os.environ,AERION_FLIGHT_INDEX=str(target)):
+            report = facts.review(leg,AIRPORTS)['review']
+            self.assertEqual(report['suggestions'],dict(departureTime='07:00',arrivalTime='10:20',
+                departureZone='America/New_York',arrivalZone='America/Los_Angeles'))
+            report = facts.review(dict(leg,arrivalZone='America/New_York'),AIRPORTS)['review']
+            self.assertEqual(report['conflicts'],['arrivalZone'])
+            self.assertNotIn('suggestions',report)
+        for bad in ['UTC+8', '+08:00', 'Earth/Missing']:
+            with self.assertRaises(ValueError):
+                facts.normalize(dict(leg, departureZone=bad), 'Schedule')
+        original = facts.lookup(dict(QUERY,flightNumber='AA1'),AIRPORTS)['matches'][0]
+        self.assertNotIn('departureZone',original)
+        self.assertNotIn('arrivalZone',original)

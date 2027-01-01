@@ -1,7 +1,7 @@
 import { applyUserEdit } from '../schema.mjs';
 import { calendarEntry } from './flight-calendar.mjs';
 
-const permitted = ['aircraftPlanned', 'aircraftActual', 'registration', 'departureTime', 'arrivalTime', 'arrivalDate'];
+const permitted = ['aircraftPlanned', 'aircraftActual', 'registration', 'departureTime', 'arrivalTime', 'arrivalDate', 'departureZone', 'arrivalZone'];
 export function fillReviewed(state, items, airports) {
   if (!Array.isArray(items) || !items.length || items.length > 250) throw Error('Invalid selection');
   const pending = new Map(items.map(item => [item.id, item]));
@@ -112,6 +112,7 @@ export function mountDatedReview(host, options) {
     route_matched: say('航线一致', 'Route matched'), aircraftPlanned: say('计划机型', 'Planned aircraft'),
     aircraftActual: say('实际机型', 'Actual aircraft'), registration: say('注册号', 'Registration'),
     departureTime: say('计划出发', 'Departure'), arrivalTime: say('计划到达', 'Arrival'),
+    departureZone: say('出发时区', 'Departure zone'), arrivalZone: say('到达时区', 'Arrival zone'),
     arrivalDate: say('到达日期', 'Arrival date'), marketingCarrier: say('销售航司', 'Marketing carrier'), operatingCarrier: say('承运航司', 'Operator'), status: say('航班状态', 'Status'),
   };
   let generation = 0;

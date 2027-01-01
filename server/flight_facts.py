@@ -13,10 +13,14 @@ import re
 import sqlite3
 import tempfile
 import zipfile
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from schema_runtime import _is_zone_name
 
 FIELDS = ('date', 'flightNumber', 'from', 'to', 'departureTime', 'arrivalTime', 'arrivalDate',
           'operatingCarrier', 'aircraftPlanned', 'aircraftActual', 'registration', 'operation',
-          'actualDeparture', 'actualArrival', 'source', 'marketingCarrier', 'operatingFlightNumber')
+          'actualDeparture', 'actualArrival', 'source', 'marketingCarrier', 'operatingFlightNumber',
+          'departureZone', 'arrivalZone')
 BTS = 'BTS · Reporting Carrier On-Time Performance'
 MARKETING = 'BTS · Marketing Carrier On-Time Performance'
 
@@ -57,6 +61,16 @@ def normalize(row, source):
         if (value or key in ('from', 'to')) and not re.fullmatch(pattern, value):
             raise ValueError(key)
         result[key] = value
+    for key in ('departureZone', 'arrivalZone'):
+        zone = row.get(key)
+        if zone:
+            if len(zone) > 64 or not _is_zone_name(zone):
+                raise ValueError('invalid time zone')
+            try:
+                ZoneInfo(zone)
+            except ZoneInfoNotFoundError as error:
+                raise ValueError('unknown time zone or missing tzdata') from error
+            result[key] = zone
     if row.get('operatingFlightNumber'):
         result['operatingFlightNumber'] = number(row['operatingFlightNumber'])
         if not result['operatingCarrier'] or not result['operatingFlightNumber'].startswith(result['operatingCarrier']):
@@ -157,7 +171,7 @@ def build(output, paths, source=None, fleet=None, fleet_source=None):
             cx.execute('CREATE INDEX occurrence ON facts(date,flightNumber)')
             cx.execute('CREATE INDEX operated ON facts(date,operatingFlightNumber)')
             cx.execute('CREATE INDEX route ON facts(date,"from","to",departureTime)')
-            cx.execute('PRAGMA user_version=2')
+            cx.execute('PRAGMA user_version=3')
             count = cx.execute('SELECT count(*) FROM facts').fetchone()[0]
             if not count:
                 raise ValueError('empty index')
@@ -284,7 +298,7 @@ def review(record, airports, connection=None):
         fact = same[0]
         report['matched'] = ['date', 'flightNumber', 'from', 'to']
         for key in ('operatingCarrier', 'marketingCarrier', 'aircraftPlanned', 'aircraftActual', 'registration',
-                    'departureTime', 'arrivalTime', 'arrivalDate'):
+                    'departureTime', 'arrivalTime', 'arrivalDate', 'departureZone', 'arrivalZone'):
             if record.get(key):
                 group = ('unsupported' if not fact.get(key) else 'matched'
                          if record[key] == fact[key] else 'conflicts')
@@ -295,8 +309,10 @@ def review(record, airports, connection=None):
         report['source'] = fact['source']
         if not report['conflicts'] and fact['operation'] != 'cancelled' and record.get('status') != 'cancelled':
             report['suggestions'] = {key: fact[key] for key in (
-                'aircraftPlanned', 'aircraftActual', 'registration', 'departureTime', 'arrivalTime', 'arrivalDate')
-                if fact.get(key) and not record.get(key)}
+                'aircraftPlanned', 'aircraftActual', 'registration', 'departureTime', 'arrivalTime', 'arrivalDate',
+                'departureZone', 'arrivalZone')
+                if fact.get(key) and not record.get(key)
+                and (key != 'arrivalDate' or fact[key] > record['date'])}
     elif result['status'] == 'ambiguous':
         report['outcome'] = 'ambiguous'
     elif result['matches']:
